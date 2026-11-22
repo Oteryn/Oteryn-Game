@@ -1156,17 +1156,6 @@ impl NpcTalkBook {
             };
             let (mut greeting_reply, mut farewell_reply, topic_reply, mut dialogue_keywords) =
                 messages;
-            // Admit authored clock keywords for NPCs with an existing talk entry.
-            if let Some(dialogue) = &npc.bank_dialogue {
-                for keyword in &dialogue.keywords {
-                    if literal_keyword(keyword)
-                        && keyword.reply[0].contains("|TIME|")
-                        && !dialogue_keywords.contains(keyword)
-                    {
-                        dialogue_keywords.push(keyword.clone());
-                    }
-                }
-            }
             if merged_regional_keywords
                 && npc.generated_replies.is_none()
                 && travel_routes.is_empty()
