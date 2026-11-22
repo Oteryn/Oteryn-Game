@@ -30,7 +30,7 @@ use oteryn_simulation_determinism::SemanticTimeMicros;
 use super::ComposedFreshAdmission;
 use super::actor_spell::ChannelSpellStates;
 use super::chat_relay::ChatRelay;
-use super::npc_talk::{NpcTalkBook, TalkNpc, talk};
+use super::npc_talk::{NpcTalkBook, TalkNpc, render_dialogue, talk};
 use crate::chat::relay::{RelayDestination, RelayLine};
 use crate::chat::{
     ChatEgress, ChatLimiter, ChatPosition, ChatRefusal, ChatText, SpeechMode, YellGate, local_line,
@@ -1159,14 +1159,14 @@ fn npc_answer<R: std::ops::Deref<Target = ChannelRuntimeV1>>(
             position: *position,
             ordinary: reply
                 .into_lines()
-                .map(|line| oteryn_gameplay_npc::quest_greetings::render_player_name(&line, &name))
+                .map(|line| render_dialogue(&line, &name))
                 .collect(),
         });
         return;
     }
     let lines = reply
         .into_lines()
-        .map(|raw| oteryn_gameplay_npc::quest_greetings::render_player_name(&raw, &name));
+        .map(|raw| render_dialogue(&raw, &name));
     deliver_npc_lines(
         sessions,
         npc_speaker,
