@@ -81,6 +81,8 @@ const EVENT_TYPE_ID: i64 = mint_audit::EVENT_TYPE_ID as i64;
 /// (the recovery query never returns more live corpses than one scope may
 /// hold) are the owner timer's own decay-family values.
 pub use crate::foundation::owner_timer::{COMBAT01_CORPSES_PER_SCOPE, CORPSE_DECAY_AFTER_MS};
+/// Global player-corpse durations are unconfirmed. Use the existing unknown-corpse default.
+pub const PLAYER_CORPSE_DECAY_AFTER_MS: i64 = CORPSE_DECAY_AFTER_MS;
 /// `GAMEITEM01-CORPSE-CONTAINER-ENTRIES-MAX` (D3 §4.2): at most this many
 /// entry steps precede one corpse step.
 const CORPSE_CONTAINER_ENTRIES_MAX: usize =
@@ -619,6 +621,31 @@ async fn admit(
     }))
 }
 
+/// A player corpse's retirement entry: its direct corpse ordinal and, for a
+/// descendant of an intact dropped container, the exact nested edge.
+fn corpse_entry(
+    row: &sqlx::postgres::PgRow,
+    item: [u8; 16],
+) -> std::result::Result<(u64, Option<super::world_reset::ground_step::DeathTreeEntry>), DurabilityError> {
+    use super::world_reset::ground_step::{DeathEntryKind, DeathTreeEntry};
+    let ordinal = |field| -> std::result::Result<u64, DurabilityError> {
+        row.try_get::<&str, _>(field)?.parse().map_err(|_| DurabilityError::InvalidStoredState)
+    };
+    let depth: i32 = row.try_get("depth")?;
+    let nested = if depth > 0 {
+        Some(DeathTreeEntry {
+            item,
+            parent: uuid_text(row.try_get("parent_item_instance_id")?)?,
+            ordinal: ordinal("source_ordinal")?,
+            kind: DeathEntryKind::Nested,
+            depth,
+        })
+    } else {
+        None
+    };
+    Ok((ordinal("corpse_ordinal")?, nested))
+}
+
 /// Remove the one location, retire the item, and write the receipt and the
 /// audit event, all in the caller's transaction.
 async fn apply_retire(
@@ -658,6 +685,18 @@ async fn apply_retire(
                 .fetch_one(&mut **tx)
                 .await?;
                 u64::try_from(removed).map_err(|_| DurabilityError::InvalidStoredState)?
+            } else if kind == DeathEntryKind::Nested
+                && !matches!(step.cause, RetireCause::ArenaReset(_))
+            {
+                // A player corpse descendant leaves through its reservation's live corpse.
+                let removed: bool = sqlx::query_scalar(
+                    "SELECT game_player_corpse_remove_nested(encode($1,'hex')::uuid,encode($2,'hex')::uuid)",
+                )
+                .bind(reservation.transaction_id.as_slice())
+                .bind(parent.as_slice())
+                .fetch_one(&mut **tx)
+                .await?;
+                u64::from(removed)
             } else {
             let query = match kind {
                 DeathEntryKind::Direct => "DELETE FROM game_item_container_entries WHERE item_instance_id=encode($1,'hex')::uuid AND parent_item_instance_id=encode($2,'hex')::uuid AND placement_ordinal=$3::text::numeric(20,0)",

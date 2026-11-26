@@ -1500,7 +1500,8 @@ async fn source_eligibility(
         let row = sqlx::query(
             "SELECT corpse_top_damage_character_id::text AS top_damage, materialized_at, \
                     floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS db_now, \
-                    CASE WHEN corpse_top_damage_character_id IS NULL THEN \
+                    CASE WHEN loot_table_family = 'PlayerDeath' THEN true \
+                        WHEN corpse_top_damage_character_id IS NULL THEN \
                         game_bakragore_corpse_loot_proven(item_instance_id, encode($3,'hex')::uuid) \
                         ELSE false END AS source_witness \
                FROM game_item_mint_receipts \
@@ -1518,6 +1519,7 @@ async fn source_eligibility(
         let materialized_at = row
             .try_get::<Option<i64>, _>("materialized_at")?
             .ok_or(DurabilityError::InvalidStoredState)?;
+        // Global manual: the PvE damage-priority window excludes player bodies.
         let Some(top_damage) = row.try_get::<Option<String>, _>("top_damage")? else {
             return if row.try_get::<bool, _>("source_witness")? {
                 Ok(Ok(()))
