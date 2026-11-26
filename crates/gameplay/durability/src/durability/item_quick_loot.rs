@@ -83,7 +83,7 @@ pub(super) async fn assert_corpse_source(
           AND (g.runtime_scope_ownership_generation=$5::text::numeric OR game_dragged_rat_ground_current(i.item_instance_id,g.world_id,g.channel_id,$5::text::numeric,g.stack_ordinal) OR (g.runtime_scope_ownership_generation<$5::text::numeric AND (game_ordinary_corpse_loop_ground(g.item_instance_id) OR game_ordinary_corpse_drag_source(g.item_instance_id)))) AND g.spatial_position=$6 AND g.stack_ordinal=$8
           AND i.lifecycle=1 AND r.loot_purpose_key='CORPSE_MATERIALIZATION' AND r.draw_ordinal=0
           AND (floor(extract(epoch FROM clock_timestamp())*1000)::bigint >= r.materialized_at + 10000
-            OR r.corpse_top_damage_character_id=encode($7,'hex')::uuid
+            OR r.loot_table_family='PlayerDeath' OR r.corpse_top_damage_character_id=encode($7,'hex')::uuid
             OR EXISTS (SELECT 1 FROM game_party_members a JOIN game_party_members b USING(party_id)
                 WHERE a.character_id=r.corpse_top_damage_character_id AND b.character_id=encode($7,'hex')::uuid)))")
         .bind(item.as_slice()).bind(corpse.as_slice()).bind(world.as_bytes().as_slice())
@@ -453,6 +453,7 @@ impl DurabilityRoot {
                 // gets a unique stack ordinal, so each transfer can recheck this exact placement.
                 let corpses=sqlx::query("SELECT i.item_instance_id::text,g.spatial_position,g.stack_ordinal,
                         (floor(extract(epoch FROM clock_timestamp())*1000)::bigint >= r.materialized_at + 10000
+                         OR r.loot_table_family='PlayerDeath'
                          OR r.corpse_top_damage_character_id=encode($7,'hex')::uuid
                          OR EXISTS(SELECT 1 FROM game_party_members a JOIN game_party_members b USING(party_id)
                                    WHERE a.character_id=r.corpse_top_damage_character_id AND b.character_id=encode($7,'hex')::uuid)) AS loot_allowed
