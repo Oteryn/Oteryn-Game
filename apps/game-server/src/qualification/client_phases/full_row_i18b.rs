@@ -1,16 +1,13 @@
-//! I18b: browse field, move items out of and into the browse field.
-//! Drops a backpack item on the character's tile, browses the tile and moves the listed entry
-//! into the main backpack (Moved, backpack credit, and removal from the open view). It closes
-//! that view, drops the item again, browses once more, and finally picks it up
-//! from the view. The restored backpack count is re-read after logout and a fresh admission.
+//! I18b: move the starter rope between the backpack and the actor's browsed tile.
 use super::*;
-use oteryn_dev_client::native_session::{Session, SessionStream};
 use oteryn_dev_client::{DevClientSession, SessionEvent};
 use std::collections::BTreeMap;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(240), verdict::observe(journey(clients))).await;
+    let result =
+        verdict::indexed_timeout(Duration::from_secs(240), verdict::observe(journey(clients)))
+            .await;
     let (status, detail) = match result {
         Ok(Ok(detail)) => ("PASS", token(&detail)),
         Ok(Err(error)) => ("FAIL", token(&error.to_string())),
@@ -76,24 +73,50 @@ async fn logout(client: &mut DevClientSession) -> TestResult {
     Ok(())
 }
 
-use oteryn_dev_client::{ItemMoveDestination, ItemMoveIntent, ItemMoveOutcome};
-use oteryn_protocol_oteryn::browse_field as browse;
-use oteryn_protocol_oteryn::container_tree as tree;
-use oteryn_protocol_oteryn::item_view::WorldTilePosition;
+use oteryn_dev_client::native_session::item_movement::MoveRequest;
+use oteryn_protocol_oteryn::{
+    CommandStatus, browse_field as browse, container_tree as tree,
+    item_view::{ItemEntry, ItemMoveDestination, ItemMoveOutcome, WorldTilePosition},
+};
+use std::num::NonZeroU32;
 
-fn view_of(selected: &[u32], payload: &[u8]) -> TestResult<tree::ContainerViews> {
-    selected_container_views(selected, payload)
-        .map_err(|error| format!("step=views-decode observed={error:?}").into())
+fn view_revision(client: &mut DevClientSession) -> TestResult<u64> {
+    Ok(client
+        .session_mut()
+        .gated_snapshot(tree::STATE_DOMAIN_CONTAINER_VIEWS)
+        .ok_or("container views snapshot absent")?
+        .revision)
 }
 
-async fn browse_open<S: SessionStream>(
-    session: &mut Session<S>,
+async fn fresh_views(
+    client: &mut DevClientSession,
+    before: u64,
+) -> TestResult<tree::ContainerViews> {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while view_revision(client)? <= before {
+        if tokio::time::Instant::now() >= deadline {
+            return Err("fresh container views delta absent".into());
+        }
+        client.service_liveness(Duration::from_millis(20)).await?;
+        client.take_events();
+    }
+    client
+        .session_mut()
+        .container_views()
+        .cloned()
+        .ok_or_else(|| "container views absent".into())
+}
+
+async fn browse_open(
+    client: &mut DevClientSession,
     at: WorldTilePosition,
-) -> TestResult<(tree::ContainerViewOutcome, Option<tree::ContainerView>)> {
+) -> TestResult<tree::ContainerView> {
+    let before = view_revision(client)?;
     let payload =
         browse::encode_browse_field_intent(&browse::BrowseFieldIntent::Open { position: at })
             .map_err(|error| format!("step=browse-encode observed={error:?}"))?;
-    let reply = session
+    let reply = client
+        .session_mut()
         .gated_command(
             browse::CAPABILITY_BROWSE_FIELD_V1,
             browse::COMMAND_TYPE_BROWSE_FIELD_INTENT,
@@ -101,378 +124,178 @@ async fn browse_open<S: SessionStream>(
         )
         .await?;
     let outcome = tree::decode_container_view_result(&reply.payload)
-        .map_err(|error| format!("step=browse-reply observed={error:?}"))?;
-    if outcome != tree::ContainerViewOutcome::Opened {
-        return Ok((outcome, None));
+        .map_err(|error| format!("step=browse-result observed={error:?}"))?;
+    if reply.status != CommandStatus::Accepted || outcome != tree::ContainerViewOutcome::Opened {
+        return Err(format!("step=browse-open observed={:?}/{outcome:?}", reply.status).into());
     }
-    let delta = session
-        .read_gated_delta(
-            tree::STATE_DOMAIN_CONTAINER_VIEWS,
-            tree::DELTA_TYPE_CONTAINER_VIEWS_V1,
-        )
-        .await?;
-    let view = view_of(session.selected_capabilities(), &delta.payload)?
+    fresh_views(client, before)
+        .await?
         .views
         .into_iter()
-        .find(|view| view.browse.is_some());
-    Ok((outcome, view))
+        .find(|view| view.browse.is_some_and(|page| page.position == at))
+        .ok_or_else(|| "step=browse-open observed=own-tile-view-absent".into())
 }
 
-fn here(client: &DevClientSession) -> WorldTilePosition {
-    let at = client.world_spatial().actor_position;
-    WorldTilePosition {
-        x: at.x,
-        y: at.y,
-        floor: at.floor,
+fn rope_on_tile(
+    view: &tree::ContainerView,
+    at: WorldTilePosition,
+    rope: NonZeroU32,
+    expected: usize,
+) -> TestResult<Option<ItemEntry>> {
+    let page = view.browse.ok_or("expected browse metadata")?;
+    if page.position != at || page.index != 0 || usize::from(page.total) != view.entries.len() {
+        return Err(format!("expected complete own-tile browse, observed {page:?}").into());
     }
+    let mut matches = view
+        .entries
+        .iter()
+        .filter(|entry| entry.item_definition_ref == rope);
+    let first = matches.next().copied();
+    if usize::from(first.is_some()) != expected
+        || first.is_some_and(|entry| entry.count.get() != 1)
+        || matches.next().is_some()
+    {
+        return Err(format!("step=browse-rope observed={first:?};expected={expected}").into());
+    }
+    Ok(first)
 }
 
-/// Drops the first backpack entry on the actor's own tile and returns its definition and count.
-async fn drop_first(
+async fn move_rope(
     client: &mut DevClientSession,
-    prefer: Option<std::num::NonZeroU32>,
-) -> TestResult<(std::num::NonZeroU32, std::num::NonZeroU32)> {
-    let item = client
-        .inventory()
-        .and_then(|inventory| {
-            prefer
-                .and_then(|want| {
-                    inventory
-                        .entries
-                        .iter()
-                        .find(|item| item.item_definition_ref == want)
-                })
-                .or(inventory.entries.first())
-        })
-        .copied()
-        .ok_or("step=drop observed=no-backpack-item;needed:player-acquired-item")?;
-    let at = here(client);
-    let before = quantity(client, item.item_definition_ref)?;
-    client.take_events();
-    let moved = client
-        .move_item(&ItemMoveIntent {
-            source: item.handle,
-            destination: ItemMoveDestination::Ground(at),
-        })
-        .await?;
-    if moved.outcome != ItemMoveOutcome::Moved {
-        return Err(format!("step=drop observed={:?};needed=Moved", moved.outcome).into());
-    }
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    while quantity(client, item.item_definition_ref)? >= before {
-        client.take_events();
-        if tokio::time::Instant::now() >= deadline {
-            return Err("step=drop observed=no-inventory-debit".into());
-        }
-        client.service_liveness(Duration::from_millis(50)).await?;
-    }
-    Ok((item.item_definition_ref, item.count))
-}
-
-/// Moves a browse entry into the main backpack and waits for the inventory credit.
-async fn take_entry(
-    client: &mut DevClientSession,
-    entry: &oteryn_protocol_oteryn::item_view::ItemEntry,
-) -> TestResult<()> {
-    let before = quantity(client, entry.item_definition_ref)?;
-    client.take_events();
-    let moved = client
-        .move_item(&ItemMoveIntent {
+    entry: ItemEntry,
+    destination: ItemMoveDestination,
+    expected: ItemMoveOutcome,
+) -> TestResult {
+    let result = client
+        .session_mut()
+        .move_item_counted(MoveRequest {
             source: entry.handle,
-            destination: ItemMoveDestination::MainBackpack,
+            destination,
+            count: None,
         })
-        .await?;
-    if moved.outcome != ItemMoveOutcome::Moved {
-        return Err(format!("step=take observed={:?};needed=Moved", moved.outcome).into());
+        .await
+        .map_err(|error| format!("step=move destination={destination:?} error={error}"))?;
+    if result.outcome != expected {
+        return Err(format!(
+            "step=move destination={destination:?} observed={:?};expected={expected:?}",
+            result.outcome
+        )
+        .into());
     }
-    wait_quantity(
-        client,
-        entry.item_definition_ref,
-        before + u64::from(entry.count.get()),
-    )
-    .await?;
     Ok(())
 }
 
-fn has(
-    view: &tree::ContainerView,
-    definition: std::num::NonZeroU32,
-) -> Option<oteryn_protocol_oteryn::item_view::ItemEntry> {
-    view.entries
-        .iter()
-        .find(|entry| entry.item_definition_ref == definition)
+fn carried_rope(client: &DevClientSession, rope: NonZeroU32) -> TestResult<ItemEntry> {
+    if quantity(client, rope)? != 1 {
+        return Err("expected exactly one starter rope in the main backpack".into());
+    }
+    client
+        .inventory()
+        .and_then(|inventory| {
+            inventory
+                .entries
+                .iter()
+                .find(|entry| entry.item_definition_ref == rope)
+        })
         .copied()
+        .ok_or_else(|| "starter rope absent".into())
+}
+
+async fn round_trip(
+    client: &mut DevClientSession,
+    field: &tree::ContainerView,
+    at: WorldTilePosition,
+    rope: NonZeroU32,
+) -> TestResult {
+    let before = view_revision(client)?;
+    let entry = carried_rope(client, rope)?;
+    client.take_events();
+    move_rope(
+        client,
+        entry,
+        ItemMoveDestination::Ground(at),
+        ItemMoveOutcome::Moved,
+    )
+    .await?;
+    wait_quantity(client, rope, 0).await?;
+    let views = fresh_views(client, before).await?;
+    let view = views
+        .views
+        .iter()
+        .find(|view| view.view_id == field.view_id)
+        .ok_or("browse view disappeared after ground drop")?;
+    let entry = rope_on_tile(view, at, rope, 1)?.ok_or("dropped rope absent")?;
+
+    let before = view_revision(client)?;
+    client.take_events();
+    move_rope(
+        client,
+        entry,
+        ItemMoveDestination::MainBackpack,
+        ItemMoveOutcome::Moved,
+    )
+    .await?;
+    wait_quantity(client, rope, 1).await?;
+    let views = fresh_views(client, before).await?;
+    let view = views
+        .views
+        .iter()
+        .find(|view| view.view_id == field.view_id)
+        .ok_or("browse view disappeared after pickup")?;
+    rope_on_tile(view, at, rope, 0)?;
+    Ok(())
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
+    let rope = provisioning::item_reference(&provisioning::item_index()?, 3003)?;
     let mut client = connect_world(clients, 0xf2).await?;
-    let at = here(&client);
-    let (definition, count) = drop_first(&mut client, None).await?;
-    let (outcome, view) = browse_open(client.session_mut(), at).await?;
-    let view =
-        view.ok_or_else(|| format!("step=browse observed={outcome:?};needed=Opened-with-view"))?;
-    let entry = has(&view, definition).ok_or("step=browse observed=dropped-item-not-listed")?;
-    take_entry(&mut client, &entry).await?;
-    inspect_and_close(client.session_mut(), at, view.view_id, definition).await?;
-    let (definition_again, _) = drop_first(&mut client, Some(definition)).await?;
-    let (_, again) = browse_open(client.session_mut(), at).await?;
-    let again = again.ok_or("step=browse-again observed=no-view")?;
-    let entry = has(&again, definition_again)
-        .ok_or("step=browse-again observed=re-dropped-item-not-listed")?;
-    take_entry(&mut client, &entry).await?;
-    let held = quantity(&client, definition)?;
-    let mut client = {
-        logout(&mut client).await?;
-        connect_world(clients, 0xf2).await?
+    let initial_session = client.join_snapshot().game_session_id;
+    let position = client.world_spatial().actor_position;
+    let at = WorldTilePosition {
+        x: position.x,
+        y: position.y,
+        floor: position.floor,
     };
-    if quantity(&client, definition)? != held || held < u64::from(count.get()) {
-        return Err("step=fresh-admission observed=backpack-count-changed".into());
+
+    let field = browse_open(&mut client, at).await?;
+    rope_on_tile(&field, at, rope, 0)?;
+    // Crystal's virtual browse container is locked. The tile is the deposit target.
+    let entry = carried_rope(&client, rope)?;
+    move_rope(
+        &mut client,
+        entry,
+        ItemMoveDestination::Container(field.container_handle, None),
+        ItemMoveOutcome::NotSupported,
+    )
+    .await?;
+    round_trip(&mut client, &field, at, rope).await?;
+
+    let before = view_revision(&mut client)?;
+    let outcome = client
+        .session_mut()
+        .container_view(tree::ContainerViewIntent::Close {
+            view_id: field.view_id,
+        })
+        .await?;
+    if outcome != Some(tree::ContainerViewOutcome::Closed)
+        || fresh_views(&mut client, before)
+            .await?
+            .views
+            .iter()
+            .any(|view| view.view_id == field.view_id)
+    {
+        return Err(format!("step=browse-close observed={outcome:?}").into());
+    }
+    let field = browse_open(&mut client, at).await?;
+    rope_on_tile(&field, at, rope, 0)?;
+    round_trip(&mut client, &field, at, rope).await?;
+
+    logout(&mut client).await?;
+    drop(client);
+    let mut client = connect_world(clients, 0xf2).await?;
+    if client.join_snapshot().game_session_id == initial_session || quantity(&client, rope)? != 1 {
+        return Err("step=fresh-admission observed=unexpected-session-or-rope-count".into());
     }
     logout(&mut client).await?;
-    Ok("moved-out-and-in-of-browse-field-and-durable".to_owned())
-}
-
-async fn inspect_and_close<S: SessionStream>(
-    session: &mut Session<S>,
-    at: WorldTilePosition,
-    view_id: u8,
-    definition: std::num::NonZeroU32,
-) -> TestResult {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    loop {
-        if session.container_views().is_some_and(|views| {
-            views.views.iter().any(|view| {
-                view.view_id == view_id
-                    && view.browse.is_some_and(|page| page.position == at)
-                    && has(view, definition).is_none()
-            })
-        }) {
-            break;
-        }
-        if tokio::time::Instant::now() >= deadline {
-            return Err("step=browse-after-take observed=no-refreshed-open-view".into());
-        }
-        session
-            .service_liveness_discarding_events(Duration::from_millis(25))
-            .await?;
-    }
-
-    let outcome = session
-        .container_view(tree::ContainerViewIntent::Close { view_id })
-        .await?;
-    if outcome != Some(tree::ContainerViewOutcome::Closed) {
-        return Err(format!("step=close-browse observed={outcome:?};needed=Closed").into());
-    }
-    let delta = session
-        .read_gated_delta(
-            tree::STATE_DOMAIN_CONTAINER_VIEWS,
-            tree::DELTA_TYPE_CONTAINER_VIEWS_V1,
-        )
-        .await?;
-    if view_of(session.selected_capabilities(), &delta.payload)?
-        .views
-        .iter()
-        .any(|view| view.view_id == view_id)
-    {
-        return Err("step=close-browse observed=view-still-open".into());
-    }
-    Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use oteryn_dev_client::native_session::Admission;
-    use oteryn_protocol_oteryn::{self as native, world_spatial_entities as spatial};
-    use std::num::{NonZeroU32, NonZeroU64};
-    use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
-
-    async fn read_frame(stream: &mut DuplexStream) -> TestResult<Vec<u8>> {
-        let mut bytes = vec![0; stream.read_u32().await? as usize];
-        stream.read_exact(&mut bytes).await?;
-        Ok(bytes)
-    }
-
-    #[tokio::test]
-    async fn browse_review_i18b_inspects_refresh_and_closes_once() -> TestResult {
-        let (client, mut peer) = tokio::io::duplex(4096);
-        let selected = &[4, 6, 12, 14, 18, 230];
-        let at = WorldTilePosition {
-            x: 100,
-            y: 100,
-            floor: 7,
-        };
-        let view_id = 3;
-        let peer_script = async {
-            read_frame(&mut peer).await?;
-            let accepted = native::encode_server_accepted(&native::ServerAcceptedValue {
-                game_session_id: native::GameSessionId::decode(&v7(1, 1))?,
-                world_id: native::WorldId::decode(&v7(2, 2))?,
-                channel_id: native::ChannelId::decode(&v7(3, 3))?,
-                connection_generation: 1,
-                current_server_sequence: 40,
-                next_command_id: 7,
-                schema_revision: 1,
-                selected_capabilities: selected,
-            })?;
-            peer.write_all(&framed(&accepted)).await?;
-            let own = v7(4, 4);
-            let position = ActorPosition {
-                x: at.x,
-                y: at.y,
-                floor: at.floor,
-            };
-            let entities = spatial::encode_world_spatial_entities_snapshot_with_item_handles(
-                &spatial::WorldSpatialEntitiesSnapshot {
-                    content_generation: [1; 32],
-                    actor_position: position,
-                    own_identity: own,
-                    entities: vec![spatial::WorldSpatialEntity {
-                        motion: None,
-                        display_name: None,
-                        kind: spatial::EntityKind::Player,
-                        entity: spatial::EntityRef {
-                            identity: own,
-                            generation: 1,
-                        },
-                        position,
-                        detail: spatial::EntityDetail::Actor {
-                            direction: StepDirection::South,
-                            appearance_ref: 1,
-                            health_percent: 100,
-                        },
-                    }],
-                },
-            )
-            .map_err(|e| format!("{e:?}"))?;
-            let map = native::world_map::encode_world_map_snapshot(
-                &native::world_map::WorldMapViewSnapshot {
-                    header: native::world_map::MapViewHeader {
-                        content_generation: [1; 32],
-                        bundle_digest: [2; 32],
-                        reset_epoch: 0,
-                        origin: position,
-                        first_visible_floor: 0,
-                    },
-                    tiles: vec![],
-                },
-            )
-            .map_err(|e| format!("{e:?}"))?;
-            let snapshots = [
-                (
-                    1,
-                    spatial::SNAPSHOT_TYPE_WORLD_SPATIAL_ENTITIES_V2,
-                    entities.as_slice(),
-                ),
-                (9, 1, &[]),
-                (11, 1, &[]),
-                (14, 1, &[]),
-                (17, 1, map.as_slice()),
-            ]
-            .map(|(domain_id, snapshot_type, payload)| DomainSnapshot {
-                domain_id,
-                revision: 1,
-                snapshot_type,
-                payload,
-            });
-            for frame in native::encode_single_chunk_snapshot(1, 1, 40, &snapshots)? {
-                peer.write_all(&framed(&frame)).await?;
-            }
-            let view = tree::ContainerView {
-                view_id,
-                container_handle: NonZeroU64::MIN,
-                parent_handle: None,
-                capacity: browse::BROWSE_FIELD_CAPACITY,
-                entries: vec![],
-                browse: Some(browse::BrowseFieldPage {
-                    position: at,
-                    index: 0,
-                    total: 0,
-                }),
-            };
-            let refreshed =
-                tree::encode_container_views_for(&tree::ContainerViews { views: vec![view] }, true)
-                    .map_err(|e| format!("{e:?}"))?;
-            peer.write_all(&framed(&native::encode_state_delta(
-                1, 41, 14, 1, 2, 1, &refreshed,
-            )?))
-            .await?;
-            let bytes = read_frame(&mut peer).await?;
-            let command = native::decode_wire_envelope(&bytes)?.client_command(1)?;
-            let toggled = command.command_type == browse::COMMAND_TYPE_BROWSE_FIELD_INTENT;
-            if toggled {
-                assert_eq!(
-                    browse::decode_browse_field_intent(command.payload),
-                    Ok(browse::BrowseFieldIntent::Open { position: at })
-                );
-            } else {
-                assert_eq!(
-                    command.command_type,
-                    tree::COMMAND_TYPE_CONTAINER_VIEW_INTENT
-                );
-                assert_eq!(
-                    tree::decode_container_view_intent(command.payload),
-                    Ok(tree::ContainerViewIntent::Close { view_id })
-                );
-            }
-            let closed = tree::encode_container_view_result(tree::ContainerViewOutcome::Closed);
-            peer.write_all(&framed(&native::encode_command_result(
-                1,
-                42,
-                7,
-                CommandStatus::Accepted,
-                &closed,
-            )?))
-            .await?;
-            peer.write_all(&framed(&native::encode_state_delta(
-                1,
-                43,
-                14,
-                2,
-                3,
-                1,
-                &[],
-            )?))
-            .await?;
-            if toggled {
-                let bytes = read_frame(&mut peer).await?;
-                let command = native::decode_wire_envelope(&bytes)?.client_command(1)?;
-                assert_eq!(
-                    tree::decode_container_view_intent(command.payload),
-                    Ok(tree::ContainerViewIntent::Close { view_id })
-                );
-                let stale = tree::encode_container_view_result(tree::ContainerViewOutcome::Stale);
-                peer.write_all(&framed(&native::encode_command_result(
-                    1,
-                    44,
-                    8,
-                    CommandStatus::Accepted,
-                    &stale,
-                )?))
-                .await?;
-                peer.shutdown().await?;
-            }
-            Ok::<_, Box<dyn std::error::Error>>(toggled)
-        };
-        let client_script = async {
-            let mut session = Session::admit(
-                client,
-                Admission {
-                    appearance_items: None,
-                    schema_revision: 1,
-                    character_id: CharacterId::decode(&v7(4, 4))?,
-                    admission_material: b"browse-fixture",
-                    client_build_id: "i18b-browse-review",
-                    supported_capabilities: selected,
-                    deadline: Duration::from_secs(2),
-                },
-            )
-            .await?;
-            inspect_and_close(&mut session, at, view_id, NonZeroU32::MIN).await
-        };
-        let (toggled, result) = tokio::join!(peer_script, client_script);
-        result?;
-        assert!(!toggled?, "inspection issued a second Browse Open");
-        Ok(())
-    }
+    Ok("starter-rope;ground-drop=2;browse-pickup=2;virtual-destination-refused;fresh-backpack-count=1".to_owned())
 }
