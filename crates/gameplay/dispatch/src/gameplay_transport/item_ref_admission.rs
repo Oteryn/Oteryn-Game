@@ -198,7 +198,7 @@ pub(super) async fn observe_item_target(
     if !matches!(target, ItemKey::Entity(_) | ItemKey::Instance(_)) {
         return None;
     }
-    let (position, corpse, index) = {
+    let (position, creature_corpse, index) = {
         let mut runtime = admission.runtime.lock().await;
         let index = pinned_index(&runtime, admission.active_generation)?;
         let position = runtime
@@ -213,7 +213,23 @@ pub(super) async fn observe_item_target(
         y: position.y,
         floor: position.floor,
     };
-    let Some(corpse) = corpse else {
+    // A runtime-bound corpse keeps its projected position. An unbound Instance
+    // can be a durable player corpse in the current loop Ground view.
+    let corpse = match (creature_corpse, target) {
+        (Some(corpse), _) => Some((
+            corpse.item.item_instance_id,
+            ActorPosition {
+                x: corpse.position.x,
+                y: corpse.position.y,
+                floor: corpse.position.floor,
+            },
+        )),
+        (None, ItemKey::Instance(item)) => player_corpse_position(admission, actor, item)
+            .await
+            .map(|position| (item, position)),
+        (None, _) => None,
+    };
+    let Some((corpse, position)) = corpse else {
         return matches!(target, ItemKey::Entity(_)).then_some(ItemTargetObservation {
             actor: actor_position,
             target: UseItemTarget::Gone,
@@ -223,7 +239,7 @@ pub(super) async fn observe_item_target(
     let entries = loop {
         match admission
             .root
-            .read_corpse_contents(admission.character, corpse.item.item_instance_id)
+            .read_corpse_contents(admission.character, corpse)
             .await
         {
             Ok(entries) => break entries,
@@ -264,14 +280,27 @@ pub(super) async fn observe_item_target(
         .collect::<Option<Vec<_>>>()?;
     Some(ItemTargetObservation {
         actor: actor_position,
-        target: UseItemTarget::Corpse {
-            position: ActorPosition {
-                x: corpse.position.x,
-                y: corpse.position.y,
-                floor: corpse.position.floor,
-            },
-            contents,
-        },
+        target: UseItemTarget::Corpse { position, contents },
+    })
+}
+
+async fn player_corpse_position(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    corpse: [u8; 16],
+) -> Option<ActorPosition> {
+    let (base, index) = {
+        let mut runtime = admission.runtime.lock().await;
+        let index = pinned_index(&runtime, admission.active_generation)?;
+        let at = super::bundle_map_position(&mut runtime, admission.movement_cells(), actor)?;
+        (at.map.overlay.base().clone(), index)
+    };
+    let ground = super::loop_move::loop_ground(admission, &base, Some(index)).await?;
+    let cell = ground.player_corpse_cell(&corpse)?;
+    Some(ActorPosition {
+        x: cell.x,
+        y: cell.y,
+        floor: i16::try_from(cell.z).ok()?,
     })
 }
 
@@ -389,10 +418,24 @@ pub(super) async fn take_corpse_entry(
     {
         return Err(rejected());
     }
+    let runtime_bound = matches!(corpse, ItemKey::Instance(_))
+        && bound_corpse_for_key(&admission.runtime.lock().await, corpse).is_some();
+    let player_corpse = match corpse {
+        ItemKey::Instance(item) if !runtime_bound => {
+            player_corpse_position(admission, actor, item)
+                .await
+                .ok_or_else(rejected)?;
+            Some(item)
+        }
+        _ => None,
+    };
     let (corpse_id, entry_id, native) = {
         let runtime = admission.runtime.lock().await;
         let dead = admission.states.spell_states.lock().await.is_dead(actor);
-        let (corpse, entry_id) = corpse_for_take(&runtime, dead, corpse, entry)?;
+        let (corpse, entry_id) = match (player_corpse, entry) {
+            (Some(corpse), ItemKey::Instance(entry)) if !dead => (corpse, entry),
+            _ => corpse_for_take(&runtime, dead, corpse, entry)?,
+        };
         pinned_index(&runtime, admission.active_generation).ok_or_else(rejected)?;
         let native = admission
             .active_generation
