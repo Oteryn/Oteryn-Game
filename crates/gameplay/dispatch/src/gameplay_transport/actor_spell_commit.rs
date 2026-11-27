@@ -386,9 +386,9 @@ impl PlayerBatchPreflight {
     }
 
     // Only the compositor below calls this, after the unchanged exclusive owner borrow
-    // has validated every index. Diagnostic reads cannot change the commit outcome.
+    // has validated every index. Publish the advisory receipts after all successors are installed.
     fn install(
-        self,
+        mut self,
         runtime: &ChannelRuntimeV1,
         states: &mut ChannelSpellStates,
     ) -> OwnerCombatBatch {
@@ -410,8 +410,20 @@ impl PlayerBatchPreflight {
                 record_pvp_hit(runtime, states, actor, session, now, cause, aggression);
             }
         }
+        for replacement in &mut self.replacements {
+            std::mem::swap(
+                &mut states.actors[replacement.index].2,
+                &mut replacement.next,
+            );
+        }
         for replacement in self.replacements {
-            states.actors[replacement.index].2 = replacement.next;
+            states.committed_cooldowns(
+                runtime,
+                replacement.actor,
+                replacement.session,
+                &replacement.before,
+                &states.actors[replacement.index].2,
+            );
         }
         self.batch
     }
