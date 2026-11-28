@@ -960,8 +960,11 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     None=>return Err(DurabilityError::Unavailable),
                 };
                 let state=states.get(runtime,actor,session).ok_or(DurabilityError::Unavailable)?;
+                // Read access and prepare the cast on the same owner clock. SQL latency
+                // must not move a request that was still cooling across its deadline.
+                let now=owner.owner_now();
                 let owned=load_owned_cast_facts_in_transaction(&mut tx,owner.root,owner.character,owner.holder,&item_fence,
-                    command,runtime,actor,state,active,*access,owner.owner_now().get()).await.map_err(|_|DurabilityError::Unavailable)?;
+                    command,runtime,actor,state,active,*access,now.get()).await.map_err(|_|DurabilityError::Unavailable)?;
                 let has_attacked_creature=if spell.aggressive && spell.range_tiles.is_some_and(|range| range > 0) {
                     owner.states.attack.lock().await.combat_state(actor,session,owner.owner_now()).target.is_some()
                 } else { false };
@@ -986,7 +989,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                         }
                     };
                     let prepared=match prepare_item_grant(&mut tx,&authority,runtime,states,room,objects,content,owned.clone(),
-                        spell,intent,fence,command,owner.owner_now(),&mut draw).await{
+                        spell,intent,fence,command,now,&mut draw).await{
                         Ok(p)=>p,
                         Err(refusal)=>return Ok(NativeCastDispatch::Outcome(SpellCastOutcome {
                             refusal_detail: refusal.detail,
