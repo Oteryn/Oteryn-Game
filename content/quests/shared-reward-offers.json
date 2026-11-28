@@ -1785,6 +1785,34 @@
         "food"
       ],
       "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/to_take_roots/count",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/to_take_roots/mission",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "I am sorry, you didn't harvest enough roots. You need to harvest a bundle of at least five roots - and please try doing it yourself."
+      ],
+      "crystal_keyword": true
+    },
+    {
+      "npc": "oteryn:npc.chavis",
+      "keywords": [
+        "food"
+      ],
+      "topic": 0,
       "next_topic": 1,
       "storage": [
         {
@@ -1797,7 +1825,8 @@
       ],
       "reply": [
         "Do you have five roots ready to hand in for a Rathleton vote?"
-      ]
+      ],
+      "crystal_keyword": true
     },
     {
       "npc": "oteryn:npc.cledwyn",
@@ -2823,6 +2852,7 @@
     },
     {
       "npc": "oteryn:npc.gnomargery",
+      "crystal_keyword": true,
       "keywords": [
         "deliver",
         "delivery"
@@ -2839,12 +2869,17 @@
           "preserve": true
         }
       ],
+      "cooldown": {
+        "track": "oteryn:quest-progress/spike/lower/parcel/reported_at",
+        "seconds": 72001
+      },
       "reply": [
         "Will you deliver supplies to four different gnome outposts?"
       ]
     },
     {
       "npc": "oteryn:npc.gnomargery",
+      "crystal_keyword": true,
       "keywords": [
         "kill"
       ],
@@ -2860,12 +2895,17 @@
           "preserve": true
         }
       ],
+      "cooldown": {
+        "track": "oteryn:quest-progress/spike/lower/reported_at",
+        "seconds": 72001
+      },
       "reply": [
         "Will you take on the local hunting task?"
       ]
     },
     {
       "npc": "oteryn:npc.gnomargery",
+      "crystal_keyword": true,
       "keywords": [
         "report"
       ],
@@ -2879,6 +2919,7 @@
     },
     {
       "npc": "oteryn:npc.gnomargery",
+      "crystal_keyword": true,
       "keywords": [
         "temperature"
       ],
@@ -2894,12 +2935,17 @@
           "preserve": true
         }
       ],
+      "cooldown": {
+        "track": "oteryn:quest-progress/spike/temperature/reported_at",
+        "seconds": 72001
+      },
       "reply": [
         "Will you find the hottest lava pool?"
       ]
     },
     {
       "npc": "oteryn:npc.gnombold",
+      "crystal_keyword": true,
       "keywords": [
         "kill"
       ],
@@ -2915,6 +2961,10 @@
           "preserve": true
         }
       ],
+      "cooldown": {
+        "track": "oteryn:quest-progress/spike/middle/reported_at",
+        "seconds": 72001
+      },
       "any_topic": true,
       "maximum_level": 79,
       "failure_reply": [
@@ -2927,6 +2977,7 @@
     {
       "npc": "oteryn:npc.gnombold",
       "topic": 0,
+      "crystal_keyword": true,
       "keywords": [
         "nests"
       ],
@@ -2942,12 +2993,17 @@
           "preserve": true
         }
       ],
+      "cooldown": {
+        "track": "oteryn:quest-progress/spike/nests/reported_at",
+        "seconds": 72001
+      },
       "reply": [
-        "Will you use the gnomish transformer and destroy eight monster nests?"
+        "Will you use the gnomish transformer and destroy five monster nests?"
       ]
     },
     {
       "npc": "oteryn:npc.gnombold",
+      "crystal_keyword": true,
       "keywords": [
         "report"
       ],
@@ -2961,6 +3017,7 @@
     },
     {
       "npc": "oteryn:npc.gnomilly",
+      "crystal_keyword": true,
       "keywords": [
         "kill"
       ],
@@ -2976,6 +3033,10 @@
           "preserve": true
         }
       ],
+      "cooldown": {
+        "track": "oteryn:quest-progress/spike/upper/reported_at",
+        "seconds": 72001
+      },
       "any_topic": true,
       "maximum_level": 49,
       "failure_reply": [
@@ -2988,6 +3049,7 @@
     {
       "npc": "oteryn:npc.gnomilly",
       "topic": 0,
+      "crystal_keyword": true,
       "keywords": [
         "release"
       ],
@@ -3003,12 +3065,17 @@
           "preserve": true
         }
       ],
+      "cooldown": {
+        "track": "oteryn:quest-progress/spike/release/reported_at",
+        "seconds": 72001
+      },
       "reply": [
         "Will you release an angry spirit from an ominous mound?"
       ]
     },
     {
       "npc": "oteryn:npc.gnomilly",
+      "crystal_keyword": true,
       "keywords": [
         "report"
       ],
@@ -3022,6 +3089,7 @@
     },
     {
       "npc": "oteryn:npc.gnomilly",
+      "crystal_keyword": true,
       "keywords": [
         "track",
         "tracking"
@@ -3039,6 +3107,10 @@
           "preserve": true
         }
       ],
+      "cooldown": {
+        "track": "oteryn:quest-progress/spike/tracking/reported_at",
+        "seconds": 72001
+      },
       "reply": [
         "Will you track the malevolent presence?"
       ]
@@ -7697,7 +7769,8 @@
       ],
       "reply": [
         "Have you found the way which will lead us to the great gate?"
-      ]
+      ],
+      "crystal_keyword": true
     },
     {
       "npc": "oteryn:npc.zalamon",
@@ -7718,7 +7791,8 @@
       ],
       "reply": [
         "Will you work for the resistance?"
-      ]
+      ],
+      "crystal_keyword": true
     },
     {
       "npc": "oteryn:npc.zalamon",
@@ -7739,7 +7813,8 @@
       ],
       "reply": [
         "Did you find the enemy plans?"
-      ]
+      ],
+      "crystal_keyword": true
     },
     {
       "npc": "oteryn:npc.zalamon",
@@ -7760,7 +7835,8 @@
       ],
       "reply": [
         "Will you investigate the Temple of Equilibrium?"
-      ]
+      ],
+      "crystal_keyword": true
     },
     {
       "npc": "oteryn:npc.zalamon",
@@ -7781,7 +7857,8 @@
       ],
       "reply": [
         "Will you scout the enemy camp for food, weapons, and soldiers?"
-      ]
+      ],
+      "crystal_keyword": true
     },
     {
       "npc": "oteryn:npc.zalamon",
@@ -7802,7 +7879,8 @@
       ],
       "reply": [
         "Can you disrupt their food supply?"
-      ]
+      ],
+      "crystal_keyword": true
     },
     {
       "npc": "oteryn:npc.zalamon",
@@ -7823,7 +7901,8 @@
       ],
       "reply": [
         "Can you find a route north to the great gate?"
-      ]
+      ],
+      "crystal_keyword": true
     },
     {
       "npc": "oteryn:npc.zalamon",
@@ -7845,7 +7924,8 @@
       ],
       "reply": [
         "The emperor spreads corruption through those bound to him."
-      ]
+      ],
+      "crystal_keyword": true
     },
     {
       "npc": "oteryn:npc.zalamon",
@@ -7859,7 +7939,7 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u8_54/children_of_the_revolution/questline",
-          "minimum": 12,
+          "minimum": 11,
           "maximum": 12,
           "set": 12,
           "preserve": true
@@ -7874,7 +7954,8 @@
       ],
       "reply": [
         "The symbols form a riddle. Will you try the levers?"
-      ]
+      ],
+      "crystal_keyword": true
     },
     {
       "npc": "oteryn:npc.zalamon",
@@ -7903,7 +7984,8 @@
       ],
       "reply": [
         "The symbols form a riddle. Will you try the levers?"
-      ]
+      ],
+      "crystal_keyword": true
     },
     {
       "npc": "oteryn:npc.zalamon",
@@ -7924,7 +8006,8 @@
       ],
       "reply": [
         "Find the enemy plans in the outpost beyond the mountains. Will you go?"
-      ]
+      ],
+      "crystal_keyword": true
     },
     {
       "npc": "oteryn:npc.zalamon",
@@ -7945,7 +8028,8 @@
       ],
       "reply": [
         "Will you give me the map?"
-      ]
+      ],
+      "crystal_keyword": true
     },
     {
       "npc": "oteryn:npc.zalamon",
@@ -7966,7 +8050,8 @@
       ],
       "reply": [
         "Take a flask from the storeroom. Will you go to the rice fields?"
-      ]
+      ],
+      "crystal_keyword": true
     },
     {
       "npc": "oteryn:npc.zoltan",
