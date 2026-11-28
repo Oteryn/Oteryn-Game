@@ -45,6 +45,7 @@ pub(super) async fn exercise(
             death(owner, admitted, "oteryn:creature.inkwing", 88001).await?;
             assert_eq!(track(h, &kill).await?, None);
             seed(
+                h,
                 owner,
                 admitted,
                 &[
@@ -77,6 +78,7 @@ pub(super) async fn exercise(
             );
             assert_eq!(track(h, &ward).await?, Some(1));
             seed(
+                h,
                 owner,
                 admitted,
                 &[(format!("{prefix}ward_stones/count"), 8)],
@@ -111,7 +113,7 @@ pub(super) async fn exercise(
             assert_eq!(goal, 25);
             death(owner, admitted, "oteryn:creature.crocodile", 88001).await?;
             assert_eq!(track(h, kills).await?, None);
-            seed(owner, admitted, &[(route.into(), 1)], 92).await?;
+            seed(h, owner, admitted, &[(route.into(), 1)], 92).await?;
             for count in 1..=goal {
                 death(
                     owner,
@@ -148,6 +150,7 @@ pub(super) async fn exercise(
             let prefix = "oteryn:quest-progress/quest/u8_0/the_ice_islands/";
             let mission = format!("{prefix}mission09");
             seed(
+                h,
                 owner,
                 admitted,
                 &[
