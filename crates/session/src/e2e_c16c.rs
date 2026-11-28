@@ -61,11 +61,85 @@ async fn replay_summon() -> Result<(), BoxError> {
     let input = round_trip(files, C16C_FILES, WORLD)?;
     assert_eq!(input.deltas, fixture.deltas);
     assert_summon(&input, &mut input.admit().await?)?;
+    let corpse = EntityRef {
+        identity: [0xc0; 16],
+        generation: 0,
+    };
+    assert_conversion(&input, corpse, at(1, 0), &mut input.admit().await?)?;
+    assert!(assert_conversion(&input, corpse, at(2, 0), &mut input.admit().await?).is_err());
+    let wrong = EntityRef {
+        identity: [0xc1; 16],
+        generation: 0,
+    };
+    assert!(assert_conversion(&input, wrong, at(1, 0), &mut input.admit().await?).is_err());
 
     if let Some(path) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
-        let input = ReplayInput::read(std::path::Path::new(&path), C16C_FILES, WORLD)?;
-        assert_summon(&input, &mut input.admit().await?)?;
+        let path = std::path::Path::new(&path);
+        let input = ReplayInput::read(path, C16C_FILES, WORLD)?;
+        let conversion = std::fs::read_to_string(path.join("c16c-conversion.txt"))?;
+        let fields: Vec<_> = conversion.split_ascii_whitespace().collect();
+        let [identity, generation, x, y, floor] = fields.as_slice() else {
+            return Err("C16c malformed conversion manifest".into());
+        };
+        if identity.len() != 32 || !identity.is_ascii() {
+            return Err("C16c invalid corpse identity".into());
+        }
+        let mut bytes = [0u8; 16];
+        for (index, byte) in bytes.iter_mut().enumerate() {
+            *byte = u8::from_str_radix(&identity[index * 2..index * 2 + 2], 16)?;
+        }
+        let corpse = EntityRef {
+            identity: bytes,
+            generation: generation.parse()?,
+        };
+        let position = ActorPosition {
+            x: x.parse()?,
+            y: y.parse()?,
+            floor: floor.parse()?,
+        };
+        assert_conversion(&input, corpse, position, &mut input.admit().await?)?;
     }
+    Ok(())
+}
+
+fn assert_conversion(
+    input: &ReplayInput,
+    corpse: EntityRef,
+    position: ActorPosition,
+    session: &mut Session<DuplexStream>,
+) -> Result<(), BoxError> {
+    let before = session
+        .world_entities()
+        .ok_or("C16c conversion baseline absent")?;
+    let original = before
+        .get(&corpse)
+        .ok_or("C16c exact corpse missing from capture baseline")?;
+    if original.kind != EntityKind::Corpse
+        || original.position != position
+        || before.get(&input.entity).is_some()
+    {
+        return Err("C16c incorrect conversion baseline".into());
+    }
+    let events = input.apply(session)?;
+    if !events.iter().any(|event| matches!(
+        event, SessionEvent::WorldSpatialEntities(delta)
+            if delta.value.leave.contains(&corpse)
+                && delta.value.enter.iter().any(|actor| actor.entity == input.entity
+                    && actor.kind == EntityKind::Creature
+                    && actor.display_name.as_ref().and_then(|name| name.as_str().ok()) == Some("Skeleton")
+                    && actor.position.floor == position.floor
+                    && actor.position.x.abs_diff(position.x).max(actor.position.y.abs_diff(position.y)) <= 1)
+    )) {
+        return Err("C16c replay lacks exact corpse-to-Skeleton conversion".into());
+    }
+    let after = session
+        .world_entities()
+        .ok_or("C16c conversion final state absent")?;
+    assert!(after.get(&corpse).is_none());
+    assert_eq!(
+        after.get(&input.entity).map(|actor| actor.kind),
+        Some(EntityKind::Creature)
+    );
     Ok(())
 }
 
@@ -90,19 +164,33 @@ fn summon_fixture() -> Result<ReplayInput, BoxError> {
     let fields = EntityFields::selected(&selected);
     let lights = EntityLights::new();
     let mut summon = actor(EntityKind::Creature, 0xb0, 1, at(1, 0));
-    summon.display_name =
-        Some(EntityDisplayName::new("Summoned Rat").map_err(|e| format!("{e:?}"))?);
+    summon.display_name = Some(EntityDisplayName::new("Skeleton").map_err(|e| format!("{e:?}"))?);
     let mut player = own(at(0, 0));
     player.display_name = Some(EntityDisplayName::new("Summoner").map_err(|e| format!("{e:?}"))?);
+    let corpse = WorldSpatialEntity {
+        motion: None,
+        display_name: None,
+        kind: EntityKind::Corpse,
+        entity: EntityRef {
+            identity: [0xc0; 16],
+            generation: 0,
+        },
+        position: at(1, 0),
+        detail: EntityDetail::Object {
+            item_definition_ref: 9,
+            quantity: 1,
+            item_handle: None,
+        },
+    };
     let snapshot = WorldSpatialEntitiesSnapshot {
         content_generation: CONTENT_GENERATION,
         actor_position: at(0, 0),
         own_identity: OWN,
-        entities: vec![player],
+        entities: vec![player, corpse],
     };
     let payload = encode_world_spatial_entities_snapshot_with_fields(&snapshot, fields, &lights)
         .map_err(|e| format!("{e:?}"))?;
-    let delta = entities_delta(at(0, 0), vec![summon], vec![], vec![]);
+    let delta = entities_delta(at(0, 0), vec![summon], vec![], vec![corpse.entity]);
     let change = encode_world_spatial_entities_delta_with_fields(&delta, fields, &lights)
         .map_err(|e| format!("{e:?}"))?;
     let clock = world_clock::encode_world_clock(WorldClock {

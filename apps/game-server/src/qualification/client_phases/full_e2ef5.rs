@@ -4083,6 +4083,27 @@ async fn kill_rat_for_corpse(
 }
 // C16c alone uses a fixture Rat and explicit strikes. Keep the ordinary attack
 // disengaged so this isolated encounter has a single source of damage.
+async fn c16c_walk_once(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    path: &[StepDirection],
+) -> TestResult {
+    for &step in path {
+        let from = tile(client.world_spatial().actor_position)?;
+        let expected = destination(world, from, step).ok_or("C16c planned step lacks landing")?;
+        let outcome = client.step(step).await?;
+        if outcome.disposition != StepDisposition::Moved
+            || outcome.world_spatial_delta.is_none()
+            || tile(client.world_spatial().actor_position)? != expected
+        {
+            return Err(format!("C16c first setup step refused or misplaced: from={from:?} expected={expected:?} {outcome:?}").into());
+        }
+        verdict::Harness::global().progress("walk");
+        client.service_liveness(Duration::from_millis(u64::from(outcome.step_wait_ms))).await?;
+    }
+    Ok(())
+}
+
 async fn c16c_rat_corpse(
     client: &mut DevClientSession,
     world: &BundleWorld,
@@ -4152,7 +4173,7 @@ async fn c16c_rat_corpse(
                         && *target == rat.entity
                         && *owner == attacker
                     {
-                        if primary.color != PresentationColor::Red {
+                        if primary.color != PresentationColor::Purple {
                             // Client presentation uses the Tibia six-level RGB palette.
                             use PresentationColor::*;
                             let rgb = match primary.color {
@@ -4171,7 +4192,7 @@ async fn c16c_rat_corpse(
                                 White => [5, 5, 5],
                             }
                             .map(|channel| channel * 51);
-                            return Err(format!("C16c colour != red, observed RGB {rgb:?} ({:?})", primary.color).into());
+                            return Err(format!("C16c Energy Strike colour != purple, observed RGB {rgb:?} ({:?})", primary.color).into());
                         }
                         if damage.replace(primary.value).is_some() {
                             return Err("C16c duplicate strike events n=2".into());
@@ -4197,6 +4218,7 @@ async fn c16c_rat_corpse(
                 if entry.kind == EntityKind::Corpse
                     && !existing.contains(&entry.entity)
                     && entry.entity.identity == expected_corpse
+                    && entry.position == position
                     && matches!(entry.detail,
                         EntityDetail::Object { item_definition_ref, item_handle: Some(_), .. }
                         | EntityDetail::ObjectWithAppearance { item_definition_ref, item_handle: Some(_), .. }
@@ -4241,7 +4263,7 @@ async fn c16c_rat_corpse(
                 }).and_then(|path| path.into_iter().next());
                 if let Some(step) = next {
                     evidence(&format!("C16C_CHASE action=step caster={caster:?} rat={position:?} visible={visible}"));
-                    walk(client, world, &[step]).await?;
+                    c16c_walk_once(client, world, &[step]).await?;
                 } else {
                     evidence(&format!("C16C_CHASE action=wait caster={caster:?} rat={position:?} visible={visible}"));
                 }
@@ -4345,7 +4367,7 @@ async fn animate_corpse(
 pub(super) async fn capture_animate_dead(
     clients: &SeamClients<'_>,
     world: &BundleWorld,
-    write_capture: impl FnOnce([(&'static str, Vec<u8>); 3]) -> TestResult,
+    write_capture: impl FnOnce([(&'static str, Vec<u8>); 4]) -> TestResult,
 ) -> TestResult {
     let book = native_spell_book()?;
     let spell = book.rune(3203).ok_or("Animate Dead rune absent")?;
@@ -4354,10 +4376,19 @@ pub(super) async fn capture_animate_dead(
     let scoped = SeamClients { accounts: &accounts, characters: &characters, ..*clients };
     let clients = &scoped;
     character_prep::declare_seeded("C16c.client", "level=27 vocation=sorcerer rune-3203=1", "native Animate Dead capture");
-    let mut caster = character_prep::Seeded {
-        profile: "c16c-sorcerer",
-        reason: "exact authored Animate Dead rune level",
-    }.connect(clients, 0xd5, 1).await?;
+    let mut prep = connect_character(clients, 0xd5, 1).await?;
+    let seeded_session = prep.join_snapshot().game_session_id;
+    request_fixture_control(uuid_text(seeded_session.as_bytes()), "--profile", "c16c-sorcerer".into()).await?;
+    let seeded_logout = prep.session_mut().logout().await?;
+    evidence(&format!("C16C_SEEDED_FIRST_LOGOUT {seeded_logout:?}"));
+    if seeded_logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("C16c seeded first logout refused: {seeded_logout:?}").into());
+    }
+    drop(prep);
+    let mut caster = admit_row(clients, 0xd5, 1).await?;
+    if caster.join_snapshot().game_session_id == seeded_session {
+        return Err("C16c seeded admission reused its original session".into());
+    }
     let stats = general_stats_payload(&mut caster).await?;
     let actual_level = level_from_stats(&stats, general_stats::selected(&caster))?;
     let experience = u64::from_le_bytes(stats[1..9].try_into()?);
@@ -4387,11 +4418,15 @@ pub(super) async fn capture_animate_dead(
         return Err("C16c Animate Dead rune grant absent from fresh inventory".into());
     }
 
-    non_pz(&mut caster, world).await?;
+    let path = route(world, tile(caster.world_spatial().actor_position)?, |at| {
+        world.base().tile(at.x, at.y, at.floor).is_some_and(|tile| !tile.protection_zone())
+    }).ok_or("C16c no setup route outside PZ")?;
+    c16c_walk_once(&mut caster, world, &path).await?;
     let session = uuid_text(caster.join_snapshot().game_session_id.as_bytes());
     let answer = request_spawn(session, "oteryn:creature.rat".into())
         .await.map_err(|reason| format!("C16c qualification Rat spawn refused: {reason}"))?;
     let expected = parse_spawned_entity(&answer)?;
+    evidence(&format!("C16C FIXTURE_PLACEMENT rat={expected:?} caster_position={:?}", caster.world_spatial().actor_position));
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     let rat = loop {
         if let Some(rat) = caster.world_entities().and_then(|view| view.get(&expected)).copied()
@@ -4405,6 +4440,14 @@ pub(super) async fn capture_animate_dead(
         caster.service_liveness(Duration::from_millis(50)).await?;
     };
     let corpse = c16c_rat_corpse(&mut caster, world, rat, book).await?;
+    // Wait for natural mana regeneration at the cap, where regeneration cannot
+    // mask a debit or change the zero-cost assertion.
+    tokio::time::timeout(Duration::from_secs(60), async {
+        while !caster.actor_vitals().is_some_and(|vitals| vitals.mana == vitals.max_mana) {
+            caster.service_liveness(Duration::from_millis(100)).await?;
+        }
+        TestResult::Ok(())
+    }).await.map_err(|_| "C16c mana did not regenerate to cap")??;
     // The death appearance is immovable. Use only the first movable appearance
     // of this same corpse, as observed through the ordinary entity stream.
     let movable_ref = provisioning::item_reference(&provisioning::item_index()?, 3994)?;
@@ -4437,11 +4480,15 @@ pub(super) async fn capture_animate_dead(
         let path = route(world, tile(observer.world_spatial().actor_position)?, |at| {
             at.floor == target.floor && at.x.abs_diff(target.x).max(at.y.abs_diff(target.y)) <= 4
         }).ok_or("C16c fresh observer has no route into corpse visibility")?;
-        with_observer_liveness(&mut caster, walk(&mut observer, world, &path)).await?;
+        with_observer_liveness(&mut caster, c16c_walk_once(&mut observer, world, &path)).await?;
     }
     if observer.world_entities().and_then(|view| view.get(&corpse.entity)).is_none() {
         return Err("C16c fresh observer did not see the exact corpse".into());
     }
+    let corpse_item = with_observer_liveness(
+        &mut caster, full_e2ef3::e2ei_c::native_corpse_id(clients, &corpse),
+    ).await?;
+    observer.take_events();
     let current_stats = with_observer_liveness(&mut observer, general_stats_payload(&mut caster)).await?;
     let magic_level = u16::from_le_bytes(current_stats[13..15].try_into()?);
     if let crate::spell::Carrier::Rune { magic_level: required, .. } = spell.carrier {
@@ -4462,14 +4509,32 @@ pub(super) async fn capture_animate_dead(
             return Err(error);
         }
     };
+    let caster_entity = own_entity(&caster)?;
+    let caster_session = caster.join_snapshot().game_session_id;
+    let spawn = creature(&caster, summon)?;
+    with_observer_liveness(&mut observer, c16c_check_owner_receipt(
+        clients, corpse_item, caster_session.as_bytes(), caster_entity, &spawn,
+    )).await?;
+    let mut observed_conversion = false;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     let files = loop {
+        for event in observer.take_events() {
+            if let SessionEvent::WorldSpatialEntities(delta) = event
+                && delta.value.leave.contains(&corpse.entity)
+                && delta.value.enter.iter().any(|entry| entry.entity == summon
+                    && entry.kind == oteryn_dev_client::EntityKind::Creature
+                    && entry.position == spawn.position
+                    && entry.display_name.as_ref().and_then(|name| name.as_str().ok()) == Some("Skeleton"))
+            {
+                observed_conversion = true;
+            }
+        }
         let session = observer.session_mut();
         let limit = oteryn_dev_client::native_session::REPLAY_DELTA_LIMIT;
         if session.raw_world_entity_deltas().len() >= limit || session.raw_appearance_deltas().len() >= limit {
             return Err("C16c observer reached the replay retention limit".into());
         }
-        if let Some(files) = session.c16c_capture_files(summon) {
+        if observed_conversion && let Some(files) = session.c16c_capture_files(summon) {
             break files;
         }
         if tokio::time::Instant::now() >= deadline {
@@ -4477,7 +4542,12 @@ pub(super) async fn capture_animate_dead(
         }
         observer.service_liveness(Duration::from_millis(50)).await?;
     };
-    write_capture(files)?;
+    let [snapshot, deltas, expected] = files;
+    let corpse_identity = crate::node::operator_files::hex(&corpse.entity.identity);
+    let conversion = format!("{corpse_identity} {} {} {} {}
+", corpse.entity.generation,
+        corpse.position.x, corpse.position.y, corpse.position.floor);
+    write_capture([snapshot, deltas, expected, ("c16c-conversion.txt", conversion.into_bytes())])?;
     checks?;
     let observer_logout = with_observer_liveness(&mut caster, async { Ok(observer.session_mut().logout().await?) }).await?;
     if observer_logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
@@ -4494,6 +4564,7 @@ pub(super) async fn capture_animate_dead(
     if fresh.join_snapshot().game_session_id == previous
         || fresh.world_spatial().actor_position != position
         || rune_quantity(&fresh, reference)? != before
+        || fresh.world_entities().is_none_or(|view| view.get(&corpse.entity).is_some())
     {
         return Err("C16c fresh admission did not retain exact rune debit and position".into());
     }
@@ -5153,4 +5224,48 @@ mod tile_item_tests {
         assert!(tile_item_duration(book.rune(3197).ok_or("Disintegrate absent")?).is_err());
         Ok(())
     }
+}
+
+
+async fn c16c_check_owner_receipt(
+    clients: &SeamClients<'_>,
+    corpse: [u8; 16],
+    session: &[u8; 16],
+    caster: oteryn_dev_client::EntityRef,
+    spawn: &oteryn_dev_client::WorldSpatialEntity,
+) -> TestResult {
+    use crate::foundation::{ActorLocalGeneration, ActorLocalId, ActorRef, ExactActorRef, ScopeOwnershipGeneration};
+    use sqlx::Connection as _;
+    let receipt = tokio::time::timeout(Duration::from_secs(5), async {
+        let mut db = sqlx::PgConnection::connect(clients.url).await?;
+        sqlx::query_as::<_, (i64, String, i64, String)>(
+            "SELECT actor_local_id, actor_local_generation::text, master_actor_local_id, master_actor_local_generation::text
+             FROM game_spell_companion_acquisition_receipts
+             WHERE corpse_item_instance_id=encode($1,'hex')::uuid
+               AND master_game_session_id=encode($2,'hex')::uuid
+               AND master_character_id=encode($3,'hex')::uuid
+               AND world_id=encode($4,'hex')::uuid AND channel_id=encode($5,'hex')::uuid
+               AND ownership_generation=$6::text::numeric
+               AND creature_key='oteryn:creature.skeleton'
+               AND (spawn_x,spawn_y,spawn_z)=($7,$8,$9)",
+        )
+        .bind(corpse.as_slice()).bind(session.as_slice()).bind(clients.characters[1].as_slice())
+        .bind(clients.world.as_slice()).bind(clients.channel.as_slice()).bind(clients.scope_generation.to_string())
+        .bind(spawn.position.x).bind(spawn.position.y).bind(spawn.position.floor)
+        .fetch_optional(&mut db).await
+    }).await??.ok_or("C16c no committed exact Skeleton ownership receipt")?;
+    let world = crate::foundation::WorldId::decode(&clients.world)?;
+    let channel = crate::foundation::ChannelId::decode(&clients.channel)?;
+    let scope = ScopeOwnershipGeneration::new(clients.scope_generation).map_err(|_| "C16c invalid scope generation")?;
+    for (local, generation, expected) in [(receipt.0, receipt.1, spawn.entity), (receipt.2, receipt.3, caster)] {
+        let generation = generation.parse::<u64>()?;
+        let exact = ExactActorRef(ActorRef::from_owner_parts(
+            world, channel, scope, ActorLocalId(u32::try_from(local)?), ActorLocalGeneration(generation),
+        ));
+        if generation != expected.generation || exact.placement_identity() != expected.identity {
+            return Err(format!("C16c ownership receipt identity mismatch for {expected:?}").into());
+        }
+    }
+    evidence(&format!("C16C_OWNERSHIP caster={caster:?} skeleton={:?} corpse={corpse:?}", spawn.entity));
+    Ok(())
 }
