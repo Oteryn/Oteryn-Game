@@ -205,6 +205,27 @@ fn compile_regions(
     native: &crate::content::native_gameplay::NativeGameplayState,
     is_route_geometry: impl Fn(&oteryn_world_bundle_compiler::compile::Diagnostic) -> bool,
 ) -> TestResult<crate::map::boot::BundleWorld> {
+    let (world, diagnostics) = compiled_regions_with_diagnostics(minimum, maximum, start, native)?;
+    let unresolved = diagnostics
+        .iter()
+        .find(|diagnostic| is_route_geometry(diagnostic));
+    assert!(
+        unresolved.is_none(),
+        "unresolved source quest geometry: {unresolved:?}"
+    );
+    Ok(world)
+}
+
+/// Keep the compiler diagnostics so a journey can exclude unresolved tiles while finding its route.
+pub(super) fn compiled_regions_with_diagnostics(
+    minimum: crate::map::overlay::TilePos,
+    maximum: crate::map::overlay::TilePos,
+    start: crate::map::overlay::TilePos,
+    native: &crate::content::native_gameplay::NativeGameplayState,
+) -> TestResult<(
+    crate::map::boot::BundleWorld,
+    Vec<oteryn_world_bundle_compiler::compile::Diagnostic>,
+)> {
     use oteryn_world_bundle_compiler::{compile, project};
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     if minimum.x > maximum.x
@@ -241,17 +262,12 @@ fn compile_regions(
         },
         &registry,
     )?;
-    let unresolved = compiled
-        .diagnostics
-        .iter()
-        .find(|diagnostic| is_route_geometry(diagnostic));
-    assert!(unresolved.is_none(), "unresolved source quest geometry: {unresolved:?}");
     let pins = crate::map::BundlePins {
         digest: compiled.digest,
         ..pins
     };
     let base = crate::map::load(&compiled.bytes, &pins).map_err(debug)?;
-    crate::map::boot::boot(
+    let world = crate::map::boot::boot(
         &compiled.bytes,
         &crate::map::boot::BootPins {
             map_revision: crate::map::overlay::map_revision(&base),
@@ -262,5 +278,6 @@ fn compile_regions(
         crate::foundation::ChannelId::decode(&id(43)).map_err(debug)?,
         |key| crate::map::boot::native_item_definition(Some(native), key),
     )
-    .map_err(debug)
+    .map_err(debug)?;
+    Ok((world, compiled.diagnostics))
 }
