@@ -107,6 +107,14 @@ async fn talk(
     if conversation.open.map(|(actor, _)| actor) != Some(npc) || conversation.lines.is_empty() {
         return Err(format!("step={text} different conversation {conversation:?}").into());
     }
+    let expected_line = match text {
+        "hi" => "Ah, a customer! Be greeted, Rashid Qualification!",
+        "trade" => super::full_row_s10::RASHID_TRADE_REPLY,
+        _ => return Err(format!("S10 client capture: unexpected action {text}").into()),
+    };
+    if conversation.lines != [expected_line] {
+        return Err(format!("step={text} wrong Rashid line {:?}", conversation.lines).into());
+    }
     capture(
         capture_dir,
         &format!("s10-{text}-conversation.bin"),
@@ -191,7 +199,28 @@ async fn journey(clients: &SeamClients<'_>, capture_dir: &Path) -> TestResult<St
     let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_Q_S10_ACCOUNT").await?;
     let clients = dedicated.clients(clients);
     seed_ankrahmun(&clients).await?;
-    let mut client = connect_character(&clients, 0x42, 0).await?;
+    let (outcome, transcript) =
+        oteryn_dev_client::native_session::test_support::record_native_exchange(capture_journey(
+            &clients,
+            world,
+            &metadata.npcs,
+            capture_dir,
+        ))
+        .await;
+    let offer_summary = outcome?;
+    let transcript =
+        transcript.ok_or("S10 client capture: native transcript exceeded its bound")?;
+    capture(capture_dir, "s10-native.bin", &transcript)?;
+    Ok(offer_summary)
+}
+
+async fn capture_journey(
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    npcs: &oteryn_world_bundle::npc::Table,
+    capture_dir: &Path,
+) -> TestResult<String> {
+    let mut client = connect_character(clients, 0x42, 0).await?;
     if client.world_spatial().actor_position != ANKRAHMUN_LANDING {
         return Err(format!(
             "S10 client capture: wrong Ankrahmun admission {:?}",
@@ -208,7 +237,8 @@ async fn journey(clients: &SeamClients<'_>, capture_dir: &Path) -> TestResult<St
     }) {
         return Err("S10 client fixture: one platinum coin missing on re-admission".into());
     }
-    let now = crate::world_clock::now_utc_ms().ok_or("S10 client capture: World clock unavailable")?;
+    let now =
+        crate::world_clock::now_utc_ms().ok_or("S10 client capture: World clock unavailable")?;
     let destination =
         oteryn_gameplay_entities::rashid_schedule::destination_at(i64::try_from(now)?);
     if destination.city != "Thursday" {
@@ -218,8 +248,7 @@ async fn journey(clients: &SeamClients<'_>, capture_dir: &Path) -> TestResult<St
         )
         .into());
     }
-    let rashid = metadata
-        .npcs
+    let rashid = npcs
         .npcs
         .iter()
         .find(|npc| npc.key == "oteryn:npc.rashid")
@@ -263,13 +292,15 @@ async fn journey(clients: &SeamClients<'_>, capture_dir: &Path) -> TestResult<St
         .ok_or("S10 client capture: Rashid not visible")?;
     let result: TestResult<String> = async {
         let session = client.session_mut();
-        let details = session
-            .is_selected(oteryn_protocol_oteryn::trade_details::CAPABILITY_TRADE_DETAILS_V1);
+        let details =
+            session.is_selected(oteryn_protocol_oteryn::trade_details::CAPABILITY_TRADE_DETAILS_V1);
         let conversation_snapshot = session
             .gated_snapshot(wire::STATE_DOMAIN_NPC_CONVERSATION)
             .ok_or("S10 client capture: missing conversation pre-state")?;
-        let conversation = wire::decode_npc_conversation(&conversation_snapshot.payload)
-            .map_err(|error| format!("S10 client capture: invalid conversation pre-state: {error:?}"))?;
+        let conversation =
+            wire::decode_npc_conversation(&conversation_snapshot.payload).map_err(|error| {
+                format!("S10 client capture: invalid conversation pre-state: {error:?}")
+            })?;
         let window_snapshot = session
             .gated_snapshot(wire::STATE_DOMAIN_NPC_TRADE_WINDOW)
             .ok_or("S10 client capture: missing shop pre-state")?;
@@ -294,7 +325,11 @@ async fn journey(clients: &SeamClients<'_>, capture_dir: &Path) -> TestResult<St
             }
         };
         if window_delta.base_revision != expected_window_base {
-            return Err(format!("step=trade window: expected base revision {expected_window_base}, observed {}", window_delta.base_revision).into());
+            return Err(format!(
+                "step=trade window: expected base revision {expected_window_base}, observed {}",
+                window_delta.base_revision
+            )
+            .into());
         }
         let window = wire::decode_npc_trade_window_for(&window_delta.payload, details)
             .map_err(|error| format!("step=trade window: {error:?}"))?;
@@ -337,8 +372,13 @@ async fn journey(clients: &SeamClients<'_>, capture_dir: &Path) -> TestResult<St
         Ok(format!("offers={}", window.offers.len()))
     }
     .await;
-    let _ = client.session_mut().logout().await;
-    result
+    let offer_summary = result?;
+    if client.session_mut().logout().await?.result
+        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
+    {
+        return Err("S10 client capture: final logout refused".into());
+    }
+    Ok(offer_summary)
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {

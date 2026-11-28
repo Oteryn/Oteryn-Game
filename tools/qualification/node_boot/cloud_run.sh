@@ -129,7 +129,7 @@ for group in "$@"; do
   if [[ "$group" == rows && "${OTERYN_E2E_ROW_BATCH:-}" == 208:1 && "$status" == 0 ]]; then
     replay_log="$work_dir/$index-s10-replay.log"
     if [[ "$(grep -c '^SEAM_EVIDENCE e2e_all scenario=S10.client status=CAPTURED ' "$log")" == 1 ]] &&
-      cargo test --locked -p oteryn-session --lib tests::e2e_s10::e2e_s10_rashid_shop_conversation_and_window_replay -- --exact > "$replay_log" 2>&1 &&
+      cargo test --locked -p oteryn-session --lib --features test-support tests::e2e_s10::e2e_s10_rashid_shop_conversation_and_window_replay -- --exact > "$replay_log" 2>&1 &&
       grep -Fxq 'test tests::e2e_s10::e2e_s10_rashid_shop_conversation_and_window_replay ... ok' "$replay_log"; then
       printf 'SEAM_EVIDENCE e2e_all scenario=S10.client status=PASS evidence=live_capture_replayed\n' >> "$log"
     else

@@ -98,6 +98,8 @@ pub async fn write_frame<S: AsyncWrite + Unpin>(
     stream.write_all(&length.to_prefix()).await?;
     stream.write_all(body).await?;
     stream.flush().await?;
+    #[cfg(feature = "test-support")]
+    crate::native_replay_capture::record(false, length.to_prefix(), body);
     Ok(())
 }
 
@@ -125,6 +127,8 @@ pub(super) async fn read_frame_body<S: AsyncRead + Unpin>(
     let length = FrameLength::from_prefix(&prefix)?;
     let mut body = vec![0_u8; length.get() as usize];
     stream.read_exact(&mut body).await?;
+    #[cfg(feature = "test-support")]
+    crate::native_replay_capture::record(true, prefix, &body);
     Ok(body)
 }
 

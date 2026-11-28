@@ -19,8 +19,12 @@
 /// Real wire codecs for downstream transport fixtures; no session mutation helpers.
 #[cfg(feature = "test-support")]
 pub mod test_support {
+    pub use crate::native_replay_capture::record_native_exchange;
     pub use oteryn_protocol_oteryn as wire;
 }
+
+#[cfg(feature = "test-support")]
+mod native_replay_capture;
 
 /// Account achievement query and typed result.
 pub mod account_achievements;

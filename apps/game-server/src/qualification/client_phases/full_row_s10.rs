@@ -26,8 +26,15 @@ const THAIS_DOCK_LADDER: TilePos = TilePos {
     y: 32211,
     floor: -7,
 };
+const THAIS_DOCK_LANDING: TilePos = TilePos {
+    x: 32321,
+    y: 32212,
+    floor: -6,
+};
 const THAIS_DOCK_LADDER_APPEARANCE: u16 = 1948;
 
+// Crystal 201189f8 data-global/npc/rashid.lua:261.
+pub(super) const RASHID_TRADE_REPLY: &str = "Take all the time you need to decide what you want!";
 const DESTINATION: &str = "Port Hope";
 const FARE: u64 = 160;
 const ARRIVAL: ActorPosition = ActorPosition {
@@ -95,7 +102,11 @@ impl Row {
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let mut row = Row::new();
-    let result = verdict::indexed_timeout(Duration::from_secs(360), verdict::observe(journey(&mut row, clients))).await;
+    let result = verdict::indexed_timeout(
+        Duration::from_secs(360),
+        verdict::observe(journey(&mut row, clients)),
+    )
+    .await;
     row.finish(match result { Ok(result) => result, Err(_) => Err("step deadline: no server reply within 360s; need the server to complete the pending NPC/travel command".into()) });
 }
 
@@ -142,7 +153,11 @@ async fn talk(
                     if delta.value.open.map(|(actor, _)| actor) != Some(npc)
                         || delta.value.offers.is_empty()
                     {
-                        return Err(format!("step talk-{text}: wrong shop window {:?}", delta.value.open).into());
+                        return Err(format!(
+                            "step talk-{text}: wrong shop window {:?}",
+                            delta.value.open
+                        )
+                        .into());
                     }
                     shop_opened = true
                 }
@@ -199,35 +214,78 @@ pub(super) async fn walk_exact(
     world: &BundleWorld,
     path: &[StepDirection],
 ) -> TestResult {
-    for &direction in path {
+    let mut path = VecDeque::from(path.to_vec());
+    let mut detours = 0;
+    while let Some(direction) = path.pop_front() {
         let before = client.world_spatial().actor_position;
         let expected = destination(world, tile(before)?, direction)
             .ok_or("S10 walk: planned step has no authored landing")?;
-        let mut outcome = client.step(direction).await?;
+        let outcome = client.step(direction).await?;
         if outcome.disposition == StepDisposition::Blocked
             && client.world_spatial().actor_position == before
         {
-            let occupant = client.world_entities().and_then(|entities| {
-                entities.iter().find(|entry| {
-                    matches!(entry.kind, EntityKind::Creature | EntityKind::Npc | EntityKind::Player)
-                        && tile(entry.position).ok() == Some(expected)
-                }).map(|entry| entry.entity)
-            }).ok_or_else(|| format!("S10 walk: BLOCKED-SERVER no occupant at {expected:?}: {outcome:?}"))?;
-            evidence(&format!("S10_WALK blocked={expected:?} occupant={occupant:?} first={outcome:?}"));
-            let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-            loop {
-                client.service_liveness(Duration::from_millis(100)).await?;
-                let position = client.world_entities().and_then(|entities| entities.get(&occupant))
-                    .map(|entry| tile(entry.position)).transpose()?;
-                if position != Some(expected) {
-                    evidence(&format!("S10_WALK occupant={occupant:?} cleared={position:?}"));
-                    break;
-                }
-                if tokio::time::Instant::now() >= deadline {
-                    return Err(format!("S10 walk: occupant {occupant:?} remained at {expected:?}").into());
-                }
+            let occupant = client
+                .world_entities()
+                .and_then(|entities| {
+                    entities
+                        .iter()
+                        .find(|entry| {
+                            matches!(
+                                entry.kind,
+                                EntityKind::Creature | EntityKind::Npc | EntityKind::Player
+                            ) && tile(entry.position).ok() == Some(expected)
+                        })
+                        .map(|entry| entry.entity)
+                })
+                .ok_or_else(|| {
+                    format!("S10 walk: BLOCKED-SERVER no occupant at {expected:?}: {outcome:?}")
+                })?;
+            evidence(&format!(
+                "S10_WALK blocked={expected:?} occupant={occupant:?} first={outcome:?}"
+            ));
+            if detours == 8 {
+                return Err("S10 walk: verified occupant detour budget exhausted".into());
             }
-            outcome = client.step(direction).await?;
+            detours += 1;
+            client.service_liveness(Duration::from_millis(100)).await?;
+            let entities = client
+                .world_entities()
+                .ok_or("S10 walk: missing entity state")?;
+            let position = entities
+                .get(&occupant)
+                .map(|entry| tile(entry.position))
+                .transpose()?;
+            evidence(&format!(
+                "S10_WALK occupant={occupant:?} position={position:?} detour={detours}"
+            ));
+            if position != Some(expected) {
+                path.push_front(direction);
+                continue;
+            }
+            let occupied_tiles: std::collections::BTreeSet<_> = entities
+                .iter()
+                .filter(|entry| {
+                    matches!(
+                        entry.kind,
+                        EntityKind::Creature | EntityKind::Npc | EntityKind::Player
+                    )
+                })
+                .filter_map(|entry| tile(entry.position).ok())
+                .collect();
+            let origin = tile(before)?;
+            let detour = route_around_occupant(
+                origin,
+                origin,
+                expected,
+                &path,
+                |at| !occupied_tiles.contains(&at),
+                |at, direction| destination(world, at, direction),
+            )
+            .ok_or_else(|| {
+                format!("S10 walk: no route around {occupant:?} at {expected:?} to the same goal")
+            })?;
+            path = detour.into();
+            continue;
         }
         let after = client.world_spatial().actor_position;
         if outcome.disposition != StepDisposition::Moved
@@ -239,7 +297,9 @@ pub(super) async fn walk_exact(
         }
         verdict::Harness::global().progress("s10-walk");
         if outcome.step_wait_ms != 0 {
-            client.service_liveness(Duration::from_millis(u64::from(outcome.step_wait_ms))).await?;
+            client
+                .service_liveness(Duration::from_millis(u64::from(outcome.step_wait_ms)))
+                .await?;
         }
         client.take_events();
     }
@@ -314,9 +374,7 @@ async fn board_thais_ship(
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
         let landed = tile(client.world_spatial().actor_position)?;
-        if landed.floor == ladder.floor + 1
-            && landed.x.abs_diff(ladder.x).max(landed.y.abs_diff(ladder.y)) == 1
-        {
+        if landed == THAIS_DOCK_LANDING {
             evidence(&format!(
                 "S10_CHECK step=dock-ladder status=PASS landing={landed:?}"
             ));
@@ -444,8 +502,11 @@ fn rashid_bundle_cell(day: RashidDestination) -> (u16, u16, i8) {
 }
 
 fn utc_rashid_destination() -> TestResult<RashidDestination> {
-    let now = crate::world_clock::now_utc_ms().ok_or("step rashid-gate: World clock unavailable")?;
-    Ok(oteryn_gameplay_entities::rashid_schedule::destination_at(i64::try_from(now)?))
+    let now =
+        crate::world_clock::now_utc_ms().ok_or("step rashid-gate: World clock unavailable")?;
+    Ok(oteryn_gameplay_entities::rashid_schedule::destination_at(
+        i64::try_from(now)?,
+    ))
 }
 
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
@@ -466,7 +527,6 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         "exercise paid travel and the unlocked weekday shop",
     );
     let mut preparation = connect_character(clients, 0xf7, 0).await?;
-    character_prep::grant_premium(&preparation).await?;
     request_fixture_control(
         uuid_text(preparation.join_snapshot().game_session_id.as_bytes()),
         "--profile",
@@ -482,12 +542,23 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let mut client = connect_character(clients, 0xf8, 0).await?;
     let expected_rashid = utc_rashid_destination()?;
     if expected_rashid.city != "Wednesday" {
-        return Err(format!("step travel-plan: expected Wednesday, observed {}", expected_rashid.city).into());
+        return Err(format!(
+            "step travel-plan: expected Wednesday, observed {}",
+            expected_rashid.city
+        )
+        .into());
     }
-    let npc = metadata.npcs.npcs.iter().find(|npc| npc.key == BLUEBEAR)
+    let npc = metadata
+        .npcs
+        .npcs
+        .iter()
+        .find(|npc| npc.key == BLUEBEAR)
         .ok_or("step travel-plan: Captain Bluebear missing")?;
-    let (key, keyword, display, fare, arrival) = (BLUEBEAR, "port hope", DESTINATION, FARE, ARRIVAL);
+    let (key, keyword, display, fare, arrival) =
+        (BLUEBEAR, "port hope", DESTINATION, FARE, ARRIVAL);
     let actor = approach(&mut client, world, npc).await?;
+    character_prep::grant_premium(&client).await?;
+    evidence("S10_FIXTURE premium=current phase=unfunded");
     let _ = talk(&mut client, actor, "hi").await?;
     let (quote, _, _) = talk(&mut client, actor, keyword).await?;
     if !quote
@@ -503,7 +574,10 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let before_position = client.world_spatial().actor_position;
     let before_gold = carried_gold(&client)?;
     if before_gold >= fare {
-        return Err(format!("step refusal: expected below-fare pre-state, observed {before_gold} >= {fare}").into());
+        return Err(format!(
+            "step refusal: expected below-fare pre-state, observed {before_gold} >= {fare}"
+        )
+        .into());
     }
     let (refusal, inventory, _) = talk(&mut client, actor, "yes").await?;
     if refusal != ["You don't have enough money."]
@@ -523,7 +597,8 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     drop(client);
     let mut client = connect_character(clients, 0xfa, 0).await?;
     let funded_gold = carried_gold(&client)?;
-    if funded_gold != before_gold + 200 || client.world_spatial().actor_position != before_position {
+    if funded_gold != before_gold + 200 || client.world_spatial().actor_position != before_position
+    {
         return Err(format!("step fare-input: expected {} gold at {before_position:?}, observed {funded_gold} at {:?}", before_gold + 200, client.world_spatial().actor_position).into());
     }
     let actor = actor_at(&client, npc).ok_or("step fare-input: Captain Bluebear not visible")?;
@@ -532,6 +607,8 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         return Err("step travel: departure already equals arrival".into());
     }
     row.step("return-to-captain", (key, departure, funded_gold));
+    character_prep::grant_premium(&client).await?;
+    evidence("S10_FIXTURE premium=current phase=funded");
     let _ = talk(&mut client, actor, "hi").await?;
     let _ = talk(&mut client, actor, keyword).await?;
     let (travelled, inventory_changed, _) = talk(&mut client, actor, "yes").await?;
@@ -557,8 +634,8 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let rashid_actor = approach_rashid(&mut client, world, &metadata.npcs).await?;
     let _ = talk(&mut client, rashid_actor, "hi").await?;
     let (trade, _, shop_opened) = talk(&mut client, rashid_actor, "trade").await?;
-    if trade.is_empty() || !shop_opened {
-        return Err("step rashid-gate: trade command returned no conversation/shop delta; need weekday destination shop availability".into());
+    if trade != [RASHID_TRADE_REPLY] || !shop_opened {
+        return Err(format!("step rashid-gate: expected Rashid trade reply and open shop, observed reply={trade:?} shop_delta={shop_opened}").into());
     }
     row.step(
         "rashid-gate",
@@ -585,7 +662,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let fresh_rashid = approach_rashid(&mut fresh, world, &metadata.npcs).await?;
     let _ = talk(&mut fresh, fresh_rashid, "hi").await?;
     let (fresh_trade, _, fresh_shop) = talk(&mut fresh, fresh_rashid, "trade").await?;
-    if fresh_trade.is_empty() || !fresh_shop {
+    if fresh_trade != [RASHID_TRADE_REPLY] || !fresh_shop {
         return Err(format!("step fresh-admission: Rashid shop was not restored; observed reply={fresh_trade:?} shop_delta={fresh_shop}").into());
     }
     row.step("fresh-admission", (saved_position, saved_gold, fresh_trade));
