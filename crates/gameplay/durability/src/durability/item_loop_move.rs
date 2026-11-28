@@ -1153,10 +1153,6 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
     let scope = fence.runtime_scope;
     let world = *scope.world_id().as_bytes();
     let (scope_kind, channel, instance) = ground_scope_columns(scope);
-    // Match MINT's lock order before the later native Ground owner lock.
-    if request.pickup_cell.is_none() && matches!(request.destination, LoopDestination::Ground(_)) {
-        super::item_mint::lock_corpse_cap(tx, scope).await?;
-    }
     let digest = content.loop_content_digest();
     match scope {
         RuntimeScopeRefV1::Channel { .. } => {
@@ -1184,6 +1180,11 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
                 }
             }
         }
+    }
+
+    // Match MINT: take admission locks first, then the corpse cap, then the Ground owner lock.
+    if request.pickup_cell.is_none() && matches!(request.destination, LoopDestination::Ground(_)) {
+        super::item_mint::lock_corpse_cap(tx, scope).await?;
     }
 
     // The source: locked first, then read in its own statement so the location is current.
