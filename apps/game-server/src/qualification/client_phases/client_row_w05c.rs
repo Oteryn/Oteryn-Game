@@ -86,13 +86,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if conversation_sequence == 0 || window_sequence <= conversation_sequence {
         return Err("W05c client capture: invalid dialogue/window sequence".into());
     }
-    let window = service::decode_npc_trade_window(&window_bytes)
+    let trade_details = client
+        .session_mut()
+        .is_selected(oteryn_protocol_oteryn::trade_details::CAPABILITY_TRADE_DETAILS_V1);
+    let window = service::decode_npc_trade_window_for(&window_bytes, trade_details)
         .map_err(|error| format!("trade window payload: {error:?}"))?;
     if window.open.map(|open| open.0) != Some(actor) || window.offers.is_empty() {
         return Err("W05c client capture: Rashid trade window empty".into());
     }
     let expected = format!(
-        "conversation_open={}\nconversation_lines={}\noffers={}\n",
+        "trade_details={trade_details}\nconversation_open={}\nconversation_lines={}\noffers={}\n",
         conversation.open.is_some(),
         conversation.lines.join("|"),
         window.offers.len()

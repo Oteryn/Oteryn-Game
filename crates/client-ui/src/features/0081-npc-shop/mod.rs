@@ -122,7 +122,11 @@ pub fn apply_conversation(panel: &mut NpcServicePanel, payload: &[u8]) -> bool {
 }
 
 pub fn apply_window(panel: &mut NpcServicePanel, payload: &[u8]) -> bool {
-    let Ok(window) = npc_service::decode_npc_trade_window(payload) else {
+    apply_window_for(panel, payload, false)
+}
+
+pub fn apply_window_for(panel: &mut NpcServicePanel, payload: &[u8], details: bool) -> bool {
+    let Ok(window) = npc_service::decode_npc_trade_window_for(payload, details) else {
         return false;
     };
     panel.window = Some(window);

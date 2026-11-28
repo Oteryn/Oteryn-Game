@@ -44,16 +44,23 @@ fn fixture() -> Result<Fixture, Box<dyn std::error::Error>> {
     Ok((
         npc_service::encode_npc_conversation(&conversation).map_err(|e| format!("{e:?}"))?,
         npc_service::encode_npc_trade_window(&window).map_err(|e| format!("{e:?}"))?,
-        "conversation_open=true\nconversation_lines=Welcome to my humble store.\noffers=2\n".into(),
+        "trade_details=false\nconversation_open=true\nconversation_lines=Welcome to my humble store.\noffers=2\n".into(),
     ))
 }
 
 #[test]
 fn w05c_rashid_payloads_replay_into_service_panel() -> TestResult {
     let (conversation, window, expected) = fixture()?;
+    let (capability, expected) = expected
+        .split_once('\n')
+        .ok_or("capture has no trade capability")?;
+    let details: bool = capability
+        .strip_prefix("trade_details=")
+        .ok_or("capture has no trade capability")?
+        .parse()?;
     let mut panel = NpcServicePanel::default();
     assert!(apply_conversation(&mut panel, &conversation));
-    assert!(apply_window(&mut panel, &window));
+    assert!(apply_window_for(&mut panel, &window, details));
     let shown_conversation = panel.conversation.as_ref().ok_or("conversation absent")?;
     let shown_window = panel.window.as_ref().ok_or("window absent")?;
     let visible = format!(
@@ -68,7 +75,7 @@ fn w05c_rashid_payloads_replay_into_service_panel() -> TestResult {
     assert!(revision > 0);
 
     let before = panel.clone();
-    assert!(!apply_window(&mut panel, &[0xff, 0x00]));
+    assert!(!apply_window_for(&mut panel, &[0xff, 0x00], details));
     assert!(!apply_conversation(&mut panel, &[0xff, 0x00]));
     assert_eq!(panel, before);
     Ok(())
