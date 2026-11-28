@@ -1,6 +1,5 @@
 //! E06 prefix: retain a real, uncancelled buy offer and its escrow across relog.
-//! Market expiry uses PostgreSQL's wall clock, including the writer's expiry
-//! recheck. The node's qualification clock does not advance that deadline.
+//! Advance the disposable market clock to exercise the native expiry writer.
 
 use super::full_world_support::*;
 use crate::durability::bank::{
@@ -17,7 +16,7 @@ use oteryn_protocol_oteryn::{self as wire, CommandStatus, MessageType, logout, m
 use sqlx::PgPool;
 
 #[test]
-fn market_uncancelled_buy_escrow_survives_fresh_login() -> TestResult {
+fn market_uncancelled_buy_escrow_survives_fresh_login_and_expires_on_schedule() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
@@ -142,7 +141,74 @@ fn journey() -> TestResult {
                 "uncancelled offer already in history: {history:?}"
             );
             assert_eq!(offer_state(&h.pool, &created.offer).await?, reserved);
-            eprintln!("E06_POSTGRES_CASE PASS uncancelled escrow and offer retained after relog");
+            let response = exchange(
+                &owner,
+                &mut successor,
+                logout::COMMAND_TYPE_LOGOUT_INTENT,
+                &logout::encode_logout_intent(),
+            )
+            .await?;
+            assert_eq!(
+                logout::decode_logout_result(&response).map_err(debug)?,
+                LogoutResult::Accepted
+            );
+
+            // The deployed clock is real wall time. Only the private harness
+            // installs a different implementation, with read-only runtime access.
+            let clock_is_wall_time: bool = sqlx::query_scalar(
+                "SELECT abs(public.game_market_now_us()-floor(extract(epoch FROM clock_timestamp())*1000000)::bigint)<1000000",
+            ).fetch_one(&h.pool).await?;
+            assert!(clock_is_wall_time);
+            sqlx::raw_sql(include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../../tools/qualification/node_boot/market_clock.sql"
+            )))
+            .execute(&h.pool)
+            .await?;
+            let runtime_can_advance: bool = sqlx::query_scalar(
+                "SELECT has_table_privilege('oteryn_game_runtime','qualification_market_clock.offset','UPDATE')",
+            ).fetch_one(&h.pool).await?;
+            assert!(!runtime_can_advance);
+
+            let minute_us = i64::try_from(Duration::from_secs(60).as_micros())?;
+            sqlx::query(
+                "UPDATE qualification_market_clock.offset SET offset_us=$1 WHERE singleton",
+            )
+            .bind(LIFETIME_US - minute_us)
+            .execute(&h.pool)
+            .await?;
+            assert!(!h.root.advance_market(&authority, &h.node, world_id).await?);
+            assert_eq!(offer_state(&h.pool, &created.offer).await?, reserved);
+
+            sqlx::query(
+                "UPDATE qualification_market_clock.offset SET offset_us=$1 WHERE singleton",
+            )
+            .bind(LIFETIME_US)
+            .execute(&h.pool)
+            .await?;
+            assert!(h.root.advance_market(&authority, &h.node, world_id).await?);
+            let refunded = initial - i64::try_from(fee)?;
+            assert_eq!(
+                offer_state(&h.pool, &created.offer).await?,
+                (4, 0, LIFETIME_US, refunded)
+            );
+            let receipt: (i64, i64, i64) = sqlx::query_as(
+                "SELECT s.escrow_delta, b.amount, s.occurred_at_us-o.expires_at_us
+                   FROM game_market_settlements s JOIN game_market_offers o USING (offer_id, world_id)
+                   JOIN game_account_bank_entries b ON b.market_transaction_id=s.transaction_id
+                  WHERE o.offer_id=encode($1,'hex')::uuid AND s.kind=4 AND b.market_kind='MARKET_ESCROW_RETURN'",
+            ).bind(created.offer.as_slice()).fetch_one(&h.pool).await?;
+            let escrow = i64::try_from(escrow)?;
+            assert_eq!((receipt.0, receipt.1), (-escrow, escrow));
+            assert!((0..=minute_us).contains(&receipt.2));
+            assert!(!h.root.advance_market(&authority, &h.node, world_id).await?);
+            assert_eq!(
+                offer_state(&h.pool, &created.offer).await?,
+                (4, 0, LIFETIME_US, refunded)
+            );
+            eprintln!(
+                "E06_POSTGRES_CASE PASS offer retained after relog, expired on schedule, and refunded once"
+            );
 
             drop(owner);
             drop(authority);

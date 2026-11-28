@@ -7,6 +7,8 @@ use crate::foundation::WorldId;
 use oteryn_foundation::CancellationToken;
 use std::time::Duration;
 
+pub(crate) const POLL_INTERVAL: Duration = Duration::from_secs(60);
+
 pub(super) async fn run(
     root: &DurabilityRoot,
     authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -45,12 +47,9 @@ pub(super) async fn run(
         if !failed {
             span.set_outcome("ok");
         }
-        if super::cancellation::first(
-            tokio::time::sleep(Duration::from_secs(60)),
-            stop.cancelled(),
-        )
-        .await
-        .is_none()
+        if super::cancellation::first(tokio::time::sleep(POLL_INTERVAL), stop.cancelled())
+            .await
+            .is_none()
         {
             return;
         }

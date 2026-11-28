@@ -600,7 +600,7 @@ for _ in $(seq 1 60); do
 done
 [[ $pg_ready == 1 ]] || fail "postgres_ready"
 echo "CREATE DATABASE oteryn_node_boot" | psql_admin postgres
-# The view lives in the maintenance database: the Game schema stays exactly as migrated.
+# Keep the statistics view in the maintenance database.
 echo "CREATE EXTENSION pg_stat_statements" | psql_admin postgres
 [[ "$(echo 'SHOW server_version_num' | psql_admin oteryn_node_boot)" == 180006 ]] || fail "postgres_version"
 [[ "$(echo 'SHOW ssl' | psql_admin oteryn_node_boot)" == on ]] || fail "postgres_tls"
@@ -714,6 +714,9 @@ install_owned "$SERVICE_UID" -d -m 0700 "$BASE/fence-parent/fence" "$BASE/run"
 install_owned "$SERVICE_UID" -d -m 0755 "$BASE/node/secrets"
 install_owned root -m 0755 "$TARGET/oteryn-game-server" "$TARGET/oteryn-game-ops" "$TARGET/oteryn-game-migrate" "$BASE/bin/"
 OTERYN_GAME_MIGRATION_DATABASE_URL="$ADMIN_URL" "$BASE/bin/oteryn-game-migrate"
+if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
+  psql_admin oteryn_node_boot < "$GAME_SOURCE/tools/qualification/node_boot/market_clock.sql"
+fi
 psql_admin oteryn_node_boot <<SQL
 CREATE ROLE nb_control LOGIN PASSWORD '$CONTROL_PASSWORD' IN ROLE oteryn_game_control;
 CREATE ROLE nb_runtime LOGIN PASSWORD '$RUNTIME_PASSWORD' IN ROLE oteryn_game_runtime;

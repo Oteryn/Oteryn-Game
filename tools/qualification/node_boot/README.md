@@ -52,8 +52,14 @@ light-decay interval at a time after the cast, cooldown and relog assertions.
 The original transition, color, rate, mana, decay and expiry assertions remain
 in place and measure elapsed game time. Each accelerated row has a 120-second
 wall-time budget, plus its existing cleanup budget (together under five minutes).
-Other rows do not advance the offset. Ordinary builds omit the clock input;
+Other rows do not advance the World clock offset. Ordinary builds omit the clock input;
 even a qualification build requires the existing disposable fixture configuration.
+
+E06 uses a market-only clock installed by the administrator of the disposable
+World database. It advances the clock by the native offer lifetime while the
+buyer is offline, then waits for PostgreSQL to record the node scheduler's
+settlement. The runtime role can read market time and the administrator alone
+can advance the offset. The shipped migration uses PostgreSQL wall time.
 
 To retain the original real-clock observations and build the ordinary binary:
 
