@@ -33,6 +33,9 @@ async fn send(
     if response.status != CommandStatus::Accepted {
         return Err(format!("{name} status={:?}", response.status).into());
     }
+    let resources = response.resources.as_deref().ok_or("Atelier resources absent")?;
+    oteryn_protocol_oteryn::atelier::resources::decode_reply(resources)
+        .map_err(|error| format!("{name} Atelier resources: {error:?}"))?;
     capture(roots, &format!("p06-{name}-receipt.bin"), &response.payload)?;
     for (suffix, frame) in [
         ("wheel", &response.wheel),
@@ -78,7 +81,8 @@ async fn journey(clients: &SeamClients<'_>, mut client: DevClientSession, revisi
     {
         return Err(format!("unexpected clean baseline at revision {revision}: {initial:?}").into());
     }
-    let save = |byte, count| {
+    let baseline_mana = client.actor_vitals().ok_or("baseline vitals absent")?.max_mana;
+    let save = |byte, count, expected_revision| {
         let mut points = [0; 36];
         points[CORE_SLOT] = count;
         let mut occurrence = [byte; 16];
@@ -87,33 +91,57 @@ async fn journey(clients: &SeamClients<'_>, mut client: DevClientSession, revisi
         wheel::encode_wheel_request(&wheel::WheelAllocationRequest {
             action: 1,
             occurrence,
-            expected_revision: revision,
+            expected_revision,
             points,
             vessels: (!atelier_v2).then_some([None; 4]),
         }).map_err(|error| format!("save encoder: {error:?}"))
     };
-    let (accepted, committed) = send(&mut client, save(0x28, 25)?, "committed", &roots).await?;
-    let mut points = [0; 36];
-    points[CORE_SLOT] = 25;
-    let accepted_receipt = wheel::decode_wheel_reply(&accepted.payload)
-        .map_err(|error| format!("current save receipt: {error:?}"))?;
-    if committed.refused || accepted_receipt.refused || committed.revision != revision + 1
-        || committed.points != points || accepted_receipt.points != points
-        || accepted_receipt.revision != committed.revision || accepted.atelier.is_none()
-    {
-        return Err(format!("current-revision save did not commit: {accepted_receipt:?} {committed:?}").into());
+    let mut committed = initial;
+    let mut committed_response = query;
+    for (name, byte, count) in [("first", 0x26, 25), ("fifty", 0x27, 50), ("committed", 0x28, 25)] {
+        let payload = save(byte, count, committed.revision)?;
+        capture(&roots, &format!("p06-{name}-request.bin"), &payload)?;
+        let (response, current) = send(&mut client, payload, name, &roots).await?;
+        let receipt = wheel::decode_wheel_reply(&response.payload)
+            .map_err(|error| format!("{name} receipt: {error:?}"))?;
+        let mut points = [0; 36];
+        points[CORE_SLOT] = count;
+        if current.refused || receipt != current || current.revision != committed.revision + 1
+            || current.points != points || response.atelier.is_none()
+        {
+            return Err(format!("{name} did not commit: {receipt:?} {current:?}").into());
+        }
+        let mana = client.actor_vitals().ok_or("post-save vitals absent")?.max_mana;
+        if mana != baseline_mana + 6 * u32::from(count) {
+            return Err(format!("{name} maximum mana {mana}, baseline {baseline_mana}, points {count}").into());
+        }
+        evidence(&format!(
+            "P06_CLIENT_SAVE step={name} revision={} points={count} max_mana={mana}",
+            current.revision
+        ));
+        committed = current;
+        committed_response = response;
+        tokio::time::sleep(Duration::from_millis(490)).await;
     }
-    tokio::time::sleep(Duration::from_millis(490)).await;
-    let payload = save(0x29, 50)?;
+    let payload = save(0x29, 50, revision + 1)?;
     capture(&roots, "p06-stale-request.bin", &payload)?;
     let (stale, after) = send(&mut client, payload, "stale", &roots).await?;
     let receipt = wheel::decode_wheel_reply(&stale.payload)
         .map_err(|error| format!("stale receipt: {error:?}"))?;
-    if !receipt.refused || receipt.points != points || receipt.revision != revision + 1
-        || after != committed || stale.atelier != accepted.atelier || stale.resources != accepted.resources
+    if !receipt.refused || receipt.points != committed.points || receipt.revision != committed.revision
+        || after != committed || stale.atelier != committed_response.atelier || stale.resources != committed_response.resources
     {
         return Err(format!("older save was not refused unchanged: {receipt:?} {after:?}").into());
     }
+    let stale_mana = client.actor_vitals().ok_or("post-refusal vitals absent")?.max_mana;
+    if stale_mana != baseline_mana + 150 {
+        return Err(format!("stale Save changed maximum mana to {stale_mana}").into());
+    }
+    evidence(&format!(
+        "P06_CLIENT_STALE requested_revision={} current_revision={} unchanged_points=25 max_mana={stale_mana}",
+        revision + 1,
+        committed.revision
+    ));
     let previous = client.join_snapshot().game_session_id;
     let logout = client.session_mut().logout().await?;
     if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
@@ -135,9 +163,13 @@ async fn journey(clients: &SeamClients<'_>, mut client: DevClientSession, revisi
     if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("Wheel verification logout observed {logout:?}").into());
     }
+    evidence(&format!(
+        "P06_CLIENT_RELOG fresh_session=true revision={} points=25",
+        durable.revision
+    ));
     let expected = format!(
         "atelier_v2={atelier_v2}\nrevision={revision}\nallocated=0\ncore_slot=0\nstale_refused=true\nstale_current_revision={}\n",
-        revision + 1
+        committed.revision
     );
     capture(&roots, "p06-expected.txt", expected.as_bytes())?;
     Ok(expected.replace('\n', ";"))
@@ -146,7 +178,7 @@ async fn journey(clients: &SeamClients<'_>, mut client: DevClientSession, revisi
 pub(super) async fn run_packet(clients: &SeamClients<'_>, full_reset: Option<bool>) {
     match verdict::observe(run_capture(clients, full_reset)).await {
         Ok(expected) => evidence(&format!(
-            "e2e_all scenario=P06.client status=CAPTURED evidence={expected}"
+            "e2e_capture scenario=P06.client status=CAPTURED evidence={expected}"
         )),
         Err(error) => evidence(&format!(
             "e2e_all scenario=P06.client status=FAIL evidence={error}"

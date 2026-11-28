@@ -15,7 +15,12 @@ struct Frames {
 
 struct Captured {
     query: Frames,
+    first: Frames,
+    first_request: Vec<u8>,
+    fifty: Frames,
+    fifty_request: Vec<u8>,
     committed: Frames,
+    committed_request: Vec<u8>,
     stale: Frames,
     relog: Frames,
     expected: String,
@@ -61,21 +66,34 @@ fn fixture() -> Result<Captured, Error> {
             receipt: wheel_frame(refused, revision, core)?,
             wheel: wheel_frame(false, revision, core)?,
             atelier: atelier_frame(1)?,
-            resources: None,
+            resources: Some(atelier::resources::encode_reply(&Default::default())),
         })
     };
-    let mut points = [0; 36];
-    points[CORE_SLOT] = 50;
+    let save = |byte, revision, count| {
+        let mut points = [0; 36];
+        points[CORE_SLOT] = count;
+        wire(wheel::encode_wheel_request(
+            &wheel::WheelAllocationRequest {
+                action: 1,
+                occurrence: occurrence(byte),
+                expected_revision: revision,
+                points,
+                vessels: Some([None; 4]),
+            },
+        ))
+    };
     Ok(Captured {
         query: frames(false, 0, 0)?,
-        committed: frames(false, 1, 25)?,
-        stale: frames(true, 1, 25)?,
-        relog: frames(false, 1, 25)?,
-        stale_request: wire(wheel::encode_wheel_request(&wheel::WheelAllocationRequest {
-            action: 1, occurrence: occurrence(2), expected_revision: 0, points,
-            vessels: Some([None; 4]),
-        }))?,
-        expected: "atelier_v2=false\nrevision=0\nallocated=0\ncore_slot=0\nstale_refused=true\nstale_current_revision=1\n".into(),
+        first: frames(false, 1, 25)?,
+        first_request: save(2, 0, 25)?,
+        fifty: frames(false, 2, 50)?,
+        fifty_request: save(3, 1, 50)?,
+        committed: frames(false, 3, 25)?,
+        committed_request: save(4, 2, 25)?,
+        stale: frames(true, 3, 25)?,
+        relog: frames(false, 3, 25)?,
+        stale_request: save(5, 1, 50)?,
+        expected: "atelier_v2=false\nrevision=0\nallocated=0\ncore_slot=0\nstale_refused=true\nstale_current_revision=3\n".into(),
     })
 }
 
@@ -89,12 +107,19 @@ fn captured() -> Result<Captured, Error> {
             receipt: std::fs::read(path.join(format!("p06-{name}-receipt.bin")))?,
             wheel: std::fs::read(path.join(format!("p06-{name}-wheel.bin")))?,
             atelier: std::fs::read(path.join(format!("p06-{name}-atelier.bin")))?,
-            resources: std::fs::read(path.join(format!("p06-{name}-resources.bin"))).ok(),
+            resources: Some(std::fs::read(
+                path.join(format!("p06-{name}-resources.bin")),
+            )?),
         })
     };
     Ok(Captured {
         stale_request: std::fs::read(path.join("p06-stale-request.bin"))?,
         query: frames("query")?,
+        first: frames("first")?,
+        first_request: std::fs::read(path.join("p06-first-request.bin"))?,
+        fifty: frames("fifty")?,
+        fifty_request: std::fs::read(path.join("p06-fifty-request.bin"))?,
+        committed_request: std::fs::read(path.join("p06-committed-request.bin"))?,
         committed: frames("committed")?,
         stale: frames("stale")?,
         relog: frames("relog")?,
@@ -138,17 +163,32 @@ fn replay(captured: Captured) -> Result<(), Error> {
         initial,
         wire(wheel::decode_wheel_reply(&captured.query.wheel))?
     );
+    for frames in [
+        &captured.query,
+        &captured.first,
+        &captured.fifty,
+        &captured.committed,
+        &captured.stale,
+        &captured.relog,
+    ] {
+        wire(atelier::resources::decode_reply(
+            frames
+                .resources
+                .as_deref()
+                .ok_or("resource capture missing")?,
+        ))?;
+    }
     let committed = wire(wheel::decode_wheel_reply(&captured.committed.receipt))?;
     let mut committed_points = [0; 36];
     committed_points[CORE_SLOT] = 25;
     assert!(
         !committed.refused
-            && committed.revision == revision + 1
+            && committed.revision == revision + 3
             && committed.points == committed_points
     );
     let current = wire(wheel::decode_wheel_reply(&captured.committed.wheel))?;
     assert!(
-        !current.refused && current.revision == revision + 1 && current.points == committed_points
+        !current.refused && current.revision == revision + 3 && current.points == committed_points
     );
     assert_eq!(captured.stale.wheel, captured.committed.wheel);
     assert_eq!(captured.stale.atelier, captured.committed.atelier);
@@ -184,28 +224,58 @@ fn replay(captured: Captured) -> Result<(), Error> {
     let line = format!("Allocated points: {allocated}. Edited points: {allocated}.");
     assert!(panel_text(&panel).split("\r\n").any(|l| l == line));
 
-    // Editing then saving sends the confirmed revision; the server answers a stale refusal.
-    assert!(panel.set_points(CORE_SLOT, 50));
-    let edited = format!(
-        "Allocated points: {allocated}. Edited points: {} (not saved).",
-        allocated
-            - u32::from(
-                panel
-                    .confirmed_wheel
-                    .as_ref()
-                    .map_or(0, |w| w.points[CORE_SLOT])
-            )
-            + 50
+    let mut stale_panel = None;
+    for (count, expected_revision, frames, payload) in [
+        (25, revision, &captured.first, &captured.first_request),
+        (50, revision + 1, &captured.fifty, &captured.fifty_request),
+        (
+            25,
+            revision + 2,
+            &captured.committed,
+            &captured.committed_request,
+        ),
+    ] {
+        assert!(panel.set_points(CORE_SLOT, count));
+        let save = request(&mut panel, Intent::Save, occurrence(2)).ok_or("save")?;
+        let sent = wire(wheel::decode_wheel_request(&save.payload))?;
+        let saved = wire(wheel::decode_wheel_request(payload))?;
+        assert_eq!(
+            saved,
+            wheel::WheelAllocationRequest {
+                occurrence: saved.occurrence,
+                ..sent
+            }
+        );
+        assert_eq!(saved.expected_revision, expected_revision);
+        let mut points = [0; 36];
+        points[CORE_SLOT] = count;
+        assert_eq!(saved.points, points);
+        let receipt = wire(wheel::decode_wheel_reply(&frames.receipt))?;
+        assert_eq!(receipt, wire(wheel::decode_wheel_reply(&frames.wheel))?);
+        assert!(
+            !receipt.refused
+                && receipt.revision == expected_revision + 1
+                && receipt.points == points
+        );
+        assert!(apply_result(&mut panel, &response(save.kind, frames)));
+        assert_eq!(panel.feedback, Some("The server confirmed the request"));
+        assert_display(&panel, &receipt, count);
+        if expected_revision == revision {
+            stale_panel = Some(panel.clone());
+        }
+    }
+
+    let mut stale_panel = stale_panel.ok_or("pre-stale panel absent")?;
+    assert!(stale_panel.set_points(CORE_SLOT, 50));
+    assert!(
+        panel_text(&stale_panel)
+            .split("\r\n")
+            .any(|line| line == "Allocated points: 25. Edited points: 50 (not saved).")
     );
-    assert!(panel_text(&panel).split("\r\n").any(|l| l == edited));
-    let save = request(&mut panel, Intent::Save, occurrence(2)).ok_or("save")?;
+    let save = request(&mut stale_panel, Intent::Save, occurrence(4)).ok_or("stale save")?;
     let sent = wire(wheel::decode_wheel_request(&save.payload))?;
-    assert_eq!(
-        (sent.action, sent.expected_revision, sent.points[CORE_SLOT]),
-        (1, revision, 50)
-    );
     let attempted = wire(wheel::decode_wheel_request(&captured.stale_request))?;
-    assert!(attempted.expected_revision < committed.revision);
+    let proven = wire(wheel::decode_wheel_request(&captured.fifty_request))?;
     assert_eq!(
         attempted,
         wheel::WheelAllocationRequest {
@@ -213,33 +283,46 @@ fn replay(captured: Captured) -> Result<(), Error> {
             ..sent
         }
     );
+    assert_eq!(
+        attempted,
+        wheel::WheelAllocationRequest {
+            occurrence: attempted.occurrence,
+            ..proven
+        }
+    );
+    assert!(attempted.expected_revision < committed.revision);
     let refused = wire(wheel::decode_wheel_reply(&captured.stale.receipt))?;
     assert!(
         refused.refused
             && refused.revision == committed.revision
             && refused.points == committed_points
     );
-    assert!(apply_result(&mut panel, &response(161, &captured.stale)));
+    assert!(apply_result(
+        &mut stale_panel,
+        &response(save.kind, &captured.stale)
+    ));
     assert_eq!(
-        panel.feedback,
+        stale_panel.feedback,
         Some("The server refused the change; check Premium, points, location and resources")
     );
     assert_eq!(value(e, "stale_refused")?, "true");
     assert_eq!(
-        panel
-            .confirmed_wheel
-            .as_ref()
-            .map(|w| w.revision.to_string())
-            .as_deref(),
-        Some(value(e, "stale_current_revision")?)
+        committed.revision.to_string(),
+        value(e, "stale_current_revision")?
     );
-    assert!(!panel.dirty());
-    assert_eq!(panel.points, committed_points);
-    assert!(
-        panel_text(&panel)
-            .split("\r\n")
-            .any(|l| l == "Allocated points: 25. Edited points: 25.")
-    );
+    assert_display(&stale_panel, &committed, 25);
+
+    let mut panel = WheelPanel {
+        selected: true,
+        atelier_v2: panel.atelier_v2,
+        ..WheelPanel::default()
+    };
+    let refresh = request(&mut panel, Intent::Refresh, occurrence(5)).ok_or("relog refresh")?;
+    assert!(apply_result(
+        &mut panel,
+        &response(refresh.kind, &captured.relog)
+    ));
+    assert_display(&panel, &committed, 25);
 
     // A refresh whose current Wheel frame is garbage leaves the confirmed state and blocks edits.
     let confirmed = panel.confirmed_wheel.clone();
@@ -254,6 +337,15 @@ fn replay(captured: Captured) -> Result<(), Error> {
     assert_eq!(panel.confirmed_wheel, confirmed);
     assert!(!panel.synchronized);
     Ok(())
+}
+
+fn assert_display(panel: &WheelPanel, confirmed: &wheel::WheelAllocationReply, count: u16) {
+    assert!(panel.ready() && !panel.dirty());
+    assert_eq!(panel.confirmed_wheel.as_ref(), Some(confirmed));
+    assert_eq!(panel.points, confirmed.points);
+    assert!(panel.confirmed_resources.is_some());
+    let expected = format!("Allocated points: {count}. Edited points: {count}.");
+    assert!(panel_text(panel).split("\r\n").any(|line| line == expected));
 }
 
 #[test]
@@ -272,7 +364,18 @@ fn e2e_p06_rejects_false_positive_captures() -> Result<(), Error> {
     hidden_write.relog.wheel = hidden_write.relog.receipt.clone();
     let mut changed_atelier = fixture()?;
     changed_atelier.stale.atelier = atelier_frame(2)?;
+    let mut refuses_fifty = fixture()?;
+    refuses_fifty.fifty.receipt = wheel_frame(true, 1, 25)?;
+    let mut absent_resources = fixture()?;
+    absent_resources.committed.resources = None;
+    absent_resources.stale.resources = None;
+    let mut malformed_resources = fixture()?;
+    malformed_resources.committed.resources = Some(vec![0xff]);
+    malformed_resources.stale.resources = Some(vec![0xff]);
     for (name, capture) in [
+        ("refuse 50 points", refuses_fifty),
+        ("missing resource projections", absent_resources),
+        ("malformed resource projections", malformed_resources),
         ("future revision", future),
         ("refuse every save", refused_every_save),
         ("preallocated baseline", preallocated),
