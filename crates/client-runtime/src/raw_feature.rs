@@ -3,7 +3,7 @@
 pub use oteryn_session::actor_motion;
 pub use oteryn_session::property_services::house_rotation;
 pub use oteryn_session::property_services::house_wrap;
-pub use oteryn_session::property_services::{staff, staff_tools};
+pub use oteryn_session::property_services::{loop_training, staff, staff_tools, training_result};
 pub use oteryn_session::{CommandStatus, GatedCommandResult};
 use oteryn_session::{Session, SessionError, SessionStream};
 

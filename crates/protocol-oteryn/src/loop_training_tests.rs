@@ -54,3 +54,13 @@ fn loop_training_result_is_bounded_and_refusal_has_no_durable_claim() {
         .is_err()
     );
 }
+
+#[test]
+fn offline_training_skill_choices_use_the_server_indices() {
+    for (index, skill) in OfflineTrainingSkill::ALL.into_iter().enumerate() {
+        assert_eq!(decode_offline_training_skill(&skill.encode()), Ok(index));
+    }
+    for malformed in [&[][..], &[6], &[3, 0]] {
+        assert!(decode_offline_training_skill(malformed).is_err());
+    }
+}
