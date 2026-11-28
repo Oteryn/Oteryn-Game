@@ -267,24 +267,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let item = if let Some(source) = source {
             entries().find(|entry| entry.item_instance_id == source)
         } else {
-            let index = self
-                .active_generation
-                .and_then(|active| active.native_gameplay())
-                .and_then(|native| native.item_index());
-            entries().find(|entry| {
-                super::super::mount_taming::quest_objects::matches_source(
-                    &intent.target,
-                    None,
-                    entry.item_instance_id,
-                    index.and_then(|index| {
-                        index.definition_ref(
-                            &entry.definition.family,
-                            &entry.definition.production_key,
-                            &entry.definition.revision_ref,
-                        )
-                    }),
-                )
-            })
+            let source = self
+                .quest_hotkey_source(actor, command, intent, inventory)
+                .await;
+            entries().find(|entry| Some(entry.item_instance_id) == source)
         };
         let Some(item) = item else {
             return Ok(None);

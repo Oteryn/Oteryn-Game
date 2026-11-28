@@ -23,13 +23,14 @@ pub(super) struct PendingItemEffect {
     pub fence: CurrentCharacterItemFence,
     pub request: ConsumeTransformRequest,
     pub effects: NoveltyEffects,
+    pub lantern_clue: Option<&'static str>,
     pub cue_position: crate::foundation::MovementLocalPosition,
     pub before_revision: u64,
     pub after: Option<crate::spell::cast::PlayerSpellState>,
     pub death: Option<super::actor_spell::PlayerDeath>,
 }
 
-fn is_watch(key: &str) -> bool {
+pub(super) fn is_watch(key: &str) -> bool {
     matches!(key, "oteryn:item.tibia.i2906" | "oteryn:item.tibia.i6091")
 }
 
@@ -41,6 +42,52 @@ fn outcome(disposition: UseDisposition) -> UseOutcome {
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(super) fn publish_watch_time(&self, command: UseCommand) -> Result<(), ()> {
+        let now = super::connection::FreshAdmissionAuthority::world_clock_utc_ms(self).ok_or(())?;
+        let minute = crate::world_clock::WorldClockSource::new(
+            crate::world_clock::DEFAULT_WORLD_CLOCK_EPOCH_UTC_MS,
+        )
+        .tibian_minute(now)
+        .ok_or(())?;
+        self.states.chat.push_quest_feedback(
+            command.game_session_id,
+            &format!("The time is {}:{:02}.", minute / 60, minute % 60),
+        );
+        Ok(())
+    }
+
+    fn use_channel_watch(
+        &self,
+        runtime: &crate::foundation::ChannelRuntimeV1,
+        actor: ExactActorRef,
+        command: UseCommand,
+        fence: CurrentCharacterItemFence,
+        intent: &UseIntent,
+    ) -> Result<Option<UseOutcome>, ()> {
+        if intent.use_with.is_some()
+            || intent.use_with_map_item.is_some()
+            || intent.use_with_position.is_some()
+        {
+            return Ok(None);
+        }
+        if !runtime
+            .player_control_facts(actor, command.game_session_id)
+            .is_ok_and(|facts| facts.control_loss.is_none())
+            || !runtime
+                .bound_attacker_lease(actor, command.game_session_id)
+                .is_ok_and(|lease| {
+                    lease.character_id().as_bytes() == fence.character_id.as_bytes()
+                        && lease.generation() == fence.character_lease_generation
+                })
+            || runtime.binding().runtime_scope() != fence.runtime_scope
+            || runtime.binding().scope_generation() != fence.scope_ownership_generation
+        {
+            return Ok(Some(outcome(UseDisposition::Rejected)));
+        }
+        self.publish_watch_time(command)?;
+        Ok(Some(outcome(UseDisposition::Committed)))
+    }
+
     /// Outer None delegates a non-action item. Err keeps an ambiguous owner turn unsequenced.
     pub(super) async fn use_event_item_impl(
         &self,
@@ -207,39 +254,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // data/libs/functions/functions.lua:42-50. Watches read the same World
         // clock as the connection's CLOCK-1 projection; they never consume an item.
         if is_watch(&item.definition.production_key) {
-            if intent.use_with.is_some()
-                || intent.use_with_map_item.is_some()
-                || intent.use_with_position.is_some()
-            {
-                return Ok(None);
-            }
             let runtime = self.runtime.lock().await;
-            if !runtime
-                .player_control_facts(actor, command.game_session_id)
-                .is_ok_and(|facts| facts.control_loss.is_none())
-                || !runtime
-                    .bound_attacker_lease(actor, command.game_session_id)
-                    .is_ok_and(|lease| {
-                        lease.character_id().as_bytes() == fence.character_id.as_bytes()
-                            && lease.generation() == fence.character_lease_generation
-                    })
-                || runtime.binding().runtime_scope() != fence.runtime_scope
-                || runtime.binding().scope_generation() != fence.scope_ownership_generation
-            {
-                return Ok(Some(outcome(UseDisposition::Rejected)));
-            }
-            let now =
-                super::connection::FreshAdmissionAuthority::world_clock_utc_ms(self).ok_or(())?;
-            let minute = crate::world_clock::WorldClockSource::new(
-                crate::world_clock::DEFAULT_WORLD_CLOCK_EPOCH_UTC_MS,
-            )
-            .tibian_minute(now)
-            .ok_or(())?;
-            self.states.chat.push_quest_feedback(
-                command.game_session_id,
-                &format!("The time is {}:{:02}.", minute / 60, minute % 60),
-            );
-            return Ok(Some(outcome(UseDisposition::Committed)));
+            return self.use_channel_watch(&runtime, actor, command, fence, &intent);
         }
         // Reward containers retain the existing craft receipt owner and its route.
         if !novelty_items::is_novelty(&item.definition.production_key) {
@@ -314,6 +330,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     actor,
                     fence,
                     request: &request,
+                    lantern_key: effects.source_item_id == GHOSTSILVER_LANTERN_UNLIT
+                        && carries_lantern_key(&inventory),
                     effects,
                     target,
                     now_us: self.owner_now().get(),
@@ -348,24 +366,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         request: &ConsumeTransformRequest,
         receipt: ConsumeTransformResult,
     ) -> Result<UseOutcome, ()> {
-        let lantern = if receipt.disposition == UseDisposition::Committed
-            && receipt.effects["source_item_id"] == GHOSTSILVER_LANTERN_UNLIT
-        {
-            let states = self.states.spell_states.lock().await;
-            states.pending_item_effects.iter().find_map(|memo| {
-                (memo.actor == actor && memo.request.command == request.command)
-                    .then_some((memo.fence, memo.cue_position))
-            })
-        } else {
-            None
-        };
-        let clue = if let Some((fence, position)) = lantern {
-            self.lantern_feedback(fence, position, false).await
-        } else {
-            None
-        };
-        let runtime = self.runtime.lock().await;
-        let mut states = self.states.spell_states.lock().await;
+        let (runtime, mut states) =
+            super::lock_runtime_and_spell_states(&self.runtime, &self.states.spell_states).await;
+        let clue = states.pending_item_effects.iter().find_map(|memo| {
+            (memo.actor == actor && memo.request.command == request.command)
+                .then_some(memo.lantern_clue)
+                .flatten()
+        });
         if let Some((effects, position)) =
             states.settle_novelty_effect(&runtime, actor, request, &receipt)?
         {
@@ -384,47 +391,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         Ok(outcome(receipt.disposition))
     }
-    /// Crystal 201189f8 data-global/scripts/quests/forgotten_knowledge/actions_lantern.lua:16-28.
-    pub(super) async fn lantern_feedback(
-        &self,
-        fence: CurrentCharacterItemFence,
-        at: MovementLocalPosition,
-        in_house: bool,
-    ) -> Option<&'static str> {
-        if at.floor != 10 || at.x.abs_diff(32891) >= 2 || at.y.abs_diff(31619) >= 2 {
-            return Some("The lantern begins to glow as you polish it.");
-        }
-        let inventory = if in_house {
-            self.root
-                .read_house_carried_inventory(
-                    self.character,
-                    self.holder,
-                    fence,
-                    *self.channel_id.as_bytes(),
-                )
-                .await
-                .ok()?
-        } else {
-            self.root
-                .read_item_use_inventory(self.character, self.holder, fence)
-                .await
-                .ok()?
-        };
-        let has_key = inventory
-            .equipment
-            .iter()
-            .chain(
-                inventory
-                    .backpack
-                    .iter()
-                    .flat_map(|bag| bag.entries.iter().map(|entry| &entry.item)),
-            )
-            .chain(inventory.nested.iter().map(|(_, entry)| &entry.item))
-            .any(|item| item.definition.production_key == "oteryn:item.tibia.i23733");
-        Some(if has_key {
-            "The lantern reveals a hidden door. You have the key to open it."
-        } else {
-            "The lantern reveals a hidden door. You need its key to open it."
-        })
+}
+
+pub(super) fn carries_lantern_key(
+    inventory: &crate::durability::item_use::ItemUseInventory,
+) -> bool {
+    inventory
+        .equipment
+        .iter()
+        .chain(
+            inventory
+                .backpack
+                .iter()
+                .flat_map(|bag| bag.entries.iter().map(|entry| &entry.item)),
+        )
+        .chain(inventory.nested.iter().map(|(_, entry)| &entry.item))
+        .any(|item| item.definition.production_key == "oteryn:item.tibia.i23733")
+}
+
+pub(super) fn lantern_feedback(at: MovementLocalPosition, has_key: bool) -> &'static str {
+    if at.floor != 10 || at.x.abs_diff(32891) >= 2 || at.y.abs_diff(31619) >= 2 {
+        "The lantern begins to glow as you polish it."
+    } else if has_key {
+        "The lantern reveals a hidden door. You have the key to open it."
+    } else {
+        "The lantern reveals a hidden door. You need its key to open it."
     }
 }

@@ -35,6 +35,10 @@ pub struct HouseDecorationBaseItem {
 }
 
 impl HouseActionContext {
+    pub fn is_bed_kit(key: &str) -> Result<bool, DurabilityError> {
+        decorations::is_bed_kit(key)
+    }
+
     pub fn from_native_owner(
         runtime: &ChannelRuntimeV1,
         actor: ExactActorRef,

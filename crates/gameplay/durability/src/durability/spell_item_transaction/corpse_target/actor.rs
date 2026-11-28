@@ -31,14 +31,13 @@ pub async fn read_for_actor(
 }
 
 #[derive(Debug)]
-pub(crate) struct CorpseActorSnapshot<'runtime> {
+pub(crate) struct CorpseActorSnapshot {
     fence: CurrentCharacterGameplayFence,
     position: crate::foundation::MovementLocalPosition,
-    _runtime: std::marker::PhantomData<&'runtime ()>,
 }
-impl<'runtime> CorpseActorSnapshot<'runtime> {
+impl CorpseActorSnapshot {
     pub(crate) fn read_current(
-        runtime: &'runtime ChannelRuntimeV1,
+        runtime: &ChannelRuntimeV1,
         actor: ExactActorRef,
         fence: CurrentCharacterGameplayFence,
     ) -> Option<Self> {
@@ -58,7 +57,6 @@ impl<'runtime> CorpseActorSnapshot<'runtime> {
         Some(Self {
             fence,
             position: runtime.read_actor_position(actor).ok()?.position(),
-            _runtime: std::marker::PhantomData,
         })
     }
     pub(crate) async fn read_in_transaction(
