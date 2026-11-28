@@ -666,18 +666,19 @@
       ]
     },
     {
-      "active": true,
+      "active": false,
       "boss_names": [],
       "end": {
         "despawn_after_ms": null,
         "kind": "until_reset"
       },
-      "inactive_reasons": [],
+      "inactive_reasons": [
+        "calendar_firing_anchor_unbound:immediate_post_save"
+      ],
       "key": "oteryn:raid.kazordoon_raids.the_halloween_hare",
       "kind": "calendar",
       "name": "The Halloween Hare",
       "schedule": {
-        "anchor": "immediate_post_save",
         "interval_ms": null,
         "kind": "calendar",
         "observations": {
@@ -50882,7 +50883,7 @@
       "total": 88
     },
     "calendar": {
-      "active": 3,
+      "active": 2,
       "total": 6
     },
     "city": {
