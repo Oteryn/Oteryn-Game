@@ -893,14 +893,25 @@ async fn check_markers(
             .markers,
         [marker.clone()]
     );
+    host.click_minimap_button("Cancel mark")?;
     let before_invalid_floor = std::fs::read(path)?;
-    {
-        let mut minimap = super::lock(&host.view()?.minimap);
-        let error = minimap.edit_marker(marker.x, marker.y, -5, marker.label.clone(), marker.color)
-            .err().ok_or("N07d invalid marker floor must be refused")?;
-        assert_eq!(error.kind(), std::io::ErrorKind::Other);
-        assert_eq!(minimap.markers, std::slice::from_ref(&marker));
-    }
+    host.view()?.take_minimap_feedback();
+    host.open_mark_editor_for_target((marker.x, marker.y, -5))?;
+    host.enter_mark_description(&marker.label)?;
+    host.click_minimap_button("Save mark")?;
+    assert_eq!(
+        host.view()?.take_minimap_feedback(),
+        format!(
+            "Map mark: {}",
+            oteryn_client_ui::tr!(
+                "Use map coordinates 0-65535, floor 0 to 15 and a label of up to 128 bytes"
+            )
+        ),
+    );
+    assert_eq!(
+        super::lock(&host.view()?.minimap).markers,
+        std::slice::from_ref(&marker)
+    );
     assert_eq!(std::fs::read(path)?, before_invalid_floor);
     host.click_minimap_button("Cancel mark")?;
     host.open_mark_menu_at_cell(cell)?;

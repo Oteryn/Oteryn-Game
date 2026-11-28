@@ -667,6 +667,13 @@ impl N07dHost {
         super::game_ui::minimap::replay::activate(&mut self.0, name)
     }
 
+    pub(crate) fn open_mark_editor_for_target(
+        &mut self,
+        at: (i32, i32, i16),
+    ) -> Result<(), String> {
+        super::game_ui::minimap::replay::open_editor_for_target(&mut self.0, at)
+    }
+
     pub(crate) fn open_mark_menu_at_cell(&mut self, cell: [i32; 2]) -> Result<(), String> {
         super::game_ui::minimap::replay::open_menu(&mut self.0, cell)
     }

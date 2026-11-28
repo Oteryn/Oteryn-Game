@@ -122,6 +122,24 @@ pub(in crate::bevy_shell) fn activate(app: &mut App, name: &str) -> Result<(), S
     click(app, center, MouseButton::Left)
 }
 
+// Pointer picking cannot generate an invalid floor. Inject only the editor target;
+// text entry and saving still use the production controls.
+pub(in crate::bevy_shell) fn open_editor_for_target(
+    app: &mut App,
+    at: (i32, i32, i16),
+) -> Result<(), String> {
+    let owner = app.world().non_send::<HostOwner>();
+    let play = owner.play.as_ref().ok_or("missing active minimap")?;
+    let key = (
+        owner.generation(),
+        at,
+        play.view.minimap_binding_generation(),
+    );
+    app.world_mut().resource_mut::<markers::Editor>().open(key);
+    app.update();
+    Ok(())
+}
+
 fn image(world: &mut World) -> Result<Entity, String> {
     world
         .query_filtered::<Entity, With<MiniImage>>()
