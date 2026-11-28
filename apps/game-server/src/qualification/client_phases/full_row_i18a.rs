@@ -23,6 +23,7 @@ use std::{
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
 type BrowseSession = Session<ObservedStream>;
+type BrowseTls = Arc<Mutex<tokio_rustls::client::TlsStream<TcpStream>>>;
 
 #[derive(Default)]
 struct SpatialFrames {
@@ -58,7 +59,7 @@ impl SpatialFrames {
 
 /// Read-only observation of the same TLS bytes that the session validates and applies.
 struct ObservedStream {
-    stream: tokio_rustls::client::TlsStream<TcpStream>,
+    stream: BrowseTls,
     pending: Vec<u8>,
     observed: Arc<Mutex<SpatialFrames>>,
 }
@@ -70,7 +71,13 @@ impl AsyncRead for ObservedStream {
         buf: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
         let start = buf.filled().len();
-        std::task::ready!(Pin::new(&mut self.stream).poll_read(cx, buf))?;
+        {
+            let mut stream = self
+                .stream
+                .lock()
+                .map_err(|_| io::Error::other("browse TLS lock poisoned"))?;
+            std::task::ready!(Pin::new(&mut *stream).poll_read(cx, buf))?;
+        }
         self.pending.extend_from_slice(&buf.filled()[start..]);
         while self.pending.len() >= 4 {
             let length = FrameLength::from_prefix(&self.pending[..4])
@@ -92,50 +99,58 @@ impl AsyncRead for ObservedStream {
 
 impl AsyncWrite for ObservedStream {
     fn poll_write(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         cx: &mut Context<'_>,
         buf: &[u8],
     ) -> Poll<io::Result<usize>> {
-        Pin::new(&mut self.stream).poll_write(cx, buf)
+        let mut stream = self
+            .stream
+            .lock()
+            .map_err(|_| io::Error::other("browse TLS lock poisoned"))?;
+        Pin::new(&mut *stream).poll_write(cx, buf)
     }
 
-    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.stream).poll_flush(cx)
+    fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        let mut stream = self
+            .stream
+            .lock()
+            .map_err(|_| io::Error::other("browse TLS lock poisoned"))?;
+        Pin::new(&mut *stream).poll_flush(cx)
     }
 
-    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.stream).poll_shutdown(cx)
+    fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        let mut stream = self
+            .stream
+            .lock()
+            .map_err(|_| io::Error::other("browse TLS lock poisoned"))?;
+        Pin::new(&mut *stream).poll_shutdown(cx)
     }
 }
 
 async fn connect_browse(
     clients: &SeamClients<'_>,
-) -> TestResult<(BrowseSession, Arc<Mutex<SpatialFrames>>)> {
+) -> TestResult<(BrowseSession, Arc<Mutex<SpatialFrames>>, BrowseTls)> {
     let index = 1;
     wait_character_released(clients, index).await?;
     let account = &clients.accounts[index];
     let character = &clients.characters[index];
-    let token = if requires_platform_grant(account) {
-        platform_row_grant(clients, index).await?
-    } else {
-        let generation = platform_generation(clients.descriptor, account).await?;
-        let (nonce, attempt) = fresh_grant_material(0xf1)?;
-        sign_grant(
-            &Grant {
-                signing: clients.signing,
-                key_id: clients.key_id,
-                account_id: account,
-                character_id: *character,
-                world_id: clients.world,
-                channel_id: clients.channel,
-                security_generation: generation,
-                scope_generation: clients.scope_generation,
-                nonce,
-                attempt,
-            },
-            now_seconds()?,
-        )
-    };
+    let generation = platform_generation(clients.descriptor, account).await?;
+    let (nonce, attempt) = fresh_grant_material(0xf1)?;
+    let token = sign_grant(
+        &Grant {
+            signing: clients.signing,
+            key_id: clients.key_id,
+            account_id: account,
+            character_id: *character,
+            world_id: clients.world,
+            channel_id: clients.channel,
+            security_generation: generation,
+            scope_generation: clients.scope_generation,
+            nonce,
+            attempt,
+        },
+        now_seconds()?,
+    );
     let deadline = Duration::from_secs(20);
     let tcp = tokio::time::timeout(deadline, TcpStream::connect(clients.address)).await??;
     let stream = tokio::time::timeout(
@@ -143,10 +158,11 @@ async fn connect_browse(
         connector(clients.certificate, &EXACT)?.connect(ServerName::try_from("localhost")?, tcp),
     )
     .await??;
+    let stream = Arc::new(Mutex::new(stream));
     let observed = Arc::new(Mutex::new(SpatialFrames::default()));
     let session = Session::admit(
         ObservedStream {
-            stream,
+            stream: Arc::clone(&stream),
             pending: Vec::new(),
             observed: Arc::clone(&observed),
         },
@@ -162,7 +178,7 @@ async fn connect_browse(
     )
     .await?;
     verdict::Harness::global().progress("admission");
-    Ok((session, observed))
+    Ok((session, observed, stream))
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
@@ -267,8 +283,49 @@ async fn wait_inventory(
     }
 }
 
-async fn logout(client: &mut BrowseSession, phase: &str) -> TestResult {
-    require_logout(phase, client.logout().await?)
+async fn logout(client: &mut BrowseSession, stream: &BrowseTls, phase: &str) -> TestResult {
+    let before = inventory(client)?.clone();
+    require_logout(phase, client.logout().await?)?;
+    if !client.take_duplicate_outcomes().is_empty()
+        || client.take_events().iter().any(|event| match event {
+            SessionEvent::Inventory(delta) => delta.value != before,
+            SessionEvent::GatedSnapshotReplaced(_) => true,
+            _ => false,
+        })
+        || inventory(client)? != &before
+    {
+        return Err(
+            format!("step=logout phase={phase} observed=unexpected-pre-close-effect").into(),
+        );
+    }
+
+    // Session ends protocol processing at Accepted. Keep reading the same TLS
+    // connection without sending another command, and fail on any trailing bytes.
+    let read = std::future::poll_fn(|cx| {
+        let mut stream = stream
+            .lock()
+            .map_err(|_| io::Error::other("browse TLS lock poisoned"))?;
+        let mut byte = [0];
+        let mut buf = ReadBuf::new(&mut byte);
+        std::task::ready!(Pin::new(&mut *stream).poll_read(cx, &mut buf))?;
+        Poll::Ready(Ok(buf.filled().len()))
+    });
+    let result = tokio::time::timeout(Duration::from_secs(20), read)
+        .await
+        .map_err(|_| format!("step=logout phase={phase} observed=close-timeout"))?;
+    require_terminal_close(result)
+        .map_err(|error| format!("step=logout phase={phase} {error}").into())
+}
+
+fn require_terminal_close(read: io::Result<usize>) -> TestResult {
+    match read {
+        Ok(0) => Ok(()),
+        // A peer can close TCP after the complete Accepted result without a
+        // TLS close_notify. Both paths must have zero trailing application bytes.
+        Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => Ok(()),
+        Ok(_) => Err("observed=trailing-wire-bytes-after-accepted".into()),
+        Err(error) => Err(error.into()),
+    }
 }
 
 fn require_logout(
@@ -770,7 +827,7 @@ async fn unopened_view_barrier(client: &mut BrowseSession) -> TestResult {
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let world = open_world(clients).await?;
-    let (mut client, observed) = connect_browse(clients).await?;
+    let (mut client, observed, stream) = connect_browse(clients).await?;
     let t0 = tile(client.world_spatial().actor_position)?;
     let at = ground(&client);
     assert_empty_field(&browse_open(&mut client, &observed, world, at, t0, false).await?)?;
@@ -789,8 +846,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err("step=drop observed=ambiguous-pickup-stack".into());
     }
     drop_first(&mut client, dropped, &after_drop).await?;
-    logout(&mut client, "drop-relog").await?;
-    let (mut client, observed) = connect_browse(clients).await?;
+    logout(&mut client, &stream, "drop-relog").await?;
+    let (mut client, observed, stream) = connect_browse(clients).await?;
     if persisted_inventory(inventory(&client)?) != persisted_inventory(&after_drop) {
         return Err("step=drop-relog observed=wrong-backpack-or-equipment".into());
     }
@@ -898,8 +955,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if persisted_inventory(inventory(&client)?) != persisted_inventory(&initial) {
         return Err("step=restore observed=wrong-backpack-or-equipment".into());
     }
-    logout(&mut client, "pickup-relog").await?;
-    let (mut relogged, observed) = connect_browse(clients).await?;
+    logout(&mut client, &stream, "pickup-relog").await?;
+    let (mut relogged, observed, stream) = connect_browse(clients).await?;
     if persisted_inventory(inventory(&relogged)?) != persisted_inventory(&initial) {
         return Err("step=pickup-relog observed=wrong-backpack-or-equipment".into());
     }
@@ -907,7 +964,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err("step=relog observed=walk-to-position-not-restored".into());
     }
     assert_empty_field(&browse_open(&mut relogged, &observed, world, at, t0, false).await?)?;
-    logout(&mut relogged, "final").await?;
+    logout(&mut relogged, &stream, "final").await?;
     Ok(format!(
         "drop-relog=exact-inventory;wrong-floor-unchanged;walk-frames-before-open;field-empty-after-pickup-and-relog;pickup-relog=exact-inventory;position-relog={},{},{};item-entries={}",
         arrived.x,
@@ -1284,7 +1341,7 @@ fn browse_audit_rejects_hidden_sidecar_excursions() -> TestResult {
 }
 
 #[test]
-fn browse_audit_reports_logout_refusal() {
+fn browse_audit_reports_logout_refusal() -> TestResult {
     use oteryn_dev_client::native_session::LogoutOutcome;
     use oteryn_protocol_oteryn::{CommandStatus, logout::LogoutResult};
 
@@ -1294,9 +1351,20 @@ fn browse_audit_reports_logout_refusal() {
         result: Some(LogoutResult::Busy),
         result_server_sequence: 9,
     };
-    let error = require_logout("final", refusal).expect_err("Busy must fail the row");
+    let Err(error) = require_logout("final", refusal) else {
+        return Err("Busy must fail the row".into());
+    };
     assert_eq!(
         error.to_string(),
         "step=logout phase=final command=2 sequence=9 status=Rejected result=Some(Busy)"
     );
+    Ok(())
+}
+
+#[test]
+fn browse_audit_rejects_frames_after_logout_result() -> TestResult {
+    assert!(require_terminal_close(Ok(1)).is_err());
+    assert!(require_terminal_close(Err(io::ErrorKind::ConnectionReset.into())).is_err());
+    require_terminal_close(Ok(0))?;
+    require_terminal_close(Err(io::ErrorKind::UnexpectedEof.into()))
 }
