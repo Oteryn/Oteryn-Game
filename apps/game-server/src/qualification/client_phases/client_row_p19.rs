@@ -76,6 +76,19 @@ async fn prove(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
     let (mut summoner, owned) = while_servicing(&mut client, summon).await?;
     let draw = forge_population_draw(&mut client, &mut summoner, seed).await?;
     let mut selected = verify_forge_draw(&draw, seed, owned)?;
+    evidence(&format!(
+        "P19 Forge census seed={seed} fiendish_vacancy={} fiendish_available_slots={} retained_fiendish={}",
+        draw["fiendish_vacancy"],
+        draw["fiendish_available_slots"],
+        draw["retained"].as_array().into_iter().flatten()
+            .filter(|target| target["stacks"].as_u64() == Some(15)).count(),
+    ));
+    for (target, entity, stacks) in &selected {
+        evidence(&format!(
+            "P19 Forge draw seed={seed} selected={entity:?} creature_key={} stacks={stacks}",
+            target["creature_key"]
+        ));
+    }
     selected.sort_by_key(|(_, _, stacks)| *stacks == 15);
     require_logout(&mut summoner, &summoner_clients).await?;
     drop(summoner);
