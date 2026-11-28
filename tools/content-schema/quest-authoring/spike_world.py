@@ -19,20 +19,23 @@ def dialogue(add, storage, callbacks, offers, declare, elapsed, stamp, fame):
     phase, clock, transformed = (
         BASE + part for part in ("progress", "reported_at", "transformed_at")
     )
-    declare(phase, 6, SOURCE)
+    # Saved nest runs could reach nine before the five-nest cap.
+    declare(phase, 9, SOURCE)
     declare(clock, 9_223_372_036_854_775_807, SOURCE)
     declare(transformed, 9_223_372_036_854_775_807, SOURCE)
     offers.append(
         {
             "npc": "oteryn:npc.gnombold",
             "topic": 0,
+            "crystal_keyword": True,
             "keywords": ["nests"],
             "next_topic": 31,
             "minimum_level": 50,
             "maximum_level": 79,
             "storage": [storage(phase, 0, 0, preserve=True)],
+            "cooldown": {"track": clock, "seconds": 72_001},
             "reply": [
-                "Will you use the gnomish transformer and destroy eight monster nests?"
+                "Will you use the gnomish transformer and destroy five monster nests?"
             ],
         }
     )
@@ -54,7 +57,7 @@ def dialogue(add, storage, callbacks, offers, declare, elapsed, stamp, fame):
         "gnombold",
         ["nests"],
         [
-            storage(phase, 6, 0),
+            storage(phase, 6, 0, maximum=9),
             storage(transformed, 0, 0, maximum=9_223_372_036_854_775_807),
         ],
         topic=1,
@@ -77,11 +80,13 @@ def dialogue(add, storage, callbacks, offers, declare, elapsed, stamp, fame):
         {
             "npc": "oteryn:npc.gnomilly",
             "topic": 0,
+            "crystal_keyword": True,
             "keywords": ["release"],
             "next_topic": 31,
             "minimum_level": 25,
             "maximum_level": 49,
             "storage": [storage(phase, 0, 0, preserve=True)],
+            "cooldown": {"track": clock, "seconds": 72_001},
             "reply": ["Will you release an angry spirit from an ominous mound?"],
         }
     )
@@ -158,7 +163,7 @@ def mounds(pos, ordinal, shard):
             "sources": [SOURCE, SCRIPT + "actions_spirit_shovel.lua", str(shard)],
             "success_message": "You've found nothing special."
             if outcome == "empty"
-            else "You unearthed a spirit's anger!"
+            else "You unearthed a spirit's anger! Report back to Gnomilly."
             if soul
             else "You have disturbed the dead.",
         }
@@ -235,7 +240,7 @@ def world(root):
                                     {
                                         "track": phase,
                                         "minimum": 1,
-                                        "maximum": 5,
+                                        "maximum": 6 if pad else 5,
                                         "set": 1,
                                         ("preserve" if pad else "increment"): True,
                                     }

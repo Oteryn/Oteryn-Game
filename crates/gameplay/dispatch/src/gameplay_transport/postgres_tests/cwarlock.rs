@@ -97,11 +97,19 @@ fn cwarlock_successor_keeps_paid_cooldown_after_publication_postgres() -> TestRe
 }
 
 #[test]
-fn cwarlock_live_owner_resumes_unpublished_party_payment_postgres() -> TestResult {
+fn cwarlock_retries_paid_publication_once_on_current_owner() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
     scenario(admin, 10)
+}
+
+#[test]
+fn cwarlock_live_owner_resumes_unpublished_party_payment_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    scenario(admin, 11)
 }
 
 fn scenario(_admin: String, mode: u8) -> TestResult {
@@ -355,7 +363,7 @@ fn scenario(_admin: String, mode: u8) -> TestResult {
                     .map_err(debug)?;
             }
             let handoff = matches!(mode, 8 | 9);
-            let mut peer = if mode == 5 || handoff {
+            let mut peer = if mode == 5 || handoff || mode == 10 {
                 Some(
                     Box::pin(prepare_peer(
                         &h,
@@ -373,8 +381,8 @@ fn scenario(_admin: String, mode: u8) -> TestResult {
                 None
             };
             use std::sync::atomic::Ordering;
-            let interrupted = mode == 8;
-            if interrupted || mode == 10 {
+            let interrupted = matches!(mode, 8 | 10);
+            if interrupted || mode == 11 {
                 owner.states.quest_callbacks.interrupt_source_boss_before_projection
                     .store(true, Ordering::Release);
             }
@@ -385,10 +393,12 @@ fn scenario(_admin: String, mode: u8) -> TestResult {
                     &owner, &h, "LOCK game_source_boss_admissions IN SHARE MODE",
                     std::time::Duration::ZERO, async { Ok(use_command.await) },
                 ).await?
+            } else if mode == 9 {
+                super::source_boss_handoff_fixtures::with_unrelated_login(&owner, use_command).await?
             } else {
                 use_command.await
             };
-            if mode == 10 {
+            if mode == 11 {
                 use crate::durability::boss_encounter::SourceBossLever;
                 use super::source_boss_handoff_fixtures::{active_cooldowns, assert_paid_receipt};
                 assert_eq!(outcome, UseDisposition::Rejected);
@@ -435,6 +445,23 @@ fn scenario(_admin: String, mode: u8) -> TestResult {
                     0,
                     "initial three-second delay"
                 );
+            }
+            if mode == 10 {
+                use super::source_boss_handoff_fixtures::{active_cooldowns, assert_paid_receipt};
+                let lever = crate::durability::boss_encounter::SourceBossLever::CourtWarlock;
+                let paid = active_cooldowns(&h, lever).await?;
+                assert_eq!(paid.len(), 2);
+                owner.clock_origin = owner.clock_origin.checked_sub(std::time::Duration::from_secs(2)).ok_or("clock")?;
+                assert_eq!(use_lever(&owner, &admitted, &placement, 0, 5).await, UseDisposition::Committed);
+                assert_eq!(active_cooldowns(&h, lever).await?, paid);
+                assert_paid_receipt(&h, &paid[0].1.as_slice().try_into()?).await?;
+                assert_eq!(crate::map::view::MapFacts::object_revision(world.facts(), key), 1);
+                assert_eq!(owner.states.spell_states.lock().await.encounter_phases.active
+                    .lock().map_err(|_| "phases")?.len(), 1);
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return h.cleanup().await;
             }
             if handoff {
                 if !interrupted {

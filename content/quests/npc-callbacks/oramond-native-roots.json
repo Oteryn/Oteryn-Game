@@ -582,6 +582,9 @@
             "minimum": 1
           }
         }
+      ],
+      "failure_reply": [
+        "You don't have enough items."
       ]
     }
   ]

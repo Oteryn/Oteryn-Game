@@ -24,6 +24,7 @@ fn engenc_personal_encounter_pending_requires_original_command_and_physical_fenc
         origin: None,
         context: None,
         paid_arrivals: Vec::new(),
+        gate_admitted: false,
         ingress_settled: false,
         nest_spawn: None,
         participants: Vec::new(),
