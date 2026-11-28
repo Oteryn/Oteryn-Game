@@ -128,3 +128,28 @@ fn quest_log_content_rejects_corrupt_captured_prose() {
     texts["texts"][0]["text"] = "corrupted".into();
     assert!(parse(QUESTS, &texts.to_string(), &lowered).is_err());
 }
+
+#[test]
+fn braindeath_has_an_admitted_guardian_and_journal() -> Result<(), String> {
+    use crate::quest::{death_objectives, loader::load_embedded_quest_state};
+    let key = "oteryn:quest.authored.braindeath_quest";
+    let state = load_embedded_quest_state("content-1").map_err(|error| format!("{error:?}"))?;
+    let log = load_embedded_quest_log(&state)?;
+    let guardian = death_objectives::load()?.iter().any(|objective| {
+        objective.quest == key
+            && objective.creature == "oteryn:creature.braindeath"
+            && objective.guardian.is_some()
+    });
+    let journal = log
+        .content
+        .active()
+        .quests()
+        .iter()
+        .any(|quest| quest.key == key && quest.shown_in_quest_log && quest.missions.len() == 2);
+    assert_eq!((guardian, journal), (true, true));
+    let previous = crate::quest::published_quest_pins::hash(
+        b"4e9b33f69585e0ce52302cfb0f018fd66c2864a6aec3259b2fc80757cf818940",
+    );
+    assert!(crate::quest::npc_rules::legacy_defaults(state.catalogue(), key, &previous).is_some());
+    Ok(())
+}

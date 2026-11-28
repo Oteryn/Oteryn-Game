@@ -416,6 +416,14 @@ const NEW_FRONTIER_NATIVE_PREDECESSORS: GameplayPredecessors = (
 // These definitions changed gameplay. Preserve their exact saved pins and keep the
 // new rules bound to the new hash. Existing absent-track defaults did not change.
 const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
+    // Adding the Beregar guardian leaves existing progress and rewards valid.
+    (
+        "oteryn:quest.authored.braindeath_quest",
+        hash(b"bdfd8d9111bdab8a6209ad9866fca299ee65596b94641bcb2285984dc8f0a3bf"),
+        &[hash(
+            b"4e9b33f69585e0ce52302cfb0f018fd66c2864a6aec3259b2fc80757cf818940",
+        )],
+    ),
     // Captured by quest_definition_hashes on main 9295760b3 and the reviewed route definitions.
     (
         "oteryn:quest.factions",

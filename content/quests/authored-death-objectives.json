@@ -19,6 +19,14 @@
         "y": 31524,
         "floor": -11
       },
+      "guardian": {
+        "position": {
+          "x": 32544,
+          "y": 31522,
+          "floor": -11
+        },
+        "respawn_ms": 90000
+      },
       "sources": [
         "https://tibia.fandom.com/index.php?curid=38390&oldid=322750",
         "Authored conservative chamber bound around the pinned right-coffin placement. Present most-damage principal only."
