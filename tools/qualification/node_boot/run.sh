@@ -178,13 +178,14 @@ case "$NODE_BOOT_WORLD_PROFILE" in
     case ",${selected_groups//[[:space:]]/}," in
       ,,|*,rows,*) WORLD_REGIONS+=";131,122" ;;
     esac
-    # W04.full realizes the authored Ab'Dendriel Badger wave in this region.
+    # The W04 rows observe the authored Ab'Dendriel Badger wave in this region.
     case ",${selected_groups//[[:space:]]/}," in
       ,,|*,rows,*)
         w04_batch="${OTERYN_E2E_ROW_BATCH:-0:15}"
         if [[ "$w04_batch" == all ]] ||
           { [[ "$w04_batch" =~ ^\+?0*([0-9]{1,9}):\+?0*([0-9]{1,9})$ ]] &&
-            (( 10#${BASH_REMATCH[1]} <= 38 && 38 - 10#${BASH_REMATCH[1]} < 10#${BASH_REMATCH[2]} )); }; then
+            (( (10#${BASH_REMATCH[1]} <= 38 && 38 - 10#${BASH_REMATCH[1]} < 10#${BASH_REMATCH[2]}) ||
+               (10#${BASH_REMATCH[1]} <= 190 && 190 - 10#${BASH_REMATCH[1]} < 10#${BASH_REMATCH[2]}) )); }; then
           WORLD_REGIONS+=";127,123"
         fi
         ;;
