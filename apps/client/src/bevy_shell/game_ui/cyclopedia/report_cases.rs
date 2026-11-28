@@ -323,6 +323,20 @@ fn cyclopedia_gap_0584_renders_blessing_holdings_and_committed_death_report() ->
     let details = include_bytes!(
         "../../../../../../crates/client-ui/src/features/0503-blessings-dialog/fixtures/server-reply.bin"
     );
+    let retained = DeathProtection {
+        occurrence: id(6),
+        consumed: vec![],
+    };
+    let retained_receipt = DeathProtectionReply(Some(retained.clone()))
+        .encode()
+        .ok_or("encode retained receipt")?;
+    let retained_report = DeathReportReply(Some(DeathReport {
+        protection: retained,
+        death_type: DeathType::Pve,
+        experience_lost: 42,
+    }))
+    .encode()
+    .ok_or("encode retained report")?;
     let report = DeathReportReply(Some(DeathReport {
         protection: protection(),
         death_type: DeathType::Pvp,
@@ -333,7 +347,8 @@ fn cyclopedia_gap_0584_renders_blessing_holdings_and_committed_death_report() ->
     play_reports(
         &[199, 382, 503, 584],
         vec![
-            (6331, vec![], vec![0]),
+            (664, vec![], retained_receipt),
+            (6331, vec![], retained_report),
             general(legacy_stats()),
             offence()?,
             (6330, vec![], holdings),
@@ -395,7 +410,6 @@ fn cyclopedia_gap_0595_renders_occurrence_and_pages_kill_credits() -> TestResult
         &[199, 382, 595],
         vec![
             (664, vec![], vec![0]),
-            (6352, vec![], vec![0]),
             general(legacy_stats()),
             (664, vec![], receipt),
             (6352, vec![], occurrence),

@@ -53,7 +53,11 @@ impl DeathState {
         });
         if self.query_death == self.deaths && !self.dead {
             self.details_death = Some(self.deaths);
-            self.occurrence_due = self.occurrence_selected && self.occurrence.is_none();
+            self.occurrence_due = self.occurrence_selected
+                && self.occurrence.is_none()
+                && protection
+                    .as_ref()
+                    .is_some_and(|value| Some(value.occurrence) != self.receipt_before);
         }
         self.protection = protection;
         self.report = report;
@@ -254,11 +258,15 @@ impl Outbox {
 
     pub(in crate::play) fn death_protection_result(&self, result: &GatedCommandResult) {
         let mut mailbox = lock(&self.0);
-        mailbox.death.pending = false;
+        let death = &mut mailbox.death;
+        death.pending = false;
         if accepted(result)
             && let Some(reply) = oteryn_client_ui::death_protection::decode(&result.payload)
         {
-            mailbox.death.accept_protection(reply.0, None);
+            death.accept_protection(reply.0, None);
+            if death.report_selected && !death.dead && death.current_protection().is_some() {
+                death.refresh = true;
+            }
         }
     }
     /// Discard pending world actions on death, even if respawn arrived before the next poll.
@@ -307,7 +315,10 @@ pub(in crate::play) fn receive_command(
         mailbox.death.refresh = false;
         mailbox.death.pending = true;
         mailbox.death.query_death = mailbox.death.deaths;
-        if mailbox.death.report_selected {
+        // Seed the retained receipt before requesting report details on admission.
+        if mailbox.death.report_selected
+            && (mailbox.death.deaths > 0 || mailbox.death.protection.is_some())
+        {
             return Ok(PlayCommand::Feature(
                 oteryn_client_ui::death_and_blessings::request_death_report(),
             ));
