@@ -8,20 +8,37 @@ use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 
 #[test]
 fn w05d_cake_bites_use_native_map_and_commit_exact_world_receipts() -> TestResult {
-    run_case(false)
+    run_case(Case::Bites)
 }
 
 #[test]
 fn cach1_stage_three_cake_isle_step_awards_i_did_my_part() -> TestResult {
-    run_case(true)
+    run_case(Case::IsleAchievement)
 }
 
-fn run_case(achievement: bool) -> TestResult {
+#[test]
+fn i09_stale_public_chair_use_survives_busy_cake_receipt_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    drop(admin);
+    run_case(Case::StaleChair)
+}
+
+enum Case {
+    Bites,
+    IsleAchievement,
+    StaleChair,
+}
+
+fn run_case(case: Case) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
     std::thread::Builder::new().stack_size(256<<20).spawn(move ||{
         run(async move |admin|{
+            let achievement = matches!(case, Case::IsleAchievement);
+            let stale_chair = matches!(case, Case::StaleChair);
             let started=std::time::Instant::now();
             let h=Harness::create_with_admission_seed(admin,"cake_stage_two",true,false).await?;
             {
@@ -34,7 +51,11 @@ fn run_case(achievement: bool) -> TestResult {
                 let start=MovementLocalPosition{x:33302,y:32070,floor:7};
                 let first=MovementLocalPosition{x:33303,y:32070,floor:7};
                 let second=MovementLocalPosition{x:33303,y:32071,floor:7};
-                let source = if achievement { 12090 } else { 12085 };
+                let source = match case {
+                    Case::Bites => 12085,
+                    Case::IsleAchievement => 12090,
+                    Case::StaleChair => 2358,
+                };
                 let world=cake_bundle(native,deps.admitted.world_id,deps.admitted.channel_id,start,&[(first,source),(second,12086)])?;
                 let cells=world.movement_cells(pin.qualified_room().movement_cells()).map_err(debug)?;
                 let room=super::rust_lottery_fixtures::bundle_action_room(pin.qualified_room(),&world,deps.admitted.world_id,&cells)?;
@@ -50,6 +71,37 @@ fn run_case(achievement: bool) -> TestResult {
                 deps.initialize(&owner).await;
                 let current=crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone()).current_session_at(deps.admitted.game_session_id).await?.0;
                 let fence=crate::gameplay_transport::item_fence_of(current).ok_or("current item fence")?;
+                if stale_chair {
+                    let map = owner.bundle_map().ok_or("bundle map")?;
+                    let pos = crate::map::overlay::TilePos { x: 33303, y: 32070, floor: -7 };
+                    let key = crate::map::view::placement_key(pos, 1).ok_or("chair placement")?;
+                    let target = WorldObjectTarget {
+                        placement: world.base().digest().into_iter().chain(key.to_be_bytes()).collect(),
+                        expected_revision: 0,
+                    };
+                    let command = UseCommand {
+                        game_session_id: deps.admitted.game_session_id,
+                        command_id: 75,
+                        item_fence: Some(fence),
+                    };
+                    let rotated = owner.use_object(deps.actor, command, target.clone()).await;
+                    assert_eq!(rotated.disposition, UseDisposition::Committed);
+                    assert_eq!(map.facts.object_revision(key), 1);
+
+                    let held = h.root.try_issue_semantic_pass()?;
+                    let refused = owner.use_object(
+                        deps.actor,
+                        UseCommand { command_id: 76, ..command },
+                        target,
+                    ).await;
+                    held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+                    assert_eq!(refused.disposition, UseDisposition::StaleState);
+                    assert_eq!(map.facts.object_revision(key), 1);
+                    drop(owner);
+                    drop(authority);
+                    drop(seal);
+                    return h.cleanup().await;
+                }
                 let equipment_before:i64=sqlx::query_scalar("SELECT count(*) FROM game_character_equipment_state WHERE character_id=encode($1,'hex')::uuid").bind(id(41).as_slice()).fetch_one(&h.pool).await?;
                 assert_eq!(equipment_before,0);
                 let ground_key=crate::map::view::placement_key(world.start(),0).ok_or("unrelated ground placement")?;
