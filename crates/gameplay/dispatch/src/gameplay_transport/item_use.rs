@@ -825,7 +825,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             },
             other: None,
         };
-        self.commit_fluid(actor, command, fence, request, drink_restore(fluid))
+        self.commit_fluid(actor, command, fence, request, Some(fluid))
             .await
     }
 
@@ -1086,16 +1086,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         )
     }
 
-    /// PREPARE, commit and settle of one fluid command; only a known commit applies `restore`.
+    /// PREPARE, commit and settle of one fluid command. Apply a drink only on a new commit.
     async fn commit_fluid(
         &self,
         actor: ExactActorRef,
         command: &UseCommand,
         fence: CurrentCharacterItemFence,
         request: ItemFluidRequest,
-        restore: Option<ReferencePotionRestore>,
+        drink_subtype: Option<u8>,
     ) -> Result<UseDisposition, UseDisposition> {
-        self.commit_fluid_at(actor, command, fence, request, None, restore)
+        self.commit_fluid_at(actor, command, fence, request, None, drink_subtype)
             .await
     }
 
@@ -1106,7 +1106,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         fence: CurrentCharacterItemFence,
         request: ItemFluidRequest,
         splash: Option<ItemFluidSplash>,
-        restore: Option<ReferencePotionRestore>,
+        drink_subtype: Option<u8>,
     ) -> Result<UseDisposition, UseDisposition> {
         let session = command.game_session_id;
         let reserved: Vec<[u8; 16]> = std::iter::once(request.change.item_instance_id)
@@ -1122,6 +1122,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             gate.start_drink(self.owner_ms())?;
         }
+        let restore = drink_subtype.and_then(drink_restore);
         let analyser_supply = restore.as_ref().map(|_| request.change.definition.clone());
         let commit =
             self.root
@@ -1151,6 +1152,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 command.command_id,
                 &Effect::Potion(vec![restore]),
                 self.owner_ms(),
+            );
+        }
+        if known_commit && matches!(drink_subtype, Some(2 | 3 | 13 | 16)) {
+            apply_alcohol(
+                &runtime,
+                &mut states,
+                actor,
+                command,
+                self.owner_now().get(),
             );
         }
         if let Some(gate) = states.item_uses.gate(&runtime, actor, session) {
@@ -1244,8 +1254,7 @@ fn fluid_source_subtype(id: u32) -> Option<u8> {
 
 /// Crystal `data-global/scripts/actions/other/fluids.lua:130-135`: mana fluid (10)
 /// restores `math.random(50, 150)` mana and life fluid (11) `addHealth(60)`.
-/// The drunk (2, 3, 13, 16) and poison (6) conditions are not modelled
-/// (`PARITY_PENDING`); every other fluid is only drunk.
+/// Alcohol has its own condition effect. Poison fluid remains `PARITY_PENDING`.
 fn drink_restore(fluid: u8) -> Option<ReferencePotionRestore> {
     let (resource, min, max) = match fluid {
         10 => (ReferenceRestoreResource::Mana, 50, 150),
@@ -1253,6 +1262,72 @@ fn drink_restore(fluid: u8) -> Option<ReferencePotionRestore> {
         _ => return None,
     };
     Some(ReferencePotionRestore { resource, min, max })
+}
+
+/// Crystal 201189f `data-global/scripts/actions/other/fluids.lua:1-2,121-122`.
+fn apply_alcohol(
+    runtime: &ChannelRuntimeV1,
+    states: &mut ChannelSpellStates,
+    actor: ExactActorRef,
+    command: &UseCommand,
+    now: u64,
+) {
+    use crate::foundation::{
+        ApplicationFacts, ConditionDefinition, ConditionSourceKind, StatusKind,
+    };
+    use oteryn_gameplay_domain::domain::condition::ConditionValues;
+
+    let session = command.game_session_id;
+    let Some(current) = states.get(runtime, actor, session) else {
+        return;
+    };
+    let Some(definition) = ConditionDefinition::new(
+        "item.fluid.alcohol",
+        1,
+        ConditionValues::TimedStatus {
+            kind: StatusKind::Drunk,
+            duration_ms: 60_000,
+        },
+    ) else {
+        return;
+    };
+    let decision_root =
+        GameplayDecisionRoot::from_bytes(runtime.content_pin().server_artifact_digest());
+    let facts = ApplicationFacts {
+        now,
+        base_speed: 0,
+        mana_shield_capacity: 0,
+        target_reentry_protected: false,
+        source_reentry_protected: false,
+        target_is_player: true,
+        decision_root: &decision_root,
+        occurrence: DecisionOccurrenceId::from_bytes(occurrence(
+            actor,
+            session,
+            command.command_id,
+        )),
+    };
+    let expected = current.owned_conditions();
+    let mut conditions = expected.clone();
+    if conditions
+        .apply(
+            &definition,
+            Some(crate::spell::combat_execution::actor_atom(actor)),
+            ConditionSourceKind::SelfUse,
+            &[],
+            &facts,
+        )
+        .is_err()
+        || conditions == *expected
+    {
+        return;
+    }
+    let mut next = current.clone();
+    if next.apply_batch_conditions(expected, &conditions).is_ok()
+        && next.advance_batch_revision().is_ok()
+    {
+        states.commit(runtime, actor, session, next);
+    }
 }
 
 fn unix_ms() -> Result<i64, ()> {

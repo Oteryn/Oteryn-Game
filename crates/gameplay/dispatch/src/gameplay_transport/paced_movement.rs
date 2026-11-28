@@ -324,6 +324,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 operator_event("event=step_rejected_field_pass_return");
                 return (StepOutcome::rejected(), None);
             }
+            let contact = origin.and_then(|origin| {
+                super::quest_callbacks::atrad::step_contact(
+                    self, &runtime, actor, session, origin, cardinal, blocking,
+                )
+            });
             states.step_with_non_player_field_contact(
                 &mut runtime,
                 self.movement_cells(),
@@ -334,7 +339,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 blocking,
                 equipped_speed_delta,
                 None,
-                None,
+                contact,
             )
         } else {
             self.step_with_field_ingress(

@@ -148,7 +148,15 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
                 missions.push(native);
                 continue;
             }
-            let binding = track(lowered, &mission.progress);
+            // The donor labels this line as the second addon and gives it
+            // Atrad's 1–2 text, but points it at Vescu's 1–9 potion track.
+            let mission_progress = match (key.as_str(), mission.key.as_str()) {
+                ("oteryn:quest.outfit_and_addon_quests", "assassin_addon_the_red_death") => {
+                    "canary:quest-progress/quest/u7_8/assassin_outfits/assassin_second_addon"
+                }
+                _ => &mission.progress,
+            };
+            let binding = track(lowered, mission_progress);
             let journal = mission.journal.lower(lowered, &texts)?;
             let (Some(track), Some(mut journal)) = (binding, journal) else {
                 exclusions.push(QuestLogExclusion {

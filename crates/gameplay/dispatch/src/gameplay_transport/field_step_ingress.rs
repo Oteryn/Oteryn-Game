@@ -554,6 +554,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             drop(objects);
             match validation {
                 Ok((contact,player))=>{
+                    let contact = contact.or_else(|| {
+                        if player.is_some() { return None; }
+                        super::super::quest_callbacks::atrad::contact(owner, destination)
+                    });
                     let mut player=if let Some(contact)=player {
                         owner.stage_player_field_entry(&mut tx,permit,runtime,states,&read,actor,session,destination,now_us,contact).await?
                     }else{None};
