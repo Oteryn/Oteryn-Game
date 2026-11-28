@@ -93,6 +93,24 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
             .map(|(_, key)| key)
             .ok_or("foreign journal quest")?;
         let key = format!("oteryn:quest.{source}");
+        if key == "oteryn:quest.nightmare_isles_mini_world_change" {
+            if let Some(entry) = nightmare_isles_journal(lowered, &key, &quest.display_name) {
+                entries.push(entry);
+                continue;
+            }
+        }
+        if let Some(mission) = native_single_mission(lowered, &key) {
+            entries.push(QuestLogQuest {
+                title: quest.display_name,
+                key,
+                kind: QuestLogKind::Storyline,
+                shown_in_quest_log: true,
+                start: Some((mission.track.clone(), mission.start_value)),
+                hide_when_completed: false,
+                missions: vec![mission],
+            });
+            continue;
+        }
         let kind = match quest.kind.as_str() {
             "storyline" => QuestLogKind::Storyline,
             "reward_only" => QuestLogKind::RewardOnly,
@@ -175,6 +193,23 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
                 journal,
             });
         }
+        if key == "oteryn:quest.no_rest_for_the_wicked_quest"
+            && let Some(mission) = native_mission(
+                lowered,
+                &key,
+                "Evil to the Core",
+                "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/lai/initial_essences",
+                &[
+                    (
+                        0,
+                        "Speak to Lai at Azzilon Castle and bring her 100 Demonic Core Essences.",
+                    ),
+                    (1, "You delivered 100 Demonic Core Essences to Lai."),
+                ],
+            )
+        {
+            missions.insert(0, mission);
+        }
         entries.push(QuestLogQuest {
             title: quest.display_name,
             key,
@@ -199,6 +234,131 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
     Ok(LoadedQuestLog {
         content: QuestLogContent::new(catalogue, Vec::new()),
         exclusions,
+    })
+}
+
+fn nightmare_isles_journal(
+    lowered: &LoweredQuestState,
+    quest: &str,
+    title: &str,
+) -> Option<QuestLogQuest> {
+    const PREFIX: &str = "oteryn:quest-progress/chosen-source/nightmare_isles_mini_world_change/";
+    let start = format!("{PREFIX}visited");
+    if lowered.catalogue().track(&start)?.quest != quest {
+        return None;
+    }
+    let mut missions = Vec::new();
+    for (name, stage) in [
+        ("Nightmare River", "s1"),
+        ("Nightmare Coast", "s2"),
+        ("Nightmare in the Tar Pits", "s3"),
+    ] {
+        missions.push(native_mission(
+            lowered,
+            quest,
+            name,
+            &format!("{PREFIX}{stage}"),
+            &[
+                (-1, "Enter the Nightmare Isles when this entrance is open."),
+                (1, "You explored this entrance to the Nightmare Isles."),
+            ],
+        )?);
+    }
+    let goal = super::super::native_kill_goals::load()
+        .ok()?
+        .iter()
+        .find(|goal| goal.quest == quest)?;
+    missions.push(QuestLogMission {
+        name: "Creatures of the Nightmare Isles".into(),
+        track: goal.counter.clone(),
+        start_value: 0,
+        end_value: i64::from(goal.count),
+        journal: QuestJournal::Fixed(super::JournalText::Text(
+            "Visit all three entrances, then read the diary page near the island landing. Defeat 20 creatures on the islands.".into(),
+        )),
+    });
+    Some(QuestLogQuest {
+        key: quest.into(),
+        title: title.into(),
+        kind: QuestLogKind::Storyline,
+        shown_in_quest_log: true,
+        start: Some((start, 1)),
+        hide_when_completed: false,
+        missions,
+    })
+}
+
+fn native_single_mission(lowered: &LoweredQuestState, quest: &str) -> Option<QuestLogMission> {
+    let (name, track, stages): (_, _, &[(i64, &str)]) = match quest {
+        "oteryn:quest.liquid_black_quest" => (
+            "Visitor",
+            super::super::liquid_black::VISITOR,
+            &[
+                (
+                    1,
+                    "Find the notes and coordinates in the cave at Gray Beach.",
+                ),
+                (2, "Use the chair beside the machine to find Spectulus."),
+                (3, "Ask Spectulus about his machine."),
+                (4, "Find the shortcut connecting Gray Beach and Fiehonja."),
+                (
+                    5,
+                    "You unlocked the shortcut between Gray Beach and Fiehonja.",
+                ),
+            ],
+        ),
+        "oteryn:quest.machinery_of_war_quest" => (
+            "War Plans",
+            "oteryn:quest-progress/m07/machinery_of_war/war_plans",
+            &[
+                (1, "Study the blackboard in the Orc Fortress."),
+                (2, "Report the orcs' plans to Baxter."),
+                (3, "You reported the orcs' plans to Baxter."),
+            ],
+        ),
+        "oteryn:quest.makeshift_warrior_outfits_quest" => (
+            "Makeshift Warrior Outfit",
+            "oteryn:quest-progress/quest/makeshift_warrior/qualification",
+            &[
+                (1, "Confirm your salvage apprenticeship with Gnomadness."),
+                (
+                    2,
+                    "Use the Crude Wood Planks and Tinged Pot to assemble the addons.",
+                ),
+                (
+                    3,
+                    "You assembled the Makeshift Warrior outfit and both addons.",
+                ),
+            ],
+        ),
+        _ => return None,
+    };
+    native_mission(lowered, quest, name, track, stages)
+}
+
+fn native_mission(
+    lowered: &LoweredQuestState,
+    quest: &str,
+    name: &str,
+    track: &str,
+    stages: &[(i64, &str)],
+) -> Option<QuestLogMission> {
+    let declaration = lowered.catalogue().track(track)?;
+    let end_value = stages.last()?.0;
+    if declaration.quest != quest || declaration.max < end_value {
+        return None;
+    }
+    Some(QuestLogMission {
+        name: name.into(),
+        track: track.into(),
+        start_value: stages.first()?.0,
+        end_value,
+        journal: QuestJournal::PerStage(
+            stages
+                .iter()
+                .map(|(value, text)| (*value, super::JournalText::Text((*text).into())))
+                .collect(),
+        ),
     })
 }
 

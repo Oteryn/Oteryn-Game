@@ -261,9 +261,98 @@ fn admit_native_bindings(
         super::completion_sets::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
     lowered.catalogue =
         super::arena_completion::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
+    retain_quest_binding_predecessors(&mut lowered.catalogue).map_err(QuestLoadError::Json)?;
     // An empty binding snapshot keeps the predecessor set from the legacy loader.
     super::published_quest_pins::retain_predecessors(&mut lowered.catalogue);
     Ok(lowered)
+}
+
+// Reconstruct the staging definitions for saves that were already in progress
+// before these bindings. Only the changed tracks and writer keys differ.
+fn retain_quest_binding_predecessors(catalogue: &mut QuestStateCatalogue) -> Result<(), String> {
+    use super::{NpcDefinitionPredecessor, definition_hash, reward_callbacks};
+
+    let rewards = reward_callbacks::load()?;
+    for (quest, new_track, world, npcs) in [
+        (
+            "oteryn:quest.liquid_black_quest",
+            None,
+            Some("oteryn:quest-callback/liquid-black-coordinates-notes"),
+            &[][..],
+        ),
+        (
+            "oteryn:quest.machinery_of_war_quest",
+            Some("oteryn:quest-progress/m07/machinery_of_war/war_plans"),
+            Some("oteryn:quest-callback/authored-machinery-war-plans"),
+            &[
+                "machinery-war-plans-commission",
+                "machinery-war-plans-report",
+            ][..],
+        ),
+        (
+            "oteryn:quest.makeshift_warrior_outfits_quest",
+            None,
+            None,
+            &["l11-makeshift-reconcile"][..],
+        ),
+        (
+            "oteryn:quest.no_rest_for_the_wicked_quest",
+            Some(
+                "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/lai/initial_essences",
+            ),
+            None,
+            &[
+                "nrwicked-fernlor-investigation",
+                "nrwicked-lai-initial-essences",
+            ][..],
+        ),
+    ] {
+        if catalogue.definition_hash(quest).is_none() {
+            continue;
+        }
+        let mut tracks: std::collections::BTreeMap<_, _> = catalogue
+            .tracks
+            .iter()
+            .filter(|(key, track)| track.quest == quest && Some(key.as_str()) != new_track)
+            .map(|(key, track)| (key.clone(), track.clone()))
+            .collect();
+        let mut transitions: std::collections::BTreeMap<_, _> = catalogue
+            .transitions
+            .iter()
+            .filter(|(key, transition)| transition.quest == quest && Some(key.as_str()) != world)
+            .map(|(key, transition)| (key.clone(), transition.clone()))
+            .collect();
+        for name in npcs {
+            let key = format!("oteryn:quest-reward/{name}");
+            let callback = rewards
+                .iter()
+                .find(|row| row.key == key)
+                .ok_or("quest reward")?;
+            transitions.remove(&key);
+            transitions.remove(&reward_callbacks::reward_rule_key(callback)?);
+        }
+        if quest == "oteryn:quest.makeshift_warrior_outfits_quest" {
+            let track = tracks
+                .get_mut("oteryn:quest-progress/quest/makeshift_warrior/qualification")
+                .ok_or("makeshift qualification")?;
+            track.max = 2;
+            let second = transitions
+                .get_mut("oteryn:quest-reward/l11-makeshift-second")
+                .ok_or("makeshift second addon")?;
+            second.completes = false;
+            second.effects.clear();
+        }
+        let hash = definition_hash(quest, &tracks, &transitions);
+        catalogue
+            .predecessors
+            .entry(quest.into())
+            .or_default()
+            .push(NpcDefinitionPredecessor {
+                hash: super::published_quest_pins::published_hash(quest, hash),
+                defaults: Default::default(),
+            });
+    }
+    Ok(())
 }
 
 pub(super) fn lower_embedded_quest_state(

@@ -367,6 +367,962 @@
           "lines": "6863-7011"
         }
       ]
+    },
+    {
+      "key": "oteryn:quest-transition/native-kill/nightmare-isles",
+      "quest": "oteryn:quest.nightmare_isles_mini_world_change",
+      "phase": "oteryn:quest-progress/chosen-source/nightmare_isles_mini_world_change/hunt",
+      "counter": "oteryn:quest-progress/chosen-source/nightmare_isles_mini_world_change/s4",
+      "activation": "oteryn:quest-callback/nightmare-isles-hunt-start",
+      "count": 20,
+      "origins": [
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33415,
+          "y": 32636,
+          "floor": 8,
+          "source_pointer": "/records/1042/declaration/points/1"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33416,
+          "y": 32582,
+          "floor": 8,
+          "source_pointer": "/records/708/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33420,
+          "y": 32638,
+          "floor": 8,
+          "source_pointer": "/records/1046/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.choking_fear",
+          "x": 33422,
+          "y": 32635,
+          "floor": 8,
+          "source_pointer": "/records/1022/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33424,
+          "y": 32632,
+          "floor": 8,
+          "source_pointer": "/records/1007/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33426,
+          "y": 32634,
+          "floor": 8,
+          "source_pointer": "/records/1043/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.choking_fear",
+          "x": 33431,
+          "y": 32647,
+          "floor": 8,
+          "source_pointer": "/records/1126/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33432,
+          "y": 32643,
+          "floor": 8,
+          "source_pointer": "/records/1111/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33432,
+          "y": 32650,
+          "floor": 8,
+          "source_pointer": "/records/1165/declaration/points/2"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33433,
+          "y": 32646,
+          "floor": 8,
+          "source_pointer": "/records/1111/declaration/points/2"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33435,
+          "y": 32644,
+          "floor": 8,
+          "source_pointer": "/records/1111/declaration/points/1"
+        },
+        {
+          "creature": "oteryn:creature.choking_fear",
+          "x": 33436,
+          "y": 32648,
+          "floor": 8,
+          "source_pointer": "/records/1165/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33438,
+          "y": 32649,
+          "floor": 8,
+          "source_pointer": "/records/1165/declaration/points/1"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33439,
+          "y": 32650,
+          "floor": 8,
+          "source_pointer": "/records/1166/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.choking_fear",
+          "x": 33458,
+          "y": 32644,
+          "floor": 8,
+          "source_pointer": "/records/1112/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.choking_fear",
+          "x": 33458,
+          "y": 32646,
+          "floor": 8,
+          "source_pointer": "/records/1112/declaration/points/1"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33459,
+          "y": 32647,
+          "floor": 8,
+          "source_pointer": "/records/1112/declaration/points/2"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33460,
+          "y": 32648,
+          "floor": 8,
+          "source_pointer": "/records/1167/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.choking_fear",
+          "x": 33461,
+          "y": 32645,
+          "floor": 8,
+          "source_pointer": "/records/1113/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.choking_fear",
+          "x": 33466,
+          "y": 32645,
+          "floor": 8,
+          "source_pointer": "/records/1113/declaration/points/1"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33468,
+          "y": 32578,
+          "floor": 8,
+          "source_pointer": "/records/709/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.choking_fear",
+          "x": 33471,
+          "y": 32576,
+          "floor": 8,
+          "source_pointer": "/records/667/declaration/points/2"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33477,
+          "y": 32649,
+          "floor": 8,
+          "source_pointer": "/records/1168/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33481,
+          "y": 32646,
+          "floor": 8,
+          "source_pointer": "/records/1114/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.choking_fear",
+          "x": 33482,
+          "y": 32649,
+          "floor": 8,
+          "source_pointer": "/records/1138/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.choking_fear",
+          "x": 33484,
+          "y": 32646,
+          "floor": 8,
+          "source_pointer": "/records/1114/declaration/points/1"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33488,
+          "y": 32646,
+          "floor": 8,
+          "source_pointer": "/records/1120/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.choking_fear",
+          "x": 33489,
+          "y": 32625,
+          "floor": 8,
+          "source_pointer": "/records/954/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33489,
+          "y": 32649,
+          "floor": 8,
+          "source_pointer": "/records/1139/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33491,
+          "y": 32650,
+          "floor": 8,
+          "source_pointer": "/records/1148/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33492,
+          "y": 32626,
+          "floor": 8,
+          "source_pointer": "/records/954/declaration/points/1"
+        },
+        {
+          "creature": "oteryn:creature.choking_fear",
+          "x": 33492,
+          "y": 32633,
+          "floor": 8,
+          "source_pointer": "/records/1008/declaration/points/1"
+        },
+        {
+          "creature": "oteryn:creature.choking_fear",
+          "x": 33493,
+          "y": 32630,
+          "floor": 8,
+          "source_pointer": "/records/1008/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33493,
+          "y": 32633,
+          "floor": 8,
+          "source_pointer": "/records/1008/declaration/points/2"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33495,
+          "y": 32636,
+          "floor": 8,
+          "source_pointer": "/records/1044/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.choking_fear",
+          "x": 33420,
+          "y": 32614,
+          "floor": 9,
+          "source_pointer": "/records/680/declaration/points/1"
+        },
+        {
+          "creature": "oteryn:creature.choking_fear",
+          "x": 33420,
+          "y": 32619,
+          "floor": 9,
+          "source_pointer": "/records/680/declaration/points/4"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33421,
+          "y": 32618,
+          "floor": 9,
+          "source_pointer": "/records/680/declaration/points/3"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33422,
+          "y": 32611,
+          "floor": 9,
+          "source_pointer": "/records/643/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33422,
+          "y": 32613,
+          "floor": 9,
+          "source_pointer": "/records/680/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33422,
+          "y": 32621,
+          "floor": 9,
+          "source_pointer": "/records/721/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.choking_fear",
+          "x": 33423,
+          "y": 32577,
+          "floor": 9,
+          "source_pointer": "/records/423/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.choking_fear",
+          "x": 33423,
+          "y": 32615,
+          "floor": 9,
+          "source_pointer": "/records/680/declaration/points/2"
+        },
+        {
+          "creature": "oteryn:creature.choking_fear",
+          "x": 33423,
+          "y": 32622,
+          "floor": 9,
+          "source_pointer": "/records/721/declaration/points/1"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33424,
+          "y": 32580,
+          "floor": 9,
+          "source_pointer": "/records/439/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33424,
+          "y": 32592,
+          "floor": 9,
+          "source_pointer": "/records/561/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33425,
+          "y": 32611,
+          "floor": 9,
+          "source_pointer": "/records/640/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.choking_fear",
+          "x": 33425,
+          "y": 32614,
+          "floor": 9,
+          "source_pointer": "/records/681/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33426,
+          "y": 32591,
+          "floor": 9,
+          "source_pointer": "/records/504/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33426,
+          "y": 32597,
+          "floor": 9,
+          "source_pointer": "/records/562/declaration/points/1"
+        },
+        {
+          "creature": "oteryn:creature.choking_fear",
+          "x": 33429,
+          "y": 32582,
+          "floor": 9,
+          "source_pointer": "/records/461/declaration/points/1"
+        },
+        {
+          "creature": "oteryn:creature.choking_fear",
+          "x": 33430,
+          "y": 32580,
+          "floor": 9,
+          "source_pointer": "/records/461/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.choking_fear",
+          "x": 33430,
+          "y": 32582,
+          "floor": 9,
+          "source_pointer": "/records/461/declaration/points/2"
+        },
+        {
+          "creature": "oteryn:creature.choking_fear",
+          "x": 33431,
+          "y": 32594,
+          "floor": 9,
+          "source_pointer": "/records/562/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.choking_fear",
+          "x": 33432,
+          "y": 32590,
+          "floor": 9,
+          "source_pointer": "/records/505/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33433,
+          "y": 32597,
+          "floor": 9,
+          "source_pointer": "/records/563/declaration/points/1"
+        },
+        {
+          "creature": "oteryn:creature.choking_fear",
+          "x": 33438,
+          "y": 32594,
+          "floor": 9,
+          "source_pointer": "/records/563/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33440,
+          "y": 32630,
+          "floor": 9,
+          "source_pointer": "/records/762/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33440,
+          "y": 32632,
+          "floor": 9,
+          "source_pointer": "/records/767/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33443,
+          "y": 32576,
+          "floor": 9,
+          "source_pointer": "/records/429/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33443,
+          "y": 32579,
+          "floor": 9,
+          "source_pointer": "/records/462/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.choking_fear",
+          "x": 33443,
+          "y": 32583,
+          "floor": 9,
+          "source_pointer": "/records/462/declaration/points/1"
+        },
+        {
+          "creature": "oteryn:creature.choking_fear",
+          "x": 33445,
+          "y": 32584,
+          "floor": 9,
+          "source_pointer": "/records/462/declaration/points/2"
+        },
+        {
+          "creature": "oteryn:creature.choking_fear",
+          "x": 33446,
+          "y": 32631,
+          "floor": 9,
+          "source_pointer": "/records/763/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33446,
+          "y": 32635,
+          "floor": 9,
+          "source_pointer": "/records/779/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.choking_fear",
+          "x": 33447,
+          "y": 32631,
+          "floor": 9,
+          "source_pointer": "/records/763/declaration/points/1"
+        },
+        {
+          "creature": "oteryn:creature.choking_fear",
+          "x": 33448,
+          "y": 32632,
+          "floor": 9,
+          "source_pointer": "/records/763/declaration/points/3"
+        },
+        {
+          "creature": "oteryn:creature.choking_fear",
+          "x": 33449,
+          "y": 32582,
+          "floor": 9,
+          "source_pointer": "/records/463/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.choking_fear",
+          "x": 33450,
+          "y": 32582,
+          "floor": 9,
+          "source_pointer": "/records/463/declaration/points/1"
+        },
+        {
+          "creature": "oteryn:creature.choking_fear",
+          "x": 33450,
+          "y": 32583,
+          "floor": 9,
+          "source_pointer": "/records/463/declaration/points/2"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33450,
+          "y": 32631,
+          "floor": 9,
+          "source_pointer": "/records/763/declaration/points/2"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33453,
+          "y": 32580,
+          "floor": 9,
+          "source_pointer": "/records/464/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.choking_fear",
+          "x": 33466,
+          "y": 32587,
+          "floor": 9,
+          "source_pointer": "/records/506/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.choking_fear",
+          "x": 33467,
+          "y": 32594,
+          "floor": 9,
+          "source_pointer": "/records/564/declaration/points/1"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33468,
+          "y": 32590,
+          "floor": 9,
+          "source_pointer": "/records/507/declaration/points/2"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33469,
+          "y": 32586,
+          "floor": 9,
+          "source_pointer": "/records/507/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.choking_fear",
+          "x": 33471,
+          "y": 32587,
+          "floor": 9,
+          "source_pointer": "/records/507/declaration/points/1"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33471,
+          "y": 32592,
+          "floor": 9,
+          "source_pointer": "/records/564/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.choking_fear",
+          "x": 33474,
+          "y": 32635,
+          "floor": 9,
+          "source_pointer": "/records/798/declaration/points/1"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33475,
+          "y": 32591,
+          "floor": 9,
+          "source_pointer": "/records/525/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33475,
+          "y": 32598,
+          "floor": 9,
+          "source_pointer": "/records/579/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.choking_fear",
+          "x": 33475,
+          "y": 32608,
+          "floor": 9,
+          "source_pointer": "/records/624/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33475,
+          "y": 32612,
+          "floor": 9,
+          "source_pointer": "/records/648/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33475,
+          "y": 32631,
+          "floor": 9,
+          "source_pointer": "/records/764/declaration/points/1"
+        },
+        {
+          "creature": "oteryn:creature.choking_fear",
+          "x": 33476,
+          "y": 32599,
+          "floor": 9,
+          "source_pointer": "/records/579/declaration/points/1"
+        },
+        {
+          "creature": "oteryn:creature.choking_fear",
+          "x": 33476,
+          "y": 32615,
+          "floor": 9,
+          "source_pointer": "/records/682/declaration/points/2"
+        },
+        {
+          "creature": "oteryn:creature.choking_fear",
+          "x": 33476,
+          "y": 32637,
+          "floor": 9,
+          "source_pointer": "/records/798/declaration/points/2"
+        },
+        {
+          "creature": "oteryn:creature.choking_fear",
+          "x": 33477,
+          "y": 32608,
+          "floor": 9,
+          "source_pointer": "/records/625/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.choking_fear",
+          "x": 33477,
+          "y": 32613,
+          "floor": 9,
+          "source_pointer": "/records/682/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.choking_fear",
+          "x": 33477,
+          "y": 32616,
+          "floor": 9,
+          "source_pointer": "/records/682/declaration/points/3"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33478,
+          "y": 32614,
+          "floor": 9,
+          "source_pointer": "/records/682/declaration/points/1"
+        },
+        {
+          "creature": "oteryn:creature.choking_fear",
+          "x": 33479,
+          "y": 32619,
+          "floor": 9,
+          "source_pointer": "/records/682/declaration/points/4"
+        },
+        {
+          "creature": "oteryn:creature.choking_fear",
+          "x": 33480,
+          "y": 32630,
+          "floor": 9,
+          "source_pointer": "/records/764/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33480,
+          "y": 32634,
+          "floor": 9,
+          "source_pointer": "/records/798/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.silencer",
+          "x": 33430,
+          "y": 32621,
+          "floor": 10,
+          "source_pointer": "/records/1640/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33430,
+          "y": 32624,
+          "floor": 10,
+          "source_pointer": "/records/1640/declaration/points/1"
+        },
+        {
+          "creature": "oteryn:creature.silencer",
+          "x": 33432,
+          "y": 32615,
+          "floor": 10,
+          "source_pointer": "/records/1595/declaration/points/1"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33432,
+          "y": 32619,
+          "floor": 10,
+          "source_pointer": "/records/1595/declaration/points/2"
+        },
+        {
+          "creature": "oteryn:creature.silencer",
+          "x": 33434,
+          "y": 32608,
+          "floor": 10,
+          "source_pointer": "/records/1566/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.silencer",
+          "x": 33434,
+          "y": 32613,
+          "floor": 10,
+          "source_pointer": "/records/1595/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.choking_fear",
+          "x": 33434,
+          "y": 32621,
+          "floor": 10,
+          "source_pointer": "/records/1641/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33436,
+          "y": 32610,
+          "floor": 10,
+          "source_pointer": "/records/1566/declaration/points/1"
+        },
+        {
+          "creature": "oteryn:creature.choking_fear",
+          "x": 33443,
+          "y": 32593,
+          "floor": 10,
+          "source_pointer": "/records/1485/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.silencer",
+          "x": 33444,
+          "y": 32596,
+          "floor": 10,
+          "source_pointer": "/records/1485/declaration/points/1"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33448,
+          "y": 32591,
+          "floor": 10,
+          "source_pointer": "/records/1460/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.silencer",
+          "x": 33448,
+          "y": 32600,
+          "floor": 10,
+          "source_pointer": "/records/1527/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33450,
+          "y": 32598,
+          "floor": 10,
+          "source_pointer": "/records/1486/declaration/points/2"
+        },
+        {
+          "creature": "oteryn:creature.silencer",
+          "x": 33451,
+          "y": 32595,
+          "floor": 10,
+          "source_pointer": "/records/1486/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33451,
+          "y": 32600,
+          "floor": 10,
+          "source_pointer": "/records/1527/declaration/points/1"
+        },
+        {
+          "creature": "oteryn:creature.choking_fear",
+          "x": 33452,
+          "y": 32596,
+          "floor": 10,
+          "source_pointer": "/records/1486/declaration/points/1"
+        },
+        {
+          "creature": "oteryn:creature.choking_fear",
+          "x": 33454,
+          "y": 32598,
+          "floor": 10,
+          "source_pointer": "/records/1487/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.silencer",
+          "x": 33456,
+          "y": 32628,
+          "floor": 10,
+          "source_pointer": "/records/1677/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33459,
+          "y": 32629,
+          "floor": 10,
+          "source_pointer": "/records/1677/declaration/points/1"
+        },
+        {
+          "creature": "oteryn:creature.silencer",
+          "x": 33460,
+          "y": 32626,
+          "floor": 10,
+          "source_pointer": "/records/1642/declaration/points/3"
+        },
+        {
+          "creature": "oteryn:creature.choking_fear",
+          "x": 33462,
+          "y": 32612,
+          "floor": 10,
+          "source_pointer": "/records/1567/declaration/points/2"
+        },
+        {
+          "creature": "oteryn:creature.silencer",
+          "x": 33462,
+          "y": 32623,
+          "floor": 10,
+          "source_pointer": "/records/1642/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.silencer",
+          "x": 33462,
+          "y": 32627,
+          "floor": 10,
+          "source_pointer": "/records/1651/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.choking_fear",
+          "x": 33463,
+          "y": 32614,
+          "floor": 10,
+          "source_pointer": "/records/1596/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.silencer",
+          "x": 33464,
+          "y": 32623,
+          "floor": 10,
+          "source_pointer": "/records/1642/declaration/points/1"
+        },
+        {
+          "creature": "oteryn:creature.choking_fear",
+          "x": 33465,
+          "y": 32625,
+          "floor": 10,
+          "source_pointer": "/records/1642/declaration/points/2"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33466,
+          "y": 32607,
+          "floor": 10,
+          "source_pointer": "/records/1567/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.choking_fear",
+          "x": 33466,
+          "y": 32610,
+          "floor": 10,
+          "source_pointer": "/records/1567/declaration/points/1"
+        },
+        {
+          "creature": "oteryn:creature.retching_horror",
+          "x": 33468,
+          "y": 32623,
+          "floor": 10,
+          "source_pointer": "/records/1643/declaration/points/1"
+        },
+        {
+          "creature": "oteryn:creature.silencer",
+          "x": 33473,
+          "y": 32621,
+          "floor": 10,
+          "source_pointer": "/records/1643/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.terrorsleep",
+          "x": 33445,
+          "y": 32612,
+          "floor": 11,
+          "source_pointer": "/records/443/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.terrorsleep",
+          "x": 33447,
+          "y": 32606,
+          "floor": 11,
+          "source_pointer": "/records/418/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.terrorsleep",
+          "x": 33449,
+          "y": 32609,
+          "floor": 11,
+          "source_pointer": "/records/444/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.terrorsleep",
+          "x": 33449,
+          "y": 32613,
+          "floor": 11,
+          "source_pointer": "/records/472/declaration/points/0"
+        },
+        {
+          "creature": "oteryn:creature.terrorsleep",
+          "x": 33449,
+          "y": 32616,
+          "floor": 11,
+          "source_pointer": "/records/472/declaration/points/3"
+        },
+        {
+          "creature": "oteryn:creature.terrorsleep",
+          "x": 33452,
+          "y": 32613,
+          "floor": 11,
+          "source_pointer": "/records/472/declaration/points/1"
+        },
+        {
+          "creature": "oteryn:creature.terrorsleep",
+          "x": 33452,
+          "y": 32614,
+          "floor": 11,
+          "source_pointer": "/records/472/declaration/points/2"
+        },
+        {
+          "creature": "oteryn:creature.terrorsleep",
+          "x": 33456,
+          "y": 32612,
+          "floor": 11,
+          "source_pointer": "/records/445/declaration/points/0"
+        }
+      ],
+      "sources": [
+        {
+          "path": "content/world/spawns/spawns-20000-21999.json",
+          "sha256": "dac7fb57e93803e5ffc9ee7485a5a129cd1a04708c72ca7cb645450d574a8b98"
+        },
+        {
+          "path": "content/world/spawns/spawns-28000-29999.json",
+          "sha256": "ee84c07b1ed5f096e6cc3f5a29a3789b49663029b2dbf22f7639e72ed6049f7a"
+        },
+        {
+          "path": "content/world/spawns/spawns-34000-35999.json",
+          "sha256": "b1a9de667ffebaed9f8b9e4b5c216f259a965b3e70541690580d7b3fc0f8be36"
+        },
+        {
+          "path": "content/world/spawns/spawns-40000-41999.json",
+          "sha256": "2064fb2620dff9fcf468b9f229c6a319cdb117745f7a27cb5042c0fa9a1b0cfb"
+        },
+        {
+          "path": "tools/content-schema/quest-authoring/samples/completion242/recipes.json",
+          "sha256": "6f20eab8efe2023a6a1490846913478d36e54a764f3d73e68316890048ac5321"
+        }
+      ]
     }
   ]
 }

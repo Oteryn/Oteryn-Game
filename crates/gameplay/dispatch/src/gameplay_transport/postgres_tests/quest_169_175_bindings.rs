@@ -1,0 +1,350 @@
+use super::TestResult;
+use super::fixture::{debug, id};
+use super::l6_world_pickups_fixtures::{ExpectedTile, NativeCrop, native_crop};
+use crate::content::native_cell_lookup::NativeMovementCollisionIndex;
+use crate::foundation::WorldId;
+use crate::gameplay_transport::quest_callbacks::matches;
+use crate::map::boot::BundleCollisionIndexExt;
+use crate::map::overlay::TilePos;
+use crate::map::view::placement_key;
+use oteryn_gameplay_quests::quest::loader::load_embedded_quest_state;
+use oteryn_gameplay_quests::quest::world_callbacks::{Trigger, load_for};
+use std::collections::BTreeMap;
+
+#[test]
+fn q169_coordinate_notes_use_binds_to_the_source_uid() -> TestResult {
+    let loaded = load_embedded_quest_state("content-1").map_err(debug)?;
+    let catalogue = loaded.catalogue();
+    let callbacks = load_for(catalogue)?;
+    let notes = callbacks
+        .iter()
+        .find(|row| row.key.ends_with("/liquid-black-coordinates-notes"))
+        .ok_or("notes USE callback")?;
+    assert_eq!(notes.trigger, Trigger::Use);
+    assert_eq!(notes.selector.unique, Some(57743));
+    let source = notes
+        .selector
+        .native
+        .as_ref()
+        .ok_or("retained notes placement")?;
+    let (x, y) = (source.position.x, source.position.y);
+    let world_id = WorldId::decode(&id(42)).map_err(debug)?;
+    let (controller, pin) = super::death_ml_loss_composed_fixtures::production_generation_with_pin(
+        world_id,
+        "content-1",
+    )?;
+    let native = controller
+        .active()
+        .and_then(|generation| generation.native_gameplay())
+        .ok_or("native content")?;
+    let world = native_crop(
+        native,
+        NativeCrop {
+            bytes: include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../../content/world/placements/region-z08-x130-y122.b3"
+            )),
+            region: (8, 130, 122),
+            bounds: (x, y, x + 1, y + 1),
+            start: (x, y + 1),
+            expected: vec![ExpectedTile {
+                position: (x, y),
+                ids: vec![10605, 6477, u32::from(source.appearance)],
+                counted_entry: None,
+            }],
+        },
+    )?;
+    let cells = world.movement_cells(pin.qualified_room().movement_cells())?;
+    let NativeMovementCollisionIndex::Bundle(index) = cells.index() else {
+        return Err("bundle collision index".into());
+    };
+    let pos = TilePos {
+        x,
+        y,
+        floor: source.position.floor,
+    };
+    assert!(matches(
+        index.map(),
+        notes,
+        placement_key(pos, source.ordinal).ok_or("notes chest")?
+    ));
+    assert!(!matches(
+        index.map(),
+        notes,
+        placement_key(pos, 0).ok_or("ground")?
+    ));
+    let transition = catalogue.transition(&notes.key).ok_or("notes transition")?;
+    let track = &notes.storage[0].track;
+    assert!(catalogue.evaluate(transition, &BTreeMap::new(), 0).is_err());
+    let changes = catalogue
+        .evaluate(transition, &BTreeMap::from([(track.clone(), 1)]), 0)
+        .map_err(debug)?;
+    assert_eq!((changes[0].before, changes[0].after), (1, 2));
+    assert!(
+        catalogue
+            .evaluate(transition, &BTreeMap::from([(track.clone(), 2)]), 0)
+            .is_err()
+    );
+    let reward = notes
+        .item_reward()
+        .as_ref()
+        .ok_or("coordinate notes reward")?;
+    assert_eq!(
+        (&*reward.item, reward.count),
+        ("oteryn:item.tibia.i14176", 1)
+    );
+    Ok(())
+}
+
+#[test]
+fn q170_war_plans_use_matches_the_captured_blackboard_only() -> TestResult {
+    let world_id = WorldId::decode(&id(42)).map_err(debug)?;
+    let (controller, pin) = super::death_ml_loss_composed_fixtures::production_generation_with_pin(
+        world_id,
+        "content-1",
+    )?;
+    let generation = controller.active().ok_or("content generation")?;
+    let native = generation.native_gameplay().ok_or("native content")?;
+    let loaded = load_embedded_quest_state("content-1").map_err(debug)?;
+    let callbacks = load_for(loaded.catalogue())?;
+    let plans = callbacks
+        .iter()
+        .find(|row| row.key.ends_with("/authored-machinery-war-plans"))
+        .ok_or("war plans USE callback")?;
+    let source = plans
+        .selector
+        .native
+        .as_ref()
+        .ok_or("blackboard selector")?;
+    let (x, y) = (source.position.x, source.position.y);
+    let world = native_crop(
+        native,
+        NativeCrop {
+            bytes: include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../../content/world/placements/region-z09-x128-y123.b3"
+            )),
+            region: (9, 128, 123),
+            bounds: (x, y, x + 2, y + 3),
+            start: (x + 1, y + 3),
+            expected: vec![ExpectedTile {
+                position: (x, y),
+                ids: vec![1128, 1450, u32::from(source.appearance)],
+                counted_entry: None,
+            }],
+        },
+    )?;
+    let cells = world.movement_cells(pin.qualified_room().movement_cells())?;
+    let NativeMovementCollisionIndex::Bundle(index) = cells.index() else {
+        return Err("bundle collision index".into());
+    };
+    let pos = TilePos {
+        x,
+        y,
+        floor: source.position.floor,
+    };
+    let key = placement_key(pos, source.ordinal).ok_or("blackboard key")?;
+    assert!(matches(index.map(), plans, key));
+    let wall = placement_key(pos, source.ordinal - 1).ok_or("wall key")?;
+    assert!(!matches(index.map(), plans, wall));
+    Ok(())
+}
+
+#[test]
+fn q175_fernlor_opens_journal_and_lai_consumes_first_essences() -> TestResult {
+    use crate::gameplay_transport::connection::FreshAdmissionAuthority;
+    use oteryn_gameplay_quests::quest::reward_callbacks::offered_for;
+    use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
+
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
+        let h = super::fixture::Harness::create_with_admission_seed(
+            admin,
+            "q175_fernlor_lai",
+            false,
+            false,
+        )
+        .await?;
+        let result = async {
+            super::prepare_current_session(&h).await?;
+            let seal = h.recovery.seal_current().map_err(debug)?;
+            let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+            let deps = super::Dependencies::new()?;
+            let (controller, _) =
+                super::death_ml_loss_composed_fixtures::production_generation_with_pin(
+                    deps.admitted.world_id, "content-1",
+                )?;
+            let loaded = load_embedded_quest_state("content-1").map_err(debug)?;
+            let callbacks = offered_for(loaded.catalogue())?;
+            let fernlor = callbacks.iter().find(|row| row.key.ends_with("/nrwicked-fernlor-investigation"))
+                .ok_or("Fernlor callback")?;
+            let lai = callbacks.iter().find(|row| row.key.ends_with("/nrwicked-lai-initial-essences"))
+                .ok_or("Lai callback")?;
+            let mut owner = deps.owner(&h, &authority);
+            owner.active_generation = controller.active();
+            owner.quest_catalogue = Some(std::sync::Arc::new(loaded.catalogue().clone()));
+            let mut admitted = deps.admitted;
+            crate::gameplay_transport::capabilities::SelectedCapabilities::select(owner.offered_capabilities(), &[3, 4, 6, 11, 15, 18])
+                .map(|capabilities| admitted.continuity.selected_capabilities = capabilities)
+                .ok_or("NPC capabilities")?;
+            owner.admit_progression_session(&mut admitted).await;
+            let [fernlor_actor, lai_actor] = super::classic_quests_fixtures::install(
+                &owner, &admitted, [&fernlor.npc, &lai.npc],
+            ).await?;
+            owner.refresh_quest_session(admitted.game_session_id, false).await;
+            assert_eq!(
+                super::qengine_rewards_fixtures::wire_reward(
+                    &mut owner, &mut admitted, fernlor_actor, fernlor, false,
+                ).await?.0,
+                NpcIntentDisposition::Ok
+            );
+            let progress = async |track: &str| -> TestResult<i64> {
+                Ok(sqlx::query_scalar(
+                    "SELECT value FROM game_character_quest_tracks WHERE quest_key=$1 AND track_key=$2",
+                ).bind(&fernlor.quest).bind(track).fetch_one(&h.pool).await?)
+            };
+            assert_eq!(progress(&fernlor.storage[0].track).await?, 1);
+
+            let essence = &lai.take[0];
+            let item = essence.item.strip_prefix("oteryn:item.tibia.i")
+                .ok_or("essence item key")?.parse()?;
+            let mut ordinal = 800;
+            super::qengine_voucher_stories_fixtures::mint(
+                &owner, &admitted, item, u16::try_from(essence.count)?, &mut ordinal,
+            ).await?;
+            assert_eq!(
+                super::qengine_rewards_fixtures::wire_reward(
+                    &mut owner, &mut admitted, lai_actor, lai, false,
+                ).await?.0,
+                NpcIntentDisposition::Ok
+            );
+            assert_eq!(progress(&lai.storage[0].track).await?, 1);
+            assert_eq!(super::qengine_voucher_stories_fixtures::quantity(&h, item).await?, 0);
+            eprintln!("POSTGRES_CASE_COMPLETED q175_fernlor_opens_journal_and_lai_consumes_first_essences");
+            Ok(())
+        }.await;
+        result.and(h.cleanup().await)
+    })
+}
+
+#[test]
+fn q171_final_makeshift_addon_completes_the_apprenticeship() -> TestResult {
+    use oteryn_gameplay_quests::quest::reward_callbacks::offered_for;
+
+    let loaded = load_embedded_quest_state("content-1").map_err(debug)?;
+    let catalogue = loaded.catalogue();
+    let callbacks = offered_for(catalogue)?;
+    let final_addon = callbacks
+        .iter()
+        .find(|row| row.key.ends_with("/l11-makeshift-second"))
+        .ok_or("final addon USE callback")?;
+    let transition = catalogue
+        .transition(&final_addon.key)
+        .ok_or("final addon transition")?;
+    let track = &final_addon.storage[0].track;
+    let changes = catalogue
+        .evaluate(transition, &BTreeMap::from([(track.clone(), 2)]), 0)
+        .map_err(debug)?;
+    assert!(catalogue.completes_after(transition, &changes));
+    assert_eq!((changes[0].before, changes[0].after), (2, 3));
+    super::qengine_rewards_fixtures::scenario("qengine-rewards-l11-makeshift-story")
+}
+
+#[test]
+fn q173_nightmare_diary_use_binds_the_twenty_creature_objective() -> TestResult {
+    use oteryn_gameplay_quests::quest::native_kill_goals;
+
+    let world_id = WorldId::decode(&id(42)).map_err(debug)?;
+    let (controller, pin) = super::death_ml_loss_composed_fixtures::production_generation_with_pin(
+        world_id,
+        "content-1",
+    )?;
+    let native = controller
+        .active()
+        .and_then(|generation| generation.native_gameplay())
+        .ok_or("native content")?;
+    let loaded = load_embedded_quest_state("content-1").map_err(debug)?;
+    let catalogue = loaded.catalogue();
+    let goal = native_kill_goals::load()?
+        .iter()
+        .find(|goal| goal.key.ends_with("/nightmare-isles"))
+        .ok_or("Nightmare Isles goal")?;
+    let callbacks = load_for(catalogue)?;
+    let diary = callbacks
+        .iter()
+        .find(|row| row.key == goal.activation)
+        .ok_or("diary USE callback")?;
+    let pos = diary.selector.position.ok_or("diary position")?;
+    let (x, y) = (pos.x, pos.y);
+    let world = native_crop(
+        native,
+        NativeCrop {
+            bytes: include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../../content/world/placements/region-z08-x130-y127.b3"
+            )),
+            region: (8, 130, 127),
+            bounds: (x, y - 1, x + 1, y),
+            start: (x + 1, y),
+            expected: vec![ExpectedTile {
+                position: (x, y),
+                ids: vec![
+                    11942,
+                    u32::from(diary.selector.appearance.ok_or("diary appearance")?),
+                ],
+                counted_entry: None,
+            }],
+        },
+    )?;
+    let cells = world.movement_cells(pin.qualified_room().movement_cells())?;
+    let NativeMovementCollisionIndex::Bundle(index) = cells.index() else {
+        return Err("bundle collision index".into());
+    };
+    let key = placement_key(
+        TilePos {
+            x,
+            y,
+            floor: pos.floor,
+        },
+        1,
+    )
+    .ok_or("diary key")?;
+    assert!(matches(index.map(), diary, key));
+    let activate = catalogue
+        .transition(&goal.activation)
+        .ok_or("hunt activation")?;
+    let mut tracks = BTreeMap::new();
+    assert!(catalogue.evaluate(activate, &tracks, 0).is_err());
+    for callback in callbacks
+        .iter()
+        .filter(|row| row.key.contains("/nightmare-isles-entry/"))
+    {
+        let entry = catalogue
+            .transition(&callback.key)
+            .ok_or("entrance transition")?;
+        for change in catalogue.evaluate(entry, &tracks, 0).map_err(debug)? {
+            tracks.insert(change.track, change.after);
+        }
+    }
+    for change in catalogue.evaluate(activate, &tracks, 0).map_err(debug)? {
+        tracks.insert(change.track, change.after);
+    }
+    let death = catalogue
+        .transition(&goal.key)
+        .ok_or("native death transition")?;
+    assert_eq!(goal.count, 20);
+    for count in 1..=i64::from(goal.count) {
+        assert!(goal.active(&tracks));
+        let changes = catalogue.evaluate(death, &tracks, 0).map_err(debug)?;
+        assert_eq!(changes.len(), 2);
+        assert_eq!(changes[1].after, count);
+        for change in changes {
+            tracks.insert(change.track, change.after);
+        }
+    }
+    assert!(!goal.active(&tracks));
+    assert!(catalogue.evaluate(death, &tracks, 0).is_err());
+    Ok(())
+}

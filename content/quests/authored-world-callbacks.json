@@ -606,6 +606,45 @@
       }
     },
     {
+      "key": "oteryn:quest-callback/authored-machinery-war-plans",
+      "quest": "oteryn:quest.machinery_of_war_quest",
+      "trigger": "use",
+      "actor_kind": "player",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32824,
+            "y": 31689,
+            "floor": -9
+          },
+          "appearance": 2602,
+          "ordinal": 2
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/m07/machinery_of_war/war_plans",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "requires_world_admission": true,
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "Report the orcs' plans to Baxter.",
+      "sources": [
+        "oteryn-authored:machinery-of-war:blackboard:region-z09-x128-y123.b3",
+        "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/Machinery_of_War_Quest/Spoiler#Task_3:_War_plans"
+      ]
+    },
+    {
       "quest": "oteryn:quest.authored.mastermind_potion_quest",
       "lever": null,
       "reversible": false,

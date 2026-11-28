@@ -257,7 +257,7 @@
       "quest": "oteryn:quest.makeshift_warrior_outfits_quest",
       "initial": 0,
       "min": 0,
-      "max": 2,
+      "max": 3,
       "writable": true,
       "sources": [
         "owner:chosen-Gnome-Deep-Hub-salvage-apprenticeship:s1-s2:gnomadness-role"
@@ -2527,6 +2527,43 @@
       "carried_item": "oteryn:item.tibia.i27657"
     },
     {
+      "key": "oteryn:quest-reward/l11-makeshift-reconcile",
+      "quest": "oteryn:quest.makeshift_warrior_outfits_quest",
+      "npc": "oteryn:npc.gnomadness",
+      "keywords": [
+        "document"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/makeshift_warrior/qualification",
+          "minimum": 0,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your Makeshift Warrior outfit and both addons are complete."
+      ],
+      "sources": [
+        "owner:preserve-previously-earned-makeshift-addons"
+      ],
+      "completes": true,
+      "minimum_level": 100,
+      "requires_premium": true,
+      "requires_addons": [
+        {
+          "outfit": "oteryn:outfit.makeshift_warrior",
+          "addons": 3
+        }
+      ]
+    },
+    {
       "key": "oteryn:quest-reward/l11-makeshift-second",
       "quest": "oteryn:quest.makeshift_warrior_outfits_quest",
       "npc": "oteryn:npc.gnomadness",
@@ -2535,7 +2572,14 @@
       ],
       "topic": 0,
       "next_topic": 0,
-      "storage": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/makeshift_warrior/qualification",
+          "minimum": 0,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
       "take": [
         {
           "item": "oteryn:item.tibia.i27656",
@@ -2552,7 +2596,8 @@
         "Thank you for your help."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/gnomadness.lua:sha256:e3411f8704927cc665340418f3b65fa40fdafa6d607364fde90827516b9f7279"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/gnomadness.lua:sha256:e3411f8704927cc665340418f3b65fa40fdafa6d607364fde90827516b9f7279",
+        "https://tibia.fandom.com/wiki/Makeshift_Warrior_Outfits_Quest/Spoiler?oldid=778509"
       ],
       "minimum_level": 100,
       "requires_premium": true,
@@ -2571,7 +2616,8 @@
           "addons": 1
         }
       ],
-      "carried_item": "oteryn:item.tibia.i27656"
+      "carried_item": "oteryn:item.tibia.i27656",
+      "completes": true
     },
     {
       "key": "oteryn:quest-reward/l11-makeshift-start",

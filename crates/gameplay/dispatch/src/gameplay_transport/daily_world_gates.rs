@@ -70,6 +70,14 @@ fn selected_exit<const N: usize>(
     selected.next().is_none().then_some(one)
 }
 
+pub(super) fn nightmare_entry_active(map: &BundleMap, variant: &str) -> bool {
+    let layers = map.overlay.base().active_layers();
+    selected_exit(layers, "nightmare_isle/", &NIGHTMARE_EXITS).is_some()
+        && layers
+            .iter()
+            .any(|layer| layer.strip_prefix("nightmare_isle/") == Some(variant))
+}
+
 fn gate(map: &BundleMap, at: MovementLocalPosition) -> Option<Gate> {
     let pos = TilePos {
         x: at.x.try_into().ok()?,

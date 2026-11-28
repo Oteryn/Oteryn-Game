@@ -1,0 +1,198 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/nightmare-isles-entry/ankrahmun-north",
+      "quest": "oteryn:quest.nightmare_isles_mini_world_change",
+      "trigger": "step_in",
+      "actor_kind": "player",
+      "selector": {
+        "position": {
+          "x": 33255,
+          "y": 32676,
+          "floor": -7
+        },
+        "unique": 64003,
+        "action": null,
+        "appearance": 10840
+      },
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33497,
+        "y": 32616,
+        "floor": -8
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen-source/nightmare_isles_mini_world_change/visited",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/chosen-source/nightmare_isles_mini_world_change/s3",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/Nightmare_Isles_Mini_World_Change/Spoiler",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/world_changes/nightmare_isles.lua:58-73",
+        "Crystal, Global silent on entrance UIDs: data-global/world/world_changes/nightmare_isle/ankrahmun-north.otbm"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/nightmare-isles-entry/darashia-north",
+      "quest": "oteryn:quest.nightmare_isles_mini_world_change",
+      "trigger": "step_in",
+      "actor_kind": "player",
+      "selector": {
+        "position": {
+          "x": 33215,
+          "y": 32271,
+          "floor": -7
+        },
+        "unique": 64002,
+        "action": null,
+        "appearance": 10840
+      },
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33497,
+        "y": 32616,
+        "floor": -8
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen-source/nightmare_isles_mini_world_change/visited",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/chosen-source/nightmare_isles_mini_world_change/s2",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/Nightmare_Isles_Mini_World_Change/Spoiler",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/world_changes/nightmare_isles.lua:58-73",
+        "Crystal, Global silent on entrance UIDs: data-global/world/world_changes/nightmare_isle/darashia-north.otbm"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/nightmare-isles-entry/darashia-west",
+      "quest": "oteryn:quest.nightmare_isles_mini_world_change",
+      "trigger": "step_in",
+      "actor_kind": "player",
+      "selector": {
+        "position": {
+          "x": 33033,
+          "y": 32398,
+          "floor": -7
+        },
+        "unique": 64001,
+        "action": null,
+        "appearance": 10842
+      },
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33497,
+        "y": 32616,
+        "floor": -8
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen-source/nightmare_isles_mini_world_change/visited",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/chosen-source/nightmare_isles_mini_world_change/s1",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/Nightmare_Isles_Mini_World_Change/Spoiler",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/world_changes/nightmare_isles.lua:58-73",
+        "Crystal, Global silent on entrance UIDs: data-global/world/world_changes/nightmare_isle/darashia-west.otbm"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/nightmare-isles-hunt-start",
+      "quest": "oteryn:quest.nightmare_isles_mini_world_change",
+      "trigger": "use",
+      "actor_kind": "player",
+      "selector": {
+        "position": {
+          "x": 33495,
+          "y": 32618,
+          "floor": -8
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 641
+      },
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen-source/nightmare_isles_mini_world_change/hunt",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/chosen-source/nightmare_isles_mini_world_change/s1",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/chosen-source/nightmare_isles_mini_world_change/s2",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/chosen-source/nightmare_isles_mini_world_change/s3",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "success_message": "Defeat 20 creatures native to the Nightmare Isles.",
+      "sources": [
+        "https://web.archive.org/web/20251001000000id_/https://tibia.fandom.com/wiki/Nightmare_Isles_Mini_World_Change/Spoiler",
+        "owner:chosen-Nightmare-Isles-s4:content/quests/missions/completion-binding-plan.json#/records/145/stages/3",
+        "content/world/placements/region-z08-x130-y127.b3:33495,32618,8:ordinal1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/world_changes/nightmare_isles.lua:58-73"
+      ]
+    }
+  ]
+}

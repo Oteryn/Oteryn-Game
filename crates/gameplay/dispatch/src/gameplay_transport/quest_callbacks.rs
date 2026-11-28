@@ -426,6 +426,13 @@ fn matches_legacy_chest_uid(
 }
 
 pub(super) fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
+    if let Some(variant) = callback
+        .key
+        .strip_prefix("oteryn:quest-callback/nightmare-isles-entry/")
+        && !daily_world_gates::nightmare_entry_active(map, variant)
+    {
+        return false;
+    }
     if callback.effects.loot_merchant
         || oteryn_gameplay_items::event_planting::world_change_item_source(key).is_some()
     {
