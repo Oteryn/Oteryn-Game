@@ -83,11 +83,22 @@ fn production_placement() -> TestResult<NpcPlacement> {
 }
 
 pub(super) fn scenario(case: u8) -> TestResult {
+    scenario_with_relog(case, false)
+}
+
+pub(super) fn campaign_journey() -> TestResult {
+    scenario_with_relog(5, true)
+}
+
+fn scenario_with_relog(case: u8, campaign_relog: bool) -> TestResult {
     let reward = case == 1;
-    run(async |admin| {
+    run(async move |admin| {
         reset();
         let h = Harness::create_with_admission_seed(admin, "grizzly_npc_wire", true, false).await?;
         prepare_current_session(&h).await?;
+        if campaign_relog {
+            eprintln!("POSTGRES_CASE_STARTED killing_in_the_name_of_full_journey");
+        }
         let production = if case == 6 {
             eprintln!(
                 "POSTGRES_CASE_STARTED questpc8_grizzly_production_placement after PostgreSQL fixture initialization"
@@ -186,7 +197,9 @@ pub(super) fn scenario(case: u8) -> TestResult {
             channel_pin,
             crate::content::qualify_native_entry_room(world).map_err(debug)?,
             crate::spell::cast::v1_spell_book().map_err(debug)?,
-            if case == 5 { 5 } else { 2 },
+            // The campaign can retain seven defeated boss actors alongside the
+            // hunter, NPC and next hunt target.
+            if case == 5 { 12 } else { 2 },
         )?;
         let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
         h.root
@@ -404,13 +417,20 @@ pub(super) fn scenario(case: u8) -> TestResult {
             admitted.continuity.selected_capabilities.as_slice(),
             &[3, 16]
         );
+        if campaign_relog {
+            assert_eq!(value(&owner, &authority, quest::JOIN_STORAGE).await?, -1);
+            assert_eq!(
+                value(&owner, &authority, quest::QUEST_LOG_STORAGE).await?,
+                -1
+            );
+        }
         wire::talk(&mut owner, &mut admitted, npc, &[(1, "hi"), (2, "yes")]).await?;
         assert_eq!(value(&owner, &authority, quest::JOIN_STORAGE).await?, 1);
         assert_eq!(
             value(&owner, &authority, quest::QUEST_LOG_STORAGE).await?,
             0
         );
-        if case == 0 {
+        if case == 0 || campaign_relog {
             // No native Premium registration: the direct task name cannot bypass Q1.
             wire::talk(
                 &mut owner,
@@ -447,6 +467,12 @@ pub(super) fn scenario(case: u8) -> TestResult {
         } else if case == 5 {
             questpc8_campaign::exercise(&mut owner, &mut admitted, npc, &h, &authority, &journal)
                 .await?;
+            if campaign_relog {
+                super::killing_in_the_name_of_journey_fixtures::relog(
+                    &mut owner, admitted, npc, &h, &journal,
+                )
+                .await?;
+            }
         } else if case == 4 {
             progression::live_level(&mut owner, &mut admitted, npc, &h, &authority, initial_xp)
                 .await?;

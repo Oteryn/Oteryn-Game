@@ -1,5 +1,6 @@
-use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
+use super::super::killing_in_the_name_of_journey_fixtures::journal_at;
 use super::*;
+use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 
 use crate::foundation::{CommandId, CommandRef, ExactActorRef, MovementLocalPosition};
 
@@ -50,9 +51,10 @@ pub(super) async fn exercise(
         .read_actor_position(admitted.runtime_actor.ok_or("hunter")?)
         .map_err(debug)?
         .position();
-    let mut command = 2;
+    let mut command = admitted.continuity.next_command_id - 1;
     let initial_experience = experience(h).await?;
     say(owner, admitted, npc, &mut command, &["hi", "campaign"]).await?;
+    journal_at(owner, admitted, journal, 1).await?;
     assert_eq!(experience(h).await?, initial_experience);
     assert_eq!(campaign_receipts(h).await?, 0);
 
@@ -97,20 +99,30 @@ pub(super) async fn exercise(
                 repetition + 1,
                 source.required
             );
+            let hunt_phase = if task == 1 { 2 } else { 5 };
             if repetition == 0 {
-                defeat_boss(owner, admitted, h, authority, boss, &mut command).await?;
-                teleport(owner, admitted, origin).await?;
-                say(owner, admitted, npc, &mut command, &["hi", "report"]).await?;
-                assert_eq!(
-                    value(owner, authority, quest::boss(boss).ok_or("boss")?.storage).await?,
-                    3
-                );
+                journal_at(owner, admitted, journal, hunt_phase).await?;
             }
+            // Task turn-in opens boss access on every repetition. Visit and report
+            // each lair before the next hunt so no access grant remains unspent.
+            defeat_boss(owner, admitted, h, authority, boss, &mut command).await?;
+            if repetition == 0 {
+                journal_at(owner, admitted, journal, hunt_phase + 1).await?;
+            }
+            teleport(owner, admitted, origin).await?;
+            say(owner, admitted, npc, &mut command, &["hi", "report"]).await?;
+            assert_eq!(
+                value(owner, authority, quest::boss(boss).ok_or("boss")?.storage).await?,
+                3
+            );
+            let expected_phase = if repetition == 0 && task == 1 { 4 } else { 6 };
+            journal_at(owner, admitted, journal, expected_phase).await?;
         }
     }
     assert_eq!(value(owner, authority, quest::POINTS_STORAGE).await?, 12);
     say(owner, admitted, npc, &mut command, &["hi", "promotion"]).await?;
     assert_eq!(value(owner, authority, quest::PROMOTION_STORAGE).await?, 0);
+    journal_at(owner, admitted, journal, 7).await?;
     // Rank alone cannot replace the missing immutable victory/report evidence.
     // An incomplete ordered campaign answers with its objectives, without a grant.
     let early_xp = experience(h).await?;
@@ -147,11 +159,13 @@ pub(super) async fn exercise(
         650
     );
     journal_count(owner, admitted, journal, "Hydras", 650).await?;
+    journal_at(owner, admitted, journal, 8).await?;
     eprintln!("HUNTING_CAMPAIGN hydras=650 journal_verified=true");
     let before_xp = experience(h).await?;
     say(owner, admitted, npc, &mut command, &["hi", "tasks"]).await?;
     assert_eq!(experience(h).await? - before_xp, 30_000);
     defeat_boss(owner, admitted, h, authority, 19, &mut command).await?;
+    journal_at(owner, admitted, journal, 9).await?;
     teleport(owner, admitted, origin).await?;
     say(owner, admitted, npc, &mut command, &["hi", "report"]).await?;
     assert_eq!(
@@ -159,6 +173,7 @@ pub(super) async fn exercise(
         3
     );
     assert_eq!(value(owner, authority, quest::POINTS_STORAGE).await?, 18);
+    journal_at(owner, admitted, journal, 10).await?;
     let before: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_quest_receipts WHERE character_id=encode($1,'hex')::uuid").bind(id(41).as_slice()).fetch_one(&h.pool).await?;
     let before_xp = experience(h).await?;
     // An extra report does not earn another achievement or another boss reward.
@@ -217,6 +232,7 @@ pub(super) async fn exercise(
     let completed: bool = sqlx::query_scalar("SELECT completed_character_revision IS NOT NULL FROM game_character_quest_states WHERE character_id=encode($1,'hex')::uuid AND quest_key=$2")
         .bind(id(41).as_slice()).bind(quest::QUEST).fetch_one(&h.pool).await?;
     assert!(completed);
+    journal_at(owner, admitted, journal, 11).await?;
     say(owner, admitted, npc, &mut command, &["hi", "campaign"]).await?;
     assert_eq!(
         experience(h).await? - before_campaign_xp,
