@@ -26,10 +26,28 @@ pub(in crate::gameplay_transport) fn greet(
     let Ok(mut roster) = admission.states.npc_conversations.jimmy_assassins.lock() else {
         return Err(NpcIntentDisposition::Rejected);
     };
-    // A repeated greeting cannot replace defenders lured out of the room. After a
-    // channel restart the character's committed deaths determine the missing wave.
     roster.retain(|actor| runtime.matches_live_creature_identity(*actor, ASSASSIN.as_bytes()));
-    let missing = remaining.saturating_sub(roster.len());
+    let area = admission
+        .quest_catalogue
+        .as_deref()
+        .and_then(|catalogue| {
+            oteryn_gameplay_quests::quest::native_kills::counter_for(
+                catalogue,
+                "oteryn:quest-transition/native-kills/top-of-the-city-assassins",
+            )
+        })
+        .and_then(|counter| counter.death_area)
+        .ok_or(NpcIntentDisposition::Rejected)?;
+    let defenders = roster
+        .iter()
+        .filter(|actor| {
+            runtime.read_actor_position(**actor).is_ok_and(|at| {
+                let p = at.position();
+                area.contains([p.x, p.y, i32::from(p.floor)])
+            })
+        })
+        .count();
+    let missing = remaining.saturating_sub(defenders);
     if missing > 0 {
         let Ok(policy) = runtime.companion_policy(ASSASSIN) else {
             return Err(NpcIntentDisposition::Rejected);

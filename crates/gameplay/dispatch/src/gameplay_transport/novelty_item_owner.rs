@@ -16,6 +16,7 @@ pub(in crate::gameplay_transport) struct NoveltyEffectRequest<'a> {
     pub request: &'a ConsumeTransformRequest,
     pub effects: NoveltyEffects,
     pub target: Option<ExactActorRef>,
+    pub lantern_key: bool,
     pub now_us: u64,
 }
 
@@ -83,6 +84,7 @@ impl ChannelSpellStates {
             effects,
             target,
             now_us,
+            lantern_key,
         } = preparation;
         let session = request.command.game_session_id();
         if fence.game_session_id != session {
@@ -174,6 +176,12 @@ impl ChannelSpellStates {
             actor,
             fence,
             request: request.clone(),
+            lantern_clue: (effects.source_item_id == GHOSTSILVER_LANTERN_UNLIT).then(|| {
+                crate::gameplay_transport::novelty_item_use::lantern_feedback(
+                    cue_position,
+                    lantern_key,
+                )
+            }),
             effects,
             cue_position,
             before_revision,
