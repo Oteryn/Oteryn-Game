@@ -172,6 +172,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err("C05 RemovePlayer lacked an accepted receipt".into());
     }
     require_list(&mut target, WHITELIST_ONLY, &[]).await?;
+    full_row_c05::restore_mana(&mut caster).await?;
     require_protected(&mut caster, &target_name, "removed whitelist entry").await?;
     if settings(&mut target, &[0, INITIAL_MODES]).await?.payload != [1] {
         return Err("C05 mode restore lacked an accepted receipt".into());

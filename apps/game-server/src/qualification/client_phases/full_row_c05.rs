@@ -4,7 +4,8 @@
 //! parameter-cast, Exiva-preference, and PostgreSQL owner tests:
 //! 1. Prepare the dedicated caster at level 8, then admit it and the ordinary target.
 //!    Obtain the target's served name.
-//! 2. Enable Allow All and prove the exact nearby locate reply and 20-mana cost.
+//! 2. Verify privacy enforcement for the untouched target, then enable Allow All
+//!    and prove the exact nearby locate reply and 20-mana cost.
 //! 3. Disable Allow All and prove the caster is refused without cost.
 //! 4. Log out and readmit the target, then prove the exact denial and refusal survived.
 use super::full_row_c01::admission_error;
@@ -15,6 +16,8 @@ use oteryn_dev_client::{
 use oteryn_protocol_oteryn::{exiva, logout::LogoutResult};
 
 const MANA_POTION: u32 = 268;
+const PROTECTED_FEEDBACK: &str =
+    "The character you are trying to find with Exiva is currently protected from your spell.";
 
 const ACTIONS: &[&str] = &["allow", "locate", "deny", "refusal", "fresh-admission"];
 
@@ -118,13 +121,10 @@ pub(super) async fn cast(
 }
 
 pub(super) async fn connect_caster(clients: &SeamClients<'_>) -> TestResult<DevClientSession> {
-    prepare_caster(clients, false).await
+    prepare_caster(clients).await
 }
 
-async fn prepare_caster(
-    clients: &SeamClients<'_>,
-    supply_mana_potion: bool,
-) -> TestResult<DevClientSession> {
+async fn prepare_caster(clients: &SeamClients<'_>) -> TestResult<DevClientSession> {
     let mut initial = connect_character(clients, 0xc5, 0)
         .await
         .map_err(|error| admission_error("caster-initial-admission", error))?;
@@ -136,9 +136,7 @@ async fn prepare_caster(
         "c05-exiva".into(),
     )
     .await?;
-    if supply_mana_potion {
-        character_prep::grant_item(&initial, MANA_POTION, 1).await?;
-    }
+    character_prep::grant_item(&initial, MANA_POTION, 1).await?;
     let logout = initial.session_mut().logout().await?;
     if logout.status != CommandStatus::Accepted || logout.result != Some(LogoutResult::Accepted) {
         return Err(format!("C05 caster preparation logout refused: {logout:?}").into());
@@ -172,87 +170,7 @@ async fn prepare_caster(
     Ok(caster)
 }
 
-async fn journey(clients: &SeamClients<'_>) -> TestResult {
-    let identity =
-        character_prep::dedicated_character(clients, "NODE_BOOT_EXIVA_ACCOUNT_ID").await?;
-    let caster_clients = identity.clients(clients);
-    let target_identity =
-        character_prep::dedicated_character(clients, "NODE_BOOT_C05_TARGET_ACCOUNT").await?;
-    let target_clients = target_identity.clients(clients);
-    let mut caster = prepare_caster(&caster_clients, true).await?;
-    let mut target = connect_character(&target_clients, 0xc6, 0)
-        .await
-        .map_err(|error| admission_error("target-admission", error))?;
-    let target_name = own_name(&target)?;
-    let initial = exiva::PlayerList::decode(&setting(&mut target, &[5]).await?)
-        .ok_or("initial settings list invalid")?;
-    if initial.modes != 30 || !initial.players.is_empty() {
-        return Err(
-            format!("initial Exiva settings differ from expected defaults: {initial:?}").into(),
-        );
-    }
-    let caster_position = caster.world_spatial().actor_position;
-    let target_position = target.world_spatial().actor_position;
-    if caster_position.floor != target_position.floor
-        || caster_position
-            .x
-            .abs_diff(target_position.x)
-            .max(caster_position.y.abs_diff(target_position.y))
-            >= 5
-    {
-        return Err(format!(
-            "C05 expected adjacent spawn positions, got {caster_position:?} and {target_position:?}"
-        )
-        .into());
-    }
-    if setting(&mut target, &[0, 1]).await? != [1] {
-        return Err("allow step missing committed [1] reply".into());
-    }
-    let list = exiva::PlayerList::decode(&setting(&mut target, &[5]).await?)
-        .ok_or("allow step invalid settings list")?;
-    if list.modes != 1 || !list.players.is_empty() {
-        return Err(format!("allow step observed modes={}", list.modes).into());
-    }
-    evidence(&format!(
-        "C05_CHECK {} PASS accepted-settings-reply",
-        ACTIONS[0]
-    ));
-
-    let catalog = caster
-        .session_mut()
-        .gated_snapshot(
-            oteryn_protocol_oteryn::actor_spell_catalog::STATE_DOMAIN_ACTOR_SPELL_CATALOG,
-        )
-        .ok_or("step=locate-eligibility observed=no-served-spell-catalog")?;
-    let entries = oteryn_protocol_oteryn::actor_spell_catalog::decode_catalog(&catalog.payload)
-        .map_err(|error| format!("step=locate-eligibility observed=invalid-catalog:{error:?}"))?;
-    if let Some(gap) = locate_eligibility(&entries) {
-        return Err(gap.into());
-    }
-    let before = caster
-        .actor_vitals()
-        .copied()
-        .ok_or("locate step missing vitals")?;
-    let (reply, messages) = cast(&mut caster, &target_name).await?;
-    let after = caster
-        .actor_vitals()
-        .copied()
-        .ok_or("locate step missing post-cast vitals")?;
-    if reply.status != CommandStatus::Accepted
-        || reply.disposition != ChatDisposition::Ok
-        || before.mana.checked_sub(20) != Some(after.mana)
-        || messages != [format!("{target_name} is standing next to you.")]
-    {
-        return Err(format!("locate step command={} observed status={:?} disposition={:?} mana={}->{} replies={messages:?}", reply.command_id, reply.status, reply.disposition, before.mana, after.mana).into());
-    }
-    evidence(&format!(
-        "C05_CHECK {} PASS locate-reply-and-mana-delta",
-        ACTIONS[1]
-    ));
-
-    // Let the existing two-second spell cooldown elapse before the first refusal.
-    // The paid cast depleted mana, so restore it through one real inventory use.
-    let spell_ready = tokio::time::Instant::now() + Duration::from_secs(2);
+pub(super) async fn restore_mana(caster: &mut DevClientSession) -> TestResult {
     let potion = provisioning::item_reference(&provisioning::item_index()?, MANA_POTION)?;
     let handle = caster
         .inventory()
@@ -280,10 +198,105 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         }
         caster.service_liveness(Duration::from_millis(50)).await?;
     }
-    while tokio::time::Instant::now() < spell_ready {
-        caster.service_liveness(Duration::from_millis(25)).await?;
-        target.service_liveness(Duration::from_millis(25)).await?;
+    Ok(())
+}
+
+async fn journey(clients: &SeamClients<'_>) -> TestResult {
+    let identity =
+        character_prep::dedicated_character(clients, "NODE_BOOT_EXIVA_ACCOUNT_ID").await?;
+    let caster_clients = identity.clients(clients);
+    let target_identity =
+        character_prep::dedicated_character(clients, "NODE_BOOT_C05_TARGET_ACCOUNT").await?;
+    let target_clients = target_identity.clients(clients);
+    let mut caster = prepare_caster(&caster_clients).await?;
+    let mut target = connect_character(&target_clients, 0xc6, 0)
+        .await
+        .map_err(|error| admission_error("target-admission", error))?;
+    let target_name = own_name(&target)?;
+    let initial = exiva::PlayerList::decode(&setting(&mut target, &[5]).await?)
+        .ok_or("initial settings list invalid")?;
+    if initial.modes != 30 || !initial.players.is_empty() {
+        return Err(
+            format!("initial Exiva settings differ from expected defaults: {initial:?}").into(),
+        );
     }
+    let caster_position = caster.world_spatial().actor_position;
+    let target_position = target.world_spatial().actor_position;
+    if caster_position.floor != target_position.floor
+        || caster_position
+            .x
+            .abs_diff(target_position.x)
+            .max(caster_position.y.abs_diff(target_position.y))
+            >= 5
+    {
+        return Err(format!(
+            "C05 expected adjacent spawn positions, got {caster_position:?} and {target_position:?}"
+        )
+        .into());
+    }
+    let catalog = caster
+        .session_mut()
+        .gated_snapshot(
+            oteryn_protocol_oteryn::actor_spell_catalog::STATE_DOMAIN_ACTOR_SPELL_CATALOG,
+        )
+        .ok_or("step=locate-eligibility observed=no-served-spell-catalog")?;
+    let entries = oteryn_protocol_oteryn::actor_spell_catalog::decode_catalog(&catalog.payload)
+        .map_err(|error| format!("step=locate-eligibility observed=invalid-catalog:{error:?}"))?;
+    if let Some(gap) = locate_eligibility(&entries) {
+        return Err(gap.into());
+    }
+    let before_default = caster
+        .actor_vitals()
+        .copied()
+        .ok_or("initial privacy step missing caster vitals")?;
+    let (default_reply, default_messages) = cast(&mut caster, &target_name).await?;
+    if default_reply.status != CommandStatus::Rejected
+        || default_reply.disposition != ChatDisposition::Rejected
+        || caster.actor_vitals() != Some(&before_default)
+        || default_messages != [PROTECTED_FEEDBACK]
+    {
+        return Err(format!(
+            "initial privacy step expected protected refusal and unchanged vitals before any settings write; got {default_reply:?} {default_messages:?} vitals_changed={}",
+            caster.actor_vitals() != Some(&before_default),
+        ).into());
+    }
+    evidence("C05_CHECK initial-privacy PASS untouched-target-protected-no-cost");
+
+    if setting(&mut target, &[0, 1]).await? != [1] {
+        return Err("allow step missing committed [1] reply".into());
+    }
+    let list = exiva::PlayerList::decode(&setting(&mut target, &[5]).await?)
+        .ok_or("allow step invalid settings list")?;
+    if list.modes != 1 || !list.players.is_empty() {
+        return Err(format!("allow step observed modes={}", list.modes).into());
+    }
+    evidence(&format!(
+        "C05_CHECK {} PASS accepted-settings-reply",
+        ACTIONS[0]
+    ));
+
+    let before = caster
+        .actor_vitals()
+        .copied()
+        .ok_or("locate step missing vitals")?;
+    let (reply, messages) = cast(&mut caster, &target_name).await?;
+    let after = caster
+        .actor_vitals()
+        .copied()
+        .ok_or("locate step missing post-cast vitals")?;
+    if reply.status != CommandStatus::Accepted
+        || reply.disposition != ChatDisposition::Ok
+        || before.mana.checked_sub(20) != Some(after.mana)
+        || messages != [format!("{target_name} is standing next to you.")]
+    {
+        return Err(format!("locate step command={} observed status={:?} disposition={:?} mana={}->{} replies={messages:?}", reply.command_id, reply.status, reply.disposition, before.mana, after.mana).into());
+    }
+    evidence(&format!(
+        "C05_CHECK {} PASS locate-reply-and-mana-delta",
+        ACTIONS[1]
+    ));
+
+    restore_mana(&mut caster).await?;
 
     if setting(&mut target, &[0, 0]).await? != [1] {
         return Err("deny step missing committed [1] reply".into());
@@ -309,12 +322,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .actor_vitals()
         .copied()
         .ok_or("refusal step missing post-cast vitals")?;
-    let protected =
-        "The character you are trying to find with Exiva is currently protected from your spell.";
     if refused.status != CommandStatus::Rejected
         || refused.disposition != ChatDisposition::Rejected
         || before_refusal != after_refusal
-        || messages != [protected]
+        || messages != [PROTECTED_FEEDBACK]
     {
         return Err(format!("refusal step observed status={:?} disposition={:?} replies={messages:?} vitals_changed={}", refused.status, refused.disposition, before_refusal != after_refusal).into());
     }
@@ -352,7 +363,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if refused.status != CommandStatus::Rejected
         || refused.disposition != ChatDisposition::Rejected
         || before != after
-        || messages != [protected]
+        || messages != [PROTECTED_FEEDBACK]
     {
         return Err(format!(
             "fresh-admission refusal observed status={:?} disposition={:?} before={before:?} after={after:?} replies={messages:?}",
