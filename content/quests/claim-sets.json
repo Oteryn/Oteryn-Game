@@ -266,6 +266,17 @@
       ]
     ]
   },
+  "oteryn:quest.skeleton_decoration_quest": {
+    "groups": [
+      [
+        "quest/u8_0/shardsof_ancient_winters/tyrsung"
+      ]
+    ],
+    "mint_only": true,
+    "required_progress": {
+      "oteryn:quest-progress/chosen-source/skeleton_decoration_quest/s2": 1
+    }
+  },
   "oteryn:quest.skull_of_ratha_quest": {
     "groups": [
       [

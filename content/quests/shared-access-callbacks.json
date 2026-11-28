@@ -3892,6 +3892,123 @@
       ]
     },
     {
+      "key": "oteryn:quest-callback/m01b/skeleton-decoration/s1/entry",
+      "quest": "oteryn:quest.skeleton_decoration_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32431,
+          "y": 31237,
+          "floor": -8
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 6587,
+        "native": {
+          "position": {
+            "x": 32431,
+            "y": 31237,
+            "floor": -8
+          },
+          "ordinal": 0,
+          "appearance": 6587
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen-source/skeleton_decoration_quest/s1/visited/entry",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/chosen-source/skeleton_decoration_quest/s1",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "requires_world_admission": true,
+      "sources": [
+        "content/world/placements/region-z08-x126-y122.b3",
+        "https://www.tibiawiki.com.br/index.php?title=Shards_of_Ancient_Winters_Quest&oldid=416716",
+        "OTERYN_CHOSEN_EXPLORE_ENTRY:source-map-approach;first-cycle-only"
+      ],
+      "admission": {
+        "premium": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/m01b/skeleton-decoration/s2/entry",
+      "quest": "oteryn:quest.skeleton_decoration_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32431,
+          "y": 31236,
+          "floor": -8
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 799,
+        "native": {
+          "position": {
+            "x": 32431,
+            "y": 31236,
+            "floor": -8
+          },
+          "ordinal": 0,
+          "appearance": 799
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen-source/skeleton_decoration_quest/s1",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/chosen-source/skeleton_decoration_quest/s2/visited/entry",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/chosen-source/skeleton_decoration_quest/s2",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "requires_world_admission": true,
+      "sources": [
+        "content/world/placements/region-z08-x126-y122.b3",
+        "https://www.tibiawiki.com.br/index.php?title=Shards_of_Ancient_Winters_Quest&oldid=416716",
+        "OTERYN_CHOSEN_EXPLORE_ENTRY:source-map-approach;first-cycle-only"
+      ],
+      "admission": {
+        "premium": true
+      }
+    },
+    {
       "key": "oteryn:quest-callback/m03/pits-of-inferno-entry",
       "quest": "oteryn:quest.the_pits_of_inferno_quest",
       "trigger": "step_in",

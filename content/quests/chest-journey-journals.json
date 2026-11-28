@@ -1,0 +1,26 @@
+[
+  {
+    "quest": "oteryn:quest.skeleton_decoration_quest",
+    "title": "Skeleton Decoration Quest",
+    "missions": [
+      {
+        "name": "Enter the Tyrsung chamber",
+        "track": "oteryn:quest-progress/chosen-source/skeleton_decoration_quest/s1",
+        "goal": 1,
+        "text": "Reach the frost giant chamber on Tyrsung."
+      },
+      {
+        "name": "Find the treasure chest",
+        "track": "oteryn:quest-progress/chosen-source/skeleton_decoration_quest/s2",
+        "goal": 1,
+        "text": "Approach the treasure chest on the north side of the chamber."
+      },
+      {
+        "name": "Claim the Skeleton Decoration",
+        "track": "oteryn:quest-progress/quest/u8_0/shardsof_ancient_winters/tyrsung/claimed",
+        "goal": 1,
+        "text": "Retrieve the Skeleton Decoration, shard and gold from the chest."
+      }
+    ]
+  }
+]
