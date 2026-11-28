@@ -3,7 +3,7 @@
 //! (`crates/session/src/domain_dispatch.rs`), read through `Session::inventory`.
 //!
 //! The live case admits from the captured server frames, then passes the original inventory
-//! deltas through the session reducer. The standalone synthetic fixture checks codec negatives.
+//! deltas through the session reducer. Both replay paths check malformed-delta rejection on the converted inventory.
 use super::*;
 use crate::tests::{BoxError, admission_with, join_peer_with};
 use oteryn_protocol_oteryn::{encode_state_delta, item_view};
@@ -100,6 +100,42 @@ fn check_replay_kind(kind: MessageType) -> Result<(), BoxError> {
         MessageType::CommandResult | MessageType::StateDelta | MessageType::LivenessProbe => Ok(()),
         _ => Err(format!("E02 unexpected post-admission frame {kind:?}").into()),
     }
+}
+
+// Exercise the reducer directly after replay. The captured frame stream remains unmodified.
+fn reject_malformed_inventory_delta<S: SessionStream>(
+    session: &mut Session<S>,
+) -> Result<(), BoxError> {
+    let kept = session
+        .inventory()
+        .cloned()
+        .ok_or("E02 converted inventory missing")?;
+    let revision = session.inventory_revision;
+    let sequence = session
+        .last_server_sequence()
+        .checked_add(1)
+        .ok_or("E02 sequence exhausted")?;
+    let malformed = encode_state_delta(
+        session.connection_generation,
+        sequence,
+        STATE_DOMAIN_CHARACTER_INVENTORY,
+        revision,
+        revision
+            .checked_add(1)
+            .ok_or("E02 inventory revision exhausted")?,
+        item_view::DELTA_TYPE_CHARACTER_INVENTORY_V1,
+        &[0xff],
+    )?;
+    let envelope = decode_wire_envelope(&malformed)?;
+    assert!(matches!(
+        session.apply_state_delta(sequence, envelope.payload()),
+        Err(SessionError::ItemView(
+            item_view::ItemViewWireError::Malformed
+        ))
+    ));
+    assert_eq!(session.inventory(), Some(&kept));
+    assert_eq!(session.inventory_revision, revision);
+    Ok(())
 }
 
 async fn replay_live(path: &std::path::Path) -> Result<(), BoxError> {
@@ -254,6 +290,13 @@ async fn replay_live(path: &std::path::Path) -> Result<(), BoxError> {
         trailing.is_empty(),
         "frames remain after the live sequence boundary"
     );
+    reject_malformed_inventory_delta(&mut session)?;
+    // Emit the assertion evidence even when the wrapper runs libtest with output capture.
+    use std::io::Write as _;
+    writeln!(
+        std::io::stderr(),
+        "E02_REPLAY_MALFORMED_DELTA variant={variant} sequence={after_sequence} rejected=ItemViewMalformed inventory=unchanged revision=unchanged"
+    )?;
     drop(session);
     peer.await??;
     Ok(())
@@ -343,20 +386,7 @@ fn e02_coin_inventory_replay() -> Result<(), BoxError> {
         assert_eq!(units(session.inventory()), capture.after_units);
         assert_ne!(capture.before_units, capture.after_units);
 
-        // A malformed inventory delta is rejected and leaves the converted coins unchanged.
-        let kept = session.inventory().cloned();
-        let malformed = encode_state_delta(
-            1,
-            42,
-            STATE_DOMAIN_CHARACTER_INVENTORY,
-            2,
-            3,
-            item_view::DELTA_TYPE_CHARACTER_INVENTORY_V1,
-            &[0xff],
-        )?;
-        let envelope = decode_wire_envelope(&malformed)?;
-        assert!(session.apply_state_delta(42, envelope.payload()).is_err());
-        assert_eq!(session.inventory(), kept.as_ref());
+        reject_malformed_inventory_delta(&mut session)?;
         peer.abort();
         assert!(peer.await.is_err());
         Ok(())

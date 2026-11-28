@@ -80,15 +80,36 @@ async fn talk(client: &mut DevClientSession, actor: EntityRef, text: &str) -> Te
         .map_err(|error| format!("step=talk-{text} observed=malformed-conversation:{error:?}").into())
 }
 
+fn npc_at_placement(
+    entity: &oteryn_dev_client::WorldSpatialEntity,
+    npc: &oteryn_world_bundle::npc::Npc,
+) -> bool {
+    entity.kind == EntityKind::Npc
+        && npc.placements.iter().any(|placement| {
+            entity.position.x == i32::from(placement.x)
+                && entity.position.y == i32::from(placement.y)
+                && entity.position.floor == -i16::from(placement.floor)
+        })
+}
+
 fn visible_npc(client: &DevClientSession, npc: &oteryn_world_bundle::npc::Npc) -> Option<EntityRef> {
-    client.world_entities()?.iter().find(|entity| {
-        entity.kind == EntityKind::Npc
-            && npc.placements.iter().any(|placement| {
-                entity.position.x == i32::from(placement.x)
-                    && entity.position.y == i32::from(placement.y)
-                    && entity.position.floor == -i16::from(placement.floor)
-            })
-    }).map(|entity| entity.entity)
+    client.world_entities()?.iter().find(|entity| npc_at_placement(entity, npc)).map(|entity| entity.entity)
+}
+
+fn visible_kepar<'a>(
+    entities: impl Iterator<Item = &'a oteryn_dev_client::WorldSpatialEntity>,
+    banker: &oteryn_world_bundle::npc::Npc,
+) -> TestResult<EntityRef> {
+    let mut at_placement = entities.filter(|entity| npc_at_placement(entity, banker));
+    let actor = at_placement.next().ok_or("step=walk-npc observed=kepar-not-visible")?;
+    if at_placement.next().is_some() {
+        return Err("step=walk-npc observed=ambiguous-kepar-placement".into());
+    }
+    let shown = actor.display_name.as_ref().and_then(|name| name.as_str().ok());
+    if shown != Some("Kepar") {
+        return Err(format!("step=walk-npc observed=banker-name:{shown:?} expected=Kepar").into());
+    }
+    Ok(actor.entity)
 }
 
 pub(super) async fn approach(
@@ -156,7 +177,9 @@ pub(super) async fn find_exchange_npc(
         verdict::Harness::global().progress("walk");
         client.take_events();
     }
-    let actor = visible_npc(client, banker).ok_or("step=walk-npc observed=kepar-not-visible")?;
+    let entities = client.world_entities().ok_or("step=walk-npc observed=no-entity-view")?;
+    let actor = visible_kepar(entities.iter(), banker)?;
+    evidence(&format!("E02_BANKER_IDENTITY name=Kepar actor={actor:?}"));
     Ok((actor, banker.key.clone()))
 }
 
@@ -518,6 +541,37 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn same_tile_bankers_require_live_kepar_identity() -> TestResult {
+        use oteryn_protocol_oteryn::entity_names::EntityDisplayName;
+        use oteryn_protocol_oteryn::world_spatial::ActorPosition;
+        use oteryn_protocol_oteryn::world_spatial_entities::EntityDetail;
+        use oteryn_world_bundle::npc::{Direction, Npc, Placement};
+
+        let banker = Npc {
+            key: BANKER.into(),
+            placements: vec![Placement { x: 10, y: 20, floor: 7, direction: Direction::North }],
+        };
+        let mut actor = oteryn_dev_client::WorldSpatialEntity {
+            entity: EntityRef { identity: [1; 16], generation: 1 },
+            kind: EntityKind::Npc,
+            position: ActorPosition { x: 10, y: 20, floor: -7 },
+            motion: None,
+            display_name: Some(EntityDisplayName::new("Kepar").map_err(|_| "invalid test name")?),
+            detail: EntityDetail::Actor { direction: StepDirection::North, appearance_ref: 0, health_percent: 100 },
+        };
+        assert_eq!(visible_kepar([&actor].into_iter(), &banker)?, actor.entity);
+        let mut substitute = actor;
+        substitute.entity.identity = [2; 16];
+        substitute.display_name = Some(EntityDisplayName::new("Rokyn").map_err(|_| "invalid test name")?);
+        assert!(npc_at_placement(&substitute, &banker));
+        assert!(visible_kepar([&substitute].into_iter(), &banker).is_err());
+        assert!(visible_kepar([&substitute, &actor].into_iter(), &banker).is_err());
+        actor.display_name = None;
+        assert!(visible_kepar([&actor].into_iter(), &banker).is_err());
+        Ok(())
+    }
 
     #[test]
     fn exact_dialogue_rejects_contradictory_lines() {
