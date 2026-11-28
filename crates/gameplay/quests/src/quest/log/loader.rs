@@ -193,6 +193,64 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
         entries.retain(|entry| entry.key != journal.key);
         entries.push(journal);
     }
+    entries.sort_by(|a, b| a.key.cmp(&b.key));
+    for (quest, title, start, mission, track, first, stages) in [
+        (
+            "oteryn:quest.between_the_lines_quest",
+            "Between the Lines Quest",
+            "oteryn:quest-progress/quest/between_the_lines/phase",
+            "Inkwing",
+            "oteryn:quest-progress/quest/between_the_lines/inkwing",
+            0,
+            [
+                "Follow the ink traces outside Carlin and defeat Inkwing.",
+                "You defeated Inkwing.",
+            ],
+        ),
+        (
+            "oteryn:quest.feral_trappers_quest",
+            "Feral Trappers Quest",
+            "oteryn:quest-progress/m01c-feral-trappers-route",
+            "Crocodile Hunt",
+            "oteryn:quest-progress/m01c-feral-trappers-route",
+            1,
+            [
+                "Defeat 25 crocodiles for the hunting programme.",
+                "You completed the crocodile hunt.",
+            ],
+        ),
+    ] {
+        if lowered.catalogue().track(start).is_none() || lowered.catalogue().track(track).is_none()
+        {
+            continue;
+        }
+        let journal = QuestLogQuest {
+            key: quest.into(),
+            title: title.into(),
+            kind: QuestLogKind::Storyline,
+            shown_in_quest_log: true,
+            start: Some((start.into(), 1)),
+            hide_when_completed: false,
+            missions: vec![QuestLogMission {
+                name: mission.into(),
+                track: track.into(),
+                start_value: first,
+                end_value: first + 1,
+                journal: QuestJournal::PerStage(
+                    [
+                        (first, super::JournalText::Text(stages[0].into())),
+                        (first + 1, super::JournalText::Text(stages[1].into())),
+                    ]
+                    .into(),
+                ),
+            }],
+        };
+        entries.retain(|entry| entry.key != quest);
+        entries.insert(
+            entries.partition_point(|entry| entry.key.as_str() < quest),
+            journal,
+        );
+    }
     super::super::world_change_journals::append_journals(&mut entries)?;
     let catalogue = QuestLogCatalogue::new(lowered.catalogue(), entries)
         .map_err(|e| format!("journal catalogue: {e:?}"))?;

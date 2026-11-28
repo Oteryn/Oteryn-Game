@@ -203,6 +203,7 @@ pub fn load_embedded_quest_state(
     let mut lowered = admit_native_bindings(lowered, bindings.as_ref())?;
     super::published_quest_pins::retain_authored_predecessors(&mut lowered.catalogue);
     super::reward_callbacks::retain_qc_reward_predecessors(&mut lowered.catalogue);
+    super::published_quest_pins::retain_quest_slice_predecessors(&mut lowered.catalogue);
     Ok(lowered)
 }
 

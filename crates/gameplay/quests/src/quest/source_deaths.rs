@@ -144,6 +144,8 @@ struct Track {
     max: i64,
 }
 const DOCUMENTS: &[&[u8]] = &[
+    include_bytes!("../../../../../content/quests/native-death-bindings/between-the-lines.json"),
+    include_bytes!("../../../../../content/quests/native-death-bindings/dream-courts.json"),
     include_bytes!(
         "../../../../../content/quests/native-death-bindings/qmech-m24-a_piece_of_cake.json"
     ),

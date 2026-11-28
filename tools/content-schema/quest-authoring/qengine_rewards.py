@@ -2979,6 +2979,98 @@ def build():
     source_offer("phillip", ["book"], 0, 1, [storage(book_stage, -1, 0, 0, preserve=True)])
     offers[-1]["reply"] = ["A creature escaped from my book. Will you track it down?"]
 
+    quest_handoff_start = len(callbacks)
+    handoff_track_start = len(declarations)
+    # Global identifies the opening mission. Crystal supplies the exact storage writes.
+    tusks = "oteryn:quest-progress/crystalserver/quest/u15_10/bloody_tusks/"
+    add(
+        "bloody-tusks-into-the-grave",
+        "bloody_tusks_quest",
+        "an_ominous_bat",
+        ["hi", "hello", "hail"],
+        [storage(tusks + "questline", 0, 1), storage(tusks + "into_the_grave", 0, 1)],
+        source="Crystal, Global silent: crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/an_ominous_bat.lua:53-69",
+    )
+    callbacks[-1].update(minimum_level=250, reply=["The grave is calling you."])
+    callbacks[-1]["sources"].append(
+        "https://tibia.fandom.com/index.php?curid=108482&oldid=1204827"
+    )
+
+    dream = prefix + "u12_00/the_dream_courts/"
+    court = "the_dream_courts_quest"
+    vanys = "Crystal, Global silent: crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vanys.lua:"
+    add(
+        "dream-courts-join-summer", court, "vanys", ["task"],
+        [
+            storage(dream + "main/questline", 0, 1, 1),
+            storage(dream + "main/the_summer_court", 0, 1),
+            storage(dream + "main/the_winter_court", 0, 0, preserve=True),
+            storage(dream + "ward_stones/questline", 0, 1),
+        ],
+        give=(30132, 1), topic=2, source=vanys + "98-113",
+    )
+    callbacks[-1].update(
+        minimum_level=250, requires_premium=True,
+        reply=["Take this dream talisman and empower the eight ward stones."],
+    )
+    add(
+        "dream-courts-report-ward-stones", court, "vanys", ["task"],
+        [
+            storage(dream + "main/the_summer_court", 1, 1, preserve=True),
+            storage(dream + "ward_stones/count", 8, 8, 2147483647, preserve=True),
+            storage(dream + "ward_stones/questline", 1, 2),
+            storage(dream + "the_seven_keys/questline", 0, 1, 1),
+        ],
+        topic=2, source=vanys + "90-97",
+    )
+    callbacks[-1].update(
+        minimum_level=250, requires_premium=True,
+        reply=["The ward stones are empowered. Find the seven keys in the Dream Labyrinth."],
+    )
+
+    ice = prefix + "u8_0/the_ice_islands/"
+    ice_quest = "the_ice_islands_quest"
+    crystal_timer = ice + "memory_crystal"
+    lurik = "Crystal, Global silent: crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/lurik.lua:"
+    declarations.append({
+        "key": crystal_timer, "quest": "oteryn:quest." + ice_quest,
+        "initial": 0, "min": 0, "max": 9223372036854775807, "writable": True,
+        "sources": [lurik + "143-149"],
+    })
+    source_offer("lurik", ["mission"], 0, 3, [storage(ice + "questline", 33, 33, preserve=True)])
+    offers[-1]["reply"] = ["Have you retrieved the memory crystal?"]
+    add(
+        "waterskin-of-mead-memory-crystal-report", ice_quest, "lurik", ["yes"],
+        [storage(ice + "questline", 33, 34), storage(ice + "mission08", 2, 4, 3)],
+        take=[(7281, 1)], topic=3, source=lurik + "143-149",
+    )
+    callbacks[-1].update(
+        reply=["Give me some time to evaluate the information. Then ask about your mission."],
+        state_ops=[stamp(crystal_timer)],
+    )
+    add(
+        "waterskin-of-mead-mine-handoff", ice_quest, "lurik", ["mission"],
+        [
+            storage(ice + "questline", 34, 35),
+            storage(ice + "mission08", 4, 4, preserve=True),
+            storage(ice + "mission09", 0, 1),
+            storage(ice + "formorgar_mines_door", 0, 1, 1),
+        ],
+        source=lurik + "109-120",
+    )
+    callbacks[-1].update(
+        reply=["Investigate the Formorgar Mines. Here is how to open the old mining door."],
+        state_ops=[elapsed(crystal_timer, 300)],
+    )
+
+    handoff_document = {
+        "schema": 1,
+        "tracks": declarations[handoff_track_start:],
+        "callbacks": sorted(callbacks[quest_handoff_start:], key=lambda row: row["key"]),
+    }
+    del declarations[handoff_track_start:]
+    del callbacks[quest_handoff_start:]
+
     # Distinct order ranks choose the shared three documents' actual USE branch.
     parent_quest = "oteryn:quest.dreamer_s_challenge_quest"
     parent = "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s4"
@@ -3813,6 +3905,7 @@ def build():
     ]
     shared_callbacks = [row for row in callbacks if row not in outfit_completions]
     outfit_document = {"schema": 1, "callbacks": outfit_completions}
+    validate_callbacks(handoff_document)
     validate_callbacks(outfit_document)
     validate_callbacks(
         {
@@ -3856,6 +3949,7 @@ def build():
         "content/spells.manifest.json": (
             json.dumps(gameplay, indent=2, sort_keys=True) + "\n"
         ).encode(),
+        "content/quests/npc-callbacks/quest-handoffs.json": encoded(handoff_document),
         "content/quests/npc-callbacks/outfit-completions.json": encoded(outfit_document),
         "content/quests/shared-reward-callbacks.json": encoded(
             {

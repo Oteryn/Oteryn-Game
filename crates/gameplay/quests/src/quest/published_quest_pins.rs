@@ -911,6 +911,79 @@ pub(super) fn retain_authored_predecessors(catalogue: &mut QuestStateCatalogue) 
     retain(catalogue, AUTHORED_GAMEPLAY_PREDECESSORS);
 }
 
+/// These bindings only add tracks and transitions. Preserve the definition of
+/// each quest before those additions so characters already on the route can continue.
+pub(super) fn retain_quest_slice_predecessors(catalogue: &mut QuestStateCatalogue) {
+    const ADDITIONS: &[(&str, &[&str], &[&str])] = &[
+        (
+            "oteryn:quest.between_the_lines_quest",
+            &["oteryn:quest-progress/quest/between_the_lines/inkwing"],
+            &["oteryn:quest-transition/between-the-lines/inkwing-defeat"],
+        ),
+        (
+            "oteryn:quest.bloody_tusks_quest",
+            &[],
+            &["oteryn:quest-reward/bloody-tusks-into-the-grave"],
+        ),
+        (
+            "oteryn:quest.feral_trappers_quest",
+            &["oteryn:quest-progress/m01c-feral-trappers-crocodiles"],
+            &["oteryn:quest-transition/native-kills/m01c-feral-trappers-crocodile"],
+        ),
+        (
+            "oteryn:quest.the_dream_courts_quest",
+            &[],
+            &[
+                "oteryn:quest-reward/dream-courts-join-summer",
+                "oteryn:quest-reward/dream-courts-report-ward-stones",
+                "oteryn:quest-transition/dream-courts/nightmare-beast-defeat",
+            ],
+        ),
+        (
+            "oteryn:quest.the_ice_islands_quest",
+            &["oteryn:quest-progress/quest/u8_0/the_ice_islands/memory_crystal"],
+            &[
+                "oteryn:quest-reward/waterskin-of-mead-memory-crystal-report",
+                "oteryn:quest-reward/waterskin-of-mead-mine-handoff",
+            ],
+        ),
+    ];
+    for &(quest, added_tracks, added_transitions) in ADDITIONS {
+        if !added_transitions
+            .iter()
+            .all(|key| catalogue.transition(key).is_some())
+        {
+            continue;
+        }
+        let tracks = catalogue
+            .tracks
+            .iter()
+            .filter(|(key, track)| track.quest == quest && !added_tracks.contains(&key.as_str()))
+            .map(|(key, track)| (key.clone(), track.clone()))
+            .collect();
+        let transitions = catalogue
+            .transitions
+            .iter()
+            .filter(|(key, transition)| {
+                transition.quest == quest && !added_transitions.contains(&key.as_str())
+            })
+            .map(|(key, transition)| (key.clone(), transition.clone()))
+            .collect();
+        let hash = published_hash(quest, super::definition_hash(quest, &tracks, &transitions));
+        catalogue
+            .predecessors
+            .entry(quest.into())
+            .or_default()
+            .push(NpcDefinitionPredecessor {
+                hash,
+                defaults: tracks
+                    .into_values()
+                    .map(|track| (track.key, track.initial))
+                    .collect(),
+            });
+    }
+}
+
 fn retain<'a>(
     catalogue: &mut QuestStateCatalogue,
     pins: impl IntoIterator<Item = &'a GameplayPredecessors>,

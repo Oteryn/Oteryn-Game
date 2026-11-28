@@ -4287,6 +4287,26 @@
       ]
     },
     {
+      "npc": "oteryn:npc.lurik",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 3,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 33,
+          "maximum": 33,
+          "set": 33,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Have you retrieved the memory crystal?"
+      ]
+    },
+    {
       "npc": "oteryn:npc.lynda",
       "keywords": [
         "angelina"

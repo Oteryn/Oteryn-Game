@@ -214,6 +214,51 @@ def build_illuminator(root=ROOT):
             'storage':[{'track':track,'minimum':0,'maximum':0,'set':1}], 'sources':evidence}}}],
         'sources':evidence}]}
 
+def build_inkwing(root=ROOT):
+    quest = 'oteryn:quest.between_the_lines_quest'
+    _, recipe = chosen(root, quest, ('s1', 'talk', 1, ['Phillip']),
+                       minimum_level=200, premium=True, prerequisites=['Summon Familiar spell'])
+    stage = next(row for row in recipe['stages'] if row['key'] == 's2')
+    if (stage['kind'], stage['count'], stage['targets']) != ('kill', 1, ['ink traces', 'Inkwing']):
+        raise ValueError('BETWEEN_THE_LINES_INKWING_RECIPE')
+    prefix = 'oteryn:quest-progress/quest/between_the_lines/'
+    phase, trace, kill = (prefix + name for name in ('phase', 'ink_trace', 'inkwing'))
+    sources = [row for row in recipe['source_refs'] if row['provider'] == 'tibia_fandom']
+    return {
+        'schema': 1, 'runtime_enabled': True, 'quest': quest,
+        'tracks': [{'key': kill, 'initial': 0, 'min': 0, 'max': 1}],
+        'rules': [{
+            'creature': 'oteryn:creature.inkwing',
+            'transition': 'oteryn:quest-transition/between-the-lines/inkwing-defeat',
+            'define_transition': True, 'room': None, 'epoch_tracks': [phase, trace],
+            'effects': [
+                {'track': phase, 'default': -1, 'from': {'kind': 'eq', 'value': 1}, 'set': 1},
+                {'track': trace, 'default': -1, 'from': {'kind': 'eq', 'value': 1}, 'set': 1},
+                {'track': kill, 'default': 0, 'from': {'kind': 'eq', 'value': 0}, 'set': 1},
+            ],
+            'chosen_stage': stage, 'sources': sources,
+        }],
+    }
+
+
+def build_nightmare_beast():
+    quest = 'oteryn:quest.the_dream_courts_quest'
+    ward = 'oteryn:quest-progress/quest/u12_00/the_dream_courts/ward_stones/questline'
+    return {
+        'schema': 1, 'runtime_enabled': True, 'quest': quest, 'tracks': [],
+        'rules': [{
+            'creature': 'oteryn:creature.the_nightmare_beast',
+            'transition': 'oteryn:quest-transition/dream-courts/nightmare-beast-defeat',
+            'define_transition': True, 'room': None, 'epoch_tracks': [ward],
+            'effects': [{'track': ward, 'default': 0, 'from': {'kind': 'eq', 'value': 2}, 'set': 3}],
+            'sources': [
+                'https://tibia.fandom.com/index.php?curid=86674&oldid=1197565',
+                'Crystal, Global silent: crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/creaturescripts_dream_courts_death.lua:50-55,88-99',
+            ],
+        }],
+    }
+
+
 def build_task_board(slug, root=ROOT):
     quest, level = {
         'falconer': ('oteryn:quest.falconer_outfits_quest', 100),
@@ -224,13 +269,31 @@ def build_task_board(slug, root=ROOT):
     track = f'oteryn:quest-progress/m01c-{slug}-route'
     evidence = [path+':s1', 'crates/gameplay/quests/src/quest/task_board_full.rs:StartWeekly',
         'crates/gameplay/durability/src/durability/task_board/state.rs:native receipt']
-    return {'schema':1, 'quests':[{'quest':quest, 'recipe_sha256':hashlib.sha256(raw).hexdigest(),
+    document = {'schema':1, 'quests':[{'quest':quest, 'recipe_sha256':hashlib.sha256(raw).hexdigest(),
         'admission':{'minimum_level':level},
         'tracks':[{'key':track,'initial':0,'minimum':0,'maximum':len(recipe['stages'])}],
         'stages':[{'key':'s1-programme','completes':False,'trigger':{'kind':'task_board_use','usage':{
             'key':f'oteryn:quest-task-board-use/m01c-{slug}', 'programme':'weekly',
             'storage':[{'track':track,'minimum':0,'maximum':0,'set':1}], 'sources':evidence}}}],
         'sources':evidence}]}
+    if slug == 'feral-trappers':
+        stage = next(row for row in recipe['stages'] if row['key'] == 's2')
+        if (stage['kind'], stage['count'], stage['targets']) != ('kill', 25, ['Crocodile']):
+            raise ValueError('M01C_FERAL_TRAPPERS_CROCODILE_RECIPE')
+        binding = document['quests'][0]
+        kills = 'oteryn:quest-progress/m01c-feral-trappers-crocodiles'
+        binding['tracks'].insert(0, {'key': kills, 'initial': 0, 'minimum': 0, 'maximum': stage['count']})
+        binding['stages'].append({'key': 's2-crocodile', 'completes': False, 'trigger': {
+            'kind': 'kill', 'counter': {
+                'key': 'oteryn:quest-transition/native-kills/m01c-feral-trappers-crocodile',
+                'creature': 'oteryn:creature.crocodile', 'track': kills, 'gate': track,
+                'gate_value': 1, 'maximum': stage['count'], 'advance_gate_to': 2,
+            },
+        }})
+        binding['sources'] = [*evidence, path + ':s2',
+            'https://tibia.fandom.com/index.php?curid=110525&oldid=1187331']
+    return document
+
 
 
 def build_ancient_aucar(root=ROOT):
@@ -355,6 +418,8 @@ def content(check=False):
     documents.extend((Path(f'content/quests/authored-bindings/qmech-m01c-{slug}.json'), build_task_board(slug)) for slug in ('falconer', 'feral-trappers'))
     documents.append((Path('content/quests/authored-bindings/qmech-m01c-draconia.json'), build_draconia()))
     documents.append((Path('content/quests/authored-bindings/qmech-m01c-ancient-aucar.json'), build_ancient_aucar()))
+    documents.append((Path('content/quests/native-death-bindings/between-the-lines.json'), build_inkwing()))
+    documents.append((Path('content/quests/native-death-bindings/dream-courts.json'), build_nightmare_beast()))
     documents.append((Path('content/quests/authored-bindings/demon-wars.json'), build_demon_wars()))
     for output, value in documents:
         path = ROOT / output

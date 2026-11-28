@@ -38,12 +38,20 @@ class NativeEntries(unittest.TestCase):
             bound = source.build_task_board(slug)['quests'][0]
             self.assertEqual(bound['quest'], quest)
             self.assertEqual(bound['admission'], {'minimum_level':level})
-            self.assertEqual(len(bound['stages']), 1)
+            self.assertEqual(len(bound['stages']), 2 if slug == 'feral-trappers' else 1)
             stage = bound['stages'][0]
             self.assertFalse(stage['completes'])
             self.assertEqual(stage['trigger']['kind'], 'task_board_use')
             self.assertEqual(stage['trigger']['usage']['programme'], 'weekly')
             self.assertEqual(stage['trigger']['usage']['storage'][0]['set'], 1)
+            if slug == 'feral-trappers':
+                hunt = bound['stages'][1]
+                self.assertFalse(hunt['completes'])
+                self.assertEqual(hunt['trigger']['kind'], 'kill')
+                counter = hunt['trigger']['counter']
+                self.assertEqual(counter['creature'], 'oteryn:creature.crocodile')
+                self.assertEqual((counter['gate_value'], counter['maximum'],
+                                  counter['advance_gate_to']), (1, 25, 2))
 
     def test_dead_archer_entry_is_exact_and_cannot_complete_or_grant(self):
         document = source.build()
