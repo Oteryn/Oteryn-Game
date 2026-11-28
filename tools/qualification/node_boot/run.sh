@@ -1144,7 +1144,7 @@ PY_RUNTIME_DIAGNOSTICS
   fi
 }
 # Scenario ids of the e2e rows with the given status in a stage log, one per line.
-stage_rows() { grep -oE "e2e_all scenario=[^ ]+ status=$2( |$)" "$1" | sed -E 's/e2e_all scenario=([^ ]+) .*/\1/' | sort -u || true; }
+stage_rows() { sed -nE "s/.*e2e_all scenario=([^ ]+\.full) status=$2( |$).*/\1/p; s/.*e2e_all scenario=([^ ]+\.client) status=$2 seconds=[^ ]+ evidence=replay:[^ ]+.*/\1/p; /status=FAIL/ s/.*e2e_all scenario=([^ ]+\.client) status=$2( |$).*/\1/p" "$1" | sort -u; }
 # Row ids listed in the known-failure file (first field, comments skipped); a missing file lists none.
 known_rows() { [[ -f $1 ]] && grep -vE '^[[:space:]]*(#|$)' "$1" | awk '{print $1}' || true; }
 
@@ -1170,9 +1170,31 @@ stage() { # name prerequisite... -- function
   if [[ "$name" == seam_stages && ${STATUS[pvp_world_ready]:-} == PASS ]]; then
     start_runtime_diagnostics "${name}_pvp" "$WORK/pvp-node.log"
   fi
+  local groups=",${NODE_BOOT_E2E_ONLY:-}," row_capture_dir="" capture_started=""
+  groups=${groups//[[:space:]]/}
+  if [[ "$name" == seam_stages && "$NODE_BOOT_WORLD" == 1 ]] &&
+    [[ "$groups" == *,rows,* || "$groups" == ,, ]]; then
+    row_capture_dir=${E2E_ALL_CAPTURE_DIR:-}
+    if [[ -z "$row_capture_dir" ]]; then
+      row_capture_dir=$(mktemp -d "$WORK/row-captures.XXXXXX")
+    fi
+    capture_started=$(mktemp "$WORK/capture-start.XXXXXX")
+  fi
   set +e
-  ( set -Eeuo pipefail; source "$VARS"; "$@" ) 2>&1 | tee "$WORK/stage-$name.log"
-  local rc=${PIPESTATUS[0]}
+  (
+    set -Eeuo pipefail
+    source "$VARS"
+    if [[ -n "$row_capture_dir" ]]; then
+      export E2E_ALL_CAPTURE_DIR="$row_capture_dir"
+    fi
+    "$@"
+  ) 2>&1 | tee "$WORK/stage-$name.log" |
+    sed -uE -e 's/^(SEAM_EVIDENCE )e2e_all (scenario=[^ ]+\.client) status=(PASS|CAPTURED)( |$)/\1e2e_capture \2 status=CAPTURED\4/' \
+      -e 's/^(SEAM_EVIDENCE )e2e_all (scenario=[^ ]+\.client status=)/\1e2e_server \2/'
+  local -a stage_pipeline=("${PIPESTATUS[@]}")
+  local rc=${stage_pipeline[0]}
+  (( rc != 0 )) || rc=${stage_pipeline[1]}
+  (( rc != 0 )) || rc=${stage_pipeline[2]}
   stop_runtime_diagnostics
   pg_observability_dump "$name" "$rc"
   set -e
@@ -1180,13 +1202,10 @@ stage() { # name prerequisite... -- function
   echo "::endgroup::"
   if [[ $rc == 0 ]]; then
     STATUS[$name]=PASS
-    # Row batches must report every selected row even when Rust exits 0.
-    local groups=",${NODE_BOOT_E2E_ONLY:-},"
-    groups=${groups//[[:space:]]/}
-    if [[ "$name" == seam_stages && "$NODE_BOOT_WORLD" == 1 ]] &&
-      [[ "$groups" == *,rows,* || "$groups" == ,, ]] &&
-      ! python3 "$GAME_SOURCE/tools/qualification/node_boot/client_replay.py" --validate "$WORK/stage-$name.log"; then
-      STATUS[$name]="FAIL(row batch)"
+    if [[ -n "$row_capture_dir" ]]; then
+      E2E_ALL_CAPTURE_DIR="$row_capture_dir" python3 "$GAME_SOURCE/tools/qualification/node_boot/client_replay.py" \
+        --started "$capture_started" "$WORK/stage-$name.log" | tee -a "$WORK/stage-$name.log" ||
+        STATUS[$name]="FAIL(row batch)"
     fi
     # A FAIL row fails its stage even when the stage process exits 0, unless the row is
     # listed in known_fail_rows.txt (debt that every run prints).
@@ -1196,7 +1215,7 @@ stage() { # name prerequisite... -- function
     stale_rows=$(stage_rows "$WORK/stage-$name.log" PASS | grep -xFf <(known_rows "$known_fail") | paste -sd, - || true)
     [[ -z $known_hit ]] || echo "NODE_BOOT_KNOWN_FAIL $name rows=$known_hit"
     [[ -z $stale_rows ]] || echo "NODE_BOOT_KNOWN_FAIL_STALE $name rows=$stale_rows"
-    if [[ -n $new_rows ]]; then
+    if [[ -n $new_rows && ${STATUS[$name]} == PASS ]]; then
       STATUS[$name]="FAIL(rows)"
       # Keep the failing incarnation before later probes truncate the live log.
       [[ -f "$failed_node_log" || ! -f "$node_log" ]] || cp "$node_log" "$failed_node_log"

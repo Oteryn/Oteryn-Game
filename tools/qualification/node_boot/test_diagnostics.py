@@ -430,8 +430,25 @@ class KnownFailRowsTests(unittest.TestCase):
         self.assertEqual(self.rows(log, 'PASS', known)[1], 'C03.full')
 
     def test_missing_list_hides_nothing(self):
-        log = 'SEAM_EVIDENCE e2e_all scenario=C01.full status=FAIL seconds=1\n'
-        self.assertEqual(self.rows(log, 'FAIL', ''), ('C01.full', ''))
+        log = "SEAM_EVIDENCE e2e_all scenario=C01.full status=FAIL seconds=1\n"
+        self.assertEqual(self.rows(log, "FAIL", ""), ("C01.full", ""))
+
+    def test_w19a_actor_failure_fails_the_seam_stage(self):
+        log = (
+            "e2e_all scenario=W19a.full status=FAIL evidence=Messenger_absent\n"
+            "e2e_all scenario=W19a.client status=FAIL evidence=Messenger_absent\n"
+        )
+        known = SOURCE.with_name("known_fail_rows.txt").read_text()
+        self.assertEqual(self.rows(log, "FAIL", known), ("W19a.client,W19a.full", ""))
+
+    def test_client_live_pass_does_not_satisfy_stage_pass(self):
+        raw = "SEAM_EVIDENCE e2e_all scenario=W19a.client status=PASS seconds=1"
+        replay = (
+            "SEAM_EVIDENCE e2e_all scenario=W19a.client status=PASS "
+            "seconds=0.000 evidence=replay:e2e_w19a"
+        )
+        self.assertEqual(self.rows(raw, "PASS", ""), ("", ""))
+        self.assertEqual(self.rows(replay, "PASS", ""), ("W19a.client", ""))
 
     def test_seed_list_has_one_reason_per_row(self):
         listed = SOURCE.with_name('known_fail_rows.txt').read_text().splitlines()

@@ -56,11 +56,26 @@ summarize() {
       gsub(/\|/, "_", reason)
       printf "%s|%s|%s\n", row, verdict, reason
     }
-    $1 == "SEAM_EVIDENCE" && $2 == "e2e_all" &&
-      $3 ~ /^scenario=[[:alnum:]_.-]+\.client$/ && $4 ~ /^replay=[[:alnum:]_]+$/ &&
-      $5 ~ /^status=(PASS|FAIL)$/ {
-      reason = ($6 ~ /^cause=(capture-missing|replay-not-run|replay-failed|server-failed)$/ ? substr($6, 7) : "")
-      printf "%s|%s|%s\n", substr($3, 10), substr($5, 8), reason
+    $1 == "SEAM_EVIDENCE" && $3 ~ /^scenario=[[:alnum:]_.-]+\.client$/ {
+      row = substr($3, 10)
+      if (($2 == "e2e_all" || $2 == "e2e_server" || $2 == "e2e_capture") &&
+          $4 ~ /^status=/ && !(row in seen)) {
+        seen[row] = 1
+        order[++total] = row
+      }
+      if ($2 == "e2e_all" && $4 ~ /^status=(PASS|FAIL)$/ && $5 ~ /^seconds=/ &&
+          $6 ~ /^evidence=replay:[[:alnum:]_]+$/) {
+        count[row]++
+        status[row] = substr($4, 8)
+        client_reason[row] = ($7 ~ /^cause=(capture-missing|capture-stale|replay-not-run|replay-failed|server-failed)$/ ? substr($7, 7) : "")
+      }
+    }
+    END {
+      for (i = 1; i <= total; i++) {
+        row = order[i]
+        if (count[row] == 1) printf "%s|%s|%s\n", row, status[row], client_reason[row]
+        else printf "%s|FAIL|replay-not-run\n", row
+      }
     }' < "$log") || return 1
 
   grep -aE '^NODE_BOOT_PORTS ([A-Z_]+=[0-9]+ ?)+$' "$log" | sort -u || true

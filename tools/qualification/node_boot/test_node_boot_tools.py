@@ -794,7 +794,7 @@ class CloudRunSummaryTests(unittest.TestCase):
                 stop_runtime_diagnostics() { :; }
                 pg_observability_dump() { :; }
                 ''')
-            stage_test += '\n'.join(function(name) for name in ('stage_rows', 'known_rows', 'stage'))
+            stage_test += '\n'.join(function(name) for name in ('stage_rows', 'known_rows', 'node_boot_row_selection', 'w19a_rows', 'stage'))
             stage_test += '\nstage seam_stages -- true\nprintf "STAGE_STATUS=%s\\n" "${STATUS[seam_stages]}"\n'
             for batch, cause in (
                 ('0:0', 'empty-batch'),
@@ -822,6 +822,8 @@ class CloudRunSummaryTests(unittest.TestCase):
     def test_client_replay_verdicts(self):
         cases = [
             (False, 0, 1, 'PASS', 'FAIL cause=capture-missing', False),
+            ('stale', 0, 1, 'PASS', 'FAIL cause=capture-stale', False),
+            ('linked', 0, 1, 'PASS', 'FAIL cause=capture-stale', False),
             (True, 0, 0, 'PASS', 'FAIL cause=replay-not-run', True),
             (True, 1, 0, 'PASS', 'FAIL cause=replay-failed', True),
             (True, 0, 2, 'PASS', 'FAIL cause=replay-failed', True),
@@ -836,13 +838,21 @@ class CloudRunSummaryTests(unittest.TestCase):
                     work = Path(tmp)
                     captures = work / 'captures'
                     captures.mkdir()
+                    marker = work / 'capture-start'
+                    marker.touch()
                     (captures / 'n07d-stale-for-s18.bin').write_bytes(b'unrelated')
                     (captures / 's18-say.bin').write_bytes(b'fresh')
                     if capture:
                         for name in ('s18-whisper.bin', 's18-expected.txt'):
                             (captures / name).write_bytes(b'fresh')
+                    if capture == 'stale':
+                        os.utime(captures / 's18-say.bin', ns=(1, 1))
+                    if capture == 'linked':
+                        target = work / 'old.bin'
+                        (captures / 's18-say.bin').rename(target)
+                        (captures / 's18-say.bin').symlink_to(target)
                     log = work / 'node.log'
-                    kind = 'e2e_capture' if server == 'CAPTURED' else 'e2e_all'
+                    kind = 'e2e_all'
                     log.write_text(
                         f'SEAM_EVIDENCE {kind} scenario=S18.client status={server}\n'
                         if server else ''
@@ -857,15 +867,23 @@ class CloudRunSummaryTests(unittest.TestCase):
                     )
                     cargo.chmod(0o700)
                     result = subprocess.run(
-                        [sys.executable, str(HERE / 'client_replay.py'), str(log)],
+                        [sys.executable, str(HERE / 'client_replay.py'), '--started', str(marker), str(log)],
                         env={**os.environ, 'E2E_ALL_CAPTURE_DIR': str(captures),
                              'CARGO': str(cargo), 'OTERYN_E2E_ROW_BATCH': '184:1'},
                         capture_output=True, text=True,
                     )
                     self.assertEqual(result.returncode, int(verdict != 'PASS'), result.stderr)
-                    self.assertEqual(result.stdout.strip(),
-                                     'SEAM_EVIDENCE e2e_all scenario=S18.client '
-                                     f'replay=e2e_s18_say_and_whisper_echo_replay status={verdict}')
+                    if server is None:
+                        self.assertIn('missing-verdict scenario=S18.client', result.stdout)
+                        self.assertFalse((work / 'cargo.calls').exists())
+                        continue
+                    status, _, cause = verdict.partition(' ')
+                    detail = f' {cause} root=S18.client/replay' if cause else ''
+                    self.assertEqual(
+                        result.stdout.strip(),
+                        f'SEAM_EVIDENCE e2e_all scenario=S18.client status={status} '
+                        f'seconds=0.000 evidence=replay:e2e_s18_say_and_whisper_echo_replay{detail}',
+                    )
                     calls = work / 'cargo.calls'
                     self.assertEqual(calls.exists(), called)
                     if called:
@@ -875,14 +893,45 @@ class CloudRunSummaryTests(unittest.TestCase):
                             'e2e_s18_say_and_whisper_echo_replay -- --nocapture',
                         ])
 
+    def test_excluded_client_server_pass_has_no_replay_verdict(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / 'node.log'
+            log.write_text(
+                'SEAM_EVIDENCE e2e_all scenario=E02.full status=PASS\n'
+                'SEAM_EVIDENCE e2e_all scenario=S18.client status=PASS\n'
+                'NODE_BOOT_RESULT=NODE_BOOT_PASS\n'
+            )
+            result = subprocess.run(
+                [sys.executable, str(HERE / 'client_replay.py'), str(log)],
+                env={**os.environ, 'OTERYN_E2E_ROW_BATCH': '87:1', 'NODE_BOOT_E2E_ONLY': 'rows'},
+                capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            self.assertIn('unexpected-verdict scenario=S18.client', result.stdout)
+            self.assertNotIn('evidence=replay:', result.stdout)
+            log.write_text(log.read_text().replace(
+                'SEAM_EVIDENCE e2e_all scenario=S18.client status=PASS\n', ''
+            ))
+            full_only = subprocess.run(result.args, env={
+                **os.environ, 'OTERYN_E2E_ROW_BATCH': '87:1', 'NODE_BOOT_E2E_ONLY': 'rows',
+            }, capture_output=True, text=True, check=True)
+            self.assertEqual(full_only.stdout, '')
+            log.write_text(log.read_text() + 'SEAM_EVIDENCE e2e_all scenario=S18.client status=PASS\n')
+            summary = subprocess.run(
+                ['bash', str(HERE / 'cloud_run.sh'), '--summarize', str(log), 'rows'],
+                capture_output=True, text=True, check=True,
+            )
+            self.assertIn('result=NODE_BOOT_FAIL', summary.stdout)
+            self.assertIn('S18.client|FAIL|replay-not-run', summary.stdout)
+
     def test_summary_counts_client_replay_verdict_only(self):
         with tempfile.TemporaryDirectory() as tmp:
             log = Path(tmp) / 'node.log'
             log.write_text(
                 'SEAM_EVIDENCE e2e_all scenario=S18.client status=PASS seconds=1.000\n'
-                'SEAM_EVIDENCE e2e_all scenario=S18.client replay=e2e_s18 status=FAIL cause=replay-not-run\n'
+                'SEAM_EVIDENCE e2e_all scenario=S18.client status=FAIL seconds=0.000 evidence=replay:e2e_s18 cause=replay-not-run root=S18.client/replay\n'
                 'SEAM_EVIDENCE e2e_capture scenario=N07d.client status=CAPTURED\n'
-                'SEAM_EVIDENCE e2e_all scenario=N07d.client replay=e2e_n07d status=PASS\n'
+                'SEAM_EVIDENCE e2e_all scenario=N07d.client status=PASS seconds=0.000 evidence=replay:e2e_n07d\n'
                 'NODE_BOOT_RESULT=NODE_BOOT_PASS\n'
             )
             result = subprocess.run(
@@ -907,6 +956,7 @@ class CloudRunSummaryTests(unittest.TestCase):
             P16|PASS|
             P17|FAIL|precondition
             CS.rat|FAIL|expected-loot
+            P17.client|FAIL|replay-not-run
             ROWS-END
             SEAM_EVIDENCE E2EF1_GAP row=P17 expected rat route
             Error: P17 timed out
