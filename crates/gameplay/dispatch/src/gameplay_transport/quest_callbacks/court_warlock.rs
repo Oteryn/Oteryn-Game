@@ -28,6 +28,10 @@ pub(super) type PendingBossAdmissions = std::collections::HashMap<
     ),
 >;
 
+tokio::task_local! {
+    pub(super) static INITIATOR_FENCE: crate::durability::item_transfer::CurrentCharacterItemFence;
+}
+
 #[cfg(test)]
 tokio::task_local! {
     pub(in crate::gameplay_transport) static PRE_SOURCE_BOSS_CHARGE:
@@ -54,6 +58,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             publication,
         } = source_use;
         let QuestCause::Use(command) = cause else {
+            return UseDisposition::Rejected;
+        };
+        let Ok(initiator) = INITIATOR_FENCE.try_with(|fence| *fence) else {
             return UseDisposition::Rejected;
         };
         let (runtime, states) = (&mut *runtime_guard, &mut *states_guard);
@@ -87,8 +94,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Some(member_session) = member_session else {
                 continue;
             };
-            let Ok(Some(fence)) = self.current_quest_fence(member_session).await else {
-                return UseDisposition::Rejected;
+            let fence = if member == actor && member_session == session {
+                initiator
+            } else {
+                let Ok(Some(fence)) = self.current_quest_fence(member_session).await else {
+                    return UseDisposition::Rejected;
+                };
+                fence.item_fence()
             };
             observed.push((member, member_session, fence));
         }
@@ -99,25 +111,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let party_is_current = |runtime: &ChannelRuntimeV1, states: &ChannelSpellStates| {
             observed.iter().all(|&(member, member_session, fence)| {
-                states.current_cooldown_transport(
-                    member,
-                    member_session,
-                    fence.connection_generation.get(),
-                ) && runtime
-                    .bound_attacker_lease(member, member_session)
-                    .is_ok_and(|lease| {
-                        lease.character_id().as_bytes() == fence.character_id.as_bytes()
-                            && lease.generation() == fence.character_lease_generation
-                    })
+                fence.game_session_id == member_session
+                    && fence.runtime_scope == runtime.binding().runtime_scope()
+                    && fence.scope_ownership_generation == runtime.binding().scope_generation()
+                    && states.current_cooldown_transport(
+                        member,
+                        member_session,
+                        fence.connection_generation.get(),
+                    )
+                    && runtime
+                        .bound_attacker_lease(member, member_session)
+                        .is_ok_and(|lease| {
+                            lease.character_id().as_bytes() == fence.character_id.as_bytes()
+                                && lease.generation() == fence.character_lease_generation
+                        })
             })
         };
         if !party_is_current(runtime, states) {
             return UseDisposition::Rejected;
         }
-        let party = observed
-            .iter()
-            .map(|(_, _, fence)| fence.item_fence())
-            .collect();
+        let party = observed.iter().map(|(_, _, fence)| *fence).collect();
         // Key and revision describe the wire target. Current party fences
         // authorize the write but are never part of the command identity.
         let mut identity = match lever {
@@ -152,11 +165,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let party_key = (key, characters);
         let pending = &self.states.quest_callbacks.boss_admissions;
         let fresh_id = admission.id;
+        let binding = runtime.binding();
         let recovering = {
             let mut pending = pending
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let binding = runtime.binding();
             pending.retain(|_, (owner, since, _)| {
                 *owner == binding && since.elapsed() < std::time::Duration::from_secs(20 * 60 * 60)
             });
@@ -188,6 +201,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(false)
         };
         let paid = if matches!(receipt, Ok(false)) {
+            if admission.id != fresh_id {
+                pending
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .insert(
+                        party_key.clone(),
+                        (binding, std::time::Instant::now(), fresh_id),
+                    );
+            }
             admission.id = fresh_id;
             retry
                 .retry_durability("source_boss_admission", || {
@@ -213,16 +235,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             paid,
             Err(DurabilityError::CommitOutcomeUnknown | DurabilityError::RootPassDeadlineExceeded)
         );
-        if (ambiguous || matches!(paid, Ok(true)))
-            && let Some((_, since, id)) = pending
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .get_mut(&party_key)
-            && *id != admission.id
-        {
-            *since = std::time::Instant::now();
-            *id = admission.id;
-        }
         let paid = if ambiguous {
             retry
                 .retry_durability("source_boss_admission_reconcile", || {
