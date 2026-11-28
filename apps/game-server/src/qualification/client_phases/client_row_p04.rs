@@ -831,14 +831,19 @@ async fn observe_positive_delivery(
         .ok_or("P04 mixed delivery item has no authored maximum")?;
     request_fixture_control_at("NODE_BOOT_CONTROL_SOCKET", uuid_text(fresh_session.as_bytes()),
         "--profile", format!("p04-max-item-{item_ref}")).await?;
+    let mixed_carried = durable_carried(database, character).await?;
     if stash_quantity(database, scope, item).await? != 2
-        || durable_delivery_amounts(&durable_carried(database, character).await?)?.get(&item) != Some(&maximum)
+        || durable_delivery_amounts(&mixed_carried)?.get(&item) != Some(&maximum)
     {
         return Err("P04 mixed delivery custody does not match its fixture".into());
     }
     let (mixed_board, mixed_frame) = send(&mut fresh, 4, 0, "p04-master-mixed.json").await?;
     verify_delivery_availability(board, &mixed_board, item, maximum + 2)?;
     logout_released(&mut fresh, database).await?;
+    verify_durable_carried(&mixed_carried, &durable_carried(database, character).await?)?;
+    if stash_quantity(database, scope, item).await? != 2 {
+        return Err("P04 mixed Query changed durable Stash custody".into());
+    }
     evidence(&format!("P04_DELIVERY_MIXED item={item} carried={maximum} stash=2 current={}", maximum + 2));
     evidence(&format!("P04_DELIVERY_AVAILABILITY item={item} stash=2 carried=0 after_relog=2"));
     Ok(format!("{},{},{},{item};carried={},{},{};mixed={},{},{},{maximum}", uuid_text(fresh_session.as_bytes()), frame.command_id, frame.server_sequence, uuid_text(stow_session.as_bytes()), carried_frame.command_id, carried_frame.server_sequence, uuid_text(fresh_session.as_bytes()), mixed_frame.command_id, mixed_frame.server_sequence))
@@ -919,6 +924,14 @@ async fn verify_boundary(
     let catalogue = (case.level == 400)
         .then(MasterCatalogue::load)
         .transpose()?;
+    if catalogue.is_some() {
+        request_fixture_control_at(
+            "NODE_BOOT_CONTROL_SOCKET",
+            uuid_text(session.as_bytes()),
+            "--profile",
+            "p04-master-pool".to_owned(),
+        ).await?;
+    }
     let (start, frame) = send(&mut client, 5, 3, case.files[1]).await?;
     verify_start(&initial, &start, case.level)?;
     if let Some(catalogue) = &catalogue {

@@ -584,10 +584,14 @@ fn verify_master_replay(master: MasterCapture, baseline: &Reply) -> Result<(), E
         .mixed_carried
         .checked_add(2)
         .ok_or("P04 mixed count overflow")?;
-    for (reply, count) in [
-        (&master.carried, 1),
-        (&master.availability, 2),
-        (&master.mixed, mixed_count),
+    let mut readmission = TaskBoardPanel {
+        selected: true,
+        ..TaskBoardPanel::default()
+    };
+    for (reply, count, new_session) in [
+        (&master.carried, 1, false),
+        (&master.availability, 2, true),
+        (&master.mixed, mixed_count, false),
     ] {
         let mut available = assignments.clone();
         available
@@ -604,10 +608,12 @@ fn verify_master_replay(master: MasterCapture, baseline: &Reply) -> Result<(), E
             .find(|task| task.item == master.available_item)
             .ok_or("P04 active delivery assignment absent")?
             .current = count;
-        let mut readmission = TaskBoardPanel {
-            selected: true,
-            ..TaskBoardPanel::default()
-        };
+        if new_session {
+            readmission = TaskBoardPanel {
+                selected: true,
+                ..TaskBoardPanel::default()
+            };
+        }
         let request = full_request(&mut readmission, FullIntent::Refresh)
             .ok_or("Master availability query request")?;
         verify_route(&request);
