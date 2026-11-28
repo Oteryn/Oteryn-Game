@@ -1,23 +1,25 @@
 //! Capture the protection receipt from this batch's own Open PvP death.
 use super::*;
 use super::{client_row_p20, full_e2ef6};
-use oteryn_dev_client::DevClientSession;
+use oteryn_dev_client::{DevClientSession, SessionEvent};
 use oteryn_protocol_oteryn::death_protection::{
     CAPABILITY_DEATH_PROTECTION_V1, COMMAND_TYPE_DEATH_PROTECTION_QUERY, DeathProtectionReply,
 };
 use sha2::{Digest, Sha256};
 use std::io::Write as _;
+use std::num::NonZeroU32;
 
 const ROW: &str = "C20c.client";
 const SHIELDING: &str = "oteryn:blessing.the_spiritual_shielding";
 const BLESSING_PRICE: u64 = 2_000;
 const CRYSTAL_GOLD: u64 = 10_000;
+const ATTACKER_SWORD: u32 = 3288;
 const TWIST: &str = "oteryn:blessing.twist_of_fate";
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     character_prep::declare_seeded(
         ROW,
-        "level-21-sorcerer,level-100-knight,purchase-gold",
+        "level-21-sorcerer,level-100-knight,purchase-gold,magic-sword",
         "isolate Twist consumption on a legal Open PvP death",
     );
     match verdict::indexed_timeout(
@@ -90,7 +92,7 @@ async fn journey(core: &SeamClients<'_>) -> TestResult<String> {
     let world = &loaded.bundle;
 
     let socket = "NODE_BOOT_PVP_CONTROL_SOCKET";
-    let mut victim = prepare_build(clients, 0xc2, 1, "c20c-sorcerer").await?;
+    let mut victim = prepare_build(clients, 0xc2, 1, "c20c-sorcerer", None).await?;
     assert_build(&mut victim, 21, 250, 480).await?;
     let (before, _, _) = protection(&mut victim).await?;
     if before.0.is_some() || !full_e2ef6::blessings(&mut victim).await?.is_empty() {
@@ -145,10 +147,14 @@ async fn journey(core: &SeamClients<'_>) -> TestResult<String> {
         return Err("C20c must hold both regular and Twist protections before the kill".into());
     }
 
-    let mut attacker =
-        full_e2ef6::while_keeping_alive(&mut victim, prepare_build(clients, 0xc4, 0, "knight"))
-            .await?;
+    let mut attacker = full_e2ef6::while_keeping_alive(
+        &mut victim,
+        prepare_build(clients, 0xc4, 0, "knight", Some(ATTACKER_SWORD)),
+    )
+    .await?;
     assert_build(&mut attacker, 100, 1565, 550).await?;
+    let sword = provisioning::item_reference(&item_index, ATTACKER_SWORD)?;
+    full_e2ef6::while_keeping_alive(&mut victim, equip_weapon(&mut attacker, sword)).await?;
     let (before, after) =
         full_e2ef6::drive_pvp_death(&mut victim, &mut attacker, world, &metadata.spawns, true)
             .await?;
@@ -249,6 +255,7 @@ async fn prepare_build(
     tag: u8,
     index: usize,
     profile: &str,
+    weapon: Option<u32>,
 ) -> TestResult<DevClientSession> {
     let mut client = connect_character(clients, tag, index).await?;
     let before = full_e2ef6::progress(&mut client).await?;
@@ -262,8 +269,61 @@ async fn prepare_build(
         profile.into(),
     )
     .await?;
+    if let Some(item) = weapon {
+        request_fixture_control_at(
+            "NODE_BOOT_PVP_CONTROL_SOCKET",
+            uuid_text(client.join_snapshot().game_session_id.as_bytes()),
+            "--profile",
+            format!("item-{item}-1"),
+        )
+        .await?;
+    }
     relog(&mut client, clients, tag, index).await?;
     Ok(client)
+}
+
+async fn equip_weapon(client: &mut DevClientSession, definition: NonZeroU32) -> TestResult {
+    use oteryn_protocol_oteryn::item_view::{EquipmentSlot, ItemMoveOutcome};
+    let inventory = client.inventory().ok_or("C20c attacker inventory absent")?;
+    let carried = inventory
+        .entries
+        .iter()
+        .find(|entry| entry.item_definition_ref == definition && entry.count.get() == 1)
+        .ok_or("C20c fixture sword missing from the backpack")?;
+    let handle = carried.handle;
+    if inventory
+        .equipment
+        .iter()
+        .any(|entry| entry.item.item_definition_ref == definition)
+    {
+        return Err("C20c attacker already wielded the fixture sword".into());
+    }
+
+    let outcome = client.session_mut().equip_item_definition(definition).await?;
+    if outcome.status != CommandStatus::Accepted || outcome.outcome != ItemMoveOutcome::Moved {
+        return Err(format!("C20c first magic sword equip refused: {outcome:?}").into());
+    }
+    tokio::time::timeout(Duration::from_secs(6), async {
+        loop {
+            if client.take_events().into_iter().any(|event| {
+                let SessionEvent::Inventory(delta) = event else {
+                    return false;
+                };
+                delta.server_sequence > outcome.result_server_sequence
+                    && delta.value.equipment.iter().any(|entry| {
+                        entry.slot == EquipmentSlot::RightHand
+                            && entry.item.item_definition_ref == definition
+                    })
+                    && delta.value.entries.iter().all(|entry| entry.handle != handle)
+            }) {
+                evidence(&format!("C20c_CHECK attacker-sword-equipped PASS definition={definition}"));
+                return TestResult::Ok(());
+            }
+            client.service_liveness(Duration::from_millis(25)).await?;
+        }
+    })
+    .await
+    .map_err(|_| "C20c magic sword equip did not publish the expected inventory delta")?
 }
 
 async fn assert_build(
