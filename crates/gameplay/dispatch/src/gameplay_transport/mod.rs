@@ -1314,10 +1314,9 @@ fn achievement_earned(
     )
 }
 
-/// Crystal `src/creatures/players/achievement/player_achievement.cpp:27-42` sends this
-/// advance text only for newly unlocked achievements (line 38 has no name quotes).
+/// Tibia Global achievement status text: https://tibia.fandom.com/wiki/Achievements
 fn achievement_notification_text(name: &str) -> String {
-    format!("Congratulations! You earned the achievement {name}.")
+    format!("Congratulations! You earned the achievement \"{name}\".")
 }
 
 fn achievement_notification(notice: &connection::EarnedNotice) -> Option<String> {
