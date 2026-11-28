@@ -275,11 +275,24 @@ pub async fn drain_due_field_chains_in_transaction(
     authority: &SpellItemScopeAuthority,
     limit: usize,
 ) -> Result<usize, SpellItemError> {
+    drain_field_chains_in_transaction(tx, authority, limit, 0)
+        .await
+        .map(|(changed, _)| changed)
+}
+
+/// Returns the next eligible deadline's distance from the database clock,
+/// within the owner's one-second polling horizon.
+pub(super) async fn drain_field_chains_in_transaction(
+    tx: &mut Transaction<'_, Postgres>,
+    authority: &SpellItemScopeAuthority,
+    limit: usize,
+    lookahead_ms: i64,
+) -> Result<(usize, Option<u64>), SpellItemError> {
     if limit > 500 {
         return Err(SpellItemError::Rejected("Item timer batch bound"));
     }
     if limit == 0 {
-        return Ok(0);
+        return Ok((0, None));
     }
     check_scope_transaction(tx, authority).await?;
     let world = authority.world_bytes();
@@ -289,6 +302,7 @@ pub async fn drain_due_field_chains_in_transaction(
     while changed < limit {
         let rows=sqlx::query(r#"SELECT i.item_instance_id::text,i.state_revision::text,i.quantity,p.source_stage,
        p.target_family,p.target_production_key,p.target_revision,g.stack_ordinal,
+       p.expires_at_unix_ms-floor(extract(epoch FROM statement_timestamp())*1000)::bigint AS due_in_ms,
        e.character_id::text AS bag_character,e.parent_item_instance_id::text AS parent,e.placement_ordinal::text AS ordinal,
        eq.character_id::text AS equipped_character,eq.slot,es.revision::text AS equipment_revision,
        sess.game_session_id::text AS session,sess.character_lease_generation::text AS lease,sess.current_generation::text AS connection,
@@ -310,7 +324,7 @@ pub async fn drain_due_field_chains_in_transaction(
       LEFT JOIN game_durability_reconnect_sessions sess ON sess.game_session_id=cg.holder_game_session_id
       WHERE i.lifecycle=1 AND i.quantity=1 AND i.world_id=encode($1,'hex')::uuid
        AND (i.definition_family,i.definition_production_key,i.definition_revision_ref)=(p.definition_family,p.definition_production_key,p.definition_revision)
-       AND p.expires_at_unix_ms<=floor(extract(epoch FROM statement_timestamp())*1000)::bigint
+       AND p.expires_at_unix_ms<=floor(extract(epoch FROM statement_timestamp())*1000)::bigint+$6
        AND NOT EXISTS(SELECT 1 FROM game_spell_field_temporal_receipts done WHERE done.item_instance_id=i.item_instance_id AND done.source_stage=p.source_stage)
        AND ((g.world_id=i.world_id AND g.channel_id=encode($2,'hex')::uuid AND ((g.runtime_scope_ownership_generation=$3::text::numeric OR game_event_item_timer_ground_current(i.item_instance_id,i.world_id,encode($2,'hex')::uuid,$3::text::numeric,g.stack_ordinal)) OR game_corpse_stage_ground_current(i.item_instance_id,i.world_id,encode($2,'hex')::uuid,$3::text::numeric,g.stack_ordinal)))
          OR (g.world_id=i.world_id AND game_instance_corpse_stage_current(i.item_instance_id,i.world_id,encode($5,'hex')::uuid,$3::text::numeric,g.stack_ordinal))
@@ -319,11 +333,16 @@ pub async fn drain_due_field_chains_in_transaction(
           AND sess.character_id=cg.character_id AND sess.runtime_scope_kind=1 AND sess.runtime_scope_world_id=i.world_id
           AND sess.runtime_scope_channel_id=encode($2,'hex')::uuid AND sess.scope_ownership_generation=$3::text::numeric))
       ORDER BY p.expires_at_unix_ms,i.item_instance_id,p.source_stage LIMIT $4 FOR UPDATE OF i,p"#)
-        .bind(world.as_slice()).bind(channel.map(|id| id.to_vec())).bind(authority.generation().to_string()).bind(1_i64).bind(instance.map(|id| id.to_vec())).fetch_all(&mut **tx).await?;
+        .bind(world.as_slice()).bind(channel.map(|id| id.to_vec())).bind(authority.generation().to_string()).bind(1_i64).bind(instance.map(|id| id.to_vec())).bind(lookahead_ms).fetch_all(&mut **tx).await?;
         if rows.is_empty() {
             break;
         }
         for row in rows {
+            if let Ok(remaining) = u64::try_from(row.try_get::<i64, _>("due_in_ms")?)
+                && remaining != 0
+            {
+                return Ok((changed, Some(remaining)));
+            }
             let item: String = row.try_get("item_instance_id")?;
             let stage: i32 = row.try_get("source_stage")?;
             let transaction: String = row.try_get("transaction_id")?;
@@ -420,7 +439,7 @@ pub async fn drain_due_field_chains_in_transaction(
             changed += 1;
         }
     }
-    Ok(changed)
+    Ok((changed, None))
 }
 
 /// Item::transform starts the authentic target ItemType decay. This closed

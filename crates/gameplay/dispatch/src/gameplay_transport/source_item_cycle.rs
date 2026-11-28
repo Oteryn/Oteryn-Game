@@ -46,6 +46,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .and_then(|timer| timer.next_due_time())
                     .map(|due| due.get())
                     .into_iter()
+                    .chain(
+                        (states.next_item_deadline_pass_us > 0)
+                            .then_some(states.next_item_deadline_pass_us),
+                    )
                     .chain(states.primal_callbacks.next_due_us())
                     .chain(states.spite_steps.next_due_us())
                     .chain(states.rotten_blood_callbacks.next_due_time())
@@ -419,7 +423,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut ground_change = super::loop_move::GroundChange(Some(&self.states.loop_ground));
         let result = self
             .root
-            .drain_spell_item_deadlines(
+            .drain_spell_item_deadlines_with_next(
                 &permit,
                 self.character,
                 self.holder,
@@ -427,8 +431,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 runtime.binding().scope_generation().get(),
             )
             .await;
-        if matches!(result, Ok(0)) {
-            ground_change.0 = None;
+        if let Ok((changed, next_ms)) = result {
+            if let Some(next_ms) = next_ms {
+                // Start the wait from before the database call so query latency
+                // cannot add a second delay to an already sampled deadline.
+                states.next_item_deadline_pass_us = now
+                    .saturating_add(next_ms.saturating_mul(1_000))
+                    .max(self.owner_now().get().saturating_add(1_000));
+            }
+            if changed == 0 {
+                ground_change.0 = None;
+            }
         }
     }
 }

@@ -77,7 +77,7 @@ and labels Shuffle as Reset POIs.
 ### Discovery speed query
 
 Command 6178, capability 57, has an empty request and a two-byte little-endian
-u16 reply containing the current discovery speed contribution (zero when inactive).
+u16 reply containing the earned discovery speed bonus, even outside fully discovered areas.
 The client queues it after current-location map actions and shows the confirmed
 value in the native hover tooltip and accessible panel text. Legacy 72/73 layouts
 and receipt replay remain unchanged.
