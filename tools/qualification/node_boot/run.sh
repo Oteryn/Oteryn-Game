@@ -1540,7 +1540,28 @@ SQL
   evidence "d150_starter_history=registered historical=nb-starter-1 current=${INTERPRETATION[3]}"
 }
 
+capture_e01() {
+  [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_SPELLS" == 0 && "${NODE_BOOT_D150_LEGACY:-0}" == 0 ]] || return 0
+  local case_name=gameplay_transport::monk_save::postgres_tests::e01_shop_bank_relog::e01_npc_shop_and_bank_persist_after_fresh_login
+  local selected shard proof started=$SECONDS
+  selected="$(python3 "$GAME_SOURCE/tools/qualification/node_boot/row_selection.py" E01.client)" || return 1
+  [[ "$selected" != 0 ]] || return 0
+  [[ "$selected" == 1 ]] || return 1
+  shard="$(python3 "$GAME_SOURCE/tools/repository/check_dispatch_pg_shards.py" 24 --test "$case_name")" || return 1
+  if ! proof="$(OTERYN_TEST_POSTGRES_ADMIN_URL="$ADMIN_URL" OTERYN_DISPATCH_PG_SHARD="$shard" \
+    cargo +1.100.0 test --locked -p oteryn-gameplay-dispatch --all-features --lib "$case_name" -- --exact --nocapture 2>&1)" \
+    || ! grep -qx 'POSTGRES_COMPLETED E01 shop and bank' <<< "$proof"; then
+    printf '%s\n' "${proof//"$ADMIN_URL"/[redacted]}"
+    echo "SEAM_EVIDENCE e2e_all scenario=E01.client status=FAIL seconds=$((SECONDS - started)) cause=assertion root=E01.client/dispatch-capture"
+    return 1
+  fi
+  echo "SEAM_EVIDENCE e2e_capture scenario=E01.client status=CAPTURED seconds=$((SECONDS - started)) evidence=shop-bank-and-fresh-login"
+}
+
 seam_stages() { # §4.6 every #823 stage against the node's own port
+  if [[ -n "${E2E_ALL_CAPTURE_DIR:-}" ]]; then
+    capture_e01
+  fi
   if [[ "${NODE_BOOT_D150_LEGACY:-0}" == 0 ]] &&
     [[ -z "${NODE_BOOT_LIBTEST:-}" || "${NODE_BOOT_LIFECYCLE:-}" == native_reference ]]; then
     local spawn_proof spawn_test=node::serve::qualification_fixture::tests::qualification_spawn_transaction_returns_pool_and_bounds_backend

@@ -31,11 +31,18 @@ use std::time::Duration;
 use tokio::io::DuplexStream;
 use tokio::time::Instant;
 
+#[path = "e01_shop_bank_relog/wire.rs"]
+mod wire;
+
 const SAM: &str = "oteryn:npc.sam";
 const PAULIE: &str = "oteryn:npc.paulie";
 const BACKPACK: &str = "oteryn:item.tibia.i2854";
 const GOLD: &str = "oteryn:item.tibia.i3031";
 const SEED_GOLD: u32 = 100;
+// Crystal 201189f8, data-global/npc/sam.lua:180. A non-stackable dagger.
+const DAGGER: &str = "oteryn:item.tibia.i3267";
+const BUY_PRICE: u32 = 5;
+const SELL_PRICE: u32 = 2;
 
 #[test]
 fn e01_npc_shop_and_bank_persist_after_fresh_login() -> TestResult {
@@ -73,6 +80,17 @@ async fn journey(h: &Harness) -> TestResult {
     let item_ref = |key: &str| index.definition_ref("Item", key, index.revision(key)?);
     let gold_ref = item_ref(GOLD).ok_or("gold definition")?;
     let gold = gold_ref.get();
+    let item = item_ref(DAGGER).ok_or("dagger definition")?.get();
+    let item_revision = index.revision(DAGGER).ok_or("dagger revision")?;
+    let dagger = native
+        .item_policy(DAGGER, item_revision)
+        .ok_or("dagger policy")?;
+    let look = oteryn_gameplay_items::look::item_text(
+        &dagger.record().semantics,
+        std::num::NonZeroU32::MIN,
+        1,
+    )
+    .ok_or("dagger description")?;
 
     // NPC service and shop are offered only to sessions in a bundle World.
     // Use the existing bounded terrain fixture and the production bundle loader.
@@ -170,17 +188,29 @@ async fn journey(h: &Harness) -> TestResult {
     )
     .map_err(debug)?;
     let model = catalogue.service_model_for_project().map_err(debug)?;
-    owner
-        .states
-        .chat
-        .install_npc_talk(Arc::new(NpcTalkBook::from_model_with_native_quests(
-            &model,
-            &[SAM],
-        )));
+    let book = NpcTalkBook::from_model_with_native_quests(&model, &[SAM]);
+    let offers: Vec<_> = oteryn_gameplay_npc::npc_command::projected(
+        book.get(SAM).ok_or("Sam's authored service")?.offers(),
+        index,
+    )
+    .map(|(row, _)| {
+        (
+            row.item_definition_ref,
+            row.side as u32,
+            row.count,
+            row.unit_price,
+        )
+    })
+    .collect();
+    let oracle = serde_json::json!({
+        "gold": gold, "item": item, "catalogue_revision": book.catalogue_revision(),
+        "offers": offers, "look": look,
+    });
+    owner.states.chat.install_npc_talk(Arc::new(book));
 
     seed_recipient(h).await?;
     publish_runtime_readiness(h).await?;
-    let (admitted, (item, cash)) = connect(
+    let ((admitted, original), cash) = connect(
         &owner,
         91,
         Some((h, index.revision(GOLD).ok_or("gold revision")?)),
@@ -189,11 +219,11 @@ async fn journey(h: &Harness) -> TestResult {
             let sam = client.npc("Sam")?;
             let paulie = client.npc("Paulie")?;
             assert_eq!(units(client.bag()?, gold), SEED_GOLD);
-            let (item, cash) = shop_journey(&mut client, sam, gold).await?;
+            let cash = shop_journey(&mut client, sam, gold, item).await?;
             assert_eq!(client.conversation(sam, "bye").await?.open, None);
             bank_journey(&mut client, paulie, gold, item, cash).await?;
             client.logout().await?;
-            Ok((item, cash - 5))
+            Ok(cash - 5)
         },
     )
     .await?;
@@ -206,7 +236,7 @@ async fn journey(h: &Harness) -> TestResult {
             .session_state(),
         GameSessionState::Terminal
     );
-    let (fresh, ()) = connect(&owner, 92, None, async |session| {
+    let ((fresh, relog), ()) = connect(&owner, 92, None, async |session| {
         let mut client = Client::new(session);
         let paulie = client.npc("Paulie")?;
         assert_eq!(
@@ -267,7 +297,7 @@ async fn journey(h: &Harness) -> TestResult {
     .fetch_one(&h.pool)
     .await?;
     assert_eq!(received, 3);
-    Ok(())
+    wire::publish(&original, &relog, &oracle)
 }
 
 // The recipient only needs an independent account and a live name in this World.
@@ -377,7 +407,12 @@ async fn seed_gold(h: &Harness, revision: &str) -> TestResult {
     Ok(())
 }
 
-async fn shop_journey(client: &mut Client, sam: EntityRef, gold: u32) -> TestResult<(u32, u32)> {
+async fn shop_journey(
+    client: &mut Client,
+    sam: EntityRef,
+    gold: u32,
+    item: u32,
+) -> TestResult<u32> {
     client.greet(sam).await?;
     client.talk(sam, "trade").await?;
     let delta = client
@@ -388,53 +423,36 @@ async fn shop_journey(client: &mut Client, sam: EntityRef, gold: u32) -> TestRes
         )
         .await?;
     let window = npc::decode_npc_trade_window(&delta.payload).map_err(debug)?;
-    let bag = client.bag()?;
+    assert_eq!(units(client.bag()?, item), 0);
     let (actor, revision) = window.open.ok_or("Sam's trade window")?;
     assert_eq!(actor, sam);
-    let (buy_idx, buy) = window
-        .offers
-        .iter()
-        .enumerate()
-        .filter(|(_, offer)| {
-            offer.side == NpcTradeSide::Buy
-                && offer.count == 1
-                && offer.unit_price > 0
-                && offer.unit_price <= SEED_GOLD / 4
-                && units(bag, offer.item_definition_ref) == 0
-                && window.offers.iter().any(|sell| {
-                    sell.side == NpcTradeSide::Sell
-                        && sell.count == 1
-                        && sell.item_definition_ref == offer.item_definition_ref
-                        && sell.unit_price > 0
-                })
-        })
-        .min_by_key(|(_, offer)| offer.unit_price)
-        .ok_or("Sam's affordable reversible quote")?;
-    let item = buy.item_definition_ref;
-    let (sell_idx, sell) = window
-        .offers
-        .iter()
-        .enumerate()
-        .find(|(_, offer)| {
-            offer.side == NpcTradeSide::Sell
-                && offer.count == 1
-                && offer.item_definition_ref == item
-                && offer.unit_price > 0
-        })
-        .ok_or("Sam's sell quote")?;
+    let quote = |side, price| {
+        window
+            .offers
+            .iter()
+            .position(|offer| {
+                offer.side == side
+                    && offer.count == 1
+                    && offer.item_definition_ref == item
+                    && offer.unit_price == price
+            })
+            .ok_or("Sam's donor quote absent")
+    };
+    let buy_idx = quote(NpcTradeSide::Buy, BUY_PRICE)?;
+    let sell_idx = quote(NpcTradeSide::Sell, SELL_PRICE)?;
     let first = npc::NpcTradeIntent {
         npc_actor: sam,
         catalogue_revision: revision,
         offer_index: u32::try_from(buy_idx)?,
-        side: buy.side,
+        side: NpcTradeSide::Buy,
         quantity: 1,
-        expected_unit_price: buy.unit_price,
+        expected_unit_price: BUY_PRICE,
     };
     let sale = npc::NpcTradeIntent {
         offer_index: u32::try_from(sell_idx)?,
-        side: sell.side,
+        side: NpcTradeSide::Sell,
         quantity: 1,
-        expected_unit_price: sell.unit_price,
+        expected_unit_price: SELL_PRICE,
         ..first
     };
     let look = client.shop(first, NpcShopAction::Look).await?;
@@ -446,24 +464,24 @@ async fn shop_journey(client: &mut Client, sam: EntityRef, gold: u32) -> TestRes
     let mut cash = SEED_GOLD;
     for count in 1..=3 {
         client.trade(first).await?;
-        cash -= buy.unit_price;
+        cash -= BUY_PRICE;
         client.expect_bag(gold, cash, item, count).await?;
     }
     client.trade(sale).await?;
-    cash += sell.unit_price;
+    cash += SELL_PRICE;
     client.expect_bag(gold, cash, item, 2).await?;
     let result = client.shop(sale, NpcShopAction::SellAll).await?;
     assert_eq!(
         (result.sold_units, result.total_gold_units),
-        (2, 2 * u64::from(sell.unit_price))
+        (2, 2 * u64::from(SELL_PRICE))
     );
-    cash += 2 * sell.unit_price;
+    cash += 2 * SELL_PRICE;
     client.expect_bag(gold, cash, item, 0).await?;
     // Buy one more so the fresh snapshot has a surviving purchase to verify.
     client.trade(first).await?;
-    cash -= buy.unit_price;
+    cash -= BUY_PRICE;
     client.expect_bag(gold, cash, item, 1).await?;
-    Ok((item, cash))
+    Ok(cash)
 }
 
 async fn bank_journey(
@@ -528,7 +546,7 @@ async fn connect<T>(
     nonce: u8,
     setup: Option<(&Harness, &str)>,
     drive: impl AsyncFnOnce(Session<DuplexStream>) -> TestResult<T>,
-) -> TestResult<(AdmittedSession, T)> {
+) -> TestResult<((AdmittedSession, Vec<u8>), T)> {
     let capabilities = [
         npc::CAPABILITY_NPC_SERVICE_V1,
         CAPABILITY_ITEM_VIEW_MOVE_V1,
@@ -538,7 +556,8 @@ async fn connect<T>(
         protocol::entity_names::CAPABILITY_WORLD_SPATIAL_ENTITIES_V2,
     ];
     let token = RecoverySource::fresh_token(nonce)?;
-    let (mut server, stream) = tokio::io::duplex(1 << 20);
+    let (server, stream) = tokio::io::duplex(1 << 20);
+    let mut server = wire::Server::new(server);
     let serving = async {
         let bootstrap = read_frame(&mut server).await?;
         let admitted = admit_frame(&mut server, &bootstrap, owner, &Identifiers(nonce))
@@ -553,7 +572,7 @@ async fn connect<T>(
         if !matches!(end, ConnectionEnd::AdmittedThenLoggedOut(_)) {
             return Err(format!("session {nonce} ended: {end:?}").into());
         }
-        Ok(admitted)
+        Ok((admitted, server.bytes))
     };
     let driving = async {
         let session = Session::admit(

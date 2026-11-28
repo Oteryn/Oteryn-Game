@@ -428,12 +428,12 @@ async fn approach_sam(
 async fn shop(row: &mut Row, client: &mut DevClientSession, actor: EntityRef) -> TestResult {
     use oteryn_dev_client::client_runtime::npc_shop as runtime;
     use oteryn_protocol_oteryn::{npc_service as wire, npc_shop as shop};
-    let greeting = super::client_row_e01::talk(client, actor, "hi", None).await?;
+    let greeting = super::client_row_e01::talk(client, actor, "hi").await?;
     if greeting.open.map(|(npc, _)| npc) != Some(actor) {
         return Err("greet: Sam did not open the native conversation".into());
     }
     row.pass("greet", "native-conversation-open-for-Sam");
-    super::client_row_e01::talk(client, actor, "trade", None).await?;
+    super::client_row_e01::talk(client, actor, "trade").await?;
     let delta = client
         .session_mut()
         .read_gated_delta(wire::STATE_DOMAIN_NPC_TRADE_WINDOW, 1)
@@ -1003,9 +1003,9 @@ async fn fund_market(
         return Err(format!("market-funding: rat loot did not supply {needed} backpack gold for the Market fee and escrow").into());
     }
     let actor = approach(client, world, banker).await?;
-    super::client_row_e01::talk(client, actor, "hi", None).await?;
+    super::client_row_e01::talk(client, actor, "hi").await?;
     let text = format!("deposit {needed} gold");
-    let quote = super::client_row_e01::talk(client, actor, &text, None).await?;
+    let quote = super::client_row_e01::talk(client, actor, &text).await?;
     if !quote
         .lines
         .iter()
@@ -1017,7 +1017,7 @@ async fn fund_market(
         )
         .into());
     }
-    super::client_row_e01::talk(client, actor, "yes", None).await?;
+    super::client_row_e01::talk(client, actor, "yes").await?;
     if bank_balance(clients, 1).await? != required {
         return Err(
             "market-funding: accepted dialogue did not credit exact required bank gold".into(),
