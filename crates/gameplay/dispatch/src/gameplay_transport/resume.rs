@@ -800,37 +800,58 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             barrier.0.notify_one();
             barrier.1.notified().await;
         }
-        let reset_cooldowns = {
+        let (reset_cooldowns, protection_start) = {
             let mut runtime = self.runtime.lock().await;
-            if house_resume {
+            let previous = if house_resume {
+                runtime.house_player_control_facts(actor, session_id)
+            } else {
+                runtime.player_control_facts(actor, session_id)
+            };
+            let matched_loss = previous.is_ok_and(|facts| {
+                facts
+                    .control_loss
+                    .is_some_and(|loss| loss.epoch == epoch.get())
+            });
+            let now = self.owner_now().get();
+            let restored = if house_resume {
                 runtime
                     .restore_house_control_after_committed_reentry(
                         actor,
                         session_id,
                         epoch.get(),
-                        self.owner_now().get(),
+                        now,
                     )
                     .map_err(|_| Unavailable)?;
+                true
             } else {
-                let _ = runtime.restore_control_after_committed_reentry(
-                    actor,
-                    session_id,
-                    epoch.get(),
-                    self.owner_now().get(),
-                );
-            }
+                runtime
+                    .restore_control_after_committed_reentry(actor, session_id, epoch.get(), now)
+                    .is_ok()
+            };
+            let protection_start =
+                (matched_loss && restored).then(|| (now, oteryn_error_codes::unix_ms()));
             // SPELL-D8 §8.2: the Serene initialization evaluation runs in this owner step,
             // before the resumed actor's first command. An actor without spell state has none.
             let mut states = self.states.spell_states.lock().await;
             states.replace_cooldown_transport(actor, session_id, successor);
-            if house_resume {
+            let reset = if house_resume {
                 let _ = states.resume_house(&runtime, actor, session_id, self.owner_now());
                 false
             } else {
                 let _ = states.resume(&runtime, actor, session_id, self.owner_now());
                 self.finish_resumed_kooldown_aid(&runtime, &mut states, actor, session_id)
-            }
+            };
+            (reset, protection_start)
         };
+        if let Some((started_owner_us, started_unix_ms)) = protection_start {
+            use oteryn_gameplay_entities::runtime_actor_carrier::runtime_actor_reentry::REENTRY_PROTECTION_MICROS;
+            super::protection_window(
+                "reentry",
+                started_owner_us,
+                started_unix_ms,
+                REENTRY_PROTECTION_MICROS,
+            );
+        }
         if reset_cooldowns {
             self.kooldown_aid_notice(session_id);
         }

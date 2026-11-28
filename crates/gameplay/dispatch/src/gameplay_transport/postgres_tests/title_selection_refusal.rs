@@ -1,0 +1,99 @@
+use super::cyclopedia_fixtures::support::exchange;
+use super::fixture::{Harness, debug};
+use super::{Dependencies, TestResult, prepare_current_session, reset};
+use crate::durability::fresh_admission::FreshAdmissionStore;
+use crate::gameplay_transport::capabilities::{
+    PRODUCTION_OFFERED_CAPABILITIES, SelectedCapabilities,
+};
+use crate::gameplay_transport::connection::FirstEntryOutcome;
+use oteryn_protocol_oteryn::CommandStatus;
+use oteryn_protocol_oteryn::character_info::{
+    CAPABILITY_CHARACTER_INFO_V1, CAPABILITY_TITLE_SELECTION_REFUSAL_V1,
+    COMMAND_TYPE_CHARACTER_INFO, CharacterTitle, decode_ineligible_title,
+};
+
+#[test]
+fn character_info_select_distinguishes_ineligibility_from_stale_authority() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
+        reset();
+        let h = Harness::create_with_admission_seed(admin, "title_refusal", true, false).await?;
+        prepare_current_session(&h).await?;
+        let seal = h.recovery.seal_current().map_err(debug)?;
+        let authority = h
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
+        let deps = Dependencies::new()?;
+        deps.runtime
+            .lock()
+            .await
+            .initialize_first_entry_position(deps.actor)
+            .map_err(debug)?;
+        let owner = deps.owner(&h, &authority);
+        deps.initialize(&owner).await;
+        let mut admitted = deps.admitted;
+        admitted.first_entry = FirstEntryOutcome::Positioned;
+        let (current, _) = FreshAdmissionStore::from_root(h.root.clone())
+            .current_session_at(admitted.game_session_id)
+            .await?;
+        admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
+        let fence = admitted.item_fence.ok_or("current session fence")?;
+        let title = CharacterTitle::AdeptEnhancer;
+        let request = [3, title.id()];
+
+        let offers = PRODUCTION_OFFERED_CAPABILITIES;
+        admitted.continuity.selected_capabilities =
+            SelectedCapabilities::select(offers, &[CAPABILITY_CHARACTER_INFO_V1])
+                .ok_or("legacy character info selection")?;
+        assert_eq!(
+            exchange(
+                &owner,
+                &mut admitted,
+                1,
+                COMMAND_TYPE_CHARACTER_INFO,
+                &request
+            )
+            .await?,
+            (CommandStatus::Rejected, Vec::new())
+        );
+
+        admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+            offers,
+            &[
+                CAPABILITY_CHARACTER_INFO_V1,
+                CAPABILITY_TITLE_SELECTION_REFUSAL_V1,
+            ],
+        )
+        .ok_or("typed title refusal selection")?;
+        let (status, payload) = exchange(
+            &owner,
+            &mut admitted,
+            2,
+            COMMAND_TYPE_CHARACTER_INFO,
+            &request,
+        )
+        .await?;
+        assert_eq!(status, CommandStatus::Rejected);
+        assert_eq!(decode_ineligible_title(&payload), Some(title));
+
+        admitted.item_fence = Some(
+            crate::durability::item_transfer::CurrentCharacterItemFence {
+                character_lease_generation: fence.character_lease_generation + 1,
+                ..fence
+            },
+        );
+        assert_eq!(
+            exchange(
+                &owner,
+                &mut admitted,
+                3,
+                COMMAND_TYPE_CHARACTER_INFO,
+                &request
+            )
+            .await?,
+            (CommandStatus::Rejected, Vec::new())
+        );
+        Ok(())
+    })
+}

@@ -1,7 +1,7 @@
 use crate::play::feature_0115_mail::protocol::{accepted, uuid};
 use oteryn_client_runtime::{
     character_info_panel as wire,
-    raw_feature::{FeatureCommand, GatedCommandResult},
+    raw_feature::{CommandStatus, FeatureCommand, GatedCommandResult},
 };
 use oteryn_client_ui::character_info::{Intent, Panel};
 
@@ -69,8 +69,18 @@ pub(in crate::play) fn apply(
         return;
     }
     panel.pending = false;
-    if !accepted(result) {
-        panel.feedback = tr!("The server refused the request").into();
+    let ineligible = matches!(
+        result.status,
+        CommandStatus::Rejected | CommandStatus::DuplicateReplay
+    ) && matches!(command.payload.as_slice(), [3, id]
+            if wire::decode_ineligible_title(&result.payload).is_some_and(|title| title.id() == *id));
+    if ineligible || !accepted(result) {
+        panel.feedback = if ineligible {
+            tr!("Locked or ineligible")
+        } else {
+            tr!("The server refused the request")
+        }
+        .into();
         return;
     }
     // Draft fields cannot change while pending. Match the sent operation tag.
