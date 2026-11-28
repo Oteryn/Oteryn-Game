@@ -121,6 +121,12 @@ async fn run_client_test(
         tokio::time::Instant::now() + Duration::from_secs(TEST_TIMEOUT_SECONDS + 10),
         "client-settings-subprocess",
     );
+    if let Some((root, _, phase)) = &relog
+        && root.join(format!("verified-{phase}")).try_exists()?
+    {
+        return Err(format!("G05 settings verification marker already exists for {phase}").into());
+    }
+    let child_relog = relog.clone();
     let output = tokio::task::spawn_blocking(move || {
         let mut command = std::process::Command::new("timeout");
         command.args([
@@ -144,7 +150,7 @@ async fn run_client_test(
                 "pretty",
             ])
             .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."));
-        if let Some((root, character, phase)) = relog {
+        if let Some((root, character, phase)) = child_relog {
             command.env("OTERYN_G05_SETTINGS_DIR", root)
                 .env("OTERYN_G05_CHARACTER", character)
                 .env("OTERYN_G05_PHASE", phase);
@@ -166,6 +172,13 @@ async fn run_client_test(
             output.status
         )
         .into());
+    }
+    if let Some((root, character, phase)) = relog {
+        let marker = std::fs::read_to_string(root.join(format!("verified-{phase}")))?;
+        if marker != format!("{phase}:{character}\n") {
+            return Err(format!("G05 settings verification marker mismatch for {phase}").into());
+        }
+        evidence(&format!("G05_DESKTOP_PHASE_CHECK PASS phase={phase} character={character}"));
     }
     Ok(())
 }

@@ -370,8 +370,22 @@ mod tests {
         });
         let fixture = tempfile::tempdir()?;
         let configured = std::env::var_os("OTERYN_G05_SETTINGS_DIR");
+        let phase = std::env::var_os("OTERYN_G05_PHASE");
+        let identity = std::env::var_os("OTERYN_G05_CHARACTER");
+        match (
+            configured.is_some(),
+            phase.as_deref().and_then(std::ffi::OsStr::to_str),
+            identity.is_some(),
+        ) {
+            (false, None, false) if phase.is_none() => {}
+            (true, Some("transfer" | "reopen"), true) => {}
+            _ => {
+                return Err(
+                    "G05 phase, settings directory and character must be supplied together".into(),
+                );
+            }
+        }
         let root = configured.as_deref().map_or(fixture.path(), Path::new);
-        let phase = std::env::var("OTERYN_G05_PHASE");
         let character = if configured.is_some() {
             let encoded = std::env::var("OTERYN_G05_CHARACTER")?;
             let mut bytes = [0; 16];
@@ -387,7 +401,7 @@ mod tests {
         let export = root.join("export.json");
         let active = PreferenceStore::character_path(&path, character);
         let expected = root.join("expected-after-restore.json");
-        if configured.is_some() && phase.as_deref() == Ok("reopen") {
+        if configured.is_some() && phase.as_deref() == Some(std::ffi::OsStr::new("reopen")) {
             let expected = PreferenceStore::read_transfer(&expected)?;
             assert_eq!(expected.audio_device, "Desk");
             assert_eq!(expected.audio.master_volume, 81);
@@ -395,9 +409,9 @@ mod tests {
             let mut owner = HostOwner::new(Some(path))?;
             install_character(&mut owner, character, root)?;
             assert_eq!(owner.settings.preferences, expected);
+            record_phase(root, &std::env::var("OTERYN_G05_CHARACTER")?, "reopen")?;
             return Ok(());
         }
-        assert!(configured.is_none() || phase.as_deref() == Ok("transfer"));
         let mut app = super::super::tests::app(Page::Basic, Some(path.clone()))?;
         app.add_plugins((
             MinimalPlugins,
@@ -417,11 +431,9 @@ mod tests {
         .init_resource::<bevy::text::RemSize>()
         .init_resource::<bevy::picking::events::PointerState>()
         .add_message::<bevy::picking::events::PointerRelease>()
-        .add_systems(
-            Startup,
-            (crate::bevy_shell::ui::setup, super::super::widgets::setup).chain(),
-        )
+        .add_systems(Startup, crate::bevy_shell::ui::setup)
         .add_systems(PostUpdate, bevy::ui::widget::update_editable_text_styles);
+        super::super::install(&mut app);
         {
             let mut owner = app.world_mut().non_send_mut::<HostOwner>();
             install_character(&mut owner, character, root)?;
@@ -473,18 +485,12 @@ mod tests {
         );
         let font = app.world_mut().resource_mut::<Assets<Font>>().add(font);
         app.world_mut().resource_mut::<Skins>().font = font;
-        app.world_mut()
-            .run_system_cached(super::super::projection::project)?;
+
         assert_eq!(app.world().resource::<OptionsState>().page, Page::Controls);
         press_built(&mut app, "options.page.Misc")?;
-        app.world_mut()
-            .run_system_cached(super::super::projection::project)?;
+
         assert_eq!(app.world().resource::<OptionsState>().page, Page::Misc);
-        let world = app.world_mut();
-        let field = world
-            .query_filtered::<Entity, With<PathField>>()
-            .single(world)?;
-        enter_text(&mut app, field, "")?;
+        enter_text(&mut app, "")?;
         press_built(&mut app, "misc.transfer.export")?;
         assert_eq!(
             app.world().non_send::<HostOwner>().settings.feedback,
@@ -492,7 +498,7 @@ mod tests {
         );
         assert!(!export.exists());
 
-        enter_path(&mut app, field, &export)?;
+        enter_path(&mut app, &export)?;
         {
             let mut owner = app.world_mut().non_send_mut::<HostOwner>();
             owner.edit_preferences(|draft| draft.audio_device = "Unsaved draft".into());
@@ -503,6 +509,7 @@ mod tests {
 
         let export_bytes = std::fs::read(&export)?;
         let saved_bytes = std::fs::read(&active)?;
+        enter_path(&mut app, &export)?;
         press_built(&mut app, "misc.transfer.export")?;
         let error = std::fs::OpenOptions::new()
             .write(true)
@@ -529,7 +536,7 @@ mod tests {
             .use_background_preferences();
         press_built(&mut app, "misc.transfer.defaults")?;
         finish_transfer(&mut app)?;
-        assert_eq!(device(&app)?, (String::new(), String::new()));
+        holds_live(&app, &expected_defaults);
         assert_eq!(PreferenceStore::read_transfer(&active)?, expected_defaults);
         let backup = active.with_extension("backup.json");
         assert_eq!(PreferenceStore::read_transfer(&backup)?, reset_backup);
@@ -538,6 +545,7 @@ mod tests {
         press_built(&mut app, "misc.transfer.restore")?;
         finish_transfer(&mut app)?;
         assert_eq!(PreferenceStore::read_transfer(&active)?, reset_backup);
+        holds_live(&app, &reset_backup);
         save_device(&mut app, "Desk", 81);
         {
             let mut owner = app.world_mut().non_send_mut::<HostOwner>();
@@ -561,7 +569,7 @@ mod tests {
         std::fs::write(&corrupt, invalid)?;
         let active_before = std::fs::read(&active)?;
         let backup_before = std::fs::read(&backup)?;
-        enter_path(&mut app, field, &corrupt)?;
+        enter_path(&mut app, &corrupt)?;
         press_built(&mut app, "misc.transfer.import")?;
         finish_transfer(&mut app)?;
         let owner = app.world().non_send::<HostOwner>();
@@ -577,38 +585,60 @@ mod tests {
         assert_eq!(std::fs::read(&active)?, active_before);
         assert_eq!(std::fs::read(&backup)?, backup_before);
         assert_eq!(std::fs::read(&corrupt)?, invalid);
-        enter_path(&mut app, field, &export)?;
+        enter_path(&mut app, &export)?;
         press_built(&mut app, "misc.transfer.import")?;
         finish_transfer(&mut app)?;
         assert_eq!(PreferenceStore::read_transfer(&active)?, exported);
         assert_eq!(PreferenceStore::read_transfer(&backup)?, overwritten);
-        assert_eq!(device(&app)?, ("Headset".into(), "Headset".into()));
+        holds_live(&app, &exported);
 
         press_built(&mut app, "misc.transfer.restore")?;
         finish_transfer(&mut app)?;
         assert_eq!(PreferenceStore::read_transfer(&active)?, overwritten);
-        assert_eq!(device(&app)?, ("Desk".into(), "Desk".into()));
+        holds_live(&app, &overwritten);
         drop(app);
         let mut reopened = HostOwner::new(Some(path))?;
         reopened.settings.select_character(Some(character));
         assert_eq!(reopened.settings.preferences, overwritten);
         if configured.is_some() {
             PreferenceStore::export_to(&overwritten, &expected)?;
+            record_phase(root, &std::env::var("OTERYN_G05_CHARACTER")?, "transfer")?;
         }
         Ok(())
     }
 
-    fn enter_path(app: &mut App, field: Entity, path: &Path) -> TestResult {
-        enter_text(app, field, path.to_str().ok_or("transfer path")?)
+    fn holds_live(app: &App, expected: &ReferencePreferences) {
+        let owner = app.world().non_send::<HostOwner>();
+        assert_eq!(
+            &owner.settings.preferences, expected,
+            "effective preferences"
+        );
+        assert_eq!(owner.preferences_draft(), Some(expected), "live draft");
     }
 
-    fn enter_text(app: &mut App, field: Entity, text: &str) -> TestResult {
+    fn record_phase(root: &Path, character: &str, phase: &str) -> TestResult {
+        use std::io::Write;
+        let mut marker = std::fs::File::create_new(root.join(format!("verified-{phase}")))?;
+        writeln!(marker, "{phase}:{character}")?;
+        Ok(())
+    }
+
+    fn enter_path(app: &mut App, path: &Path) -> TestResult {
+        enter_text(app, path.to_str().ok_or("transfer path")?)
+    }
+
+    fn enter_text(app: &mut App, text: &str) -> TestResult {
         use bevy::input::keyboard::{Key, KeyboardInput};
         let world = app.world_mut();
+        let field = world
+            .query_filtered::<Entity, With<PathField>>()
+            .single(world)?;
         world
             .resource_mut::<InputFocus>()
             .set(field, bevy::input_focus::FocusCause::Navigated);
-        world.entity_mut(field).insert(EditableText::new(""));
+        *world
+            .get_mut::<EditableText>(field)
+            .ok_or("production path field lacks EditableText")? = EditableText::new("");
         if text.is_empty() {
             return Ok(());
         }
