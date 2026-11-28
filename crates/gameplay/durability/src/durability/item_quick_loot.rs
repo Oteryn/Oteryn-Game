@@ -65,7 +65,7 @@ pub(super) async fn assert_corpse_source(
         JOIN game_item_mint_receipts r ON r.item_instance_id=i.item_instance_id
         WHERE e.item_instance_id=encode($1,'hex')::uuid AND e.parent_item_instance_id=encode($2,'hex')::uuid
           AND g.world_id=encode($3,'hex')::uuid AND g.channel_id=encode($4,'hex')::uuid
-          AND (g.runtime_scope_ownership_generation=$5::text::numeric OR (g.runtime_scope_ownership_generation<$5::text::numeric AND (game_ordinary_corpse_loop_ground(g.item_instance_id) OR game_ordinary_corpse_drag_source(g.item_instance_id)))) AND g.spatial_position=$6 AND g.stack_ordinal=$8
+          AND (g.runtime_scope_ownership_generation=$5::text::numeric OR game_dragged_rat_ground_current(i.item_instance_id,g.world_id,g.channel_id,$5::text::numeric,g.stack_ordinal) OR (g.runtime_scope_ownership_generation<$5::text::numeric AND (game_ordinary_corpse_loop_ground(g.item_instance_id) OR game_ordinary_corpse_drag_source(g.item_instance_id)))) AND g.spatial_position=$6 AND g.stack_ordinal=$8
           AND i.lifecycle=1 AND r.loot_purpose_key='CORPSE_MATERIALIZATION' AND r.draw_ordinal=0
           AND (floor(extract(epoch FROM clock_timestamp())*1000)::bigint >= r.materialized_at + 10000
             OR r.corpse_top_damage_character_id=encode($7,'hex')::uuid
@@ -345,6 +345,7 @@ impl DurabilityRoot {
                                     OR (g.map_revision='sha256:'||encode(sha256(convert_to($9,'UTF8')),'hex')
                                         AND g.spatial_position=ANY($3))) END
                       AND (g.runtime_scope_ownership_generation=$4::text::numeric
+                        OR game_dragged_rat_ground_current(i.item_instance_id,g.world_id,g.channel_id,$4::text::numeric,g.stack_ordinal)
                         OR (g.runtime_scope_ownership_generation<$4::text::numeric
                           AND (game_ordinary_corpse_loop_ground(g.item_instance_id) OR game_ordinary_corpse_drag_source(g.item_instance_id))))
                       AND i.lifecycle=1 AND r.loot_purpose_key='CORPSE_MATERIALIZATION' AND r.draw_ordinal=0
