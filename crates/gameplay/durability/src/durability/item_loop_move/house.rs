@@ -217,7 +217,26 @@ impl DurabilityRoot {
         house_capacity_v2: bool,
         slot: Option<u32>,
     ) -> Result<Result<LoopMoveReceipt, LoopMoveRefusal>, DurabilityError> {
-        self.commit_loop_with_depot(
+        self.commit_house_item_loop_drag_at(
+            permit, recovery, node, context, command, content, request, house_capacity_v2, slot, None,
+        ).await
+    }
+
+    #[allow(clippy::too_many_arguments, reason = "named-House loop move plus exact equipment source")]
+    pub async fn commit_house_item_loop_drag_at<C: ItemLoopContent>(
+        &self,
+        permit: &SpellLanePermit,
+        recovery: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        context: &HouseActionContext,
+        command: CommandRef,
+        content: &C,
+        request: LoopMoveRequest,
+        house_capacity_v2: bool,
+        slot: Option<u32>,
+        equipped_slot: Option<u8>,
+    ) -> Result<Result<LoopMoveReceipt, LoopMoveRefusal>, DurabilityError> {
+        self.commit_direct_loop_move(
             permit,
             recovery,
             node,
@@ -228,6 +247,7 @@ impl DurabilityRoot {
             None,
             Some(HouseLoopContext::new(context.clone(), house_capacity_v2)),
             slot,
+            equipped_slot,
         )
         .await
     }

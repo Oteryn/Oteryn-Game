@@ -18,6 +18,9 @@
 //!   backpack, through the equipment owner in one transaction. Into an occupied slot the owner
 //!   swaps the whole items atomically (ITEM-MOVE-2a) or refuses. A slot-to-slot move and any other
 //!   source answer `NOT_SUPPORTED`; the main backpack itself is a container (`SLOT_MISMATCH`).
+//! - **Direct equipment drag.** A whole equipped item can move directly to a selected
+//!   container or reachable Ground cell. The item-loop receipt binds the source slot and
+//!   the destination, and the same transaction detaches and places the item.
 //! - **Deltas.** After `MOVED` the open corpse's domain 11 delta and then the domain 9 delta
 //!   follow the result; under capability 12 domain 9 carries the equipment.
 //! - **Unknown outcome.** When the TRANSFER or the replay read cannot tell whether the command
@@ -483,8 +486,8 @@ fn admitted(outcome: ItemMoveOutcome, selection: ItemMoveSelection) -> ItemMoveO
 }
 
 /// ITEM-LOOP-1 / MAP-PICKUP-1: a durable item or eligible base-map entry into the carried
-/// tree or Ground through the loop owner. The map owner rechecks each base source;
-/// equipped sources and the main backpack itself remain unsupported.
+/// tree or Ground through the loop owner. Equipped sources name their exact slot
+/// so the owner can detach the item in the destination transaction.
 #[allow(clippy::too_many_arguments)]
 async fn loop_move<A: FreshAdmissionAuthority>(
     authority: &A,
@@ -515,7 +518,7 @@ async fn loop_move<A: FreshAdmissionAuthority>(
                     | LoopTarget::Ground(_)
             )
         );
-    if !supported || view.is_main_backpack(&source) || view.equipped_slot(&source).is_some() {
+    if !supported || view.is_main_backpack(&source) {
         return ItemMoveStep::Result(ItemMoveOutcome::NotSupported, Vec::new());
     }
     let request = LoopMove {
@@ -524,10 +527,16 @@ async fn loop_move<A: FreshAdmissionAuthority>(
         target,
         slot,
     };
-    match authority
-        .move_loop_item_with_house_capacity(actor, command, request, house_capacity_v2)
-        .await
-    {
+    let result = if let Some(from) = view.equipped_slot(&source) {
+        authority
+            .drag_equipped_item(actor, command, request, from, house_capacity_v2)
+            .await
+    } else {
+        authority
+            .move_loop_item_with_house_capacity(actor, command, request, house_capacity_v2)
+            .await
+    };
+    match result {
         LoopMoveResult::Committed => moved(authority, actor, command, view).await,
         LoopMoveResult::TooFar => ItemMoveStep::Result(ItemMoveOutcome::TooFar, Vec::new()),
         LoopMoveResult::Unknown => ItemMoveStep::Disconnect,

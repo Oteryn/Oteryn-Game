@@ -142,6 +142,7 @@ pub(super) async fn move_item(
     request: super::super::item_move::LoopMove,
     permit: &crate::durability::spell_owner_commit::SpellLanePermit,
     house_capacity_v2: bool,
+    equipped_slot: Option<u8>,
 ) -> super::super::item_move::LoopMoveResult {
     use super::super::item_move::{LoopMoveRefusal, LoopMoveResult, LoopTarget};
     use crate::durability::item_loop_move::{LoopDestination, LoopMoveRequest};
@@ -186,7 +187,7 @@ pub(super) async fn move_item(
     };
     let result = admission
         .root
-        .commit_house_item_loop_move_at(
+        .commit_house_item_loop_drag_at(
             permit,
             admission.character,
             admission.holder,
@@ -203,6 +204,7 @@ pub(super) async fn move_item(
             house_capacity_v2,
             // Capability 510: the placed entry takes the requested slot in the same transaction.
             request.slot,
+            equipped_slot,
         )
         .await;
     if matches!(result, Ok(Ok(_))) {

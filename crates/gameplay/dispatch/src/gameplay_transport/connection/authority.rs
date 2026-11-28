@@ -1137,6 +1137,18 @@ pub trait FreshAdmissionAuthority {
         self.move_loop_item(actor, command, request)
     }
 
+    /// A direct drag binds the slot shown by the source handle.
+    fn drag_equipped_item(
+        &self,
+        _actor: ExactActorRef,
+        _command: UseCommand,
+        _request: LoopMove,
+        _from: EquipmentSlot,
+        _house_capacity_v2: bool,
+    ) -> impl Future<Output = LoopMoveResult> {
+        async { LoopMoveResult::Refused(LoopMoveRefusal::NotSupported) }
+    }
+
     /// ITEM-VIEW-1b: the Channel owner's view of the item a `USE` handle resolved to, with the
     /// actor's position, read together. `None` when it cannot be observed (`STALE_STATE`).
     fn observe_item_target(

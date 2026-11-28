@@ -23,6 +23,7 @@ use super::item_mint::TypedDefinitionRef;
 use super::item_transfer::{CurrentCharacterItemFence, character_item_fence_is_current, scope_of};
 use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::{DurabilityError, DurabilityRoot};
+use crate::domain::CharacterId;
 use crate::foundation::CommandRef;
 use serde::Serialize;
 use serde_json::json;
@@ -540,6 +541,61 @@ pub async fn read_field_equipment_in_transaction(
     )
     .await?;
     read_equipment_in_transaction(tx, &authority).await
+}
+
+/// Lock the equipment revision only when the selected item still occupies the exact slot.
+pub(super) async fn lock_drag_source(
+    tx: &mut Transaction<'_, Postgres>,
+    fence: &CurrentCharacterItemFence,
+    item: [u8; 16],
+    slot: u8,
+) -> Result<Option<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT state.revision::text FROM game_character_equipment_state state
+         JOIN game_character_equipment_slots slot USING(character_id)
+         WHERE state.character_id=encode($1,'hex')::uuid AND slot.world_id=encode($2,'hex')::uuid
+           AND slot.item_instance_id=encode($3,'hex')::uuid AND slot.slot=$4
+         FOR UPDATE OF state",
+    )
+    .bind(fence.character_id.as_bytes().as_slice())
+    .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
+    .bind(item.as_slice())
+    .bind(i16::from(slot))
+    .fetch_optional(&mut **tx)
+    .await?)
+}
+
+pub(super) async fn detach_drag_source(
+    tx: &mut Transaction<'_, Postgres>,
+    character: CharacterId,
+    item: [u8; 16],
+    slot: u8,
+    transaction: [u8; 16],
+    revision: &str,
+) -> Result<()> {
+    let deleted = sqlx::query(
+        "DELETE FROM game_character_equipment_slots WHERE character_id=encode($1,'hex')::uuid
+         AND item_instance_id=encode($2,'hex')::uuid AND slot=$3",
+    )
+    .bind(character.as_bytes().as_slice())
+    .bind(item.as_slice())
+    .bind(i16::from(slot))
+    .execute(&mut **tx)
+    .await?;
+    let advanced = sqlx::query(
+        "UPDATE game_character_equipment_state SET revision=revision+1,
+             last_transaction_id=encode($2,'hex')::uuid
+         WHERE character_id=encode($1,'hex')::uuid AND revision=$3::text::numeric",
+    )
+    .bind(character.as_bytes().as_slice())
+    .bind(transaction.as_slice())
+    .bind(revision)
+    .execute(&mut **tx)
+    .await?;
+    if deleted.rows_affected() != 1 || advanced.rows_affected() != 1 {
+        return Err(rejected("equipment drag predecessor"));
+    }
+    Ok(())
 }
 
 /// Atomic custody move/explicit combat mode: compares the complete current owner snapshot before

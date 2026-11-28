@@ -935,6 +935,26 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         result
     }
 
+    async fn drag_equipped_item(
+        &self,
+        actor: ExactActorRef,
+        command: connection::UseCommand,
+        request: item_move::LoopMove,
+        from: oteryn_protocol_oteryn::item_view::EquipmentSlot,
+        house_capacity_v2: bool,
+    ) -> item_move::LoopMoveResult {
+        let Some(slot) = oteryn_protocol_oteryn::item_view::durable_slot(from) else {
+            return item_move::LoopMoveResult::Refused(item_move::LoopMoveRefusal::NotSupported);
+        };
+        let result =
+            loop_move::move_item_from(self, actor, command, request, house_capacity_v2, Some(slot))
+                .await;
+        if result == item_move::LoopMoveResult::Committed {
+            quest_collections::after_move(self, actor, command).await;
+        }
+        result
+    }
+
     async fn observe_container_with_house_capacity(
         &self,
         actor: ExactActorRef,

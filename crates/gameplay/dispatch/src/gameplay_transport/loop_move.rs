@@ -1058,10 +1058,26 @@ pub(super) async fn move_loop_item_with_house_capacity(
     request: LoopMove,
     house_capacity_v2: bool,
 ) -> LoopMoveResult {
+    move_item_from(admission, actor, command, request, house_capacity_v2, None).await
+}
+
+pub(super) async fn move_item_from(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    command: UseCommand,
+    request: LoopMove,
+    house_capacity_v2: bool,
+    equipped_slot: Option<u8>,
+) -> LoopMoveResult {
     let refused = LoopMoveResult::Refused;
     // Lock order (SPELL-LOCK-2 §1.2): the lane before any Channel guard; the move is a key-33
-    // writer. `None` is retryable with no side effect while the lane is fenced.
-    let Some(mut permit) = admission.spell_lane_permit().await else {
+    // writer. Extra-slot changes also serialize with pending kill rewards.
+    let permit = if equipped_slot == Some(10) {
+        admission.task_board_lane_after_kills().await
+    } else {
+        admission.spell_lane_permit().await
+    };
+    let Some(mut permit) = permit else {
         return LoopMoveResult::Unknown;
     };
     if !admission.states.player_trades.physical(
@@ -1084,16 +1100,36 @@ pub(super) async fn move_loop_item_with_house_capacity(
         .await
         .house_actor_state(actor, command.game_session_id)
         .is_ok();
+    let retry = super::AdmissionRetryBudget::for_command(admission.root);
+    if equipped_slot.is_some()
+        && !retry
+            .retry_until(async || {
+                admission
+                    .checkpoint_timed_equipment(actor, command.game_session_id, true)
+                    .await
+            })
+            .await
+    {
+        return LoopMoveResult::Unknown;
+    }
     if named_house {
-        return house_container::move_item(
+        let result = house_container::move_item(
             admission,
             actor,
             command,
             request,
             &permit,
             house_capacity_v2,
+            equipped_slot,
         )
         .await;
+        if result == LoopMoveResult::Committed
+            && equipped_slot.is_some()
+            && !refresh_dragged_equipment(admission, actor, command, true).await
+        {
+            return LoopMoveResult::Unknown;
+        }
+        return result;
     }
     if matches!(request.item, ItemKey::MapBase { .. } | ItemKey::MapAdded(_)) {
         let result =
@@ -1128,7 +1164,8 @@ pub(super) async fn move_loop_item_with_house_capacity(
         let pins =
             super::bundle_map_position(&mut runtime, admission.movement_cells(), actor).map(|at| {
                 // MAIL: a move onto a tile holding a mailbox posts into it.
-                if let (LoopTarget::Ground(to), Some(index)) = (&request.target, index)
+                if equipped_slot.is_none()
+                    && let (LoopTarget::Ground(to), Some(index)) = (&request.target, index)
                     && let (Ok(x), Ok(y), Ok(floor)) = (
                         u16::try_from(to.x),
                         u16::try_from(to.y),
@@ -1281,16 +1318,20 @@ pub(super) async fn move_loop_item_with_house_capacity(
     } else {
         None
     };
-    let elemental_result = admission
-        .commit_elemental_arrival(
-            &mut permit,
-            actor,
-            command,
-            native,
-            &loop_request,
-            ground.as_deref(),
-        )
-        .await;
+    let elemental_result = if equipped_slot.is_none() {
+        admission
+            .commit_elemental_arrival(
+                &mut permit,
+                actor,
+                command,
+                native,
+                &loop_request,
+                ground.as_deref(),
+            )
+            .await
+    } else {
+        None
+    };
     let mut ring_opened = false;
     let ring_result = match (elemental_result.is_none(), ring_target.as_ref()) {
         (true, Some(prepared)) => {
@@ -1357,6 +1398,21 @@ pub(super) async fn move_loop_item_with_house_capacity(
                     native,
                     loop_request,
                     target,
+                )
+                .await
+        }
+        Ok(None) if let Some(from) = equipped_slot => {
+            admission
+                .root
+                .commit_equipped_item_loop_move(
+                    &permit,
+                    admission.character,
+                    admission.holder,
+                    &fence,
+                    command_ref,
+                    &NativeItemWeights(native).with_wheel(admission.premium_coordinator),
+                    loop_request,
+                    (from, request.slot),
                 )
                 .await
         }
@@ -1453,6 +1509,9 @@ pub(super) async fn move_loop_item_with_house_capacity(
     if touches_ground && !matches!(committed, Ok(Err(_))) {
         admission.states.loop_ground.invalidate();
     }
+    let equipment_refreshed = equipped_slot.is_none()
+        || !matches!(committed, Ok(Ok(_)))
+        || refresh_dragged_equipment(admission, actor, command, false).await;
     drop(permit);
     if touches_ground && matches!(committed, Ok(Ok(_))) {
         admission.refresh_terrain_tools().await;
@@ -1466,10 +1525,39 @@ pub(super) async fn move_loop_item_with_house_capacity(
         .await
         .forget_weapon(actor, command.game_session_id);
     match committed {
-        Ok(Ok(_receipt)) => LoopMoveResult::Committed,
+        Ok(Ok(_)) if equipment_refreshed => LoopMoveResult::Committed,
+        Ok(Ok(_)) => LoopMoveResult::Unknown,
         Ok(Err(refusal)) => LoopMoveResult::Refused(refusal),
         Err(_) => LoopMoveResult::Unknown,
     }
+}
+
+async fn refresh_dragged_equipment(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    command: UseCommand,
+    house: bool,
+) -> bool {
+    let Some(fence) = command.item_fence else {
+        return false;
+    };
+    let session = command.game_session_id;
+    let retry = super::AdmissionRetryBudget::for_command(admission.root);
+    retry
+        .retry_until(async || {
+            admission
+                .checkpoint_timed_equipment(actor, session, true)
+                .await
+        })
+        .await
+        && retry
+            .retry_until(async || {
+                admission
+                    .refresh_clock_equipment_effects(actor, session, fence, house)
+                    .await
+                    .is_ok()
+            })
+            .await
 }
 
 fn rat_throw_clear(
