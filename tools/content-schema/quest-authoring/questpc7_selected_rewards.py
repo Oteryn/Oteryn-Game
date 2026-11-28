@@ -274,6 +274,7 @@ def append_friends(root, callbacks, offers, inputs, pin):
         {
             "npc": "oteryn:npc.a_sweaty_cyclops",
             "keywords": ["bast skirt"],
+            "crystal_keyword": True,
             "topic": 0,
             "any_topic": True,
             "next_topic": 4,
