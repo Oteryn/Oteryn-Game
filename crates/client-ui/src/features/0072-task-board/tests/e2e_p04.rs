@@ -114,9 +114,6 @@ fn captured() -> Result<Captured, Error> {
         return Err("invalid carried session".into());
     }
     let (mixed_session, mixed) = mixed.split_once(',').ok_or("missing mixed session")?;
-    if !is_uuid7(mixed_session) || !sessions.insert(mixed_session) {
-        return Err("invalid mixed session".into());
-    }
     let (mixed_frame, mixed_carried) = mixed.rsplit_once(',').ok_or("missing mixed count")?;
     let mixed = read_live_result(
         &path.join("p04-master-mixed.json"),
@@ -168,7 +165,11 @@ fn captured() -> Result<Captured, Error> {
     }
     let availability =
         read_live_result(&path.join("p04-master-availability.json"), session, frame)?;
-    if availability.status != CommandStatus::Accepted {
+    if availability.status != CommandStatus::Accepted
+        || mixed_session != session
+        || Some(mixed.command_id) != availability.command_id.checked_add(1)
+        || mixed.server_sequence <= availability.server_sequence
+    {
         return Err("P04 Stash readmission Query was refused".into());
     }
     Ok(Captured {

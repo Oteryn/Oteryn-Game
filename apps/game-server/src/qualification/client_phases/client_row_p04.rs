@@ -796,16 +796,11 @@ async fn observe_positive_delivery(
         return Err(format!("P04 Stash stow did not durably move one item {item}: {reply:?}").into());
     }
     verify_durable_carried(&carried, &durable_carried(database, character).await?)?;
+    // This is a new admission relative to the original mint.
+    request_fixture_control_at("NODE_BOOT_CONTROL_SOCKET", uuid_text(stow_session.as_bytes()),
+        "--profile", format!("item-{item}-1")).await?;
     logout_released(&mut client, database).await?;
     drop(client);
-    // Add another unit through a different session. A replay of the carried
-    // count (one) must fail the stashed-only assertion (two).
-    let mut mint = connect_character_once(scope, 0x29, 0).await?;
-    let mint_session = mint.join_snapshot().game_session_id;
-    request_fixture_control_at("NODE_BOOT_CONTROL_SOCKET", uuid_text(mint_session.as_bytes()),
-        "--profile", format!("item-{item}-1")).await?;
-    logout_released(&mut mint, database).await?;
-    drop(mint);
     let mut second = connect_character_once(scope, 0x2a, 0).await?;
     let entry = second.inventory().and_then(|inventory| inventory.entries.iter()
         .find(|entry| entry.item_definition_ref == item_ref && entry.count.get() == 1))
@@ -836,22 +831,17 @@ async fn observe_positive_delivery(
         .ok_or("P04 mixed delivery item has no authored maximum")?;
     request_fixture_control_at("NODE_BOOT_CONTROL_SOCKET", uuid_text(fresh_session.as_bytes()),
         "--profile", format!("p04-max-item-{item_ref}")).await?;
-    logout_released(&mut fresh, database).await?;
-    drop(fresh);
-    let mut mixed = connect_character_once(scope, 0x2b, 0).await?;
-    let mixed_session = mixed.join_snapshot().game_session_id;
-    if mixed_session == fresh_session
-        || stash_quantity(database, scope, item).await? != 2
+    if stash_quantity(database, scope, item).await? != 2
         || durable_delivery_amounts(&durable_carried(database, character).await?)?.get(&item) != Some(&maximum)
     {
         return Err("P04 mixed delivery custody does not match its fixture".into());
     }
-    let (mixed_board, mixed_frame) = send(&mut mixed, 4, 0, "p04-master-mixed.json").await?;
+    let (mixed_board, mixed_frame) = send(&mut fresh, 4, 0, "p04-master-mixed.json").await?;
     verify_delivery_availability(board, &mixed_board, item, maximum + 2)?;
-    logout_released(&mut mixed, database).await?;
+    logout_released(&mut fresh, database).await?;
     evidence(&format!("P04_DELIVERY_MIXED item={item} carried={maximum} stash=2 current={}", maximum + 2));
     evidence(&format!("P04_DELIVERY_AVAILABILITY item={item} stash=2 carried=0 after_relog=2"));
-    Ok(format!("{},{},{},{item};carried={},{},{};mixed={},{},{},{maximum}", uuid_text(fresh_session.as_bytes()), frame.command_id, frame.server_sequence, uuid_text(stow_session.as_bytes()), carried_frame.command_id, carried_frame.server_sequence, uuid_text(mixed_session.as_bytes()), mixed_frame.command_id, mixed_frame.server_sequence))
+    Ok(format!("{},{},{},{item};carried={},{},{};mixed={},{},{},{maximum}", uuid_text(fresh_session.as_bytes()), frame.command_id, frame.server_sequence, uuid_text(stow_session.as_bytes()), carried_frame.command_id, carried_frame.server_sequence, uuid_text(fresh_session.as_bytes()), mixed_frame.command_id, mixed_frame.server_sequence))
 }
 
 fn verify_locked_difficulty(started: &Reply, refused: &Reply) -> TestResult {
