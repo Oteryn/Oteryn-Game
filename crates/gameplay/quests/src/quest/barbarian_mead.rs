@@ -86,16 +86,16 @@ pub fn apply(mut state: [i64; 4], roll: u8) -> Result<[i64; 4], QuestRefusal> {
         } else {
             0
         };
-        state[3] += 1;
         if state[2] >= 10 {
             state[0] = 3;
             state[1] = 3;
             return Ok(state);
         }
+        state[3] += 1;
     } else if state[0] == 2 && state[3] >= 20 {
         state[0] = 1;
         state[1] = 1;
-    } else if state[0] < 3 {
+    } else if state[0] < 3 && !(state[0] == 1 && state[3] >= 20) {
         return Err(QuestRefusal::StageMismatch);
     }
     Ok(state)
@@ -172,7 +172,7 @@ mod tests {
             assert_eq!(changes[4].after, i64::from(roll));
             assert!(callback.committed_message(&changes).is_some());
             assert_eq!(changes[0].after, if roll == 1 { 2 } else { 3 });
-            assert_eq!(changes[3].after, 20);
+            assert_eq!(changes[3].after, if roll == 1 { 20 } else { 19 });
         }
         Ok(())
     }
@@ -285,16 +285,17 @@ mod tests {
             assert_eq!(changes.len(), 5);
             assert!(callback.committed_message(&changes).is_some());
             assert_eq!(changes[0].after, if roll == 1 { 2 } else { 3 });
-            assert_eq!(changes[3].after, 20);
+            assert_eq!(changes[3].after, if roll == 1 { 20 } else { 19 });
         }
         Ok(())
     }
 
     #[test]
     fn m47_mead_source_boundaries() {
-        assert_eq!(apply([2, 2, 9, 19], 5), Ok([3, 3, 10, 20]));
+        assert_eq!(apply([2, 2, 9, 19], 5), Ok([3, 3, 10, 19]));
         assert_eq!(apply([2, 2, 9, 19], 1), Ok([2, 2, 0, 20]));
         assert_eq!(apply([2, 2, 0, 20], 5), Ok([1, 1, 0, 20]));
+        assert_eq!(apply([1, 1, 0, 20], 5), Ok([1, 1, 0, 20]));
         for roll in 2..=5 {
             assert_eq!(apply([2, 2, -1, 0], roll), Ok([2, 2, 1, 1]));
             assert_eq!(apply([2, 2, 8, 18], roll), Ok([2, 2, 9, 19]));

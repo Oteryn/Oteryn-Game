@@ -784,6 +784,7 @@ async fn spike_surveys(
          WHERE lifecycle=1 AND definition_production_key='oteryn:item.tibia.i19205'",
     ).fetch_one(&h.pool).await?;
     let character = admitted.item_fence.ok_or("fence")?.character_id;
+    let last_report = count(h, "oteryn:quest-progress/spike/tracking/reported_at").await?;
     let actor = admitted.runtime_actor.ok_or("actor")?;
     let rows = oteryn_gameplay_quests::quest::reward_callbacks::load()?;
     for phase in 1..=3 {
@@ -795,7 +796,7 @@ async fn spike_surveys(
             let p: oteryn_gameplay_quests::quest::world_callbacks::Position =
                 serde_json::from_value(area["minimum"].clone()).ok()?;
             let at = MovementLocalPosition { x: p.x.into(), y: p.y.into(), floor: -i16::from(p.floor) };
-            survey.clue(character.as_bytes(), owner.reset_epoch, at.x, at.y, at.floor)
+            survey.clue(character.as_bytes(), last_report, at.x, at.y, at.floor)
                 .is_none().then_some(at)
         }).ok_or("selected survey area")?;
         {

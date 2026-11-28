@@ -139,6 +139,8 @@ def document():
                 teleport=position(x + 1, 32131, 9),
             )
         )
+    stone = position(32145, 32101, 11)
+    landing = position(32145, 32102, 11)
     rows.append(
         callback(
             "bear-room-stone-switch",
@@ -150,13 +152,13 @@ def document():
             at=position(32148, 32105, 11),
             lever=[2772, 2773],
             reversible=True,
-            passages=[
-                dict(
-                    position=position(32145, 32101, 11),
-                    appearance=1791,
-                    require_state=True,
-                )
-            ],
+            scene={
+                "open": [dict(position=stone, remove=1791, create=None, passable=None)],
+                "close": [dict(position=stone, remove=None, create=1791, passable=False)],
+                "evacuate_close": [{
+                    "from": stone, "players_to": landing, "creatures_to": landing, "all": False
+                }],
+            },
         )
     )
     for name, at, to, facing, splash in [

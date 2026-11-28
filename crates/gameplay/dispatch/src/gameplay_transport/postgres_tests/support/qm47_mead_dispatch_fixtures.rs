@@ -174,7 +174,7 @@ pub(super) async fn exercise(
             if draw == 1 {
                 vec![2, 2, 0, 20]
             } else {
-                vec![3, 3, 10, 20]
+                vec![3, 3, 10, 19]
             }
         );
         let expected: Vec<_> = if draw == 1 {

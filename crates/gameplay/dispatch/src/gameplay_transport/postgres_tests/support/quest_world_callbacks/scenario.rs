@@ -2419,7 +2419,7 @@ fn scenario_case(
             "qready1-bewitched-contribution" | "qready1-threatened-raven-herb" | "captain-iglues-left-chest"
         ) {
             Box::pin(super::super::qready1_world_clocks_fixtures::exercise(
-                &owner,
+                &mut owner,
                 &mut admitted,
                 &h,
                 &callback,
@@ -4264,6 +4264,13 @@ fn scenario_case(
                 );
             }
             if !lever_fixture {
+                let bear_stone = crate::map::overlay::TilePos { x: 32145, y: 32101, floor: -11 };
+                let occupant = if bear_switch {
+                    assert!(world.enterable(bear_stone));
+                    Some(deps.runtime.lock().await.admit_pinned_test_creature(
+                        crate::foundation::MovementLocalPosition { x: 32145, y: 32101, floor: 11 }
+                    ).map_err(debug)?)
+                } else { None };
                 for passage in &callback.passages {
                     assert!(world.enterable(crate::map::overlay::TilePos {
                         x: passage.position.x,
@@ -4293,6 +4300,11 @@ fn scenario_case(
                         UseDisposition::NothingToUse
                     }
                 );
+                if let Some(occupant) = occupant {
+                    assert!(!world.enterable(bear_stone));
+                    assert_eq!(deps.runtime.lock().await.read_actor_position(occupant).map_err(debug)?.position(),
+                        crate::foundation::MovementLocalPosition { x: 32145, y: 32102, floor: 11 });
+                }
                 if callback.reversible {
                     for passage in &callback.passages {
                         assert!(!world.enterable(crate::map::overlay::TilePos {

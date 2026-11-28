@@ -34,6 +34,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Ok(true);
         };
         let character = command.item_fence.ok_or(())?.character_id;
+        let last_report = self
+            .states
+            .quest_sessions
+            .lock()
+            .map_err(|_| ())?
+            .get(&command.game_session_id)
+            .and_then(|session| session.copy.as_ref())
+            .ok_or(())?
+            .tracks()
+            .get("oteryn:quest-progress/spike/tracking/reported_at")
+            .copied()
+            .unwrap_or(0);
         let position = self
             .runtime
             .lock()
@@ -43,14 +55,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .position();
         if let Some(clue) = survey.clue(
             character.as_bytes(),
-            self.reset_epoch,
+            last_report,
             position.x,
             position.y,
             position.floor,
         ) {
             self.states
                 .chat
-                .push_quest_feedback(command.game_session_id, clue);
+                .push_quest_feedback(command.game_session_id, &clue);
             return Ok(false);
         }
         Ok(true)
@@ -255,7 +267,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .survey_allows_use(actor, command, callback.survey.as_ref())
             .await?
         {
-            return Ok(Some(outcome(UseDisposition::NotPossible)));
+            return Ok(Some(outcome(UseDisposition::Committed)));
         }
         let peer = if callback.peer_requires.is_some() {
             match self.quest_peer_use(actor, command, intent).await {
@@ -354,6 +366,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             result,
             QuestTransitionOutcome::Committed(_) | QuestTransitionOutcome::AlreadyCommitted(_)
         ) {
+            if callback.survey.is_some() && matches!(result, QuestTransitionOutcome::Committed(_)) {
+                for line in &callback.reply {
+                    self.states
+                        .chat
+                        .push_quest_feedback(command.game_session_id, line);
+                }
+            }
             self.refresh_quest_session(command.game_session_id, false)
                 .await;
             UseDisposition::Committed
