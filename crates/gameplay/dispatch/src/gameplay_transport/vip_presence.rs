@@ -14,6 +14,8 @@ use tokio::time::Instant;
 
 // Accepted VIP0 section 8.2 / VIP0-RL-09 and -16.
 const RECONCILE: Duration = Duration::from_secs(60);
+// Leave time for several 250 ms refresh ticks and the authoritative SQL read.
+const RENEWAL_LEAD: Duration = Duration::from_secs(1);
 const CONFIRM: Duration = Duration::from_millis(wire::CONFIRMED_FOR_MS as u64);
 
 struct Known {
@@ -288,11 +290,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .chat
             .relay()
             .is_some_and(super::chat_relay::ChatRelay::is_ready);
+        let social =
+            selected.contains(oteryn_protocol_oteryn::channel_switch::CAPABILITY_SOCIAL_CHANNEL_V1);
         let refresh = self.states.chat.vip.begin(
             admitted.game_session_id,
             admitted.continuity.connection_generation,
             ready,
-            Instant::now(),
+            Instant::now() + RENEWAL_LEAD,
         )?;
         let (batch, channel_moves) = match refresh {
             Refresh::Send(batch) => (batch, Vec::new()),
@@ -311,8 +315,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .then_some(rows)
                     .flatten();
                 // chsw: the target's Channel is negotiated by capability 513.
-                let social = selected
-                    .contains(oteryn_protocol_oteryn::channel_switch::CAPABILITY_SOCIAL_CHANNEL_V1);
                 let rows = rows.map(|mut rows| {
                     if !social {
                         rows.iter_mut().for_each(|row| row.channel = None);
@@ -327,10 +329,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 )?
             }
         };
+        // Social Channel clients render the announcement bit as their own notice.
         for entry in batch
             .entries
             .iter()
-            .filter(|entry| entry.announce && !channel_moves.contains(&entry.entry))
+            .filter(|entry| !social && entry.announce && !channel_moves.contains(&entry.entry))
         {
             let verb = if entry.status == Status::Online {
                 "in"

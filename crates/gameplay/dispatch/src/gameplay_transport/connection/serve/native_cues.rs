@@ -464,18 +464,18 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
                 oteryn_protocol_oteryn::native_map_cues::encode_native_map_chat_line(&line)
                     .ok()
                     .and_then(|payload| {
-                        chat_delta(session.generation, session.sequence,
-                        session.admitted.continuity.chat_revision,
-                        oteryn_protocol_oteryn::native_map_cues::DELTA_TYPE_NATIVE_MAP_CHAT_LINE_V1,
-                        &payload)
+                        chat_delta(
+                            session.generation,
+                            session.sequence,
+                            session.admitted.continuity.chat_revision,
+                            oteryn_protocol_oteryn::native_map_cues::DELTA_TYPE_NATIVE_MAP_CHAT_LINE_V1,
+                            &payload,
+                        )
                     })
             } else {
-                chat_line_delta(
-                    session.generation,
-                    session.sequence,
-                    session.admitted.continuity.chat_revision,
-                    &line,
-                )
+                encode_chat_line(&line)
+                    .ok()
+                    .and_then(|payload| super::refresh::line_delta(session, payload))
             };
             let Some((sequence, frame, revision)) = encoded else {
                 return Err(ServeEnd::Disconnected);

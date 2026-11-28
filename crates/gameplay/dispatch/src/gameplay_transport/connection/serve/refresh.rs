@@ -195,34 +195,35 @@ where
 
 /// WU26: one domain 12 line delta (type 1) of an encoded line. With capability 496 the line
 /// carries field 13, the delta's own new revision, so it strictly increases per GameSession.
-async fn write_line<S>(
-    stream: &mut S,
-    session: &mut ServeState,
+pub(super) fn line_delta(
+    session: &ServeState,
     mut payload: Vec<u8>,
-) -> Result<(), ServeEnd>
-where
-    S: AsyncRead + AsyncWrite + Unpin,
-{
+) -> Option<(u64, Vec<u8>, u64)> {
     if session
         .selected_capabilities
         .contains(line_extended::CAPABILITY_CHAT_LINE_SEQUENCE_V1)
     {
-        let line_sequence = session
-            .admitted
-            .continuity
-            .chat_revision
-            .checked_add(1)
-            .ok_or(ServeEnd::Disconnected)?;
-        line_extended::append_line_sequence(&mut payload, line_sequence)
-            .map_err(|_| ServeEnd::Disconnected)?;
+        let line_sequence = session.admitted.continuity.chat_revision.checked_add(1)?;
+        line_extended::append_line_sequence(&mut payload, line_sequence).ok()?;
     }
-    let Some((delta_sequence, frame, chat_revision)) = chat_delta(
+    chat_delta(
         session.generation,
         session.sequence,
         session.admitted.continuity.chat_revision,
         DELTA_TYPE_CHAT_LINE_V1,
         &payload,
-    ) else {
+    )
+}
+
+async fn write_line<S>(
+    stream: &mut S,
+    session: &mut ServeState,
+    payload: Vec<u8>,
+) -> Result<(), ServeEnd>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let Some((delta_sequence, frame, chat_revision)) = line_delta(session, payload) else {
         return Err(ServeEnd::Disconnected);
     };
     session.sequence = delta_sequence;
