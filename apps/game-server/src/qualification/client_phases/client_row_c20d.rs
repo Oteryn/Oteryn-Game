@@ -3,6 +3,9 @@
 use super::*;
 use oteryn_dev_client::SessionEvent;
 use oteryn_dev_client::native_session::{Admission, qualification_replay};
+use oteryn_protocol_oteryn::analyser::{AnalyserDamageSource, AnalyserFact};
+
+const POISON_SPIDER: &str = "oteryn:creature.poison_spider";
 
 pub(super) async fn run_packet(
     clients: &SeamClients<'_>,
@@ -69,11 +72,14 @@ async fn journey(
                     SessionEvent::ActorVitals(delta) => damaged |= delta.value.health < delta.value.max_health,
                     SessionEvent::AnalyserAttributedFacts(delta) => {
                         for fact in delta.value {
-                            if matches!(fact.fact, oteryn_protocol_oteryn::analyser::AnalyserFact::DamageInput { .. }) {
-                                if fact.attacker != Some(target) {
-                                    return Err(format!("C20d damage came from a different attacker: {:?}", fact.attacker).into());
+                            if let AnalyserFact::DamageInput { source, .. } = fact.fact {
+                                match (fact.attacker, source) {
+                                    (Some(attacker), _) if attacker == target => hit_by_target = true,
+                                    // Periodic creature conditions only expose the source kind.
+                                    // Neither this fact nor its damage can prove attacker identity.
+                                    (None, AnalyserDamageSource::Creature(None)) => {}
+                                    _ => return Err(format!("C20d unexpected damage attacker={:?} source={source:?}", fact.attacker).into()),
                                 }
-                                hit_by_target = true;
                             }
                         }
                     }
@@ -95,13 +101,16 @@ async fn journey(
             }
         }
         let receipts = death_receipts(&mut db, &scoped).await?;
-        let [(occurrence, death_cell, respawn_cell)] = receipts.as_slice() else {
+        let [(occurrence, death_cell, respawn_cell, killer)] = receipts.as_slice() else {
             return Err("C20d requires exactly one fresh committed death receipt".into());
         };
         if death_cell != &position_bytes(encounter) || respawn_cell != &position_bytes(temple) {
             return Err("C20d death receipt does not bind the encounter to the chosen temple".into());
         }
-        evidence(&format!("C20D_DEATH_RECEIPT id={occurrence}"));
+        if killer.as_deref() != Some(POISON_SPIDER) {
+            return Err(format!("C20d death receipt killer differs from Poison Spider: {killer:?}").into());
+        }
+        evidence(&format!("C20D_DEATH_RECEIPT id={occurrence} killer={POISON_SPIDER} attributed_attacker={target:?}"));
         let vitals = *client.actor_vitals().ok_or("C20d respawn vitals absent")?;
         evidence(&format!(
             "C20D_TEMPLE_RESPAWN encounter={encounter:?} temple={temple:?} health={} max_health={}",
@@ -180,10 +189,11 @@ async fn journey(
 async fn death_receipts(
     db: &mut sqlx::PgConnection,
     clients: &SeamClients<'_>,
-) -> TestResult<Vec<(String, Vec<u8>, Vec<u8>)>> {
+) -> TestResult<Vec<(String, Vec<u8>, Vec<u8>, Option<String>)>> {
     Ok(sqlx::query_as(
-        "SELECT death_occurrence_id::text, death_spatial_position, respawn_position
-         FROM game_character_death_receipts
+        "SELECT d.death_occurrence_id::text, death_spatial_position, respawn_position, k.creature_key
+         FROM game_character_death_receipts d LEFT JOIN game_public_death_killers k
+         ON k.death_occurrence_id=d.death_occurrence_id AND k.ordinal=0 AND k.kind='creature'
          WHERE character_id=encode($1,'hex')::uuid
          AND death_world_id=encode($2,'hex')::uuid
          AND death_channel_id=encode($3,'hex')::uuid LIMIT 2",
@@ -257,7 +267,7 @@ async fn approach_spawn(
                 spawns
                     .creatures
                     .get(point.creature as usize)
-                    .is_some_and(|entry| entry.key == "oteryn:creature.poison_spider")
+                    .is_some_and(|entry| entry.key == POISON_SPIDER)
                     .then_some((source.floor, point.x, point.y))
             })
         })
