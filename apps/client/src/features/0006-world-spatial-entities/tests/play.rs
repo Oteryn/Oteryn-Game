@@ -315,3 +315,15 @@ fn echo_portal_click_walks_and_reward_remains_in_native_container()
 
 #[path = "play_additional.rs"]
 mod additional;
+
+#[test]
+fn cgap_0030_world_spatial_fields() -> Result<(), Box<dyn std::error::Error>> {
+    generated_dispatch_keeps_spatial_event_order_and_ignores_undrawn_domains().map_err(|error| format!("{error:?}"))?;
+    crate::registration_tests::assert_handler("0030-world-spatial-fields", "supported", &[])
+}
+
+#[test]
+fn cgap_0286_world_spatial_entities() -> Result<(), Box<dyn std::error::Error>> {
+    live_names_reach_scene_and_disappear_with_visibility().map_err(|error| format!("{error:?}"))?;
+    crate::registration_tests::assert_handler("0286-world-spatial-entities", "supported", &[])
+}

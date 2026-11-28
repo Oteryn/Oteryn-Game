@@ -107,6 +107,8 @@ impl Panels {
         self.house_podium.selected = false;
         self.house_podium.flagged = false;
         self.training.selected = false;
+        self.training.choice_selected = false;
+        self.training.skills = None;
         self.guild_bank.selected = false;
     }
 }

@@ -50,6 +50,7 @@ impl SnapshotState {
             state.open_container = item_selected.then(OpenContainer::default);
         }
         let domains = decode_snapshot_body(body)?;
+        let mut trade_update = None;
         for domain in &domains {
             match (domain.domain_id, domain.snapshot_type) {
                 (
@@ -258,11 +259,22 @@ impl SnapshotState {
                             .map_err(|_| SessionError::SessionUnusable)?;
                         }
                         if domain_id == player_trade::STATE_DOMAIN_PLAYER_TRADE {
-                            player_trade::decode_state_for(
+                            let value = player_trade_transport::decode_trade_state(
                                 domain.payload,
-                                selected_capabilities.contains(&501),
-                            )
-                            .map_err(|_| SessionError::SessionUnusable)?;
+                                selected_capabilities,
+                            )?;
+                            if let Some(previous) = previous {
+                                trade_update = Some(SessionEvent::PlayerTrade(AppliedDelta {
+                                    server_sequence: sequence,
+                                    base_revision: previous
+                                        .gated_revisions
+                                        .iter()
+                                        .find(|(id, _)| *id == domain_id)
+                                        .map_or(0, |(_, revision)| *revision),
+                                    new_revision: domain.revision,
+                                    value,
+                                }));
+                            }
                         }
                         state.gated_revisions.retain(|(id, _)| *id != domain_id);
                         state.gated_revisions.push((domain_id, domain.revision));
@@ -365,6 +377,7 @@ impl SnapshotState {
         if previous.is_some() && !domains.iter().any(|domain| domain.domain_id == 57) {
             state.events.clear();
         }
+        state.events.extend(trade_update);
         if previous.is_none() || domains.iter().any(|domain| domain.domain_id == 17) {
             state.map_header = map_transport::validate_join(
                 selected_capabilities,

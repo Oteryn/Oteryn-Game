@@ -1,0 +1,7 @@
+{
+  "mechanic": "0590-player-trade-artwork",
+  "kind": "panels",
+  "id": "0590-player-trade-artwork-sidebar",
+  "status": "supported",
+  "entry": "view.rs::offer_artwork"
+}

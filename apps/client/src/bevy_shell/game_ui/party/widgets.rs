@@ -12,9 +12,9 @@ pub(super) fn build(
     commands: &mut Commands,
     skin: &Skins,
     dock: Entity,
-    generation: u64,
-    serial: u64,
+    (generation, serial): (u64, u64),
     panel: &PartyPanel,
+    outgoing: &[(EntityRef, String)],
     portraits: &std::collections::BTreeMap<EntityRef, Handle<Image>>,
 ) -> Entity {
     // TibiaStyle.sidebarWidth176; Party is an ordinary battle-list sidebar, not a modal.
@@ -194,6 +194,27 @@ pub(super) fn build(
                 if panel.selected_invitation == Some(invitation.handle) {
                     commands.entity(entry).insert(bevy::ui::Checked);
                 }
+            }
+        }
+        if !outgoing.is_empty() {
+            label(commands, skin, root, "Outgoing invitations");
+            let invitations = list(commands, root, 2);
+            for (entity, name) in outgoing {
+                let entry = row(commands, invitations);
+                label(commands, skin, entry, name);
+                button(
+                    commands,
+                    skin,
+                    entry,
+                    Control {
+                        generation,
+                        serial,
+                        kind: Kind::Revoke(*entity),
+                    },
+                    "Revoke",
+                    58.,
+                    panel.can_revoke(*entity),
+                );
             }
         }
         let actions = row(commands, root);

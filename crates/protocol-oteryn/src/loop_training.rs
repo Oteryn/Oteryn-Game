@@ -14,6 +14,32 @@ pub const CAPABILITY_OFFLINE_TRAINING_CHOICE_V1: u32 = 604;
 pub const COMMAND_TYPE_OFFLINE_TRAINING_SKILLS: u32 = 6369;
 pub const COMMAND_TYPE_OFFLINE_TRAINING_CHOOSE: u32 = 6370;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum OfflineTrainingSkill {
+    Magic = 0,
+    Fist = 1,
+    Club = 2,
+    Sword = 3,
+    Axe = 4,
+    Distance = 5,
+}
+
+impl OfflineTrainingSkill {
+    pub const ALL: [Self; 6] = [
+        Self::Magic,
+        Self::Fist,
+        Self::Club,
+        Self::Sword,
+        Self::Axe,
+        Self::Distance,
+    ];
+
+    pub const fn encode(self) -> [u8; 1] {
+        [self as u8]
+    }
+}
+
 pub fn decode_offline_training_skill(bytes: &[u8]) -> WireResult<usize> {
     match bytes {
         [skill @ 0..=5] => Ok(usize::from(*skill)),

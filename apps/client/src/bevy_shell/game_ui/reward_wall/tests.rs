@@ -420,3 +420,9 @@ fn reward_store_send_refusal_keeps_the_wall_open() -> TestResult {
     assert!(!owner.play.as_ref().ok_or("play")?.link.store_panel().open);
     Ok(())
 }
+
+#[test]
+fn cgap_0032_daily_reward() -> Result<(), Box<dyn std::error::Error>> {
+    reward_wall_collect_guard().map_err(|error| format!("{error:?}"))?;
+    crate::registration_tests::assert_handler("0032-daily-reward", "retired", &[32, 33])
+}

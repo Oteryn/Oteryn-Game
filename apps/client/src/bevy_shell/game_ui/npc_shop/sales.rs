@@ -7,7 +7,7 @@ pub(super) fn eligible(
     panel.live.quotes().into_iter().filter(|q| {
         q.side == NpcTradeSide::Sell
             && q.count == 1
-            && panel.live.owned(q.item) > 0
+            && panel.live.sale_owned(q.item) > 0
             && !panel.sale_exclusions.contains(&q.item)
     })
 }
@@ -28,19 +28,31 @@ pub(super) fn advance(
     if panel.pending {
         return;
     }
-    if panel.feedback.is_some()
-        || !panel.result.as_ref().is_some_and(|r| {
-            r.disposition == oteryn_session::NpcIntentDisposition::Ok && r.sold_units > 0
-        })
-    {
+    let rejected = oteryn_session::NpcIntentDisposition::Rejected;
+    let Some(result) = panel
+        .result
+        .as_ref()
+        .filter(|r| panel.feedback.is_none() || r.disposition == rejected)
+    else {
         state.sales.clear();
         return;
-    }
-    if state
-        .sale_inventory
-        .is_some_and(|(item, before)| panel.live.owned(item) >= before)
-    {
-        return;
+    };
+    match result.disposition {
+        oteryn_session::NpcIntentDisposition::Ok if result.sold_units > 0 => {
+            if state
+                .sale_inventory
+                .is_some_and(|(item, before)| panel.live.sale_owned(item) >= before)
+            {
+                return;
+            }
+        }
+        // The server refuses one type it will not take (an equipped tiered or imbued item,
+        // shop_options.rs), which the inventory view cannot tell apart; sell the other types.
+        oteryn_session::NpcIntentDisposition::Rejected => {}
+        _ => {
+            state.sales.clear();
+            return;
+        }
     }
     while let Some(quote) = state.sales.pop_front() {
         if panel.sale_exclusions.contains(&quote.item) {
@@ -50,8 +62,8 @@ pub(super) fn advance(
             state.sales.clear();
             return;
         }
-        if panel.live.owned(quote.item) > 0 {
-            state.sale_inventory = Some((quote.item, panel.live.owned(quote.item)));
+        if panel.live.sale_owned(quote.item) > 0 {
+            state.sale_inventory = Some((quote.item, panel.live.sale_owned(quote.item)));
             if !link.npc_sell_all_request(quote) {
                 state.sales.clear();
             }

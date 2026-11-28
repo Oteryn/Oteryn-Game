@@ -2,16 +2,24 @@
   {
     "mechanic": "0286-world-spatial-entities",
     "kind": "handlers",
-    "id": "0286-world-spatial-entities-unsupported",
-    "status": "unsupported",
-    "reason": "C04 owns native world-view names; S-ENTNAME supplies the server payload only.",
+    "id": "0286-world-spatial-entities-handler",
+    "status": "supported",
     "commands": [],
+    "direction": "server_to_client",
+    "capability": 286,
+    "entry_owner": "native",
+    "entry": "features/0006-world-spatial-entities/scene.rs::Scene::set_presentations_from",
+    "test": "features/0006-world-spatial-entities/tests/play.rs::cgap_0286_world_spatial_entities",
+    "push_messages": [
+      "WorldSpatialEntities"
+    ],
+    "reducer": "features/0006-world-spatial-entities/protocol.rs::entities",
     "not_applicable": {
-      "state": "Native client rendering belongs to C04.",
-      "protocol": "Native client rendering belongs to C04.",
-      "view": "Native client rendering belongs to C04.",
-      "input": "Native client rendering belongs to C04.",
-      "settings": "Native client rendering belongs to C04."
+      "state": "Display names are bound to the current visible entity generation.",
+      "protocol": "Session decodes display names on the negotiated spatial entity stream.",
+      "view": "The existing world scene renders names above visible actors.",
+      "input": "Names do not consume input.",
+      "settings": "This capability adds no client settings."
     }
   }
 ]

@@ -131,6 +131,7 @@ pub(super) enum Kind {
     Wheel,
     XpBoost,
     Blessings,
+    GallerySource(Option<oteryn_client_runtime::cyclopedia_character::gallery::owned::Source>),
     HoldingsLayout,
     HoldingsFilter,
     HoldingsLocation(Option<oteryn_client_runtime::cyclopedia_character::items::Location>),
@@ -387,6 +388,7 @@ fn perform(
             }
             return;
         }
+        Kind::GallerySource(source) => Intent::GallerySource(source),
         Kind::Refresh => state.tab.intent(),
         Kind::Previous => {
             let Some(intent) = state.tab.page(false) else {

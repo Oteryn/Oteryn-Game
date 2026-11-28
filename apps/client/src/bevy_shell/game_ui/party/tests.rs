@@ -470,3 +470,5 @@ fn party_combat_rows_show_wire_vitals_summons_and_reachable_filters() -> Result 
 }
 
 include!("party_dock_cases.rs");
+
+mod revoke;

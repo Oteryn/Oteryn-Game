@@ -65,7 +65,7 @@ pub(super) fn render(
     key: Key,
     panel: &WheelPanel,
     fields: &[String; 2],
-    level: Option<u32>,
+    (level, inspect_id): (Option<u32>, &str),
 ) {
     if let Some(content) = widgets.content.take() {
         commands.entity(content).despawn();
@@ -153,6 +153,47 @@ pub(super) fn render(
         if !message.is_empty() {
             label(commands, skins, content, message);
         }
+    }
+    if panel.selected {
+        button(
+            commands,
+            skins,
+            content,
+            Control {
+                key,
+                kind: Kind::GiftStatus,
+            },
+            "Gift of Life status",
+            panel.pending.is_none(),
+        );
+        if let Some((stage, seconds)) = panel.gift_status {
+            let status = match (stage, seconds) {
+                (0, _) => "Gift of Life is locked.".into(),
+                (_, 0) => format!("Gift of Life stage {stage} · Ready"),
+                _ => format!("Gift of Life stage {stage} · Cooldown {seconds} s"),
+            };
+            label(commands, skins, content, status);
+        }
+        if let Some(activation) = panel.gift_activation {
+            label(
+                commands,
+                skins,
+                content,
+                if activation.0.is_some() {
+                    "Gift of Life has activated."
+                } else {
+                    "No Gift of Life activation recorded."
+                },
+            );
+        }
+        inspect::render(
+            commands,
+            skins,
+            content,
+            key,
+            inspect_id,
+            panel.pending.is_none(),
+        );
     }
     if let Some(reply) = diagram::current(panel).filter(|r| !r.draft_valid) {
         label(commands, skins, content, &reply.reason);

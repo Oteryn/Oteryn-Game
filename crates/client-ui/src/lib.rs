@@ -382,6 +382,8 @@ pub mod party_list;
 pub mod party_member_effects;
 #[path = "features/0381-potion-durations/mod.rs"]
 pub mod potion_durations;
+#[path = "features/0593-potion-utterance/protocol.rs"]
+pub mod potion_utterance;
 #[path = "features/0277-rest-status/mod.rs"]
 pub mod rest_status;
 #[path = "features/0370-skill-display/mod.rs"]

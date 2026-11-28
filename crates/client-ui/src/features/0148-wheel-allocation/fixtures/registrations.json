@@ -64,6 +64,30 @@
   },
   {
     "mechanic": "0148-wheel-allocation",
+    "kind": "handlers",
+    "id": "0148-wheel-allocation-gift-status",
+    "status": "supported",
+    "commands": [
+      6379
+    ],
+    "direction": "client_to_server",
+    "capability": 148,
+    "entry": "protocol.rs::gift_status_query"
+  },
+  {
+    "mechanic": "0148-wheel-allocation",
+    "kind": "handlers",
+    "id": "0148-wheel-allocation-inspect-character",
+    "status": "supported",
+    "commands": [
+      6378
+    ],
+    "direction": "client_to_server",
+    "capability": 148,
+    "entry": "protocol.rs::inspect_character"
+  },
+  {
+    "mechanic": "0148-wheel-allocation",
     "kind": "keybindings",
     "id": "0148-wheel-allocation-open",
     "status": "supported",
@@ -92,19 +116,6 @@
     "not_applicable": {
       "settings": "Allocation, gems and grades are persisted by the server; no local authority settings."
     }
-  },
-  {
-    "mechanic": "0148-wheel-allocation",
-    "kind": "handlers",
-    "id": "0148-wheel-allocation-server-commands",
-    "status": "unsupported",
-    "commands": [
-      6378,
-      6379
-    ],
-    "direction": "client_to_server",
-    "capability": 148,
-    "reason": "Client wiring is delivered in its own lane."
   },
   {
     "mechanic": "0148-wheel-allocation",

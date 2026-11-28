@@ -2,18 +2,22 @@
   {
     "mechanic": "0028-item-look",
     "kind": "handlers",
-    "id": "0028-item-look-unsupported",
-    "status": "unsupported",
-    "reason": "CLIENT-STRUCT-1 installs guards only; feature migration is pending.",
+    "id": "0028-item-look-command-30",
+    "status": "supported",
     "commands": [
       30
     ],
+    "direction": "client_to_server",
+    "capability": 28,
+    "entry_owner": "native",
+    "entry": "features/0011-world-interaction/protocol.rs::Outbox::world_context_run",
+    "test": "play/wire_frame_tests.rs::cgap_0028_item_look",
     "not_applicable": {
-      "state": "Unsupported until the owning mechanic migration.",
-      "protocol": "Unsupported until the owning mechanic migration.",
-      "view": "Unsupported until the owning mechanic migration.",
-      "input": "Unsupported until the owning mechanic migration.",
-      "settings": "Unsupported until the owning mechanic migration."
+      "state": "World context revalidates the current item or creature target.",
+      "protocol": "Item look uses the negotiated command-30 target layout.",
+      "view": "Look results feed native text messages.",
+      "input": "Existing mouse bindings choose Look.",
+      "settings": "This capability adds no client settings."
     }
   }
 ]

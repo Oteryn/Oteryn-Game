@@ -119,7 +119,9 @@ impl CyclopediaCharacterPanel {
             self.target = target;
             self.protection = Default::default();
             self.items = Default::default();
+            let owned_selected = self.gallery.owned_selected;
             self.gallery = Default::default();
+            self.gallery.owned_selected = owned_selected;
             self.badges = None;
             self.hidden_badges.clear();
             self.server_hidden_badges.clear();

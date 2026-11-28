@@ -48,6 +48,8 @@ pub struct WheelPanel {
     /// Exact logical occurrence and expected revision survive an indeterminate response.
     pub retry: Option<WheelCommand>,
     pub feedback: Option<&'static str>,
+    pub gift_status: Option<(u8, u64)>,
+    pub gift_activation: Option<wheel::GiftActivationReply>,
 }
 
 impl Default for WheelPanel {
@@ -80,6 +82,8 @@ impl Default for WheelPanel {
             pending: None,
             retry: None,
             feedback: None,
+            gift_status: None,
+            gift_activation: None,
         }
     }
 }

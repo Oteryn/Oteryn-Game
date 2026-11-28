@@ -106,6 +106,7 @@ impl Stepper for Peer {
             payload,
             wheel: Some(wheel::encode_wheel_reply(&self.wheel).map_err(|_| bad())?),
             atelier: Some(atelier::encode_reply(&self.atelier).map_err(|_| bad())?),
+            gift_activation: None,
             resources: Some(atelier::resources::encode_reply(
                 &atelier::resources::ResourceBalances {
                     bank_gold: 100_000,
@@ -400,6 +401,7 @@ fn reshape_native_stage_confirm_dispatches_6214_and_displays_rerolled_mods() -> 
             payload: v2::encode_reply(live).map_err(|e| format!("{e:?}"))?,
             wheel: Some(wheel::encode_wheel_reply(&wheel).map_err(|e| format!("{e:?}"))?),
             atelier: Some(v2::encode_reply(live).map_err(|e| format!("{e:?}"))?),
+            gift_activation: None,
             resources: Some(atelier::resources::encode_reply(
                 &atelier::resources::ResourceBalances {
                     carried_gold: 125_000,

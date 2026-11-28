@@ -599,3 +599,50 @@ fn on_session_test_thread(test: fn() -> Result<(), String>) -> Result<(), String
         .join()
         .map_err(|_| "session regression thread failed".to_owned())?
 }
+
+struct ScopePeer {
+    session: [u8; 16],
+}
+
+impl Stepper for ScopePeer {
+    fn feature_selected(&self, capability: u32) -> bool {
+        capability == oteryn_session::actor_spell_v2::CAPABILITY_ACTOR_SPELL_PARAMETERS_V2
+    }
+    fn game_session_id(&self) -> Option<[u8; 16]> {
+        Some(self.session)
+    }
+    async fn serve(&mut self, _duration: Duration) -> Result<(), SessionError> {
+        Ok(())
+    }
+    async fn step(&mut self, _direction: StepDirection) -> Result<StepOutcome, SessionError> {
+        Ok(moved_to(100, 199, 0))
+    }
+    fn drain(&mut self) -> Vec<SessionEvent> {
+        Vec::new()
+    }
+    async fn combat(&mut self, _command: CombatCommand) -> Result<CombatReport, SessionError> {
+        Ok(CombatReport::Stop(AttackIntentDisposition::Ok))
+    }
+    async fn logout(&mut self) -> Result<Option<LogoutResult>, SessionError> {
+        Ok(None)
+    }
+}
+
+#[test]
+fn legacy_house_handoff_keeps_the_negotiated_spell_parameters_flag() {
+    let (_link, _commands, outbox) = play_channel();
+    let mut peer = ScopePeer { session: [1; 16] };
+    outbox.scope_publish(&mut peer);
+    // Admission delivered SessionEvent::SpellParametersSelected for capability 608.
+    super::mailbox::lock(&outbox.0)
+        .bar_actions
+        .parameters_selected = true;
+    // The House handoff ACK moves the session to a new GameSessionId without an ActivityScope.
+    peer.session = [2; 16];
+    outbox.scope_publish(&mut peer);
+    assert!(
+        super::mailbox::lock(&outbox.0)
+            .bar_actions
+            .parameters_selected
+    );
+}

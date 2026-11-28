@@ -96,6 +96,7 @@ fn response(
         payload,
         wheel: Some(wire(wheel::encode_wheel_reply(wheel))?),
         atelier: Some(wire(atelier::encode_reply(atelier))?),
+        gift_activation: None,
         resources: None,
     })
 }
@@ -310,3 +311,24 @@ fn unavailable_live_views_preserve_confirmed_state_and_explain_eligibility() -> 
 
 #[path = "state_additional.rs"]
 mod additional;
+
+#[test]
+fn gift_of_life_status_reads_the_server_cooldown_in_milliseconds() -> Result<(), Error> {
+    let mut panel = panel();
+    let command = gift_status_query(&mut panel).ok_or("gift status")?;
+    let mut payload = vec![2_u8];
+    payload.extend_from_slice(&90_500_u64.to_le_bytes());
+    let response = WheelResponse {
+        kind: command.kind,
+        status: CommandStatus::Accepted,
+        payload,
+        wheel: None,
+        atelier: None,
+        gift_activation: None,
+        resources: None,
+    };
+    // Presentation replies settle the view without a synchronizing refresh.
+    assert!(!apply_result(&mut panel, &response));
+    assert_eq!(panel.gift_status, Some((2, 91)));
+    Ok(())
+}
