@@ -2,6 +2,7 @@
 //! title) applied by the production `command` and `apply` in `protocol.rs`.
 use super::*;
 use oteryn_client_runtime::raw_feature::{CommandStatus, GatedCommandResult};
+use oteryn_client_ui::character_info::{OwnTitles, TitleFilter, title_rows};
 
 type Error = Box<dyn std::error::Error>;
 
@@ -32,7 +33,7 @@ fn fixture() -> Captured {
         after: query.clone(),
         refused: Vec::new(),
         query,
-        expected: "values=37,120500,4,6,12,3,1,0\ndeaths=1\nkills=0\nearned=1,2\nselected=2\nrefused_title=3\nsession=00000000-0000-7000-8000-000000000001\nquery_result=1,1,Accepted\nrefused_result=2,2,Rejected\nafter_result=3,3,Accepted\n".into(),
+        expected: "values=37,120500,4,6,12,3,1,0\ndeaths=1\nkills=0\nearned=1,2\nselected=2\nrefused_title=3\nsession=00000000-0000-7000-8000-000000000001\nafter_session=00000000-0000-7000-8000-000000000002\nquery_result=1,1,Accepted\nrefused_result=2,2,Rejected\nafter_result=1,1,Accepted\n".into(),
     }
 }
 
@@ -124,9 +125,10 @@ fn e2e_p12a_replays_titles_and_refused_unearned_select() -> Result<(), Error> {
     assert!(refused.payload.is_empty());
     assert_eq!(after.status, CommandStatus::Accepted);
     assert_eq!(before.command_id.checked_add(1), Some(refused.command_id));
-    assert_eq!(refused.command_id.checked_add(1), Some(after.command_id));
+    assert_ne!(value(e, "after_session")?, session);
+    assert_eq!(after.command_id, 1);
     assert!(before.server_sequence < refused.server_sequence);
-    assert!(refused.server_sequence < after.server_sequence);
+    assert!(after.server_sequence > 0);
     let mut panel = Panel {
         selected: true,
         ..Panel::default()
@@ -139,6 +141,21 @@ fn e2e_p12a_replays_titles_and_refused_unearned_select() -> Result<(), Error> {
     let confirmed = visible(e)?;
     assert_eq!(panel.summary, confirmed);
 
+    let own = OwnTitles {
+        earned: value(e, "earned")?.split(',').map(|id| {
+            wire::CharacterTitle::from_id(id.parse()?).ok_or_else(|| "unknown earned title".into())
+        }).collect::<Result<Vec<_>, Error>>()?,
+        selected: Some(wire::CharacterTitle::from_id(value(e, "selected")?.parse()?)
+            .ok_or("unknown selected title")?),
+    };
+    assert_eq!(panel.own_titles, Some(own.clone()));
+    panel.title_filter = TitleFilter::Earned;
+    let picker = title_rows(&panel);
+    assert_eq!(picker.len(), own.earned.len());
+    assert!(picker.iter().all(|row| row.earned && own.earned.contains(&row.title)));
+    assert_eq!(picker.iter().filter(|row| row.selected).map(|row| row.title).collect::<Vec<_>>(),
+        own.selected.into_iter().collect::<Vec<_>>());
+
     // Selecting a title the character has not earned is refused and the summary is untouched.
     panel.fields[3] = value(e, "refused_title")?.to_owned();
     let select = pend(&mut panel, Intent::Select)?;
@@ -147,11 +164,19 @@ fn e2e_p12a_replays_titles_and_refused_unearned_select() -> Result<(), Error> {
     assert_eq!(panel.feedback, "The server refused the request");
     assert_eq!(panel.summary, confirmed);
     assert!(!panel.pending);
+    assert_eq!(panel.own_titles, Some(own.clone()));
 
-    // The follow-up query shows the same earned set and selected title.
+    // A new panel must build both the summary and picker from the new session's reply.
+    panel = Panel {
+        selected: true,
+        ..Panel::default()
+    };
     let query = pend(&mut panel, Intent::Query)?;
     apply(&mut panel, &query, &after);
+    assert_eq!(panel.feedback, "Character information updated");
+    assert!(!panel.pending);
     assert_eq!(panel.summary, confirmed);
+    assert_eq!(panel.own_titles, Some(own));
 
     // A reply with trailing bytes is rejected and the confirmed summary stays.
     let mut trailing = before;

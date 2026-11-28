@@ -62,12 +62,76 @@ fn summary(bytes: &[u8]) -> TestResult<String> {
     ))
 }
 
+async fn durable_titles(
+    database: &mut sqlx::PgConnection,
+    character: &[u8; 16],
+) -> TestResult<(Option<i16>, Option<i64>, String)> {
+    Ok(sqlx::query_as(
+        "SELECT s.title, s.revision, COALESCE((
+            SELECT jsonb_agg(to_jsonb(t) ORDER BY t.title)::text
+            FROM game_character_titles t WHERE t.character_id = r.character_id
+         ), '[]')
+         FROM game_character_roots r
+         LEFT JOIN game_character_title_selection s USING (character_id)
+         WHERE r.character_id = encode($1, 'hex')::uuid",
+    )
+    .bind(character.as_slice())
+    .fetch_one(database)
+    .await?)
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let root = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("P12a capture directory absent")?;
     let root = Path::new(&root);
-    let mut client = connect_world(clients, 0x30).await?;
+    let mut client = character_prep::Seeded {
+        profile: "explorer",
+        reason: "qualify for Trolltrasher without seeding a title or selection",
+    }
+    .connect(clients, 0x30, 1)
+    .await?;
     let session = *client.join_snapshot().game_session_id.as_bytes();
     let page = info::PageRequest::new(0, 50).ok_or("page")?;
+    let character = clients.characters.get(1).ok_or("P12a character absent")?;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let level: i64 = sqlx::query_scalar(
+        "SELECT level FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(character.as_slice())
+    .fetch_one(&mut database)
+    .await?;
+    if level != 100 {
+        return Err(format!("P12a persisted level={level}, expected 100").into());
+    }
+    let initial = send(&mut client, info::CharacterInfoOperation::QuerySelf(page)).await?;
+    let earned_title = info::CharacterTitle::Trolltrasher;
+    let unearned = info::CharacterTitle::ReigningDromeChampion;
+    let initial_summary = summary(&initial.payload)?;
+    let initial_owned = initial_summary.lines().find_map(|line| line.strip_prefix("earned="))
+        .ok_or("P12a initial earned list absent")?;
+    if initial.status != CommandStatus::Accepted
+        || !initial_owned.split(',').any(|id| id.parse() == Ok(earned_title.id()))
+        || initial_owned.split(',').any(|id| id.parse() == Ok(unearned.id()))
+    {
+        return Err(format!("P12a unexpected title qualification: {initial:?}").into());
+    }
+    let preselect = durable_titles(&mut database, character).await?;
+    if preselect.0.is_some() || initial.payload.last() != Some(&0) {
+        return Err("P12a fixture already has a selected title".into());
+    }
+    let select = send(&mut client, info::CharacterInfoOperation::Select(Some(earned_title))).await?;
+    let durable = durable_titles(&mut database, character).await?;
+    let revision = u64::try_from(preselect.1.unwrap_or(0))?.checked_add(1)
+        .ok_or("P12a selection revision overflow")?;
+    let mut expected_select = vec![3];
+    expected_select.extend(revision.to_le_bytes());
+    if select.status != CommandStatus::Accepted
+        || select.payload != expected_select
+        || durable.0 != Some(i16::from(earned_title.id()))
+        || durable.1 != Some(i64::try_from(revision)?)
+        || durable.2 != preselect.2
+    {
+        return Err(format!("P12a earned Select did not persist the expected title and revision: {select:?}").into());
+    }
     let query = send(&mut client, info::CharacterInfoOperation::QuerySelf(page)).await?;
     if query.status != CommandStatus::Accepted {
         return Err(format!(
@@ -81,32 +145,41 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .into());
     }
     let before = summary(&query.payload)?;
-    let earned: Vec<u8> = before
-        .lines()
-        .find_map(|line| line.strip_prefix("earned="))
-        .unwrap_or("")
-        .split(',')
-        .filter_map(|id| id.parse().ok())
-        .collect();
-    let unearned = (1..=u8::try_from(info::TITLE_COUNT)?)
-        .filter(|id| !earned.contains(id))
-        .find_map(info::CharacterTitle::from_id)
-        .ok_or("every title is earned")?;
+    if query.payload.last() != Some(&earned_title.id()) {
+        return Err(format!("P12a selected title absent from query: {query:?}").into());
+    }
     let refused = send(&mut client, info::CharacterInfoOperation::Select(Some(unearned))).await?;
     if refused.status != CommandStatus::Rejected || !refused.payload.is_empty() {
         return Err(format!("unearned Select was not rejected: {refused:?}").into());
     }
-    let after = send(&mut client, info::CharacterInfoOperation::QuerySelf(page)).await?;
-    if after.status != CommandStatus::Accepted || after.payload != query.payload {
-        return Err("unearned Select changed the earned or selected title".into());
+    if durable_titles(&mut database, character).await? != durable {
+        return Err("P12a refused Select changed durable title state before refresh".into());
     }
-    if client.join_snapshot().game_session_id.as_bytes() != &session {
-        return Err("P12a capture session changed".into());
+    let logout = client.session_mut().logout().await?;
+    if logout.status != CommandStatus::Accepted
+        || logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
+    {
+        return Err(format!("P12a logout refused: {logout:?}").into());
     }
+    drop(client);
+    let mut fresh = connect_world(clients, 0x31).await?;
+    let after_session = *fresh.join_snapshot().game_session_id.as_bytes();
+    if after_session == session || durable_titles(&mut database, character).await? != durable {
+        return Err("P12a relog did not preserve the original selection and earned rows".into());
+    }
+    let after = send(&mut fresh, info::CharacterInfoOperation::QuerySelf(page)).await?;
+    if after.status != CommandStatus::Accepted
+        || after.payload != query.payload
+        || durable_titles(&mut database, character).await? != durable
+    {
+        return Err(format!("P12a relog query did not preserve titles: {after:?}").into());
+    }
+    evidence(&format!("P12A_CLIENT_DURABLE selected={} revision={revision} unchanged_after_refusal_and_relog=true", earned_title.id()));
     let expected = format!(
-        "{before}refused_title={}\nsession={}\nquery_result={}\nrefused_result={}\nafter_result={}\n",
+        "{before}refused_title={}\nsession={}\nafter_session={}\nquery_result={}\nrefused_result={}\nafter_result={}\n",
         unearned.id(),
         uuid_text(&session),
+        uuid_text(&after_session),
         response_metadata(&query),
         response_metadata(&refused),
         response_metadata(&after)
