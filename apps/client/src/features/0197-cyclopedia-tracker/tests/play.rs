@@ -119,7 +119,39 @@ fn tracker_widgets_round_trip_admitted_commands_and_keep_independent_state()
 #[test]
 #[ignore = "requires the fresh P22d capture from the live node-boot wrapper"]
 fn p22d_replays_live_tracker_widget() -> Result<(), Box<dyn std::error::Error>> {
-    use crate::play::play_channel;
+    use crate::combat_input::{CombatCommand, CombatReport};
+    use crate::play::{Stepper, play_channel, session_stepper::publish};
+    use oteryn_session::{LogoutResult, SessionError, SessionEvent, StepDirection, StepOutcome};
+    use std::time::Duration;
+
+    // Replay the exact snapshots exposed at the native Stepper boundary.
+    struct TrackerCapture(Vec<u8>);
+
+    impl Stepper for TrackerCapture {
+        fn feature_snapshot(&self, domain: u32) -> Option<Vec<u8>> {
+            (domain == 98).then(|| self.0.clone())
+        }
+
+        fn drain(&mut self) -> Vec<SessionEvent> {
+            Vec::new()
+        }
+
+        async fn step(&mut self, _: StepDirection) -> Result<StepOutcome, SessionError> {
+            Err(SessionError::SessionUnusable)
+        }
+
+        async fn serve(&mut self, _: Duration) -> Result<(), SessionError> {
+            Err(SessionError::SessionUnusable)
+        }
+
+        async fn combat(&mut self, _: CombatCommand) -> Result<CombatReport, SessionError> {
+            Err(SessionError::SessionUnusable)
+        }
+
+        async fn logout(&mut self) -> Result<Option<LogoutResult>, SessionError> {
+            Err(SessionError::SessionUnusable)
+        }
+    }
     use oteryn_client_ui::cyclopedia_tracker::bestiary_rows;
     use std::path::PathBuf;
 
@@ -145,14 +177,17 @@ fn p22d_replays_live_tracker_widget() -> Result<(), Box<dyn std::error::Error>> 
             .map(|row| row.kill_count)
             .collect::<Vec<_>>()
     };
-    outbox.cyclopedia_tracker_push(std::fs::read(directory.join("before.bin"))?);
+    let mut held = Vec::new();
+    let mut capture = TrackerCapture(std::fs::read(directory.join("before.bin"))?);
+    assert!(!publish(&mut capture, &outbox, &mut held));
     assert_eq!(rat_rows(), [before]);
     assert_ne!(
         rat_rows(),
         [after],
         "stale widget would satisfy the post-state"
     );
-    outbox.cyclopedia_tracker_push(std::fs::read(directory.join("after.bin"))?);
+    capture.0 = std::fs::read(directory.join("after.bin"))?;
+    assert!(!publish(&mut capture, &outbox, &mut held));
     assert_eq!(rat_rows(), [after]);
     Ok(())
 }

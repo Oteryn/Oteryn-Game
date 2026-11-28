@@ -680,6 +680,30 @@ class CloudRunSummaryTests(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode, 0 if selected else 1)
 
+    def test_tracker_replay_selection_matches_the_registered_row(self):
+        cloud = (HERE / "cloud_run.sh").read_text()
+        helper = cloud[cloud.index("selected_tracker_replay()"):cloud.index("replay_tracker_capture()")]
+        world = (HERE.parents[2] / "apps/game-server/src/qualification/client_phases/world.rs").read_text()
+        index = int(re.search(r'e2e_row_selected\((\d+)\) \{\s*verdict::indexed\("P22d\.full"', world)[1])
+        for group, batch, selected in [
+            ("rows", "all", True),
+            ("rows", f"+{index}:1", True),
+            ("rows", f"{index:08}:1", True),
+            ("rows", f"{index - 2}:+3", True),
+            ("rows", "0:18446744073709551615", True),
+            ("rows", f"{index - 2}:2", False),
+            ("rows", f"{index + 1}:1", False),
+            ("rows", f"{index}:0", False),
+            ("core", "all", False),
+        ]:
+            with self.subTest(group=group, batch=batch):
+                result = subprocess.run(
+                    ["bash", "-c", helper + 'OTERYN_E2E_ROW_BATCH="$2" selected_tracker_replay "$1"',
+                     "test", group, batch],
+                    capture_output=True,
+                )
+                self.assertEqual(result.returncode, 0 if selected else 1)
+
     def test_cloud_uses_first_eligible_work_parent(self):
         cloud = (HERE / "cloud_run.sh").read_text()
         helper = cloud[cloud.index("select_work_parent()"):cloud.index("summarize()")]

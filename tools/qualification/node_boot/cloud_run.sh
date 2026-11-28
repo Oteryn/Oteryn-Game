@@ -97,12 +97,18 @@ replay_loyalty_capture() {
 
 selected_tracker_replay() {
   [[ "$1" == rows ]] || return 1
-  local batch=${OTERYN_E2E_ROW_BATCH:-} first length
-  [[ -z "$batch" ]] && return 0
-  [[ "$batch" =~ ^([0-9]{1,7}):([0-9]{1,7})$ ]] || return 1
-  first=$((10#${BASH_REMATCH[1]}))
-  length=$((10#${BASH_REMATCH[2]}))
-  (( first <= 282 && 282 < first + length ))
+  local batch=${OTERYN_E2E_ROW_BATCH-0:15} first length
+  [[ "$batch" == all ]] && return 0
+  [[ "$batch" =~ ^[+]?([0-9]+):[+]?([0-9]+)$ ]] || return 1
+  first=${BASH_REMATCH[1]}
+  length=${BASH_REMATCH[2]}
+  first=${first#"${first%%[!0]*}"}
+  length=${length#"${length%%[!0]*}"}
+  first=${first:-0}
+  length=${length:-0}
+  (( ${#first} <= 3 && 10#$first <= 282 )) || return 1
+  # Compare with the small remaining index without overflowing Bash arithmetic.
+  (( ${#length} > 3 || 282 - 10#$first < 10#$length ))
 }
 
 replay_tracker_capture() {
@@ -182,6 +188,7 @@ for group in "$@"; do
   fi
   (
     [[ -z "$capture_dir" ]] || export E2E_ALL_CAPTURE_DIR="$capture_dir"
+    unset P22D_CAPTURE_DIR
     [[ -z "$tracker_capture_dir" ]] || export P22D_CAPTURE_DIR="$tracker_capture_dir"
     export NODE_BOOT_UNPRIVILEGED=1 NODE_BOOT_E2E_ONLY="$group"
     exec bash tools/qualification/node_boot/run.sh
@@ -190,6 +197,10 @@ for group in "$@"; do
   wait "$child_pid" || status=$?
   child_pid=
   if [[ -n "$capture_dir" ]] && ! replay_loyalty_capture "$log" "$capture_dir" "$work_dir/$index-loyalty.log"; then
+    status=1
+  fi
+  if [[ -z "$tracker_capture_dir" ]] && grep -q '^SEAM_EVIDENCE e2e_capture scenario=P22d\.full status=CAPTURED ' "$log"; then
+    printf 'SEAM_EVIDENCE e2e_all scenario=P22d.full status=FAIL seconds=0 evidence=unexpected-tracker-capture\nNODE_BOOT_RESULT=NODE_BOOT_FAIL mode=unprivileged\n' >>"$log"
     status=1
   fi
   if [[ -n "$tracker_capture_dir" ]] && ! replay_tracker_capture "$log" "$tracker_capture_dir" "$work_dir/$index-tracker.log" "$status"; then

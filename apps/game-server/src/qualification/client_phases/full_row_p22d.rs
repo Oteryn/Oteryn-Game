@@ -158,6 +158,28 @@ fn corpse_for_target(
     corpse.is_some_and(|corpse| corpse.identity == actor.corpse_identity())
 }
 
+fn tracker_event(event: &SessionEvent) -> bool {
+    matches!(event, SessionEvent::GatedSnapshotReplaced(delta)
+        if delta.value.domain_id == tr::STATE_DOMAIN_CYCLOPEDIA_TRACKER)
+}
+
+fn reject_tracker_pushes(client: &mut DevClientSession, phase: &str) -> TestResult {
+    let events = client.take_events();
+    expect(
+        !events.iter().any(tracker_event),
+        phase,
+        "unexpected tracker push",
+    )
+}
+
+fn check_refresh_order(cast_sequence: u64, sequence: u64, already_seen: bool) -> TestResult {
+    expect(
+        !already_seen && sequence > cast_sequence,
+        "live-refresh-order",
+        (cast_sequence, sequence, already_seen),
+    )
+}
+
 async fn walk_path(
     client: &mut DevClientSession,
     world: &BundleWorld,
@@ -224,7 +246,7 @@ async fn walk_path(
                     blocker,
                 )?;
                 client.service_liveness(Duration::from_millis(100)).await?;
-                client.take_events();
+                reject_tracker_pushes(client, "tracker-during-walk")?;
             }
             outcome = client.step(direction).await?;
         }
@@ -239,7 +261,7 @@ async fn walk_path(
         client
             .service_liveness(Duration::from_millis(u64::from(outcome.step_wait_ms)))
             .await?;
-        client.take_events();
+        reject_tracker_pushes(client, "tracker-during-walk")?;
     }
     Ok(())
 }
@@ -386,7 +408,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
     let mut corpse_enters = BTreeMap::new();
     let mut target_left = false;
     let mut death_actor = None;
-    client.take_events();
+    reject_tracker_pushes(&mut client, "tracker-before-target-selection")?;
     let attack = client
         .session_mut()
         .attack_target(Some(&target.entity))
@@ -412,6 +434,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
     let expected_mana = mana
         .checked_sub(20)
         .ok_or("step=energy-strike;observed=missing-mana")?;
+    reject_tracker_pushes(&mut client, "tracker-after-target-selection")?;
+    expect(
+        client
+            .world_entities()
+            .is_some_and(|view| view.get(&target.entity).is_some()),
+        "target-before-cast",
+        target.entity,
+    )?;
     let cast = client
         .cast_spell(
             spell,
@@ -426,7 +456,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
                 .as_ref()
                 .is_some_and(|delta| delta.value.mana == expected_mana),
         "energy-strike",
-        (expected_mana, cast),
+        (expected_mana, &cast),
     )?;
 
     let deadline = tokio::time::Instant::now() + Duration::from_secs(90);
@@ -470,10 +500,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
                 delta.server_sequence, delta.new_revision,
             ));
             verdict::Harness::global().progress("p22d-live-tracker");
-            expect(
-                refresh.is_none() && delta.server_sequence > before_sequence,
-                "live-refresh-order",
+            check_refresh_order(
+                cast.result_server_sequence,
                 delta.server_sequence,
+                refresh.is_some(),
             )?;
             refresh = Some((delta.server_sequence, delta.value.payload));
         }
@@ -539,9 +569,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         "clear-target-state",
         target_after,
     )?;
+    reject_tracker_pushes(&mut client, "tracker-after-target-clear")?;
     leave_combat(&mut client, world).await?;
+    reject_tracker_pushes(&mut client, "tracker-before-logout")?;
     let original_session = client.join_snapshot().game_session_id;
     logout(&mut client).await?;
+    reject_tracker_pushes(&mut client, "tracker-through-logout")?;
 
     let mut fresh = connect_world(clients, 0xd7).await?;
     selected(&fresh)?;
@@ -632,7 +665,7 @@ async fn leave_combat(client: &mut DevClientSession, world: &BundleWorld) -> Tes
         client
             .service_liveness(remaining.min(Duration::from_secs(1)))
             .await?;
-        client.take_events();
+        reject_tracker_pushes(client, "tracker-during-combat-lock")?;
     }
     // Combat state is refreshed after an attack or mode command. Reset the
     // changed chase mode and use its pushed state to check the expired lock.
@@ -789,6 +822,14 @@ mod tests {
         assert!(!corpse_for_target(Some(corpse(actor(2))), target));
         assert!(!corpse_for_target(None, target));
         Ok(())
+    }
+
+    #[test]
+    fn selection_and_later_overwrite_cannot_supply_the_kill_refresh() {
+        assert!(check_refresh_order(20, 19, false).is_err());
+        assert!(check_refresh_order(20, 20, false).is_err());
+        assert!(check_refresh_order(20, 21, false).is_ok());
+        assert!(check_refresh_order(20, 22, true).is_err());
     }
 
     #[test]
