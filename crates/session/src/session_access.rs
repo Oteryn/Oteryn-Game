@@ -242,6 +242,21 @@ impl<S: SessionStream> Session<S> {
         true
     }
 
+    /// Revisions of the applied inventory, legacy container and nested container stores.
+    pub fn inventory_store_revisions(&self) -> (u64, u64, Option<u64>) {
+        (
+            self.inventory_revision,
+            self.container_revision,
+            self.gated_revisions
+                .iter()
+                .find_map(|(domain, revision)| (*domain == 14).then_some(*revision)),
+        )
+    }
+
+    /// The connection generation against which received envelopes are validated.
+    pub fn admission_generation(&self) -> u64 {
+        self.connection_generation
+    }
     /// The inventory after every delta applied so far; `Some` exactly when capability 4 is
     /// selected.
     pub fn inventory(&self) -> Option<&CharacterInventory> {

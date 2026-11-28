@@ -198,7 +198,7 @@ async fn walk_ranged_route(
     for &direction in path {
         let from = tile(client.world_spatial().actor_position)?;
         let expected = destination(world, from, direction);
-        let mut step = client.step(direction).await?;
+        let step = client.step(direction).await?;
         if step.disposition == StepDisposition::Blocked {
             let occupied = expected.ok_or("C02 blocked step has no compiled destination")?;
             let entities = client.world_entities().ok_or("C02 occupancy view absent")?;
@@ -207,26 +207,10 @@ async fn walk_ranged_route(
                 .ok_or_else(|| format!(
                     "BLOCKER-SERVER C02 blocked tile has no occupant: from={from:?} tile={occupied:?} reply={step:?}"
                 ))?;
-            if occupant.kind != EntityKind::Creature {
-                return Err(format!("C02 blocked by non-creature occupant: {:?}", occupant.entity).into());
-            }
-            let occupant = occupant.entity;
-            evidence(&format!("C02_STEP_BLOCKED creature={occupant:?} tile={occupied:?} reply={step:?}"));
-            let deadline = tokio::time::Instant::now() + Duration::from_secs(4);
-            verdict::Harness::global().bounded_wait(deadline, "C02 blocked creature");
-            loop {
-                client.service_liveness(Duration::from_millis(25)).await?;
-                let view = client.world_entities().ok_or("C02 occupancy view absent")?;
-                if view.get(&occupant).is_none_or(|entity| tile(entity.position).ok() != Some(occupied)) {
-                    break;
-                }
-                if tokio::time::Instant::now() >= deadline {
-                    return Err(format!("C02 creature {occupant:?} still occupies {occupied:?}").into());
-                }
-                client.take_events();
-            }
-            evidence(&format!("C02_STEP_CLEAR creature={occupant:?} tile={occupied:?}"));
-            step = client.step(direction).await?;
+            return Err(format!(
+                "C02 first step blocked: occupant={:?} tile={occupied:?} reply={step:?}",
+                occupant.entity
+            ).into());
         }
         let arrived = tile(client.world_spatial().actor_position)?;
         if step.disposition != StepDisposition::Moved

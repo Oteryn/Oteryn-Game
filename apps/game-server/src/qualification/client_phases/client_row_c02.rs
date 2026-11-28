@@ -3,11 +3,11 @@
 
 use super::*;
 use full_row_c02::{
-    approach_rat, clear_bow_offhand, count, equip, logout, reference, retreat_from_combat, stop,
+    approach_rat, clear_bow_offhand, count, equip, logout, reference, retreat_from_combat,
 };
 use oteryn_dev_client::{DevClientSession, EntityKind, SessionEvent};
 use oteryn_protocol_oteryn::{attack::AttackIntentDisposition, item_view};
-use std::{io::Write, num::NonZeroU32, path::PathBuf};
+use std::{io::Write, num::NonZeroU32, path::PathBuf, process::Command};
 
 const BOW: u32 = 3350;
 const ARROW: u32 = 3447;
@@ -22,20 +22,26 @@ fn ammo(inventory: &item_view::CharacterInventory, arrow: NonZeroU32) -> Option<
     })
 }
 
-fn replay_capture(
+const REPLAY_TEST: &str = "qualification::client_world::client_row_c02::c02_live_ammunition_replay";
+
+fn write_capture(
+    root: &std::path::Path,
     client: &mut DevClientSession,
     before: &[u8],
-    after: &[u8],
+    debit: &[u8],
     result_sequence: u64,
     debit_sequence: u64,
-    arrow: NonZeroU32,
-) -> TestResult {
-    let root = PathBuf::from(required("E2E_ALL_CAPTURE_DIR")?);
+) -> TestResult<String> {
     let admission = uuid_text(client.join_snapshot().game_session_id.as_bytes());
-    let metadata = format!("{admission} {result_sequence} {debit_sequence} {arrow}\n");
+    let session = client.session_mut();
+    let metadata = format!(
+        "{admission} {} {result_sequence} {debit_sequence} {}",
+        session.admission_generation(),
+        u8::from(session.is_selected(item_view::CAPABILITY_ITEM_APPEARANCE_V1)),
+    );
     for (name, bytes) in [
         ("c02-before.wire", before),
-        ("c02-debit.wire", after),
+        ("c02-debit.wire", debit),
         ("c02-admission.txt", metadata.as_bytes()),
     ] {
         std::fs::OpenOptions::new()
@@ -44,39 +50,121 @@ fn replay_capture(
             .open(root.join(name))?
             .write_all(bytes)?;
     }
-    if std::fs::read_to_string(root.join("c02-admission.txt"))? != metadata {
-        return Err("C02 replay admission mismatch".into());
-    }
-    let before = std::fs::read(root.join("c02-before.wire"))?;
-    let after = std::fs::read(root.join("c02-debit.wire"))?;
-    let pre_sequence = oteryn_protocol_oteryn::decode_wire_envelope(&before)?.server_sequence();
-    let session = client.session_mut();
-    let (_, pre_revision, pre_inventory) = session.replay_inventory_frame(&before, pre_sequence)?;
-    let (base_revision, _, post_inventory) =
-        session.replay_inventory_frame(&after, debit_sequence)?;
-    if pre_sequence >= result_sequence
-        || result_sequence >= debit_sequence
-        || pre_revision != base_revision
-        || ammo(&pre_inventory, arrow) != Some(2)
-        || ammo(&post_inventory, arrow) != Some(1)
-        || ammo_slot_handle(&pre_inventory, arrow) != ammo_slot_handle(&post_inventory, arrow)
+    Ok(metadata)
+}
+
+fn run_replay(root: &std::path::Path, binding: &str) -> TestResult {
+    let output = Command::new(std::env::current_exe()?)
+        .args(["--exact", REPLAY_TEST, "--ignored", "--nocapture"])
+        .env_remove("OTERYN_E2E_ROW_BATCH")
+        .env("OTERYN_C02_REPLAY_DIR", root)
+        .env("OTERYN_C02_REPLAY_BINDING", binding)
+        .output()?;
+    let stdout = String::from_utf8(output.stdout)?;
+    let exact_pass = format!("test {REPLAY_TEST} ... ok");
+    if !output.status.success()
+        || stdout
+            .lines()
+            .filter(|line| line.starts_with("test result: ok. 1 passed; 0 failed; 0 ignored;"))
+            .count()
+            != 1
+        || !stdout.lines().any(|line| line == exact_pass)
     {
-        return Err("C02 original inventory replay did not prove the exact arrow debit".into());
+        return Err(format!(
+            "C02 named replay failed: {stdout}{}",
+            String::from_utf8_lossy(&output.stderr)
+        )
+        .into());
     }
-    evidence(&format!(
-        "C02_CLIENT_REPLAY status=PASS session={admission} pre={pre_sequence} debit={debit_sequence}"
-    ));
+    evidence(&stdout);
+    evidence(&format!("C02_CLIENT_REPLAY status=PASS binding={binding}"));
     Ok(())
 }
 
-fn ammo_slot_handle(
-    inventory: &item_view::CharacterInventory,
-    arrow: NonZeroU32,
-) -> Option<item_view::ItemHandle> {
-    inventory.equipment.iter().find_map(|entry| {
-        (entry.slot == item_view::EquipmentSlot::Ammo && entry.item.item_definition_ref == arrow)
-            .then_some(entry.item.handle)
-    })
+#[test]
+#[ignore = "requires the exact live C02 capture supplied by the qualification row"]
+fn c02_live_ammunition_replay() -> TestResult {
+    use oteryn_protocol_oteryn::{
+        Direction, MessageType, decode_state_delta, decode_wire_envelope,
+    };
+    let root = PathBuf::from(required("OTERYN_C02_REPLAY_DIR")?);
+    let metadata = std::fs::read_to_string(root.join("c02-admission.txt"))?;
+    if metadata != required("OTERYN_C02_REPLAY_BINDING")? {
+        return Err("C02 replay binding mismatch".into());
+    }
+    let mut fields = metadata.split_whitespace();
+    let _admission = fields.next().ok_or("C02 replay admission absent")?;
+    let generation: u64 = fields
+        .next()
+        .ok_or("C02 replay generation absent")?
+        .parse()?;
+    let result: u64 = fields.next().ok_or("C02 replay result absent")?.parse()?;
+    let sequence: u64 = fields.next().ok_or("C02 replay debit absent")?.parse()?;
+    let appearances = match fields.next() {
+        Some("0") => false,
+        Some("1") => true,
+        _ => return Err("C02 replay appearance selection invalid".into()),
+    };
+    let payload = std::fs::read(root.join("c02-debit.wire"))?;
+    let envelope = decode_wire_envelope(&payload)?;
+    envelope.validate(Direction::ServerToClient, true)?;
+    if fields.next().is_some()
+        || envelope.message_type() != MessageType::StateDelta
+        || envelope.connection_generation() != generation
+        || envelope.server_sequence() != sequence
+        || result >= sequence
+    {
+        return Err("C02 replay envelope mismatch".into());
+    }
+    let delta = decode_state_delta(envelope.payload())?;
+    if delta.domain_id != item_view::STATE_DOMAIN_CHARACTER_INVENTORY
+        || delta.delta_type != item_view::DELTA_TYPE_CHARACTER_INVENTORY_V1
+        || delta.base_revision.checked_add(1) != Some(delta.new_revision)
+    {
+        return Err("C02 replay inventory domain or revision mismatch".into());
+    }
+    let inventory =
+        item_view::decode_character_inventory_with_appearances(delta.payload, true, appearances)
+            .map_err(|error| format!("C02 replay inventory decode: {error:?}"))?;
+    if ammo(&inventory, reference(ARROW)?) != Some(1)
+        || !inventory.equipment.iter().any(|entry| {
+            entry.slot == item_view::EquipmentSlot::RightHand
+                && entry.item.item_definition_ref.get() == BOW
+                && entry.item.count.get() == 1
+        })
+    {
+        return Err("C02 live debit did not replay one arrow and the equipped bow".into());
+    }
+    Ok(())
+}
+
+fn durable_inventory_matches(
+    expected: &item_view::CharacterInventory,
+    actual: &item_view::CharacterInventory,
+) -> bool {
+    let item = |entry: &item_view::ItemEntry| {
+        (
+            entry.item_definition_ref,
+            entry.count,
+            entry.sub_type,
+            entry.appearance_id,
+        )
+    };
+    let carried = |inventory: &item_view::CharacterInventory| {
+        let mut entries: Vec<_> = inventory.entries.iter().map(item).collect();
+        entries.sort_unstable();
+        entries
+    };
+    expected.main_backpack.as_ref().map(item) == actual.main_backpack.as_ref().map(item)
+        && carried(expected) == carried(actual)
+        && expected
+            .equipment
+            .iter()
+            .map(|entry| (entry.slot, item(&entry.item)))
+            .eq(actual
+                .equipment
+                .iter()
+                .map(|entry| (entry.slot, item(&entry.item))))
 }
 
 async fn first_debit(
@@ -191,12 +279,42 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     {
         return Err("C02 ATTACK must start with two equipped arrows".into());
     }
+    use oteryn_dev_client::client_runtime::{
+        attack::attack_with_receipt,
+        combat::{CombatCommand, CombatReport, run_combat},
+        spell::SpellFeedback,
+    };
+    let root = PathBuf::from(required("E2E_ALL_CAPTURE_DIR")?);
+    let mut expected = client
+        .inventory()
+        .ok_or("C02 inventory missing before attack")?
+        .clone();
+    let arrow_slot = expected
+        .equipment
+        .iter_mut()
+        .find(|entry| {
+            entry.slot == item_view::EquipmentSlot::Ammo && entry.item.item_definition_ref == arrow
+        })
+        .ok_or("C02 ammo slot missing before attack")?;
+    arrow_slot.item.count = NonZeroU32::MIN;
+    let (inventory_revision, container_revision, nested_revision) =
+        client.session_mut().inventory_store_revisions();
+    if client
+        .session_mut()
+        .combat_state()
+        .ok_or("C02 combat state missing before attack")?
+        .target
+        .is_some()
+    {
+        return Err("C02 attack target already set".into());
+    }
     client.take_events();
+    drop(client.session_mut().take_duplicate_outcomes());
     let before = client
         .session_mut()
         .take_inventory_replay_frame()
-        .ok_or("C02 original pre-attack inventory envelope absent")?;
-    let reply = client.session_mut().attack_target(Some(&target)).await?;
+        .ok_or("C02 original equipment capture absent")?;
+    let reply = attack_with_receipt(client.session_mut(), target).await?;
     if reply.disposition != AttackIntentDisposition::Ok {
         return Err(format!("C02 ATTACK refused: {reply:?}").into());
     }
@@ -210,24 +328,39 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .session_mut()
         .take_inventory_replay_frame()
         .ok_or("C02 original debit inventory envelope absent")?;
-    replay_capture(
+    let binding = write_capture(
+        &root,
         &mut client,
         &before,
         &after,
         reply.result_server_sequence,
         debit_sequence,
-        arrow,
     )?;
-    stop(&mut client).await?;
-    if client
-        .inventory()
-        .and_then(|inventory| ammo(inventory, arrow))
-        != Some(1)
+    if run_combat(
+        client.session_mut(),
+        &mut SpellFeedback::default(),
+        CombatCommand::Stop,
+    )
+    .await?
+        != CombatReport::Stop(AttackIntentDisposition::Ok)
     {
-        return Err("C02 ammunition changed again before disengagement".into());
+        return Err("C02 shipped stop handler refused".into());
     }
     retreat_from_combat(&mut client, world).await?;
     logout(&mut client).await?;
+    if client.inventory() != Some(&expected)
+        || client.session_mut().inventory_store_revisions()
+            != (
+                inventory_revision
+                    .checked_add(1)
+                    .ok_or("C02 revision overflow")?,
+                container_revision,
+                nested_revision,
+            )
+        || !client.session_mut().take_duplicate_outcomes().is_empty()
+    {
+        return Err("C02 observed late or collateral item changes through logout".into());
+    }
     drop(client);
     let mut fresh = connect_character(&clients, 0xc3, 0).await?;
     if fresh.join_snapshot().game_session_id == equipped_session
@@ -235,12 +368,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             .inventory()
             .and_then(|inventory| ammo(inventory, arrow))
             != Some(1)
+        || !fresh
+            .inventory()
+            .is_some_and(|inventory| durable_inventory_matches(&expected, inventory))
         || count(&fresh, arrow)? != 1
         || count(&fresh, bow)? != 1
     {
         return Err("C02 readmission did not preserve the exact ammunition debit".into());
     }
     logout(&mut fresh).await?;
+    run_replay(&root, &binding)?;
     evidence("C02_CLIENT_CHECK attack=Ok equipped_ammo=2->1 readmission_ammo=1");
     Ok(())
 }

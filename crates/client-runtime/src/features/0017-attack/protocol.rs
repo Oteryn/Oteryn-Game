@@ -3,7 +3,9 @@ pub use oteryn_session::{
     ActorCombatState, ActorPosition, ChaseMode, EntityDetail, EntityKind, FightMode, FightModes,
     StepDirection, WorldSpatialEntity,
 };
-use oteryn_session::{AttackIntentDisposition, EntityRef, Session, SessionError, SessionStream};
+use oteryn_session::{
+    AttackIntentDisposition, AttackOutcome, EntityRef, Session, SessionError, SessionStream,
+};
 use std::time::Duration;
 
 /// How long a command waits for its announced domain-10 target delta.
@@ -44,11 +46,21 @@ pub(crate) async fn attack<S: SessionStream>(
     session: &mut Session<S>,
     target: EntityRef,
 ) -> Result<CombatReport, SessionError> {
+    Ok(CombatReport::Attack(
+        attack_with_receipt(session, target).await?.disposition,
+    ))
+}
+
+/// Runs the same settled attack handler while retaining its exact wire receipt.
+pub async fn attack_with_receipt<S: SessionStream>(
+    session: &mut Session<S>,
+    target: EntityRef,
+) -> Result<AttackOutcome, SessionError> {
     let outcome = session.attack_target(Some(&target)).await?;
     if outcome.disposition == AttackIntentDisposition::Ok {
         settle_state(session, |state| state.target == Some(target)).await?;
     }
-    Ok(CombatReport::Attack(outcome.disposition))
+    Ok(outcome)
 }
 
 #[cfg(test)]
