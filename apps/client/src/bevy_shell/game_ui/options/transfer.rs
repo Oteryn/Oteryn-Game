@@ -398,7 +398,7 @@ mod tests {
             return Ok(());
         }
         assert!(configured.is_none() || phase.as_deref() == Ok("transfer"));
-        let mut app = super::super::tests::app(Page::Misc, Some(path.clone()))?;
+        let mut app = super::super::tests::app(Page::Basic, Some(path.clone()))?;
         app.add_plugins((
             MinimalPlugins,
             bevy::asset::AssetPlugin::default(),
@@ -408,21 +408,25 @@ mod tests {
             bevy::text::TextPlugin,
             bevy::ui_widgets::TextInputPlugin,
             bevy::ui_widgets::ButtonPlugin,
+            source::GlobalUiPlugin,
         ))
         .init_asset::<Image>()
+        .init_asset::<Font>()
         .init_resource::<InputFocus>()
         .init_resource::<UiScale>()
         .init_resource::<bevy::text::RemSize>()
         .init_resource::<bevy::picking::events::PointerState>()
         .add_message::<bevy::picking::events::PointerRelease>()
+        .add_systems(
+            Startup,
+            (crate::bevy_shell::ui::setup, super::super::widgets::setup).chain(),
+        )
         .add_systems(PostUpdate, bevy::ui::widget::update_editable_text_styles);
         {
             let mut owner = app.world_mut().non_send_mut::<HostOwner>();
             install_character(&mut owner, character, root)?;
             owner.open_graphics();
         }
-        let generation = app.world().non_send::<HostOwner>().generation();
-        app.world_mut().resource_mut::<OptionsState>().generation = Some(generation);
         save_device(&mut app, "Headset", 37);
         let exported = PreferenceStore::read_transfer(&active)?;
         assert_eq!(exported.audio_device, "Headset");
@@ -438,39 +442,49 @@ mod tests {
                 send_automatically: false,
             })
         );
-        let world = app.world_mut();
-        let parent = world.spawn_empty().id();
-        let skins = Skins {
-            buttons: oteryn_client_ui_bevy::ButtonImages {
-                up: default(),
-                down: default(),
-            },
-            checked: default(),
-            unchecked: default(),
-            frame: default(),
-            inset: default(),
-            font: default(),
-        };
-        let mut queue = bevy::ecs::world::CommandQueue::default();
-        super::super::widgets::page(
-            &mut Commands::new(&mut queue, world),
-            parent,
-            (Page::Misc, None, "", None),
-            &skins,
-            &super::super::CheckSkins {
-                checked: default(),
-                unchecked: default(),
-            },
-            &exported,
+        {
+            use oteryn_input_actions::{
+                ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent,
+            };
+            let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+            owner.cancel();
+            let mut adapter = oteryn_input_platform::InputPlatformAdapter::default();
+            let _ = adapter.process_window_event(&winit::event::WindowEvent::Focused(true))?;
+            crate::bevy_shell::input::route_window_keyboard(
+                &mut owner,
+                &adapter,
+                NormalizedInputEvent::Key {
+                    code: KeyCode::new(14)?,
+                    state: ButtonState::Pressed,
+                    modifiers: Modifiers::one(Modifier::Control),
+                    repeat: false,
+                },
+                false,
+                None,
+            );
+        }
+        app.update();
+        let font = Font::from_bytes(
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/assets/FiraMono-subset.ttf"
+            ))
+            .to_vec(),
         );
-        queue.apply(world);
+        let font = app.world_mut().resource_mut::<Assets<Font>>().add(font);
+        app.world_mut().resource_mut::<Skins>().font = font;
+        app.world_mut()
+            .run_system_cached(super::super::projection::project)?;
+        assert_eq!(app.world().resource::<OptionsState>().page, Page::Controls);
+        press_built(&mut app, "options.page.Misc")?;
+        app.world_mut()
+            .run_system_cached(super::super::projection::project)?;
+        assert_eq!(app.world().resource::<OptionsState>().page, Page::Misc);
+        let world = app.world_mut();
         let field = world
             .query_filtered::<Entity, With<PathField>>()
             .single(world)?;
-        let mut editor = world
-            .get_mut::<EditableText>(field)
-            .ok_or("production path field")?;
-        editor.editor_mut().set_text("");
+        enter_text(&mut app, field, "")?;
         press_built(&mut app, "misc.transfer.export")?;
         assert_eq!(
             app.world().non_send::<HostOwner>().settings.feedback,
@@ -478,34 +492,31 @@ mod tests {
         );
         assert!(!export.exists());
 
-        let path_text = export.to_str().ok_or("export path")?;
-        app.world_mut()
-            .resource_mut::<InputFocus>()
-            .set(field, bevy::input_focus::FocusCause::Navigated);
-        app.world_mut()
-            .write_message(bevy::input::keyboard::KeyboardInput {
-                key_code: KeyCode::KeyA,
-                logical_key: bevy::input::keyboard::Key::Character(path_text.into()),
-                state: bevy::input::ButtonState::Pressed,
-                text: Some(path_text.into()),
-                repeat: false,
-                window: Entity::PLACEHOLDER,
-            });
-        app.update();
-        assert_eq!(
-            app.world()
-                .get::<EditableText>(field)
-                .ok_or("path field")?
-                .value()
-                .to_string(),
-            path_text
-        );
+        enter_path(&mut app, field, &export)?;
         {
             let mut owner = app.world_mut().non_send_mut::<HostOwner>();
             owner.edit_preferences(|draft| draft.audio_device = "Unsaved draft".into());
         }
         press_built(&mut app, "misc.transfer.export")?;
         assert_eq!(PreferenceStore::read_transfer(&export)?, exported);
+        assert_eq!(device(&app)?, ("Unsaved draft".into(), "Headset".into()));
+
+        let export_bytes = std::fs::read(&export)?;
+        let saved_bytes = std::fs::read(&active)?;
+        press_built(&mut app, "misc.transfer.export")?;
+        let error = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&export)
+            .err()
+            .ok_or("existing export was unexpectedly absent")?;
+        assert_eq!(error.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(
+            app.world().non_send::<HostOwner>().settings.feedback,
+            error.to_string()
+        );
+        assert_eq!(std::fs::read(&export)?, export_bytes);
+        assert_eq!(std::fs::read(&active)?, saved_bytes);
         assert_eq!(device(&app)?, ("Unsaved draft".into(), "Headset".into()));
 
         save_device(&mut app, "Speakers", 62);
@@ -543,7 +554,30 @@ mod tests {
         assert_eq!(overwritten.audio_device, "Desk");
         assert_eq!(overwritten.audio.master_volume, 81);
         assert_ne!(overwritten, exported);
+        assert_ne!(overwritten.bar_layout, exported.bar_layout);
         assert_ne!(PreferenceStore::read_transfer(&backup)?, exported);
+        let corrupt = root.join("corrupt.json");
+        let invalid = b"{";
+        std::fs::write(&corrupt, invalid)?;
+        let active_before = std::fs::read(&active)?;
+        let backup_before = std::fs::read(&backup)?;
+        enter_path(&mut app, field, &corrupt)?;
+        press_built(&mut app, "misc.transfer.import")?;
+        finish_transfer(&mut app)?;
+        let owner = app.world().non_send::<HostOwner>();
+        let decode_error = PreferenceStore::read_transfer(&corrupt)
+            .err()
+            .ok_or("invalid preferences were decoded")?;
+        assert_eq!(
+            owner.settings.feedback,
+            format!("Applied for this session; could not save: {decode_error}")
+        );
+        assert_eq!(owner.settings.preferences, overwritten);
+        assert_eq!(owner.preferences_draft(), Some(&overwritten));
+        assert_eq!(std::fs::read(&active)?, active_before);
+        assert_eq!(std::fs::read(&backup)?, backup_before);
+        assert_eq!(std::fs::read(&corrupt)?, invalid);
+        enter_path(&mut app, field, &export)?;
         press_built(&mut app, "misc.transfer.import")?;
         finish_transfer(&mut app)?;
         assert_eq!(PreferenceStore::read_transfer(&active)?, exported);
@@ -564,6 +598,40 @@ mod tests {
         Ok(())
     }
 
+    fn enter_path(app: &mut App, field: Entity, path: &Path) -> TestResult {
+        enter_text(app, field, path.to_str().ok_or("transfer path")?)
+    }
+
+    fn enter_text(app: &mut App, field: Entity, text: &str) -> TestResult {
+        use bevy::input::keyboard::{Key, KeyboardInput};
+        let world = app.world_mut();
+        world
+            .resource_mut::<InputFocus>()
+            .set(field, bevy::input_focus::FocusCause::Navigated);
+        world.entity_mut(field).insert(EditableText::new(""));
+        if text.is_empty() {
+            return Ok(());
+        }
+        app.world_mut().write_message(KeyboardInput {
+            key_code: KeyCode::KeyA,
+            logical_key: Key::Character(text.into()),
+            state: bevy::input::ButtonState::Pressed,
+            text: Some(text.into()),
+            repeat: false,
+            window: Entity::PLACEHOLDER,
+        });
+        app.update();
+        assert_eq!(
+            app.world()
+                .get::<EditableText>(field)
+                .ok_or("path field")?
+                .value()
+                .to_string(),
+            text
+        );
+        Ok(())
+    }
+
     fn install_character(owner: &mut HostOwner, character: [u8; 16], root: &Path) -> TestResult {
         let mut view = PlayView::new(oteryn_renderer::TileCoord::new(100, 200), 7, &[])?;
         view.set_preference_character(character);
@@ -579,8 +647,8 @@ mod tests {
         owner.edit_preferences(|draft| {
             draft.audio_device = device.into();
             draft.audio.master_volume = volume;
-            draft.bar_layout.rows[0].locked = false;
-            draft.bar_layout.rows[0].count = 10;
+            draft.bar_layout.rows[0].locked = volume >= 80;
+            draft.bar_layout.rows[0].count = volume / 4;
             draft.bar_actions.0.insert(
                 0,
                 crate::play::BarAction::Text {
