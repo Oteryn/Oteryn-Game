@@ -946,20 +946,30 @@ def admit(
         if key == MOLTEN_GOLD:
             # The exchange starts the absolute deadline at mint, like the ice sample.
             node = next(item for item in source_items if item.get("id") == "12804")
-            fields = {attr.get("key"): attr.get("value") for attr in node.findall("attribute")}
+            fields = {
+                attr.get("key"): attr.get("value") for attr in node.findall("attribute")
+            }
             if (fields.get("duration"), fields.get("decayTo")) != ("36000", "0"):
                 raise ValueError("CYCLOPS_MOLTEN_GOLD_EXPIRY")
-            profile = authored_quest_item_custody.qualify(
-                root, definition, raw, terminal_expiry=True, _inputs=custody_inputs
-            )
-            profile["semantics"]["temporal"] = {
-                "state": "KNOWN", "value": {
-                    "consumption_mode": {"state": "KNOWN", "value": "DURABLE_ABSOLUTE_DEADLINE"},
-                    "duration": {"state": "KNOWN", "value": 36000000},
-                    "stop_duration": {"state": "KNOWN", "value": False},
+            temporal = {
+                "state": "KNOWN",
+                "value": {
+                    "consumption_mode": writing.known("DURABLE_ABSOLUTE_DEADLINE"),
+                    "duration": writing.known(36000000),
+                    "stop_duration": writing.known(False),
                     "decay_target": {"state": "NOT_APPLICABLE"},
                 },
             }
+            if key in present:
+                record = present[key]
+                authored_quest_item_custody.reuse_existing(definition, record, bindings)
+                if record["semantics"]["temporal"] != temporal:
+                    raise ValueError("CYCLOPS_MOLTEN_GOLD_EXPIRY_DRIFT")
+                continue
+            profile = authored_quest_item_custody.qualify(
+                root, definition, raw, terminal_expiry=True, _inputs=custody_inputs
+            )
+            profile["semantics"]["temporal"] = temporal
             document["records"].append(profile)
             continue
         if key in authored_keys and key not in present:

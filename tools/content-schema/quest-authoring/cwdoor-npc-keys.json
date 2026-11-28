@@ -117,6 +117,7 @@
   "offers": [
     {
       "npc": "oteryn:npc.shirith",
+      "crystal_keyword": true,
       "keywords": [
         "key"
       ],
