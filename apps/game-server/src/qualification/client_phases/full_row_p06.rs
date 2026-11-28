@@ -244,7 +244,7 @@ fn validate_current(response: &WheelResponse, expected: &WheelAllocationReply) -
     Ok(())
 }
 
-async fn next_vitals(
+pub(super) async fn next_vitals(
     client: &mut DevClientSession,
     step: &str,
     result_sequence: u64,

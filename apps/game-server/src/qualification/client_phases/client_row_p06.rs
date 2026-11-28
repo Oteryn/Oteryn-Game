@@ -26,10 +26,38 @@ async fn send(
     payload: Vec<u8>,
     name: &str,
     roots: &[PathBuf],
+    expected_mana: Option<u32>,
 ) -> TestResult<(WheelResponse, wheel::WheelAllocationReply)> {
     let command = WheelCommand::new(wheel::COMMAND_TYPE_WHEEL_ALLOCATION, payload)
         .ok_or("Wheel runtime rejected the command")?;
-    let response = wheel_allocation::send(client.session_mut(), &command).await?;
+    let response = if let Some(expected_mana) = expected_mana {
+        client.take_events();
+        let result = client
+            .session_mut()
+            .gated_command(wheel::CAPABILITY_WHEEL_ALLOCATION_V1, command.kind, &command.payload)
+            .await?;
+        if result.status != CommandStatus::Accepted {
+            return Err(format!("{name} status={:?}", result.status).into());
+        }
+        let receipt = wheel::decode_wheel_reply(&result.payload)
+            .map_err(|error| format!("{name} receipt: {error:?}"))?;
+        if receipt.refused {
+            return Err(format!("{name} current-revision save refused: {receipt:?}").into());
+        }
+        let vitals = full_row_p06::next_vitals(client, name, result.server_sequence).await?;
+        if vitals.max_mana != expected_mana {
+            return Err(format!("{name} maximum mana expected {expected_mana}, observed {}", vitals.max_mana).into());
+        }
+        let query = WheelCommand::new(wheel::COMMAND_TYPE_WHEEL_ALLOCATION, vec![8, 0])
+            .ok_or("Wheel runtime rejected the readback command")?;
+        let current = wheel_allocation::send(client.session_mut(), &query).await?;
+        if current.status != CommandStatus::Accepted {
+            return Err(format!("{name} readback status={:?}", current.status).into());
+        }
+        WheelResponse { payload: result.payload, ..current }
+    } else {
+        wheel_allocation::send(client.session_mut(), &command).await?
+    };
     if response.status != CommandStatus::Accepted {
         return Err(format!("{name} status={:?}", response.status).into());
     }
@@ -73,7 +101,7 @@ async fn journey(clients: &SeamClients<'_>, mut client: DevClientSession, revisi
     {
         return Err("admission omitted Wheel capability 148".into());
     }
-    let (query, initial) = send(&mut client, vec![8, 0], "query", &roots).await?;
+    let (query, initial) = send(&mut client, vec![8, 0], "query", &roots, None).await?;
     let query_receipt = wheel::decode_wheel_reply(&query.payload)
         .map_err(|error| format!("query receipt: {error:?}"))?;
     if initial.refused || query_receipt != initial || query.atelier.is_none()
@@ -101,7 +129,8 @@ async fn journey(clients: &SeamClients<'_>, mut client: DevClientSession, revisi
     for (name, byte, count) in [("first", 0x26, 25), ("fifty", 0x27, 50), ("committed", 0x28, 25)] {
         let payload = save(byte, count, committed.revision)?;
         capture(&roots, &format!("p06-{name}-request.bin"), &payload)?;
-        let (response, current) = send(&mut client, payload, name, &roots).await?;
+        let mana = baseline_mana + 6 * u32::from(count);
+        let (response, current) = send(&mut client, payload, name, &roots, Some(mana)).await?;
         let receipt = wheel::decode_wheel_reply(&response.payload)
             .map_err(|error| format!("{name} receipt: {error:?}"))?;
         let mut points = [0; 36];
@@ -110,10 +139,6 @@ async fn journey(clients: &SeamClients<'_>, mut client: DevClientSession, revisi
             || current.points != points || response.atelier.is_none()
         {
             return Err(format!("{name} did not commit: {receipt:?} {current:?}").into());
-        }
-        let mana = client.actor_vitals().ok_or("post-save vitals absent")?.max_mana;
-        if mana != baseline_mana + 6 * u32::from(count) {
-            return Err(format!("{name} maximum mana {mana}, baseline {baseline_mana}, points {count}").into());
         }
         evidence(&format!(
             "P06_CLIENT_SAVE step={name} revision={} points={count} max_mana={mana}",
@@ -125,7 +150,7 @@ async fn journey(clients: &SeamClients<'_>, mut client: DevClientSession, revisi
     }
     let payload = save(0x29, 50, revision + 1)?;
     capture(&roots, "p06-stale-request.bin", &payload)?;
-    let (stale, after) = send(&mut client, payload, "stale", &roots).await?;
+    let (stale, after) = send(&mut client, payload, "stale", &roots, None).await?;
     let receipt = wheel::decode_wheel_reply(&stale.payload)
         .map_err(|error| format!("stale receipt: {error:?}"))?;
     if !receipt.refused || receipt.points != committed.points || receipt.revision != committed.revision
@@ -153,7 +178,7 @@ async fn journey(clients: &SeamClients<'_>, mut client: DevClientSession, revisi
     if client.join_snapshot().game_session_id == previous {
         return Err("Wheel verification reused the original session".into());
     }
-    let (relogged, durable) = send(&mut client, vec![8, 0], "relog", &roots).await?;
+    let (relogged, durable) = send(&mut client, vec![8, 0], "relog", &roots, None).await?;
     let relog_receipt = wheel::decode_wheel_reply(&relogged.payload)
         .map_err(|error| format!("relog receipt: {error:?}"))?;
     if durable != committed || relog_receipt != committed {
