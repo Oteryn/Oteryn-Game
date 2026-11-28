@@ -77,7 +77,7 @@ impl TransferEvidence {
         event: SessionEvent,
         before: u64,
         after_sequence: u64,
-        expected: Option<(NonZeroU32, u64)>,
+        expected: Option<(NonZeroU32, u64, &Inventory)>,
     ) -> TestResult {
         match event {
             SessionEvent::GatedSnapshotReplaced(replacement)
@@ -100,7 +100,8 @@ impl TransferEvidence {
                 self.views = Some(delta);
             }
             SessionEvent::Inventory(delta) if delta.server_sequence > after_sequence => {
-                if let Some((rope, count)) = expected {
+                if let Some((rope, count, inventory)) = expected {
+                    verify_transfer_inventory(inventory, &delta.value, rope)?;
                     let observed: u64 = delta
                         .value
                         .entries
@@ -127,7 +128,7 @@ async fn fresh_views(
     client: &mut DevClientSession,
     before: u64,
     after_sequence: u64,
-    expected: Option<(NonZeroU32, u64)>,
+    expected: Option<(NonZeroU32, u64, &Inventory)>,
 ) -> TestResult<ViewsDelta> {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     let mut observed = TransferEvidence::default();
@@ -140,7 +141,8 @@ async fn fresh_views(
         {
             if view_revision(client)? != delta.new_revision
                 || client.session_mut().container_views() != Some(&delta.value)
-                || expected.is_some_and(|(rope, count)| quantity(client, rope).ok() != Some(count))
+                || expected
+                    .is_some_and(|(rope, count, _)| quantity(client, rope).ok() != Some(count))
             {
                 return Err("I18b cached state diverged from the observed deltas".into());
             }
@@ -198,6 +200,74 @@ async fn browse_open(
         .cloned()
         .ok_or("step=browse-open observed=own-tile-view-absent")?;
     Ok((view, delta))
+}
+
+async fn browse_close(client: &mut DevClientSession, view_id: u8) -> TestResult {
+    let (before, sequence) = action_boundary(client)?;
+    let outcome = client
+        .session_mut()
+        .container_view(tree::ContainerViewIntent::Close { view_id })
+        .await?;
+    if outcome != Some(tree::ContainerViewOutcome::Closed)
+        || fresh_views(client, before, sequence, None)
+            .await?
+            .value
+            .views
+            .iter()
+            .any(|view| view.view_id == view_id)
+    {
+        return Err(format!("step=browse-close observed={outcome:?}").into());
+    }
+    Ok(())
+}
+
+fn verify_stack_order(actual: &[NonZeroU32], expected: &[NonZeroU32]) -> TestResult {
+    if actual != expected {
+        return Err(
+            format!("step=browse-stack-order expected={expected:?} observed={actual:?}").into(),
+        );
+    }
+    Ok(())
+}
+
+fn verify_initial_browse_order(
+    client: &mut DevClientSession,
+    field: &tree::ContainerView,
+    at: WorldTilePosition,
+    rope: NonZeroU32,
+    shovel: NonZeroU32,
+) -> TestResult {
+    use oteryn_protocol_oteryn::world_map::MapDefinition;
+
+    let map = client
+        .session_mut()
+        .world_map_snapshot()
+        .ok_or("stack order map absent")?;
+    let tile = map
+        .tiles
+        .iter()
+        .find(|tile| {
+            (tile.position.x, tile.position.y, tile.position.floor) == (at.x, at.y, at.floor)
+        })
+        .ok_or("stack order tile absent")?;
+    let expected: Vec<_> = tile
+        .items
+        .iter()
+        .filter_map(|item| match item.definition {
+            MapDefinition::Item(id) if id == rope || id == shovel => Some(id),
+            _ => None,
+        })
+        .collect();
+    if tile.more || expected.len() != 2 || expected[0] == expected[1] {
+        return Err("complete physical rope and shovel stack absent".into());
+    }
+    let actual: Vec<_> = field
+        .entries
+        .iter()
+        .map(|entry| entry.item_definition_ref)
+        .filter(|id| *id == rope || *id == shovel)
+        .collect();
+    verify_stack_order(&actual, &expected)
 }
 
 fn rope_on_tile(
@@ -265,12 +335,69 @@ fn carried_rope(client: &DevClientSession, rope: NonZeroU32) -> TestResult<ItemE
         .ok_or_else(|| "starter rope absent".into())
 }
 
+type Inventory = oteryn_dev_client::native_session::CharacterInventory;
+
+fn same_unrelated_entries(before: &[ItemEntry], after: &[ItemEntry], moved: NonZeroU32) -> bool {
+    before
+        .iter()
+        .filter(|entry| entry.item_definition_ref != moved)
+        .eq(after
+            .iter()
+            .filter(|entry| entry.item_definition_ref != moved))
+}
+
+fn verify_transfer_inventory(
+    before: &Inventory,
+    after: &Inventory,
+    moved: NonZeroU32,
+) -> TestResult {
+    if before.main_backpack != after.main_backpack
+        || before.equipment != after.equipment
+        || !same_unrelated_entries(&before.entries, &after.entries, moved)
+    {
+        return Err("transfer changed unrelated backpack, inventory entries, or equipment".into());
+    }
+    Ok(())
+}
+
+fn verify_transfer_tile(
+    before: &[ItemEntry],
+    after: &[ItemEntry],
+    moved: NonZeroU32,
+) -> TestResult {
+    if !same_unrelated_entries(before, after, moved) {
+        return Err("transfer changed unrelated tile entries".into());
+    }
+    Ok(())
+}
+
+fn transfer_tile_before(
+    client: &mut DevClientSession,
+    field: &tree::ContainerView,
+) -> TestResult<Vec<ItemEntry>> {
+    client
+        .session_mut()
+        .container_views()
+        .and_then(|snapshot| {
+            snapshot.views.iter().find(|view| {
+                view.view_id == field.view_id && view.container_handle == field.container_handle
+            })
+        })
+        .map(|view| view.entries.clone())
+        .ok_or_else(|| "transfer tile view absent before move".into())
+}
+
 async fn drop_rope(
     client: &mut DevClientSession,
     field: &tree::ContainerView,
     at: WorldTilePosition,
     rope: NonZeroU32,
 ) -> TestResult<(ItemEntry, ViewsDelta)> {
+    let inventory = client
+        .inventory()
+        .ok_or("inventory absent before transfer")?
+        .clone();
+    let tile_before = transfer_tile_before(client, field)?;
     let (before, sequence) = action_boundary(client)?;
     let entry = carried_rope(client, rope)?;
     move_rope(
@@ -280,13 +407,21 @@ async fn drop_rope(
         ItemMoveOutcome::Moved,
     )
     .await?;
-    let delta = fresh_views(client, before, sequence, Some((rope, 0))).await?;
+    let delta = fresh_views(client, before, sequence, Some((rope, 0, &inventory))).await?;
+    verify_transfer_inventory(
+        &inventory,
+        client
+            .inventory()
+            .ok_or("inventory absent after transfer")?,
+        rope,
+    )?;
     let view = delta
         .value
         .views
         .iter()
         .find(|view| view.view_id == field.view_id)
         .ok_or("browse view disappeared after ground drop")?;
+    verify_transfer_tile(&tile_before, &view.entries, rope)?;
     let item = rope_on_tile(view, at, rope, 1)?.ok_or("dropped rope absent")?;
     Ok((item, delta))
 }
@@ -301,6 +436,11 @@ async fn pick_up_rope(
     if quantity(client, rope)? != 0 {
         return Err("step=pickup-prestate observed=rope-already-carried".into());
     }
+    let inventory = client
+        .inventory()
+        .ok_or("inventory absent before transfer")?
+        .clone();
+    let tile_before = transfer_tile_before(client, field)?;
     let (before, sequence) = action_boundary(client)?;
     move_rope(
         client,
@@ -309,13 +449,21 @@ async fn pick_up_rope(
         ItemMoveOutcome::Moved,
     )
     .await?;
-    let delta = fresh_views(client, before, sequence, Some((rope, 1))).await?;
+    let delta = fresh_views(client, before, sequence, Some((rope, 1, &inventory))).await?;
+    verify_transfer_inventory(
+        &inventory,
+        client
+            .inventory()
+            .ok_or("inventory absent after transfer")?,
+        rope,
+    )?;
     let view = delta
         .value
         .views
         .iter()
         .find(|view| view.view_id == field.view_id)
         .ok_or("browse view disappeared after pickup")?;
+    verify_transfer_tile(&tile_before, &view.entries, rope)?;
     rope_on_tile(view, at, rope, 0)?;
     Ok(delta)
 }
@@ -444,19 +592,12 @@ fn reorder_destination(
     rope: ItemEntry,
     other: ItemEntry,
 ) -> TestResult<ItemMoveDestination> {
-    let source = view
-        .entries
-        .iter()
-        .position(|entry| *entry == rope)
-        .ok_or("reorder source absent")?;
     let target = view
         .entries
-        .iter()
-        .position(|entry| *entry == other)
-        .ok_or("occupied reorder target absent")?;
-    if source == target {
-        return Err("reorder destination is the source index".into());
-    }
+        .windows(2)
+        .position(|pair| rope != other && pair == [rope, other])
+        .map(|source| source + 1)
+        .ok_or("step=browse-stack-order expected=rope-before-shovel")?;
     Ok(ItemMoveDestination::Container(
         view.container_handle,
         Some(u32::try_from(target)?),
@@ -522,23 +663,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         rope,
     )?;
 
-    let (before, sequence) = action_boundary(&mut client)?;
-    let outcome = client
-        .session_mut()
-        .container_view(tree::ContainerViewIntent::Close {
-            view_id: field.view_id,
-        })
-        .await?;
-    if outcome != Some(tree::ContainerViewOutcome::Closed)
-        || fresh_views(&mut client, before, sequence, None)
-            .await?
-            .value
-            .views
-            .iter()
-            .any(|view| view.view_id == field.view_id)
-    {
-        return Err(format!("step=browse-close observed={outcome:?}").into());
-    }
+    browse_close(&mut client, field.view_id).await?;
     let (field, _) = browse_open(&mut client, at).await?;
     rope_on_tile(&field, at, rope, 0)?;
     let (_, rope_on_ground) = drop_rope(&mut client, &field, at, rope).await?;
@@ -563,7 +688,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let current_rope = rope_on_tile(populated, at, rope, 1)?.ok_or("reorder rope absent")?;
     let destination = reorder_destination(populated, current_rope, shovel_on_tile)?;
     refuse_field_move(&mut client, current_rope, destination).await?;
-    pick_up_rope(&mut client, populated, at, shovel, shovel_on_tile).await?;
+    browse_close(&mut client, field.view_id).await?;
+    let (reopened, _) = browse_open(&mut client, at).await?;
+    verify_initial_browse_order(&mut client, &reopened, at, rope, shovel)?;
+    let reopened_shovel =
+        rope_on_tile(&reopened, at, shovel, 1)?.ok_or("reopened shovel absent")?;
+    pick_up_rope(&mut client, &reopened, at, shovel, reopened_shovel).await?;
     logout(&mut client).await?;
     drop(client);
 
@@ -633,6 +763,22 @@ mod tests {
             ItemMoveDestination::Container(view.container_handle, Some(1))
         );
         assert!(reorder_destination(&view, rope, rope).is_err());
+        let mut reversed = view.clone();
+        reversed.entries.swap(0, 1);
+        assert!(reorder_destination(&reversed, rope, other).is_err());
+        let bottom_first = [rope.item_definition_ref, other.item_definition_ref];
+        verify_stack_order(&bottom_first, &bottom_first)?;
+        assert!(verify_stack_order(&[bottom_first[1], bottom_first[0]], &bottom_first).is_err());
+        let mut transferred = before.inventory.clone();
+        transferred.entries.remove(0);
+        verify_transfer_inventory(&before.inventory, &transferred, rope.item_definition_ref)?;
+        verify_transfer_tile(&[rope, other], &[other], rope.item_definition_ref)?;
+        assert!(verify_transfer_tile(&[rope, other], &[], rope.item_definition_ref).is_err());
+        transferred.entries[0].appearance_id += 1;
+        assert!(
+            verify_transfer_inventory(&before.inventory, &transferred, rope.item_definition_ref)
+                .is_err()
+        );
         before.verify(&before, Vec::new())?;
         let mut changed_inventory = before.inventory.clone();
         changed_inventory.entries.remove(1);
