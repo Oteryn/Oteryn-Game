@@ -1785,6 +1785,34 @@
         "food"
       ],
       "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/to_take_roots/count",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/to_take_roots/mission",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "I am sorry, you didn't harvest enough roots. You need to harvest a bundle of at least five roots - and please try doing it yourself."
+      ],
+      "crystal_keyword": true
+    },
+    {
+      "npc": "oteryn:npc.chavis",
+      "keywords": [
+        "food"
+      ],
+      "topic": 0,
       "next_topic": 1,
       "storage": [
         {
@@ -1797,7 +1825,8 @@
       ],
       "reply": [
         "Do you have five roots ready to hand in for a Rathleton vote?"
-      ]
+      ],
+      "crystal_keyword": true
     },
     {
       "npc": "oteryn:npc.cledwyn",
@@ -7697,7 +7726,8 @@
       ],
       "reply": [
         "Have you found the way which will lead us to the great gate?"
-      ]
+      ],
+      "crystal_keyword": true
     },
     {
       "npc": "oteryn:npc.zalamon",
@@ -7718,7 +7748,8 @@
       ],
       "reply": [
         "Will you work for the resistance?"
-      ]
+      ],
+      "crystal_keyword": true
     },
     {
       "npc": "oteryn:npc.zalamon",
@@ -7739,7 +7770,8 @@
       ],
       "reply": [
         "Did you find the enemy plans?"
-      ]
+      ],
+      "crystal_keyword": true
     },
     {
       "npc": "oteryn:npc.zalamon",
@@ -7760,7 +7792,8 @@
       ],
       "reply": [
         "Will you investigate the Temple of Equilibrium?"
-      ]
+      ],
+      "crystal_keyword": true
     },
     {
       "npc": "oteryn:npc.zalamon",
@@ -7781,7 +7814,8 @@
       ],
       "reply": [
         "Will you scout the enemy camp for food, weapons, and soldiers?"
-      ]
+      ],
+      "crystal_keyword": true
     },
     {
       "npc": "oteryn:npc.zalamon",
@@ -7802,7 +7836,8 @@
       ],
       "reply": [
         "Can you disrupt their food supply?"
-      ]
+      ],
+      "crystal_keyword": true
     },
     {
       "npc": "oteryn:npc.zalamon",
@@ -7823,7 +7858,8 @@
       ],
       "reply": [
         "Can you find a route north to the great gate?"
-      ]
+      ],
+      "crystal_keyword": true
     },
     {
       "npc": "oteryn:npc.zalamon",
@@ -7845,7 +7881,8 @@
       ],
       "reply": [
         "The emperor spreads corruption through those bound to him."
-      ]
+      ],
+      "crystal_keyword": true
     },
     {
       "npc": "oteryn:npc.zalamon",
@@ -7859,7 +7896,7 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u8_54/children_of_the_revolution/questline",
-          "minimum": 12,
+          "minimum": 11,
           "maximum": 12,
           "set": 12,
           "preserve": true
@@ -7874,7 +7911,8 @@
       ],
       "reply": [
         "The symbols form a riddle. Will you try the levers?"
-      ]
+      ],
+      "crystal_keyword": true
     },
     {
       "npc": "oteryn:npc.zalamon",
@@ -7903,7 +7941,8 @@
       ],
       "reply": [
         "The symbols form a riddle. Will you try the levers?"
-      ]
+      ],
+      "crystal_keyword": true
     },
     {
       "npc": "oteryn:npc.zalamon",
@@ -7924,7 +7963,8 @@
       ],
       "reply": [
         "Find the enemy plans in the outpost beyond the mountains. Will you go?"
-      ]
+      ],
+      "crystal_keyword": true
     },
     {
       "npc": "oteryn:npc.zalamon",
@@ -7945,7 +7985,8 @@
       ],
       "reply": [
         "Will you give me the map?"
-      ]
+      ],
+      "crystal_keyword": true
     },
     {
       "npc": "oteryn:npc.zalamon",
@@ -7966,7 +8007,8 @@
       ],
       "reply": [
         "Take a flask from the storeroom. Will you go to the rice fields?"
-      ]
+      ],
+      "crystal_keyword": true
     },
     {
       "npc": "oteryn:npc.zoltan",

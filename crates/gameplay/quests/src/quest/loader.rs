@@ -599,6 +599,28 @@ mod tests {
             !start.requires[0].holds(state.catalogue(), &Default::default()),
             "PARTIAL: Curos must refuse until New Frontier mission 6 is earned"
         );
+        let catalogue = state.catalogue();
+        let settlement = catalogue
+            .transition("oteryn:quest-reward/new-frontier/settlement")
+            .ok_or("Ongulf settlement")?;
+        let mut progress = BTreeMap::from([
+            (
+                "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline".into(),
+                14,
+            ),
+            (
+                "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission05_1".into(),
+                1,
+            ),
+        ]);
+        assert!(!start.meets_track_requirements(catalogue, &progress));
+        for change in catalogue
+            .evaluate(settlement, &progress, 0)
+            .map_err(|error| format!("{error:?}"))?
+        {
+            progress.insert(change.track, change.after);
+        }
+        assert!(start.meets_track_requirements(catalogue, &progress));
         assert_eq!(start.storage[0].minimum, 0);
         assert_eq!(start.storage[0].set, 1);
         let report = find("report-rebel")?;
@@ -624,6 +646,32 @@ mod tests {
                 .ok_or("finale")?
                 .completes
         );
+        Ok(())
+    }
+
+    #[test]
+    fn cael_checks_the_same_delivery_interval_for_progress_and_extra_tomes() -> Result<(), String> {
+        let state = embedded();
+        let catalogue = state.catalogue();
+        for (n, count) in [(2, 1), (13, 12)] {
+            let key = format!("oteryn:quest-reward/l2-cael-tome-{n}");
+            let transition = catalogue.transition(&key).ok_or(key)?;
+            let progress = BTreeMap::from([
+                (
+                    "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge".into(),
+                    count,
+                ),
+                (
+                    "oteryn:quest-progress/quest/u8_54/the_new_frontier/last_tome_delivery".into(),
+                    100,
+                ),
+            ]);
+            assert!(matches!(
+                catalogue.evaluate(transition, &progress, 72_099),
+                Err(QuestRefusal::TomeDeliveryCooldown)
+            ));
+            assert!(catalogue.evaluate(transition, &progress, 72_100).is_ok());
+        }
         Ok(())
     }
 
