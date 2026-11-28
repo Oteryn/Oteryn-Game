@@ -1,4 +1,6 @@
 mod browse;
+#[path = "widgets/extensions.rs"]
+mod extensions;
 use super::*;
 use bevy::{
     input_focus::tab_navigation::{TabGroup, TabIndex},
@@ -143,6 +145,17 @@ pub(super) fn render(
         ready && snapshot.coin_checkout,
     );
     let tabs = row(commands, root);
+    if panel.home_supported {
+        button(
+            commands,
+            skin,
+            tabs,
+            key,
+            Kind::Home,
+            "Home",
+            ready && panel.confirmed_purchase.is_none(),
+        );
+    }
     for (kind, title) in [
         (Kind::Products, "Products"),
         (Kind::Gift, "Gift coins"),
@@ -162,10 +175,31 @@ pub(super) fn render(
                     || snapshot.history.selected && !snapshot.history.pending),
         );
     }
+    if panel.name_input_supported {
+        button(
+            commands,
+            skin,
+            tabs,
+            key,
+            Kind::NameChange,
+            "Character Name Change",
+            ready && panel.confirmed_purchase.is_none(),
+        );
+    }
     let body = column(commands, root, Val::Auto, 1);
     match state.page {
-        Page::Products => products(commands, skin, body, key, panel, &state.fields),
+        Page::Products => browse::products(commands, skin, body, key, panel, &state.fields),
         Page::Gift | Page::Transfer => gift(commands, skin, body, key, state, panel),
+        Page::NameChange => {
+            extensions::name_change(
+                commands,
+                skin,
+                body,
+                key,
+                &state.fields[4],
+                ready && panel.confirmed_purchase.is_none(),
+            );
+        }
         Page::History => {
             label(
                 commands,
@@ -250,146 +284,6 @@ pub(super) fn render(
     }
     button(commands, skin, root, key, Kind::Close, "Close", true);
     root
-}
-fn products(
-    commands: &mut Commands,
-    skin: &Skins,
-    root: Entity,
-    key: Key,
-    panel: &StorePanel,
-    fields: &[String; 4],
-) {
-    browse::controls(commands, skin, root, key, panel, fields);
-    let ready = panel.selected && !panel.pending && panel.confirmed_purchase.is_none();
-    let content = row(commands, root);
-    commands.entity(content).insert(Node {
-        flex_grow: 1.,
-        min_height: px(0.),
-        column_gap: px(8.),
-        ..default()
-    });
-    let categories = column(commands, content, px(170.), 2);
-    label(commands, skin, categories, "Categories");
-    let list = column(commands, content, px(270.), 3);
-    label(commands, skin, list, "Products");
-    let details = column(commands, content, Val::Auto, 4);
-    label(commands, skin, details, "Description / offer details");
-    if let Some(page) = &panel.browser.page {
-        for (index, category) in page.categories.iter().enumerate() {
-            let title = if category.parent.is_empty() {
-                category.title.clone()
-            } else {
-                format!("  {}", category.title)
-            };
-            button(
-                commands,
-                skin,
-                categories,
-                key,
-                Kind::Category(index),
-                &title,
-                ready,
-            );
-        }
-        for (index, product) in page.products.iter().enumerate() {
-            let selected = index == panel.browser.selected;
-            button(
-                commands,
-                skin,
-                list,
-                key,
-                Kind::Product(index),
-                &format!(
-                    "{}{} — {} {}",
-                    if selected { "› " } else { "" },
-                    product.offer.title,
-                    product.offer.price,
-                    product.offer.currency
-                ),
-                ready,
-            );
-        }
-        if page.products.is_empty() {
-            label(commands, skin, list, "No products on this page");
-        }
-        let pages = row(commands, root);
-        button(
-            commands,
-            skin,
-            pages,
-            key,
-            Kind::Page(-1),
-            "Previous page",
-            ready && panel.browser.cursors.len() > 1,
-        );
-        button(
-            commands,
-            skin,
-            pages,
-            key,
-            Kind::Page(1),
-            "Next page",
-            ready && !page.next.is_empty(),
-        );
-    }
-    if let Some(quote) = &panel.catalogue
-        && let Some(offer) = quote.offers.first()
-    {
-        label(
-            commands,
-            skin,
-            details,
-            &format!(
-                "{}\nOffer: {}\nPrice: {} {}\nCatalogue: {}",
-                offer.title, offer.offer_key, offer.price, offer.currency, quote.catalog_revision
-            ),
-        );
-        if matches!(
-            offer.offer_key.as_str(),
-            "store:hireling:25440" | "store:hireling:25438" | "store:hireling:25437"
-        ) {
-            field(commands, skin, details, 0, "Hireling name", &fields[0]);
-            field(commands, skin, details, 1, "Sex (0 or 1)", &fields[1]);
-            field(
-                commands,
-                skin,
-                details,
-                2,
-                "Owned hireling UUID (optional)",
-                &fields[2],
-            );
-        }
-        if panel.token_supported {
-            button(
-                commands,
-                skin,
-                details,
-                key,
-                Kind::TokenPayment,
-                "Switch coins / tokens",
-                ready,
-            );
-        }
-        if panel.confirmed_purchase.is_none() {
-            button(
-                commands,
-                skin,
-                details,
-                key,
-                Kind::Buy,
-                "Buy…",
-                buy_enabled(panel),
-            );
-            if !buy_enabled(panel) && !panel.pending {
-                label(
-                    commands,
-                    skin,
-                    details,
-                    "Purchase unavailable: check balance and payment currency",
-                );
-            }
-        }
-    }
 }
 fn gift(
     commands: &mut Commands,
@@ -500,7 +394,7 @@ fn row(commands: &mut Commands, parent: Entity) -> Entity {
     commands.entity(parent).add_child(entity);
     entity
 }
-fn label(commands: &mut Commands, skin: &Skins, parent: Entity, value: &str) {
+fn label(commands: &mut Commands, skin: &Skins, parent: Entity, value: &str) -> Entity {
     let entity = commands
         .spawn(source::text(value, source::font(skin.font.clone(), false)))
         .insert((
@@ -513,6 +407,7 @@ fn label(commands: &mut Commands, skin: &Skins, parent: Entity, value: &str) {
         ))
         .id();
     commands.entity(parent).add_child(entity);
+    entity
 }
 fn field(
     commands: &mut Commands,
@@ -524,7 +419,7 @@ fn field(
 ) {
     label(commands, skin, parent, title);
     let mut text = EditableText::new(value);
-    text.max_characters = Some(if index == 3 { 128 } else { 64 });
+    text.max_characters = Some(if index >= 3 { 128 } else { 64 });
     let entity = commands
         .spawn((
             Field(index),

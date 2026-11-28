@@ -1,5 +1,6 @@
 //! Coin store window over the retained catalogue, purchase and coin-transfer owners.
 mod actions;
+mod extensions;
 #[cfg(test)]
 mod tests;
 mod widgets;
@@ -40,7 +41,9 @@ enum Kind {
     Gift,
     GiftControl(usize),
     History(bool),
+    Home,
     Ledger(bool),
+    NameChange,
     Page(i8),
     Product(usize),
     Products,
@@ -49,6 +52,7 @@ enum Kind {
     Sort(u8),
     TokenPayment,
     Transfer,
+    ValidateName,
 }
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Page {
@@ -57,6 +61,7 @@ enum Page {
     Gift,
     History,
     Ledger,
+    NameChange,
     Transfer,
 }
 #[derive(Component)]
@@ -80,7 +85,7 @@ impl Snapshot {
 }
 struct Confirmation {
     quote: StoreCataloguePage,
-    fields: [String; 4],
+    fields: [String; 5],
 }
 #[derive(Resource, Default)]
 struct State {
@@ -90,19 +95,23 @@ struct State {
     body: Option<Entity>,
     page: Page,
     confirmation: Option<Confirmation>,
-    fields: [String; 4],
+    fields: [String; 5],
     dirty: bool,
     pending: Option<(Action, Entity)>,
 }
 pub(super) fn install(app: &mut App) {
+    extensions::register_art(app);
     app.init_resource::<State>()
         .add_message::<bevy::input::keyboard::KeyboardInput>()
         .add_systems(Startup, setup.after(super::setup))
         .add_systems(Update, (keyboard, project).chain())
         .add_systems(
             PostUpdate,
-            actions::finish.after(bevy::text::EditableTextSystems),
-        );
+            (actions::finish, extensions::name_feedback)
+                .chain()
+                .after(bevy::text::EditableTextSystems),
+        )
+        .add_systems(Update, extensions::rotate_banners.after(project));
 }
 fn setup(mut commands: Commands) {
     commands.spawn((
