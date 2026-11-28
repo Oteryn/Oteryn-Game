@@ -5,6 +5,7 @@ use crate::play::{
 };
 use oteryn_client_ui::timed_item::Intent;
 use oteryn_input_actions::NormalizedInputEvent;
+use oteryn_session::{EntityKind, EntityRef};
 use tokio::sync::mpsc::UnboundedSender;
 
 pub(in crate::play) fn submit(
@@ -12,6 +13,11 @@ pub(in crate::play) fn submit(
     commands: &UnboundedSender<PlayCommand>,
     intent: Intent,
 ) {
+    let npc = if intent == Intent::Repair {
+        repair_npc(mailbox)
+    } else {
+        None
+    };
     let panel = &mut mailbox.properties.timed_item;
     if !panel.selected {
         panel.feedback = tr!("Unavailable in this session").into();
@@ -21,7 +27,7 @@ pub(in crate::play) fn submit(
         panel.feedback = tr!("Waiting for the server").into();
         return;
     }
-    match super::protocol::command(panel, intent) {
+    match super::protocol::command(panel, intent, npc) {
         Ok(command) => {
             if !oteryn_client_ui::timed_item::request(panel, command.kind) {
                 return;
@@ -43,6 +49,44 @@ pub(in crate::play) fn submit(
         Err(message) => panel.feedback = message,
     }
 }
+/// The server's conversation and named spatial projection must refer to the same live NPC.
+pub(in crate::play) fn repair_npc(mailbox: &Mailbox) -> Option<EntityRef> {
+    let dialogue = &mailbox.dialogue;
+    if !dialogue.selected
+        || !dialogue.open
+        || dialogue.pending
+        || dialogue.lines.is_empty()
+        || mailbox.npc_dialog_dismissed
+    {
+        return None;
+    }
+    let target = dialogue.target?;
+    mailbox.entities_wire.iter().find_map(|entity| {
+        (entity.entity == target
+            && entity.kind == EntityKind::Npc
+            && entity.display_name.as_ref().and_then(|name| name.as_str().ok()) == Some("Aldo"))
+        .then_some(target)
+    })
+}
+
+#[cfg(bevy_shell)]
+impl PlayLink {
+    pub(crate) fn timed_item_repair_available(&self, target: EntityRef) -> bool {
+        let mailbox = lock(&self.mailbox);
+        mailbox.properties.timed_item.selected && repair_npc(&mailbox) == Some(target)
+    }
+
+    pub(crate) fn timed_item_open_repair(&self, target: EntityRef, lines: &[String]) {
+        let mut mailbox = lock(&self.mailbox);
+        if mailbox.properties.timed_item.selected
+            && repair_npc(&mailbox) == Some(target)
+            && mailbox.dialogue.lines == lines
+        {
+            mailbox.properties.timed_item.open = true;
+        }
+    }
+}
+
 impl PlayLink {
     pub fn timed_item_edit(&self, field: usize, value: String) {
         edit(&mut lock(&self.mailbox).properties.timed_item, field, value);

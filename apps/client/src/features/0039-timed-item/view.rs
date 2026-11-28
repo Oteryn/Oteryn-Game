@@ -9,21 +9,21 @@ pub(in crate::play) fn form(_link: &PlayLink) -> crate::play::feature_0115_mail:
     use crate::play::feature_0115_mail::view::form::Form;
     Form {
         title: "Timed items",
-        labels: &[
-            "Item handle",
-            "Expected revision",
-            "Aldo entity UUID (repair only)",
-            "Aldo generation (repair only)",
-        ],
+        labels: &["Item handle", "Expected revision"],
         buttons: &["Inspect", "Use", "Repair"],
         snapshot: |mailbox| {
             let panel = &mailbox.properties.timed_item;
-            (
-                panel.open,
-                panel.pending,
-                panel.fields.to_vec(),
-                oteryn_client_ui::timed_item::panel_text(panel),
-            )
+            let mut text = oteryn_client_ui::timed_item::panel_text(panel);
+            if panel.open && panel.selected && super::input::repair_npc(mailbox).is_some() {
+                let offer = if panel.fields[0].is_empty() {
+                    "Choose Timed item from the worn soft boots' item menu."
+                } else {
+                    "Repair worn soft boots with Aldo for 10,000 gold."
+                };
+                text.push_str("\r\n");
+                text.push_str(offer);
+            }
+            (panel.open, panel.pending, panel.fields.to_vec(), text)
         },
         set_open: |mailbox, value| mailbox.properties.timed_item.open = value,
         submit: |mailbox, commands, action, values| {
@@ -31,15 +31,23 @@ pub(in crate::play) fn form(_link: &PlayLink) -> crate::play::feature_0115_mail:
             if panel.pending {
                 return;
             }
-            for (index, value) in values.into_iter().enumerate() {
-                super::input::edit(panel, index, value);
-            }
+            use oteryn_client_ui::timed_item::Intent;
             let intent = match action {
-                0 => oteryn_client_ui::timed_item::Intent::Inspect,
-                1 => oteryn_client_ui::timed_item::Intent::Use,
-                2 => oteryn_client_ui::timed_item::Intent::Repair,
+                0 => Intent::Inspect,
+                1 => Intent::Use,
+                2 => Intent::Repair,
                 _ => return,
             };
+            if intent == Intent::Repair {
+                if values.as_slice() != panel.fields || panel.fields[0].is_empty() {
+                    panel.feedback = "Select the worn soft boots again from the item menu".into();
+                    return;
+                }
+            } else {
+                for (index, value) in values.into_iter().enumerate() {
+                    super::input::edit(panel, index, value);
+                }
+            }
             super::input::submit(mailbox, commands, intent);
         },
     }
