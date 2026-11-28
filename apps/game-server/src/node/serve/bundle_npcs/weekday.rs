@@ -46,7 +46,28 @@ impl WeekdayNpcSpawns {
             5 => 5,
             _ => 6,
         };
-        reconcile(runtime, self.key, self.placements[day], unix_ms)
+        let result = reconcile(runtime, self.key, self.placements[day], unix_ms);
+        #[cfg(feature = "qualification-clock")]
+        if std::env::var_os("OTERYN_S10_WEEKDAY_OBSERVATION").is_some() {
+            let actual = runtime
+                .visible_entities()
+                .npcs
+                .into_iter()
+                .filter(|npc| runtime.npc_key(npc.actor) == Some(self.key))
+                .map(|npc| {
+                    format!(
+                        "{},{},{}",
+                        npc.position.x, npc.position.y, npc.position.floor
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(";");
+            eprintln!(
+                "S10_WEEKDAY_RUNTIME day={} actors={actual}",
+                unix_ms.div_euclid(86_400_000)
+            );
+        }
+        result
     }
 }
 

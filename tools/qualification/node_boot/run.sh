@@ -190,7 +190,7 @@ case "$NODE_BOOT_WORLD_PROFILE" in
     WORLD_REGIONS="$(<"$GAME_SOURCE/tools/qualification/node_boot/town-regions.txt");125,124;129,128;131,122"
     ;;
   s10-port-hope)
-    WORLD_REGIONS="$(<"$GAME_SOURCE/tools/qualification/node_boot/town-regions.txt");125,124;127,128"
+    WORLD_REGIONS="$(<"$GAME_SOURCE/tools/qualification/node_boot/town-regions.txt");125,124;127,128;129,128"
     ;;
   quests) WORLD_REGIONS='125,121;126,124;126,125;126,126;126,127;127,123;127,125;127,126;127,127;128,122;128,125;128,126;128,128;129,123;129,124;129,126;129,127;130,126;132,125;133,123;133,124' ;;
   *) blocked invalid_world_profile ;;
@@ -897,6 +897,9 @@ if (( ${#NODE_CLOCK_FEATURES[@]} )); then
   install_owned "$(id -u)" -d -m 0755 "$BASE/qualification-clock"
   export OTERYN_QUALIFICATION_CLOCK_FILE="$BASE/qualification-clock/offset-ms"
   printf '0' > "$OTERYN_QUALIFICATION_CLOCK_FILE"
+  if [[ "$NODE_BOOT_WORLD_PROFILE" == s10-port-hope ]]; then
+    NODE_GAMEPLAY_ENV+=("OTERYN_S10_WEEKDAY_OBSERVATION=1")
+  fi
   if [[ "$NODE_BOOT_WORLD_PROFILE" == s10-* ]]; then
     # Place the disposable World on the selected weekday at noon UTC.
     python3 - "$OTERYN_QUALIFICATION_CLOCK_FILE" "$NODE_BOOT_WORLD_PROFILE" <<'PY_S10_CLOCK'

@@ -35,8 +35,8 @@ pub(super) const RASHID_TRADE_REPLY: &str = "Take all the time you need to decid
 // Clyde's tavern, Port Hope. Keep the oracle independent of the server scheduler.
 const WEDNESDAY_RASHID: (u16, u16, i8) = (32577, 32753, -7);
 const PORT_HOPE_QUOTE: &str = "Do you seek a passage to Port Hope for 160 gold?";
-const BLUEBEAR_GREETING: &str =
-    "Welcome on board, Rashid Qualification. Where can I {sail} you today?";
+// The admitted travel dialogue publishes this exact greeting. Global text is unverified.
+const BLUEBEAR_GREETING: &str = "Greetings, I am Captain Bluebear.";
 const GLOBAL_RASHID_GREETING: &str = "Ah, a customer! Be greeted, Rashid Qualification!";
 const GLOBAL_RASHID_TRADE: &str = "Of course, old friend. You can also browse only armor, legs, shields, helmets, boots, weapons, enchanted weapons, jewelry or miscellaneous stuff.";
 const GLOBAL_RASHID_REFUSAL: &str = "Sorry, but you do not belong to my exclusive customers. I have to make sure that I can trust in the quality of your wares.";
@@ -116,6 +116,67 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     row.finish(match result { Ok(result) => result, Err(_) => Err("step deadline: no server reply within 360s; need the server to complete the pending NPC/travel command".into()) });
 }
 
+fn check_closed_window(window: &wire::NpcTradeWindow) -> TestResult {
+    if window.open.is_some() || !window.offers.is_empty() {
+        return Err("S10 locked trade has an open shop or retained offers".into());
+    }
+    Ok(())
+}
+
+fn assert_shop_closed(client: &mut DevClientSession) -> TestResult {
+    let session = client.session_mut();
+    let snapshot = session
+        .gated_snapshot(wire::STATE_DOMAIN_NPC_TRADE_WINDOW)
+        .ok_or("S10 missing shop window snapshot")?;
+    let details =
+        session.is_selected(oteryn_protocol_oteryn::trade_details::CAPABILITY_TRADE_DETAILS_V1);
+    let window = wire::decode_npc_trade_window_for(&snapshot.payload, details)
+        .map_err(|error| format!("S10 invalid shop window: {error:?}"))?;
+    check_closed_window(&window)
+}
+
+type Inventory = oteryn_protocol_oteryn::item_view::CharacterInventory;
+
+fn remove_fare_coins(inventory: &mut Inventory, coins: &[u32; 3]) {
+    inventory
+        .entries
+        .retain(|entry| !coins.contains(&entry.item_definition_ref.get()));
+}
+
+fn check_fare_delta(before: &Inventory, after: &Inventory, coins: &[u32; 3]) -> TestResult {
+    let gold = |inventory: &Inventory| -> u64 {
+        inventory
+            .entries
+            .iter()
+            .map(|entry| {
+                coins
+                    .iter()
+                    .zip([1_u64, 100, 10_000])
+                    .find(|(id, _)| **id == entry.item_definition_ref.get())
+                    .map_or(0, |(_, value)| value * u64::from(entry.count.get()))
+            })
+            .sum()
+    };
+    let mut unchanged_before = before.clone();
+    let mut unchanged_after = after.clone();
+    remove_fare_coins(&mut unchanged_before, coins);
+    remove_fare_coins(&mut unchanged_after, coins);
+    if gold(before).checked_sub(FARE) != Some(gold(after)) || unchanged_before != unchanged_after {
+        return Err(
+            "S10 paid inventory delta must burn exactly 160 gold and preserve every non-fare item"
+                .into(),
+        );
+    }
+    Ok(())
+}
+
+fn check_travel_frame_order(debit: Option<u64>, relocation: u64) -> TestResult {
+    if !debit.is_some_and(|sequence| sequence < relocation) {
+        return Err("S10 relocation arrived before the command's complete fare debit".into());
+    }
+    Ok(())
+}
+
 async fn talk(
     client: &mut DevClientSession,
     npc: oteryn_dev_client::EntityRef,
@@ -123,7 +184,23 @@ async fn talk(
     state: wire::NpcConversationState,
     expected: &str,
     observe_refusal: bool,
-) -> TestResult<(Vec<String>, bool)> {
+) -> TestResult<(Vec<String>, bool, u64)> {
+    let paid = if expected == "Set the sails!" {
+        let index = provisioning::item_index()?;
+        Some((
+            client
+                .inventory()
+                .ok_or("S10 missing funded inventory")?
+                .clone(),
+            [
+                provisioning::item_reference(&index, 3031)?.get(),
+                provisioning::item_reference(&index, 3035)?.get(),
+                provisioning::item_reference(&index, 3043)?.get(),
+            ],
+        ))
+    } else {
+        None
+    };
     client.take_events();
     let payload = wire::encode_npc_talk_intent(&wire::NpcTalkIntent {
         npc_actor: npc,
@@ -147,6 +224,8 @@ async fn talk(
     let mut inventory_changed = false;
     let mut lines = None;
     let mut spatial_changed = false;
+    let mut debit_sequence = None;
+    let mut relocation_seen = false;
     loop {
         for event in client.take_events() {
             match event {
@@ -156,8 +235,30 @@ async fn talk(
                     check_dialogue(&delta.value, npc, state, expected)?;
                     lines = Some(delta.value.lines);
                 }
-                SessionEvent::Inventory(_) => inventory_changed = true,
-                SessionEvent::WorldSpatial(_) => spatial_changed = true,
+                SessionEvent::Inventory(delta) => {
+                    inventory_changed = true;
+                    if let Some((before, coins)) = &paid {
+                        if debit_sequence.is_some()
+                            || delta.server_sequence <= reply.server_sequence
+                        {
+                            return Err(
+                                "S10 observed a split or unbound fare inventory update".into()
+                            );
+                        }
+                        check_fare_delta(before, &delta.value, coins)?;
+                        debit_sequence = Some(delta.server_sequence);
+                    }
+                }
+                SessionEvent::WorldSpatial(delta) => {
+                    spatial_changed = true;
+                    if paid.is_some() {
+                        check_travel_frame_order(debit_sequence, delta.server_sequence)?;
+                        if relocation_seen || delta.value.actor_position != ARRIVAL {
+                            return Err("S10 observed a split or unexpected paid relocation".into());
+                        }
+                        relocation_seen = true;
+                    }
+                }
                 SessionEvent::NpcTradeWindow(delta)
                     if delta.server_sequence > reply.server_sequence
                         && (delta.value.open.is_some() || !delta.value.offers.is_empty()) =>
@@ -174,8 +275,15 @@ async fn talk(
         if observe_refusal && (inventory_changed || spatial_changed) {
             return Err(format!("step talk-{text}: refusal mutated inventory or position").into());
         }
-        if lines.is_some() && (!observe_refusal || tokio::time::Instant::now() >= deadline) {
-            return Ok((lines.take().unwrap_or_default(), inventory_changed));
+        if lines.is_some()
+            && (paid.is_none() || relocation_seen)
+            && (!observe_refusal || tokio::time::Instant::now() >= deadline)
+        {
+            return Ok((
+                lines.take().unwrap_or_default(),
+                inventory_changed,
+                reply.command_id,
+            ));
         }
         if tokio::time::Instant::now() >= deadline {
             return Err(format!("step talk-{text}: accepted at sequence {} but conversation delta timed out; need STATE_DOMAIN_NPC_CONVERSATION", reply.server_sequence).into());
@@ -544,24 +652,43 @@ fn is_wednesday() -> TestResult<bool> {
     Ok(now / 86_400_000 % 7 == 6)
 }
 
+fn check_weekday_actors(actual: &str, expected: &str) -> TestResult {
+    if actual != expected {
+        return Err(format!("S10 expected one Rashid at {expected}, observed {actual:?}").into());
+    }
+    Ok(())
+}
+
 async fn verify_weekday_departure(
     client: &mut DevClientSession,
     actor: oteryn_dev_client::EntityRef,
 ) -> TestResult {
     let path = std::path::PathBuf::from(required("OTERYN_QUALIFICATION_CLOCK_FILE")?);
     let original = std::fs::read_to_string(&path)?;
-    let tomorrow = original
-        .trim()
-        .parse::<i64>()?
-        .checked_add(86_400_000)
+    let now = crate::world_clock::now_utc_ms().ok_or("S10 missing world clock")?;
+    let day = now / 86_400_000;
+    let boundary = (day + 1) * 86_400_000;
+    let offset = original.trim().parse::<i64>()?;
+    let before_boundary = offset
+        .checked_add(i64::try_from(boundary - now)?)
+        .and_then(|ms| ms.checked_sub(2_000))
         .ok_or("weekday clock offset overflow")?;
+    let log = required("NODE_BOOT_CAST_EVIDENCE_LOG")?;
+    let initial = std::fs::read_to_string(&log)?;
+    let wednesday_prefix = format!("S10_WEEKDAY_RUNTIME day={day} actors=");
+    let boot_actors = initial
+        .lines()
+        .find_map(|line| line.strip_prefix(&wednesday_prefix))
+        .ok_or("S10 missing Wednesday runtime population evidence")?;
+    check_weekday_actors(boot_actors, "32577,32753,7")?;
+    let thursday_prefix = format!("S10_WEEKDAY_RUNTIME day={} actors=", day + 1);
     let temporary = path.with_extension("s10-next");
     let set_offset = |offset: &str| -> TestResult {
         std::fs::write(&temporary, offset)?;
         std::fs::rename(&temporary, &path)?;
         Ok(())
     };
-    set_offset(&tomorrow.to_string())?;
+    set_offset(&before_boundary.to_string())?;
     let observed: TestResult = async {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
         loop {
@@ -579,10 +706,16 @@ async fn verify_weekday_departure(
                             == Some("Rashid")
                 })
             {
-                return Ok(());
+                let current = std::fs::read_to_string(&log)?;
+                if let Some(actors) = current.get(initial.len()..)
+                    .and_then(|new| new.lines().find_map(|line| line.strip_prefix(&thursday_prefix)))
+                {
+                    check_weekday_actors(actors, "33066,32879,6")?;
+                    return Ok(());
+                }
             }
             if tokio::time::Instant::now() >= deadline {
-                return Err("Wednesday Rashid survived the Thursday clock transition".into());
+                return Err("weekday transition did not prove both Wednesday retirement and Thursday arrival".into());
             }
         }
     }
@@ -597,6 +730,36 @@ fn check_paid_admission(position: ActorPosition, gold: u64, funded_gold: u64) ->
         .ok_or("fare exceeds funding")?;
     if position != ARRIVAL || gold != expected_gold {
         return Err(format!("step fresh-admission: durable state mismatch position={position:?}/{ARRIVAL:?} gold={gold}/{expected_gold}").into());
+    }
+    Ok(())
+}
+
+async fn check_paid_receipt(
+    clients: &SeamClients<'_>,
+    client: &DevClientSession,
+    command: u64,
+) -> TestResult {
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let session = client.join_snapshot().game_session_id;
+    let same_transaction: bool = sqlx::query_scalar(
+        "SELECT receipt.created_xact_id = burn.created_xact_id
+             AND burn.cause_occurrence_id = receipt.occurrence_id
+             AND burn.character_id = receipt.character_id
+             AND burn.fee_gold_units = receipt.fare_gold_units
+         FROM game_newhaven_travel_receipts receipt
+         JOIN game_item_fee_burns burn ON burn.transaction_id = receipt.fee_transaction_id
+         WHERE receipt.character_id = encode($1, 'hex')::uuid
+           AND receipt.game_session_id = encode($2, 'hex')::uuid
+           AND receipt.command_id = $3::text::numeric
+           AND receipt.fare_gold_units = 160",
+    )
+    .bind(clients.characters[0].as_slice())
+    .bind(session.as_bytes().as_slice())
+    .bind(command.to_string())
+    .fetch_one(&mut db)
+    .await?;
+    if !same_transaction {
+        return Err("S10 paid command receipt and fare burn committed separately".into());
     }
     Ok(())
 }
@@ -628,9 +791,9 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let (key, keyword, fare, arrival) = (BLUEBEAR, "port hope", FARE, ARRIVAL);
     let actor = approach(&mut client, world, npc).await?;
     character_prep::grant_premium(&client).await?;
-    evidence("S10_FIXTURE premium=current phase=unfunded");
+    evidence("S10_FIXTURE premium=current grants=1");
     talk(&mut client, actor, "hi", Open, BLUEBEAR_GREETING, false).await?;
-    let (quote, _) = talk(
+    let (quote, _, _) = talk(
         &mut client,
         actor,
         keyword,
@@ -649,7 +812,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         )
         .into());
     }
-    let (refusal, inventory) = talk(
+    let (refusal, inventory, _) = talk(
         &mut client,
         actor,
         "yes",
@@ -698,8 +861,6 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         return Err("step travel: departure already equals arrival".into());
     }
     row.step("return-to-captain", (key, departure, funded_gold));
-    character_prep::grant_premium(&client).await?;
-    evidence("S10_FIXTURE premium=current phase=funded");
     talk(&mut client, actor, "hi", Open, BLUEBEAR_GREETING, false).await?;
     talk(
         &mut client,
@@ -710,19 +871,9 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         false,
     )
     .await?;
-    let (travelled, inventory_changed) =
+    let (travelled, inventory_changed, paid_command) =
         talk(&mut client, actor, "yes", Open, "Set the sails!", false).await?;
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
-    let mut inventory_changed = inventory_changed;
-    while tokio::time::Instant::now() < deadline
-        && (!inventory_changed || client.world_spatial().actor_position != arrival)
-    {
-        client.service_liveness(Duration::from_millis(25)).await?;
-        inventory_changed |= client
-            .take_events()
-            .iter()
-            .any(|event| matches!(event, SessionEvent::Inventory(_)));
-    }
+    check_paid_receipt(clients, &client, paid_command).await?;
     if !inventory_changed
         || client.world_spatial().actor_position != arrival
         || carried_gold(&client)? + fare != funded_gold
@@ -775,7 +926,8 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         false,
     )
     .await?;
-    let (refusal, _) = talk(
+    assert_shop_closed(&mut fresh)?;
+    let (refusal, _, _) = talk(
         &mut fresh,
         fresh_rashid,
         "trade",
@@ -784,6 +936,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         true,
     )
     .await?;
+    assert_shop_closed(&mut fresh)?;
     row.step("rashid-refusal", refusal);
     Err(format!("step rashid-gate: live Travelling Trader completion required before asserting {GLOBAL_RASHID_TRADE:?}").into())
 }
@@ -791,6 +944,61 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn paid_inventory_rejects_nonfare_mutation_at_the_correct_balance() -> TestResult {
+        use oteryn_protocol_oteryn::item_view::ItemEntry;
+        use std::num::{NonZeroU32, NonZeroU64};
+        let stack = |id, count| -> TestResult<ItemEntry> {
+            Ok(ItemEntry {
+                handle: NonZeroU64::MIN,
+                item_definition_ref: NonZeroU32::new(id).ok_or("test item")?,
+                count: NonZeroU32::new(count).ok_or("test count")?,
+                appearance_id: 0,
+                sub_type: 0,
+            })
+        };
+        let before = Inventory {
+            entries: vec![stack(1, 250)?, stack(4, 2)?],
+            ..Default::default()
+        };
+        let mut after = Inventory {
+            entries: vec![stack(1, 90)?, stack(4, 2)?],
+            ..Default::default()
+        };
+        assert!(check_fare_delta(&before, &after, &[1, 2, 3]).is_ok());
+        after.entries[1] = stack(4, 1)?;
+        assert!(check_fare_delta(&before, &after, &[1, 2, 3]).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn thursday_requires_exactly_one_actor_at_aritos_tavern() {
+        assert!(check_weekday_actors("33066,32879,6", "33066,32879,6").is_ok());
+        assert!(check_weekday_actors("", "33066,32879,6").is_err());
+        assert!(check_weekday_actors("33067,32879,6", "33066,32879,6").is_err());
+        assert!(check_weekday_actors("33066,32879,6;32577,32753,7", "33066,32879,6").is_err());
+    }
+
+    #[test]
+    fn paid_frames_reject_relocation_before_complete_debit() {
+        assert!(check_travel_frame_order(Some(10), 11).is_ok());
+        assert!(check_travel_frame_order(None, 11).is_err());
+        assert!(check_travel_frame_order(Some(12), 11).is_err());
+        assert!(check_travel_frame_order(Some(11), 11).is_err());
+    }
+
+    #[test]
+    fn locked_trade_rejects_a_retained_window_without_a_new_delta() {
+        let mut window = wire::NpcTradeWindow::default();
+        assert!(check_closed_window(&window).is_ok());
+        let actor = oteryn_dev_client::EntityRef {
+            identity: [1; 16],
+            generation: 1,
+        };
+        window.open = Some((actor, 1));
+        assert!(check_closed_window(&window).is_err());
+    }
 
     #[test]
     fn paid_relog_rejects_a_refund_or_a_later_position() {

@@ -188,6 +188,10 @@ impl<S: SessionStream> Session<S> {
             );
             self.poison_on_error(recorded)?;
         }
+        if domain_id == oteryn_protocol_oteryn::npc_service::STATE_DOMAIN_NPC_TRADE_WINDOW {
+            let recorded = self.record_npc_trade_window(delta.new_revision, &delta.payload);
+            self.poison_on_error(recorded)?;
+        }
         match self
             .gated_revisions
             .iter_mut()
@@ -207,6 +211,29 @@ impl<S: SessionStream> Session<S> {
             self.poison_on_error(recorded)?;
         }
         Ok(delta)
+    }
+
+    pub(super) fn record_npc_trade_window(
+        &mut self,
+        revision: u64,
+        payload: &[u8],
+    ) -> Result<oteryn_protocol_oteryn::npc_service::NpcTradeWindow, SessionError> {
+        use oteryn_protocol_oteryn::npc_service;
+        let value = npc_service::decode_npc_trade_window_for(
+            payload,
+            self.is_selected(oteryn_protocol_oteryn::trade_details::CAPABILITY_TRADE_DETAILS_V1),
+        )
+        .map_err(|_| SessionError::SessionUnusable)?;
+        let domain_id = npc_service::STATE_DOMAIN_NPC_TRADE_WINDOW;
+        self.gated_snapshots
+            .retain(|row| row.domain_id != domain_id);
+        self.gated_snapshots.push(GatedSnapshot {
+            domain_id,
+            snapshot_type: 1,
+            revision,
+            payload: payload.to_vec(),
+        });
+        Ok(value)
     }
 
     pub fn join_snapshot(&self) -> &JoinSnapshot {

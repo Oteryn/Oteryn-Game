@@ -302,6 +302,9 @@ fn npc_service_and_staff_prerequisites_route_with_interleaved_domains() -> Resul
                         .map_err(|e| format!("window: {e:?}"))?,
                     expected
                 );
+                let current = session.gated_snapshot(8).ok_or("missing current shop")?;
+                assert_eq!(current.revision, delta.new_revision);
+                assert_eq!(current.payload, delta.payload);
                 assert!(matches!(
                     session.take_events().as_slice(),
                     [SessionEvent::NpcConversation(_)]
@@ -322,6 +325,12 @@ fn npc_service_and_staff_prerequisites_route_with_interleaved_domains() -> Resul
                     session.take_events().as_slice(),
                     [SessionEvent::NpcTradeWindow(_)]
                 ));
+                let current = session.gated_snapshot(8).ok_or("missing closed shop")?;
+                assert_eq!(
+                    npc_service::decode_npc_trade_window(&current.payload)
+                        .map_err(|e| format!("window: {e:?}"))?,
+                    Default::default()
+                );
                 peer.await??;
                 Ok::<(), BoxError>(())
             })?
