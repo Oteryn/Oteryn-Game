@@ -443,6 +443,18 @@ impl DepotSearchReplayUi {
         Ok(())
     }
 
+    pub(crate) fn holding_lines(&mut self) -> Vec<String> {
+        self.0.update();
+        self.0
+            .world_mut()
+            .query::<&Text>()
+            .iter(self.0.world())
+            .flat_map(|text| text.0.lines())
+            .filter(|line| line.starts_with("Row "))
+            .map(str::to_owned)
+            .collect()
+    }
+
     pub(crate) fn shows_line(&mut self, line: &str) -> bool {
         self.0.update();
         self.0

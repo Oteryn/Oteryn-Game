@@ -19,6 +19,9 @@ const DEPOT_APPROACH: TilePos = TilePos {
 };
 const DEPOT_TOWN: u16 = 8;
 const DEPOT_BOX: u8 = 1;
+const PAGINATION_BOX: u8 = 2;
+const PAGINATION_BAG: u32 = 2869;
+const PAGINATION_BAGS: u32 = 4;
 const ITEM_ID: u32 = 3276;
 const ITEM_KEY: &str = "oteryn:item.tibia.i3276";
 const DEPOSIT_UNITS: u32 = 2;
@@ -47,7 +50,8 @@ async fn search_command(
     if response.status != CommandStatus::Accepted {
         return Err(format!("depot search status {:?}", response.status).into());
     }
-    let reply = wire::decode_reply(&response.payload).map_err(|error| format!("decode {error:?}"))?;
+    let reply =
+        wire::decode_reply(&response.payload).map_err(|error| format!("decode {error:?}"))?;
     let envelope = capture_envelope::encode(
         client.join_snapshot().game_session_id.as_bytes(),
         response.command_id,
@@ -66,7 +70,11 @@ async fn depot_intent(
         depot::encode_depot_intent(intent).map_err(|error| format!("depot encode {error:?}"))?;
     let response = client
         .session_mut()
-        .gated_command(depot::CAPABILITY_DEPOT_V1, depot::COMMAND_TYPE_DEPOT_INTENT, &payload)
+        .gated_command(
+            depot::CAPABILITY_DEPOT_V1,
+            depot::COMMAND_TYPE_DEPOT_INTENT,
+            &payload,
+        )
         .await?;
     if response.status != CommandStatus::Accepted {
         return Err(format!("depot status {:?}", response.status).into());
@@ -81,6 +89,16 @@ fn verify_box(
     definition: u32,
     total: u32,
 ) -> TestResult {
+    verify_depot_box(reply, DEPOT_BOX, expected, definition, total)
+}
+
+fn verify_depot_box(
+    reply: &depot::DepotReply,
+    box_number: u8,
+    expected: depot::DepotOutcome,
+    definition: u32,
+    total: u32,
+) -> TestResult {
     let expected_entries = reply.entries.len() as u32 == total
         && reply
             .entries
@@ -88,7 +106,7 @@ fn verify_box(
             .all(|entry| entry.definition == definition && entry.count == 1);
     if reply.outcome != expected
         || reply.town != Some(DEPOT_TOWN)
-        || reply.box_number != DEPOT_BOX
+        || reply.box_number != box_number
         || reply.page != 0
         || reply.total != total
         || !expected_entries
@@ -293,60 +311,127 @@ async fn seed_pagination_inputs(
     index: &crate::content::item_ref::ItemDefinitionIndex,
 ) -> TestResult<Vec<wire::SearchResult>> {
     let definitions: Vec<_> = (100..ITEM_ID)
+        .filter(|id| *id != PAGINATION_BAG)
         .filter_map(|id| {
             let key = format!("oteryn:item.tibia.i{id}");
-            let revision = index.revision(&key)?.to_owned();
-            Some((id, key, revision))
+            Some((id, index.revision(&key)?.to_owned(), key))
         })
-        .take(wire::MAX_RESULTS)
+        .take(wire::MAX_RESULTS - 1)
         .collect();
-    if definitions.len() != wire::MAX_RESULTS {
+    if definitions.len() != wire::MAX_RESULTS - 1 {
         return Err("N03 requires a full page of distinct lower item IDs".into());
     }
+    let bag_key = format!("oteryn:item.tibia.i{PAGINATION_BAG}");
+    let bag_revision = index
+        .revision(&bag_key)
+        .ok_or("N03 missing fixture backpack definition")?;
 
-    // Match the depot storage fixture: seed native identities, then place them
-    // with the ordinary depot location guards and counter triggers enabled.
+    // Assemble fixture inputs in the main backpack while the character is offline.
+    // The qualification must deposit each loaded container over the wire.
     let mut tx = db.begin().await?;
     sqlx::query("SET LOCAL session_replication_role = replica")
         .execute(&mut *tx)
         .await?;
-    let keys: Vec<_> = definitions.iter().map(|(_, key, _)| key.as_str()).collect();
-    let revisions: Vec<_> = definitions
-        .iter()
-        .map(|(_, _, revision)| revision.as_str())
-        .collect();
-    let items: Vec<String> = sqlx::query_scalar(
-        "INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,
-         definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id)
-         SELECT game_character_uuid_v7(),encode($1,'hex')::uuid,'Item',key,revision,1,1,
-                game_character_uuid_v7() FROM unnest($2::text[],$3::text[]) AS input(key,revision)
-         RETURNING item_instance_id::text",
-    )
-    .bind(clients.world.as_slice())
-    .bind(keys)
-    .bind(revisions)
-    .fetch_all(&mut *tx)
-    .await?;
-    sqlx::query("SET LOCAL session_replication_role = origin")
+    for group in definitions.chunks(16) {
+        let bag: String = sqlx::query_scalar(
+            "WITH bag AS (
+                 INSERT INTO game_item_instances(item_instance_id, world_id, definition_family,
+                   definition_production_key, definition_revision_ref, quantity, lifecycle, minted_transaction_id)
+                 VALUES (game_character_uuid_v7(), encode($1,'hex')::uuid, 'Item', $3, $4, 1, 1, game_character_uuid_v7())
+                 RETURNING item_instance_id, world_id
+             ), placed AS (
+                 INSERT INTO game_item_container_entries
+                   (item_instance_id, world_id, character_id, parent_item_instance_id, placement_ordinal, placed_transaction_id)
+                 SELECT b.item_instance_id, b.world_id, s.character_id, s.item_instance_id,
+                     COALESCE((SELECT max(placement_ordinal) FROM game_item_container_entries
+                               WHERE parent_item_instance_id=s.item_instance_id), 0)+1, game_character_uuid_v7()
+                 FROM bag b JOIN game_item_container_slots s USING(world_id)
+                 WHERE s.character_id=encode($2,'hex')::uuid
+                 RETURNING item_instance_id
+             ) SELECT item_instance_id::text FROM placed",
+        )
+        .bind(clients.world.as_slice())
+        .bind(clients.characters[1].as_slice())
+        .bind(&bag_key)
+        .bind(bag_revision)
+        .fetch_one(&mut *tx)
+        .await?;
+        let keys: Vec<_> = group.iter().map(|(_, _, key)| key.as_str()).collect();
+        let revisions: Vec<_> = group
+            .iter()
+            .map(|(_, revision, _)| revision.as_str())
+            .collect();
+        sqlx::query(
+            "WITH children AS (
+                 INSERT INTO game_item_instances(item_instance_id, world_id, definition_family,
+                   definition_production_key, definition_revision_ref, quantity, lifecycle, minted_transaction_id)
+                 SELECT game_character_uuid_v7(), encode($1,'hex')::uuid, 'Item', key, revision, 1, 1,
+                        game_character_uuid_v7() FROM unnest($3::text[], $4::text[]) AS input(key,revision)
+                 RETURNING item_instance_id, world_id
+             ) INSERT INTO game_item_nested_entries
+               (item_instance_id, world_id, parent_item_instance_id, placement_ordinal, placed_transaction_id)
+             SELECT item_instance_id, world_id, $2::uuid, row_number() OVER (ORDER BY item_instance_id),
+                    game_character_uuid_v7() FROM children",
+        )
+        .bind(clients.world.as_slice())
+        .bind(bag)
+        .bind(keys)
+        .bind(revisions)
         .execute(&mut *tx)
         .await?;
-    sqlx::query(
-        "INSERT INTO game_item_character_depot_locations
-         (item_instance_id,world_id,character_id,town_id,box_number)
-         SELECT id::uuid,encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,2
-         FROM unnest($4::text[]) AS input(id)",
-    )
-    .bind(clients.world.as_slice())
-    .bind(clients.characters[1].as_slice())
-    .bind(i32::from(DEPOT_TOWN))
-    .bind(items)
-    .execute(&mut *tx)
-    .await?;
+    }
     tx.commit().await?;
-    Ok(definitions
+    let mut rows: Vec<_> = definitions
         .into_iter()
         .map(|(id, _, _)| depot_row(id, 1))
-        .collect())
+        .collect();
+    rows.push(depot_row(PAGINATION_BAG, PAGINATION_BAGS));
+    rows.sort_unstable_by_key(|row| row.client_id);
+    Ok(rows)
+}
+
+async fn deposit_pagination_inputs(
+    client: &mut DevClientSession,
+    definition: NonZeroU32,
+) -> TestResult {
+    let intent = |action| depot::DepotIntent {
+        town: Some(DEPOT_TOWN),
+        box_number: PAGINATION_BOX,
+        page: 0,
+        action,
+    };
+    let opened = depot_intent(client, intent(depot::DepotAction::Browse)).await?;
+    verify_depot_box(
+        &opened,
+        PAGINATION_BOX,
+        depot::DepotOutcome::Opened,
+        definition.get(),
+        0,
+    )?;
+    if carried_count(client, definition)? != u64::from(PAGINATION_BAGS) {
+        return Err("N03 expected all loaded fixture backpacks in inventory".into());
+    }
+    for deposited in 1..=PAGINATION_BAGS {
+        let bag = client
+            .inventory()
+            .and_then(|inventory| {
+                inventory
+                    .entries
+                    .iter()
+                    .find(|item| item.item_definition_ref == definition)
+            })
+            .ok_or("N03 missing carried pagination backpack")?;
+        let moved = depot_intent(client, intent(depot::DepotAction::Deposit(bag.handle))).await?;
+        verify_depot_box(
+            &moved,
+            PAGINATION_BOX,
+            depot::DepotOutcome::Moved,
+            definition.get(),
+            deposited,
+        )?;
+        wait_carried(client, definition, u64::from(PAGINATION_BAGS - deposited)).await?;
+    }
+    Ok(())
 }
 
 async fn assert_holdings(client: &mut DevClientSession, expected: u32) -> TestResult {
@@ -464,7 +549,9 @@ async fn walk_to_depot(
     let mut step_wait_ms = 0;
     for &direction in path {
         if step_wait_ms != 0 {
-            client.service_liveness(Duration::from_millis(u64::from(step_wait_ms))).await?;
+            client
+                .service_liveness(Duration::from_millis(u64::from(step_wait_ms)))
+                .await?;
         }
         let start = tile(client.world_spatial().actor_position)?;
         let landing = destination(world, start, direction).ok_or("N03 invalid depot route")?;
@@ -476,16 +563,22 @@ async fn walk_to_depot(
                         && tile(entity.position).ok() == Some(landing)
                 }).map(|entity| entity.entity.identity)
             }).ok_or_else(|| format!("BLOCKER-SERVER N03 blocked without visible creature at {landing:?}: {outcome:?}"))?;
-            evidence(&format!("N03_MOVE_BLOCKED occupant={occupant:?} at={landing:?} frame={outcome:?}"));
+            evidence(&format!(
+                "N03_MOVE_BLOCKED occupant={occupant:?} at={landing:?} frame={outcome:?}"
+            ));
             let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
             loop {
                 client.service_liveness(Duration::from_millis(100)).await?;
                 let still_there = client.world_entities().is_some_and(|entities| {
-                    entities.iter().any(|entity| entity.entity.identity == occupant
-                        && tile(entity.position).ok() == Some(landing))
+                    entities.iter().any(|entity| {
+                        entity.entity.identity == occupant
+                            && tile(entity.position).ok() == Some(landing)
+                    })
                 });
                 if !still_there {
-                    evidence(&format!("N03_MOVE_CLEARED occupant={occupant:?} at={landing:?}"));
+                    evidence(&format!(
+                        "N03_MOVE_CLEARED occupant={occupant:?} at={landing:?}"
+                    ));
                     break;
                 }
                 if tokio::time::Instant::now() >= deadline {
@@ -540,6 +633,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let fixture_session = client.join_snapshot().game_session_id;
     logout(&mut client).await?;
     drop(client);
+    wait_character_released(clients, 1).await?;
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let page_rows = seed_pagination_inputs(&mut db, clients, &item_index).await?;
+    let pagination_definition = item_index
+        .definition_ref(
+            "Item",
+            &format!("oteryn:item.tibia.i{PAGINATION_BAG}"),
+            "definition-r1",
+        )
+        .ok_or("N03 missing fixture backpack reference")?;
     let mut client = connect_character(clients, 0xae, 1).await?;
     if client.join_snapshot().game_session_id == fixture_session {
         return Err("N03 fixture relog reused the original session".into());
@@ -560,7 +663,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     walk_to_depot(&mut client, world, &path).await?;
     verify_approach(tile(client.world_spatial().actor_position)?)?;
     assert_holdings(&mut client, 0).await?;
-    let mut db = sqlx::PgConnection::connect(clients.url).await?;
     let original = item_custody(&mut db, clients).await?;
     let [(false, first), (false, second)] = original.as_slice() else {
         return Err(format!("N03 expected two distinct carried item UUIDs: {original:?}").into());
@@ -622,9 +724,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     ));
 
     let client_id = ITEM_ID;
-    let page_rows = seed_pagination_inputs(&mut db, clients, &item_index).await?;
+    let (empty, _) = search_command(&mut client, wire::Request::Open { after: 0 }).await?;
+    verify_page(
+        &empty,
+        wire::Outcome::Listed,
+        &[depot_row(client_id, DEPOSIT_UNITS)],
+    )?;
+    deposit_pagination_inputs(&mut client, pagination_definition).await?;
     evidence(&format!(
-        "FIXTURE row=N03.client depot_page_input_definitions={} box=2",
+        "FIXTURE row=N03.client depot_page_input_definitions={} deposited_backpacks={PAGINATION_BAGS} box={PAGINATION_BOX}",
         page_rows.len()
     ));
     let (first_page, first_envelope) =
@@ -638,6 +746,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         search_command(&mut client, wire::Request::Open { after }).await?;
     let row = depot_row(client_id, DEPOSIT_UNITS);
     verify_page(&listed, wire::Outcome::Listed, std::slice::from_ref(&row))?;
+    let (found, found_envelope) =
+        search_command(&mut client, wire::Request::Search { client_id }).await?;
+    verify_page(&found, wire::Outcome::Found, std::slice::from_ref(&row))?;
     let (retrieved, retrieved_envelope) = search_command(
         &mut client,
         wire::Request::Retrieve {
@@ -692,6 +803,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
 
     capture(capture_root, "n03-list-0.json", &first_envelope)?;
     capture(capture_root, "n03-list-1.json", &list_envelope)?;
+    capture(capture_root, "n03-find.json", &found_envelope)?;
     capture(capture_root, "n03-retrieve.json", &retrieved_envelope)?;
     capture(capture_root, "n03-expected.txt", expected.as_bytes())?;
     Ok(format!(

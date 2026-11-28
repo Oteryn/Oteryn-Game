@@ -442,7 +442,7 @@ class N03ReplayTests(unittest.TestCase):
     def test_n03_has_one_shared_replay_target(self):
         self.assertEqual(load('client_replay').replay_targets()['e2e_n03'], [(
             'oteryn-client', 'e2e_n03_depot_list_retrieve_one_and_refusals',
-            {'n03-expected.txt', 'n03-retrieve.json'},
+            {'n03-expected.txt', 'n03-find.json', 'n03-retrieve.json'},
         )])
         self.assertNotIn('stage n03_replay', RUN_TEXT)
         self.assertNotIn('NODE_BOOT_N03_CAPTURE_DIR', RUN_TEXT)
@@ -959,21 +959,22 @@ class CloudRunSummaryTests(unittest.TestCase):
             log = root / 'node.log'
             log.write_text(
                 'SEAM_EVIDENCE e2e_capture scenario=N03.client status=CAPTURED '
-                f'seconds=1.0 evidence=session={current} item=3276\n'
+                f'seconds=1.0 evidence=session={current} item=3276 pages=2\n'
             )
-            names = {'n03-expected.txt', 'n03-retrieve.json'}
+            names = {'n03-expected.txt', 'n03-find.json', 'n03-retrieve.json'}
             for name in names:
                 (root / name).write_text('fixture')
             for markers, expected in (
-                ([current], None),
-                ([stale], 'replay-failed'),
+                ([(current, 2)], None),
+                ([(current, 1)], 'replay-failed'),
+                ([(stale, 2)], 'replay-failed'),
                 ([], 'replay-failed'),
-                ([current, current], 'replay-failed'),
+                ([(current, 2), (current, 2)], 'replay-failed'),
             ):
                 with self.subTest(markers=markers):
                     stdout = (f'test tests::{test} ... ok\n'
                               'test result: ok. 1 passed; 0 failed; 0 ignored\n'
-                              + ''.join(f'N03_NATIVE_REPLAY session={s}\n' for s in markers))
+                              + ''.join(f'N03_NATIVE_REPLAY session={session} pages={pages}\n' for session, pages in markers))
                     result = subprocess.CompletedProcess([], 0, stdout)
                     with patch.object(replay.subprocess, 'run', return_value=result) as run:
                         self.assertEqual(replay.replay_cause(

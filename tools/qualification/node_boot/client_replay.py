@@ -127,7 +127,7 @@ def replay_targets():
     )]
     targets["e2e_n03"] = [(
         "oteryn-client", "e2e_n03_depot_list_retrieve_one_and_refusals",
-        {"n03-expected.txt", "n03-retrieve.json"},
+        {"n03-expected.txt", "n03-find.json", "n03-retrieve.json"},
     )]
     return targets
 
@@ -170,15 +170,15 @@ def replay_cause(row, package, test, names, captures, server, log):
     if len(server) != 1 or server[0] not in {("e2e_all", "PASS"), ("e2e_capture", "CAPTURED")}:
         return "server-failed"
     if row == "N03":
-        live_sessions = re.findall(
+        live_captures = re.findall(
             r"^SEAM_EVIDENCE e2e_capture scenario=N03\.client status=CAPTURED "
-            r"[^\n]*?\bevidence=session=([a-f0-9-]+)(?=\s|$)",
+            r"[^\n]*?\bevidence=session=([a-f0-9-]+) [^\n]*?\bpages=([1-9][0-9]*)(?=\s|$)",
             log.read_text(errors="replace"), re.MULTILINE,
         )
-        replay_sessions = re.findall(
-            r"^N03_NATIVE_REPLAY session=([a-f0-9-]+)$", result.stdout, re.MULTILINE,
+        replayed_captures = re.findall(
+            r"^N03_NATIVE_REPLAY session=([a-f0-9-]+) pages=([1-9][0-9]*)$", result.stdout, re.MULTILINE,
         )
-        if len(live_sessions) != 1 or replay_sessions != live_sessions:
+        if len(live_captures) != 1 or replayed_captures != live_captures:
             return "replay-failed"
     return None
 

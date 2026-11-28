@@ -24,6 +24,7 @@ struct Captured {
     session: String,
     depot_search_selected: bool,
     pages: Vec<Envelope>,
+    find: Envelope,
     retrieve: Envelope,
     item: u32,
     row: String,
@@ -137,12 +138,20 @@ fn fixture() -> Result<Captured, Error> {
                 encode(&Reply {
                     outcome: Outcome::Listed,
                     retrieved: 0,
-                    results: vec![row(2854, 3, tiers)],
+                    results: vec![row(2854, 3, tiers.clone())],
                 })?,
             ),
         ],
-        retrieve: envelope(
+        find: envelope(
             2,
+            encode(&Reply {
+                outcome: Outcome::Found,
+                retrieved: 0,
+                results: vec![row(2854, 3, tiers)],
+            })?,
+        ),
+        retrieve: envelope(
+            3,
             encode(&Reply {
                 outcome: Outcome::Retrieved,
                 retrieved: 1,
@@ -175,9 +184,10 @@ fn captured_from(root: &std::path::Path) -> Result<Captured, Error> {
     let pages = (0..count)
         .map(|index| envelope(&root.join(format!("n03-list-{index}.json"))))
         .collect::<Result<Vec<_>, _>>()?;
+    let find = envelope(&root.join("n03-find.json"))?;
     let retrieve = envelope(&root.join("n03-retrieve.json"))?;
     let mut previous = (0, 0);
-    for captured in pages.iter().chain(std::iter::once(&retrieve)) {
+    for captured in pages.iter().chain([&find, &retrieve]) {
         if captured.session != session {
             return Err(format!("envelope session {} is not {session}", captured.session).into());
         }
@@ -204,6 +214,7 @@ fn captured_from(root: &std::path::Path) -> Result<Captured, Error> {
         session,
         depot_search_selected: value("depot_search_selected")?.parse()?,
         pages,
+        find,
         retrieve,
         item: value("item")?.parse()?,
         row: value("row")?,
@@ -318,6 +329,23 @@ fn replay(captured: &Captured) -> Result<(), Error> {
     })
 }
 
+#[cfg(bevy_shell)]
+fn rendered_holding(index: usize, row: &SearchResult) -> String {
+    use std::fmt::Write;
+    let mut line = format!(
+        "Row {index} | Item {}: depot {}, stash {}, inbox {}; total {}",
+        row.client_id,
+        row.depot,
+        row.stash,
+        row.inbox,
+        u64::from(row.depot) + u64::from(row.stash) + u64::from(row.inbox),
+    );
+    for tier in &row.tiers {
+        let _ = write!(line, "; tier {} x{}", tier.tier, tier.count);
+    }
+    line
+}
+
 async fn replay_session(captured: &Captured) -> Result<(), Error> {
     let (link, commands, outbox) = play_channel();
     let (requests, mut receiver) = tokio::sync::mpsc::unbounded_channel();
@@ -395,18 +423,30 @@ async fn replay_session(captured: &Captured) -> Result<(), Error> {
             .as_ref()
             .ok_or("a captured page left no reply")?;
         assert_eq!(reply, &expected, "panel did not show captured page {index}");
+        #[cfg(bevy_shell)]
+        assert!(ui.shows_line(&format!("Result: {:?}", expected.outcome)));
+        #[cfg(bevy_shell)]
+        assert_eq!(
+            ui.holding_lines(),
+            expected
+                .results
+                .iter()
+                .enumerate()
+                .map(|(index, row)| rendered_holding(index, row))
+                .collect::<Vec<_>>(),
+            "shipped holdings display disagrees with captured page {index}"
+        );
         previous = Some(cursor);
     }
 
     let panel = link.depot_search_panel();
     let listed = panel.reply.clone().ok_or("no holdings list")?;
     assert_eq!(listed.outcome, Outcome::Listed);
-    let position = listed
+    let found = listed
         .results
         .iter()
-        .position(|row| row.client_id == captured.item)
+        .find(|row| row.client_id == captured.item)
         .ok_or("deposited item missing from the client list")?;
-    let found = &listed.results[position];
     let tiers = found
         .tiers
         .iter()
@@ -419,9 +459,32 @@ async fn replay_session(captured: &Captured) -> Result<(), Error> {
     );
     assert!(presentation(&panel).contains(&format!("depot {}", found.depot)));
 
-    // Retrieve one of the selected row; the reply carries the Retrieved count.
     let mut inputs = Inputs::default();
-    inputs.0[2] = position.to_string();
+    inputs.0[0] = captured.item.to_string();
+    press!(&format!("Find item {}", captured.item), &inputs, 1);
+    assert_eq!(
+        sent_from_session(&mut receiver).await?,
+        Request::Search {
+            client_id: captured.item
+        }
+    );
+    replies.send(captured.find.response.clone())?;
+    wait_until(|| !link.depot_search_panel().pending).await?;
+    let panel = link.depot_search_panel();
+    assert_eq!(
+        panel.reply,
+        Some(Reply {
+            outcome: Outcome::Found,
+            retrieved: 0,
+            results: vec![found.clone()],
+        })
+    );
+    #[cfg(bevy_shell)]
+    {
+        assert!(ui.shows_line("Result: Found"));
+        assert_eq!(ui.holding_lines(), [rendered_holding(0, found)]);
+    }
+    inputs.0[2] = "0".into();
     press!(
         &format!("Retrieve one of item {}", captured.item),
         &inputs,
@@ -497,7 +560,11 @@ fn e2e_n03_depot_list_retrieve_one_and_refusals() -> Result<(), Error> {
             }
             let captured = captured_from(std::path::Path::new(&root))?;
             replay(&captured)?;
-            println!("N03_NATIVE_REPLAY session={}", captured.session);
+            println!(
+                "N03_NATIVE_REPLAY session={} pages={}",
+                captured.session,
+                captured.pages.len()
+            );
             Ok(())
         }
         None => replay(&fixture()?),
@@ -521,6 +588,7 @@ fn write_capture(captured: &Captured) -> Result<tempfile::TempDir, Error> {
             json(page)?,
         )?;
     }
+    std::fs::write(root.path().join("n03-find.json"), json(&captured.find)?)?;
     std::fs::write(
         root.path().join("n03-retrieve.json"),
         json(&captured.retrieve)?,
@@ -545,7 +613,7 @@ fn e2e_n03_replays_captured_envelopes() -> Result<(), Error> {
     let root = write_capture(&fixture()?)?;
     let captured = captured_from(root.path())?;
     assert_eq!(captured.session, FIXTURE_SESSION);
-    assert_eq!(captured.retrieve.response.server_sequence, 0x904);
+    assert_eq!(captured.retrieve.response.server_sequence, 0x906);
     replay(&captured)
 }
 
