@@ -193,7 +193,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let world = full_e2ef7::qualification_world(clients)?;
     let world_bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = oteryn_world_bundle::bundle::visit(&world_bytes, |_, _| Ok(()))?;
-    full_row_p12c::die_to_spider(&mut client, world, &metadata.spawns).await?;
+    let temple = full_row_p12c::expected_home_temple(clients, world, clients.characters[0]).await?;
+    full_row_p12c::die_to_spider(&mut client, world, &metadata.spawns, temple).await?;
 
     let self_values = expected_summary(&client, clients.url, clients.characters[0]).await?;
     let full = format!("{self_values}|deaths=1|kills=0");

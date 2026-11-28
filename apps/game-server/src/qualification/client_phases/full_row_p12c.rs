@@ -306,6 +306,39 @@ async fn cyclopedia_rows(
     Ok(panel::history_rows(&view).into_iter().cloned().collect())
 }
 
+pub(super) async fn expected_home_temple(
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    character: [u8; 16],
+) -> TestResult<TilePos> {
+    let towns = &world.base().subareas;
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let home: Option<i32> = sqlx::query_scalar(
+        "SELECT town_id FROM game_character_home_towns WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(character.as_slice())
+    .fetch_optional(&mut db)
+    .await?;
+    let town = home
+        .map(u32::try_from)
+        .transpose()?
+        .or(towns.default_town)
+        .ok_or("P12c missing configured hometown")?;
+    let temple = towns
+        .town(town)
+        .and_then(|town| town.temple)
+        .ok_or("P12c configured hometown has no pinned temple")?;
+    let expected = TilePos {
+        x: temple.x,
+        y: temple.y,
+        floor: temple.floor,
+    };
+    evidence(&format!(
+        "P12C_HOME_TEMPLE town={town} expected={expected:?}"
+    ));
+    Ok(expected)
+}
+
 async fn death_timestamp(clients: &SeamClients<'_>, character: [u8; 16]) -> TestResult<i64> {
     let mut db = sqlx::PgConnection::connect(clients.url).await?;
     let at = sqlx::query_scalar(
@@ -401,6 +434,7 @@ async fn earn_pvp_kill(
     if tile(victim.world_spatial().actor_position)? != TOWN {
         return Err("P12c victim fixture did not enter the temple".into());
     }
+    let victim_temple = expected_home_temple(clients, world, clients.characters[1]).await?;
     stow_victim_equipment(&mut victim).await?;
     let unprotected = |at: TilePos| {
         world
@@ -534,8 +568,8 @@ async fn earn_pvp_kill(
             }
         }
         if lowest_health < initial_health
-            && victim_tile != TOWN
-            && tile(victim.world_spatial().actor_position)? == TOWN
+            && victim_tile != victim_temple
+            && tile(victim.world_spatial().actor_position)? == victim_temple
             && victim
                 .actor_vitals()
                 .is_some_and(|vitals| vitals.health == vitals.max_health)
@@ -571,6 +605,9 @@ async fn earn_pvp_kill(
         let mut fresh = connect_character(clients, 0xcc, 1).await?;
         if fresh.join_snapshot().game_session_id == victim_session {
             return Err("P12c victim re-admission reused its GameSession".into());
+        }
+        if tile(fresh.world_spatial().actor_position)? != victim_temple {
+            return Err("P12c victim relog did not retain the hometown temple position".into());
         }
         let durable = query(&mut fresh, 0, 50).await?;
         if durable != victim_page {
@@ -833,6 +870,7 @@ pub(super) async fn die_to_spider(
     client: &mut DevClientSession,
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
+    temple: TilePos,
 ) -> TestResult {
     travel_to_spawn(client, world, spawns, "oteryn:creature.poison_spider")
         .await
@@ -845,13 +883,13 @@ pub(super) async fn die_to_spider(
                 error,
             )
         })?;
-    observe_temple_respawn(client).await
+    observe_temple_respawn(client, temple).await
 }
 
-async fn observe_temple_respawn(client: &mut DevClientSession) -> TestResult {
+async fn observe_temple_respawn(client: &mut DevClientSession, temple: TilePos) -> TestResult {
     client.session_mut().attack_target(None).await?;
     let encounter = client.world_spatial().actor_position;
-    if tile(encounter)? == TOWN {
+    if tile(encounter)? == temple {
         return Err("P12c lethal encounter started on the temple tile".into());
     }
     let health = client
@@ -869,7 +907,7 @@ async fn observe_temple_respawn(client: &mut DevClientSession) -> TestResult {
             }
         }
         if damaged
-            && tile(client.world_spatial().actor_position)? == TOWN
+            && tile(client.world_spatial().actor_position)? == temple
             && client
                 .actor_vitals()
                 .is_some_and(|vitals| vitals.health == vitals.max_health)
@@ -925,8 +963,9 @@ async fn journey(core: &SeamClients<'_>) -> TestResult {
         return Err("P12c pre-encounter Cyclopedia deaths were not empty".into());
     }
 
+    let temple = expected_home_temple(clients, world, clients.characters[0]).await?;
     approach_poison_spider(&mut client, world, &metadata.spawns).await?;
-    observe_temple_respawn(&mut client).await?;
+    observe_temple_respawn(&mut client, temple).await?;
     let after = query(&mut client, 0, 50).await?;
     if !one_pve_death(baseline, after) {
         return Err(format!("step 4 history delta: before={baseline:?} after={after:?}; need one death and retained PvP kill").into());
