@@ -159,15 +159,14 @@ async fn talk(
                 SessionEvent::Inventory(_) => inventory_changed = true,
                 SessionEvent::WorldSpatial(_) => spatial_changed = true,
                 SessionEvent::NpcTradeWindow(delta)
-                    if delta.server_sequence > reply.server_sequence =>
+                    if delta.server_sequence > reply.server_sequence
+                        && (delta.value.open.is_some() || !delta.value.offers.is_empty()) =>
                 {
-                    if delta.value.open.is_some() || !delta.value.offers.is_empty() {
-                        return Err(format!(
-                            "step talk-{text}: unexpected shop window {:?}",
-                            delta.value.open
-                        )
-                        .into());
-                    }
+                    return Err(format!(
+                        "step talk-{text}: unexpected shop window {:?}",
+                        delta.value.open
+                    )
+                    .into());
                 }
                 _ => {}
             }
