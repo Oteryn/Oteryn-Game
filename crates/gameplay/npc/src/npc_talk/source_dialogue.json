@@ -1277,6 +1277,11 @@
       {"key": "go", "triggers": ["go"], "reply": ["Where do you want to go? To {Thais}"]}
     ]
   },
+  "oteryn:npc.kepar": {
+    "greet": [
+      "Hi there. Our trophies are off-limits to you, but perhaps you want to access our banking service?"
+    ]
+  },
   "oteryn:npc.king_tibianus": {
     "walkaway": "How rude!",
     "greetings": [],

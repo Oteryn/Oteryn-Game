@@ -942,7 +942,7 @@
         "text": "The bear is trying to hit you with its claws."
       }
     ],
-    "success_text": "You have tamed the war bear.",
+    "success_text": "You tamed the wild bear.",
     "achievement_key": "oteryn:achievement/bearbaiting",
     "source": "canary:data-otservbr-global/scripts/actions/mounts/mounts.lua:5"
   }

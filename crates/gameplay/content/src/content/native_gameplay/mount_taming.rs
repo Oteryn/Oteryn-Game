@@ -132,7 +132,7 @@ mod tests {
         assert_eq!(bear.decide(threshold), 1);
         assert_eq!(
             bear.effects(0),
-            Some((true, true, "You have tamed the war bear."))
+            Some((true, true, "You tamed the wild bear."))
         );
         assert_eq!(bear.effects(1), Some((false, true, "The bear ran away.")));
         assert_eq!(

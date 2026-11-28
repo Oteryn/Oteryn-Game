@@ -88,6 +88,12 @@ fn placed_npcs_open_source_conversations() -> Result<(), String> {
             "Greetings, traveller |PLAYERNAME|. As you have found the way to my hut, how can I {help} you?",
         ),
         (
+            // https://tibia.fandom.com/wiki/Kepar?oldid=851898#Transcripts
+            "kepar",
+            "hi",
+            "Hi there. Our trophies are off-limits to you, but perhaps you want to access our banking service?",
+        ),
+        (
             "lily",
             "hi",
             "Welcome, |PLAYERNAME|! You look a little stressed today. If you like to view my offers of potions, just ask me for a {trade}. In case you're looking for the marketplace and dungeons, just follow the path to the east!",
