@@ -21,6 +21,7 @@ use oteryn_protocol_oteryn::world_map::{MapDefinition, MapOrigin};
 use std::num::{NonZeroU32, NonZeroU64};
 
 const BOOK: &str = "oteryn:item.tibia.i11441";
+const BOOK_HEADING: &str = "Information on Offline Training:";
 
 const STATUES: [&str; 6] = [
     "oteryn:item.tibia.i16198",
@@ -76,7 +77,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
                 })
         })
         .collect::<TestResult<_>>()?;
-    let positions = placement_positions(&bytes, &references)?;
+    let positions = placement_positions(&bytes, &references, None)?;
     let mut client = connect_world(clients, 0xb4).await?;
     let offered = client
         .selected_capabilities()
@@ -105,7 +106,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     })
     .ok_or("step=walk-to-statue observed=no-reachable-authored-statue need=statue-population-near-provisioned-character")?;
     walk(&mut client, world, &path).await?;
-    let statue = adjacent_map_handle(&mut client, &references).ok_or(
+    let statue = adjacent_map_handle(&mut client, &references, &positions).ok_or(
         "step=statue-handle observed=authored-statue-without-live-handle need=map-item-handle",
     )?;
     let selected = training(&mut client, statue).await?;
@@ -186,12 +187,12 @@ async fn probe_training_book(
 ) -> TestResult {
     let reference = index.definition_ref("Item", BOOK, "definition-r1")
         .ok_or("step=offline-training-book observed=unindexed-i11441; source:content/items/definitions/items-01000-01499.json:1")?;
-    let positions = placement_positions(bytes, &[reference])?;
+    let positions = placement_positions(bytes, &[reference], Some(BOOK_HEADING))?;
     let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
         positions.iter().any(|book| adjacent(at, *book))
     }).ok_or("step=offline-training-book observed=no-reachable-i11441-placement; source:content/items/definitions/items-01000-01499.json:1")?;
     walk(client, world, &path).await?;
-    let handle = adjacent_map_handle(client, &[reference])
+    let handle = adjacent_map_handle(client, &[reference], &positions)
         .ok_or("step=offline-training-book observed=no-live-i11441-handle")?;
     use oteryn_protocol_oteryn::{server_modal as modal, world_object::UseDisposition};
     if !client
@@ -207,11 +208,14 @@ async fn probe_training_book(
     if observed.status != CommandStatus::Accepted
         || observed.disposition != UseDisposition::Committed
     {
-        return Err(format!("step=offline-training-book observed=use-status-{:?},disposition-{:?} need=committed-map-book-use; source:crates/gameplay/dispatch/src/gameplay_transport/item_inscription.rs:64", observed.status, observed.disposition).into());
+        return Err(format!("step=offline-training-book observed=use-status-{:?},disposition-{:?} need=committed-map-book-use", observed.status, observed.disposition).into());
     }
     let reply = book_modal(client).await?;
     if !instructional_dialog(&reply) {
-        return Err(format!("step=offline-training-book observed={reply:?} need=map-book-instruction-dialog; source:crates/gameplay/dispatch/src/gameplay_transport/item_inscription.rs:64").into());
+        return Err(format!(
+            "step=offline-training-book observed={reply:?} need=map-book-instruction-dialog"
+        )
+        .into());
     }
     evidence("P14_CHECK step=5 status=PASS observed=book-training-instructions");
     Ok(())
@@ -221,14 +225,26 @@ fn adjacent(a: TilePos, b: TilePos) -> bool {
     a.floor == b.floor && a.x.abs_diff(b.x).max(a.y.abs_diff(b.y)) <= 1
 }
 
-fn placement_positions(bytes: &[u8], references: &[NonZeroU32]) -> TestResult<Vec<TilePos>> {
+fn placement_positions(
+    bytes: &[u8],
+    references: &[NonZeroU32],
+    heading: Option<&str>,
+) -> TestResult<Vec<TilePos>> {
     let mut positions = Vec::new();
     oteryn_world_bundle::bundle::visit(bytes, |manifest, sector| {
         for tile in sector.tiles {
             if tile.items.iter().any(|item| {
-                references.iter().any(|reference| {
-                    reference.get() == manifest.palette[item.palette as usize].id + 1
-                })
+                item.depth == 0
+                    && heading.is_none_or(|heading| {
+                        item.attrs
+                            .text
+                            .as_deref()
+                            .and_then(|text| text.lines().next())
+                            == Some(heading)
+                    })
+                    && references.iter().any(|reference| {
+                        reference.get() == manifest.palette[item.palette as usize].id + 1
+                    })
             }) {
                 positions.push(TilePos {
                     x: tile.x,
@@ -245,13 +261,16 @@ fn placement_positions(bytes: &[u8], references: &[NonZeroU32]) -> TestResult<Ve
 fn adjacent_map_handle(
     client: &mut DevClientSession,
     references: &[NonZeroU32],
+    positions: &[TilePos],
 ) -> Option<ItemHandle> {
     let snapshot = client.session_mut().world_map_snapshot()?;
     let player = tile(client.world_spatial().actor_position).ok()?;
     snapshot
         .tiles
         .iter()
-        .filter(|map_tile| tile(map_tile.position).is_ok_and(|at| adjacent(player, at)))
+        .filter(|map_tile| {
+            tile(map_tile.position).is_ok_and(|at| adjacent(player, at) && positions.contains(&at))
+        })
         .flat_map(|map_tile| &map_tile.items)
         .find_map(|item| match (item.definition, item.origin) {
             (MapDefinition::Item(reference), MapOrigin::Handle(handle))
@@ -393,7 +412,18 @@ async fn book_modal(
         )
         .into());
     }
-    modal::Reply::decode(&reply.payload).map_err(Into::into)
+    if client
+        .selected_capabilities()
+        .contains(&modal::input::CAPABILITY_SERVER_MODAL_INPUT_V1)
+    {
+        let (reply, input) = modal::input::decode_reply_with_input(&reply.payload)?;
+        if input.is_some() {
+            return Err("training book asked for input".into());
+        }
+        Ok(reply)
+    } else {
+        modal::Reply::decode(&reply.payload).map_err(Into::into)
+    }
 }
 
 fn instructional_dialog(reply: &oteryn_protocol_oteryn::server_modal::Reply) -> bool {
@@ -408,7 +438,7 @@ fn instructional_dialog(reply: &oteryn_protocol_oteryn::server_modal::Reply) -> 
         .contains("offline training")
         || text.contains("offline training"))
         && text.contains("statue")
-        && (text.contains("log out") || text.contains("logout"))
+        && (text.contains("log out") || text.contains("logged out") || text.contains("logout"))
 }
 
 #[cfg(test)]
@@ -427,6 +457,8 @@ mod tests {
             cancel_button: None,
             image: None,
         };
+        assert!(super::instructional_dialog(&Reply::Dialog(dialog.clone())));
+        dialog.message = "Use a statue to be logged out of the game and train the skills associated with that statue.".into();
         assert!(super::instructional_dialog(&Reply::Dialog(dialog.clone())));
         dialog.title = "Market".into();
         dialog.message = "Sell your items.".into();

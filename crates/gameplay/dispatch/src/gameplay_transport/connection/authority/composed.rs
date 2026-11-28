@@ -1201,9 +1201,13 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     async fn use_map_item(
         &self,
         actor: ExactActorRef,
+        admitted: AdmittedSession,
         command: connection::UseCommand,
         item: item_view::ItemKey,
     ) -> Option<UseOutcome> {
+        if let Some(outcome) = self.read_training_book(admitted, item).await {
+            return Some(outcome);
+        }
         self.use_ladder_handle(actor, command, item).await
     }
 

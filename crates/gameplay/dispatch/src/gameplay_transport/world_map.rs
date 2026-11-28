@@ -13,8 +13,8 @@
 //!   changed tile sends the origin alone, and a changed `first_visible_floor` alone sends only
 //!   the header.
 //! - **Handles.** The handle-bearing entries within the budget are the session handle table's
-//!   map view ([`SessionItemView::map_view`]); an entry that leaves it loses its handle. A movable
-//!   leaf or read-only captured container's handle is bound to `(bundle_digest, placement_key, reset_epoch)`.
+//!   map view ([`SessionItemView::map_view`]); an entry that leaves it loses its handle. A base
+//!   handle is bound to `(bundle_digest, placement_key, reset_epoch)`.
 //! - **Targets.** [`resolve_map_target`] resolves the 40-byte `WorldObjectTargetV1` of a
 //!   `base_ordinal` entry (contract §4) and [`resolve_map_handle`] a handle-bearing entry. Command
 //!   9 from a base-entry handle is `ITEM_MOVE_OUTCOME_NOT_SUPPORTED` until MAP-PICKUP-1
@@ -52,6 +52,31 @@ use oteryn_protocol_oteryn::world_map::{
     MAX_DELTA_ENTRIES, WorldMapViewDelta, in_window, tile_order,
 };
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
+
+pub(super) const TRAINING_BOOK_HEADING: &str = "Information on Offline Training:";
+
+pub(super) fn training_book_text<'a>(
+    facts: &'a impl MapFacts,
+    entry: &ComposedEntry,
+) -> Option<&'a str> {
+    let EntrySource::Base { placement_key, .. } = entry.source else {
+        return None;
+    };
+    let item = entry.facts;
+    // Placement text binds the book to the map and keeps it outside portable custody.
+    if item.appearance_id != 11441
+        || item.pickupable
+        || !matches!(
+            item.definition,
+            oteryn_protocol_oteryn::world_map::MapDefinition::Item(_)
+        )
+    {
+        return None;
+    }
+    facts
+        .base_text(placement_key)
+        .filter(|text| text.lines().next() == Some(TRAINING_BOOK_HEADING))
+}
 
 /// What a map view reads: the Channel overlay over its base, the per-entry facts, and the
 /// binding of the view.
@@ -186,7 +211,7 @@ impl MapPlan {
                         placement_key,
                         movable: false,
                         openable_source: false,
-                    } => MapOrigin::BaseOrdinal {
+                    } if !entry.in_budget => MapOrigin::BaseOrdinal {
                         ordinal,
                         object_revision: source.facts.object_revision(placement_key),
                     },
@@ -400,7 +425,7 @@ fn plan_with_house<F: MapFacts>(
         let start = entries.len();
         for stack_index in kept {
             let entry = &stack[stack_index];
-            if entry.source.handle_bearing() {
+            if entry.source.handle_bearing() || training_book_text(source.facts, entry).is_some() {
                 ranked.push((view::budget_key(at, pos, stack_index), entries.len()));
             }
             entries.push(PlannedEntry {

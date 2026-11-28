@@ -504,6 +504,40 @@ async fn scenario_inner(admin: String, case: u8, world_type: Option<i16>) -> Tes
             (i64::from(before) - 20 + real).min(i64::from(vitals.max_mana))
         );
         drop(runtime);
+        use oteryn_protocol_oteryn::presentation::{
+            PresentationColor, PresentationEventKind, PresentationValue, PresentationValueKind,
+        };
+        let (_, events) = owner
+            .observe_sounds(actor, session, 0)
+            .await
+            .ok_or("cast presentation")?;
+        let damage: Vec<_> = events
+            .iter()
+            .filter_map(|event| match event.kind {
+                PresentationEventKind::ValueText {
+                    kind: PresentationValueKind::DamageDealt,
+                    target: victim,
+                    attacker: Some(source),
+                    primary,
+                    ..
+                } if victim.identity == target.placement_identity()
+                    && victim.generation == target.actor_local_generation()
+                    && source.identity == actor.placement_identity()
+                    && source.generation == actor.actor_local_generation() =>
+                {
+                    Some(primary)
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            damage,
+            [PresentationValue {
+                value: u64::try_from(real)?,
+                color: PresentationColor::Purple
+            }],
+            "Energy Strike publishes the committed damage once in purple through cast dispatch"
+        );
         if case == 6 {
             // Mana training checkpoints below its advance threshold; flush through the
             // production save owner, then prove the duplicate did not train twice.

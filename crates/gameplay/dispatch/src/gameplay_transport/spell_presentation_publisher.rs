@@ -18,7 +18,10 @@ use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, Movement
 use crate::movement::interest::{
     InterestIndex, VisibilityPosition, VisibilitySettings, tibia_floor,
 };
-use oteryn_protocol_oteryn::{spell_presentation_candidate as wire, world_spatial::ActorPosition};
+use oteryn_protocol_oteryn::{
+    damage_element::DamageElement, spell_presentation_candidate as wire,
+    world_spatial::ActorPosition,
+};
 use sqlx::{Postgres, Transaction};
 use std::collections::VecDeque;
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -572,12 +575,23 @@ struct SoundEntry {
     revision: u64,
     actor: ExactActorRef,
     position: MovementLocalPosition,
-    cue: u16,
-    secondary: u16,
+    kind: SoundEntryKind,
     creature: bool,
-    effect: bool,
     private: bool,
     house_scope: Option<(crate::foundation::RuntimeScopeRefV1, u64)>,
+}
+#[derive(Debug, Clone, Copy)]
+enum SoundEntryKind {
+    Sound {
+        cue: u16,
+        secondary: u16,
+    },
+    Effect(u16),
+    SpellDamage {
+        target: ExactActorRef,
+        value: std::num::NonZeroU64,
+        element: DamageElement,
+    },
 }
 impl SoundPublisher {
     /// Channel outbox ownership does not change when its caster enters a House
@@ -590,6 +604,21 @@ impl SoundPublisher {
         cue: u16,
         secondary: u16,
     ) {
+        self.append(
+            runtime,
+            actor,
+            position,
+            SoundEntryKind::Sound { cue, secondary },
+        );
+    }
+
+    fn append(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        position: MovementLocalPosition,
+        kind: SoundEntryKind,
+    ) {
         let Ok(binding) = context(runtime) else {
             return;
         };
@@ -598,14 +627,17 @@ impl SoundPublisher {
             self.ambient.clear();
             self.binding = Some(binding);
         }
-        let (cue, secondary) = if cue == 0 {
-            (secondary, 0)
-        } else {
-            (cue, secondary)
+        let kind = match kind {
+            SoundEntryKind::Sound {
+                cue: 0,
+                secondary: 0,
+            } => return,
+            SoundEntryKind::Sound { cue: 0, secondary } => SoundEntryKind::Sound {
+                cue: secondary,
+                secondary: 0,
+            },
+            kind => kind,
         };
-        if cue == 0 {
-            return;
-        }
         let Some(revision) = self.revision.checked_add(1) else {
             return;
         };
@@ -617,10 +649,8 @@ impl SoundPublisher {
             revision,
             actor,
             position,
-            cue,
-            secondary,
+            kind,
             creature: runtime.companion_snapshot_including_dead(actor).is_ok(),
-            effect: false,
             private: false,
             house_scope: None,
         });
@@ -637,12 +667,33 @@ impl SoundPublisher {
             return;
         }
         let before = self.revision;
-        self.record(runtime, actor, position, cue, 0);
+        self.append(runtime, actor, position, SoundEntryKind::Effect(cue));
         if self.revision != before
             && let Some(entry) = self.sounds.back_mut()
         {
-            entry.effect = true;
             entry.private = private;
+        }
+    }
+
+    pub(super) fn record_spell_damage(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        attacker: ExactActorRef,
+        target: ExactActorRef,
+        value: std::num::NonZeroU64,
+        element: DamageElement,
+    ) {
+        if let Ok(position) = runtime.read_actor_position(target) {
+            self.append(
+                runtime,
+                attacker,
+                position.position(),
+                SoundEntryKind::SpellDamage {
+                    target,
+                    value,
+                    element,
+                },
+            );
         }
     }
     /// Crystal 201189f `data-global/scripts/actions/other/fish_tank.lua:3-5` emits at
@@ -701,7 +752,8 @@ impl SoundPublisher {
         Vec<oteryn_protocol_oteryn::presentation::PresentationEvent>,
     )> {
         use oteryn_protocol_oteryn::presentation::{
-            PresentationEvent, PresentationEventKind, PresentationSource,
+            PresentationColor, PresentationEvent, PresentationEventKind, PresentationSource,
+            PresentationValue, PresentationValueKind,
         };
         if !selected {
             return Some((after, Vec::new()));
@@ -762,23 +814,52 @@ impl SoundPublisher {
                 PresentationSource::Others
             };
             let position = wire_position(sound.position)?;
+            let kind = match sound.kind {
+                SoundEntryKind::Sound { cue, secondary } => PresentationEventKind::Sound {
+                    position,
+                    cue_id: u32::from(cue),
+                    source,
+                    secondary_cue_id: u32::from(secondary),
+                },
+                SoundEntryKind::Effect(cue) => PresentationEventKind::MagicEffect {
+                    position,
+                    effect_id: u32::from(cue),
+                    source,
+                },
+                SoundEntryKind::SpellDamage {
+                    target,
+                    value,
+                    element: DamageElement::Energy,
+                } if sound.actor == actor || target == actor => {
+                    let reference = |actor: ExactActorRef| {
+                        oteryn_protocol_oteryn::world_spatial_entities::EntityRef {
+                            identity: actor.placement_identity(),
+                            generation: actor.actor_local_generation(),
+                        }
+                    };
+                    let attacker = (sound.actor == actor).then(|| reference(sound.actor));
+                    PresentationEventKind::ValueText {
+                        kind: if sound.actor == actor {
+                            PresentationValueKind::DamageDealt
+                        } else {
+                            PresentationValueKind::DamageReceived
+                        },
+                        position,
+                        target: reference(target),
+                        attacker,
+                        primary: PresentationValue {
+                            value: value.get(),
+                            color: PresentationColor::Purple,
+                        },
+                        secondary: None,
+                    }
+                }
+                SoundEntryKind::SpellDamage { .. } => continue,
+            };
             events.push(PresentationEvent {
                 decision_ordinal: u32::try_from(events.len() + 1).ok()?,
                 emission_ordinal: 1,
-                kind: if sound.effect {
-                    PresentationEventKind::MagicEffect {
-                        position,
-                        effect_id: u32::from(sound.cue),
-                        source,
-                    }
-                } else {
-                    PresentationEventKind::Sound {
-                        position,
-                        cue_id: u32::from(sound.cue),
-                        source,
-                        secondary_cue_id: u32::from(sound.secondary),
-                    }
-                },
+                kind,
             });
         }
         Some((self.revision, events))

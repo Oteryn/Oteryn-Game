@@ -706,6 +706,7 @@ impl PreparedNativeCombatCast {
             self.magnitude.as_deref(),
         )
         .map_err(|_| Error::PlayerVitalsOwnerRequired)?;
+        player.publish_spell_damage = self.magnitude.is_some();
         if self
             .outgoing_charms
             .as_ref()
