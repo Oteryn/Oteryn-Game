@@ -1,7 +1,9 @@
 //! I17c: hotkey hand displacement and ammunition transfer into the worn quiver.
 use super::*;
 use oteryn_dev_client::{DevClientSession, ItemMoveOutcome};
-use oteryn_protocol_oteryn::item_view::EquipmentSlot;
+use oteryn_protocol_oteryn::container_tree::{ContainerViewIntent, ContainerViewOutcome, ContainerViews};
+use oteryn_protocol_oteryn::item_view::{EquipmentSlot, ItemHandle};
+use oteryn_protocol_oteryn::logout::LogoutResult;
 use sqlx::Connection;
 
 const SHIELD: u32 = 3412;
@@ -115,13 +117,18 @@ async fn hotkey(
     Ok(())
 }
 
-async fn logout(client: &mut DevClientSession) -> TestResult {
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("logout refused".into());
+async fn logout_once(
+    request: impl Future<Output = Result<oteryn_dev_client::native_session::LogoutOutcome, oteryn_dev_client::SessionError>>,
+) -> TestResult {
+    let reply = request.await?;
+    if reply.status != CommandStatus::Accepted || reply.result != Some(LogoutResult::Accepted) {
+        return Err(format!("I17c logout refused: {reply:?}").into());
     }
     Ok(())
+}
+
+pub(super) async fn logout(client: &mut DevClientSession) -> TestResult {
+    logout_once(client.session_mut().logout()).await
 }
 
 async fn relog(
@@ -204,7 +211,60 @@ async fn prepared_character(clients: &SeamClients<'_>) -> TestResult<DevClientSe
     Ok(client)
 }
 
-// Scope the nested credit to the equipped quiver of the character driven over the wire.
+fn check_quiver_view(
+    views: Option<&ContainerViews>,
+    handle: ItemHandle,
+    arrow: std::num::NonZeroU32,
+    expected: u32,
+) -> TestResult {
+    let view = views
+        .and_then(|views| views.views.iter().find(|view| view.container_handle == handle))
+        .ok_or("I17c equipped quiver view absent")?;
+    match view.entries.as_slice() {
+        [] if expected == 0 => Ok(()),
+        [entry] if entry.item_definition_ref == arrow && entry.count.get() == expected => Ok(()),
+        entries => Err(format!("I17c quiver view entries={entries:?}; expected {expected} of {arrow}").into()),
+    }
+}
+
+async fn open_quiver(
+    client: &mut DevClientSession,
+    definition: std::num::NonZeroU32,
+) -> TestResult<ItemHandle> {
+    let handle = client.inventory()
+        .and_then(|inventory| inventory.equipment.iter().find(|entry| {
+            entry.slot == EquipmentSlot::LeftHand && entry.item.item_definition_ref == definition
+        }))
+        .ok_or("I17c quiver absent from left hand")?
+        .item.handle;
+    let outcome = client.session_mut().container_view(ContainerViewIntent::Open {
+        handle,
+        replace_view: None,
+    }).await?;
+    if outcome != Some(ContainerViewOutcome::Opened) {
+        return Err(format!("I17c equipped quiver open refused: {outcome:?}").into());
+    }
+    Ok(handle)
+}
+
+async fn await_quiver_view(
+    client: &mut DevClientSession,
+    handle: ItemHandle,
+    arrow: std::num::NonZeroU32,
+    expected: u32,
+) -> TestResult {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let result = check_quiver_view(client.session_mut().container_views(), handle, arrow, expected);
+        if result.is_ok() || tokio::time::Instant::now() >= deadline {
+            return result;
+        }
+        client.service_liveness(Duration::from_millis(20)).await?;
+        client.take_events();
+    }
+}
+
+// Independently verify durable custody for the tested character's equipped quiver.
 async fn quiver_arrows(clients: &SeamClients<'_>) -> TestResult<i64> {
     let mut connection = sqlx::PgConnection::connect(clients.url).await?;
     let count = sqlx::query_scalar(
@@ -279,12 +339,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     await_custody(&mut client, quiver, off_hand).await?;
     require_custody(&client, bow, weapon_hand)?;
     require_custody(&client, arrow, arrows_carried)?;
+    let quiver_handle = open_quiver(&mut client, quiver).await?;
+    await_quiver_view(&mut client, quiver_handle, arrow, 0).await?;
     if quiver_arrows(clients).await? != 0 {
         return Err("I17c quiver already contained arrows".into());
     }
 
     hotkey(&mut client, arrow, Moved).await?;
     await_custody(&mut client, arrow, arrows_nested).await?;
+    await_quiver_view(&mut client, quiver_handle, arrow, ARROWS).await?;
     let credited = quiver_arrows(clients).await?;
     if credited != i64::from(ARROWS) {
         return Err(format!("I17c quiver credit observed={credited}; expected={ARROWS}").into());
@@ -299,6 +362,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     ] {
         require_custody(&client, item, expected)?;
     }
+    let quiver_handle = open_quiver(&mut client, quiver).await?;
+    await_quiver_view(&mut client, quiver_handle, arrow, ARROWS).await?;
     let reloaded = quiver_arrows(clients).await?;
     if reloaded != credited {
         return Err(
@@ -307,6 +372,70 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
     logout(&mut client).await?;
     Ok(format!(
-        "shield-displaced;missing-quiver=SlotMismatch;quiver-arrows={reloaded};relog=verified"
+        "shield-displaced;missing-quiver=SlotMismatch;quiver-wire-arrows={ARROWS};quiver-pg-arrows={reloaded};relog=verified"
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use oteryn_dev_client::native_session::LogoutOutcome;
+    use oteryn_protocol_oteryn::{
+        container_tree::ContainerView,
+        item_view::ItemEntry,
+    };
+
+    #[tokio::test]
+    async fn first_logout_refusal_is_terminal() -> TestResult {
+        for result in [None, Some(LogoutResult::Busy)] {
+            let mut requests = 0;
+            let response = logout_once(async {
+                requests += 1;
+                Ok(LogoutOutcome {
+                    command_id: 1,
+                    status: CommandStatus::Rejected,
+                    result,
+                    result_server_sequence: 1,
+                })
+            }).await;
+            assert!(response.is_err(), "refusal became success: {result:?}");
+            assert_eq!(requests, 1);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn quiver_proof_rejects_missing_stale_and_wrong_client_contents() -> TestResult {
+        let handle = ItemHandle::new(1).ok_or("test quiver handle")?;
+        let other = ItemHandle::new(2).ok_or("test other handle")?;
+        let arrow = std::num::NonZeroU32::new(ARROW).ok_or("test arrow definition")?;
+        let count = std::num::NonZeroU32::new(ARROWS).ok_or("test stack count")?;
+        let entry = ItemEntry {
+            appearance_id: 0,
+            handle: other,
+            item_definition_ref: arrow,
+            count,
+            sub_type: 0,
+        };
+        let mut views = ContainerViews {
+            views: vec![ContainerView {
+                view_id: 0,
+                container_handle: handle,
+                parent_handle: None,
+                capacity: 6,
+                entries: vec![],
+                browse: None,
+            }],
+        };
+        assert!(check_quiver_view(None, handle, arrow, ARROWS).is_err());
+        check_quiver_view(Some(&views), handle, arrow, 0)?;
+        assert!(check_quiver_view(Some(&views), handle, arrow, ARROWS).is_err());
+        views.views[0].entries.push(entry);
+        assert!(check_quiver_view(Some(&views), other, arrow, ARROWS).is_err());
+        assert!(check_quiver_view(Some(&views), handle, arrow, ARROWS - 1).is_err());
+        let wrong = std::num::NonZeroU32::new(SHIELD).ok_or("test wrong definition")?;
+        assert!(check_quiver_view(Some(&views), handle, wrong, ARROWS).is_err());
+        check_quiver_view(Some(&views), handle, arrow, ARROWS)?;
+        Ok(())
+    }
 }
