@@ -65,7 +65,7 @@ pub(super) fn validate(
         }
         if status == "supported" && commands.is_empty() {
             if entry["direction"] == "client_to_server" {
-                validate_core_extension(root, feature, entry, fact)?;
+                validate_command_extension(root, feature, entry, fact)?;
             } else {
                 if entry["direction"] != "server_to_client" {
                     return Err("invalid commandless handler direction".into());
@@ -292,9 +292,9 @@ pub(super) fn parents(entries: &[Value]) -> Result<(), String> {
     Ok(())
 }
 
-/// A negotiated grammar extension does not acquire ownership of the core
-/// command. Its contract must explicitly name every extended core command.
-fn validate_core_extension(
+/// A negotiated grammar extension leaves command ownership with the core or
+/// with a prerequisite capability. The extension contract names each command.
+fn validate_command_extension(
     root: &Path,
     feature: &Path,
     entry: &Value,
@@ -321,7 +321,16 @@ fn validate_core_extension(
         }
     }
     let contract = contract.ok_or("core extension contract missing")?;
-    if contract["extends_core_commands"].as_array() != Some(commands)
+    let capability_extension = contract.get("extends_capability_commands");
+    let declared_commands = if let Some(extension) = capability_extension {
+        if contract.get("extends_core_commands").is_some() {
+            return Err("command extension declares both ownership modes".into());
+        }
+        extension
+    } else {
+        &contract["extends_core_commands"]
+    };
+    if declared_commands.as_array() != Some(commands)
         || commands
             .windows(2)
             .any(|p| p[0].as_u64().is_none() || p[0].as_u64() >= p[1].as_u64())
@@ -340,7 +349,19 @@ fn validate_core_extension(
             if path.extension().is_some_and(|e| e == "json") {
                 let descriptor = read(&path)?;
                 if descriptor["id"] == id {
-                    if !descriptor["capability"].is_null() {
+                    let owner = &descriptor["capability"];
+                    if capability_extension.is_some() {
+                        if owner.as_u64().is_none()
+                            || owner == &fact["id"]
+                            || !fact["requires"]
+                                .as_array()
+                                .is_some_and(|required| required.contains(owner))
+                        {
+                            return Err(
+                                "extension target is not owned by a required capability".into()
+                            );
+                        }
+                    } else if !owner.is_null() {
                         return Err("extension target is not a core command".into());
                     }
                     found = true;

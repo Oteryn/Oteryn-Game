@@ -89,6 +89,7 @@ struct State {
     generation: u64,
     serial: u64,
     snapshot: Option<PartyPanel>,
+    outgoing: Vec<(EntityRef, String)>,
     root: Option<Entity>,
     refresh_elapsed: std::time::Duration,
 }
@@ -107,6 +108,7 @@ enum Kind {
     Member(u64),
     Invitation(u64),
     Join,
+    Revoke(EntityRef),
     Leave,
     Pass,
     Kick,
@@ -147,7 +149,22 @@ fn project(
             }
         }
     }
-    if state.generation == owner.generation() && state.snapshot == panel {
+    let outgoing = match (&owner.play, &panel) {
+        (Some(play), Some(panel)) if panel.is_leader() => panel
+            .outgoing_invitations
+            .iter()
+            .filter_map(|entity| {
+                play.view
+                    .party_outgoing_name(*entity)
+                    .map(|name| (*entity, name.to_owned()))
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    if state.generation == owner.generation()
+        && state.snapshot == panel
+        && state.outgoing == outgoing
+    {
         return;
     }
     if let Some(root) = state.root.take() {
@@ -156,6 +173,7 @@ fn project(
     state.generation = owner.generation();
     state.serial = state.serial.saturating_add(1);
     state.snapshot = panel;
+    state.outgoing = outgoing;
     let (Some(panel), Ok(dock)) = (&state.snapshot, docks.single()) else {
         return;
     };
@@ -164,9 +182,9 @@ fn project(
         &mut commands,
         &skins,
         dock,
-        owner.generation(),
-        state.serial,
+        (owner.generation(), state.serial),
         panel,
+        &state.outgoing,
         &portraits,
     );
     state.root = Some(root);
@@ -213,6 +231,12 @@ fn activate(
         Kind::Member(handle) => PartyViewAction::Member(handle),
         Kind::Invitation(handle) => PartyViewAction::Invitation(handle),
         Kind::Join => PartyViewAction::Request(Intent::Join),
+        Kind::Revoke(entity) => {
+            if play.view.party_outgoing_name(entity).is_none() {
+                return;
+            }
+            PartyViewAction::Request(Intent::Revoke(entity))
+        }
         Kind::Leave => PartyViewAction::Request(Intent::Leave),
         Kind::Pass => PartyViewAction::Request(Intent::PassLeadership),
         Kind::Kick => PartyViewAction::Request(Intent::Kick),

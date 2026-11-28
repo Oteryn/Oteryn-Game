@@ -98,6 +98,22 @@ impl PlayLink {
 }
 #[cfg(bevy_shell)]
 impl crate::play::PlayView {
+    /// Resolve the party icon's generation against the currently drawn player.
+    pub(crate) fn party_outgoing_name(&self, target: oteryn_session::EntityRef) -> Option<&str> {
+        self.entities
+            .iter()
+            .find(|entry| {
+                entry.entity == target
+                    && entry.kind == oteryn_session::EntityKind::Player
+                    && entry.position.floor == self.floor
+                    && Some(entry.entity.identity) != self.scene.own_identity()
+            })?
+            .display_name
+            .as_ref()?
+            .as_str()
+            .ok()
+    }
+
     /// A context label is only the exact visible player's server-supplied display name.
     pub(crate) fn party_context_target(
         &self,

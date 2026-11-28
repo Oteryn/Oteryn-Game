@@ -2,15 +2,17 @@
   "mechanic": "0592-party-revoke",
   "kind": "handlers",
   "id": "0592-party-revoke-wire",
-  "status": "unsupported",
+  "status": "supported",
   "commands": [],
-  "direction": "server_to_client",
-  "reason": "Party action 6 uses the existing Party command and awaits client wiring.",
+  "shared_commands": [45],
+  "direction": "client_to_server",
+  "capability": 592,
+  "entry": "protocol.rs::prepare",
+  "test": "tests.rs::party_revoke_requires_the_exact_outgoing_invitation",
   "not_applicable": {
-    "state": "The server owns the command outcome and any durable consequences.",
-    "protocol": "Party action 6 uses the existing Party command and awaits client wiring.",
-    "view": "The client lane owns presentation of this capability.",
-    "input": "The client lane owns input handling for this capability.",
+    "state": "Uses the outgoing invitation state in the Party panel.",
+    "view": "The Party dock displays the outgoing invitation.",
+    "input": "The Party dock submits the revoke action.",
     "settings": "This capability introduces no client setting."
   }
 }

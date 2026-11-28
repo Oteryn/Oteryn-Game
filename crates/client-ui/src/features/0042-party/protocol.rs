@@ -30,6 +30,7 @@ fn prepare(panel: &PartyPanel, intent: Intent) -> Result<PartyCommand, &'static 
     let intent = match intent {
         Intent::Refresh => return Ok(PartyCommand::query()),
         Intent::Invite(entity) => party::PartyIntent::Invite(entity),
+        Intent::Revoke(entity) => return super::revoke::prepare(panel, entity),
         Intent::Join => party::PartyIntent::Accept(
             panel
                 .selected_invitation
@@ -63,16 +64,30 @@ fn prepare(panel: &PartyPanel, intent: Intent) -> Result<PartyCommand, &'static 
     PartyCommand::intent(intent).map_err(|_| tr!("The party request could not be encoded"))
 }
 
+/// Replace the leader's visible outgoing invitations from the Party Icons projection.
+pub fn replace_outgoing_invitations(
+    panel: &mut PartyPanel,
+    icons: &[oteryn_client_runtime::party_skull::PartyIcon],
+) {
+    // Shield 1 is the observer's outgoing invitation. Shield 2 is an incoming invitation.
+    panel.outgoing_invitations = icons
+        .iter()
+        .filter(|icon| icon.shield == 1)
+        .map(|icon| icon.entity)
+        .collect();
+}
+
 pub fn apply_result(panel: &mut PartyPanel, response: &PartyResponse) -> bool {
-    if panel.pending.take().is_none() {
+    let Some(command) = panel.pending.take() else {
         return false;
-    }
+    };
     let operation = party::decode_party_result(&response.operation).ok();
-    if !matches!(
+    let accepted = matches!(
         response.status,
         oteryn_client_runtime::party::CommandStatus::Accepted
             | oteryn_client_runtime::party::CommandStatus::DuplicateReplay
-    ) {
+    );
+    if !accepted {
         panel.feedback = Some(tr!("The server refused the party command"));
     } else if operation.is_none() {
         panel.feedback = Some(tr!("The server returned an invalid party result"));
@@ -84,6 +99,20 @@ pub fn apply_result(panel: &mut PartyPanel, response: &PartyResponse) -> bool {
     } else {
         panel.feedback = Some(tr!("The server confirmed the party request"));
     }
+    if accepted
+        && operation.as_ref().is_some_and(|result| {
+            matches!(
+                result.disposition,
+                party::PartyDisposition::Ok | party::PartyDisposition::NotInvited
+            )
+        })
+        && command.kind == party::COMMAND_TYPE_PARTY_INTENT
+        && let Ok(party::PartyIntent::Revoke(entity)) = party::decode_party_intent(&command.payload)
+    {
+        panel
+            .outgoing_invitations
+            .retain(|target| *target != entity);
+    }
     let Some(state) = response
         .view
         .as_deref()
@@ -92,11 +121,7 @@ pub fn apply_result(panel: &mut PartyPanel, response: &PartyResponse) -> bool {
         if operation
             .as_ref()
             .is_some_and(|result| result.disposition == party::PartyDisposition::Ok)
-            && matches!(
-                response.status,
-                oteryn_client_runtime::party::CommandStatus::Accepted
-                    | oteryn_client_runtime::party::CommandStatus::DuplicateReplay
-            )
+            && accepted
         {
             panel.feedback = Some(tr!("The current party view is unavailable; refresh again"));
         }
@@ -116,6 +141,9 @@ pub fn apply_result(panel: &mut PartyPanel, response: &PartyResponse) -> bool {
             .any(|entry| entry.handle == *handle)
     });
     panel.state = Some(state);
+    if !panel.is_leader() {
+        panel.outgoing_invitations.clear();
+    }
     panel.reconcile_list();
     panel.received_at = Some(std::time::Instant::now());
     true
