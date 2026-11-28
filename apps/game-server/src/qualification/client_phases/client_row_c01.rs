@@ -3,7 +3,7 @@ use super::*;
 use oteryn_dev_client::native_session::{Admission, Session, SessionStream};
 use oteryn_dev_client::{CLIENT_SUPPORTED_CAPABILITIES, SessionEvent};
 use oteryn_protocol_oteryn::attack::{
-    self, ActorCombatState, AttackIntentDisposition, ChaseMode, FightModes,
+    self, ActorCombatState, AttackIntentDisposition, ChaseMode, FightMode, FightModes,
 };
 use std::io::{self, Write};
 use std::path::PathBuf;
@@ -15,18 +15,13 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 const MAX_CAPTURE_BYTES: usize = 8 * 1024 * 1024;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    let result =
-        verdict::indexed_timeout(Duration::from_secs(20), verdict::observe(capture(clients))).await;
-    match result {
-        Ok(Ok(())) => evidence(
+    match verdict::observe(capture(clients)).await {
+        Ok(()) => evidence(
             "SEAM_EVIDENCE e2e_all scenario=C01.client status=PASS evidence=exact-admission-and-combat-stream-replay",
         ),
-        Ok(Err(error)) => evidence(&format!(
+        Err(error) => evidence(&format!(
             "SEAM_EVIDENCE e2e_all scenario=C01.client status=FAIL evidence={error}"
         )),
-        Err(_) => {
-            evidence("SEAM_EVIDENCE e2e_all scenario=C01.client status=FAIL evidence=timeout")
-        }
     }
 }
 
@@ -49,12 +44,30 @@ fn fresh_capture_directory(parent: Option<&Path>) -> TestResult<PathBuf> {
 }
 
 async fn capture(clients: &SeamClients<'_>) -> TestResult {
+    let index = 1;
+    wait_character_released(clients, index).await?;
+    let live = verdict::indexed_timeout(Duration::from_secs(20), capture_wire(clients, index))
+        .await
+        .map_err(|_| "C01 live and replay wire deadline")??;
+    // The wire deadline does not consume the durable release wait. The live
+    // transport was dropped by observe after its single accepted logout.
+    wait_character_released(clients, index).await?;
+    let mut fresh = verdict::indexed_timeout(Duration::from_secs(20), connect_world(clients, 0xc2))
+        .await
+        .map_err(|_| "C01 fresh admission wire deadline")??;
+    if fresh.join_snapshot().game_session_id == live.session {
+        return Err("C01 relog reused the live session".into());
+    }
+    check_idle_baseline(fresh.session_mut())?;
+    evidence("C01_RELOG fresh_session=true chase=stand target=none in_fight=false");
+    Ok(())
+}
+
+async fn capture_wire(clients: &SeamClients<'_>, index: usize) -> TestResult<Observation> {
     let parent = std::env::var_os("E2E_ALL_CAPTURE_DIR").map(PathBuf::from);
     let directory = fresh_capture_directory(parent.as_deref())?;
     let path = directory.join("c01-server-stream.bin");
     evidence(&format!("C01_CAPTURE directory={}", directory.display()));
-    let index = 1;
-    wait_character_released(clients, index).await?;
     let token = if requires_platform_grant(&clients.accounts[index]) {
         platform_row_grant(clients, index).await?
     } else {
@@ -95,7 +108,7 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         .create_new(true)
         .open(&path)?;
     let bytes = Arc::new(Mutex::new(Vec::new()));
-    let (live, mut session) = observe(
+    let live = observe(
         RecordingStream {
             stream: tls,
             bytes: Arc::clone(&bytes),
@@ -113,20 +126,10 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         );
     }
     evidence(&format!(
-        "C01_REPLAY test=replay_live_combat_stream session={:?} result_sequence={} delta_sequence={}",
-        live.session, live.result_sequence, live.delta_sequence
+        "C01_REPLAY test=replay_live_combat_stream session={:?} result_sequence={} delta_sequence={} logout_sequence={}",
+        live.session, live.result_sequence, live.delta_sequence, live.logout_sequence
     ));
-    let logout = session.logout().await?;
-    if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("C01 clean logout refused: {logout:?}").into());
-    }
-    let mut fresh = connect_world(clients, 0xc2).await?;
-    if fresh.join_snapshot().game_session_id == live.session {
-        return Err("C01 relog reused the live session".into());
-    }
-    check_idle_baseline(fresh.session_mut())?;
-    evidence("C01_RELOG fresh_session=true chase=stand target=none in_fight=false");
-    Ok(())
+    Ok(live)
 }
 
 #[derive(PartialEq, Eq)]
@@ -135,6 +138,7 @@ struct Observation {
     snapshot: Vec<u8>,
     result_sequence: u64,
     delta_sequence: u64,
+    logout_sequence: u64,
 }
 
 fn check_idle_baseline(stream: &Session<impl SessionStream>) -> TestResult<()> {
@@ -153,10 +157,7 @@ fn idle_baseline() -> ActorCombatState {
     }
 }
 
-async fn observe<S: SessionStream>(
-    stream: S,
-    admission: Admission<'_>,
-) -> TestResult<(Observation, Session<S>)> {
+async fn observe<S: SessionStream>(stream: S, admission: Admission<'_>) -> TestResult<Observation> {
     let mut session = Session::admit(stream, admission).await?;
     let snapshot = session
         .admission_snapshot(attack::STATE_DOMAIN_ACTOR_COMBAT_STATE)
@@ -169,6 +170,7 @@ async fn observe<S: SessionStream>(
     let snapshot = snapshot.payload.clone();
     let expected = ActorCombatState {
         modes: FightModes {
+            fight_mode: FightMode::Offensive,
             chase: ChaseMode::Chase,
             ..FightModes::DEFAULT
         },
@@ -196,15 +198,36 @@ async fn observe<S: SessionStream>(
     })
     .await
     .map_err(|_| "fight/chase domain-10 delta absent")??;
-    Ok((
-        Observation {
-            session: session.join_snapshot().game_session_id,
-            snapshot,
-            result_sequence: reply.result_server_sequence,
-            delta_sequence,
-        },
-        session,
-    ))
+    let logout = session.logout().await?;
+    if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("C01 clean logout refused: {logout:?}").into());
+    }
+    verify_logout_combat(session.take_events(), session.combat_state(), expected)?;
+    Ok(Observation {
+        session: session.join_snapshot().game_session_id,
+        snapshot,
+        result_sequence: reply.result_server_sequence,
+        delta_sequence,
+        logout_sequence: logout.result_server_sequence,
+    })
+}
+
+fn verify_logout_combat(
+    events: impl IntoIterator<Item = SessionEvent>,
+    installed: Option<&ActorCombatState>,
+    expected: ActorCombatState,
+) -> TestResult {
+    for event in events {
+        if let SessionEvent::ActorCombatState(delta) = event
+            && delta.value != expected
+        {
+            return Err(format!("C01 contradictory combat delta before logout: {delta:?}").into());
+        }
+    }
+    if installed != Some(&expected) {
+        return Err("C01 combat state changed before logout".into());
+    }
+    Ok(())
 }
 
 fn verify_combat_batch(
@@ -245,11 +268,28 @@ async fn replay_live_combat_stream(
     peer.write_all(&bytes).await?;
     // Keep the peer open while the session reads the exact recorded server frames.
     // No bootstrap materials are written to the transcript.
-    let result = observe(client, admission)
-        .await
-        .map(|(observation, _)| observation);
+    let consumed = Arc::new(Mutex::new(Vec::new()));
+    let result = observe(
+        RecordingStream {
+            stream: client,
+            bytes: Arc::clone(&consumed),
+        },
+        admission,
+    )
+    .await?;
+    verify_transcript_consumed(
+        &bytes,
+        consumed.lock().map_err(|_| "C01 replay lock poisoned")?.as_slice(),
+    )?;
     drop(peer);
-    result
+    Ok(result)
+}
+
+fn verify_transcript_consumed(captured: &[u8], consumed: &[u8]) -> TestResult {
+    if captured != consumed {
+        return Err("C01 replay did not consume the exact transcript".into());
+    }
+    Ok(())
 }
 
 struct RecordingStream<S> {
@@ -364,6 +404,54 @@ mod tests {
             verify_combat_batch([event(3, 1, expected)], Some(&initial), 1, 1, expected).is_err()
         );
         Ok(())
+    }
+
+    #[test]
+    fn logout_rejects_conflict_even_when_later_event_restores_expected() {
+        use oteryn_dev_client::native_session::AppliedDelta;
+
+        let idle = idle_baseline();
+        let mut expected = idle;
+        expected.modes.fight_mode = FightMode::Offensive;
+        expected.modes.chase = ChaseMode::Chase;
+        let event = |sequence, value| {
+            SessionEvent::ActorCombatState(AppliedDelta {
+                server_sequence: sequence,
+                base_revision: sequence - 1,
+                new_revision: sequence,
+                value,
+            })
+        };
+        assert!(verify_logout_combat([], Some(&expected), expected).is_ok());
+        assert!(
+            verify_logout_combat(
+                [event(4, idle), event(5, expected)],
+                Some(&expected),
+                expected
+            )
+            .is_err()
+        );
+        assert!(verify_logout_combat([], Some(&idle), expected).is_err());
+        let mut ignored_stance = expected;
+        ignored_stance.modes.fight_mode = FightMode::Balanced;
+        assert!(
+            verify_combat_batch(
+                [event(2, ignored_stance)],
+                Some(&ignored_stance),
+                1,
+                1,
+                expected,
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn replay_rejects_a_valid_prefix_with_an_unread_tail() {
+        assert!(verify_transcript_consumed(b"admit delta logout", b"admit delta logout").is_ok());
+        assert!(
+            verify_transcript_consumed(b"admit delta logout extra", b"admit delta logout").is_err()
+        );
     }
 
     #[tokio::test]
