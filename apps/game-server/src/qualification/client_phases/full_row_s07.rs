@@ -26,6 +26,11 @@ const ENTRANCE: ActorPosition = ActorPosition {
     y: 32252,
     floor: 7,
 };
+const DOOR: ActorPosition = ActorPosition {
+    x: 32360,
+    y: 32253,
+    floor: 7,
+};
 const HOUSE_ID: u32 = 2987;
 const BED_DEFINITION: &str = "oteryn:item.tibia.i2487";
 
@@ -138,9 +143,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let mut sleeper = connect_character(clients, 0xb7, 0).await?;
     character_prep::grant_premium(&sleeper).await?;
     authorize_peer(&mut sleeper, clients).await?;
-    let sleep_session = sleeper.join_snapshot().game_session_id;
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
     travel(clients, &mut sleeper, "step-1").await?;
+    let sleep_session = sleeper.join_snapshot().game_session_id;
     let saved_position = sleeper.world_spatial().actor_position;
     let has_receipt: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM game_house_bed_sleep_receipts
@@ -258,8 +263,10 @@ pub(super) async fn travel(
     use oteryn_dev_client::client_runtime::house_transfer as transfer;
     let world = full_e2ef7::qualification_world(clients)?;
     let entrance = tile(ENTRANCE)?;
+    let door = tile(DOOR)?;
     let approach = tile(APPROACH)?;
     if world.facts().house_id(entrance).is_some()
+        || world.facts().house_door(door, HOUSE_ID).is_none()
         || world.facts().house_id(approach) != Some(HOUSE_ID)
         || world.facts().house_id(tile(BED)?) != Some(HOUSE_ID)
         || !world.enterable(approach)
@@ -284,6 +291,7 @@ pub(super) async fn travel(
         house: house.into(),
     })
     .map_err(|error| format!("{step}:house-entry-encode-{error:?}"))?;
+    let channel_session = client.join_snapshot().game_session_id;
     let reply = client
         .session_mut()
         .gated_command(
@@ -292,13 +300,20 @@ pub(super) async fn travel(
             &payload,
         )
         .await?;
+    if reply.status != CommandStatus::Accepted {
+        return Err(format!("{step}:house-entry-at-{entrance:?}-reply-{reply:?}").into());
+    }
     let ack = transfer::decode_house_transfer_ack(&reply.payload)
-        .map_err(|error| format!("{step}:house-entry-decode-{error:?}"))?;
-    if reply.status != CommandStatus::Accepted || ack.house.as_deref() != Some(house) {
-        return Err(format!("{step}:house-entry-observed-{reply:?}").into());
+        .map_err(|error| format!("{step}:house-entry-decode-{error:?}-reply-{reply:?}"))?;
+    let current_session = client.join_snapshot().game_session_id;
+    if ack.house.as_deref() != Some(house)
+        || current_session == channel_session
+        || &ack.session != current_session.as_bytes()
+    {
+        return Err(format!("{step}:house-entry-session-or-scope-{ack:?}").into());
     }
     let inside = tile(client.world_spatial().actor_position)?;
-    if world.facts().house_id(inside) != Some(HOUSE_ID) || inside == approach {
+    if inside != door || world.facts().house_id(inside) != Some(HOUSE_ID) {
         return Err(format!("{step}:house-entry-position-{inside:?}").into());
     }
     let path = route_avoiding(
