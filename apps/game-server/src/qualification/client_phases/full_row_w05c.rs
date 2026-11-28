@@ -383,7 +383,8 @@ fn outside_rashid_range(at: TilePos, anchor: TilePos) -> bool {
 }
 
 fn range_refused(status: CommandStatus, disposition: npc::NpcIntentDisposition) -> bool {
-    status == CommandStatus::Rejected && disposition == npc::NpcIntentDisposition::NotInRange
+    // NPC command envelopes acknowledge a well-formed intent; its disposition carries the refusal.
+    status == CommandStatus::Accepted && disposition == npc::NpcIntentDisposition::NotInRange
 }
 
 async fn refusal(
@@ -399,6 +400,7 @@ async fn refusal(
     })
     .ok_or("step=leave-range observed=no-route need=walkable-tile-beyond-NPC-range")?;
     walk(client, world, &path).await?;
+    let refused_at = tile(client.world_spatial().actor_position)?;
     client.take_events();
     let payload = npc::encode_npc_talk_intent(&npc::NpcTalkIntent {
         npc_actor: actor,
@@ -416,7 +418,7 @@ async fn refusal(
     let disposition = npc::decode_npc_intent_result(&reply.payload)
         .map_err(|error| format!("refusal reply: {error:?}"))?;
     if !range_refused(reply.status, disposition) {
-        return Err(format!("step=out-of-range-refusal observed=status:{:?},reply:{disposition:?} need=Rejected/NotInRange", reply.status).into());
+        return Err(format!("step=out-of-range-refusal observed=status:{:?},reply:{disposition:?} need=Accepted/NotInRange", reply.status).into());
     }
     client.service_liveness(Duration::from_millis(250)).await?;
     let trade_window = client
@@ -432,10 +434,13 @@ async fn refusal(
         });
     if let Some(delta) = trade_window {
         return Err(format!(
-            "step=out-of-range-refusal observed=status:{:?},reply:{disposition:?},new-trade-window:{:?} need=Rejected/NotInRange-without-new-trade-window",
+            "step=out-of-range-refusal observed=status:{:?},reply:{disposition:?},new-trade-window:{:?} need=Accepted/NotInRange-without-new-trade-window",
             reply.status, delta.value
         )
         .into());
+    }
+    if tile(client.world_spatial().actor_position)? != refused_at {
+        return Err("step=out-of-range-refusal observed=position-changed".into());
     }
     Ok(())
 }
@@ -611,11 +616,11 @@ mod tests {
         assert!(!outside_rashid_range(TilePos { x: 107, ..anchor }, anchor));
         assert!(outside_rashid_range(TilePos { x: 108, ..anchor }, anchor));
         assert!(range_refused(
-            CommandStatus::Rejected,
+            CommandStatus::Accepted,
             npc::NpcIntentDisposition::NotInRange
         ));
         assert!(!range_refused(
-            CommandStatus::Rejected,
+            CommandStatus::Accepted,
             npc::NpcIntentDisposition::RateLimited
         ));
     }
