@@ -341,6 +341,7 @@ fn scenario_case(
             match unique {
                 6038 | 6113 | 6155 => (chest.0, chest.1 + 1),
                 6171 | 6176 | 6178 => (chest.0 + 1, chest.1),
+                6299 | 6300 | 6308 => (chest.0, chest.1 + 1),
                 _ => (chest.0 - 1, chest.1),
             }
         } else {

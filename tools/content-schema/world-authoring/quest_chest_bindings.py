@@ -56,6 +56,11 @@ KATANA_PROPS = {
 }
 MEDUSA_CLAIM = "oteryn:reward-claim.quest.u7_3.the_medusa_quest"
 MEDUSA_GATES = [((33032, 32398, 11), 9565, 1060), ((33037, 32398, 11), 9565, 1060)]
+WRATH_EQUIPMENT_CLAIM = "oteryn:reward-claim.quest.u8_6.wrath_of_the_emperor.chest_items"
+WRATH_GLOBAL = (
+    "https://web.archive.org/web/20261109171718id_/"
+    "https://tibia.fandom.com/wiki/Wrath_of_the_Emperor_Quest#Mission_12:_Just_Rewards"
+)
 ITEM_SHA256 = "7f551a398529e18ccad1ba56d740a4961874bbddd4736dd2df00272ddf6ea6ad"
 PICK_SHA256 = "b4839e13c284d32724d0b304bde18bb0d5d9924f6dd3cbd27c884e76c69a48a6"
 PICK_ACCESS = {
@@ -428,6 +433,10 @@ def capture(source_root, selected, root=ROOT, *, marid_lamp=False, route_access=
                 for u in placement["source_binding"]["legacy_unique_ids"]
                 if u["server"] == "crystalserver"
             ]
+            if not ids and key == WRATH_EQUIPMENT_CLAIM:
+                # Global lists one Merudri choice. Its second donor location
+                # has no Crystal UID or chest in the native World.
+                continue
             if len(ids) != 1:
                 raise ValueError("QUEST_CHEST_SOURCE_UID")
             unique = ids[0]
@@ -534,6 +543,9 @@ def capture(source_root, selected, root=ROOT, *, marid_lamp=False, route_access=
         "level_source_sha256": hashlib.sha256(level_raw).hexdigest(),
         "level_access": level_access,
     }
+    if WRATH_EQUIPMENT_CLAIM in selected:
+        document["global_reward_source"] = WRATH_GLOBAL
+        document["selector_basis"] = "Crystal, Global silent on tile coordinates and UIDs"
     if startup_sha256 is not None:
         document["startup_sha256"] = startup_sha256
         document["startup"] = "data-global/startup/others/functions.lua:97-120"
