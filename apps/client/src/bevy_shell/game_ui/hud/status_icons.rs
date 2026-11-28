@@ -80,6 +80,7 @@ pub(super) fn setup(commands: &mut Commands, vitals: Entity, world: Entity) {
     let row = commands
         .spawn((
             Name::new("Status icons"),
+            crate::bevy_shell::hints::LensHudTarget::Conditions,
             StatusRow::default(),
             Node {
                 width: percent(100.),
