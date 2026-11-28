@@ -159,9 +159,15 @@ fn coin_references() -> TestResult<[(NonZeroU32, u64); 3]> {
 }
 
 fn carried_gold(client: &DevClientSession, coins: &[(NonZeroU32, u64); 3]) -> TestResult<u64> {
-    Ok(client.inventory().ok_or("gold-inventory-absent")?.entries.iter()
+    Ok(client
+        .inventory()
+        .ok_or("gold-inventory-absent")?
+        .entries
+        .iter()
         .map(|entry| {
-            coins.iter().find(|(key, _)| *key == entry.item_definition_ref)
+            coins
+                .iter()
+                .find(|(key, _)| *key == entry.item_definition_ref)
                 .map_or(0, |(_, value)| u64::from(entry.count.get()) * value)
         })
         .sum())
@@ -195,24 +201,55 @@ pub(super) async fn walk_ranged_route(
     world: &BundleWorld,
     path: &[StepDirection],
 ) -> TestResult {
-    for &direction in path {
+    let mut path = VecDeque::from(path.to_vec());
+    let mut detoured = false;
+    let landing = |at, direction| destination(world, at, direction);
+    while let Some(direction) = path.pop_front() {
         let from = tile(client.world_spatial().actor_position)?;
-        let expected = destination(world, from, direction);
+        let expected = landing(from, direction);
         let step = client.step(direction).await?;
+        let arrived = tile(client.world_spatial().actor_position)?;
         if step.disposition == StepDisposition::Blocked {
+            if arrived != from || step.world_spatial_delta.is_some() {
+                return Err(format!(
+                    "C02 blocked step changed position: from={from:?} actual={arrived:?} reply={step:?}"
+                ).into());
+            }
             let occupied = expected.ok_or("C02 blocked step has no compiled destination")?;
             let entities = client.world_entities().ok_or("C02 occupancy view absent")?;
             let occupant = entities.iter()
-                .find(|entity| tile(entity.position).ok() == Some(occupied))
+                .find(|entity| {
+                    matches!(entity.kind, EntityKind::Creature | EntityKind::Npc | EntityKind::Player)
+                        && &entity.entity.identity != entities.own_identity()
+                        && tile(entity.position).ok() == Some(occupied)
+                })
                 .ok_or_else(|| format!(
                     "BLOCKER-SERVER C02 blocked tile has no occupant: from={from:?} tile={occupied:?} reply={step:?}"
-                ))?;
-            return Err(format!(
-                "C02 first step blocked: occupant={:?} tile={occupied:?} reply={step:?}",
-                occupant.entity
-            ).into());
+                ))?.entity;
+            evidence(&format!(
+                "C02_WALK_BLOCKED occupant={occupant:?} tile={occupied:?} reply={step:?}"
+            ));
+            if detoured {
+                return Err("C02 movement encountered a second occupied tile".into());
+            }
+            client.service_liveness(Duration::from_millis(50)).await?;
+            let current = client
+                .world_entities()
+                .ok_or("C02 refreshed occupancy view absent")?
+                .iter()
+                .find(|entity| entity.entity == occupant)
+                .map(|entity| tile(entity.position))
+                .transpose()?;
+            path = route_around_occupant(from, occupied, &path, |at| Some(at) != current, landing)
+                .ok_or("C02 original destination has no route around the tracked occupant")?
+                .into();
+            detoured = true;
+            evidence(&format!(
+                "C02_WALK_DETOUR occupant={occupant:?} current={current:?} steps={}",
+                path.len()
+            ));
+            continue;
         }
-        let arrived = tile(client.world_spatial().actor_position)?;
         if step.disposition != StepDisposition::Moved
             || step.world_spatial_delta.is_none()
             || expected != Some(arrived)
@@ -298,7 +335,12 @@ async fn buy(
         .iter()
         .filter(|n| sellers.contains(&n.key))
         .filter_map(|n| {
-            let approach = npc::TALK_RANGE_TILES - if roaming_seller_name(&n.key).is_some() { 2 } else { 0 };
+            let approach = npc::TALK_RANGE_TILES
+                - if roaming_seller_name(&n.key).is_some() {
+                    2
+                } else {
+                    0
+                };
             route(world, here, |at| {
                 n.placements.iter().any(|p| {
                     p.floor == at.floor
@@ -421,7 +463,8 @@ fn roaming_seller_name(key: &str) -> Option<&'static str> {
 
 fn seller_position_matches(key: &str, home: ActorPosition, position: ActorPosition) -> bool {
     position.floor == home.floor
-        && (position == home || (roaming_seller_name(key).is_some() && distance(home, position) <= 2))
+        && (position == home
+            || (roaming_seller_name(key).is_some() && distance(home, position) <= 2))
 }
 
 pub(super) fn frame_follows_result(frame: u64, result: u64) -> bool {
@@ -667,7 +710,11 @@ async fn consume_one_arrow(client: &mut DevClientSession, arrows: NonZeroU32) ->
     stop(client).await
 }
 pub(super) async fn stop(client: &mut DevClientSession) -> TestResult {
-    let target = client.session_mut().combat_state().ok_or("C02 combat state absent")?.target;
+    let target = client
+        .session_mut()
+        .combat_state()
+        .ok_or("C02 combat state absent")?
+        .target;
     let Some(target) = target else {
         return Ok(());
     };
@@ -682,7 +729,10 @@ pub(super) async fn stop(client: &mut DevClientSession) -> TestResult {
                 && delta.server_sequence > reply.result_server_sequence
                 && delta.value.target.is_none()
             {
-                evidence(&format!("C02_ATTACK_CLEARED target={target:?} sequence={}", delta.server_sequence));
+                evidence(&format!(
+                    "C02_ATTACK_CLEARED target={target:?} sequence={}",
+                    delta.server_sequence
+                ));
                 return Ok(());
             }
         }
@@ -980,8 +1030,12 @@ pub(super) async fn retreat_from_combat(
 ) -> TestResult {
     let here = tile(client.world_spatial().actor_position)?;
     let path = route(world, here, |at| {
-        world.base().tile(at.x, at.y, at.floor).is_some_and(|cell| cell.protection_zone())
-    }).ok_or("C02 no reachable protection zone for logout")?;
+        world
+            .base()
+            .tile(at.x, at.y, at.floor)
+            .is_some_and(|cell| cell.protection_zone())
+    })
+    .ok_or("C02 no reachable protection zone for logout")?;
     walk_ranged_route(client, world, &path).await
 }
 
@@ -989,7 +1043,12 @@ pub(super) async fn logout(client: &mut DevClientSession) -> TestResult {
     use oteryn_protocol_oteryn::logout::{LogoutResult, MAX_LOGOUT_RETRY_AFTER_MS};
     let duration = Duration::from_millis(u64::from(MAX_LOGOUT_RETRY_AFTER_MS));
     let deadline = tokio::time::Instant::now() + duration;
-    while client.session_mut().combat_state().ok_or("C02 combat state absent before logout")?.in_fight {
+    while client
+        .session_mut()
+        .combat_state()
+        .ok_or("C02 combat state absent before logout")?
+        .in_fight
+    {
         if tokio::time::Instant::now() >= deadline {
             return Err("C02 combat lock did not clear before the logout deadline".into());
         }
