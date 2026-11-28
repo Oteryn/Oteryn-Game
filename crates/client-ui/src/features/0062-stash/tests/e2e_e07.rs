@@ -4,10 +4,14 @@
 use super::*;
 use oteryn_client_runtime::{cui3::item_view, depot::Items, stash::CommandStatus};
 
+use sha2::{Digest, Sha256};
+
 type Error = Box<dyn std::error::Error>;
 
 struct Capture {
     items: Items,
+    after_stow: Items,
+    after_withdraw: Items,
     open: Vec<u8>,
     stow: Vec<u8>,
     browse: Vec<u8>,
@@ -39,32 +43,93 @@ fn reply(outcome: stash::StashOutcome, stowed: u32, quantity: u32) -> Result<Vec
     .map_err(|error| format!("{error:?}").into())
 }
 
-fn capture() -> Result<Capture, Error> {
-    if let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
-        let root = std::path::Path::new(&root);
-        let decode = |name| -> Result<item_view::CharacterInventory, Error> {
-            item_view::decode_character_inventory_with_appearances(
-                &std::fs::read(root.join(name))?,
-                true,
-                true,
-            )
-            .map_err(|error| format!("{name}: {error:?}").into())
-        };
-        return Ok(Capture {
-            items: Items {
-                inventory: decode("e07-inventory.bin")?,
-                views: decode("e07-carried-views.bin")?.entries,
-                ..Default::default()
-            },
-            open: std::fs::read(root.join("e07-open.bin"))?,
-            stow: std::fs::read(root.join("e07-stow.bin"))?,
-            browse: std::fs::read(root.join("e07-browse.bin"))?,
-            withdraw: std::fs::read(root.join("e07-withdraw.bin"))?,
-            after: std::fs::read(root.join("e07-after.bin"))?,
-            expected: std::fs::read_to_string(root.join("e07-expected.txt"))?,
-        });
+fn capture_digest(files: &[Vec<u8>]) -> String {
+    let mut digest = Sha256::new();
+    for bytes in files {
+        digest.update((bytes.len() as u64).to_be_bytes());
+        digest.update(bytes);
     }
-    offline_capture()
+    digest
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+fn check_binding(binding: &str, metadata: &str, files: &[Vec<u8>]) -> Result<(), Error> {
+    let session = value(metadata, "session")?;
+    let sequences = value(metadata, "sequences")?;
+    if binding
+        != format!(
+            "session={session} sequences={sequences} digest={}",
+            capture_digest(files)
+        )
+    {
+        return Err("E07 capture digest or run identity mismatch".into());
+    }
+    let sequences = sequences
+        .split(',')
+        .map(str::parse::<u64>)
+        .collect::<Result<Vec<_>, _>>()?;
+    if sequences.len() != 5 || !sequences.windows(2).all(|pair| pair[0] < pair[1]) {
+        return Err("E07 invalid reply sequence".into());
+    }
+    Ok(())
+}
+
+fn capture() -> Result<Capture, Error> {
+    let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") else {
+        if std::env::var_os("NODE_BOOT_E07_CAPTURE_BINDING").is_some() {
+            return Err("E07 run binding supplied without a capture directory".into());
+        }
+        return offline_capture();
+    };
+    let root = std::path::Path::new(&root);
+    let files = [
+        "e07-inventory.bin",
+        "e07-carried-views.bin",
+        "e07-stow-inventory.bin",
+        "e07-stow-views.bin",
+        "e07-withdraw-inventory.bin",
+        "e07-withdraw-views.bin",
+        "e07-open.bin",
+        "e07-stow.bin",
+        "e07-browse.bin",
+        "e07-withdraw.bin",
+        "e07-after.bin",
+        "e07-expected.txt",
+    ]
+    .map(|name| std::fs::read(root.join(name)))
+    .into_iter()
+    .collect::<Result<Vec<_>, _>>()?;
+    let expected = std::str::from_utf8(&files[11])?;
+    check_binding(
+        &std::env::var("NODE_BOOT_E07_CAPTURE_BINDING")?,
+        expected,
+        &files,
+    )?;
+    let decode = |bytes| {
+        item_view::decode_character_inventory_with_appearances(bytes, true, true)
+            .map_err(|error| format!("inventory capture: {error:?}"))
+    };
+    let items = |index: usize| -> Result<Items, Error> {
+        Ok(Items {
+            inventory: decode(files[index].as_slice())?,
+            views: decode(files[index + 1].as_slice())?.entries,
+            ..Default::default()
+        })
+    };
+    Ok(Capture {
+        items: items(0)?,
+        after_stow: items(2)?,
+        after_withdraw: items(4)?,
+        open: files[6].clone(),
+        stow: files[7].clone(),
+        browse: files[8].clone(),
+        withdraw: files[9].clone(),
+        after: files[10].clone(),
+        expected: expected.to_owned(),
+    })
 }
 
 fn offline_capture() -> Result<Capture, Error> {
@@ -82,6 +147,20 @@ fn offline_capture() -> Result<Capture, Error> {
         items: Items {
             inventory: item_view::CharacterInventory {
                 entries: vec![fixture_entry(2, 2, 50)?, fixture_entry(1, 1, 2)?],
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+        after_stow: Items {
+            inventory: item_view::CharacterInventory {
+                entries: vec![fixture_entry(2, 2, 50)?],
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+        after_withdraw: Items {
+            inventory: item_view::CharacterInventory {
+                entries: vec![fixture_entry(2, 2, 50)?, fixture_entry(3, 1, 1)?],
                 ..Default::default()
             },
             ..Default::default()
@@ -193,20 +272,35 @@ fn e07_projection_rejects_missing_potion_with_recorded_handle_present() -> Resul
     Ok(())
 }
 
+fn apply_browse(panel: &mut StashPanel, bytes: &[u8]) -> Result<(), Error> {
+    let browse = response(bytes)?;
+    apply_result(panel, &browse);
+    if browse.reply.outcome != stash::StashOutcome::Opened
+        || browse.reply.stowed_quantity != 0
+        || panel.pending
+        || panel.feedback.is_some()
+    {
+        return Err("E07 invalid browse outcome or feedback".into());
+    }
+    Ok(())
+}
+
+fn carried_potions(
+    panel: &StashPanel,
+    definition: std::num::NonZeroU32,
+    expected: Option<u32>,
+) -> bool {
+    panel
+        .carried
+        .iter()
+        .filter(|item| item.item_definition_ref == definition)
+        .map(|item| item.count.get())
+        .eq(expected)
+}
+
 #[test]
 fn e07_real_server_payloads_replay_into_stash_panel() -> Result<(), Error> {
     let data = capture()?;
-    if let Ok(binding) = std::env::var("NODE_BOOT_E07_CAPTURE_BINDING") {
-        let session = value(&data.expected, "session")?;
-        let sequences = value(&data.expected, "sequences")?;
-        assert_eq!(binding, format!("session={session} sequences={sequences}"));
-        let sequences = sequences
-            .split(',')
-            .map(str::parse::<u64>)
-            .collect::<Result<Vec<_>, _>>()?;
-        assert_eq!(sequences.len(), 5);
-        assert!(sequences.windows(2).all(|pair| pair[0] < pair[1]));
-    }
     let key = value(&data.expected, "key")?;
     let revision = value(&data.expected, "revision")?;
     let stowed: u32 = value(&data.expected, "stowed")?.parse()?;
@@ -216,7 +310,7 @@ fn e07_real_server_payloads_replay_into_stash_panel() -> Result<(), Error> {
     };
 
     request(&mut panel, Intent::Refresh).ok_or("open")?;
-    apply_result(&mut panel, &response(&data.open)?);
+    apply_browse(&mut panel, &data.open)?;
     assert!(exact_page(&panel, None));
     assert_eq!(panel.feedback, None);
 
@@ -239,8 +333,11 @@ fn e07_real_server_payloads_replay_into_stash_panel() -> Result<(), Error> {
 
     assert_eq!(stowed, 2);
     assert!(exact_page(&panel, Some((key, revision, 2))));
+    publish_carried(&mut panel, data.after_stow);
+    assert!(carried_potions(&panel, definition, None));
+    assert!(panel.carried.iter().all(|item| item.handle != handle));
     request(&mut panel, Intent::Refresh).ok_or("browse")?;
-    apply_result(&mut panel, &response(&data.browse)?);
+    apply_browse(&mut panel, &data.browse)?;
     assert!(exact_page(&panel, Some((key, revision, 2))));
     assert_eq!(row_label(&panel.rows[0]), format!("{key} ({revision}) × 2"));
     let mapped = visible_withdraw(&panel, 0, 1).ok_or("visible withdrawal")?;
@@ -258,8 +355,19 @@ fn e07_real_server_payloads_replay_into_stash_panel() -> Result<(), Error> {
     let withdrawn = response(&data.withdraw)?;
     apply_result(&mut panel, &withdrawn);
     assert!(check_withdrawal(&panel, &withdrawn, key, revision));
+    publish_carried(&mut panel, data.after_withdraw);
+    assert!(carried_potions(&panel, definition, Some(1)));
+    let displayed = panel.carried.clone();
+    let returned = displayed
+        .iter()
+        .position(|item| item.item_definition_ref == definition)
+        .ok_or("E07 returned potion absent")?;
+    assert_eq!(
+        carried_intent(&panel, &displayed, returned),
+        Some(Intent::Stow(displayed[returned].handle))
+    );
     request(&mut panel, Intent::Refresh).ok_or("after")?;
-    apply_result(&mut panel, &response(&data.after)?);
+    apply_browse(&mut panel, &data.after)?;
     assert!(exact_page(&panel, Some((key, revision, 1))));
     let shown = panel
         .rows
@@ -297,5 +405,31 @@ fn e07_rejects_wrong_withdrawal_before_refresh() -> Result<(), Error> {
     let wrong = response(&reply(stash::StashOutcome::Committed, 0, 2)?)?;
     apply_result(&mut panel, &wrong);
     assert!(!check_withdrawal(&panel, &wrong, key, "r1"));
+    Ok(())
+}
+
+#[test]
+fn e07_rejects_reply_substitution_and_stale_carried_projection() -> Result<(), Error> {
+    let data = offline_capture()?;
+    let metadata = "session=run2\nsequences=1,2,3,4,5\n";
+    let mut files = vec![data.browse.clone(), metadata.as_bytes().to_vec()];
+    let binding = format!(
+        "session=run2 sequences=1,2,3,4,5 digest={}",
+        capture_digest(&files)
+    );
+    check_binding(&binding, metadata, &files)?;
+    files[0] = data.stow.clone();
+    assert!(check_binding(&binding, metadata, &files).is_err());
+    let mut panel = StashPanel::default();
+    assert!(apply_browse(&mut panel, &data.stow).is_err());
+    apply_browse(&mut panel, &data.browse)?;
+    let potion = data.items.inventory.entries[1].item_definition_ref;
+    publish_carried(&mut panel, data.items);
+    assert!(!carried_potions(&panel, potion, None));
+    publish_carried(&mut panel, data.after_stow);
+    assert!(carried_potions(&panel, potion, None));
+    assert!(!carried_potions(&panel, potion, Some(1)));
+    publish_carried(&mut panel, data.after_withdraw);
+    assert!(carried_potions(&panel, potion, Some(1)));
     Ok(())
 }

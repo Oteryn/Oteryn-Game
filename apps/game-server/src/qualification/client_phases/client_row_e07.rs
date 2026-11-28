@@ -2,19 +2,26 @@
 //! browse, withdraw a chosen unit and browse again. Client owner: the Stash panel in
 //! `crates/client-ui/src/features/0062-stash`.
 use super::*;
-use oteryn_dev_client::DevClientSession;
 use oteryn_dev_client::client_ui::stash as ui;
+use oteryn_dev_client::{DevClientSession, SessionEvent};
 use oteryn_protocol_oteryn::{item_view, stash};
+use sha2::{Digest, Sha256};
 
-fn capture(name: &str, bytes: &[u8]) {
-    let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") else {
-        return;
-    };
-    if let Err(error) = std::fs::write(Path::new(&root).join(name), bytes) {
-        evidence(&format!(
-            "E07_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"
-        ));
+fn capture(files: &[(&str, &[u8])]) -> TestResult<String> {
+    let mut digest = Sha256::new();
+    let root = std::env::var_os("E2E_ALL_CAPTURE_DIR");
+    for &(name, bytes) in files {
+        digest.update((bytes.len() as u64).to_be_bytes());
+        digest.update(bytes);
+        if let Some(root) = &root {
+            std::fs::write(Path::new(root).join(name), bytes)?;
+        }
     }
+    Ok(digest
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect())
 }
 
 /// Sends the panel's own command and returns the decoded reply and the raw payload.
@@ -109,13 +116,16 @@ fn exact_page(reply: &stash::StashReply, expected: Option<(&str, &str, u32)>) ->
     Ok(())
 }
 
-#[derive(Debug, PartialEq, Eq)]
+type ItemFacts = (u32, u16, u32, u32);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct Backpack {
-    bag: Option<(u32, u16, u32, u32)>,
-    entries: Vec<(u32, u16, u32, u32)>,
+    bag: Option<ItemFacts>,
+    entries: Vec<ItemFacts>,
+    equipment: Vec<(item_view::EquipmentSlot, ItemFacts)>,
 }
 
-fn item_facts(item: &item_view::ItemEntry) -> (u32, u16, u32, u32) {
+fn item_facts(item: &item_view::ItemEntry) -> ItemFacts {
     (
         item.item_definition_ref.get(),
         item.appearance_id,
@@ -127,25 +137,106 @@ fn item_facts(item: &item_view::ItemEntry) -> (u32, u16, u32, u32) {
 fn backpack(inventory: &item_view::CharacterInventory) -> Backpack {
     let mut entries: Vec<_> = inventory.entries.iter().map(item_facts).collect();
     entries.sort_unstable();
+    let mut equipment: Vec<_> = inventory
+        .equipment
+        .iter()
+        .map(|equipped| (equipped.slot, item_facts(&equipped.item)))
+        .collect();
+    equipment.sort_unstable();
     Backpack {
+        equipment,
         bag: inventory.main_backpack.as_ref().map(item_facts),
         entries,
     }
 }
 
-async fn await_backpack(client: &mut DevClientSession, expected: &Backpack) -> TestResult {
+fn assert_inventory(expected: &Backpack, inventory: &item_view::CharacterInventory) -> TestResult {
+    let observed = backpack(inventory);
+    if &observed != expected {
+        return Err(format!("E07 inventory expected={expected:?} observed={observed:?}").into());
+    }
+    Ok(())
+}
+
+fn check_inventory_events(
+    events: impl IntoIterator<Item = SessionEvent>,
+    expected: &Backpack,
+    command_sequence: u64,
+) -> TestResult<bool> {
+    let mut received = false;
+    for event in events {
+        if let SessionEvent::Inventory(delta) = event {
+            if delta.server_sequence <= command_sequence {
+                return Err(format!(
+                    "E07 inventory update sequence={} before result={command_sequence}",
+                    delta.server_sequence
+                )
+                .into());
+            }
+            assert_inventory(expected, &delta.value)?;
+            received = true;
+        }
+    }
+    Ok(received)
+}
+
+async fn await_inventory_update(
+    client: &mut DevClientSession,
+    expected: &Backpack,
+    command_sequence: u64,
+) -> TestResult {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
     loop {
-        let observed = backpack(client.inventory().ok_or("E07 inventory snapshot absent")?);
-        if &observed == expected {
-            return Ok(());
+        if check_inventory_events(client.take_events(), expected, command_sequence)? {
+            return assert_inventory(
+                expected,
+                client.inventory().ok_or("E07 inventory snapshot absent")?,
+            );
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err(format!("E07 backpack expected={expected:?} observed={observed:?}").into());
+            return Err("E07 first inventory update absent".into());
         }
         client.service_liveness(Duration::from_millis(25)).await?;
-        client.take_events();
     }
+}
+
+fn publish_inventory(
+    client: &mut DevClientSession,
+    panel: &mut ui::StashPanel,
+) -> TestResult<(Vec<u8>, Vec<u8>)> {
+    let sources = oteryn_dev_client::client_runtime::depot::items(client.session_mut());
+    let encode = |inventory| {
+        item_view::encode_character_inventory_with_appearances(inventory, true, true)
+            .map_err(|error| format!("E07 inventory capture: {error:?}"))
+    };
+    let inventory = encode(&sources.inventory)?;
+    let views = encode(&item_view::CharacterInventory {
+        entries: sources.views.clone(),
+        ..Default::default()
+    })?;
+    ui::publish_carried(panel, sources);
+    Ok((inventory, views))
+}
+
+fn check_carried_potions(
+    panel: &ui::StashPanel,
+    potion: std::num::NonZeroU32,
+    expected: Option<u32>,
+) -> TestResult {
+    if !panel
+        .carried
+        .iter()
+        .filter(|item| item.item_definition_ref == potion)
+        .map(|item| item.count.get())
+        .eq(expected)
+    {
+        return Err(format!(
+            "E07 incorrect published potion choices: {:?}",
+            panel.carried
+        )
+        .into());
+    }
+    Ok(())
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
@@ -208,27 +299,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         );
     }
     after_stow.entries.retain(|entry| entry.0 != potion.get());
-    let mut after_withdraw = Backpack {
-        bag: after_stow.bag,
-        entries: after_stow.entries.clone(),
-    };
+    let mut after_withdraw = after_stow.clone();
     let mut returned = item_facts(&item);
     returned.3 = 1;
     after_withdraw.entries.push(returned);
     after_withdraw.entries.sort_unstable();
-    let inventory_bytes =
-        item_view::encode_character_inventory_with_appearances(&sources.inventory, true, true)
-            .map_err(|error| format!("E07 inventory capture: {error:?}"))?;
-    let views_bytes = item_view::encode_character_inventory_with_appearances(
-        &item_view::CharacterInventory {
-            entries: sources.views.clone(),
-            ..Default::default()
-        },
-        true,
-        true,
-    )
-    .map_err(|error| format!("E07 carried views capture: {error:?}"))?;
-    ui::publish_carried(&mut panel, sources);
+    let (inventory_bytes, views_bytes) = publish_inventory(&mut client, &mut panel)?;
+    check_carried_potions(&panel, potion, Some(2))?;
     let displayed = panel.carried.clone();
     let row = displayed
         .iter()
@@ -236,6 +313,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .ok_or("E07 potion missing from Stash projection")?;
     let intent =
         ui::carried_intent(&panel, &displayed, row).ok_or("E07 stow selection unavailable")?;
+    client.take_events();
     let (stowed, stow_bytes, stow_sequence) = send(&mut client, &mut panel, intent).await?;
     if stowed.outcome != stash::StashOutcome::Committed
         || stowed.stowed_quantity != item.count.get()
@@ -243,7 +321,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err(format!("stow reply {stowed:?}").into());
     }
     exact_page(&stowed, Some((&key, &revision, 2)))?;
-    await_backpack(&mut client, &after_stow).await?;
+    await_inventory_update(&mut client, &after_stow, stow_sequence).await?;
+    let (stow_inventory, stow_views) = publish_inventory(&mut client, &mut panel)?;
+    check_carried_potions(&panel, potion, None)?;
     let (browsed, browse_bytes, browse_sequence) =
         send(&mut client, &mut panel, ui::Intent::Refresh).await?;
     if browsed.outcome != stash::StashOutcome::Opened {
@@ -251,6 +331,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
     exact_page(&browsed, Some((&key, &revision, 2)))?;
     let intent = ui::visible_withdraw(&panel, 0, 1).ok_or("E07 visible withdrawal unavailable")?;
+    client.take_events();
     let (withdrawn, withdraw_bytes, withdraw_sequence) =
         send(&mut client, &mut panel, intent).await?;
     if withdrawn.outcome != stash::StashOutcome::Committed
@@ -265,7 +346,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .into());
     }
     exact_page(&withdrawn, Some((&key, &revision, 1)))?;
-    await_backpack(&mut client, &after_withdraw).await?;
+    await_inventory_update(&mut client, &after_withdraw, withdraw_sequence).await?;
+    let (withdraw_inventory, withdraw_views) = publish_inventory(&mut client, &mut panel)?;
+    check_carried_potions(&panel, potion, Some(1))?;
     let (after, after_bytes, after_sequence) =
         send(&mut client, &mut panel, ui::Intent::Refresh).await?;
     if after.outcome != stash::StashOutcome::Opened {
@@ -300,16 +383,22 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         item.handle,
         item.item_definition_ref
     );
-    capture("e07-inventory.bin", &inventory_bytes);
-    capture("e07-carried-views.bin", &views_bytes);
-    capture("e07-open.bin", &open_bytes);
-    capture("e07-stow.bin", &stow_bytes);
-    capture("e07-browse.bin", &browse_bytes);
-    capture("e07-withdraw.bin", &withdraw_bytes);
-    capture("e07-after.bin", &after_bytes);
-    capture("e07-expected.txt", expected.as_bytes());
+    let digest = capture(&[
+        ("e07-inventory.bin", &inventory_bytes),
+        ("e07-carried-views.bin", &views_bytes),
+        ("e07-stow-inventory.bin", &stow_inventory),
+        ("e07-stow-views.bin", &stow_views),
+        ("e07-withdraw-inventory.bin", &withdraw_inventory),
+        ("e07-withdraw-views.bin", &withdraw_views),
+        ("e07-open.bin", &open_bytes),
+        ("e07-stow.bin", &stow_bytes),
+        ("e07-browse.bin", &browse_bytes),
+        ("e07-withdraw.bin", &withdraw_bytes),
+        ("e07-after.bin", &after_bytes),
+        ("e07-expected.txt", expected.as_bytes()),
+    ])?;
     Ok(format!(
-        "session={session} sequences={sequences} key={key} stowed={} after_stow=2 after_withdraw=1",
+        "session={session} sequences={sequences} digest={digest} key={key} stowed={} after_stow=2 after_withdraw=1",
         item.count.get()
     ))
 }
@@ -332,6 +421,50 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn e07_first_wrong_inventory_cannot_be_repaired_by_a_later_delta() -> TestResult {
+        let equipped = item_view::EquippedItem {
+            slot: item_view::EquipmentSlot::Head,
+            item: item_view::ItemEntry {
+                appearance_id: 0,
+                handle: std::num::NonZeroU64::MIN,
+                item_definition_ref: std::num::NonZeroU32::MIN,
+                count: std::num::NonZeroU32::MIN,
+                sub_type: 0,
+            },
+        };
+        let correct = item_view::CharacterInventory {
+            equipment: vec![equipped],
+            ..Default::default()
+        };
+        let expected = backpack(&correct);
+        let event = |server_sequence, value| {
+            SessionEvent::Inventory(oteryn_dev_client::AppliedDelta {
+                server_sequence,
+                base_revision: server_sequence - 1,
+                new_revision: server_sequence,
+                value,
+            })
+        };
+        let wrong = item_view::CharacterInventory::default();
+        assert!(
+            check_inventory_events(
+                [event(11, wrong.clone()), event(12, correct.clone())],
+                &expected,
+                10
+            )
+            .is_err()
+        );
+        assert!(assert_inventory(&expected, &wrong).is_err());
+        assert!(check_inventory_events(
+            [event(11, correct.clone())],
+            &expected,
+            10
+        )?);
+        assert!(check_inventory_events([event(10, correct)], &expected, 10).is_err());
+        Ok(())
+    }
 
     #[test]
     fn e07_full_backpack_rejects_collateral_gold_loss() -> TestResult {
