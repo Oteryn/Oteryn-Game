@@ -1,0 +1,13 @@
+{
+  "id": 668,
+  "name": "TITLE_SELECTION_REFUSAL_V1",
+  "owner_decision": "S7 P12a.client coordinator allocation",
+  "owner": "Durable character title owner",
+  "requires": [
+    97
+  ],
+  "command_types": [],
+  "state_domains": [],
+  "offered": true,
+  "offer_gate": "Requires CHARACTER_INFO_V1. Extends the Select refusal payload of command 113 with the ineligible title ID. See character-info-v1.md#title-selection-refusal-p12a."
+}

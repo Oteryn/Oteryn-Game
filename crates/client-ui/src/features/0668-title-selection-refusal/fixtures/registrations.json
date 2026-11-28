@@ -1,0 +1,33 @@
+[
+  {
+    "mechanic": "0668-title-selection-refusal",
+    "kind": "panels",
+    "id": "0668-title-selection-refusal-feedback",
+    "status": "supported",
+    "entry": "protocol.rs::refusal_feedback"
+  },
+  {
+    "mechanic": "0668-title-selection-refusal",
+    "kind": "handlers",
+    "id": "0668-title-selection-refusal-result",
+    "status": "supported",
+    "commands": [],
+    "shared_commands": [
+      113
+    ],
+    "direction": "server_to_client",
+    "capability": 668,
+    "entry": "protocol.rs::refusal_feedback",
+    "push_messages": [
+      "CommandResult"
+    ],
+    "reducer": "protocol.rs::refusal_feedback",
+    "test": "protocol.rs::title_refusal_feedback_requires_a_matching_select_reply",
+    "not_applicable": {
+      "state": "The existing character info panel owns the refusal feedback.",
+      "view": "The existing title selector displays the refusal feedback.",
+      "input": "The existing Select request is unchanged.",
+      "settings": "Title refusal handling has no client setting."
+    }
+  }
+]

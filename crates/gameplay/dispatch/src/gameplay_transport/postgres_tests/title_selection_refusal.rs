@@ -1,19 +1,17 @@
-use super::cyclopedia_fixtures::support::exchange;
+use super::cyclopedia_fixtures::support::exchange_result_body;
 use super::fixture::{Harness, debug};
 use super::{Dependencies, TestResult, prepare_current_session, reset};
 use crate::durability::fresh_admission::FreshAdmissionStore;
-use crate::gameplay_transport::capabilities::{
-    PRODUCTION_OFFERED_CAPABILITIES, SelectedCapabilities,
-};
-use crate::gameplay_transport::connection::FirstEntryOutcome;
-use oteryn_protocol_oteryn::CommandStatus;
+use crate::gameplay_transport::capabilities::SelectedCapabilities;
+use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority};
+use oteryn_protocol_oteryn::{CommandStatus, decode_command_result};
 use oteryn_protocol_oteryn::character_info::{
     CAPABILITY_CHARACTER_INFO_V1, CAPABILITY_TITLE_SELECTION_REFUSAL_V1,
     COMMAND_TYPE_CHARACTER_INFO, CharacterTitle, decode_ineligible_title,
 };
 
 #[test]
-fn character_info_select_distinguishes_ineligibility_from_stale_authority() -> TestResult {
+fn title_refusal_preserves_empty_legacy_bytes() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
         reset();
         let h = Harness::create_with_admission_seed(admin, "title_refusal", true, false).await?;
@@ -42,12 +40,16 @@ fn character_info_select_distinguishes_ineligibility_from_stale_authority() -> T
         let title = CharacterTitle::AdeptEnhancer;
         let request = [3, title.id()];
 
-        let offers = PRODUCTION_OFFERED_CAPABILITIES;
+        let offers = owner.offered_capabilities();
+        let extension_alone =
+            SelectedCapabilities::select(offers, &[CAPABILITY_TITLE_SELECTION_REFUSAL_V1])
+                .ok_or("title refusal prerequisite selection")?;
+        assert!(extension_alone.as_slice().is_empty());
         admitted.continuity.selected_capabilities =
             SelectedCapabilities::select(offers, &[CAPABILITY_CHARACTER_INFO_V1])
                 .ok_or("legacy character info selection")?;
         assert_eq!(
-            exchange(
+            exchange_result_body(
                 &owner,
                 &mut admitted,
                 1,
@@ -55,7 +57,7 @@ fn character_info_select_distinguishes_ineligibility_from_stale_authority() -> T
                 &request
             )
             .await?,
-            (CommandStatus::Rejected, Vec::new())
+            [0x08, 1, 0x10, 2, 0x2a, 0]
         );
 
         admitted.continuity.selected_capabilities = SelectedCapabilities::select(
@@ -66,7 +68,7 @@ fn character_info_select_distinguishes_ineligibility_from_stale_authority() -> T
             ],
         )
         .ok_or("typed title refusal selection")?;
-        let (status, payload) = exchange(
+        let body = exchange_result_body(
             &owner,
             &mut admitted,
             2,
@@ -74,8 +76,10 @@ fn character_info_select_distinguishes_ineligibility_from_stale_authority() -> T
             &request,
         )
         .await?;
-        assert_eq!(status, CommandStatus::Rejected);
-        assert_eq!(decode_ineligible_title(&payload), Some(title));
+        assert_eq!(body, [0x08, 2, 0x10, 2, 0x2a, 1, title.id()]);
+        let result = decode_command_result(&body).map_err(debug)?;
+        assert_eq!(result.status, CommandStatus::Rejected);
+        assert_eq!(decode_ineligible_title(result.payload), Some(title));
 
         admitted.item_fence = Some(
             crate::durability::item_transfer::CurrentCharacterItemFence {
@@ -84,7 +88,7 @@ fn character_info_select_distinguishes_ineligibility_from_stale_authority() -> T
             },
         );
         assert_eq!(
-            exchange(
+            exchange_result_body(
                 &owner,
                 &mut admitted,
                 3,
@@ -92,7 +96,7 @@ fn character_info_select_distinguishes_ineligibility_from_stale_authority() -> T
                 &request
             )
             .await?,
-            (CommandStatus::Rejected, Vec::new())
+            [0x08, 3, 0x10, 2, 0x2a, 0]
         );
         Ok(())
     })

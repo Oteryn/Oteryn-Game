@@ -1,9 +1,10 @@
 use crate::play::feature_0115_mail::protocol::{accepted, uuid};
 use oteryn_client_runtime::{
     character_info_panel as wire,
-    raw_feature::{CommandStatus, FeatureCommand, GatedCommandResult},
+    raw_feature::{FeatureCommand, GatedCommandResult},
 };
 use oteryn_client_ui::character_info::{Intent, Panel};
+use oteryn_client_ui::title_selection_refusal::refusal_feedback;
 
 fn operation(panel: &Panel, intent: Intent) -> Result<wire::CharacterInfoOperation, String> {
     use wire::CharacterInfoOperation as Op;
@@ -69,18 +70,14 @@ pub(in crate::play) fn apply(
         return;
     }
     panel.pending = false;
-    let ineligible = matches!(
-        result.status,
-        CommandStatus::Rejected | CommandStatus::DuplicateReplay
-    ) && matches!(command.payload.as_slice(), [3, id]
-            if wire::decode_ineligible_title(&result.payload).is_some_and(|title| title.id() == *id));
-    if ineligible || !accepted(result) {
-        panel.feedback = if ineligible {
-            tr!("Locked or ineligible")
-        } else {
-            tr!("The server refused the request")
-        }
-        .into();
+    if panel.title_refusal_selected
+        && let Some(feedback) = refusal_feedback(&command.payload, result.status, &result.payload)
+    {
+        panel.feedback = feedback.into();
+        return;
+    }
+    if !accepted(result) {
+        panel.feedback = tr!("The server refused the request").into();
         return;
     }
     // Draft fields cannot change while pending. Match the sent operation tag.
