@@ -272,15 +272,32 @@ fn is_no_way(event: &oteryn_dev_client::native_session::SessionEvent) -> bool {
         if matches!(&delta.value, TutorialNotice::StatusText(text) if text == "There is no way."))
 }
 
-fn assert_stationary(client: &mut Client, label: &str, expected: ActorPosition) -> TestResult {
+fn assert_stationary(
+    client: &mut Client,
+    label: &str,
+    expected: ActorPosition,
+    facing: Option<StepDirection>,
+) -> TestResult {
     use oteryn_dev_client::native_session::SessionEvent;
+    let own = client
+        .world_entities()
+        .map(|entities| *entities.own_identity());
     for event in client.take_events() {
         if is_no_way(&event) {
             return Err(format!("M01 {label}: There is no way.").into());
         }
         let at = match event {
             SessionEvent::WorldSpatial(delta) => delta.value.actor_position,
-            SessionEvent::WorldSpatialEntities(delta) => delta.value.actor_position,
+            SessionEvent::WorldSpatialEntities(delta) => {
+                if let Some(facing) = facing {
+                    for entity in delta.value.enter.iter().chain(&delta.value.update) {
+                        if Some(entity.entity.identity) == own {
+                            require_facing(label, facing, actor_direction(entity.detail))?;
+                        }
+                    }
+                }
+                delta.value.actor_position
+            }
             _ => continue,
         };
         if at != expected {
@@ -290,17 +307,40 @@ fn assert_stationary(client: &mut Client, label: &str, expected: ActorPosition) 
     if position(client) != expected {
         return Err(format!("M01 {label} translated to {:?}", position(client)).into());
     }
+    if let Some(facing) = facing {
+        require_facing(label, facing, own_facing(client))?;
+    }
+    Ok(())
+}
+
+fn require_facing(
+    label: &str,
+    expected: StepDirection,
+    observed: Option<StepDirection>,
+) -> TestResult {
+    if observed != Some(expected) {
+        return Err(
+            format!("M01 {label} expected facing {expected:?}, observed {observed:?}").into(),
+        );
+    }
     Ok(())
 }
 
 fn own_facing(client: &Client) -> Option<StepDirection> {
-    use oteryn_protocol_oteryn::world_spatial_entities::EntityDetail;
     let entities = client.world_entities()?;
-    match entities
-        .iter()
-        .find(|entity| &entity.entity.identity == entities.own_identity())?
-        .detail
-    {
+    actor_direction(
+        entities
+            .iter()
+            .find(|entity| &entity.entity.identity == entities.own_identity())?
+            .detail,
+    )
+}
+
+fn actor_direction(
+    detail: oteryn_protocol_oteryn::world_spatial_entities::EntityDetail,
+) -> Option<StepDirection> {
+    use oteryn_protocol_oteryn::world_spatial_entities::EntityDetail;
+    match detail {
         EntityDetail::Actor { direction, .. } | EntityDetail::ActorWithIcons { direction, .. } => {
             Some(direction)
         }
@@ -316,7 +356,6 @@ async fn expect_turn(
     boundary: u64,
 ) -> TestResult {
     use oteryn_dev_client::native_session::SessionEvent;
-    use oteryn_protocol_oteryn::world_spatial_entities::EntityDetail;
     let own = *client
         .world_entities()
         .ok_or("M01 own entity view absent")?
@@ -342,11 +381,8 @@ async fn expect_turn(
                         .iter()
                         .filter(|entity| entity.entity.identity == own)
                     {
-                        let direction = match entity.detail {
-                            EntityDetail::Actor { direction, .. }
-                            | EntityDetail::ActorWithIcons { direction, .. } => direction,
-                            _ => return Err("M01 TURN own actor detail absent".into()),
-                        };
+                        let direction = actor_direction(entity.detail)
+                            .ok_or("M01 TURN own actor detail absent")?;
                         if !observed && direction == before && delta.server_sequence <= boundary {
                             continue;
                         }
@@ -463,7 +499,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let deadline = tokio::time::Instant::now() + LANDING_DEADLINE;
     while tokio::time::Instant::now() < deadline {
         client.service_liveness(Duration::from_millis(10)).await?;
-        assert_stationary(&mut client, "stop", stopped)?;
+        assert_stationary(&mut client, "stop", stopped, None)?;
     }
     evidence("M01_CHECK stop PASS intermediate=32369,32234,7");
 
@@ -490,7 +526,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         connect_character(clients, 0x6e, 0),
         async || {
             client.service_liveness(Duration::from_millis(25)).await?;
-            assert_stationary(&mut client, "after TURN", stopped)
+            assert_stationary(
+                &mut client,
+                "after TURN",
+                stopped,
+                Some(StepDirection::North),
+            )
         },
     )
     .await??;
@@ -512,7 +553,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             .is_some_and(|entity| entity.position == temple(1))
     })
     .await?;
-    assert_stationary(&mut client, "before FOLLOW", stopped)?;
+    assert_stationary(
+        &mut client,
+        "before FOLLOW",
+        stopped,
+        Some(StepDirection::North),
+    )?;
+    evidence("M01_CHECK final-facing PASS north_through_peer_admission=true");
     let receipt_sequence = capture
         .command(&mut client, "follow", TargetMoveIntent::Follow(target))
         .await?;
@@ -528,7 +575,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     evidence("M01_CHECK initial-follow PASS landed=32369,32236,7");
 
     client.service_liveness(Duration::from_millis(25)).await?;
-    assert_stationary(&mut client, "before peer STEP", temple(2))?;
+    assert_stationary(&mut client, "before peer STEP", temple(2), None)?;
     let before_peer_step = client.last_server_sequence();
     step_once(&mut peer, StepDirection::South, temple(0)).await?;
     evidence("M01_CHECK peer-step-south PASS landed=32369,32238,7");
@@ -558,7 +605,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let mut peer_seen = false;
     while tokio::time::Instant::now() < deadline {
         client.service_liveness(Duration::from_millis(10)).await?;
-        assert_stationary(&mut client, "stop FOLLOW", temple(1))?;
+        assert_stationary(&mut client, "stop FOLLOW", temple(1), None)?;
         peer_seen |= client
             .world_entities()
             .and_then(|entities| entities.get(&target))
@@ -578,6 +625,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .into());
     }
     let client_session = client.join_snapshot().game_session_id;
+    let mut database =
+        tokio::time::timeout(LANDING_DEADLINE, sqlx::PgConnection::connect(clients.url))
+            .await
+            .map_err(|_| "M01 logout verification database connect deadline")??;
     let logout = client.session_mut().logout().await?;
     if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!(
@@ -586,7 +637,18 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         )
         .into());
     }
+    assert_stationary(&mut client, "through logout receipt", saved, None)?;
+    let terminal_without_loss = tokio::time::timeout(LANDING_DEADLINE, sqlx::query_scalar::<_, bool>(
+        "SELECT session_state=3 AND current_transport_ref IS NULL AND control_loss_epoch IS NULL
+         FROM game_durability_reconnect_sessions WHERE game_session_id=encode($1,'hex')::uuid",
+    )
+    .bind(client_session.as_bytes().as_slice())
+    .fetch_optional(&mut database))
+    .await
+    .map_err(|_| "M01 logout terminal state read deadline")??;
+    require_logout_commit(terminal_without_loss)?;
     drop(client);
+    evidence("M01_CHECK logout-commit PASS terminal_before_local_close=true control_loss=false");
     let relog = connect_world(clients, 0x6f).await?;
     if relog.join_snapshot().game_session_id == client_session || position(&relog) != saved {
         return Err(format!("M01 relog expected {saved:?}, got {:?}", position(&relog)).into());
@@ -641,4 +703,26 @@ fn m01_follow_state_rejects_ended_route_and_noop_stop() -> TestResult {
     assert!(verify_follow_state(&active, None).is_err());
     verify_follow_state(&active, Some(target))?;
     verify_follow_state(&inactive, None)
+}
+
+fn require_logout_commit(terminal_without_loss: Option<bool>) -> TestResult {
+    if terminal_without_loss != Some(true) {
+        return Err("M01 Accepted logout without a terminal session free of control loss".into());
+    }
+    Ok(())
+}
+
+#[test]
+fn m01_rejects_facing_reversion_and_uncommitted_logout() -> TestResult {
+    assert!(
+        require_facing(
+            "after TURN",
+            StepDirection::North,
+            Some(StepDirection::South)
+        )
+        .is_err()
+    );
+    assert!(require_logout_commit(None).is_err());
+    assert!(require_logout_commit(Some(false)).is_err());
+    require_logout_commit(Some(true))
 }
