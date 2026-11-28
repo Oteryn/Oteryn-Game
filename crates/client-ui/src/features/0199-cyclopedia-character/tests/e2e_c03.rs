@@ -117,7 +117,7 @@ fn e2e_c03_replays_combat_pages_with_server_observed_numbers() -> TestResult {
         .and_then(|name| name.strip_prefix("c03-"))
         .ok_or("C03 capture directory must identify the live session")?;
     assert!(session.len() == 32 && session.bytes().all(|byte| byte.is_ascii_hexdigit()));
-    let load = |name: &str| -> TestResult<GatedCommandResult> {
+    let load = |directory: &std::path::Path, name: &str| -> TestResult<GatedCommandResult> {
         let value: serde_json::Value =
             serde_json::from_slice(&std::fs::read(directory.join(name))?)?;
         assert_eq!(
@@ -131,38 +131,68 @@ fn e2e_c03_replays_combat_pages_with_server_observed_numbers() -> TestResult {
             payload: serde_json::from_value(value["payload"].clone())?,
         })
     };
-    let offence = load("offence.json")?;
-    let defence = load("defence.json")?;
-    assert!(offence.command_id > 0 && defence.command_id > offence.command_id);
-    assert!(offence.server_sequence > 0 && defence.server_sequence > offence.server_sequence);
-    for (tab, reply) in [
-        (CharacterTab::Offence, offence),
-        (CharacterTab::Defence, defence),
+    let mut relogs = std::fs::read_dir(directory)?
+        .filter_map(|entry| match entry {
+            Ok(entry) if entry.path().is_dir() => Some(Ok(entry.path())),
+            Ok(_) => None,
+            Err(error) => Some(Err(error)),
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    assert_eq!(relogs.len(), 1);
+    let relog = relogs.pop().ok_or("C03 relog capture absent")?;
+    let relog_id = relog
+        .file_name()
+        .and_then(|name| name.to_str())
+        .and_then(|name| name.strip_prefix("c03-"))
+        .ok_or("C03 relog identity absent")?;
+    assert!(relog_id.len() == 32 && relog_id.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    assert_ne!(session, relog_id);
+    let mut previous = None;
+    for (root, phase) in [
+        (directory, "before"),
+        (directory, "after"),
+        (relog.as_path(), "relog"),
     ] {
-        let stats = CombatStats::decode(&reply.payload).map_err(|_| "invalid live combat stats")?;
-        assert_eq!(stats.tab(), tab);
-        let mut expected = format!(
-            "observed={} character={} equipment={}\n",
-            stats.observed_at_unix_ms, stats.character_revision, stats.equipment_revision,
-        );
-        for key in CombatStat::for_tab(tab) {
-            use std::fmt::Write as _;
-            let value = stats
-                .get(*key)
-                .map_or_else(|| "unavailable".to_owned(), |v| v.to_string());
-            writeln!(expected, "{key:?}={value}")?;
+        let offence = load(root, &format!("{phase}-offence.json"))?;
+        let defence = load(root, &format!("{phase}-defence.json"))?;
+        assert!(offence.command_id > 0 && defence.command_id > offence.command_id);
+        assert!(offence.server_sequence > 0 && defence.server_sequence > offence.server_sequence);
+        if let Some((command, sequence)) = previous
+            && phase == "after"
+        {
+            assert!(offence.command_id > command && offence.server_sequence > sequence);
         }
-        let mut panel = CyclopediaCharacterPanel {
-            selected: true,
-            tab,
-            ..Default::default()
-        };
-        request(&mut panel, Intent::Tab).ok_or("combat request")?;
-        assert!(apply_result(&mut panel, &reply));
-        assert_eq!(
-            panel_text(&panel),
-            expected_text(tab, &expected.lines().collect::<Vec<_>>())?
-        );
+        previous = Some((defence.command_id, defence.server_sequence));
+        for (tab, reply) in [
+            (CharacterTab::Offence, offence),
+            (CharacterTab::Defence, defence),
+        ] {
+            let stats =
+                CombatStats::decode(&reply.payload).map_err(|_| "invalid live combat stats")?;
+            assert_eq!(stats.tab(), tab);
+            let mut expected = format!(
+                "observed={} character={} equipment={}\n",
+                stats.observed_at_unix_ms, stats.character_revision, stats.equipment_revision,
+            );
+            for key in CombatStat::for_tab(tab) {
+                use std::fmt::Write as _;
+                let value = stats
+                    .get(*key)
+                    .map_or_else(|| "unavailable".to_owned(), |v| v.to_string());
+                writeln!(expected, "{key:?}={value}")?;
+            }
+            let mut panel = CyclopediaCharacterPanel {
+                selected: true,
+                tab,
+                ..Default::default()
+            };
+            request(&mut panel, Intent::Tab).ok_or("combat request")?;
+            assert!(apply_result(&mut panel, &reply));
+            assert_eq!(
+                panel_text(&panel),
+                expected_text(tab, &expected.lines().collect::<Vec<_>>())?
+            );
+        }
     }
     println!("C03_LIVE_REPLAY c03-{session}");
     Ok(())

@@ -2,10 +2,10 @@
 //! preserve the command-result payloads consumed by the Cyclopedia character panel.
 
 use super::*;
+use oteryn_dev_client::client_runtime::raw_feature::GatedCommandResult;
 use oteryn_dev_client::client_ui::cyclopedia_character::{
     CyclopediaCharacterPanel, Intent, request,
 };
-use oteryn_dev_client::client_runtime::raw_feature::GatedCommandResult;
 use oteryn_protocol_oteryn::cyclopedia_character as wire;
 
 fn evidence_token(value: &str) -> String {
@@ -46,11 +46,7 @@ async fn combat_page(
     Ok((result, stats))
 }
 
-fn capture(
-    directory: &Path,
-    tab: &str,
-    reply: &GatedCommandResult,
-) -> TestResult {
+fn capture(directory: &Path, tab: &str, reply: &GatedCommandResult) -> TestResult {
     use std::io::Write as _;
     std::fs::OpenOptions::new()
         .write(true)
@@ -66,8 +62,8 @@ fn capture(
 }
 
 async fn named_replay(directory: &Path) -> TestResult {
-    let executable = std::env::var_os("OTERYN_C03_REPLAY_BIN")
-        .ok_or("C03 named replay binary absent")?;
+    let executable =
+        std::env::var_os("OTERYN_C03_REPLAY_BIN").ok_or("C03 named replay binary absent")?;
     let replay_dir = directory.to_owned();
     let output = tokio::task::spawn_blocking(move || {
         std::process::Command::new("timeout")
@@ -84,56 +80,352 @@ async fn named_replay(directory: &Path) -> TestResult {
     })
     .await??;
     let stdout = String::from_utf8(output.stdout)?;
-    let session = directory.file_name().and_then(|name| name.to_str()).ok_or("C03 session directory")?;
+    let session = directory
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or("C03 session directory")?;
     let marker = format!("C03_LIVE_REPLAY {session}");
     if !output.status.success()
         || !stdout.contains(&marker)
-        || stdout.lines().filter(|line| *line == "running 1 test").count() != 1
-        || stdout.lines().filter(|line| line.starts_with(
-            "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured;"
-        )).count() != 1
+        || stdout
+            .lines()
+            .filter(|line| *line == "running 1 test")
+            .count()
+            != 1
+        || stdout
+            .lines()
+            .filter(|line| {
+                line.starts_with("test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured;")
+            })
+            .count()
+            != 1
     {
-        return Err(format!("C03 named replay failed: {stdout} {}", String::from_utf8_lossy(&output.stderr)).into());
+        return Err(format!(
+            "C03 named replay failed: {stdout} {}",
+            String::from_utf8_lossy(&output.stderr)
+        )
+        .into());
     }
     evidence("C03_NAMED_REPLAY passed=1");
     Ok(())
 }
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    let result: TestResult = verdict::observe(async {
-        let parent = std::env::var_os("E2E_ALL_CAPTURE_DIR")
-            .ok_or("C03 live capture directory absent")?;
-        let mut client = connect_world(clients, 0xc3).await?;
-        let (offence, offence_stats) =
-            combat_page(&mut client, wire::CharacterTab::Offence).await?;
-        let (defence, defence_stats) =
-            combat_page(&mut client, wire::CharacterTab::Defence).await?;
-        // Server-owned anchors: Onslaught is always reported on Offence and the Defence skill id
-        // is the fixed shielding id, so the numbers the client renders are not placeholders.
-        if offence_stats
-            .get(wire::combat::CombatStat::Onslaught)
-            .is_none()
+use oteryn_protocol_oteryn::item_view as items;
+use wire::combat::{CombatStat as Stat, CombatStats};
+
+/// Global critical baselines, the untiered/unimbued Newhaven sorcerer kit and the
+/// qualified build's unsupported fields. Every defined key must match, including None.
+fn expected(key: Stat, armor: i64) -> Option<i64> {
+    use Stat::*;
+    let value = match key {
+        CriticalChance | CriticalChanceBase => 50_000,
+        CriticalDamage | CriticalDamageBase => 100_000,
+        AttackElement => 1,
+        Armor => armor,
+        DefenceTotal => 4,
+        DefenceEquipment => 13,
+        DefenceSkillId => 6,
+        ShieldingSkill => 10,
+        Mitigation => 4_699,
+        CriticalChanceEquipment
+        | CriticalChanceImbuement
+        | CriticalDamageEquipment
+        | CriticalDamageImbuement
+        | LifeLeech
+        | LifeLeechEquipment
+        | LifeLeechImbuement
+        | LifeLeechWheel
+        | ManaLeech
+        | ManaLeechEquipment
+        | ManaLeechImbuement
+        | ManaLeechWheel
+        | Onslaught
+        | OnslaughtEquipment
+        | OnslaughtAmplification
+        | Cleave
+        | PerfectShot1
+        | PerfectShot2
+        | PerfectShot3
+        | PerfectShot4
+        | PerfectShot5
+        | PerfectShot6
+        | PerfectShot7
+        | FlatDamageHealing
+        | Dodge
+        | DodgeWheel
+        | PhysicalReflection
+        | Mantra
+        | MitigationWheel
+        | AbsorbPhysical
+        | AbsorbFire
+        | AbsorbEarth
+        | AbsorbEnergy
+        | AbsorbIce
+        | AbsorbHoly
+        | AbsorbDeath => 0,
+        CriticalChanceWheel
+        | CriticalChanceConcoction
+        | CriticalDamageWheel
+        | AttackTotal
+        | AttackEquipment
+        | AttackSkillId
+        | AttackSkill
+        | AttackFightMode
+        | ConvertedDamage
+        | ConvertedElement
+        | Accuracy1
+        | Accuracy2
+        | Accuracy3
+        | Accuracy4
+        | Accuracy5
+        | Accuracy6
+        | Accuracy7
+        | DodgeEquipment
+        | DodgeAmplification
+        | MagicShieldCapacity
+        | MagicShieldCapacityFlat
+        | MagicShieldCapacityBonus
+        | DefenceWheel
+        | MitigationEquipment
+        | MitigationSkill
+        | Momentum
+        | MomentumEquipment
+        | MomentumAmplification
+        | MomentumWheel
+        | Transcendence
+        | TranscendenceEquipment
+        | TranscendenceAmplification
+        | Amplification
+        | Blessings
+        | MaximumBlessings
+        | WealthDuplexSeconds
+        | OtherConcoctions => return None,
+    };
+    Some(value)
+}
+
+fn check_stats(stats: &CombatStats, armor: i64) -> TestResult {
+    for &key in Stat::for_tab(stats.tab()) {
+        let value = expected(key, armor);
+        let actual = stats.get(key);
+        if actual != value {
+            return Err(format!(
+                "C03 {:?} {key:?} expected {value:?}, observed {actual:?}",
+                stats.tab()
+            )
+            .into());
+        }
+    }
+    Ok(())
+}
+
+async fn record_pages(
+    client: &mut oteryn_dev_client::DevClientSession,
+    directory: &Path,
+    phase: &str,
+    armor: i64,
+    after_sequence: u64,
+) -> TestResult<(CombatStats, CombatStats)> {
+    let (offence, off) = combat_page(client, wire::CharacterTab::Offence).await?;
+    let (defence, def) = combat_page(client, wire::CharacterTab::Defence).await?;
+    check_stats(&off, armor)?;
+    check_stats(&def, armor)?;
+    if offence.server_sequence <= after_sequence
+        || defence.server_sequence <= offence.server_sequence
+        || defence.command_id <= offence.command_id
+        || def.observed_at_unix_ms < off.observed_at_unix_ms
+        || def.character_revision != off.character_revision
+        || def.equipment_revision != off.equipment_revision
+    {
+        return Err(
+            format!("C03 {phase} inconsistent page revisions, timestamps or frame order").into(),
+        );
+    }
+    capture(directory, &format!("{phase}-offence"), &offence)?;
+    capture(directory, &format!("{phase}-defence"), &defence)?;
+    evidence(&format!(
+        "C03_CLIENT_STATS phase={phase} armor={armor} equipment_revision={} observed_ms={}",
+        def.equipment_revision, def.observed_at_unix_ms
+    ));
+    Ok((off, def))
+}
+
+fn no_collateral(
+    client: &mut oteryn_dev_client::DevClientSession,
+    expected_move: Option<u64>,
+) -> TestResult {
+    use oteryn_dev_client::SessionEvent;
+    let mut inventory_deltas = 0;
+    for event in client.take_events() {
+        match event {
+            SessionEvent::Inventory(delta)
+                if expected_move.is_some_and(|sequence| delta.server_sequence > sequence) =>
+            {
+                inventory_deltas += 1;
+            }
+            SessionEvent::Inventory(_)
+            | SessionEvent::ContainerViews(_)
+            | SessionEvent::OpenContainer(_)
+            | SessionEvent::AchievementEarned(_) => {
+                return Err(format!("C03 unexpected side effect: {event:?}").into());
+            }
+            _ => {}
+        }
+    }
+    if inventory_deltas != usize::from(expected_move.is_some()) {
+        return Err(
+            format!("C03 expected one inventory delta per move, saw {inventory_deltas}").into(),
+        );
+    }
+    Ok(())
+}
+
+async fn release(client: &mut oteryn_dev_client::DevClientSession) -> TestResult {
+    let result = client.session_mut().logout().await?;
+    if result.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("C03 logout refused: {result:?}").into());
+    }
+    no_collateral(client, None)
+}
+
+fn validate_transition(
+    previous: &CombatStats,
+    next: &CombatStats,
+    equipment_steps: u64,
+) -> TestResult {
+    if next.observed_at_unix_ms <= previous.observed_at_unix_ms
+        || next.character_revision < previous.character_revision
+        || previous.equipment_revision.checked_add(equipment_steps) != Some(next.equipment_revision)
+    {
+        return Err("C03 stale or unexpected combat snapshot revision".into());
+    }
+    Ok(())
+}
+
+async fn journey(clients: &SeamClients<'_>) -> TestResult {
+    use oteryn_dev_client::client_runtime::inventory::MoveRequest;
+    let parent =
+        std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("C03 live capture directory absent")?;
+    let index = provisioning::item_index()?;
+    let mut expected = starter_inventory::newhaven_loadout("sorcerer", |id| {
+        provisioning::item_reference(&index, id)
+    })?;
+    let mut client = connect_world(clients, 0xc3).await?;
+    let session = client.join_snapshot().game_session_id;
+    let session_hex: String = session
+        .as_bytes()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let directory = Path::new(&parent)
+        .canonicalize()?
+        .join(format!("c03-{session_hex}"));
+    std::fs::create_dir(&directory)?;
+    let inventory = client.inventory().ok_or("C03 initial inventory absent")?;
+    starter_inventory::check_starter(inventory, &expected)?;
+    let chest = inventory
+        .equipment
+        .iter()
+        .find(|entry| entry.slot == items::EquipmentSlot::Armor)
+        .ok_or("C03 starter armour absent")?
+        .item;
+    if chest.item_definition_ref != provisioning::item_reference(&index, 3561)?
+        || inventory
+            .entries
+            .iter()
+            .any(|entry| entry.item_definition_ref == chest.item_definition_ref)
+    {
+        return Err("C03 missing discriminating starter armour pre-state".into());
+    }
+
+    let (_, before) = record_pages(&mut client, &directory, "before", 4, 0).await?;
+    no_collateral(&mut client, None)?;
+    let moved = client
+        .session_mut()
+        .move_item_counted(MoveRequest {
+            source: chest.handle,
+            destination: items::ItemMoveDestination::MainBackpack,
+            count: None,
+        })
+        .await?;
+    if moved.outcome != items::ItemMoveOutcome::Moved {
+        return Err(format!("C03 first unequip refused: {moved:?}").into());
+    }
+    let move_sequence = client.session_mut().last_server_sequence();
+    expected
+        .equipment
+        .retain(|entry| entry.0 != items::EquipmentSlot::Armor);
+    expected.entries.push((chest.item_definition_ref, 1));
+
+    let (off, after) = record_pages(&mut client, &directory, "after", 3, move_sequence).await?;
+    validate_transition(&before, &off, 1)?;
+    no_collateral(&mut client, Some(move_sequence))?;
+    starter_inventory::check_starter(
+        client.inventory().ok_or("C03 post-move inventory absent")?,
+        &expected,
+    )?;
+    release(&mut client).await?;
+    drop(client);
+
+    let mut fresh = connect_world(clients, 0xc4).await?;
+    let fresh_session = fresh.join_snapshot().game_session_id;
+    if fresh_session == session {
+        return Err("C03 relog reused the original session".into());
+    }
+    let fresh_hex: String = fresh_session
+        .as_bytes()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let fresh_directory = directory.join(format!("c03-{fresh_hex}"));
+    std::fs::create_dir(&fresh_directory)?;
+    starter_inventory::check_starter(
+        fresh.inventory().ok_or("C03 relog inventory absent")?,
+        &expected,
+    )?;
+    let (relog, _) = record_pages(&mut fresh, &fresh_directory, "relog", 3, 0).await?;
+    validate_transition(&after, &relog, 0)?;
+    release(&mut fresh).await?;
+    verdict::indexed_timeout(Duration::from_secs(20), named_replay(&directory))
+        .await
+        .map_err(|_| "C03 named replay timed out")??;
+    Ok(())
+}
+
+#[test]
+fn c03_oracle_rejects_wrong_missing_and_stale_stats() -> TestResult {
+    let mut offence =
+        CombatStats::new(wire::CharacterTab::Offence, 100, 3, 2).map_err(|_| "offence fixture")?;
+    for &key in Stat::for_tab(offence.tab()) {
+        if let Some(value) = expected(key, 4)
+            && key != Stat::LifeLeech
         {
-            return Err("C03 server Offence page lacks the Onslaught total".into());
+            offence.set(key, value).map_err(|_| "stat fixture")?;
         }
-        if defence_stats.get(wire::combat::CombatStat::DefenceSkillId) != Some(6) {
-            return Err("C03 server Defence page lacks the shielding skill id".into());
-        }
-        let session = client.join_snapshot().game_session_id;
-        let session_hex: String = session.as_bytes().iter().map(|byte| format!("{byte:02x}")).collect();
-        let directory = Path::new(&parent).canonicalize()?.join(format!("c03-{session_hex}"));
-        std::fs::create_dir(&directory)?;
-        if defence.server_sequence <= offence.server_sequence {
-            return Err("C03 Defence reply sequence did not follow Offence".into());
-        }
-        capture(&directory, "offence", &offence)?;
-        capture(&directory, "defence", &defence)?;
-        verdict::indexed_timeout(Duration::from_secs(20), named_replay(&directory))
-            .await.map_err(|_| "C03 named replay timed out")??;
+    }
+    assert!(check_stats(&offence, 4).is_err());
+    offence
+        .set(Stat::LifeLeech, 0)
+        .map_err(|_| "leech fixture")?;
+    check_stats(&offence, 4)?;
+    offence
+        .set(Stat::CriticalChance, 50_001)
+        .map_err(|_| "critical fixture")?;
+    assert!(check_stats(&offence, 4).is_err());
+    let stale =
+        CombatStats::new(wire::CharacterTab::Offence, 100, 4, 3).map_err(|_| "stale fixture")?;
+    assert!(validate_transition(&offence, &stale, 1).is_err());
+    let unchanged = CombatStats::new(wire::CharacterTab::Offence, 101, 4, 2)
+        .map_err(|_| "unchanged fixture")?;
+    assert!(validate_transition(&offence, &unchanged, 1).is_err());
+    Ok(())
+}
+
+pub(super) async fn run_packet(clients: &SeamClients<'_>) {
+    let result = verdict::observe(journey(clients)).await;
+    if result.is_ok() {
         evidence("e2e_all scenario=C03.client status=PASS payload=cyclopedia-combat-pages");
-        Ok(())
-    })
-    .await;
+    }
     if let Err(error) = result {
         evidence(&format!(
             "e2e_all scenario=C03.client status=FAIL evidence={}",
