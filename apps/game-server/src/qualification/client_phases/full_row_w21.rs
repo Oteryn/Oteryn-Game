@@ -1,40 +1,26 @@
-//! W21 boss difficulty selection, derived from the capability-225 owners
-//! (`crates/gameplay/dispatch/.../boss_difficulty.rs`, durable `boss_difficulty.rs`).
-//! 1. Admit the node-boot character and require capability 225; read (read-only SQL) one enabled
-//!    boss key of the room catalogue, the only key the server accepts.
-//! 2. Drive the native client panel: Open expects a server `Window` with a fresh context, the
-//!    requested boss key and its current opening difficulty (any value the server chose).
-//! 3. Preview a different difficulty (5, or 4 when it opened at 5); expect a `Window` with it and
-//!    the durable context row to hold it (read-only SQL).
-//! 4. Start it; a started fight needs the server's accepted profile. The server answers
-//!    `NoAcceptedProfile` for every Start, so the selection can never begin a fight: the row ends
-//!    FAIL citing the refusal and the needed accepted profile.
-//! 5. Cancel with the context the server returned (the panel drops it on a refusal); expect
-//!    `Closed` and the durable context row closed. Log out.
+//! W21: reach a published boss room, select a difficulty, and verify the won attempt after relog.
 use super::*;
-use oteryn_dev_client::DevClientSession;
-use oteryn_dev_client::client_runtime::{
-    boss_difficulty::{Refusal, Reply},
-    raw_feature,
-};
+use oteryn_dev_client::client_runtime::{boss_difficulty::Reply, raw_feature};
 use oteryn_dev_client::client_ui::boss_difficulty::{
     BossDifficultyPanel, Intent, apply_result, request,
 };
-use oteryn_protocol_oteryn::boss_difficulty::CAPABILITY_BOSS_DIFFICULTY_V1;
-
-const START_REFUSAL: &str =
-    "source:crates/gameplay/durability/src/durability/boss_difficulty.rs:184";
-
-enum Verdict {
-    Fail(String),
-}
+use oteryn_dev_client::{DevClientSession, EntityKind};
+use oteryn_protocol_oteryn::activity_scope::ActivityScope;
+use oteryn_protocol_oteryn::attack::AttackIntentDisposition;
+use oteryn_protocol_oteryn::boss_difficulty as difficulty;
+use oteryn_protocol_oteryn::boss_encounter as encounter;
+use sqlx::types::Json;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
     let result =
-        verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients))).await;
+        verdict::indexed_timeout(Duration::from_secs(300), verdict::observe(journey(clients)))
+            .await;
     let (status, detail) = match result {
-        Ok(Ok(Verdict::Fail(detail))) => ("FAIL", detail),
+        Ok(Ok(())) => (
+            "PASS",
+            "difficulty-start-native-victory-fresh-progress".to_owned(),
+        ),
         Ok(Err(error)) => ("FAIL", compact(&error.to_string())),
         Err(_) => ("FAIL", "step=journey-observed=timeout".to_owned()),
     };
@@ -83,112 +69,337 @@ async fn act(
         .ok_or_else(|| format!("step={step} observed=no-reply").into())
 }
 
-async fn context_row(
-    clients: &SeamClients<'_>,
-    context: [u8; 16],
-) -> TestResult<Option<(Option<i32>, bool)>> {
-    let mut database = sqlx::PgConnection::connect(clients.url).await?;
-    let row = sqlx::query_as("SELECT selected_difficulty::int4, closed FROM game_boss_difficulty_contexts WHERE context_id = encode($1,'hex')::uuid")
-        .bind(context.as_slice())
-        .fetch_optional(&mut database)
-        .await?;
-    database.close().await?;
-    Ok(row)
+#[derive(serde::Deserialize)]
+struct LeverCell {
+    x: i32,
+    y: i32,
+    floor: i16,
 }
 
-async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
+struct Room {
+    boss: String,
+    creature: String,
+    maximum: u16,
+    path: Vec<StepDirection>,
+}
+
+async fn published_room(
+    clients: &SeamClients<'_>,
+    database: &mut sqlx::PgConnection,
+    world: &BundleWorld,
+    from: TilePos,
+) -> TestResult<Room> {
+    let rows = sqlx::query_as::<_, (String, String, i16, Json<Vec<LeverCell>>)>(
+        "SELECT boss_key, boss_creature_key, minimum_players, lever_positions \
+         FROM game_boss_room_publications \
+         WHERE world_id = encode($1, 'hex')::uuid AND content_revision = $2 AND enabled \
+         ORDER BY boss_key, origin_frame_digest, origin_map_digest, server_artifact_digest LIMIT 256",
+    )
+    .bind(clients.world.as_slice())
+    .bind(SERVED_CONTENT_REVISION)
+    .fetch_all(database)
+    .await?;
+    let mut has_profile = false;
+    for (boss, creature, minimum_players, Json(positions)) in rows {
+        let Some(maximum) =
+            difficulty::boss_maximum(&boss).or_else(|| difficulty::boss_maximum(&creature))
+        else {
+            continue;
+        };
+        has_profile = true;
+        if minimum_players != 1 {
+            continue;
+        }
+        let levers = positions
+            .into_iter()
+            .map(|cell| {
+                tile(ActorPosition {
+                    x: cell.x,
+                    y: cell.y,
+                    floor: cell.floor,
+                })
+            })
+            .collect::<TestResult<Vec<_>>>()?;
+        if let Some(path) = route(world, from, |at| levers.contains(&at)) {
+            return Ok(Room {
+                boss,
+                creature,
+                maximum,
+                path,
+            });
+        }
+    }
+    if has_profile {
+        Err("step=lever-route observed=no-reachable-solo-lever-for-published-profile".into())
+    } else {
+        Err("step=room-publication observed=no-accepted-difficulty-profile-in-world".into())
+    }
+}
+
+async fn require_context(
+    database: &mut sqlx::PgConnection,
+    context: [u8; 16],
+    chosen: u16,
+    closed: bool,
+) -> TestResult {
+    let row: Option<(i16, bool)> = sqlx::query_as(
+        "SELECT selected_difficulty, closed FROM game_boss_difficulty_contexts \
+         WHERE context_id = encode($1, 'hex')::uuid",
+    )
+    .bind(context.as_slice())
+    .fetch_optional(database)
+    .await?;
+    if row != Some((i16::try_from(chosen)?, closed)) {
+        return Err(format!(
+            "step=context observed={row:?} expected=difficulty-{chosen}-closed-{closed}"
+        )
+        .into());
+    }
+    Ok(())
+}
+
+async fn fight(
+    client: &mut DevClientSession,
+    database: &mut sqlx::PgConnection,
+    room: &Room,
+    instance: [u8; 16],
+    chosen: u16,
+) -> TestResult {
+    let boss_name = room
+        .creature
+        .strip_prefix("oteryn:creature.")
+        .ok_or("invalid-boss-creature-key")?
+        .replace('_', " ");
+    let final_name = format!("{boss_name} (Final)");
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(150);
+    verdict::Harness::global().bounded_wait(deadline, "w21-boss-fight");
+    let expected = Some(i16::try_from(chosen)?);
+    let mut attacked = None;
+    loop {
+        let activity: (Option<i16>, bool, i16) = sqlx::query_as(
+            "SELECT difficulty, defeat_id IS NOT NULL, state FROM game_boss_room_activities \
+             WHERE instance_id = encode($1, 'hex')::uuid AND boss_key = $2",
+        )
+        .bind(instance.as_slice())
+        .bind(&room.boss)
+        .fetch_one(&mut *database)
+        .await?;
+        if activity.0 != expected {
+            return Err(format!(
+                "step=instance-difficulty observed={:?} expected={chosen}",
+                activity.0
+            )
+            .into());
+        }
+        if activity.1 && attacked.is_some() {
+            return Ok(());
+        }
+        if activity.2 != 1 || tokio::time::Instant::now() >= deadline {
+            return Err(format!(
+                "step=boss-fight observed={activity:?} attacked={}",
+                attacked.is_some()
+            )
+            .into());
+        }
+        let target = client.world_entities().and_then(|entities| {
+            entities
+                .iter()
+                .find(|entity| {
+                    entity.kind == EntityKind::Creature
+                        && entity.display_name.is_some_and(|label| {
+                            label.as_str().is_ok_and(|name| {
+                                name.eq_ignore_ascii_case(&boss_name)
+                                    || name.eq_ignore_ascii_case(&final_name)
+                            })
+                        })
+                })
+                .map(|entity| entity.entity)
+        });
+        if let Some(target) = target
+            && attacked != Some(target)
+        {
+            let attack = client.session_mut().attack_target(Some(&target)).await?;
+            if attack.disposition != AttackIntentDisposition::Ok {
+                return Err(format!("step=attack observed={attack:?}").into());
+            }
+            attacked = Some(target);
+        }
+        client.service_liveness(Duration::from_millis(250)).await?;
+        client.take_events();
+    }
+}
+
+async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let mut client = connect_world(clients, 0xd1).await?;
     if !client
         .selected_capabilities()
-        .contains(&CAPABILITY_BOSS_DIFFICULTY_V1)
+        .contains(&difficulty::CAPABILITY_BOSS_DIFFICULTY_V1)
     {
-        return Err("step=admission observed=capability-225-not-selected".into());
+        return Err("step=admission observed=boss-difficulty-capability-not-selected".into());
     }
+    let world = load_world(
+        std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?,
+        &serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?,
+        WorldId::decode(&clients.world)?,
+        ChannelId::decode(&clients.channel)?,
+    )?;
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
-    let boss: Option<String> = sqlx::query_scalar(
-        "SELECT boss_key FROM game_boss_room_catalogue WHERE enabled ORDER BY boss_key LIMIT 1",
-    )
-    .fetch_optional(&mut database)
-    .await?;
-    database.close().await?;
-    let boss = boss.ok_or("step=boss-key observed=none needed=enabled-boss-room-catalogue-row")?;
+    let from = tile(client.world_spatial().actor_position)?;
+    let room = published_room(clients, &mut database, world, from).await?;
+    walk(&mut client, world, &room.path).await?;
+    let origin = client.join_snapshot().game_session_id;
 
     let mut panel = BossDifficultyPanel {
         selected: true,
         pity_selected: client
             .selected_capabilities()
-            .contains(&oteryn_protocol_oteryn::boss_difficulty::CAPABILITY_BOSS_DIFFICULTY_PITY_V1),
-        boss_key: boss.clone(),
+            .contains(&difficulty::CAPABILITY_BOSS_DIFFICULTY_PITY_V1),
         ..Default::default()
     };
-    let (context, opening) = match act(&mut client, &mut panel, Intent::Open, "open").await? {
-        Reply::Window {
-            context,
-            boss_key,
-            selected_difficulty,
-            ..
-        } if boss_key == boss => (context, selected_difficulty),
-        other => return Err(format!("step=open observed={other:?}").into()),
+    let command = raw_feature::FeatureCommand {
+        capability: encounter::CAPABILITY_BOSS_ENCOUNTER_V1,
+        kind: encounter::COMMAND_TYPE_BOSS_LEVER,
+        payload: encounter::encode_boss_key(&room.boss)
+            .map_err(|error| format!("step=lever-encode observed={error:?}"))?,
     };
-
-    let chosen: u16 = if opening == 5 { 4 } else { 5 };
+    let lever = raw_feature::send(client.session_mut(), &command).await?;
+    if !apply_result(&mut panel, &lever) {
+        return Err(format!(
+            "step=lever observed={:?}",
+            encounter::decode_boss_activity_reply(&lever.payload)
+        )
+        .into());
+    }
+    let Some(Reply::Window {
+        context,
+        boss_key,
+        boss_creature_key,
+        personal_highest,
+        unlocked_max: chosen,
+        maximum_difficulty,
+        ..
+    }) = panel.reply.as_ref()
+    else {
+        return Err(format!("step=lever-window observed={:?}", panel.reply).into());
+    };
+    if boss_key != &room.boss
+        || boss_creature_key != &room.creature
+        || *maximum_difficulty != room.maximum
+        || *chosen == 0
+        || *chosen != personal_highest.saturating_add(1).min(room.maximum)
+        || client.join_snapshot().game_session_id != origin
+    {
+        return Err(format!("step=lever-window observed={:?}", panel.reply).into());
+    }
+    let (context, chosen) = (*context, *chosen);
     panel.difficulty = chosen;
-    match act(&mut client, &mut panel, Intent::Preview, "preview").await? {
-        Reply::Window {
-            context: replied,
-            selected_difficulty,
-            ..
-        } if replied == context && selected_difficulty == chosen => {}
-        other => return Err(format!("step=preview observed={other:?}").into()),
+    let preview = act(&mut client, &mut panel, Intent::Preview, "preview").await?;
+    if !matches!(preview, Reply::Window { context: id, selected_difficulty, .. } if id == context && selected_difficulty == chosen)
+    {
+        return Err(format!("step=preview observed={preview:?}").into());
     }
-    if context_row(clients, context).await? != Some((Some(i32::from(chosen)), false)) {
-        return Err(
-            format!("step=preview observed=durable-context-not-difficulty-{chosen}-open").into(),
-        );
-    }
-
+    require_context(&mut database, context, chosen, false).await?;
     let start = act(&mut client, &mut panel, Intent::Start, "start").await?;
-    let refused = matches!(
-        start,
-        Reply::Refused {
-            reason: Refusal::NoAcceptedProfile,
-            ..
-        }
-    );
-    if !refused {
+    if start != (Reply::Closed { context }) {
         return Err(format!("step=start observed={start:?}").into());
     }
+    require_context(&mut database, context, chosen, true).await?;
 
-    // The refusal leaves the context usable, but the panel dropped it: restore the returned
-    // context, cancel it and require the durable close.
-    panel.pending = false;
-    panel.context = Some(context);
-    match act(&mut client, &mut panel, Intent::Cancel, "cancel").await? {
-        Reply::Closed { context: closed } if closed == context => {}
-        other => return Err(format!("step=cancel observed={other:?}").into()),
+    let entry_deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let instance = loop {
+        if let Some(scope) = client.session_mut().activity_scope() {
+            match scope.scope {
+                ActivityScope::Instance { world, instance }
+                    if world == clients.world && scope.source_session == *origin.as_bytes() =>
+                {
+                    break instance;
+                }
+                _ => return Err(format!("step=instance-barrier observed={scope:?}").into()),
+            }
+        }
+        if tokio::time::Instant::now() >= entry_deadline {
+            return Err("step=instance-barrier observed=timeout".into());
+        }
+        client.service_liveness(Duration::from_millis(50)).await?;
+    };
+    let instance_session = client.join_snapshot().game_session_id;
+    fight(&mut client, &mut database, &room, instance, chosen).await?;
+    let return_deadline = tokio::time::Instant::now() + Duration::from_secs(90);
+    verdict::Harness::global().bounded_wait(return_deadline, "w21-boss-return");
+    while client.join_snapshot().game_session_id == instance_session {
+        if tokio::time::Instant::now() >= return_deadline {
+            return Err("step=return observed=no-channel-barrier-after-victory".into());
+        }
+        client.service_liveness(Duration::from_millis(100)).await?;
+        client.take_events();
     }
-    if context_row(clients, context).await?.map(|row| row.1) != Some(true) {
-        return Err("step=cancel observed=durable-context-not-closed".into());
+    if client
+        .session_mut()
+        .activity_scope()
+        .map(|scope| scope.scope)
+        != Some(ActivityScope::Channel {
+            world: clients.world,
+            channel: clients.channel,
+        })
+    {
+        return Err("step=return observed=wrong-channel".into());
     }
+    let returned = client.join_snapshot().game_session_id;
     if client.session_mut().logout().await?.result
         != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
     {
         return Err("step=logout observed=refused".into());
     }
-    Ok(Verdict::Fail(format!(
-        "step=start;observed=NoAcceptedProfile;{START_REFUSAL};needed=accepted-profile-for-{boss}"
-    )))
+    drop(client);
+
+    let mut fresh = connect_world(clients, 0xd2).await?;
+    if fresh.join_snapshot().game_session_id == returned {
+        return Err("step=fresh-admission observed=reused-session".into());
+    }
+    panel.boss_key.clone_from(&room.boss);
+    panel.pity_selected = fresh
+        .selected_capabilities()
+        .contains(&difficulty::CAPABILITY_BOSS_DIFFICULTY_PITY_V1);
+    let reopened = act(&mut fresh, &mut panel, Intent::Open, "fresh-progress").await?;
+    let Reply::Window {
+        context: fresh_context,
+        boss_key,
+        selected_difficulty,
+        personal_highest,
+        unlocked_max,
+        ..
+    } = reopened
+    else {
+        return Err(format!("step=fresh-progress observed={reopened:?}").into());
+    };
+    if fresh_context == context
+        || boss_key != room.boss
+        || personal_highest != chosen
+        || unlocked_max != chosen.saturating_add(1).min(room.maximum)
+    {
+        return Err(format!("step=fresh-progress observed=highest-{personal_highest}-unlocked-{unlocked_max} expected-highest-{chosen}").into());
+    }
+    let cancelled = act(&mut fresh, &mut panel, Intent::Cancel, "cancel").await?;
+    if cancelled
+        != (Reply::Closed {
+            context: fresh_context,
+        })
+    {
+        return Err(format!("step=cancel observed={cancelled:?}").into());
+    }
+    require_context(&mut database, fresh_context, selected_difficulty, true).await?;
+    database.close().await?;
+    if fresh.session_mut().logout().await?.result
+        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
+    {
+        return Err("step=fresh-logout observed=refused".into());
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn start_refusal_cites_the_durable_owner_line() {
-        assert!(START_REFUSAL.starts_with("source:crates/gameplay/durability/"));
-        assert!(!START_REFUSAL.contains(char::is_whitespace));
-    }
 
     #[test]
     fn compact_is_one_token() {
