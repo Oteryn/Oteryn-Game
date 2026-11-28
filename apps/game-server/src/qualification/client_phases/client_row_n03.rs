@@ -20,8 +20,13 @@ const DEPOT_APPROACH: TilePos = TilePos {
 const DEPOT_TOWN: u16 = 8;
 const DEPOT_BOX: u8 = 1;
 const PAGINATION_BOX: u8 = 2;
-const PAGINATION_BAG: u32 = 2869;
-const PAGINATION_BAGS: u32 = 4;
+// Light, movable, nonstacking definitions with known weights in the pinned Item profiles.
+const PAGINATION_ITEMS: [u32; wire::MAX_RESULTS] = [
+    112, 123, 131, 133, 135, 136, 138, 139, 169, 174, 227, 306, 348, 396, 399, 400, 401, 403, 406,
+    646, 651, 653, 654, 655, 768, 769, 770, 813, 814, 815, 816, 817, 818, 819, 820, 827, 828, 829,
+    830, 872, 875, 902, 903, 906, 942, 2386, 2387, 2388, 2389, 2390, 2391, 2392, 2632, 2635, 2638,
+    2639, 2644, 2647, 2650, 2653, 2656, 2659, 2664, 2667,
+];
 const ITEM_ID: u32 = 3276;
 const ITEM_KEY: &str = "oteryn:item.tibia.i3276";
 const DEPOSIT_UNITS: u32 = 2;
@@ -309,129 +314,121 @@ async fn seed_pagination_inputs(
     db: &mut sqlx::PgConnection,
     clients: &SeamClients<'_>,
     index: &crate::content::item_ref::ItemDefinitionIndex,
-) -> TestResult<Vec<wire::SearchResult>> {
-    let definitions: Vec<_> = (100..ITEM_ID)
-        .filter(|id| *id != PAGINATION_BAG)
-        .filter_map(|id| {
-            let key = format!("oteryn:item.tibia.i{id}");
-            Some((id, index.revision(&key)?.to_owned(), key))
-        })
-        .take(wire::MAX_RESULTS - 1)
+    items: &[u32],
+) -> TestResult {
+    let keys: Vec<_> = items
+        .iter()
+        .map(|id| format!("oteryn:item.tibia.i{id}"))
         .collect();
-    if definitions.len() != wire::MAX_RESULTS - 1 {
-        return Err("N03 requires a full page of distinct lower item IDs".into());
-    }
-    let bag_key = format!("oteryn:item.tibia.i{PAGINATION_BAG}");
-    let bag_revision = index
-        .revision(&bag_key)
-        .ok_or("N03 missing fixture backpack definition")?;
+    let revisions: Vec<_> = keys
+        .iter()
+        .map(|key| {
+            index
+                .revision(key)
+                .ok_or_else(|| format!("N03 missing pagination fixture definition {key}"))
+        })
+        .collect::<Result<_, _>>()?;
 
-    // Assemble fixture inputs in the main backpack while the character is offline.
-    // The qualification must deposit each loaded container over the wire.
+    // Only fixture inputs are placed in the offline character's backpack.
     let mut tx = db.begin().await?;
     sqlx::query("SET LOCAL session_replication_role = replica")
         .execute(&mut *tx)
         .await?;
-    for group in definitions.chunks(16) {
-        let bag: String = sqlx::query_scalar(
-            "WITH bag AS (
-                 INSERT INTO game_item_instances(item_instance_id, world_id, definition_family,
-                   definition_production_key, definition_revision_ref, quantity, lifecycle, minted_transaction_id)
-                 VALUES (game_character_uuid_v7(), encode($1,'hex')::uuid, 'Item', $3, $4, 1, 1, game_character_uuid_v7())
-                 RETURNING item_instance_id, world_id
-             ), placed AS (
-                 INSERT INTO game_item_container_entries
-                   (item_instance_id, world_id, character_id, parent_item_instance_id, placement_ordinal, placed_transaction_id)
-                 SELECT b.item_instance_id, b.world_id, s.character_id, s.item_instance_id,
-                     COALESCE((SELECT max(placement_ordinal) FROM game_item_container_entries
-                               WHERE parent_item_instance_id=s.item_instance_id), 0)+1, game_character_uuid_v7()
-                 FROM bag b JOIN game_item_container_slots s USING(world_id)
-                 WHERE s.character_id=encode($2,'hex')::uuid
-                 RETURNING item_instance_id
-             ) SELECT item_instance_id::text FROM placed",
-        )
-        .bind(clients.world.as_slice())
-        .bind(clients.characters[1].as_slice())
-        .bind(&bag_key)
-        .bind(bag_revision)
-        .fetch_one(&mut *tx)
-        .await?;
-        let keys: Vec<_> = group.iter().map(|(_, _, key)| key.as_str()).collect();
-        let revisions: Vec<_> = group
-            .iter()
-            .map(|(_, revision, _)| revision.as_str())
-            .collect();
-        sqlx::query(
-            "WITH children AS (
-                 INSERT INTO game_item_instances(item_instance_id, world_id, definition_family,
-                   definition_production_key, definition_revision_ref, quantity, lifecycle, minted_transaction_id)
-                 SELECT game_character_uuid_v7(), encode($1,'hex')::uuid, 'Item', key, revision, 1, 1,
-                        game_character_uuid_v7() FROM unnest($3::text[], $4::text[]) AS input(key,revision)
-                 RETURNING item_instance_id, world_id
-             ) INSERT INTO game_item_nested_entries
-               (item_instance_id, world_id, parent_item_instance_id, placement_ordinal, placed_transaction_id)
-             SELECT item_instance_id, world_id, $2::uuid, row_number() OVER (ORDER BY item_instance_id),
-                    game_character_uuid_v7() FROM children",
-        )
-        .bind(clients.world.as_slice())
-        .bind(bag)
-        .bind(keys)
-        .bind(revisions)
-        .execute(&mut *tx)
-        .await?;
+    let inserted = sqlx::query(
+        "WITH items AS (
+             INSERT INTO game_item_instances(item_instance_id, world_id, definition_family,
+                 definition_production_key, definition_revision_ref, quantity, lifecycle, minted_transaction_id)
+             SELECT game_character_uuid_v7(), encode($1,'hex')::uuid, 'Item', key, revision, 1, 1,
+                    game_character_uuid_v7() FROM unnest($3::text[], $4::text[]) AS input(key,revision)
+             RETURNING item_instance_id, world_id
+         ) INSERT INTO game_item_container_entries
+           (item_instance_id, world_id, character_id, parent_item_instance_id, placement_ordinal, placed_transaction_id)
+         SELECT i.item_instance_id, i.world_id, s.character_id, s.item_instance_id,
+                COALESCE((SELECT max(placement_ordinal) FROM game_item_container_entries
+                          WHERE parent_item_instance_id=s.item_instance_id), 0)
+                + row_number() OVER (ORDER BY i.item_instance_id), game_character_uuid_v7()
+         FROM items i JOIN game_item_container_slots s USING(world_id)
+         WHERE s.character_id=encode($2,'hex')::uuid",
+    )
+    .bind(clients.world.as_slice())
+    .bind(clients.characters[1].as_slice())
+    .bind(&keys)
+    .bind(revisions)
+    .execute(&mut *tx)
+    .await?;
+    if inserted.rows_affected() != u64::try_from(items.len())? {
+        return Err("N03 did not provision the complete carried item batch".into());
     }
     tx.commit().await?;
-    let mut rows: Vec<_> = definitions
-        .into_iter()
-        .map(|(id, _, _)| depot_row(id, 1))
-        .collect();
-    rows.push(depot_row(PAGINATION_BAG, PAGINATION_BAGS));
-    rows.sort_unstable_by_key(|row| row.client_id);
-    Ok(rows)
+    Ok(())
 }
 
 async fn deposit_pagination_inputs(
-    client: &mut DevClientSession,
-    definition: NonZeroU32,
-) -> TestResult {
-    let intent = |action| depot::DepotIntent {
-        town: Some(DEPOT_TOWN),
-        box_number: PAGINATION_BOX,
-        page: 0,
-        action,
-    };
-    let opened = depot_intent(client, intent(depot::DepotAction::Browse)).await?;
-    verify_depot_box(
-        &opened,
-        PAGINATION_BOX,
-        depot::DepotOutcome::Opened,
-        definition.get(),
-        0,
-    )?;
-    if carried_count(client, definition)? != u64::from(PAGINATION_BAGS) {
-        return Err("N03 expected all loaded fixture backpacks in inventory".into());
+    mut client: DevClientSession,
+    db: &mut sqlx::PgConnection,
+    clients: &SeamClients<'_>,
+    index: &crate::content::item_ref::ItemDefinitionIndex,
+) -> TestResult<DevClientSession> {
+    for (batch, items) in PAGINATION_ITEMS.chunks(16).enumerate() {
+        let previous_session = client.join_snapshot().game_session_id;
+        logout(&mut client).await?;
+        drop(client);
+        wait_character_released(clients, 1).await?;
+        seed_pagination_inputs(db, clients, index, items).await?;
+        let batch = u8::try_from(batch)?;
+        client = connect_character(clients, 0xb0 + batch, 1).await?;
+        if client.join_snapshot().game_session_id == previous_session {
+            return Err("N03 pagination input admission reused a session".into());
+        }
+        verify_approach(tile(client.world_spatial().actor_position)?)?;
+        let box_number = PAGINATION_BOX + batch;
+        let intent = |action| depot::DepotIntent {
+            town: Some(DEPOT_TOWN),
+            box_number,
+            page: 0,
+            action,
+        };
+        let opened = depot_intent(&mut client, intent(depot::DepotAction::Browse)).await?;
+        verify_depot_box(&opened, box_number, depot::DepotOutcome::Opened, 0, 0)?;
+        let mut expected = Vec::new();
+        for id in items {
+            let definition = provisioning::item_reference(index, *id)?;
+            if carried_count(&client, definition)? != 1 {
+                return Err(format!("N03 pagination item {id} missing from backpack").into());
+            }
+            let item = client
+                .inventory()
+                .and_then(|inventory| {
+                    inventory
+                        .entries
+                        .iter()
+                        .find(|item| item.item_definition_ref == definition)
+                })
+                .ok_or("N03 missing carried pagination item handle")?;
+            let moved = depot_intent(
+                &mut client,
+                intent(depot::DepotAction::Deposit(item.handle)),
+            )
+            .await?;
+            expected.push((definition.get(), 1));
+            let actual: Vec<_> = moved
+                .entries
+                .iter()
+                .map(|entry| (entry.definition, entry.count))
+                .collect();
+            if moved.outcome != depot::DepotOutcome::Moved
+                || moved.town != Some(DEPOT_TOWN)
+                || moved.box_number != box_number
+                || moved.page != 0
+                || usize::try_from(moved.total)? != expected.len()
+                || !actual.iter().rev().eq(expected.iter())
+            {
+                return Err(format!("N03 pagination deposit item={id} reply={moved:?}").into());
+            }
+            wait_carried(&mut client, definition, 0).await?;
+        }
     }
-    for deposited in 1..=PAGINATION_BAGS {
-        let bag = client
-            .inventory()
-            .and_then(|inventory| {
-                inventory
-                    .entries
-                    .iter()
-                    .find(|item| item.item_definition_ref == definition)
-            })
-            .ok_or("N03 missing carried pagination backpack")?;
-        let moved = depot_intent(client, intent(depot::DepotAction::Deposit(bag.handle))).await?;
-        verify_depot_box(
-            &moved,
-            PAGINATION_BOX,
-            depot::DepotOutcome::Moved,
-            definition.get(),
-            deposited,
-        )?;
-        wait_carried(client, definition, u64::from(PAGINATION_BAGS - deposited)).await?;
-    }
-    Ok(())
+    Ok(client)
 }
 
 async fn assert_holdings(client: &mut DevClientSession, expected: u32) -> TestResult {
@@ -633,16 +630,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let fixture_session = client.join_snapshot().game_session_id;
     logout(&mut client).await?;
     drop(client);
-    wait_character_released(clients, 1).await?;
     let mut db = sqlx::PgConnection::connect(clients.url).await?;
-    let page_rows = seed_pagination_inputs(&mut db, clients, &item_index).await?;
-    let pagination_definition = item_index
-        .definition_ref(
-            "Item",
-            &format!("oteryn:item.tibia.i{PAGINATION_BAG}"),
-            "definition-r1",
-        )
-        .ok_or("N03 missing fixture backpack reference")?;
     let mut client = connect_character(clients, 0xae, 1).await?;
     if client.join_snapshot().game_session_id == fixture_session {
         return Err("N03 fixture relog reused the original session".into());
@@ -730,10 +718,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         wire::Outcome::Listed,
         &[depot_row(client_id, DEPOSIT_UNITS)],
     )?;
-    deposit_pagination_inputs(&mut client, pagination_definition).await?;
+    let mut client = deposit_pagination_inputs(client, &mut db, clients, &item_index).await?;
+    let page_rows: Vec<_> = PAGINATION_ITEMS
+        .into_iter()
+        .map(|id| depot_row(id, 1))
+        .collect();
     evidence(&format!(
-        "FIXTURE row=N03.client depot_page_input_definitions={} deposited_backpacks={PAGINATION_BAGS} box={PAGINATION_BOX}",
-        page_rows.len()
+        "FIXTURE row=N03.client depot_page_input_definitions={} live_deposits={} first_box={PAGINATION_BOX}",
+        page_rows.len(),
+        PAGINATION_ITEMS.len()
     ));
     let (first_page, first_envelope) =
         search_command(&mut client, wire::Request::Open { after: 0 }).await?;
