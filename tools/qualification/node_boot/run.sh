@@ -1150,7 +1150,7 @@ PY_RUNTIME_DIAGNOSTICS
   fi
 }
 # Scenario ids of the e2e rows with the given status in a stage log, one per line.
-stage_rows() { grep -oE "e2e_all scenario=[^ ]+ status=$2( |$)" "$1" | sed -E 's/e2e_all scenario=([^ ]+) .*/\1/' | sort -u || true; }
+stage_rows() { sed -nE "s/.*e2e_all scenario=([^ ]+\.full) status=$2( |$).*/\1/p; s/.*e2e_all scenario=([^ ]+\.client) status=$2 seconds=[^ ]+ evidence=replay:[^ ]+.*/\1/p; /status=FAIL/ s/.*e2e_all scenario=([^ ]+\.client) status=$2( |$).*/\1/p" "$1" | sort -u; }
 # Row ids listed in the known-failure file (first field, comments skipped); a missing file lists none.
 known_rows() { [[ -f $1 ]] && grep -vE '^[[:space:]]*(#|$)' "$1" | awk '{print $1}' || true; }
 
@@ -1167,11 +1167,12 @@ stage() { # name prerequisite... -- function
       return 0
     fi
   done
-  local groups=",${NODE_BOOT_E2E_ONLY:-}," capture_dir="" capture_output="${E2E_ALL_CAPTURE_DIR:-}"
+  local groups=",${NODE_BOOT_E2E_ONLY:-}," capture_dir="" capture_started="" capture_output="${E2E_ALL_CAPTURE_DIR:-}"
   groups=${groups//[[:space:]]/}
   if [[ "$name" == seam_stages && "$NODE_BOOT_WORLD" == 1 ]] &&
     [[ "$groups" == *,rows,* || "$groups" == ,, ]]; then
     capture_dir=$(mktemp -d "$WORK/captures.XXXXXX")
+    capture_started=$(mktemp "$WORK/capture-start.XXXXXX")
     local -x E2E_ALL_CAPTURE_DIR="$capture_dir"
   fi
   ACTIVE_STAGE=$name
@@ -1185,7 +1186,9 @@ stage() { # name prerequisite... -- function
   fi
   set +e
   ( set -Eeuo pipefail; source "$VARS"; "$@" ) 2>&1 | tee "$WORK/stage-$name.log"
-  local rc=${PIPESTATUS[0]}
+  local -a stage_pipeline=("${PIPESTATUS[@]}")
+  local rc=${stage_pipeline[0]}
+  (( rc != 0 )) || rc=${stage_pipeline[1]}
   stop_runtime_diagnostics
   # The separate e2e_all runner also consumes these captures after node boot.
   if [[ -n "$capture_dir" && -n "$capture_output" ]] &&
@@ -1203,7 +1206,7 @@ stage() { # name prerequisite... -- function
       local stage_log="$WORK/stage-$name.log"
       if ! python3 "$replay" --validate "$stage_log"; then
         STATUS[$name]="FAIL(row batch)"
-      elif ! python3 "$replay" "$stage_log"; then
+      elif ! python3 "$replay" --started "$capture_started" "$stage_log"; then
         STATUS[$name]="FAIL(replay)"
       fi
     fi
@@ -1215,7 +1218,7 @@ stage() { # name prerequisite... -- function
     stale_rows=$(stage_rows "$WORK/stage-$name.log" PASS | grep -xFf <(known_rows "$known_fail") | paste -sd, - || true)
     [[ -z $known_hit ]] || echo "NODE_BOOT_KNOWN_FAIL $name rows=$known_hit"
     [[ -z $stale_rows ]] || echo "NODE_BOOT_KNOWN_FAIL_STALE $name rows=$stale_rows"
-    if [[ -n $new_rows ]]; then
+    if [[ -n $new_rows && ${STATUS[$name]} == PASS ]]; then
       STATUS[$name]="FAIL(rows)"
       # Keep the failing incarnation before later probes truncate the live log.
       [[ -f "$failed_node_log" || ! -f "$node_log" ]] || cp "$node_log" "$failed_node_log"

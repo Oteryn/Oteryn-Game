@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Gate node boot's selected client rows on their fresh Rust replays."""
 
+import argparse
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import sys
 
@@ -105,42 +107,50 @@ def capture_names(row, source):
 
 
 def replay_targets():
+    registration = ROOT / "tools/qualification/e2e_all/capture_replays.txt"
+    registered = dict(
+        line.split() for line in registration.read_text().splitlines()
+        if line and not line.startswith("#") and line.split()[0].endswith(".client")
+    )
     targets = {}
     for package in PACKAGES:
-        for path in (ROOT / package / "src").rglob("e2e_*.rs"):
-            module = path.stem
+        for path in (ROOT / package / "src").rglob("*.rs"):
             source = path.read_text()
             if "E2E_ALL_CAPTURE_DIR" not in source:
                 continue
-            tests = re.findall(r"#\[test\]\s*fn (\w+)\(", source)
-            if len(tests) != 1:
-                tests = [test for test in tests if test.startswith(f"{module}_")]
-            names = capture_names(module.removeprefix("e2e_"), source)
-            targets.setdefault(module, []).extend(
-                (f"oteryn-{Path(package).name}", test, names) for test in tests
-            )
-    # The mail replay lives alongside the existing panel tests in play.rs.
-    mail = ROOT / "apps/client/src/features/0115-mail/tests/play.rs"
-    targets["e2e_e09"] = [(
-        "oteryn-client", "e2e_e09_real_mail_outcomes_replay_into_mail_panel",
-        capture_names("e09", mail.read_text()),
-    )]
+            tests = set(re.findall(r"#\[test\]\s*fn (\w+)\(", source))
+            matches = [(row, name) for row, name in registered.items() if name in tests]
+            module = path.stem.removesuffix("_tests")
+            if module.startswith("e2e_") and len(tests) == 1:
+                inferred = module.removeprefix("e2e_")
+                if not any(row.lower() == f"{inferred}.client" for row in registered):
+                    matches.append((f"{inferred}.client", next(iter(tests))))
+            for scenario, test in matches:
+                row = scenario.removesuffix(".client").lower()
+                targets.setdefault(row, []).append(
+                    (f"oteryn-{Path(package).name}", test, capture_names(row, source))
+                )
     return targets
 
 
-def replay_cause(row, package, test, names, captures, server, log):
+def replay_cause(row, package, test, names, captures, started_ns, server, log):
     # Some replays construct filenames from a prefix. Those replays check the
     # individual reads themselves, but still need at least one row-owned file.
-    files = {path.name for path in captures.glob(f"{row.lower()}[-_.]*")
-             if path.is_file() and path.stat().st_size}
+    files = set()
+    if started_ns is None:
+        return "replay-not-run"
+    for path in captures.glob(f"{row.lower()}[-_.]*"):
+        info = path.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_mtime_ns < started_ns:
+            return "capture-stale"
+        if info.st_size:
+            files.add(path.name)
     if not files or not names <= files:
         return "capture-missing"
     if not package or not server:
         return "replay-not-run"
 
     test_args = ["--nocapture"]
-    if row == "C18a":
-        test_args.append("--include-ignored")
     try:
         result = subprocess.run(
             [os.environ.get("CARGO", "cargo"), "test", "--locked", "-p", package,
@@ -165,7 +175,9 @@ def replay_cause(row, package, test, names, captures, server, log):
     passed_test = re.search(rf"^test (?:\w+::)*{test} \.\.\. ok$", result.stdout, re.MULTILINE)
     if counts != [("1", "0")] or not passed_test:
         return "replay-failed"
-    if len(server) != 1 or server[0] not in {("e2e_all", "PASS"), ("e2e_capture", "CAPTURED")}:
+    if len(server) != 1 or server[0] not in {
+        ("e2e_all", "PASS"), ("e2e_all", "CAPTURED"), ("e2e_capture", "CAPTURED"),
+    }:
         return "server-failed"
     return None
 
@@ -174,7 +186,7 @@ def requires_replay(scenario):
     return scenario.endswith(".client") or scenario == "C18a.full"
 
 
-def main(log, batch, validate=False):
+def main(log, batch, validate=False, started=None):
     try:
         selected, registered = selected_rows(batch)
     except ValueError:
@@ -182,22 +194,25 @@ def main(log, batch, validate=False):
     if not selected:
         return batch_failure("empty-batch")
     server_rows = read_verdicts(log)
-    if validate:
-        return validate_rows(selected, registered, server_rows)
+    failed = validate_rows(selected, registered, server_rows)
+    if validate or failed:
+        return failed
 
     rows = sorted(scenario for scenario in selected if requires_replay(scenario))
     if not rows:
         return 0
-    captures = Path(os.environ["E2E_ALL_CAPTURE_DIR"])
+    capture_dir = os.environ.get("E2E_ALL_CAPTURE_DIR")
+    started_ns = started.stat().st_mtime_ns if started and capture_dir else None
+    captures = Path(capture_dir or ".")
     targets = replay_targets()
     failed = False
     for scenario in rows:
         row = scenario.rsplit(".", 1)[0]
         module = f"e2e_{row.lower()}"
-        matches = targets.get(module, [])
+        matches = targets.get(row.lower(), [])
         package, test, names = matches[0] if len(matches) == 1 else (None, module, set())
         capture_root = captures / scenario if scenario == "C18a.full" else captures
-        cause = replay_cause(row, package, test, names, capture_root, server_rows.get(scenario), log)
+        cause = replay_cause(row, package, test, names, capture_root, started_ns, server_rows.get(scenario), log)
         verdict = f"FAIL cause={cause}" if cause else "PASS"
         print(f"SEAM_EVIDENCE e2e_all scenario={scenario} replay={test} status={verdict}")
         failed |= cause is not None
@@ -205,6 +220,9 @@ def main(log, batch, validate=False):
 
 
 if __name__ == "__main__":
-    args = sys.argv[1:]
-    validate = args[0] == "--validate"
-    sys.exit(main(Path(args[-1]), os.environ.get("OTERYN_E2E_ROW_BATCH"), validate))
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--validate", action="store_true")
+    parser.add_argument("--started", type=Path)
+    parser.add_argument("log", type=Path)
+    args = parser.parse_args()
+    sys.exit(main(args.log, os.environ.get("OTERYN_E2E_ROW_BATCH"), args.validate, args.started))
