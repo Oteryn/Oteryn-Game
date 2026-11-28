@@ -304,7 +304,7 @@ async fn scenario(admin: String, nested: bool) -> TestResult {
             )
             .await
             .ok_or("Crusher timed result")?;
-        Ok(decode_timed_item_result(&bytes).map_err(debug)?)
+        decode_timed_item_result(&bytes).map_err(debug)
     };
     let inspection = timed(20, TimedAction::Inspect).await?;
     assert_eq!(inspection.disposition, TimedDisposition::Ok);
