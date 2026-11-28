@@ -129,7 +129,7 @@ IDS |= {24966}
 IDS |= {27654}
 # Crystal 201189f Spike, Bigfoot and Dangerous Depths daily tools and packages.
 # The retained client/Canary physical rows agree with the donor item weights.
-IDS |= {15703, 15801, 15802, 19204, 19207, 19214, 19216, 19218, 27307, 27308}
+IDS |= {15703, 15801, 15802, 19203, 19204, 19205, 19206, 19207, 19214, 19216, 19218, 19219, 27307, 27308}
 IDS |= qmech_m39.ITEMS
 IDS |= {21504, 21505}
 # Lion trials: exact holy-water vessel plus separately qualified one-hour flower duration.

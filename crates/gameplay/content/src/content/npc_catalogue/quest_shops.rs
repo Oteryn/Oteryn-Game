@@ -120,7 +120,9 @@ fn parse(source: &str) -> Result<Vec<Shop>, &'static str> {
                 || offer.unit_price == 0
                 || offer.unit_price > u64::MAX / 100
                 || !items.insert((&offer.item, offer.direction))
-                || offer.requirements.is_empty()
+                // Gnomux's Lua shop names unbound storage globals. Its replacement tools
+                // use the ordinary shop prices at every stage of a mission.
+                || (offer.requirements.is_empty() && shop.npc != "oteryn:npc.gnomux")
                 || offer.requirements.len() > 8
             {
                 return Err("quest shop offer");

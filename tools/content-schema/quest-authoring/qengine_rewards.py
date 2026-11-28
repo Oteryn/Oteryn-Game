@@ -85,7 +85,7 @@ def reward_greetings(callbacks, inputs, *, root=None):
 
     greetings = []
     npcs = {c["npc"] for c in callbacks} | {
-        "oteryn:npc." + npc for npc in ("alesar", "yaman", "haroun", "nah_bob", "arito")
+        "oteryn:npc." + npc for npc in ("alesar", "yaman", "haroun", "nah_bob", "arito", "gnomux")
     }
     for npc in sorted(npcs - owners.keys()):
         path = "data-global/npc/" + npc.removeprefix("oteryn:npc.") + ".lua"
@@ -4006,6 +4006,7 @@ def build():
     quest_shops.append(
         json.loads((ROOT / "tools/content-schema/quest-authoring/cael-shop.json").read_bytes())
     )
+    quest_shops.append(json.loads((Path(__file__).with_name("gnomux-shop.json")).read_bytes()))
     service = 'oteryn:service.trade.black_bert'
     stock = next(
         row["declaration"]["offers"]
