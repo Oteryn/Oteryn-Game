@@ -92,6 +92,15 @@ fn logout_retries_busy_familiar_fence_and_releases_postgres() -> TestResult {
 }
 
 #[test]
+fn c10_first_logout_retries_late_familiar_state_checkout_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    drop(admin);
+    scenario(false, Finish::HolderBusy("familiar_state"))
+}
+
+#[test]
 fn logout_retries_busy_familiar_write_and_releases_postgres() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
@@ -270,7 +279,7 @@ fn scenario(committed: bool, finish: Finish) -> TestResult {
                     assert!(capacity.await?.is_some(), "the capacity reader must own a real observation");
                     return TestResult::Ok(logout.await);
                 }
-                if stage == "offline_training_revision" {
+                if matches!(stage, "offline_training_revision" | "familiar_state") {
                     // The first read has returned; only the old combined
                     // budget should age before the second checkout starts.
                     tokio::time::pause();

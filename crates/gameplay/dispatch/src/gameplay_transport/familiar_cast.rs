@@ -863,14 +863,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(fence) => fence,
             Err(save) => return save,
         };
-        let budget = AdmissionRetryBudget::for_root(&session, self.root);
+        let budget = || AdmissionRetryBudget::for_root(&session, self.root);
         let busy = |error: &CharacterProgressionError| {
             matches!(
                 error,
                 CharacterProgressionError::Unavailable(DurabilityError::RootUnavailable)
             )
         };
-        let Ok(Some(progression)) = budget
+        let Ok(Some(progression)) = budget()
             .retry_holder(
                 || {
                     self.root
@@ -882,7 +882,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return FamiliarLogoutSave::Unknown;
         };
-        let Ok(loaded) = budget
+        #[cfg(test)]
+        super::super::logout::pause_logout_checkout("familiar_state").await;
+        let Ok(loaded) = budget()
             .retry_holder(
                 || {
                     self.root
@@ -894,7 +896,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return FamiliarLogoutSave::Unknown;
         };
-        let Ok(unix) = budget
+        let Ok(unix) = budget()
             .retry_holder(|| self.root.read_familiar_unix_time(self.character), busy)
             .await
         else {
@@ -1245,7 +1247,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return FamiliarFenceRead::Unavailable;
         };
-        let Ok(root) = budget
+        let Ok(root) = AdmissionRetryBudget::for_root(&session, self.root)
             .retry_holder(|| self.root.read_current_character(self.character, character), |error| {
                 matches!(error, crate::durability::character_authority::CharacterAuthorityError::Unavailable(DurabilityError::RootUnavailable))
             })

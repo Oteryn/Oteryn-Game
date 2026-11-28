@@ -33,9 +33,10 @@ pub(super) async fn enter_with_retry(
     let started = tokio::time::Instant::now();
     let mut attempts = 0_u64;
     let mut stale_rounds = 1;
-    let result = loop {
+    let (result, refusal) = loop {
         attempts = attempts.saturating_add(1);
-        let result = initialize().await;
+        let (result, refusal) =
+            crate::durability::observe_holder_checkout_refusal(initialize()).await;
         match result.0 {
             FirstEntryOutcome::RefusedUnavailable
                 if result.2.is_none()
@@ -46,7 +47,7 @@ pub(super) async fn enter_with_retry(
                 stale_rounds += 1;
                 tokio::time::sleep(RECONCILE_BACKOFF).await;
             }
-            _ => break result,
+            _ => break (result, refusal),
         }
     };
     let outcome = match result.0 {
@@ -57,11 +58,12 @@ pub(super) async fn enter_with_retry(
         _ => "unplayable",
     };
     let (phase, phase_attempts) = *phase.0.lock().unwrap_or_else(|error| error.into_inner());
-    record_entry_decision(
+    record_entry_decision_with_holder(
         outcome,
         phase_attempts.unwrap_or(attempts),
         started.elapsed(),
         phase,
+        refusal.filter(|_| result.0 == FirstEntryOutcome::RefusedUnavailable),
     );
     result
 }

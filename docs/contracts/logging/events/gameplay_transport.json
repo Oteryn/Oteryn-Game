@@ -10,10 +10,13 @@
         "outcome",
         "attempts",
         "elapsed_ms",
-        "phase"
+        "phase",
+        "caller",
+        "held_ms",
+        "waiter"
       ],
       "codes": [],
-      "note": "First-entry retry decision and pre-snapshot callback phase completion. Outcome is phase-local playable, unplayable or retries_exhausted; attempts counts actual first-entry calls (one for each callback phase); elapsed_ms covers the retry loop or named callback phase. Phase identifies the last first-entry participant or callback phase. Connection trace when available; no player identity or raw errors."
+      "note": "First-entry retry decision and pre-snapshot callback phase completion. Outcome is phase-local playable, unplayable or retries_exhausted; attempts counts actual first-entry calls (one for each callback phase); elapsed_ms covers the retry loop or named callback phase. Phase identifies the last first-entry participant or callback phase. Optional waiter, caller and held_ms describe an outstanding holder refusal in the final entry attempt. Connection trace when available; no player identity or raw errors."
     },
     {
       "event": "appearance_companion_unavailable",
@@ -203,6 +206,20 @@
       ],
       "codes": [],
       "note": "PR3106: listener control-loss result reported only when it changes; kind is recorded, resumed_history, terminal, unknown, not_applicable or refused. No player identifiers, payloads or raw errors."
+    },
+    {
+      "event": "exercise_training_timing",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "charges",
+        "command_id",
+        "due_owner_us",
+        "owner_us",
+        "stage"
+      ],
+      "codes": [],
+      "note": "Trace-correlated exercise timing on the server owner clock. Stage start or reuse means a successful START, with the first charge due time. Charge means one live charge counted, on the START trace and command, with its scheduled due time. Reuse_running means START refused during a run and reports its next tick. Reuse_cooldown means START refused before reuse was eligible and reports the eligibility time. Charges are remaining live charges where supplied. The envelope timestamp is emission time. No player or item identifiers."
     },
     {
       "event": "fresh_admission_pending",

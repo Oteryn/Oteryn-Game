@@ -21,6 +21,8 @@ pub(super) struct Run {
     next_tick: u64,
     checkpoint_due: u64,
     pending: Option<Checkpoint>,
+    trace: Option<[u8; 16]>,
+    start_command_id: u64,
 }
 
 /// One retained occurrence: a known receipt replaces its write request, so a
@@ -63,6 +65,35 @@ impl Run {
 }
 fn remaining_charges(durable: u32, pending: u32) -> u32 {
     durable.saturating_sub(pending)
+}
+
+fn log_exercise_timing(
+    trace: Option<[u8; 16]>,
+    stage: &'static str,
+    command_id: u64,
+    owner_us: u64,
+    due_owner_us: u64,
+    charges: Option<u32>,
+) {
+    use oteryn_error_codes::{FieldValue, Level, Line};
+
+    let Some(trace) = trace.map(super::super::format_connection_trace) else {
+        return;
+    };
+    let mut line = Line::new(
+        Level::Info,
+        "gameplay_transport",
+        "exercise_training_timing",
+    )
+    .trace(&trace)
+    .field("stage", FieldValue::Token(stage))
+    .field("command_id", FieldValue::U64(command_id))
+    .field("owner_us", FieldValue::U64(owner_us))
+    .field("due_owner_us", FieldValue::U64(due_owner_us));
+    if let Some(charges) = charges {
+        line = line.field("charges", FieldValue::U64(u64::from(charges)));
+    }
+    oteryn_error_codes::emit("oteryn-game-server", &line);
 }
 
 fn occurrence() -> Option<BuildOccurrence> {
@@ -249,6 +280,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if now < run.next_tick || run.spent >= run.durable.charges {
                     break;
                 }
+                let due = run.next_tick;
                 run.spent += 1;
                 run.next_tick = run.next_tick.checked_add(2_000_000)?;
                 let gain = run.gain_per_charge.checked_mul(u64::from(run.spent))?;
@@ -264,6 +296,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 } else {
                     next.skills()[run.family - 1].0
                 };
+                log_exercise_timing(
+                    run.trace,
+                    "charge",
+                    run.start_command_id,
+                    now,
+                    due,
+                    Some(run.remaining_charges()),
+                );
                 if level != old {
                     break;
                 }
@@ -449,6 +489,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Some(TrainingResult::REFUSED);
         }
         if let ExerciseIntent::Start { .. } = intent {
+            let trace = super::super::connection::diagnostic_connection_trace();
             // Serialize Starts for this session through spell save and run installation.
             // A forced spell save also stops exercise, so refuse before calling it.
             let start = {
@@ -457,17 +498,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Arc::clone(&state.exercise_start)
             };
             let _start = start.lock().await;
-            if self
-                .states
-                .training
-                .sessions
-                .lock()
-                .await
-                .get(&admitted.game_session_id)
-                .is_some_and(|state| state.exercise.is_some())
             {
-                // Crystal 201189f exercise_training_weapons.lua:159-164.
-                return Some(TrainingResult::REFUSED);
+                let sessions = self.states.training.sessions.lock().await;
+                if let Some(run) = sessions
+                    .get(&admitted.game_session_id)
+                    .and_then(|state| state.exercise.as_ref())
+                {
+                    // Crystal 201189f exercise_training_weapons.lua:159-164.
+                    log_exercise_timing(
+                        trace,
+                        "reuse_running",
+                        command.command_id,
+                        self.owner_now().get(),
+                        run.next_tick,
+                        Some(run.remaining_charges()),
+                    );
+                    return Some(TrainingResult::REFUSED);
+                }
             }
             if matches!(
                 self.save_spell_training(actor, admitted.game_session_id, true)
@@ -483,6 +530,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let mut sessions = self.states.training.sessions.lock().await;
             let state = sessions.entry(admitted.game_session_id).or_default();
             if now < state.ready_at_us {
+                log_exercise_timing(
+                    trace,
+                    "reuse_cooldown",
+                    command.command_id,
+                    now,
+                    state.ready_at_us,
+                    None,
+                );
                 return Some(TrainingResult::REFUSED);
             }
             let Some(fence) = self.training_fence(item).await else {
@@ -568,6 +623,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     Err(_) => return None,
                 }
             }
+            let stage = if state.ready_at_us != 0 || durable.charges < charges {
+                "reuse"
+            } else {
+                "start"
+            };
+            let remaining = durable.charges;
+            let next_tick = now.checked_add(2_000_000)?;
             state.ready_at_us = now.checked_add(EXERCISE_START_EXHAUST_US)?;
             state.exercise = Some(Run {
                 actor,
@@ -580,10 +642,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 house_dummy: target.house_dummy,
                 durable,
                 spent: 0,
-                next_tick: now.checked_add(2_000_000)?,
+                next_tick,
                 checkpoint_due: now.checked_add(60_000_000)?,
                 pending: None,
+                trace,
+                start_command_id: command.command_id,
             });
+            log_exercise_timing(
+                trace,
+                stage,
+                command.command_id,
+                now,
+                next_tick,
+                Some(remaining),
+            );
         } else if !self
             .training_before_save_bound(
                 actor,

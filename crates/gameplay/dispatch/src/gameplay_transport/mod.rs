@@ -1354,6 +1354,16 @@ fn earned_notice(
 
 /// A bounded admission decision, with no player identity or raw failure details.
 fn record_entry_decision(outcome: &str, attempts: u64, elapsed: Duration, phase: &str) {
+    record_entry_decision_with_holder(outcome, attempts, elapsed, phase, None);
+}
+
+fn record_entry_decision_with_holder(
+    outcome: &str,
+    attempts: u64,
+    elapsed: Duration,
+    phase: &str,
+    refusal: Option<crate::durability::HolderCheckoutRefusal>,
+) {
     use oteryn_error_codes::{FieldValue, Level, Line};
     let trace = connection::diagnostic_connection_trace().map(format_connection_trace);
     let mut line = Line::new(
@@ -1370,6 +1380,19 @@ fn record_entry_decision(outcome: &str, attempts: u64, elapsed: Duration, phase:
     .field("phase", FieldValue::Token(phase));
     if let Some(trace) = trace.as_deref() {
         line = line.trace(trace);
+    }
+    if let Some(refusal) = refusal {
+        line = line.field("waiter", FieldValue::Owned(refusal.waiter.to_string()));
+        if let Some(owner) = refusal.owner {
+            line = line
+                .field("caller", FieldValue::Owned(owner.caller.to_string()))
+                .field(
+                    "held_ms",
+                    FieldValue::U64(u64::try_from(owner.held.as_millis()).unwrap_or(u64::MAX)),
+                );
+        } else {
+            line = line.field("caller", FieldValue::Token("none"));
+        }
     }
     oteryn_error_codes::emit("oteryn-game-server", &line);
 }
@@ -1609,18 +1632,16 @@ impl<'r> AdmissionRetryBudget<'r> {
     /// [`HOLDER_RETRY_FLOOR`].
     async fn retries_unavailable(&self, refusal: AdmissionRefusal) -> bool {
         let now = tokio::time::Instant::now();
-        if refusal != AdmissionRefusal::Unavailable || now + self.backoff >= self.deadline {
-            // A given-up owner holds no later owner back.
-            if let Some(Some(waiter)) = self.waiter.get() {
-                waiter.stop_waiting();
-            }
-            return false;
-        }
-        match self.root {
-            Some(root) => {
+        if refusal == AdmissionRefusal::Unavailable
+            && now < self.deadline
+            && (self.root.is_some() || now + self.backoff < self.deadline)
+        {
+            // Use the time that remains even when a full backoff would cross the
+            // deadline. A returned holder can already be available in that slice.
+            let latest = (now + self.backoff).min(self.deadline);
+            if let Some(root) = self.root {
                 let _ = self.waiter.get_or_init(|| root.holder_waiter());
-                let earliest = now + HOLDER_RETRY_FLOOR;
-                let latest = now + self.backoff;
+                let earliest = (now + HOLDER_RETRY_FLOOR).min(latest);
                 if !root.wait_holder_turn(earliest, latest).await {
                     // A retired holder cannot emit a return notification. Service
                     // real readiness within this same retry window, then retry on
@@ -1633,10 +1654,18 @@ impl<'r> AdmissionRetryBudget<'r> {
                     };
                     tokio::time::sleep_until(retry_at).await;
                 }
+            } else {
+                tokio::time::sleep_until(latest).await;
             }
-            None => tokio::time::sleep(self.backoff).await,
+            if tokio::time::Instant::now() < self.deadline {
+                return true;
+            }
         }
-        true
+        // A given-up owner holds no later owner back.
+        if let Some(Some(waiter)) = self.waiter.get() {
+            waiter.stop_waiting();
+        }
+        false
     }
 
     /// Runs one durable `step` of the attempt, retrying an unavailable outcome (such as a

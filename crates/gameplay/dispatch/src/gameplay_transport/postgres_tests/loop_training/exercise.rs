@@ -9,6 +9,8 @@ use crate::gameplay_transport::{
 use oteryn_protocol_oteryn::loop_training::*;
 use std::time::Duration;
 
+const EXERCISE_TIMING_TRACE: [u8; 16] = [0x55; 16];
+
 fn field(out: &mut Vec<u8>, key: u8, mut value: u64) {
     out.push(key);
     while value >= 128 {
@@ -56,8 +58,41 @@ fn exercise_second_start_refuses_and_preserves_first_run_and_dummy() -> TestResu
         .stack_size(64 << 20)
         .spawn(move || {
             let started = std::time::Instant::now();
-            let result =
-                scenario(ExerciseCase::SecondStart, Some(admin)).map_err(|e| e.to_string());
+            let mut result = Ok(());
+            let lines = oteryn_error_codes::capture(|| {
+                result = scenario(ExerciseCase::SecondStart, Some(admin)).map_err(|e| e.to_string());
+            });
+            let result = result.and_then(|()| {
+                let timing: Vec<_> = lines
+                    .iter()
+                    .filter(|line| line.contains("event=exercise_training_timing "))
+                    .collect();
+                let trace = crate::gameplay_transport::format_connection_trace(EXERCISE_TIMING_TRACE);
+                assert!(timing.iter().all(|line| line.contains(&format!("trace={trace}"))));
+                let start = timing
+                    .iter()
+                    .find(|line| line.contains("stage=start command_id=1 "))
+                    .ok_or("traced START timestamp missing")?;
+                let first_charge = timing
+                    .iter()
+                    .find(|line| line.contains("stage=charge command_id=1 "))
+                    .ok_or("traced charge timestamp missing")?;
+                let time = |line: &str, field: &str| {
+                    line.split_whitespace()
+                        .filter_map(|part| part.split_once('='))
+                        .find(|(key, _)| *key == field)
+                        .and_then(|(_, value)| value.parse::<u64>().ok())
+                        .ok_or_else(|| format!("missing {field} in {line}"))
+                };
+                let first_due = time(start, "owner_us")? + 2_000_000;
+                assert_eq!(time(start, "due_owner_us")?, first_due);
+                assert_eq!(time(first_charge, "due_owner_us")?, first_due);
+                assert!(time(first_charge, "owner_us")? >= first_due);
+                assert!(first_charge.contains("charges=499"));
+                assert!(timing.iter().any(|line| line.contains("stage=reuse_running command_id=2 ")));
+                assert!(timing.iter().any(|line| line.contains("stage=reuse command_id=6 ")));
+                Ok(())
+            });
             eprintln!(
                 "POSTGRES_CASE_COMPLETED exercise_second_start_refuses_and_preserves_first_run_and_dummy duration={:?} success={}",
                 started.elapsed(),
@@ -748,15 +783,19 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
             owner.owner_now().get().saturating_add(1),
             std::sync::atomic::Ordering::Relaxed,
         );
-        let result = crate::gameplay_transport::loop_training::wire::dispatch(
+        let begin = crate::gameplay_transport::loop_training::wire::dispatch(
             &owner,
             admitted,
             command,
             67,
             &start,
             Some(&items),
-        )
-        .await
+        );
+        let result = if second_start {
+            crate::gameplay_transport::connection::with_connection_trace(EXERCISE_TIMING_TRACE, begin).await
+        } else {
+            begin.await
+        }
         .ok_or("known start")?;
         assert_eq!(result.disposition, 1, "{result:?}");
         assert_eq!(result.charges, 500);
@@ -783,7 +822,7 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
                 crate::gameplay_transport::canonical_uuid(admitted.game_session_id.as_bytes())
             );
             let send = async |id, payload: &[u8]| {
-                crate::gameplay_transport::loop_training::wire::dispatch(
+                let dispatch = crate::gameplay_transport::loop_training::wire::dispatch(
                     &owner,
                     admitted,
                     UseCommand {
@@ -793,8 +832,8 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
                     COMMAND_TYPE_EXERCISE_TRAINING,
                     payload,
                     Some(&items),
-                )
-                .await
+                );
+                crate::gameplay_transport::connection::with_connection_trace(EXERCISE_TIMING_TRACE, dispatch).await
             };
             // The initial Start exhaust has elapsed, with five charges due on the first run.
             let clock = &owner.states.test_owner_time;
@@ -827,6 +866,8 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
             assert_eq!(stopped.disposition, 2);
             assert!(stopped.charges < status.charges, "Stop settles charges due on the first run");
             assert!(lease().await?.is_none(), "explicit Stop releases the house dummy");
+            assert_eq!(send(6, &start).await.ok_or("reuse")?.disposition, 1);
+            assert_eq!(send(7, &[8, 3]).await.ok_or("stop reused run")?.disposition, 2);
             drop(owner);
             drop(authority);
             drop(seal);

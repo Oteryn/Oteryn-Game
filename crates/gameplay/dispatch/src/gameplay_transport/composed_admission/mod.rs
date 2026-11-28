@@ -6,6 +6,8 @@ use super::*;
 tokio::task_local! {
     pub(super) static FRESH_SPELL_ADMISSION_BARRIER:
         std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+    pub(super) static FIRST_ENTRY_GOURMET_CHECKOUT:
+        std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }
 
 #[cfg(test)]

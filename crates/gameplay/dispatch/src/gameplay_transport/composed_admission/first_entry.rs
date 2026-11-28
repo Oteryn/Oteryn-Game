@@ -1,5 +1,9 @@
 use super::*;
 
+fn entry_holder_busy(error: &crate::durability::DurabilityError) -> bool {
+    matches!(error, crate::durability::DurabilityError::RootUnavailable)
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// [`Self::initialize_first_entry`], repeated from fresh reads while it is refused before
     /// the Channel-owner write: on a busy holder under `budget` (NODEBOOT-1), on stale authority
@@ -80,7 +84,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         stage("resolve_session");
         phase.set("resolve_session");
         let store = FreshAdmissionStore::from_root(self.root.clone());
-        let current = match store.reconcile(request.operation()).await {
+        let current = match budget
+            .retry_holder(|| store.reconcile(request.operation()), entry_holder_busy)
+            .await
+        {
             Ok(FreshReconciliation::Committed(snapshot)) => snapshot.current_session,
             Ok(_) => return (FirstEntryOutcome::RefusedStaleAuthority, None, None),
             Err(_) => return (FirstEntryOutcome::RefusedUnavailable, None, None),
@@ -110,9 +117,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(_) => return (FirstEntryOutcome::RefusedUnavailable, None, None),
         };
         phase.set("gourmet");
-        let gourmet = match self
-            .root
-            .read_gourmet_conditions(self.character, character_id)
+        #[cfg(test)]
+        if let Ok(barrier) = FIRST_ENTRY_GOURMET_CHECKOUT.try_with(std::sync::Arc::clone) {
+            barrier.0.notify_one();
+            barrier.1.notified().await;
+        }
+        let gourmet = match budget
+            .retry_holder(
+                || self.root.read_gourmet_conditions(self.character, character_id),
+                |error| {
+                    matches!(error, crate::durability::item_use::ItemUseError::Unavailable(inner) if entry_holder_busy(inner))
+                },
+            )
             .await
         {
             Ok(saved) => saved,
@@ -215,14 +231,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return (FirstEntryOutcome::RefusedUnavailable, None, None);
             }
             if let Err(outcome) = self
-                .initialize_starter_items(
-                    native,
-                    character_id,
-                    fence,
-                    &build,
-                    facts.vocation,
-                    phase,
-                )
+                .initialize_starter_items(native, fence, &build, facts.vocation, phase, budget)
                 .await
             {
                 return (outcome, None, None);
@@ -269,7 +278,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return (FirstEntryOutcome::RefusedStaleAuthority, None, None);
         }
         phase.set("revalidate_session");
-        let current = match store.reconcile(request.operation()).await {
+        let current = match budget
+            .retry_holder(|| store.reconcile(request.operation()), entry_holder_busy)
+            .await
+        {
             Ok(FreshReconciliation::Committed(snapshot)) => snapshot.current_session,
             Ok(_) => return (FirstEntryOutcome::RefusedStaleAuthority, None, None),
             Err(_) => return (FirstEntryOutcome::RefusedUnavailable, None, None),

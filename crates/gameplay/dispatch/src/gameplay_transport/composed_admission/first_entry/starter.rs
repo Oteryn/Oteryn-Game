@@ -63,11 +63,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn initialize_starter_items(
         &self,
         native: &crate::content::native_gameplay::NativeGameplayState,
-        character_id: domain::CharacterId,
         fence: CurrentCharacterItemFence,
         build: &crate::durability::character_build::DurableBuildState,
         vocation: crate::spell::Vocation,
         phase: &EntryPhase,
+        budget: &AdmissionRetryBudget<'_>,
     ) -> Result<(), FirstEntryOutcome> {
         #[cfg(test)]
         let stage = |name: &str| {
@@ -78,7 +78,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         phase.set("interpretation");
         let interpretation = self
             .root
-            .read_character_root_interpretation(self.character, character_id)
+            .read_character_root_interpretation(self.character, fence.character_id)
             .await;
         let Ok(Some(interpretation)) = interpretation else {
             return Err(FirstEntryOutcome::RefusedStaleAuthority);
@@ -107,14 +107,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let _ = FAMILIAR_LOGIN_CHECKOUT.try_with(|probe| {
                 probe.backpack.set(probe.backpack.get() + 1);
             });
-            let backpack_result = self
-                .root
-                .grant_newhaven_backpack(
-                    self.character,
-                    self.holder,
-                    &fence,
-                    &item_ref_admission::NativeItemWeights(native),
-                    &first_items,
+            let weights = item_ref_admission::NativeItemWeights(native);
+            let backpack_result = budget
+                .retry_holder(
+                    || {
+                        self.root.grant_newhaven_backpack(
+                            self.character,
+                            self.holder,
+                            &fence,
+                            &weights,
+                            &first_items,
+                        )
+                    },
+                    entry_holder_busy,
                 )
                 .await;
             #[cfg(test)]

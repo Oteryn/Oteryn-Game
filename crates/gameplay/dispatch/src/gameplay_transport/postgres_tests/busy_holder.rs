@@ -5,14 +5,43 @@ use super::{Dependencies, TestResult, prepare_current_session, track};
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::foundation::AuthenticatedTransportRefV1;
 use crate::gameplay_transport::AdmissionRetryBudget;
+use crate::gameplay_transport::composed_admission::FIRST_ENTRY_GOURMET_CHECKOUT;
 use crate::gameplay_transport::connection::FirstEntryOutcome;
 use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use std::time::Duration;
 
 #[test]
 fn a_committed_actor_enters_after_a_busy_holder_is_returned_postgres() -> TestResult {
-    super::kill_reward_e2e_fixtures::scenario_thread::run("first-entry-busy-holder", || {
-        run(async |admin| {
+    committed_actor_enters_after_busy_holder(EntryContention::Initial)
+}
+
+#[test]
+fn g17_first_entry_uses_the_final_partial_holder_window_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    drop(admin);
+    committed_actor_enters_after_busy_holder(EntryContention::FinalWindow)
+}
+
+#[test]
+fn w10_first_entry_retries_gourmet_checkout_without_restarting_entry_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    drop(admin);
+    committed_actor_enters_after_busy_holder(EntryContention::Gourmet)
+}
+
+enum EntryContention {
+    Initial,
+    FinalWindow,
+    Gourmet,
+}
+
+fn committed_actor_enters_after_busy_holder(contention: EntryContention) -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("first-entry-busy-holder", move || {
+        run(async move |admin| {
             let h =
                 Harness::create_with_admission_seed(admin, "first_entry_busy_holder", false, false)
                     .await?;
@@ -26,25 +55,39 @@ fn a_committed_actor_enters_after_a_busy_holder_is_returned_postgres() -> TestRe
             let dependencies = Dependencies::new()?;
             let owner = dependencies.owner(&h, &authority);
             let session = dependencies.admitted.game_session_id;
-            // One background pass holds the holder past the whole blind retry span the first
-            // entry used to have (RECONCILE_ATTEMPTS rounds of RECONCILE_BACKOFF).
-            let busy = hold_holder(&h.root, Duration::from_millis(1_500))?;
-            let budget = AdmissionRetryBudget::for_root(&session, &h.root);
-            let (outcome, item_fence, _) = Box::pin(owner.enter_committed_actor(
+            let mut budget = AdmissionRetryBudget::for_root(&session, &h.root);
+            if matches!(contention, EntryContention::FinalWindow) {
+                // The holder returns before the deadline, but a whole backoff would overshoot.
+                budget.backoff = Duration::from_secs(1);
+                budget.deadline = tokio::time::Instant::now() + Duration::from_millis(800);
+            }
+            let entry = Box::pin(owner.enter_committed_actor(
                 &budget,
                 &request,
                 session,
                 AuthenticatedTransportRefV1::decode(&[9; 16]).map_err(debug)?,
                 dependencies.actor,
-            ))
-            .await;
-            busy.await??;
+            ));
+            let (outcome, item_fence, _) = match contention {
+                EntryContention::Gourmet => enter_with_busy_gourmet(&h.root, entry).await?,
+                EntryContention::Initial | EntryContention::FinalWindow => {
+                    let busy_for = match contention {
+                        EntryContention::FinalWindow => Duration::from_millis(100),
+                        // Past the entire blind retry span the first entry used to have.
+                        _ => Duration::from_millis(1_500),
+                    };
+                    let busy = hold_holder(&h.root, busy_for)?;
+                    let result = entry.await;
+                    busy.await??;
+                    result
+                }
+            };
             assert!(
                 matches!(
                     outcome,
                     FirstEntryOutcome::Positioned | FirstEntryOutcome::Reconciled
                 ),
-                "{outcome:?}"
+                "first entry must succeed after the holder returns: {outcome:?}"
             );
             assert!(item_fence.is_some());
             drop(owner);
@@ -52,6 +95,34 @@ fn a_committed_actor_enters_after_a_busy_holder_is_returned_postgres() -> TestRe
             h.cleanup().await
         })
     })
+}
+
+async fn enter_with_busy_gourmet<T>(
+    root: &crate::durability::DurabilityRoot,
+    entry: impl std::future::Future<Output = T>,
+) -> TestResult<T> {
+    use std::sync::Arc;
+    use tokio::sync::Notify;
+
+    let barrier = Arc::new((Notify::new(), Notify::new()));
+    tokio::time::timeout(Duration::from_secs(10), FIRST_ENTRY_GOURMET_CHECKOUT.scope(
+        barrier.clone(),
+        async {
+            let mut entry = std::pin::pin!(entry);
+            tokio::select! {
+                () = barrier.0.notified() => {}
+                _ = &mut entry => return Err("first entry ended before gourmet checkout".into()),
+            }
+            let busy = hold_holder(root, Duration::from_millis(300))?;
+            barrier.1.notify_one();
+            let result = tokio::select! {
+                result = &mut entry => Ok(result),
+                () = barrier.0.notified() => Err("gourmet checkout must retry without restarting first entry".into()),
+            };
+            busy.await??;
+            result
+        },
+    )).await?
 }
 
 #[test]
