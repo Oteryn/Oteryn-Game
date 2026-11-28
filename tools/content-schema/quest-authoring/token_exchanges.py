@@ -405,14 +405,8 @@ def append(add, callbacks, offers):
         offer("gnomally", "no", topic, 0, gnomally_no, msg_contains=True)
 
     # The donor charges immediately on the named selection after "souvenir".
-    # The existing Abacus commission owns a distinct conversation and state.
+    # Let the commission open and sell the first replica before giving this menu priority.
     catalogue = [JORGE[start : start + 9] for start in range(0, len(JORGE), 9)]
-    for row in offers:
-        if row["npc"] == "oteryn:npc.jorge" and row["keywords"] == [
-            "replica rewards",
-            "souvenir",
-        ]:
-            row["keywords"] = ["replica rewards"]
     offer(
         "jorge",
         "souvenir",
@@ -423,6 +417,13 @@ def append(add, callbacks, offers):
         any_topic=True,
         reward_order="before",
     )
+    offers[-1]["requires"] = [
+        {
+            "track": "oteryn:quest-progress/questpc7/tokens/programme",
+            "minimum": 1,
+            "maximum": 2,
+        }
+    ]
     offers[-1]["reply"].extend(choices(rows) for rows in catalogue)
     for name, token, cost, output in JORGE:
         recipe(

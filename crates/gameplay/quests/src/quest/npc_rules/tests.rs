@@ -1896,6 +1896,27 @@ fn spike_tasks_enforce_level_attempt_and_report_cooldown() -> Result<(), NpcRule
     let catalogue = NpcRuleCatalog::runtime()?;
     let prefix = "oteryn:quest-progress/quest/u10_20/spike_task_quest/";
     for (npc, task, word, report_word, level, goal, xp) in [
+        ("gnomilly", "upper_mound", "release", "release", 25, 1, 1000),
+        ("gnomilly", "upper_track", "track", "tracking", 25, 3, 1000),
+        ("gnombold", "middle_nest", "nests", "nests", 50, 5, 2000),
+        (
+            "gnomargery",
+            "lower_parcel",
+            "deliver",
+            "delivery",
+            80,
+            4,
+            3500,
+        ),
+        (
+            "gnomargery",
+            "lower_lava",
+            "temperature",
+            "temperature",
+            80,
+            1,
+            3500,
+        ),
         ("gnomilly", "upper_kill", "kill", "killing", 25, 7, 1000),
         ("gnombold", "middle_kill", "kill", "killing", 50, 7, 2000),
         ("gnomargery", "lower_kill", "kill", "kill", 80, 7, 3500),
@@ -2013,7 +2034,9 @@ fn spike_pending_selections_and_report_answers_follow_the_conversation() -> Resu
     let gnomilly = "oteryn:npc.gnomilly";
     let first = talk(gnomilly, "pacifiers", 0)?;
     let second = talk(gnomilly, "kill", first.next_topic)?;
-    let start = talk(gnomilly, "yes", second.next_topic)?;
+    let menu = talk(gnomilly, "mission", second.next_topic)?;
+    assert_eq!(menu.next_topic, second.next_topic);
+    let start = talk(gnomilly, "yes", menu.next_topic)?;
     assert!(
         start
             .track_changes
@@ -2040,7 +2063,7 @@ fn spike_pending_selections_and_report_answers_follow_the_conversation() -> Resu
 }
 
 #[test]
-fn spike_undercover_counts_each_contact_once_per_attempt() -> Result<(), NpcRuleError> {
+fn spike_undercover_counts_each_contact_once_per_server_run() -> Result<(), NpcRuleError> {
     let catalogue = NpcRuleCatalog::runtime()?;
     let mut facts = Facts::empty();
     let stage = "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_lower_undercover_main";
@@ -2070,6 +2093,29 @@ fn spike_undercover_counts_each_contact_once_per_attempt() -> Result<(), NpcRule
         let mut hello = facts.input(npc, "hi", 0);
         hello.trigger = NpcRuleTrigger::Greet;
         assert!(catalogue.plan(&hello)?.is_none());
+    }
+    // A later acceptance resets the report counter while keeping the same contacts.
+    facts.tracks.insert(stage.into(), 0);
+    let mut repeat = facts.input("oteryn:npc.a_drillworm", "hi", 0);
+    repeat.trigger = NpcRuleTrigger::Greet;
+    assert!(catalogue.plan(&repeat)?.is_none());
+    for npc in [
+        "oteryn:npc.a_behemoth",
+        "oteryn:npc.a_lost_husher",
+        "oteryn:npc.a_nightmare_scion",
+        "oteryn:npc.a_wyrm",
+    ] {
+        let mut hello = facts.input(npc, "hi", 0);
+        hello.trigger = NpcRuleTrigger::Greet;
+        let report = catalogue
+            .plan(&hello)?
+            .ok_or_else(|| NpcRuleError::Invalid(format!("missing undercover contact {npc}")))?;
+        assert!(
+            report
+                .track_changes
+                .iter()
+                .any(|c| c.key == stage && c.after == 1)
+        );
     }
     Ok(())
 }

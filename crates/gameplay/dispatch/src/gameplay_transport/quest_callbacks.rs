@@ -1298,7 +1298,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         map: &BundleMap,
         target: &WorldObjectTarget,
     ) -> Option<UseOutcome> {
-        self.use_quest_callback_with_tool(actor, command, map, target, false, None)
+        self.use_quest_callback_with_tool(actor, command, map, target, false, None, None)
             .await
     }
 
@@ -1309,6 +1309,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         map: &BundleMap,
         target: &WorldObjectTarget,
         direct: bool,
+        tool_definition: Option<&str>,
         selected_tool: Option<([u8; 16], Vec<u8>)>,
     ) -> Option<UseOutcome> {
         if let Some(outcome) = self.use_rafzane_elevator(actor, command, map, target).await {
@@ -1362,6 +1363,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .filter(|c| {
                 c.actor_kind == world_callbacks::ActorKind::Player
                     && c.trigger == Trigger::Use
+                    && tool_definition.is_none_or(|key| {
+                        c.item_on_target.as_ref().is_some_and(|tool| {
+                            super::mount_taming::quest_objects::is_required_tool(tool, key)
+                        })
+                    })
                     && (!direct || c.effects.direct_use_area.is_some())
                     && !superseded_chest(c, callbacks)
                     && !oteryn_gameplay_quests::quest::ice_seal_paint::historical_only(&c.key)
@@ -1428,6 +1434,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .get(&guard.track)
                         .copied()
                         .or_else(|| catalogue.track(&guard.track).map(|track| track.initial))
+                        .map(|value| {
+                            oteryn_gameplay_quests::quest::spike_visits::observed(
+                                &guard.track,
+                                value,
+                            )
+                        })
                         .is_some_and(|value| (guard.minimum..=guard.maximum).contains(&value))
                 });
                 let Some(guard) = failed.next() else {

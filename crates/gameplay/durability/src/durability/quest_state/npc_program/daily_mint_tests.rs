@@ -19,7 +19,7 @@ fn repeatable_daily_npc_item_plans_use_fresh_claims() -> std::result::Result<(),
                 && rule.effects.iter().any(|effect| matches!(effect, NpcRuleEffect::GiveItem { .. }))
         })
         .collect();
-    assert_eq!(rules.len(), 7);
+    assert_eq!(rules.len(), 11);
     for rule in rules {
         let mut tracks = BTreeMap::new();
         let mut level = 100;

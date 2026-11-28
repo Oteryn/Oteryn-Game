@@ -93,6 +93,10 @@ pub(in crate::durability) fn claim_key(
             | "oteryn:quest-npc/dangerous_depths/gnomus/charting-report-2"
             | "oteryn:quest-npc/dangerous_depths/klom_stonecutter/subterranean-report"
             | "oteryn:quest-npc/spike/gnomilly/upper-pacifier-accept"
+            | "oteryn:quest-npc/spike/gnomilly/upper-mound-accept"
+            | "oteryn:quest-npc/spike/gnomilly/upper-track-accept"
+            | "oteryn:quest-npc/spike/gnomargery/lower-parcel-accept"
+            | "oteryn:quest-npc/spike/gnomargery/lower-lava-accept"
             | "oteryn:quest-npc/spike/gnombold/middle-mushroom-accept"
             | "oteryn:quest-npc/spike/gnombold/middle-charge-accept"
     ) {

@@ -57,6 +57,22 @@ async fn exercise(harness: &fixture::Harness) -> fixture::TestResult {
         ),
         (
             SPIKE,
+            "oteryn:quest-npc/spike/gnomilly/upper-mound-accept",
+        ),
+        (
+            SPIKE,
+            "oteryn:quest-npc/spike/gnomilly/upper-track-accept",
+        ),
+        (
+            SPIKE,
+            "oteryn:quest-npc/spike/gnomargery/lower-parcel-accept",
+        ),
+        (
+            SPIKE,
+            "oteryn:quest-npc/spike/gnomargery/lower-lava-accept",
+        ),
+        (
+            SPIKE,
             "oteryn:quest-npc/spike/gnombold/middle-mushroom-accept",
         ),
         (

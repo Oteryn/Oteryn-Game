@@ -221,6 +221,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 map,
                 target,
                 direct,
+                Some(&selected.item.definition.production_key),
                 required
                     .selected_instance
                     .then_some((selected.item.item_instance_id, intent)),

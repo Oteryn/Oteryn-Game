@@ -87,6 +87,7 @@ pub mod soul_war;
 pub mod soul_war_dialogue;
 pub mod source_deaths;
 pub mod source_world_objects;
+pub mod spike_visits;
 pub mod targuna_ram;
 pub mod task_board;
 pub mod threatened_dreams;
@@ -840,7 +841,10 @@ impl QuestStateCatalogue {
                 .copied()
                 .or_else(|| venore_predecessor::inherited_value(&effect.track, stored))
                 .unwrap_or(track.initial);
-            if !effect.from.holds(value, now) {
+            if !effect
+                .from
+                .holds(spike_visits::observed(&effect.track, value), now)
+            {
                 return Err(QuestRefusal::StageMismatch);
             }
             current.push((track, value));
@@ -873,7 +877,7 @@ impl QuestStateCatalogue {
                     QuestEffectKind::RaiseTo(value)
                     | QuestEffectKind::RaiseToWithBinding { value, .. } => Some(before.max(value)),
                     QuestEffectKind::Set(value) | QuestEffectKind::SetWithBinding { value, .. } => {
-                        Some(value)
+                        Some(spike_visits::record(&effect.track, value))
                     }
                     QuestEffectKind::Add(delta) | QuestEffectKind::AddWithBinding { delta, .. } => {
                         before.checked_add(delta)

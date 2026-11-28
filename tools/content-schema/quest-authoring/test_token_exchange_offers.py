@@ -47,6 +47,10 @@ class TokenExchangeOffers(unittest.TestCase):
                     for row in offers
                     if row["npc"] == f"oteryn:npc.{name}" and word in row["keywords"]
                 ]
+                if name == "jorge":
+                    self.assertCountEqual([row["next_topic"] for row in rows], [1, 101])
+                    rows = [row for row in rows if row["next_topic"] == 101]
+                    self.assertEqual(rows[0]["requires"][0]["minimum"], 1)
                 self.assertEqual(len(rows), count)
                 self.assertTrue(all(row.get("reward_order") == order for row in rows))
                 if name == "ruprecht":

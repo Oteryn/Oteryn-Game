@@ -17,7 +17,7 @@
       "quest": "oteryn:quest.spike_task",
       "initial": 0,
       "min": 0,
-      "max": 1,
+      "max": 9223372036854775807,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnombold.lua:181-202"
       ]
@@ -27,7 +27,7 @@
       "quest": "oteryn:quest.spike_task",
       "initial": 0,
       "min": 0,
-      "max": 1,
+      "max": 9223372036854775807,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnombold.lua:181-202"
       ]
@@ -37,7 +37,7 @@
       "quest": "oteryn:quest.spike_task",
       "initial": 0,
       "min": 0,
-      "max": 1,
+      "max": 9223372036854775807,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnombold.lua:181-202"
       ]
@@ -47,7 +47,7 @@
       "quest": "oteryn:quest.spike_task",
       "initial": 0,
       "min": 0,
-      "max": 1,
+      "max": 9223372036854775807,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnombold.lua:181-202"
       ]
@@ -57,7 +57,7 @@
       "quest": "oteryn:quest.spike_task",
       "initial": 0,
       "min": 0,
-      "max": 1,
+      "max": 9223372036854775807,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnombold.lua:181-202"
       ]
@@ -67,7 +67,7 @@
       "quest": "oteryn:quest.spike_task",
       "initial": 0,
       "min": 0,
-      "max": 1,
+      "max": 9223372036854775807,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnombold.lua:181-202"
       ]
@@ -77,7 +77,7 @@
       "quest": "oteryn:quest.spike_task",
       "initial": 0,
       "min": 0,
-      "max": 1,
+      "max": 9223372036854775807,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnombold.lua:181-202"
       ]
@@ -87,7 +87,7 @@
       "quest": "oteryn:quest.spike_task",
       "initial": 0,
       "min": 0,
-      "max": 1,
+      "max": 9223372036854775807,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnombold.lua:181-202"
       ]
@@ -97,7 +97,7 @@
       "quest": "oteryn:quest.spike_task",
       "initial": 0,
       "min": 0,
-      "max": 1,
+      "max": 9223372036854775807,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnombold.lua:181-202"
       ]
@@ -107,7 +107,7 @@
       "quest": "oteryn:quest.spike_task",
       "initial": 0,
       "min": 0,
-      "max": 1,
+      "max": 9223372036854775807,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnombold.lua:181-202"
       ]
@@ -287,7 +287,7 @@
       "quest": "oteryn:quest.spike_task",
       "initial": 0,
       "min": 0,
-      "max": 1,
+      "max": 9223372036854775807,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_dragon_lord.lua:53-72"
       ]
@@ -297,7 +297,7 @@
       "quest": "oteryn:quest.spike_task",
       "initial": 0,
       "min": 0,
-      "max": 1,
+      "max": 9223372036854775807,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_drillworm.lua:53-72"
       ]
@@ -307,7 +307,7 @@
       "quest": "oteryn:quest.spike_task",
       "initial": 0,
       "min": 0,
-      "max": 1,
+      "max": 9223372036854775807,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_lost_basher.lua:53-72"
       ]
@@ -317,7 +317,7 @@
       "quest": "oteryn:quest.spike_task",
       "initial": 0,
       "min": 0,
-      "max": 1,
+      "max": 9223372036854775807,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_lost_thrower.lua:53-72"
       ]
@@ -327,7 +327,7 @@
       "quest": "oteryn:quest.spike_task",
       "initial": 0,
       "min": 0,
-      "max": 1,
+      "max": 9223372036854775807,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_vulcongra.lua:53-72"
       ]
@@ -431,6 +431,46 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomargery.lua:116-127"
       ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_20/spike_task_quest/undercover/a_behemoth",
+      "quest": "oteryn:quest.spike_task",
+      "initial": 0,
+      "min": 0,
+      "max": 9223372036854775807,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_behemoth.lua:53-72"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_20/spike_task_quest/undercover/a_lost_husher",
+      "quest": "oteryn:quest.spike_task",
+      "initial": 0,
+      "min": 0,
+      "max": 9223372036854775807,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_lost_husher.lua:53-72"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_20/spike_task_quest/undercover/a_nightmare_scion",
+      "quest": "oteryn:quest.spike_task",
+      "initial": 0,
+      "min": 0,
+      "max": 9223372036854775807,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_nightmare_scion.lua:53-72"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_20/spike_task_quest/undercover/a_wyrm",
+      "quest": "oteryn:quest.spike_task",
+      "initial": 0,
+      "min": 0,
+      "max": 9223372036854775807,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_wyrm.lua:53-72"
+      ]
     }
   ],
   "rules": [
@@ -442,15 +482,40 @@
       "keywords": [
         "mission"
       ],
-      "guards": [],
-      "effects": [
+      "guards": [
         {
-          "kind": "set_topic",
-          "value": 0
+          "kind": "level",
+          "op": "le",
+          "value": 49
         }
       ],
+      "effects": [],
       "reply": [
-        "I can offer these missions. {kill}, {pacifiers}."
+        "I can offer you several missions: to recharge our ghost {pacifiers}, to {release} the spiritual anger, to {track} an evil presence and to {kill} some demon skeletons."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomilly.lua:74-82"
+      ],
+      "keyword_mode": "msg_contains"
+    },
+    {
+      "key": "oteryn:quest-npc/spike/gnomilly/mission-redirect",
+      "quest": "oteryn:quest.spike_task",
+      "npc": "oteryn:npc.gnomilly",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "guards": [
+        {
+          "kind": "level",
+          "op": "gt",
+          "value": 49
+        }
+      ],
+      "effects": [],
+      "reply": [
+        "Sorry, but no! Your expertise could be put to better use elsewhere. Here awaits you no challenge. You are desperately needed in the deeper levels of the Spike. Report there immediately."
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomilly.lua:74-82"
@@ -488,15 +553,40 @@
       "keywords": [
         "mission"
       ],
-      "guards": [],
-      "effects": [
+      "guards": [
         {
-          "kind": "set_topic",
-          "value": 0
+          "kind": "level",
+          "op": "le",
+          "value": 79
         }
       ],
+      "effects": [],
       "reply": [
-        "I can offer these missions. {kill}, {fertilise}, {charges}."
+        "I can offer you several missions: to gather geomantic {charges}, to {fertilise} the mushroom caves, to destroy monster {nests} and to {kill} some crystal crushers."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnombold.lua:75-83"
+      ],
+      "keyword_mode": "msg_contains"
+    },
+    {
+      "key": "oteryn:quest-npc/spike/gnombold/mission-redirect",
+      "quest": "oteryn:quest.spike_task",
+      "npc": "oteryn:npc.gnombold",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "guards": [
+        {
+          "kind": "level",
+          "op": "gt",
+          "value": 79
+        }
+      ],
+      "effects": [],
+      "reply": [
+        "Sorry, but no! Your expertise could be put to better use elsewhere. Here awaits you no challenge. You are desperately needed in the deeper levels of the Spike. Report there immediately."
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnombold.lua:75-83"
@@ -534,15 +624,40 @@
       "keywords": [
         "mission"
       ],
-      "guards": [],
-      "effects": [
+      "guards": [
         {
-          "kind": "set_topic",
-          "value": 0
+          "kind": "level",
+          "op": "ge",
+          "value": 80
         }
       ],
+      "effects": [],
       "reply": [
-        "I can offer these missions. {kill}, {undercover}."
+        "I can offer you several missions: to {deliver} parcels to our boys and girls in the battlefield, to get reports from our {undercover} gnomes, to do some {temperature} measuring and to {kill} some drillworms."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomargery.lua:77-85"
+      ],
+      "keyword_mode": "msg_contains"
+    },
+    {
+      "key": "oteryn:quest-npc/spike/gnomargery/mission-redirect",
+      "quest": "oteryn:quest.spike_task",
+      "npc": "oteryn:npc.gnomargery",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "guards": [
+        {
+          "kind": "level",
+          "op": "lt",
+          "value": 80
+        }
+      ],
+      "effects": [],
+      "reply": [
+        "Sorry, but no! Your expertise could be put to better use elsewhere. You are desperately needed in the upper levels of the Spike. Report there immediately."
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomargery.lua:77-85"
@@ -3258,56 +3373,6 @@
           "kind": "give_item",
           "item": "oteryn:item.tibia.i19214",
           "count": 1
-        },
-        {
-          "kind": "set",
-          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/middle_mushroom/32334-32506-11",
-          "value": 0
-        },
-        {
-          "kind": "set",
-          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/middle_mushroom/32166-32519-11",
-          "value": 0
-        },
-        {
-          "kind": "set",
-          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/middle_mushroom/32250-32557-11",
-          "value": 0
-        },
-        {
-          "kind": "set",
-          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/middle_mushroom/32231-32637-11",
-          "value": 0
-        },
-        {
-          "kind": "set",
-          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/middle_mushroom/32311-32681-11",
-          "value": 0
-        },
-        {
-          "kind": "set",
-          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/middle_mushroom/32163-32711-11",
-          "value": 0
-        },
-        {
-          "kind": "set",
-          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/middle_mushroom/32205-32515-12",
-          "value": 0
-        },
-        {
-          "kind": "set",
-          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/middle_mushroom/32244-32536-12",
-          "value": 0
-        },
-        {
-          "kind": "set",
-          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/middle_mushroom/32350-32629-12",
-          "value": 0
-        },
-        {
-          "kind": "set",
-          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/middle_mushroom/32167-32683-12",
-          "value": 0
         }
       ],
       "reply": [
@@ -3740,31 +3805,6 @@
         {
           "kind": "set_topic",
           "value": 0
-        },
-        {
-          "kind": "set",
-          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/undercover/a_dragon_lord",
-          "value": 0
-        },
-        {
-          "kind": "set",
-          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/undercover/a_drillworm",
-          "value": 0
-        },
-        {
-          "kind": "set",
-          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/undercover/a_lost_basher",
-          "value": 0
-        },
-        {
-          "kind": "set",
-          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/undercover/a_lost_thrower",
-          "value": 0
-        },
-        {
-          "kind": "set",
-          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/undercover/a_vulcongra",
-          "value": 0
         }
       ],
       "reply": [
@@ -4003,6 +4043,1285 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_vulcongra.lua:53-72"
       ]
+    },
+    {
+      "key": "oteryn:quest-npc/spike/a_behemoth/undercover-report",
+      "quest": "oteryn:quest.spike_task",
+      "npc": "oteryn:npc.a_behemoth",
+      "trigger": "greet",
+      "keywords": [],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_lower_undercover_main",
+          "op": "between",
+          "value": 0,
+          "maximum": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/undercover/a_behemoth",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/undercover/a_behemoth",
+          "value": 1
+        },
+        {
+          "kind": "add",
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_lower_undercover_main",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "Pssst! Keep it down! <gives you an elaborate report on monster activity>"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_behemoth.lua:53-72"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/spike/a_lost_husher/undercover-report",
+      "quest": "oteryn:quest.spike_task",
+      "npc": "oteryn:npc.a_lost_husher",
+      "trigger": "greet",
+      "keywords": [],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_lower_undercover_main",
+          "op": "between",
+          "value": 0,
+          "maximum": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/undercover/a_lost_husher",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/undercover/a_lost_husher",
+          "value": 1
+        },
+        {
+          "kind": "add",
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_lower_undercover_main",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "Pssst! Keep it down! <gives you an elaborate report on monster activity>"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_lost_husher.lua:53-72"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/spike/a_nightmare_scion/undercover-report",
+      "quest": "oteryn:quest.spike_task",
+      "npc": "oteryn:npc.a_nightmare_scion",
+      "trigger": "greet",
+      "keywords": [],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_lower_undercover_main",
+          "op": "between",
+          "value": 0,
+          "maximum": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/undercover/a_nightmare_scion",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/undercover/a_nightmare_scion",
+          "value": 1
+        },
+        {
+          "kind": "add",
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_lower_undercover_main",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "Pssst! Keep it down! <gives you an elaborate report on monster activity>"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_nightmare_scion.lua:53-72"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/spike/a_wyrm/undercover-report",
+      "quest": "oteryn:quest.spike_task",
+      "npc": "oteryn:npc.a_wyrm",
+      "trigger": "greet",
+      "keywords": [],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_lower_undercover_main",
+          "op": "between",
+          "value": 0,
+          "maximum": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/undercover/a_wyrm",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/undercover/a_wyrm",
+          "value": 1
+        },
+        {
+          "kind": "add",
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_lower_undercover_main",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "Pssst! Keep it down! <gives you an elaborate report on monster activity>"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_wyrm.lua:53-72"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/spike/gnomilly/upper-mound-cooldown",
+      "quest": "oteryn:quest.spike_task",
+      "npc": "oteryn:npc.gnomilly",
+      "trigger": "say",
+      "keywords": [
+        "release"
+      ],
+      "guards": [
+        {
+          "kind": "storage_time",
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_upper_mound_daily",
+          "op": "ge"
+        }
+      ],
+      "effects": [],
+      "reply": [
+        "Sorry, you have to wait $remaining before this task gets available again."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomilly.lua:179-206"
+      ],
+      "keyword_mode": "msg_contains",
+      "reply_remaining_track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_upper_mound_daily"
+    },
+    {
+      "key": "oteryn:quest-npc/spike/gnomilly/upper-mound-below-level",
+      "quest": "oteryn:quest.spike_task",
+      "npc": "oteryn:npc.gnomilly",
+      "trigger": "say",
+      "keywords": [
+        "release"
+      ],
+      "guards": [
+        {
+          "kind": "level",
+          "op": "lt",
+          "value": 25
+        }
+      ],
+      "effects": [],
+      "reply": [
+        "Sorry, you are not on the required range of levels [25-49]."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomilly.lua:179-206"
+      ],
+      "keyword_mode": "msg_contains"
+    },
+    {
+      "key": "oteryn:quest-npc/spike/gnomilly/upper-mound-above-level",
+      "quest": "oteryn:quest.spike_task",
+      "npc": "oteryn:npc.gnomilly",
+      "trigger": "say",
+      "keywords": [
+        "release"
+      ],
+      "guards": [
+        {
+          "kind": "level",
+          "op": "gt",
+          "value": 49
+        }
+      ],
+      "effects": [],
+      "reply": [
+        "Sorry, you are not on the required range of levels [25-49]."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomilly.lua:179-206"
+      ],
+      "keyword_mode": "msg_contains"
+    },
+    {
+      "key": "oteryn:quest-npc/spike/gnomilly/upper-mound-offer",
+      "quest": "oteryn:quest.spike_task",
+      "npc": "oteryn:npc.gnomilly",
+      "trigger": "say",
+      "keywords": [
+        "release"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_upper_mound_main",
+          "op": "eq",
+          "value": -1
+        },
+        {
+          "kind": "level",
+          "op": "ge",
+          "value": 25
+        },
+        {
+          "kind": "level",
+          "op": "le",
+          "value": 49
+        },
+        {
+          "kind": "storage_time",
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_upper_mound_daily",
+          "op": "lt"
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 9
+        }
+      ],
+      "reply": [
+        "Your task would be to use a spirit shovel to release some spirit's anger from graves that can be found all around here. If you are interested, I can give you some more information about it. Are you willing to accept this mission?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomilly.lua:179-206"
+      ],
+      "keyword_mode": "msg_contains"
+    },
+    {
+      "key": "oteryn:quest-npc/spike/gnomilly/upper-mound-active",
+      "quest": "oteryn:quest.spike_task",
+      "npc": "oteryn:npc.gnomilly",
+      "trigger": "say",
+      "keywords": [
+        "release"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_upper_mound_main",
+          "op": "ge",
+          "value": 0
+        },
+        {
+          "kind": "level",
+          "op": "ge",
+          "value": 25
+        },
+        {
+          "kind": "level",
+          "op": "le",
+          "value": 49
+        }
+      ],
+      "effects": [],
+      "reply": [
+        "You have already started that mission."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomilly.lua:179-206"
+      ],
+      "keyword_mode": "msg_contains"
+    },
+    {
+      "key": "oteryn:quest-npc/spike/gnomilly/upper-mound-accept",
+      "quest": "oteryn:quest.spike_task",
+      "npc": "oteryn:npc.gnomilly",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_upper_mound_main",
+          "op": "eq",
+          "value": -1
+        },
+        {
+          "kind": "level",
+          "op": "ge",
+          "value": 25
+        },
+        {
+          "kind": "level",
+          "op": "le",
+          "value": 49
+        },
+        {
+          "kind": "storage_time",
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_upper_mound_daily",
+          "op": "lt"
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_upper_mound_main",
+          "value": 0
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        },
+        {
+          "kind": "give_item",
+          "item": "oteryn:item.tibia.i19203",
+          "count": 1
+        }
+      ],
+      "reply": [
+        "Gnometastic! Take this spirit shovel and use it on four graves in the cave system. If you lose the shovel you'll have to bring your own. Gnomux sells all the equipment that is required for our missions."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomilly.lua:179-206"
+      ],
+      "topics": [
+        9
+      ],
+      "keyword_mode": "msg_contains"
+    },
+    {
+      "key": "oteryn:quest-npc/spike/gnomilly/upper-mound-decline",
+      "quest": "oteryn:quest.spike_task",
+      "npc": "oteryn:npc.gnomilly",
+      "trigger": "say",
+      "keywords": [
+        "no"
+      ],
+      "guards": [],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Ok then."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomilly.lua:179-206"
+      ],
+      "topics": [
+        9
+      ],
+      "keyword_mode": "msg_contains"
+    },
+    {
+      "key": "oteryn:quest-npc/spike/gnomilly/upper-track-cooldown",
+      "quest": "oteryn:quest.spike_task",
+      "npc": "oteryn:npc.gnomilly",
+      "trigger": "say",
+      "keywords": [
+        "track"
+      ],
+      "guards": [
+        {
+          "kind": "storage_time",
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_upper_track_daily",
+          "op": "ge"
+        }
+      ],
+      "effects": [],
+      "reply": [
+        "Sorry, you have to wait $remaining before this task gets available again."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomilly.lua:211-243"
+      ],
+      "keyword_mode": "msg_contains",
+      "reply_remaining_track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_upper_track_daily"
+    },
+    {
+      "key": "oteryn:quest-npc/spike/gnomilly/upper-track-below-level",
+      "quest": "oteryn:quest.spike_task",
+      "npc": "oteryn:npc.gnomilly",
+      "trigger": "say",
+      "keywords": [
+        "track"
+      ],
+      "guards": [
+        {
+          "kind": "level",
+          "op": "lt",
+          "value": 25
+        }
+      ],
+      "effects": [],
+      "reply": [
+        "Sorry, you are not on the required range of levels [25-49]."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomilly.lua:211-243"
+      ],
+      "keyword_mode": "msg_contains"
+    },
+    {
+      "key": "oteryn:quest-npc/spike/gnomilly/upper-track-above-level",
+      "quest": "oteryn:quest.spike_task",
+      "npc": "oteryn:npc.gnomilly",
+      "trigger": "say",
+      "keywords": [
+        "track"
+      ],
+      "guards": [
+        {
+          "kind": "level",
+          "op": "gt",
+          "value": 49
+        }
+      ],
+      "effects": [],
+      "reply": [
+        "Sorry, you are not on the required range of levels [25-49]."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomilly.lua:211-243"
+      ],
+      "keyword_mode": "msg_contains"
+    },
+    {
+      "key": "oteryn:quest-npc/spike/gnomilly/upper-track-offer",
+      "quest": "oteryn:quest.spike_task",
+      "npc": "oteryn:npc.gnomilly",
+      "trigger": "say",
+      "keywords": [
+        "track"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_upper_track_main",
+          "op": "eq",
+          "value": -1
+        },
+        {
+          "kind": "level",
+          "op": "ge",
+          "value": 25
+        },
+        {
+          "kind": "level",
+          "op": "le",
+          "value": 49
+        },
+        {
+          "kind": "storage_time",
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_upper_track_daily",
+          "op": "lt"
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 10
+        }
+      ],
+      "reply": [
+        "You'd be given the highly important task to track down an enormously malevolent spiritual presence in the cave system. Use your tracking device to find out how close you are to the presence.",
+        "Use that information to find the residual energy and use the tracker there. If you are interested, I can give you some more information about it. Are you willing to accept this mission?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomilly.lua:211-243"
+      ],
+      "keyword_mode": "msg_contains"
+    },
+    {
+      "key": "oteryn:quest-npc/spike/gnomilly/upper-track-active",
+      "quest": "oteryn:quest.spike_task",
+      "npc": "oteryn:npc.gnomilly",
+      "trigger": "say",
+      "keywords": [
+        "track"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_upper_track_main",
+          "op": "ge",
+          "value": 0
+        },
+        {
+          "kind": "level",
+          "op": "ge",
+          "value": 25
+        },
+        {
+          "kind": "level",
+          "op": "le",
+          "value": 49
+        }
+      ],
+      "effects": [],
+      "reply": [
+        "You have already started that mission."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomilly.lua:211-243"
+      ],
+      "keyword_mode": "msg_contains"
+    },
+    {
+      "key": "oteryn:quest-npc/spike/gnomilly/upper-track-accept",
+      "quest": "oteryn:quest.spike_task",
+      "npc": "oteryn:npc.gnomilly",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_upper_track_main",
+          "op": "eq",
+          "value": -1
+        },
+        {
+          "kind": "level",
+          "op": "ge",
+          "value": 25
+        },
+        {
+          "kind": "level",
+          "op": "le",
+          "value": 49
+        },
+        {
+          "kind": "storage_time",
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_upper_track_daily",
+          "op": "lt"
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_upper_track_main",
+          "value": 0
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        },
+        {
+          "kind": "give_item",
+          "item": "oteryn:item.tibia.i19205",
+          "count": 1
+        }
+      ],
+      "reply": [
+        "Gnometastic! Use this tracking device in the caves and locate the residual spirit energy. If you lose the tracking device, you'll have to bring your own. Gnomux sells all the equipment that is required for our missions."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomilly.lua:211-243"
+      ],
+      "topics": [
+        10
+      ],
+      "keyword_mode": "msg_contains"
+    },
+    {
+      "key": "oteryn:quest-npc/spike/gnomilly/upper-track-decline",
+      "quest": "oteryn:quest.spike_task",
+      "npc": "oteryn:npc.gnomilly",
+      "trigger": "say",
+      "keywords": [
+        "no"
+      ],
+      "guards": [],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Ok then."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomilly.lua:211-243"
+      ],
+      "topics": [
+        10
+      ],
+      "keyword_mode": "msg_contains"
+    },
+    {
+      "key": "oteryn:quest-npc/spike/gnombold/middle-nest-cooldown",
+      "quest": "oteryn:quest.spike_task",
+      "npc": "oteryn:npc.gnombold",
+      "trigger": "say",
+      "keywords": [
+        "nests"
+      ],
+      "guards": [
+        {
+          "kind": "storage_time",
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_middle_nest_daily",
+          "op": "ge"
+        }
+      ],
+      "effects": [],
+      "reply": [
+        "Sorry, you have to wait $remaining before this task gets available again."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnombold.lua:213-240"
+      ],
+      "keyword_mode": "msg_contains",
+      "reply_remaining_track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_middle_nest_daily"
+    },
+    {
+      "key": "oteryn:quest-npc/spike/gnombold/middle-nest-below-level",
+      "quest": "oteryn:quest.spike_task",
+      "npc": "oteryn:npc.gnombold",
+      "trigger": "say",
+      "keywords": [
+        "nests"
+      ],
+      "guards": [
+        {
+          "kind": "level",
+          "op": "lt",
+          "value": 50
+        }
+      ],
+      "effects": [],
+      "reply": [
+        "Sorry, you are not on the required range of levels [50-79]."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnombold.lua:213-240"
+      ],
+      "keyword_mode": "msg_contains"
+    },
+    {
+      "key": "oteryn:quest-npc/spike/gnombold/middle-nest-above-level",
+      "quest": "oteryn:quest.spike_task",
+      "npc": "oteryn:npc.gnombold",
+      "trigger": "say",
+      "keywords": [
+        "nests"
+      ],
+      "guards": [
+        {
+          "kind": "level",
+          "op": "gt",
+          "value": 79
+        }
+      ],
+      "effects": [],
+      "reply": [
+        "Sorry, you are not on the required range of levels [50-79]."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnombold.lua:213-240"
+      ],
+      "keyword_mode": "msg_contains"
+    },
+    {
+      "key": "oteryn:quest-npc/spike/gnombold/middle-nest-offer",
+      "quest": "oteryn:quest.spike_task",
+      "npc": "oteryn:npc.gnombold",
+      "trigger": "say",
+      "keywords": [
+        "nests"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_middle_nest_main",
+          "op": "eq",
+          "value": -1
+        },
+        {
+          "kind": "level",
+          "op": "ge",
+          "value": 50
+        },
+        {
+          "kind": "level",
+          "op": "le",
+          "value": 79
+        },
+        {
+          "kind": "storage_time",
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_middle_nest_daily",
+          "op": "lt"
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 11
+        }
+      ],
+      "reply": [
+        "Our mission for you is to step into the gnomish transformer and then destroy eight monster nests in the caves. If you are interested, I can give you some more information about it. Are you willing to accept this mission?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnombold.lua:213-240"
+      ],
+      "keyword_mode": "msg_contains"
+    },
+    {
+      "key": "oteryn:quest-npc/spike/gnombold/middle-nest-active",
+      "quest": "oteryn:quest.spike_task",
+      "npc": "oteryn:npc.gnombold",
+      "trigger": "say",
+      "keywords": [
+        "nests"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_middle_nest_main",
+          "op": "ge",
+          "value": 0
+        },
+        {
+          "kind": "level",
+          "op": "ge",
+          "value": 50
+        },
+        {
+          "kind": "level",
+          "op": "le",
+          "value": 79
+        }
+      ],
+      "effects": [],
+      "reply": [
+        "You have already started that mission."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnombold.lua:213-240"
+      ],
+      "keyword_mode": "msg_contains"
+    },
+    {
+      "key": "oteryn:quest-npc/spike/gnombold/middle-nest-accept",
+      "quest": "oteryn:quest.spike_task",
+      "npc": "oteryn:npc.gnombold",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_middle_nest_main",
+          "op": "eq",
+          "value": -1
+        },
+        {
+          "kind": "level",
+          "op": "ge",
+          "value": 50
+        },
+        {
+          "kind": "level",
+          "op": "le",
+          "value": 79
+        },
+        {
+          "kind": "storage_time",
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_middle_nest_daily",
+          "op": "lt"
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_middle_nest_main",
+          "value": 0
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Gnometastic! Don't forget to step into the transformer before you go out and destroy five monster nests. If your transformation runs out, return to the transformer to get another illusion."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnombold.lua:213-240"
+      ],
+      "topics": [
+        11
+      ],
+      "keyword_mode": "msg_contains"
+    },
+    {
+      "key": "oteryn:quest-npc/spike/gnombold/middle-nest-decline",
+      "quest": "oteryn:quest.spike_task",
+      "npc": "oteryn:npc.gnombold",
+      "trigger": "say",
+      "keywords": [
+        "no"
+      ],
+      "guards": [],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Ok then."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnombold.lua:213-240"
+      ],
+      "topics": [
+        11
+      ],
+      "keyword_mode": "msg_contains"
+    },
+    {
+      "key": "oteryn:quest-npc/spike/gnomargery/lower-parcel-cooldown",
+      "quest": "oteryn:quest.spike_task",
+      "npc": "oteryn:npc.gnomargery",
+      "trigger": "say",
+      "keywords": [
+        "deliver"
+      ],
+      "guards": [
+        {
+          "kind": "storage_time",
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_lower_parcel_daily",
+          "op": "ge"
+        }
+      ],
+      "effects": [],
+      "reply": [
+        "Sorry, you have to wait $remaining before this task gets available again."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomargery.lua:150-178"
+      ],
+      "keyword_mode": "msg_contains",
+      "reply_remaining_track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_lower_parcel_daily"
+    },
+    {
+      "key": "oteryn:quest-npc/spike/gnomargery/lower-parcel-below-level",
+      "quest": "oteryn:quest.spike_task",
+      "npc": "oteryn:npc.gnomargery",
+      "trigger": "say",
+      "keywords": [
+        "deliver"
+      ],
+      "guards": [
+        {
+          "kind": "level",
+          "op": "lt",
+          "value": 80
+        }
+      ],
+      "effects": [],
+      "reply": [
+        "Sorry, you are not on the required minimum level [80]."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomargery.lua:150-178"
+      ],
+      "keyword_mode": "msg_contains"
+    },
+    {
+      "key": "oteryn:quest-npc/spike/gnomargery/lower-parcel-offer",
+      "quest": "oteryn:quest.spike_task",
+      "npc": "oteryn:npc.gnomargery",
+      "trigger": "say",
+      "keywords": [
+        "deliver"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_lower_parcel_main",
+          "op": "eq",
+          "value": -1
+        },
+        {
+          "kind": "level",
+          "op": "ge",
+          "value": 80
+        },
+        {
+          "kind": "storage_time",
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_lower_parcel_daily",
+          "op": "lt"
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 12
+        }
+      ],
+      "reply": [
+        "We need someone to bring four parcels to some of our far away outposts in the caverns. If you are interested, I can give you some more {information} about it. Are you willing to accept this mission?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomargery.lua:150-178"
+      ],
+      "keyword_mode": "msg_contains"
+    },
+    {
+      "key": "oteryn:quest-npc/spike/gnomargery/lower-parcel-active",
+      "quest": "oteryn:quest.spike_task",
+      "npc": "oteryn:npc.gnomargery",
+      "trigger": "say",
+      "keywords": [
+        "deliver"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_lower_parcel_main",
+          "op": "ge",
+          "value": 0
+        },
+        {
+          "kind": "level",
+          "op": "ge",
+          "value": 80
+        }
+      ],
+      "effects": [],
+      "reply": [
+        "You have already started that mission."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomargery.lua:150-178"
+      ],
+      "keyword_mode": "msg_contains"
+    },
+    {
+      "key": "oteryn:quest-npc/spike/gnomargery/lower-parcel-accept",
+      "quest": "oteryn:quest.spike_task",
+      "npc": "oteryn:npc.gnomargery",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_lower_parcel_main",
+          "op": "eq",
+          "value": -1
+        },
+        {
+          "kind": "level",
+          "op": "ge",
+          "value": 80
+        },
+        {
+          "kind": "storage_time",
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_lower_parcel_daily",
+          "op": "lt"
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_lower_parcel_main",
+          "value": 0
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        },
+        {
+          "kind": "give_item",
+          "item": "oteryn:item.tibia.i19219",
+          "count": 1
+        },
+        {
+          "kind": "give_item",
+          "item": "oteryn:item.tibia.i19219",
+          "count": 1
+        },
+        {
+          "kind": "give_item",
+          "item": "oteryn:item.tibia.i19219",
+          "count": 1
+        },
+        {
+          "kind": "give_item",
+          "item": "oteryn:item.tibia.i19219",
+          "count": 1
+        }
+      ],
+      "reply": [
+        "Gnometastic! Here are the parcels. Regrettably, the labels got lost during transport; but I guess those lonely gnomes won't mind as long as they get ANY parcel at all.",
+        "If you lose the parcels, you'll have to get new ones. Gnomux sells all the equipment that is required for our missions."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomargery.lua:150-178"
+      ],
+      "topics": [
+        12
+      ],
+      "keyword_mode": "msg_contains"
+    },
+    {
+      "key": "oteryn:quest-npc/spike/gnomargery/lower-parcel-decline",
+      "quest": "oteryn:quest.spike_task",
+      "npc": "oteryn:npc.gnomargery",
+      "trigger": "say",
+      "keywords": [
+        "no"
+      ],
+      "guards": [],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Ok then."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomargery.lua:150-178"
+      ],
+      "topics": [
+        12
+      ],
+      "keyword_mode": "msg_contains"
+    },
+    {
+      "key": "oteryn:quest-npc/spike/gnomargery/lower-lava-cooldown",
+      "quest": "oteryn:quest.spike_task",
+      "npc": "oteryn:npc.gnomargery",
+      "trigger": "say",
+      "keywords": [
+        "temperature"
+      ],
+      "guards": [
+        {
+          "kind": "storage_time",
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_lower_lava_daily",
+          "op": "ge"
+        }
+      ],
+      "effects": [],
+      "reply": [
+        "Sorry, you have to wait $remaining before this task gets available again."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomargery.lua:213-240"
+      ],
+      "keyword_mode": "msg_contains",
+      "reply_remaining_track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_lower_lava_daily"
+    },
+    {
+      "key": "oteryn:quest-npc/spike/gnomargery/lower-lava-below-level",
+      "quest": "oteryn:quest.spike_task",
+      "npc": "oteryn:npc.gnomargery",
+      "trigger": "say",
+      "keywords": [
+        "temperature"
+      ],
+      "guards": [
+        {
+          "kind": "level",
+          "op": "lt",
+          "value": 80
+        }
+      ],
+      "effects": [],
+      "reply": [
+        "Sorry, you are not on the required minimum level [80]."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomargery.lua:213-240"
+      ],
+      "keyword_mode": "msg_contains"
+    },
+    {
+      "key": "oteryn:quest-npc/spike/gnomargery/lower-lava-offer",
+      "quest": "oteryn:quest.spike_task",
+      "npc": "oteryn:npc.gnomargery",
+      "trigger": "say",
+      "keywords": [
+        "temperature"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_lower_lava_main",
+          "op": "eq",
+          "value": -1
+        },
+        {
+          "kind": "level",
+          "op": "ge",
+          "value": 80
+        },
+        {
+          "kind": "storage_time",
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_lower_lava_daily",
+          "op": "lt"
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 13
+        }
+      ],
+      "reply": [
+        "Your task would be to use a gnomish temperature measurement device - short GTMD - to locate the hottest spot at the lava pools in the caves. If you are interested, I can give you some more information about it. Are you willing to accept this mission?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomargery.lua:213-240"
+      ],
+      "keyword_mode": "msg_contains"
+    },
+    {
+      "key": "oteryn:quest-npc/spike/gnomargery/lower-lava-active",
+      "quest": "oteryn:quest.spike_task",
+      "npc": "oteryn:npc.gnomargery",
+      "trigger": "say",
+      "keywords": [
+        "temperature"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_lower_lava_main",
+          "op": "ge",
+          "value": 0
+        },
+        {
+          "kind": "level",
+          "op": "ge",
+          "value": 80
+        }
+      ],
+      "effects": [],
+      "reply": [
+        "You have already started that mission."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomargery.lua:213-240"
+      ],
+      "keyword_mode": "msg_contains"
+    },
+    {
+      "key": "oteryn:quest-npc/spike/gnomargery/lower-lava-accept",
+      "quest": "oteryn:quest.spike_task",
+      "npc": "oteryn:npc.gnomargery",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_lower_lava_main",
+          "op": "eq",
+          "value": -1
+        },
+        {
+          "kind": "level",
+          "op": "ge",
+          "value": 80
+        },
+        {
+          "kind": "storage_time",
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_lower_lava_daily",
+          "op": "lt"
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_lower_lava_main",
+          "value": 0
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        },
+        {
+          "kind": "give_item",
+          "item": "oteryn:item.tibia.i19206",
+          "count": 1
+        }
+      ],
+      "reply": [
+        "Gnometastic! Find the hottest spot of the lava pools in the caves. If you lose the GTMD before you find the hot spot, you'll have to get yourself a new one. Gnomux sells all the equipment that is required for our missions."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomargery.lua:213-240"
+      ],
+      "topics": [
+        13
+      ],
+      "keyword_mode": "msg_contains"
+    },
+    {
+      "key": "oteryn:quest-npc/spike/gnomargery/lower-lava-decline",
+      "quest": "oteryn:quest.spike_task",
+      "npc": "oteryn:npc.gnomargery",
+      "trigger": "say",
+      "keywords": [
+        "no"
+      ],
+      "guards": [],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Ok then."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomargery.lua:213-240"
+      ],
+      "topics": [
+        13
+      ],
+      "keyword_mode": "msg_contains"
     }
   ],
   "source_files": [
@@ -4044,6 +5363,26 @@
     {
       "path": "data-global/npc/gnomilly.lua",
       "sha256": "1682a9cddf858e75286e1bb4323ad64bd43f8ab8a0f3a01c9973da921583b0cf",
+      "revision": "201189f871d23597b82caf88fd611454a2ddefb8"
+    },
+    {
+      "path": "data-global/npc/a_behemoth.lua",
+      "sha256": "fe1a118261b147228c708d85c2d0f4f3417fec10cc616372ea92dfa9526cd334",
+      "revision": "201189f871d23597b82caf88fd611454a2ddefb8"
+    },
+    {
+      "path": "data-global/npc/a_lost_husher.lua",
+      "sha256": "07ae5f56939d0cb8a199e2ea6c08f0ab5791b1eb730c52f52d673dd1c3d3ebaa",
+      "revision": "201189f871d23597b82caf88fd611454a2ddefb8"
+    },
+    {
+      "path": "data-global/npc/a_nightmare_scion.lua",
+      "sha256": "d9587bc437199131d7b7345c3f607abe0f44ba7161fcf1b8079eaeaceb327609",
+      "revision": "201189f871d23597b82caf88fd611454a2ddefb8"
+    },
+    {
+      "path": "data-global/npc/a_wyrm.lua",
+      "sha256": "cb7ca2e7e452ada9cf4391f7f1347e3ade453f7b713ceb1f8cb02b5a50c5e1a2",
       "revision": "201189f871d23597b82caf88fd611454a2ddefb8"
     }
   ]

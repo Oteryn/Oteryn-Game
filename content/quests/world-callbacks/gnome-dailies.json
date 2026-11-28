@@ -3276,6 +3276,55 @@
       }
     },
     {
+      "key": "oteryn:quest-callback/dangerous-depths-daily/charting-tool-empty",
+      "quest": "oteryn:quest.dangerous_depths_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33755,
+          "y": 32163,
+          "floor": -14
+        },
+        "ordinal": 2,
+        "unique": null,
+        "action": null,
+        "appearance": 21301,
+        "native": {
+          "position": {
+            "x": 33755,
+            "y": 32163,
+            "floor": -14
+          },
+          "ordinal": 2,
+          "appearance": 21301
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/dangerous_depths/gnomes/gnome_chart_paper",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "You can not use this item again.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dangerous_depth/actions_gnome_items.lua:4-10",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33755,32163,14",
+        "https://tibia.fandom.com/wiki/Dangerous_Depths_Quest/Spoiler"
+      ]
+    },
+    {
       "key": "oteryn:quest-callback/dangerous-depths-daily/measurements-location-a",
       "quest": "oteryn:quest.dangerous_depths_quest",
       "trigger": "use",
@@ -3719,6 +3768,55 @@
       }
     },
     {
+      "key": "oteryn:quest-callback/dangerous-depths-daily/measurements-tool-empty",
+      "quest": "oteryn:quest.dangerous_depths_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33755,
+          "y": 32161,
+          "floor": -14
+        },
+        "ordinal": 1,
+        "unique": null,
+        "action": null,
+        "appearance": 9253,
+        "native": {
+          "position": {
+            "x": 33755,
+            "y": 32161,
+            "floor": -14
+          },
+          "ordinal": 1,
+          "appearance": 9253
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_50/dangerous_depths/gnomes/gnome_chart_chest",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "It is empty.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dangerous_depth/actions_gnome_items.lua:12-18",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33755,32161,14",
+        "https://tibia.fandom.com/wiki/Dangerous_Depths_Quest/Spoiler"
+      ]
+    },
+    {
       "key": "oteryn:quest-callback/spike-daily/middle-charge-32147-32618-12-1",
       "quest": "oteryn:quest.spike_task",
       "trigger": "use",
@@ -3741,8 +3839,8 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_middle_charge_main",
-          "minimum": 0,
-          "maximum": 0,
+          "minimum": -1,
+          "maximum": 2,
           "set": 1
         }
       ],
@@ -3753,6 +3851,77 @@
         "replacement": "oteryn:item.tibia.i19216",
         "target_replacement": null,
         "reusable": false,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "You charge the lodestone.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32147,32618,12"
+      ],
+      "effects": {
+        "random_relocation": {
+          "minimum": {
+            "x": 32152,
+            "y": 32502,
+            "floor": -12
+          },
+          "maximum": {
+            "x": 32365,
+            "y": 32725,
+            "floor": -11
+          },
+          "chance_percent": 40,
+          "attempts": 20
+        },
+        "transform": 19379,
+        "reset_after_ms": 120000,
+        "magic": {
+          "position": {
+            "x": 32147,
+            "y": 32618,
+            "floor": -12
+          },
+          "effect": 12
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/spike-daily/middle-charge-32147-32618-12-2-initial",
+      "quest": "oteryn:quest.spike_task",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32147,
+          "y": 32618,
+          "floor": -12
+        },
+        "ordinal": 2,
+        "unique": null,
+        "action": null,
+        "appearance": 19217
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_middle_charge_main",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i19216",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true,
         "selected_instance": true
       },
       "return_on_failure": false,
@@ -3932,8 +4101,8 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_middle_charge_main",
-          "minimum": 0,
-          "maximum": 0,
+          "minimum": -1,
+          "maximum": 2,
           "set": 1
         }
       ],
@@ -3944,6 +4113,77 @@
         "replacement": "oteryn:item.tibia.i19216",
         "target_replacement": null,
         "reusable": false,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "You charge the lodestone.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32158,32568,11"
+      ],
+      "effects": {
+        "random_relocation": {
+          "minimum": {
+            "x": 32152,
+            "y": 32502,
+            "floor": -12
+          },
+          "maximum": {
+            "x": 32365,
+            "y": 32725,
+            "floor": -11
+          },
+          "chance_percent": 40,
+          "attempts": 20
+        },
+        "transform": 19379,
+        "reset_after_ms": 120000,
+        "magic": {
+          "position": {
+            "x": 32158,
+            "y": 32568,
+            "floor": -11
+          },
+          "effect": 12
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/spike-daily/middle-charge-32158-32568-11-2-initial",
+      "quest": "oteryn:quest.spike_task",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32158,
+          "y": 32568,
+          "floor": -11
+        },
+        "ordinal": 1,
+        "unique": null,
+        "action": null,
+        "appearance": 19217
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_middle_charge_main",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i19216",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true,
         "selected_instance": true
       },
       "return_on_failure": false,
@@ -4123,8 +4363,8 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_middle_charge_main",
-          "minimum": 0,
-          "maximum": 0,
+          "minimum": -1,
+          "maximum": 2,
           "set": 1
         }
       ],
@@ -4135,6 +4375,77 @@
         "replacement": "oteryn:item.tibia.i19216",
         "target_replacement": null,
         "reusable": false,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "You charge the lodestone.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32271,32685,11"
+      ],
+      "effects": {
+        "random_relocation": {
+          "minimum": {
+            "x": 32152,
+            "y": 32502,
+            "floor": -12
+          },
+          "maximum": {
+            "x": 32365,
+            "y": 32725,
+            "floor": -11
+          },
+          "chance_percent": 40,
+          "attempts": 20
+        },
+        "transform": 19379,
+        "reset_after_ms": 120000,
+        "magic": {
+          "position": {
+            "x": 32271,
+            "y": 32685,
+            "floor": -11
+          },
+          "effect": 12
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/spike-daily/middle-charge-32271-32685-11-2-initial",
+      "quest": "oteryn:quest.spike_task",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32271,
+          "y": 32685,
+          "floor": -11
+        },
+        "ordinal": 2,
+        "unique": null,
+        "action": null,
+        "appearance": 19217
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_middle_charge_main",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i19216",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true,
         "selected_instance": true
       },
       "return_on_failure": false,
@@ -4314,8 +4625,8 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_middle_charge_main",
-          "minimum": 0,
-          "maximum": 0,
+          "minimum": -1,
+          "maximum": 2,
           "set": 1
         }
       ],
@@ -4326,6 +4637,77 @@
         "replacement": "oteryn:item.tibia.i19216",
         "target_replacement": null,
         "reusable": false,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "You charge the lodestone.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32277,32707,12"
+      ],
+      "effects": {
+        "random_relocation": {
+          "minimum": {
+            "x": 32152,
+            "y": 32502,
+            "floor": -12
+          },
+          "maximum": {
+            "x": 32365,
+            "y": 32725,
+            "floor": -11
+          },
+          "chance_percent": 40,
+          "attempts": 20
+        },
+        "transform": 19379,
+        "reset_after_ms": 120000,
+        "magic": {
+          "position": {
+            "x": 32277,
+            "y": 32707,
+            "floor": -12
+          },
+          "effect": 12
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/spike-daily/middle-charge-32277-32707-12-2-initial",
+      "quest": "oteryn:quest.spike_task",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32277,
+          "y": 32707,
+          "floor": -12
+        },
+        "ordinal": 1,
+        "unique": null,
+        "action": null,
+        "appearance": 19217
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_middle_charge_main",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i19216",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true,
         "selected_instance": true
       },
       "return_on_failure": false,
@@ -4505,8 +4887,8 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_middle_charge_main",
-          "minimum": 0,
-          "maximum": 0,
+          "minimum": -1,
+          "maximum": 2,
           "set": 1
         }
       ],
@@ -4517,6 +4899,77 @@
         "replacement": "oteryn:item.tibia.i19216",
         "target_replacement": null,
         "reusable": false,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "You charge the lodestone.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32280,32520,11"
+      ],
+      "effects": {
+        "random_relocation": {
+          "minimum": {
+            "x": 32152,
+            "y": 32502,
+            "floor": -12
+          },
+          "maximum": {
+            "x": 32365,
+            "y": 32725,
+            "floor": -11
+          },
+          "chance_percent": 40,
+          "attempts": 20
+        },
+        "transform": 19379,
+        "reset_after_ms": 120000,
+        "magic": {
+          "position": {
+            "x": 32280,
+            "y": 32520,
+            "floor": -11
+          },
+          "effect": 12
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/spike-daily/middle-charge-32280-32520-11-2-initial",
+      "quest": "oteryn:quest.spike_task",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32280,
+          "y": 32520,
+          "floor": -11
+        },
+        "ordinal": 2,
+        "unique": null,
+        "action": null,
+        "appearance": 19217
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_middle_charge_main",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i19216",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true,
         "selected_instance": true
       },
       "return_on_failure": false,
@@ -4696,8 +5149,8 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_middle_charge_main",
-          "minimum": 0,
-          "maximum": 0,
+          "minimum": -1,
+          "maximum": 2,
           "set": 1
         }
       ],
@@ -4708,6 +5161,77 @@
         "replacement": "oteryn:item.tibia.i19216",
         "target_replacement": null,
         "reusable": false,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "You charge the lodestone.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32317,32501,12"
+      ],
+      "effects": {
+        "random_relocation": {
+          "minimum": {
+            "x": 32152,
+            "y": 32502,
+            "floor": -12
+          },
+          "maximum": {
+            "x": 32365,
+            "y": 32725,
+            "floor": -11
+          },
+          "chance_percent": 40,
+          "attempts": 20
+        },
+        "transform": 19379,
+        "reset_after_ms": 120000,
+        "magic": {
+          "position": {
+            "x": 32317,
+            "y": 32501,
+            "floor": -12
+          },
+          "effect": 12
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/spike-daily/middle-charge-32317-32501-12-2-initial",
+      "quest": "oteryn:quest.spike_task",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32317,
+          "y": 32501,
+          "floor": -12
+        },
+        "ordinal": 3,
+        "unique": null,
+        "action": null,
+        "appearance": 19217
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_middle_charge_main",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i19216",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true,
         "selected_instance": true
       },
       "return_on_failure": false,

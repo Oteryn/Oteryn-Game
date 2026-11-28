@@ -76,7 +76,10 @@ impl<'a> Staged<'a> {
             )));
         }
         self.observed.entry(key.to_owned()).or_insert(original);
-        Ok(self.tracks.get(key).copied().unwrap_or(original))
+        Ok(crate::quest::spike_visits::observed(
+            key,
+            self.tracks.get(key).copied().unwrap_or(original),
+        ))
     }
 
     fn set_track(&mut self, key: &str, value: i64) -> Result<(), NpcRuleError> {
@@ -85,6 +88,7 @@ impl<'a> Staged<'a> {
             .definitions
             .get(key)
             .ok_or_else(|| NpcRuleError::MissingTrack(key.to_owned()))?;
+        let value = crate::quest::spike_visits::record(key, value);
         if !(definition.min..=definition.max).contains(&value) {
             return Err(NpcRuleError::Invalid(format!(
                 "write outside bounds: {key}"

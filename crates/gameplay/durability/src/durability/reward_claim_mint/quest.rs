@@ -457,14 +457,20 @@ pub(crate) async fn apply(
             .bind(&callback.key).bind(i64::try_from(fee.gold).map_err(|_|DurabilityError::InvalidStoredState)?)
             .bind(fee.include_bank).bind(committed.to_string()).execute(&mut **tx).await?;
     }
-    if !super::super::quest_world_callback::consume_reward_inputs(
-        tx,
-        fence,
-        request,
-        callback,
-        admission.carried_use,
-    )
-    .await?
+    // Crystal places Gnomally's equipment while the payment still occupies its slots.
+    // A missing payment rolls the mint back in this same fenced transaction.
+    let equipment_exchange = callback
+        .key
+        .starts_with("oteryn:quest-reward/gnomally-exchange-");
+    if !equipment_exchange
+        && !super::super::quest_world_callback::consume_reward_inputs(
+            tx,
+            fence,
+            request,
+            callback,
+            admission.carried_use,
+        )
+        .await?
     {
         return Ok(false);
     }
@@ -512,6 +518,18 @@ pub(crate) async fn apply(
     } else {
         None
     };
+    if equipment_exchange
+        && !super::super::quest_world_callback::consume_reward_inputs(
+            tx,
+            fence,
+            request,
+            callback,
+            admission.carried_use,
+        )
+        .await?
+    {
+        return Ok(false);
+    }
     let progress_event = Sha256::new()
         .chain_update(fence.character_id.as_bytes())
         .chain_update(command.game_session_id().as_bytes())

@@ -17,8 +17,8 @@ pub const EMBEDDED: &str = include_str!("../../../../../content/quests/world-cal
 // Each source document retains its closed admission bound.
 pub const MAX_CALLBACKS: usize = 512;
 // The merged source cohorts and native callbacks share a separate boot bound.
-// The Gnome dailies and Wrath City source shards add up to 134 callback rows.
-pub(crate) const MAX_RUNTIME_CALLBACKS: usize = 1280 + 134 + 5;
+// The Gnome dailies and Wrath City source shards add up to 142 callback rows.
+pub(crate) const MAX_RUNTIME_CALLBACKS: usize = 1280 + 142 + 5;
 const MAX_COFFIN_RECOVERY_VARIANTS: usize = 2;
 pub(super) const MAX_EMBEDDED_CALLBACKS: usize =
     MAX_RUNTIME_CALLBACKS + MAX_COFFIN_RECOVERY_VARIANTS;
@@ -1339,7 +1339,13 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
             || ((callback.legacy_phantom_army_passage()
                 || callback.storage.iter().any(|storage| storage.read_only))
                 && (!callback.is_read_only()
-                    || callback.teleport.is_none()
+                    || (callback.teleport.is_none()
+                        && !(callback.trigger == Trigger::Use
+                            && callback.effects.is_empty()
+                            && callback.success_message.is_some()
+                            && matches!(callback.key.as_str(),
+                                "oteryn:quest-callback/dangerous-depths-daily/charting-tool-empty"
+                                | "oteryn:quest-callback/dangerous-depths-daily/measurements-tool-empty")))
                     || (callback.trigger == Trigger::StepIn && !callback.return_on_failure)
                     || callback.lever.is_some()
                     || !callback.passages.is_empty()
@@ -1671,7 +1677,9 @@ fn extend_callbacks(
     super::ice_islands_seals::catalogue::declare(&mut tracks, callbacks)?;
     for callback in callbacks.iter().filter(|c| c.requires_durable_commit()) {
         for storage in &callback.storage {
-            let maximum = if storage.increment {
+            let maximum = if super::spike_visits::is_visit(&storage.track) {
+                i64::MAX
+            } else if storage.increment {
                 storage
                     .maximum
                     .checked_add(storage.set)
@@ -3887,7 +3895,7 @@ mod spike_daily_tests {
         for (task, appearance, targets, steps) in [
             ("upper-pacifier", 19208, 18, 2),
             ("middle-mushroom", 19215, 10, 2),
-            ("middle-charge", 19217, 6, 3),
+            ("middle-charge", 19217, 6, 4),
         ] {
             let selected: Vec<_> = callbacks
                 .iter()
@@ -3922,6 +3930,10 @@ mod spike_daily_tests {
                 } else {
                     assert_eq!(callback.effects.reset_after_ms, Some(120_000));
                     assert!(callback.effects.transform.is_some());
+                }
+                if task == "middle-charge" && tool.item == "oteryn:item.tibia.i19207" {
+                    let guard = &callback.storage[0];
+                    assert_eq!((guard.minimum, guard.maximum, guard.set), (-1, 2, 1));
                 }
                 if task == "middle-charge"
                     && tool.replacement.as_deref() == Some("oteryn:item.tibia.i19218")
@@ -3964,6 +3976,22 @@ mod depths_survey_tests {
                 Some(tool)
             );
             assert!(cache.effects.item_reward_per_use);
+            let empty = callbacks
+                .iter()
+                .find(|callback| callback.key == format!("{stem}tool-empty"))
+                .ok_or("empty survey tool cache")?;
+            assert_eq!(cache.selector, empty.selector);
+            assert!(empty.is_read_only());
+            assert_eq!(empty.storage[0].minimum, 2);
+            assert_eq!(empty.storage[0].maximum, 2);
+            assert_eq!(
+                empty.success_message.as_deref(),
+                Some(if task == "charting" {
+                    "You can not use this item again."
+                } else {
+                    "It is empty."
+                })
+            );
             let sites: Vec<_> = callbacks
                 .iter()
                 .filter(|callback| {

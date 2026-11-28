@@ -4843,7 +4843,8 @@
     {
       "npc": "oteryn:npc.jorge",
       "keywords": [
-        "replica rewards"
+        "replica rewards",
+        "souvenir"
       ],
       "topic": 0,
       "any_topic": true,
@@ -4884,7 +4885,14 @@
       ],
       "any_topic": true,
       "reward_order": "before",
-      "msg_contains": true
+      "msg_contains": true,
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/questpc7/tokens/programme",
+          "minimum": 1,
+          "maximum": 2
+        }
+      ]
     },
     {
       "npc": "oteryn:npc.kasmir",
