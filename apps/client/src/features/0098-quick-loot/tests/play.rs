@@ -1095,6 +1095,15 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
             (Action::LootAll, &cap_items, Some("Looted 60 of 60 items")),
         ));
     }
+    let remainder: Vec<_> = expected.cap_coins[60..]
+        .iter()
+        .copied()
+        .map(|item| (item, true))
+        .collect();
+    probes.push((
+        28,
+        (Action::LootAll, &remainder, Some("Looted 2 of 2 items")),
+    ));
     for (key, (action, expected_items, notice)) in probes {
         let session_index = usize::from(key >= 12);
         let reply: Reply =
@@ -1189,7 +1198,7 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
                     .count(),
                 if key == 27 {
                     1
-                } else if key == 26 {
+                } else if matches!(key, 26 | 28) {
                     33
                 } else if key >= 15 {
                     2
@@ -1222,7 +1231,7 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
                     tile.actor_x
                 }
             );
-            let stack_count = if key == 26 { 33 } else { 2 };
+            let stack_count = if matches!(key, 26 | 28) { 33 } else { 2 };
             let mut expected_tiles = vec![
                 ((tile.actor_x, tile.y), 1),
                 ((east, tile.y), stack_count),
@@ -1250,7 +1259,7 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
                     "I07 probe {key} live corpse tile {position:?}"
                 );
             }
-            if key >= 15 && !matches!(key, 26 | 27) {
+            if key >= 15 && !matches!(key, 26 | 27 | 28) {
                 let top = tile
                     .corpses
                     .iter()

@@ -422,7 +422,7 @@ impl Capture<'_> {
             .checked_add(if key == 27 { 2 } else { i32::from(east_stack) })
             .ok_or("I07 corpse tile overflow")?;
         let expected_corpse_count = match key {
-            26 => 41,
+            26 | 28 => 41,
             27 => 11,
             _ => 10,
         };
@@ -466,7 +466,7 @@ impl Capture<'_> {
             .collect();
         let east = actor.x.checked_add(1).ok_or("I07 corpse tile overflow")?;
         let south = actor.y.checked_add(1).ok_or("I07 corpse tile overflow")?;
-        let stack_count = if key == 26 { 33 } else { 2 };
+        let stack_count = if matches!(key, 26 | 28) { 33 } else { 2 };
         let mut expected_tiles = vec![
             ((actor.x, actor.y), 1),
             ((east, actor.y), stack_count),
@@ -504,7 +504,7 @@ impl Capture<'_> {
             }
         }
         let anchor = clicked.last().ok_or("I07 missing selected corpse")?.2;
-        if east_stack && !matches!(key, 26 | 27) && Some(anchor) != self.visible_top {
+        if east_stack && !matches!(key, 26 | 27 | 28) && Some(anchor) != self.visible_top {
             return Err(
                 "I07 the last published corpse must be the visible top of the east stack".into(),
             );
@@ -1847,7 +1847,25 @@ async fn run_journey(
             &expected_pouch,
         )
         .await?;
+        let (remainder, items) = &cap_items[30];
+        require_placements(&mut database, Storage::Corpse, character, remainder, items).await?;
         evidence("I07_STACK_CAP accepted=30 thirty_first=excluded");
+
+        let remainder_outcomes: Vec<_> = items.iter().map(|item| (item, true)).collect();
+        capture
+            .loot_all(&mut fresh, 28, true, &remainder_outcomes)
+            .await?;
+        expected_pouch[0].quantity += 2;
+        require_placements(&mut database, Storage::Corpse, character, remainder, &[]).await?;
+        require_placements(
+            &mut database,
+            Storage::InboxPouch,
+            character,
+            &pouch,
+            &expected_pouch,
+        )
+        .await?;
+        evidence("I07_STACK_CAP_REPEAT corpses=1 items=2");
     }
     timing.enter("corpse_logout");
     require_logout(&mut fresh).await?;
@@ -1923,19 +1941,10 @@ async fn run_journey(
         )
         .await?;
     }
-    for (index, (id, items)) in cap_items.iter().enumerate() {
-        require_placements(
-            &mut database,
-            Storage::Corpse,
-            character,
-            id,
-            if index < 30 { &[] } else { items },
-        )
-        .await?;
-        if index < 30 {
-            for item in items {
-                require_retired_donor(&mut database, &item.item).await?;
-            }
+    for (id, items) in &cap_items {
+        require_placements(&mut database, Storage::Corpse, character, id, &[]).await?;
+        for item in items {
+            require_retired_donor(&mut database, &item.item).await?;
         }
     }
     evidence("I07_MERGE_DONOR lifecycle=retired quantity=0 after_relog=true donors=food,gold");
