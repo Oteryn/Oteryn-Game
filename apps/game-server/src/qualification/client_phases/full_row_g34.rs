@@ -10,8 +10,11 @@ use oteryn_protocol_oteryn::{CommandStatus, npc_service as wire};
 use sqlx::Connection;
 
 const NPC: &str = "oteryn:npc.hanna";
-// Crystal Hanna walks within two tiles of her placement.
-const HANNA_WANDER_RADIUS: u32 = 2;
+const HANNA_PLACEMENT: TilePos = TilePos {
+    x: 32408,
+    y: 32220,
+    floor: 7,
+};
 const QUEST: &str = "oteryn:quest.outfit_and_addon_quests";
 const TRANSITION: &str = "oteryn:quest-reward/qb-citizen-hat-start";
 
@@ -164,25 +167,21 @@ async fn bound_receipt(
     validate_receipt(track, &receipts)
 }
 
-async fn require_receipt_count(
-    clients: &SeamClients<'_>,
-    session: &[u8; 16],
-    expected: i64,
-) -> TestResult {
+async fn require_receipt_count(clients: &SeamClients<'_>, expected: i64) -> TestResult {
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
     let count: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM game_character_quest_receipts \
-         WHERE character_id = encode($1, 'hex')::uuid AND cause_id = encode($2, 'hex')::uuid",
+         WHERE character_id = encode($1, 'hex')::uuid",
     )
     .bind(clients.characters[1].as_slice())
-    .bind(session.as_slice())
     .fetch_one(&mut database)
     .await?;
     database.close().await?;
     if count != expected {
-        return Err(
-            format!("step=receipt;expected-session-receipts={expected};observed={count}").into(),
-        );
+        return Err(format!(
+            "step=receipt;expected-character-receipts={expected};observed={count}"
+        )
+        .into());
     }
     Ok(())
 }
@@ -203,7 +202,7 @@ fn expect_no_conversation(events: Vec<SessionEvent>) -> TestResult {
 
 async fn logout(client: &mut DevClientSession) -> TestResult {
     expect_no_conversation(client.take_events())?;
-    if client.session_mut().logout().await?.result
+    if client.session_mut().logout_and_expect_eof().await?.result
         != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
     {
         return Err("step=logout;observed=refused".into());
@@ -352,6 +351,36 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .iter()
         .find(|npc| npc.key == NPC)
         .ok_or("step=select;needed=hanna-placement")?;
+    if !matches!(npc.placements.as_slice(), [placement]
+        if (placement.x, placement.y, placement.floor)
+            == (HANNA_PLACEMENT.x, HANNA_PLACEMENT.y, HANNA_PLACEMENT.floor))
+    {
+        return Err("step=select;observed=incorrect-hanna-placement".into());
+    }
+    let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_G34_ACCOUNT").await?;
+    let (accounts, characters) = dedicated.replace_slot(clients, 1)?;
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    character_prep::declare_seeded(
+        "G34.full",
+        "legion helmet, chicken feathers, honeycombs",
+        "Quest start must leave all hand-in materials intact",
+    );
+    let mut setup = connect_world(clients, 0xe3).await?;
+    for (id, counts) in [
+        (3374, &[1][..]),
+        (5890, &[20, 19, 18, 17, 16, 10][..]),
+        (5902, &[20, 19, 11][..]),
+    ] {
+        for &count in counts {
+            character_prep::grant_item(&setup, id, count).await?;
+        }
+    }
+    logout(&mut setup).await?;
+    drop(setup);
     let mut client = connect_world(clients, 0xe4).await?;
     let here = tile(client.world_spatial().actor_position)?;
     let path = route(world, here, |at| {
@@ -397,9 +426,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             || actual != expected
             || actual == from
         {
+            let occupants: Vec<_> = client
+                .world_entities()
+                .into_iter()
+                .flat_map(|view| view.iter())
+                .filter(|entity| tile(entity.position).ok() == Some(expected))
+                .map(|entity| (entity.entity, entity.kind))
+                .collect();
             return Err(format!(
-                "step=walk;from={from:?};direction={direction:?};expected={expected:?};actual={actual:?};disposition={:?}",
-                outcome.disposition
+                "step=walk;from={from:?};direction={direction:?};expected={expected:?};actual={actual:?};disposition={:?};gate={:?};occupants={occupants:?}",
+                outcome.disposition, outcome.gate_message_id
             )
             .into());
         }
@@ -426,15 +462,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
                         .abs_diff(player.x)
                         .max(entity.position.y.abs_diff(player.y))
                         <= wire::TALK_RANGE_TILES
-                    && npc.placements.iter().any(|p| {
-                        entity.position.floor == -i16::from(p.floor)
-                            && entity
-                                .position
-                                .x
-                                .abs_diff(i32::from(p.x))
-                                .max(entity.position.y.abs_diff(i32::from(p.y)))
-                                <= HANNA_WANDER_RADIUS
-                    })
+                    && tile(entity.position).ok() == Some(HANNA_PLACEMENT)
             });
         let actor = visible_hanna
             .next()
@@ -447,24 +475,41 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     };
     let actor = hanna(&client)?;
     let initial_session = *client.join_snapshot().game_session_id.as_bytes();
-    let expected_greeting = greeting(&client)?;
-    talk(&mut client, actor, "hi", &expected_greeting).await?;
     let inventory_before = client
         .inventory()
         .cloned()
         .ok_or("missing initial inventory")?;
-    if inventory_before.main_backpack.is_none()
-        && inventory_before.entries.is_empty()
-        && inventory_before.equipment.is_empty()
-    {
-        return Err("step=inventory;observed=empty-precondition".into());
+    let index = provisioning::item_index()?;
+    for (id, expected) in [(3374, 1), (5890, 100), (5902, 50)] {
+        let reference = provisioning::item_reference(&index, id)?;
+        let observed: u32 = inventory_before
+            .entries
+            .iter()
+            .filter(|entry| entry.item_definition_ref == reference)
+            .map(|entry| entry.count.get())
+            .sum();
+        if observed != expected {
+            return Err(format!(
+                "step=inventory;item={id};expected={expected};observed={observed}"
+            )
+            .into());
+        }
+    }
+    require_receipt_count(clients, 0).await?;
+    let expected_greeting = greeting(&client)?;
+    talk(&mut client, actor, "hi", &expected_greeting).await?;
+    require_planned_position(planned_from, tile(client.world_spatial().actor_position)?)?;
+    if client.inventory() != Some(&inventory_before) {
+        return Err("step=inventory;observed=changed-by-greeting".into());
     }
     // An unrecognized yes is acknowledged as speech but must have no conversation effect.
     send_talk(&mut client, actor, "yes").await?;
+    require_planned_position(planned_from, tile(client.world_spatial().actor_position)?)?;
     expect_no_conversation(client.take_events())?;
-    require_receipt_count(clients, &initial_session, 0).await?;
+    require_receipt_count(clients, 0).await?;
     require_hat_ungranted(clients).await?;
     let prompt_command = talk(&mut client, actor, "addon", PROMPT).await?;
+    require_planned_position(planned_from, tile(client.world_spatial().actor_position)?)?;
     for (track, prior) in TRACKS.into_iter().zip(&before) {
         if track_value(clients, track).await? != *prior {
             return Err(
@@ -475,13 +520,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if client.inventory() != Some(&inventory_before) {
         return Err("step=inventory;observed=changed-before-confirmation".into());
     }
-    require_receipt_count(clients, &initial_session, 0).await?;
+    require_receipt_count(clients, 0).await?;
     let confirmation = talk(&mut client, actor, "yes", CONFIRMATION).await?;
+    require_planned_position(planned_from, tile(client.world_spatial().actor_position)?)?;
     require_hat_ungranted(clients).await?;
     if client.inventory() != Some(&inventory_before) {
         return Err("step=inventory;observed=changed-by-confirmation".into());
     }
-    require_receipt_count(clients, &initial_session, 1).await?;
+    require_receipt_count(clients, 1).await?;
     let mut committed_receipts = Vec::new();
     for (track, prior) in TRACKS.into_iter().zip(&before) {
         let value = track_value(clients, track).await?;
@@ -515,12 +561,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if wrong_command.is_some() {
         return Err("step=receipt;prompt-committed-receipt".into());
     }
-    let approach = client.world_spatial().actor_position;
+    require_planned_position(planned_from, tile(client.world_spatial().actor_position)?)?;
     logout(&mut client).await?;
     drop(client);
     let mut fresh = connect_world(clients, 0xe5).await?;
     if fresh.join_snapshot().game_session_id.as_bytes() == &initial_session
-        || fresh.world_spatial().actor_position != approach
+        || tile(fresh.world_spatial().actor_position)? != planned_from
     {
         return Err("step=fresh;expected=new-session-at-saved-approach".into());
     }
@@ -540,7 +586,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let actor = hanna(&fresh)?;
     let expected_greeting = greeting(&fresh)?;
     talk(&mut fresh, actor, "hi", &expected_greeting).await?;
+    require_planned_position(planned_from, tile(fresh.world_spatial().actor_position)?)?;
     talk(&mut fresh, actor, "hat", RETURN_PROMPT).await?;
+    require_planned_position(planned_from, tile(fresh.world_spatial().actor_position)?)?;
     require_hat_ungranted(clients).await?;
     for ((track, prior), committed) in TRACKS.into_iter().zip(before).zip(committed_receipts) {
         let value = track_value(clients, track).await?;
@@ -566,9 +614,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     {
         return Err("step=inventory;observed=changed-after-relog".into());
     }
-    require_receipt_count(clients, &initial_session, 1).await?;
-    require_receipt_count(clients, fresh.join_snapshot().game_session_id.as_bytes(), 0).await?;
+    require_receipt_count(clients, 1).await?;
     logout(&mut fresh).await?;
+    require_receipt_count(clients, 1).await?;
     Ok(format!(
         "npc={NPC};transition={TRANSITION};durable-tracks={}",
         TRACKS.len()
