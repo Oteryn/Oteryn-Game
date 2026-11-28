@@ -43,12 +43,12 @@ pub(super) fn scenario(case: u8) -> TestResult {
     scenario_in_world(case, None)
 }
 
-pub(super) fn protection_zone_scenario(admin: String) -> TestResult {
-    super::kill_reward_e2e_fixtures::scenario_thread::run("protection-zone-spell", move || {
+pub(super) fn scenario_with_admin(admin: String, case: u8) -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("parameter-spell", move || {
         tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?
-            .block_on(Box::pin(scenario_inner(admin, PROTECTION_ZONE_CASE, None)))
+            .block_on(Box::pin(scenario_inner(admin, case, None)))
     })
 }
 
@@ -447,12 +447,12 @@ async fn scenario_inner(
         drop(seal);
         return result.and(h.cleanup().await);
     }
-    if (101..=108).contains(&case) {
-        cooldowns::exercise(&owner, admitted, native.spell_book(), case).await?;
+    if (101..=108).contains(&case) || case == LATE_COOLDOWN_PUBLICATION_CASE {
+        let result = cooldowns::exercise(&owner, admitted, native.spell_book(), case).await;
         drop(owner);
         drop(authority);
         drop(seal);
-        return h.cleanup().await;
+        return result.and(h.cleanup().await);
     }
     if case == UNSAVED_PARTY_CASE {
         let result = exiva_settings::unsaved_party(&h, &owner, admitted).await;
@@ -1037,9 +1037,11 @@ mod cooldown_cast_replay;
 #[path = "parameter_spell/cooldowns.rs"]
 mod cooldowns;
 
-const PROTECTION_ZONE_CASE: u8 = 252;
 #[path = "parameter_spell/find_fiend.rs"]
 mod find_fiend;
 
+// Cases 109..=128 are the Find Fiend cases.
+pub(super) const LATE_COOLDOWN_PUBLICATION_CASE: u8 = 251;
+pub(super) const PROTECTION_ZONE_CASE: u8 = 252;
 pub(super) const COOLDOWN_WITHOUT_PRESENTATION_CASE: u8 = 253;
 pub(super) const COOLDOWN_CASE: u8 = 254;
