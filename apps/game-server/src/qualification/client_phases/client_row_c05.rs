@@ -64,6 +64,30 @@ async fn logout(client: &mut DevClientSession) -> TestResult {
     Ok(())
 }
 
+async fn require_protected(
+    caster: &mut DevClientSession,
+    target_name: &str,
+    step: &str,
+) -> TestResult {
+    let before_refusal = caster
+        .actor_vitals()
+        .copied()
+        .ok_or("C05 caster vitals absent")?;
+    let (refusal, feedback) = full_row_c05::cast(caster, target_name).await?;
+    if refusal.status != CommandStatus::Rejected
+        || refusal.disposition != ChatDisposition::Rejected
+        || caster.actor_vitals() != Some(&before_refusal)
+        || feedback
+            != [
+                "The character you are trying to find with Exiva is currently protected from your spell.",
+            ]
+    {
+        return Err(format!("C05 {step} expected protected refusal and unchanged vitals; got {refusal:?} {feedback:?}").into());
+    }
+
+    Ok(())
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let capture_root =
         std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("C05 capture directory required")?;
@@ -87,21 +111,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err("C05 SetModes lacked an accepted receipt".into());
     }
     let modes = require_list(&mut target, WHITELIST_ONLY, &[]).await?;
-    let before_refusal = caster
-        .actor_vitals()
-        .copied()
-        .ok_or("C05 caster vitals absent")?;
-    let (refusal, feedback) = full_row_c05::cast(&mut caster, &target_name).await?;
-    if refusal.status != CommandStatus::Rejected
-        || refusal.disposition != ChatDisposition::Rejected
-        || caster.actor_vitals() != Some(&before_refusal)
-        || feedback
-            != [
-                "The character you are trying to find with Exiva is currently protected from your spell.",
-            ]
-    {
-        return Err(format!("C05 empty whitelist expected protected refusal and unchanged vitals; got {refusal:?} {feedback:?}").into());
-    }
+    require_protected(&mut caster, &target_name, "empty whitelist").await?;
 
     let mut add = vec![6];
     add.extend(caster_name.as_bytes());
@@ -162,6 +172,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err("C05 RemovePlayer lacked an accepted receipt".into());
     }
     require_list(&mut target, WHITELIST_ONLY, &[]).await?;
+    require_protected(&mut caster, &target_name, "removed whitelist entry").await?;
     if settings(&mut target, &[0, INITIAL_MODES]).await?.payload != [1] {
         return Err("C05 mode restore lacked an accepted receipt".into());
     }

@@ -636,6 +636,46 @@ if [[ -z "$NODE_BOOT_LIBTEST" ]]; then
   cargo +1.100.0 test --locked -p oteryn-game-server --lib --no-run "${NODE_CLOCK_FEATURES[@]}" "${NODE_SPAWN_FEATURES[@]}"
 fi
 
+# C05.client replays this checkout's UI test against this boot's live captures.
+c05_replay_bin=
+if [[ "$NODE_BOOT_WORLD" == 1 ]] && python3 - "${NODE_BOOT_E2E_ONLY:-}" "${OTERYN_E2E_ROW_BATCH-0:15}" <<'PY_C05_SELECTED'
+import re
+import sys
+
+groups, batch = sys.argv[1:]
+if groups and "rows" not in [group.strip() for group in groups.split(",")]:
+    sys.exit(1)
+if batch == "all":
+    sys.exit(0)
+match = re.fullmatch(r"\+?([0-9]+):\+?([0-9]+)", batch)
+if not match:
+    sys.exit(1)
+start, length = map(int, match.groups())
+sys.exit(not (start <= 92 < start + length))
+PY_C05_SELECTED
+then
+  cargo +1.100.0 test --locked -p oteryn-client-ui --lib --no-run --message-format=json > "$WORK/c05-replay-build.json"
+  c05_replay_bin="$(python3 - "$WORK/c05-replay-build.json" <<'PY_C05_BINARY'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as build:
+    executables = [
+        event["executable"]
+        for line in build
+        if (event := json.loads(line)).get("reason") == "compiler-artifact"
+        and event["target"]["name"] == "oteryn_client_ui"
+        and event["profile"]["test"]
+        and event["executable"]
+    ]
+if len(executables) != 1:
+    sys.exit("C05 requires exactly one client UI test executable")
+print(executables[0])
+PY_C05_BINARY
+)"
+  mkdir "$WORK/c05-captures"
+fi
+
 # Deployment administration: service user, directories, roles, migration.
 if [[ "$NODE_BOOT_UNPRIVILEGED" == 1 ]]; then
   SERVICE_UID="$(id -u)"
@@ -1563,6 +1603,9 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
     test_env+=("NODE_BOOT_C11_UNASSIGNED_ACCOUNT=$C11_UNASSIGNED_ACCOUNT" "NODE_BOOT_C11_KNIGHT_ACCOUNT=$C11_KNIGHT_ACCOUNT" "NODE_BOOT_C12_MONK_ACCOUNT=$C12_MONK_ACCOUNT" "NODE_BOOT_S13_ACCOUNT=$S13_ACCOUNT")
     test_env+=("NODE_BOOT_W19A_ACCOUNT=$W19A_ACCOUNT")
     test_env+=("NODE_BOOT_C05_TARGET_ACCOUNT=$C05_TARGET_ACCOUNT")
+    if [[ -n "$c05_replay_bin" ]]; then
+      test_env+=("E2E_ALL_CAPTURE_DIR=$WORK/c05-captures" "OTERYN_C05_REPLAY_BIN=$c05_replay_bin")
+    fi
     test_env+=("NODE_BOOT_S13_PEER_ACCOUNT=$S13_PEER_ACCOUNT")
     test_env+=("NODE_BOOT_C06_CASTER_ACCOUNT=$C06_CASTER_ACCOUNT")
     test_env+=("NODE_BOOT_C06_PEER_ACCOUNT=$C06_PEER_ACCOUNT" "NODE_BOOT_PLATFORM_GRANT_DIR=$WORK"

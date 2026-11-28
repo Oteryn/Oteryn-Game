@@ -13,7 +13,6 @@ use oteryn_dev_client::{
     ChatDisposition, ChatIntent, ChatLine, ChatSpeechMode, DevClientSession, SessionEvent,
 };
 use oteryn_protocol_oteryn::{exiva, logout::LogoutResult};
-use std::io::{Read, Seek, SeekFrom};
 
 const MANA_POTION: u32 = 268;
 
@@ -80,6 +79,7 @@ pub(super) async fn cast(
     target: &str,
 ) -> TestResult<(oteryn_dev_client::ChatOutcome, Vec<String>)> {
     client.take_events();
+    let before = client.actor_vitals().copied().ok_or("C05 caster vitals absent")?;
     let reply = client
         .chat(&ChatIntent::Say {
             mode: ChatSpeechMode::Say,
@@ -90,14 +90,26 @@ pub(super) async fn cast(
     let mut messages = Vec::new();
     loop {
         for event in client.take_events() {
-            if let SessionEvent::ChatLine(delta) = event
-                && let ChatLine::Private { speaker_name, text } = delta.value
-                && speaker_name == "Game"
-            {
-                messages.push(text);
+            match event {
+                SessionEvent::ChatLine(delta) => {
+                    if let ChatLine::Private { speaker_name, text } = delta.value
+                        && speaker_name == "Game"
+                    {
+                        messages.push(text);
+                    }
+                }
+                SessionEvent::ActorVitals(delta)
+                    if reply.status == CommandStatus::Rejected && delta.value != before =>
+                {
+                    return Err(format!(
+                        "C05 rejected cast changed vitals at sequence {}: {before:?} -> {:?}",
+                        delta.server_sequence, delta.value
+                    ).into());
+                }
+                _ => {}
             }
         }
-        if !messages.is_empty() || tokio::time::Instant::now() >= deadline {
+        if tokio::time::Instant::now() >= deadline {
             break;
         }
         client.service_liveness(Duration::from_millis(50)).await?;
@@ -109,89 +121,10 @@ pub(super) async fn connect_caster(clients: &SeamClients<'_>) -> TestResult<DevC
     prepare_caster(clients, false).await
 }
 
-fn preparation_busy_reason(log: &str, command_offset: usize) -> TestResult<&str> {
-    let field =
-        |line: &str, prefix: &str| line.split_ascii_whitespace().any(|field| field == prefix);
-    let mut joins = log
-        .lines()
-        .filter(|line| field(line, "event=join_progress") && field(line, "phase=snapshot_flushed"));
-    let trace = joins
-        .next()
-        .and_then(|line| {
-            line.split_ascii_whitespace()
-                .find(|field| field.starts_with("trace="))
-        })
-        .filter(|_| joins.next().is_none())
-        .ok_or("C05 preparation could not identify one caster admission trace")?;
-    let mut refusals = log
-        .get(command_offset..)
-        .ok_or("C05 preparation log offset invalid")?
-        .lines()
-        .filter(|line| field(line, "event=logout_busy") && field(line, trace));
-    let reason = refusals
-        .next()
-        .filter(|_| refusals.next().is_none())
-        .ok_or("C05 preparation Busy has no unique Server reason for this request")?;
-    if !reason
-        .split_ascii_whitespace()
-        .any(|field| field.starts_with("ts="))
-        || !(field(reason, "stage=release_retry_lifted")
-            || field(reason, "stage=release_offline_training"))
-    {
-        return Err(format!("C05 preparation Busy cannot be retried: {reason}").into());
-    }
-    Ok(reason)
-}
-
-async fn logout_caster_preparation(
-    client: &mut DevClientSession,
-    log: &mut std::fs::File,
-    admission_offset: u64,
-) -> TestResult {
-    const MAX_DIAGNOSTICS_BYTES: u64 = 2 * 1024 * 1024;
-    const MAX_ATTEMPTS: usize = 3;
-
-    for attempt in 1..=MAX_ATTEMPTS {
-        let command_offset = usize::try_from(log.seek(SeekFrom::End(0))? - admission_offset)?;
-        let reply = client.session_mut().logout().await?;
-        match (reply.status, reply.result) {
-            (CommandStatus::Accepted, Some(LogoutResult::Accepted)) => return Ok(()),
-            (CommandStatus::Rejected, Some(LogoutResult::Busy)) => {
-                evidence(&format!(
-                    "C05_PREPARATION_LOGOUT attempt={attempt} wire_code=3 reply={reply:?}"
-                ));
-                log.seek(SeekFrom::Start(admission_offset))?;
-                let mut diagnostics = String::new();
-                (&mut *log)
-                    .take(MAX_DIAGNOSTICS_BYTES + 1)
-                    .read_to_string(&mut diagnostics)?;
-                if diagnostics.len() as u64 > MAX_DIAGNOSTICS_BYTES {
-                    return Err("C05 preparation diagnostics exceed the log bound".into());
-                }
-                let reason = preparation_busy_reason(&diagnostics, command_offset)?;
-                evidence(&format!(
-                    "C05_PREPARATION_BUSY attempt={attempt} server={reason}"
-                ));
-                if attempt < MAX_ATTEMPTS {
-                    client.service_liveness(Duration::from_millis(250)).await?;
-                } else {
-                    return Err(
-                        format!("C05 caster preparation logout remained Busy: {reply:?}").into(),
-                    );
-                }
-            }
-            _ => return Err(format!("C05 caster preparation logout refused: {reply:?}").into()),
-        }
-    }
-    Err("C05 caster preparation logout attempt bound exhausted".into())
-}
-
 async fn prepare_caster(
     clients: &SeamClients<'_>,
     supply_mana_potion: bool,
 ) -> TestResult<DevClientSession> {
-    let mut log = std::fs::File::open(required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?;
-    let admission_offset = log.seek(SeekFrom::End(0))?;
     let mut initial = connect_character(clients, 0xc5, 0)
         .await
         .map_err(|error| admission_error("caster-initial-admission", error))?;
@@ -206,7 +139,10 @@ async fn prepare_caster(
     if supply_mana_potion {
         character_prep::grant_item(&initial, MANA_POTION, 1).await?;
     }
-    logout_caster_preparation(&mut initial, &mut log, admission_offset).await?;
+    let logout = initial.session_mut().logout().await?;
+    if logout.status != CommandStatus::Accepted || logout.result != Some(LogoutResult::Accepted) {
+        return Err(format!("C05 caster preparation logout refused: {logout:?}").into());
+    }
     drop(initial);
     let mut caster = connect_character(clients, 0xc5, 0)
         .await
@@ -447,25 +383,6 @@ fn locate_eligibility(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn retry_requires_one_timestamped_busy_on_the_caster_trace() -> TestResult {
-        let join = "ts=1 event=join_progress trace=caster phase=snapshot_flushed\n";
-        let busy = "ts=2 event=logout_busy trace=caster stage=release_retry_lifted";
-        assert_eq!(
-            preparation_busy_reason(&format!("{join}{busy}"), join.len())?,
-            busy
-        );
-        for other in [
-            "ts=2 event=logout_busy trace=other stage=release_retry_lifted",
-            "ts=2 event=logout_busy trace=caster stage=foreground_demand",
-            "event=logout_busy trace=caster stage=release_retry_lifted",
-        ] {
-            assert!(preparation_busy_reason(&format!("{join}{other}"), join.len()).is_err());
-        }
-        assert!(preparation_busy_reason(&format!("{join}{busy}\n{busy}"), join.len()).is_err());
-        Ok(())
-    }
 
     #[test]
     fn missing_exiva_is_distinct_from_a_cast_refusal() {
