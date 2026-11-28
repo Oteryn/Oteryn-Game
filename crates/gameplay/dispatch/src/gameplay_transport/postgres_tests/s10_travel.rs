@@ -204,7 +204,10 @@ fn scenario(
             crate::spell::cast::v1_spell_book().map_err(debug)?,
             if regional { 5 } else { 4 },
         )?;
-        let premium = if matches!(petros, Some(PetrosCase::Expired)) {
+        let premium = if regional
+            && confirmation.is_none()
+            && !matches!(petros, Some(PetrosCase::Arrival))
+        {
             use crate::gameplay_transport::spell_premium_coordinator::purchase_fixture;
             Some(purchase_fixture::expiring_travel(id(40), &h.root).await?)
         } else {
@@ -269,7 +272,7 @@ fn scenario(
         super::item_look_fixtures::seed_main_backpack(&h, coins).await?;
         assert!(owner.ensure_source_map_initialized().await);
         if regional {
-            owner.premium_coordinator = None;
+            owner.premium_coordinator = premium.as_ref().map(|(coordinator, _)| coordinator);
             let actors = actors
                 .iter()
                 .map(|actor| EntityRef {
@@ -277,8 +280,8 @@ fn scenario(
                     generation: actor.actor_local_generation(),
                 })
                 .collect::<Vec<_>>();
-            let result = if let Some((coordinator, expire)) = &premium {
-                owner.premium_coordinator = Some(coordinator);
+            let result = if matches!(petros, Some(PetrosCase::Expired)) {
+                let (_, expire) = premium.as_ref().ok_or("Petros Premium fixture")?;
                 verify_petros_expiry(&mut owner, &deps, &h.pool, actors[1], expire).await
             } else if matches!(petros, Some(PetrosCase::Arrival)) {
                 verify_petros_arrival(&owner, &deps, &h.pool, actors[1]).await
@@ -544,10 +547,11 @@ async fn regional_quotes(
                     failures.push(format!("{stem} quoted its bare destination: {reply}"));
                 }
             }
+            let destination_words = slug.replace('_', " ");
             let input = if stem.starts_with("tarak_") {
-                format!("a {} please", slug.replace('_', " "))
+                format!("a {destination_words} please")
             } else {
-                slug.to_string()
+                destination_words
             };
             if stem.starts_with("tarak_") {
                 owner.clock_origin -= std::time::Duration::from_secs(1);
@@ -568,11 +572,6 @@ async fn regional_quotes(
             let (expected, expected_state) = if route.held {
                 (
                     "I'm sorry but I don't sail there.".to_owned(),
-                    NpcConversationState::Open,
-                )
-            } else if stem == "petros" && *slug != "venore" {
-                (
-                    "I'm sorry, but you need a premium account in order to travel.".to_owned(),
                     NpcConversationState::Open,
                 )
             } else {
@@ -994,6 +993,8 @@ async fn verify_petros_arrival(
     };
 
     let mut admitted = deps.admitted;
+    // The scenario already positioned the actor at the fixture entry cell.
+    admitted.first_entry = crate::gameplay_transport::connection::FirstEntryOutcome::Positioned;
     let selected = [CAPABILITY_NPC_SERVICE_V1];
     admitted.continuity.selected_capabilities =
         crate::gameplay_transport::capabilities::SelectedCapabilities::select(
