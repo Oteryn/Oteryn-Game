@@ -286,6 +286,20 @@
       ]
     ]
   },
+  "oteryn:quest.strong_potions_quest": {
+    "groups": [
+      [
+        "quest/u8_1/strong_potions/reward"
+      ]
+    ],
+    "mint_only": true,
+    "finish": {
+      "transition": "oteryn:quest-transition/quest/u8_1/strong_potions/reward/chest",
+      "minimum_tracks": {
+        "oteryn:quest-progress/authored/strong-potions/stage": 2
+      }
+    }
+  },
   "oteryn:quest.thais_lighthouse_quest": {
     "groups": [
       [

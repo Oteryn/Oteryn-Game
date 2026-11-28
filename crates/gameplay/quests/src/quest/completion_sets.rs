@@ -215,9 +215,14 @@ pub fn extend(base: QuestStateCatalogue) -> Result<QuestStateCatalogue, String> 
                     .iter()
                     .any(|binding| binding.quest == *quest)
             });
-            if base
+            let owns_finish = base
                 .transition(&finish.transition)
-                .is_none_or(|transition| transition.quest != *quest)
+                .is_some_and(|transition| transition.quest == *quest)
+                || (declaration.mint_only
+                    && declaration.groups.iter().flatten().any(|marker| {
+                        finish.transition == format!("oteryn:quest-transition/{marker}/chest")
+                    }));
+            if !owns_finish
                 || finish.minimum_tracks.iter().any(|(key, minimum)| {
                     base.track(key).map_or_else(
                         || has_binding,

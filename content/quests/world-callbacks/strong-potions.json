@@ -1,0 +1,89 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/strong-potions-discover",
+      "quest": "oteryn:quest.strong_potions_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33162,
+          "y": 31602,
+          "floor": -15
+        },
+        "ordinal": 0,
+        "unique": null,
+        "action": null,
+        "appearance": 410
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/authored/strong-potions/stage",
+          "minimum": 1,
+          "maximum": 2,
+          "set": 2,
+          "at_least": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/authored/strong-potions/stage": 0
+      },
+      "premium_required": true,
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "canonical:content/quests/definitions/quests-00000-00099.json:1#/records/86/definition/oteryn_recipe/payload/recipe/stages/1:sha256:2c32077191d8ed4cf15e4f390d35bba15c5ff1ee7478332c07b7d2bad59e5935",
+        "https://tibia.fandom.com/index.php?curid=22478&oldid=1090715",
+        "WorldPlacement.Base region-z14-x129-y123.b3 and region-z15-x129-y123.b3"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/strong-potions-enter",
+      "quest": "oteryn:quest.strong_potions_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33154,
+          "y": 31600,
+          "floor": -15
+        },
+        "ordinal": 0,
+        "unique": null,
+        "action": null,
+        "appearance": 410
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/authored/strong-potions/stage",
+          "minimum": 0,
+          "maximum": 2,
+          "set": 1,
+          "at_least": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/authored/strong-potions/stage": 0
+      },
+      "premium_required": true,
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "canonical:content/quests/definitions/quests-00000-00099.json:1#/records/86/definition/oteryn_recipe/payload/recipe/stages/0:sha256:5676c17c85b4c3c4a61ebbe665cd68be9934e446e230846a30b7bae3802b1dc2",
+        "https://tibia.fandom.com/index.php?curid=22478&oldid=1090715",
+        "WorldPlacement.Base region-z14-x129-y123.b3 and region-z15-x129-y123.b3"
+      ]
+    }
+  ]
+}
