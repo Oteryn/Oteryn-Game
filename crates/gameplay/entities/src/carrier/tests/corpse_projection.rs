@@ -51,6 +51,7 @@ fn committed_pickup_reconciled_before_replay_preserves_corpse_identity() {
         .retain_live_corpse_items(&[])
         .expect("reconcile the committed Ground census");
     assert!(runtime.carrier.bound_corpses(None).is_empty());
+    assert_eq!(runtime.corpse_item_binding_ids(), vec![item]);
     runtime
         .set_corpse_item_ground_position(item, None)
         .expect("replay the pickup");

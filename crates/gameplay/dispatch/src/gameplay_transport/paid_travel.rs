@@ -36,6 +36,17 @@ fn open_conversation(npc: EntityRef) -> NpcConversation {
     }
 }
 
+fn departure_line(route: &TravelRoute) -> &'static str {
+    if matches!(
+        route.service.as_str(),
+        "oteryn:service.travel.harlow" | "oteryn:service.travel.harlow_vengoth"
+    ) {
+        "Okay. Enjoy."
+    } else {
+        "Set the sails!"
+    }
+}
+
 fn refusal(intent: &NpcTalkIntent, cause: TravelRefusal) -> npc_command::NpcTalkOutcome {
     let line = match cause {
         TravelRefusal::UnavailableRoute => "I'm sorry but I don't sail there.",
@@ -110,15 +121,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         command: connection::UseCommand,
     ) -> Option<npc_command::NpcTalkOutcome> {
-        let (fare, npc) = {
+        let (fare, npc, line) = {
             let holds = self.states.newhaven_travel.holds.lock().ok()?;
             let held = holds.get(&command.game_session_id)?;
-            if held.frozen.command.command_id().get() != command.command_id
-                || !matches!(held.route, Departure::Paid(_))
-            {
+            if held.frozen.command.command_id().get() != command.command_id {
                 return None;
             }
-            (held.frozen.fare, held.npc)
+            let Departure::Paid(request) = &held.route else {
+                return None;
+            };
+            (held.frozen.fare, held.npc, departure_line(&request.route))
         };
         let result = self
             .reconcile_newhaven_travel(actor, command.game_session_id)
@@ -129,8 +141,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         Some(match result {
             Some(true) => {
-                let mut outcome =
-                    npc_command::NpcConversations::bank_reply(&intent, "Set the sails!".into());
+                let mut outcome = npc_command::NpcConversations::bank_reply(&intent, line.into());
                 outcome.inventory_changed = fare > 0;
                 if let Some(conversation) = outcome.conversation.as_mut() {
                     conversation.open = None;
@@ -559,8 +570,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         match self.reconcile_newhaven_travel(actor, session).await {
             Some(true) => {
-                let mut result =
-                    npc_command::NpcConversations::bank_reply(intent, "Set the sails!".into());
+                let mut result = npc_command::NpcConversations::bank_reply(
+                    intent,
+                    departure_line(&prompt.route).into(),
+                );
                 result.inventory_changed = prompt.fare > 0;
                 if let Some(conversation) = result.conversation.as_mut() {
                     conversation.open = None;

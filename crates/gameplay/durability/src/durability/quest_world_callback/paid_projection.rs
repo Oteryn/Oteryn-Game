@@ -1,8 +1,7 @@
 //! Recovery of physical results earned by a fenced World callback payment.
 use super::*;
 use crate::durability::character_last_position::{
-    FinalLastPosition, LastPositionCell, LastPositionKey, LastPositionWrite, load_last_position,
-    upsert_last_position,
+    FinalLastPosition, LastPositionKey, LastPositionWrite, load_last_position, upsert_last_position,
 };
 use crate::foundation::{CommandId, CommandRef, GameSessionId};
 use oteryn_gameplay_quests::quest::world_callbacks::{NativeSelector, SceneEdit};
@@ -26,6 +25,15 @@ pub struct PaidArrival {
 }
 
 impl PaidArrival {
+    pub fn destination(&self) -> Option<Position> {
+        let cell = self.placed.record.cell;
+        Some(Position {
+            x: cell.x.try_into().ok()?,
+            y: cell.y.try_into().ok()?,
+            floor: cell.floor.checked_neg()?.try_into().ok()?,
+        })
+    }
+
     pub(super) fn matches(
         &self,
         character: [u8; 16],
@@ -38,12 +46,7 @@ impl PaidArrival {
             && self.lease_generation == lease_generation
             && self.placed.record.world_id == world
             && self.placed.record.coordinate_frame_digest == frame
-            && self.placed.record.cell
-                == (LastPositionCell {
-                    x: i32::from(destination.x),
-                    y: i32::from(destination.y),
-                    floor: -i16::from(destination.floor),
-                })
+            && self.destination() == Some(destination)
     }
 
     pub(super) async fn write(
@@ -104,12 +107,21 @@ pub(super) async fn write_arrivals(
             return Ok(false);
         }
     } else {
-        let target = matches!(arrivals.as_slice(), [arrival] if callback.teleport
-        .into_iter()
-        .chain(callback.remote_teleport.iter().map(|remote| remote.destination))
-        .any(|to| arrival.matches(
-            *fence.character_id.as_bytes(), fence.character_lease_generation, world, frame, to,
-        )));
+        let target = matches!(arrivals.as_slice(), [arrival] if {
+            let random_destination = callback.effects.random_relocation.and_then(|rule| {
+                let to = arrival.destination()?;
+                ((rule.minimum.x..=rule.maximum.x).contains(&to.x)
+                    && (rule.minimum.y..=rule.maximum.y).contains(&to.y)
+                    && (rule.minimum.floor..=rule.maximum.floor).contains(&to.floor))
+                    .then_some(to)
+            });
+            callback.teleport.into_iter()
+                .chain(callback.remote_teleport.iter().map(|remote| remote.destination))
+                .chain(random_destination)
+                .any(|to| arrival.matches(
+                    *fence.character_id.as_bytes(), fence.character_lease_generation, world, frame, to,
+                ))
+        });
         if !target && !(arrivals.is_empty() && callback.teleport.is_none()) {
             return Ok(false);
         }

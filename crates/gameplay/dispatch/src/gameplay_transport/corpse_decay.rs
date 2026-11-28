@@ -29,7 +29,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 scope_ownership_generation: owner.generation(),
             }
         };
-        let schedule = match self
+        let mut schedule = match self
             .root
             .read_scoped_corpse_decay_schedule(self.character, fence.runtime_scope)
             .await
@@ -81,7 +81,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
         }
-        // An incomplete page cannot prove absence. Rotate through visible bindings
+        // An incomplete page cannot prove absence. Rotate through bindings
         // outside it, checking one exact Ground row per pass under the same lane.
         let mut confirmed_absent = None;
         if !schedule.complete {
@@ -89,19 +89,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .runtime
                 .lock()
                 .await
-                .visible_corpses()
+                .corpse_item_binding_ids()
                 .into_iter()
-                .map(|corpse| corpse.item.item_instance_id)
                 .filter(|item| !live.contains(item))
                 .collect();
             let cursor = self.background_start("corpse_projection", candidates.len());
             if let Some(&item) = candidates.get(cursor)
-                && let Ok(exact) = self
+                && let Ok(mut exact) = self
                     .root
                     .read_corpse_schedule_page(self.character, fence.runtime_scope, Some(item))
                     .await
             {
-                if exact.corpses.is_empty() {
+                if let Some(row) = exact.corpses.pop() {
+                    live.push(row.corpse_item_instance_id);
+                    schedule.corpses.push(row);
+                } else {
                     confirmed_absent = Some(item);
                 }
                 if let Ok(mut cursors) = self.states.background_cursors.lock() {

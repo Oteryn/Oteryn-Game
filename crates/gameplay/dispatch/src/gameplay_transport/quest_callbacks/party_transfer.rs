@@ -28,6 +28,37 @@ impl<P: crate::foundation::SourceStepCommitProof> Plan<P> {
 }
 
 impl<P> Plan<P> {
+    pub(super) fn context(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        fences: Vec<CurrentCharacterGameplayFence>,
+    ) -> Option<Vec<QuestWorldPartyMember>> {
+        let mut result = Vec::new();
+        for (member, fence) in self.members.iter().zip(fences) {
+            if runtime.read_actor_position(member.actor) != Ok(member.expected) {
+                return None;
+            }
+            let lease = runtime
+                .bound_attacker_lease(member.actor, member.session)
+                .ok()?;
+            if lease.character_id().as_bytes() != fence.character_id.as_bytes()
+                || lease.generation() != fence.character_lease_generation
+            {
+                return None;
+            }
+            result.push(QuestWorldPartyMember {
+                character: *fence.character_id.as_bytes(),
+                session: *member.session.as_bytes(),
+                connection_generation: fence.connection_generation.get(),
+                lease_generation: fence.character_lease_generation,
+                scope_generation: fence.scope_ownership_generation.get(),
+                actor_placement: member.actor.placement_identity(),
+                movement_revision: member.expected.revision(),
+            });
+        }
+        Some(result)
+    }
+
     pub(super) fn sessions(&self) -> Vec<GameSessionId> {
         self.members.iter().map(|m| m.session).collect()
     }
@@ -109,36 +140,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Ok(Plan { proofs, members })
     }
 
-    pub(super) async fn party_context<P>(
+    pub(super) async fn party_fences<P>(
         &self,
         plan: &Plan<P>,
-    ) -> Option<Vec<QuestWorldPartyMember>> {
-        let mut result = Vec::new();
+    ) -> Option<Vec<CurrentCharacterGameplayFence>> {
+        let mut fences = Vec::with_capacity(plan.members.len());
         for member in &plan.members {
-            let fence = self.current_quest_fence(member.session).await.ok()??;
-            let runtime = self.runtime.lock().await;
-            if runtime.read_actor_position(member.actor) != Ok(member.expected) {
-                return None;
-            }
-            let lease = runtime
-                .bound_attacker_lease(member.actor, member.session)
-                .ok()?;
-            if lease.character_id().as_bytes() != fence.character_id.as_bytes()
-                || lease.generation() != fence.character_lease_generation
-            {
-                return None;
-            }
-            result.push(QuestWorldPartyMember {
-                character: *fence.character_id.as_bytes(),
-                session: *member.session.as_bytes(),
-                connection_generation: fence.connection_generation.get(),
-                lease_generation: fence.character_lease_generation,
-                scope_generation: fence.scope_ownership_generation.get(),
-                actor_placement: member.actor.placement_identity(),
-                movement_revision: member.expected.revision(),
-            });
+            fences.push(self.current_quest_fence(member.session).await.ok()??);
         }
-        Some(result)
+        Some(fences)
     }
 
     #[allow(
