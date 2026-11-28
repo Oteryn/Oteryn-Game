@@ -21,6 +21,7 @@ pub enum Intent {
     Appearances,
     GalleryNext,
     GalleryPrevious,
+    GallerySource(Option<cyclopedia_character::gallery::owned::Source>),
     Achievements,
     Badges,
     SetBadgeVisibility { badge: u8, public: bool },
@@ -78,7 +79,10 @@ pub fn request(p: &mut CyclopediaCharacterPanel, intent: Intent) -> Option<Featu
     }
     if matches!(
         intent,
-        Intent::Appearances | Intent::GalleryNext | Intent::GalleryPrevious
+        Intent::Appearances
+            | Intent::GalleryNext
+            | Intent::GalleryPrevious
+            | Intent::GallerySource(_)
     ) {
         return super::gallery::request(p, intent);
     }
@@ -134,6 +138,7 @@ pub fn request(p: &mut CyclopediaCharacterPanel, intent: Intent) -> Option<Featu
         | Intent::Appearances
         | Intent::GalleryNext
         | Intent::GalleryPrevious
+        | Intent::GallerySource(_)
         | Intent::Achievements => return None,
         Intent::Badges => (
             387,
