@@ -928,6 +928,16 @@ fn p04_master_text_rejects_consistent_omission_and_misrendering() -> Result<(), 
 }
 
 #[test]
+fn p04_mixed_refresh_rejects_the_preceding_stash_only_render() -> Result<(), Error> {
+    let assignments = (vec![], vec![(813, 10, 12, false)]);
+    let refreshed = "Delivery 1. 813: 12/10  delivered: false";
+    verify_rendered_assignments(refreshed, &assignments)?;
+    let stale = refreshed.replace("12/10", "2/10");
+    assert!(verify_rendered_assignments(&stale, &assignments).is_err());
+    Ok(())
+}
+
+#[test]
 fn task_board_shop_labels_use_global_names() -> Result<(), Error> {
     for (offer, name) in shop_oracle()? {
         assert_eq!(
