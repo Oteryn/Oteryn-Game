@@ -148,7 +148,18 @@ where
             }
         }
         Next::Frame(Ok(frame)) => (frame, false, tokio::time::Instant::now()),
-        Next::Frame(Err(_)) => {
+        Next::Frame(Err(error)) => {
+            let stage = if error.kind() == std::io::ErrorKind::UnexpectedEof
+                && session.frames.at_boundary()
+            {
+                "peer_eof"
+            } else {
+                "frame_read"
+            };
+            operator_event(&format!(
+                "event=serve_transport_error operation=read stage={stage} kind={:?}",
+                error.kind(),
+            ));
             return Err(ServeEnd::Disconnected);
         }
         Next::Probe => {

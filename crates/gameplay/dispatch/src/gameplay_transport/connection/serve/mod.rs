@@ -76,6 +76,8 @@ async fn observed<T>(phase: &'static str, work: impl std::future::Future<Output 
 // Fields drop in the reverse order of the original connection locals. In particular,
 // release the pacing claim before dropping the session command stream (which locks ingress).
 struct ServeState {
+    command_stage: &'static str,
+    command_identity: Option<(u32, u64)>,
     cooldowns: Option<cooldowns::CooldownFeed>,
     cast_chat_revision: u64,
     spell_catalog: Option<spell_catalog::SessionCatalog>,
@@ -526,12 +528,20 @@ where
                     integrity = std::mem::take(&mut session.integrity);
                     break;
                 }
+                let (command_type, command_id) = session.command_identity.unwrap_or_default();
                 operator_event(&format!(
-                    "event=serve_command_end next_command_id={}",
+                    "event=serve_command_end stage={} command_type={} command_id={} next_command_id={} server_sequence={}",
+                    session.command_stage,
+                    command_type,
+                    command_id,
                     session.admitted.continuity.next_command_id,
+                    session.admitted.continuity.server_sequence,
                 ));
                 authority.player_trade_disconnected(session.admitted.game_session_id);
-                return end.finish(authority.current_activity_connection(session.admitted));
+                return end.finish_with_phase(
+                    authority.current_activity_connection(session.admitted),
+                    Some("command"),
+                );
             }
         }
     }

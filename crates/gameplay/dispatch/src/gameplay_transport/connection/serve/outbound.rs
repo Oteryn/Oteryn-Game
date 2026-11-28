@@ -12,12 +12,11 @@ pub(super) async fn write_frame<W: AsyncWrite + Unpin>(
         crate::gameplay_transport::tcp_tls::write_frame(stream, frame),
     )
     .await
-    .map_err(|_| {
-        std::io::Error::new(
-            std::io::ErrorKind::TimedOut,
-            "gameplay frame write timed out",
-        )
-    })?
+    .unwrap_or_else(|_| {
+        let error = std::io::Error::from(std::io::ErrorKind::TimedOut);
+        crate::gameplay_transport::tcp_tls::log_write_error(&error);
+        Err(error)
+    })
 }
 
 pub(super) fn movement_magic_effect_event(
@@ -72,6 +71,7 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
+    session.command_stage = "result_terminalize";
     let (cooldown_frames, result) = batch;
     if session
         .commands
@@ -90,6 +90,7 @@ where
         // Carry reserved display ordinals across resume, even if writing the reply fails.
         session.admitted.continuity.item_view = view.continuity();
     }
+    session.command_stage = "result_write";
     if matches!(
         dispatch,
         Dispatch::Logout(LogoutResult::Accepted)
@@ -145,6 +146,7 @@ where
             return Err(ServeEnd::Disconnected);
         }
     }
+    session.command_stage = "effects";
     emit(
         stream,
         authority,

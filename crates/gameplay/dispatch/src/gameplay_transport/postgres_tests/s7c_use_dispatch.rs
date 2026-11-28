@@ -40,6 +40,8 @@ const GOLD: &str = "oteryn:item.tibia.i3031";
 const PLATINUM: &str = "oteryn:item.tibia.i3035";
 const PRIMAL_BAG: &str = "oteryn:item.tibia.i39546";
 const ULTIMATE_MANA_POTION: &str = "oteryn:item.tibia.i23373";
+const HEALTH_POTION: &str = "oteryn:item.tibia.i266";
+const MEAT: &str = "oteryn:item.tibia.i3577";
 
 #[derive(Clone, Copy)]
 enum Case {
@@ -52,6 +54,23 @@ enum Case {
     CoinNotApplied,
     UseLaneFenced,
     RefillHolderBusy,
+    PlainConsumable(&'static str),
+}
+
+#[test]
+fn i14_health_potion_use_bypasses_busy_unrelated_receipt_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    run(admin, Case::PlainConsumable(HEALTH_POTION))
+}
+
+#[test]
+fn i14_meat_use_bypasses_busy_unrelated_receipt_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    run(admin, Case::PlainConsumable(MEAT))
 }
 
 #[test]
@@ -174,6 +193,7 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         Case::CoinNotApplied => ("s7c_coin_not_applied", &[(GOLD, 100)]),
         Case::UseLaneFenced => ("s7c_use_lane_fenced", &[(PRIMAL_BAG, 1)]),
         Case::RefillHolderBusy => ("c16d_refill_holder_busy", &[(ULTIMATE_MANA_POTION, 1)]),
+        Case::PlainConsumable(key) => ("i14_plain_consumable", &[(key, 2)]),
     };
     let h = Harness::create_with_admission_seed(admin, label, true, false).await?;
     let result = exercise(&h, case, entries).await;
@@ -193,6 +213,7 @@ async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResul
             | Case::AidProbeExhausted
             | Case::UseLaneFenced
             | Case::RefillHolderBusy
+            | Case::PlainConsumable(_)
     ) {
         prepare_current_session(h).await?;
         None
@@ -394,6 +415,20 @@ async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResul
                 client.shutdown().await?;
                 Ok(None)
             }
+            Case::PlainConsumable(key) => {
+                let source = definition(key)?;
+                let item = inventory
+                    .iter()
+                    .find(|item| item.item_definition_ref == source)
+                    .ok_or("carried consumable")?;
+                send_use(&mut client, 1, 1, UseTarget::Item(item.handle)).await?;
+                assert_eq!(
+                    read_use(&mut client, 1).await?,
+                    (CommandStatus::Accepted, UseDisposition::Committed)
+                );
+                client.shutdown().await?;
+                Ok(None)
+            }
             Case::CubeExhausted | Case::AidProbeExhausted => {
                 send_use(
                     &mut client,
@@ -515,6 +550,25 @@ async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResul
                     && entry.item.quantity == 1
             }));
         }
+        Case::PlainConsumable(key) => {
+            assert_eq!(retained.continuity.next_command_id, 2);
+            assert_eq!(count(h, "SELECT count(*) FROM game_item_use_records").await?, 1);
+            let backpack = h
+                .root
+                .read_character_backpack(&authority, fence.character_id)
+                .await?
+                .ok_or("durable backpack")?;
+            let quantity = |key: &str| {
+                backpack.entries.iter()
+                    .filter(|entry| entry.item.definition.production_key == key)
+                    .map(|entry| entry.item.quantity)
+                    .sum::<u32>()
+            };
+            assert_eq!(quantity(key), 1);
+            if key == HEALTH_POTION {
+                assert_eq!(quantity("oteryn:item.tibia.i285"), 1);
+            }
+        }
     }
     if let Some(target) = original_target {
         assert!(!owner.states.command_ingress.resumable(&retained));
@@ -608,6 +662,33 @@ impl WireOwner<'_, '_, '_, '_> {
 }
 
 impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
+    async fn use_backpack_consumable(
+        &self, actor: ExactActorRef, command: UseCommand, item: ItemKey, definition: NonZeroU32,
+    ) -> Option<UseOutcome> {
+        if !matches!(self.case, Case::PlainConsumable(_)) {
+            return None;
+        }
+        self.owner.use_backpack_consumable(actor, command, item, definition).await
+    }
+
+    async fn use_event_item(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        intent: UseIntent,
+        source: Option<ItemKey>,
+        visible_target: bool,
+    ) -> Result<Option<UseOutcome>, ()> {
+        if !matches!(self.case, Case::PlainConsumable(_)) {
+            return Ok(None);
+        }
+        let held = self.owner.root.try_issue_semantic_pass().map_err(|_| ())?;
+        let result = self.owner.use_event_item(actor, command, intent, source, visible_target).await;
+        held.run(|_, _| Box::pin(async { Ok(()) })).await.map_err(|_| ())?;
+        assert!(result.is_err(), "unrelated event receipt cannot read the busy holder");
+        result
+    }
+
     fn session_commands(
         &self,
     ) -> Option<&crate::gameplay_transport::session_ingress::SessionCommands> {
@@ -737,7 +818,9 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
                 self.owner.spell_lane.clear_after_reload().await;
                 return result;
             }
-            Case::Gold | Case::CoinCommitted | Case::CoinNotApplied => return using.await,
+            Case::Gold | Case::CoinCommitted | Case::CoinNotApplied | Case::PlainConsumable(_) => {
+                return using.await;
+            }
             Case::CubeShort => Duration::from_millis(100),
             Case::CubeExhausted | Case::AidProbeExhausted | Case::RefillHolderBusy => {
                 COMMAND_HOLDER_WINDOW + Duration::from_millis(200)

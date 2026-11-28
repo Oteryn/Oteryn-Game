@@ -373,8 +373,42 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: UseCommand,
         item: ItemKey,
     ) -> UseOutcome {
-        self.use_carried_item(actor, command, UseSource::Handle(item))
+        self.use_carried_item(actor, command, UseSource::Handle(item), None)
             .await
+    }
+
+    pub(super) async fn use_backpack_consumable_impl(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        item: ItemKey,
+        definition: NonZeroU32,
+    ) -> Option<UseOutcome> {
+        let native = self.active_generation?.native_gameplay()?;
+        let (key, revision) = {
+            let runtime = self.runtime.lock().await;
+            super::item_ref_admission::pinned_index(&runtime, self.active_generation)?
+                .definition_at(definition)?
+        };
+        let policy = native.item_policy(key, revision)?;
+        if !matches!(
+            &policy.record().semantics.consumption,
+            ReferenceItemField::Known(
+                ReferenceItemConsumption::Food(_) | ReferenceItemConsumption::Potion(_)
+            )
+        ) || crate::durability::item_use::gourmet::is_gourmet_key(key)
+        {
+            return None;
+        }
+        let expected = TypedDefinitionRef {
+            family: "Item".into(),
+            production_key: key.into(),
+            revision_ref: revision.into(),
+        };
+        Some(
+            self.use_carried_item(actor, command, UseSource::Handle(item), Some(expected))
+                .await,
+        )
     }
 
     /// BAGS-0 §8: field 5 searches closed bags as well as equipment and open containers.
@@ -384,7 +418,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: UseCommand,
         definition: NonZeroU32,
     ) -> UseOutcome {
-        self.use_carried_item(actor, command, UseSource::Definition(definition))
+        self.use_carried_item(actor, command, UseSource::Definition(definition), None)
             .await
     }
 
@@ -417,10 +451,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         command: UseCommand,
         source: UseSource,
+        expected: Option<TypedDefinitionRef>,
     ) -> UseOutcome {
         let mut potion_utterance = None;
         let disposition = match self
-            .item_use(actor, command, source, &mut potion_utterance)
+            .item_use(actor, command, source, expected, &mut potion_utterance)
             .await
         {
             Ok(disposition) | Err(disposition) => disposition,
@@ -441,6 +476,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         command: UseCommand,
         source: UseSource,
+        expected: Option<TypedDefinitionRef>,
         utterance: &mut Option<oteryn_protocol_oteryn::world_object::PotionUtterance>,
     ) -> Result<UseDisposition, UseDisposition> {
         use oteryn_protocol_oteryn::world_object::PotionUtterance;
@@ -449,17 +485,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !super::hireling::resolve_pending_lamp(self, actor, session).await {
             return Err(UseDisposition::Rejected);
         }
-        if let Some(result) =
-            Box::pin(rotten_essence::use_essence(self, actor, command, &source)).await
+        if expected.is_none()
+            && let Some(result) =
+                Box::pin(rotten_essence::use_essence(self, actor, command, &source)).await
         {
             return result;
         }
         // Bind the exact ingress before resolving live inventory. A replay after return/relog
         // answers from its record without selecting a different lamp or using a new tile.
-        if matches!(
-            fence.runtime_scope,
-            crate::foundation::RuntimeScopeRefV1::Instance { .. }
-        ) {
+        if expected.is_none()
+            && matches!(
+                fence.runtime_scope,
+                crate::foundation::RuntimeScopeRefV1::Instance { .. }
+            )
+        {
             use crate::durability::house_hireling::HirelingLampInput;
             let input = match &source {
                 UseSource::Handle(ItemKey::Instance(id)) => {
@@ -538,7 +577,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
         }
-        if let Some(result) = gourmet::use_gourmet(self, actor, command, &source).await {
+        if expected.is_none()
+            && let Some(result) = gourmet::use_gourmet(self, actor, command, &source).await
+        {
             return result;
         }
         // Lock order (SPELL-LOCK-2 §1.2): the lane before any Channel guard, held through the
@@ -622,6 +663,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .chain(inventory.nested.iter().map(|(_, entry)| entry))
             .find(|entry| entry.item.item_instance_id == source)
             .ok_or(UseDisposition::StaleState)?;
+        if expected.is_some_and(|expected| entry.item.definition != expected) {
+            return Err(UseDisposition::StaleState);
+        }
         if entry.item.definition.production_key
             == crate::durability::item_use::temple_scroll::TEMPLE_SCROLL_KEY
         {

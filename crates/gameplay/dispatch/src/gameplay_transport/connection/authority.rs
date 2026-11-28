@@ -694,6 +694,16 @@ pub trait FreshAdmissionAuthority {
         async { UseOutcome::rejected() }
     }
 
+    fn use_backpack_consumable(
+        &self,
+        _actor: ExactActorRef,
+        _command: UseCommand,
+        _item: ItemKey,
+        _definition: std::num::NonZeroU32,
+    ) -> impl Future<Output = Option<UseOutcome>> {
+        async { None }
+    }
+
     /// A timed USE keeps an ambiguous commit open for receipt reconciliation.
     fn use_item_completion(
         &self,

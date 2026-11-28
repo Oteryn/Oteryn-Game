@@ -1320,6 +1320,20 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             .await
     }
 
+    async fn use_backpack_consumable(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        item: ItemKey,
+        definition: std::num::NonZeroU32,
+    ) -> Option<UseOutcome> {
+        if self.item_use_pending(actor, command.game_session_id).await {
+            return None;
+        }
+        self.use_backpack_consumable_impl(actor, command, item, definition)
+            .await
+    }
+
     async fn use_item_completion(
         &self,
         actor: ExactActorRef,

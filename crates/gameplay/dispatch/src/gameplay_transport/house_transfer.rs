@@ -21,6 +21,11 @@ mod movement;
 #[path = "house_transfer/session_views.rs"]
 mod session_views;
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static HOUSE_COMMIT_BARRIER: std::cell::Cell<Option<std::sync::Arc<tokio::sync::Barrier>>>;
+}
+
 /// A refusal carries an empty payload. None requires recovery because the source
 /// or the outcome of the handoff can no longer be proved.
 pub(super) type TransferResult = Option<(Option<AdmittedSession>, Vec<u8>)>;
@@ -325,20 +330,39 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .ok()?;
             Some(token)
         };
-        let committed = self
-            .root
-            .commit_house_transfer(
-                self.character,
-                self.holder,
-                request,
-                capabilities.current_check(),
-            )
+        #[cfg(test)]
+        if let Ok(Some(barrier)) = HOUSE_COMMIT_BARRIER.try_with(std::cell::Cell::take) {
+            barrier.wait().await;
+            barrier.wait().await;
+        }
+        use crate::durability::DurabilityError;
+        let committed = super::AdmissionRetryBudget::for_command(self.root)
+            .retry_durability("house_transfer_commit", || {
+                self.root.commit_house_transfer(
+                    self.character,
+                    self.holder,
+                    request.clone(),
+                    capabilities.current_check(),
+                )
+            })
             .await;
+        let store = FreshAdmissionStore::from_root(self.root.clone());
         let (ack, payload) = match committed {
             Ok(committed) => committed,
+            Err(DurabilityError::RootUnavailable) => {
+                // Checkout failed before the transaction. The source still owns the turn.
+                if let Some(token) = transition {
+                    runtime
+                        .lift_player_fence(actor, admitted.game_session_id, token)
+                        .ok()?;
+                }
+                return refuse();
+            }
             Err(_) => {
-                let (source, _) = FreshAdmissionStore::from_root(self.root.clone())
-                    .current_session_at(admitted.game_session_id)
+                let (source, _) = super::AdmissionRetryBudget::for_command(self.root)
+                    .retry_durability("house_transfer_source", || {
+                        store.current_session_at(admitted.game_session_id)
+                    })
                     .await
                     .ok()?;
                 if source.session_state() == crate::foundation::GameSessionState::Active
@@ -400,8 +424,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             imbuements.insert(destination, clock);
         }
         drop(imbuements);
-        let (current, _) = FreshAdmissionStore::from_root(self.root.clone())
-            .current_session_at(destination)
+        let (current, _) = super::AdmissionRetryBudget::for_command(self.root)
+            .retry_durability("house_transfer_destination", || {
+                store.current_session_at(destination)
+            })
             .await
             .ok()?;
         let mut checkpoint = saved_position;

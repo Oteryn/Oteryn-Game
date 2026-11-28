@@ -20,6 +20,7 @@ pub(super) async fn execute<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmission
     command: oteryn_protocol_oteryn::ClientCommandView<'_>,
     permit: Option<InputPermit<'_>>,
 ) -> Result<(), ServeEnd> {
+    session.command_stage = "house_transfer_dispatch";
     let Some((next, payload)) = authority
         .house_transfer(session.admitted, command.command_id, command.payload)
         .await
@@ -53,6 +54,7 @@ pub(super) async fn execute<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmission
     if let Some(next) = next {
         session.admitted = next;
     }
+    session.command_stage = "house_transfer_result_write";
     write_frame(stream, &result)
         .await
         .map_err(|_| ServeEnd::Disconnected)?;

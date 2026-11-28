@@ -55,6 +55,30 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     {
         return Some(Dispatch::Use(outcome));
     }
+    // A pinned direct-backpack consumable has its own writer and custody check.
+    if admitted.continuity.selected_capabilities.contains(CAPABILITY_ITEM_USE_V1)
+        && admitted.item_fence.is_some_and(|fence| matches!(fence.runtime_scope,
+            crate::foundation::RuntimeScopeRefV1::Channel { .. }))
+        && let Ok(UseIntent {
+            target: UseTarget::Item(handle),
+            use_with: None,
+            use_with_map_item: None,
+            use_with_position: None,
+        }) = &decoded
+        && let Some(view) = item_view.as_ref()
+        && let Some(item @ ItemKey::Instance(_)) = view.resolve(*handle)
+        && let Some(definition) = view.backpack_definition(&item)
+        && let Some(outcome) = authority.use_backpack_consumable(
+            actor, UseCommand {
+                game_session_id: admitted.game_session_id,
+                command_id: command.command_id,
+                item_fence: admitted.item_fence,
+            },
+            item, definition,
+        ).await
+    {
+        return Some(Dispatch::Use(outcome));
+    }
     if admitted
         .continuity
         .selected_capabilities
@@ -225,7 +249,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     {
         let source = item_view.as_ref().and_then(|view| view.resolve(handle));
         // Event-item commits may have been sent before the owner returns an opaque error.
-        if let Some(outcome) = tokio::time::timeout(
+        match tokio::time::timeout(
             std::time::Duration::from_secs(10),
             authority.use_event_item(
                 actor,
@@ -242,10 +266,17 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             ),
         )
         .await
-        .ok()?
-        .ok()?
         {
-            return Some(Dispatch::Use(outcome));
+            Ok(Ok(Some(outcome))) => return Some(Dispatch::Use(outcome)),
+            Ok(Ok(None)) => {}
+            failure => {
+                let kind = if failure.is_err() { "deadline" } else { "owner_error" };
+                transport::operator_event(&format!(
+                    "event=use_dispatch_unresolved stage=event_item kind={kind} command_id={}",
+                    command.command_id,
+                ));
+                return None;
+            }
         }
     }
     if let Ok(intent) = &decoded {
