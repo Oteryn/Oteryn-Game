@@ -1,0 +1,61 @@
+{
+  "schema": 1,
+  "quests": [
+    {
+      "quest": "oteryn:quest.frost_dragon_quest",
+      "recipe_sha256": "0069ff93064cc2d476f99973df0dc96f8eed8ccac995fc914414d18674506bc5",
+      "admission": {
+        "minimum_level": 0,
+        "premium": true
+      },
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/2/definition/oteryn_recipe/payload/recipe:sha256:0069ff93064cc2d476f99973df0dc96f8eed8ccac995fc914414d18674506bc5",
+        "content/world/spawns/spawns-16000-17999.json#/records/550/declaration/points",
+        "https://www.tibiawiki.com.br/index.php?title=Shards_of_Ancient_Winters_Quest&oldid=416716"
+      ],
+      "tracks": [
+        {
+          "key": "oteryn:quest-progress/chosen-source/frost_dragon_quest/s1",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/chosen-source/frost_dragon_quest/s2",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        }
+      ],
+      "stages": [
+        {
+          "key": "s2-frost-dragon",
+          "completes": false,
+          "trigger": {
+            "kind": "kill",
+            "counter": {
+              "key": "oteryn:quest-transition/native-kills/cqj/frost_dragon_quest/frost_dragon",
+              "creature": "oteryn:creature.frost_dragon",
+              "track": "oteryn:quest-progress/chosen-source/frost_dragon_quest/s2",
+              "gate": "oteryn:quest-progress/chosen-source/frost_dragon_quest/s1",
+              "gate_value": 1,
+              "maximum": 1,
+              "death_area": {
+                "minimum": [
+                  32143,
+                  31429,
+                  8
+                ],
+                "maximum": [
+                  32159,
+                  31448,
+                  8
+                ]
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

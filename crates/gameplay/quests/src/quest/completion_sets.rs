@@ -214,6 +214,35 @@ pub fn required_mint_claim(transition: &str) -> Result<Option<&'static str>, Str
         .map(|m| m.claim.as_str()))
 }
 
+fn omitted_authored_progress(
+    base: &QuestStateCatalogue,
+    quest: &str,
+    key: &str,
+    minimum: i64,
+) -> Result<bool, String> {
+    if base
+        .authored_bindings()
+        .is_some_and(|bindings| bindings.quests.iter().any(|binding| binding.quest == quest))
+    {
+        return Ok(false);
+    }
+    static REGISTERED: std::sync::OnceLock<
+        Result<Option<super::authored_bindings::Bindings>, String>,
+    > = std::sync::OnceLock::new();
+    let registered = REGISTERED
+        .get_or_init(super::authored_bindings::embedded::load)
+        .as_ref()
+        .map_err(Clone::clone)?;
+    Ok(registered.as_ref().is_some_and(|bindings| {
+        bindings.quests.iter().any(|binding| {
+            binding.quest == quest
+                && binding.tracks.iter().any(|track| {
+                    track.key == key && (track.minimum..=track.maximum).contains(&minimum)
+                })
+        })
+    }))
+}
+
 pub fn extend(base: QuestStateCatalogue) -> Result<QuestStateCatalogue, String> {
     let declarations = declarations()?;
     let mut tracks: Vec<_> = base.tracks.values().cloned().collect();
@@ -245,12 +274,17 @@ pub fn extend(base: QuestStateCatalogue) -> Result<QuestStateCatalogue, String> 
                 );
             }
         }
-        if declaration.required_progress.iter().any(|(key, minimum)| {
-            base.track(key).is_none_or(|track| {
-                track.quest != *quest || !(track.min..=track.max).contains(minimum)
-            })
-        }) {
-            return Err("completion requires its exact quest progress tracks".into());
+        for (key, minimum) in &declaration.required_progress {
+            let valid = if let Some(track) = base.track(key) {
+                track.quest == *quest && (track.min..=track.max).contains(minimum)
+            } else {
+                // Explicit binding snapshots can omit the canonical kill stage.
+                // Its threshold remains present but cannot be earned in that catalogue.
+                omitted_authored_progress(&base, quest, key, *minimum)?
+            };
+            if !valid {
+                return Err("completion requires its exact quest progress tracks".into());
+            }
         }
         let mut seen = BTreeSet::new();
         let mut groups = Vec::new();
@@ -434,6 +468,23 @@ pub(super) fn journey_predecessors(
             },
         );
     }
+    // Helheim and Okolnir already record their Premium cave entries.
+    for quest in [
+        "oteryn:quest.berserk_potion_quest",
+        "oteryn:quest.frost_dragon_quest",
+    ] {
+        if bindings.quests.iter().any(|binding| binding.quest == quest)
+            && let Some(hash) = catalogue.definition_hash(quest)
+        {
+            predecessors.insert(
+                quest.into(),
+                super::NpcDefinitionPredecessor {
+                    hash,
+                    defaults: BTreeMap::new(),
+                },
+            );
+        }
+    }
     Ok(predecessors)
 }
 
@@ -520,7 +571,7 @@ mod tests {
         let lowered = super::super::loader::load_embedded_quest_state("content-1")
             .map_err(|e| format!("{e:?}"))?;
         let catalogue = lowered.catalogue();
-        assert_eq!(catalogue.completion_sets.len(), 27);
+        assert_eq!(catalogue.completion_sets.len(), 30);
         for (quest, rule) in &catalogue.completion_sets {
             if quest == "oteryn:quest.fanfare_quest" {
                 // Crystal chest.lua:1680-1687: the access key is not final loot.
@@ -536,9 +587,16 @@ mod tests {
                         "oteryn:quest-progress/kv/legiondawnport/claimed".to_owned()
                     ]]
                 );
-            } else if quest == "oteryn:quest.skeleton_decoration_quest" {
-                assert!(rule.mint_only);
-                assert_eq!(rule.groups.len(), 1);
+            } else if !rule.required_progress.is_empty() {
+                assert!(rule.mint_only, "{quest}: native mint owns the claim");
+                assert_eq!(
+                    rule.groups.len(),
+                    if quest == "oteryn:quest.wedding_ring_quest" {
+                        2
+                    } else {
+                        1
+                    }
+                );
             } else {
                 assert!(
                     rule.groups.len() >= 2,
@@ -577,7 +635,8 @@ mod tests {
                             missing.remove(progress);
                             assert!(
                                 !catalogue
-                                    .completes_after_claim_sets(transition, &missing, &changes,)
+                                    .completes_after_claim_sets(transition, &missing, &changes,),
+                                "{quest}: {progress} is independently required"
                             );
                         }
                         for change in changes {

@@ -1,5 +1,59 @@
 [
   {
+    "quest": "oteryn:quest.berserk_potion_quest",
+    "title": "Berserk Potion Quest",
+    "missions": [
+      {
+        "name": "Enter the Helheim cave",
+        "track": "oteryn:quest-progress/chosen-source/berserk_potion_quest/s1",
+        "goal": 1,
+        "text": "Descend from the Helheim approach."
+      },
+      {
+        "name": "Clear the northern bone chamber",
+        "track": "oteryn:quest-progress/chosen-source/berserk_potion_quest/s2",
+        "goal": 4,
+        "text": "Defeat the Bonebeasts and Demon Skeletons guarding the cache."
+      },
+      {
+        "name": "Search the pile of bones",
+        "track": "oteryn:quest-progress/quest/u8_0/shardsof_ancient_winters/helheim/claimed",
+        "goal": 1,
+        "text": "Recover the berserk potion, shard, gold and demonic essences from the northern bones."
+      }
+    ]
+  },
+  {
+    "quest": "oteryn:quest.frost_dragon_quest",
+    "title": "Frost Dragon Quest",
+    "missions": [
+      {
+        "name": "Enter the Okolnir lair",
+        "track": "oteryn:quest-progress/chosen-source/frost_dragon_quest/s1",
+        "goal": 1,
+        "text": "Reach the icy lair on Okolnir."
+      },
+      {
+        "name": "Defeat a Frost Dragon",
+        "track": "oteryn:quest-progress/chosen-source/frost_dragon_quest/s2",
+        "goal": 1,
+        "text": "Defeat a Frost Dragon in the lair."
+      },
+      {
+        "name": "Recover the Okolnir cache",
+        "track": "oteryn:quest-progress/quest/u8_0/shardsof_ancient_winters/okolnir/claimed",
+        "goal": 1,
+        "text": "Retrieve the shard, bullseye potion and platinum coins from the treasure chest."
+      },
+      {
+        "name": "Complete the Frost Dragon Quest",
+        "track": "oteryn:quest-progress/quest/u8_0/shardsof_ancient_winters/okolnir/claimed",
+        "goal": 1,
+        "text": "The Okolnir treasure has been recovered."
+      }
+    ]
+  },
+  {
     "quest": "oteryn:quest.skeleton_decoration_quest",
     "title": "Skeleton Decoration Quest",
     "missions": [
@@ -20,6 +74,36 @@
         "track": "oteryn:quest-progress/quest/u8_0/shardsof_ancient_winters/tyrsung/claimed",
         "goal": 1,
         "text": "Retrieve the Skeleton Decoration, shard and gold from the chest."
+      }
+    ]
+  },
+  {
+    "quest": "oteryn:quest.wedding_ring_quest",
+    "title": "Wedding Ring Quest",
+    "missions": [
+      {
+        "name": "Enter the Hero Cave chamber",
+        "track": "oteryn:quest-progress/chosen-source/wedding_ring_quest/s1",
+        "goal": 1,
+        "text": "Reach the chamber with the three Heroes."
+      },
+      {
+        "name": "Defeat the three Heroes",
+        "track": "oteryn:quest-progress/chosen-source/wedding_ring_quest/s2",
+        "goal": 3,
+        "text": "Defeat the three Heroes guarding the treasure chests."
+      },
+      {
+        "name": "Claim the Dragon Necklace",
+        "track": "oteryn:quest-progress/kv/weddingring1/claimed",
+        "goal": 1,
+        "text": "Recover the Dragon Necklace from its chest."
+      },
+      {
+        "name": "Claim the Wedding Ring",
+        "track": "oteryn:quest-progress/kv/weddingring2/claimed",
+        "goal": 1,
+        "text": "Recover the Wedding Ring from its chest."
       }
     ]
   }

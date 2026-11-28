@@ -28,6 +28,17 @@
       ]
     ]
   },
+  "oteryn:quest.berserk_potion_quest": {
+    "groups": [
+      [
+        "quest/u8_0/shardsof_ancient_winters/helheim"
+      ]
+    ],
+    "mint_only": true,
+    "required_progress": {
+      "oteryn:quest-progress/chosen-source/berserk_potion_quest/s2": 4
+    }
+  },
   "oteryn:quest.circle_room_quest": {
     "groups": [
       [
@@ -71,6 +82,17 @@
       ]
     ],
     "mint_only": true
+  },
+  "oteryn:quest.frost_dragon_quest": {
+    "groups": [
+      [
+        "quest/u8_0/shardsof_ancient_winters/okolnir"
+      ]
+    ],
+    "mint_only": true,
+    "required_progress": {
+      "oteryn:quest-progress/chosen-source/frost_dragon_quest/s2": 1
+    }
   },
   "oteryn:quest.griffin_shield_quest": {
     "groups": [
@@ -307,5 +329,19 @@
       ]
     ],
     "mint_only": true
+  },
+  "oteryn:quest.wedding_ring_quest": {
+    "groups": [
+      [
+        "kv/weddingring1"
+      ],
+      [
+        "kv/weddingring2"
+      ]
+    ],
+    "mint_only": true,
+    "required_progress": {
+      "oteryn:quest-progress/chosen-source/wedding_ring_quest/s2": 3
+    }
   }
 }

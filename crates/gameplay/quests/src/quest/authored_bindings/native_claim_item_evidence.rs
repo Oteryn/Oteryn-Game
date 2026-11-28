@@ -1,5 +1,5 @@
-//! A complete native container projection can resolve a historical SOURCE Item
-//! hold for nonreward progress. It never authorizes completion or delivery.
+//! Native item evidence for historical SOURCE holds.
+//! Quest progress and item delivery retain their separate runtime owners.
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::sync::OnceLock;
@@ -76,6 +76,95 @@ fn proof(definition: &Value, digest: &str, revision: &Value) -> Option<Proof> {
     })
 }
 
+/// Resolve the historical full-charge leaf through the published native claim and donor facts.
+pub(super) fn resolves_wedding_necklace(quest: &Value, hold: &Value) -> bool {
+    const PILOT: &str = "canary:reward-claim/kv/weddingring1";
+    const CLAIM: &str = "oteryn:reward-claim.kv.weddingring1";
+    const ITEM: &str = "oteryn:item.tibia.i3085";
+    const EVIDENCE: &str = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../tools/content-schema/reward-claim-authoring/source_charge_evidence.json"
+    ));
+    const CANONICAL_CLAIMS: &str = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../content/interactions/reward_claims/reward-claims-00100-00199.json"
+    ));
+    const CANONICAL_ITEMS: &str = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../content/items/definitions/items-18000-18499.json"
+    ));
+
+    if quest["identity"]["key"] != "oteryn:quest.wedding_ring_quest"
+        || hold["code"] != "claim_item_semantics_missing"
+        || hold["source_key"] != PILOT
+    {
+        return false;
+    }
+
+    static PROOF: OnceLock<Option<Proof>> = OnceLock::new();
+    let proof = PROOF.get_or_init(|| {
+        let digest: String = Sha256::digest(EVIDENCE.as_bytes())
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        if digest != "aced9b5e52f472f2a1bc80e7192093036f513c182a6542933ae1abe7f613cf71" {
+            return None;
+        }
+        let evidence: Value = serde_json::from_str(EVIDENCE).ok()?;
+        let claims: Value = serde_json::from_str(CANONICAL_CLAIMS).ok()?;
+        let items: Value = serde_json::from_str(CANONICAL_ITEMS).ok()?;
+        let source = evidence["rewards"]
+            .as_array()?
+            .iter()
+            .find(|row| row["pilot_key"] == PILOT)?;
+        let claim = claims["records"]
+            .as_array()?
+            .iter()
+            .map(|row| &row["definition"])
+            .find(|row| row["identity"]["key"] == CLAIM)?;
+        let item = items["records"]
+            .as_array()?
+            .iter()
+            .map(|row| &row["definition"])
+            .find(|row| row["identity"]["key"] == ITEM)?;
+        let [placement] = claim["placements"].as_array()?.as_slice() else {
+            return None;
+        };
+        let [reward] = placement["reward"]["items"].as_array()?.as_slice() else {
+            return None;
+        };
+        let binding = &placement["source_binding"];
+        if claim["provenance"]["pilot_key"] != PILOT
+            || claim["readiness"] != "ready"
+            || claim["claim"]["per"] != "character"
+            || claim["claim"]["repeat"]["kind"] != "once"
+            || reward["count"] != 1
+            || reward["item"] != item["identity"]
+            || item["stack_class"] != "NonStackable"
+            || item["materializable"] != true
+            || item["semantics"]["charges"]["value"]["count"]["value"] != 200
+            || source["source_count_argument"] != 200
+            || source["source_default_charges"] != 200
+            || source["item"] != ITEM
+            || source["project_position"] != binding["project_position"]
+            || !binding["legacy_unique_ids"]
+                .as_array()?
+                .iter()
+                .any(|id| id["server"] == "crystalserver" && id["unique_id"] == 6043)
+        {
+            return None;
+        }
+        Some(Proof {
+            owner: claim["quest"].clone(),
+            key: PILOT.to_owned(),
+            revision: claim["provenance"]["pilot_revision"].as_str()?.to_owned(),
+        })
+    });
+    proof
+        .as_ref()
+        .is_some_and(|proof| matches_quest(proof, quest, hold))
+}
+
 pub(super) fn resolves(quest: &Value, hold: &Value) -> bool {
     if hold["code"] != "claim_item_semantics_missing" {
         return false;
@@ -108,19 +197,21 @@ pub(super) fn resolves(quest: &Value, hold: &Value) -> bool {
         }
         proofs
     });
-    proofs.iter().any(|proof| {
-        proof.owner == quest["source_refs"]["quest"]
-            && hold["source_key"] == proof.key
-            && quest["source_refs"]["claims"]
-                .as_array()
-                .is_some_and(|claims| {
-                    claims.iter().any(|claim| {
-                        claim["family"] == "RewardClaim"
-                            && claim["key"] == proof.key
-                            && claim["revision"] == proof.revision
-                    })
+    proofs.iter().any(|proof| matches_quest(proof, quest, hold))
+}
+
+fn matches_quest(proof: &Proof, quest: &Value, hold: &Value) -> bool {
+    proof.owner == quest["source_refs"]["quest"]
+        && hold["source_key"] == proof.key
+        && quest["source_refs"]["claims"]
+            .as_array()
+            .is_some_and(|claims| {
+                claims.iter().any(|claim| {
+                    claim["family"] == "RewardClaim"
+                        && claim["key"] == proof.key
+                        && claim["revision"] == proof.revision
                 })
-    })
+            })
 }
 
 #[cfg(test)]

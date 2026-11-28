@@ -1,0 +1,88 @@
+{
+  "schema": 1,
+  "quests": [
+    {
+      "quest": "oteryn:quest.berserk_potion_quest",
+      "recipe_sha256": "5e07cf62b05b494412ab7ff1dced746ed3850bd4ee47ce81d46c49d493c3b167",
+      "admission": {
+        "minimum_level": 0,
+        "premium": true
+      },
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/1/definition/oteryn_recipe/payload/recipe:sha256:5e07cf62b05b494412ab7ff1dced746ed3850bd4ee47ce81d46c49d493c3b167",
+        "content/world/spawns/spawns-30000-31999.json#/records/1028/declaration/points",
+        "https://www.tibiawiki.com.br/index.php?title=Shards_of_Ancient_Winters_Quest&oldid=416716"
+      ],
+      "tracks": [
+        {
+          "key": "oteryn:quest-progress/chosen-source/berserk_potion_quest/s1",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/chosen-source/berserk_potion_quest/s2",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 4
+        }
+      ],
+      "stages": [
+        {
+          "key": "s2-bonebeast",
+          "completes": false,
+          "trigger": {
+            "kind": "kill",
+            "counter": {
+              "key": "oteryn:quest-transition/native-kills/cqj/berserk_potion_quest/bonebeast",
+              "creature": "oteryn:creature.bonebeast",
+              "track": "oteryn:quest-progress/chosen-source/berserk_potion_quest/s2",
+              "gate": "oteryn:quest-progress/chosen-source/berserk_potion_quest/s1",
+              "gate_value": 1,
+              "maximum": 4,
+              "death_area": {
+                "minimum": [
+                  32476,
+                  31180,
+                  10
+                ],
+                "maximum": [
+                  32503,
+                  31198,
+                  10
+                ]
+              }
+            }
+          }
+        },
+        {
+          "key": "s2-demon-skeleton",
+          "completes": false,
+          "trigger": {
+            "kind": "kill",
+            "counter": {
+              "key": "oteryn:quest-transition/native-kills/cqj/berserk_potion_quest/demon_skeleton",
+              "creature": "oteryn:creature.demon_skeleton",
+              "track": "oteryn:quest-progress/chosen-source/berserk_potion_quest/s2",
+              "gate": "oteryn:quest-progress/chosen-source/berserk_potion_quest/s1",
+              "gate_value": 1,
+              "maximum": 4,
+              "death_area": {
+                "minimum": [
+                  32476,
+                  31180,
+                  10
+                ],
+                "maximum": [
+                  32503,
+                  31198,
+                  10
+                ]
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

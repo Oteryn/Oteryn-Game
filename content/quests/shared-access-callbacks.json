@@ -4009,6 +4009,62 @@
       }
     },
     {
+      "key": "oteryn:quest-callback/m01b/wedding-ring/s1/entry",
+      "quest": "oteryn:quest.wedding_ring_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33155,
+          "y": 31619,
+          "floor": -15
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 410,
+        "native": {
+          "position": {
+            "x": 33155,
+            "y": 31619,
+            "floor": -15
+          },
+          "appearance": 410,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen-source/wedding_ring_quest/s1/visited/entry",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/chosen-source/wedding_ring_quest/s1",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "requires_world_admission": true,
+      "sources": [
+        "content/world/placements/region-z15-x129-y123.b3",
+        "content/world/spawns/spawns-52000-53999.json#/records/496/declaration/points",
+        "https://www.tibiawiki.com.br/index.php?title=The_Hero_Cave_Quest&oldid=401566",
+        "OTERYN_CHOSEN_EXPLORE_ENTRY:source-map-approach;first-cycle-only"
+      ],
+      "admission": {
+        "premium": true
+      }
+    },
+    {
       "key": "oteryn:quest-callback/m03/pits-of-inferno-entry",
       "quest": "oteryn:quest.the_pits_of_inferno_quest",
       "trigger": "step_in",

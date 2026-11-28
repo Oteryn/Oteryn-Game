@@ -1,5 +1,6 @@
 //! Fresh admission, canonical chest USE and successor admission on the captured map.
-use super::annihilator_route_fixtures::{step, use_target};
+use super::annihilator_route_fixtures::use_target;
+use super::desert_earned_route_fixtures::step;
 use super::fixture::{Harness, debug, id};
 use super::quest_catalogue_chests_fixtures::{CatalogueChest, cases_including};
 use super::{AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult};
@@ -14,6 +15,7 @@ use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
 use crate::gameplay_transport::last_position::AdmissionPosition;
 use crate::gameplay_transport::quest_log::QuestLogLines;
 use crate::map::{overlay::TilePos, view::MapFacts};
+use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_quests::quest::{
     loader::load_embedded_quest_state, log::loader::load_embedded_quest_log,
 };
@@ -28,13 +30,26 @@ use std::sync::Arc;
 pub(super) struct Route {
     pub name: &'static str,
     pub quest: &'static str,
-    pub claim: &'static str,
+    pub claims: &'static [&'static str],
+    pub missions: &'static [&'static str],
     pub start: TilePos,
     pub minimum: TilePos,
     pub maximum: TilePos,
     pub entry: StepDirection,
     pub retreat: StepDirection,
-    pub approach: StepDirection,
+    pub objective: Objective,
+}
+
+pub(super) enum Objective {
+    Step(StepDirection),
+    Hunt(Hunt),
+}
+
+pub(super) struct Hunt {
+    pub descent: Option<TilePos>,
+    pub defenders: &'static [(TilePos, &'static str)],
+    pub objective_track: &'static str,
+    pub chest_approach: TilePos,
 }
 
 pub(super) const fn cell(x: u16, y: u16, floor: i8) -> TilePos {
@@ -65,10 +80,18 @@ async fn play(h: &Harness, route: &Route) -> TestResult {
         .position(|row| row.key == route.quest)
         .map(u32::try_from)
         .transpose()?;
-    let mut chests = cases_including(|key| key == route.claim)?;
-    chests.retain(|chest| chest.claim == route.claim && chest.servable);
-    assert_eq!(chests.len(), 1, "one Crystal reward placement");
-    let chest = chests.pop().ok_or("Crystal chest")?;
+    let candidates = cases_including(|key| route.claims.contains(&key))?;
+    let mut chests = Vec::new();
+    for claim in route.claims {
+        let mut placements = candidates
+            .iter()
+            .filter(|chest| chest.claim == *claim && chest.servable);
+        chests.push(placements.next().ok_or("Crystal chest not found")?);
+        assert!(
+            placements.next().is_none(),
+            "one Crystal reward placement per claim"
+        );
+    }
 
     super::prepare_current_session(h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
@@ -95,6 +118,23 @@ async fn play(h: &Harness, route: &Route) -> TestResult {
     let cells = world
         .movement_cells(activation.qualified_room().movement_cells())
         .map_err(debug)?;
+    if matches!(route.objective, Objective::Hunt(_)) {
+        deps.combat_room = Some(
+            activation
+                .qualified_room()
+                .bundle_view(
+                    cells.clone(),
+                    activation.frame_binding().digest(),
+                    world.map_revision_digest(),
+                    crate::content::NativeEntryStart {
+                        x: i32::from(route.start.x),
+                        y: i32::from(route.start.y),
+                        floor: -i16::from(route.start.floor),
+                    },
+                )
+                .ok_or("source combat room")?,
+        );
+    }
     let pin = ChannelContentPin::from_activation(
         deps.admitted.world_id,
         1,
@@ -116,10 +156,45 @@ async fn play(h: &Harness, route: &Route) -> TestResult {
         1,
         1,
         "runtime-scope-assignment:1",
-        2,
+        if matches!(route.objective, Objective::Hunt(_)) {
+            16
+        } else {
+            2
+        },
         pin,
     )
     .map_err(debug)?;
+    if let Objective::Hunt(hunt) = &route.objective {
+        native
+            .install_companion_policies(&mut runtime)
+            .map_err(debug)?;
+        let mut sources = world
+            .activation_spawns(|key| {
+                let policy = runtime.companion_policy(key).ok()?;
+                Some((
+                    u64::try_from(policy.maximum_health).ok()?,
+                    policy.blocked_by_nearby_players,
+                ))
+            })
+            .ok_or("source spawn policies")?;
+        for (points, _) in &mut sources {
+            points.retain(|point| {
+                hunt.defenders.iter().any(|(cell, creature)| {
+                    point.position == (i32::from(cell.x), i32::from(cell.y), -i16::from(cell.floor))
+                        && point.creature == *creature
+                })
+            });
+        }
+        sources.retain(|(points, _)| !points.is_empty());
+        assert_eq!(
+            runtime
+                .begin_activation_spawn_sources(sources)
+                .map_err(debug)?,
+            hunt.defenders.len()
+        );
+        let realized = runtime.realize_activation_spawn_window(0).map_err(debug)?;
+        assert_eq!(realized.realized, hunt.defenders.len());
+    }
     let reserved = runtime
         .reserve_fresh_session(deps.admitted.game_session_id)
         .map_err(debug)?;
@@ -156,8 +231,13 @@ async fn play(h: &Harness, route: &Route) -> TestResult {
     let mut admitted = deps.admitted;
     admitted.runtime_actor = Some(deps.actor);
     admitted.first_entry = FirstEntryOutcome::Positioned;
+    let caps: &[u32] = if matches!(route.objective, Objective::Hunt(_)) {
+        &[4, 6, 13, 15, 16, 17]
+    } else {
+        &[4, 6, 13, 15, 16]
+    };
     admitted.continuity.selected_capabilities =
-        SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 13, 15, 16])
+        SelectedCapabilities::select(owner.offered_capabilities(), caps)
             .ok_or("journey capabilities")?;
     let fence = owner
         .current_quest_fence(admitted.game_session_id)
@@ -191,27 +271,47 @@ async fn play(h: &Harness, route: &Route) -> TestResult {
         )
         .await
         .map_err(debug)?;
-    let template = crate::durability::starter_grant::StarterTemplate {
-        definition: crate::durability::item_mint::TypedDefinitionRef {
-            family: "Item".into(),
-            production_key: "oteryn:item.tibia.i2854".into(),
-            revision_ref: "definition-r1".into(),
-        },
-        ..crate::durability::starter_grant::StarterTemplate::main()
-    };
-    h.root
-        .grant_starter_items(
-            &authority,
-            &h.node,
-            &fence.item_fence(),
-            &NativeItemWeights(native),
-            &template,
-        )
-        .await
-        .map_err(debug)?;
     owner.admit_progression_session(&mut admitted).await;
+    let combat_build = if matches!(route.objective, Objective::Hunt(_)) {
+        super::qengine_outfit_stories_fixtures::earn_level(&owner, &admitted, &authority, 2000)
+            .await?;
+        let (facts, build) = super::party_xp_fixtures::initialize_build(
+            &owner,
+            admitted.game_session_id,
+            "knight",
+            213,
+        )
+        .await?;
+        super::annihilator_combat::prepare_supplies(&owner, &admitted, &build, true).await?;
+        Some((facts, build))
+    } else {
+        let template = crate::durability::starter_grant::StarterTemplate {
+            definition: crate::durability::item_mint::TypedDefinitionRef {
+                family: "Item".into(),
+                production_key: "oteryn:item.tibia.i2854".into(),
+                revision_ref: "definition-r1".into(),
+            },
+            ..crate::durability::starter_grant::StarterTemplate::main()
+        };
+        h.root
+            .grant_starter_items(
+                &authority,
+                &h.node,
+                &fence.item_fence(),
+                &NativeItemWeights(native),
+                &template,
+            )
+            .await
+            .map_err(debug)?;
+
+        None
+    };
     owner.admit_quest_session(&admitted).await;
-    deps.initialize(&owner).await;
+    if let Some((facts, build)) = combat_build {
+        initialize_combat(&owner, &admitted, facts, &build).await?;
+    } else {
+        deps.initialize(&owner).await;
+    }
     assert!(owner.track_restored(
         admitted.game_session_id,
         deps.actor,
@@ -238,35 +338,226 @@ async fn play(h: &Harness, route: &Route) -> TestResult {
     owner.admit_premium(id(40), admitted.game_session_id);
     step(&mut owner, &mut admitted, route.entry).await?;
     let journal = journal.ok_or("quest log has no production entry")?;
-    assert_journal(&owner, &mut admitted, journal, 1).await?;
-    step(&mut owner, &mut admitted, route.approach).await?;
-    assert_journal(&owner, &mut admitted, journal, 2).await?;
+    assert_journal(&owner, &mut admitted, journal, &route.missions[..1], false).await?;
+    match &route.objective {
+        Objective::Step(direction) => step(&mut owner, &mut admitted, *direction).await?,
+        Objective::Hunt(hunt) => clear_defenders(h, &mut owner, &mut admitted, hunt).await?,
+    }
+    assert_journal(&owner, &mut admitted, journal, &route.missions[..2], false).await?;
 
-    let target = chest_target(&owner, route, &chest)?;
-    assert_eq!(
-        use_target(&mut owner, &mut admitted, &target).await?,
-        UseDisposition::Committed
-    );
-    assert_finished(h, &owner, &mut admitted, route, journal, &chest).await?;
-
-    let mut successor = reconnect(&owner, admitted, h).await?;
-    deps.initialize_player(
+    let before_rewards = backpack_entries(h, fence.character_id.as_bytes()).await?;
+    let mut targets = Vec::new();
+    for (index, chest) in chests.iter().enumerate() {
+        let target = chest_target(&owner, chest)?;
+        assert_eq!(
+            use_target(&mut owner, &mut admitted, &target).await?,
+            UseDisposition::Committed
+        );
+        targets.push(target);
+        if index + 1 < chests.len() {
+            assert_journal(
+                &owner,
+                &mut admitted,
+                journal,
+                &route.missions[..3 + index],
+                false,
+            )
+            .await?;
+        }
+    }
+    assert_finished(
+        h,
         &owner,
-        successor.runtime_actor.ok_or("successor actor")?,
-        successor.game_session_id,
+        &mut admitted,
+        route,
+        journal,
+        &chests,
+        &before_rewards,
     )
-    .await;
-    assert_finished(h, &owner, &mut successor, route, journal, &chest).await?;
-    assert_eq!(
-        use_target(&mut owner, &mut successor, &target).await?,
-        UseDisposition::NothingToUse
+    .await?;
+
+    let mut successor = reconnect(&mut owner, admitted, h).await?;
+    if matches!(route.objective, Objective::Hunt(_)) {
+        let build = h
+            .root
+            .read_character_build_state(&authority, fence.character_id)
+            .await
+            .map_err(debug)?;
+        let crate::gameplay_transport::CastFactsLoad::Ready { facts, .. } =
+            crate::gameplay_transport::load_character_cast_facts(
+                &h.root,
+                &authority,
+                fence.character_id,
+            )
+            .await
+        else {
+            return Err("relogged Knight character facts".into());
+        };
+        initialize_combat(&owner, &successor, facts, &build).await?;
+    } else {
+        deps.initialize_player(
+            &owner,
+            successor.runtime_actor.ok_or("successor actor")?,
+            successor.game_session_id,
+        )
+        .await;
+    }
+    assert_finished(
+        h,
+        &owner,
+        &mut successor,
+        route,
+        journal,
+        &chests,
+        &before_rewards,
+    )
+    .await?;
+    for target in &targets {
+        assert_eq!(
+            use_target(&mut owner, &mut successor, target).await?,
+            UseDisposition::NothingToUse
+        );
+    }
+    assert_finished(
+        h,
+        &owner,
+        &mut successor,
+        route,
+        journal,
+        &chests,
+        &before_rewards,
+    )
+    .await
+}
+
+async fn initialize_combat(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    facts: crate::spell::cast::CharacterCastFacts,
+    build: &crate::durability::character_build::DurableBuildState,
+) -> TestResult {
+    let actor = admitted.runtime_actor.ok_or("combat actor")?;
+    let fence = admitted.item_fence.ok_or("combat fence")?;
+    let stamina = owner
+        .root
+        .read_hunting_stamina(owner.character, fence.character_id)
+        .await
+        .map_err(debug)?;
+    let monk = owner
+        .load_monk_state(fence.character_id)
+        .await
+        .ok_or("durable character monk state")?;
+    let runtime = owner.runtime.lock().await;
+    let mut states = owner.states.spell_states.lock().await;
+    assert!(
+        states
+            .initialize(
+                &runtime,
+                actor,
+                admitted.game_session_id,
+                facts,
+                monk,
+                owner.owner_now()
+            )
+            .is_some(),
+        "combat actor initialized from admitted character facts"
     );
-    assert_finished(h, &owner, &mut successor, route, journal, &chest).await
+    assert!(states.load_owned_build(&runtime, actor, admitted.game_session_id, build));
+    states.load_stamina_at(
+        &runtime,
+        actor,
+        admitted.game_session_id,
+        stamina,
+        owner.owner_now().get(),
+    );
+    Ok(())
+}
+
+async fn clear_defenders(
+    h: &Harness,
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    hunt: &Hunt,
+) -> TestResult {
+    use oteryn_gameplay_quests::quest::world_callbacks::Position;
+    use oteryn_protocol_oteryn::attack::ChaseMode;
+    let actor = admitted.runtime_actor.ok_or("hunter")?;
+    if let Some(goal) = hunt.descent {
+        let start = super::full_world_support::position(owner, actor).await?;
+        let path = super::alawars_vault_journey_fixtures::route(
+            owner,
+            (start.x, start.y, i32::from(start.floor)),
+            (i32::from(goal.x), i32::from(goal.y), -i32::from(goal.floor)),
+            false,
+        )?;
+        for (direction, expected) in path {
+            step(owner, admitted, direction).await?;
+            let at = super::full_world_support::position(owner, actor).await?;
+            assert_eq!((at.x, at.y, i32::from(at.floor)), expected);
+        }
+    }
+    let fence = owner
+        .current_quest_fence(admitted.game_session_id)
+        .await
+        .map_err(|()| "hunt fence")?
+        .ok_or("hunt session")?;
+    assert!(
+        owner
+            .refresh_source_party_presence(actor, admitted.game_session_id)
+            .await,
+        "capture the admitted hunter's current party presence"
+    );
+    for (index, &(cell, creature)) in hunt.defenders.iter().enumerate() {
+        let target = {
+            let runtime = owner.runtime.lock().await;
+            runtime
+                .visible_entities()
+                .creatures
+                .iter()
+                .copied()
+                .find(|target| {
+                    runtime
+                        .creature_spawn_cell(target.actor)
+                        .is_some_and(|pos| {
+                            (pos.x, pos.y, pos.floor)
+                                == (i32::from(cell.x), i32::from(cell.y), -i16::from(cell.floor))
+                        })
+                        && runtime
+                            .companion_snapshot(target.actor)
+                            .is_ok_and(|s| s.state.policy.definition_key == creature)
+                })
+                .ok_or("captured native defender")?
+        };
+        super::elvenbane_combat_fixtures::fight(
+            owner,
+            admitted,
+            target.actor,
+            target.generation,
+            super::annihilator_combat::KNIGHT_POTION,
+            ChaseMode::Chase,
+        )
+        .await?;
+        let count: i64 = sqlx::query_scalar(
+            "SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$2",
+        ).bind(fence.character_id.as_bytes().as_slice()).bind(hunt.objective_track)
+            .fetch_one(&h.pool).await.map_err(|error| format!("{} after {creature}: {error}", hunt.objective_track))?;
+        assert_eq!(count, i64::try_from(index + 1)?);
+    }
+    super::desert_earned_route_fixtures::walk_to(
+        owner,
+        admitted,
+        Position {
+            x: hunt.chest_approach.x,
+            y: hunt.chest_approach.y,
+            floor: hunt.chest_approach.floor,
+        },
+    )
+    .await?;
+    Ok(())
 }
 
 fn chest_target(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
-    route: &Route,
     chest: &CatalogueChest,
 ) -> TestResult<WorldObjectTarget> {
     let map = owner.bundle_map().ok_or("source map")?;
@@ -277,7 +568,7 @@ fn chest_target(
     let key = bound
         .served
         .iter()
-        .find(|claim| claim.key.as_str() == route.claim)
+        .find(|claim| claim.key.as_str() == chest.claim)
         .and_then(|claim| {
             claim.placements.iter().find(|placement| {
                 (placement.cell.x, placement.cell.y, placement.cell.floor) == chest.position
@@ -345,7 +636,8 @@ async fn assert_journal(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     quest_index: u32,
-    stage: usize,
+    missions: &[&str],
+    completed: bool,
 ) -> TestResult {
     use crate::gameplay_transport::connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted};
     use oteryn_protocol_oteryn::quest_log::STATE_DOMAIN_QUEST_LOG;
@@ -415,10 +707,11 @@ async fn assert_journal(
     *admitted = next;
     let line = line?;
     assert_eq!(line.quest_index, quest_index);
-    assert_eq!(line.completed, stage == 3);
-    assert_eq!(line.missions.len(), stage);
-    for (index, mission) in line.missions.iter().enumerate() {
+    assert_eq!(line.completed, completed);
+    assert_eq!(line.missions.len(), missions.len());
+    for (index, (mission, expected)) in line.missions.iter().zip(missions).enumerate() {
         assert_eq!(usize::try_from(mission.mission_index)?, index);
+        assert_eq!(mission.name, *expected);
         assert!(mission.done);
         assert!(!mission.text.is_empty());
     }
@@ -431,9 +724,16 @@ async fn assert_finished(
     admitted: &mut AdmittedSession,
     route: &Route,
     journal: u32,
-    chest: &CatalogueChest,
+    chests: &[&CatalogueChest],
+    before_rewards: &[(String, i64)],
 ) -> TestResult {
-    assert_journal(owner, admitted, journal, 3).await?;
+    assert!(
+        list(owner, admitted)
+            .await?
+            .iter()
+            .any(|row| row.quest_index == journal && row.completed)
+    );
+    assert_journal(owner, admitted, journal, route.missions, true).await?;
     let fence = owner
         .current_quest_fence(admitted.game_session_id)
         .await
@@ -453,7 +753,9 @@ async fn assert_finished(
     let claims: Vec<String> = sqlx::query_scalar(
         "SELECT claim_production_key FROM game_reward_claims WHERE character_id=encode($1,'hex')::uuid ORDER BY claim_production_key"
     ).bind(fence.character_id.as_bytes().as_slice()).fetch_all(&h.pool).await?;
-    assert_eq!(claims, [route.claim]);
+    let mut expected_claims = route.claims.to_vec();
+    expected_claims.sort_unstable();
+    assert_eq!(claims, expected_claims);
     let obligations: Vec<String> = sqlx::query_scalar(
         "SELECT state FROM game_character_quest_obligations
          WHERE character_id=encode($1,'hex')::uuid",
@@ -461,49 +763,75 @@ async fn assert_finished(
     .bind(fence.character_id.as_bytes().as_slice())
     .fetch_all(&h.pool)
     .await?;
-    assert_eq!(obligations, ["CONSUMED"]);
-    let receipt_root: Vec<u8> = sqlx::query_scalar(
-        "SELECT uuid_send(r.item_instance_id) FROM game_reward_claims c
+    assert_eq!(obligations, vec!["CONSUMED"; chests.len()]);
+    let inventory = backpack_entries(h, fence.character_id.as_bytes()).await?;
+    let mut roots = before_rewards.to_vec();
+    roots.extend(
+        chests
+            .iter()
+            .map(|chest| (chest.root.clone(), i64::from(chest.quantity))),
+    );
+    roots.sort_unstable();
+    assert_eq!(inventory, roots);
+    for chest in chests {
+        let receipt_root: Vec<u8> = sqlx::query_scalar(
+            "SELECT uuid_send(r.item_instance_id) FROM game_reward_claims c
          JOIN game_reward_claim_mint_receipts r ON r.transaction_id = c.claimed_transaction_id
          WHERE c.character_id = encode($1,'hex')::uuid AND c.claim_production_key = $2",
-    )
-    .bind(fence.character_id.as_bytes().as_slice())
-    .bind(route.claim)
-    .fetch_one(&h.pool)
-    .await?;
-    super::quest_catalogue_chests_fixtures::assert_charges(
-        &h.pool,
-        receipt_root.as_slice().try_into()?,
-        chest,
-    )
-    .await?;
-    let inventory: Vec<(String, i64)> = sqlx::query_as(
-        "SELECT i.definition_production_key, i.quantity::bigint FROM game_item_container_entries e
-         JOIN game_item_instances i USING (item_instance_id)
-         WHERE e.character_id=encode($1,'hex')::uuid ORDER BY i.definition_production_key, i.quantity"
-    ).bind(fence.character_id.as_bytes().as_slice()).fetch_all(&h.pool).await?;
-    assert_eq!(inventory, [(chest.root.clone(), i64::from(chest.quantity))]);
-    let contents: Vec<(String, i64)> = sqlx::query_as(
-        "SELECT i.definition_production_key, i.quantity::bigint FROM game_item_nested_entries e
+        )
+        .bind(fence.character_id.as_bytes().as_slice())
+        .bind(&chest.claim)
+        .fetch_one(&h.pool)
+        .await
+        .map_err(|error| format!("mint receipt for {}: {error}", chest.claim))?;
+        super::quest_catalogue_chests_fixtures::assert_charges(
+            &h.pool,
+            receipt_root.as_slice().try_into()?,
+            chest,
+        )
+        .await?;
+        if chest.claim == "oteryn:reward-claim.kv.weddingring1" {
+            use crate::content::ReferenceItemField::Known;
+            let policy = owner
+                .active_generation
+                .and_then(|generation| generation.native_gameplay())
+                .and_then(|native| native.item_policy(&chest.root, "definition-r1"))
+                .ok_or("Dragon Necklace native item policy")?;
+            assert!(matches!(
+                &policy.record().semantics.charges,
+                Known(charges) if charges.count == Known(200)
+            ));
+        }
+        let contents: Vec<(String, i64)> = sqlx::query_as(
+            "SELECT i.definition_production_key, i.quantity::bigint FROM game_item_nested_entries e
          JOIN game_item_instances i USING (item_instance_id)
          WHERE e.parent_item_instance_id = encode($1,'hex')::uuid
          ORDER BY i.definition_production_key, i.quantity",
-    )
-    .bind(&receipt_root)
-    .fetch_all(&h.pool)
-    .await?;
-    let mut expected: Vec<_> = chest
-        .contents
-        .iter()
-        .map(|(key, quantity, _)| (key.clone(), *quantity))
-        .collect();
-    expected.sort_unstable();
-    assert_eq!(contents, expected);
+        )
+        .bind(&receipt_root)
+        .fetch_all(&h.pool)
+        .await?;
+        let mut expected: Vec<_> = chest
+            .contents
+            .iter()
+            .map(|(key, quantity, _)| (key.clone(), *quantity))
+            .collect();
+        expected.sort_unstable();
+        assert_eq!(contents, expected);
+    }
     Ok(())
 }
 
+async fn backpack_entries(h: &Harness, character: &[u8; 16]) -> TestResult<Vec<(String, i64)>> {
+    Ok(sqlx::query_as(
+        "SELECT i.definition_production_key, i.quantity::bigint FROM game_item_container_entries e
+         JOIN game_item_instances i USING (item_instance_id)
+         WHERE e.character_id=encode($1,'hex')::uuid ORDER BY i.definition_production_key, i.quantity"
+    ).bind(character.as_slice()).fetch_all(&h.pool).await?)
+}
+
 async fn reconnect(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     old: AdmittedSession,
     h: &Harness,
 ) -> TestResult<AdmittedSession> {
@@ -512,10 +840,20 @@ async fn reconnect(
         .await
         .map_err(|()| "old fence")?
         .ok_or("old session")?;
-    assert_eq!(
-        owner.logout_session(old).await,
-        LogoutReply::Result(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    );
+    use oteryn_protocol_oteryn::logout::LogoutResult;
+
+    let mut logout = owner.logout_session(old).await;
+    if let LogoutReply::Result(LogoutResult::InFight { retry_after_ms }) = logout {
+        // The composed fixture clock can advance to the deadline the real logout owner reports.
+        owner.clock_origin = owner
+            .clock_origin
+            .checked_sub(std::time::Duration::from_millis(
+                u64::from(retry_after_ms) + 1,
+            ))
+            .ok_or("logout clock")?;
+        logout = owner.logout_session(old).await;
+    }
+    assert_eq!(logout, LogoutReply::Result(LogoutResult::Accepted));
     let session = super::full_world_support::relogin(h).await?;
     assert_ne!(session, old.game_session_id);
     let current = FreshAdmissionStore::from_root(h.root.clone())

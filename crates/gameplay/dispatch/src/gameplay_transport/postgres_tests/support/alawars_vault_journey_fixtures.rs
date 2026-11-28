@@ -166,10 +166,11 @@ const DIRECTIONS: [(CardinalStep, StepDirection); 8] = [
     (CardinalStep::NorthWest, StepDirection::NorthWest),
 ];
 
-fn route(
+pub(super) fn route(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     start: Cell,
     goal: Cell,
+    allow_diagonal: bool,
 ) -> TestResult<Vec<(StepDirection, Cell)>> {
     let cells = owner.movement_cells();
     let map = owner.bundle_map().ok_or("compiled map")?;
@@ -191,6 +192,11 @@ fn route(
             Err(_) => Ground::Absent,
         }
     };
+    let directions = if allow_diagonal {
+        &DIRECTIONS[..]
+    } else {
+        &DIRECTIONS[..4]
+    };
     let mut arrivals = BTreeMap::new();
     let mut pending = VecDeque::from([start]);
     while let Some(current) = pending.pop_front() {
@@ -205,7 +211,7 @@ fn route(
             path.reverse();
             return Ok(path);
         }
-        for (direction, wire_direction) in DIRECTIONS {
+        for &(direction, wire_direction) in directions {
             let Ok(next) = resolve_landing(&map.floors, ground, |_| true, current, direction)
             else {
                 continue;
@@ -245,7 +251,12 @@ async fn walk(
     admitted: &AdmittedSession,
     goal: Position,
 ) -> TestResult {
-    let path = route(owner, cell(at(owner, admitted).await?), cell(local(goal)))?;
+    let path = route(
+        owner,
+        cell(at(owner, admitted).await?),
+        cell(local(goal)),
+        true,
+    )?;
     for (direction, expected) in path {
         step(owner, admitted, direction).await?;
         assert_eq!(

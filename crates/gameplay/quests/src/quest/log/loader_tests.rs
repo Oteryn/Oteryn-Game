@@ -61,7 +61,36 @@ fn quest_log_content_loads_real_journals_and_records_unbound_entries() {
             );
             continue;
         };
-        let expected: Vec<_> = if key == super::super::super::monk_shrines::QUEST {
+        let chest_missions = match key.as_str() {
+            "oteryn:quest.berserk_potion_quest" => Some(vec![
+                "Enter the Helheim cave",
+                "Clear the northern bone chamber",
+                "Search the pile of bones",
+            ]),
+            "oteryn:quest.frost_dragon_quest" => Some(vec![
+                "Enter the Okolnir lair",
+                "Defeat a Frost Dragon",
+                "Recover the Okolnir cache",
+                "Complete the Frost Dragon Quest",
+            ]),
+            "oteryn:quest.skeleton_decoration_quest" => Some(vec![
+                "Enter the Tyrsung chamber",
+                "Find the treasure chest",
+                "Claim the Skeleton Decoration",
+            ]),
+            "oteryn:quest.wedding_ring_quest" => Some(vec![
+                "Enter the Hero Cave chamber",
+                "Defeat the three Heroes",
+                "Claim the Dragon Necklace",
+                "Claim the Wedding Ring",
+            ]),
+            _ => None,
+        };
+        let expected: Vec<_> = if let Some(missions) = chest_missions {
+            assert!(admitted.shown_in_quest_log);
+            assert_eq!(admitted.kind, super::super::QuestLogKind::Storyline);
+            missions
+        } else if key == super::super::super::monk_shrines::QUEST {
             // The native Monk journal replaces The Invitation and Dawnport Shrines with
             // The Three-Fold Path plus the ten mainland shrines, in pilgrimage order.
             vec![
@@ -76,14 +105,6 @@ fn quest_log_content_loads_real_journals_and_records_unbound_entries() {
                 "Shrine of Knowledge",
                 "Shrine of Serenity",
                 "Shrine of Eternity",
-            ]
-        } else if key == "oteryn:quest.skeleton_decoration_quest" {
-            assert!(admitted.shown_in_quest_log);
-            assert_eq!(admitted.kind, super::super::QuestLogKind::Storyline);
-            vec![
-                "Enter the Tyrsung chamber",
-                "Find the treasure chest",
-                "Claim the Skeleton Decoration",
             ]
         } else if key == "oteryn:quest.to_blind_the_enemy_quest" {
             // The donor has no journal mission for the independently bound Eroth route.

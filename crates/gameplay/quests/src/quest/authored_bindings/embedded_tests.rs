@@ -657,8 +657,8 @@ mod main_native_contract {
             track(&stage.track, &arena.quest, stage.goal)?;
         }
         // Package C adds three Skull of Ratha claim markers and one Legion Helmet marker.
-        // Skeleton Decoration adds its Tyrsung claim track.
-        assert_eq!(additions.len(), 71 + 1);
+        // Four cave journeys add five claim markers across their source chests.
+        assert_eq!(additions.len(), 71 + 5);
 
         let baseline = crate::quest::loader::lower_embedded_quest_state("native-admission-fixture")
             .map_err(|error| format!("{error:?}"))?;
@@ -676,8 +676,8 @@ mod main_native_contract {
         // Knightwatch adds the shared tower permit and the diamond lever claim.
         // Main contributes its 44 native tracks, including the two Vampire Hunter tracks.
         // Hairycles' missing-moss reply owns one recovery counter.
-        // The two Tyrsung steps add four quest-owned tracks.
-        assert_eq!(before.tracks.len(), 2_237 + 44 + 1 + 4);
+        // Skeleton Decoration and Wedding Ring add six captured step tracks.
+        assert_eq!(before.tracks.len(), 2_237 + 44 + 1 + 6);
         for (name, max) in [("rank", 6), ("door", 1)] {
             let key = format!("oteryn:quest-progress/quest/u8_2/vampire_hunter_quest/{name}");
             assert_eq!(

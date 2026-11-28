@@ -194,7 +194,7 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
         entries.push(journal);
     }
     super::super::world_change_journals::append_journals(&mut entries)?;
-    append_chest_journals(&mut entries)?;
+    append_chest_journals(lowered.catalogue(), &mut entries)?;
     let catalogue = QuestLogCatalogue::new(lowered.catalogue(), entries)
         .map_err(|e| format!("journal catalogue: {e:?}"))?;
     Ok(LoadedQuestLog {
@@ -305,7 +305,10 @@ struct ChestMission {
     text: String,
 }
 
-fn append_chest_journals(entries: &mut Vec<QuestLogQuest>) -> Result<(), String> {
+fn append_chest_journals(
+    state: &super::super::QuestStateCatalogue,
+    entries: &mut Vec<QuestLogQuest>,
+) -> Result<(), String> {
     let journeys: Vec<ChestJourney> = serde_json::from_str(include_str!(
         "../../../../../../content/quests/chest-journey-journals.json"
     ))
@@ -323,6 +326,14 @@ fn append_chest_journals(entries: &mut Vec<QuestLogQuest>) -> Result<(), String>
             .ok_or("chest journey has no entry mission")?
             .track
             .clone();
+        if journey.missions.iter().any(|mission| {
+            state.track(&mission.track).is_none()
+                && state
+                    .completion_tracks(&journey.quest)
+                    .any(|track| track == mission.track)
+        }) {
+            continue;
+        }
         entries.retain(|entry| entry.key != journey.quest);
         entries.push(QuestLogQuest {
             key: journey.quest,

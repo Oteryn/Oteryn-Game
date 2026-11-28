@@ -1145,6 +1145,10 @@ const SOLID_FLOOR_CHANGE: &[u16] = &[17230, 24806, 24810, 24812, 28655];
 // Its floor changes are action callbacks, so the ordinary floor mask has no entry.
 const CURSED_CRYSTAL_STAIR: &str = "oteryn:item.tibia.i19387";
 
+// The Crystal Helheim staircase landings are separate, non-solid decorations.
+// Their paired stair heads own the floor-change masks.
+const HELHEIM_STAIR_LANDINGS: [&str; 2] = ["oteryn:item.tibia.i6910", "oteryn:item.tibia.i6916"];
+
 /// Whether the catalogue says the entry `key` names changes floors and can be walked onto: the
 /// compiler routes stairs and holes to Item entries that production definitions leave without a
 /// solidity fact, and a solid floor-change object (`SOLID_FLOOR_CHANGE`) is not one of them.
@@ -1274,6 +1278,7 @@ fn palette_facts(
         facts.pickupable = definition.pickupable;
         solid = definition.solid.unwrap_or_else(|| {
             entry.key != CURSED_CRYSTAL_STAIR
+                && !HELHEIM_STAIR_LANDINGS.contains(&entry.key.as_str())
                 && !walkable_floor_change(&entry.key)
                 && !terrain_floor(entry)
         });
@@ -2168,6 +2173,30 @@ mod tests {
         assert_eq!(blocks["state"], "KNOWN");
         assert_eq!(blocks["value"], false);
         assert!(!item_solid(CURSED_CRYSTAL_STAIR));
+    }
+
+    #[test]
+    fn helheim_stair_landings_inherit_source_collision() {
+        let source: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../content/world/objects/objects-02000-02499.json"
+        ))
+        .expect("WorldObject catalogue");
+        for key in HELHEIM_STAIR_LANDINGS {
+            let appearance = key
+                .strip_prefix("oteryn:item.tibia.")
+                .expect("native item key");
+            let expected = format!("oteryn:world-object.tibia.{appearance}");
+            let landing = source["records"]
+                .as_array()
+                .expect("WorldObject records")
+                .iter()
+                .find(|record| record["identity"]["key"] == expected)
+                .expect("Helheim landing");
+            let blocks = &landing["collision"]["blocks_movement"];
+            assert_eq!(blocks["state"], "KNOWN");
+            assert_eq!(blocks["value"], false);
+            assert!(!item_solid(key));
+        }
     }
 
     #[test]
