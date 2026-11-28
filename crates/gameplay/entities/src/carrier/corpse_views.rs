@@ -278,6 +278,15 @@ impl ChannelRuntimeV1 {
             .bound_corpses(Some(self.pinned_position_context()))
     }
 
+    /// Include carried bindings so an interrupted drop can be reconciled.
+    pub fn corpse_item_binding_ids(&self) -> Vec<[u8; 16]> {
+        self.carrier
+            .corpse_item_bindings
+            .iter()
+            .map(|binding| binding.item.item_instance_id)
+            .collect()
+    }
+
     /// A carried corpse retains its binding while absent from the visible Ground list.
     pub fn has_corpse_item_binding(&self, item: [u8; 16]) -> bool {
         self.carrier

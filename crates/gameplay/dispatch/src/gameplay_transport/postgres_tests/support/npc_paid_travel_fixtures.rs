@@ -1231,6 +1231,9 @@ pub(super) fn scenario_with_tour_pin(reward_fixture: bool, foreign_pin: bool) ->
                 .await
                 .ok_or("S10T reconciliation")?;
             assert!(!travelled.unknown, "{captain} {destination}: retained arrival did not finish");
+            if matches!(*captain, "harlow" | "harlow_vengoth") {
+                assert_eq!(line(&travelled), "Okay. Enjoy.");
+            }
             assert_eq!(travelled.inventory_changed, *fare > 0);
             assert_eq!(gold(&h).await?, before - fare);
             let position = dependencies
@@ -1281,6 +1284,7 @@ pub(super) fn scenario_with_tour_pin(reward_fixture: bool, foreign_pin: bool) ->
                     }
                     owner.clock_origin -= std::time::Duration::from_secs(1);
                     let paid = talk(&owner, &dependencies, npc, command + 3, "yes").await?;
+                    assert_eq!(line(&paid), "Okay. Enjoy.");
                     assert!(paid.inventory_changed);
                     assert_eq!(gold(&h).await?, balance - fare);
                     let arrival = dependencies.runtime.lock().await.read_actor_position(dependencies.actor).map_err(debug)?.position();

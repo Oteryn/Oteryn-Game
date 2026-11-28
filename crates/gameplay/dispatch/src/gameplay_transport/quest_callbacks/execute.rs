@@ -61,7 +61,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return (runtime, state);
             }
             drop(runtime);
-            drop(other.lock().await);
+            let state = other.lock().await;
+            if let Ok(runtime) = self.runtime.try_lock() {
+                return (runtime, state);
+            }
         }
     }
 
@@ -793,6 +796,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 destination = Some(remote.destination);
             }
         }
+        let mut random_relocation = callback.effects.random_relocation;
+        if random_relocation.is_some() && may_debit(callback) {
+            let Ok(records) = self.states.quest_callbacks.records.lock() else {
+                return UseDisposition::Rejected;
+            };
+            if let Some(pending) = records.get(&session).filter(|p| p.context.is_some()) {
+                // A receipt replay must project the same landing (or no landing)
+                // that shared the original payment, even if occupancy changed.
+                destination = match pending.paid_arrivals.as_slice() {
+                    [] => None,
+                    [arrival] => match arrival.destination() {
+                        Some(to) => Some(to),
+                        None => return UseDisposition::Rejected,
+                    },
+                    _ => return UseDisposition::Rejected,
+                };
+                random_relocation = None;
+            }
+        }
         let scene_moves =
             match self.prepare_quest_scene_moves(runtime, states, map, callback, close) {
                 Ok(proof) => proof,
@@ -815,7 +837,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Some(3) => Some(MovementFacing::West),
             Some(_) => return UseDisposition::Rejected,
         };
-        let teleport = if let Some(recipe) =
+        let mut teleport = if let Some(recipe) =
             oteryn_gameplay_quests::quest::carried_step::recipe(&callback.key)
         {
             let (Some(fence), QuestCause::Step(command), Some(native)) = (
@@ -941,7 +963,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return UseDisposition::Rejected;
                 }
             }
-        } else if let Some(rule) = callback.effects.random_relocation {
+        } else if let Some(rule) = random_relocation {
             const PURPOSE: &str = "quest.spike-lodestone.relocation";
             let Ok(draw) = random(PURPOSE, 0) else {
                 return UseDisposition::Rejected;
@@ -1255,7 +1277,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             None
         };
         let party_context = if let Some(plan) = &party {
-            let Some(context) = await_receipt!(self.party_context(plan)) else {
+            let Some(fences) = await_receipt!(self.party_fences(plan)) else {
+                return UseDisposition::Rejected;
+            };
+            let Some(context) = plan.context(runtime, fences) else {
                 return UseDisposition::Rejected;
             };
             context
@@ -1806,6 +1831,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .lock()
             .ok()
             .and_then(|records| records.get(&session).and_then(|p| p.flame.clone()));
+        let mut committed_teleport = None;
         if let Some(input) = flame {
             if !super::rotten_flame::publish(runtime, map, &input) {
                 return UseDisposition::Rejected;
@@ -1973,9 +1999,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else if !merchant_projected
                 && !callback.is_read_only()
                 && !personal_claim_preserves_object
-                && !apply_scene()
             {
-                return UseDisposition::Rejected;
+                if let Some(proof) = teleport.take() {
+                    let Ok(snapshot) = runtime.commit_source_step_and_project(proof, apply_scene)
+                    else {
+                        return UseDisposition::Rejected;
+                    };
+                    committed_teleport = Some(snapshot);
+                } else if !apply_scene() {
+                    return UseDisposition::Rejected;
+                }
             }
         }
         if matches!(
@@ -2044,6 +2077,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Ok(snapshot) = runtime.commit_source_step(proof) else {
                 return UseDisposition::Rejected;
             };
+            committed_teleport = Some(snapshot);
+        }
+        if let Some(snapshot) = committed_teleport {
             // Crystal 201189f data-global/scripts/actions/other/dryad_garden.lua:18-19:
             // publish at the committed destination, never at the source or on refusal.
             if matches!(

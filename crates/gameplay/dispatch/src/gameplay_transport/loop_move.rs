@@ -1243,13 +1243,26 @@ pub(super) async fn move_loop_item_with_house_capacity(
         .as_ref()
         .and_then(|ground| ground.ground_entry(&item))
         .map(|(pos, _)| (i32::from(pos.x), i32::from(pos.y), i16::from(pos.floor)));
-    let rat_corpse = ground.as_ref().and_then(|ground| {
-        let MapDefinition::Item(reference) = ground.facts.get(&item)?.definition else {
-            return None;
-        };
-        let (key, _) = index?.definition_at(reference)?;
-        Some(crate::durability::item_loop_move::rat_drag_stage(key))
-    }) == Some(true);
+    let floor_only_corpse = ground.as_ref().is_some_and(|ground| {
+        use crate::content::ReferenceItemField::Known;
+        if !ground.ground_corpses.contains(&item) {
+            return false;
+        }
+        ground
+            .facts
+            .get(&item)
+            .and_then(|facts| {
+                let MapDefinition::Item(reference) = facts.definition else {
+                    return None;
+                };
+                let (key, revision) = index?.definition_at(reference)?;
+                native.item_policy(key, revision)
+            })
+            .is_some_and(|policy| {
+                matches!(&policy.record().semantics.physical, Known(physical)
+            if physical.movable == Known(true) && physical.pickupable == Known(false))
+            })
+    });
     let actor_at = pins.as_ref().map(|(_, at, ..)| *at);
     let pickup_cell = match (pickup, actor_at) {
         (Some(cell), Some(at)) if in_reach(at, cell) => {
@@ -1268,7 +1281,7 @@ pub(super) async fn move_loop_item_with_house_capacity(
             let Some((base, at, content_revision, placement_context)) = &pins else {
                 return refused(LoopMoveRefusal::NotSupported);
             };
-            if !rat_corpse && let Some(mailbox) = mailbox {
+            if !floor_only_corpse && let Some(mailbox) = mailbox {
                 if !in_reach(*at, (to.x, to.y, to.floor)) {
                     return LoopMoveResult::TooFar;
                 }
@@ -1280,7 +1293,7 @@ pub(super) async fn move_loop_item_with_house_capacity(
                     return posted;
                 }
             }
-            let cell = if rat_corpse {
+            let cell = if floor_only_corpse {
                 // Crystal 201189f8 item.hpp:331 and game.cpp:2054: floor-only
                 // items have a two-tile throw range, with a clear source-to-target path.
                 const THROW_RANGE: u32 = 2;
@@ -1294,7 +1307,7 @@ pub(super) async fn move_loop_item_with_house_capacity(
                     .as_deref()
                     .zip(admission.bundle_map())
                     .zip(pickup)
-                    .is_some_and(|((scene, map), from)| rat_throw_clear(scene, map, from, to));
+                    .is_some_and(|((scene, map), from)| corpse_throw_clear(scene, map, from, to));
                 if !clear {
                     return refused(LoopMoveRefusal::Blocked);
                 }
@@ -1559,7 +1572,7 @@ pub(super) async fn move_loop_item_with_house_capacity(
     }
 }
 
-fn rat_throw_clear(
+fn corpse_throw_clear(
     scene: &LoopGroundOverlay,
     map: &crate::map::boot::BundleMap,
     from: (i32, i32, i16),

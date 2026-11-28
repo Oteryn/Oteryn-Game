@@ -95,6 +95,24 @@ pub(super) async fn exercise(owner:&mut ComposedFreshAdmission<'_, '_, '_>, admi
     let first=guardian(owner).await?.expect("an active objective must admit its native guardian");
     owner.refresh_quest_session(admitted.game_session_id,false).await;
     assert_eq!(guardian(owner).await?,Some(first));
+    {
+        let attack = owner.states.attack.lock().await;
+        let refreshes = async {
+            tokio::join!(
+                owner.refresh_native_objective_snapshot(admitted.game_session_id),
+                owner.refresh_native_objective_snapshot(admitted.game_session_id)
+            )
+        };
+        tokio::pin!(refreshes);
+        tokio::select! {
+            biased;
+            _ = &mut refreshes => return Err("refreshes bypassed the held attack mutex".into()),
+            _ = std::future::ready(()) => {}
+        }
+        assert!(owner.runtime.try_lock().is_ok());
+        drop(attack);
+        tokio::time::timeout(std::time::Duration::from_secs(2), refreshes).await?;
+    }
     // The right species outside the selected room cannot satisfy the objective.
     let outside=spawn(owner,MovementLocalPosition{x:33083,..GUARDIAN}).await?;
     lethal(owner,admitted,outside,5000).await?;
