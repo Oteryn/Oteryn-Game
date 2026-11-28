@@ -4,8 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) struct RewardFacts {
     pub quantities: BTreeMap<String, u64>,
-    pub first_fish: BTreeMap<String, u64>,
-    pub first_fish_id: Option<[u8; 16]>,
+    pub first_fish: Option<([u8; 16], BTreeMap<String, u64>)>,
     pub level: u32,
 }
 
@@ -41,8 +40,10 @@ pub(super) async fn read(
             {
                 first_fish = Some((
                     item.item_instance_id,
-                    item.definition.production_key.clone(),
-                    u64::from(item.quantity),
+                    BTreeMap::from([(
+                        item.definition.production_key.clone(),
+                        u64::from(item.quantity),
+                    )]),
                 ));
             }
             let quantity = quantities
@@ -60,11 +61,7 @@ pub(super) async fn read(
         .ok()??;
     Some(RewardFacts {
         quantities,
-        first_fish_id: first_fish.as_ref().map(|(id, _, _)| *id),
-        first_fish: first_fish
-            .into_iter()
-            .map(|(_, key, qty)| (key, qty))
-            .collect(),
+        first_fish,
         level: progression.level,
     })
 }
