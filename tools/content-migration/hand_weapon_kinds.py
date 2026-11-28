@@ -65,7 +65,9 @@ def capture(root, profiles):
         replica_shield = (number == '25982' and attrs.get('weapontype') is None
                           and attrs.get('primarytype') == 'shields' and attrs.get('defense') is None
                           and node.find("./attribute[@key='script'][@value='moveevent']/attribute[@key='slot'][@value='shield']") is not None)
-        if (attrs.get('weapontype') != kind and not replica_shield) or (kind == 'spellbook' and attrs.get('primarytype') != 'spellbooks'):
+        if replica_shield:
+            continue
+        if attrs.get('weapontype') != kind or (kind == 'spellbook' and attrs.get('primarytype') != 'spellbooks'):
             raise ValueError('HAND_KIND_TAXONOMY_XML_DISAGREEMENT:'+key)
         records.append({'key':key,'source_id':int(number),'source_line':lines[int(number)],
                         'taxonomy':taxonomy,'weapon_type':kind.upper()})

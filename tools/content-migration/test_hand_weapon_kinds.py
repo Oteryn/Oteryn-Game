@@ -49,13 +49,15 @@ class HandKinds(unittest.TestCase):
             "authoring": {"taxonomy": {"primary": "Shields"}},
         }
         facts = hand.capture(hand.ROOT, {"records": [profile]})
-        self.assertEqual(facts["records"], [{
-            "key": "oteryn:item.tibia.i25982",
-            "source_id": 25982,
-            "source_line": 50199,
-            "taxonomy": "Shields",
-            "weapon_type": "SHIELD",
-        }])
+        self.assertEqual(facts["records"], [])
+
+        import qengine_reward_item_profiles as rewards
+
+        packet = rewards.capture(hand.ROOT, ids={25982})
+        replica, = packet["records"]
+        weapon = replica["semantics"]["weapon"]["value"]
+        self.assertEqual(weapon["weapon_type"], {"state": "UNKNOWN"})
+        self.assertEqual(weapon["defense"], {"state": "KNOWN", "value": 0})
 
     def test_source_pin_mismatch_refuses(self):
         with tempfile.TemporaryDirectory() as directory:

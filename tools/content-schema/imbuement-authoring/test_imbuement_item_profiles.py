@@ -20,6 +20,12 @@ class CrystalCaptureTests(unittest.TestCase):
             </attribute>
           </item>
           <item id="13997"><attribute key="imbuementslot" value="1"/></item>
+          <item id="16112">
+            <attribute key="imbuementslot" value="1">
+              <attribute key="increase speed" value="3"/>
+              <attribute key="paralysis removal" value="3"/>
+            </attribute>
+          </item>
         </items>
         """
         with tempfile.TemporaryDirectory() as tmp:
@@ -46,7 +52,7 @@ class CrystalCaptureTests(unittest.TestCase):
                     {
                         "records": [
                             {"production_binding": {"external_id": str(i)}}
-                            for i in (2854, 13997, 50251)
+                            for i in (2854, 13997, 16112, 50251)
                         ]
                     }
                 )
@@ -70,6 +76,10 @@ class CrystalCaptureTests(unittest.TestCase):
                     json.loads(facts.read_bytes())["records"],
                     {
                         "13997": {"slot_count": 1, "families": {}},
+                        "16112": {
+                            "slot_count": 1,
+                            "families": {"INCREASE_SPEED": "3", "PARALYSIS_REMOVAL": "3"},
+                        },
                         "2854": {
                             "slot_count": 1,
                             "families": {"INCREASE_CAPACITY": "3"},
