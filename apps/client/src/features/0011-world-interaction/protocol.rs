@@ -47,6 +47,24 @@ impl Outbox {
                     .set_feedback(text, std::time::Instant::now());
                 Ok(())
             }
+            Ok(Response::PotionUtterance(utterance)) => {
+                oteryn_client_ui::potion_utterance::apply_utterance(
+                    &mut mailbox.world_context,
+                    utterance,
+                    std::time::Instant::now(),
+                );
+                #[cfg(bevy_shell)]
+                publish_use_feedback(&mut mailbox);
+                Ok(())
+            }
+            Ok(Response::RewardGranted(_)) => {
+                mailbox
+                    .world_context
+                    .set_feedback("You found a reward.".into(), std::time::Instant::now());
+                #[cfg(bevy_shell)]
+                publish_use_feedback(&mut mailbox);
+                Ok(())
+            }
             Ok(Response::Imbuement(response)) => {
                 if mailbox.imbue.selected
                     && !mailbox.imbue_shutdown
@@ -72,6 +90,15 @@ impl Outbox {
                 Err(error)
             }
         }
+    }
+}
+
+#[cfg(bevy_shell)]
+fn publish_use_feedback(mailbox: &mut crate::play::mailbox::Mailbox) {
+    use crate::play::feature_local_text_messages::view::NoticeKind;
+    mailbox.world_context.feedback_at = None;
+    if let Some(text) = mailbox.world_context.feedback.take() {
+        mailbox.window_notice(NoticeKind::System, text);
     }
 }
 
@@ -140,3 +167,7 @@ impl Outbox {
 #[cfg(test)]
 #[path = "tests/shrine_handoff_tests.rs"]
 mod shrine_handoff_tests;
+
+#[cfg(test)]
+#[path = "../0148-wheel-allocation/tests/client_gap_receipts.rs"]
+pub(crate) mod use_receipts;

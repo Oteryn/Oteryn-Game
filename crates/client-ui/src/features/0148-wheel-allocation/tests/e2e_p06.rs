@@ -104,6 +104,7 @@ fn response(kind: u32, frames: &Frames) -> WheelResponse {
         payload: frames.receipt.clone(),
         wheel: Some(frames.wheel.clone()),
         atelier: Some(frames.atelier.clone()),
+        gift_activation: None,
         resources: frames.resources.clone(),
     }
 }

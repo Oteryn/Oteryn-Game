@@ -1,5 +1,6 @@
 //! Wheel of Destiny allocation and point presets over the retained model and intents.
 mod atelier;
+mod inspect;
 mod presets;
 #[cfg(test)]
 mod tests;
@@ -52,6 +53,12 @@ fn inside(mut entity: Option<Entity>, ancestor: Entity, parents: &Query<&ChildOf
     }
     false
 }
+type ProjectQueries<'w, 's> = (
+    Query<'w, 's, &'static ChildOf>,
+    Query<'w, 's, (&'static presets::Field, &'static bevy::text::EditableText)>,
+    Query<'w, 's, &'static bevy::text::EditableText, With<inspect::Field>>,
+);
+
 fn project(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
@@ -59,12 +66,9 @@ fn project(
     mut state: ResMut<State>,
     mut focus: ResMut<InputFocus>,
     guard: ModalGuard,
-    queries: (
-        Query<&ChildOf>,
-        Query<(&presets::Field, &bevy::text::EditableText)>,
-    ),
+    queries: ProjectQueries,
 ) {
-    let (parents, fields) = queries;
+    let (parents, fields, inspect_field) = queries;
     let panel = owner.play.as_ref().map(|play| {
         if !owner.modal_active()
             && guard.allows_focus(state.widgets.as_ref().map(|widgets| widgets.overlay))
@@ -112,6 +116,12 @@ fn project(
         commands.entity(widgets.overlay).despawn();
     }
     state.level = level;
+    let inspect_id = state
+        .snapshot
+        .as_ref()
+        .filter(|(old, _)| old.generation == key.generation)
+        .and_then(|_| inspect_field.single().ok())
+        .map_or_else(String::new, |text| text.value().to_string());
     let mut values = panel.preset_fields.clone();
     if state.snapshot.as_ref().is_some_and(|(old_key, old)| {
         old_key.generation == key.generation && old.preset_fields == panel.preset_fields
@@ -129,7 +139,15 @@ fn project(
     {
         focus.set(widgets.panel, FocusCause::Navigated);
     }
-    widgets::render(&mut commands, &skins, widgets, key, &panel, &values, level);
+    widgets::render(
+        &mut commands,
+        &skins,
+        widgets,
+        key,
+        &panel,
+        &values,
+        (level, &inspect_id),
+    );
     state.snapshot = Some((key, panel));
 }
 fn perform(owner: &HostOwner, state: &State, control: &Control, remove: Option<bool>) {

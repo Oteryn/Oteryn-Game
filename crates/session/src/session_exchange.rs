@@ -1,7 +1,80 @@
 //! Session session exchange.
 use super::*;
 
+/// The USE result and any negotiated presentation receipt.
+pub struct UseReceipt {
+    pub disposition: UseDisposition,
+    pub gate_message_id: Option<u8>,
+    pub utterance: Option<world_object::PotionUtterance>,
+    pub reward: Option<[u8; 16]>,
+}
+
 impl<S: SessionStream> Session<S> {
+    pub fn decode_use_receipt(&self, payload: &[u8]) -> Result<UseReceipt, SessionError> {
+        self.use_receipt_with_detail(payload)
+            .map(|(receipt, _)| receipt)
+    }
+
+    fn use_receipt_with_detail(
+        &self,
+        payload: &[u8],
+    ) -> Result<(UseReceipt, Option<item_movement::RefusalDetail>), SessionError> {
+        // A committed reward has no refusal detail. Decode its bytes field before
+        // passing legacy results through the varint-only refusal-detail decoder.
+        if self.is_selected(world_object::CAPABILITY_GAMEPLAY_OCCURRENCES_V1)
+            && let Ok((disposition, gate_message_id, reward @ Some(_))) =
+                world_object::decode_use_reward_result(payload)
+        {
+            return Ok((
+                UseReceipt {
+                    disposition,
+                    gate_message_id,
+                    utterance: None,
+                    reward,
+                },
+                None,
+            ));
+        }
+        let (payload, detail) = self.item_result_payload(payload)?;
+        let (disposition, gate_message_id, utterance) =
+            if self.is_selected(world_object::CAPABILITY_POTION_UTTERANCE_V1) {
+                world_object::decode_use_result_with_utterance(payload)?
+            } else {
+                let (disposition, gate) = world_object::decode_use_result_with_gate(payload)?;
+                (disposition, gate, None)
+            };
+        if disposition == UseDisposition::Committed && detail.is_some() {
+            return Err(SessionError::SessionUnusable);
+        }
+        Ok((
+            UseReceipt {
+                disposition,
+                gate_message_id,
+                utterance,
+                reward: None,
+            },
+            detail,
+        ))
+    }
+
+    /// Read the latest actor-owned Gift of Life activation occurrence.
+    pub async fn wheel_gift_activation(
+        &mut self,
+    ) -> Result<Option<wheel::GiftActivationReply>, SessionError> {
+        self.ensure_usable()?;
+        let capability = world_object::CAPABILITY_GAMEPLAY_OCCURRENCES_V1;
+        if !self.is_selected(capability) {
+            return Err(SessionError::CapabilityNotSelected { capability });
+        }
+        let result = self
+            .send_and_read_result(wheel::COMMAND_TYPE_WHEEL_GIFT_ACTIVATION, &[])
+            .await;
+        let result = self.poison_on_error(result)?;
+        Ok((result.status == CommandStatus::Accepted)
+            .then_some(result.payload.as_slice())
+            .and_then(wheel::GiftActivationReply::decode))
+    }
+
     pub(super) fn terminal_protocol_error(
         &self,
         envelope: &oteryn_protocol_oteryn::WireEnvelopeView<'_>,
@@ -109,8 +182,12 @@ impl<S: SessionStream> Session<S> {
         let result = self
             .send_and_read_result(world_object::COMMAND_TYPE_USE_INTENT, payload)
             .await?;
-        let (payload, detail) = self.item_result_payload(&result.payload)?;
-        let (disposition, gate_message_id) = world_object::decode_use_result_with_gate(payload)?;
+        let (receipt, detail) = self.use_receipt_with_detail(&result.payload)?;
+        let UseReceipt {
+            disposition,
+            gate_message_id,
+            ..
+        } = receipt;
         // Dispositions 11 to 17 and the gate message id exist only under capability 11, and
         // dispositions 18 and 19 only under capability 22.
         check_use_result_negotiated(
@@ -124,9 +201,6 @@ impl<S: SessionStream> Session<S> {
             result.status,
             disposition == UseDisposition::Rejected,
         )?;
-        if detail.is_some() && disposition == UseDisposition::Committed {
-            return Err(SessionError::SessionUnusable);
-        }
         self.last_refusal_detail = detail;
         // A `Committed` use names no domain (it can change 2, 9, 11, several or none), so the
         // exchange returns at its result; its deltas go through the store and the event queue.

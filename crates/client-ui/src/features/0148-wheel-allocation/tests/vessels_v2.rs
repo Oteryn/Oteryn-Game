@@ -46,6 +46,7 @@ fn synced(in_temple: bool, premium: bool) -> Result<WheelPanel, Error> {
         payload: wire(wheel::encode_wheel_reply(&wheel))?,
         wheel: Some(wire(wheel::encode_wheel_reply(&wheel))?),
         atelier: Some(wire(v2::encode_reply(&v2_reply(4, in_temple, premium)))?),
+        gift_activation: None,
         resources: None,
     };
     assert!(apply_result(&mut panel, &response));
@@ -161,6 +162,7 @@ fn reshape_intent_encodes_6214_and_applies_the_live_result() -> Result<(), Error
             payload: wire(v2::encode_reply(&live))?,
             wheel: Some(wire(wheel::encode_wheel_reply(&wheel))?),
             atelier: Some(wire(v2::encode_reply(&live))?),
+            gift_activation: None,
             resources: None,
         }
     ));

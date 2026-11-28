@@ -42,6 +42,8 @@ pub struct Command {
 pub enum Response {
     Feedback(String),
     Imbuement(ImbueResponse),
+    PotionUtterance(world_object::PotionUtterance),
+    RewardGranted([u8; 16]),
 }
 
 pub fn look_payload(target: &Target) -> Result<Vec<u8>, SessionError> {
@@ -105,6 +107,8 @@ pub async fn send_framed<S: SessionStream>(
         match send_framed_response(session, command, raw_wire).await? {
             Response::Feedback(text) => text,
             Response::Imbuement(_) => "Imbuement shrine opened".into(),
+            Response::PotionUtterance(utterance) => utterance.text().into(),
+            Response::RewardGranted(_) => "You found a reward.".into(),
         },
     )
 }
@@ -178,6 +182,19 @@ pub async fn send_framed_response<S: SessionStream>(
         }
         _ => return Ok(Response::Feedback(format!("{label} unavailable"))),
     };
+    // The exchange discards delayed replays for earlier command IDs. Present only
+    // optional fields on this command's own accepted USE result.
+    if !matches!(command.action, Action::Look | Action::Bed(_))
+        && result.status == CommandStatus::Accepted
+        && let Ok(receipt) = session.decode_use_receipt(&result.payload)
+    {
+        if let Some(utterance) = receipt.utterance {
+            return Ok(Response::PotionUtterance(utterance));
+        }
+        if let Some(reward) = receipt.reward {
+            return Ok(Response::RewardGranted(reward));
+        }
+    }
     Ok(decode_response(
         command,
         label,
