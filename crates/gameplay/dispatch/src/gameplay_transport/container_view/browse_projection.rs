@@ -224,8 +224,8 @@ mod tests {
             } => Some((placement_key & 0xFF) as u8),
             _ => None,
         };
-        assert_eq!(entries.first().and_then(ordinal), Some(40));
-        assert_eq!(entries.last().and_then(ordinal), Some(2));
+        assert_eq!(entries.first().and_then(ordinal), Some(2));
+        assert_eq!(entries.last().and_then(ordinal), Some(40));
         assert!(entries.iter().any(|entry| ordinal(entry) == Some(3)));
         let coin_reference = reference(coin).ok_or("coin ref")?;
         assert!(

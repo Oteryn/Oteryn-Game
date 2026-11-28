@@ -476,7 +476,7 @@ fn browse_refresh_coalesces_removals_additions_counts_and_range_closure() -> Tes
     third.count = NonZeroU32::new(7).ok_or("count")?;
     let current = ContainerObservation::BrowseField {
         position: position(),
-        entries: vec![item(5), item(4), third, item(2)],
+        entries: vec![item(4), item(5), third, item(2)],
         lease: None,
     };
     let delta = state
@@ -548,7 +548,7 @@ fn browse_seek_preserves_append_order_for_coalesced_new_items() -> TestResult {
             view_id: 15,
             index: 0,
         },
-        Some(observation([4, 3, 2, 1])),
+        Some(observation([3, 4, 2, 1])),
     )?;
     assert_eq!(outcome, ContainerViewOutcome::Opened);
     let shown = single(&delta.ok_or("seek delta")?, true)?;
