@@ -15,6 +15,7 @@ import monster_seven_spell_overlay as overlay
 import pegasus_feather_item_profile
 import qengine_reward_item_profiles as qengine
 import register_spell_families as registration
+import s06_golden_box_profile
 import soul_war_appearance_profiles as source_appearances
 from srx1_profile_updates import compact_item_record
 
@@ -112,6 +113,7 @@ class AcceptedOverlayTests(unittest.TestCase):
         successor_proofs = {
             elephant_corpse_profiles.PROOF,
             pegasus_feather_item_profile.PROOF,
+            s06_golden_box_profile.PROOF,
             "tools/content-schema/native-gameplay/engnpc2-slug-corpse-profiles.json",
             "tools/content-schema/native-gameplay/m42-hot-ingredient-profile.json",
             "tools/content-schema/native-gameplay/questpc5-parchment-profile.json",
@@ -176,6 +178,8 @@ class AcceptedOverlayTests(unittest.TestCase):
             45,
         )
         self.assertIn(qengine.PROOF, actual)
+        golden_box_proof = s06_golden_box_profile.PROOF
+        self.assertEqual(actual[golden_box_proof], (ROOT / golden_box_proof).read_bytes())
         self.assertEqual(
             json.loads(actual[item_details.WEIGHT_FACTS]),
             {

@@ -1,6 +1,8 @@
 //! W18: house-podium commands through framed ingress, composed dispatch, and PostgreSQL.
 use super::fixture::{Harness, debug, id, run};
-use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session};
+use super::house_transfer_fixtures::{
+    RecoverySource, create_other_house_owner, prepare_owned_session,
+};
 use super::{Dependencies, TestResult};
 use crate::content::native_gameplay::test_support::cosmetics_fixture::{
     activated_with_optional_cosmetics, cosmetics_test_packet,
@@ -11,14 +13,14 @@ use crate::durability::house_scope_handoff::{
 };
 use crate::durability::runtime_scope_assignment::{ControlActor, OperationKey};
 use crate::foundation::{
-    AuthenticatedTransportRefV1, ChannelContentPin, CharacterId, CharacterLease, MessageType,
-    MovementLocalPosition, decode_wire_envelope,
+    AuthenticatedTransportRefV1, ChannelContentPin, CharacterId, CharacterLease, GameSessionId,
+    MessageType, MovementLocalPosition, decode_wire_envelope,
 };
 use crate::gameplay_transport::ComposedFreshAdmission;
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{
-    AdmittedSession, ConnectionEnd, ControlLossResult, FirstEntryOutcome, FreshAdmissionAuthority,
-    IDLE_LIVENESS, ResumeAttempt, serve_admitted,
+    AdmittedSession, ConnectionEnd, ConnectionIdentifiers, ControlLossResult, FirstEntryOutcome,
+    FreshAdmissionAuthority, IDLE_LIVENESS, ResumeAttempt, admit_frame, serve_admitted,
 };
 use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
 use oteryn_protocol_oteryn::world_spatial::{
@@ -26,8 +28,8 @@ use oteryn_protocol_oteryn::world_spatial::{
     encode_step_intent,
 };
 use oteryn_protocol_oteryn::{
-    ClientCommandValue, CommandStatus, decode_command_result, encode_client_command,
-    house_podium as wire,
+    ClientBootstrapValue, ClientCommandValue, CommandStatus, decode_command_result,
+    encode_client_bootstrap, encode_client_command, house_podium as wire,
 };
 use std::time::Duration;
 use tokio::io::AsyncWriteExt;
@@ -194,7 +196,12 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         .await
         .map_err(debug)?;
     let base = Dependencies::new()?;
-    let walks = matches!(case, Case::Walk | Case::CancelWalk | Case::GuardBusyResume);
+    // The Renown owner must walk off the shared entry tile before the legacy
+    // editor can reserve it. Its normal QUERY walk exercises that handoff.
+    let walks = matches!(
+        case,
+        Case::Walk | Case::CancelWalk | Case::GuardBusyResume | Case::FullRenown
+    );
     let world = if walks {
         super::house_wrap_fixtures::walkable_house_bundle(
             base.admitted.world_id,
@@ -212,10 +219,22 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         packet = serde_json::from_str(&serde_json::to_string(&packet)?
             .replace("oteryn:outfit.proposed", "oteryn:content.outfit.proposed")
             .replace("oteryn:mount.proposed", mount_key))?;
-        packet["authoring"]["document"]["grant_mappings"] = serde_json::json!([
+        let mappings = serde_json::json!([
             {"grant_key":"podium-mount", "target":{"kind":"Mount","mount_key":mount_key},
              "compatible_provenance":["content-1"]}
         ]);
+        packet["authoring"]["document"]["grant_mappings"] = mappings.clone();
+        let promotions = packet["authoring"]["promotions"]
+            .as_array_mut()
+            .ok_or("cosmetics fixture promotions")?;
+        let mut promotion = promotions
+            .iter()
+            .find(|field| field["path"] == "/mounts/0/key")
+            .ok_or("cosmetics fixture mount promotion")?
+            .clone();
+        promotion["path"] = "/grant_mappings".into();
+        promotion["value"] = mappings;
+        promotions.push(promotion);
     }
     let outfit_key = packet["authoring"]["document"]["outfits"][0]["key"]
         .as_str()
@@ -337,13 +356,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     admitted.continuity.selected_capabilities =
         SelectedCapabilities::select(owner.offered_capabilities(), selected)
             .ok_or("house podium offer")?;
-    let mut body = vec![8, 1, 18, HOUSE.len() as u8];
-    body.extend(HOUSE.as_bytes());
-    let (inside, _) = owner
-        .transfer_house(admitted, 2, &body)
-        .await
-        .ok_or("house transfer outcome")?;
-    let mut admitted = inside.ok_or("house transfer admission")?;
+    let mut admitted = enter_podium_house(&owner, admitted, 2).await?;
 
     let boss = matches!(case, Case::Roundtrip { boss: true });
     let (item_key, podium_kind, display_key) = if full_renown || store_outfit {
@@ -747,9 +760,11 @@ async fn renown_roundtrip(
         set.expected_revision = revision;
         if mounted {
             set.direction = (set.direction + 1) % 4;
-            let command = admitted.continuity.next_command_id;
+            let mut legacy_session = admit_legacy_podium_editor(owner, h).await?;
+            assert_ne!(legacy_session.game_session_id, admitted.game_session_id);
+            let command = legacy_session.continuity.next_command_id;
             let legacy = set.encode().ok_or("legacy podium SET")?;
-            let (status, reply) = exchange(owner, &mut admitted, command, wire::COMMAND_SET, &legacy)
+            let (status, reply) = exchange(owner, &mut legacy_session, command, wire::COMMAND_SET, &legacy)
                 .await?.ok_or("legacy podium SET result")?;
             set.expected_revision += 1;
             assert_eq!(status, CommandStatus::Accepted);
@@ -772,6 +787,65 @@ async fn renown_roundtrip(
         }
     }
     Ok(())
+}
+
+async fn admit_legacy_podium_editor(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+) -> TestResult<AdmittedSession> {
+    struct FreshIds(u8);
+    impl ConnectionIdentifiers for FreshIds {
+        fn game_session_id(&self) -> Option<GameSessionId> {
+            GameSessionId::decode(&id(self.0)).ok()
+        }
+        fn transport_ref(&self) -> Option<AuthenticatedTransportRefV1> {
+            AuthenticatedTransportRefV1::decode(&[self.0; 16]).ok()
+        }
+    }
+
+    let account = id(120);
+    let character = create_other_house_owner(h, owner.character, owner.evidence).await?;
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role = replica").execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO game_house_acl_entries VALUES(encode($1,'hex')::uuid,$2,'subowner',encode($3,'hex')::uuid)")
+        .bind(owner.world_id.as_bytes().as_slice()).bind(HOUSE).bind(character.as_slice()).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO game_account_appearance_unlock_receipts VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'podium-mount','content-1',encode($3,'hex')::uuid,'quest',$1)")
+        .bind(id(72).as_slice()).bind(account.as_slice()).bind(character.as_slice()).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO game_account_appearance_unlocks VALUES(encode($1,'hex')::uuid,'podium-mount',encode($2,'hex')::uuid)")
+        .bind(account.as_slice()).bind(id(72).as_slice()).execute(&mut *tx).await?;
+    tx.commit().await?;
+
+    let supported_capabilities = &[4, 6, 49, 86, wire::CAPABILITY_HOUSE_PODIUM_V1];
+    let token = RecoverySource::fresh_token_for(90, account, character)?;
+    let frame = encode_client_bootstrap(&ClientBootstrapValue {
+        schema_revision: 1,
+        character_id: CharacterId::decode(&character).map_err(debug)?,
+        admission_material: token.as_bytes(),
+        client_build_id: "house-podium-editor",
+        supported_capabilities,
+    })
+    .map_err(debug)?;
+    let (mut server, _client) = tokio::io::duplex(1 << 20);
+    let fresh = admit_frame(&mut server, &frame, owner, &FreshIds(90))
+        .await
+        .map_err(|error| format!("fresh podium editor admission: {error:?}"))?;
+    assert_eq!(fresh.continuity.selected_capabilities.as_slice(), supported_capabilities);
+    let mut inside =
+        enter_podium_house(owner, fresh, fresh.continuity.next_command_id).await?;
+    inside.continuity.next_command_id = 1;
+    Ok(inside)
+}
+
+async fn enter_podium_house(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    command: u64,
+) -> TestResult<AdmittedSession> {
+    let mut body = vec![8, 1, 18, HOUSE.len() as u8];
+    body.extend(HOUSE.as_bytes());
+    let (next, reply) = owner.transfer_house(admitted, command, &body)
+        .await.ok_or("house transfer outcome")?;
+    next.ok_or_else(|| format!("podium editor house transfer refused: {reply:?}").into())
 }
 
 async fn store_outfit_roundtrip(

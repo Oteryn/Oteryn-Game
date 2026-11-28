@@ -10,6 +10,7 @@ KEY = f"oteryn:item.tibia.i{ITEM}"
 CITATION = "https://tibia.fandom.com/?curid=107913"
 REVISION = "fandom-page107913-20260727"
 SHARD = "content/items/definitions/items-27500-27999.json"
+PROOF = "tools/content-schema/native-gameplay/s06-golden-box-profile.json"
 
 
 def admit(root, generated, profile_path, manifest_path, order, canonical):
@@ -53,7 +54,7 @@ def admit(root, generated, profile_path, manifest_path, order, canonical):
         "target": definition["identity"],
     }
     record["production_binding_qualification"] = None
-    generated["tools/content-schema/native-gameplay/s06-golden-box-profile.json"] = (
+    generated[PROOF] = (
         json.dumps({"url": CITATION, "appearance_sha256": items.CLIENT_SHA,
                     "records": [record]}, indent=2) + "\n"
     ).encode()

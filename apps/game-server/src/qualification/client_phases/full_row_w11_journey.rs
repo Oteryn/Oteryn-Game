@@ -82,7 +82,7 @@ async fn check_access(clients: &SeamClients<'_>, soul: bool) -> TestResult {
          WHERE character_id=encode($1,'hex')::uuid AND track_key='oteryn:quest-progress/rotten-blood/access' AND value=4)"
     };
     let granted: bool = sqlx::query_scalar(statement)
-        .bind(clients.characters[1].as_slice())
+        .bind(clients.characters[CHARACTER].as_slice())
         .fetch_one(&mut db)
         .await?;
     if !granted {
@@ -477,7 +477,7 @@ pub(super) async fn verify_rewards(
           WHERE granting_character_id=encode($1,'hex')::uuid AND unlock_key='oteryn:appearance-grant/quest/rotten-blood/decaying-defender-base'),
          (SELECT count(*) FROM game_character_rotten_blood
           WHERE character_id=encode($1,'hex')::uuid AND completed AND final_taint)"
-    ).bind(clients.characters[1].as_slice()).fetch_one(&mut db).await?;
+    ).bind(clients.characters[CHARACTER].as_slice()).fetch_one(&mut db).await?;
     if rows != (1, 1, 1) {
         return Err(format!(
             "expected one Soul War claim, one outfit grant and completed Rotten Blood, got {rows:?}"

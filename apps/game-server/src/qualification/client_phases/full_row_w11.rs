@@ -1,12 +1,15 @@
 //! W11 live qualification: both pinned boss chains, settlement and fresh admission.
 
 use super::*;
+use crate::node::serve::{W11_BOSS_LEVEL, W11_BOSS_PROFILE};
 use oteryn_dev_client::DevClientSession;
 use oteryn_dev_client::client_runtime::boss_encounter as client_boss;
 use oteryn_protocol_oteryn::boss_encounter as wire;
 
 #[path = "full_row_w11_journey.rs"]
 mod live;
+
+const CHARACTER: usize = 0;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
@@ -72,7 +75,17 @@ async fn logout(client: &mut DevClientSession) -> TestResult {
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
-    let mut client = connect_world(clients, 0xb1).await?;
+    let accounts = [required("NODE_BOOT_W11_ACCOUNT")?];
+    let characters = [full_row_g01::fixture_character(clients, &accounts[CHARACTER]).await?];
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    let client = connect_character(clients, 0xb1, CHARACTER).await?;
+    let mut client =
+        provisioning::provision_profile(client, clients, CHARACTER, W11_BOSS_LEVEL, W11_BOSS_PROFILE)
+            .await?;
     let before = taints(&mut client).await?;
     let malformed = command(&mut client, wire::COMMAND_TYPE_BOSS_LEVER, &[10, 3, b'b']).await?;
     if malformed.status != CommandStatus::Rejected || !malformed.payload.is_empty() {
@@ -94,7 +107,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let old_session = client.join_snapshot().game_session_id;
     logout(&mut client).await?;
     drop(client);
-    let mut fresh = connect_world(clients, 0xb2).await?;
+    let mut fresh = connect_character(clients, 0xb2, CHARACTER).await?;
     let retained = taints(&mut fresh).await?;
     if fresh.join_snapshot().game_session_id == old_session || retained != completed {
         return Err(format!(
