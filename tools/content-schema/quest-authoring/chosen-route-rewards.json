@@ -1290,13 +1290,6 @@
           "set": 6
         },
         {
-          "track": "oteryn:quest-progress/chosen/wrath/magistrati",
-          "minimum": 4,
-          "maximum": 4,
-          "set": 4,
-          "preserve": true
-        },
-        {
           "track": "oteryn:quest-progress/chosen/wrath/nobles",
           "minimum": 6,
           "maximum": 6,
@@ -1587,7 +1580,10 @@
           "maximum": 6
         }
       ],
-      "msg_contains": true
+      "msg_contains": true,
+      "exclude_keywords": [
+        "mission"
+      ]
     },
     {
       "key": "oteryn:quest-reward/chosen/wrath/drink-potion",
@@ -1730,6 +1726,31 @@
       "reply": [
         "I can make the crimson sword for three iron ores and 250 gold. Agreed?"
       ]
+    },
+    {
+      "npc": "oteryn:npc.zizzle",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 1,
+      "next_topic": 1,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/chosen/wrath/stage",
+          "minimum": 6,
+          "maximum": 6
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
+          "minimum": 26,
+          "maximum": 26
+        }
+      ],
+      "reply": [
+        "The emperor has bound the dragon in an eternal slumber. Are you prepared to enter its dreams?"
+      ],
+      "msg_contains": true
     }
   ],
   "greetings": [
