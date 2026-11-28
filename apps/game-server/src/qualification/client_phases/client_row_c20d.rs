@@ -191,12 +191,12 @@ async fn death_receipts(
     clients: &SeamClients<'_>,
 ) -> TestResult<Vec<(String, Vec<u8>, Vec<u8>, Option<String>)>> {
     Ok(sqlx::query_as(
-        "SELECT d.death_occurrence_id::text, death_spatial_position, respawn_position, k.creature_key
+        "SELECT d.death_occurrence_id::text, d.death_spatial_position, d.respawn_position, k.creature_key
          FROM game_character_death_receipts d LEFT JOIN game_public_death_killers k
          ON k.death_occurrence_id=d.death_occurrence_id AND k.ordinal=0 AND k.kind='creature'
-         WHERE character_id=encode($1,'hex')::uuid
-         AND death_world_id=encode($2,'hex')::uuid
-         AND death_channel_id=encode($3,'hex')::uuid LIMIT 2",
+         WHERE d.character_id=encode($1,'hex')::uuid
+         AND d.death_world_id=encode($2,'hex')::uuid
+         AND d.death_channel_id=encode($3,'hex')::uuid LIMIT 2",
     )
     .bind(clients.characters[0].as_slice())
     .bind(clients.world.as_slice())
