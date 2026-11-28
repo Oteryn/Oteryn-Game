@@ -720,6 +720,8 @@ async fn quick_loot_nested(
     let [direct, outer, inner, nested] = items else {
         return Err("expected four loot mints".into());
     };
+    let assigned = wire_requests(owner, admitted, &[(1, assign)]).await?;
+    assert_eq!(assigned[0].0, CommandStatus::Accepted);
     sqlx::query("INSERT INTO game_character_quick_loot_filters(character_id,accepted,item_production_key) VALUES(encode($1,'hex')::uuid,false,'oteryn:item.tibia.i2854')")
         .bind(id(41).as_slice()).execute(pool).await?;
 
@@ -736,12 +738,11 @@ async fn quick_loot_nested(
         .map_err(|_| "near cell")?;
     let loot = request(QuickLootAction::LootAll);
     fixture_corpse(pool, corpse, near, id(99), 0).await?;
-    let denied = wire_requests(owner, admitted, &[(1, assign), (2, loot)]).await?;
+    let denied = wire_requests(owner, admitted, &[(2, loot)]).await?;
     assert_eq!(denied[0].0, CommandStatus::Accepted);
-    assert_eq!(denied[1].0, CommandStatus::Accepted);
-    assert!(denied[1].1.items.iter().all(|item| !item.accepted));
+    assert!(denied[0].1.items.iter().all(|item| !item.accepted));
     assert!(
-        denied[1].1.items.iter().any(|item| item.item == *nested),
+        denied[0].1.items.iter().any(|item| item.item == *nested),
         "a nested coin is reported as refused while the corpse is exclusive"
     );
     let parent: Vec<u8> = sqlx::query_scalar("SELECT uuid_send(parent_item_instance_id) FROM game_item_nested_entries WHERE item_instance_id=encode($1,'hex')::uuid")

@@ -387,13 +387,13 @@ async fn late_commit_keeps_target(
     }).await.map_err(debug)?, attack::AttackIntentDisposition::Ok);
     assert_eq!(owner.select_attack_target(actor, session, 2, Some(entity)).await,
         attack::AttackIntentDisposition::Ok);
-    owner.refresh_attack_weapon(actor, session).await;
 
     let before = health(owner, target).await?;
     let mut fault = arm(Point::AfterCommit);
     let mut at = owner.owner_now();
     let mut retained = false;
     for _ in 0..8 {
+        owner.refresh_attack_weapon_at(actor, session, at).await;
         owner.drain_auto_attacks_at(at).await;
         if fault.try_recv() == Ok(()) {
             retained = true;
@@ -419,6 +419,7 @@ async fn late_commit_keeps_target(
     assert_eq!(health(owner, target).await?, after, "the original hit installs once");
     for _ in 0..8 {
         at = at.checked_add(2_000_000).map_err(debug)?;
+        owner.refresh_attack_weapon_at(actor, session, at).await;
         owner.drain_auto_attacks_at(at).await;
         if health(owner, target).await? < after {
             return Ok(());
