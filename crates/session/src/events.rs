@@ -55,8 +55,8 @@ pub enum SessionEvent {
     TutorialNotice(AppliedDelta<oteryn_protocol_oteryn::tutorial_notices::TutorialNotice>),
     /// Domain 13: a newly earned account achievement; a duplicate grant produces no delta.
     AchievementEarned(AppliedDelta<AchievementEarned>),
-    /// Domain 57: one server status, warning or advance message, retained in wire order.
-    ServerMessage(AppliedDelta<ServerMessage>),
+    /// Domain 57: one server notification, retained in wire order.
+    ServerMessage(AppliedDelta<ServerNotification>),
     /// Domain 57 delta type 2 under capability 576: a member joined or left the own Party.
     PartyMembershipNotice(AppliedDelta<party::PartyMembershipNotice>),
     /// Domain 1 `WORLD_SPATIAL_VISIBILITY`.

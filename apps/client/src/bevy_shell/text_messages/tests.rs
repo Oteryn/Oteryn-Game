@@ -14,7 +14,7 @@ fn screen_messages_reset_watermark_on_scope_namespace_change() -> TestResult {
             server_sequence: sequence,
             base_revision: 0,
             new_revision: 1,
-            value: ServerMessage::StatusText(text.into()),
+            value: ServerMessage::StatusText(text.into()).into(),
         })
     };
     outbox.push(vec![message(1000, "source")]);
@@ -169,7 +169,7 @@ fn otc_textmsg_routes_real_server_delivery_and_keeps_chat() -> TestResult {
             server_sequence: index as u64 + 1,
             base_revision: index as u64,
             new_revision: index as u64 + 1,
-            value: value.clone(),
+            value: value.clone().into(),
         })]);
     }
     view.tick(&link).map_err(|_| "tick")?;
@@ -211,7 +211,7 @@ fn otc_textmsg_expiry_replacement_and_identical_new_receipt() -> TestResult {
             server_sequence: sequence,
             base_revision: sequence - 1,
             new_revision: sequence,
-            value: ServerMessage::Warning("same".into()),
+            value: ServerMessage::Warning("same".into()).into(),
         })]);
         view.tick(&link).map_err(|_| "tick")?;
         state.observe(&view, Duration::from_secs(sequence - 1));
@@ -268,7 +268,7 @@ fn otc_textmsg_existing_notice_controls_apply_to_screen_areas() -> TestResult {
         server_sequence: 1,
         base_revision: 0,
         new_revision: 1,
-        value: ServerMessage::Warning("Danger".into()),
+        value: ServerMessage::Warning("Danger".into()).into(),
     })]);
     view.tick(&link).map_err(|_| "tick")?;
     view.configure_notifications(false, false);
@@ -329,7 +329,7 @@ fn otc_textmsg_bevy_areas_clear_on_session_end() -> TestResult {
         server_sequence: 1,
         base_revision: 0,
         new_revision: 1,
-        value: ServerMessage::Warning("Danger".into()),
+        value: ServerMessage::Warning("Danger".into()).into(),
     })]);
     view.tick(&link).map_err(|_| "tick")?;
     host.play = Some(ActivePlay { view, link });
@@ -707,7 +707,7 @@ fn general_message_switch_only_hides_game_window_text() -> TestResult {
         server_sequence: 1,
         base_revision: 0,
         new_revision: 1,
-        value: ServerMessage::StatusText("Confirmed status".into()),
+        value: ServerMessage::StatusText("Confirmed status".into()).into(),
     })]);
     view.tick(&link).map_err(|_| "tick")?;
     owner.play = Some(crate::bevy_shell::owner::ActivePlay { view, link });

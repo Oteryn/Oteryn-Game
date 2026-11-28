@@ -410,7 +410,7 @@ impl Mailbox {
                 }
                 oteryn_session::SessionEvent::ServerMessage(delta) => {
                     use oteryn_client_ui::chat::NoticeClass;
-                    let (class, text) = match &delta.value {
+                    let (class, text) = match &delta.value.message {
                         oteryn_session::ServerMessage::Advance(text) => {
                             (NoticeClass::Event, text.clone())
                         }

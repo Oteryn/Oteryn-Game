@@ -104,7 +104,7 @@ impl Stepper for AutomaticQueryHandoff {
                 server_sequence: 1000,
                 base_revision: 0,
                 new_revision: 1,
-                value: oteryn_session::ServerMessage::Warning("source".into()),
+                value: oteryn_session::ServerMessage::Warning("source".into()).into(),
             }));
             self.pending.push(SessionEvent::Presentation(AppliedDelta {
                 server_sequence: 1001,
@@ -144,7 +144,7 @@ impl Stepper for AutomaticQueryHandoff {
                 server_sequence: 0,
                 base_revision: 1,
                 new_revision: 1,
-                value: oteryn_session::ServerMessage::StatusText("MOTD".into()),
+                value: oteryn_session::ServerMessage::StatusText("MOTD".into()).into(),
             }));
             // The destination spatial domain can precede domain 99.
             self.pending.push(spatial_event(0, 32000));
@@ -177,7 +177,7 @@ impl Stepper for AutomaticQueryHandoff {
             server_sequence: 2,
             base_revision: 0,
             new_revision: 1,
-            value: oteryn_session::ServerMessage::StatusText("destination".into()),
+            value: oteryn_session::ServerMessage::StatusText("destination".into()).into(),
         }));
         Err(if self.activity {
             SessionError::ActivityScopeChanged
@@ -267,7 +267,8 @@ fn review_scoped_admission_delivers_motd_before_domain_records() -> Result<(), S
             server_sequence: 0,
             base_revision: 1,
             new_revision: 1,
-            value: oteryn_session::ServerMessage::StatusText("Welcome to the channel".into()),
+            value: oteryn_session::ServerMessage::StatusText("Welcome to the channel".into())
+                .into(),
         }),
         SessionEvent::GatedSnapshotReplaced(AppliedDelta {
             server_sequence: 0,
@@ -285,7 +286,7 @@ fn review_scoped_admission_delivers_motd_before_domain_records() -> Result<(), S
     view.tick(&link).map_err(|error| format!("{error:?}"))?;
     assert!(
         view.server_messages()
-            .any(|message| matches!(&message.value,
+            .any(|message| matches!(&message.value.message,
         oteryn_session::ServerMessage::StatusText(text) if text == "Welcome to the channel"))
     );
     let console = link.chat_panel().console;
@@ -353,7 +354,8 @@ fn query_handoff_continues(
                         server_sequence: 0,
                         base_revision: 1,
                         new_revision: 1,
-                        value: oteryn_session::ServerMessage::StatusText("Source admission".into()),
+                        value: oteryn_session::ServerMessage::StatusText("Source admission".into())
+                            .into(),
                     })]
                 } else {
                     Vec::new()

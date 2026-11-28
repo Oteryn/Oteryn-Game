@@ -199,7 +199,8 @@ pub use oteryn_protocol_oteryn::tutorial_notices::TutorialNotice;
 pub use oteryn_protocol_oteryn::tutorial_vocation;
 pub use oteryn_protocol_oteryn::{
     arena, boss_difficulty, boss_rewards, character_info, cyclopedia_character, cyclopedia_tracker,
-    premium_overview, weapon_proficiency, weapon_proficiency_state, zones_nologout::ServerMessage,
+    premium_overview, weapon_proficiency, weapon_proficiency_state,
+    zones_nologout::{ServerMessage, ServerMessageCategory, ServerNotification},
 };
 mod vip_presence;
 pub use oteryn_protocol_oteryn::achievement_notices::{AchievementEarned, AchievementWatermark};

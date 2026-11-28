@@ -6,7 +6,7 @@ fn message_event(sequence: u64, value: ServerMessage) -> SessionEvent {
         server_sequence: sequence,
         base_revision: sequence - 1,
         new_revision: sequence,
-        value,
+        value: value.into(),
     })
 }
 
@@ -38,7 +38,7 @@ fn raids_global_client_dispatch_preserves_messages_across_step_and_renders_each_
         after
             .server_messages
             .iter()
-            .map(|delta| &delta.value)
+            .map(|delta| &delta.value.message)
             .collect::<Vec<_>>(),
         vec![&warning, &advance]
     );
@@ -46,7 +46,7 @@ fn raids_global_client_dispatch_preserves_messages_across_step_and_renders_each_
         .map_err(|error| error.to_string())?;
     assert_eq!(
         view.server_messages()
-            .map(|delta| &delta.value)
+            .map(|delta| &delta.value.message)
             .collect::<Vec<_>>(),
         vec![&status, &warning, &advance]
     );

@@ -118,7 +118,7 @@ fn take_raid_notice(client: &mut DevClientSession) -> Option<ServerMessage> {
         .take_events()
         .into_iter()
         .find_map(|event| match event {
-            oteryn_dev_client::SessionEvent::ServerMessage(delta) => match delta.value {
+            oteryn_dev_client::SessionEvent::ServerMessage(delta) => match delta.value.message {
                 message @ (ServerMessage::Warning(_) | ServerMessage::Advance(_)) => Some(message),
                 ServerMessage::StatusText(_) | ServerMessage::BossDefeated(_) => None,
             },

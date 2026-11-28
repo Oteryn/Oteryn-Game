@@ -1,0 +1,7 @@
+{
+  "mechanic": "0092-zones-nologout",
+  "kind": "panels",
+  "id": "0092-zones-nologout-panel",
+  "status": "supported",
+  "entry": "view.rs::legacy_screen_message"
+}

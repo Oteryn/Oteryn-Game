@@ -1,9 +1,9 @@
 //! Ordered messages use the session's existing event budget and fail closed on overflow.
-use oteryn_session::{AppliedDelta, MAX_QUEUED_EVENTS, ServerMessage};
+use oteryn_session::{AppliedDelta, MAX_QUEUED_EVENTS, ServerMessage, ServerNotification};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ServerMessageInbox {
-    messages: Vec<AppliedDelta<ServerMessage>>,
+    messages: Vec<AppliedDelta<ServerNotification>>,
     overflowed: bool,
 }
 
@@ -23,11 +23,11 @@ impl ServerMessageInbox {
         self.overflowed
     }
 
-    pub fn iter(&self) -> impl Iterator<Item = &AppliedDelta<ServerMessage>> {
+    pub fn iter(&self) -> impl Iterator<Item = &AppliedDelta<ServerNotification>> {
         self.messages.iter()
     }
 
-    pub(in crate::play) fn push(&mut self, message: AppliedDelta<ServerMessage>) {
+    pub(in crate::play) fn push(&mut self, message: AppliedDelta<ServerNotification>) {
         if self.messages.len() == MAX_QUEUED_EVENTS {
             self.overflowed = true;
         } else {
@@ -51,7 +51,7 @@ impl ServerMessageInbox {
         use sha2::{Digest, Sha256};
         use std::fmt::Write;
         self.messages.iter().filter_map(|message| {
-            let (kind, text) = match &message.value {
+            let (kind, text) = match &message.value.message {
                 ServerMessage::Warning(text) => ("warning", text),
                 ServerMessage::Advance(text) => ("advance", text),
                 ServerMessage::StatusText(_) | ServerMessage::BossDefeated(_) => return None,

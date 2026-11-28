@@ -492,7 +492,8 @@ fn modal_and_support_handoffs_recover_before_servicing_destination() -> Result<(
                         server_sequence: 1000,
                         base_revision: 0,
                         new_revision: 1,
-                        value: oteryn_session::ServerMessage::StatusText("source namespace".into()),
+                        value: oteryn_session::ServerMessage::StatusText("source namespace".into())
+                            .into(),
                     },
                 )]);
                 run_session(peer, commands, outbox).await;

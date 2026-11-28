@@ -2,7 +2,7 @@
 use super::{game_ui::GameRegions, owner::HostOwner, ui::Skins};
 use crate::play::{PlayView, feature_local_text_messages::view::LookMessage};
 use bevy::prelude::*;
-use oteryn_session::ServerMessage;
+use oteryn_client_ui::{server_message_category::screen_message, server_messages::MessageArea};
 use std::time::Duration;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,11 +80,13 @@ impl ScreenMessages {
             {
                 continue;
             }
-            let (area, text, colour) = match &message.value {
-                ServerMessage::StatusText(text) => (Area::Bottom, text, [255; 3]),
-                ServerMessage::Warning(text) => (Area::Center, text, [245, 94, 94]),
-                ServerMessage::Advance(text) => (Area::Top, text, [255; 3]),
-                ServerMessage::BossDefeated(_) => continue,
+            let Some((placement, text)) = screen_message(&message.value) else {
+                continue;
+            };
+            let (area, colour) = match placement {
+                MessageArea::Status => (Area::Bottom, [255; 3]),
+                MessageArea::Warning => (Area::Center, [245, 94, 94]),
+                MessageArea::Advance => (Area::Top, [255; 3]),
             };
             self.show(area, text, colour, now);
             self.last_sequence = Some(message.server_sequence);
@@ -227,3 +229,6 @@ mod loot;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod server_message_categories;

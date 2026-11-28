@@ -1,5 +1,5 @@
 use crate::play::{PlayView, ServerMessageInbox};
-use oteryn_session::{AppliedDelta, MAX_QUEUED_EVENTS, ServerMessage};
+use oteryn_session::{AppliedDelta, MAX_QUEUED_EVENTS, ServerMessage, ServerNotification};
 
 impl PlayView {
     pub(in crate::play) fn apply_server_messages(&mut self, messages: &ServerMessageInbox) {
@@ -13,7 +13,7 @@ impl PlayView {
     }
 
     /// Recent notices in delivery order, reset with the admitted play view on reconnect.
-    pub fn server_messages(&self) -> impl Iterator<Item = &AppliedDelta<ServerMessage>> {
+    pub fn server_messages(&self) -> impl Iterator<Item = &AppliedDelta<ServerNotification>> {
         self.server_messages.iter()
     }
 
@@ -26,7 +26,7 @@ impl PlayView {
         self.server_messages
             .iter()
             .rev()
-            .find_map(|message| match &message.value {
+            .find_map(|message| match &message.value.message {
                 ServerMessage::StatusText(text) => Some(text.clone()),
                 ServerMessage::Warning(text) => Some(lfmt!("Warning: {text}", text = text)),
                 ServerMessage::Advance(text) => Some(lfmt!("Advance: {text}", text = text)),

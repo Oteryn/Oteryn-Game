@@ -1,17 +1,30 @@
 [
   {
     "mechanic": "0092-zones-nologout",
+    "kind": "panels",
+    "id": "0092-zones-nologout-panel",
+    "status": "supported",
+    "entry": "view.rs::legacy_screen_message"
+  },
+  {
+    "mechanic": "0092-zones-nologout",
     "kind": "handlers",
-    "id": "0092-zones-nologout-unsupported",
-    "status": "unsupported",
-    "reason": "CLIENT-STRUCT-1 installs guards only; feature migration is pending.",
+    "id": "0092-zones-nologout-push",
+    "status": "supported",
     "commands": [],
+    "direction": "server_to_client",
     "not_applicable": {
-      "state": "Unsupported until the owning mechanic migration.",
-      "protocol": "Unsupported until the owning mechanic migration.",
-      "view": "Unsupported until the owning mechanic migration.",
-      "input": "Unsupported until the owning mechanic migration.",
-      "settings": "Unsupported until the owning mechanic migration."
-    }
+      "state": "The native inbox retains messages in server delivery order.",
+      "protocol": "Domain 57 delivers login status, warnings, and advances.",
+      "input": "The server publishes notices without a client command.",
+      "settings": "The existing game-window message preferences apply."
+    },
+    "capability": 92,
+    "entry": "view.rs::legacy_screen_message",
+    "push_messages": [
+      "SessionEvent::ServerMessage"
+    ],
+    "reducer": "view.rs::legacy_screen_message",
+    "test": "view.rs::legacy_server_message_areas"
   }
 ]

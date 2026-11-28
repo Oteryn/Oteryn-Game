@@ -356,7 +356,7 @@ fn server_message_utility_preserves_player_lines_across_console_tabs() {
         server_sequence: 1,
         base_revision: 0,
         new_revision: 1,
-        value: ServerMessage::StatusText("You are in a safe area.".into()),
+        value: ServerMessage::StatusText("You are in a safe area.".into()).into(),
     })]);
     assert!(link.chat_open_conversation("Bryn"));
     for channel in [None, Some(ChannelTab::Conversation("Bryn".into()))] {

@@ -2,9 +2,24 @@
 //! Capability 576 adds type 2 Party join and leave notices on the same domain revision.
 use super::*;
 use oteryn_protocol_oteryn::zones_nologout::{
-    CAPABILITY_BOSS_DEFEATED_V1, CAPABILITY_ZONES_NOLOGOUT_V1, SERVER_MESSAGES_EMPTY_SNAPSHOT,
-    STATE_DOMAIN_SERVER_MESSAGES, decode_server_message,
+    CAPABILITY_BOSS_DEFEATED_V1, CAPABILITY_SERVER_MESSAGE_CATEGORY_V1,
+    CAPABILITY_ZONES_NOLOGOUT_V1, SERVER_MESSAGES_EMPTY_SNAPSHOT, STATE_DOMAIN_SERVER_MESSAGES,
+    decode_server_notification,
 };
+
+fn decode_notification(
+    payload: &[u8],
+    categories: bool,
+) -> Result<ServerNotification, SessionError> {
+    let notice = decode_server_notification(payload)
+        .map_err(|_| SessionError::Protocol(FoundationProtocolError::MalformedFrame))?;
+    if notice.category != ServerMessageCategory::Default && !categories {
+        return Err(SessionError::CapabilityNotSelected {
+            capability: CAPABILITY_SERVER_MESSAGE_CATEGORY_V1,
+        });
+    }
+    Ok(notice)
+}
 
 pub(super) fn validate_join(
     selected: &[u32],
@@ -26,9 +41,11 @@ pub(super) fn validate_join(
     if snapshot.payload == SERVER_MESSAGES_EMPTY_SNAPSHOT {
         return Ok(Vec::new());
     }
-    let value = decode_server_message(&snapshot.payload)
-        .map_err(|_| SessionError::Protocol(FoundationProtocolError::MalformedFrame))?;
-    if !matches!(value, ServerMessage::StatusText(_)) {
+    let value = decode_notification(
+        &snapshot.payload,
+        selected.contains(&CAPABILITY_SERVER_MESSAGE_CATEGORY_V1),
+    )?;
+    if !matches!(value.message, ServerMessage::StatusText(_)) {
         return Err(SessionError::Protocol(
             FoundationProtocolError::MalformedFrame,
         ));
@@ -51,6 +68,7 @@ pub(super) fn apply<S: SessionStream>(
             domain_id: STATE_DOMAIN_SERVER_MESSAGES,
         });
     }
+    let categories = session.is_selected(CAPABILITY_SERVER_MESSAGE_CATEGORY_V1);
     let boss_defeats = session.is_selected(CAPABILITY_BOSS_DEFEATED_V1);
     let party_notices = session.is_selected(party::CAPABILITY_PARTY_MEMBERSHIP_NOTICES_V1);
     let delta = decode_state_delta(payload)?;
@@ -81,9 +99,8 @@ pub(super) fn apply<S: SessionStream>(
         }));
     }
     check_delta(&delta, 1, entry.1)?;
-    let value = decode_server_message(delta.payload)
-        .map_err(|_| SessionError::Protocol(FoundationProtocolError::MalformedFrame))?;
-    if matches!(value, ServerMessage::BossDefeated(_)) && !boss_defeats {
+    let value = decode_notification(delta.payload, categories)?;
+    if matches!(value.message, ServerMessage::BossDefeated(_)) && !boss_defeats {
         return Err(SessionError::CapabilityNotSelected {
             capability: CAPABILITY_BOSS_DEFEATED_V1,
         });

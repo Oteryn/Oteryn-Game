@@ -99,7 +99,7 @@ pub struct PlayView {
     /// The last refused logout's line, shown until the next combat line or logout answer.
     logout_line: Option<String>,
     /// Recent server messages in their validated delivery order, owned by this connection.
-    server_messages: VecDeque<oteryn_session::AppliedDelta<oteryn_session::ServerMessage>>,
+    server_messages: VecDeque<oteryn_session::AppliedDelta<oteryn_session::ServerNotification>>,
     message_namespace: u64,
 }
 

@@ -285,6 +285,12 @@ pub mod player_typing;
 /// Prey slots, candidate selection, bonuses, and automatic reroll controls.
 #[path = "features/0140-prey/mod.rs"]
 pub mod prey;
+/// Negotiated domain 57 server message categories.
+#[path = "features/0575-server-message-category/view.rs"]
+pub mod server_message_category;
+/// Domain 57 server messages and their screen presentation.
+#[path = "features/0092-zones-nologout/view.rs"]
+pub mod server_messages;
 /// Wheel allocation, vessels and Gem Atelier controls.
 #[path = "features/0148-wheel-allocation/mod.rs"]
 pub mod wheel_allocation;
