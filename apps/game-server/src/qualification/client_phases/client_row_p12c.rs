@@ -47,13 +47,17 @@ fn summary(bytes: &[u8]) -> TestResult<String> {
     ))
 }
 
-async fn expected_self(client: &DevClientSession, clients: &SeamClients<'_>) -> TestResult<String> {
-    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+async fn expected_summary(
+    client: &DevClientSession,
+    database_url: &str,
+    character: [u8; 16],
+) -> TestResult<String> {
+    let mut db = sqlx::PgConnection::connect(database_url).await?;
     let (level, experience): (i64, i64) = sqlx::query_as(
         "SELECT level, total_experience FROM game_character_progression_state
          WHERE character_id=encode($1,'hex')::uuid",
     )
-    .bind(clients.characters[0].as_slice())
+    .bind(character.as_slice())
     .fetch_one(&mut db)
     .await?;
     let inventory = client
@@ -107,6 +111,18 @@ fn confirm_summary(
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
+    let target = clients.characters[1];
+    let mut peer = connect_character(clients, 0x30, 1).await?;
+    let peer_values = expected_summary(&peer, clients.url, target).await?;
+    if peer_values != "values=1,0,0,0,15,0,0,0" {
+        return Err(format!("P12c foreign target fixture: observed {peer_values}").into());
+    }
+    full_row_p12c::logout(&mut peer).await?;
+    evidence(&format!(
+        "P12C_FIXTURE scope=foreign-character-info phase=target-admitted-and-logged-out {peer_values}"
+    ));
+    let target_summary = format!("{peer_values}|deaths=0|kills=0");
+
     let mut client = connect_character(clients, 0x31, 0).await?;
     let session_id = client.join_snapshot().game_session_id;
     let session = uuid_text(session_id.as_bytes());
@@ -114,7 +130,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         info::CharacterInfoOperation::QuerySelf(info::PageRequest::new(0, 50).ok_or("full page")?);
     let empty = format!(
         "{}|deaths=0|kills=0",
-        expected_self(&client, clients).await?
+        expected_summary(&client, clients.url, clients.characters[0]).await?
     );
     confirm_summary(
         &send(&mut client, self_query).await?,
@@ -127,7 +143,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let metadata = oteryn_world_bundle::bundle::visit(&world_bytes, |_, _| Ok(()))?;
     full_row_p12c::die_to_spider(&mut client, world, &metadata.spawns).await?;
 
-    let self_values = expected_self(&client, clients).await?;
+    let self_values = expected_summary(&client, clients.url, clients.characters[0]).await?;
     let full = format!("{self_values}|deaths=1|kills=0");
     let paged = format!("{self_values}|deaths=0|kills=0");
     let query = send(&mut client, self_query).await?;
@@ -137,7 +153,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let page = send(&mut client, page_query).await?;
     confirm_summary(&page, &paged, "offset one after death")?;
 
-    let target = clients.characters[1];
     let foreign = info::CharacterInfoOperation::QueryVisible {
         character: target,
         page: info::PageRequest::new(0, 1).ok_or("foreign page")?,
@@ -148,8 +163,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
     authorize_foreign_fixture(clients).await?;
     let visible = send(&mut client, foreign).await?;
-    let target_summary = "values=1,0,0,0,15,0,0,0|deaths=0|kills=0";
-    confirm_summary(&visible, target_summary, "same foreign query after consent")?;
+    confirm_summary(&visible, &target_summary, "same foreign query after consent")?;
 
     full_row_p12c::logout(&mut client).await?;
     let mut fresh = connect_character(clients, 0x32, 0).await?;
