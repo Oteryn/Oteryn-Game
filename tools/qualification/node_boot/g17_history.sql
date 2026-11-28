@@ -1,6 +1,7 @@
 -- Insert history for a disposable account before its first real admission.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
+SET CONSTRAINTS ALL IMMEDIATE;
 
 CREATE TEMP TABLE g17_history_input (
     account_id uuid NOT NULL,
