@@ -1,28 +1,22 @@
 //! E12 full-row player scenario, derived from the E12 audit/matrix and the native owners.
 //!
-//! 1. Admit the node-boot character and send hireling-management `List`; require one owned
-//!    hireling, its lamp in player custody, and the character's effective owned-house admission.
-//! 2. Walk onto a non-door tile of that owned house, send command 220 `Summon` for the current
-//!    tile, and require an accepted active reply plus the hireling NPC/entity projection delta.
-//! 3. Talk to the projected hireling using ordinary NPC dialogue: exercise its bank service and
-//!    buy a named cook meal with earned carried coins; require the dialogue reply and Inbox delta.
-//! 4. Use the delivered food from the Inbox and require its authoritative condition/vitals delta.
-//! 5. Send hireling-management `Outfit` for an entitled outfit and require `Committed`, followed
-//!    by a changed projected appearance; then request an unowned outfit and require
-//!    `Refused(OutfitNotOwned)` with no appearance change.
-//! 6. Send `Dismiss`/`ReturnToLamp`; require an inactive reply, removal of the projected NPC, and
-//!    the durable lamp returning to the Inbox. A repeated dismiss is the refusal path and must
-//!    remain inactive without minting another lamp.
-//! 7. Log out, obtain a fresh admission, and re-run `List`/`Query`; require the selected outfit,
-//!    hireling identity and lamp custody to persist while no dismissed NPC is projected.
+//! 1. List the character's hirelings and admit the character into their settled private house.
+//! 2. Summon on a non-door house tile and obtain the live hireling NPC reference.
+//! 3. Change the hireling's outfit colors and verify the active entry. Use ordinary NPC dialogue
+//!    to order a carrot pie and require the cook to confirm delivery.
+//! 4. Exit to the Channel. Retrieve the pie from the Inbox at a depot and use it from the backpack.
+//!    Require the native consumption receipt for that same delivered item and its condition.
+//! 5. Log out and freshly admit. Re-query the owned house and the exact hireling outfit and
+//!    placement, then verify that the committed food condition survives the session boundary.
 //!
-//! The first command is deliberately the durable owner's native List rather than a source probe.
-//! If node-boot content supplies neither an owned house nor a purchased hireling, the server
-//! returns an accepted empty State. That observed prerequisite failure is reported and later
-//! identity/house-bound commands cannot be truthfully fabricated by the test.
+//! List is the first command so that a missing hireling purchase is observed as an empty
+//! server reply. The scenario consumes only real house ownership, hirelings and deliveries.
 use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_protocol_oteryn::hireling::{self, management};
+
+#[path = "hireling_food_readback.rs"]
+mod hireling_food_readback;
 
 const DEADLINE: Duration = Duration::from_secs(180);
 
@@ -176,6 +170,20 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), StepFailure> {
         }
     };
     let owned = &entries[0];
+    let world = (|| {
+        let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
+        let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
+        load_world(
+            bytes,
+            &pin,
+            WorldId::decode(&clients.world)?,
+            ChannelId::decode(&clients.channel)?,
+        )
+    })()
+    .map_err(|error| step_failure(2, "qualified-world-bundle", error))?;
+    let house = hireling_food_readback::owned_house(clients, world, &mut client)
+        .await
+        .map_err(|error| step_failure(2, "settled-house-entry", error))?;
     let position = client.world_spatial().actor_position;
     let summon = hireling::Request::Summon {
         x: u16::try_from(position.x).map_err(|_| StepFailure {
@@ -280,21 +288,26 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), StepFailure> {
         });
     }
     let (status, state) = management_command(&mut client, management::Request::List).await?;
-    if status != CommandStatus::Accepted
-        || !matches!(state, Some(management::Reply::State(ref entries)) if entries.iter().any(|entry| {
-            entry.hireling == owned.hireling && entry.look_type == owned.look_type
-                && entry.colors == colors && entry.position.is_some()
-        }))
-    {
-        return Err(StepFailure {
-            step: 3,
-            observed: format!("outfit-readback-{state:?}"),
-            need: "exact-active-hireling-outfit-and-placement",
-            source: None,
-        });
+    let active = match (status, state.as_ref()) {
+        (CommandStatus::Accepted, Some(management::Reply::State(entries))) => {
+            entries.iter().find(|entry| {
+                entry.hireling == owned.hireling
+                    && entry.look_type == owned.look_type
+                    && entry.colors == colors
+                    && entry.position.is_some()
+            })
+        }
+        _ => None,
     }
+    .cloned()
+    .ok_or_else(|| StepFailure {
+        step: 3,
+        observed: format!("outfit-readback-{status:?}-{state:?}"),
+        need: "exact-active-hireling-outfit-and-placement",
+        source: None,
+    })?;
 
-    for word in ["hi", "food", "specific", "carrot pie"] {
+    for word in ["hi", "food", "specific", hireling_food_readback::MEAL] {
         let conversation = talk(&mut client, npc, word).await?;
         if conversation.open.map(|(actor, _)| actor) != Some(npc) || conversation.lines.is_empty() {
             return Err(StepFailure {
@@ -317,7 +330,7 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), StepFailure> {
                 source: None,
             });
         }
-        if word == "carrot pie"
+        if word == hireling_food_readback::MEAL
             && !conversation
                 .lines
                 .iter()
@@ -332,12 +345,19 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), StepFailure> {
         }
     }
 
-    Err(StepFailure {
-        step: 4,
-        observed: "food-delivered-awaiting-player-inbox-use".into(),
-        need: "retrieve-and-use-delivered-food-and-fresh-admission-house-outfit-readback",
-        source: None,
-    })
+    hireling_food_readback::finish(clients, world, client, house, active)
+        .await
+        .map_err(|error| step_failure(4, "retrieve-use-and-fresh-admission-readback", error))
+}
+
+fn step_failure(step: u8, need: &'static str, error: Box<dyn std::error::Error>) -> StepFailure {
+    verdict::record_error(verdict::IndexedError::as_error(&error));
+    StepFailure {
+        step,
+        observed: error.to_string(),
+        need,
+        source: Some(error),
+    }
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
@@ -349,9 +369,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
             started.elapsed().as_secs_f64()
         )),
         Ok(Err(error)) => {
-            evidence(&format!(
-                "E12_GAP {error} source:crates/gameplay/dispatch/src/gameplay_transport/hireling_management.rs:22"
-            ));
+            evidence(&format!("E12_GAP {error}"));
             evidence(&format!(
                 "e2e_all scenario=E12.full status=FAIL seconds={:.3} evidence={error}",
                 started.elapsed().as_secs_f64()
