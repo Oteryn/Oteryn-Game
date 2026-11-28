@@ -83,7 +83,7 @@ fn request(bytes: &[u8]) -> Option<([u8; 16], &str)> {
     let allowed = allowed
         || spell_build(profile).is_some()
         || named_item(profile).is_some()
-        || profile == "premium";
+        || matches!(profile, "p12a-level" | "premium");
     allowed.then_some((session, profile))
 }
 
@@ -861,7 +861,7 @@ async fn prepare_build(
     )
     .await?;
     #[cfg(feature = "qualification-spawn")]
-    if spell_build(profile).is_some() {
+    if spell_build(profile).is_some() || profile == "p12a-level" {
         return Ok(());
     }
     prepare_items(

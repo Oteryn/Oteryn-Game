@@ -203,7 +203,8 @@ pub(super) async fn prepare_character_with_policy_until<const N: usize>(
     let playable = PLAYABLE_VOCATIONS.contains(&spec.vocation);
     #[cfg(feature = "qualification-spawn")]
     let playable = playable || (spec.vocation == NO_VOCATION && spec.level == 8);
-    if !playable || !(1..=1000).contains(&spec.level) {
+    let level_only = cfg!(feature = "qualification-spawn") && spec.vocation == "p12a-level";
+    if (!playable && !level_only) || !(1..=1000).contains(&spec.level) {
         return Err("qualification requires a base vocation and source level 1..1000".into());
     }
     let xp_occurrence =
@@ -243,7 +244,7 @@ pub(super) async fn prepare_character_with_policy_until<const N: usize>(
         return Err("unassigned preparation requires an unassigned birth".into());
     }
     let classed = before.vocation() != NO_VOCATION;
-    let requested_vocation_present = classed && before.vocation() == vocation;
+    let requested_vocation_present = classed && (level_only || before.vocation() == vocation);
     let xp_checkpoint = if level > 1
         && progression
             .as_ref()
@@ -431,7 +432,7 @@ pub(super) async fn prepare_character_with_policy_until<const N: usize>(
     #[cfg(not(feature = "qualification-spawn"))]
     let after = convert_vocation(&formula, &before, vocation).map_err(debug)?;
     #[cfg(feature = "qualification-spawn")]
-    let after = if vocation == NO_VOCATION {
+    let after = if level_only || vocation == NO_VOCATION {
         before.clone()
     } else {
         convert_vocation(&formula, &before, vocation).map_err(debug)?
