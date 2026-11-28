@@ -628,11 +628,87 @@ async fn walk_first_attempt(
     world: &BundleWorld,
     path: &[StepDirection],
 ) -> TestResult {
-    for &direction in path {
+    let mut remaining: VecDeque<_> = path.iter().copied().collect();
+    let mut recovered = std::collections::BTreeSet::new();
+    while let Some(direction) = remaining.pop_front() {
         let from = tile(client.world_spatial().actor_position)?;
         let expected = destination(world, from, direction).ok_or("P12c route has no landing")?;
         let outcome = client.step(direction).await?;
         let actual = tile(client.world_spatial().actor_position)?;
+        if outcome.status == CommandStatus::Accepted
+            && outcome.disposition == StepDisposition::Blocked
+            && actual == from
+        {
+            let occupant = client.world_entities().and_then(|view| {
+                view.iter()
+                    .find(|entry| {
+                        matches!(
+                            entry.kind,
+                            oteryn_dev_client::EntityKind::Creature
+                                | oteryn_dev_client::EntityKind::Npc
+                        ) && tile(entry.position).ok() == Some(expected)
+                    })
+                    .map(|entry| entry.entity)
+            });
+            if let Some(occupant) = occupant
+                && recovered.len() < 8
+                && recovered.insert((occupant.identity, occupant.generation))
+            {
+                evidence(&format!(
+                    "P12C_MOVEMENT blocked={expected:?} occupant={occupant:?} frame={outcome:?}"
+                ));
+                client.service_liveness(Duration::from_millis(400)).await?;
+                if tile(client.world_spatial().actor_position)? != from {
+                    return Err("P12c actor moved while checking the identified occupant".into());
+                }
+                let Some(view) = client.world_entities() else {
+                    return Err(
+                        "P12c lost visibility while checking the identified occupant".into(),
+                    );
+                };
+                let position = view
+                    .iter()
+                    .find(|entry| entry.entity == occupant)
+                    .and_then(|entry| tile(entry.position).ok());
+                let occupied: std::collections::BTreeSet<_> = view
+                    .iter()
+                    .filter(|entry| &entry.entity.identity != view.own_identity())
+                    .filter(|entry| {
+                        matches!(
+                            entry.kind,
+                            oteryn_dev_client::EntityKind::Creature
+                                | oteryn_dev_client::EntityKind::Npc
+                                | oteryn_dev_client::EntityKind::Player
+                        )
+                    })
+                    .filter_map(|entry| tile(entry.position).ok())
+                    .collect();
+                if position.is_some_and(|position| position != expected)
+                    && !occupied.contains(&expected)
+                {
+                    evidence(&format!(
+                        "P12C_MOVEMENT occupant={occupant:?} moved_to={position:?} resume={expected:?}"
+                    ));
+                    remaining.push_front(direction);
+                    continue;
+                }
+                if position.is_some()
+                    && let Some(detour) = route_around_occupant(
+                        from,
+                        expected,
+                        &remaining,
+                        |at| !occupied.contains(&at),
+                        |at, direction| destination(world, at, direction),
+                    )
+                {
+                    evidence(&format!(
+                        "P12C_MOVEMENT occupant={occupant:?} reread={position:?} route={detour:?}"
+                    ));
+                    remaining = detour.into();
+                    continue;
+                }
+            }
+        }
         if outcome.disposition != StepDisposition::Moved
             || outcome.world_spatial_delta.is_none()
             || actual != expected
