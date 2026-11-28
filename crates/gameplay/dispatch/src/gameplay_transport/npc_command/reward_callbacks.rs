@@ -220,7 +220,9 @@ pub(super) fn prepare(
                 .iter()
                 .filter(|callback| {
                     cartography_available
-                        || !callback.key.starts_with("oteryn:quest-reward/cartography-101/")
+                        || !callback
+                            .key
+                            .starts_with("oteryn:quest-reward/cartography-101/")
                 })
                 .filter(|callback| match eroth_uses_authored {
                     Some(true) => !callback.key.starts_with(EROTH_LEGACY),
