@@ -200,6 +200,7 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::item_view::CAPABILITY_CORPSE_CONTAINER_48_V1,
     // Party join and leave notices on domain 57 (576, requires 42 and 92).
     party::CAPABILITY_PARTY_MEMBERSHIP_NOTICES_V1,
+    actor_spell_v2::CAPABILITY_ACTOR_SPELL_PARAMETERS_V2,
     property_services::loop_training::CAPABILITY_OFFLINE_TRAINING_CHOICE_V1,
     world_object::CAPABILITY_POTION_UTTERANCE_V1,
     world_object::CAPABILITY_GAMEPLAY_OCCURRENCES_V1,
