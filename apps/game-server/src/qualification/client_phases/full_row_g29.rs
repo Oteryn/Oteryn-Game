@@ -7,6 +7,7 @@ use oteryn_protocol_oteryn::{
     cyclopedia_character::CharacterTab,
     npc_service as npc,
 };
+use sqlx::Connection;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
@@ -63,7 +64,26 @@ fn require_cyclopedia(client: &DevClientSession) -> TestResult {
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
-    let mut entry = connect_world(clients, 0xd9).await?;
+    let accounts = [required("NODE_BOOT_G29_ACCOUNT")?];
+    let characters = [full_row_g01::fixture_character(clients, &accounts[0]).await?];
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    seed_quest_approach(clients).await?;
+    let mut entry = connect_character(clients, 0xd9, 0).await?;
+    let admitted = tile(entry.world_spatial().actor_position)?;
+    if admitted != HENRICUS_DOORS[0].0 {
+        return Err(format!(
+            "step=seed-placement expected={:?} observed={admitted:?}",
+            HENRICUS_DOORS[0].0
+        )
+        .into());
+    }
+    evidence(&format!(
+        "G29 fixture account=q_g29 admitted_at={admitted:?}"
+    ));
     let entry_session = entry.join_snapshot().game_session_id;
     let title = CharacterTitle::Cyclopscamper.id();
     character_prep::declare_seeded(
@@ -100,7 +120,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     logout(&mut entry).await?;
     drop(entry);
 
-    let mut client = connect_world(clients, 0xd9).await?;
+    let mut client = connect_character(clients, 0xd9, 0).await?;
     if client.join_snapshot().game_session_id == entry_session {
         return Err("step=seed observed=reused-session".into());
     }
@@ -128,7 +148,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         || !panel
             .achievement_profile
             .as_ref()
-            .is_some_and(|(id, name)| *id == clients.characters[1] && !name.is_empty())
+            .is_some_and(|(id, name)| *id == clients.characters[0] && name == "Quest Tracker")
     {
         return Err("step=achievements observed=reply-not-applied".into());
     }
@@ -216,7 +236,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         || !line
             .missions
             .iter()
-            .any(|mission| mission.name.contains("Interrogation") && !mission.done)
+            .any(|mission| mission.name == "Mission 1: Interrogation" && !mission.done)
     {
         return Err(format!("step=quest-track observed={line:?}").into());
     }
@@ -242,9 +262,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let old_session = client.join_snapshot().game_session_id;
     logout(&mut client).await?;
     drop(client);
-    let mut fresh = connect_world(clients, 0xd9).await?;
+    let mut fresh = connect_character(clients, 0xd9, 0).await?;
     if fresh.join_snapshot().game_session_id == old_session {
         return Err("step=relog observed=reused-session".into());
+    }
+    let position = tile(fresh.world_spatial().actor_position)?;
+    if position != HENRICUS_APPROACH {
+        return Err(
+            format!("step=relog expected={HENRICUS_APPROACH:?} position={position:?}").into(),
+        );
     }
     if title_state(&mut fresh).await? != (earned, title) {
         return Err("step=relog observed=title-selection-changed".into());
@@ -354,6 +380,62 @@ const HENRICUS_APPROACH: TilePos = TilePos {
     y: 32268,
     floor: -8,
 };
+
+// The walk from the temple is setup. Seed only this dedicated character's
+// entry position at the street door; both doors and the quest still require
+// the same first-attempt player commands and observations.
+async fn seed_quest_approach(clients: &SeamClients<'_>) -> TestResult {
+    let world = full_e2ef7::qualification_world(clients)?;
+    let world_id = WorldId::decode(&clients.world)?;
+    let entrance = HENRICUS_DOORS[0].0;
+    if !world.enterable(entrance)
+        || world.facts().house_tile(entrance)
+        || !world
+            .base()
+            .tile(entrance.x, entrance.y, entrance.floor)
+            .is_some_and(|tile| tile.walkable())
+    {
+        return Err("step=seed-placement expected=public-walkable-street".into());
+    }
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let written = sqlx::query(
+        "INSERT INTO game_character_last_positions (
+             character_id,world_id,tile_x,tile_y,tile_floor,coordinate_frame_digest,
+             map_revision_digest,server_artifact_digest,character_lease_generation,write_sequence
+         )
+         SELECT r.character_id,r.world_id,$4,$5,$6,$7,$8,a.server_artifact_digest,1,1
+         FROM game_character_roots r
+         JOIN LATERAL (
+             SELECT server_artifact_digest FROM game_content_activations
+             WHERE world_id=r.world_id AND channel_id=encode($3,'hex')::uuid
+             ORDER BY activation_sequence DESC LIMIT 1
+         ) a ON true
+         WHERE r.character_id=encode($1,'hex')::uuid AND r.account_id=$2::text::uuid
+           AND NOT EXISTS (
+               SELECT 1 FROM game_durability_reconnect_sessions s
+               WHERE s.character_id=r.character_id
+           )",
+    )
+    .bind(clients.characters[0].as_slice())
+    .bind(&clients.accounts[0])
+    .bind(clients.channel.as_slice())
+    .bind(i32::from(entrance.x))
+    .bind(i32::from(entrance.y))
+    .bind(-i16::from(entrance.floor))
+    .bind(world.frame_binding_digest(world_id).as_slice())
+    .bind(world.map_revision_digest().as_slice())
+    .execute(&mut database)
+    .await?;
+    if written.rows_affected() != 1 {
+        return Err("step=seed-placement expected=one-dedicated-character".into());
+    }
+    character_prep::declare_seeded(
+        "G29.full",
+        "q_g29-placement",
+        "street outside the authored quest entrance",
+    );
+    Ok(())
+}
 
 fn henricus_leg(world: &BundleWorld, from: TilePos, to: TilePos) -> TestResult<Vec<StepDirection>> {
     route(world, from, |at| at == to).ok_or_else(|| {
