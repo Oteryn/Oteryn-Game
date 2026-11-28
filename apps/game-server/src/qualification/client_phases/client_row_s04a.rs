@@ -1,7 +1,5 @@
 //! S04a client replay capture: the real VIP list replies for Add, the edited/grouped Query and
-//! the duplicate-Add refusal. The consumer is `request`/`apply_result`/`panel_text` in
-//! `crates/client-ui/src/features/0043-vip`. The VIP presence deltas of the full row are typed
-//! session events whose raw bytes the session does not retain; they are not captured here.
+//! the duplicate-Add refusal. The node-boot native VIP replay consumes these capture files.
 use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_dev_client::client_runtime::vip::vip as wire;
@@ -96,6 +94,56 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let name = super::full_row_s04a::peer_name(&mut watcher, &mut target).await?;
     evidence("S04A_CLIENT_DIAG step=discover-target observed=served-player-name");
 
+    let (mut watcher, expected) = while_peer_live(
+        &mut target,
+        capture_and_relog(clients, watcher, &name),
+    )
+    .await?;
+    while_peer_live(&mut target, logout_once(&mut watcher, "watcher cleanup")).await?;
+    logout_once(&mut target, "target cleanup").await?;
+    Ok(expected)
+}
+
+/// Keep the fixture peer connected while the active client completes its wire journey.
+/// Wait for the current liveness read to finish before handing the peer back to its caller.
+async fn while_peer_live<T>(
+    peer: &mut DevClientSession,
+    action: impl std::future::Future<Output = TestResult<T>>,
+) -> TestResult<T> {
+    let (finished, mut done) = tokio::sync::oneshot::channel();
+    let action = async {
+        let result = action.await;
+        let _ = finished.send(());
+        result
+    };
+    let maintain = async {
+        while matches!(done.try_recv(), Err(tokio::sync::oneshot::error::TryRecvError::Empty)) {
+            peer.session_mut()
+                .service_liveness_discarding_events(Duration::from_millis(100))
+                .await
+                .map_err(|error| format!("S04a fixture peer liveness failed: {error}"))?;
+        }
+        Ok::<(), String>(())
+    };
+    let (result, liveness) = tokio::join!(action, maintain);
+    let result = result?;
+    liveness?;
+    Ok(result)
+}
+
+async fn logout_once(client: &mut DevClientSession, step: &str) -> TestResult {
+    let reply = client.session_mut().logout().await?;
+    if reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("S04a {step} logout refused: {reply:?}").into());
+    }
+    Ok(())
+}
+
+async fn capture_and_relog(
+    clients: &SeamClients<'_>,
+    mut watcher: DevClientSession,
+    name: &str,
+) -> TestResult<(DevClientSession, String)> {
     let query = request(wire::Operation::Query, 0, "");
     let (_, initial, _) = raw(&mut watcher, &query).await?;
     let initial_view: serde_json::Value = serde_json::from_str(&initial.view)?;
@@ -105,7 +153,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     {
         return Err("S04a client fixture needs an empty VIP list".into());
     }
-    let (added_bytes, added, added_sequence) = raw(&mut watcher, &request(wire::Operation::Add, 0, &name)).await?;
+    let (added_bytes, added, added_sequence) = raw(&mut watcher, &request(wire::Operation::Add, 0, name)).await?;
     if added.code != 1 || added.number == 0 {
         return Err(format!("Add reply mismatch: {added:?}").into());
     }
@@ -198,7 +246,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     capture("s04a-listed.bin", &listed_bytes)?;
 
     let (duplicate_bytes, duplicate, duplicate_sequence) =
-        raw(&mut watcher, &request(wire::Operation::Add, 0, &name)).await?;
+        raw(&mut watcher, &request(wire::Operation::Add, 0, name)).await?;
     if duplicate.code != 3 || listed.revision.checked_add(1) != Some(duplicate.revision) {
         return Err(format!("duplicate Add mismatch: {duplicate:?}").into());
     }
@@ -246,11 +294,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
     capture("s04a-expected.txt", expected.as_bytes())?;
     let old_session = watcher.join_snapshot().game_session_id;
-    if watcher.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("S04a watcher logout before relog refused".into());
-    }
+    logout_once(&mut watcher, "watcher before relog").await?;
     drop(watcher);
     let mut watcher = connect_character(clients, 0x4d, 0).await?;
     let (_, persisted, _) = raw(&mut watcher, &query).await?;
@@ -260,14 +304,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     {
         return Err("S04a client relog did not recover the exact edited list".into());
     }
-    for client in [&mut watcher, &mut target] {
-        if client.session_mut().logout().await?.result
-            != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-        {
-            return Err("S04a client logout refused".into());
-        }
-    }
-    Ok(expected.replace('\n', ";"))
+    Ok((watcher, expected.replace('\n', ";")))
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
