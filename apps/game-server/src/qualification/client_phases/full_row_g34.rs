@@ -12,6 +12,7 @@ use sqlx::Connection;
 const NPC: &str = "oteryn:npc.hanna";
 // Crystal Hanna walks within two tiles of her placement.
 const HANNA_WANDER_RADIUS: u32 = 2;
+const QUEST: &str = "oteryn:quest.outfit_and_addon_quests";
 const TRANSITION: &str = "oteryn:quest-reward/qb-citizen-hat-start";
 
 const TRACKS: [&str; 2] = [
@@ -138,12 +139,13 @@ async fn bound_receipt(
     let receipts: Vec<ReceiptRow> = sqlx::query_as(
         "SELECT concat_ws(':', r.cause_id, r.cause_ordinal, r.committed_character_revision), \
                 r.transition_key, r.track_keys, r.values_before, r.values_after, r.completes, \
-                r.cause_kind = 'command' AND COALESCE(r.values_after[array_position(r.track_keys, $2)] = $3 \
+                r.cause_kind = 'command' AND r.quest_key = $7 AND COALESCE(r.values_after[array_position(r.track_keys, $2)] = $3 \
                     AND r.values_before[array_position(r.track_keys, $2)] = $4, FALSE) \
                 AND EXISTS(SELECT 1 FROM game_character_quest_tracks t \
                     WHERE t.character_id = r.character_id AND t.track_key = $2 \
                       AND t.committed_character_revision = r.committed_character_revision \
-                      AND t.quest_key = r.quest_key AND t.value = $3) \
+                      AND t.quest_key = $7 AND t.value = $3 \
+                      AND t.xmin::text = mod(r.created_xact_id::text::numeric, 4294967296)::text) \
          FROM game_character_quest_receipts r \
          WHERE r.character_id = encode($1, 'hex')::uuid \
            AND r.cause_id = encode($5, 'hex')::uuid \
@@ -155,10 +157,34 @@ async fn bound_receipt(
     .bind(before)
     .bind(session.as_slice())
     .bind(command.to_string())
+    .bind(QUEST)
     .fetch_all(&mut database)
     .await?;
     database.close().await?;
     validate_receipt(track, &receipts)
+}
+
+async fn require_receipt_count(
+    clients: &SeamClients<'_>,
+    session: &[u8; 16],
+    expected: i64,
+) -> TestResult {
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_character_quest_receipts \
+         WHERE character_id = encode($1, 'hex')::uuid AND cause_id = encode($2, 'hex')::uuid",
+    )
+    .bind(clients.characters[1].as_slice())
+    .bind(session.as_slice())
+    .fetch_one(&mut database)
+    .await?;
+    database.close().await?;
+    if count != expected {
+        return Err(
+            format!("step=receipt;expected-session-receipts={expected};observed={count}").into(),
+        );
+    }
+    Ok(())
 }
 
 fn expect_no_conversation(events: Vec<SessionEvent>) -> TestResult {
@@ -215,12 +241,11 @@ fn conversation_after_result(
     Ok(replies)
 }
 
-async fn talk(
+async fn send_talk(
     client: &mut DevClientSession,
     actor: oteryn_dev_client::EntityRef,
     text: &str,
-    expected_line: &str,
-) -> TestResult<u64> {
+) -> TestResult<(u64, u64)> {
     expect_no_conversation(client.take_events())?;
     let payload = wire::encode_npc_talk_intent(&wire::NpcTalkIntent {
         npc_actor: actor,
@@ -241,9 +266,19 @@ async fn talk(
     {
         return Err(format!("step=talk;text={text};observed={reply:?}").into());
     }
+    Ok((reply.command_id, reply.server_sequence))
+}
+
+async fn talk(
+    client: &mut DevClientSession,
+    actor: oteryn_dev_client::EntityRef,
+    text: &str,
+    expected_line: &str,
+) -> TestResult<u64> {
+    let (command_id, result_sequence) = send_talk(client, actor, text).await?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
-        let replies = conversation_after_result(client.take_events(), reply.server_sequence)?;
+        let replies = conversation_after_result(client.take_events(), result_sequence)?;
         if !replies.is_empty() {
             if !conversation_batch_matches(&replies, actor, expected_line) {
                 return Err(format!(
@@ -251,7 +286,7 @@ async fn talk(
                 )
                 .into());
             }
-            return Ok(reply.command_id);
+            return Ok(command_id);
         }
         if tokio::time::Instant::now() >= deadline {
             return Err(format!(
@@ -261,6 +296,44 @@ async fn talk(
         }
         client.service_liveness(Duration::from_millis(50)).await?;
     }
+}
+
+fn same_inventory_contents(
+    before: &oteryn_dev_client::CharacterInventory,
+    after: &oteryn_dev_client::CharacterInventory,
+) -> bool {
+    fn item(item: &oteryn_protocol_oteryn::item_view::ItemEntry) -> (u16, u32, u32, u32) {
+        (
+            item.appearance_id,
+            item.item_definition_ref.get(),
+            item.count.get(),
+            item.sub_type,
+        )
+    }
+    before.main_backpack.as_ref().map(item) == after.main_backpack.as_ref().map(item)
+        && before
+            .entries
+            .iter()
+            .map(item)
+            .eq(after.entries.iter().map(item))
+        && before
+            .equipment
+            .iter()
+            .map(|entry| (entry.slot, item(&entry.item)))
+            .eq(after
+                .equipment
+                .iter()
+                .map(|entry| (entry.slot, item(&entry.item))))
+}
+
+fn require_planned_position(planned: TilePos, actual: TilePos) -> TestResult {
+    if planned != actual {
+        return Err(format!(
+            "step=walk;observed=unsolicited-displacement;planned={planned:?};actual={actual:?}"
+        )
+        .into());
+    }
+    Ok(())
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
@@ -302,6 +375,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
     require_hat_ungranted(clients).await?;
     let mut wait_ms = 0;
+    let mut planned_from = here;
     for direction in path {
         if wait_ms != 0 {
             client
@@ -309,7 +383,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
                 .await?;
         }
         let from = tile(client.world_spatial().actor_position)?;
-        let expected = destination(world, from, direction)
+        require_planned_position(planned_from, from)?;
+        let expected = destination(world, planned_from, direction)
             .ok_or("step=walk;observed=missing-planned-landing")?;
         let outcome = client.step(direction).await?;
         let actual = tile(client.world_spatial().actor_position)?;
@@ -328,6 +403,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             )
             .into());
         }
+        planned_from = expected;
         wait_ms = outcome.step_wait_ms;
         verdict::Harness::global().progress("walk");
         expect_no_conversation(client.take_events())?;
@@ -373,6 +449,21 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let initial_session = *client.join_snapshot().game_session_id.as_bytes();
     let expected_greeting = greeting(&client)?;
     talk(&mut client, actor, "hi", &expected_greeting).await?;
+    let inventory_before = client
+        .inventory()
+        .cloned()
+        .ok_or("missing initial inventory")?;
+    if inventory_before.main_backpack.is_none()
+        && inventory_before.entries.is_empty()
+        && inventory_before.equipment.is_empty()
+    {
+        return Err("step=inventory;observed=empty-precondition".into());
+    }
+    // An unrecognized yes is acknowledged as speech but must have no conversation effect.
+    send_talk(&mut client, actor, "yes").await?;
+    expect_no_conversation(client.take_events())?;
+    require_receipt_count(clients, &initial_session, 0).await?;
+    require_hat_ungranted(clients).await?;
     let prompt_command = talk(&mut client, actor, "addon", PROMPT).await?;
     for (track, prior) in TRACKS.into_iter().zip(&before) {
         if track_value(clients, track).await? != *prior {
@@ -381,8 +472,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             );
         }
     }
+    if client.inventory() != Some(&inventory_before) {
+        return Err("step=inventory;observed=changed-before-confirmation".into());
+    }
+    require_receipt_count(clients, &initial_session, 0).await?;
     let confirmation = talk(&mut client, actor, "yes", CONFIRMATION).await?;
     require_hat_ungranted(clients).await?;
+    if client.inventory() != Some(&inventory_before) {
+        return Err("step=inventory;observed=changed-by-confirmation".into());
+    }
+    require_receipt_count(clients, &initial_session, 1).await?;
     let mut committed_receipts = Vec::new();
     for (track, prior) in TRACKS.into_iter().zip(&before) {
         let value = track_value(clients, track).await?;
@@ -461,6 +560,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             .into());
         }
     }
+    if fresh
+        .inventory()
+        .is_none_or(|inventory| !same_inventory_contents(&inventory_before, inventory))
+    {
+        return Err("step=inventory;observed=changed-after-relog".into());
+    }
+    require_receipt_count(clients, &initial_session, 1).await?;
+    require_receipt_count(clients, fresh.join_snapshot().game_session_id.as_bytes(), 0).await?;
     logout(&mut fresh).await?;
     Ok(format!(
         "npc={NPC};transition={TRANSITION};durable-tracks={}",
@@ -575,5 +682,37 @@ mod tests {
         assert!(
             matches!(conversation_after_result(vec![late()], 11), Ok(replies) if replies.len() == 1)
         );
+    }
+    #[test]
+    fn rejects_unsolicited_displacement_before_the_next_step() {
+        let planned = TilePos {
+            x: 100,
+            y: 100,
+            floor: 7,
+        };
+        assert!(require_planned_position(planned, planned).is_ok());
+        assert!(require_planned_position(planned, TilePos { x: 101, ..planned }).is_err());
+    }
+
+    #[test]
+    fn inventory_conservation_rejects_a_removed_item() -> TestResult {
+        use oteryn_protocol_oteryn::item_view::{CharacterInventory, ItemEntry, ItemHandle};
+        let one = std::num::NonZeroU32::new(1).ok_or("nonzero fixture value")?;
+        let before = CharacterInventory {
+            entries: vec![ItemEntry {
+                appearance_id: 0,
+                handle: ItemHandle::new(1).ok_or("invalid fixture item handle")?,
+                item_definition_ref: one,
+                count: one,
+                sub_type: 0,
+            }],
+            ..Default::default()
+        };
+        assert!(same_inventory_contents(&before, &before));
+        assert!(!same_inventory_contents(
+            &before,
+            &CharacterInventory::default()
+        ));
+        Ok(())
     }
 }
