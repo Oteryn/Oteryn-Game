@@ -1,5 +1,7 @@
 //! W12: discovery membership and POI candidates come from admitted native subarea masks.
 use super::*;
+use oteryn_world_bundle::subarea::Table;
+use std::collections::BTreeSet;
 use crate::content::native_cell_lookup::NativeMovementCollisionIndex;
 use crate::content::{ActiveGeneration, NativeEntryMovementCells};
 use crate::map::boot::{BundleCollisionIndexExt, BundleMap};
@@ -9,9 +11,25 @@ pub(in crate::gameplay_transport) struct AdmittedArea {
     pub pool: Vec<Point>,
     pub area: u32,
     pub legacy_area: u32,
+    pub main_areas: BTreeSet<u32>,
     pub subarea: Option<u32>,
     pub subareas: Vec<(u32, u32)>,
 }
+pub(super) fn main_areas(table: &Table) -> BTreeSet<u32> {
+    table
+        .masks
+        .iter()
+        .filter(|mask| mask.admitted_tiles > 0)
+        .filter_map(|mask| {
+            let index = table
+                .areas
+                .binary_search_by_key(&mask.subarea, |area| area.id)
+                .ok()?;
+            table.areas[index].parent
+        })
+        .collect()
+}
+
 pub(in crate::gameplay_transport) fn admit_entry(
     active: Option<&ActiveGeneration>,
     cells: &NativeEntryMovementCells,
@@ -138,6 +156,7 @@ fn admit_source(
         pool,
         area,
         legacy_area,
+        main_areas: main_areas(table),
         subarea: Some(subarea),
         subareas,
     })
