@@ -662,6 +662,14 @@
       "note": "Fresh admission already committed; the promotion snapshot holder stayed busy through the bounded retry, so the session is kept with the snapshot unset. reason is busy_holder. No account or session identifiers."
     },
     {
+      "event": "qualification_taming_draw",
+      "level": "warn",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "A disposable node-boot taming command consumed its one-use forced draw. Connection trace when available. No player identifiers or payloads."
+    },
+    {
       "event": "quick_loot_refused",
       "level": "warn",
       "span": false,

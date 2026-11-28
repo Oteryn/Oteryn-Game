@@ -3420,6 +3420,16 @@ async fn control_loop(
                         .unwrap_or_else(|| "rejected reason=forge_census_unavailable".to_owned()),
                     "qualification_forge",
                 ),
+                #[cfg(feature = "qualification-spawn")]
+                (_, Some(request)) if request.starts_with(b"qualify-taming-draw ") => (
+                    Box::pin(qualification_fixture::arm_taming_draw(
+                        root, authority, config, &request,
+                    ))
+                    .await
+                    .unwrap_or("rejected")
+                    .to_owned(),
+                    "qualification_taming",
+                ),
                 (_, Some(request)) if is_control_spawn(&request) => (
                     Box::pin(qualification_fixture::spawn(
                         root, authority, proof, config, native, spawn, &request,
@@ -3444,7 +3454,7 @@ async fn control_loop(
             };
             match event_name {
                 "ops_health" => event_traced("event=ops_health result=served", connection),
-                "qualification_damage" => {}
+                "qualification_damage" | "qualification_taming" => {}
                 "qualification_forge" => {
                     event_traced(
                         &format!("event=qualification_forge DIAGNOSTIC marked={answer}"),
