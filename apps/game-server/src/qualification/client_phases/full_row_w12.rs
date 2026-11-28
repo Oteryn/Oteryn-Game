@@ -131,7 +131,7 @@ async fn logout(client: &mut DevClientSession, step: u8) -> Result<(), Box<Failu
     if reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(Failure::new(step, format!("logout-reply={reply:?}")));
     }
-    Ok(())
+    client_row_w12::check_events(client).map_err(|error| Failure::new(step, error.to_string()))
 }
 
 fn qualification_world(clients: &SeamClients<'_>) -> TestResult<&'static BundleWorld> {
@@ -149,76 +149,13 @@ fn membership(world: &BundleWorld, at: TilePos) -> Option<(u32, u32)> {
     world.base().subareas.resolve(at.x, at.y, at.floor)
 }
 
-async fn discover_area(
-    client: &mut DevClientSession,
-    world: &BundleWorld,
-    area: u32,
-    mut state: wire::MapResult,
-) -> TestResult {
-    let mut surveyed = BTreeSet::<(u32, TilePos)>::new();
-    let mut completed = BTreeSet::new();
-    while state.area_percent < 100 {
-        let from = tile(client.world_spatial().actor_position)?;
-        let (parent, subarea) = membership(world, from).ok_or("missing discovery membership")?;
-        if parent != area {
-            return Err(format!("discovery walk left area {area} at {from:?}").into());
-        }
-        if state.discovered {
-            completed.insert(subarea);
-        }
-        surveyed.insert((subarea, from));
-
-        let path = state.visible.iter().find_map(|&(x, y, floor)| {
-            route(world, from, |at| {
-                at == TilePos {
-                    x,
-                    y,
-                    floor: -floor,
-                }
-            })
-            .filter(|path| !path.is_empty())
-        });
-        let walked_to_poi = path.is_some();
-        // The server prefers hidden POIs. Visit a fresh viewport in an unfinished
-        // subarea when no revealed point is reachable, then query from that tile.
-        let unfinished = |at| {
-            membership(world, at).filter(|&(parent, child)| {
-                parent == area && !completed.contains(&child) && !surveyed.contains(&(child, at))
-            })
-        };
-        let path = path
-            .or_else(|| {
-                route(world, from, |at| {
-                    unfinished(at).is_some_and(|(_, child)| {
-                        !surveyed.iter().any(|&(seen_child, seen)| {
-                            seen_child == child
-                                && seen.floor == at.floor
-                                && seen.x.abs_diff(at.x) <= 4
-                                && seen.y.abs_diff(at.y) <= 3
-                        })
-                    })
-                })
-            })
-            .or_else(|| route(world, from, |at| unfinished(at).is_some()));
-        let path =
-            path.ok_or_else(|| format!("no-reachable-poi-or-new-viewport;state={state:?}"))?;
-        walk(client, world, &path).await?;
-        let next = query(client, 4).await?;
-        if next.code != 0 || (walked_to_poi && next.found <= state.found) {
-            return Err(format!("discovery walk failed: before={state:?};after={next:?}").into());
-        }
-        state = next;
-    }
-    Ok(())
-}
-
 async fn paced_probe(
     client: &mut DevClientSession,
     direction: StepDirection,
     expected: ActorPosition,
     step: u8,
 ) -> Result<u32, Box<Failure>> {
-    let outcome = client.step_retrying(direction).await.map_err(|error| {
+    let outcome = client.session_mut().step(direction).await.map_err(|error| {
         verdict::record_error(verdict::IndexedError::as_error(&error));
         let mut failure = Failure::new(step, format!("paced-step={error}"));
         failure.source = Some(error.into());
@@ -233,21 +170,29 @@ async fn paced_probe(
     {
         return Err(Failure::new(step, "expected-paced-step-and-position-delta"));
     }
+    client_row_w12::check_events(client).map_err(|error| Failure::new(step, error.to_string()))?;
+    tokio::time::sleep(Duration::from_millis(outcome.step_wait_ms.into())).await;
     Ok(outcome.step_wait_ms)
 }
 
 async fn journey(clients: &SeamClients<'_>) -> Result<(), Box<Failure>> {
     let world = qualification_world(clients).map_err(|error| Failure::new(1, error.to_string()))?;
-    let mut client = connect_world(clients, 0xb8).await.map_err(|error| {
+    let dedicated = client_row_w12::staged_character(clients, world, true)
+        .await
+        .map_err(|error| Failure::new(1, error.to_string()))?;
+    let clients = &dedicated.clients(clients);
+    let mut client = connect_character(clients, 0xb8, 0).await.map_err(|error| {
         verdict::record_error(verdict::IndexedError::as_error(&error));
         let mut failure = Failure::new(1, format!("admission={error}"));
         failure.source = Some(error);
         failure
     })?;
+    client_row_w12::check_staged_position(&client)
+        .map_err(|error| Failure::new(1, error.to_string()))?;
     let first_session = client.join_snapshot().game_session_id;
     let initial = query(&mut client, 1).await?;
     let initial_speed = discovery_speed(&mut client, 1).await?;
-    if initial.code != 0 || initial.area_percent == 100 || initial_speed != 0 {
+    if initial.code != 0 || initial.area_percent != 0 || initial.found != 0 || initial.discovered || initial_speed != 0 {
         return Err(Failure::new(
             1,
             format!(
@@ -280,16 +225,25 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), Box<Failure>> {
     let baseline_wait = paced_probe(&mut client, direction, basis.position(neighbour), 1).await?;
 
     let progress = query(&mut client, 4).await?;
-    discover_area(&mut client, world, area, progress)
+    if progress.found != 0 || progress.discovered || progress.area_percent != 0 {
+        return Err(Failure::new(4, format!("pacing probe changed discovery: {progress:?}")));
+    }
+    let terrain = client_row_w12::exploration_tiles(world, origin, subarea)
+        .map_err(|error| Failure::new(4, error.to_string()))?;
+    client_row_w12::explore(&mut client, world, subarea, 100, terrain, progress, None)
         .await
         .map_err(|error| Failure::new(4, error.to_string()))?;
     let from = tile(client.world_spatial().actor_position)
         .map_err(|error| Failure::new(4, error.to_string()))?;
-    let return_path = route(world, from, |at| at == origin)
-        .ok_or_else(|| Failure::new(4, "no return route to pacing probe"))?;
-    walk(&mut client, world, &return_path)
-        .await
-        .map_err(|error| Failure::new(4, error.to_string()))?;
+    let return_path = route_avoiding(world, from, |at| at == origin, |at| {
+        membership(world, at) == Some((area, subarea))
+    }).ok_or_else(|| Failure::new(4, "no return route to pacing probe"))?;
+    let mut at = from;
+    for step in return_path {
+        at = destination(world, at, step)
+            .ok_or_else(|| Failure::new(4, "return route has no landing"))?;
+        paced_probe(&mut client, step, basis.position(at), 4).await?;
+    }
     let completed_wait = paced_probe(&mut client, direction, basis.position(neighbour), 4).await?;
     if completed_wait >= baseline_wait {
         return Err(Failure::new(
@@ -301,27 +255,37 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), Box<Failure>> {
     let rules = oteryn_gameplay_domain::domain::cyclopedia::DiscoverySpeed::embedded()
         .ok_or_else(|| Failure::new(4, "missing discovery speed rules"))?;
     let speed = discovery_speed(&mut client, 4).await?;
-    if !(rules.bonus(1, 2, true)..=rules.bonus(2, 2, true)).contains(&speed) {
+    let regions = world.base().subareas.areas.iter()
+        .filter_map(|entry| entry.parent).collect::<BTreeSet<_>>();
+    let expected_speed = rules.bonus(1, regions.len() as u32, true);
+    if speed != expected_speed {
         return Err(Failure::new(
             4,
-            format!("completed-area-speed-out-of-range={speed}"),
+            format!("completed-area-speed={speed};expected={expected_speed}"),
         ));
     }
 
+    let balance = |step| async move {
+        full_row_e06::bank_balance(clients, 0)
+            .await
+            .map_err(|error| Failure::new(step, error.to_string()))
+    };
+    let initial_balance = u64::try_from(client_row_w12::DONATION_FUNDS)
+        .map_err(|error| Failure::new(5, error.to_string()))?;
+    let inventory = client.session_mut().inventory().cloned();
     let before_donation = query(&mut client, 5).await?;
+    if balance(5).await? != initial_balance || before_donation.pool != 0 || before_donation.improved {
+        return Err(Failure::new(5, format!("expected isolated donation preconditions: {before_donation:?}")));
+    }
     let donated = action(&mut client, 5, 4, 1).await?;
-    if !((donated.code == 0 && donated.pool == before_donation.pool + 1)
-        || (donated.code == 6 && stable(&before_donation, &donated)))
-    {
+    if donated.code != 0 || donated.pool != 1 || balance(5).await? != initial_balance - 1 {
         return Err(Failure::new(5, format!("one-gold-donation={donated:?}")));
     }
     let goal_amount = 10_000_000;
     let goal = action(&mut client, 5, 4, goal_amount).await?;
-    if !((goal.code == 0
-        && Some(goal.pool) == donated.pool.checked_add(u64::from(goal_amount))
-        && goal.epoch == donated.epoch
-        && goal.improved == donated.improved)
-        || (goal.code == 6 && stable(&donated, &goal)))
+    if goal.code != 0 || goal.pool != initial_balance || goal.epoch != donated.epoch
+        || goal.improved != donated.improved || balance(5).await? != 0
+        || client.session_mut().inventory() != inventory.as_ref()
     {
         return Err(Failure::new(5, format!("goal-donation={goal:?}")));
     }
@@ -337,6 +301,10 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), Box<Failure>> {
         ));
     }
 
+    let already_discovered = action(&mut client, 6, 1, 0).await?;
+    if already_discovered.code != 3 || !stable(&goal, &already_discovered) {
+        return Err(Failure::new(6, format!("completed START refusal={already_discovered:?}")));
+    }
     let malformed = exchange(
         &mut client,
         wire::COMMAND_TYPE_CYCLOPEDIA_INTENT,
@@ -363,7 +331,7 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), Box<Failure>> {
     logout(&mut client, 7).await?;
     drop(client);
 
-    let mut fresh = connect_world(clients, 0xb9).await.map_err(|error| {
+    let mut fresh = connect_character(clients, 0xb9, 0).await.map_err(|error| {
         verdict::record_error(verdict::IndexedError::as_error(&error));
         let mut failure = Failure::new(7, format!("fresh-admission={error}"));
         failure.source = Some(error);
@@ -384,6 +352,9 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), Box<Failure>> {
     paced_probe(&mut fresh, reverse, basis.position(origin), 7).await?;
     let after = query(&mut fresh, 7).await?;
     let fresh_speed = discovery_speed(&mut fresh, 7).await?;
+    if balance(7).await? != 0 || fresh.session_mut().inventory() != inventory.as_ref() {
+        return Err(Failure::new(7, "durable donation changed unrelated inventory or bank debit"));
+    }
     logout(&mut fresh, 7).await?;
     if !stable(&retained, &after) {
         return Err(Failure::new(
@@ -404,9 +375,6 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), Box<Failure>> {
     evidence(&format!(
         "W12_SPEED step=7 discovery_speed_initial={initial_speed} discovery_speed_completed={speed} discovery_speed_after_donation={donated_speed} discovery_speed_relog={fresh_speed} step_wait_ms_initial={baseline_wait} step_wait_ms_completed={completed_wait} step_wait_ms_after_donation={donated_wait} step_wait_ms_relog={fresh_wait}"
     ));
-    if goal.code != 0 {
-        return Err(Failure::new(5, format!("goal-donation-refused={goal:?}")));
-    }
     Ok(())
 }
 

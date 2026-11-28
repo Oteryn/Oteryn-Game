@@ -1,6 +1,7 @@
 //! Live Cyclopedia map replies for the production client reducer replay.
 use super::*;
-use oteryn_dev_client::DevClientSession;
+use oteryn_dev_client::{DevClientSession, SessionEvent};
+use sqlx::Connection;
 use oteryn_dev_client::client_runtime::cyclopedia_map as wire;
 use std::collections::BTreeSet;
 
@@ -9,11 +10,99 @@ fn capture(root: &Path, name: &str, bytes: &[u8]) -> TestResult {
     Ok(())
 }
 
+
+const W12_STAGE: TilePos = TilePos { x: 33722, y: 31185, floor: -7 };
+pub(super) const DONATION_FUNDS: i64 = 10_000_001;
+
+pub(super) async fn staged_character(
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    funded: bool,
+) -> TestResult<character_prep::DedicatedCharacter> {
+    if world.base().subareas.resolve(W12_STAGE.x, W12_STAGE.y, W12_STAGE.floor)
+        != Some((305, 306))
+        || !world.enterable(W12_STAGE)
+    {
+        return Err(format!("W12 staging tile is not enterable Boss Lairs terrain: {W12_STAGE:?}").into());
+    }
+    let name = if funded { "Cyclopedia Explorer" } else { "Cyclopedia Surveyor" };
+    let dedicated =
+        character_prep::dedicated_named_character(clients, "NODE_BOOT_W12_ACCOUNT", Some(name))
+            .await?;
+    let scope = dedicated.clients(clients);
+    let mut initial = connect_character(&scope, 0xfa, 0).await?;
+    logout_once(&mut initial).await?;
+    drop(initial);
+    wait_character_released(&scope, 0).await?;
+    let mut db = sqlx::PgConnection::connect(scope.url).await?;
+    let mut tx = db.begin().await?;
+    let changed = sqlx::query(
+        "UPDATE game_character_last_positions AS p
+         SET tile_x=$3, tile_y=$4, tile_floor=$5, write_sequence=write_sequence+1
+         WHERE p.character_id=encode($1,'hex')::uuid AND p.world_id=encode($2,'hex')::uuid
+           AND NOT EXISTS (
+               SELECT 1 FROM game_durability_reconnect_sessions AS s
+               WHERE s.character_id=p.character_id AND s.world_id=p.world_id AND s.session_state<>3
+           )",
+    )
+    .bind(scope.characters[0].as_slice())
+    .bind(scope.world.as_slice())
+    .bind(i32::from(W12_STAGE.x))
+    .bind(i32::from(W12_STAGE.y))
+    .bind(i16::from(-W12_STAGE.floor))
+    .execute(&mut *tx)
+    .await?;
+    if changed.rows_affected() != 1 {
+        return Err("W12 staging requires one saved offline position".into());
+    }
+    if funded {
+        sqlx::query(
+            "INSERT INTO game_account_bank_balances(account_id,world_id,balance)
+             VALUES($1::uuid,encode($2,'hex')::uuid,$3)",
+        )
+        .bind(&scope.accounts[0])
+        .bind(scope.world.as_slice())
+        .bind(DONATION_FUNDS)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    evidence(&format!("W12_FIXTURE character={name:?} position={W12_STAGE:?} bank={}", if funded { DONATION_FUNDS } else { 0 }));
+    Ok(dedicated)
+}
+
+pub(super) fn check_staged_position(client: &DevClientSession) -> TestResult {
+    let actual = tile(client.world_spatial().actor_position)?;
+    if actual != W12_STAGE {
+        return Err(format!("W12 expected placement {W12_STAGE:?}, landed at {actual:?}").into());
+    }
+    Ok(())
+}
+
+pub(super) fn check_events(client: &mut DevClientSession) -> TestResult {
+    for event in client.take_events() {
+        if matches!(event, SessionEvent::Inventory(_) | SessionEvent::ContainerViews(_)
+            | SessionEvent::OpenContainer(_) | SessionEvent::AchievementEarned(_)) {
+            return Err(format!("W12 unexpected collateral frame: {event:?}").into());
+        }
+    }
+    Ok(())
+}
+
+pub(super) async fn logout_once(client: &mut DevClientSession) -> TestResult {
+    let result = client.session_mut().logout().await?;
+    if result.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("W12 first logout refused: {result:?}").into());
+    }
+    check_events(client)
+}
+
 type Reply = oteryn_dev_client::client_runtime::server_mechanic::ServerMechanicResponse;
 
 fn capture_reply(root: &Path, file: &str, reply: &Reply) -> TestResult {
     let mut frame = reply.command_id.to_le_bytes().to_vec();
     frame.extend_from_slice(&reply.server_sequence.to_le_bytes());
+    frame.extend_from_slice(&(reply.status as u32).to_le_bytes());
     frame.extend_from_slice(&reply.payload);
     capture(root, file, &frame)
 }
@@ -35,7 +124,7 @@ async fn exchange(
     Ok((state, reply))
 }
 
-fn exploration_tiles(
+pub(super) fn exploration_tiles(
     world: &BundleWorld,
     origin: TilePos,
     subarea: u32,
@@ -102,73 +191,14 @@ fn occupant(
         .copied()
 }
 
-async fn exploration_step(
-    client: &mut DevClientSession,
-    direction: StepDirection,
-    from: TilePos,
-    expected: TilePos,
-) -> TestResult<oteryn_dev_client::StepOutcome> {
-    let first = client.session_mut().step(direction).await?;
-    if first.disposition != StepDisposition::Blocked
-        || first.world_spatial_delta.is_some()
-        || tile(client.world_spatial().actor_position)? != from
-    {
-        return Ok(first);
-    }
-    let Some(blocking) = occupant(client, expected) else {
-        return Err(format!(
-            "BLOCKER-SERVER W12 blocked without occupant {from:?} -> {expected:?}: {first:?}"
-        )
-        .into());
-    };
-    use oteryn_dev_client::EntityKind;
-    if !matches!(blocking.kind, EntityKind::Creature | EntityKind::Npc) {
-        return Err(format!(
-            "W12 blocked by another player {:?}: {first:?}",
-            blocking.entity
-        )
-        .into());
-    }
-    evidence(&format!(
-        "W12 movement blocked occupant={:?} at={expected:?} frame={first:?}",
-        blocking.entity
-    ));
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
-    while tokio::time::Instant::now() < deadline {
-        client.service_liveness(Duration::from_millis(100)).await?;
-        client.take_events();
-        let current = client.world_entities().and_then(|entities| {
-            entities
-                .iter()
-                .find(|entity| entity.entity == blocking.entity)
-        });
-        if let Some(current) = current
-            && tile(current.position)? != expected
-            && occupant(client, expected).is_none()
-            && tile(client.world_spatial().actor_position)? == from
-        {
-            evidence(&format!(
-                "W12 occupant={:?} moved to {:?}; entering the same planned tile {expected:?}",
-                blocking.entity, current.position
-            ));
-            return Ok(client.session_mut().step(direction).await?);
-        }
-    }
-    Err(format!(
-        "W12 occupant {:?} did not visibly leave {expected:?}: {first:?}",
-        blocking.entity
-    )
-    .into())
-}
-
-async fn explore(
+pub(super) async fn explore(
     client: &mut DevClientSession,
     world: &BundleWorld,
     subarea: u32,
     completion_percent: u8,
     mut pending: BTreeSet<TilePos>,
     mut observed: wire::MapResult,
-    root: &Path,
+    capture_root: Option<&Path>,
 ) -> TestResult<wire::MapResult> {
     use crate::domain::cyclopedia::Point;
     let point = |at: TilePos| Point {
@@ -215,7 +245,12 @@ async fn explore(
             .ok_or("W12 exploration planned an empty step")?;
         let expected =
             destination(world, from, direction).ok_or("W12 planned landing disappeared")?;
-        let stepped = exploration_step(client, direction, from, expected).await?;
+        let stepped = client.session_mut().step(direction).await?;
+        if stepped.disposition == StepDisposition::Blocked {
+            let occupant = occupant(client, expected);
+            let classification = if occupant.is_none() { "BLOCKER-SERVER" } else { "W12" };
+            return Err(format!("{classification} movement blocked {from:?} -> {expected:?} occupant={occupant:?} frame={stepped:?}").into());
+        }
         let landed = tile(client.world_spatial().actor_position)?;
         if stepped.disposition != StepDisposition::Moved
             || stepped.world_spatial_delta.is_none()
@@ -230,7 +265,7 @@ async fn explore(
         let (next, reply) = exchange(client, 0).await?;
         // STEP and QUERY have applied these deltas to the session view. Consume the
         // event queue so a long survey cannot exhaust the session's envelope budget.
-        client.take_events();
+        check_events(client)?;
         let expected_found = observed.found + u8::from(known.remove(&landed));
         if next.code != 0
             || next.found != expected_found
@@ -241,7 +276,8 @@ async fn explore(
                 "W12 invalid movement discovery at {landed:?} expected_found={expected_found}: {observed:?} -> {next:?}"
             ).into());
         }
-        if next.found == 6 && observed.found == 5 {
+        if let Some(root) = capture_root
+            && next.found == 6 && observed.found == 5 {
             capture_reply(root, "w12-progress.bin", &reply)?;
             capture(
                 root,
@@ -259,7 +295,8 @@ async fn explore(
                 )
                 .into());
             }
-            capture_reply(root, "w12-complete.bin", &reply)?;
+            if let Some(root) = capture_root { capture_reply(root, "w12-complete.bin", &reply)?; }
+            tokio::time::sleep(Duration::from_millis(stepped.step_wait_ms.into())).await;
             return Ok(next);
         }
         observed = next;
@@ -284,7 +321,6 @@ fn describe(prefix: &str, result: &wire::MapResult) -> String {
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
-    let mut client = connect_world(clients, 0xfc).await?;
     let root = std::path::PathBuf::from(
         std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("missing capture directory")?,
     )
@@ -296,6 +332,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
+    let dedicated = staged_character(clients, world, false).await?;
+    let clients = &dedicated.clients(clients);
+    let mut client = connect_character(clients, 0xfc, 0).await?;
+    check_staged_position(&client)?;
     let origin = tile(client.world_spatial().actor_position)?;
     let (region, subarea) = world
         .base()
@@ -327,7 +367,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         completion_percent,
         terrain,
         query.clone(),
-        &root,
+        Some(&root),
     )
     .await?;
     let (find, find_reply) = exchange(&mut client, 3).await?;
@@ -362,15 +402,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err(format!("W12 refusal changed discovery: {complete:?} -> {retained:?}").into());
     }
     let session = client.join_snapshot().game_session_id;
-    let logout = client.session_mut().logout().await?;
-    if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("W12 first logout refused: {logout:?}").into());
-    }
+    let saved_position = tile(client.world_spatial().actor_position)?;
+    logout_once(&mut client).await?;
     drop(client);
-    let mut fresh = connect_world(clients, 0xfd).await?;
+    let mut fresh = connect_character(clients, 0xfd, 0).await?;
     let fresh_session = fresh.join_snapshot().game_session_id;
     let landed = tile(fresh.world_spatial().actor_position)?;
-    if fresh_session == session
+    if fresh_session == session || landed != saved_position
         || world
             .base()
             .subareas
@@ -390,6 +428,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         );
     }
     capture_reply(&root, "w12-relog.bin", &after_reply)?;
+    logout_once(&mut fresh).await?;
     let binding = format!(
         "session={session:?} sequence={} relog_session={fresh_session:?} relog_sequence={}",
         refused.server_sequence, after_reply.server_sequence

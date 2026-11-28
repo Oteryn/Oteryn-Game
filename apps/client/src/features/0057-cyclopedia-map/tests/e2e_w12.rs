@@ -19,26 +19,30 @@ struct Replies {
 fn replies() -> Result<Replies, Error> {
     if let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
         let root = std::path::Path::new(&root).join("w12");
-        let read = |name, status| -> Result<GatedCommandResult, Error> {
+        let read = |name| -> Result<GatedCommandResult, Error> {
             let frame = std::fs::read(root.join(name))?;
-            let Some((header, payload)) = frame.split_at_checked(16) else {
+            let Some((header, payload)) = frame.split_at_checked(20) else {
                 return Err("truncated live capture".into());
             };
             Ok(GatedCommandResult {
                 command_id: u64::from_le_bytes(header[..8].try_into()?),
-                server_sequence: u64::from_le_bytes(header[8..].try_into()?),
-                status,
+                server_sequence: u64::from_le_bytes(header[8..16].try_into()?),
+                status: match u32::from_le_bytes(header[16..].try_into()?) {
+                    1 => CommandStatus::Accepted,
+                    2 => CommandStatus::Rejected,
+                    _ => return Err("unexpected captured command status".into()),
+                },
                 payload: payload.to_vec(),
             })
         };
         let replies = Replies {
-            query: read("w12-query.bin", CommandStatus::Accepted)?,
-            progress: read("w12-progress.bin", CommandStatus::Accepted)?,
-            complete: read("w12-complete.bin", CommandStatus::Accepted)?,
-            relog: read("w12-relog.bin", CommandStatus::Accepted)?,
-            find: read("w12-find.bin", CommandStatus::Accepted)?,
-            start: read("w12-start.bin", CommandStatus::Accepted)?,
-            refused: read("w12-refused.bin", CommandStatus::Rejected)?,
+            query: read("w12-query.bin")?,
+            progress: read("w12-progress.bin")?,
+            complete: read("w12-complete.bin")?,
+            relog: read("w12-relog.bin")?,
+            find: read("w12-find.bin")?,
+            start: read("w12-start.bin")?,
+            refused: read("w12-refused.bin")?,
             expected: std::fs::read_to_string(root.join("w12-expected.txt"))?,
         };
         let binding = value(&replies.expected, "binding")?;
@@ -65,7 +69,10 @@ fn replies() -> Result<Replies, Error> {
         }
         return Ok(replies);
     }
-    // The local reducer control is used only without the harness's capture directory.
+    Err("W12 live capture directory is required".into())
+}
+
+fn control_replies() -> Result<Replies, Error> {
     let mut expected = String::new();
     let mut encode = |prefix, code, revision, found, discovered, percent| -> Result<_, Error> {
         expected.push_str(&format!(
@@ -139,20 +146,17 @@ fn summary(expected: &str, prefix: &str) -> Result<String, Error> {
 }
 
 #[test]
+#[ignore = "node boot supplies fresh W12 captures"]
 fn e2e_w12_replays_map_query_find_and_start() -> Result<(), Error> {
     let replies = replies()?;
     let expected = replies.expected.as_str();
-    let blank = Panel {
-        selected: true,
-        ..Panel::default()
-    };
-    let query = command(&blank, Intent::Query)?;
+    let query = queued_request(Intent::Query)?;
     assert_eq!((query.capability, query.kind), (57, 72));
     assert!(query.payload.is_empty());
-    let find = command(&blank, Intent::Find)?;
+    let find = queued_request(Intent::Find)?;
     assert_eq!((find.capability, find.kind), (57, 73));
     assert_eq!(find.payload, [3, 1, 0, 0, 0, 0, 0, 0, 0]);
-    let start = command(&blank, Intent::Start)?;
+    let start = queued_request(Intent::Start)?;
     assert_eq!(start.payload, [1, 1, 0, 0, 0, 0, 0, 0, 0]);
 
     let mut panel = pending(72);
@@ -198,11 +202,10 @@ fn e2e_w12_replays_map_query_find_and_start() -> Result<(), Error> {
     let mut already_discovered = complete.clone();
     already_discovered.code = 3;
     assert_eq!(decode(&replies.start)?, already_discovered);
+    assert_eq!(replies.refused.status, CommandStatus::Rejected);
     assert!(replies.refused.payload.is_empty());
-    let mut malformed = command(&blank, Intent::Start)?;
+    let mut malformed = queued_request(Intent::Start)?;
     malformed.payload[1] = 2;
-    let mut truncated = replies.complete.clone();
-    truncated.payload.pop().ok_or("empty completion reply")?;
     for (request, response, feedback) in [
         (&start, &replies.start, "Area already discovered"),
         (
@@ -210,7 +213,6 @@ fn e2e_w12_replays_map_query_find_and_start() -> Result<(), Error> {
             &replies.refused,
             "The server refused the request",
         ),
-        (&query, &truncated, "Invalid cyclopedia map reply"),
     ] {
         panel.pending = true;
         panel.pending_kind = request.kind;
@@ -231,7 +233,26 @@ fn e2e_w12_replays_map_query_find_and_start() -> Result<(), Error> {
     Ok(())
 }
 
+fn queued_request(intent: Intent) -> Result<FeatureCommand, Error> {
+    use crate::{combat_input::PlayCommand, play::{mailbox::lock, play_channel}};
+    let (link, mut queue, _) = play_channel();
+    lock(&link.mailbox).properties.cyclopedia_map.selected = true;
+    link.cyclopedia_map_open();
+    link.cyclopedia_map_request(intent);
+    let PlayCommand::Feature(request) = queue.try_recv()? else {
+        return Err("missing Cyclopedia panel command".into());
+    };
+    let PlayCommand::Feature(speed) = queue.try_recv()? else {
+        return Err("missing accompanying Cyclopedia speed query".into());
+    };
+    assert_eq!((speed.capability, speed.kind), (57, wire::COMMAND_TYPE_CYCLOPEDIA_SPEED_QUERY));
+    assert!(speed.payload.is_empty());
+    assert!(queue.try_recv().is_err());
+    Ok(request)
+}
+
 fn decode(reply: &GatedCommandResult) -> Result<wire::MapResult, Error> {
+    if reply.status != CommandStatus::Accepted { return Err("captured map command was not accepted".into()); }
     wire::decode_result(&reply.payload).map_err(|error| format!("{error:?}").into())
 }
 
@@ -268,13 +289,21 @@ fn discovery_transition(
 
 #[test]
 fn w12_audit_rejects_stationary_frames_and_relog_reset() -> Result<(), Error> {
-    let fixture = replies()?;
+    let fixture = control_replies()?;
     let initial = decode(&fixture.query)?;
     let partial = decode(&fixture.progress)?;
     let complete = decode(&fixture.complete)?;
     let relog = decode(&fixture.relog)?;
     discovery_transition(&initial, &partial, &complete, &relog)?;
     assert!(discovery_transition(&initial, &initial, &initial, &initial).is_err());
+    let mut truncated = fixture.complete;
+    truncated.payload.pop().ok_or("empty completion reply")?;
+    let mut panel = pending(72);
+    panel.map = Some(complete.clone());
+    let request = command(&panel, Intent::Query)?;
+    apply(&mut panel, &request, &truncated);
+    assert_eq!(panel.feedback, "Invalid cyclopedia map reply");
+    assert_eq!(panel.map, Some(complete.clone()));
     let mut reset = relog;
     reset.discovered = false;
     reset.found = 0;
