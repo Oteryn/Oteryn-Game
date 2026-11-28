@@ -404,6 +404,7 @@ async fn deposit_pagination_inputs(
                         .iter()
                         .find(|item| item.item_definition_ref == definition)
                 })
+                .copied()
                 .ok_or("N03 missing carried pagination item handle")?;
             let moved = depot_intent(
                 &mut client,
