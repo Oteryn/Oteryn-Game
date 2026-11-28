@@ -1214,6 +1214,10 @@ mod tests {
             ),
             (
                 "oteryn:quest.wrath_of_the_emperor_quest",
+                hash(b"1b0477703b4e5b6a3b0d31fbbc06f4c3f466db6f41cbca8d10d5935408eb0ea8"),
+            ),
+            (
+                "oteryn:quest.wrath_of_the_emperor_quest",
                 hash(b"542b939eb16b9ce3692470efa448e7a90e5dfc3e409061960aa894cb90fd3ba6"),
             ),
         ];
