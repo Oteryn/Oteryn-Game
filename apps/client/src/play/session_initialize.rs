@@ -65,7 +65,10 @@ pub(super) fn initialize<T: Stepper>(
     outbox.channel_list_initialize(session.feature_snapshot(48));
     outbox.world_light_initialize(session.feature_snapshot(18));
     outbox.world_weather_initialize(session.feature_snapshot(22));
-    outbox.animus_initialize(session.animus_selected());
+    outbox.animus_initialize(
+        session.animus_selected(),
+        session.feature_selected(oteryn_session::animus_mastery::CAPABILITY_ANIMUS_MASTERY_XP_V1),
+    );
     outbox.wheel_initialize(
         session.wheel_selected(),
         session.feature_selected(oteryn_session::atelier::v2::CAPABILITY_GEM_ATELIER_V2),

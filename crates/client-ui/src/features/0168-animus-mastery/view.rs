@@ -22,9 +22,18 @@ pub fn panel_text(panel: &AnimusPanel) -> String {
                 usize::from(panel.offset) + panel.keys.len(),
                 panel.total
             );
-            text.push_str(tr!(
-                "The Animus XP bonus applies to mastered species.\r\n\r\n"
-            ));
+            if let Some(bonus) = panel.xp_bonus_basis_points {
+                let _ = lwriteln!(
+                    text,
+                    "+{}.{:02}% XP for each mastered species\r\n",
+                    bonus / 100,
+                    bonus % 100
+                );
+            } else {
+                text.push_str(tr!(
+                    "The Animus XP bonus applies to mastered species.\r\n\r\n"
+                ));
+            }
             for key in &panel.keys {
                 let label = key
                     .strip_prefix("oteryn:creature.")
