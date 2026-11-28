@@ -310,7 +310,7 @@
               },
               "effect": {
                 "kind": "add",
-                "value": 0
+                "value": -100
               }
             }
           ]
@@ -364,7 +364,7 @@
               },
               "effect": {
                 "kind": "add",
-                "value": 0
+                "value": -100
               }
             }
           ]
@@ -591,7 +591,7 @@
               },
               "effect": {
                 "kind": "add",
-                "value": 0
+                "value": -100
               }
             }
           ]
