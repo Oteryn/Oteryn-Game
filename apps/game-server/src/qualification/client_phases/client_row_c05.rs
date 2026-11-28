@@ -107,6 +107,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let target_name = full_row_c05::own_name(&target)?;
     let old_session = target.join_snapshot().game_session_id;
     require_list(&mut target, INITIAL_MODES, &[]).await?;
+    require_protected(&mut caster, &target_name, "untouched target").await?;
     if settings(&mut target, &[0, WHITELIST_ONLY]).await?.payload != [1] {
         return Err("C05 SetModes lacked an accepted receipt".into());
     }
@@ -145,39 +146,47 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         )
         .into());
     }
-    let before = caster
-        .actor_vitals()
-        .copied()
-        .ok_or("C05 caster vitals absent")?;
     let (locate, feedback) = full_row_c05::cast(&mut caster, &target_name).await?;
-    let after = caster
-        .actor_vitals()
-        .copied()
-        .ok_or("C05 post-cast vitals absent")?;
     if locate.status != CommandStatus::Accepted
         || locate.disposition != ChatDisposition::Ok
-        || before.mana.checked_sub(20) != Some(after.mana)
         || feedback != [format!("{target_name} is standing next to you.")]
     {
         return Err(format!(
-            "C05 persisted whitelist locate failed: {locate:?} mana={}->{} {feedback:?}",
-            before.mana, after.mana
+            "C05 persisted whitelist locate failed: {locate:?} {feedback:?}"
         )
         .into());
     }
 
+    full_row_c05::restore_mana(&mut caster).await?;
     let mut remove = vec![2];
     remove.extend(caster_id);
     if settings(&mut target, &remove).await?.payload != [1] {
         return Err("C05 RemovePlayer lacked an accepted receipt".into());
     }
     require_list(&mut target, WHITELIST_ONLY, &[]).await?;
-    full_row_c05::restore_mana(&mut caster).await?;
     require_protected(&mut caster, &target_name, "removed whitelist entry").await?;
+    let granted_session = target.join_snapshot().game_session_id;
+    logout(&mut target).await?;
+    drop(target);
+    let mut target = connect_character(&target_clients, 0xc8, 0).await?;
+    let revoked_session = target.join_snapshot().game_session_id;
+    if [old_session, granted_session].contains(&revoked_session) {
+        return Err("C05 revocation relog reused an earlier session".into());
+    }
+    require_list(&mut target, WHITELIST_ONLY, &[]).await?;
+    require_protected(&mut caster, &target_name, "persisted revocation").await?;
     if settings(&mut target, &[0, INITIAL_MODES]).await?.payload != [1] {
         return Err("C05 mode restore lacked an accepted receipt".into());
     }
     require_list(&mut target, INITIAL_MODES, &[]).await?;
+    logout(&mut target).await?;
+    drop(target);
+    let mut target = connect_character(&target_clients, 0xc9, 0).await?;
+    if [old_session, granted_session, revoked_session].contains(&target.join_snapshot().game_session_id) {
+        return Err("C05 restoration relog reused an earlier session".into());
+    }
+    require_list(&mut target, INITIAL_MODES, &[]).await?;
+    require_protected(&mut caster, &target_name, "persisted restoration").await?;
     logout(&mut target).await?;
     logout(&mut caster).await?;
 

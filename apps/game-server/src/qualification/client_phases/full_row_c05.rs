@@ -77,6 +77,23 @@ pub(super) fn own_name(client: &DevClientSession) -> TestResult<String> {
         .map_err(|error| format!("name step invalid UTF-8: {error:?}").into())
 }
 
+#[derive(Default)]
+struct ManaDebit {
+    observed: bool,
+}
+
+impl ManaDebit {
+    fn observe(&mut self, before: u32, after: u32) -> TestResult {
+        if after < before {
+            if self.observed || before.checked_sub(20) != Some(after) {
+                return Err(format!("C05 expected one 20-mana debit, observed {before}->{after}").into());
+            }
+            self.observed = true;
+        }
+        Ok(())
+    }
+}
+
 pub(super) async fn cast(
     client: &mut DevClientSession,
     target: &str,
@@ -91,6 +108,8 @@ pub(super) async fn cast(
         .await?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     let mut messages = Vec::new();
+    let mut debit = ManaDebit::default();
+    let mut previous = before;
     loop {
         for event in client.take_events() {
             match event {
@@ -101,13 +120,18 @@ pub(super) async fn cast(
                         messages.push(text);
                     }
                 }
-                SessionEvent::ActorVitals(delta)
-                    if reply.status == CommandStatus::Rejected && delta.value != before =>
-                {
-                    return Err(format!(
-                        "C05 rejected cast changed vitals at sequence {}: {before:?} -> {:?}",
-                        delta.server_sequence, delta.value
-                    ).into());
+                SessionEvent::ActorVitals(delta) => {
+                    if reply.status == CommandStatus::Rejected && delta.value != before {
+                        return Err(format!(
+                            "C05 rejected cast changed vitals at sequence {}: {before:?} -> {:?}",
+                            delta.server_sequence, delta.value
+                        ).into());
+                    }
+                    debit.observe(previous.mana, delta.value.mana)?;
+                    previous = delta.value;
+                }
+                SessionEvent::Inventory(_) | SessionEvent::ContainerViews(_) | SessionEvent::OpenContainer(_) => {
+                    return Err("C05 cast changed inventory or container state".into());
                 }
                 _ => {}
             }
@@ -116,6 +140,9 @@ pub(super) async fn cast(
             break;
         }
         client.service_liveness(Duration::from_millis(50)).await?;
+    }
+    if reply.status == CommandStatus::Accepted && !debit.observed {
+        return Err("C05 accepted cast emitted no 20-mana debit".into());
     }
     Ok((reply, messages))
 }
@@ -275,21 +302,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         ACTIONS[0]
     ));
 
-    let before = caster
-        .actor_vitals()
-        .copied()
-        .ok_or("locate step missing vitals")?;
     let (reply, messages) = cast(&mut caster, &target_name).await?;
-    let after = caster
-        .actor_vitals()
-        .copied()
-        .ok_or("locate step missing post-cast vitals")?;
     if reply.status != CommandStatus::Accepted
         || reply.disposition != ChatDisposition::Ok
-        || before.mana.checked_sub(20) != Some(after.mana)
         || messages != [format!("{target_name} is standing next to you.")]
     {
-        return Err(format!("locate step command={} observed status={:?} disposition={:?} mana={}->{} replies={messages:?}", reply.command_id, reply.status, reply.disposition, before.mana, after.mana).into());
+        return Err(format!("locate step command={} observed status={:?} disposition={:?} replies={messages:?}", reply.command_id, reply.status, reply.disposition).into());
     }
     evidence(&format!(
         "C05_CHECK {} PASS locate-reply-and-mana-delta",
@@ -394,6 +412,18 @@ fn locate_eligibility(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exiva_debit_is_checked_before_regeneration() -> TestResult {
+        let mut exact = ManaDebit::default();
+        exact.observe(90, 70)?;
+        exact.observe(70, 72)?;
+        assert!(exact.observed);
+        assert!(exact.observe(72, 52).is_err());
+        assert!(ManaDebit::default().observe(90, 68).is_err());
+        assert!(ManaDebit::default().observe(90, 72).is_err());
+        Ok(())
+    }
 
     #[test]
     fn missing_exiva_is_distinct_from_a_cast_refusal() {
