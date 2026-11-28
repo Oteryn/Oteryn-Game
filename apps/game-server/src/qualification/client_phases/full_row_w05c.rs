@@ -32,6 +32,12 @@ const FITZMAURICE: TilePos = TilePos {
     y: 32_486,
     floor: -7,
 };
+// Bounac tavern visitor floor, north of Fitzmaurice's furnished NPC tile.
+const FITZMAURICE_STAGING: TilePos = TilePos {
+    x: 32_409,
+    y: 32_482,
+    floor: -7,
+};
 const DAY_NIGHT_ACTION: &str = "day-night-spawn-transition";
 const DAY_NIGHT_OWNER: &str = "apps/game-server/src/node/serve/bundle_npcs.rs:238";
 const W05C_BUDGET_SECONDS: u64 = 3_600;
@@ -210,15 +216,14 @@ fn staging_tile(world: &BundleWorld, target: TilePos) -> TestResult<TilePos> {
     Ok(staged)
 }
 
-pub(super) async fn admit_staged(
+async fn admit_staged(
     clients: &SeamClients<'_>,
-    world: &BundleWorld,
+    staged: TilePos,
     target: TilePos,
     tag: u8,
 ) -> TestResult<DevClientSession> {
     use sqlx::Connection as _;
 
-    let staged = staging_tile(world, target)?;
     wait_character_released(clients, 0).await?;
     let mut db = sqlx::PgConnection::connect(clients.url).await?;
     let result = sqlx::query(
@@ -280,7 +285,7 @@ pub(super) async fn admit_weekday(
         }
     }
     drop(initial);
-    admit_staged(clients, world, target, tag).await
+    admit_staged(clients, staging_tile(world, target)?, target, tag).await
 }
 
 pub(super) async fn approach(
@@ -613,7 +618,20 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     row.pass("fresh-admission-weekday-trade");
     logout(&mut fresh).await?;
     drop(fresh);
-    let mut timed_client = admit_staged(clients, world, FITZMAURICE, 0xe7).await?;
+    if !world
+        .base()
+        .tile(
+            FITZMAURICE_STAGING.x,
+            FITZMAURICE_STAGING.y,
+            FITZMAURICE_STAGING.floor,
+        )
+        .is_some_and(|tile| tile.walkable())
+        || !world.enterable(FITZMAURICE_STAGING)
+        || full_route(world, FITZMAURICE_STAGING, FITZMAURICE).is_none_or(|path| path.is_empty())
+    {
+        return Err(format!("step=fixture-placement observed=disconnected staging={FITZMAURICE_STAGING:?} target={FITZMAURICE:?}").into());
+    }
+    let mut timed_client = admit_staged(clients, FITZMAURICE_STAGING, FITZMAURICE, 0xe7).await?;
     let timed = observe_day_night_transition(&mut timed_client, world).await;
     let cleanup = logout(&mut timed_client).await;
     timed?;
