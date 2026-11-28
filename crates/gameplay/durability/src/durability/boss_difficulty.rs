@@ -120,23 +120,34 @@ fn encode(reply: &Reply) -> Result<Vec<u8>> {
     wire::encode_reply(reply).map_err(|_| DurabilityError::InvalidStoredState)
 }
 
+async fn published_room(
+    tx: &mut Transaction<'_, Postgres>,
+    boss_key: &str,
+) -> Result<Option<(String, String)>> {
+    // The publisher inserts catalogue identities without overwriting them. A row lock
+    // would require UPDATE on this immutable catalogue from the runtime role.
+    Ok(sqlx::query_as(
+        "SELECT content_revision, boss_creature_key FROM game_boss_room_catalogue WHERE boss_key=$1 AND enabled",
+    )
+    .bind(boss_key)
+    .fetch_optional(&mut **tx)
+    .await?)
+}
+
 async fn open(
     tx: &mut Transaction<'_, Postgres>,
     fence: CurrentCharacterItemFence,
     boss_key: &str,
     progress_details: bool,
 ) -> Result<Reply> {
-    let revision: Option<String> = sqlx::query_scalar(
-        "SELECT content_revision FROM game_boss_room_catalogue WHERE boss_key=$1 AND enabled FOR SHARE"
-    ).bind(boss_key).fetch_optional(&mut **tx).await?;
-    let Some(content_revision) = revision else {
+    let Some((content_revision, boss_creature_key)) = published_room(tx, boss_key).await? else {
         return Ok(Reply::Refused {
             context: None,
             reason: Refusal::BossUnavailable,
         });
     };
-    let (personal_highest, unlocked_max, maximum_difficulty, boss_creature_key) =
-        progress(tx, fence, boss_key, progress_details).await?;
+    let (personal_highest, unlocked_max, maximum_difficulty) =
+        progress(tx, fence, boss_key, &boss_creature_key, progress_details).await?;
     let selected_difficulty = u16::from(unlocked_max > 0);
     // At most one row is affected, enforced by the partial unique index.
     sqlx::query("UPDATE game_boss_difficulty_contexts SET closed=true WHERE character_id=encode($1,'hex')::uuid AND NOT closed")
@@ -193,14 +204,20 @@ async fn act(
     }
     let boss_key: String = row.try_get("boss_key")?;
     let content_revision: String = row.try_get("content_revision")?;
-    let current: Option<String> = sqlx::query_scalar(
-        "SELECT content_revision FROM game_boss_room_catalogue WHERE boss_key=$1 AND enabled FOR SHARE"
-    ).bind(&boss_key).fetch_optional(&mut **tx).await?;
-    if current.as_ref() != Some(&content_revision) {
+    let Some((current_revision, boss_creature_key)) = published_room(tx, &boss_key).await? else {
+        return Ok(refusal(Refusal::ContentChanged));
+    };
+    if current_revision != content_revision {
         return Ok(refusal(Refusal::ContentChanged));
     }
-    let (personal_highest, unlocked_max, maximum_difficulty, boss_creature_key) =
-        progress(tx, fence, &boss_key, row.try_get("progress_details")?).await?;
+    let (personal_highest, unlocked_max, maximum_difficulty) = progress(
+        tx,
+        fence,
+        &boss_key,
+        &boss_creature_key,
+        row.try_get("progress_details")?,
+    )
+    .await?;
     match request {
         Request::Start { .. } if unlocked_max == 0 => Ok(refusal(Refusal::NoAcceptedProfile)),
         Request::Start { difficulty, .. } if *difficulty == 0 || *difficulty > unlocked_max => {
@@ -232,18 +249,13 @@ async fn progress(
     tx: &mut Transaction<'_, Postgres>,
     fence: CurrentCharacterItemFence,
     boss: &str,
+    creature: &str,
     progress_details: bool,
-) -> Result<(u16, u16, u16, String)> {
-    let creature: String = sqlx::query_scalar(
-        "SELECT boss_creature_key FROM game_boss_room_catalogue WHERE boss_key=$1",
-    )
-    .bind(boss)
-    .fetch_one(&mut **tx)
-    .await?;
+) -> Result<(u16, u16, u16)> {
     if !progress_details {
-        return Ok((0, 0, 25, creature));
+        return Ok((0, 0, 25));
     }
-    let maximum = wire::boss_maximum(boss).or_else(|| wire::boss_maximum(&creature));
+    let maximum = wire::boss_maximum(boss).or_else(|| wire::boss_maximum(creature));
     let highest: Option<i16> = sqlx::query_scalar("SELECT highest_defeated FROM game_character_boss_difficulty_records WHERE character_id=encode($1,'hex')::uuid AND boss_key=$2")
         .bind(fence.character_id.as_bytes().as_slice()).bind(boss).fetch_optional(&mut **tx).await?;
     let highest =
@@ -252,6 +264,5 @@ async fn progress(
         highest,
         maximum.map_or(0, |m| (highest + 1).min(m)),
         maximum.unwrap_or(25),
-        creature,
     ))
 }

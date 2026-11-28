@@ -158,8 +158,14 @@ fn boss_difficulty_native_actions_use_admitted_commands() {
     }
 }
 
+#[path = "capability_offer.rs"]
+mod capability_offer;
+
 #[path = "context.rs"]
 mod context;
+
+#[path = "recorded_wire.rs"]
+mod recorded_wire;
 
 #[test]
 fn difficulty_dropdown_uses_the_server_confirmed_maximum() {
