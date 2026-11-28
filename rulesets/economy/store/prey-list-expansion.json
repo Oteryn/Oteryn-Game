@@ -1,12 +1,12 @@
 {
   "schema": "OTERYN_PREY_LIST_EXPANSION_OFFER/v1",
-  "owner_decision": "PREY-DIFF 2026-11-01",
+  "owner_decision": "E10-PRICE 2026-11-28",
   "key": "store:prey-list-expansion",
   "category": "useful-things.prey",
   "title": "Prey List Expansion",
-  "price": null,
-  "enabled": false,
+  "price": 900,
+  "enabled": true,
   "currency": "TIBIA_COIN",
   "unlock_key": "prey-list-expansion",
-  "price_status": "OWNER_APPROVAL_PENDING"
+  "price_status": "OWNER_APPROVED"
 }
