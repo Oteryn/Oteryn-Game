@@ -11,7 +11,9 @@ use std::{io::Write, num::NonZeroU32, path::PathBuf};
 
 const BOW: u32 = 3350;
 const ARROW: u32 = 3447;
-const PROOF_RANGE: u16 = 4;
+// This row proves the ammunition delta and its replay. An adjacent shot has
+// no intermediate projectile cells, so the approach satisfies sight before ATTACK.
+const PROOF_RANGE: u16 = 1;
 
 fn ammo(inventory: &item_view::CharacterInventory, arrow: NonZeroU32) -> Option<u32> {
     inventory.equipment.iter().find_map(|entry| {
