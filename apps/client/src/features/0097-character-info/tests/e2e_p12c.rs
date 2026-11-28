@@ -89,7 +89,7 @@ fn validated_capture(capture: LiveCapture, session: &str) -> Result<Captured, Er
     let [query, paged, refused, allowed, durable] = capture.frames;
     if query.command_id.checked_add(1) != Some(paged.command_id)
         || paged.command_id.checked_add(1) != Some(refused.command_id)
-        || refused.command_id.checked_add(1) != Some(allowed.command_id)
+        || refused.command_id.checked_add(2) != Some(allowed.command_id)
         || !(query.server_sequence < paged.server_sequence
             && paged.server_sequence < refused.server_sequence
             && refused.server_sequence < allowed.server_sequence)
@@ -180,7 +180,7 @@ fn p12c_replay_rejects_a_capture_from_another_session() {
     let capture = LiveCapture {
         session: "old-session".into(),
         relog_session: "later-session".into(),
-        frames: [frame(1), frame(2), frame(3), frame(4), frame(1)],
+        frames: [frame(1), frame(2), frame(3), frame(5), frame(1)],
         expected: fixture().expected,
     };
     assert!(validated_capture(capture, "current-session").is_err());

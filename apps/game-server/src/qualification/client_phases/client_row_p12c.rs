@@ -69,29 +69,81 @@ async fn expected_summary(
     Ok(format!("values={level},{experience},0,0,{carried},0,0,0"))
 }
 
-async fn authorize_foreign_fixture(clients: &SeamClients<'_>) -> TestResult {
-    let mut db = sqlx::PgConnection::connect(clients.url).await?;
-    let result = sqlx::query(
-        "WITH list AS (
-            INSERT INTO game_vip_lists(account_id,world_id,next_entry_no)
-            SELECT account_id,world_id,2 FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid
-            RETURNING account_id,world_id
-        ), entry AS (
-            INSERT INTO game_vip_entries(account_id,world_id,character_id,entry_no)
-            SELECT account_id,world_id,encode($2,'hex')::uuid,1 FROM list
-            RETURNING account_id,world_id,character_id
+async fn vip_command(
+    client: &mut DevClientSession,
+    operation: oteryn_protocol_oteryn::vip::Operation,
+    number: u64,
+    text: &str,
+) -> TestResult<serde_json::Value> {
+    use oteryn_dev_client::client_runtime::vip;
+    let request = oteryn_protocol_oteryn::vip::Request {
+        operation,
+        number,
+        text: text.into(),
+        icon: 0,
+        notify: false,
+        groups: Vec::new(),
+    };
+    let command = vip::VipCommand::new(&request).ok_or("P12c invalid VIP request")?;
+    let reply = vip::send(client.session_mut(), &command).await?;
+    if reply.status != CommandStatus::Accepted || reply.result.code != 1 {
+        return Err(format!(
+            "P12c VIP {operation:?}: status={:?} code={}",
+            reply.status, reply.result.code
         )
-        INSERT INTO game_vip_consents(account_id,world_id,inviter_character_id,character_id,consent,invite_expires_at)
-        SELECT account_id,world_id,encode($1,'hex')::uuid,character_id,2,now()+interval '1 day' FROM entry",
-    )
-    .bind(clients.characters[0].as_slice())
-    .bind(clients.characters[1].as_slice())
-    .execute(&mut db)
-    .await?;
-    if result.rows_affected() != 1 {
-        return Err("P12c consent fixture did not provision one grant".into());
+        .into());
     }
-    evidence("P12C_FIXTURE scope=foreign-character-info friendship=consented");
+    if operation == oteryn_protocol_oteryn::vip::Operation::Query {
+        Ok(serde_json::from_str(&reply.result.view)?)
+    } else {
+        Ok(serde_json::Value::Null)
+    }
+}
+
+pub(super) async fn authorize_foreign(
+    viewer: &mut DevClientSession,
+    target: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+) -> TestResult {
+    use oteryn_protocol_oteryn::vip::Operation;
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let mut names = Vec::with_capacity(2);
+    for id in clients.characters {
+        let name: String = sqlx::query_scalar(
+            "SELECT name FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid",
+        )
+        .bind(id.as_slice())
+        .fetch_one(&mut db)
+        .await?;
+        names.push(name);
+    }
+    let [viewer_name, target_name] = names.as_slice() else {
+        return Err("P12c foreign pair has an unexpected character count".into());
+    };
+    vip_command(viewer, Operation::Add, 0, target_name).await?;
+    let pending = vip_command(target, Operation::Query, 0, "").await?;
+    let handle = pending["consents"]
+        .as_array()
+        .and_then(|entries| {
+            entries.iter().find(|entry| {
+                entry["name"].as_str() == Some(viewer_name.as_str())
+                    && entry["accepted"].as_bool() == Some(false)
+            })
+        })
+        .and_then(|entry| entry["handle"].as_u64())
+        .ok_or("P12c target did not receive the viewer's pending VIP consent")?;
+    vip_command(target, Operation::Accept, handle, "").await?;
+    let accepted = vip_command(target, Operation::Query, 0, "").await?;
+    if !accepted["consents"].as_array().is_some_and(|entries| {
+        entries.iter().any(|entry| {
+            entry["handle"].as_u64() == Some(handle)
+                && entry["name"].as_str() == Some(viewer_name.as_str())
+                && entry["accepted"].as_bool() == Some(true)
+        })
+    }) {
+        return Err("P12c accepted VIP consent did not persist in the target's query".into());
+    }
+    evidence(&format!("P12C_VIP_CONSENT handle={handle} state=accepted"));
     Ok(())
 }
 
@@ -161,9 +213,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if refused.status != CommandStatus::Rejected || !refused.payload.is_empty() {
         return Err(format!("QueryVisible before consent: {refused:?}").into());
     }
-    authorize_foreign_fixture(clients).await?;
+    let mut peer = connect_character(clients, 0x33, 1).await?;
+    authorize_foreign(&mut client, &mut peer, clients).await?;
     let visible = send(&mut client, foreign).await?;
-    confirm_summary(&visible, &target_summary, "same foreign query after consent")?;
+    confirm_summary(
+        &visible,
+        &target_summary,
+        "same foreign query after consent",
+    )?;
+    full_row_p12c::logout(&mut peer).await?;
 
     full_row_p12c::logout(&mut client).await?;
     let mut fresh = connect_character(clients, 0x32, 0).await?;

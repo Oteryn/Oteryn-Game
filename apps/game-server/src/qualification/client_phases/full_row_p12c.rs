@@ -1,18 +1,9 @@
 //! P12c — Cyclopedia character information and recent death/PvP-kill history.
 //!
-//! Concrete player scenario derived from the matrix, the re-audit, and
-//! `gameplay_transport/character_info.rs`:
-//! 1. Admit the Open PvP World pair. On a fresh shard, prepare level eight on each
-//!    character and record an actual unjustified kill before querying its history.
-//! 2. Send the paged `QuerySelf(offset=1, limit=1)` player command and require an accepted,
-//!    strictly decoded bounded page (the history counts may be zero at that offset).
-//! 3. Send `QueryVisible` for the other provisioned character without Friends/VIP consent;
-//!    require the server's refusal and no disclosed payload.
-//! 4. Walk the admitted character through the compiled world to a poison-spider spawn, receive
-//!    real combat damage until lethal respawn, then send `QuerySelf` again and require exactly
-//!    one additional recent-death entry while the PvP-kill count remains present.
-//! 5. Log out normally, obtain a fresh admission, send `QuerySelf` once more, and require the
-//!    same summary, death count, and PvP-kill count, proving the histories are durable.
+//! Record a real Open PvP kill with the level-eight fixture pair, verify the
+//! victim's temple respawn and relog, and query the same victim before and after
+//! the VIP consent flow. Check the attacker's level and offset page, then
+//! observe a PvE death and verify the attacker's history after a fresh admission.
 use super::*;
 use oteryn_dev_client::{DevClientSession, SessionEvent};
 use oteryn_protocol_oteryn::character_info as info;
@@ -300,6 +291,9 @@ async fn earn_pvp_kill(
     logout(&mut attacker).await?;
     drop(attacker);
     let mut victim = prepare_pvp_player(clients, "s08-sorcerer", 0xcd, 1).await?;
+    if tile(victim.world_spatial().actor_position)? != TOWN {
+        return Err("P12c victim fixture did not enter the temple".into());
+    }
     stow_victim_equipment(&mut victim).await?;
     let unprotected = |at: TilePos| {
         world
@@ -313,7 +307,7 @@ async fn earn_pvp_kill(
         unprotected,
     )
     .ok_or("no walkable Open PvP tile for the victim")?;
-    walk(&mut victim, world, &path).await?;
+    walk_first_attempt(&mut victim, world, &path).await?;
     let victim_tile = tile(victim.world_spatial().actor_position)?;
     let victim_identity = *victim
         .world_entities()
@@ -338,7 +332,7 @@ async fn earn_pvp_kill(
             },
         )
         .ok_or("no walkable adjacent Open PvP tile for the attacker")?;
-        walk(&mut attacker, world, &path).await?;
+        walk_first_attempt(&mut attacker, world, &path).await?;
         TestResult::Ok(attacker)
     };
     tokio::pin!(moving);
@@ -415,7 +409,8 @@ async fn earn_pvp_kill(
             }
         }
         if lowest_health < initial_health
-            && tile(victim.world_spatial().actor_position)? != victim_tile
+            && victim_tile != TOWN
+            && tile(victim.world_spatial().actor_position)? == TOWN
             && victim
                 .actor_vitals()
                 .is_some_and(|vitals| vitals.health == vitals.max_health)
@@ -432,18 +427,186 @@ async fn earn_pvp_kill(
         return Err(format!("PvP respawn lacked exact history credit; killer-history={}->{} victim-deaths={}->{} victim-health={initial_health}->{lowest_health}", before.pvp_kills, after.pvp_kills, before_victim.deaths, victim_page.deaths).into());
     }
     attacker.session_mut().attack_target(None).await?;
-    let releasing = logout(&mut victim);
-    tokio::pin!(releasing);
-    loop {
-        tokio::select! {
-            result = &mut releasing => { result?; break; }
-            result = attacker.service_liveness(Duration::from_millis(100)) => {
-                result?;
-                attacker.take_events();
+    let victim_session = victim.join_snapshot().game_session_id;
+    let releasing = async {
+        logout(&mut victim).await?;
+        let mut fresh = connect_character(clients, 0xcc, 1).await?;
+        if fresh.join_snapshot().game_session_id == victim_session {
+            return Err("P12c victim re-admission reused its GameSession".into());
+        }
+        let durable = query(&mut fresh, 0, 50).await?;
+        if durable != victim_page {
+            return Err(format!("P12c victim death history changed after relog: before={victim_page:?} after={durable:?}").into());
+        }
+        TestResult::Ok((fresh, durable))
+    };
+    let (mut fresh, durable) = {
+        tokio::pin!(releasing);
+        loop {
+            tokio::select! {
+                result = &mut releasing => break result?,
+                result = attacker.service_liveness(Duration::from_millis(100)) => {
+                    result?;
+                    attacker.take_events();
+                }
             }
         }
+    };
+    let visible = info::CharacterInfoOperation::QueryVisible {
+        character: clients.characters[1],
+        page: info::PageRequest::new(0, 1).ok_or("P12c foreign page")?,
+    };
+    let refused = attacker
+        .session_mut()
+        .gated_command(
+            info::CAPABILITY_CHARACTER_INFO_V1,
+            info::COMMAND_TYPE_CHARACTER_INFO,
+            &encode(visible),
+        )
+        .await?;
+    if refused.status != CommandStatus::Rejected || !refused.payload.is_empty() {
+        return Err(format!("P12c foreign target before consent: {refused:?}").into());
     }
+    client_row_p12c::authorize_foreign(&mut attacker, &mut fresh, clients).await?;
+    let allowed = attacker
+        .session_mut()
+        .gated_command(
+            info::CAPABILITY_CHARACTER_INFO_V1,
+            info::COMMAND_TYPE_CHARACTER_INFO,
+            &encode(visible),
+        )
+        .await?;
+    if allowed.status != CommandStatus::Accepted || decode_page(&allowed.payload, 1)? != durable {
+        return Err(format!("P12c same foreign target after consent: {allowed:?}").into());
+    }
+    logout(&mut fresh).await?;
     Ok(attacker)
+}
+
+async fn walk_first_attempt(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    path: &[StepDirection],
+) -> TestResult {
+    for &direction in path {
+        let from = tile(client.world_spatial().actor_position)?;
+        let expected = destination(world, from, direction).ok_or("P12c route has no landing")?;
+        let outcome = client.step(direction).await?;
+        let actual = tile(client.world_spatial().actor_position)?;
+        if outcome.disposition != StepDisposition::Moved
+            || outcome.world_spatial_delta.is_none()
+            || actual != expected
+        {
+            let occupant = client.world_entities().and_then(|view| {
+                view.iter()
+                    .find(|entry| tile(entry.position).ok() == Some(expected))
+                    .map(|entry| entry.entity)
+            });
+            return Err(format!(
+                "P12c route step from={from:?} expected={expected:?} actual={actual:?} occupant={occupant:?} outcome={outcome:?}"
+            ).into());
+        }
+        verdict::Harness::global().progress("walk");
+        client.take_events();
+        if outcome.step_wait_ms != 0 {
+            client
+                .service_liveness(Duration::from_millis(u64::from(outcome.step_wait_ms)))
+                .await?;
+            client.take_events();
+        }
+    }
+    Ok(())
+}
+
+fn validate_kill_pages(first: Page, offset_one: Page) -> TestResult {
+    if first.level != 8 || (first.deaths, first.pvp_kills) != (0, 1) {
+        return Err(format!(
+            "P12c post-fight summary: expected level 8, no deaths and one kill; observed {first:?}"
+        )
+        .into());
+    }
+    let expected = Page {
+        pvp_kills: 0,
+        ..first
+    };
+    if offset_one != expected {
+        return Err(
+            format!("P12c offset one: expected {expected:?}, observed {offset_one:?}").into(),
+        );
+    }
+    Ok(())
+}
+
+async fn approach_poison_spider(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    spawns: &oteryn_world_bundle::spawn::Table,
+) -> TestResult {
+    let from = tile(client.world_spatial().actor_position)?;
+    let points: Vec<_> = spawns
+        .sources
+        .iter()
+        .flat_map(|source| {
+            source.points.iter().filter_map(|point| {
+                let creature = spawns.creatures.get(point.creature as usize)?;
+                (creature.key == "oteryn:creature.poison_spider").then_some((source.floor, point))
+            })
+        })
+        .collect();
+    let route_to_spawn = route(world, from, |at| {
+        world
+            .base()
+            .tile(at.x, at.y, at.floor)
+            .is_some_and(|cell| !cell.protection_zone())
+            && points.iter().any(|(floor, point)| {
+                at.floor == *floor && at.x.abs_diff(point.x) <= 1 && at.y.abs_diff(point.y) <= 1
+            })
+    })
+    .ok_or("P12c authored poison spider spawn is unreachable")?;
+    walk_first_attempt(client, world, &route_to_spawn).await?;
+    let from = tile(client.world_spatial().actor_position)?;
+    let spider = client
+        .world_entities()
+        .and_then(|view| {
+            view.iter().find(|entry| {
+                entry.kind == oteryn_dev_client::EntityKind::Creature
+                    && tile(entry.position).is_ok_and(|at| at.floor == from.floor)
+                    && entry
+                        .display_name
+                        .as_ref()
+                        .and_then(|name| name.as_str().ok())
+                        .is_some_and(|name| name.eq_ignore_ascii_case("Poison Spider"))
+            })
+        })
+        .copied()
+        .ok_or("P12c authored encounter has no visible Poison Spider")?;
+    let target = tile(spider.position)?;
+    let approach = route(world, from, |at| {
+        at.floor == target.floor && at.x.abs_diff(target.x).max(at.y.abs_diff(target.y)) <= 1
+    })
+    .ok_or("P12c exact Poison Spider is unreachable")?;
+    walk_first_attempt(client, world, &approach).await?;
+    let end = tile(client.world_spatial().actor_position)?;
+    let still_adjacent = client.world_entities().is_some_and(|view| {
+        view.iter().any(|entry| {
+            entry.entity == spider.entity
+                && tile(entry.position).is_ok_and(|at| {
+                    end.floor == at.floor && end.x.abs_diff(at.x).max(end.y.abs_diff(at.y)) == 1
+                })
+        })
+    });
+    if !still_adjacent {
+        return Err(format!(
+            "P12c exact Poison Spider {:?} moved away during approach",
+            spider.entity
+        )
+        .into());
+    }
+    evidence(&format!(
+        "P12C_ENCOUNTER creature=Poison_Spider entity={:?}",
+        spider.entity
+    ));
+    Ok(())
 }
 
 pub(super) async fn die_to_spider(
@@ -462,8 +625,15 @@ pub(super) async fn die_to_spider(
                 error,
             )
         })?;
+    observe_temple_respawn(client).await
+}
+
+async fn observe_temple_respawn(client: &mut DevClientSession) -> TestResult {
     client.session_mut().attack_target(None).await?;
     let encounter = client.world_spatial().actor_position;
+    if tile(encounter)? == TOWN {
+        return Err("P12c lethal encounter started on the temple tile".into());
+    }
     let health = client
         .actor_vitals()
         .ok_or("step 4 combat: missing entry vitals")?
@@ -479,7 +649,7 @@ pub(super) async fn die_to_spider(
             }
         }
         if damaged
-            && client.world_spatial().actor_position != encounter
+            && tile(client.world_spatial().actor_position)? == TOWN
             && client
                 .actor_vitals()
                 .is_some_and(|vitals| vitals.health == vitals.max_health)
@@ -526,35 +696,11 @@ async fn journey(core: &SeamClients<'_>) -> TestResult {
         verdict::context(format!("step=pvp-kill-history need=credited-unjustified-Open-PvP-kill observed={error}; source:crates/gameplay/durability/src/durability/character_title.rs:309"), error)
     })?;
     let baseline = query(&mut client, 0, 50).await?;
-    if (baseline.deaths, baseline.pvp_kills) != (0, 1) {
-        return Err(format!(
-            "step=character-summary observed={baseline:?}; need one new PvP kill and no deaths"
-        )
-        .into());
-    }
-    let _paged = query(&mut client, 1, 1).await?;
+    let paged = query(&mut client, 1, 1).await?;
+    validate_kill_pages(baseline, paged)?;
 
-    let visible = info::CharacterInfoOperation::QueryVisible {
-        character: clients.characters[1],
-        page: info::PageRequest::new(0, 1).ok_or("step refusal page")?,
-    };
-    let refused = client
-        .session_mut()
-        .gated_command(
-            info::CAPABILITY_CHARACTER_INFO_V1,
-            info::COMMAND_TYPE_CHARACTER_INFO,
-            &encode(visible),
-        )
-        .await?;
-    if refused.status != CommandStatus::Rejected || !refused.payload.is_empty() {
-        return Err(format!(
-            "step 3 refusal: observed status={:?} payload={:?}; need rejected empty disclosure",
-            refused.status, refused.payload
-        )
-        .into());
-    }
-
-    die_to_spider(&mut client, world, &metadata.spawns).await?;
+    approach_poison_spider(&mut client, world, &metadata.spawns).await?;
+    observe_temple_respawn(&mut client).await?;
     let after = query(&mut client, 0, 50).await?;
     if !one_pve_death(baseline, after) {
         return Err(format!("step 4 history delta: before={baseline:?} after={after:?}; need one death and retained PvP kill").into());
@@ -619,6 +765,27 @@ mod tests {
                 ..after
             }
         ));
+    }
+
+    #[test]
+    fn kill_pages_reject_repeated_first_page_and_zero_level() -> TestResult {
+        let first = Page {
+            level: 8,
+            experience: 4200,
+            counters: [0; 6],
+            deaths: 0,
+            pvp_kills: 1,
+        };
+        let second = Page {
+            pvp_kills: 0,
+            ..first
+        };
+        validate_kill_pages(first, second)?;
+        assert!(validate_kill_pages(first, first).is_err());
+        assert!(
+            validate_kill_pages(Page { level: 0, ..first }, Page { level: 0, ..second }).is_err()
+        );
+        Ok(())
     }
 
     #[test]
