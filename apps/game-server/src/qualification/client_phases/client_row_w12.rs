@@ -2,6 +2,7 @@
 use super::*;
 use oteryn_dev_client::client_runtime::cyclopedia_map as wire;
 use oteryn_dev_client::{DevClientSession, SessionEvent};
+use oteryn_protocol_oteryn::item_view::CharacterInventory;
 use sqlx::Connection;
 use std::collections::BTreeSet;
 
@@ -46,6 +47,11 @@ pub(super) async fn staged_character(
     let scope = dedicated.clients(clients);
     let mut initial = connect_character(&scope, 0xfa, 0).await?;
     if funded {
+        let before = initial
+            .session_mut()
+            .inventory()
+            .cloned()
+            .ok_or("W12 funding requires the live starter inventory")?;
         request_fixture_control(
             uuid_text(initial.join_snapshot().game_session_id.as_bytes()),
             "--profile",
@@ -53,8 +59,13 @@ pub(super) async fn staged_character(
         )
         .await
         .map_err(|reason| format!("W12 crystal-coin fixture refused: {reason}"))?;
+        require_logout(&mut initial).await?;
+        let after = take_inventory_frame(&mut initial)?
+            .ok_or("W12 fixture logout did not expose the carried coin grant")?;
+        check_funding_inventory(&before, &after)?;
+    } else {
+        logout_once(&mut initial).await?;
     }
-    logout_once(&mut initial).await?;
     drop(initial);
     wait_character_released(&scope, 0).await?;
     let mut db = sqlx::PgConnection::connect(scope.url).await?;
@@ -95,18 +106,66 @@ pub(super) fn check_staged_position(client: &DevClientSession, funded: bool) -> 
     Ok(())
 }
 
+fn check_funding_inventory(before: &CharacterInventory, after: &CharacterInventory) -> TestResult {
+    let (retained, added): (Vec<_>, Vec<_>) = after.entries.iter().copied().partition(|item| {
+        before
+            .entries
+            .iter()
+            .any(|existing| existing.handle == item.handle)
+    });
+    if after.main_backpack != before.main_backpack
+        || after.equipment != before.equipment
+        || retained != before.entries
+        || added.len() != 10
+        || added
+            .iter()
+            .any(|item| item.appearance_id != 3043 || item.count.get() != 100)
+        || added
+            .iter()
+            .map(|item| item.handle)
+            .collect::<BTreeSet<_>>()
+            .len()
+            != added.len()
+    {
+        return Err(
+            "W12 fixture did not grant exactly ten new 100-crystal stacks with no other changes"
+                .into(),
+        );
+    }
+    Ok(())
+}
+
+pub(super) fn take_inventory_frame(
+    client: &mut DevClientSession,
+) -> TestResult<Option<CharacterInventory>> {
+    let mut observed = None;
+    for event in client.take_events() {
+        match event {
+            SessionEvent::Inventory(delta) => {
+                if delta.base_revision.checked_add(1) != Some(delta.new_revision)
+                    || observed.replace(delta.value).is_some()
+                {
+                    return Err("W12 duplicate or nonconsecutive inventory frame".into());
+                }
+            }
+            event => drain_events([event], false, None)?,
+        }
+    }
+    Ok(observed)
+}
+
 pub(super) fn check_events(client: &mut DevClientSession) -> TestResult {
-    drain_events(client, false, None)
+    drain_events(client.take_events(), false, None)
 }
 
 fn drain_events(
-    client: &mut DevClientSession,
+    events: impl IntoIterator<Item = SessionEvent>,
     discovered: bool,
     root: Option<&Path>,
 ) -> TestResult {
     use oteryn_protocol_oteryn::tutorial_notices::TutorialNotice;
     let mut notice = None;
-    for event in client.take_events() {
+    for event in events {
         match event {
             SessionEvent::TutorialNotice(delta) if matches!(&delta.value, TutorialNotice::StatusText(text) if text == DISCOVERY_NOTICE) => {
                 if !discovered || notice.replace(delta).is_some() {
@@ -139,11 +198,16 @@ fn drain_events(
 }
 
 pub(super) async fn logout_once(client: &mut DevClientSession) -> TestResult {
+    require_logout(client).await?;
+    check_events(client)
+}
+
+async fn require_logout(client: &mut DevClientSession) -> TestResult {
     let result = client.session_mut().logout().await?;
     if result.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("W12 first logout refused: {result:?}").into());
     }
-    check_events(client)
+    Ok(())
 }
 
 type Reply = oteryn_dev_client::client_runtime::server_mechanic::ServerMechanicResponse;
@@ -347,7 +411,7 @@ pub(super) async fn explore(
                 "W12 invalid movement discovery at {landed:?} expected_found={expected_found}: {observed:?} -> {next:?}"
             ).into());
         }
-        drain_events(client, next.discovered, capture_root)?;
+        drain_events(client.take_events(), next.discovered, capture_root)?;
         if let Some(root) = capture_root
             && next.found == 6
             && observed.found == 5

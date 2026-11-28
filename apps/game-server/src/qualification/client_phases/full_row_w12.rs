@@ -6,6 +6,7 @@
 use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_protocol_oteryn::cyclopedia as wire;
+use oteryn_protocol_oteryn::item_view::{CharacterInventory, ItemEntry};
 use std::collections::BTreeSet;
 
 #[derive(Debug)]
@@ -227,6 +228,51 @@ async fn wallet(clients: &SeamClients<'_>, step: u8) -> Result<Wallet, Box<Failu
         .map_err(|error| Failure::new(step, error.to_string()))
 }
 
+fn coin_value(item: &ItemEntry) -> u64 {
+    let value = match item.appearance_id {
+        3031 => 1,
+        3035 => 100,
+        3043 => 10_000,
+        _ => 0,
+    };
+    value * u64::from(item.count.get())
+}
+
+fn projected_coins(inventory: &CharacterInventory) -> u64 {
+    inventory.entries.iter().map(coin_value).sum()
+}
+
+async fn observe_donation_inventory(
+    client: &mut DevClientSession,
+    before: &CharacterInventory,
+    expected_gold: u64,
+) -> TestResult<CharacterInventory> {
+    let after = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if let Some(after) = client_row_w12::take_inventory_frame(client)? {
+                return TestResult::Ok(after);
+            }
+            client.service_liveness(Duration::from_millis(100)).await?;
+        }
+    })
+    .await
+    .map_err(|_| "W12 committed donation did not publish the inventory debit")??;
+    let before_non_coins = before.entries.iter().filter(|item| coin_value(item) == 0);
+    let after_non_coins = after.entries.iter().filter(|item| coin_value(item) == 0);
+    if after.main_backpack != before.main_backpack
+        || after.equipment != before.equipment
+        || !before_non_coins.eq(after_non_coins)
+        || projected_coins(&after) != expected_gold
+    {
+        return Err(format!(
+            "W12 donation inventory debit: expected carried gold={expected_gold}; observed={}",
+            projected_coins(&after)
+        )
+        .into());
+    }
+    Ok(after)
+}
+
 async fn journey(clients: &SeamClients<'_>) -> Result<(), Box<Failure>> {
     let world = qualification_world(clients).map_err(|error| Failure::new(1, error.to_string()))?;
     let dedicated = client_row_w12::staged_character(clients, world, true)
@@ -335,10 +381,16 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), Box<Failure>> {
     }
 
     let before_wallet = wallet(clients, 5).await?;
+    let before_inventory = client
+        .session_mut()
+        .inventory()
+        .cloned()
+        .ok_or_else(|| Failure::new(5, "donation has no live starter inventory"))?;
     let before_donation = query(&mut client, 5).await?;
     let goal_amount = client_row_w12::DONATION_GOAL;
     if before_wallet.bank != 0
         || before_wallet.coins != u64::from(goal_amount) + 50
+        || projected_coins(&before_inventory) != before_wallet.coins
         || before_donation.pool != 0
         || before_donation.improved
     {
@@ -360,6 +412,10 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), Box<Failure>> {
             ),
         ));
     }
+    let after_one =
+        observe_donation_inventory(&mut client, &before_inventory, donated_wallet.coins)
+            .await
+            .map_err(|error| Failure::new(5, error.to_string()))?;
     let goal = action(&mut client, 5, 4, goal_amount).await?;
     let goal_wallet = wallet(clients, 5).await?;
     if goal.code != 0
@@ -373,6 +429,9 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), Box<Failure>> {
             format!("goal-donation={goal:?};before={donated_wallet:?};after={goal_wallet:?}"),
         ));
     }
+    observe_donation_inventory(&mut client, &after_one, goal_wallet.coins)
+        .await
+        .map_err(|error| Failure::new(5, error.to_string()))?;
     evidence(&format!(
         "W12_DONATION coins_before={} coins_after={} bank_before={} bank_after={} pool={}",
         before_wallet.coins, goal_wallet.coins, before_wallet.bank, goal_wallet.bank, goal.pool
@@ -487,7 +546,10 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), Box<Failure>> {
         ));
     }
     let fresh_speed = discovery_speed(&mut fresh, 7).await?;
-    if fresh_speed != expected_speed || wallet(clients, 7).await? != goal_wallet {
+    if fresh_speed != expected_speed
+        || wallet(clients, 7).await? != goal_wallet
+        || fresh.session_mut().inventory().map(projected_coins) != Some(goal_wallet.coins)
+    {
         return Err(Failure::new(
             7,
             format!(
