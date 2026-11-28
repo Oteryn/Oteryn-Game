@@ -9,15 +9,15 @@
 //! 3. The target enables player-list mode and sends AddName(`<caster>`); List
 //!    returns mode 2 plus the caster's resolved character id and name.
 //! 4. The caster repeats `exiva "<target>"`; the server accepts the spell,
-//!    debits mana, and sends the directional Find Person reply. The caster then
-//!    drinks one starter Mana Potion to restore the refusal baseline.
+//!    debits mana, and sends the directional Find Person reply.
 //! 5. The target sends malformed SetModes(32); the server rejects it and a
 //!    subsequent List proves that the allow-list state did not change.
 //! 6. The target logs out and makes a fresh admission; List must return the
 //!    same durable mode and player entry under a new game-session id.
 //! 7. The target sends RemovePlayer(`<caster id>`); the server accepts it and
 //!    List reports an empty player list while retaining mode 2.
-//! 8. After the spell cooldown, the caster repeats the Exiva command; the
+//! 8. The caster drinks one starter Mana Potion to restore the refusal baseline,
+//!    then repeats the Exiva command after the cooldown; the
 //!    server again rejects it with the protected-character reply and no
 //!    vitals delta, proving the removal controls the live permission check.
 
@@ -263,7 +263,10 @@ fn require_full_vitals(caster: &DevClientSession) -> TestResult {
     Ok(())
 }
 
-async fn drink_mana_potion(caster: &mut DevClientSession) -> TestResult {
+async fn drink_mana_potion(
+    caster: &mut DevClientSession,
+    definition: std::num::NonZeroU32,
+) -> TestResult {
     use oteryn_protocol_oteryn::world_object::UseDisposition;
 
     let before = caster
@@ -273,7 +276,6 @@ async fn drink_mana_potion(caster: &mut DevClientSession) -> TestResult {
     if before.mana >= before.max_mana {
         return Err(format!("Mana Potion pre-state was already full: {before:?}").into());
     }
-    let definition = provisioning::item_reference(&provisioning::item_index()?, MANA_POTION)?;
     let potion_count = |client: &DevClientSession| {
         client.inventory().map(|inventory| {
             inventory
@@ -393,6 +395,8 @@ fn assert_logout_accepted(
 }
 
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult<Option<String>> {
+    // Decode the item index before opening either live session.
+    let potion = provisioning::item_reference(&provisioning::item_index()?, MANA_POTION)?;
     let identity = character_prep::dedicated_character(clients, "NODE_BOOT_Q_P17_ACCOUNT").await?;
     let caster_clients = identity.clients(clients);
     character_prep::declare_seeded("P17", "level-8-sorcerer", "Find Person requires level 8");
@@ -528,7 +532,6 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult<Option<
         return Err(format!("step 4 allowed cast lacked Find Person reply: {located:?}").into());
     }
     row.pass("allowed-cast", located);
-    with_peer_liveness(&mut target, drink_mana_potion(&mut caster)).await?;
 
     let (mut target, replay) = with_peer_liveness(&mut caster, async {
         let refused = malformed_refused(&mut target).await?;
@@ -584,6 +587,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult<Option<
         ))
     })
     .await?;
+    with_peer_liveness(&mut target, drink_mana_potion(&mut caster, potion)).await?;
     require_full_vitals(&caster)?;
     let (_, denied) = with_peer_liveness(
         &mut target,
