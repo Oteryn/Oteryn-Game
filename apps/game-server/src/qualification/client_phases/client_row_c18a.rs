@@ -180,7 +180,7 @@ async fn capture(clients: &SeamClients<'_>, scenario: &str) -> TestResult {
         &mut client,
         world,
         &spawn_cells,
-        (approach, !facing_cast),
+        approach,
         approach_goal,
         None,
         clock_before.as_mut(),
@@ -271,7 +271,7 @@ async fn capture(clients: &SeamClients<'_>, scenario: &str) -> TestResult {
         &mut client,
         world,
         &spawn_cells,
-        (&[last_step], !facing_cast),
+        &[last_step],
         CAST_TILE,
         None,
         clock_before.as_mut(),
@@ -692,7 +692,7 @@ async fn capture(clients: &SeamClients<'_>, scenario: &str) -> TestResult {
         &mut client,
         world,
         &spawn_cells,
-        (&retreat, !facing_cast),
+        &retreat,
         rest,
         Some(&mut observation),
         None,
@@ -733,7 +733,7 @@ async fn capture(clients: &SeamClients<'_>, scenario: &str) -> TestResult {
                 &mut client,
                 world,
                 &spawn_cells,
-                (&path, true),
+                &path,
                 rest,
                 Some(&mut observation),
                 None,
@@ -851,9 +851,20 @@ async fn capture(clients: &SeamClients<'_>, scenario: &str) -> TestResult {
     let debit = (conjure_debit.server_sequence, conjure_debit.value.mana, conjure_debit.value.soul,
         cast_started.elapsed().as_millis() as u64);
     first_inventory_publication(&mut client, conjure_sequence, &[(blank, blank_after), (missile, missile_after)], Some(&mut observation), None).await?;
-    let (result, detail, _, _) = logout_once(&mut client).await?;
-    if result != Some(LogoutResult::Accepted) {
-        return Err(format!("C18a first logout refused: {detail}").into());
+    let logout_command = client.next_command_id();
+    let (result, exchange) =
+        oteryn_dev_client::capture_qualification_exchange(client.session_mut().logout()).await;
+    let result = result?;
+    require_mechanic_acceptance(result.status, "C18a first outdoor logout")?;
+    if result.result != Some(LogoutResult::Accepted) {
+        return Err(format!("C18a first logout returned {:?}", result.result).into());
+    }
+    let mut inbound = exchange.inbound.as_slice();
+    // The expected rune change was asserted before sending logout. Any further
+    // inventory or container publication in this exchange must fail.
+    super::harness_support::drain_through_logout(&mut inbound, logout_command, &[]).await?;
+    if !inbound.is_empty() {
+        return Err("C18a captured bytes after the accepted logout reply".into());
     }
     let logout_vitals = *client
         .actor_vitals()
@@ -900,7 +911,7 @@ async fn capture(clients: &SeamClients<'_>, scenario: &str) -> TestResult {
         "SEAM_EVIDENCE c18a_mana before={} pre_cast_sequence={pre_cast_sequence} cast_sequence={result_server_sequence} charge={} vitals_sequence={vitals_sequence} logout={} logout_sequence={logout_sequence} relog={}",
         before.mana, after.mana, logout_vitals.mana, fresh_vitals.mana
     ));
-    walk_once(&mut fresh, world, &spawn_cells, CAST_TILE, !facing_cast, None).await?;
+    walk_once(&mut fresh, world, &spawn_cells, CAST_TILE, None).await?;
     let relogged = fresh
         .world_entities()
         .and_then(|entities| entities.get(&target))
@@ -1256,18 +1267,17 @@ async fn walk_once(
     world: &BundleWorld,
     spawn_cells: &std::collections::BTreeSet<TilePos>,
     goal: TilePos,
-    allow_detour: bool,
     clock: Option<&mut (u64, Vec<u8>)>,
 ) -> TestResult {
     let path = fixed_cast_route(client, world, spawn_cells, goal)?;
-    walk_path(client, world, spawn_cells, (&path, allow_detour), goal, None, clock).await.map(drop)
+    walk_path(client, world, spawn_cells, &path, goal, None, clock).await.map(drop)
 }
 
 async fn walk_path(
     client: &mut oteryn_dev_client::DevClientSession,
     world: &BundleWorld,
     spawn_cells: &std::collections::BTreeSet<TilePos>,
-    (path, allow_detour): (&[StepDirection], bool),
+    path: &[StepDirection],
     goal: TilePos,
     mut vitals: Option<&mut CastObservation>,
     mut clock: Option<&mut (u64, Vec<u8>)>,
@@ -1287,7 +1297,7 @@ async fn walk_path(
                 && actor_state(entity.detail).is_some())
             .filter_map(|entity| tile(entity.position).ok().map(|at| (at, entity.entity)))
             .collect();
-        if allow_detour && detours < 8
+        if detours < 8
             && let Some(blocker) = occupied.get(&expected)
             && let Some(detour) = route_avoiding(world, from, |at| at == goal, |at| {
                 !occupied.contains_key(&at)
@@ -1648,7 +1658,7 @@ impl CombatLockTrace {
             self.expiry = expiry;
             self.last_server_ms = Some(parsed.ts);
             self.last = Some(detail.into());
-            evidence(&format!("c18a_lock_renewal {detail}"));
+            evidence(&format!("c18a_lock_renewal server_ts_ms={} {detail}", parsed.ts));
         }
         self.projected_deadline_ms()
     }
