@@ -253,6 +253,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         attack.prune(&runtime);
         let root = GameplayDecisionRoot::from_bytes(digest);
         let mut trained = TrainingDue::new();
+        let mut stalled_pvp = Vec::new();
         if !attack.pending_pvp.is_empty() {
             self.drain_pvp_impacts(
                 &mut pvp_permit,
@@ -264,15 +265,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 content,
                 (&root, &digest, constants, now),
                 &mut trained,
+                &mut stalled_pvp,
             )
             .await;
-            drop(attack);
-            drop(objects);
-            drop(states);
-            drop(runtime);
-            drop(pvp_permit);
-            self.save_trained_levels(trained).await;
-            return;
+            if pvp_permit.has_unresolved() {
+                drop(attack);
+                drop(objects);
+                drop(states);
+                drop(runtime);
+                drop(pvp_permit);
+                self.save_trained_levels(trained).await;
+                return;
+            }
         }
         // Only lineages already held by the real attack owner are read. The
         // snapshot grants neither a swing nor payment; those are selected below.
@@ -375,6 +379,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             );
         }
         for entry in entries.iter_mut() {
+            if pending_pvp.iter().any(|hit| hit.actor == entry.actor) {
+                continue;
+            }
             if runtime
                 .actor_staff_visibility(entry.actor)
                 .is_ok_and(|flags| flags.0)
@@ -1692,6 +1699,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             content,
             (&root, &digest, constants, now),
             &mut trained,
+            &mut stalled_pvp,
         )
         .await;
         drop(attack);
@@ -1793,22 +1801,33 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             SemanticTimeMicros,
         ),
         trained: &mut TrainingDue,
+        stalled: &mut Vec<ExactActorRef>,
     ) {
         while !permit.has_unresolved() {
-            let Some(hit) = attack.pending_pvp.front().cloned() else {
+            let Some(index) = attack
+                .pending_pvp
+                .iter()
+                .position(|hit| !stalled.contains(&hit.actor))
+            else {
                 break;
             };
-            // The pending impact stays in the queue across awaits and cancellation.
-            // At most one failed checkout is attempted per cadence turn.
-            if !self
+            let Some(hit) = attack.pending_pvp.remove(index) else {
+                break;
+            };
+            // Receipt reconciliation refers to the front. Keep the in-flight
+            // impact there across awaits without reordering any attacker's hits.
+            attack.pending_pvp.push_front(hit.clone());
+            if self
                 .land_pvp_swing(
                     permit, runtime, states, attack, room, objects, content, facts, &hit, trained,
                 )
                 .await
             {
-                break;
+                attack.pending_pvp.pop_front();
+            } else {
+                // A retryable read only stalls this attacker's impacts for the turn.
+                stalled.push(hit.actor);
             }
-            attack.pending_pvp.pop_front();
         }
         if permit.has_unresolved() {
             states.owner_wake.notify_one();
@@ -1843,6 +1862,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return true;
         }
         if hit.weapon.content_digest != *digest {
+            return true;
+        }
+        if hit.weapon.ranged.is_none()
+            && !target_facts(runtime, room, hit.actor, hit.session, hit.target, now)
+                .is_some_and(|facts| facts.same_floor && facts.distance <= 1)
+        {
+            // No ammunition or mana was paid. Preserve the target for a later swing.
             return true;
         }
         let Some(target_session) = states

@@ -84,11 +84,16 @@ async fn timed_command(
             &payload,
         )
         .await?;
-    if reply.status != CommandStatus::Accepted {
+    let result = timed::decode_timed_item_result(&reply.payload)
+        .map_err(|error| format!("timed-result-decode:{error:?}"))?;
+    let expected_status = match (action, result.disposition) {
+        (_, timed::TimedDisposition::Ok) | (timed::TimedAction::Inspect, timed::TimedDisposition::Stale) => CommandStatus::Accepted,
+        _ => CommandStatus::Rejected,
+    };
+    if reply.status != expected_status {
         return Err(format!("timed-command-status:{:?}", reply.status).into());
     }
-    timed::decode_timed_item_result(&reply.payload)
-        .map_err(|error| format!("timed-result-decode:{error:?}").into())
+    Ok(result)
 }
 
 fn reference(id: u32) -> TestResult<NonZeroU32> {

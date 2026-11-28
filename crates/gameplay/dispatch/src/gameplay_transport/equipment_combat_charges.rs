@@ -12,8 +12,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug)]
 pub(in crate::gameplay_transport) struct CombatCharges {
-    items: BTreeMap<[u8; 16], (TimedDefinitionFacts, BTreeSet<Kind>)>,
-    protections: BTreeMap<Kind, ReferenceRationalPercent>,
+    items: BTreeMap<[u8; 16], TimedDefinitionFacts>,
+    protections: Vec<([u8; 16], BTreeMap<Kind, ReferenceRationalPercent>)>,
 }
 
 impl CombatCharges {
@@ -27,8 +27,13 @@ impl CombatCharges {
             return None;
         }
         let mut items = BTreeMap::new();
-        let mut inputs = Vec::new();
-        for item in &equipment.items {
+        let mut protections = Vec::new();
+        let mut equipped: Vec<_> = equipment.items.iter().collect();
+        equipped.sort_unstable_by_key(|item| item.slot);
+        if equipped.windows(2).any(|pair| pair[0].slot == pair[1].slot) {
+            return None;
+        }
+        for item in equipped {
             let (slot, semantic_slot) = canonical_slot(item.slot)?;
             if !matches!(item.slot, 7 | 8) || item.tier != 0 || item.definition.family != "Item" {
                 return None;
@@ -48,30 +53,15 @@ impl CombatCharges {
                 return None;
             }
             let mut profile = item_ability_profile(semantics).ok()?;
-            let mut kinds = BTreeSet::new();
-            for ability in &profile.abilities {
-                let ItemAbility::Protection {
-                    element,
-                    percent,
-                    field_only,
-                } = ability
-                else {
-                    return None;
-                };
-                if *field_only {
-                    continue;
-                }
-                if percent.numerator <= 0 {
-                    return None;
-                }
-                kinds.insert(*element);
-            }
-            if kinds.is_empty() {
+            if profile
+                .abilities
+                .iter()
+                .any(|ability| !matches!(ability, ItemAbility::Protection { .. }))
+            {
                 return None;
             }
-            items.insert(item.item_instance_id, (definition, kinds));
             profile.timed = false;
-            inputs.push(EquipmentEffectInput {
+            let mut effects = derive_equipment_effects(vec![EquipmentEffectInput {
                 slot,
                 definition_key: (
                     &item.definition.production_key,
@@ -79,18 +69,24 @@ impl CombatCharges {
                 ),
                 in_own_slot: true,
                 profile,
-            });
+            }])?;
+            effects
+                .protections
+                .retain(|_, percent| percent.numerator != 0);
+            if effects.protections.is_empty()
+                || items.insert(item.item_instance_id, definition).is_some()
+            {
+                return None;
+            }
+            protections.push((item.item_instance_id, effects.protections));
         }
-        Some(Self {
-            items,
-            protections: derive_equipment_effects(inputs)?.protections,
-        })
+        Some(Self { items, protections })
     }
 
     pub(in crate::gameplay_transport) fn mitigate(
         &self,
         spends: &mut BTreeSet<[u8; 16]>,
-        magnitude: u32,
+        mut magnitude: u32,
         kind: PlayerHitKind,
     ) -> Option<u32> {
         let element = match kind {
@@ -103,19 +99,27 @@ impl CombatCharges {
             PlayerHitKind::Holy => Kind::Holy,
             _ => return Some(magnitude),
         };
-        let Some(percent) = self.protections.get(&element).filter(|_| magnitude > 0) else {
-            return Some(magnitude);
-        };
-        spends.extend(
-            self.items
-                .iter()
-                .filter_map(|(item, (_, kinds))| kinds.contains(&element).then_some(*item)),
-        );
-        // Global protective amulets/rings round the reduction up to an entire hit point.
-        let numerator = u128::try_from(percent.numerator).ok()?;
-        let denominator = u128::from(percent.denominator) * 100;
-        let absorbed = (u128::from(magnitude) * numerator).div_ceil(denominator);
-        magnitude.checked_sub(u32::try_from(absorbed).ok()?)
+        if magnitude == 0 {
+            return Some(0);
+        }
+        for (item, protections) in &self.protections {
+            let Some(percent) = protections.get(&element) else {
+                continue;
+            };
+            let numerator = u128::from(magnitude) * u128::from(percent.numerator.unsigned_abs());
+            let denominator = u128::from(percent.denominator) * 100;
+            magnitude = if percent.numerator > 0 {
+                // Global Protection Amulet and Might Ring round each reduction up.
+                magnitude.checked_sub(u32::try_from(numerator.div_ceil(denominator)).ok()?)?
+            } else {
+                // Global gives the vulnerability percentage. Crystal's player.cpp
+                // blockHit applies nearest rounding for the negative absorb case.
+                magnitude
+                    .checked_add(u32::try_from((numerator + denominator / 2) / denominator).ok()?)?
+            };
+            spends.insert(*item);
+        }
+        Some(magnitude)
     }
 
     pub(in crate::gameplay_transport) async fn spend(
@@ -129,7 +133,7 @@ impl CombatCharges {
         use crate::durability::{DurabilityError, item_timed_runtime, item_timed_state};
         let mut retired = false;
         for item in spends {
-            let (definition, _) = self.items.get(item).ok_or(DurabilityError::Unavailable)?;
+            let definition = self.items.get(item).ok_or(DurabilityError::Unavailable)?;
             let state = item_timed_state::load_timed_state(tx, item)
                 .await
                 .map_err(|_| DurabilityError::Unavailable)?;
@@ -160,5 +164,75 @@ impl CombatCharges {
             .map_err(|_| DurabilityError::Unavailable)?;
         }
         Ok(retired)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn charged_physical_protection_rounds_for_each_item() {
+        let amulet = [1; 16];
+        let ring = [2; 16];
+        let charges = CombatCharges {
+            items: BTreeMap::new(),
+            protections: [(amulet, 6), (ring, 20)]
+                .into_iter()
+                .map(|(item, numerator)| {
+                    (
+                        item,
+                        BTreeMap::from([(
+                            Kind::Physical,
+                            ReferenceRationalPercent {
+                                numerator,
+                                denominator: 1,
+                            },
+                        )]),
+                    )
+                })
+                .collect(),
+        };
+        let mut spends = BTreeSet::new();
+        assert_eq!(
+            charges.mitigate(&mut spends, 2, PlayerHitKind::Physical),
+            Some(0)
+        );
+        assert_eq!(spends, BTreeSet::from([amulet, ring]));
+        spends.clear();
+        assert_eq!(
+            charges.mitigate(&mut spends, 1, PlayerHitKind::Physical),
+            Some(0)
+        );
+        assert_eq!(spends, BTreeSet::from([amulet, ring]));
+    }
+
+    #[test]
+    fn charged_weakness_only_amplifies_the_matching_element() {
+        let amulet = [1; 16];
+        let charges = CombatCharges {
+            items: BTreeMap::new(),
+            protections: vec![(
+                amulet,
+                BTreeMap::from([(
+                    Kind::Fire,
+                    ReferenceRationalPercent {
+                        numerator: -10,
+                        denominator: 1,
+                    },
+                )]),
+            )],
+        };
+        let mut spends = BTreeSet::new();
+        assert_eq!(
+            charges.mitigate(&mut spends, 10, PlayerHitKind::Physical),
+            Some(10)
+        );
+        assert!(spends.is_empty());
+        assert_eq!(
+            charges.mitigate(&mut spends, 10, PlayerHitKind::Fire),
+            Some(11)
+        );
+        assert_eq!(spends, BTreeSet::from([amulet]));
     }
 }
