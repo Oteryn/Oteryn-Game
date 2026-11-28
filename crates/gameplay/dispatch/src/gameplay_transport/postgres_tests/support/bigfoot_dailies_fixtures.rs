@@ -266,7 +266,16 @@ pub(super) async fn exercise(
             assert_eq!(carried(h, 15802).await?, 1);
             let target = value(h, "matchmaker_id_needed").await?;
             assert!((15809..=15815).contains(&target));
+            let location = |key: &'static str| {
+                sqlx::query_as::<_, (String, String, String)>(
+                    "SELECT i.item_instance_id::text,e.parent_item_instance_id::text,e.placement_ordinal::text
+                     FROM game_item_instances i JOIN game_item_container_entries e USING(item_instance_id)
+                     WHERE i.lifecycle=1 AND i.definition_production_key=$1 AND e.character_id=encode($2,'hex')::uuid"
+                ).bind(key).bind(id(41).to_vec()).fetch_one(&h.pool)
+            };
+            let package = location("oteryn:item.tibia.i15802").await?;
             use_crystal(owner, admitted, 8050, 15802, None).await?;
+            assert_eq!(location("oteryn:item.tibia.i15801").await?, package);
             assert_eq!(carried(h, 15802).await?, 0);
             assert_eq!(carried(h, 15801).await?, 1);
             let key = format!("oteryn:quest-callback/bigfoot-daily/matchmaker-{target}");

@@ -97,6 +97,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(catalogue) = self.quest_catalogue.as_deref() else {
             return Ok(None);
         };
+        // Historical exchange commands still reconcile above. Fresh packages use the Item writer.
+        if item.definition.production_key == crate::durability::consume_transform::CRYSTAL_PACKAGE {
+            return Ok(None);
+        }
         let callbacks = reward_callbacks::load_for(catalogue).map_err(|_| ())?;
         let bound = callbacks
             .iter()

@@ -182,6 +182,11 @@ fn scenario(case: Case) -> TestResult {
                              WHERE character_id=encode($3,'hex')::uuid")
                     .bind(id(42).as_slice()).bind(id(206).as_slice()).bind(id(41).as_slice()).execute(&mut *saved).await?;
                 saved.commit().await?;
+                let reroll = send(&owner, &mut admitted, &wire::Request::BonusReroll { slot: 1 }).await?;
+                assert_eq!(reroll.status, wire::STATUS_CONTENT_UNAVAILABLE);
+                assert_eq!(reroll.wildcard_balance, 6);
+                assert_eq!(reroll.slots[0].selection_epoch, active.slots[0].selection_epoch);
+                assert_eq!(reroll.slots[0].hunting_seconds, active.slots[0].hunting_seconds);
                 let checkpoint = crate::durability::prey::PreyMutation::Checkpoint(vec![crate::durability::prey::PreyCheckpoint {
                     slot: 1, creature: stale.into(), selection_epoch: active.slots[0].selection_epoch,
                     seconds: active.slots[0].hunting_seconds, kills: 0, loot_gold: 0,

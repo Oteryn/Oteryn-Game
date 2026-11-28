@@ -135,10 +135,16 @@ mod daily_tests {
             assert_eq!(counter.creature, format!("oteryn:creature.{species}"));
             assert_eq!(area.minimum, minimum);
             assert_eq!(area.maximum, maximum);
-            assert_eq!(
-                super::super::death_position_matches(&key, Some(area), Some([32539, 32000, 15])),
-                tier == "lower"
-            );
+            assert!(!super::super::death_position_matches(
+                &key,
+                Some(area),
+                Some([32539, 32000, 15])
+            ));
+            assert!(super::super::death_position_matches(
+                &key,
+                Some(area),
+                Some(minimum)
+            ));
             assert!(!super::super::death_position_matches(
                 &key,
                 Some(area),
@@ -155,6 +161,13 @@ mod daily_tests {
             let mut tracks =
                 BTreeMap::from([(counter.gate.to_owned(), 1), (counter.track.to_owned(), 0)]);
             assert!(active_for(catalogue, &tracks).contains(&key));
+            tracks.remove(counter.gate);
+            for saved in 0..7 {
+                tracks.insert(counter.track.to_owned(), saved);
+                assert!(active_for(catalogue, &tracks).contains(&key));
+            }
+            tracks.insert(counter.track.to_owned(), -1);
+            assert!(!active_for(catalogue, &tracks).contains(&key));
             tracks.insert(counter.track.to_owned(), 7);
             assert!(!active_for(catalogue, &tracks).contains(&key));
         }
