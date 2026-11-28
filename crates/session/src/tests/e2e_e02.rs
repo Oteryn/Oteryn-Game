@@ -58,15 +58,25 @@ fn fixture() -> Result<Capture, BoxError> {
     })
 }
 
-fn coins(inventory: &CharacterInventory, refs: [u32; 3]) -> [u64; 3] {
-    refs.map(|reference| {
-        inventory
-            .entries
+fn coins(inventory: &CharacterInventory, refs: [u32; 3]) -> Result<[u64; 3], BoxError> {
+    let mut counts = [0; 3];
+    for entry in &inventory.entries {
+        if let Some(index) = refs
             .iter()
-            .filter(|item| item.item_definition_ref.get() == reference)
-            .map(|item| u64::from(item.count.get()))
-            .sum()
-    })
+            .position(|reference| *reference == entry.item_definition_ref.get())
+        {
+            let expected = [3031, 3035, 3043][index];
+            if entry.appearance_id != expected {
+                return Err(format!(
+                    "E02 replay coin appearance for item {} expected {expected}, observed {}",
+                    entry.item_definition_ref, entry.appearance_id
+                )
+                .into());
+            }
+            counts[index] += u64::from(entry.count.get());
+        }
+    }
+    Ok(counts)
 }
 
 fn check_transition(
@@ -76,10 +86,12 @@ fn check_transition(
     expected: [u64; 3],
     authorized: bool,
 ) -> Result<(), BoxError> {
+    let before_coins = coins(before, refs)?;
+    let after_coins = coins(after, refs)?;
     if before == after {
         return Ok(());
     }
-    if !authorized || coins(after, refs) != expected || coins(before, refs) == expected {
+    if !authorized || after_coins != expected || before_coins == expected {
         return Err("E02 inventory changed outside its exact confirmed conversion".into());
     }
     let unrelated = |inventory: &CharacterInventory| {
@@ -204,7 +216,7 @@ async fn replay_live(path: &std::path::Path) -> Result<(), BoxError> {
             assert_eq!(end, session.last_server_sequence());
             assert_eq!(confirmation, 0);
             assert_eq!(
-                coins(&prior, refs),
+                coins(&prior, refs)?,
                 if variant == "client" {
                     [100, 0, 0]
                 } else {
@@ -262,10 +274,10 @@ async fn replay_live(path: &std::path::Path) -> Result<(), BoxError> {
                     .inventory()
                     .ok_or("E02 inventory missing at checkpoint")?,
                 refs
-            ),
+            )?,
             target
         );
-        conversions += usize::from(coins(&prior, refs) != target);
+        conversions += usize::from(coins(&prior, refs)? != target);
     }
     assert_eq!(conversions, if variant == "client" { 1 } else { 9 });
     assert_eq!(session.last_server_sequence(), after_sequence);
@@ -273,7 +285,7 @@ async fn replay_live(path: &std::path::Path) -> Result<(), BoxError> {
         coins(
             session.inventory().ok_or("E02 final inventory missing")?,
             refs
-        ),
+        )?,
         if variant == "client" {
             [0, 1, 0]
         } else {
@@ -313,6 +325,13 @@ fn e02_rejects_premature_collateral_and_snapshot_substitution() -> Result<(), Bo
         entries: vec![entry(3, 35, 1)?, entry(2, 99, 1)?],
         ..CharacterInventory::default()
     };
+    let mut before = before;
+    before.entries[0].appearance_id = 3031;
+    let mut after = after;
+    after.entries[0].appearance_id = 3035;
+    let mut wrong_sprite = after.clone();
+    wrong_sprite.entries[0].appearance_id = 3031;
+    assert!(check_transition(&before, &wrong_sprite, refs, [0, 1, 0], true).is_err());
     assert!(check_transition(&before, &after, refs, [0, 1, 0], true).is_ok());
     assert!(check_transition(&before, &after, refs, [0, 1, 0], false).is_err());
     let mut collateral = after.clone();

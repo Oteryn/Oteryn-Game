@@ -12,6 +12,7 @@ const BANKER: &str = "oteryn:npc.kepar";
 const GOLD_ID: u32 = 3031;
 const PLATINUM_ID: u32 = 3035;
 const CRYSTAL_ID: u32 = 3043;
+const KEPAR_GREETING: &str = "Hi there. Our trophies are off-limits to you, but perhaps you want to access our banking service?";
 const PROMPT: &str = "How many platinum coins would you like to get?";
 
 pub(super) fn encoded_backpack(client: &DevClientSession) -> TestResult<Vec<u8>> {
@@ -195,6 +196,28 @@ fn require_dialogue(reply: &wire::NpcConversation, actor: EntityRef, expected: &
     Ok(())
 }
 
+fn require_coin_appearances(
+    inventory: &CharacterInventory,
+    refs: [std::num::NonZeroU32; 3],
+) -> TestResult {
+    for entry in &inventory.entries {
+        if let Some(index) = refs.iter().position(|reference| *reference == entry.item_definition_ref) {
+            let expected = [GOLD_ID, PLATINUM_ID, CRYSTAL_ID][index];
+            if u32::from(entry.appearance_id) != expected {
+                return Err(format!(
+                    "E02 coin appearance for item {} expected {expected}, observed {}",
+                    entry.item_definition_ref, entry.appearance_id
+                ).into());
+            }
+        }
+    }
+    Ok(())
+}
+
+fn balance_line(balance: u64) -> String {
+    format!("Your account balance is {balance} gold.")
+}
+
 fn unrelated_inventory(
     mut inventory: CharacterInventory,
     refs: [std::num::NonZeroU32; 3],
@@ -286,6 +309,7 @@ impl ExchangeProof {
         let coins = backpack_coins(client, self.refs)?;
         let bank = super::full_row_e06::bank_balance(clients, 1).await?;
         let inventory = client.inventory().cloned().ok_or("E02 inventory absent")?;
+        require_coin_appearances(&inventory, self.refs)?;
         let collateral = unrelated_inventory(inventory, self.refs, relog)
             != unrelated_inventory(self.inventory.clone(), self.refs, relog);
         require_custody(self.coins, self.bank, coins, bank, collateral)
@@ -390,12 +414,8 @@ pub(super) async fn greet(
     actor: EntityRef,
     name: &str,
 ) -> TestResult {
-    // Global Kepar opens a banking conversation on "hi". Also fence the exact
-    // authored live line so extra or contradictory dialogue fails this step.
     let line = format!("Yes? What may I do for you, {name}? Bank business, perhaps?");
-    proof
-        .prompts(client, clients, actor, &[("hi", &line)])
-        .await
+    proof.prompts(client, clients, actor, &[("hi", &line)]).await
 }
 
 pub(super) async fn seed_coin_profile(
@@ -473,14 +493,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         let talk_book = full_e2ef20::qualification_npc_talk_book(&mut client).await?;
         let (actor, npc_key) =
             find_exchange_npc(&mut client, world, &metadata.npcs, &talk_book).await?;
-        greet(
-            &mut proof,
-            &mut client,
-            &dedicated,
-            actor,
-            "Coin Exchange Capture",
-        )
-        .await?;
+        proof.prompts(&mut client, &dedicated, actor, &[("hi", KEPAR_GREETING)]).await?;
+        let balance = balance_line(proof.bank);
+        proof.prompts(&mut client, &dedicated, actor, &[("balance", &balance)]).await?;
         proof
             .prompts(
                 &mut client,
@@ -493,10 +508,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         proof
             .confirm(&mut client, &dedicated, actor, COMPLETE, [0, 1, 0], bank)
             .await?;
-        TestResult::Ok((client, npc_key, proof))
+        proof.prompts(&mut client, &dedicated, actor, &[("balance", &balance)]).await?;
+        TestResult::Ok((client, actor, npc_key, proof))
     })
     .await;
-    let (mut client, npc_key, proof) = exchange_result?;
+    let (mut client, actor, npc_key, proof) = exchange_result?;
     let old_session = client.join_snapshot().game_session_id;
     let session_id = uuid_text(old_session.as_bytes());
     let sequence = client.last_server_sequence();
@@ -512,6 +528,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if fresh.join_snapshot().game_session_id == old_session {
         return Err("step=client-capture-relogin observed=session-reused".into());
     }
+    let greeting = talk(&mut fresh, actor, "hi").await?;
+    require_dialogue(&greeting, actor, KEPAR_GREETING)?;
+    let balance = talk(&mut fresh, actor, "balance").await?;
+    require_dialogue(&balance, actor, &balance_line(proof.bank))?;
+    proof.check(&fresh, &dedicated, true).await?;
     if fresh.session_mut().logout().await?.result
         != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
     {
@@ -541,6 +562,39 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn kepar_rejects_generic_greeting_and_incorrect_balance() {
+        let actor = EntityRef { identity: [1; 16], generation: 1 };
+        let mut reply = wire::NpcConversation {
+            open: Some((actor, wire::NpcConversationState::Open)),
+            lines: vec!["Yes? What may I do for you, Coin Exchange Capture? Bank business, perhaps?".into()],
+        };
+        assert!(require_dialogue(&reply, actor, KEPAR_GREETING).is_err());
+        reply.lines = vec![KEPAR_GREETING.into()];
+        assert!(require_dialogue(&reply, actor, KEPAR_GREETING).is_ok());
+        reply.lines = vec![balance_line(0)];
+        assert!(require_dialogue(&reply, actor, &balance_line(100)).is_err());
+        reply.lines = vec![balance_line(100)];
+        assert!(require_dialogue(&reply, actor, &balance_line(100)).is_ok());
+    }
+
+    #[test]
+    fn coin_appearance_rejects_correct_definition_with_wrong_sprite() -> TestResult {
+        let refs = [31, 35, 37].map(|reference| std::num::NonZeroU32::new(reference).unwrap_or(std::num::NonZeroU32::MIN));
+        let mut inventory = CharacterInventory::default();
+        inventory.entries.push(item_view::ItemEntry {
+            appearance_id: 3031,
+            item_definition_ref: refs[1],
+            handle: item_view::ItemHandle::new(1).ok_or("invalid test handle")?,
+            count: std::num::NonZeroU32::MIN,
+            sub_type: 0,
+        });
+        assert!(require_coin_appearances(&inventory, refs).is_err());
+        inventory.entries[0].appearance_id = 3035;
+        assert!(require_coin_appearances(&inventory, refs).is_ok());
+        Ok(())
+    }
 
     #[test]
     fn same_tile_bankers_require_live_kepar_identity() -> TestResult {
