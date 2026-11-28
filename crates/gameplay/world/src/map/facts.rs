@@ -47,7 +47,7 @@ pub use source_containers::CapturedMapItem;
 mod creature_visuals;
 mod empty_amphora;
 mod feroxa_map_phases;
-pub use creature_visuals::{CreatureVisualCue, CreatureVisualKind};
+pub use creature_visuals::{CreatureMeleeDamage, CreatureVisualCue, CreatureVisualKind};
 mod quest_callbacks;
 mod world_change_phases;
 pub use feroxa_map_phases::{FeroxaPhaseTile, prepare_feroxa_phase};

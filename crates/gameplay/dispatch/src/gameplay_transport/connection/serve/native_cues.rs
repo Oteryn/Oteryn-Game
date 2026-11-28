@@ -355,7 +355,7 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
                 )
             })
             .collect();
-        pending.extend(visuals.into_iter().map(|(seq, kind)| (seq, kind, true)));
+        pending.extend(visuals.iter().map(|&(seq, kind)| (seq, kind, true)));
         pending.sort_by_key(|entry| entry.0);
         let events: Vec<_> = pending
             .into_iter()
@@ -407,8 +407,10 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
                         position,
                         attacker,
                         target,
-                        applied,
-                    } if super::outbound::movement_effect_visible(observer, position) => {
+                        damage,
+                    } if damage.applied > 0
+                        && super::outbound::movement_effect_visible(observer, position) =>
+                    {
                         let entity_ref = |actor: ExactActorRef| {
                             oteryn_protocol_oteryn::world_spatial_entities::EntityRef {
                                 identity: actor.placement_identity(),
@@ -437,7 +439,7 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
                                 target: entity_ref(target),
                                 attacker: visible_attacker,
                                 primary: wire::PresentationValue {
-                                    value: u64::from(applied.get()),
+                                    value: u64::from(damage.applied),
                                     color: wire::PresentationColor::Red,
                                 },
                                 secondary: None,
@@ -502,6 +504,7 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
         if let Some(cursor) = visual_cursor {
             session.creature_visual_revision = cursor;
         }
+        log_melee_hits(&visuals, session.sequence);
     }
     for (cursor, speech) in speech.into_iter().take(EGRESS_MAX_LINES) {
         let monster_mode = session
@@ -538,6 +541,41 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
         session.movement_speech_revision = cursor;
     }
     Ok(())
+}
+
+fn log_melee_hits(visuals: &[(u64, crate::map::facts::CreatureVisualKind)], server_sequence: u64) {
+    use crate::gameplay_transport::format_connection_trace;
+    use crate::map::facts::CreatureVisualKind;
+
+    let trace = super::super::diagnostic_connection_trace().map(format_connection_trace);
+    for &(visual_sequence, kind) in visuals {
+        let CreatureVisualKind::MeleeDamage {
+            attacker, damage, ..
+        } = kind
+        else {
+            continue;
+        };
+        let identity = format_connection_trace(attacker.placement_identity());
+        let detail = format!(
+            "monster_melee_hit attacker={identity} attacker_generation={} server_sequence={server_sequence} visual_sequence={visual_sequence} target_vitals_revision={} requested={} block_reduction={} armor_reduction={} applied={}",
+            attacker.actor_local_generation(),
+            damage.vitals_revision,
+            damage.requested,
+            damage.block_reduction,
+            damage.armor_reduction,
+            damage.applied,
+        );
+        let mut line = oteryn_error_codes::Line::new(
+            oteryn_error_codes::Level::Warn,
+            "gameplay_transport",
+            "transport_diagnostic",
+        )
+        .detail(&detail);
+        if let Some(trace) = trace.as_deref() {
+            line = line.trace(trace);
+        }
+        oteryn_error_codes::emit("oteryn-game-server", &line);
+    }
 }
 
 #[cfg(test)]

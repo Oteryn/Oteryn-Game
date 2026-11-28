@@ -1058,17 +1058,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     };
                     let received_damage = match dispatch {
                         Dispatch::Bite(Ok(applied)) => {
-                            if let Some(damage) = std::num::NonZeroU32::new(applied.damage.applied)
+                            if let Some(map) = self.bundle_map()
+                                && let Ok(stamp) = runtime.issue_owner_work()
+                                && let Some(cue) =
+                                    crate::map::facts::CreatureVisualCue::melee_damage(
+                                        &runtime,
+                                        stamp,
+                                        *actor,
+                                        player,
+                                        crate::map::facts::CreatureMeleeDamage {
+                                            requested: applied.requested,
+                                            block_reduction: applied.block_reduction,
+                                            armor_reduction: applied.armor_reduction,
+                                            applied: applied.damage.applied,
+                                            vitals_revision: applied.vitals_revision,
+                                        },
+                                    )
                             {
-                                if let Some(map) = self.bundle_map()
-                                    && let Ok(stamp) = runtime.issue_owner_work()
-                                    && let Some(cue) =
-                                        crate::map::facts::CreatureVisualCue::melee_damage(
-                                            &runtime, stamp, *actor, player, damage,
-                                        )
-                                {
-                                    map.facts.emit_creature_visual(&runtime, cue);
-                                }
+                                map.facts.emit_creature_visual(&runtime, cue);
+                            }
+                            if applied.damage.applied > 0 {
                                 attack.kills().boss_damage_received(
                                     &runtime,
                                     *actor,

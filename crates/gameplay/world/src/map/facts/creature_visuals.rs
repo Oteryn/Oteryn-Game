@@ -21,8 +21,18 @@ pub enum CreatureVisualKind {
         position: TilePos,
         attacker: ExactActorRef,
         target: ExactActorRef,
-        applied: std::num::NonZeroU32,
+        damage: CreatureMeleeDamage,
     },
+}
+
+/// The damage stages of one accepted creature melee hit on an exact player.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CreatureMeleeDamage {
+    pub requested: u32,
+    pub block_reduction: u32,
+    pub armor_reduction: u32,
+    pub applied: u32,
+    pub vitals_revision: u64,
 }
 
 /// Opaque, non-Clone capture. Moving it into the map outbox consumes that receipt.
@@ -147,7 +157,7 @@ impl CreatureVisualCue {
         stamp: RuntimeWorkStamp,
         attacker: ExactActorRef,
         target: ExactActorRef,
-        applied: std::num::NonZeroU32,
+        damage: CreatureMeleeDamage,
     ) -> Option<Self> {
         let target_position = runtime.read_actor_position(target).ok()?;
         if target_position.context() != runtime.pinned_movement_context() {
@@ -168,7 +178,7 @@ impl CreatureVisualCue {
                 position,
                 attacker,
                 target,
-                applied,
+                damage,
             },
         )
     }

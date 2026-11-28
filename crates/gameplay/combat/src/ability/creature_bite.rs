@@ -195,6 +195,10 @@ pub struct CreatureHit {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AppliedBite {
     pub requested: u32,
+    /// Damage removed by the defense block before worn armor is applied.
+    pub block_reduction: u32,
+    /// Damage removed by worn armor after the block and before other protections.
+    pub armor_reduction: u32,
     pub damage: CreatureDamage,
     pub vitals_revision: u64,
     pub death: Option<[u8; 16]>,
@@ -510,6 +514,8 @@ fn resolve_and_apply(
             .ok_or(BiteRejection::StaleTarget)?;
         return Ok(AppliedBite {
             requested: magnitude,
+            block_reduction: 0,
+            armor_reduction: 0,
             damage: hit.damage,
             vitals_revision: hit.vitals_revision,
             death: hit.death,
@@ -557,6 +563,8 @@ fn resolve_and_apply(
         .ok_or(BiteRejection::StaleTarget)?;
     Ok(AppliedBite {
         requested: magnitude,
+        block_reduction: magnitude - defended,
+        armor_reduction: defended - armored,
         damage: hit.damage,
         vitals_revision: hit.vitals_revision,
         death: hit.death,
