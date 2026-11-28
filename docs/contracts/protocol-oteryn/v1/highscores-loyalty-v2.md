@@ -1,6 +1,6 @@
 # Highscores Loyalty V2
 
-Proposed by the sw2-077 coordinator decision. Server and client activation are pending.
+Implemented by the server for bundle Worlds under sw2-077. Native client selection is pending in S6.
 
 Capability 667 requires highscores capability 9 and is offered only in
 `BUNDLE_WORLD_OFFERED_CAPABILITIES`. It adds no command or wire fields.
@@ -13,7 +13,9 @@ Command 6245 still requires 507 and applies its World type predicate.
 
 The World snapshot uses Platform-projected loyalty points. Each eligible
 account contributes its highest-level eligible non-hidden Character on that
-World. Equal levels select the Character with the lowest CharacterId.
+World. Game excludes non-live and account-detached Characters from its eligible
+source. The points projection carries no separate Platform profile-visibility
+preference. Equal levels select the Character with the lowest CharacterId.
 Accounts rank by descending loyalty points using standard competition rank.
 Equal points are displayed in representative name order, then CharacterId order.
 
@@ -42,8 +44,12 @@ account's representative in the selected view, including when the admitted
 Character is an alt. Other Worlds omit both fields. The optional detail
 fields follow the existing wire grammar.
 
-V1 and V2 use distinct snapshots. A token from the other version returns
-`SNAPSHOT_EXPIRED` (1201). Category 13 is excluded from
+V1 and V2 use distinct rankings and opaque snapshot token namespaces. The same
+immutable World cut retains both versions. A token from the other version
+returns `SNAPSHOT_EXPIRED` (1201). After deployment, the first V2 ranking is
+available when the World publishes its next cut. Account detachment or a
+change of a representative's World or account withdraws that representative
+from retained replies without changing any World rank. Category 13 is excluded from
 `OTERYN_GAME_PUBLIC_PROJECTIONS_V1`. The Character title world-leader reader
 uses V1 snapshots.
 

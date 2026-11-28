@@ -16,7 +16,8 @@ use super::character_build::{DurableBuildState, SKILLS};
 use super::charm_state::{BestiaryCharmEntry, BestiaryCharmFacts};
 use super::db::commit_semantic_transaction;
 use super::{DurabilityError, DurabilityRoot};
-use crate::foundation::{CharacterId, WorldId};
+use crate::foundation::{CharacterId, GameSessionId, WorldId};
+use oteryn_gameplay_progression::ranking::{LOYALTY_WORLD_ROWS_MAX, ranked_loyalty_lists};
 use ranking::{RankingRow, ranked_lists};
 use sqlx::{Connection, Postgres, Row, Transaction, pool::PoolConnection, postgres::PgRow};
 use std::collections::BTreeMap;
@@ -38,6 +39,10 @@ pub const FILTERS: [Option<&str>; 6] = [
     Some("sorcerer"),
 ];
 const PAGE_ROWS: u64 = 50;
+// PostgreSQL snapshot IDs are positive BIGINTs. Reserve the remaining wire bit
+// for V2, so every V1 token and all existing V1 reads retain their meaning.
+const LOYALTY_V2_TOKEN_BIT: u64 = 1 << 63;
+const LOYALTY_V2_CUT_SEPARATOR: &str = "\nloyalty-v2:\n";
 const SNAPSHOT_INTERVAL_MS: i64 = 30 * 60 * 1000;
 /// HIGHSCORES0-RL-04: eligible Characters, and separately ranked accounts, of one World cut.
 /// A larger World fails its cut closed with [`SnapshotError::CapacityExceeded`] and keeps the
@@ -113,7 +118,7 @@ pub fn activated_charm_points() -> Option<Vec<BestiaryCharmEntry>> {
 pub const BOSS_POINTS_CATEGORY: u8 = 12;
 /// N014 (`highscores-loyalty-v1.md`): Loyalty points from Platform's account projection (0406).
 /// Published with every cut; the dispatch route serves it only to sessions that selected
-/// capability 498, and it is never queued to the public projection (migration 2801).
+/// capability 498 or 667, and it is never queued to the public projection (migration 2801).
 pub const LOYALTY_CATEGORY: u8 = 13;
 /// docs/reference/tibia-manual/combat.md:262: cumulative levels and the current two-week rotation.
 pub const TIBIADROME_LIFETIME_CATEGORY: u8 = 14;
@@ -446,6 +451,42 @@ impl DurabilityRoot {
             })
             .await?
     }
+
+    async fn read_loyalty_v2_page(
+        &self,
+        world: WorldId,
+        vocation: Option<&str>,
+        page: u32,
+        token: u64,
+        asking: Option<GameSessionId>,
+    ) -> Result<SnapshotPage> {
+        if token != 0 && (token & LOYALTY_V2_TOKEN_BIT == 0 || token == LOYALTY_V2_TOKEN_BIT) {
+            return Err(SnapshotError::SnapshotExpired);
+        }
+        if page == 0 || page > LOYALTY_WORLD_ROWS_MAX as u32 / PAGE_ROWS as u32
+            || (page > 1 && token == 0)
+        {
+            return Err(SnapshotError::InvalidQuery);
+        }
+        let filter = FILTERS
+            .iter()
+            .position(|candidate| *candidate == vocation)
+            .ok_or(SnapshotError::InvalidQuery)? as i32;
+        self.try_issue_semantic_pass()?.run(move |holder, deadline| {
+            Box::pin(async move {
+                let mut tx = begin_projection(holder, deadline).await?;
+                match read_loyalty_v2_in_transaction(&mut tx, world, filter, page, token, asking).await {
+                    Ok(value) => {
+                        commit_semantic_read(tx, deadline).await?;
+                        Ok(Ok(value))
+                    }
+                    Err(SnapshotError::Unavailable(error)) => Err(error),
+                    Err(error) => Ok(Err(error)),
+                }
+            })
+        }).await?
+    }
+
 }
 
 pub struct Source {
@@ -726,22 +767,93 @@ async fn read_loyalty(
     tx: &mut Transaction<'_, Postgres>,
     characters: &[Source],
     limits: CutLimits,
-) -> Result<Vec<Source>> {
+) -> Result<(Vec<Source>, BTreeMap<CharacterId, String>)> {
     let mut loyalty = Vec::new();
+    let mut accounts = BTreeMap::new();
     for page in characters.chunks(limits.page_rows) {
         let ids: Vec<String> = page
             .iter()
             .map(|source| uuid_hex(source.character_id.as_bytes()))
             .collect();
-        let rows = sqlx::query("SELECT uuid_send(r.character_id) AS character_id,l.loyalty_points FROM game_character_roots r JOIN game_account_loyalty_projections l USING(account_id) WHERE r.character_id=ANY($1::text[]::uuid[]) AND l.loyalty_points>0 ORDER BY r.character_id")
+        let rows = sqlx::query("SELECT uuid_send(r.character_id) AS character_id,l.loyalty_points,r.account_id::text AS account_id FROM game_character_roots r JOIN game_account_loyalty_projections l USING(account_id) WHERE r.character_id=ANY($1::text[]::uuid[]) AND l.loyalty_points>0 ORDER BY r.character_id")
             .bind(&ids).fetch_all(&mut **tx).await?;
         let mut points = BTreeMap::new();
         for row in rows {
-            points.insert(character(&row)?, nonnegative(&row, "loyalty_points")?);
+            let id = character(&row)?;
+            points.insert(id, nonnegative(&row, "loyalty_points")?);
+            accounts.insert(id, row.try_get("account_id")?);
         }
         loyalty.extend(loyalty_sources(page, &points));
     }
-    Ok(loyalty)
+    Ok((loyalty, accounts))
+}
+
+/// Private per-vocation lists of one immutable cut. The existing category-13 header
+/// retains both versions atomically. The source-cut field starts with the original
+/// MVCC marker, followed by a version marker and one JSON array per filter. V1
+/// readers see only the original marker and V1 relational rows.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct LoyaltyV2Row {
+    account_id: String,
+    character_id: [u8; 16],
+    rank: u64,
+    name: String,
+    vocation: String,
+    level: u32,
+    points: u64,
+}
+
+fn loyalty_v2_cut(
+    source_cut: &str,
+    loyalty: &[Source],
+    accounts: &BTreeMap<CharacterId, String>,
+) -> Result<String> {
+    let mut representatives = BTreeMap::new();
+    let mut characters = BTreeMap::new();
+    for source in loyalty {
+        let account = accounts.get(&source.character_id).ok_or_else(corrupt)?;
+        let candidate = (source.level, std::cmp::Reverse(source.character_id));
+        let representative = representatives.entry(account).or_insert(candidate);
+        *representative = (*representative).max(candidate);
+        characters.insert(source.character_id, source);
+    }
+    let ranking = representatives
+        .values()
+        .map(|(_, std::cmp::Reverse(id))| {
+            let source = characters.get(id).ok_or_else(corrupt)?;
+            Ok(RankingRow {
+                character_id: *id,
+                name: source.name.as_str(),
+                vocation: source.vocation.as_str(),
+                value: source.values[0].0,
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let lists = ranked_loyalty_lists(&ranking, &FILTERS).map_err(|_| corrupt())?;
+    let mut cut = String::from(source_cut);
+    cut.push_str(LOYALTY_V2_CUT_SEPARATOR);
+    for (index, list) in lists.into_iter().enumerate() {
+        if index > 0 {
+            cut.push('\n');
+        }
+        let rows = list
+            .iter()
+            .map(|row| {
+                let id = row.row.character_id;
+                Ok(LoyaltyV2Row {
+                    account_id: accounts.get(&id).ok_or_else(corrupt)?.clone(),
+                    character_id: *id.as_bytes(),
+                    rank: row.global_rank as u64,
+                    name: row.row.name.to_owned(),
+                    vocation: row.row.vocation.to_owned(),
+                    level: characters.get(&id).ok_or_else(corrupt)?.level,
+                    points: row.row.value,
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        cut.push_str(&serde_json::to_string(&rows).map_err(|_| corrupt())?);
+    }
+    Ok(cut)
 }
 
 /// Only victorious characters enter the Phosphorus Record; no zero-score rows.
@@ -1040,7 +1152,8 @@ async fn publish_cut(
     let source = read_source_within(tx, world, limits).await?;
     let extra = read_extra_sources(tx, world, &source, catalogues, limits).await?;
     let bosses = read_boss_points(tx, &source, limits).await?;
-    let loyalty = read_loyalty(tx, &source, limits).await?;
+    let (loyalty, loyalty_accounts) = read_loyalty(tx, &source, limits).await?;
+    let loyalty_cut = loyalty_v2_cut(&source_cut, &loyalty, &loyalty_accounts)?;
     let drome_characters = read_tibiadrome_characters(tx, world, limits, computed_at_ms).await?;
     let drome = read_tibiadrome(tx, world, &drome_characters, limits, computed_at_ms).await?;
     let phosphorus = read_phosphorus(tx, world, limits).await?;
@@ -1065,7 +1178,7 @@ async fn publish_cut(
         let count = i32::try_from(rows.len()).map_err(|_| corrupt())?;
         let id: i64 = sqlx::query_scalar("INSERT INTO game_world_highscore_snapshots(world_id,category,computed_at_ms,source_cut,row_count) VALUES(encode($1,'hex')::uuid,$2,$3,$4,$5) RETURNING snapshot_id")
             .bind(world.as_bytes().as_slice()).bind(i32::from(category)).bind(computed_at_ms)
-            .bind(&source_cut).bind(count).fetch_one(&mut **tx).await?;
+            .bind(if category == LOYALTY_CATEGORY { &loyalty_cut } else { &source_cut }).bind(count).fetch_one(&mut **tx).await?;
         // At most 6000 rows/category, one bounded bulk statement instead of per-row calls.
         // Typed arrays avoid serializing and reparsing every field as JSON while the
         // atomic publication transaction is holding its bounded Root pass.
@@ -1115,18 +1228,16 @@ fn stored_row(row: PgRow) -> Result<SnapshotRow> {
         ),
     })
 }
-async fn read_in_transaction(
+async fn retained_snapshot(
     tx: &mut Transaction<'_, Postgres>,
     world: WorldId,
     category: u8,
-    filter: usize,
-    page: u32,
     requested: u64,
-    character: CharacterId,
-) -> Result<SnapshotPage> {
+    filter: Option<i32>,
+) -> Result<(SnapshotInfo, String)> {
     let wanted = i64::try_from(requested).map_err(|_| SnapshotError::SnapshotExpired)?;
-    let row = sqlx::query("SELECT s.snapshot_id,s.computed_at_ms,s.source_cut FROM game_world_highscore_snapshots s JOIN game_world_highscore_heads h USING(world_id,category) WHERE s.world_id=encode($1,'hex')::uuid AND s.category=$2 AND s.snapshot_id=CASE WHEN $3=0 THEN h.current_snapshot_id ELSE $3 END AND s.snapshot_id IN(h.current_snapshot_id,h.previous_snapshot_id)")
-        .bind(world.as_bytes().as_slice()).bind(i32::from(category)).bind(wanted).fetch_optional(&mut **tx).await?;
+    let row = sqlx::query("SELECT s.snapshot_id,s.computed_at_ms,split_part(s.source_cut,$4,1) AS source_cut,CASE WHEN $5=0 THEN '' ELSE split_part(split_part(s.source_cut,$4,2),chr(10),$5) END AS loyalty_v2 FROM game_world_highscore_snapshots s JOIN game_world_highscore_heads h USING(world_id,category) WHERE s.world_id=encode($1,'hex')::uuid AND s.category=$2 AND s.snapshot_id=CASE WHEN $3=0 THEN h.current_snapshot_id ELSE $3 END AND s.snapshot_id IN(h.current_snapshot_id,h.previous_snapshot_id)")
+        .bind(world.as_bytes().as_slice()).bind(i32::from(category)).bind(wanted).bind(LOYALTY_V2_CUT_SEPARATOR).bind(filter.map_or(0, |filter| filter + 1)).fetch_optional(&mut **tx).await?;
     let Some(row) = row else {
         return Err(if requested == 0 {
             DurabilityError::Unavailable.into()
@@ -1141,6 +1252,92 @@ async fn read_in_transaction(
         computed_at_ms: row.try_get("computed_at_ms")?,
         source_cut: row.try_get("source_cut")?,
     };
+    Ok((snapshot, row.try_get("loyalty_v2")?))
+}
+
+async fn read_loyalty_v2_in_transaction(
+    tx: &mut Transaction<'_, Postgres>,
+    world: WorldId,
+    filter: i32,
+    page: u32,
+    token: u64,
+    asking: Option<GameSessionId>,
+) -> Result<SnapshotPage> {
+    let (mut snapshot, rows) = retained_snapshot(
+        tx, world, LOYALTY_CATEGORY, token & !LOYALTY_V2_TOKEN_BIT, Some(filter),
+    ).await?;
+    if rows.is_empty() {
+        return Err(if token == 0 {
+            DurabilityError::Unavailable.into()
+        } else {
+            SnapshotError::SnapshotExpired
+        });
+    }
+    snapshot.snapshot_id |= LOYALTY_V2_TOKEN_BIT;
+    let rows: Vec<LoyaltyV2Row> = serde_json::from_str(&rows).map_err(|_| corrupt())?;
+    if rows.len() > LOYALTY_WORLD_ROWS_MAX {
+        return Err(corrupt());
+    }
+    // Recheck visibility and custody without replacing representatives or recomputing rank.
+    // Foreign World views carry no asking session, even for a multi-World account.
+    let ids = rows.iter().map(|row| uuid_hex(&row.character_id)).collect::<Vec<_>>();
+    let accounts = rows.iter().map(|row| row.account_id.as_str()).collect::<Vec<_>>();
+    let visible: BTreeMap<Vec<u8>, bool> = sqlx::query_as(
+        "SELECT uuid_send(r.character_id), EXISTS(
+             SELECT 1 FROM game_durability_reconnect_sessions s
+             JOIN game_character_roots me ON me.character_id=s.character_id AND me.account_id=s.account_id
+             WHERE s.game_session_id=encode($4,'hex')::uuid AND s.account_id=r.account_id
+               AND s.world_id=r.world_id AND s.session_state IN (1,2)
+               AND me.world_id=s.world_id AND me.lifecycle=1 AND NOT game_account_closure_detached(me.character_id)
+         ) FROM unnest($1::text[],$2::text[]) AS p(character_id,account_id)
+           JOIN game_character_roots r ON r.character_id=p.character_id::uuid AND r.account_id=p.account_id::uuid
+         WHERE r.world_id=encode($3,'hex')::uuid AND r.lifecycle=1 AND NOT game_account_closure_detached(r.character_id)",
+    )
+    .bind(&ids).bind(&accounts).bind(world.as_bytes().as_slice())
+    .bind(asking.as_ref().map(|id| id.as_bytes().as_slice()))
+    .fetch_all(&mut **tx).await?.into_iter().collect();
+    let width = PAGE_ROWS as usize;
+    let start = (page as usize - 1) * width;
+    let mut page_rows = Vec::new();
+    let mut own = None;
+    let mut len = 0;
+    for row in rows {
+        let Some(&is_own) = visible.get(row.character_id.as_slice()) else {
+            continue;
+        };
+        let displayed = SnapshotRow {
+            rank: row.rank,
+            character_id: CharacterId::decode(&row.character_id).map_err(|_| corrupt())?,
+            name: row.name,
+            vocation: row.vocation,
+            level: row.level,
+            value: (row.points, 0),
+        };
+        if is_own {
+            own = Some(((len / width + 1) as u32, displayed.clone()));
+        }
+        if (start..start + width).contains(&len) {
+            page_rows.push(displayed);
+        }
+        len += 1;
+    }
+    let (own_page, own_row) = own.unzip();
+    Ok(SnapshotPage {
+        snapshot, page, rows: page_rows, has_more: len > start + width, own_page, own_row,
+    })
+}
+
+async fn read_in_transaction(
+    tx: &mut Transaction<'_, Postgres>,
+    world: WorldId,
+    category: u8,
+    filter: usize,
+    page: u32,
+    requested: u64,
+    character: CharacterId,
+) -> Result<SnapshotPage> {
+    let (snapshot, _) = retained_snapshot(tx, world, category, requested, None).await?;
+    let id = i64::try_from(snapshot.snapshot_id).map_err(|_| corrupt())?;
     let start = i64::from(page - 1) * i64::try_from(PAGE_ROWS).map_err(|_| corrupt())?;
     let end = start + i64::try_from(PAGE_ROWS).map_err(|_| corrupt())?;
     let filter = i16::try_from(filter).map_err(|_| corrupt())?;

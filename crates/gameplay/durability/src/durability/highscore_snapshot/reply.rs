@@ -2,7 +2,7 @@
 //! capability 9. The handler reads one page of a persisted World snapshot (migration 0129) and
 //! never computes ranks. T143 permits public World selection while the asking Character
 //! and authority World remain bound to the admitted session. A category this server does not publish (outside 1..=14, 16 or 17, or 11 while no Charm
-//! point source is activated; the dispatch route also withholds 13 without capability 498) is `NOT_SUPPORTED` (1200) and an echoed token that
+//! point source is activated; the dispatch route also withholds 13 without capability 498 or 667) is `NOT_SUPPORTED` (1200) and an echoed token that
 //! is no longer retained `SNAPSHOT_EXPIRED` (1201), both FND-02 error results without a payload.
 //! A malformed query, unreadable storage or a stored row the wire grammar refuses is `REJECTED`
 //! with no payload and no code; a result over its bound fails closed with
@@ -106,7 +106,27 @@ pub async fn answer_highscores(
         }
         page
     });
-    highscores_reply_with_details(page, character, query.details.then_some(target))
+    highscores_reply_with_details(page, Some(character), query.details.then_some(target))
+}
+
+/// V2 resolves the own row by the admitted Character's account inside the World cut read.
+pub(crate) async fn answer_loyalty_v2(
+    root: &DurabilityRoot,
+    world: WorldId,
+    session: GameSessionId,
+    query: HighscoresQuery,
+) -> HighscoresReply {
+    if query.category != u32::from(super::LOYALTY_CATEGORY) {
+        return HighscoresReply::Terminal(FoundationProtocolError::NotSupported);
+    }
+    let Some(vocation) = QUERY_VOCATIONS.get(query.vocation as usize) else {
+        return HighscoresReply::Rejected;
+    };
+    let target = query.world.unwrap_or(world);
+    let page = root.read_loyalty_v2_page(
+        target, *vocation, query.page, query.snapshot_id, (target == world).then_some(session),
+    ).await;
+    highscores_reply_with_details(page, None, query.details.then_some(target))
 }
 
 /// The reply of one read for the asking `character`: the encoded page or its fail-closed
@@ -115,12 +135,12 @@ pub fn highscores_reply(
     page: Result<SnapshotPage, SnapshotError>,
     character: CharacterId,
 ) -> HighscoresReply {
-    highscores_reply_with_details(page, character, None)
+    highscores_reply_with_details(page, Some(character), None)
 }
 
 fn highscores_reply_with_details(
     page: Result<SnapshotPage, SnapshotError>,
-    character: CharacterId,
+    character: Option<CharacterId>,
     world: Option<WorldId>,
 ) -> HighscoresReply {
     let page = match page {
@@ -141,7 +161,7 @@ fn highscores_reply_with_details(
     if page
         .own_row
         .as_ref()
-        .is_some_and(|own| own.character_id != character)
+        .is_some_and(|own| character.is_some_and(|character| own.character_id != character))
     {
         return HighscoresReply::Rejected;
     }

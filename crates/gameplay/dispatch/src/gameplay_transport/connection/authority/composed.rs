@@ -1820,6 +1820,24 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         highscores::answer_session_highscores(self.root, self.world_id, world, session, query).await
     }
 
+    async fn loyalty_highscores_v2(
+        &self,
+        world: WorldId,
+        session: GameSessionId,
+        query: oteryn_protocol_oteryn::highscores::HighscoresQuery,
+        kind: Option<oteryn_protocol_oteryn::highscores_catalogue::WorldType>,
+    ) -> highscores::HighscoresReply {
+        crate::durability::highscores_catalogue::answer_session_loyalty_v2(
+            self.root,
+            self.world_id,
+            world,
+            session,
+            query,
+            kind,
+        )
+        .await
+    }
+
     async fn highscores_catalogue(
         &self,
         world: WorldId,

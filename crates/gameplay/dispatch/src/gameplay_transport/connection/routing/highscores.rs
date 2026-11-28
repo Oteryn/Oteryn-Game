@@ -6,7 +6,7 @@ use super::super::{
 use super::Dispatch;
 use oteryn_protocol_oteryn::ClientCommandView;
 use oteryn_protocol_oteryn::highscores_loyalty::{
-    CAPABILITY_HIGHSCORES_LOYALTY_V1, LOYALTY_CATEGORY,
+    CAPABILITY_HIGHSCORES_LOYALTY_V1, CAPABILITY_HIGHSCORES_LOYALTY_V2, LOYALTY_CATEGORY,
 };
 
 pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
@@ -45,7 +45,14 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     };
     // HIGHSCORES0 §6: the World and the asking Character are the admitted session's.
     match query {
-        // highscores-loyalty-v1.md: Loyalty stays NOT_SUPPORTED unless capability 498 is selected.
+        Ok((query, kind))
+            if query.category == LOYALTY_CATEGORY
+                && admitted.continuity.selected_capabilities.contains(CAPABILITY_HIGHSCORES_LOYALTY_V2) =>
+        {
+            Dispatch::Highscores(authority.loyalty_highscores_v2(
+                admitted.world_id, admitted.game_session_id, query, kind.flatten(),
+            ).await)
+        }
         Ok((query, _))
             if query.category == LOYALTY_CATEGORY
                 && !admitted

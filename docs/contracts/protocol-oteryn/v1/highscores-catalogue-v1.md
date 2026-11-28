@@ -9,8 +9,9 @@ by the unchanged HighscoresQueryV1 (at most 46 bytes total). Type 0 means any,
 1 Optional PvP, 2 Open PvP, 3 Hardcore PvP, 4 Retro Open PvP, 5 Retro Hardcore
 PvP. Other values are invalid. The World selection, type, vocation and category
 are conjunctive. An absent World retains query 14's admitted-World meaning.
-Category 13 still requires 498. A requested type requires the selected World
-to appear in the current catalogue with that type. With no type filter, the
+Category 13 requires 498 or 667. Capability 667 takes precedence and uses the
+[Loyalty V2 rules](highscores-loyalty-v2.md). A requested type requires the
+selected World to appear in the current catalogue with that type. With no type filter, the
 existing public World query semantics are retained, including a World whose
 type has not been published.
 
@@ -26,7 +27,8 @@ The current gameplay rules publish Optional, Open and Hardcore PvP. Retro types
 are reserved for Worlds whose owning policies implement those rules.
 World labels may be resolved from the login catalogue; ids remain authoritative.
 6245 returns the existing HighscoresResultV1 with its persisted snapshot, rank,
-page and own row semantics. Queries retain the admitted session's authority.
+page and own row semantics for the negotiated ranking version. Queries retain
+the admitted session's authority.
 Both commands are refused without 507. No persistent data is written.
 
 ## BattlEye catalogue

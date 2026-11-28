@@ -135,7 +135,48 @@ pub async fn answer_session(
     query: Option<(HighscoresQuery, Option<WorldType>)>,
     include_battleye: bool,
 ) -> super::highscore_snapshot::reply::HighscoresReply {
-    use super::highscore_snapshot::reply::{HighscoresReply, answer_highscores};
+    answer_session_inner(
+        root,
+        served_world,
+        world,
+        session,
+        query,
+        include_battleye,
+        false,
+    )
+    .await
+}
+
+pub async fn answer_session_loyalty_v2(
+    root: &DurabilityRoot,
+    served_world: WorldId,
+    world: WorldId,
+    session: GameSessionId,
+    query: HighscoresQuery,
+    kind: Option<WorldType>,
+) -> super::highscore_snapshot::reply::HighscoresReply {
+    answer_session_inner(
+        root,
+        served_world,
+        world,
+        session,
+        Some((query, kind)),
+        false,
+        true,
+    )
+    .await
+}
+
+async fn answer_session_inner(
+    root: &DurabilityRoot,
+    served_world: WorldId,
+    world: WorldId,
+    session: GameSessionId,
+    query: Option<(HighscoresQuery, Option<WorldType>)>,
+    include_battleye: bool,
+    loyalty_v2: bool,
+) -> super::highscore_snapshot::reply::HighscoresReply {
+    use super::highscore_snapshot::reply::{HighscoresReply, answer_highscores, answer_loyalty_v2};
     if served_world != world {
         return HighscoresReply::Rejected;
     }
@@ -188,5 +229,9 @@ pub async fn answer_session(
             return HighscoresReply::Rejected;
         }
     }
-    answer_highscores(root, world, current.commit().character_id(), query).await
+    if loyalty_v2 {
+        answer_loyalty_v2(root, world, session, query).await
+    } else {
+        answer_highscores(root, world, current.commit().character_id(), query).await
+    }
 }

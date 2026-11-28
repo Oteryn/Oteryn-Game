@@ -1750,6 +1750,16 @@ pub trait FreshAdmissionAuthority {
         async { HighscoresReply::Rejected }
     }
 
+    fn loyalty_highscores_v2(
+        &self,
+        _world: WorldId,
+        _session: GameSessionId,
+        _query: HighscoresQuery,
+        _kind: Option<oteryn_protocol_oteryn::highscores_catalogue::WorldType>,
+    ) -> impl Future<Output = HighscoresReply> {
+        async { HighscoresReply::Rejected }
+    }
+
     fn highscores_catalogue(
         &self,
         _world: WorldId,
