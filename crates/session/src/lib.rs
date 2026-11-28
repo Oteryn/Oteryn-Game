@@ -84,6 +84,19 @@ mod hotkey_equip_transport;
 #[path = "features/0004-item-view-move/protocol.rs"]
 pub mod item_movement;
 mod join;
+/// Negotiated player and own-actor observation codecs used with `Session::gated_command`.
+pub mod live_status {
+    pub use oteryn_protocol_oteryn::actor_spell::{
+        CAPABILITY_ACTOR_LIVE_STATE_V1, COMMAND_TYPE_MANA_SHIELD_REMAINING,
+        decode_mana_shield_remaining,
+    };
+    pub use oteryn_protocol_oteryn::attack::decode_attack_target_intent as decode_follow_state;
+    pub use oteryn_protocol_oteryn::target_move::COMMAND_TYPE_FOLLOW_STATE;
+    pub use oteryn_protocol_oteryn::zones_nologout::{
+        CAPABILITY_PLAYER_STATUS_V1, COMMAND_TYPE_PLAYER_STATUS_QUERY, PlayerPresence,
+        PlayerStatus, decode_player_status_query, encode_player_status_query,
+    };
+}
 mod map_transport;
 mod outcomes;
 mod player_trade_transport;

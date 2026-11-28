@@ -76,6 +76,7 @@ impl Mailbox {
     fn cancel_death_gameplay_requests(&mut self) {
         self.battle.pending = false;
         self.battle.pending_command = None;
+        self.reset_live_status();
         self.item_movement.pending = false;
         self.containers.bulk = Default::default();
         self.browse_field.pending = false;

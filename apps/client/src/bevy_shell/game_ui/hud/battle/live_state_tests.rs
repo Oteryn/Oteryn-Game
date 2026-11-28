@@ -1,0 +1,307 @@
+use super::*;
+use bevy::time::TimeUpdateStrategy;
+use oteryn_session::test_support::wire::{
+    self, DomainSnapshot, actor_spell, attack, target_move, world_spatial_entities as spatial,
+    zones_nologout,
+};
+use oteryn_session::{Admission, CLIENT_SUPPORTED_CAPABILITIES, Session};
+use std::time::Duration;
+use tokio::io::DuplexStream;
+
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+const DEADLINE: Duration = Duration::from_secs(5);
+const POSITION: oteryn_session::ActorPosition = oteryn_session::ActorPosition {
+    x: 100,
+    y: 100,
+    floor: 7,
+};
+const CONTENT: [u8; 32] = [17; 32];
+const TARGET: EntityRef = EntityRef {
+    identity: id(2),
+    generation: 7,
+};
+
+const fn id(byte: u8) -> [u8; 16] {
+    let mut id = [byte; 16];
+    id[6] = 0x70;
+    id[8] = 0x80;
+    id
+}
+
+fn player(entity: EntityRef, x: i32) -> WorldSpatialEntity {
+    WorldSpatialEntity {
+        entity,
+        position: oteryn_session::ActorPosition { x, ..POSITION },
+        kind: spatial::EntityKind::Player,
+        motion: None,
+        display_name: None,
+        detail: spatial::EntityDetail::Actor {
+            direction: oteryn_session::StepDirection::South,
+            appearance_ref: 1,
+            health_percent: 100,
+        },
+    }
+}
+
+async fn admission(
+    capability: u32,
+) -> Result<(Session<DuplexStream>, DuplexStream), Box<dyn std::error::Error>> {
+    let caps = [6, capability];
+    let own = EntityRef {
+        identity: id(1),
+        generation: 1,
+    };
+    let spatial =
+        spatial::encode_world_spatial_entities_snapshot(&spatial::WorldSpatialEntitiesSnapshot {
+            content_generation: CONTENT,
+            actor_position: POSITION,
+            own_identity: own.identity,
+            entities: vec![player(own, POSITION.x), player(TARGET, POSITION.x + 1)],
+        })
+        .map_err(oteryn_session::SessionError::WorldSpatial)?;
+    let overlay = wire::world_object::encode_world_object_overlay_snapshot(&[])
+        .map_err(oteryn_session::SessionError::WorldObject)?;
+    let accepted = wire::encode_server_accepted(&wire::ServerAcceptedValue {
+        game_session_id: wire::GameSessionId::decode(&id(3))?,
+        world_id: wire::WorldId::decode(&id(4))?,
+        channel_id: wire::ChannelId::decode(&id(5))?,
+        connection_generation: 1,
+        current_server_sequence: 0,
+        next_command_id: 1,
+        schema_revision: 1,
+        selected_capabilities: &caps,
+    })?;
+    let frames = wire::encode_single_chunk_snapshot(
+        1,
+        1,
+        0,
+        &[
+            DomainSnapshot {
+                domain_id: wire::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
+                revision: 1,
+                snapshot_type: spatial::SNAPSHOT_TYPE_WORLD_SPATIAL_ENTITIES_V2,
+                payload: &spatial,
+            },
+            DomainSnapshot {
+                domain_id: wire::world_object::STATE_DOMAIN_WORLD_OBJECT_OVERLAY,
+                revision: 1,
+                snapshot_type: wire::world_object::SNAPSHOT_TYPE_WORLD_OBJECT_OVERLAY_V1,
+                payload: &overlay,
+            },
+        ],
+    )?;
+    let (client, mut peer) = tokio::io::duplex(64 * 1024);
+    let server = async {
+        let hello = oteryn_session::read_frame(&mut peer).await?;
+        assert!(
+            wire::decode_wire_envelope(&hello)?
+                .client_bootstrap()?
+                .supported_capabilities
+                .contains(&capability),
+            "the native bootstrap must offer capability {capability}"
+        );
+        oteryn_session::write_frame(&mut peer, &accepted).await?;
+        for frame in frames {
+            oteryn_session::write_frame(&mut peer, &frame).await?;
+        }
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    let admission = Session::admit(
+        client,
+        Admission {
+            appearance_items: None,
+            schema_revision: 1,
+            character_id: wire::CharacterId::decode(&own.identity)?,
+            admission_material: b"native-battle-vitals-regression",
+            client_build_id: "native-battle-vitals-regression",
+            supported_capabilities: CLIENT_SUPPORTED_CAPABILITIES,
+            deadline: DEADLINE,
+        },
+    );
+    let (session, server) = tokio::join!(admission, server);
+    server?;
+    Ok((session?, peer))
+}
+
+async fn command(peer: &mut DuplexStream, id: u64, kind: u32, payload: &[u8]) -> TestResult {
+    let frame = tokio::time::timeout(DEADLINE, oteryn_session::read_frame(peer))
+        .await
+        .map_err(|_| format!("native command {kind} did not reach the session"))??;
+    let command = wire::decode_wire_envelope(&frame)?.client_command(1)?;
+    assert_eq!(
+        (command.command_id, command.command_type, command.payload),
+        (id, kind, payload)
+    );
+    Ok(())
+}
+
+async fn result(peer: &mut DuplexStream, id: u64, sequence: u64, payload: &[u8]) -> TestResult {
+    let frame =
+        wire::encode_command_result(1, sequence, id, wire::CommandStatus::Accepted, payload)?;
+    oteryn_session::write_frame(peer, &frame).await?;
+    Ok(())
+}
+
+async fn until(
+    app: &mut App,
+    stage: &str,
+    mut ready: impl FnMut(&mut World) -> bool,
+) -> TestResult {
+    tokio::time::timeout(DEADLINE, async {
+        loop {
+            app.update();
+            if ready(app.world_mut()) {
+                return;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .map_err(|_| format!("native projection did not reach {stage}"))?;
+    Ok(())
+}
+
+fn has_text(world: &mut World, text: &str) -> bool {
+    world
+        .query::<&Text>()
+        .iter(world)
+        .any(|value| value.0 == text)
+}
+
+fn run(f: impl FnOnce() -> TestResult + Send + 'static) -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || f().map_err(|error| error.to_string()))?
+        .join()
+        .map_err(|_| "native battle/vitals test thread failed")?
+        .map_err(Into::into)
+}
+
+#[test]
+fn gap_0600_player_status_query() -> TestResult {
+    run(|| {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(async {
+                let (session, mut peer) =
+                    admission(zones_nologout::CAPABILITY_PLAYER_STATUS_V1).await?;
+                let (mut app, commands, outbox) = super::super::tests::app()?;
+                let task = tokio::spawn(crate::play::run_session(session, commands, outbox));
+                let status_button = |world: &mut World| {
+                    world
+                        .query::<(Entity, &Name)>()
+                        .iter(world)
+                        .find_map(|(entity, name)| {
+                            (name.as_str() == "Player status").then_some(entity)
+                        })
+                };
+                until(&mut app, "player status action available", |world| {
+                    status_button(world).is_some()
+                })
+                .await?;
+                let button = status_button(app.world_mut()).ok_or("player status button")?;
+                app.world_mut().trigger(Activate { entity: button });
+                let mut payload = TARGET.identity.to_vec();
+                payload.extend_from_slice(&TARGET.generation.to_be_bytes());
+                command(
+                    &mut peer,
+                    1,
+                    zones_nologout::COMMAND_TYPE_PLAYER_STATUS_QUERY,
+                    &payload,
+                )
+                .await?;
+                result(&mut peer, 1, 1, &[2, 1]).await?;
+                until(&mut app, "away and no-logout label", |world| {
+                    has_text(world, "Away · No logout")
+                })
+                .await?;
+
+                let leave = spatial::encode_world_spatial_entities_delta(
+                    &spatial::WorldSpatialEntitiesDelta {
+                        content_generation: CONTENT,
+                        actor_position: POSITION,
+                        enter: Vec::new(),
+                        update: Vec::new(),
+                        leave: vec![TARGET],
+                    },
+                )
+                .map_err(oteryn_session::SessionError::WorldSpatial)?;
+                let frame = wire::encode_state_delta(
+                    1,
+                    2,
+                    wire::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
+                    1,
+                    2,
+                    spatial::DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2,
+                    &leave,
+                )?;
+                oteryn_session::write_frame(&mut peer, &frame).await?;
+                until(&mut app, "player status removed on leave", |world| {
+                    status_button(world).is_none() && !has_text(world, "Away · No logout")
+                })
+                .await?;
+                task.abort();
+                Ok(())
+            })
+    })
+}
+
+#[test]
+fn gap_0605_actor_live_follow_and_mana_shield() -> TestResult {
+    run(|| {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(async {
+                let (session, mut peer) =
+                    admission(actor_spell::CAPABILITY_ACTOR_LIVE_STATE_V1).await?;
+                let (mut app, commands, outbox) = super::super::tests::app()?;
+                app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
+                let task = tokio::spawn(crate::play::run_session(session, commands, outbox));
+                until(&mut app, "visible follow row", |world| {
+                    world
+                        .query::<&TargetFrame>()
+                        .iter(world)
+                        .any(|row| row.0 == TARGET)
+                })
+                .await?;
+                command(&mut peer, 1, target_move::COMMAND_TYPE_FOLLOW_STATE, &[]).await?;
+                let target = attack::encode_attack_target_intent(Some(&TARGET))
+                    .map_err(oteryn_session::SessionError::Attack)?;
+                result(&mut peer, 1, 1, &target).await?;
+                command(
+                    &mut peer,
+                    2,
+                    actor_spell::COMMAND_TYPE_MANA_SHIELD_REMAINING,
+                    &[],
+                )
+                .await?;
+                result(&mut peer, 2, 2, &312_u32.to_le_bytes()).await?;
+                until(&mut app, "confirmed follow and shield", |world| {
+                    has_text(world, "Following") && has_text(world, "312")
+                })
+                .await?;
+
+                app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs(2)));
+                app.update();
+                app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
+                command(&mut peer, 3, target_move::COMMAND_TYPE_FOLLOW_STATE, &[]).await?;
+                result(&mut peer, 3, 3, &[]).await?;
+                command(
+                    &mut peer,
+                    4,
+                    actor_spell::COMMAND_TYPE_MANA_SHIELD_REMAINING,
+                    &[],
+                )
+                .await?;
+                result(&mut peer, 4, 4, &[0; 4]).await?;
+                until(&mut app, "cleared follow and shield", |world| {
+                    !has_text(world, "Following") && !has_text(world, "312")
+                })
+                .await?;
+                task.abort();
+                Ok(())
+            })
+    })
+}
