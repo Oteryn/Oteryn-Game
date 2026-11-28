@@ -3,6 +3,8 @@ use super::*;
 pub struct Panel {
     pub allow_inspection: bool,
     pub permission_pending: Option<bool>,
+    /// The last successful poll, with acknowledged grants removed.
+    pub permission_requests: Option<Vec<oteryn_client_runtime::combat::EntityRef>>,
     pub permission_retry_at: Option<(bool, std::time::Instant)>,
     pub equipment_details: std::collections::BTreeMap<u32, Option<InspectedItem>>,
     pub equipment_pending: Option<u32>,
