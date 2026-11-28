@@ -1127,8 +1127,10 @@ async fn prepare_p04_delivery(
         )
         .await
         .map_err(qualification_build::debug)?;
-    if uuid_text(record.account_id.as_bytes()) != Q_P04_ACCOUNT
-        || current.session_state() != crate::foundation::GameSessionState::Active
+    if !matches!(
+        uuid_text(record.account_id.as_bytes()).as_str(),
+        Q_P04_ACCOUNT | Q_P04_400_ACCOUNT
+    ) || current.session_state() != crate::foundation::GameSessionState::Active
         || current.current_transport().is_none()
     {
         return Err("P04 delivery fixture requires the dedicated active admission".into());
