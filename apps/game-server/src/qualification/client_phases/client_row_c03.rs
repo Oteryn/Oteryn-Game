@@ -46,30 +46,43 @@ async fn combat_page(
     Ok((result, stats))
 }
 
-fn capture(directory: &Path, tab: &str, reply: &GatedCommandResult) -> TestResult {
+type LiveReplies = std::collections::BTreeMap<String, serde_json::Value>;
+
+fn capture(
+    directory: &Path,
+    tab: &str,
+    reply: &GatedCommandResult,
+    live: &mut LiveReplies,
+) -> TestResult {
     use std::io::Write as _;
+    let value = serde_json::json!({
+        "command_id": reply.command_id,
+        "status": reply.status as u8,
+        "server_sequence": reply.server_sequence,
+        "payload": reply.payload,
+    });
     std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(directory.join(format!("{tab}.json")))?
-        .write_all(&serde_json::to_vec(&serde_json::json!({
-            "command_id": reply.command_id,
-            "status": reply.status as u8,
-            "server_sequence": reply.server_sequence,
-            "payload": reply.payload,
-        }))?)?;
+        .write_all(&serde_json::to_vec(&value)?)?;
+    if live.insert(tab.to_owned(), value).is_some() {
+        return Err("C03 duplicate live reply".into());
+    }
     Ok(())
 }
 
-async fn named_replay(directory: &Path) -> TestResult {
+async fn named_replay(directory: &Path, live: LiveReplies) -> TestResult {
     let executable =
         std::env::var_os("OTERYN_C03_REPLAY_BIN").ok_or("C03 named replay binary absent")?;
     let replay_dir = directory.to_owned();
+    let live_replies = serde_json::to_string(&live)?;
     let output = tokio::task::spawn_blocking(move || {
         std::process::Command::new("timeout")
             .args(["--kill-after=1s", "15s"])
             .arg(executable)
             .env("OTERYN_C03_REPLAY_DIR", replay_dir)
+            .env("OTERYN_C03_LIVE_REPLIES", live_replies)
             .args([
                 "--exact",
                 "--ignored",
@@ -225,6 +238,7 @@ async fn record_pages(
     phase: &str,
     armor: i64,
     after_sequence: u64,
+    live: &mut LiveReplies,
 ) -> TestResult<(CombatStats, CombatStats)> {
     let (offence, off) = combat_page(client, wire::CharacterTab::Offence).await?;
     let (defence, def) = combat_page(client, wire::CharacterTab::Defence).await?;
@@ -241,8 +255,8 @@ async fn record_pages(
             format!("C03 {phase} inconsistent page revisions, timestamps or frame order").into(),
         );
     }
-    capture(directory, &format!("{phase}-offence"), &offence)?;
-    capture(directory, &format!("{phase}-defence"), &defence)?;
+    capture(directory, &format!("{phase}-offence"), &offence, live)?;
+    capture(directory, &format!("{phase}-defence"), &defence, live)?;
     evidence(&format!(
         "C03_CLIENT_STATS phase={phase} armor={armor} equipment_revision={} observed_ms={}",
         def.equipment_revision, def.observed_at_unix_ms
@@ -302,6 +316,31 @@ fn validate_transition(
     Ok(())
 }
 
+fn check_original_jacket(entries: &[items::ItemEntry], chest: items::ItemEntry) -> TestResult {
+    if !entries.contains(&chest) {
+        return Err("C03 original jacket is absent from the same-session backpack".into());
+    }
+    Ok(())
+}
+
+#[test]
+fn c03_rejects_an_identical_jacket_with_a_different_handle() -> TestResult {
+    let chest = items::ItemEntry {
+        appearance_id: 0,
+        handle: std::num::NonZeroU64::MIN,
+        item_definition_ref: std::num::NonZeroU32::MIN,
+        count: std::num::NonZeroU32::MIN,
+        sub_type: 0,
+    };
+    let replacement = items::ItemEntry {
+        handle: std::num::NonZeroU64::new(2).ok_or("replacement handle")?,
+        ..chest
+    };
+    check_original_jacket(&[chest], chest)?;
+    assert!(check_original_jacket(&[replacement], chest).is_err());
+    Ok(())
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
     use oteryn_dev_client::client_runtime::inventory::MoveRequest;
     let parent =
@@ -338,7 +377,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err("C03 missing discriminating starter armour pre-state".into());
     }
 
-    let (_, before) = record_pages(&mut client, &directory, "before", 4, 0).await?;
+    let mut live = LiveReplies::new();
+    let (_, before) = record_pages(&mut client, &directory, "before", 4, 0, &mut live).await?;
     no_collateral(&mut client, None)?;
     let moved = client
         .session_mut()
@@ -357,13 +397,20 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .retain(|entry| entry.0 != items::EquipmentSlot::Armor);
     expected.entries.push((chest.item_definition_ref, 1));
 
-    let (off, after) = record_pages(&mut client, &directory, "after", 3, move_sequence).await?;
+    let (off, after) = record_pages(
+        &mut client,
+        &directory,
+        "after",
+        3,
+        move_sequence,
+        &mut live,
+    )
+    .await?;
     validate_transition(&before, &off, 1)?;
     no_collateral(&mut client, Some(move_sequence))?;
-    starter_inventory::check_starter(
-        client.inventory().ok_or("C03 post-move inventory absent")?,
-        &expected,
-    )?;
+    let inventory = client.inventory().ok_or("C03 post-move inventory absent")?;
+    starter_inventory::check_starter(inventory, &expected)?;
+    check_original_jacket(&inventory.entries, chest)?;
     release(&mut client).await?;
     drop(client);
 
@@ -383,10 +430,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         fresh.inventory().ok_or("C03 relog inventory absent")?,
         &expected,
     )?;
-    let (relog, _) = record_pages(&mut fresh, &fresh_directory, "relog", 3, 0).await?;
+    let (relog, _) = record_pages(&mut fresh, &fresh_directory, "relog", 3, 0, &mut live).await?;
     validate_transition(&after, &relog, 0)?;
     release(&mut fresh).await?;
-    verdict::indexed_timeout(Duration::from_secs(20), named_replay(&directory))
+    verdict::indexed_timeout(Duration::from_secs(20), named_replay(&directory, live))
         .await
         .map_err(|_| "C03 named replay timed out")??;
     Ok(())

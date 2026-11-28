@@ -105,6 +105,26 @@ fn apply(payload: Vec<u8>, tab: CharacterTab) -> Result<CyclopediaCharacterPanel
     Ok(panel)
 }
 
+fn check_live_reply(saved: &serde_json::Value, live: Option<&serde_json::Value>) -> TestResult {
+    if live != Some(saved) {
+        return Err("C03 capture does not match the witnessed live reply".into());
+    }
+    Ok(())
+}
+
+#[test]
+fn c03_rejects_a_pre_logout_pair_copied_into_the_relog_capture() -> TestResult {
+    for sequence in [10, 11] {
+        let relog = serde_json::json!({"command_id": 1, "server_sequence": 2, "payload": [1, 2]});
+        let stale =
+            serde_json::json!({"command_id": 4, "server_sequence": sequence, "payload": [1, 2]});
+        check_live_reply(&relog, Some(&relog))?;
+        assert!(check_live_reply(&stale, Some(&relog)).is_err());
+        assert!(check_live_reply(&relog, None).is_err());
+    }
+    Ok(())
+}
+
 #[test]
 #[ignore = "requires fresh C03 live captures"]
 fn e2e_c03_replays_combat_pages_with_server_observed_numbers() -> TestResult {
@@ -117,9 +137,16 @@ fn e2e_c03_replays_combat_pages_with_server_observed_numbers() -> TestResult {
         .and_then(|name| name.strip_prefix("c03-"))
         .ok_or("C03 capture directory must identify the live session")?;
     assert!(session.len() == 32 && session.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    let live: std::collections::BTreeMap<String, serde_json::Value> =
+        serde_json::from_str(&std::env::var("OTERYN_C03_LIVE_REPLIES")?)?;
+    assert_eq!(live.len(), 6);
     let load = |directory: &std::path::Path, name: &str| -> TestResult<GatedCommandResult> {
         let value: serde_json::Value =
             serde_json::from_slice(&std::fs::read(directory.join(name))?)?;
+        check_live_reply(
+            &value,
+            live.get(name.strip_suffix(".json").ok_or("C03 reply filename")?),
+        )?;
         assert_eq!(
             value["status"].as_u64(),
             Some(CommandStatus::Accepted as u64)
