@@ -32,12 +32,6 @@ const FITZMAURICE: TilePos = TilePos {
     y: 32_486,
     floor: -7,
 };
-// Bounac tavern visitor floor, north of Fitzmaurice's furnished NPC tile.
-const FITZMAURICE_STAGING: TilePos = TilePos {
-    x: 32_409,
-    y: 32_482,
-    floor: -7,
-};
 const DAY_NIGHT_ACTION: &str = "day-night-spawn-transition";
 const DAY_NIGHT_OWNER: &str = "apps/game-server/src/node/serve/bundle_npcs.rs:238";
 const W05C_BUDGET_SECONDS: u64 = 3_600;
@@ -135,24 +129,31 @@ fn qualification_world(clients: &SeamClients<'_>) -> TestResult<&'static BundleW
     )
 }
 
-fn today() -> TestResult<oteryn_gameplay_entities::rashid_schedule::RashidDestination> {
-    let elapsed = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_err(|error| format!("server clock before epoch: {error}"))?;
-    Ok(oteryn_gameplay_entities::rashid_schedule::destination_at(
-        i64::try_from(elapsed.as_millis())?,
-    ))
-}
+// Global weekday order and locations. Coordinates come from the authored map.
+const GLOBAL_WEEKDAY_TILES: [(u16, u16, i8); 7] = [
+    (32_207, 31_155, -7),
+    (32_300, 32_837, -7),
+    (32_577, 32_753, -7),
+    (33_066, 32_879, -6),
+    (33_235, 32_483, -7),
+    (33_166, 31_810, -6),
+    (32_328, 31_782, -6),
+];
 
-pub(super) fn destination_tile(
-    destination: oteryn_gameplay_entities::rashid_schedule::RashidDestination,
-) -> TilePos {
-    let placement = destination.placement;
-    TilePos {
-        x: placement.x,
-        y: placement.y,
-        floor: placement.floor,
-    }
+pub(super) async fn weekday_tile(clients: &SeamClients<'_>) -> TestResult<TilePos> {
+    use sqlx::Connection as _;
+
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let weekday: i32 = sqlx::query_scalar(
+        "SELECT extract(isodow FROM ((clock_timestamp() AT TIME ZONE 'Europe/Berlin')
+                  - interval '10 hours'))::int",
+    )
+    .fetch_one(&mut db)
+    .await?;
+    let &(x, y, floor) = GLOBAL_WEEKDAY_TILES
+        .get(usize::try_from(weekday - 1)?)
+        .ok_or("W05c server time has no weekday")?;
+    Ok(TilePos { x, y, floor })
 }
 
 fn full_route(world: &BundleWorld, from: TilePos, goal: TilePos) -> Option<Vec<StepDirection>> {
@@ -288,6 +289,39 @@ pub(super) async fn admit_weekday(
     admit_staged(clients, staging_tile(world, target)?, target, tag).await
 }
 
+fn accepted_move(status: CommandStatus, disposition: StepDisposition) -> bool {
+    status == CommandStatus::Accepted && disposition == StepDisposition::Moved
+}
+
+async fn walk_once(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    path: &[StepDirection],
+) -> TestResult {
+    for &direction in path {
+        let from = tile(client.world_spatial().actor_position)?;
+        let to = destination(world, from, direction).ok_or("W05c step has no compiled landing")?;
+        let outcome = client.step(direction).await?;
+        let actual = tile(client.world_spatial().actor_position)?;
+        if from == to
+            || !accepted_move(outcome.status, outcome.disposition)
+            || outcome.world_spatial_delta.as_ref().is_none_or(|delta| {
+                delta.server_sequence <= outcome.result_server_sequence
+                    || tile(delta.value.actor_position).ok() != Some(to)
+            })
+            || actual != to
+        {
+            return Err(format!(
+                "step=walk direction={direction:?} from={from:?} to={to:?} actual={actual:?} first-outcome={outcome:?}"
+            ).into());
+        }
+        verdict::Harness::global().progress("W05c walk");
+        client.service_liveness(Duration::from_millis(u64::from(outcome.step_wait_ms))).await?;
+        client.take_events();
+    }
+    Ok(())
+}
+
 pub(super) async fn approach(
     client: &mut DevClientSession,
     world: &BundleWorld,
@@ -306,7 +340,7 @@ pub(super) async fn approach(
     let path = full_route(world, start, target).ok_or_else(|| {
         format!("step=walk-weekday-destination observed=no-route from={start:?} to={target:?} need=player-reachable-Rashid-placement")
     })?;
-    walk(client, world, &path).await.map_err(|error| { verdict::record_error(verdict::IndexedError::as_error(&error)); verdict::context(format!(
+    walk_once(client, world, &path).await.map_err(|error| { verdict::record_error(verdict::IndexedError::as_error(&error)); verdict::context(format!(
             "step=walk-weekday-destination observed={error} need=accepted-STEP-and-spatial-delta"
         ), error) })?;
     for _ in 0..8 {
@@ -333,12 +367,16 @@ pub(super) async fn approach(
         let direction = path
             .first()
             .ok_or("step=approach-Rashid observed=no-approach-step")?;
-        walk(client, world, &[*direction]).await?;
+        walk_once(client, world, &[*direction]).await?;
     }
     Err("step=approach-Rashid observed=actor-remained-out-of-talk-range".into())
 }
 
-async fn talk(client: &mut DevClientSession, actor: EntityRef, text: &str) -> TestResult<u64> {
+fn accepted_talk(status: CommandStatus, disposition: npc::NpcIntentDisposition) -> bool {
+    status == CommandStatus::Accepted && disposition == npc::NpcIntentDisposition::Ok
+}
+
+pub(super) async fn talk(client: &mut DevClientSession, actor: EntityRef, text: &str) -> TestResult<u64> {
     let payload = npc::encode_npc_talk_intent(&npc::NpcTalkIntent {
         npc_actor: actor,
         text: text.into(),
@@ -354,7 +392,7 @@ async fn talk(client: &mut DevClientSession, actor: EntityRef, text: &str) -> Te
         .await?;
     let disposition = npc::decode_npc_intent_result(&reply.payload)
         .map_err(|error| format!("NPC intent reply: {error:?}"))?;
-    if reply.status != CommandStatus::Accepted || disposition != npc::NpcIntentDisposition::Ok {
+    if !accepted_talk(reply.status, disposition) {
         return Err(format!(
             "step=talk-{text} observed=status:{:?},reply:{disposition:?} need=Accepted/Ok",
             reply.status
@@ -364,7 +402,7 @@ async fn talk(client: &mut DevClientSession, actor: EntityRef, text: &str) -> Te
     Ok(reply.server_sequence)
 }
 
-async fn open_trade(client: &mut DevClientSession, actor: EntityRef) -> TestResult {
+pub(super) async fn open_trade(client: &mut DevClientSession, actor: EntityRef) -> TestResult {
     let greeting = talk(client, actor, "hi").await?;
     let delta = client
         .session_mut()
@@ -423,7 +461,7 @@ async fn refusal(
         at != admitted_tile && outside_rashid_range(at, npc_position)
     })
     .ok_or("step=leave-range observed=no-route need=walkable-tile-beyond-NPC-range")?;
-    walk(client, world, &path).await?;
+    walk_once(client, world, &path).await?;
     let refused_at = tile(client.world_spatial().actor_position)?;
     client.take_events();
     let payload = npc::encode_npc_talk_intent(&npc::NpcTalkIntent {
@@ -445,23 +483,13 @@ async fn refusal(
         return Err(format!("step=out-of-range-refusal observed=status:{:?},reply:{disposition:?} need=Accepted/NotInRange", reply.status).into());
     }
     client.service_liveness(Duration::from_millis(250)).await?;
-    let trade_window = client
-        .take_events()
-        .into_iter()
-        .find_map(|event| match event {
-            SessionEvent::NpcTradeWindow(delta)
-                if delta.server_sequence > reply.server_sequence =>
-            {
-                Some(delta)
-            }
-            _ => None,
-        });
-    if let Some(delta) = trade_window {
-        return Err(format!(
-            "step=out-of-range-refusal observed=status:{:?},reply:{disposition:?},new-trade-window:{:?} need=Accepted/NotInRange-without-new-trade-window",
-            reply.status, delta.value
-        )
-        .into());
+    for event in client.take_events() {
+        if matches!(event, SessionEvent::NpcTradeWindow(_) | SessionEvent::NpcConversation(_)) {
+            return Err(format!(
+                "step=out-of-range-refusal observed=NPC-state-delta {event:?} result-sequence={}",
+                reply.server_sequence
+            ).into());
+        }
     }
     if tile(client.world_spatial().actor_position)? != refused_at {
         return Err("step=out-of-range-refusal observed=position-changed".into());
@@ -469,23 +497,113 @@ async fn refusal(
     Ok(())
 }
 
-async fn logout(client: &mut DevClientSession) -> TestResult {
+pub(super) async fn logout(client: &mut DevClientSession) -> TestResult {
     let reply = client.session_mut().logout().await?;
-    if reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+    if reply.status != CommandStatus::Accepted || reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("step=logout observed={reply:?} need=Accepted").into());
     }
     Ok(())
 }
 
+pub(super) async fn recognized_trader(clients: &SeamClients<'_>) -> TestResult<bool> {
+    use sqlx::Connection as _;
+
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let recognized = sqlx::query_scalar(
+        "SELECT EXISTS (
+            SELECT 1 FROM game_character_quest_states AS quest
+            JOIN game_character_quest_tracks AS track USING (character_id)
+            WHERE quest.character_id=encode($1,'hex')::uuid
+              AND quest.quest_key='oteryn:quest.the_travelling_trader_quest'
+              AND quest.completed_character_revision IS NOT NULL
+              AND track.track_key='oteryn:quest-progress/chosen/travelling-trader/stage'
+              AND track.value=13
+        )",
+    )
+    .bind(clients.characters[0].as_slice())
+    .fetch_one(&mut db)
+    .await?;
+    Ok(recognized)
+}
+
+pub(super) async fn require_recognition(
+    clients: &SeamClients<'_>,
+    client: &mut DevClientSession,
+    actor: EntityRef,
+) -> TestResult {
+    if recognized_trader(clients).await? {
+        return Ok(());
+    }
+    const GLOBAL_REFUSAL: &str = "Sorry, but you do not belong to my exclusive customers. I have to make sure that I can trust in the quality of your wares.";
+    talk(client, actor, "hi").await?;
+    client.take_events();
+    let result = talk(client, actor, "trade").await?;
+    client.service_liveness(Duration::from_secs(1)).await?;
+    let mut refused = false;
+    for event in client.take_events() {
+        match event {
+            SessionEvent::NpcTradeWindow(delta) if delta.value.open.is_some() => {
+                return Err(format!(
+                    "step=Rashid-quest-access observed=unrecognized-shop-open result_sequence={result} window_sequence={} offers={}",
+                    delta.server_sequence, delta.value.offers.len(),
+                ).into());
+            }
+            SessionEvent::NpcConversation(delta) if delta.server_sequence > result => {
+                refused |= delta.value.open.is_some_and(|open| open.0 == actor)
+                    && delta.value.lines.iter().any(|line| line == GLOBAL_REFUSAL);
+            }
+            _ => {}
+        }
+    }
+    Err(format!(
+        "step=Rashid-quest-access observed=unrecognized-character global_refusal={refused} result_sequence={result} need=completed-Travelling-Trader-Quest"
+    ).into())
+}
+
+struct NightTransitions {
+    previous: Option<bool>,
+    sunrise: bool,
+    sunset: bool,
+}
+
+impl NightTransitions {
+    fn observe(&mut self, minute: u32, position: Option<TilePos>) -> TestResult<bool> {
+        use oteryn_gameplay_world::world_clock::{
+            MIN_DELTA_INTERVAL_MS, SUNRISE_START, SUNSET_START, TIBIAN_MINUTE_MS, in_world_time,
+        };
+
+        let day = in_world_time(minute, SUNRISE_START, SUNSET_START);
+        if day == position.is_some() {
+            return Err(format!(
+                "step={DAY_NIGHT_ACTION} observed=phase-presence-mismatch minute={minute} position={position:?} source={DAY_NIGHT_OWNER}"
+            ).into());
+        }
+        if self.previous.replace(day).is_some_and(|before| before != day) {
+            let boundary = if day { SUNRISE_START } else { SUNSET_START };
+            let wire_bound = u32::try_from(MIN_DELTA_INTERVAL_MS / TIBIAN_MINUTE_MS)?;
+            if !(boundary..=boundary + wire_bound).contains(&minute)
+                || (!day && position != Some(FITZMAURICE))
+            {
+                return Err(format!(
+                    "step={DAY_NIGHT_ACTION} observed=late-or-displaced-transition minute={minute} boundary={boundary} position={position:?} source={DAY_NIGHT_OWNER}"
+                ).into());
+            }
+            self.sunrise |= day;
+            self.sunset |= !day;
+        }
+        Ok(self.sunrise && self.sunset)
+    }
+}
+
+fn named_fitzmaurice(entity: &WorldSpatialEntity) -> bool {
+    entity.kind == EntityKind::Npc
+        && entity.display_name.is_some_and(|name| name.as_str() == Ok("Fitzmaurice"))
+}
+
 fn fitzmaurice_at(
     entities: impl Iterator<Item = WorldSpatialEntity>,
-) -> TestResult<Option<EntityRef>> {
-    let mut matching = entities.filter(|entity| {
-        entity.kind == EntityKind::Npc
-            && entity
-                .display_name
-                .is_some_and(|name| name.as_str() == Ok("Fitzmaurice"))
-    });
+) -> TestResult<Option<TilePos>> {
+    let mut matching = entities.filter(named_fitzmaurice);
     let Some(resident) = matching.next() else {
         return Ok(None);
     };
@@ -500,14 +618,13 @@ fn fitzmaurice_at(
     {
         return Err(format!("step={DAY_NIGHT_ACTION} observed=duplicate-or-misplaced-Fitzmaurice at={at:?} source={DAY_NIGHT_OWNER}").into());
     }
-    Ok(Some(resident.entity))
+    Ok(Some(at))
 }
 
 async fn observe_day_night_transition(
     client: &mut DevClientSession,
     world: &BundleWorld,
 ) -> TestResult {
-    use oteryn_gameplay_world::world_clock::{SUNRISE_START, SUNSET_START, in_world_time};
     use oteryn_protocol_oteryn::{
         entity_names::CAPABILITY_WORLD_SPATIAL_ENTITIES_V2, world_clock::CAPABILITY_WORLD_LIGHT_V1,
     };
@@ -517,7 +634,7 @@ async fn observe_day_night_transition(
     let path = full_route(world, from, FITZMAURICE).ok_or_else(|| {
         format!("step={DAY_NIGHT_ACTION} observed=no-walkable-route from={from:?} to={FITZMAURICE:?} need=player-access-to-Fitzmaurice source={DAY_NIGHT_OWNER}")
     })?;
-    walk(client, world, &path).await?;
+    walk_once(client, world, &path).await?;
     if ![
         CAPABILITY_WORLD_LIGHT_V1,
         CAPABILITY_WORLD_SPATIAL_ENTITIES_V2,
@@ -529,11 +646,17 @@ async fn observe_day_night_transition(
     }
 
     client.take_events();
-    let mut is_day = None;
-    let mut initial = None;
+    let mut residents: BTreeMap<_, _> = client
+        .world_entities()
+        .ok_or("day-night observation has no spatial entities")?
+        .iter()
+        .filter(|entity| named_fitzmaurice(entity))
+        .map(|entity| (entity.entity.identity, *entity))
+        .collect();
+    let mut transitions = NightTransitions { previous: None, sunrise: false, sunset: false };
     // The clock publishes a delta at least once per Tibian hour (150 real seconds).
     let now = tokio::time::Instant::now();
-    let mut deadline = now + Duration::from_secs(180);
+    let deadline = now + Duration::from_secs(W05C_BUDGET_SECONDS);
     let activity_interval = Duration::from_secs(600);
     let mut next_activity = now + activity_interval;
     verdict::Harness::global().bounded_wait(deadline, DAY_NIGHT_ACTION);
@@ -548,35 +671,29 @@ async fn observe_day_night_transition(
         }
         client.service_liveness(Duration::from_secs(1)).await?;
         for event in client.take_events() {
-            if let SessionEvent::WorldClock(delta) = event {
-                is_day = Some(in_world_time(
-                    u32::from(delta.value.tibian_minute),
-                    SUNRISE_START,
-                    SUNSET_START,
-                ));
-            }
-        }
-        let entities = client
-            .world_entities()
-            .ok_or("day-night observation has no spatial entities")?;
-        let observed = fitzmaurice_at(entities.iter().copied())?;
-        if let Some(day) = is_day
-            && observed.is_some() != day
-        {
-            if let Some(first_day) = initial {
-                if day != first_day {
-                    return Ok(());
+            match event {
+                SessionEvent::WorldSpatialEntities(delta) => {
+                    for entity in delta.value.leave {
+                        residents.remove(&entity.identity);
+                    }
+                    for entity in delta.value.enter.into_iter().chain(delta.value.update) {
+                        if named_fitzmaurice(&entity) {
+                            residents.insert(entity.entity.identity, entity);
+                        }
+                    }
                 }
-            } else {
-                initial = Some(day);
-                // Sunset to sunrise is 750 world minutes, or 31m15s in real time.
-                deadline = tokio::time::Instant::now() + Duration::from_secs(1_920);
-                verdict::Harness::global().bounded_wait(deadline, DAY_NIGHT_ACTION);
+                SessionEvent::WorldClock(delta) => {
+                    let observed = fitzmaurice_at(residents.values().copied())?;
+                    if transitions.observe(u32::from(delta.value.tibian_minute), observed)? {
+                        return Ok(());
+                    }
+                }
+                _ => {}
             }
         }
     }
     Err(format!(
-        "step={DAY_NIGHT_ACTION} observed=clock-day:{is_day:?},initial-day:{initial:?} need=Fitzmaurice-present-at-night-and-absent-by-day source={DAY_NIGHT_OWNER}"
+        "step={DAY_NIGHT_ACTION} observed=sunrise:{},sunset:{} need=both-Fitzmaurice-transitions source={DAY_NIGHT_OWNER}", transitions.sunrise, transitions.sunset
     ).into())
 }
 
@@ -584,12 +701,13 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let world = qualification_world(clients)?;
     let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_W05C_ACCOUNT").await?;
     let clients = &dedicated.clients(clients);
-    let target = destination_tile(today()?);
+    let target = weekday_tile(clients).await?;
     let mut client = admit_weekday(clients, world, target, 0xe5).await?;
     let first_session = client.join_snapshot().game_session_id;
     let admitted_tile = tile(client.world_spatial().actor_position)?;
     let actor = approach(&mut client, world, target).await?;
     row.pass("walk-weekday-destination");
+    require_recognition(clients, &mut client, actor).await?;
     open_trade(&mut client, actor).await?;
     row.pass("weekday-dialogue-trade");
     refusal(&mut client, world, actor, target, admitted_tile).await?;
@@ -612,28 +730,15 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         )
         .into());
     }
-    let fresh_target = destination_tile(today()?);
+    let fresh_target = weekday_tile(clients).await?;
     let actor = approach(&mut fresh, world, fresh_target).await?;
+    if !recognized_trader(clients).await? {
+        return Err("step=Rashid-quest-access observed=recognition-missing-after-relog".into());
+    }
     open_trade(&mut fresh, actor).await?;
     row.pass("fresh-admission-weekday-trade");
-    logout(&mut fresh).await?;
-    drop(fresh);
-    if !world
-        .base()
-        .tile(
-            FITZMAURICE_STAGING.x,
-            FITZMAURICE_STAGING.y,
-            FITZMAURICE_STAGING.floor,
-        )
-        .is_some_and(|tile| tile.walkable())
-        || !world.enterable(FITZMAURICE_STAGING)
-        || full_route(world, FITZMAURICE_STAGING, FITZMAURICE).is_none_or(|path| path.is_empty())
-    {
-        return Err(format!("step=fixture-placement observed=disconnected staging={FITZMAURICE_STAGING:?} target={FITZMAURICE:?}").into());
-    }
-    let mut timed_client = admit_staged(clients, FITZMAURICE_STAGING, FITZMAURICE, 0xe7).await?;
-    let timed = observe_day_night_transition(&mut timed_client, world).await;
-    let cleanup = logout(&mut timed_client).await;
+    let timed = observe_day_night_transition(&mut fresh, world).await;
+    let cleanup = logout(&mut fresh).await;
     timed?;
     row.pass(DAY_NIGHT_ACTION);
     cleanup
@@ -642,6 +747,39 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn first_attempt_acceptance_rejects_movement_refusals_and_talk_replays() {
+        for refused in [StepDisposition::Rejected, StepDisposition::TooEarly, StepDisposition::Blocked] {
+            assert!(!accepted_move(CommandStatus::Accepted, refused));
+        }
+        assert!(accepted_move(CommandStatus::Accepted, StepDisposition::Moved));
+        assert!(!accepted_talk(CommandStatus::DuplicateReplay, npc::NpcIntentDisposition::Ok));
+        assert!(accepted_talk(CommandStatus::Accepted, npc::NpcIntentDisposition::Ok));
+    }
+
+    #[test]
+    fn fitzmaurice_requires_both_boundaries_and_the_spawn_anchor() -> TestResult {
+        let start = || NightTransitions { previous: None, sunrise: false, sunset: false };
+        let mut valid = start();
+        assert!(!valid.observe(349, Some(FITZMAURICE))?);
+        assert!(!valid.observe(360, None)?);
+        assert!(valid.observe(1050, Some(FITZMAURICE))?);
+
+        let mut delayed = start();
+        delayed.observe(1040, None)?;
+        assert!(delayed.observe(1055, Some(FITZMAURICE)).is_err());
+
+        let mut displaced = start();
+        displaced.observe(1040, None)?;
+        let wrong = TilePos { x: FITZMAURICE.x + 1, ..FITZMAURICE };
+        assert!(displaced.observe(1050, Some(wrong)).is_err());
+
+        let mut early = start();
+        early.observe(1040, None)?;
+        assert!(early.observe(1049, Some(FITZMAURICE)).is_err());
+        Ok(())
+    }
 
     #[test]
     fn review_rashid_refusal_covers_the_whole_wander_area() {
@@ -689,17 +827,7 @@ mod tests {
 
     #[test]
     fn rashid_route_uses_the_authored_signed_floor() {
-        use oteryn_gameplay_entities::rashid_schedule::destination_at;
-
-        let thursday = destination_at(9 * 3_600_000);
-        assert_eq!(
-            destination_tile(thursday),
-            TilePos {
-                x: 33_066,
-                y: 32_879,
-                floor: -6,
-            }
-        );
+        assert_eq!(GLOBAL_WEEKDAY_TILES[3], (33_066, 32_879, -6));
     }
 
     #[test]

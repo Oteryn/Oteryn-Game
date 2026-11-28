@@ -23,18 +23,11 @@ async fn talk(
     capture_name: &str,
 ) -> TestResult<(u64, Vec<u8>)> {
     tokio::time::sleep(Duration::from_millis(260)).await;
-    let disposition = oteryn_dev_client::client_runtime::npc_shop::talk(
-        client.session_mut(),
-        &service::NpcTalkIntent {
-            npc_actor: npc,
-            text: text.into(),
-        },
-    )
-    .await?;
-    if disposition != service::NpcIntentDisposition::Ok {
-        return Err(format!("talk {text} refused: {disposition:?}").into());
-    }
+    let result = super::full_row_w05c::talk(client, npc, text).await?;
     let delta = client.session_mut().read_gated_delta(domain, 1).await?;
+    if delta.server_sequence <= result {
+        return Err(format!("W05c {text}: delta did not follow fresh result {result}").into());
+    }
     capture(capture_root, capture_name, &delta.payload)?;
     Ok((delta.server_sequence, delta.payload))
 }
@@ -51,15 +44,20 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
-    let elapsed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?;
-    let destination = oteryn_gameplay_entities::rashid_schedule::destination_at(i64::try_from(
-        elapsed.as_millis(),
-    )?);
-    let target = super::full_row_w05c::destination_tile(destination);
+    let batch = std::env::var("OTERYN_E2E_ROW_BATCH")?;
+    if batch != "all" && !batch.split_once(':').is_some_and(|(start, length)| {
+        [start, length].into_iter().all(|value| {
+            (1..=7).contains(&value.len()) && value.bytes().all(|byte| byte.is_ascii_digit())
+        })
+    }) {
+        return Err("W05c client capture: batch spelling is unsupported by replay selector".into());
+    }
+    let target = super::full_row_w05c::weekday_tile(clients).await?;
     let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_W05C_ACCOUNT").await?;
     let clients = &dedicated.clients(clients);
     let mut client = super::full_row_w05c::admit_weekday(clients, world, target, 0x08).await?;
     let actor = super::full_row_w05c::approach(&mut client, world, target).await?;
+    super::full_row_w05c::require_recognition(clients, &mut client, actor).await?;
     let (conversation_sequence, conversation_bytes) = talk(
         &mut client,
         actor,
@@ -94,16 +92,26 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if window.open.map(|open| open.0) != Some(actor) || window.offers.is_empty() {
         return Err("W05c client capture: Rashid trade window empty".into());
     }
-    let expected = format!(
-        "trade_details={trade_details}\nconversation_open={}\nconversation_lines={}\noffers={}\n",
-        conversation.open.is_some(),
-        conversation.lines.join("|"),
-        window.offers.len()
-    );
+    let first_session = client.join_snapshot().game_session_id;
+    let saved = tile(client.world_spatial().actor_position)?;
+    super::full_row_w05c::logout(&mut client).await?;
+    drop(client);
+    wait_character_released(clients, 0).await?;
+    let mut fresh = connect_character(clients, 0x09, 0).await?;
+    if fresh.join_snapshot().game_session_id == first_session
+        || tile(fresh.world_spatial().actor_position)? != saved
+        || !super::full_row_w05c::recognized_trader(clients).await?
+    {
+        return Err("W05c client: relog did not preserve position and trader recognition".into());
+    }
+    let actor = super::full_row_w05c::approach(&mut fresh, world, target).await?;
+    super::full_row_w05c::open_trade(&mut fresh, actor).await?;
+    super::full_row_w05c::logout(&mut fresh).await?;
+    let expected = format!("trade_details={trade_details}\n");
     capture(capture_root, "w05c-expected.txt", expected.as_bytes())?;
     Ok(format!(
         "session={:?} conversation_sequence={conversation_sequence} window_sequence={window_sequence}",
-        client.join_snapshot().game_session_id,
+        first_session,
     ))
 }
 
