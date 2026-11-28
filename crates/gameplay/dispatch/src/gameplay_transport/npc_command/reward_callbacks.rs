@@ -113,6 +113,22 @@ pub(super) async fn prefer_source_start(
     }
 }
 
+/// Rotem can start the survey only when the active Item provider can mint its map.
+pub(in crate::gameplay_transport) fn cartography_map_admitted(
+    native: &crate::content::native_gameplay::NativeGameplayState,
+) -> bool {
+    use crate::content::native_gameplay::NativeItemDestination;
+    native
+        .item_policy("oteryn:item.tibia.i22107", "definition-r1")
+        .is_some_and(|policy| {
+            let admission = &policy.record().admission;
+            admission.materializable
+                && admission
+                    .legal_destinations
+                    .contains(&NativeItemDestination::CharacterInventory)
+        })
+}
+
 pub(super) fn prepare(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
@@ -139,6 +155,15 @@ pub(super) fn prepare(
         command.game_session_id,
         intent,
     )?;
+    let cartography_available = context.2 != "oteryn:npc.rotem_valos"
+        || admission
+            .active_generation
+            .filter(|active| {
+                runtime.content_pin().server_artifact_digest()
+                    == active.identity().server_artifact_digest()
+            })
+            .and_then(|active| active.native_gameplay())
+            .is_some_and(cartography_map_admitted);
     let text = callback_keyword(admission, command, &context.2, &intent.text);
     let raw_text = intent.text.trim().to_ascii_lowercase();
     let requests_offer = if context.2 == storkus::NPC {
@@ -193,6 +218,10 @@ pub(super) fn prepare(
             });
             let callbacks = callbacks
                 .iter()
+                .filter(|callback| {
+                    cartography_available
+                        || !callback.key.starts_with("oteryn:quest-reward/cartography-101/")
+                })
                 .filter(|callback| match eroth_uses_authored {
                     Some(true) => !callback.key.starts_with(EROTH_LEGACY),
                     Some(false) => !callback.key.starts_with(EROTH_AUTHORED),

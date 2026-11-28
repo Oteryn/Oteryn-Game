@@ -79,7 +79,7 @@ pub(in super::super) async fn exercise(
         (0, 0, 0),
         "first survey cannot replace three-kill evidence"
     );
-    seed_evidence(h).await?;
+    earn_kills(owner, admitted, h).await?;
     step(owner, admitted, 3, StepDirection::North).await?;
     assert_eq!(
         counts(h).await?,
@@ -109,20 +109,156 @@ pub(in super::super) async fn exercise(
         (1, 1, 0),
         "revisits cannot farm or complete the whole quest"
     );
+    let xp = "SELECT total_experience::bigint FROM game_character_progression_state";
+    let before_xp: i64 = sqlx::query_scalar(xp).fetch_one(&h.pool).await?;
+    let map = owner.bundle_map().ok_or("native map")?;
+    use oteryn_gameplay_world::map::view::MapFacts;
+    use oteryn_protocol_oteryn::world_object as wire;
+    let placement_key = oteryn_world_bundle::bundle::placement_key(-6, 32620, 32554, 2)
+        .ok_or("igloo furniture placement")?;
+    let mut placement = map.overlay.base().digest().to_vec();
+    placement.extend_from_slice(&placement_key.to_be_bytes());
+    let payload = wire::encode_use_intent(&wire::WorldObjectTarget {
+        placement,
+        expected_revision: map.facts.object_revision(placement_key),
+    })
+    .map_err(super::super::fixture::debug)?;
+    let result =
+        super::super::quest_world_callbacks_fixtures::wire(owner, admitted, 8, 2, payload).await?;
+    assert_eq!(
+        wire::decode_use_result(&result).map_err(super::super::fixture::debug)?,
+        wire::UseDisposition::Committed
+    );
+    assert_eq!(counts(h).await?, (1, 1, 1));
+    let after_xp: i64 = sqlx::query_scalar(xp).fetch_one(&h.pool).await?;
+    assert_eq!(after_xp - before_xp, 500);
     Ok(())
 }
 
-// Arrange only the separate KILL owner's evidence after the real first survey.
-// Neither exploration progress nor the live root revision is seeded.
-pub(in super::super) async fn seed_evidence(h: &Harness) -> TestResult {
+async fn earn_kills(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    use super::super::fixture::debug;
+    use crate::foundation::{
+        CharacterId, CharacterLease, CommandId, CommandRef, OwnerDamageCommand,
+    };
+    use crate::gameplay_transport::kill_reward::{KillSink, record_creature_kill};
+    let actor = admitted.runtime_actor.ok_or("actor")?;
+    let session = admitted.game_session_id;
+    let native = owner
+        .active_generation
+        .and_then(|active| active.native_gameplay())
+        .ok_or("native")?;
+    let fence = owner
+        .current_quest_fence(session)
+        .await
+        .map_err(|()| "quest fence")?
+        .ok_or("quest fence")?;
+    let lease = CharacterLease::new(
+        CharacterId::decode(fence.character_id.as_bytes()).map_err(debug)?,
+        fence.character_lease_generation,
+    )
+    .map_err(debug)?;
+    {
+        let mut runtime = owner.runtime.lock().await;
+        runtime
+            .install_companion_policies(native.policies().clone())
+            .map_err(debug)?;
+        runtime
+            .bind_attacker_lease(actor, session, lease)
+            .map_err(debug)?;
+    }
+    let queue = owner.states.attack.lock().await.kills().clone();
+    let at = super::super::quest_world_callbacks_fixtures::local(Position {
+        x: 32620,
+        y: 32557,
+        floor: -6,
+    });
     let before = counts(h).await?;
-    let mut tx = h.pool.begin().await?;
-    sqlx::query("SET LOCAL session_replication_role=replica")
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query("INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision) SELECT character_id,$2,$3,3,character_revision FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid ON CONFLICT(character_id,track_key) DO UPDATE SET value=EXCLUDED.value,committed_character_revision=EXCLUDED.committed_character_revision")
-        .bind(super::super::fixture::id(41).as_slice()).bind(format!("{PREFIX}s2")).bind(QUEST).execute(&mut *tx).await?;
-    tx.commit().await?;
+    let bindings = owner
+        .quest_catalogue
+        .as_ref()
+        .and_then(|catalogue| catalogue.authored_bindings())
+        .ok_or("authored quest bindings")?;
+    let quest = bindings
+        .quests
+        .iter()
+        .find(|quest| quest.quest == QUEST)
+        .ok_or("patrol quest")?;
+    let mut credited = 0;
+    for stage in &quest.stages {
+        let oteryn_gameplay_quests::quest::authored_bindings::Trigger::Kill { counter } =
+            &stage.trigger
+        else {
+            continue;
+        };
+        let now = owner.owner_now();
+        {
+            let mut runtime = owner.runtime.lock().await;
+            let pin = runtime.content_pin().clone();
+            runtime
+                .realize_native_qualification_spawn_for_source(
+                    u16::try_from(credited + 1)?,
+                    pin,
+                    &counter.creature,
+                    at,
+                )
+                .map_err(debug)?;
+            let target = runtime
+                .visible_entities()
+                .creatures
+                .into_iter()
+                .find(|row| row.position == at)
+                .ok_or("spawned Chakoya")?
+                .actor;
+            let snapshot = runtime.companion_snapshot(target).map_err(debug)?;
+            runtime
+                .borrow_exact_actor_commit_at(now.get() / 1000)
+                .commit_damage_for_bound_attacker(
+                    target,
+                    actor,
+                    CommandRef::new(session, CommandId::new(9001 + credited).map_err(debug)?),
+                    0,
+                    OwnerDamageCommand {
+                        target: counter.creature.as_bytes(),
+                        occurrence: b"iceberg-patrol",
+                        binding: b"iceberg-patrol",
+                        damage: snapshot.maximum_health,
+                    },
+                )
+                .map_err(debug)?;
+            record_creature_kill(
+                &mut runtime,
+                KillSink {
+                    prey: None,
+                    activity: &[],
+                    queue: &queue,
+                    rewards: native.reward_table(),
+                    charms: None,
+                },
+                target,
+                crate::combat::CapturedRewardPrincipal {
+                    character: lease.character_id(),
+                    lease_generation: lease.generation(),
+                    actor,
+                    session,
+                },
+                now.get() / 1000,
+                Some(now),
+            );
+        }
+        owner.drain_kill_rewards(session).await;
+        credited += 1;
+        let value: i64 =
+            sqlx::query_scalar("SELECT value FROM game_character_quest_tracks WHERE track_key=$1")
+                .bind(&counter.track)
+                .fetch_one(&h.pool)
+                .await?;
+        assert_eq!(value, i64::try_from(credited)?);
+    }
+    assert_eq!(credited, 3);
     assert_eq!(counts(h).await?, before);
     Ok(())
 }

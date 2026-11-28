@@ -1194,6 +1194,9 @@ pub(super) async fn exercise(
         ))
         .await;
     }
+    if name == super::cartography_101_fixtures::NAME {
+        return Box::pin(super::cartography_101_fixtures::exercise(owner, admitted, h)).await;
+    }
     if name == "qengine-rewards-m01a-production-pirate-talk" {
         return Box::pin(super::qengine_m01a_production_talk_fixtures::exercise(
             owner, admitted, h,

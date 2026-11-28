@@ -10,9 +10,12 @@ import world_region_codec as codec
 
 INPUT = "tools/content-schema/quest-authoring/samples/engenc/asura-chambers.json"
 BASE = "oteryn:quest-progress/engenc/asura"
+HELD = "content/world/spawns/held-bosses.json"
+GLOBAL = "https://tibia.fandom.com/index.php?curid=75336&oldid=1138350"
+CHEST = [32952, 32676, 2]
 
 
-def attach_chambers(document, root):
+def attach_chambers(document, root, *, include_finale):
     quest = document["quests"][0]
     rows = json.loads((root / INPUT).read_text())["chambers"]
     palette = json.loads((root / "content/world/placements/index.json").read_text())[
@@ -162,5 +165,64 @@ def attach_chambers(document, root):
                 },
             ]
         )
+    if include_finale:
+        bind_finale(root, quest, pos, track, gate, callback)
     quest["sources"] = list(dict.fromkeys(quest["sources"]))
     return document
+
+
+def bind_finale(root, quest, pos, track, gate, callback):
+    creature = "oteryn:creature.the_flaming_orchid"
+    held = [
+        row["point"]["cell"]
+        for row in json.loads((root / HELD).read_text())["records"]
+        if row["point"]["creature"] == creature and row["reason"] == "encounter-bound"
+    ]
+    if held != [{"x": 32955, "y": 32679, "floor": 2}]:
+        raise ValueError("The Flaming Orchid's held encounter placement changed")
+    spawn = held[0]
+    entered, count, claimed = (
+        f"{BASE}/s5/entered", f"{BASE}/s5/count", f"{BASE}/s6/claimed"
+    )
+    for key in (entered, count, claimed):
+        track(key, 1)
+    entry = callback(
+        "oteryn:quest-callback/engenc/asura/s5/entry",
+        [32954, 32682, 2],
+        [gate(f"{BASE}/s4/opened", 1),
+         {"track": entered, "minimum": 0, "maximum": 0, "set": 1}],
+    )
+    entry["sources"].extend([HELD, GLOBAL])
+    entry["effects"] = {
+        "encounter": {
+            "minimum_level": 1,
+            "players": [{"from": pos([32954, 32682, 2]), "to": pos([32954, 32681, 2])}],
+            "monsters": [{"position": pos([spawn[k] for k in ("x", "y", "floor")]),
+                          "creature": creature}],
+            "room_min": pos([32952, 32676, 2]),
+            "room_max": pos([32958, 32681, 2]),
+        }
+    }
+    claim = callback(
+        "oteryn:quest-callback/engenc/asura/s6/treasure",
+        CHEST,
+        [gate(count, 1), {"track": claimed, "minimum": 0, "maximum": 0, "set": 1}],
+    )
+    if claim["selector"]["appearance"] != 5674:
+        raise ValueError("Asura treasure chest placement changed")
+    claim["sources"].append(GLOBAL)
+    claim["completes"] = True
+    claim["effects"] = {
+        "item_reward": {"item": "oteryn:item.tibia.i3029", "count": 3,
+                        "additional": [{"item": "oteryn:item.tibia.i3030", "count": 3}]}
+    }
+    quest["sources"].extend([GLOBAL, HELD])
+    quest["stages"].extend([
+        {"key": "s5-entry", "completes": False, "trigger": {"kind": "map_use", "callback": entry}},
+        {"key": "s5", "completes": False, "trigger": {"kind": "kill", "counter": {
+            "key": "oteryn:quest-transition/native-kills/engenc-asura-s5",
+            "creature": creature, "track": count, "gate": entered, "gate_value": 1,
+            "maximum": 1, "encounter_source": entry["key"],
+        }}},
+        {"key": "s6", "completes": True, "trigger": {"kind": "map_use", "callback": claim}},
+    ])

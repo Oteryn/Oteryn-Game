@@ -1,0 +1,280 @@
+{
+  "schema": 1,
+  "quests": [
+    {
+      "quest": "oteryn:quest.authored.bewitched",
+      "recipe_sha256": "6c70955c2dd66409cc3f18f874f0b33abe39e71e2fe3441c601543e7d182dac3",
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=50859&oldid=1190948"
+      ],
+      "tracks": [
+        {
+          "key": "oteryn:quest-progress/authored/bewitched/s1",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/bewitched/s2",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/bewitched/s3",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/bewitched/armed",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/bewitched/s5",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/bewitched/s6",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/qready1-clock/qready1-bewitched-contribution",
+          "initial": -1,
+          "minimum": -1,
+          "maximum": 9223372036854775807
+        }
+      ],
+      "stages": [
+        {
+          "key": "s2",
+          "completes": false,
+          "trigger": {
+            "kind": "collect",
+            "collection": {
+              "key": "oteryn:quest-collection/bewitched/spider-fangs",
+              "items": [
+                {
+                  "item": "oteryn:item.tibia.i8031",
+                  "count": 3
+                }
+              ],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/bewitched/s1",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/bewitched/s2",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "sources": [
+                "https://tibia.fandom.com/index.php?curid=50859&oldid=1190948"
+              ]
+            }
+          }
+        },
+        {
+          "key": "s3",
+          "completes": false,
+          "trigger": {
+            "kind": "collect",
+            "collection": {
+              "key": "oteryn:quest-collection/bewitched/dry-wood",
+              "items": [
+                {
+                  "item": "oteryn:item.tibia.i11982",
+                  "count": 3
+                }
+              ],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/bewitched/s2",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/bewitched/s3",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "sources": [
+                "https://tibia.fandom.com/index.php?curid=50859&oldid=1190948"
+              ]
+            }
+          }
+        },
+        {
+          "key": "s4-defense",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/bewitched/defend-cauldron",
+              "quest": "oteryn:quest.authored.bewitched",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 32732,
+                  "y": 31935,
+                  "floor": -12
+                },
+                "appearance": 12023,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 32732,
+                    "y": 31935,
+                    "floor": -12
+                  },
+                  "ordinal": 1,
+                  "appearance": 12023
+                }
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": null,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/bewitched/s3",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/qready1-clock/qready1-bewitched-contribution",
+                  "minimum": 1,
+                  "maximum": 9223372036854775807,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/bewitched/armed",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "failure_message": null,
+              "requires_world_admission": true,
+              "success_message": "The brew is ready. Defeat a Bane Bringer in the caves below.",
+              "sources": [
+                "https://tibia.fandom.com/index.php?curid=50859&oldid=1190948",
+                "canonical:content/quests/definitions/quests-00200-00299.json:sha256:6c70955c2dd66409cc3f18f874f0b33abe39e71e2fe3441c601543e7d182dac3"
+              ]
+            }
+          }
+        },
+        {
+          "key": "s5",
+          "completes": false,
+          "trigger": {
+            "kind": "kill",
+            "counter": {
+              "key": "oteryn:quest-transition/native-kills/bewitched/bane-bringer",
+              "creature": "oteryn:creature.bane_bringer",
+              "track": "oteryn:quest-progress/authored/bewitched/s5",
+              "gate": "oteryn:quest-progress/authored/bewitched/armed",
+              "gate_value": 1,
+              "maximum": 1,
+              "death_area": {
+                "minimum": [
+                  32718,
+                  31940,
+                  13
+                ],
+                "maximum": [
+                  32746,
+                  31964,
+                  13
+                ]
+              }
+            }
+          }
+        },
+        {
+          "key": "s6",
+          "completes": true,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/bewitched/report-defense",
+              "quest": "oteryn:quest.authored.bewitched",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 32732,
+                  "y": 31934,
+                  "floor": -12
+                },
+                "appearance": 12120,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 32732,
+                    "y": 31934,
+                    "floor": -12
+                  },
+                  "ordinal": 1,
+                  "appearance": 12120
+                }
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": null,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/bewitched/s5",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/bewitched/s6",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "failure_message": null,
+              "requires_world_admission": true,
+              "success_message": "You defended the brew. Your contribution has been recorded.",
+              "sources": [
+                "https://tibia.fandom.com/index.php?curid=50859&oldid=1190948",
+                "canonical:content/quests/definitions/quests-00200-00299.json:sha256:6c70955c2dd66409cc3f18f874f0b33abe39e71e2fe3441c601543e7d182dac3"
+              ],
+              "completes": true,
+              "experience": 1000
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

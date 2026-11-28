@@ -11,6 +11,7 @@ sys.path.insert(0, str(ROOT / "tools/content-schema/world-authoring"))
 import world_region_codec as codec
 
 OUTPUT = "content/quests/authored-bindings/engenc-asura-palace.json"
+PREDECESSOR = "content/quests/authoring/asura-palace-predecessor.json"
 QUEST = "oteryn:quest.authored.asura_palace_quest"
 TRACK = "oteryn:quest-progress/authored/asura_palace_quest/s1"
 ENTRY = "oteryn:quest-callback/m01b/asura-palace/s1/entry"
@@ -23,7 +24,7 @@ def read(root, path):
     return json.loads((root / path).read_bytes())
 
 
-def entry_binding(root=ROOT):
+def entry_binding(root=ROOT, *, include_finale=True):
     definition = next(
         r["definition"]
         for r in read(root, DEFINITIONS)["records"]
@@ -118,20 +119,21 @@ def entry_binding(root=ROOT):
 
     from engenc_asura_chambers import attach_chambers
 
-    return attach_chambers(document, root)
+    return attach_chambers(document, root, include_finale=include_finale)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    data = json.dumps(entry_binding(), indent=2, ensure_ascii=False) + "\n"
-    target = ROOT / OUTPUT
-    if args.check:
-        if target.read_text() != data:
-            raise SystemExit("Asura entry binding needs regeneration")
-    else:
-        target.write_text(data)
+    for path, finale in ((OUTPUT, True), (PREDECESSOR, False)):
+        data = json.dumps(entry_binding(include_finale=finale), indent=2, ensure_ascii=False) + "\n"
+        target = ROOT / path
+        if args.check:
+            if target.read_text() != data:
+                raise SystemExit(f"Asura entry binding needs regeneration: {path}")
+        else:
+            target.write_text(data)
 
 
 if __name__ == "__main__":

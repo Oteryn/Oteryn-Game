@@ -82,6 +82,47 @@ pub(in super::super) async fn exercise(
         0,
         "survey cannot credit ingredients, brewing, combat or completion"
     );
+    let fence = owner
+        .current_quest_fence(admitted.game_session_id)
+        .await
+        .map_err(|()| "current quest fence")?
+        .ok_or("session fence")?
+        .item_fence();
+    use oteryn_gameplay_quests::quest::world_callbacks::{Offering, Position};
+    for (message, item, stage) in [
+        (7001, "oteryn:item.tibia.i8031", "s2"),
+        (7002, "oteryn:item.tibia.i11982", "s3"),
+    ] {
+        let offer = Offering {
+            position: Position {
+                x: 32733,
+                y: 31935,
+                floor: -12,
+            },
+            item: item.into(),
+            count: 3,
+        };
+        super::super::quest_world_callbacks_fixtures::input_item(
+            owner, fence, &offer, message, true,
+        )
+        .await?;
+        crate::gameplay_transport::quest_collections::after_move(
+            owner,
+            admitted.runtime_actor.ok_or("runtime actor")?,
+            crate::gameplay_transport::connection::UseCommand {
+                game_session_id: admitted.game_session_id,
+                command_id: message + 10,
+                item_fence: Some(fence),
+            },
+        )
+        .await;
+        let value: i64 =
+            sqlx::query_scalar("SELECT value FROM game_character_quest_tracks WHERE track_key=$1")
+                .bind(format!("oteryn:quest-progress/authored/bewitched/{stage}"))
+                .fetch_one(&h.pool)
+                .await?;
+        assert_eq!(value, 1, "the native inventory owner credits {stage}");
+    }
     Ok(())
 }
 

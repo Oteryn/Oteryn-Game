@@ -241,6 +241,8 @@ fn scenario_case(
         super::super::explorer_society_journey_fixtures::START
     } else if frontier {
         super::super::new_frontier_journey_fixtures::start()
+    } else if name == super::super::cartography_101_fixtures::NAME {
+        super::super::cartography_101_fixtures::START
     } else if name == "qengine-rewards-smith-story" {
         Position {
             x: 32775,
@@ -1244,6 +1246,12 @@ fn scenario_case(
                 name,
                 generation.native_gameplay().ok_or("qd native policies")?,
             )?
+        } else if name == super::super::cartography_101_fixtures::NAME {
+            super::super::cartography_101_fixtures::world(
+                generation
+                    .native_gameplay()
+                    .ok_or("survey native policies")?,
+            )?
         } else if engenc_asura {
             super::super::engenc_asura_dispatch_fixtures::world(
                 generation.native_gameplay().ok_or("native Asura")?,
@@ -1896,6 +1904,7 @@ fn scenario_case(
             .map_err(debug)?;
         deps.runtime = tokio::sync::Mutex::new(runtime);
         let premium = if koshei || name.starts_with("authored-")
+            || name == super::super::cartography_101_fixtures::NAME
             || paradox_source_probe
             || name == "nx6-wayfarer"
             || name == "m07-carrot-premium"

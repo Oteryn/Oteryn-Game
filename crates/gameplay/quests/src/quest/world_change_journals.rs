@@ -433,12 +433,35 @@ fn selected_personal_program(quest: &str) -> Option<&'static Program> {
     })
 }
 
+fn iceberg_bindings() -> Option<&'static super::authored_bindings::BoundQuest> {
+    static BINDINGS: OnceLock<Option<super::authored_bindings::Bindings>> = OnceLock::new();
+    BINDINGS
+        .get_or_init(|| {
+            super::authored_bindings::Bindings::parse(include_bytes!(
+                "../../../../../content/quests/authored-bindings/chakoya-iceberg.json"
+            ))
+            .ok()
+        })
+        .as_ref()?
+        .quests
+        .first()
+}
+
 /// These selected personal recipes are independent of the unavailable donor missions.
 /// The writer still proves the physical World cause and every bound admission input.
 pub fn selected_personal_world_transition(
     transition: &super::QuestTransition,
     callback: &super::world_callbacks::Callback,
 ) -> bool {
+    if let Some(quest) = iceberg_bindings().filter(|quest| quest.quest == transition.quest) {
+        return quest.stages.iter().any(|stage| {
+            matches!(&stage.trigger, super::authored_bindings::Trigger::MapUse { callback: bound }
+                if bound.as_ref() == callback)
+                && stage
+                    .transition(&quest.quest)
+                    .is_ok_and(|bound| bound == *transition)
+        });
+    }
     selected_personal_program(&transition.quest).is_some_and(|program| {
         program.compiled_world_callbacks.iter().any(|canonical| {
             canonical == callback
@@ -450,6 +473,16 @@ pub fn selected_personal_world_transition(
 
 /// A registered counter is only eligible with the writer's validated native death proof.
 pub fn selected_personal_counter_transition(transition: &super::QuestTransition) -> bool {
+    if let Some(quest) = iceberg_bindings().filter(|quest| quest.quest == transition.quest) {
+        return quest.stages.iter().any(|stage| {
+            matches!(
+                &stage.trigger,
+                super::authored_bindings::Trigger::Kill { .. }
+            ) && stage
+                .transition(&quest.quest)
+                .is_ok_and(|bound| bound == *transition)
+        });
+    }
     selected_personal_program(&transition.quest).is_some_and(|program| {
         program
             .counters

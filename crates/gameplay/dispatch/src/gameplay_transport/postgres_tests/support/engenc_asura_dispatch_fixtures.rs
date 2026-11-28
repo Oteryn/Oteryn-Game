@@ -49,6 +49,7 @@ pub(super) fn catalogue(name: &str) -> TestResult<QuestStateCatalogue> {
         "s2" => "oteryn:quest-progress/authored/asura_palace_quest/s1",
         "s3" => "oteryn:quest-progress/engenc/asura/s2/opened",
         "s4" => "oteryn:quest-progress/engenc/asura/s3/opened",
+        "s5" => "oteryn:quest-progress/engenc/asura/s4/opened",
         _ => return Err("Asura stage".into()),
     };
     b.quests[0]
@@ -88,6 +89,13 @@ pub(super) fn world(
                 .as_slice(),
             (2, 128, 127),
             (32942, 32675, 32950, 32683),
+            vec![923],
+        ),
+        "s5" => (
+            include_bytes!("../../../../../../../content/world/placements/region-z02-x128-y127.b3")
+                .as_slice(),
+            (2, 128, 127),
+            (32952, 32676, 32958, 32682),
             vec![923],
         ),
         _ => return Err("Asura stage".into()),
@@ -228,7 +236,7 @@ pub(super) async fn exercise(
             super::quest_world_callbacks_fixtures::local(encounter.players[0].to)
         );
         let creatures = runtime.visible_entities().creatures;
-        assert_eq!(creatures.len(), 2);
+        assert_eq!(creatures.len(), encounter.monsters.len());
         for creature in &creatures {
             let snapshot = runtime.companion_snapshot(creature.actor).map_err(debug)?;
             assert_eq!(
@@ -262,21 +270,24 @@ pub(super) async fn exercise(
     .fetch_one(&h.pool)
     .await?;
     assert_eq!(count, 1);
-    let door_key = format!("oteryn:quest-callback/engenc/asura/{}/door", stage(name)?);
+    let is_finale = stage(name)? == "s5";
+    let door_key = if is_finale {
+        "oteryn:quest-callback/engenc/asura/s6/treasure".into()
+    } else {
+        format!("oteryn:quest-callback/engenc/asura/{}/door", stage(name)?)
+    };
     let door = bindings()?
         .world_callbacks()
         .find(|callback| callback.key == door_key)
         .cloned()
         .ok_or("chamber door")?;
     let selector = door.selector.native.as_ref().ok_or("native door")?;
-    let mut next_command = walk(
-        owner,
-        admitted,
-        name,
-        &[(selector.position.x - 1, selector.position.y)],
-        command + 1,
-    )
-    .await?;
+    let destination = if is_finale {
+        (selector.position.x, selector.position.y + 1)
+    } else {
+        (selector.position.x - 1, selector.position.y)
+    };
+    let mut next_command = walk(owner, admitted, name, &[destination], command + 1).await?;
     let key = oteryn_world_bundle::bundle::placement_key(
         selector.position.floor,
         selector.position.x,
@@ -321,7 +332,7 @@ pub(super) async fn exercise(
             .visible_entities()
             .creatures
             .len(),
-        2
+        encounter.monsters.len()
     );
     eprintln!("M30_ASURA_DISPATCH_EARLY_DOOR_REFUSED {}", stage(name)?);
     next_command += 1;
@@ -410,14 +421,7 @@ pub(super) async fn exercise(
             credited,
             "ordinary combat must credit admitted defender {index}"
         );
-        next_command = walk(
-            owner,
-            admitted,
-            name,
-            &[(selector.position.x - 1, selector.position.y)],
-            next_command,
-        )
-        .await?;
+        next_command = walk(owner, admitted, name, &[destination], next_command).await?;
         let map = owner.bundle_map().ok_or("map")?;
         let mut placement = map.overlay.base().digest().to_vec();
         placement.extend_from_slice(&key.to_be_bytes());
@@ -433,7 +437,7 @@ pub(super) async fn exercise(
         next_command += 1;
         assert_eq!(
             oteryn_protocol_oteryn::world_object::decode_use_result(&reply).map_err(debug)?,
-            if index == 0 {
+            if index + 1 < encounter.monsters.len() {
                 oteryn_protocol_oteryn::world_object::UseDisposition::Rejected
             } else {
                 oteryn_protocol_oteryn::world_object::UseDisposition::Committed
@@ -447,10 +451,32 @@ pub(super) async fn exercise(
     .fetch_one(&h.pool)
     .await?;
     assert_eq!(receipts, 1);
-    assert_ne!(
-        owner.bundle_map().ok_or("map")?.facts.object_revision(key),
-        revision
-    );
+    if is_finale {
+        let completed: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM game_character_quest_states WHERE quest_key=$1 AND completed_character_revision IS NOT NULL)",
+        )
+        .bind(&cb.quest)
+        .fetch_one(&h.pool)
+        .await?;
+        assert!(completed);
+        let reward = door.item_reward().as_ref().ok_or("treasure reward")?;
+        for (item, expected) in std::iter::once((&reward.item, reward.count))
+            .chain(reward.additional.iter().map(|item| (&item.item, item.count)))
+        {
+            let count: i64 = sqlx::query_scalar(
+                "SELECT coalesce(sum(quantity), 0)::bigint FROM game_item_instances WHERE definition_production_key=$1 AND lifecycle=1",
+            )
+            .bind(item)
+            .fetch_one(&h.pool)
+            .await?;
+            assert_eq!(count, i64::from(expected));
+        }
+    } else {
+        assert_ne!(
+            owner.bundle_map().ok_or("map")?.facts.object_revision(key),
+            revision
+        );
+    }
     eprintln!("M30_ASURA_DISPATCH_COMBAT_DOOR_EXECUTED {}", stage(name)?);
 
     eprintln!("M30_ASURA_DISPATCH_ADMISSION_EXECUTED {}", stage(name)?);

@@ -492,17 +492,33 @@ impl Bindings {
                 catalogue.npc_legacy.remove(&quest.quest);
             }
             catalogue.predecessors.remove(&quest.quest);
-            // The first Threatened Dreams bindings extend the published NPC
-            // route. Shared-track and transition validation above preserves its
-            // original state and defaults, including in-progress characters.
-            if quest.quest == "oteryn:quest.threatened_dreams_quest"
-                && let Some(hash) = base.definition_hash(&quest.quest)
+            // These follow-up stages preserve the published progress and defaults.
+            // Asura's predecessor already includes the first three chamber bindings.
+            let previous_asura = if quest.quest == "oteryn:quest.authored.asura_palace_quest"
+                && quest.stages.iter().any(|stage| stage.key == "s6")
+            {
+                let predecessor = Self::parse(include_bytes!(
+                    "../../../../../content/quests/authoring/asura-palace-predecessor.json"
+                ))?;
+                Some(predecessor.attach_normalized(base)?)
+            } else {
+                None
+            };
+            let predecessor = match quest.quest.as_str() {
+                "oteryn:quest.authored.asura_palace_quest" => previous_asura.as_ref(),
+                "oteryn:quest.authored.bewitched"
+                | "oteryn:quest.authored.chakoya_iceberg_mini_world_change"
+                | "oteryn:quest.threatened_dreams_quest" => Some(base),
+                _ => None,
+            };
+            if let Some(predecessor) = predecessor
+                && let Some(hash) = predecessor.definition_hash(&quest.quest)
             {
                 catalogue.predecessors.insert(
                     quest.quest.clone(),
                     vec![super::NpcDefinitionPredecessor {
                         hash,
-                        defaults: base
+                        defaults: predecessor
                             .tracks
                             .values()
                             .filter(|track| track.quest == quest.quest)

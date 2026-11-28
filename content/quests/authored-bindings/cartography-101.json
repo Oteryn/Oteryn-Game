@@ -1,0 +1,314 @@
+{
+  "schema": 1,
+  "quests": [
+    {
+      "quest": "oteryn:quest.authored.cartography_101_quest",
+      "recipe_sha256": "b2d0f8c25c26db70a50d4d51150633e52e92914de01b602a03f88129d85523b7",
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "canonical:content/quests/definitions/quests-00200-00299.json:sha256:b2d0f8c25c26db70a50d4d51150633e52e92914de01b602a03f88129d85523b7"
+      ],
+      "admission": {
+        "minimum_level": 0,
+        "premium": true
+      },
+      "tracks": [
+        {
+          "key": "oteryn:quest-progress/cartography-101/survey",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 5
+        }
+      ],
+      "stages": [
+        {
+          "key": "s1",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/cartography-101/offer",
+              "quest": "oteryn:quest.authored.cartography_101_quest",
+              "npc": "oteryn:npc.rotem_valos",
+              "keywords": [
+                "map"
+              ],
+              "topic": 0,
+              "next_topic": 10201,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/cartography-101/survey",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 0,
+                  "preserve": true
+                }
+              ],
+              "reply": [
+                "Will you help the guild chart three landmarks?"
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "sources": [
+                "https://tibia.fandom.com/index.php?curid=75152&oldid=926495"
+              ],
+              "requires_premium": true
+            },
+            "alternatives": [
+              {
+                "key": "oteryn:quest-reward/cartography-101/issue",
+                "quest": "oteryn:quest.authored.cartography_101_quest",
+                "npc": "oteryn:npc.rotem_valos",
+                "keywords": [
+                  "yes"
+                ],
+                "topic": 10201,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/cartography-101/survey",
+                    "minimum": 0,
+                    "maximum": 0,
+                    "set": 1
+                  }
+                ],
+                "reply": [
+                  "Take this map. Survey the Asura Palace, the Dryad Gardens and the Blood Shrine."
+                ],
+                "take": [],
+                "give": {
+                  "item": "oteryn:item.tibia.i22107",
+                  "count": 1
+                },
+                "outfit": null,
+                "achievement": null,
+                "sources": [
+                  "https://tibia.fandom.com/index.php?curid=75152&oldid=926495"
+                ],
+                "requires_premium": true
+              }
+            ]
+          }
+        },
+        {
+          "key": "s2",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/cartography-101/asura-palace",
+              "quest": "oteryn:quest.authored.cartography_101_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 32953,
+                  "y": 32685,
+                  "floor": -7
+                },
+                "appearance": 923,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 32953,
+                    "y": 32685,
+                    "floor": -7
+                  },
+                  "ordinal": 0,
+                  "appearance": 923
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/cartography-101/survey",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 2
+                }
+              ],
+              "requires_world_admission": true,
+              "admission": {
+                "premium": true
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": null,
+              "offerings": [],
+              "return_on_failure": false,
+              "failure_message": null,
+              "success_message": "You mark this landmark on your map.",
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i22107",
+                "count": 1,
+                "reusable": true
+              },
+              "sources": [
+                "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+                "canonical:content/quests/definitions/quests-00200-00299.json:sha256:b2d0f8c25c26db70a50d4d51150633e52e92914de01b602a03f88129d85523b7"
+              ]
+            }
+          }
+        },
+        {
+          "key": "s3",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/cartography-101/dryad-gardens",
+              "quest": "oteryn:quest.authored.cartography_101_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 33226,
+                  "y": 32012,
+                  "floor": -9
+                },
+                "appearance": 10113,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 33226,
+                    "y": 32012,
+                    "floor": -9
+                  },
+                  "ordinal": 0,
+                  "appearance": 10113
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/cartography-101/survey",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 3
+                }
+              ],
+              "requires_world_admission": true,
+              "admission": {
+                "premium": true
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": null,
+              "offerings": [],
+              "return_on_failure": false,
+              "failure_message": null,
+              "success_message": "You mark this landmark on your map.",
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i22107",
+                "count": 1,
+                "reusable": true
+              },
+              "sources": [
+                "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+                "canonical:content/quests/definitions/quests-00200-00299.json:sha256:b2d0f8c25c26db70a50d4d51150633e52e92914de01b602a03f88129d85523b7"
+              ]
+            }
+          }
+        },
+        {
+          "key": "s4",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/cartography-101/blood-shrine",
+              "quest": "oteryn:quest.authored.cartography_101_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 32999,
+                  "y": 31611,
+                  "floor": -11
+                },
+                "appearance": 600,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 32999,
+                    "y": 31611,
+                    "floor": -11
+                  },
+                  "ordinal": 0,
+                  "appearance": 600
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/cartography-101/survey",
+                  "minimum": 3,
+                  "maximum": 3,
+                  "set": 4
+                }
+              ],
+              "requires_world_admission": true,
+              "admission": {
+                "premium": true
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": null,
+              "offerings": [],
+              "return_on_failure": false,
+              "failure_message": null,
+              "success_message": "You mark this landmark on your map.",
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i22107",
+                "count": 1,
+                "reusable": true
+              },
+              "sources": [
+                "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+                "canonical:content/quests/definitions/quests-00200-00299.json:sha256:b2d0f8c25c26db70a50d4d51150633e52e92914de01b602a03f88129d85523b7"
+              ]
+            }
+          }
+        },
+        {
+          "key": "s5",
+          "completes": true,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/cartography-101/report",
+              "quest": "oteryn:quest.authored.cartography_101_quest",
+              "npc": "oteryn:npc.rotem_valos",
+              "keywords": [
+                "map"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/cartography-101/survey",
+                  "minimum": 4,
+                  "maximum": 4,
+                  "set": 5
+                }
+              ],
+              "reply": [
+                "You have surveyed all three landmarks. Thank you for helping the guild."
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": "oteryn:achievement/cartography_101",
+              "sources": [
+                "https://tibia.fandom.com/index.php?curid=75152&oldid=926495"
+              ],
+              "requires_premium": true
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
