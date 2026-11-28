@@ -36,6 +36,7 @@ use crate::content::{
     ReferenceRestoreResource,
 };
 use crate::durability::character_authority::SERVER_BUILD_ID;
+use crate::durability::consume_transform::ConsumeTransformFences;
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::BackpackEntry;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
@@ -606,10 +607,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let receipt = self
                 .root
                 .unpack_crystal(
-                    &permit,
-                    self.character,
-                    self.holder,
-                    fence,
+                    ConsumeTransformFences {
+                        permit: &permit,
+                        recovery: self.character,
+                        node: self.holder,
+                        item: fence,
+                    },
                     request.clone(),
                     native,
                     &super::item_ref_admission::NativeItemWeights(native),
@@ -673,10 +676,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let result = self
                 .root
                 .unpack_crystal(
-                    &permit,
-                    self.character,
-                    self.holder,
-                    fence,
+                    ConsumeTransformFences {
+                        permit: &permit,
+                        recovery: self.character,
+                        node: self.holder,
+                        item: fence,
+                    },
                     request,
                     native,
                     &super::item_ref_admission::NativeItemWeights(native),

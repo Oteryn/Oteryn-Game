@@ -3,6 +3,7 @@ use super::connection::{AdmittedSession, UseCommand};
 use super::item_ref_admission::NativeItemWeights;
 use super::session_ingress::{TerrainQuestController, UseReceipt};
 use super::{AdmissionRetryBudget, ComposedFreshAdmission};
+use crate::durability::consume_transform::{ConsumeTransformFences, ConsumeTransformRequest};
 use crate::durability::item_craft::{ItemCraftRequest, MapHarvestRequest};
 use crate::foundation::{CommandId, CommandRef};
 use oteryn_protocol_oteryn::world_object::{
@@ -91,11 +92,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let native = self.active_generation?.native_gameplay()?;
                 self.root
                     .unpack_crystal(
-                        &permit,
-                        self.character,
-                        self.holder,
-                        fence,
-                        crate::durability::consume_transform::ConsumeTransformRequest {
+                        ConsumeTransformFences {
+                            permit: &permit,
+                            recovery: self.character,
+                            node: self.holder,
+                            item: fence,
+                        },
+                        ConsumeTransformRequest {
                             command: reference,
                             source: [0; 16],
                             target: None,

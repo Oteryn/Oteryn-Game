@@ -1290,6 +1290,17 @@ mod tests {
         }
         assert_eq!(expected.len() - before_ape_city_and_beginning, 29);
         assert!(expected.insert("oteryn:quest-callback/qd-steal-from-thieves-oasis-box".into()));
+        for task in [
+            "blue-djinns",
+            "green-djinns",
+            "minotaurs",
+            "necromancers",
+            "pirates",
+        ] {
+            assert!(expected.insert(format!(
+                "oteryn:quest-callback/hunting-tasks/{task}/boss-entry"
+            )));
+        }
         assert_eq!(
             callbacks
                 .into_iter()

@@ -149,7 +149,10 @@ fn pinned_private_reward_rows_have_active_item_policies() -> Result<(), Box<dyn 
             );
             let rewards = native.reward_table();
             for (creature, item) in [
+                ("oteryn:creature.faceless_bane", "oteryn:item.tibia.i28571"),
+                ("oteryn:creature.ghazbaran", "oteryn:item.tibia.i2850"),
                 ("oteryn:creature.king_zelos", "oteryn:item.tibia.i2852"),
+                ("oteryn:creature.lloyd", "oteryn:item.tibia.i24393"),
                 (
                     "oteryn:creature.the_enraged_thorn_knight",
                     "oteryn:item.tibia.i3295",

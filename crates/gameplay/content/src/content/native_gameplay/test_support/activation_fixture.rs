@@ -398,6 +398,20 @@ fn reward_boss_test_fixture_preserves_source_loot_and_production_unavailability(
     let mut shared_body = Vec::new();
     let mut refreshed_body_loot_admissions = Vec::new();
     let mut newly_materializable_body_loot_refusals = Vec::new();
+    let shared_ordinary_bodies = std::collections::BTreeMap::from([
+        (
+            "oteryn:creature.ancient_spawn_of_morgathla",
+            "oteryn:item.tibia.i21004",
+        ),
+        ("oteryn:creature.bullwark", "oteryn:item.tibia.i20996"),
+        (
+            "oteryn:creature.grandfather_tridian",
+            "oteryn:item.tibia.i18110",
+        ),
+        ("oteryn:creature.lokathmor", "oteryn:item.tibia.i7893"),
+        ("oteryn:creature.the_bloodweb", "oteryn:item.tibia.i7344"),
+    ]);
+    let mut verified_shared_ordinary_bodies = 0;
     for policy in &bosses {
         let record = source
             .creature_profiles()
@@ -412,13 +426,29 @@ fn reward_boss_test_fixture_preserves_source_loot_and_production_unavailability(
             .details
             .as_ref()
             .and_then(|details| details.corpse_item.as_ref());
+        let shared_ordinary_body = shared_ordinary_bodies.get(policy.definition_key.as_str());
+        if let Some(&item) = shared_ordinary_body {
+            let corpse = corpse.ok_or("shared ordinary boss corpse")?;
+            assert_eq!(
+                (corpse.key.as_str(), corpse.revision.as_str()),
+                (item, "definition-r1")
+            );
+            let facts = loot
+                .items
+                .iter()
+                .find(|facts| facts.item.key == item)
+                .ok_or("shared ordinary boss corpse facts")?;
+            assert!(facts.materializable && facts.ordinary_corpse_only, "{item}");
+            assert_eq!(facts.container_capacity, Some(48), "{item}");
+            verified_shared_ordinary_bodies += 1;
+        }
         let materializable_corpse = corpse.filter(|corpse| {
             loot.items.iter().any(|facts| {
                 facts.item.family == "Item"
                     && facts.item.key == corpse.key
                     && facts.item.revision == corpse.revision
                     && facts.materializable
-                    && !facts.ordinary_corpse_only
+                    && (!facts.ordinary_corpse_only || shared_ordinary_body.is_some())
                     // Reward-boss Ground bodies use their exact positive source capacity,
                     // independently of the portable container-entry admission limit.
                     && facts.container_capacity.is_some_and(|capacity| capacity > 0)
@@ -676,6 +706,10 @@ fn reward_boss_test_fixture_preserves_source_loot_and_production_unavailability(
         assert!(!row.loot_table.entries.is_empty());
     }
     admitted.sort_unstable();
+    assert_eq!(
+        verified_shared_ordinary_bodies,
+        shared_ordinary_bodies.len()
+    );
     assert_eq!(
         missing + inadmissible + inadmissible_loot + admitted.len(),
         bosses.len()

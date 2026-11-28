@@ -106,6 +106,11 @@ pub(super) enum Phase {
     Offers,
 }
 
+pub(super) struct RewardObservation<'a> {
+    pub(super) inventory: Option<&'a super::reward_facts::RewardFacts>,
+    pub(super) quest_now: Option<i64>,
+}
+
 // Crystal ruprecht.lua:136-149, after the independent offer and exchange branches.
 const RUPRECHT_STORY: &[&str] = &[
     "Well, he does not really like it if someone tells his story ... but I do! A long, long time ago Santa was nothing but a greedy little dwarf. A real miser, I tell ya ...",
@@ -197,10 +202,13 @@ pub(super) fn prepare(
     command: UseCommand,
     intent: &NpcTalkIntent,
     runtime: &ChannelRuntimeV1,
-    inventory: Option<&super::reward_facts::RewardFacts>,
-    quest_now: Option<i64>,
+    observation: RewardObservation<'_>,
     phase: Phase,
 ) -> Option<Step> {
+    let RewardObservation {
+        inventory,
+        quest_now,
+    } = observation;
     let catalogue = admission.quest_catalogue.as_deref()?;
     let callbacks = reward_callbacks::offered_for(catalogue).ok()?;
     #[cfg(test)]
@@ -805,7 +813,7 @@ fn matches_menu_or_exact_keyword(npc: &str, keywords: &[String], text: &str) -> 
 fn matches_reward_keyword(callback: &reward_callbacks::RewardCallback, text: &str) -> bool {
     if callback.npc == JORGE
         && callback.quest == "oteryn:quest.hunting_for_tokens"
-        && callback.topic == 1
+        && matches!(callback.topic, 1 | 101)
         && callback.give.is_some()
     {
         // Jorge opens the menu before checking item names, even at the purchase topic.
@@ -840,7 +848,21 @@ fn jorge_matches_souvenir_and_all_replica_names_in_messages() -> Result<(), Stri
     assert!(!repeat_menu.matches_keyword("xSouvenir souvenir"));
 
     let exchanges = jorge.filter(|callback| callback.give.is_some());
-    assert_eq!(exchanges.clone().count(), 74);
+    assert_eq!(
+        exchanges
+            .clone()
+            .filter(|callback| callback.topic == 1)
+            .count(),
+        74
+    );
+    assert_eq!(
+        exchanges
+            .clone()
+            .filter(|callback| callback.topic == 101)
+            .count(),
+        39
+    );
+    assert_eq!(exchanges.clone().count(), 113);
     for callback in exchanges {
         for word in &callback.keywords {
             assert!(

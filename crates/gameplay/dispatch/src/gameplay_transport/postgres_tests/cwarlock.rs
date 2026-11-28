@@ -373,12 +373,16 @@ fn scenario(_admin: String, mode: u8) -> TestResult {
             };
             use std::sync::atomic::Ordering;
             if mode == 10 {
+                use super::source_boss_handoff_fixtures::{PaidWireLeverFixture, recover_paid_wire_use};
                 let peer = peer.as_ref().ok_or("paid peer")?;
-                Box::pin(super::source_boss_handoff_fixtures::recover_paid_wire_use(
+                Box::pin(recover_paid_wire_use(
                     &h, &owner, admitted, (peer.runtime_actor.ok_or("peer actor")?, peer.game_session_id),
-                    placement, MovementLocalPosition { x: 33842, y: 32144, floor: 3 },
-                    MovementLocalPosition { x: 33838, y: 32141, floor: 2 },
-                    crate::durability::boss_encounter::SourceBossLever::CourtWarlock,
+                    PaidWireLeverFixture {
+                        placement,
+                        spare_pad: MovementLocalPosition { x: 33842, y: 32144, floor: 3 },
+                        destination: MovementLocalPosition { x: 33838, y: 32141, floor: 2 },
+                        lever: crate::durability::boss_encounter::SourceBossLever::CourtWarlock,
+                    },
                 )).await?;
                 drop(owner);
                 drop(authority);

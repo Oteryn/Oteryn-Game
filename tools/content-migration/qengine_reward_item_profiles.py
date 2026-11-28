@@ -797,6 +797,20 @@ def capture(root=ROOT, ids=None, *, item_ids=None):
             record["semantics"]["weapon"]["value"]["weapon_type"] = copy.deepcopy(
                 semantics["weapon"]["value"]["weapon_type"]
             )
+        if item_id == 16094:
+            patterns = record["semantics"]["equipment"]["value"]["patterns"]["value"]
+            if (
+                attributes != {"primarytype": "light sources", "weight": "1000"}
+                or len(patterns) != 1
+                or patterns[0]["primary_slot"] != {"state": "KNOWN", "value": "EXTRA"}
+            ):
+                raise ValueError("QENGINE_CRYSTAL_LAMP_EQUIP_SOURCE_DRIFT")
+            for field, value in (("level", 0), ("vocations", [])):
+                wanted = {"state": "KNOWN", "value": value}
+                if patterns[0][field]["state"] == "UNKNOWN":
+                    patterns[0][field] = wanted
+                elif patterns[0][field] != wanted:
+                    raise ValueError(f"QENGINE_CRYSTAL_LAMP_EQUIP_CONFLICT:{field}")
         if item_id == 50148:
             qualify_ethereal_decay(record["semantics"])
         if known_speed is not None:

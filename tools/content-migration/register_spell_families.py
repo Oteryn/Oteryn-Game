@@ -640,12 +640,16 @@ def project_spell_catalog(root: Path, generated: dict[str, bytes]) -> None:
     generated[NATIVE_MANIFEST] = spell_import.canonical_bytes(native_manifest)
 
 
-def outputs(root: Path = ROOT, *, include_prey: bool = True) -> dict[str, bytes]:
+def outputs(
+    root: Path = ROOT, *, include_prey: bool = True, hand_kind_capture_only: bool = False
+) -> dict[str, bytes]:
     from native_profile_composition import compact_native_profile_scope
     from qualification_inputs import appearance_input_scope
 
     with appearance_input_scope(), compact_native_profile_scope():
-        return _outputs(root, include_prey=include_prey)
+        return _outputs(
+            root, include_prey=include_prey, hand_kind_capture_only=hand_kind_capture_only
+        )
 
 
 def crystal_area_rune_bounds(generated):
@@ -662,7 +666,9 @@ def crystal_area_rune_bounds(generated):
     return current_sources.with_catalog(generated, catalog)
 
 
-def _outputs(root: Path = ROOT, *, include_prey: bool = True) -> dict[str, bytes]:
+def _outputs(
+    root: Path = ROOT, *, include_prey: bool = True, hand_kind_capture_only: bool = False
+) -> dict[str, bytes]:
     """Prepare the entire registration before writing any file.
 
     Legacy shard counts describe legacy definitions only. Imported collections have
@@ -1738,6 +1744,8 @@ def _outputs(root: Path = ROOT, *, include_prey: bool = True) -> dict[str, bytes
     # Complete only unknown kinds from agreeing admitted taxonomy and pinned XML.
     import hand_weapon_kinds
 
+    if hand_kind_capture_only:
+        return {hand_weapon_kinds.PROFILE: generated[hand_weapon_kinds.PROFILE]}
     hand_weapon_kinds.apply_native(root, generated, spell_import.canonical_bytes)
     # MP01: weapons without a Crystal level or vocation equip at level 0 for any vocation.
     import weapon_equip_requirements

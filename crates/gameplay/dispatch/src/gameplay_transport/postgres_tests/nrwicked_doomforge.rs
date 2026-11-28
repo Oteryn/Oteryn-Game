@@ -565,16 +565,21 @@ async fn two_player_encounter(
         .map_err(|()| "Arbaziloth lever fence")?.ok_or("missing Arbaziloth lever fence")?;
     use std::sync::atomic::Ordering;
     use super::source_boss_handoff_fixtures::{
-        active_cooldowns, assert_paid_handoff, assert_paid_receipt,
+        PaidWireLeverFixture, active_cooldowns, assert_paid_handoff, assert_paid_receipt,
+        recover_paid_wire_use,
     };
     use crate::durability::boss_encounter::SourceBossLever;
     let lever = SourceBossLever::Arbaziloth;
     if matches!(case, Scenario::WireRecovery) {
         admitted.item_fence = Some(fence.item_fence());
-        return Box::pin(super::source_boss_handoff_fixtures::recover_paid_wire_use(
-            h, owner, admitted, (other, other_session), lever_placement,
-            MovementLocalPosition { x: i32::from(STAGING.x), y: i32::from(STAGING.y) + 2, floor: 14 },
-            ARENA_ENTRY, lever,
+        return Box::pin(recover_paid_wire_use(
+            h, owner, admitted, (other, other_session),
+            PaidWireLeverFixture {
+                placement: lever_placement,
+                spare_pad: MovementLocalPosition { x: i32::from(STAGING.x), y: i32::from(STAGING.y) + 2, floor: 14 },
+                destination: ARENA_ENTRY,
+                lever,
+            },
         )).await;
     }
     if matches!(case, Scenario::AdmissionAckLost) {

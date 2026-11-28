@@ -5,6 +5,7 @@ use super::{
     ComposedFreshAdmission,
     connection::{UseCommand, UseOutcome},
     item_view::ItemKey,
+    quest_callbacks::QuestToolUse,
 };
 use crate::content::native_gameplay::mount_taming::{PROVENANCE, rules};
 use crate::domain::appearance::{AppearanceContent, EarnedCosmetic, UnlockFact};
@@ -220,11 +221,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 command,
                 map,
                 target,
-                direct,
-                Some(&selected.item.definition.production_key),
-                required
-                    .selected_instance
-                    .then_some((selected.item.item_instance_id, intent)),
+                QuestToolUse {
+                    direct,
+                    tool_definition: Some(&selected.item.definition.production_key),
+                    selected_tool: required
+                        .selected_instance
+                        .then_some((selected.item.item_instance_id, intent)),
+                },
             )
             .await)
     }

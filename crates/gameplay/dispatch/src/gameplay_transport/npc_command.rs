@@ -1124,8 +1124,10 @@ pub(super) async fn npc_bank_talk(
         command,
         &intent,
         &runtime,
-        inventory.as_ref(),
-        quest_now,
+        reward_callbacks::RewardObservation {
+            inventory: inventory.as_ref(),
+            quest_now,
+        },
         reward_callbacks::Phase::Rewards { skip_opening },
     ) {
         drop(runtime);
@@ -1219,8 +1221,10 @@ pub(super) async fn npc_bank_talk(
         command,
         &intent,
         &runtime,
-        inventory.as_ref(),
-        quest_now,
+        reward_callbacks::RewardObservation {
+            inventory: inventory.as_ref(),
+            quest_now,
+        },
         reward_callbacks::Phase::Offers,
     ) {
         drop(runtime);

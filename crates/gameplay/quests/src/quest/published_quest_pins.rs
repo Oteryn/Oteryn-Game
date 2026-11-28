@@ -779,9 +779,17 @@ const BIGFOOT_DAILY_PIN: DefinitionHash =
     hash(b"0c8dd2347c67d09d85b1ed585625845e70e390a68b1a4b355b8a6684e4da1f2c");
 const DANGEROUS_DEPTHS: &str = "oteryn:quest.dangerous_depths_quest";
 const DANGEROUS_DEPTHS_DAILY_PIN: DefinitionHash =
-    hash(b"0e54cafb1c5ad445756bf3046d5e08a0f3f081cf0d73672908e927cc795a6e87");
+    hash(b"44415f9239f0ff9b90d2b9b99436c4bcd8a8b53c9dc12bcc00bf849d6d275863");
 const BIGFOOT_CRYSTAL_PACKAGES: &str =
     "oteryn:quest-progress/bigfoot-daily/crystal-packages-opened";
+const REGIONAL_HUNT_PIN: DefinitionHash =
+    hash(b"70acf81ba8173e19f9932c9b932d80bf41cf6c2f13e63d5587b9dc4a1f96e051");
+const REGIONAL_HUNT_NPC_PIN: DefinitionHash =
+    hash(b"0e8dbe9c22d927f578ce13cc34422aca2ba6c26d115e16ec5f4efc0559858e3e");
+const WRATH_PIN: DefinitionHash =
+    hash(b"7c993a123fbb6efa4726cc53c5637c2c39fdc5f0ca1108b0ae29462b166922d7");
+const WRATH_NPC_PIN: DefinitionHash =
+    hash(b"589fe5d1018bdd7251f685421d079895615ac2f9b3db8426aafa90ad48fad457");
 
 // Exact daily successors and predecessor pins captured with quest_definition_hashes.
 const DAILY_PREDECESSORS: &[GameplayPredecessors] = &[
@@ -797,16 +805,18 @@ const DAILY_PREDECESSORS: &[GameplayPredecessors] = &[
         DANGEROUS_DEPTHS,
         DANGEROUS_DEPTHS_DAILY_PIN,
         &[
+            hash(b"0e54cafb1c5ad445756bf3046d5e08a0f3f081cf0d73672908e927cc795a6e87"),
             hash(b"b19e1d3f99ecdaf123501f7ba3a54ca184be811b7e4e6a9f8c6f3307f32a0acb"),
             hash(b"7fa750757e1538451eef088596b846c0bd4369b78b40a0c57efdbcb047ee6830"),
         ],
     ),
     (
         "oteryn:quest.spike_task",
-        hash(b"5a2063fae29f95f46a05fb17185d0f836cdbbec830f73556f48600dc99527b1e"),
-        &[hash(
-            b"056a2e30ee5ff71b52331a31967a02804df035b2f8b0befe321d8869809829bb",
-        )],
+        hash(b"41121c36d67fa82a086a22ec4caa7b1811ece87bfd6c13552210032dbc357de8"),
+        &[
+            hash(b"5a2063fae29f95f46a05fb17185d0f836cdbbec830f73556f48600dc99527b1e"),
+            hash(b"056a2e30ee5ff71b52331a31967a02804df035b2f8b0befe321d8869809829bb"),
+        ],
     ),
 ];
 
@@ -982,8 +992,9 @@ pub(super) fn retain_hunt_and_wrath_predecessors(catalogue: &mut QuestStateCatal
     const PINS: &[GameplayPredecessors] = &[
         (
             "oteryn:quest.killing_in_the_name_of_quest",
-            hash(b"92bf087bc5d571e39874da82ba7e1b8d24d60fdebc569d16420fb5b947b057c0"),
+            REGIONAL_HUNT_PIN,
             &[
+                hash(b"92bf087bc5d571e39874da82ba7e1b8d24d60fdebc569d16420fb5b947b057c0"),
                 hash(b"4a317ee678707134f01b13b2bd781e299c7d781df6bb6efb644259f7b62085d3"),
                 hash(b"dbb0bbd7ead5a280f2085e685637ff0071e3c04013fb937376d89901950e6e61"),
                 hash(b"eec799aef21078c75e2e7ffaabab6e71f8c59f9310d376854f9bbe9ab57ddab5"),
@@ -994,8 +1005,9 @@ pub(super) fn retain_hunt_and_wrath_predecessors(catalogue: &mut QuestStateCatal
         ),
         (
             "oteryn:quest.wrath_of_the_emperor_quest",
-            hash(b"4008c942f4be671e371d178b248ccb8b4c2e4b1abc21a8792d321843074d31dc"),
+            WRATH_PIN,
             &[
+                hash(b"4008c942f4be671e371d178b248ccb8b4c2e4b1abc21a8792d321843074d31dc"),
                 hash(b"1b0477703b4e5b6a3b0d31fbbc06f4c3f466db6f41cbca8d10d5935408eb0ea8"),
                 hash(b"43fbc448d162ab6f6801c1de3b566669a10d2bee97b27b1fc10058a9ff7d99cd"),
                 hash(b"542b939eb16b9ce3692470efa448e7a90e5dfc3e409061960aa894cb90fd3ba6"),
@@ -1061,8 +1073,8 @@ pub(super) fn retain_daily_predecessors(catalogue: &mut QuestStateCatalogue) {
         ),
         (
             "oteryn:quest.killing_in_the_name_of_quest",
-            hash(b"92bf087bc5d571e39874da82ba7e1b8d24d60fdebc569d16420fb5b947b057c0"),
-            hash(b"6f892d40c4524b9d02323597128f9f3fa4b426e298cfebac0a92c4b28c68a06d"),
+            REGIONAL_HUNT_PIN,
+            REGIONAL_HUNT_NPC_PIN,
             hash(b"a93a877941b43d3bd8af8164f1703f9be75d069267f9d507f016097a869494a8"),
             &[
                 "oteryn:quest-progress/hunting-tasks/blue-djinns/phase",
@@ -1075,8 +1087,8 @@ pub(super) fn retain_daily_predecessors(catalogue: &mut QuestStateCatalogue) {
         ),
         (
             "oteryn:quest.killing_in_the_name_of_quest",
-            hash(b"92bf087bc5d571e39874da82ba7e1b8d24d60fdebc569d16420fb5b947b057c0"),
-            hash(b"6f892d40c4524b9d02323597128f9f3fa4b426e298cfebac0a92c4b28c68a06d"),
+            REGIONAL_HUNT_PIN,
+            REGIONAL_HUNT_NPC_PIN,
             hash(b"3ab25e379c74158e9a2f9a093fd6684084de2e257e6d179ac39f426268768ff1"),
             &[
                 "oteryn:quest-progress/chosen/killing_in_the_name_of/count",
@@ -1092,8 +1104,8 @@ pub(super) fn retain_daily_predecessors(catalogue: &mut QuestStateCatalogue) {
         ),
         (
             "oteryn:quest.wrath_of_the_emperor_quest",
-            hash(b"4008c942f4be671e371d178b248ccb8b4c2e4b1abc21a8792d321843074d31dc"),
-            hash(b"7adb730fed07f97911455a8152504bd4aec534a955154430cff9b4b7ad3fab1b"),
+            WRATH_PIN,
+            WRATH_NPC_PIN,
             hash(b"f3d60b1ad2225008433ceaea7e987126f6303e627da3a332c4ef54d4dedd3adb"),
             &[
                 "oteryn:quest-progress/wrath-city/completed",
@@ -1104,8 +1116,8 @@ pub(super) fn retain_daily_predecessors(catalogue: &mut QuestStateCatalogue) {
         ),
         (
             "oteryn:quest.wrath_of_the_emperor_quest",
-            hash(b"4008c942f4be671e371d178b248ccb8b4c2e4b1abc21a8792d321843074d31dc"),
-            hash(b"7adb730fed07f97911455a8152504bd4aec534a955154430cff9b4b7ad3fab1b"),
+            WRATH_PIN,
+            WRATH_NPC_PIN,
             hash(b"6eaae3ce74eaedd8e8bd32d9714a148691090c7db9ba5be350f4f7bf6584c7b6"),
             &[
                 "oteryn:quest-progress/1150",

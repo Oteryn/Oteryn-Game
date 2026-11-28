@@ -3126,6 +3126,7 @@ mod tests {
     fn third_quarter_pinned_corpse_facts_match_the_source_cohort()
     -> Result<(), Box<dyn std::error::Error>> {
         use crate::content::creature_reward::{LootTablesSection, NoSettlementReason};
+        use crate::content::{ReferenceItemContainer, ReferenceItemField};
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
         let cohort: Value = serde_json::from_slice(&std::fs::read(
             path.join("tools/content-schema/native-gameplay/ordinary-corpse-cohort.json"),
@@ -3157,6 +3158,23 @@ mod tests {
                 .find(|facts| facts.item.key == item)
                 .ok_or("corpse fact")?;
             let capacity = cohort["items"][source.to_string()]["capacity"].as_u64();
+            if creature == "munster" {
+                assert_eq!(source, 3994);
+                assert_eq!(capacity, Some(10));
+                assert_eq!(
+                    policy.record().semantics.container,
+                    ReferenceItemField::Known(ReferenceItemContainer {
+                        capacity: ReferenceItemField::Known(5),
+                    })
+                );
+                assert!(!section.materializable, "{key}");
+                assert_eq!(section.container_capacity, None, "{key}");
+                assert_eq!(
+                    native.reward_table().row(&key).err(),
+                    Some(NoSettlementReason::CorpseItemInadmissible)
+                );
+                continue;
+            }
             if let Some(capacity) = capacity {
                 assert!(section.materializable, "{key}");
                 assert_eq!(

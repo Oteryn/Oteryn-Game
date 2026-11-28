@@ -897,8 +897,19 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
             Some("oteryn:quest-npc-program.dangerous-depths-subterranean-life"),
         ])
     );
-    // The two Dangerous Depths supplements and the schema2 Mystery add three owners.
-    assert_eq!(runtime.programs().len(), expected_programmes.len() + 3);
+    let gnomally = runtime
+        .programs()
+        .iter()
+        .find(|program| {
+            program.document.program_key.as_deref()
+                == Some("oteryn:quest-npc-program.gnomally-renown")
+        })
+        .ok_or("Gnomally Renown programme")?;
+    assert_eq!(
+        gnomally.document.quest,
+        "oteryn:quest.bigfoot_s_burden_quest"
+    );
+    assert_eq!(runtime.programs().len(), expected_programmes.len() + 4);
     assert_eq!(
         runtime
             .programs()
@@ -987,7 +998,7 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
     // M04 adds seven -1 defaults: three per Djinn faction and one monastery diary.
     // Paradox adds three source-backed Riddler tracks, also starting absent at -1.
     // Dream Courts, Tamoril, Gnomus, Julius and Citizen scopes remain registered.
-    assert_eq!(defaults, BTreeMap::from([(-1, 220), (0, 104)]));
+    assert_eq!(defaults, BTreeMap::from([(-1, 220 + 5), (0, 104 + 9)]));
     let postman = runtime
         .program("oteryn:quest.the_postman_missions_quest")
         .ok_or("Postman programme")?;
@@ -1319,6 +1330,10 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
             questpc2_gnomus_source::QUEST,
             Some("oteryn:quest-npc-program.dangerous-depths-subterranean-life"),
         ),
+        (
+            "oteryn:quest.bigfoot_s_burden_quest",
+            Some("oteryn:quest-npc-program.gnomally-renown"),
+        ),
     ]);
     let programmes: Vec<_> = runtime
         .programs()
@@ -1364,7 +1379,7 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
             .iter()
             .filter(|p| original.contains(&p.document.quest.as_str()))
             .count(),
-        7
+        original.len() + 1
     );
     assert_eq!(
         active
@@ -1383,7 +1398,7 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
     {
         *defaults.entry(track.initial).or_insert(0usize) += 1;
     }
-    assert_eq!(defaults, BTreeMap::from([(-1, 220), (0, 104)]));
+    assert_eq!(defaults, BTreeMap::from([(-1, 220 + 5), (0, 104 + 9)]));
     for program in NpcRuleCatalog::embedded()
         .map_err(|e| e.to_string())?
         .programs()
@@ -1868,7 +1883,7 @@ fn subterranean_life_accepts_reports_and_restarts() -> Result<(), NpcRuleError> 
     assert_eq!(facts.tracks.get(&format!("{prefix}organisms")), Some(&0));
     facts.tracks.insert(format!("{prefix}organisms"), 50);
     let report = catalogue
-        .plan_inventory(&facts.input(npc, "subterraneans", accept.next_topic))?
+        .plan(&facts.input(npc, "subterraneans", accept.next_topic))?
         .ok_or_else(|| NpcRuleError::Invalid("missing Subterranean Life report".into()))?;
     assert!(report.effects.iter().any(|effect| matches!(effect,
         NpcRuleEffect::GiveItem { item, count: 1, .. } if item == "oteryn:item.tibia.i27654")));
@@ -2213,27 +2228,36 @@ fn gnomus_charting_bonus_plans_two_separate_jar_outputs() -> Result<(), NpcRuleE
 }
 
 #[test]
-fn completed_regional_hunts_explain_the_boss_route_hold() -> Result<(), NpcRuleError> {
+fn completed_regional_hunts_route_reports_to_the_reward_owner() -> Result<(), NpcRuleError> {
     let rules = NpcRuleCatalog::runtime()?;
     let loaded = crate::quest::loader::load_embedded_quest_state("regional-hunt-dialogue")
         .map_err(|error| NpcRuleError::Invalid(format!("{error:?}")))?;
-    let mut missing = Vec::new();
-    for (npc, hunt, quota) in [
-        ("oteryn:npc.budrik", "minotaurs", 5000),
-        ("oteryn:npc.malor", "blue-djinns", 500),
-        ("oteryn:npc.gabel", "green-djinns", 500),
-        ("oteryn:npc.lugri", "necromancers", 4000),
+    let offered = crate::quest::reward_callbacks::offered_for(loaded.catalogue())
+        .map_err(NpcRuleError::Invalid)?;
+    for (npc, hunt, quota, messages) in [
+        ("oteryn:npc.budrik", "minotaurs", 5000, ["mission", "quest"]),
+        (
+            "oteryn:npc.malor",
+            "blue-djinns",
+            500,
+            ["task", "I finished the task"],
+        ),
+        (
+            "oteryn:npc.gabel",
+            "green-djinns",
+            500,
+            ["task", "I finished the task"],
+        ),
+        (
+            "oteryn:npc.lugri",
+            "necromancers",
+            4000,
+            ["task", "I finished the task"],
+        ),
     ] {
-        let tracks = BTreeMap::from([
-            (
-                format!("oteryn:quest-progress/hunting-tasks/{hunt}/phase"),
-                1,
-            ),
-            (
-                format!("oteryn:quest-progress/hunting-tasks/{hunt}/count"),
-                quota,
-            ),
-        ]);
+        let phase = format!("oteryn:quest-progress/hunting-tasks/{hunt}/phase");
+        let count = format!("oteryn:quest-progress/hunting-tasks/{hunt}/count");
+        let tracks = BTreeMap::from([(phase.clone(), 1), (count.clone(), quota)]);
         let input = NpcRuleInput {
             npc,
             trigger: NpcRuleTrigger::Say,
@@ -2253,21 +2277,31 @@ fn completed_regional_hunts_explain_the_boss_route_hold() -> Result<(), NpcRuleE
         let admitted = rules
             .admitted_for_npc(npc, loaded.catalogue())?
             .ok_or_else(|| NpcRuleError::Invalid(format!("missing hunt programme: {hunt}")))?;
-        for message in ["task", "I finished the task"] {
+        let key = format!("oteryn:quest-reward/hunting-tasks/{hunt}/report");
+        let callback = offered
+            .iter()
+            .find(|callback| callback.key == key)
+            .ok_or(NpcRuleError::Invalid(key))?;
+        assert_eq!(callback.npc, npc);
+        assert_eq!(i32::from(callback.topic), input.topic);
+        assert!(callback.storage.iter().any(|state| {
+            state.track == phase && state.minimum == 1 && state.maximum == 1 && state.set == 2
+        }));
+        assert!(callback.storage.iter().any(|state| {
+            state.track == count
+                && state.minimum == quota
+                && state.maximum == quota
+                && state.preserve
+        }));
+        for message in messages {
             let input = NpcRuleInput { message, ..input };
-            match admitted.plan_storage(&input)? {
-                Some(plan) if plan.reply.iter().any(|line| line.contains("boss route")) => {
-                    assert!(plan.track_changes.is_empty(), "{hunt}");
-                    assert!(plan.effects.is_empty(), "{hunt}");
-                }
-                plan => missing.push((hunt, message, plan.map(|p| p.reply))),
-            }
+            assert!(
+                admitted.plan_storage(&input)?.is_none(),
+                "{hunt}: {message}"
+            );
+            assert!(callback.matches_keyword(message), "{hunt}: {message}");
         }
     }
-    assert!(
-        missing.is_empty(),
-        "completed report dialogue missing: {missing:?}"
-    );
     Ok(())
 }
 

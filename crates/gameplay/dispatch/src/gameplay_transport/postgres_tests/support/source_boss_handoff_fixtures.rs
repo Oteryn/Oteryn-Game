@@ -48,6 +48,13 @@ pub(super) async fn with_unrelated_admission<T>(
     Ok(result)
 }
 
+pub(super) struct PaidWireLeverFixture {
+    pub(super) placement: Vec<u8>,
+    pub(super) spare_pad: crate::foundation::MovementLocalPosition,
+    pub(super) destination: crate::foundation::MovementLocalPosition,
+    pub(super) lever: SourceBossLever,
+}
+
 pub(super) async fn recover_paid_wire_use(
     h: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
@@ -56,10 +63,7 @@ pub(super) async fn recover_paid_wire_use(
         crate::foundation::ExactActorRef,
         crate::foundation::GameSessionId,
     ),
-    placement: Vec<u8>,
-    spare_pad: crate::foundation::MovementLocalPosition,
-    destination: crate::foundation::MovementLocalPosition,
-    lever: SourceBossLever,
+    fixture: PaidWireLeverFixture,
 ) -> TestResult {
     use crate::foundation::{AuthenticatedTransportRefV1, GameSessionId};
     use crate::gameplay_transport::connection::{
@@ -70,6 +74,12 @@ pub(super) async fn recover_paid_wire_use(
         encode_use_intent,
     };
 
+    let PaidWireLeverFixture {
+        placement,
+        spare_pad,
+        destination,
+        lever,
+    } = fixture;
     admitted.first_entry = FirstEntryOutcome::Positioned;
     let session = admitted.game_session_id;
     let actor = admitted.runtime_actor.ok_or("lever actor")?;

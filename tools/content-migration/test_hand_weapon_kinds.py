@@ -33,9 +33,11 @@ class HandKinds(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'CONTRADICTORY'):hand.complete(self.profiles,self.facts)
 
     def test_capture_agrees_with_existing_identity_and_pinned_xml(self):
-        profiles=json.loads((hand.ROOT/hand.PROFILE).read_bytes())
+        profiles=hand.registration_input(hand.ROOT)
         facts=hand.capture(hand.ROOT,profiles)
         self.assertEqual(facts,json.loads((hand.ROOT/hand.PROOF).read_bytes()))
+        self.assertIn(16116, {row['source_id'] for row in facts['records']})
+        self.assertNotIn(25982, {row['source_id'] for row in facts['records']})
         row=next(r for r in facts['records'] if r['source_id']==3425)
         self.assertEqual((row['weapon_type'],row['source_line']),('SHIELD',10447))
         book = next(r for r in facts['records'] if r['source_id'] == 3059)

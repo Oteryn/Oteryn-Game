@@ -146,6 +146,13 @@ pub(super) struct PaidCallbackClose<'a> {
     session: GameSessionId,
 }
 
+#[derive(Default)]
+pub(super) struct QuestToolUse<'a> {
+    pub(super) direct: bool,
+    pub(super) tool_definition: Option<&'a str>,
+    pub(super) selected_tool: Option<([u8; 16], Vec<u8>)>,
+}
+
 impl Drop for PaidCallbackClose<'_> {
     fn drop(&mut self) {
         if let Ok(mut closing) = self.callbacks.closing.lock() {
@@ -1298,7 +1305,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         map: &BundleMap,
         target: &WorldObjectTarget,
     ) -> Option<UseOutcome> {
-        self.use_quest_callback_with_tool(actor, command, map, target, false, None, None)
+        self.use_quest_callback_with_tool(actor, command, map, target, QuestToolUse::default())
             .await
     }
 
@@ -1308,10 +1315,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: UseCommand,
         map: &BundleMap,
         target: &WorldObjectTarget,
-        direct: bool,
-        tool_definition: Option<&str>,
-        selected_tool: Option<([u8; 16], Vec<u8>)>,
+        tool_use: QuestToolUse<'_>,
     ) -> Option<UseOutcome> {
+        let QuestToolUse {
+            direct,
+            tool_definition,
+            selected_tool,
+        } = tool_use;
         if let Some(outcome) = self.use_rafzane_elevator(actor, command, map, target).await {
             return Some(outcome);
         }

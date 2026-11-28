@@ -107,11 +107,17 @@ def apply_native(root, generated, canonical):
     generated[MANIFEST] = canonical(manifest)
 
 
+def registration_input(root):
+    from register_spell_families import outputs
+
+    return json.loads(outputs(root, include_prey=False, hand_kind_capture_only=True)[PROFILE])
+
+
 if __name__ == '__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--capture',action='store_true')
     args=parser.parse_args()
-    facts=capture(ROOT,json.loads((ROOT / PROFILE).read_bytes()))
+    facts=capture(ROOT,registration_input(ROOT))
     raw=(json.dumps(facts,indent=2)+'\n').encode()
     if args.capture:
         (ROOT / PROOF).write_bytes(raw)

@@ -67,6 +67,13 @@ pub struct ConsumeTransformRequest {
     pub intent: Vec<u8>,
 }
 
+pub struct ConsumeTransformFences<'a, 'f, 's> {
+    pub permit: &'a super::spell_owner_commit::SpellLanePermit,
+    pub recovery: &'a ReconciledCharacterAuthority<'f, 's>,
+    pub node: &'a NodeIncarnationProof,
+    pub item: CurrentCharacterItemFence,
+}
+
 /// Immutable semantic outcome of the same consume/transform owner. `fresh` is true
 /// only for the writer that committed this receipt; recovery returns its stored effects.
 #[derive(Debug, Clone)]
@@ -132,11 +139,26 @@ struct ActionGroundFences<'a> {
 
 impl DurabilityRoot {
     pub async fn unpack_crystal<C: ItemLoopContent>(
-        &self, permit: &super::spell_owner_commit::SpellLanePermit, recovery: &ReconciledCharacterAuthority<'_, '_>,
-        node: &NodeIncarnationProof, fence: CurrentCharacterItemFence, request: ConsumeTransformRequest,
-        native: &NativeGameplayState, content: &C, probe: bool,
+        &self,
+        fences: ConsumeTransformFences<'_, '_, '_>,
+        request: ConsumeTransformRequest,
+        native: &NativeGameplayState,
+        content: &C,
+        probe: bool,
     ) -> Result<Option<ConsumeTransformResult>, DurabilityError> {
-        self.consume_transform_inner(permit, recovery, node, fence, request, native, content, probe, None, ActionContext::CrystalPackage).await
+        self.consume_transform_inner(
+            fences.permit,
+            fences.recovery,
+            fences.node,
+            fences.item,
+            request,
+            native,
+            content,
+            probe,
+            None,
+            ActionContext::CrystalPackage,
+        )
+        .await
     }
 
     /// Compatibility surface for existing rust, lottery and reward callers.

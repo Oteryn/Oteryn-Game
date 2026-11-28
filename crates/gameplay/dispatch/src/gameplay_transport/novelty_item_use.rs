@@ -3,7 +3,9 @@ use super::ComposedFreshAdmission;
 use super::connection::{UseCommand, UseOutcome};
 use super::item_ref_admission::NativeItemWeights;
 use super::item_view::ItemKey;
-use crate::durability::consume_transform::{ConsumeTransformRequest, ConsumeTransformResult};
+use crate::durability::consume_transform::{
+    ConsumeTransformFences, ConsumeTransformRequest, ConsumeTransformResult,
+};
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::foundation::{CommandId, CommandRef, ExactActorRef};
 use crate::gameplay_transport::actor_spell::NoveltyEffectRequest;
@@ -176,10 +178,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let receipt = self
                 .root
                 .unpack_crystal(
-                    &permit,
-                    self.character,
-                    self.holder,
-                    fence,
+                    ConsumeTransformFences {
+                        permit: &permit,
+                        recovery: self.character,
+                        node: self.holder,
+                        item: fence,
+                    },
                     request,
                     native,
                     &content,
