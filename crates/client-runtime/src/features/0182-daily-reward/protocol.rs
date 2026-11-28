@@ -22,22 +22,7 @@ pub async fn send<S: SessionStream>(
     session: &mut Session<S>,
     command: &DailyRewardCommand,
 ) -> Result<DailyRewardResponse, SessionError> {
-    // Opening the wall also attempts the server-owned shrine interaction. The
-    // server checks reach and generation; a refused USE still permits viewing.
-    if *command == DailyRewardCommand::Query
-        && session.is_selected(daily_reward::CAPABILITY_DAILY_REWARD_V2)
-    {
-        session
-            .use_object(b"oteryn:placement/daily-reward-shrine", 0)
-            .await?;
-    }
-    let command_type = match command {
-        DailyRewardCommand::Query => daily_reward::COMMAND_TYPE_DAILY_REWARD_QUERY,
-        DailyRewardCommand::Claim => daily_reward::COMMAND_TYPE_DAILY_REWARD_CLAIM,
-    };
-    let result = session
-        .gated_command(daily_reward::CAPABILITY_DAILY_REWARD_V2, command_type, &[])
-        .await?;
+    let result = send_frame(session, command).await?;
     let reply = (matches!(
         result.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
@@ -51,6 +36,29 @@ pub async fn send<S: SessionStream>(
         status: result.status,
         reply,
     })
+}
+
+/// Execute the playable command and retain its original reply for qualification replay.
+pub async fn send_frame<S: SessionStream>(
+    session: &mut Session<S>,
+    command: &DailyRewardCommand,
+) -> Result<oteryn_session::GatedCommandResult, SessionError> {
+    // Opening the wall also attempts the server-owned shrine interaction. The
+    // server checks reach and generation; a refused USE still permits viewing.
+    if *command == DailyRewardCommand::Query
+        && session.is_selected(daily_reward::CAPABILITY_DAILY_REWARD_V2)
+    {
+        session
+            .use_object(b"oteryn:placement/daily-reward-shrine", 0)
+            .await?;
+    }
+    let command_type = match command {
+        DailyRewardCommand::Query => daily_reward::COMMAND_TYPE_DAILY_REWARD_QUERY,
+        DailyRewardCommand::Claim => daily_reward::COMMAND_TYPE_DAILY_REWARD_CLAIM,
+    };
+    session
+        .gated_command(daily_reward::CAPABILITY_DAILY_REWARD_V2, command_type, &[])
+        .await
 }
 
 fn varint(bytes: &[u8], at: &mut usize) -> Result<u64, SessionError> {

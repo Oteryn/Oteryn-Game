@@ -74,11 +74,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if tile(client.world_spatial().actor_position)? != refusal_position {
         return Err("actor moved between refusal and shrine use".into());
     }
-    let opened = client
-        .session_mut()
-        .use_object(b"oteryn:placement/daily-reward-shrine", 0)
-        .await?;
-    let ready = daily_command(&mut client, wire::COMMAND_TYPE_DAILY_REWARD_QUERY).await?;
+    use oteryn_dev_client::client_runtime::daily_reward::send_frame;
+    let ready = send_frame(client.session_mut(), &DailyRewardCommand::Query).await?;
+    let refreshed_details = daily_command(&mut client, wire::details::COMMAND_TYPE).await?;
+    let refresh = send_frame(client.session_mut(), &DailyRewardCommand::Query).await?;
+    let refresh_catalogue = daily_command(&mut client, wire::details::COMMAND_TYPE).await?;
     let expected_ready = wire::DailyRewardWall {
         lane_day: 1,
         streak: 0,
@@ -86,13 +86,24 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         claimed: false,
         claim_enabled: true,
     };
-    if opened.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed
-        || ready.server_sequence <= after.server_sequence
-        || ready.status != CommandStatus::Accepted
-        || decode_reply(DailyRewardCommand::Query, &ready.payload)?
-            != DailyRewardReply::Wall(expected_ready)
+    if ready.server_sequence <= after.server_sequence
+        || refreshed_details.server_sequence <= ready.server_sequence
+        || refresh.server_sequence <= refreshed_details.server_sequence
+        || refresh_catalogue.server_sequence <= refresh.server_sequence
+        || refreshed_details.status != CommandStatus::Accepted
+        || refresh_catalogue.status != CommandStatus::Accepted
+        || refreshed_details.payload != details.payload
+        || refresh_catalogue.payload != details.payload
     {
-        return Err(format!("same-position shrine use did not enable claim: {opened:?}").into());
+        return Err("playable open or refresh catalogue did not match the live baseline".into());
+    }
+    for reply in [&ready, &refresh] {
+        if reply.status != CommandStatus::Accepted
+            || decode_reply(DailyRewardCommand::Query, &reply.payload)?
+                != DailyRewardReply::Wall(expected_ready)
+        {
+            return Err(format!("playable shrine query did not enable claim: {reply:?}").into());
+        }
     }
     let logout = client.session_mut().logout().await?;
     if logout.result != Some(LogoutResult::Accepted) {
@@ -125,17 +136,25 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
     let dir = CaptureDirectory(String::from_utf8(output.stdout)?.trim_end().into());
     let binding = format!(
-        "{session:?}:{}:{}:{}:{}\n",
+        "{session:?}:{}:{}:{}:{}:{}:{}:{}\n",
         query.server_sequence,
         details.server_sequence,
         claim.server_sequence,
-        ready.server_sequence
+        ready.server_sequence,
+        refreshed_details.server_sequence,
+        refresh.server_sequence,
+        refresh_catalogue.server_sequence
     );
     std::fs::write(dir.0.join("binding"), &binding)?;
     std::fs::write(dir.0.join("p09-wall.bin"), &query.payload)?;
     std::fs::write(dir.0.join("p09-claim.bin"), &claim.payload)?;
     std::fs::write(dir.0.join("p09-ready.bin"), &ready.payload)?;
-    std::fs::write(dir.0.join("p09-details.bin"), &details.payload)?;
+    std::fs::write(dir.0.join("p09-details.bin"), &refreshed_details.payload)?;
+    std::fs::write(dir.0.join("p09-refresh.bin"), &refresh.payload)?;
+    std::fs::write(
+        dir.0.join("p09-refresh-details.bin"),
+        &refresh_catalogue.payload,
+    )?;
     if std::fs::read_to_string(dir.0.join("binding"))? != binding {
         return Err("daily capture belongs to a different session or sequence".into());
     }
@@ -144,7 +163,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if wall != query.payload
         || refusal != claim.payload
         || std::fs::read(dir.0.join("p09-ready.bin"))? != ready.payload
-        || std::fs::read(dir.0.join("p09-details.bin"))? != details.payload
+        || std::fs::read(dir.0.join("p09-details.bin"))? != refreshed_details.payload
+        || std::fs::read(dir.0.join("p09-refresh.bin"))? != refresh.payload
+        || std::fs::read(dir.0.join("p09-refresh-details.bin"))? != refresh_catalogue.payload
     {
         return Err("daily capture does not match the bound live replies".into());
     }
@@ -161,10 +182,21 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
                 "--exact",
             ])
             .env("P09_LIVE_CAPTURE_DIR", capture_path)
-            .env("P09_DETAILS_COMMAND_ID", details.command_id.to_string())
+            .env(
+                "P09_DETAILS_COMMAND_ID",
+                refreshed_details.command_id.to_string(),
+            )
             .env(
                 "P09_DETAILS_SERVER_SEQUENCE",
-                details.server_sequence.to_string(),
+                refreshed_details.server_sequence.to_string(),
+            )
+            .env(
+                "P09_REFRESH_DETAILS_COMMAND_ID",
+                refresh_catalogue.command_id.to_string(),
+            )
+            .env(
+                "P09_REFRESH_DETAILS_SERVER_SEQUENCE",
+                refresh_catalogue.server_sequence.to_string(),
             )
             .output()
     })

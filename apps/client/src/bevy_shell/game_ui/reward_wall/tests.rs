@@ -457,7 +457,7 @@ fn p09_live_reward_wall_replay() -> TestResult {
 
     let wall = decode_reply(
         DailyRewardCommand::Query,
-        &std::fs::read(directory.join("p09-wall.bin"))?,
+        &std::fs::read(directory.join("p09-ready.bin"))?,
     )?;
     outbox.daily_reward_result(&DailyRewardResponse {
         status: CommandStatus::Accepted,
@@ -481,21 +481,46 @@ fn p09_live_reward_wall_replay() -> TestResult {
     outbox.daily_reward_details_result(&details);
     app.update();
     require_p09_reward_cards(&mut app)?;
+    require_p09_collect_enabled(&mut app)?;
     click(&mut app, Kind::Refresh)?;
     assert!(matches!(
         commands.try_recv()?,
         PlayCommand::DailyReward(DailyRewardCommand::Query)
     ));
+    let refreshed_wall = decode_reply(
+        DailyRewardCommand::Query,
+        &std::fs::read(directory.join("p09-refresh.bin"))?,
+    )?;
     outbox.daily_reward_result(&DailyRewardResponse {
         status: CommandStatus::Accepted,
-        reply: Some(wall),
+        reply: Some(refreshed_wall),
     });
     app.update();
     let PlayCommand::Feature(reloaded) = commands.try_recv()? else {
         return Err("refresh did not request the reward catalogue".into());
     };
     assert_eq!(reloaded, command);
-    outbox.daily_reward_details_result(&details);
+    let refreshed_details = oteryn_session::GatedCommandResult {
+        command_id: std::env::var("P09_REFRESH_DETAILS_COMMAND_ID")?.parse()?,
+        server_sequence: std::env::var("P09_REFRESH_DETAILS_SERVER_SEQUENCE")?.parse()?,
+        status: CommandStatus::Accepted,
+        payload: std::fs::read(directory.join("p09-refresh-details.bin"))?,
+    };
+    require_p09_fresh_catalogue(&details, &refreshed_details)?;
+    outbox.daily_reward_details_result(&refreshed_details);
+    app.update();
+    require_p09_reward_cards(&mut app)?;
+    require_p09_collect_enabled(&mut app)?;
+
+    // The raw probe deliberately omitted shrine use, giving a separate refusal case.
+    let unopened_wall = decode_reply(
+        DailyRewardCommand::Query,
+        &std::fs::read(directory.join("p09-wall.bin"))?,
+    )?;
+    outbox.daily_reward_result(&DailyRewardResponse {
+        status: CommandStatus::Accepted,
+        reply: Some(unopened_wall),
+    });
     app.update();
     assert!(
         texts(&mut app)
@@ -605,4 +630,41 @@ fn p09_reward_cards_reject_missing_catalogue() -> TestResult {
     app.update();
     assert!(require_p09_reward_cards(&mut app).is_err());
     Ok(())
+}
+
+fn require_p09_collect_enabled(app: &mut App) -> TestResult {
+    use bevy::ui::InteractionDisabled;
+    let mut controls = app
+        .world_mut()
+        .query::<(&Control, Option<&InteractionDisabled>)>();
+    let mut collect = controls
+        .iter(app.world())
+        .filter(|(control, _)| control.kind == Kind::Collect);
+    if !matches!(collect.next(), Some((_, None))) || collect.next().is_some() {
+        return Err("playable shrine query must enable exactly one Collect control".into());
+    }
+    Ok(())
+}
+
+fn require_p09_fresh_catalogue(
+    initial: &oteryn_session::GatedCommandResult,
+    refresh: &oteryn_session::GatedCommandResult,
+) -> TestResult {
+    if refresh.command_id <= initial.command_id
+        || refresh.server_sequence <= initial.server_sequence
+    {
+        return Err("Refresh reused a catalogue reply".into());
+    }
+    Ok(())
+}
+
+#[test]
+fn p09_refresh_rejects_reused_catalogue_identity() {
+    let initial = oteryn_session::GatedCommandResult {
+        command_id: 2,
+        server_sequence: 3,
+        status: oteryn_session::CommandStatus::Accepted,
+        payload: vec![],
+    };
+    assert!(require_p09_fresh_catalogue(&initial, &initial).is_err());
 }
