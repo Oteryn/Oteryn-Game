@@ -84,6 +84,10 @@ class ClassicQuestPlacements(unittest.TestCase):
             expected = outputs.copy()
             classic.overlay_outputs(outputs, root)
             self.assertEqual(outputs, expected)
+            capture.write_bytes(world.canonical({"placements": []}))
+            with self.assertRaisesRegex(ValueError, "rebuild from Crystal"):
+                classic.overlay_outputs(outputs, root)
+            self.assertEqual(outputs, expected)
 
     def check(self, rows):
         tiles = dict(native_tiles(row[0] for row in rows))

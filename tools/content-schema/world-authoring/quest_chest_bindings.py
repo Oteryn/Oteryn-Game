@@ -1238,7 +1238,7 @@ def overlay_outputs(outputs, root=ROOT, require_all=False):
     return imported
 
 
-def return_transition_rows(returns):
+def return_transition_rows(returns, items, catalogue):
     import convert_world_metadata as metadata
 
     candidates = [
@@ -1253,9 +1253,9 @@ def return_transition_rows(returns):
     rows, _ = metadata.teleports(
         candidates,
         {row["to"] for row in candidates},
-        {1949: "oteryn:item.tibia.i1949"},
+        items,
         {},
-        {},
+        catalogue,
     )
     for row in rows:
         row["source_bindings"][0]["source_revision"] = REVISION
@@ -1273,7 +1273,9 @@ def apply_return_transitions(returns, check):
         for path in index["shards"]
         for row in json.loads((ROOT / path).read_bytes())["records"]
     }
-    for row in return_transition_rows(returns):
+    for row in return_transition_rows(
+        returns, metadata.item_keys(ROOT), metadata.catalogue_keys(ROOT)
+    ):
         key = row["declaration"]["identity"]["key"]
         if existing.setdefault(key, row) != row:
             raise ValueError(f"QUEST_ROUTE_TRANSITION_CONFLICT: {key}")

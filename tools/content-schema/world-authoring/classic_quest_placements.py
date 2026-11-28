@@ -90,6 +90,9 @@ def overlay_outputs(outputs, root=ROOT):
     index = json.loads(outputs[INDEX])
     summary = json.loads(outputs[SUMMARY])
     previous = index["source"].get("classic_quests", {})
+    digest = hashlib.sha256(capture).hexdigest()
+    if "classic_quests" in index["source"] and previous.get("sha256") != digest:
+        raise ValueError("classic quest placement capture changed; rebuild from Crystal")
     attrs = Counter(
         name
         for rows in groups.values()
@@ -116,7 +119,7 @@ def overlay_outputs(outputs, root=ROOT):
         raise ValueError(f"missing classic quest regions: {groups.keys()}")
     index["source"]["classic_quests"] = {
         "path": CAPTURE,
-        "sha256": hashlib.sha256(capture).hexdigest(),
+        "sha256": digest,
         "attributes": dict(attrs),
         "items_added": previous.get("items_added", 0) + added,
     }
