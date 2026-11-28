@@ -142,6 +142,11 @@ impl Outbox {
             oteryn_session::property_services::house_podium::CAPABILITY_HOUSE_PODIUM_FLAGS_V1,
         );
         shared.properties.training.selected = session.feature_selected(54);
+        shared.properties.training.choice_selected = shared.properties.training.selected
+            && session.feature_selected(
+                oteryn_session::property_services::loop_training::CAPABILITY_OFFLINE_TRAINING_CHOICE_V1,
+            );
+        shared.properties.training.skills = None;
         shared.properties.guild_bank.selected = session.feature_selected(55);
     }
     pub(in crate::play) fn properties_result(
@@ -205,21 +210,11 @@ impl Outbox {
                 }
             }
             54 => {
-                #[cfg(bevy_shell)]
-                let was_confirmed = shared.properties.training.offline_confirmed;
-                super::super::feature_0054_training::protocol::apply(
-                    &mut shared.properties.training,
+                super::super::feature_0054_training::protocol::apply_to_mailbox(
+                    &mut shared,
                     command,
                     result,
                 );
-                #[cfg(bevy_shell)]
-                if shared.properties.training.offline_confirmed && !was_confirmed {
-                    let feedback = shared.properties.training.feedback.clone();
-                    shared.window_notice(
-                        crate::play::feature_local_text_messages::view::NoticeKind::OfflineTraining,
-                        feedback,
-                    );
-                }
             }
             55 => super::super::feature_0055_guild_bank::protocol::apply(
                 &mut shared.properties.guild_bank,
