@@ -315,7 +315,7 @@ async fn deposit_pagination_inputs(
     clients: &SeamClients<'_>,
     index: &crate::content::item_ref::ItemDefinitionIndex,
 ) -> TestResult<DevClientSession> {
-    for (batch, items) in PAGINATION_ITEMS.chunks(16).enumerate() {
+    for (batch, items) in PAGINATION_ITEMS.chunks(8).enumerate() {
         for id in items {
             let definition = provisioning::item_reference(index, *id)?;
             if carried_count(&client, definition)? != 0 {
