@@ -78,7 +78,7 @@ fn empty_slots(reply: &BossSlotReply, unlocked: u8, points: u32, bonus: u16) -> 
         && reply.bosses == ["", ""]
 }
 
-fn assignment_ready_at(before: u64, after: u64, ready: u64) -> bool {
+pub(super) fn assignment_ready_at(before: u64, after: u64, ready: u64) -> bool {
     before != 0
         && after.checked_sub(before).is_some_and(|span| span <= 2_000)
         && ready
@@ -119,7 +119,7 @@ async fn catalogue_entry(
     Err(format!("P02 missing real boss {key} in bounded catalogue search").into())
 }
 
-async fn gold(client: &mut DevClientSession) -> TestResult<(u64, u64)> {
+pub(super) async fn gold(client: &mut DevClientSession) -> TestResult<(u64, u64)> {
     let balance = oteryn_dev_client::client_runtime::npc_shop::balances(client.session_mut())
         .await?
         .ok_or("P02 gold balances missing")?;

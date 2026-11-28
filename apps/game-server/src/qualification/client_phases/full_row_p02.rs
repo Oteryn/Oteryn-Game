@@ -5,6 +5,7 @@
 //! 4. Repeat Equip and require a refusal reply with unchanged state.
 //! 5. ATTACK the daily boosted boss and require its three-kill delta and slot refusal.
 //! 6. LOGOUT, freshly admit, query both commands, and re-check all durable state.
+use super::client_row_p02::{assignment_ready_at, gold};
 use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_dev_client::client_runtime::boss_encounter;
@@ -317,7 +318,6 @@ async fn fight(
     }
 }
 const BOOSTED_BOSS: &str = "oteryn:creature.ekatrix";
-const ARCHFOE_PROWESS: u64 = 5;
 
 // The Channel reward occurrence seeds its UUID suffix from the exact death
 // key, Character and millisecond carried in the UUID prefix. The statistics
@@ -470,21 +470,21 @@ fn exact_slots(
     Ok(())
 }
 
-fn boosted_exclusion_slot(reply: &BossSlotReply, kills: u64) -> TestResult<u8> {
-    exact_slots(reply, 0, 1, 27, 20, ["", ""])?;
+fn earned_empty_slot(reply: &BossSlotReply) -> TestResult<u64> {
+    exact_slots(reply, 0, 1, 26, 10, ["", ""])?;
     let details = reply
         .details
         .as_ref()
         .ok_or("P02 missing detailed slot state")?;
-    if kills < ARCHFOE_PROWESS
-        || details.boosted != BOOSTED_BOSS
-        || details.base_bonus != 27
+    if details.boosted != BOOSTED_BOSS
+        || details.base_bonus != 26
         || details.bonuses != [0, 0]
-        || details.now < reply.ready_at_ms
+        || reply.ready_at_ms != 0
+        || details.now == 0
     {
-        return Err(format!("step=boosted-eligibility kills={kills} observed={reply:?}").into());
+        return Err(format!("step=earned-empty-slot observed={reply:?}").into());
     }
-    Ok(1)
+    Ok(details.now)
 }
 
 pub(super) const ORDINARY_BOSS: &str = "oteryn:creature.rotworm_queen";
@@ -493,7 +493,6 @@ const DEEPLING_AXE: u32 = 13991;
 async fn equip_boss_axe(
     mut client: DevClientSession,
     clients: &SeamClients<'_>,
-    funded: bool,
 ) -> TestResult<DevClientSession> {
     let reference = provisioning::item_reference(&provisioning::item_index()?, DEEPLING_AXE)?;
     let session = client.join_snapshot().game_session_id;
@@ -506,15 +505,13 @@ async fn equip_boss_axe(
     evidence(&format!(
         "P02 FIXTURE input=weapon item={DEEPLING_AXE} quantity=1 result=accepted"
     ));
-    if funded {
-        request_fixture_control(
-            uuid_text(session.as_bytes()),
-            "--profile",
-            "item-3031-20".to_owned(),
-        )
-        .await?;
-        evidence("P02 FIXTURE input=gold item=3031 quantity=20 result=accepted");
-    }
+    request_fixture_control(
+        uuid_text(session.as_bytes()),
+        "--profile",
+        "item-3031-20".to_owned(),
+    )
+    .await?;
+    evidence("P02 FIXTURE input=gold item=3031 quantity=20 result=accepted");
     logout(&mut client).await?;
     drop(client);
     let mut client = connect_world(clients, 0x71).await?;
@@ -569,20 +566,14 @@ pub(super) async fn prepare_combat(
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
-    let funded = row == "P02.client";
-    let prerequisites = if funded {
-        "level 100, Deepling Axe, boss placement, 20 gold"
-    } else {
-        "level 100, Deepling Axe, boss placement"
-    };
     character_prep::declare_seeded(
         row,
-        prerequisites,
+        "level 100, Deepling Axe, boss placement, 20 gold",
         "combat inputs are prepared; credit and slots must come from live gameplay",
     );
     let client = connect_world(clients, tag).await?;
     let c = provisioning::provision_once(client, clients, 1, 100).await?;
-    let mut c = equip_boss_axe(c, clients, funded).await?;
+    let mut c = equip_boss_axe(c, clients).await?;
     prepare_boss_ground(&mut c, world).await?;
     let modes = FightModes {
         fight_mode: FightMode::Offensive,
@@ -645,32 +636,25 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     credited_death(&mut c, clients, ORDINARY_BOSS, 1).await?;
     let credited = snapshot(&mut c).await?;
     exact_progress(&credited, &[(ORDINARY_BOSS, 1)], 10)?;
-    row.pass("boss-kill-progress", (&credited.progress, credited.points));
+    let query = BossSlotRequest::Detailed(Box::new(BossSlotRequest::Query));
+    let earned = slot(&mut c, query.clone()).await?;
+    earned_empty_slot(&earned)?;
+    row.pass(
+        "boss-kill-progress",
+        (&credited.progress, credited.points, &earned),
+    );
 
-    let final_progress = [(ORDINARY_BOSS, 1), (BOOSTED_BOSS, 6)];
-    for (kills, points) in [(3, 10), (6, 20)] {
-        credited_death(&mut c, clients, BOOSTED_BOSS, 3).await?;
-        let progress = snapshot(&mut c).await?;
-        exact_progress(
-            &progress,
-            &[(ORDINARY_BOSS, 1), (BOOSTED_BOSS, kills)],
-            points,
-        )?;
-        evidence(&format!(
-            "P02_PROGRESS boosted_credits={kills} points={points} progress={:?}",
-            progress.progress
-        ));
-    }
-    let ready = slot(
-        &mut c,
-        BossSlotRequest::Detailed(Box::new(BossSlotRequest::Query)),
-    )
-    .await?;
-    let exclusion_slot = boosted_exclusion_slot(&ready, final_progress[1].1)?;
+    // One fight per boss. Three boosted credits are below Archfoe Prowess.
+    let final_progress = [(ORDINARY_BOSS, 1), (BOOSTED_BOSS, 3)];
+    credited_death(&mut c, clients, BOOSTED_BOSS, 3).await?;
+    let progress = snapshot(&mut c).await?;
+    exact_progress(&progress, &final_progress, 10)?;
+    let ready = slot(&mut c, query.clone()).await?;
+    earned_empty_slot(&ready)?;
     let br = slot(
         &mut c,
         BossSlotRequest::Equip {
-            slot: exclusion_slot,
+            slot: 1,
             boss: BOOSTED_BOSS.into(),
         },
     )
@@ -686,27 +670,17 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         })
     {
         return Err(
-            format!("step=boosted-exclusion refusal or custody mismatch reply={br:?}").into(),
+            format!("step=below-prowess-refusal refusal or custody mismatch reply={br:?}").into(),
         );
     }
-    let after_exclusion = slot(
-        &mut c,
-        BossSlotRequest::Detailed(Box::new(BossSlotRequest::Query)),
-    )
-    .await?;
-    if after_exclusion.details.as_ref().is_none_or(|details| {
-        details.boosted != BOOSTED_BOSS || details.base_bonus != 27 || details.bonuses != [0, 0]
-    }) || (BossSlotReply {
-        details: None,
-        ..after_exclusion.clone()
-    }) != plain_ready
-    {
-        return Err(format!(
-            "step=boosted-exclusion daily boss or slot custody changed reply={after_exclusion:?}"
-        )
-        .into());
+    let after_refusal = slot(&mut c, query.clone()).await?;
+    earned_empty_slot(&after_refusal)?;
+    row.pass("boosted-kill", (&progress.progress, progress.points, &br));
+    let balance = gold(&mut c).await?;
+    if balance.0 < 20 {
+        return Err(format!("P02 expected funded gold before assignment: {balance:?}").into());
     }
-    row.pass("boosted-kill", (&final_progress, &br));
+    let before_assign = earned_empty_slot(&slot(&mut c, query).await?)?;
     let boss = ORDINARY_BOSS.to_owned();
     let equipped = slot(
         &mut c,
@@ -716,9 +690,20 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         },
     )
     .await?;
-    exact_slots(&equipped, 0, 1, 27, 20, [ORDINARY_BOSS, ""])?;
+    exact_slots(&equipped, 0, 1, 26, 10, [ORDINARY_BOSS, ""])?;
     let equipped_details = detailed_equipment(&mut c, &equipped).await?;
-    row.pass("slot-equip", (&equipped, &equipped_details));
+    let after_balance = gold(&mut c).await?;
+    free_assignment(
+        balance,
+        after_balance,
+        before_assign,
+        equipped_details.now,
+        equipped.ready_at_ms,
+    )?;
+    row.pass(
+        "slot-equip",
+        (&equipped, &equipped_details, balance, after_balance),
+    );
     let refused = slot(
         &mut c,
         BossSlotRequest::Equip {
@@ -741,16 +726,44 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let mut c = connect_world(clients, 0xb3).await?;
     let durable = snapshot(&mut c).await?;
     let ds = slot(&mut c, BossSlotRequest::Query).await?;
-    exact_progress(&durable, &final_progress, 20)?;
-    exact_slots(&ds, 0, 1, 27, 20, [ORDINARY_BOSS, ""])?;
+    exact_progress(&durable, &final_progress, 10)?;
+    exact_slots(&ds, 0, 1, 26, 10, [ORDINARY_BOSS, ""])?;
     if c.join_snapshot().game_session_id == session || ds != equipped {
         return Err(format!("step fresh-admission: progress={durable:?}, slot={ds:?}").into());
     }
     let durable_details = detailed_equipment(&mut c, &ds).await?;
+    let durable_balance = gold(&mut c).await?;
+    if durable_balance != balance {
+        return Err(format!("P02 relog changed gold: {balance:?} -> {durable_balance:?}").into());
+    }
     row.pass(
         "fresh-admission",
-        (&durable.progress, durable.points, &ds, &durable_details),
+        (
+            &durable.progress,
+            durable.points,
+            &ds,
+            &durable_details,
+            durable_balance,
+        ),
     );
+    Ok(())
+}
+
+fn free_assignment(
+    before_balance: (u64, u64),
+    after_balance: (u64, u64),
+    before_ms: u64,
+    after_ms: u64,
+    ready_at_ms: u64,
+) -> TestResult {
+    if before_balance.0 < 20
+        || after_balance != before_balance
+        || !assignment_ready_at(before_ms, after_ms, ready_at_ms)
+    {
+        return Err(format!(
+            "P02 free assignment expected funded unchanged gold and exact cooldown: gold={before_balance:?}->{after_balance:?} server_ms={before_ms}..={after_ms} ready_at_ms={ready_at_ms}"
+        ).into());
+    }
     Ok(())
 }
 
@@ -768,8 +781,8 @@ async fn detailed_equipment(
         .take()
         .ok_or("P02 missing equipped slot details")?;
     if &reply != plain
-        || details.base_bonus != 27
-        || details.bonuses != [27, 0]
+        || details.base_bonus != 26
+        || details.bonuses != [26, 0]
         || details.boosted != BOOSTED_BOSS
     {
         return Err(format!("P02 equipped slot detail mismatch: {reply:?} {details:?}").into());
@@ -818,29 +831,38 @@ pub(super) async fn logout(
 mod tests {
     use super::*;
     #[test]
-    fn exclusion_requires_prowess_and_exact_slots() {
+    fn first_prowess_requires_exact_unlock_and_bonus() {
         let mut reply = BossSlotReply {
             details: Some(oteryn_protocol_oteryn::bosstiary_slots::SlotDetails {
-                base_bonus: 27,
+                base_bonus: 26,
                 bonuses: [0; 2],
                 boosted: BOOSTED_BOSS.into(),
                 now: 10,
             }),
             status: 0,
             unlocked: 1,
-            bonus: 27,
-            points: 20,
+            bonus: 26,
+            points: 10,
             remove_fee: 0,
-            ready_at_ms: 10,
+            ready_at_ms: 0,
             bosses: [String::new(), String::new()],
         };
-        assert!(boosted_exclusion_slot(&reply, 4).is_err());
-        assert_eq!(boosted_exclusion_slot(&reply, 6).ok(), Some(1));
-        for (unlocked, bonus) in [(3, 27), (2, 27), (1, 26)] {
+        assert_eq!(earned_empty_slot(&reply).ok(), Some(10));
+        for (unlocked, bonus) in [(0, 26), (3, 26), (2, 26), (1, 25), (1, 27)] {
             reply.unlocked = unlocked;
             reply.bonus = bonus;
-            assert!(boosted_exclusion_slot(&reply, 6).is_err());
+            assert!(earned_empty_slot(&reply).is_err());
         }
+    }
+
+    #[test]
+    fn first_assignment_rejects_charges_and_wrong_cooldown() {
+        let before = (20, 8);
+        assert!(free_assignment(before, before, 1000, 1010, 1495).is_ok());
+        assert!(free_assignment(before, (19, 8), 1000, 1010, 1495).is_err());
+        assert!(free_assignment(before, (20, 7), 1000, 1010, 1495).is_err());
+        assert!(free_assignment(before, before, 1000, 1010, 1501).is_err());
+        assert!(free_assignment(before, before, 1000, 1010, 1489).is_err());
     }
 
     #[test]
@@ -870,24 +892,24 @@ mod tests {
 
     #[test]
     fn exact_progress_rejects_unrelated_entries_lost_ordinary_credit_and_wrong_points() {
-        let expected = [(ORDINARY_BOSS, 1), (BOOSTED_BOSS, 6)];
+        let expected = [(ORDINARY_BOSS, 1), (BOOSTED_BOSS, 3)];
         let state = boss_encounter::Snapshot {
             progress: expected
                 .map(|(key, kills)| (key.to_owned(), kills))
                 .to_vec(),
-            points: 20,
+            points: 10,
             ..Default::default()
         };
-        assert!(exact_progress(&state, &expected, 20).is_ok());
+        assert!(exact_progress(&state, &expected, 10).is_ok());
         let mut wrong = state.clone();
         wrong.progress.push(("unrelated".into(), 1));
-        assert!(exact_progress(&wrong, &expected, 20).is_err());
+        assert!(exact_progress(&wrong, &expected, 10).is_err());
         wrong = state.clone();
         wrong.progress[0].1 = 2;
-        assert!(exact_progress(&wrong, &expected, 20).is_err());
+        assert!(exact_progress(&wrong, &expected, 10).is_err());
         wrong = state;
-        wrong.points = 19;
-        assert!(exact_progress(&wrong, &expected, 20).is_err());
+        wrong.points = 20;
+        assert!(exact_progress(&wrong, &expected, 10).is_err());
     }
 
     #[test]
@@ -913,7 +935,10 @@ fn review_p02_guards_the_journey() {
     assert!(
         include_str!("full_row_p02.rs")
             .split_once("#[cfg(test)]")
-            .is_some_and(|(body, _)| body.contains("boosted_exclusion_slot"))
+            .is_some_and(|(body, _)| body
+                .matches("credited_death(&mut c, clients, BOOSTED_BOSS, 3)")
+                .count()
+                == 1)
     );
 }
 
@@ -923,6 +948,6 @@ fn review_2_p02() {
     assert!(
         include_str!("full_row_p02.rs")
             .split_once("#[cfg(test)]")
-            .is_some_and(|(body, _)| body.contains("boosted-eligibility"))
+            .is_some_and(|(body, _)| body.contains("step=below-prowess-refusal"))
     );
 }
