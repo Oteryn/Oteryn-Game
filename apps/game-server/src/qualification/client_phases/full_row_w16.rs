@@ -314,6 +314,8 @@ fn population_fixture(suffix: &str) -> Option<(TilePos, ActorPosition)> {
         "radiant_inquisitor" => (33945, 32646, 33944, 32646, 2),
         "radiant_paragon" => (33946, 32648, 33946, 32647, 5),
         "radiant_templar" => (33949, 32645, 33948, 32645, 2),
+        "radiant_warden" => (33946, 32646, 33945, 32646, 4),
+        "radiant_zealot" => (33946, 32652, 33947, 32652, 2),
         _ => return None,
     };
     Some((
