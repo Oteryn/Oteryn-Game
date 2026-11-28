@@ -11,6 +11,9 @@ use sqlx::Row;
 use std::{sync::Arc, time::Duration};
 use tokio::{io::AsyncWriteExt, sync::Mutex};
 
+#[path = "public_channels/world_spam_mute_relog.rs"]
+mod world_spam_mute_relog;
+
 #[test]
 fn public_channels_postgres_control_roles_help_mutation_replay_and_revocation() -> TestResult {
     let Some(admin) = fixture::configured_admin() else { return Ok(()); };

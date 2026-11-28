@@ -410,6 +410,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     text.as_str(),
                     self.owner_now(),
                 ) {
+                    if refused.disposition == ChatDisposition::Muted
+                        && !self.persist_chat_mute(admitted.game_session_id).await
+                    {
+                        return None;
+                    }
                     return refuse(refused).await;
                 }
                 let Some(relay) = self.states.chat.relay() else {
