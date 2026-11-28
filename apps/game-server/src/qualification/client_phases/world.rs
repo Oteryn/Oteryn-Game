@@ -1308,8 +1308,8 @@ pub(super) async fn journeys(
             }
             if e2e_row_selected(30) {
                 verdict::indexed("S06.full", async {
-                    full_row_s06::run_packet(clients).await;
-                    if !e2e_row_selected(197) {
+                    let complete = full_row_s06::run_packet(clients).await;
+                    if complete && !e2e_row_selected(197) {
                         release_row_characters(clients).await?;
                         client_row_s06::run_packet(clients).await;
                     }

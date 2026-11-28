@@ -41,10 +41,12 @@ started=$SECONDS
 capture=$(mktemp -d "$work/s06-client.XXXXXXXXXXXX")
 run=${capture##*/}
 failed() {
-  if [[ "$full" == 1 ]]; then
+  if [[ "$full" == 1 ]] &&
+    ! grep -Eq '^SEAM_EVIDENCE e2e_all scenario=S06\.full status=FAIL ' "$capture/live.log"; then
     printf 'SEAM_EVIDENCE e2e_all scenario=S06.full status=FAIL seconds=%d evidence=%s\n' "$((SECONDS - started))" "$1"
   fi
-  if [[ "$client" == 1 ]]; then
+  if [[ "$client" == 1 ]] &&
+    ! grep -Eq '^SEAM_EVIDENCE e2e_all scenario=S06\.client status=FAIL ' "$capture/live.log"; then
     printf 'SEAM_EVIDENCE e2e_all scenario=S06.client status=FAIL seconds=%d evidence=%s\n' "$((SECONDS - started))" "$1"
   fi
   exit 1
@@ -52,8 +54,8 @@ failed() {
 
 NODE_BOOT_S06_CAPTURE_DIR="$capture" NODE_BOOT_S06_CAPTURE_RUN="$run" "$@" | tee "$capture/live.log" || failed live-seam-failed
 if [[ "$full" == 1 ]]; then
-  grep -Eq '^SEAM_EVIDENCE s06_live scenario=S06\.full status=COMPLETE seconds=[0-9]+\.[0-9]+$' "$capture/live.log" || failed full-live-verdict-missing
   if grep -Eq '^SEAM_EVIDENCE e2e_all scenario=S06\.full status=FAIL ' "$capture/live.log"; then failed full-live-verdict-failed; fi
+  grep -Eq '^SEAM_EVIDENCE s06_live scenario=S06\.full status=COMPLETE seconds=[0-9]+\.[0-9]+$' "$capture/live.log" || failed full-live-verdict-missing
 fi
 grep -Fxq "SEAM_EVIDENCE e2e_capture scenario=S06.client status=CAPTURED evidence=run-$run" "$capture/live.log" \
   || failed live-capture-missing

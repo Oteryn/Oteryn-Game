@@ -47,7 +47,7 @@ impl Row {
         }
     }
 
-    fn finish(mut self, result: TestResult) {
+    fn finish(mut self, result: TestResult) -> bool {
         if let Err(error) = result {
             self.failure = Some(error.to_string().replace(' ', "_"));
         }
@@ -71,10 +71,11 @@ impl Row {
             if complete { "COMPLETE" } else { "FAIL" },
             self.started.elapsed().as_secs_f64(),
         ));
+        complete
     }
 }
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>) {
+pub(super) async fn run_packet(clients: &SeamClients<'_>) -> bool {
     let mut row = Row::new();
     let result = verdict::indexed_timeout(
         Duration::from_secs(360),
@@ -86,7 +87,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
         Err(_) => {
             Err("step=deadline_observed=timeout_360s_need=tame-and-appearance-lifecycle".into())
         }
-    });
+    })
 }
 
 fn snapshot(client: &mut DevClientSession) -> TestResult<appearance::Snapshot> {
@@ -343,14 +344,16 @@ fn carried(client: &DevClientSession, reference: std::num::NonZeroU32) -> TestRe
         .sum())
 }
 
+fn bear_detour_allowed(disposition: StepDisposition, stationary: bool, has_delta: bool) -> bool {
+    disposition == StepDisposition::Blocked && stationary && !has_delta
+}
+
 // Use the wire step directly so a generic rejection cannot disappear in the shared walker.
 async fn walk_bear_route(
     client: &mut DevClientSession,
     world: &BundleWorld,
     path: &[StepDirection],
 ) -> TestResult {
-    use oteryn_dev_client::native_session::{STEP_RETRY_ATTEMPTS, STEP_RETRY_INITIAL_BACKOFF};
-
     let mut path = VecDeque::from(path.to_vec());
     let mut detours = 0;
     while let Some(direction) = path.pop_front() {
@@ -358,29 +361,13 @@ async fn walk_bear_route(
         let from = tile(before)?;
         let expected =
             destination(world, from, direction).ok_or("bear route has no compiled landing")?;
-        let mut attempt = 1;
-        let mut delay = STEP_RETRY_INITIAL_BACKOFF;
-        let outcome = loop {
-            let reply = client.session_mut().step(direction).await?;
-            if reply.disposition != StepDisposition::TooEarly
-                || client.world_spatial().actor_position != before
-                || reply.world_spatial_delta.is_some()
-                || attempt >= STEP_RETRY_ATTEMPTS
-            {
-                break reply;
-            }
-            evidence(&format!(
-                "S06_MOVEMENT substep=Retry reason=TooEarly from={from:?} direction={direction:?} attempt={attempt} frame={reply:?}"
-            ));
-            client.service_liveness(delay).await?;
-            delay = delay.saturating_mul(2);
-            attempt += 1;
-        };
+        let outcome = client.session_mut().step(direction).await?;
 
-        if outcome.disposition == StepDisposition::Blocked
-            && client.world_spatial().actor_position == before
-            && outcome.world_spatial_delta.is_none()
-        {
+        if bear_detour_allowed(
+            outcome.disposition,
+            client.world_spatial().actor_position == before,
+            outcome.world_spatial_delta.is_some(),
+        ) {
             let occupant = client.world_entities().and_then(|entities| {
                 entities.iter().find(|entry| {
                     entry.kind == oteryn_dev_client::EntityKind::Creature
@@ -409,7 +396,8 @@ async fn walk_bear_route(
                 continue;
             }
         }
-        if outcome.disposition != StepDisposition::Moved
+        if outcome.status != CommandStatus::Accepted
+            || outcome.disposition != StepDisposition::Moved
             || outcome.world_spatial_delta.is_none()
             || tile(client.world_spatial().actor_position)? != expected
         {
@@ -419,6 +407,11 @@ async fn walk_bear_route(
             .into());
         }
         verdict::Harness::global().progress("walk");
+        if outcome.step_wait_ms != 0 {
+            client
+                .service_liveness(Duration::from_millis(u64::from(outcome.step_wait_ms)))
+                .await?;
+        }
         client.take_events();
     }
     Ok(())
@@ -735,6 +728,48 @@ async fn tame_war_bear(
     }
 }
 
+async fn logout_funded_fixture(client: &mut DevClientSession) -> TestResult {
+    use oteryn_protocol_oteryn::logout::LogoutResult;
+
+    let session = client.join_snapshot().game_session_id;
+    let position = client.world_spatial().actor_position;
+    let inventory = client
+        .inventory()
+        .ok_or("step=fixture-logout need=inventory-snapshot")?
+        .clone();
+    for attempt in 1..=3 {
+        let outcome = client.session_mut().logout().await?;
+        evidence(&format!(
+            "S06_FIXTURE step=setup-logout attempt={attempt} reply={outcome:?}"
+        ));
+        match (outcome.status, outcome.result) {
+            (CommandStatus::Accepted, Some(LogoutResult::Accepted)) => return Ok(()),
+            (CommandStatus::Rejected, Some(LogoutResult::Busy)) if attempt < 3 => {
+                client.service_liveness(Duration::from_millis(250)).await?;
+                if client.join_snapshot().game_session_id != session
+                    || client.world_spatial().actor_position != position
+                    || client.inventory() != Some(&inventory)
+                {
+                    return Err(format!(
+                        "step=fixture-logout attempt={attempt} Busy changed observed state"
+                    )
+                    .into());
+                }
+                evidence(&format!(
+                    "S06_FIXTURE step=setup-logout substep=Retry after_attempt={attempt} next_attempt={} state=unchanged",
+                    attempt + 1
+                ));
+            }
+            _ => {
+                return Err(
+                    format!("step=fixture-logout attempt={attempt} observed={outcome:?}").into(),
+                );
+            }
+        }
+    }
+    Err("step=fixture-logout attempt bound exhausted".into())
+}
+
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_S06_ACCOUNT").await?;
     let clients = &dedicated.clients(clients);
@@ -752,10 +787,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         character_prep::grant_item(&client, item, count).await?;
     }
     let original = client.join_snapshot().game_session_id;
-    let logout = client.session_mut().logout().await?;
-    if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err("step=fixture observed=logout-refused".into());
-    }
+    logout_funded_fixture(&mut client).await?;
     wait_character_released(clients, 0).await?;
     client = connect_character(clients, 0xb6, 0).await?;
     if client.join_snapshot().game_session_id == original
@@ -904,6 +936,15 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bear_route_never_retries_generic_or_timing_refusals() {
+        assert!(!bear_detour_allowed(StepDisposition::Rejected, true, false));
+        assert!(!bear_detour_allowed(StepDisposition::TooEarly, true, false));
+        assert!(!bear_detour_allowed(StepDisposition::Blocked, false, false));
+        assert!(!bear_detour_allowed(StepDisposition::Blocked, true, true));
+        assert!(bear_detour_allowed(StepDisposition::Blocked, true, false));
+    }
 
     #[test]
     fn refusal_uses_a_real_unearned_addon_bit() {
