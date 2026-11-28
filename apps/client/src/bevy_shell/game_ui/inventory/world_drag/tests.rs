@@ -482,3 +482,9 @@ fn shift_stack_without_count_capability_never_sends_whole_stack() -> TestResult 
     }
     Ok(())
 }
+
+#[test]
+fn cgap_0061_item_stack_count() -> Result<(), Box<dyn std::error::Error>> {
+    ground_stack_prompts_then_confirm_uses_real_count().map_err(|error| format!("{error:?}"))?;
+    crate::registration_tests::assert_handler("0061-item-stack-count", "supported", &[])
+}

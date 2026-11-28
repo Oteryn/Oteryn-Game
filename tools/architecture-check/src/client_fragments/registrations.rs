@@ -1,4 +1,7 @@
 use super::{read, safe_path, schema};
+
+#[path = "native_routes.rs"]
+mod native_routes;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -34,12 +37,22 @@ pub(super) fn validate(
 ) -> Result<(), String> {
     let kind = entry["kind"].as_str().ok_or("kind")?;
     let status = entry["status"].as_str().ok_or("status")?;
+    let native = entry["entry_owner"] == "native";
+    if native {
+        if kind != "handlers" || !matches!(status, "supported" | "retired") {
+            return Err("native routes must be supported or retired handlers".into());
+        }
+        native_routes::validate(root, entry)?;
+    }
     if status != "supported" {
         if entry["reason"].as_str().is_none_or(|r| r.trim().is_empty()) {
-            return Err("unsupported/not_applicable registration needs a reason".into());
+            return Err("non-supported registration needs a reason".into());
         }
         if kind != "handlers" && status == "unsupported" {
             return Err("unsupported is a handler status".into());
+        }
+        if status == "retired" && !native {
+            return Err("retired handlers need a verified native replacement route".into());
         }
     } else {
         schema::validate(entry, &schema["$defs"][kind])?;
@@ -49,7 +62,7 @@ pub(super) fn validate(
                     return Err("Session entries are client-to-server transport handlers".into());
                 }
                 session_symbol(root, symbol_name)?;
-            } else {
+            } else if !native {
                 symbol(feature, symbol_name)?;
             }
         }
@@ -60,10 +73,19 @@ pub(super) fn validate(
             return Err("server handler cannot be not_applicable".into());
         }
         let commands = entry["commands"].as_array().ok_or("handler commands")?;
+        if native && status == "supported" && entry["capability"] != fact["id"] {
+            return Err("native handler capability mismatch".into());
+        }
+        if status == "retired"
+            && fact["commands"].as_array() != Some(commands)
+            && commands.len() != 1
+        {
+            return Err("partially retired handler must name one owned command".into());
+        }
         if status == "supported" && commands.len() > 1 {
             return Err("one handler fragment per command".into());
         }
-        if status == "supported" && commands.is_empty() {
+        if status == "supported" && commands.is_empty() && !native {
             if entry["direction"] == "client_to_server" {
                 validate_core_extension(root, feature, entry, fact)?;
             } else {
@@ -98,6 +120,9 @@ pub(super) fn validate(
                     }
                 }
             }
+        }
+        if native && status == "supported" && commands.is_empty() {
+            native_routes::validate_shared_transport(root, entry)?;
         }
         for command in commands {
             let id = command.as_u64().ok_or("command id")?;

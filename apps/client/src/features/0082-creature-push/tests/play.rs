@@ -205,3 +205,9 @@ fn death_discards_queued_cl3_controls_without_discarding_logout()
     assert!(outbox.death_command(&mut commands).is_err());
     Ok(())
 }
+
+#[test]
+fn cgap_0011_legacy_push_uses_creature_push() -> Result<(), Box<dyn std::error::Error>> {
+    native_drag_sends_push_once_without_attacking_or_walking()?;
+    crate::registration_tests::assert_handler("0011-world-interaction", "retired", &[15])
+}

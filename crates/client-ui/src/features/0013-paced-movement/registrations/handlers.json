@@ -1,14 +1,21 @@
 {
   "mechanic": "0013-paced-movement",
   "kind": "handlers",
-  "id": "0013-paced-movement-unsupported",
-  "status": "unsupported",
-  "reason": "CLIENT-STRUCT-1 installs guards only; feature migration is pending.",
+  "id": "0013-paced-movement-handler",
+  "status": "supported",
   "commands": [],
+  "direction": "client_to_server",
+  "capability": 13,
+  "entry_owner": "native",
+  "entry": "features/0013-paced-movement/input.rs::PlayView::send_step",
+  "test": "features/0013-paced-movement/tests/play.rs::cgap_0013_paced_movement",
+  "shared_commands": [
+    1
+  ],
   "not_applicable": {
-    "state": "Unsupported until the owning mechanic migration.",
-    "protocol": "Unsupported until the owning mechanic migration.",
-    "view": "Unsupported until the owning mechanic migration.",
-    "settings": "Unsupported until the owning mechanic migration."
+    "state": "The prewalk and step queue retain the in-flight step.",
+    "protocol": "Session uses the negotiated paced result on the core step command.",
+    "view": "The world view reconciles forecast and confirmed movement.",
+    "settings": "This capability adds no client settings."
   }
 }

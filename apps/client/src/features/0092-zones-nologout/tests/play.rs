@@ -197,3 +197,9 @@ fn t057_banner_filter_retains_server_notice() -> Result<(), String> {
     assert_eq!(view.server_message_status().as_deref(),Some("Welcome"));
     Ok(())
 }
+
+#[test]
+fn cgap_0092_zones_nologout() -> Result<(), Box<dyn std::error::Error>> {
+    server_warning_wire_reaches_interactive_notice_and_changed_text_gets_new_key().map_err(|error| format!("{error:?}"))?;
+    crate::registration_tests::assert_handler("0092-zones-nologout", "supported", &[])
+}

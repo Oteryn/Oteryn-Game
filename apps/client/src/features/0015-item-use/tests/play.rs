@@ -325,3 +325,15 @@ fn pending_look_does_not_consume_primary_click() -> Result<(), BatchError> {
     assert_eq!(view.inputs.front(), Some(&Input::Attack(creature.entity)));
     Ok(())
 }
+
+#[test]
+fn cgap_0022_rune_use() -> Result<(), Box<dyn std::error::Error>> {
+    rune_uses_position_on_item_tiles_including_own_tile_and_tools_keep_items().map_err(|error| format!("{error:?}"))?;
+    crate::registration_tests::assert_handler("0022-rune-use", "supported", &[])
+}
+
+#[test]
+fn cgap_0091_field_runes() -> Result<(), Box<dyn std::error::Error>> {
+    rune_uses_position_on_item_tiles_including_own_tile_and_tools_keep_items().map_err(|error| format!("{error:?}"))?;
+    crate::registration_tests::assert_handler("0091-field-runes", "supported", &[])
+}
