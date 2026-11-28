@@ -9,6 +9,7 @@ use super::{
 };
 pub const QUEST: &str = "oteryn:quest.fire_feathered_native";
 pub const COMPLETE: &str = "oteryn:quest-transition/fire-feathered/native-complete";
+pub const PERSONAL_COMPLETION: &str = "oteryn:quest-progress/fire-feathered-native/completed";
 pub const TRACKS: [&str; 3] = [
     "oteryn:quest-progress/fire-feathered-native/darkness",
     "oteryn:quest-progress/fire-feathered-native/life",
@@ -61,7 +62,12 @@ use_range:1,disguise:None,completes:false,premium_required:false,present:vec![],
     }).collect()
 }
 pub fn completed(changes: &[QuestTrackChange]) -> bool {
-    changes.len() == 3
+    changes.len() == TRACKS.len() + 1
+        && changes.iter().any(|change| {
+            change.track == PERSONAL_COMPLETION
+                && matches!(change.before, 0 | 1)
+                && change.after == 1
+        })
         && TRACKS.iter().all(|track| {
             changes
                 .iter()
@@ -74,7 +80,7 @@ pub fn extend(catalogue: super::QuestStateCatalogue) -> Result<super::QuestState
     use super::{QuestComparison, QuestEffect, QuestEffectKind, QuestTrack, QuestTransition};
     let mut tracks = catalogue.tracks.clone();
     let mut transitions = catalogue.transitions.clone();
-    for track in TRACKS {
+    for track in TRACKS.into_iter().chain([PERSONAL_COMPLETION]) {
         tracks.insert(
             track.into(),
             QuestTrack {
@@ -98,8 +104,13 @@ pub fn extend(catalogue: super::QuestStateCatalogue) -> Result<super::QuestState
                     from: QuestComparison::Between(1, 1),
                     effect: QuestEffectKind::Set(0),
                 })
+                .chain([QuestEffect {
+                    track: PERSONAL_COMPLETION.into(),
+                    from: QuestComparison::Between(0, 1),
+                    effect: QuestEffectKind::Set(1),
+                }])
                 .collect(),
-            completes: false,
+            completes: true,
             experience: None,
             world_change: None,
         },
@@ -111,6 +122,68 @@ pub fn extend(catalogue: super::QuestStateCatalogue) -> Result<super::QuestState
     )
     .map_err(|e| format!("{e:?}"))
 }
+// Existing orb receipts pinned the repeatable world-credit transition.
+pub(super) fn retain_predecessor(catalogue: &mut super::QuestStateCatalogue) -> Result<(), String> {
+    let tracks = catalogue
+        .declared_tracks()
+        .filter(|track| track.quest == QUEST && track.key != PERSONAL_COMPLETION)
+        .cloned()
+        .collect();
+    let transitions = catalogue
+        .transitions
+        .values()
+        .filter(|transition| transition.quest == QUEST)
+        .cloned()
+        .map(|mut transition| {
+            if transition.key == COMPLETE {
+                transition.completes = false;
+                transition
+                    .effects
+                    .retain(|effect| effect.track != PERSONAL_COMPLETION);
+            }
+            transition
+        })
+        .collect();
+    let previous =
+        super::QuestStateCatalogue::new(catalogue.content_revision(), tracks, transitions)
+            .map_err(|error| format!("{error:?}"))?;
+    let hash = previous
+        .definition_hash(QUEST)
+        .ok_or("Fire-Feathered predecessor")?;
+    catalogue
+        .predecessors
+        .entry(QUEST.into())
+        .or_default()
+        .push(super::NpcDefinitionPredecessor {
+            hash,
+            defaults: Default::default(),
+        });
+    Ok(())
+}
+
+pub(super) fn journal() -> super::log::QuestLogQuest {
+    use super::log::{JournalText, QuestJournal, QuestLogKind, QuestLogMission, QuestLogQuest};
+
+    QuestLogQuest {
+        key: QUEST.into(),
+        title: "The Fire-Feathered Serpent World Change".into(),
+        kind: QuestLogKind::Storyline,
+        shown_in_quest_log: true,
+        start: Some((PERSONAL_COMPLETION.into(), 1)),
+        hide_when_completed: false,
+        missions: vec![QuestLogMission {
+            name: "The Fire-Feathered Sea Serpent".into(),
+            track: PERSONAL_COMPLETION.into(),
+            start_value: 1,
+            end_value: 1,
+            journal: QuestJournal::Fixed(JournalText::Text(
+                "You returned the darkness, life and light energies to the Guardian of the Deep Seas."
+                    .into(),
+            )),
+        }],
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
