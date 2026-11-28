@@ -36,6 +36,7 @@ async fn journey(
 ) -> TestResult {
     let fixture = character_prep::dedicated_character(clients, "NODE_BOOT_C20D_ACCOUNT").await?;
     let scoped = fixture.clients(clients);
+    let temple = prepare_hometown(&scoped, world).await?;
     let mut client = connect_character(&scoped, 0xc2, 0).await?;
     let result: TestResult<_> = async {
         let max_health = client
@@ -43,7 +44,6 @@ async fn journey(
             .ok_or("C20d admission vitals absent")?
             .max_health;
         let initial = client.world_spatial().actor_position;
-        let temple = choose_hometown(&mut client, &scoped, world).await?;
         if initial == temple {
             return Err("C20d initial admission already equals the chosen temple".into());
         }
@@ -204,51 +204,42 @@ fn position_bytes(position: ActorPosition) -> Vec<u8> {
     .concat()
 }
 
-async fn choose_hometown(
-    client: &mut oteryn_dev_client::DevClientSession,
+async fn prepare_hometown(
     clients: &SeamClients<'_>,
     world: &BundleWorld,
 ) -> TestResult<ActorPosition> {
-    let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let mut db = sqlx::PgConnection::connect(clients.url).await?;
-    let previous = full_row_w23::home_town(&mut db, &clients.characters[0]).await?;
-    let from = tile(client.world_spatial().actor_position)?;
-    let (town, path, direction) = full_row_w23::citizen_tiles(&bytes)?
-        .into_iter()
-        .filter(|entry| {
-            entry.unique != 9066
-                && Some(entry.town) != world.base().subareas.default_town
-                && i32::try_from(entry.town).ok() != previous
-        })
-        .filter_map(|entry| {
-            full_row_w23::approach(world, from, entry.at)
-                .map(|(path, direction)| (entry.town, path, direction))
-        })
-        .min_by_key(|(_, path, _)| path.len())
-        .ok_or("C20d has no reachable nondefault citizenship tile")?;
-    let area = world
-        .base()
-        .subareas
-        .town(town)
-        .ok_or("C20d chosen town absent")?;
-    let home = area.temple.ok_or("C20d chosen temple absent")?;
+    // A chosen hometown is the input to death routing. Materialize it for the
+    // dedicated fresh fixture before admission; leave death and position to Game.
+    const THAIS: u32 = 8;
+    let towns = &world.base().subareas;
+    if towns.default_town.is_none() || towns.default_town == Some(THAIS) {
+        return Err("C20d fixture requires Thais to differ from the World default".into());
+    }
+    let home = towns
+        .town(THAIS)
+        .and_then(|town| town.temple)
+        .ok_or("C20d Thais temple absent")?;
     let temple = ActorPosition {
         x: i32::from(home.x),
         y: i32::from(home.y),
         floor: -i16::from(home.floor),
     };
-    for direction in path {
-        step_exact(client, world, direction).await?;
-        client.take_events();
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let town: i32 = sqlx::query_scalar(
+        "INSERT INTO game_character_home_towns (character_id, town_id)
+         VALUES (encode($1,'hex')::uuid, $2) RETURNING town_id",
+    )
+    .bind(clients.characters[0].as_slice())
+    .bind(i32::try_from(THAIS)?)
+    .fetch_one(&mut db)
+    .await?;
+    if u32::try_from(town)? != THAIS {
+        return Err("C20d fixture hometown differs from Thais".into());
     }
-    step_exact_to(client, direction, tile(temple)?).await?;
-    full_row_w23::messages_until(client, &format!("You are now a citizen of {}.", area.name))
-        .await?;
-    if full_row_w23::home_town(&mut db, &clients.characters[0]).await? != Some(i32::try_from(town)?)
-    {
-        return Err("C20d chosen citizenship was not committed".into());
-    }
-    evidence(&format!("C20D_CHOSEN_HOME town={town} temple={temple:?}"));
+    evidence(&format!(
+        "C20D_CHOSEN_HOME town={town} default={:?} temple={temple:?}",
+        towns.default_town
+    ));
     Ok(temple)
 }
 

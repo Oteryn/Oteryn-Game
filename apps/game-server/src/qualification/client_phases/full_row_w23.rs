@@ -19,10 +19,10 @@ const REFUSAL: &str =
     "You first need to absolve the Barbarian Test Quest to become citizen!";
 
 #[derive(Clone, Copy, Debug)]
-pub(super) struct CitizenTile {
-    pub(super) at: TilePos,
-    pub(super) unique: u16,
-    pub(super) town: u32,
+struct CitizenTile {
+    at: TilePos,
+    unique: u16,
+    town: u32,
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
@@ -62,7 +62,7 @@ fn town_for(unique: u16) -> Option<u32> {
     })
 }
 
-pub(super) fn citizen_tiles(bytes: &[u8]) -> TestResult<Vec<CitizenTile>> {
+fn citizen_tiles(bytes: &[u8]) -> TestResult<Vec<CitizenTile>> {
     let mut found = Vec::new();
     oteryn_world_bundle::bundle::visit(bytes, |_, sector| {
         for tile in sector.tiles {
@@ -97,7 +97,7 @@ fn enters_citizen_tile(
         && i32::from(from.y) + dy == i32::from(trigger.y)
 }
 
-pub(super) fn approach(
+fn approach(
     world: &BundleWorld,
     from: TilePos,
     target: TilePos,
@@ -118,7 +118,7 @@ fn shortest_approach(
         .min_by_key(|(path, _)| path.len())
 }
 
-pub(super) async fn messages_until(
+async fn messages_until(
     client: &mut DevClientSession,
     expected: &str,
 ) -> TestResult {
@@ -151,7 +151,7 @@ async fn step_onto(
     Ok(outcome)
 }
 
-pub(super) async fn home_town(database: &mut sqlx::PgConnection, character: &[u8; 16]) -> TestResult<Option<i32>> {
+async fn home_town(database: &mut sqlx::PgConnection, character: &[u8; 16]) -> TestResult<Option<i32>> {
     Ok(sqlx::query_scalar(
         "SELECT town_id FROM game_character_home_towns WHERE character_id=encode($1,'hex')::uuid",
     ).bind(character.as_slice()).fetch_optional(database).await?)
