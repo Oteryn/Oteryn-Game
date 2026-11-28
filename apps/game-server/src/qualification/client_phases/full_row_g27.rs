@@ -250,7 +250,63 @@ async fn expect_badges(
     Ok(panel)
 }
 
-// The wire view defaults to public when there is no stored preference.
+async fn peer_profile(
+    peer: &mut DevClientSession,
+    target: [u8; 16],
+    step: &str,
+) -> TestResult<raw_feature::GatedCommandResult> {
+    use oteryn_protocol_oteryn::cyclopedia_character::{
+        CAPABILITY_CYCLOPEDIA_CHARACTER_V1, COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB, profile,
+    };
+    Ok(peer
+        .session_mut()
+        .gated_command(
+            CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
+            COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
+            &profile::request(Some(target)),
+        )
+        .await
+        .map_err(|error| format!("step={step} {error}"))?)
+}
+
+fn profile_refused_without_disclosure(reply: &raw_feature::GatedCommandResult) -> bool {
+    reply.status == CommandStatus::Rejected && reply.payload.is_empty()
+}
+
+async fn expect_peer_profile_refused(
+    peer: &mut DevClientSession,
+    target: [u8; 16],
+    step: &str,
+) -> TestResult {
+    let reply = peer_profile(peer, target, step).await?;
+    if !profile_refused_without_disclosure(&reply) {
+        return Err(format!(
+            "step={step} observed=status:{:?},payload-bytes:{};needed=rejected-empty",
+            reply.status,
+            reply.payload.len()
+        )
+        .into());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn profile_refusal_rejects_accepted_or_disclosing_reply() {
+    let mut reply = raw_feature::GatedCommandResult {
+        command_id: 1,
+        status: CommandStatus::Accepted,
+        server_sequence: 1,
+        payload: vec![],
+    };
+    assert!(!profile_refused_without_disclosure(&reply));
+    reply.status = CommandStatus::Rejected;
+    reply.payload.push(132);
+    assert!(!profile_refused_without_disclosure(&reply));
+    reply.payload.clear();
+    assert!(profile_refused_without_disclosure(&reply));
+}
+
 async fn expect_peer_profile_badge(
     peer: &mut DevClientSession,
     target: [u8; 16],
@@ -258,17 +314,8 @@ async fn expect_peer_profile_badge(
     badge: u8,
     public: bool,
 ) -> TestResult {
-    use oteryn_protocol_oteryn::cyclopedia_character::{
-        CAPABILITY_CYCLOPEDIA_CHARACTER_V1, COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB, profile,
-    };
-    let reply = peer
-        .session_mut()
-        .gated_command(
-            CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
-            COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
-            &profile::request(Some(target)),
-        )
-        .await?;
+    use oteryn_protocol_oteryn::cyclopedia_character::profile;
+    let reply = peer_profile(peer, target, "peer-badge-profile").await?;
     if reply.status != CommandStatus::Accepted {
         return Err(format!("step=peer-badge-profile observed=status:{:?}", reply.status).into());
     }
@@ -284,6 +331,7 @@ async fn expect_peer_profile_badge(
     Ok(())
 }
 
+// The wire view defaults to public when there is no stored preference.
 async fn expect_badge_preference(clients: &SeamClients<'_>, badge: u8, public: bool) -> TestResult {
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
     let stored: Option<bool> = sqlx::query_scalar(
@@ -347,6 +395,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let incoming_handle = expect_friends(&mut b, "incoming-after-relog", b_main, incoming)
         .await?
         .ok_or("step=incoming-after-relog observed=no-handle")?;
+    expect_peer_profile_refused(
+        &mut b,
+        clients.characters[0],
+        "pending-peer-profile-after-relog",
+    )
+    .await?;
     let (self_accept, _) =
         friends(&mut a, vip::Operation::FriendAccept, outgoing_handle, "").await?;
     if self_accept != 10 {
@@ -419,10 +473,17 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
     expect_friends(&mut a, "revoked-inviter", a_main, None).await?;
     expect_friends(&mut b, "revoked-invitee", b_main, None).await?;
+    expect_peer_profile_refused(&mut b, clients.characters[0], "revoked-peer-profile").await?;
     a = relog(clients, a, 0xd7, 0).await?;
     b = relog(clients, b, 0xd8, 1).await?;
     expect_friends(&mut a, "revoked-after-relog-inviter", a_main, None).await?;
     expect_friends(&mut b, "revoked-after-relog-invitee", b_main, None).await?;
+    expect_peer_profile_refused(
+        &mut b,
+        clients.characters[0],
+        "revoked-peer-profile-after-relog",
+    )
+    .await?;
     logout(&mut a).await?;
     logout(&mut b).await?;
     Ok(format!(
