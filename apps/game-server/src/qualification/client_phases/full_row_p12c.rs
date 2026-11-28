@@ -410,6 +410,32 @@ fn served_name(viewer: &DevClientSession, identity: &[u8; 16]) -> TestResult<Str
         .to_owned())
 }
 
+async fn complete_with_peer<T>(
+    operation: impl std::future::Future<Output = TestResult<T>>,
+    mut pump: impl AsyncFnMut() -> TestResult,
+) -> TestResult<T> {
+    let (done, mut completion) = tokio::sync::oneshot::channel();
+    let operation = async {
+        let result = operation.await;
+        let _ = done.send(());
+        result
+    };
+    let liveness = async {
+        while matches!(
+            completion.try_recv(),
+            Err(tokio::sync::oneshot::error::TryRecvError::Empty)
+        ) {
+            // Finish each pump before checking completion. Cancellation after a
+            // partial frame would leave the peer's TLS stream out of sync.
+            pump().await?;
+        }
+        TestResult::Ok(())
+    };
+    let (result, liveness) = tokio::join!(operation, liveness);
+    liveness?;
+    result
+}
+
 async fn earn_pvp_kill(
     clients: &SeamClients<'_>,
     world: &BundleWorld,
@@ -480,16 +506,12 @@ async fn earn_pvp_kill(
         walk_first_attempt(&mut attacker, world, &path).await?;
         TestResult::Ok(attacker)
     };
-    tokio::pin!(moving);
-    let mut attacker = loop {
-        tokio::select! {
-            ready = &mut moving => break ready?,
-            result = victim.service_liveness(Duration::from_millis(100)) => {
-                result?;
-                victim.take_events();
-            }
-        }
-    };
+    let mut attacker = complete_with_peer(moving, async || {
+        victim.service_liveness(Duration::from_millis(100)).await?;
+        victim.take_events();
+        Ok(())
+    })
+    .await?;
     let attacker_identity = *attacker
         .world_entities()
         .ok_or("P12c attacker visibility absent")?
@@ -621,18 +643,14 @@ async fn earn_pvp_kill(
         )?;
         TestResult::Ok((fresh, durable))
     };
-    let (mut fresh, durable) = {
-        tokio::pin!(releasing);
-        loop {
-            tokio::select! {
-                result = &mut releasing => break result?,
-                result = attacker.service_liveness(Duration::from_millis(100)) => {
-                    result?;
-                    attacker.take_events();
-                }
-            }
-        }
-    };
+    let (mut fresh, durable) = complete_with_peer(releasing, async || {
+        attacker
+            .service_liveness(Duration::from_millis(100))
+            .await?;
+        attacker.take_events();
+        Ok(())
+    })
+    .await?;
     let visible = info::CharacterInfoOperation::QueryVisible {
         character: clients.characters[1],
         page: info::PageRequest::new(0, 1).ok_or("P12c foreign page")?,
@@ -1071,6 +1089,35 @@ mod tests {
         assert!(
             validate_kill_pages(Page { level: 0, ..first }, Page { level: 0, ..second }).is_err()
         );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn completed_operation_finishes_in_flight_peer_frame() -> TestResult {
+        let (started, in_flight) = tokio::sync::oneshot::channel();
+        let (release, resume) = tokio::sync::oneshot::channel();
+        let mut started = Some(started);
+        let mut resume = Some(resume);
+        let finished = std::cell::Cell::new(false);
+        let op = async {
+            in_flight.await?;
+            release
+                .send(())
+                .map_err(|()| "peer frame was canceled before completion")?;
+            Ok(())
+        };
+        complete_with_peer(op, async || {
+            started
+                .take()
+                .ok_or("unexpected extra peer pump")?
+                .send(())
+                .map_err(|()| "operation stopped before the peer read")?;
+            resume.take().ok_or("missing frame continuation")?.await?;
+            finished.set(true);
+            Ok(())
+        })
+        .await?;
+        assert!(finished.get());
         Ok(())
     }
 
