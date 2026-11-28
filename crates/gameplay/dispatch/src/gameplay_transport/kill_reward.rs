@@ -647,12 +647,12 @@ impl KillSettlementQueue {
         let receipts = self.analyser_receipts(runtime, target);
         if let Ok(mut receipts) = receipts.lock()
             && !receipts.boss_defeated
-        {
-            receipts.boss_defeated = true;
-            hub.send_current(
+            && hub.send_current(
                 lethal.session,
                 oteryn_protocol_oteryn::zones_nologout::ServerMessage::BossDefeated(creature),
-            );
+            )
+        {
+            receipts.boss_defeated = true;
         }
     }
 
