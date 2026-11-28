@@ -8,10 +8,22 @@ impl Outbox {
             .details_selected = selected;
     }
 
+    #[cfg(test)]
     pub(in crate::play) fn cyclopedia_character_initialize(&self, selected: bool) {
+        self.cyclopedia_character_initialize_with_gallery(selected, false);
+    }
+
+    pub(in crate::play) fn cyclopedia_character_initialize_with_gallery(
+        &self,
+        selected: bool,
+        owned_selected: bool,
+    ) {
         let mut mailbox = lock(&self.0);
-        mailbox.cyclopedia_character.selected = selected;
-        mailbox.cyclopedia_character.blessings = Default::default();
+        let panel = &mut mailbox.cyclopedia_character;
+        panel.selected = selected;
+        panel.blessings = Default::default();
+        panel.gallery = Default::default();
+        panel.gallery.owned_selected = owned_selected;
     }
     /// Capabilities 487 and 488 append fields to the tab replies of a session that selected them.
     pub(in crate::play) fn cyclopedia_character_extensions(&self, vocation: bool, deaths: bool) {
