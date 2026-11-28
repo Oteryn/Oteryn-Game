@@ -177,6 +177,20 @@ pub(super) async fn prefer_source_start(
     }
 }
 
+pub(super) fn needs_quest_clock(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    command: UseCommand,
+    npc: &str,
+    message: &str,
+) -> bool {
+    let text = callback_keyword(admission, command, npc, message);
+    offers::load(admission).is_some_and(|offers| {
+        offers.iter().any(|offer| {
+            offer.elapsed_at_least.is_some() && offer.npc == npc && offer.matches_keyword(&text)
+        })
+    })
+}
+
 pub(super) fn prepare(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
@@ -184,6 +198,7 @@ pub(super) fn prepare(
     intent: &NpcTalkIntent,
     runtime: &ChannelRuntimeV1,
     inventory: Option<&super::reward_facts::RewardFacts>,
+    quest_now: Option<i64>,
     phase: Phase,
 ) -> Option<Step> {
     let catalogue = admission.quest_catalogue.as_deref()?;
@@ -349,7 +364,14 @@ pub(super) fn prepare(
                 let earlier = offers.clone().find(|offer| {
                     offer.reward_order.is_some()
                         && !(awaiting_amount && offer.next_topic == 5)
-                        && offer.admits(&context.2, topic.number, &text, catalogue, tracks)
+                        && offer.admits(
+                            &context.2,
+                            topic.number,
+                            &text,
+                            catalogue,
+                            tracks,
+                            quest_now,
+                        )
                         && carried_matches(offer)
                         && account_matches(offer)
                 });
@@ -478,7 +500,14 @@ pub(super) fn prepare(
             }
             if let Some(offer) = offers.clone().find(|c| {
                 c.reward_order.is_none()
-                    && c.admits(&context.2, topic.number, &text, catalogue, tracks)
+                    && c.admits(
+                        &context.2,
+                        topic.number,
+                        &text,
+                        catalogue,
+                        tracks,
+                        quest_now,
+                    )
                     && carried_matches(c)
                     && account_matches(c)
             }) {
@@ -649,7 +678,7 @@ fn regional_hunt_dialogue_earlier_offers_admit_mixed_keywords() -> Result<(), St
                 .collect();
             for keyword in &offer.keywords {
                 let message = format!("{keyword} task");
-                if !offer.admits(npc, 0, &message, loaded.catalogue(), &tracks) {
+                if !offer.admits(npc, 0, &message, loaded.catalogue(), &tracks, None) {
                     missed.push((npc, message));
                 }
             }
@@ -666,7 +695,7 @@ fn supplies_offers_require_premium_and_wait_for_the_daily_reset() -> Result<(), 
         oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("supplies-offers")
             .map_err(|error| format!("{error:?}"))?;
     let offers = offers::embedded().ok_or("embedded offers")?;
-    let now = crate::gameplay_transport::unix_seconds().ok_or("clock")?;
+    let now = 1_000_000;
     let last_report = "oteryn:quest-progress/wrath-city/last-report";
     for npc in ["oteryn:npc.zalamon", "oteryn:npc.chartan"] {
         for topic in [41, 42, 43, 44] {
@@ -683,9 +712,11 @@ fn supplies_offers_require_premium_and_wait_for_the_daily_reset() -> Result<(), 
                     .map(|r| (r.track.clone(), r.minimum))
                     .collect::<std::collections::BTreeMap<_, _>>();
                 tracks.insert(last_report.into(), now);
-                assert!(!offer.admits(npc, 0, "supplies", loaded.catalogue(), &tracks));
+                assert!(!offer.admits(npc, 0, "supplies", loaded.catalogue(), &tracks, Some(now)));
+                tracks.insert(last_report.into(), now - 86_399);
+                assert!(!offer.admits(npc, 0, "supplies", loaded.catalogue(), &tracks, Some(now)));
                 tracks.insert(last_report.into(), now - 86_400);
-                assert!(offer.admits(npc, 0, "supplies", loaded.catalogue(), &tracks));
+                assert!(offer.admits(npc, 0, "supplies", loaded.catalogue(), &tracks, Some(now)));
             }
         }
     }
@@ -704,7 +735,7 @@ pub(in crate::gameplay_transport) fn fixture_rafzan_resume(
     let offer = offers
         .offers
         .iter()
-        .find(|o| o.admits(npc, topic, text, catalogue, tracks))?;
+        .find(|o| o.admits(npc, topic, text, catalogue, tracks, None))?;
     Some((offer.next_topic, offer.reply.clone()))
 }
 

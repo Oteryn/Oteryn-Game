@@ -1064,8 +1064,17 @@ pub(super) async fn npc_bank_talk(
                 &intent.text.trim().to_ascii_lowercase(),
             )
         });
-    let (inventory, skip_opening) = if needs_inventory || alternate_opening.is_some() {
+    let needs_clock = context.as_ref().is_some_and(|context| {
+        reward_callbacks::needs_quest_clock(admission, command, &context.2, &intent.text)
+    });
+    let needs_read = needs_inventory || alternate_opening.is_some() || needs_clock;
+    let (inventory, skip_opening, quest_now) = if needs_read {
         drop(runtime);
+        let quest_now = if needs_clock {
+            admission.root.read_quest_clock().await.ok()
+        } else {
+            None
+        };
         let inventory = if needs_inventory {
             let Some(facts) = reward_facts::read(admission, command).await else {
                 return rejected();
@@ -1105,9 +1114,9 @@ pub(super) async fn npc_bank_talk(
         {
             return rejected();
         }
-        (inventory, skip_opening)
+        (inventory, skip_opening, quest_now)
     } else {
-        (None, None)
+        (None, None, None)
     };
     if let Some(step) = reward_callbacks::prepare(
         admission,
@@ -1116,6 +1125,7 @@ pub(super) async fn npc_bank_talk(
         &intent,
         &runtime,
         inventory.as_ref(),
+        quest_now,
         reward_callbacks::Phase::Rewards { skip_opening },
     ) {
         drop(runtime);
@@ -1210,6 +1220,7 @@ pub(super) async fn npc_bank_talk(
         &intent,
         &runtime,
         inventory.as_ref(),
+        quest_now,
         reward_callbacks::Phase::Offers,
     ) {
         drop(runtime);

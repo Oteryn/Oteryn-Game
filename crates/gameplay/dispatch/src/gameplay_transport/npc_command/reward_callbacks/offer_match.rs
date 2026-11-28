@@ -21,6 +21,7 @@ impl Offer {
         text: &str,
         catalogue: &QuestStateCatalogue,
         tracks: &BTreeMap<String, i64>,
+        quest_now: Option<i64>,
     ) -> bool {
         self.npc == npc
             && self.matches_topic(topic)
@@ -37,8 +38,7 @@ impl Offer {
                     return false;
                 };
                 let last = tracks.get(&gate.track).copied().unwrap_or(track.initial);
-                crate::gameplay_transport::unix_seconds()
-                    .is_some_and(|now| now.saturating_sub(last) >= i64::from(gate.seconds))
+                quest_now.is_some_and(|now| now.saturating_sub(last) >= i64::from(gate.seconds))
             })
             && self.requires.iter().all(|r| r.holds(catalogue, tracks))
     }
