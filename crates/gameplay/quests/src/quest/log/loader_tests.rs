@@ -77,6 +77,18 @@ fn quest_log_content_loads_real_journals_and_records_unbound_entries() {
                 "Shrine of Serenity",
                 "Shrine of Eternity",
             ]
+        } else if key == "oteryn:quest.the_spirit_will_get_you_quest" {
+            assert!(admitted.shown_in_quest_log);
+            vec!["The Crone's Wills"]
+        } else if key == "oteryn:quest.twenty_miles_beneath_the_sea_quest" {
+            assert!(admitted.shown_in_quest_log);
+            vec!["Mr Brandon's Request"]
+        } else if key == "oteryn:quest.warmaster_outfits_quest" {
+            assert!(admitted.shown_in_quest_log);
+            vec!["Warmaster Outfit", "Nobori Addon", "Kabuto Addon"]
+        } else if key == "oteryn:quest.wayfarer_outfits_quest" {
+            assert!(admitted.shown_in_quest_log);
+            vec!["Wayfarer Outfit", "Cape Addon", "Sedge Hat Addon"]
         } else if key == "oteryn:quest.to_blind_the_enemy_quest" {
             // The donor has no journal mission for the independently bound Eroth route.
             assert!(admitted.shown_in_quest_log);

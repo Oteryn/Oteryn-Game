@@ -2,6 +2,54 @@
   "schema": 1,
   "callbacks": [
     {
+      "key": "oteryn:quest-callback/secret-library-isle-of-the-kings",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32177,
+          "y": 31925,
+          "floor": -7
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 2028
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32515,
+        "y": 32535,
+        "floor": -12
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/library_permission",
+          "minimum": 7,
+          "maximum": 7,
+          "set": 7
+        }
+      ],
+      "offerings": [],
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "failure_message": "You do not have permission to enter the Secret Library.",
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i3453",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "sources": [
+        "https://tibia.fandom.com/?curid=85334&oldid=1194739",
+        "Crystal, Global silent: https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/lib/register_actions.lua#L1035-L1059"
+      ],
+      "effects": {}
+    },
+    {
       "key": "oteryn:quest-callback/thieves-guild-cathedral-note",
       "quest": "oteryn:quest.the_thieves_guild_quest",
       "trigger": "use",

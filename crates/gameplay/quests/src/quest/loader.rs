@@ -261,6 +261,24 @@ fn admit_native_bindings(
         super::completion_sets::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
     lowered.catalogue =
         super::arena_completion::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
+    // The selected scythe entrance adds a transition without changing past Library progress.
+    let quest = "oteryn:quest.the_secret_library_quest";
+    let mut previous = lowered.catalogue.transitions.clone();
+    if previous
+        .remove("oteryn:quest-callback/secret-library-isle-of-the-kings")
+        .is_some()
+    {
+        let hash = super::definition_hash(quest, &lowered.catalogue.tracks, &previous);
+        lowered
+            .catalogue
+            .predecessors
+            .entry(quest.into())
+            .or_default()
+            .push(super::NpcDefinitionPredecessor {
+                hash: super::published_quest_pins::published_hash(quest, hash),
+                defaults: BTreeMap::new(),
+            });
+    }
     // An empty binding snapshot keeps the predecessor set from the legacy loader.
     super::published_quest_pins::retain_predecessors(&mut lowered.catalogue);
     Ok(lowered)

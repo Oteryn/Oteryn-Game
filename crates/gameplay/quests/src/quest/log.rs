@@ -27,6 +27,7 @@
 
 mod journal_source;
 pub mod loader;
+mod playable_journals;
 mod source_texts;
 
 use std::collections::BTreeMap;
@@ -158,7 +159,10 @@ impl QuestLogCatalogue {
         let mut by_key = BTreeMap::new();
         let mut initial = BTreeMap::new();
         for quest in quests {
-            if !valid_quest_key(&quest.key) || state.definition_hash(&quest.key).is_none() {
+            if !valid_quest_key(&quest.key)
+                || (state.definition_hash(&quest.key).is_none()
+                    && !playable_journals::projects_existing_warmaster(state, &quest.key))
+            {
                 return Err(E::UnknownQuest(quest.key));
             }
             if quest.title.is_empty()
@@ -169,7 +173,14 @@ impl QuestLogCatalogue {
                 return Err(E::CapacityExceeded);
             }
             let mut own = |track: &str| match state.track(track) {
-                Some(declared) if declared.quest == quest.key => {
+                Some(declared)
+                    if declared.quest == quest.key
+                        || playable_journals::uses_parent_track(
+                            &quest.key,
+                            &declared.quest,
+                            track,
+                        ) =>
+                {
                     initial.insert(track.to_owned(), declared.initial);
                     Ok(())
                 }
@@ -358,11 +369,30 @@ impl QuestLogContent {
             Some(state) => (self.revision(state.pinned_content_revision)?, false),
         };
         let quest = &catalogue.quests[catalogue.index_of(&active.key)?];
+        let outfits = playable_journals::is_outfit(&quest.key);
+        let reached = |mission: &QuestLogMission, value| {
+            catalogue
+                .value(facts, &mission.track)
+                .is_some_and(|saved| saved >= value)
+        };
+        let completed = completed
+            || (outfits
+                && !quest.missions.is_empty()
+                && quest
+                    .missions
+                    .iter()
+                    .all(|mission| reached(mission, mission.end_value)));
         if !quest.listable() || (completed && quest.hide_when_completed) {
             return None;
         }
         let (track, at_least) = quest.start.as_ref()?;
-        (catalogue.value(facts, track)? >= *at_least).then_some((catalogue, quest, completed))
+        let started = catalogue.value(facts, track)? >= *at_least
+            || (outfits
+                && quest
+                    .missions
+                    .iter()
+                    .any(|mission| reached(mission, mission.end_value)));
+        started.then_some((catalogue, quest, completed))
     }
 
     /// The quest list: every listed quest in ascending index.

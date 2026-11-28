@@ -15,6 +15,36 @@
   ],
   "callbacks": [
     {
+      "key": "oteryn:quest-reward/brandon-accept-ring-search",
+      "quest": "oteryn:quest.twenty_miles_beneath_the_sea_quest",
+      "npc": "oteryn:npc.mr_brandon",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/twenty-miles-beneath-the-sea/ring-search",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Thank you. Please find my wedding ring."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=69583&oldid=1149608",
+        "tools/content-schema/quest-authoring/samples/completion242/recipes.json"
+      ]
+    },
+    {
       "key": "oteryn:quest-reward/their-masters-voice-slime-gobbler",
       "quest": "oteryn:quest.their_masters_voice",
       "npc": "oteryn:npc.servant_sentry",

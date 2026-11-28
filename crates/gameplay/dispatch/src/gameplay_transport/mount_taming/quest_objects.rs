@@ -77,6 +77,7 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                             | "oteryn:quest-callback/questpc7-goblin-trunk-2"
                             | "oteryn:quest-callback/questpc7-goblin-trunk-2-last"
                             | "oteryn:quest-callback/questpc7-goblin-trunk-3"
+                            | "oteryn:quest-callback/secret-library-isle-of-the-kings"
                             | "oteryn:quest-callback/questpc7-goblin-trunk-3-last"
                             | "oteryn:quest-callback/ape-city-cask-32495"
                             | "oteryn:quest-callback/ape-city-cask-32497"

@@ -258,7 +258,8 @@ OUTLAW_TREASURE_DOOR = ((32620, 32199, 10), 6251, 3304)
 
 def source_key_claim(definition):
     return (
-        key_claim(definition, 3600, 2969)
+        key_claim(definition, "0909", 2969)
+        or key_claim(definition, 3600, 2969)
         or panpipe_key_claim(definition)
         or outlaw_key_claim(definition)
         or any(key_claim(definition, number, 2969) for number in (3620, 3667, 4603))
@@ -505,7 +506,7 @@ def capture(source_root, selected, root=ROOT, *, marid_lamp=False, route_access=
                 raise ValueError("QUEST_CHEST_SOURCE_SELECTOR_OR_REWARD_DRIFT")
             number = numbered_key_claim(definition)
             if number is None and source_key_claim(definition):
-                number = int(placement["reward"]["key_binding"].rsplit("/", 1)[1])
+                number = placement["reward"]["key_binding"].rsplit("/", 1)[1]
             if number is not None and (
                 setting.get("isKey") is not True
                 or setting.get("storage") != {"expr": f"Storage.Quest.Key.ID{number}"}
