@@ -18,7 +18,9 @@ fn travora_ticket_and_last_port_survive_expiry_postgres() -> TestResult {
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run("travora-ticket-and-return", || {
         run(async |admin| {
-            for (name, expire_inbound) in [("travora_ticket", false), ("travora_ticket_inbound", true)] {
+            for (name, expire_inbound) in
+                [("travora_ticket", false), ("travora_ticket_inbound", true)]
+            {
                 let h = Harness::create_with_admission_seed(admin.clone(), name, true, false).await?;
                 let result = exercise_published_routes(&h, expire_inbound).await;
                 h.cleanup().await?;
@@ -336,28 +338,18 @@ async fn exercise_published_routes(h: &Harness, expire_inbound: bool) -> TestRes
         .map_err(debug)?
         .position();
     assert_eq!((returned.x, returned.y, returned.floor), (33289, 32480, 6));
+    let returned_stamp = assert_arrived_fare(h, 48104, starting_gold - 2000, 1000, stamp).await?;
     sqlx::query("UPDATE game_newhaven_travel_receipts SET arrived_at=clock_timestamp()-interval '4 seconds'").execute(&h.pool).await?;
-    let (remaining, returned_stamp, return_fare): (i64, i64, i64) = sqlx::query_as(
-        "SELECT (SELECT balance FROM game_account_bank_balances), (SELECT value FROM game_character_quest_tracks WHERE track_key=$1), (SELECT fare_gold_units FROM game_newhaven_travel_receipts WHERE command_id=48104)"
-    ).bind(TRACK).fetch_one(&h.pool).await?;
-    assert_eq!((remaining, return_fare), (starting_gold - 2000, 1000));
-    assert!(returned_stamp >= stamp);
-    if expire_inbound { age_ticket(h, returned_stamp).await?; }
+    if expire_inbound {
+        age_ticket(h, returned_stamp).await?;
+    }
     let inbound_fare = if expire_inbound { 1000 } else { 0 };
     talk(&mut owner, &deps.admitted, petros, 48105, "hi").await?;
     let offer = talk(&mut owner, &deps.admitted, petros, 48106, "travora").await?;
-    assert!(offer.iter().any(|line| line.contains(&format!("for {inbound_fare} gold"))));
+    let quoted_fare = format!("for {inbound_fare} gold");
+    assert!(offer.iter().any(|line| line.contains(&quoted_fare)));
     talk(&mut owner, &deps.admitted, petros, 48107, "yes").await?;
-    let (balance, renewed, paid): (i64, i64, i64) = sqlx::query_as(
-        "SELECT (SELECT balance FROM game_account_bank_balances),
-                (SELECT value FROM game_character_quest_tracks WHERE track_key=$1),
-                (SELECT fare_gold_units FROM game_newhaven_travel_receipts WHERE command_id=48107)",
-    )
-    .bind(TRACK)
-    .fetch_one(&h.pool)
-    .await?;
-    assert_eq!((balance, paid), (0, inbound_fare));
-    assert!(renewed >= returned_stamp);
+    assert_arrived_fare(h, 48107, 0, inbound_fare, returned_stamp).await?;
     sqlx::query("UPDATE game_newhaven_travel_receipts SET arrived_at=clock_timestamp()-interval '4 seconds'").execute(&h.pool).await?;
     talk(&mut owner, &deps.admitted, sharon, 48108, "hi").await?;
     let offer = talk(&mut owner, &deps.admitted, sharon, 48109, "check").await?;
@@ -405,4 +397,29 @@ async fn age_ticket(h: &Harness, stamp: i64) -> TestResult {
     assert_eq!(aged.rows_affected(), 1);
     tx.commit().await?;
     Ok(())
+}
+
+async fn assert_arrived_fare(
+    h: &Harness,
+    command: i64,
+    expected_balance: i64,
+    expected_fare: i64,
+    previous: i64,
+) -> TestResult<i64> {
+    let (balance, renewed, paid): (i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT balance FROM game_account_bank_balances),
+                (SELECT value FROM game_character_quest_tracks WHERE track_key=$1),
+                (SELECT fare_gold_units FROM game_newhaven_travel_receipts WHERE command_id=$2::bigint AND arrived_at IS NOT NULL)",
+    )
+    .bind(TRACK)
+    .bind(command)
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(
+        (balance, paid),
+        (expected_balance, expected_fare),
+        "command {command}"
+    );
+    assert!(renewed >= previous, "command {command}");
+    Ok(renewed)
 }
