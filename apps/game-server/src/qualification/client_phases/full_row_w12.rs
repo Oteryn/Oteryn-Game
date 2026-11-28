@@ -179,6 +179,54 @@ async fn paced_probe(
     Ok(outcome.step_wait_ms)
 }
 
+#[derive(Debug, PartialEq, Eq)]
+struct Wallet {
+    coins: u64,
+    bank: u64,
+    non_coin_entries: Vec<String>,
+}
+
+fn debit_matches(before: &Wallet, after: &Wallet, amount: u64) -> bool {
+    let carried_part = before.coins.min(amount);
+    before.coins - carried_part == after.coins
+        && before.bank.checked_sub(amount - carried_part) == Some(after.bank)
+        && before.non_coin_entries == after.non_coin_entries
+}
+
+async fn wallet(clients: &SeamClients<'_>, step: u8) -> Result<Wallet, Box<Failure>> {
+    async fn read(clients: &SeamClients<'_>) -> TestResult<Wallet> {
+        let mut db = sqlx::PgConnection::connect(clients.url).await?;
+        let (coins, non_coin_entries): (i64, Vec<String>) = sqlx::query_as(
+            "WITH carried AS (
+               SELECT i.item_instance_id, i.definition_production_key, i.quantity,
+                 i.state_revision, e.parent_item_instance_id, e.placement_ordinal,
+                 CASE i.definition_production_key WHEN 'oteryn:item.tibia.i3031' THEN 1
+                   WHEN 'oteryn:item.tibia.i3035' THEN 100
+                   WHEN 'oteryn:item.tibia.i3043' THEN 10000 ELSE 0 END AS coin_value
+               FROM game_item_container_entries e JOIN game_item_instances i USING(item_instance_id)
+               WHERE e.character_id=encode($1,'hex')::uuid AND i.lifecycle=1
+               ORDER BY i.item_instance_id LIMIT 257
+             )
+             SELECT COALESCE(sum(quantity*coin_value),0)::bigint,
+               COALESCE(array_agg(concat_ws('|',item_instance_id,definition_production_key,
+                 quantity,state_revision,parent_item_instance_id,placement_ordinal)
+                   ORDER BY item_instance_id) FILTER (WHERE coin_value=0),'{}'::text[])
+             FROM carried HAVING count(*)<257",
+        )
+        .bind(clients.characters[0].as_slice())
+        .fetch_one(&mut db)
+        .await?;
+        Ok(Wallet {
+            coins: u64::try_from(coins)?,
+            bank: full_row_e06::bank_balance(clients, 0).await?,
+            non_coin_entries,
+        })
+    }
+    read(clients)
+        .await
+        .map_err(|error| Failure::new(step, error.to_string()))
+}
+
 async fn journey(clients: &SeamClients<'_>) -> Result<(), Box<Failure>> {
     let world = qualification_world(clients).map_err(|error| Failure::new(1, error.to_string()))?;
     let dedicated = client_row_w12::staged_character(clients, world, true)
@@ -286,37 +334,51 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), Box<Failure>> {
         ));
     }
 
-    let balance = |step| async move {
-        full_row_e06::bank_balance(clients, 0)
-            .await
-            .map_err(|error| Failure::new(step, error.to_string()))
-    };
     let initial_balance = u64::try_from(client_row_w12::DONATION_FUNDS)
         .map_err(|error| Failure::new(5, error.to_string()))?;
-    let inventory = client.session_mut().inventory().cloned();
+    let before_wallet = wallet(clients, 5).await?;
     let before_donation = query(&mut client, 5).await?;
-    if balance(5).await? != initial_balance || before_donation.pool != 0 || before_donation.improved
+    let goal_amount = 10_000_000;
+    if before_wallet.bank != initial_balance
+        || !(1..=u64::from(goal_amount)).contains(&before_wallet.coins)
+        || before_donation.pool != 0
+        || before_donation.improved
     {
         return Err(Failure::new(
             5,
-            format!("expected isolated donation preconditions: {before_donation:?}"),
+            format!(
+                "expected isolated donation preconditions: {before_donation:?};wallet={before_wallet:?}"
+            ),
         ));
     }
     let donated = action(&mut client, 5, 4, 1).await?;
-    if donated.code != 0 || donated.pool != 1 || balance(5).await? != initial_balance - 1 {
-        return Err(Failure::new(5, format!("one-gold-donation={donated:?}")));
+    let donated_wallet = wallet(clients, 5).await?;
+    if donated.code != 0 || donated.pool != 1 || !debit_matches(&before_wallet, &donated_wallet, 1)
+    {
+        return Err(Failure::new(
+            5,
+            format!(
+                "one-gold-donation={donated:?};before={before_wallet:?};after={donated_wallet:?}"
+            ),
+        ));
     }
-    let goal_amount = 10_000_000;
     let goal = action(&mut client, 5, 4, goal_amount).await?;
+    let goal_wallet = wallet(clients, 5).await?;
     if goal.code != 0
         || goal.pool != initial_balance
         || goal.epoch != donated.epoch
         || goal.improved != donated.improved
-        || balance(5).await? != 0
-        || client.session_mut().inventory() != inventory.as_ref()
+        || !debit_matches(&donated_wallet, &goal_wallet, u64::from(goal_amount))
     {
-        return Err(Failure::new(5, format!("goal-donation={goal:?}")));
+        return Err(Failure::new(
+            5,
+            format!("goal-donation={goal:?};before={donated_wallet:?};after={goal_wallet:?}"),
+        ));
     }
+    evidence(&format!(
+        "W12_DONATION coins_before={} coins_after={} bank_before={} bank_after={} pool={}",
+        before_wallet.coins, goal_wallet.coins, before_wallet.bank, goal_wallet.bank, goal.pool
+    ));
     let donated_wait = paced_probe(&mut client, direction, basis.position(neighbour), 5).await?;
     paced_probe(&mut client, reverse, basis.position(origin), 5).await?;
     let donated_speed = discovery_speed(&mut client, 5).await?;
@@ -427,10 +489,7 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), Box<Failure>> {
         ));
     }
     let fresh_speed = discovery_speed(&mut fresh, 7).await?;
-    if fresh_speed != expected_speed
-        || balance(7).await? != 0
-        || fresh.session_mut().inventory() != inventory.as_ref()
-    {
+    if fresh_speed != expected_speed || wallet(clients, 7).await? != goal_wallet {
         return Err(Failure::new(
             7,
             format!(
@@ -496,6 +555,31 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn donation_charges_coins_before_bank_and_preserves_nested_items() {
+        let wallet = |coins, bank, nested: &str| Wallet {
+            coins,
+            bank,
+            non_coin_entries: vec![nested.into()],
+        };
+        let before = wallet(50, 10_000_001, "unchanged");
+        let first = wallet(49, 10_000_001, "unchanged");
+        let goal = wallet(0, 50, "unchanged");
+        assert!(debit_matches(&before, &first, 1));
+        assert!(debit_matches(&first, &goal, 10_000_000));
+        assert!(!debit_matches(
+            &before,
+            &wallet(50, 10_000_000, "unchanged"),
+            1
+        ));
+        assert!(!debit_matches(
+            &first,
+            &wallet(0, 51, "unchanged"),
+            10_000_000
+        ));
+        assert!(!debit_matches(&first, &wallet(0, 50, "moved"), 10_000_000));
+    }
 
     #[test]
     fn intent_encoder_and_durable_comparison_cover_the_wire_facts() {
