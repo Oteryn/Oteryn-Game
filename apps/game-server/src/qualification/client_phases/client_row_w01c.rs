@@ -160,6 +160,132 @@ async fn walk_with_vitals(
     .await
 }
 
+struct RetreatDamage {
+    actor: ActorPosition,
+    spiders: Vec<(EntityRef, ActorPosition)>,
+    vitals: actor_spell::ActorVitals,
+    hit: Option<(u64, u32)>,
+    loss: Option<(u64, u32, u32)>,
+}
+
+impl RetreatDamage {
+    fn observe(
+        &mut self,
+        events: &[SessionEvent],
+        known: &[EntityRef],
+        race: NonZeroU32,
+    ) -> TestResult {
+        for event in events {
+            match event {
+                SessionEvent::WorldSpatialEntities(delta) => {
+                    self.actor = delta.value.actor_position;
+                    for id in &delta.value.leave {
+                        update_spider_position(&mut self.spiders, *id, None);
+                    }
+                    for entity in delta.value.enter.iter().chain(&delta.value.update) {
+                        if known.contains(&entity.entity) {
+                            update_spider_position(
+                                &mut self.spiders,
+                                entity.entity,
+                                Some(entity.position),
+                            );
+                        }
+                    }
+                }
+                SessionEvent::WorldSpatial(delta) => self.actor = delta.value.actor_position,
+                SessionEvent::GatedSnapshotReplaced(_) => {
+                    return Err("W01c snapshot replaced during retreat".into());
+                }
+                SessionEvent::ActorVitals(delta) => {
+                    check_hit_vitals(self.vitals, delta.value)?;
+                    let health = delta.value.health;
+                    if health > self.vitals.health || health == 0 {
+                        return Err(format!("W01c retreat changed HP without verifiable damage at sequence {}: {} -> {health}", delta.server_sequence, self.vitals.health).into());
+                    }
+                    if health < self.vitals.health
+                        && self
+                            .loss
+                            .replace((delta.server_sequence, self.vitals.health, health))
+                            .is_some()
+                    {
+                        return Err(format!(
+                            "W01c retreat has multiple unpaired HP losses at sequence {}",
+                            delta.server_sequence
+                        )
+                        .into());
+                    }
+                    self.vitals = delta.value;
+                }
+                SessionEvent::AnalyserAttributedFacts(delta) => {
+                    for fact in &delta.value {
+                        let Some(IncomingDamage::Melee { attacker, amount }) =
+                            checked_damage(fact, known, Some(race))?
+                        else {
+                            continue;
+                        };
+                        let position = self
+                            .spiders
+                            .iter()
+                            .find(|(id, _)| *id == attacker)
+                            .map(|(_, position)| *position);
+                        if !melee_adjacent(self.actor, position)
+                            || self.hit.replace((delta.server_sequence, amount)).is_some()
+                        {
+                            return Err(format!("W01c retreat hit is out of range or ambiguous at sequence {}: {fact:?}", delta.server_sequence).into());
+                        }
+                    }
+                }
+                _ => {}
+            }
+            if let (Some((hit_sequence, amount)), Some((vitals_sequence, before, after))) =
+                (self.hit, self.loss)
+            {
+                if !damage_matches(vitals_sequence, hit_sequence, before, after, amount) {
+                    return Err(format!("W01c unpaired retreat damage at sequences {hit_sequence}/{vitals_sequence}: amount={amount}, health={before}->{after}").into());
+                }
+                self.hit = None;
+                self.loss = None;
+            }
+        }
+        Ok(())
+    }
+
+    fn finish(&self, observed: Option<&actor_spell::ActorVitals>) -> TestResult {
+        if self.hit.is_some() || self.loss.is_some() || observed != Some(&self.vitals) {
+            return Err(format!("W01c retreat vitals were not fully reconciled: hit={:?} loss={:?} expected={:?} actual={observed:?}", self.hit, self.loss, self.vitals).into());
+        }
+        Ok(())
+    }
+}
+
+async fn walk_retreat(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    known: &[EntityRef],
+    race: NonZeroU32,
+    initial: actor_spell::ActorVitals,
+) -> TestResult<actor_spell::ActorVitals> {
+    let mut retreat = RetreatDamage {
+        actor: client.world_spatial().actor_position,
+        spiders: client
+            .world_entities()
+            .ok_or("W01c retreat entities absent")?
+            .iter()
+            .filter(|entity| known.contains(&entity.entity))
+            .map(|entity| (entity.entity, entity.position))
+            .collect(),
+        vitals: initial,
+        hit: None,
+        loss: None,
+    };
+    walk_to_observing(client, world, TOWN, |_, events| {
+        retreat.observe(events, known, race)
+    })
+    .await?;
+    retreat.finish(client.actor_vitals())?;
+    Ok(retreat.vitals)
+}
+
 type ReleaseSnapshot = (i16, bool, String, i64);
 
 async fn release_snapshot(
@@ -238,7 +364,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
 
     // Release the character through the normal logout path. Dropping the
     // session at the encounter leaves the fixture held by combat loss/grace.
-    walk_with_vitals(&mut client, world, TOWN, damage.damaged).await?;
+    let retreat_vitals = walk_retreat(&mut client, world, &spiders, race, damage.damaged).await?;
     let first_session = client.join_snapshot().game_session_id;
     let position = client.world_spatial().actor_position;
     let active = release_snapshot(&mut database, first_session.as_bytes()).await?;
@@ -250,7 +376,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err(format!("W01c client capture: town logout refused: {logout:?}").into());
     }
 
-    if saved != damage.damaged
+    if saved != retreat_vitals
         || saved.health == 0
         || saved.health >= before.health
         || !logout_preserved_vitals(saved, client.actor_vitals().copied())
@@ -641,6 +767,79 @@ mod tests {
             harmony: 0,
             serene: false,
         }
+    }
+
+    #[test]
+    fn retreat_requires_observed_adjacent_melee_for_every_extra_hp_loss() -> TestResult {
+        let actor = ActorPosition {
+            x: 10,
+            y: 10,
+            floor: 7,
+        };
+        let id = EntityRef {
+            identity: [1; 16],
+            generation: 1,
+        };
+        let race = NonZeroU32::MIN;
+        let mut retreat = RetreatDamage {
+            actor,
+            spiders: vec![(id, ActorPosition { x: 11, ..actor })],
+            vitals: test_vitals(144, 55),
+            hit: None,
+            loss: None,
+        };
+        let vitals = |sequence, hp| {
+            SessionEvent::ActorVitals(oteryn_dev_client::AppliedDelta {
+                server_sequence: sequence,
+                base_revision: sequence,
+                new_revision: sequence + 1,
+                value: test_vitals(hp, 55),
+            })
+        };
+        let fact = |sequence, element, source, attacker| {
+            SessionEvent::AnalyserAttributedFacts(oteryn_dev_client::AppliedDelta {
+                server_sequence: sequence,
+                base_revision: sequence,
+                new_revision: sequence + 1,
+                value: vec![AttributedFact {
+                    attacker,
+                    fact: AnalyserFact::DamageInput {
+                        value: NonZeroU32::MIN,
+                        element,
+                        source,
+                    },
+                }],
+            })
+        };
+        retreat.observe(&[vitals(10, 143)], &[id], race)?;
+        assert!(retreat.finish(Some(&test_vitals(143, 55))).is_err());
+        retreat.observe(
+            &[fact(
+                11,
+                DamageElement::Physical,
+                AnalyserDamageSource::Creature(Some(race)),
+                Some(id),
+            )],
+            &[id],
+            race,
+        )?;
+        retreat.finish(Some(&test_vitals(143, 55)))?;
+        assert!(retreat.observe(&[vitals(12, 144)], &[id], race).is_err());
+        assert!(
+            retreat
+                .observe(
+                    &[fact(
+                        13,
+                        DamageElement::Earth,
+                        AnalyserDamageSource::Creature(None),
+                        None
+                    )],
+                    &[id],
+                    race
+                )
+                .is_err()
+        );
+        Ok(())
     }
 
     #[test]
