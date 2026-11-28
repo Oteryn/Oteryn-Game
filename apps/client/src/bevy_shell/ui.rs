@@ -217,6 +217,20 @@ pub(crate) fn ui_font(assets: &AssetServer, fallback: bool) -> Handle<Font> {
     }
 }
 
+pub(super) fn load_skins(assets: &AssetServer, fallback: bool) -> Skins {
+    Skins {
+        buttons: source::ButtonImages {
+            up: assets.load(format!("{SKIN}button-grey-up.png")),
+            down: assets.load(format!("{SKIN}button-grey-down.png")),
+        },
+        checked: assets.load(format!("{SKIN}checkbox-checked.png")),
+        unchecked: assets.load(format!("{SKIN}checkbox-unchecked.png")),
+        frame: assets.load(format!("{SKIN}dialog-frame-borderimage.png")),
+        inset: assets.load("images/1pixel-down-frame.png"),
+        font: ui_font(assets, fallback),
+    }
+}
+
 pub(super) fn setup(
     mut commands: Commands,
     assets: Res<AssetServer>,
@@ -232,17 +246,7 @@ pub(super) fn setup(
         },
         IsDefaultUiCamera,
     ));
-    let skins = Skins {
-        buttons: source::ButtonImages {
-            up: assets.load(format!("{SKIN}button-grey-up.png")),
-            down: assets.load(format!("{SKIN}button-grey-down.png")),
-        },
-        checked: assets.load(format!("{SKIN}checkbox-checked.png")),
-        unchecked: assets.load(format!("{SKIN}checkbox-unchecked.png")),
-        frame: assets.load(format!("{SKIN}dialog-frame-borderimage.png")),
-        inset: assets.load("images/1pixel-down-frame.png"),
-        font: ui_font(&assets, fallback.is_some()),
-    };
+    let skins = load_skins(&assets, fallback.is_some());
     let shell = commands
         .spawn((
             ShellToolbar,

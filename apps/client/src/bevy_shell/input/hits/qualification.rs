@@ -68,7 +68,10 @@ pub(super) fn fixture_for_view(
         .add_systems(Update, super::super::route);
     if picking {
         app.add_plugins((
-            bevy::asset::AssetPlugin::default(),
+            bevy::asset::AssetPlugin {
+                file_path: concat!(env!("CARGO_MANIFEST_DIR"), "/installer/ui-assets").into(),
+                ..default()
+            },
             bevy::window::WindowPlugin {
                 primary_window: None,
                 close_when_requested: false,
@@ -233,6 +236,18 @@ pub(in crate::bevy_shell) fn qualification_input(
         },
         InheritedVisibility::VISIBLE,
     ));
+    let equipment = app
+        .world_mut()
+        .spawn(Node {
+            position_type: PositionType::Absolute,
+            right: px(0.),
+            top: px(0.),
+            width: px(120.),
+            flex_direction: FlexDirection::Column,
+            ..default()
+        })
+        .id();
+    app.world_mut().resource_mut::<GameRegions>().equipment = equipment;
     app.world_mut().resource_mut::<WorldViewport>().size = UVec2::new(w, h);
     app.world_mut().resource_mut::<InputFocus>().clear();
     app.world_mut().entity_mut(pointer).despawn();

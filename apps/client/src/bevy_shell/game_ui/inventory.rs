@@ -188,6 +188,11 @@ enum Control {
     },
 }
 
+#[cfg(feature = "qualification-i09")]
+pub(in crate::bevy_shell) fn install_qualification_projection(app: &mut App) {
+    app.add_systems(Update, view::project);
+}
+
 pub(super) fn install(app: &mut App) {
     app.init_resource::<InventoryUi>().add_systems(
         Update,

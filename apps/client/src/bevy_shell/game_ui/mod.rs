@@ -34,6 +34,8 @@ mod inventory;
 pub(super) use inventory::ItemPointerCapture;
 #[cfg(any(test, feature = "qualification-i09"))]
 pub(super) use inventory::initialize_item_pointer_test_state;
+#[cfg(feature = "qualification-i09")]
+pub(super) use inventory::install_qualification_projection;
 pub(super) mod item_details;
 mod journal;
 pub(super) mod layout;

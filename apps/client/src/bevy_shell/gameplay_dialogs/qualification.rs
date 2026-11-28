@@ -86,9 +86,26 @@ pub async fn rotate_live_chair<S: SessionStream + Send>(
     let view = PlayView::new(TileCoord::new(actor.x, actor.y), actor.floor, &[])?
         .with_join_scene(&session)?;
     let session_id = *session.join_snapshot().game_session_id.as_bytes();
-    let textures = ChairTextures::load(target)?;
+    let map = session
+        .world_map_snapshot()
+        .ok_or("I09 initial map missing")?;
+    let stack = &map
+        .tiles
+        .iter()
+        .find(|tile| tile.position == target)
+        .ok_or("I09 chair tile missing")?
+        .items;
+    let textures = ChairTextures::load(target, ordinal, stack)?;
     let (mut app, commands, outbox) = crate::bevy_shell::input::hits::qualification_input(view)?;
-    install_test_dialogs(&mut app);
+    super::install(&mut app);
+    let ui_assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("installer/ui-assets");
+    super::super::ui::install_font_fallback(&mut app, &ui_assets);
+    let skins = super::super::ui::load_skins(
+        app.world().resource::<AssetServer>(),
+        app.world().contains_resource::<super::super::BuiltInFont>(),
+    );
+    app.insert_resource(skins);
+    super::super::game_ui::install_qualification_projection(&mut app);
     let (session, observed, trace) = TRACE
         .scope(RefCell::new(Trace::default()), async move {
             let (session, observed) = tokio::join!(
@@ -98,7 +115,7 @@ pub async fn rotate_live_chair<S: SessionStream + Send>(
             (session, observed, TRACE.with(|trace| trace.take()))
         })
         .await;
-    observed?;
+    let displayed_at = observed?;
     let [exchange]: [Exchange; 1] = trace
         .commands
         .try_into()
@@ -130,6 +147,7 @@ pub async fn rotate_live_chair<S: SessionStream + Send>(
         .next()
         .ok_or("I09 native session saw no chair update")??;
     require_map_window(exchange.reply_at, received_at)?;
+    require_display_window(exchange.reply_at, displayed_at)?;
     if deltas.next().is_some() {
         return Err("I09 native session saw a second chair update or replacement".into());
     }
@@ -153,28 +171,37 @@ async fn observe_rotation(
     target: ActorPosition,
     ordinal: u8,
     textures: ChairTextures,
-) -> Result {
+) -> Result<Instant> {
     let tile = TileCoord::new(target.x, target.y);
     // The row deadline also bounds the native renderer. The map deadline is
     // checked separately against the exchange and its received map event.
     let mut feedback_seen = false;
+    let mut feedback_at = None;
     let mut clicked = false;
     loop {
         app.update();
+        let mut rotated = false;
         let ready_to_click = {
             let mut owner = app.world_mut().non_send_mut::<HostOwner>();
             let play = owner.play.as_mut().ok_or("I09 native play missing")?;
             let feedback = play.link.world_context_feedback();
             if clicked {
                 observe_rotate_feedback(&mut feedback_seen, feedback.as_deref())?;
+                if feedback_seen {
+                    feedback_at.get_or_insert_with(Instant::now);
+                }
             }
             play.view
                 .tick(&play.link)
                 .map_err(|error| format!("I09 native play ended: {error:?}"))?;
             let orientation = displayed_chair(&play.view, tile, ordinal);
             if clicked {
+                if let Some(start) = feedback_at {
+                    require_display_window(start, Instant::now())?;
+                }
                 if rotate_presented(feedback_seen, orientation) {
-                    return textures.check(&play.view, target, true);
+                    textures.check(&play.view, target, true)?;
+                    rotated = true;
                 }
                 false
             } else if play.link.qualification_scope_ready(session_id) {
@@ -189,6 +216,14 @@ async fn observe_rotation(
                 false
             }
         };
+        if rotated && visible_terminal_feedback(&mut app) {
+            let displayed_at = Instant::now();
+            require_display_window(
+                feedback_at.ok_or("I09 feedback timestamp missing")?,
+                displayed_at,
+            )?;
+            return Ok(displayed_at);
+        }
         if ready_to_click {
             crate::bevy_shell::input::hits::qualification_right_click(&mut app, tile)?;
             click_rotate(&mut app)?;
@@ -196,6 +231,82 @@ async fn observe_rotation(
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
+}
+
+fn visible_terminal_feedback(app: &mut App) -> bool {
+    use bevy::{
+        text::TextLayoutInfo,
+        ui::{CalculatedClip, UiGlobalTransform},
+        window::PrimaryWindow,
+    };
+    let world = app.world_mut();
+    let Ok(window) = world
+        .query_filtered::<&Window, With<PrimaryWindow>>()
+        .single(world)
+    else {
+        return false;
+    };
+    let bounds = Rect::from_corners(
+        Vec2::ZERO,
+        Vec2::new(
+            window.physical_width() as f32,
+            window.physical_height() as f32,
+        ),
+    );
+    world
+        .query::<(
+            &Text,
+            &TextColor,
+            &InheritedVisibility,
+            &ComputedNode,
+            &UiGlobalTransform,
+            &TextLayoutInfo,
+            Option<&CalculatedClip>,
+        )>()
+        .iter(world)
+        .any(|(text, color, visibility, node, transform, layout, clip)| {
+            let rect = Rect::from_center_size(transform.translation, node.size());
+            text.0 == "Use: completed"
+                && feedback_fits(
+                    bounds,
+                    rect,
+                    clip.is_none_or(|clip| {
+                        clip.contains_point(rect.min) && clip.contains_point(rect.max)
+                    }),
+                    visibility.get(),
+                    color.0.alpha(),
+                    layout.glyphs.len(),
+                )
+        })
+}
+
+fn feedback_fits(
+    bounds: Rect,
+    rect: Rect,
+    unclipped: bool,
+    visible: bool,
+    alpha: f32,
+    glyphs: usize,
+) -> bool {
+    visible
+        && alpha > 0.
+        && glyphs > 0
+        && rect.size().cmpgt(Vec2::ZERO).all()
+        && bounds.contains(rect.min)
+        && bounds.contains(rect.max)
+        && unclipped
+}
+
+#[cfg(test)]
+#[test]
+fn i09_rejects_hidden_clipped_and_unlaid_feedback() {
+    let bounds = Rect::new(0., 0., 100., 100.);
+    let text = Rect::new(4., 4., 60., 20.);
+    assert!(feedback_fits(bounds, text, true, true, 1., 10));
+    assert!(!feedback_fits(bounds, text, true, false, 1., 10));
+    assert!(!feedback_fits(bounds, text, true, true, 0., 10));
+    assert!(!feedback_fits(bounds, text, true, true, 1., 0));
+    assert!(!feedback_fits(bounds, text, false, true, 1., 10));
 }
 
 fn observe_rotate_feedback(seen: &mut bool, feedback: Option<&str>) -> Result {
@@ -209,6 +320,28 @@ fn observe_rotate_feedback(seen: &mut bool, feedback: Option<&str>) -> Result {
 
 fn rotate_presented(feedback_seen: bool, orientation: Option<(u16, u64)>) -> bool {
     feedback_seen && orientation == Some((2359, 1))
+}
+
+fn require_display_window(feedback: Instant, observed: Instant) -> Result {
+    let elapsed = observed.saturating_duration_since(feedback);
+    if elapsed >= Duration::from_secs(5) {
+        return Err(format!(
+            "I09 native presentation exceeded five seconds after terminal feedback ({} ms)",
+            elapsed.as_millis()
+        )
+        .into());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn i09_late_display_is_rejected_even_when_map_arrives_in_time() -> Result {
+    let reply = Instant::now();
+    require_map_window(reply, reply + Duration::from_secs(1))?;
+    require_display_window(reply, reply + Duration::from_millis(4999))?;
+    assert!(require_display_window(reply, reply + Duration::from_secs(5)).is_err());
+    Ok(())
 }
 
 fn require_map_window(reply: Instant, map_event: Instant) -> Result {
@@ -263,12 +396,21 @@ fn displayed_chair(view: &PlayView, tile: TileCoord, expected_ordinal: u8) -> Op
 }
 
 struct ChairTextures {
-    original: Vec<u8>,
-    rotated: Vec<u8>,
+    original: ChairTexture,
+    rotated: ChairTexture,
+}
+
+struct ChairTexture {
+    pixels: Vec<u8>,
+    offset: [i32; 2],
 }
 
 impl ChairTextures {
-    fn load(target: ActorPosition) -> Result<Self> {
+    fn load(
+        target: ActorPosition,
+        ordinal: u8,
+        stack: &[oteryn_session::world_map::MapItem],
+    ) -> Result<Self> {
         use oteryn_client_assets::{
             AppearanceIndex, AssetStore, Catalog, Placement, SpriteSheets,
             world::{MANIFEST_PATH, MANIFEST_SHA256},
@@ -284,17 +426,55 @@ impl ChairTextures {
         let catalog = Catalog::load(&store)?;
         let index = AppearanceIndex::load(&store, &catalog)?;
         let mut sheets = SpriteSheets::new(store, catalog);
-        let mut texture = |id| -> Result<Vec<u8>> {
-            let placement = Placement::at(target.x, target.y, i32::from(target.floor));
-            let resolved = index.resolve(&sheets, id, placement)?;
+        let mut texture = |id| -> Result<ChairTexture> {
+            use oteryn_client_simulation::world::{item_height, stack_lifts};
+            let mut items = Vec::with_capacity(stack.len());
+            for item in stack {
+                let selected = matches!(item.origin, MapOrigin::BaseOrdinal { ordinal: actual, .. } if actual == ordinal);
+                let mut placement = Placement::at(target.x, target.y, i32::from(target.floor));
+                placement.count = item.count;
+                placement.sub_type = item.sub_type;
+                let appearance = if selected {
+                    id
+                } else {
+                    u32::from(item.appearance_id)
+                };
+                let entry = index.resolve(&sheets, appearance, placement)?;
+                let layer = if entry.ground {
+                    0
+                } else if entry.ground_border {
+                    1
+                } else if entry.on_bottom {
+                    2
+                } else if entry.on_top {
+                    4
+                } else {
+                    3
+                };
+                items.push((layer, entry, selected));
+            }
+            items.sort_by_key(|(layer, _, _)| *layer);
+            let (lifts, _) = stack_lifts(
+                items
+                    .iter()
+                    .map(|(layer, entry, _)| (*layer, item_height(entry.elevation))),
+            );
+            let (resolved, lift) = items
+                .iter()
+                .zip(lifts)
+                .find_map(|((_, entry, selected), lift)| selected.then_some((entry, lift)))
+                .ok_or("I09 selected stack ordinal missing")?;
             let [cell] = resolved.cells.as_slice() else {
                 return Err("I09 expected a single-cell chair appearance".into());
             };
-            Ok(sheets.cell_rgba(cell.sprite_id, cell.cell_x, cell.cell_y)?)
+            Ok(ChairTexture {
+                pixels: sheets.cell_rgba(cell.sprite_id, cell.cell_x, cell.cell_y)?,
+                offset: [cell.offset_x - lift, cell.offset_y - lift],
+            })
         };
         let original = texture(2358)?;
         let rotated = texture(2359)?;
-        if original == rotated {
+        if original.pixels == rotated.pixels {
             return Err("I09 chair orientation assets are identical".into());
         }
         Ok(Self { original, rotated })
@@ -317,29 +497,35 @@ impl ChairTextures {
                 continue;
             }
             for quad in &scene.sprites().instances()[range.clone()] {
-                if (quad.position[0] - tile[0]).abs() >= quad.size[0]
-                    || (quad.position[1] - tile[1]).abs() >= quad.size[1]
-                {
-                    continue;
-                }
                 let atlas = scene.unlit_atlas();
                 let width = atlas.width() as usize;
                 let height = atlas.height() as usize;
                 let x = (quad.uv[0] * width as f32).round() as usize;
                 let y = (quad.uv[1] * height as f32).round() as usize;
                 let cell = atlas.cell_px() as usize;
-                if x + cell > width || y + cell > height || expected.len() != cell * cell * 4 {
+                if x + cell > width || y + cell > height || expected.pixels.len() != cell * cell * 4
+                {
                     continue;
                 }
-                let matches = |pixels: &[u8]| {
+                let matches = |texture: &ChairTexture| {
                     (0..cell).all(|row| {
                         let start = ((y + row) * width + x) * 4;
                         atlas.rgba()[start..start + cell * 4]
-                            == pixels[row * cell * 4..(row + 1) * cell * 4]
+                            == texture.pixels[row * cell * 4..(row + 1) * cell * 4]
                     })
                 };
-                expected_count += usize::from(matches(expected));
-                forbidden_count += usize::from(matches(forbidden));
+                expected_count += usize::from(
+                    chair_quad_at_placement(
+                        quad.position,
+                        quad.size,
+                        tile,
+                        expected.offset,
+                        scene.view().tile_px(),
+                    ) && matches(expected),
+                );
+                let overlaps = (quad.position[0] - tile[0]).abs() < quad.size[0]
+                    && (quad.position[1] - tile[1]).abs() < quad.size[1];
+                forbidden_count += usize::from(overlaps && matches(forbidden));
             }
         }
         if (expected_count, forbidden_count) != (1, 0) {
@@ -351,29 +537,42 @@ impl ChairTextures {
     }
 }
 
-fn install_test_dialogs(app: &mut App) {
-    app.insert_resource(Skin {
-        buttons: source::ButtonImages {
-            up: Handle::default(),
-            down: Handle::default(),
-        },
-        frame: Handle::default(),
-        font: Handle::default(),
-        checked: Handle::default(),
-        unchecked: Handle::default(),
-    })
-    .init_resource::<InputFocus>()
-    .add_systems(Update, project);
-    app.world_mut().spawn((
-        Overlay,
-        super::super::game_ui::GameModal,
-        GlobalZIndex(160),
-        Node {
-            display: Display::None,
-            ..default()
-        },
+fn chair_quad_at_placement(
+    position: [f32; 2],
+    size: [f32; 2],
+    tile: [f32; 2],
+    offset: [i32; 2],
+    tile_px: u32,
+) -> bool {
+    let tile_px = tile_px as f32;
+    let scale = tile_px / 32.;
+    position
+        == [
+            tile[0] + offset[0] as f32 * scale,
+            tile[1] + offset[1] as f32 * scale,
+        ]
+        && size == [tile_px; 2]
+}
+
+#[cfg(test)]
+#[test]
+fn i09_rejects_overlapping_sprite_displaced_from_placement() {
+    assert!(chair_quad_at_placement(
+        [52., 79.],
+        [32.; 2],
+        [56., 80.],
+        [-4, -1],
+        32
+    ));
+    assert!(!chair_quad_at_placement(
+        [53., 79.],
+        [32.; 2],
+        [56., 80.],
+        [-4, -1],
+        32
     ));
 }
+
 fn choice_entity(app: &mut App, caption: &str) -> Option<Entity> {
     app.world_mut()
         .query::<(Entity, &Reply, &Children)>()
@@ -396,14 +595,14 @@ fn click_rotate(app: &mut App) -> Result {
     };
     // Run layout and visibility before locating the actual button geometry.
     app.update();
-    for mut visibility in app
-        .world_mut()
-        .query::<&mut InheritedVisibility>()
-        .iter_mut(app.world_mut())
-    {
-        *visibility = InheritedVisibility::VISIBLE;
-    }
     let button = choice_entity(app, "Rotate").ok_or("missing choice: Rotate")?;
+    if !app
+        .world()
+        .get::<InheritedVisibility>(button)
+        .is_some_and(|visibility| visibility.get())
+    {
+        return Err("I09 production Rotate button is hidden".into());
+    }
     let position = app
         .world()
         .get::<UiGlobalTransform>(button)
@@ -432,4 +631,26 @@ fn click_rotate(app: &mut App) -> Result {
         app.update();
     }
     Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn i09_hidden_rotate_stops_before_pointer_dispatch() {
+    let mut app = App::new();
+    let label = app.world_mut().spawn(Text::new("Rotate")).id();
+    let button = app
+        .world_mut()
+        .spawn((
+            Reply {
+                id: 0,
+                choice: Choice::Rotate,
+            },
+            InheritedVisibility::HIDDEN,
+        ))
+        .id();
+    app.world_mut().entity_mut(button).add_child(label);
+    assert!(matches!(
+        click_rotate(&mut app),
+        Err(error) if error.to_string() == "I09 production Rotate button is hidden"
+    ));
 }
