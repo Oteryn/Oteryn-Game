@@ -22,14 +22,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         fence: Option<CurrentCharacterGameplayFence>,
         expected: MovementPositionSnapshot,
     ) -> Option<GateObservation> {
-        let (Some(fence), QuestCause::Step(_), Some(native)) = (
+        let (Some(fence), QuestCause::Step(step), Some(native)) = (
             fence,
             cause,
             self.active_generation.and_then(|g| g.native_gameplay()),
         ) else {
             return None;
         };
-        let context = if let Ok(mut records) = self.states.quest_callbacks.records.lock() {
+        let retry_step = {
+            let mut records = self.states.quest_callbacks.records.lock().ok()?;
             let pending = records.entry(session).or_insert(Pending {
                 actor,
                 session,
@@ -59,13 +60,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return None;
             }
-            if pending.gate_admitted {
-                return (pending.context.as_ref() == Some(&context))
-                    .then_some(GateObservation::Open);
+            if pending
+                .context
+                .as_ref()
+                .is_some_and(|saved| saved != &context)
+            {
+                return None;
             }
-            pending.context.get_or_insert(context).clone()
-        } else {
-            return None;
+            pending.context.get_or_insert_with(|| context.clone());
+            pending.gate_admitted.then_some(step)
         };
         let started = self.owner_now().get();
         let result = self
@@ -78,12 +81,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 native,
                 crate::durability::quest_world_callback::shared_count::Request {
                     gate: gate.key.to_owned(),
+                    retry_step,
                     context,
                 },
             )
             .await;
         match result {
-            Ok(Some(observed)) if observed.personal_completion => Some(GateObservation::Open),
+            Ok(Some(observed)) if observed.committed_step || observed.personal_completion => {
+                Some(GateObservation::Open)
+            }
             Ok(Some(observed)) if observed.count >= gate.required => {
                 let remaining = observed
                     .next_change_unix_ms?

@@ -945,6 +945,29 @@ async fn spike_surveys(
             .and_then(|row| row.survey.as_ref()).ok_or("survey")?;
         let (x, y, floor) = survey.presence(character.as_bytes(), 0).ok_or("presence")?;
         assert!((32171..=32352).contains(&x) && (32512..=32671).contains(&y));
+        if phase == 1 {
+            use oteryn_protocol_oteryn::world_object::{UseIntent, UseTarget, encode_item_use_intent};
+            let index = owner.active_generation.and_then(|g| g.native_gameplay())
+                .and_then(|native| native.item_index())
+                .and_then(|items| items.definition_ref("Item", "oteryn:item.tibia.i19205", "definition-r1"))
+                .ok_or("detector definition index")?;
+            let hotkey = encode_item_use_intent(&UseIntent {
+                target: UseTarget::ItemByDefinition(index),
+                use_with: None, use_with_position: None, use_with_map_item: None,
+            }).map_err(debug)?;
+            {
+                let mut runtime = owner.runtime.lock().await;
+                let before = runtime.read_actor_position(actor).map_err(debug)?;
+                let away = MovementLocalPosition { x: x + 8, y, floor };
+                runtime.relocate_arena_player(actor, admitted.game_session_id, before, away).map_err(debug)?;
+            }
+            let (end, result, _) = super::rust_lottery_fixtures::exchange(
+                owner, *admitted, admitted.continuity.next_command_id, &hotkey, None, None,
+            ).await?;
+            *admitted = end;
+            assert_eq!(result, UseDisposition::NotPossible, "definition hotkey gives the off-target reading");
+            assert_eq!(count(h, TRACK).await?, 1);
+        }
         let at = MovementLocalPosition { x, y, floor };
         assert!(survey.clue(character.as_bytes(), 0, 0, x, y, floor).is_none());
         {

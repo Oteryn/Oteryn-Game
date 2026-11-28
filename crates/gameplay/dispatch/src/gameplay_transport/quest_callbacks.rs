@@ -1800,7 +1800,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             let mut scene_publication = None;
             let original_use = CommandRef::new(command.game_session_id, id);
-            let result = Box::pin(self.execute_quest_callback(
+            let execution = Box::pin(self.execute_quest_callback(
                 &permit,
                 None,
                 actor,
@@ -1820,8 +1820,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Some(&publication),
                 false,
                 None,
-            ))
-            .await;
+            ));
+            let result = if court_warlock::source_boss_lever(callback).is_some() {
+                let Some(initiator) = command.item_fence else { return UseDisposition::Rejected; };
+                court_warlock::INITIATOR_FENCE.scope(initiator, execution).await
+            } else {
+                execution.await
+            };
             drop(slot);
             if let (Some(items), Some(scene)) = (scene_items, scene_publication) {
                 return self.commit_scene_items(

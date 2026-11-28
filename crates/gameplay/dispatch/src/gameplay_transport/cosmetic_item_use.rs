@@ -489,6 +489,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Ok(None);
         };
         let source = item.item_instance_id;
+        if disguise_only
+            && matches!(
+                intent.target,
+                oteryn_protocol_oteryn::world_object::UseTarget::ItemByDefinition(_)
+            )
+            && matches!(
+                item.definition.production_key.as_str(),
+                "oteryn:item.tibia.i19205" | "oteryn:item.tibia.i19206"
+            )
+        {
+            return self
+                .use_carried_quest_item(
+                    actor,
+                    command,
+                    intent,
+                    Some(ItemKey::Instance(source)),
+                    None,
+                )
+                .await;
+        }
         if let Some(rules) =
             oteryn_gameplay_quests::quest::item_disguises::rules().filter(|rules| {
                 rules

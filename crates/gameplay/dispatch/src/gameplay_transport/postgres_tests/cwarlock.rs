@@ -306,6 +306,11 @@ fn scenario(_admin: String, mode: u8) -> TestResult {
             // Adjacent to the lever is insufficient: the user must stand on
             // one of the donor's five source staging squares.
             if mode == 0 {
+                let mut stale = admitted;
+                stale.item_fence.as_mut().ok_or("initiator fence")?.connection_generation =
+                    crate::foundation::ConnectionGeneration::new(999).map_err(debug)?;
+                owner.clock_origin -= std::time::Duration::from_secs(1);
+                assert_eq!(use_lever(&owner, &stale, &placement, 0, 2).await, UseDisposition::Rejected);
                 move_to(
                     &owner,
                     &admitted,
