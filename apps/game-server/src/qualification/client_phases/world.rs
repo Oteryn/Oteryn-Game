@@ -88,6 +88,8 @@ include!("client_row_c17c_mount.rs");
 include!("client_row_c19a_mount.rs");
 include!("client_row_e02_mount.rs");
 include!("client_row_e03_mount.rs");
+#[path = "client_row_e04.rs"]
+mod client_row_e04;
 include!("client_row_e05_mount.rs");
 include!("client_row_e06_mount.rs");
 include!("client_row_e07_mount.rs");
@@ -3222,6 +3224,13 @@ pub(super) async fn journeys(
             if e2e_row_selected(305) {
                 verdict::indexed("G38.full", async {
                     full_row_g38::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(306) {
+                verdict::indexed("E04.client", async {
+                    client_row_e04::run_packet(clients).await;
                     release_row_characters(clients).await
                 })
                 .await;

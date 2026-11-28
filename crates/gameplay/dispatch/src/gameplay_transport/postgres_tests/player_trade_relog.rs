@@ -26,30 +26,34 @@ use crate::gameplay_transport::{
 };
 use crate::world_party_runtime_postgres_cases::committed_fresh_player_with_operation;
 use oteryn_dev_client::{
-    client_runtime::player_trade::{PlayerTradeCommand, PlayerTradeResponse, send},
+    e04::{self, Inventory, Recording, Transcript},
     native_session as client,
 };
 use oteryn_protocol_oteryn::{
-    CommandStatus, MessageType, ServerAcceptedValue, decode_wire_envelope, encode_server_accepted,
-    item_view::ItemEntry,
-    logout::LogoutResult,
-    player_trade::{Intent, ResultCode, STATE_DOMAIN_PLAYER_TRADE},
-    world_spatial_entities::EntityRef,
+    MessageType, ServerAcceptedValue, decode_wire_envelope, encode_server_accepted,
 };
 use oteryn_simulation_determinism::{ExactI64, RoundingMode};
-use std::{collections::BTreeMap, num::NonZeroU32, time::Duration};
+use std::time::Duration;
 use tokio::{io::DuplexStream, sync::Mutex};
 
 type Current =
     crate::foundation::GameSessionAuthoritySnapshot<crate::foundation::AuthenticatedTransportRefV1>;
-type Client = client::Session<DuplexStream>;
-type Units = BTreeMap<NonZeroU32, u64>;
+type Client = client::Session<Recording<DuplexStream>>;
 
 const FIRST_ACCOUNT: u8 = 40;
 const SECOND_ACCOUNT: u8 = 63;
 
 #[test]
 fn player_trade_e04_look_swap_and_both_fresh_inventories() -> TestResult {
+    run(false)
+}
+
+#[test]
+fn player_trade_e04_recorded_logout_race_and_fresh_custody() -> TestResult {
+    run(true)
+}
+
+fn run(race: bool) -> TestResult {
     let Some(admin) = configured_admin() else {
         return Ok(());
     };
@@ -64,7 +68,7 @@ fn player_trade_e04_look_swap_and_both_fresh_inventories() -> TestResult {
                             .await
                             .map_err(debug)?;
                     eprintln!("POSTGRES_DATABASE_STARTED e04_trade_relog");
-                    let result = tokio::time::timeout(Duration::from_secs(120), journey(&h))
+                    let result = tokio::time::timeout(Duration::from_secs(120), journey(&h, race))
                         .await
                         .map_err(debug)
                         .and_then(|result| result.map_err(debug));
@@ -80,7 +84,7 @@ fn player_trade_e04_look_swap_and_both_fresh_inventories() -> TestResult {
     Ok(())
 }
 
-async fn journey(h: &Harness) -> TestResult {
+async fn journey(h: &Harness, race: bool) -> TestResult {
     // Both fixture grants must bind the same published Runtime/World policy.
     let first_request = prepare_current_session(h).await?;
     let store = FreshAdmissionStore::from_root(h.root.clone());
@@ -173,7 +177,19 @@ async fn journey(h: &Harness) -> TestResult {
             .await
     );
 
-    for (current, op) in [(first, first_request.operation()), (second, &second_op)] {
+    let refs = |id| {
+        let key = format!("oteryn:item.tibia.i{id}");
+        index
+            .definition_ref("Item", &key, index.revision(&key)?)
+            .map(std::num::NonZeroU32::get)
+    };
+    let rope = refs(3003).ok_or("authored rope ref")?;
+    let mut carried = [rope, 0];
+    let mut before = [Inventory::new(), Inventory::new()];
+    for (side, (current, op)) in [(first, first_request.operation()), (second, &second_op)]
+        .into_iter()
+        .enumerate()
+    {
         let fence = crate::gameplay_transport::item_fence_of(current).ok_or("item fence")?;
         let context = context();
         h.root
@@ -231,6 +247,25 @@ async fn journey(h: &Harness) -> TestResult {
             )
         })
         .ok_or("authored starter loadout")?;
+        let mut rows = vec![[10, refs(2854).ok_or("authored backpack ref")?, 1, 0]];
+        // This room negotiates capability 4. Equipped slots are only on the
+        // wire in a bundle World with capability 12, as in the node row.
+        for (definition, count, _) in loadout.items.iter().filter(|(_, _, slot)| *slot == 0) {
+            let reference = index
+                .definition_ref("Item", &definition.production_key, &definition.revision_ref)
+                .ok_or("starter definition ref")?
+                .get();
+            rows.push([0, reference, *count, 0]);
+        }
+        if side == 1 {
+            carried[1] = [3457, 5710]
+                .into_iter()
+                .filter_map(refs)
+                .find(|reference| rows.contains(&[0, *reference, 1, 0]))
+                .ok_or("authored starter shovel")?;
+        }
+        rows.sort_unstable();
+        before[side] = rows;
         h.root
             .initialize_admission_equipment(
                 &authority,
@@ -258,12 +293,13 @@ async fn journey(h: &Harness) -> TestResult {
     }
     let first_admitted = place(&owner, first, FIRST_ACCOUNT).await?;
     let second_admitted = place(&owner, second, SECOND_ACCOUNT).await?;
-    let (serve_a, a) = connection(&owner, first_admitted, first);
-    let (serve_b, b) = connection(&owner, second_admitted, second);
-    let (end_a, end_b, expected) = tokio::try_join!(serve_a, serve_b, async {
+    let transcripts: [Transcript; 4] = Default::default();
+    let (serve_a, a) = connection(&owner, first_admitted, first, transcripts[0].clone());
+    let (serve_b, b) = connection(&owner, second_admitted, second, transcripts[1].clone());
+    let (end_a, end_b, (expected, receipts)) = tokio::try_join!(serve_a, serve_b, async {
         let mut a = a.await?;
         let mut b = b.await?;
-        exchange(&mut a, &mut b, native).await
+        e04::trade(&mut a, &mut b, carried, &before, race).await
     })?;
     for end in [end_a, end_b] {
         assert!(
@@ -273,10 +309,13 @@ async fn journey(h: &Harness) -> TestResult {
     }
 
     let [expected_a, expected_b] = expected;
-    for (previous, account, successor, expected) in [
+    for (side, (previous, account, successor, expected)) in [
         (first, FIRST_ACCOUNT, 110, expected_a),
         (second, SECOND_ACCOUNT, 111, expected_b),
-    ] {
+    ]
+    .into_iter()
+    .enumerate()
+    {
         let character = *previous.commit().character_id().as_bytes();
         let (session, _) = relogin_into(h, character, id(account), id(successor), None)
             .await
@@ -288,22 +327,29 @@ async fn journey(h: &Harness) -> TestResult {
                 > previous.current_character_lease().generation()
         );
         let admitted = place(&owner, current, account).await?;
-        let (serve, join) = connection(&owner, admitted, current);
+        let (serve, join) = connection(&owner, admitted, current, transcripts[side + 2].clone());
         tokio::try_join!(serve, async {
             let fresh = join.await?;
             assert_eq!(fresh.join_snapshot().game_session_id, session);
-            assert_eq!(
-                units(&fresh)?,
-                expected,
-                "E04 fresh inventory for account {account}"
-            );
+            e04::fresh(&fresh, previous.current_game_session_id(), &expected)?;
             Ok::<_, Box<dyn std::error::Error>>(())
         })?;
     }
     let commits: i64 = sqlx::query_scalar("SELECT count(*) FROM game_player_trades")
         .fetch_one(&h.pool)
         .await?;
-    assert_eq!(commits, 1, "exactly one reciprocal exchange committed");
+    assert_eq!(
+        commits, receipts,
+        "one durable receipt per completed reciprocal exchange"
+    );
+    if race && let Some(folder) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
+        e04::write_capture(
+            std::path::Path::new(&folder),
+            carried,
+            &before,
+            &transcripts,
+        )?;
+    }
     Ok(())
 }
 
@@ -353,6 +399,7 @@ fn connection<'a>(
     owner: &'a ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
     current: Current,
+    transcript: Transcript,
 ) -> (
     impl Future<Output = TestResult<ConnectionEnd>> + 'a,
     impl Future<Output = TestResult<Client>>,
@@ -380,7 +427,7 @@ fn connection<'a>(
     };
     let join = async move {
         Ok(Client::admit(
-            stream,
+            Recording::new(stream, transcript),
             client::Admission {
                 appearance_items: None,
                 schema_revision: 1,
@@ -394,171 +441,4 @@ fn connection<'a>(
         .await?)
     };
     (serve, join)
-}
-
-async fn command(
-    client: &mut Client,
-    intent: Intent,
-    expected: ResultCode,
-) -> TestResult<PlayerTradeResponse> {
-    let command = PlayerTradeCommand::new(intent).ok_or("trade intent encoding")?;
-    let response = send(client, &command).await?;
-    assert_eq!(
-        response.status,
-        CommandStatus::Accepted,
-        "{intent:?}: {response:?}"
-    );
-    assert_eq!(response.result, expected, "{intent:?}: {response:?}");
-    Ok(response)
-}
-
-fn entity(client: &Client) -> TestResult<EntityRef> {
-    let entities = client.world_entities().ok_or("entity snapshot")?;
-    Ok(entities
-        .iter()
-        .find(|entry| &entry.entity.identity == entities.own_identity())
-        .ok_or("own entity")?
-        .entity)
-}
-
-fn units(client: &Client) -> TestResult<Units> {
-    let mut counts = Units::new();
-    for item in &client.inventory().ok_or("inventory snapshot")?.entries {
-        *counts.entry(item.item_definition_ref).or_default() += u64::from(item.count.get());
-    }
-    Ok(counts)
-}
-
-fn exchanged(mut before: Units, sent: ItemEntry, received: ItemEntry) -> TestResult<Units> {
-    let count = before
-        .get_mut(&sent.item_definition_ref)
-        .ok_or("sent item")?;
-    *count -= u64::from(sent.count.get());
-    before.retain(|_, count| *count != 0);
-    *before.entry(received.item_definition_ref).or_default() += u64::from(received.count.get());
-    Ok(before)
-}
-
-async fn peer_update(client: &mut Client) -> TestResult {
-    client
-        .read_gated_delta(STATE_DOMAIN_PLAYER_TRADE, 1)
-        .await?;
-    Ok(())
-}
-
-async fn open_pair(
-    a: &mut Client,
-    b: &mut Client,
-    offer: ItemEntry,
-    counter: ItemEntry,
-) -> TestResult<[u8; 16]> {
-    let offer_a = Intent::Offer {
-        partner: entity(b)?,
-        item: offer.handle.get(),
-    };
-    let offer_b = Intent::Offer {
-        partner: entity(a)?,
-        item: counter.handle.get(),
-    };
-    let opened = command(a, offer_a, ResultCode::Offered).await?;
-    assert_eq!(opened.state.phase, 1);
-    peer_update(b).await?;
-    let ready = command(b, offer_b, ResultCode::Offered).await?;
-    assert_eq!(ready.state.phase, 2);
-    let trade_id = ready.state.trade_id.ok_or("reciprocal trade id")?;
-    peer_update(a).await?;
-    let state = a.player_trade_state().ok_or("initiator's ready state")?;
-    assert_eq!(state.trade_id, Some(trade_id));
-    assert_eq!(state.phase, 2);
-    for (projected, item) in [(state.own, offer), (state.counter, counter)] {
-        let projected = projected.ok_or("paired item projection")?;
-        assert_eq!(
-            (projected.definition, projected.count),
-            (item.item_definition_ref.get(), item.count.get())
-        );
-    }
-    Ok(trade_id)
-}
-
-async fn exchange(
-    a: &mut Client,
-    b: &mut Client,
-    native: &crate::content::native_gameplay::NativeGameplayState,
-) -> TestResult<[Units; 2]> {
-    let offer = *a
-        .inventory()
-        .and_then(|i| i.entries.first())
-        .ok_or("starter offer")?;
-    let counter = *b
-        .inventory()
-        .and_then(|i| {
-            i.entries
-                .iter()
-                .find(|item| item.item_definition_ref != offer.item_definition_ref)
-        })
-        .ok_or("distinguishable starter counter offer")?;
-    let before_a = units(a)?;
-    let before_b = units(b)?;
-
-    let trade_id = open_pair(a, b, offer, counter).await?;
-    let looked = command(
-        a,
-        Intent::Look {
-            trade_id,
-            counter_offer: false,
-        },
-        ResultCode::Offered,
-    )
-    .await?;
-    assert_eq!(looked.state.trade_id, Some(trade_id));
-    assert_eq!(looked.state.phase, 2);
-    let (key, revision) = native
-        .item_index()
-        .and_then(|index| index.definition_at(offer.item_definition_ref))
-        .ok_or("starter item definition")?;
-    let policy = native
-        .item_policy(key, revision)
-        .ok_or("starter item policy")?;
-    let description =
-        oteryn_gameplay_items::look::item_text(&policy.record().semantics, offer.count, 0)
-            .ok_or("starter item description")?;
-    assert_eq!(looked.state.look, description, "own offer description");
-
-    let cancelled = command(a, Intent::Cancel, ResultCode::Cancelled).await?;
-    assert_eq!((cancelled.state.phase, cancelled.state.reason), (4, 2));
-    peer_update(b).await?;
-    let peer = b.player_trade_state().ok_or("peer cancellation")?;
-    assert_eq!((peer.phase, peer.reason), (4, 2));
-    assert_eq!(units(a)?, before_a);
-    assert_eq!(units(b)?, before_b);
-
-    let expected_a = exchanged(before_a, offer, counter)?;
-    let expected_b = exchanged(before_b, counter, offer)?;
-    let reopened = open_pair(a, b, offer, counter).await?;
-    assert_ne!(reopened, trade_id);
-    let trade_id = reopened;
-    let accepted = command(a, Intent::Accept { trade_id }, ResultCode::Accepted).await?;
-    assert!(accepted.state.accepted[0]);
-    peer_update(b).await?;
-    let completed = command(b, Intent::Accept { trade_id }, ResultCode::Completed).await?;
-    assert_eq!(completed.state.phase, 4);
-    assert_eq!(completed.state.reason, 1);
-    peer_update(a).await?;
-    for (client, expected) in [(a, &expected_a), (b, &expected_b)] {
-        while units(client)? != *expected {
-            client.wait_for_events(Duration::from_secs(10)).await?;
-        }
-        // Send once and accept only Busy as a no-op retry.
-        for retry in 0..=3 {
-            let reply = client.logout().await?;
-            if reply.result == Some(LogoutResult::Busy) && retry < 3 {
-                eprintln!("E04 logout Busy; retry {}/3", retry + 1);
-                tokio::task::yield_now().await;
-                continue;
-            }
-            assert_eq!(reply.result, Some(LogoutResult::Accepted), "{reply:?}");
-            break;
-        }
-    }
-    Ok([expected_a, expected_b])
 }
