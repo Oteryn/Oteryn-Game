@@ -256,17 +256,15 @@ async fn seed_approach(clients: &SeamClients<'_>) -> TestResult<TilePos> {
             .ok_or("G07 entrance has no north tile")?,
         ..entrance
     };
-    let revision = required("NODE_BOOT_MAP_REVISION")?;
-    if revision.len() != 64 || !revision.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-        return Err("step=fixture-approach observed=invalid-world-map-digest".into());
-    }
+    let world = full_e2ef7::qualification_world(clients)?;
+    let frame = world.frame_binding_digest(WorldId::decode(&clients.world)?);
+    let revision = world.map_revision_digest();
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
     let result = sqlx::query(
         "INSERT INTO game_character_last_positions
             (character_id,world_id,tile_x,tile_y,tile_floor,coordinate_frame_digest,
              map_revision_digest,server_artifact_digest,character_lease_generation,write_sequence)
-         SELECT encode($1,'hex')::uuid,world_id,$4,$5,$6,frame_binding_digest,
-                decode($7,'hex'),server_artifact_digest,1,1
+         SELECT encode($1,'hex')::uuid,world_id,$4,$5,$6,$7,$8,server_artifact_digest,1,1
          FROM game_content_activations WHERE world_id=encode($2,'hex')::uuid
            AND channel_id=encode($3,'hex')::uuid ORDER BY activation_sequence DESC LIMIT 1",
     )
@@ -276,7 +274,8 @@ async fn seed_approach(clients: &SeamClients<'_>) -> TestResult<TilePos> {
     .bind(i32::from(approach.x))
     .bind(i32::from(approach.y))
     .bind(-i16::from(approach.floor))
-    .bind(revision)
+    .bind(frame.as_slice())
+    .bind(revision.as_slice())
     .execute(&mut database)
     .await?;
     if result.rows_affected() != 1 {
