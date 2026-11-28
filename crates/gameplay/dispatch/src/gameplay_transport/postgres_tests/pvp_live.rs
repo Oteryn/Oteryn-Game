@@ -65,3 +65,12 @@ fn pvp_poison_arrow_joins_the_reconciled_hit() -> TestResult {
 fn pvp_paid_splash_survives_a_later_unknown_shot() -> TestResult {
     super::item_look_fixtures::large_stack(|| scenario(16))
 }
+
+#[test]
+fn s08_scorcher_retries_paid_open_pvp_swing_when_holder_is_busy_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    drop(admin);
+    super::item_look_fixtures::large_stack(|| scenario(17))
+}

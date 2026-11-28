@@ -1810,10 +1810,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Some(hit) = attack.pending_pvp.pop_front() else {
                 break;
             };
-            self.land_pvp_swing(
-                permit, runtime, states, attack, room, objects, content, facts, hit, trained,
-            )
-            .await;
+            if let Some(retry) = self
+                .land_pvp_swing(
+                    permit, runtime, states, attack, room, objects, content, facts, hit, trained,
+                )
+                .await
+            {
+                attack.pending_pvp.push_front(retry);
+                break;
+            }
         }
         if !attack.pending_pvp.is_empty() {
             states.owner_wake.notify_one();
@@ -1842,9 +1847,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         ),
         hit: PvpSwing,
         trained: &mut TrainingDue,
-    ) {
+    ) -> Option<PvpSwing> {
         if hit.weapon.content_digest != *digest {
-            return;
+            return None;
         }
         let Some(target_session) = states
             .actors
@@ -1855,21 +1860,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if !hit.extension {
                 attack.clear_target_of(hit.actor, hit.session);
             }
-            return;
+            return None;
         };
         let ranged_damage = if let Some(ranged) = &hit.weapon.ranged {
-            self.ranged_player_damage(
-                permit,
-                runtime,
-                content,
-                target_session,
-                ranged,
-                &hit,
-                constants,
-                root,
-                states.target_armor(runtime, hit.target, target_session),
-            )
-            .await
+            match self
+                .ranged_player_damage(
+                    permit,
+                    runtime,
+                    content,
+                    target_session,
+                    ranged,
+                    &hit,
+                    constants,
+                    root,
+                    states.target_armor(runtime, hit.target, target_session),
+                )
+                .await
+            {
+                Ok(damage) => Some(damage),
+                Err(DurabilityError::RootUnavailable) => return Some(hit),
+                Err(_) => return None,
+            }
         } else {
             None
         };
@@ -1896,7 +1907,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let armor = vitals.target_armor(runtime, hit.target, target_session);
         let protection = vitals.target_physical_protection(runtime, hit.target, target_session);
-        let Some(mitigated) = (if hit.weapon.ranged.is_some() {
+        let mitigated = if hit.weapon.ranged.is_some() {
             ranged_damage
                 .as_ref()
                 .and_then(|read| {
@@ -1927,9 +1938,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     reduce(protected, None, armor)
                 })
             })
-        }) else {
-            return;
-        };
+        }?;
         let perfect_damage = if !hit.extension
             && hit
                 .weapon
@@ -1939,27 +1948,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             let offence =
                 equipped_offence::attacker_offence(states, runtime, hit.actor, hit.session);
-            let Some((from, to)) = runtime
+            let (from, to) = runtime
                 .read_actor_position(hit.actor)
                 .ok()
-                .zip(runtime.read_actor_position(hit.target).ok())
-            else {
-                return;
-            };
+                .zip(runtime.read_actor_position(hit.target).ok())?;
             let (from, to) = (from.position(), to.position());
             offence.perfect_damage(from.x.abs_diff(to.x), from.y.abs_diff(to.y))
         } else {
             0
         };
         let parts = if hit.weapon.ranged.is_some() {
-            let Some(read) = &ranged_damage else {
-                return;
-            };
-            read.components
+            ranged_damage.as_ref()?.components
         } else {
-            let Ok(primary) = u32::try_from(mitigated) else {
-                return;
-            };
+            let primary = u32::try_from(mitigated).ok()?;
             crate::spell::cast::WheelAttackComponents {
                 primary: (primary, crate::player_lethal::PlayerHitKind::Physical),
                 secondary: (
@@ -1987,12 +1988,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 ),
             }
         };
-        let Some(attacker) = states.get(runtime, hit.actor, hit.session) else {
-            return;
-        };
-        let Some(target) = states.get(runtime, hit.target, target_session) else {
-            return;
-        };
+        let attacker = states.get(runtime, hit.actor, hit.session)?;
+        let target = states.get(runtime, hit.target, target_session)?;
         let mut after_equipment = |magnitude: u32, kind: crate::player_lethal::PlayerHitKind| {
             use crate::content::ReferenceResistanceKind as Kind;
             use crate::player_lethal::PlayerHitKind;
@@ -2031,7 +2028,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             u32::try_from(magnitude).ok()
         };
-        let Some(damage) = crate::spell::cast::PreparedWheelAttackHit::prepare(
+        let damage = crate::spell::cast::PreparedWheelAttackHit::prepare(
             runtime,
             crate::spell::cast::WheelAttackActor {
                 actor: hit.actor,
@@ -2047,19 +2044,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             perfect_damage,
             now.get(),
             &mut after_equipment,
-        ) else {
-            return;
-        };
+        )?;
         let magnitude = i64::from(damage.magnitude());
         if magnitude <= 0 {
             if !hit.extension {
                 publish_hit_sound(states, runtime, content, hit.actor, &hit.weapon);
             }
             train_pvp_swing(states, runtime, content, &hit, magnitude, now, trained);
-            return;
+            return None;
         }
         let atom = actor_atom(hit.target);
-        let Some(plan) = swing_plan(
+        let plan = swing_plan(
             hit.actor,
             hit.lineage,
             hit.ordinal,
@@ -2067,9 +2062,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             digest,
             &atom,
             hit.revision,
-        ) else {
-            return;
-        };
+        )?;
         let poison = hit
             .weapon
             .ranged
@@ -2125,12 +2118,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 train_pvp_swing(states, runtime, content, &hit, magnitude, now, trained);
             }
+            // The ranged owner already paid. Retry this exact hit, including its original
+            // shot ordinal, when the durability holder is available.
+            Err(DurabilityError::RootUnavailable) if hit.weapon.ranged.is_some() => {
+                return Some(hit);
+            }
             Err(DurabilityError::RootUnavailable) => {}
             _ if !hit.extension => {
                 attack.clear_target_of(hit.actor, hit.session);
             }
             _ => {}
         }
+        None
     }
 }
 
@@ -2620,17 +2619,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         constants: &AttackConstants,
         root: &GameplayDecisionRoot,
         armor: u32,
-    ) -> Option<RangedPlayerDamage> {
+    ) -> Result<RangedPlayerDamage, DurabilityError> {
         use crate::content::ProjectV2RangedElement as Element;
         use crate::durability::character_equipment as equipment;
         let current =
             crate::durability::fresh_admission::FreshAdmissionStore::from_root(self.root.clone())
                 .current_session_at(session)
-                .await
-                .ok()?
+                .await?
                 .0;
-        let fence = crate::gameplay_transport::item_fence_of(current)?;
-        let pass = self.root.try_issue_semantic_pass().ok()?;
+        let fence = crate::gameplay_transport::item_fence_of(current)
+            .ok_or(DurabilityError::InvalidStoredState)?;
+        let pass = self.root.try_issue_semantic_pass()?;
         let mut context = (self, permit, content);
         let command = CommandRef::new(session, hit.lineage.command_id());
         let effects = pass.run_with_context(&mut context, move |holder, deadline, context| Box::pin(async move {
@@ -2639,7 +2638,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let authority = equipment::assert_equipment_authority_in_transaction(&mut tx, owner.root, owner.character, owner.holder, &fence, command, content.source_digest()).await.map_err(|_| crate::durability::DurabilityError::Unavailable)?;
             let equipment = equipment::read_equipment_in_transaction(&mut tx, &authority).await.map_err(|_| crate::durability::DurabilityError::Unavailable)?;
             crate::gameplay_transport::equipment_move::equipment_effects_owner::equipment_effects(&equipment, content).ok_or(crate::durability::DurabilityError::Unavailable)
-        })).await.ok()?;
+        })).await?;
         let (physical, elemental, element) = hit.components;
         let physical = if physical > 0 {
             oteryn_gameplay_combat_rules::resolution::swing_mitigated(
@@ -2654,11 +2653,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 physical,
                 None,
                 armor,
-            )?
+            )
+            .ok_or(DurabilityError::InvalidStoredState)?
         } else {
             0
         };
-        runtime.player_control_facts(hit.target, session).ok()?;
+        runtime
+            .player_control_facts(hit.target, session)
+            .map_err(|_| DurabilityError::InvalidStoredState)?;
         let element = match element {
             Element::Physical => crate::player_lethal::PlayerHitKind::Physical,
             Element::Death => crate::player_lethal::PlayerHitKind::Death,
@@ -2667,8 +2669,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Element::Fire => crate::player_lethal::PlayerHitKind::Fire,
             Element::Ice => crate::player_lethal::PlayerHitKind::Ice,
         };
-        let physical = u32::try_from(physical).ok()?;
-        let elemental = u32::try_from(elemental).ok()?;
+        let physical = u32::try_from(physical).map_err(|_| DurabilityError::InvalidStoredState)?;
+        let elemental =
+            u32::try_from(elemental).map_err(|_| DurabilityError::InvalidStoredState)?;
         let components = if matches!(ranged.damage, ranged::RangedDamage::Magic { .. }) {
             crate::spell::cast::WheelAttackComponents {
                 primary: (elemental, element),
@@ -2680,7 +2683,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 secondary: (elemental, element),
             }
         };
-        Some(RangedPlayerDamage {
+        Ok(RangedPlayerDamage {
             components,
             protections: effects.protections,
         })

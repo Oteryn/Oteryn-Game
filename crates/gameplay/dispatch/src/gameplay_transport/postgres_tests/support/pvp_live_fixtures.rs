@@ -254,6 +254,60 @@ async fn paid_splash(
     Ok(())
 }
 
+async fn scorcher_swing(
+    h: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    (actor, session): (crate::foundation::ExactActorRef, GameSessionId),
+    (victim, entity): (crate::foundation::ExactActorRef, EntityRef),
+) -> TestResult {
+    use crate::gameplay_transport::pvp_live::faults::{Point, arm};
+    use oteryn_protocol_oteryn::pvp_expert::{ExpertFightModes, ExpertMode};
+
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx).await?;
+    for (seed, key, slot) in [(70, "oteryn:item.tibia.i21348", 5_i16), (74, "oteryn:item.tibia.i21400", 6)] {
+        sqlx::raw_sql(sqlx::AssertSqlSafe(
+            crate::durability::item_fee_burn::test_support::item(seed, key, "definition-r1", 1),
+        )).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO game_character_equipment_slots(character_id,world_id,slot,item_instance_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,encode($4,'hex')::uuid,encode($4,'hex')::uuid)")
+            .bind(id(41).as_slice()).bind(id(42).as_slice()).bind(slot).bind(id(seed).as_slice())
+            .execute(&mut *tx).await?;
+    }
+    tx.commit().await?;
+    assert_eq!(owner.expert_fight_modes(actor, session, 1, ExpertFightModes {
+        modes: attack::FightModes { secure: false, ..attack::FightModes::DEFAULT },
+        expert: ExpertMode::RedFist,
+    }).await.map_err(debug)?, attack::AttackIntentDisposition::Ok);
+    assert_eq!(owner.select_attack_target(actor, session, 2, Some(entity)).await, attack::AttackIntentDisposition::Ok);
+
+    let before = health(owner, victim).await?;
+    let initial_mana = owner.observe_vitals(actor, session).await.ok_or("attacker vitals")?.1.mana;
+    let now = owner.owner_now();
+    owner.refresh_attack_weapon_at(actor, session, now).await;
+    let mut fault = arm(Point::SwingHolderBusy);
+    owner.drain_auto_attacks_at(now).await;
+    assert!(fault.try_recv().is_ok(), "Scorcher reached the durable PvP harm checkout");
+    let paid_mana = owner.observe_vitals(actor, session).await.ok_or("attacker vitals")?.1.mana;
+    assert!(paid_mana < initial_mana, "the shot has already paid its mana cost");
+    assert_eq!(health(owner, victim).await?, before);
+
+    owner.drain_auto_attacks_at(now).await;
+    let after = health(owner, victim).await?;
+    assert!(after < before, "retry before the next swing is due must land the same paid Scorcher hit");
+    owner.drain_auto_attacks_at(now).await;
+    assert_eq!(owner.observe_vitals(actor, session).await.ok_or("attacker vitals")?.1.mana, paid_mana);
+    assert_eq!(health(owner, victim).await?, after);
+    let harm: (i64, i64, bool) = sqlx::query_as(
+        "SELECT count(*), coalesce(sum(damage),0)::bigint, coalesce(bool_and(unjustified),false)
+         FROM game_character_pvp_harm WHERE game_session_id=encode($1,'hex')::uuid AND command_id=2
+         AND attacker=encode($2,'hex')::uuid AND victim=encode($3,'hex')::uuid"
+    ).bind(session.as_bytes().as_slice()).bind(id(41).as_slice()).bind(id(101).as_slice())
+        .fetch_one(&h.pool).await?;
+    assert_eq!(harm, (1, i64::from(before - after), true));
+    Ok(())
+}
+
 async fn melee_fault(
     client: &mut DuplexStream,
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
@@ -438,8 +492,8 @@ pub(super) fn scenario(mode: i16) -> TestResult {
         owner.admit_progression_session(&mut admitted).await;
         let progression = owner.progression_binding(session).ok_or("progression")?;
         let formula = native.training_formula().ok_or("formula")?;
-        let druid =
-            convert_vocation(formula, &DurableBuildState::default(), "druid").map_err(debug)?;
+        let vocation = if mode == 17 { crate::spell::Vocation::Sorcerer } else { crate::spell::Vocation::Druid };
+        let build = convert_vocation(formula, &DurableBuildState::default(), if mode == 17 { "sorcerer" } else { "druid" }).map_err(debug)?;
         h.root
             .commit_character_build(
                 &authority,
@@ -449,7 +503,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                     occurrence: BuildOccurrence::from_bytes(id(90)).map_err(debug)?,
                     cause: BuildCause::VocationChoice,
                     before: DurableBuildState::default(),
-                    after: druid.clone(),
+                    after: build.clone(),
                     pruned_stance: None,
                 },
                 formula,
@@ -496,6 +550,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                         actor,
                         session,
                         crate::spell::cast::CharacterCastFacts {
+                            vocation,
                             level: 20,
                             ..crate::gameplay_transport::actor_spell::tests::FACTS
                         },
@@ -504,11 +559,11 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                     )
                     .is_some()
             );
-            assert!(states.load_owned_build(&runtime, actor, session, &druid));
+            assert!(states.load_owned_build(&runtime, actor, session, &build));
             states
                 .get_mut(&runtime, actor, session)
                 .ok_or("caster")?
-                .enable_owned_training(&druid, formula)
+                .enable_owned_training(&build, formula)
                 .map_err(debug)?;
         }
         let target = observer::initialize(&deps, &owner).await?;
@@ -568,8 +623,16 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 generation: p.generation,
             }
         };
-        if matches!(mode, 15 | 16) {
+        if matches!(mode, 15..=17) {
             wait_for_login_protection_to_expire(&h.pool, session).await?;
+        }
+        if mode == 17 {
+            wait_for_login_protection_to_expire(&h.pool, target_session).await?;
+            scorcher_swing(&h, &owner, (actor, session), (target, entity)).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
         }
         if mode == 16 {
             let second_shooter =
