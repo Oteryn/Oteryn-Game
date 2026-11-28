@@ -6,6 +6,9 @@ use std::collections::BTreeMap;
 impl Offer {
     pub(super) fn matches_keyword(&self, text: &str) -> bool {
         if self.crystal_keyword {
+            if self.npc == "oteryn:npc.zalamon" && text == "wrath mission" {
+                return self.keywords.iter().any(|word| word == text);
+            }
             self.keywords
                 .iter()
                 .any(|word| super::crystal_keyword(text, word))

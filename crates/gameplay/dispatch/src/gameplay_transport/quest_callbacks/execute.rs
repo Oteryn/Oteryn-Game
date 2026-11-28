@@ -1446,6 +1446,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         let mut success_preface = None;
+        let mut mead_blackout = None;
         if callback.effects.encounter.is_some() && callback.has_personal_state() && !durable {
             return UseDisposition::Rejected;
         }
@@ -1623,6 +1624,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 nest_spawn = record.nest_spawn;
                 (
+                    // A retained context ties this publication to an earlier attempt of the same USE or STEP.
+                    record.context.is_some(),
                     record.context.get_or_insert(context).clone(),
                     record.selected_tool.clone(),
                     record.paid_arrivals.clone(),
@@ -1630,7 +1633,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 return UseDisposition::Rejected;
             };
-            let (context, selected_tool, paid_arrivals) = context;
+            let (resuming_publication, context, selected_tool, paid_arrivals) = context;
             let context = if let Some((source, intent)) = selected_tool {
                 let Some(context) = context.with_selected_tool(source, intent) else {
                     return UseDisposition::Rejected;
@@ -1846,8 +1849,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     QuestTransitionOutcome::Committed(ref committed)
                     | QuestTransitionOutcome::AlreadyCommitted(ref committed),
                 ) => {
-                    fresh_effects = fresh;
-                    if fresh {
+                    fresh_effects = fresh || resuming_publication;
+                    if fresh_effects {
                         success_message = callback.committed_message(&committed.changes).map(str::to_owned);
                         // Crystal action_mead.lua:8-11 says both lines on the winning sip.
                         if callback.native_rule == Some(oteryn_gameplay_quests::quest::native_rules::NativeRule::BarbarianMead)
@@ -1862,10 +1865,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     if self.states.quest_callbacks.interrupt_after_commit.swap(false, std::sync::atomic::Ordering::AcqRel) {
                         return UseDisposition::Rejected;
                     }
-                    if fresh
+                    if fresh_effects
                         && callback.native_rule == Some(oteryn_gameplay_quests::quest::native_rules::NativeRule::BarbarianMead)
                         && let QuestCause::Use(command) = cause {
-                        self.project_mead_blackout(runtime,states,actor,command,&committed.changes,map);
+                        mead_blackout = Some((command, committed.changes.clone()));
                     }
                     self.apply_committed_quest_copy(session, fresh, committed);
                     if callback.effects.encounter.is_some()
@@ -2360,6 +2363,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         if let Ok(mut pending) = self.states.quest_callbacks.records.lock() {
             pending.remove(&session);
+        }
+        if let Some((command, changes)) = mead_blackout {
+            self.project_mead_blackout(runtime, states, actor, command, &changes, map);
         }
         if fresh_effects && callback.key == oteryn_gameplay_quests::quest::dreamer_fire_bug::IGNITE
         {

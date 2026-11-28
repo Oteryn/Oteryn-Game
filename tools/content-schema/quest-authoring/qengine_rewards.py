@@ -3981,6 +3981,7 @@ def build():
         [
             {
                 "npc": gnommander,
+                "crystal_keyword": True,
                 "keywords": ["reward"],
                 "topic": 0,
                 "any_topic": True,
@@ -3992,6 +3993,7 @@ def build():
             },
             {
                 "npc": gnommander,
+                "crystal_keyword": True,
                 "keywords": ["worthy"],
                 "topic": 0,
                 "any_topic": True,
@@ -4014,6 +4016,7 @@ def build():
         offers.append(
             {
                 "npc": gnommander,
+                "crystal_keyword": True,
                 "keywords": [label],
                 "topic": 20,
                 "next_topic": topic,
@@ -4021,7 +4024,7 @@ def build():
                 "minimum_level": level,
                 "requires": [requirement(fame, 100, fame_max)],
                 "reply": [
-                    f"Buy the {label} outfit reward for {gold:,} gold? You qualify with 100 Spike fame."
+                    f"Buy the {label} outfit reward for {gold:,} gold? This also costs 100 Spike fame."
                 ],
                 "failure_reply": ["You need more experience or Spike fame."],
             }
@@ -4045,7 +4048,7 @@ def build():
                 {
                     "quest": "oteryn:quest.spike_task",
                     "storage": [],
-                    "state_ops": [fame_change(100, fame_max, 0)],
+                    "state_ops": [fame_change(100, fame_max, -100)],
                 }
             ],
             sources=[source],

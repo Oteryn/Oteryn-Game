@@ -326,7 +326,11 @@ pub(super) fn prepare(
                     // transition: its locked owner must reject the level gate.
                     // Falling through would return the ordinary dialogue's Ok.
                     failure_reply = callback.failure_reply.clone();
-                    if callback.key == "oteryn:quest-reward/oramond/native-roots-report-food" {
+                    if callback
+                        .key
+                        .starts_with("oteryn:quest-reward/l2-cael-tome-")
+                        || callback.key == "oteryn:quest-reward/oramond/native-roots-report-food"
+                    {
                         failure_topic = Some(0);
                     }
                     return Some(Choice {
@@ -337,6 +341,8 @@ pub(super) fn prepare(
                                 .key
                                 .starts_with("oteryn:quest-reward/l12-spike-parcel-")
                         {
+                            failure_reply = vec!["But you don't have it...".into()];
+                            failure_topic = Some(0);
                             let phase =
                                 track_value("oteryn:quest-progress/spike/lower/parcel/progress")?;
                             let lines = [
@@ -377,8 +383,14 @@ pub(super) fn prepare(
                 let mut blocked = matching_stage;
                 if let Some(callback) = blocked.next()
                     && blocked.next().is_none()
-                    && let Some(choice) = refusal(&callback.failure_reply)
+                    && let Some(mut choice) = refusal(&callback.failure_reply)
                 {
+                    if callback
+                        .key
+                        .starts_with("oteryn:quest-reward/l2-cael-tome-")
+                    {
+                        choice.next_topic = Some(Topic::from(0));
+                    }
                     return Some(choice);
                 }
                 return None;
@@ -408,9 +420,6 @@ pub(super) fn prepare(
                     && carried_matches(c)
                     && account_matches(c)
             }) {
-                if !meets_level(offer.minimum_level, offer.maximum_level) {
-                    return refusal(&offer.failure_reply);
-                }
                 if let Some(cooldown) = &offer.cooldown {
                     let reported = track_value(&cooldown.track)?;
                     let now = crate::gameplay_transport::unix_seconds()?;
@@ -421,6 +430,43 @@ pub(super) fn prepare(
                             "Sorry, you have to wait {} seconds before this task gets available again.",
                             remaining - 1
                         )]);
+                    }
+                }
+                let cave_purchase = offer.npc == "oteryn:npc.gnommander" && offer.topic == 20;
+                if !meets_level(offer.minimum_level, offer.maximum_level) {
+                    if cave_purchase {
+                        let mut choice = refusal(&["You do not have enough level yet.".into()])?;
+                        choice.next_topic = Some(Topic::from(0));
+                        return Some(choice);
+                    }
+                    if offer.cooldown.is_some()
+                        && let Some(level) = offer.minimum_level
+                    {
+                        let line = match offer.maximum_level {
+                            Some(max) => format!(
+                                "Sorry, you are not on the required range of levels [{level}-{max}]."
+                            ),
+                            None => format!(
+                                "Sorry, you are not on the required minimum level [{level}]."
+                            ),
+                        };
+                        return refusal(&[line]);
+                    }
+                    return refusal(&offer.failure_reply);
+                }
+                if cave_purchase {
+                    let owned = inventory?.cave_explorer_addons;
+                    let reason = match (offer.next_topic, owned) {
+                        (21, Some(_)) => Some("You already have that outfit."),
+                        (22 | 23, None) => Some("You do not have the Cave Explorer outfit."),
+                        (22, Some(bits)) if bits & 1 != 0 => Some("You already have that addon."),
+                        (23, Some(bits)) if bits & 2 != 0 => Some("You already have that addon."),
+                        _ => None,
+                    };
+                    if let Some(reason) = reason {
+                        let mut choice = refusal(&[reason.into()])?;
+                        choice.next_topic = Some(Topic::from(0));
+                        return Some(choice);
                     }
                 }
                 if let Some(key) = &offer.transition {
@@ -620,6 +666,7 @@ pub(super) fn unhandled_confirmation(
             callback.npc == context.2
                 && (callback.topic == topic
                     || requested
+                    || (callback.npc == "oteryn:npc.gnommander" && text == "yes")
                     // The forge requires a specific offer before it accepts yes.
                     || callback.key == "oteryn:quest-reward/qc-obsidian-draconian-steel")
                 && matches_reward_keyword(callback, &text)
@@ -721,6 +768,21 @@ fn donor_mission_and_root_keywords_match_in_speech() -> Result<(), String> {
             .ok_or(suffix)?;
         assert!(matches_reward_keyword(row, speech), "{suffix}");
         assert!(!matches_reward_keyword(row, unrelated), "{suffix}");
+    }
+    let offers = offers::embedded().ok_or("source offers")?;
+    for (npc, topic, next, speech, unrelated) in [
+        ("oteryn:npc.zalamon", 0, 1, "my mission", "wrath mission"),
+        ("oteryn:npc.zalamon", 1, 2, "yes please", "eyes"),
+        ("oteryn:npc.cael", 0, 1, "i found a tome", "customer"),
+        ("oteryn:npc.gnommander", 20, 22, "first addon", "headfirst"),
+    ] {
+        let offer = offers
+            .offers
+            .iter()
+            .find(|o| o.npc == npc && o.topic == topic && o.next_topic == next)
+            .ok_or(npc)?;
+        assert!(offer.matches_keyword(speech));
+        assert!(!offer.matches_keyword(unrelated));
     }
     Ok(())
 }

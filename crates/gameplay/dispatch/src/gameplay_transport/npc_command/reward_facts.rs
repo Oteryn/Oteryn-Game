@@ -1,10 +1,12 @@
 //! Advisory source selection reuses the existing fenced, complete carried tree.
 use super::super::{ComposedFreshAdmission, connection::UseCommand};
+use crate::domain::appearance::AppearanceContent;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) struct RewardFacts {
     pub quantities: BTreeMap<String, u64>,
     pub level: u32,
+    pub cave_explorer_addons: Option<u8>,
 }
 
 pub(super) async fn read(
@@ -45,7 +47,41 @@ pub(super) async fn read(
         .read_character_progression(admission.character, command.item_fence?.character_id)
         .await
         .ok()??;
+    let commander = if let Some(npc) = admission.states.chat.engaged(command.game_session_id) {
+        admission.runtime.lock().await.npc_key(npc) == Some("oteryn:npc.gnommander")
+    } else {
+        false
+    };
+    let cave_explorer_addons = if commander {
+        let (_, content) = admission.appearance_context()?;
+        let fence = super::super::character_gameplay_fence::current(
+            admission,
+            command.game_session_id,
+            false,
+        )
+        .await?;
+        let state = admission
+            .root
+            .read_current_character_appearance_state(
+                admission.character,
+                admission.holder,
+                fence,
+                content.earned_grant_keys(),
+            )
+            .await
+            .ok()?;
+        let look = match state.sex {
+            crate::domain::appearance::Sex::Female => 575,
+            crate::domain::appearance::Sex::Male => 574,
+        };
+        crate::durability::character_appearance::npc_outfits::snapshot(&content, &state.earned)
+            .get(&look)
+            .copied()
+    } else {
+        None
+    };
     Some(RewardFacts {
+        cave_explorer_addons,
         quantities,
         level: progression.level,
     })

@@ -522,7 +522,7 @@ async fn spike(
         // fame already in place. The hunting story below has its own coverage.
         super::qengine_outfit_stories_fixtures::earn_level(owner, admitted, authority, 80).await?;
         super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
-            h, owner, admitted, &[(FAME.into(), 100)], 124,
+            h, owner, admitted, &[(FAME.into(), 300)], 124,
         )
         .await?;
         assert_eq!(
@@ -534,8 +534,8 @@ async fn spike(
             owner, admitted, h, authority, [argery, commander, milly, bold],
         ))
         .await?;
-        // Bring the balance to the qualification threshold after proving how fame is earned.
-        arrange_track(h, FAME, 100).await?;
+        // Bring the balance to the cost of all three purchases after proving how fame is earned.
+        arrange_track(h, FAME, 300).await?;
     }
     owner
         .refresh_quest_session(admitted.game_session_id, false)
@@ -548,7 +548,7 @@ async fn spike(
             .bind(progress).execute(&h.pool).await?;
     }
     for (index, (keyword, remaining, mask)) in
-        [("basic", 100, 0), ("second", 100, 2), ("first", 100, 3)]
+        [("basic", 200, 0), ("second", 100, 2), ("first addon", 0, 3)]
             .into_iter()
             .enumerate()
     {
@@ -767,10 +767,13 @@ async fn spike(
     fixture.commit().await?;
     arrange_track(h, FAME, 100).await?;
     owner.refresh_quest_session(admitted.game_session_id, false).await;
-    for (id, keyword) in [(26, "worthy"), (27, "first")] {
+    for (id, keyword, expected) in [
+        (26, "worthy", NpcIntentDisposition::Ok),
+        (27, "first", NpcIntentDisposition::Rejected),
+    ] {
         assert_eq!(
             talk(owner, admitted, commander, id, keyword).await?,
-            NpcIntentDisposition::Ok
+            expected
         );
     }
     assert_eq!(

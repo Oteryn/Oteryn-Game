@@ -171,6 +171,7 @@ def append(add, callbacks, offers, declarations, inputs, pin):
         offers.append(
             {
                 "npc": "oteryn:npc.cael",
+                "crystal_keyword": True,
                 "keywords": ["tome", "knowledge", "tomes of knowledge"],
                 "topic": 0,
                 "any_topic": True,
@@ -216,6 +217,7 @@ def append(add, callbacks, offers, declarations, inputs, pin):
     offers.append(
         {
             "npc": "oteryn:npc.zalamon",
+            "crystal_keyword": True,
             "keywords": ["mission"],
             "topic": 0,
             "any_topic": True,
@@ -256,6 +258,7 @@ def append(add, callbacks, offers, declarations, inputs, pin):
         offers.append(
             {
                 "npc": "oteryn:npc.zalamon",
+                "crystal_keyword": True,
                 "keywords": list(words),
                 "topic": topic,
                 "any_topic": any_topic,

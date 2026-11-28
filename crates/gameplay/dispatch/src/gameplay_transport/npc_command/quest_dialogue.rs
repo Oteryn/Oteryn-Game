@@ -627,6 +627,14 @@ pub(super) async fn apply(
                 &step.context,
                 rendered,
             );
+            if stage_mismatch {
+                close_delivered_parcel(
+                    &admission.states.chat,
+                    command.game_session_id,
+                    &step.context,
+                    &mut outcome,
+                );
+            }
             outcome.disposition = NpcIntentDisposition::Rejected;
             outcome
         }
