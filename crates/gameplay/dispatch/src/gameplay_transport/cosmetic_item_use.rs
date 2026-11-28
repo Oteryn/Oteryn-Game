@@ -336,6 +336,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .chat
                 .push_quest_feedback(request.command.game_session_id(), feedback);
         }
+        drop(states);
+        drop(runtime);
+        if (receipt.fresh || original_pending)
+            && receipt.disposition == UseDisposition::Committed
+            && receipt.effects["cosmetic"]["consumed"].as_bool() == Some(true)
+            && matches!(
+                receipt.effects["cosmetic"]["source_item_id"].as_u64(),
+                Some(16255..=16257)
+            )
+        {
+            self.refresh_quest_session(request.command.game_session_id(), false)
+                .await;
+        }
         Ok(UseOutcome {
             disposition: receipt.disposition,
             ..UseOutcome::rejected()

@@ -42,6 +42,8 @@ pub(super) fn scenario(name: &'static str) -> TestResult {
             name,
             if name == super::tower_defence_journey_fixtures::NAME {
                 super::tower_defence_journey_fixtures::START
+            } else if name == super::crystal_warlord_outfits_journey_fixtures::NAME {
+                super::crystal_warlord_outfits_journey_fixtures::START
             } else if name.starts_with("qengine-rewards-qworld-phase-") {
                 super::qworld_phase_steps_fixtures::SOURCE
             } else if name == cq29_quest_contacts::THIEVES {

@@ -312,6 +312,7 @@ pub struct QuestStateCopy {
     character_revision: Option<CharacterRevision>,
     tracks: BTreeMap<String, i64>,
     projected_initials: BTreeSet<String>,
+    crystal_warlord_grants: [bool; 3],
     states: BTreeMap<String, QuestStateRecord>,
     obligations: Vec<QuestObligationRecord>,
     xp_obligations: Vec<QuestXpObligation>,

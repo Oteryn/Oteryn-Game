@@ -54,6 +54,8 @@ fn scenario_case(
     lever_fixture: bool,
     stateless_destination: Option<Position>,
 ) -> TestResult {
+    use super::super::crystal_warlord_outfits_journey_fixtures as crystal_warlord;
+    let crystal_journey = name == crystal_warlord::NAME;
     let explorer = name == super::super::explorer_society_journey_fixtures::NAME;
     let (name, variant) = name.split_once('#').unwrap_or((name, ""));
     let (name, grave_report_case) = match name.strip_prefix("questpc7-grave/") {
@@ -165,6 +167,7 @@ fn scenario_case(
     let katana_lever = name == "katana-hidden-lever";
     let hunter_hymn = name == "hunter-hymn-piano";
     let native_crop = hot_cuisine_books || pinned_qc_world
+        || crystal_journey
         || katana_lever
         || hunter_hymn
         || eroth_mirror
@@ -214,7 +217,9 @@ fn scenario_case(
         || native_story
         || native_upper
         || paradox_journey;
-    let start = if vampire_coffin {
+    let start = if crystal_journey {
+        crystal_warlord::START
+    } else if vampire_coffin {
         super::super::inquisition_coffin_recovery_fixtures::staging(name)?
     } else if sarina_vine {
         let reverse = if name.ends_with("-climb") {
@@ -1210,6 +1215,14 @@ fn scenario_case(
                 TilePos { x: start.x, y: start.y, floor: start.floor },
                 generation.native_gameplay().ok_or("native cookbook policies")?,
             )?
+        } else if crystal_journey {
+            let tile = |p: Position| crate::map::overlay::TilePos { x: p.x, y: p.y, floor: p.floor };
+            super::super::source_world_crop::world(
+                tile(crystal_warlord::NPC),
+                tile(crystal_warlord::START),
+                tile(crystal_warlord::START),
+                generation.native_gameplay().ok_or("Crystal Warlord policies")?,
+            )?
         } else if let Some(access) = classic_access {
             let native = generation.native_gameplay().ok_or("native pinned world policies")?;
             if super::super::classic_quest_parity_fixtures::ICE_DELIVERY.contains(&access.name) {
@@ -2050,7 +2063,9 @@ fn scenario_case(
         }
         .map_err(debug)?;
         owner.quest_catalogue = Some(std::sync::Arc::new(lowered.catalogue().clone()));
-        if koshei || alawars_vault || (frontier && !recover_bait) {
+        if koshei || alawars_vault || (frontier && !recover_bait)
+            || crystal_journey
+        {
             let journal = oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?;
             owner.quest_log_content = Some(
                 crate::gameplay_transport::quest_log::QuestLogLines::new(journal.content)

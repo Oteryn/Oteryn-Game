@@ -173,6 +173,14 @@ impl QuestLogCatalogue {
                     initial.insert(track.to_owned(), declared.initial);
                     Ok(())
                 }
+                // Voucher progress is a read-only projection of account grants.
+                // It has no durable QuestState writer or definition-pin change.
+                None if quest.key == super::crystal_warlord::QUEST
+                    && super::crystal_warlord::TRACKS.contains(&track) =>
+                {
+                    initial.insert(track.to_owned(), 0);
+                    Ok(())
+                }
                 _ => Err(E::UnknownTrack(track.to_owned())),
             };
             if let Some((track, _)) = &quest.start {
@@ -353,6 +361,14 @@ impl QuestLogContent {
     ) -> Option<(&QuestLogCatalogue, &QuestLogQuest, bool)> {
         let active = self.active.quests.get(usize::try_from(index).ok()?)?;
         let (catalogue, completed) = match facts.quest_state(&active.key) {
+            // The account owns the outfit and both addons. Individual Character
+            // exchange receipts do not complete this journal.
+            _ if active.key == super::crystal_warlord::QUEST => (
+                &self.active,
+                super::crystal_warlord::TRACKS
+                    .iter()
+                    .all(|track| facts.track_value(track) == Some(1)),
+            ),
             None => (&self.active, false),
             Some(state) if state.completed => (&self.active, true),
             Some(state) => (self.revision(state.pinned_content_revision)?, false),
