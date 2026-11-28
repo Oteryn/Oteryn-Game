@@ -196,6 +196,34 @@ impl DurabilityRoot {
         })).await
     }
 
+    /// Horse Station boot projection is bound to the admitted reset, including
+    /// on restart. Older occurrences without an escape row keep their stables.
+    pub async fn horse_station_stabled(
+        &self,
+        world: WorldId,
+        epoch: u64,
+    ) -> Result<bool, DurabilityError> {
+        if epoch == 0 {
+            return Ok(false);
+        }
+        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+            let mut tx = begin_semantic_transaction(holder, deadline).await?;
+            lock_admission_relations(&mut tx).await?;
+            let current: bool = sqlx::query_scalar("SELECT game_world_reset_map_epoch_current(encode($1,'hex')::uuid,$2::text::numeric)")
+                .bind(world.as_bytes().as_slice()).bind(epoch.to_string()).fetch_one(&mut *tx).await?;
+            let stabled = if current {
+                occurrence::load(&mut tx, world, epoch).await?;
+                let escaped: Option<bool> = sqlx::query_scalar("SELECT active FROM game_world_change_states WHERE world_id=encode($1,'hex')::uuid AND reset_epoch=$2::text::numeric AND change_key='horse_station' FOR SHARE")
+                    .bind(world.as_bytes().as_slice()).bind(epoch.to_string()).fetch_optional(&mut *tx).await?;
+                !escaped.unwrap_or(false)
+            } else {
+                false
+            };
+            commit_semantic_transaction(tx, deadline).await?;
+            Ok(stabled)
+        })).await
+    }
+
     /// Advisory read for dialogue and travel previews; mutation owners recheck in transaction.
     pub async fn world_change_active(
         &self,

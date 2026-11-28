@@ -2,6 +2,8 @@
 //!
 //! World/event durability owns the decision; this module only projects its admitted effects.
 
+pub(crate) mod horse_station;
+
 use super::bundle_npcs::NpcBoot;
 use super::event;
 use crate::foundation::{ChannelRuntimeV1, MovementFacing, NpcPlacement, NpcPlacements, WorldId};

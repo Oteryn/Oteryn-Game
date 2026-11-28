@@ -71,6 +71,32 @@ impl ChannelRuntimeV1 {
         self.carrier.remove(&self.continuity, actor.0).map(|_| ())
     }
 
+    /// Realize one domestic Horse Station actor during Channel boot. A
+    /// one-shot source has no native home-spawn or automatic respawn entry.
+    pub fn place_horse_station_boot_creature(
+        &mut self,
+        creature: &str,
+        at: MovementLocalPosition,
+        map_admits: impl FnOnce(&ChannelRuntimeV1, MovementLocalPosition) -> Option<bool>,
+    ) -> Result<ExactActorRef, EncounterSpawnError> {
+        use EncounterSpawnError as E;
+        self.owner_fence().map_err(E::Native)?;
+        if !matches!(
+            creature,
+            "oteryn:creature.horse" | "oteryn:creature.grey_horse" | "oteryn:creature.brown_horse"
+        ) {
+            return Err(E::Native(CarrierError::InvalidSpawnDefinition));
+        }
+        let policy = self.companion_policy(creature).map_err(E::Native)?;
+        self.admit_native_masterless_at(
+            creature,
+            policy.definition_revision.as_str(),
+            self.content_pin().server_artifact_digest(),
+            at,
+            map_admits,
+        )
+    }
+
     /// Immediate masterless source spawn, through the same physical admission/position/policy
     /// owner as native creatures. No static respawn source, master, intrinsic link or reward override.
     /// Current map proof is independently resolved under this same exclusive owner turn.
