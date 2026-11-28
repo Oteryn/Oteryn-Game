@@ -89,7 +89,12 @@ fn request(bytes: &[u8]) -> Option<([u8; 16], &str)> {
         || named_item(profile).is_some()
         || matches!(
             profile,
-            "house-g01" | "i07-loot" | "i07-loot-cap" | "i07-loot-full" | "premium"
+            "house-g01"
+                | "i07-loot"
+                | "i07-loot-cap"
+                | "i07-loot-full"
+                | "i07-loot-nearby-cap"
+                | "premium"
         );
     allowed.then_some((session, profile))
 }
@@ -815,7 +820,10 @@ async fn prepare_build(
         }
     }
     #[cfg(feature = "qualification-spawn")]
-    if matches!(profile, "i07-loot" | "i07-loot-cap" | "i07-loot-full") {
+    if matches!(
+        profile,
+        "i07-loot" | "i07-loot-cap" | "i07-loot-full" | "i07-loot-nearby-cap"
+    ) {
         let character = crate::domain::CharacterId::from_bytes(
             *current.current_character_lease().character_id().as_bytes(),
         )
@@ -844,6 +852,7 @@ async fn prepare_build(
         let layout = match profile {
             "i07-loot-cap" => i07::Layout::Cap,
             "i07-loot-full" => i07::Layout::Full,
+            "i07-loot-nearby-cap" => i07::Layout::NearbyCap,
             _ => i07::Layout::Client,
         };
         return i07::seed(
