@@ -791,6 +791,12 @@ def capture(root=ROOT, ids=None, *, item_ids=None):
             record = questpc7_physical_custody_join.observation(
                 prior, record, accepted.accepted_first
             )
+        # Older native profiles inferred a combat kind from the replica's equip slot.
+        # Replay the canonical field so recapture cannot feed that inference back in.
+        if item_id == 25982:
+            record["semantics"]["weapon"]["value"]["weapon_type"] = copy.deepcopy(
+                semantics["weapon"]["value"]["weapon_type"]
+            )
         if item_id == 50148:
             qualify_ethereal_decay(record["semantics"])
         if known_speed is not None:
