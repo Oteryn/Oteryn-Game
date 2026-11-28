@@ -180,6 +180,18 @@ fn check_refresh_order(cast_sequence: u64, sequence: u64, already_seen: bool) ->
     )
 }
 
+fn check_fresh_rat_count(count: Option<u32>) -> TestResult {
+    expect(count == Some(0), "fresh-rat-count", count)
+}
+
+fn check_death_precedes_refresh(leave: u64, corpse: u64, tracker: u64) -> TestResult {
+    expect(
+        tracker > leave.max(corpse),
+        "tracker-before-exact-death-frames",
+        (leave, corpse, tracker),
+    )
+}
+
 async fn walk_path(
     client: &mut DevClientSession,
     world: &BundleWorld,
@@ -369,10 +381,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
     let (status, list, before_payload, before_sequence) =
         call(&mut client, best, &change(tr::TrackerAction::Add, RAT)).await?;
     expect(status == CommandStatus::Accepted, "add", status)?;
-    let before = rat_count(list.as_ref())?.ok_or("step=add;observed=missing-rat-count")?;
-    let expected = before
-        .checked_add(1)
-        .ok_or("step=add;observed=kill-count-overflow")?;
+    let before = rat_count(list.as_ref())?;
+    check_fresh_rat_count(before)?;
+    verdict::Harness::global().progress("p22d-zero-count");
+    let before = 0;
+    let expected = 1;
 
     let modes = FightModes {
         chase: ChaseMode::Chase,
@@ -405,8 +418,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         .collect();
     let mut last_target_position = target.position;
     let mut corpse = None;
+    let mut exact_death_sequences = None;
     let mut corpse_enters = BTreeMap::new();
-    let mut target_left = false;
+    let mut target_left = None;
     let mut death_actor = None;
     reject_tracker_pushes(&mut client, "tracker-before-target-selection")?;
     let attack = client
@@ -474,7 +488,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
                 {
                     last_target_position = live.position;
                 }
-                target_left |= delta.value.leave.contains(&target.entity);
+                if delta.value.leave.contains(&target.entity) {
+                    target_left = Some(delta.server_sequence);
+                }
                 for dead in delta.value.enter.iter().filter(|entity| {
                     entity.kind == EntityKind::Corpse && !prior_corpses.contains(&entity.entity)
                 }) {
@@ -507,7 +523,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
             )?;
             refresh = Some((delta.server_sequence, delta.value.payload));
         }
-        if target_left && refresh.is_some() {
+        if let (Some(leave_sequence), Some((tracker_sequence, _))) = (target_left, &refresh) {
             let actor = match death_actor {
                 Some(actor) => actor,
                 None => {
@@ -533,6 +549,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
                     "p22d kill target={:?} corpse={dead:?} sequence={sequence}",
                     target.entity
                 ));
+                exact_death_sequences = Some((leave_sequence, sequence, *tracker_sequence));
                 corpse = Some(dead);
                 verdict::Harness::global().progress("p22d-kill");
                 break;
@@ -583,6 +600,21 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         "relog",
         "reused-session",
     )?;
+    let relog_session = fresh.join_snapshot().game_session_id;
+    let relog_sequence = fresh.last_server_sequence();
+    let relog_payload = fresh
+        .session_mut()
+        .gated_snapshot(tr::STATE_DOMAIN_CYCLOPEDIA_TRACKER)
+        .ok_or("step=relog;observed=missing-tracker-domain")?
+        .payload
+        .clone();
+    let (relog_bestiary, _) = tr::decode_domain_snapshot(&relog_payload)
+        .ok_or("step=relog;observed=malformed-tracker-domain")?;
+    expect(
+        rat_count(Some(&relog_bestiary))? == Some(expected),
+        "relog-join-kill-count",
+        relog_bestiary,
+    )?;
     let list = read(&mut fresh, best).await?;
     let after = rat_count(list.as_ref())?;
     expect(
@@ -590,6 +622,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         "durable-kill-count",
         (expected, after),
     )?;
+    verdict::Harness::global().progress("p22d-durable-count");
     let (status, list, _, _) =
         call(&mut fresh, best, &change(tr::TrackerAction::Remove, RAT)).await?;
     expect(
@@ -600,12 +633,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
     logout(&mut fresh).await?;
     let capture = std::path::PathBuf::from(required("P22D_CAPTURE_DIR")?);
     let binding = format!(
-        "{}:{before_sequence}:{after_sequence}:{before}:{expected}",
-        uuid_text(original_session.as_bytes())
+        "{}:{before_sequence}:{after_sequence}:{before}:{expected}:{}:{relog_sequence}",
+        uuid_text(original_session.as_bytes()),
+        uuid_text(relog_session.as_bytes())
     );
     for (name, bytes) in [
         ("before.bin", before_payload.as_slice()),
         ("after.bin", after_payload.as_slice()),
+        ("relog.bin", relog_payload.as_slice()),
         ("binding", binding.as_bytes()),
     ] {
         use std::io::Write as _;
@@ -615,6 +650,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
             .open(capture.join(name))?
             .write_all(bytes)?;
     }
+    let (leave_sequence, corpse_sequence, tracker_sequence) =
+        exact_death_sequences.ok_or("step=kill;observed=missing-death-sequences")?;
+    check_death_precedes_refresh(leave_sequence, corpse_sequence, tracker_sequence)?;
     Ok(("CAPTURED", binding))
 }
 
@@ -830,6 +868,21 @@ mod tests {
         assert!(check_refresh_order(20, 20, false).is_err());
         assert!(check_refresh_order(20, 21, false).is_ok());
         assert!(check_refresh_order(20, 22, true).is_err());
+    }
+
+    #[test]
+    fn fresh_rat_count_rejects_missing_or_inflated_baseline() {
+        assert!(check_fresh_rat_count(None).is_err());
+        assert!(check_fresh_rat_count(Some(4)).is_err());
+        assert!(check_fresh_rat_count(Some(0)).is_ok());
+    }
+
+    #[test]
+    fn tracker_increment_requires_both_exact_death_frames_first() {
+        assert!(check_death_precedes_refresh(21, 23, 22).is_err());
+        assert!(check_death_precedes_refresh(23, 21, 22).is_err());
+        assert!(check_death_precedes_refresh(21, 23, 23).is_err());
+        assert!(check_death_precedes_refresh(21, 23, 24).is_ok());
     }
 
     #[test]
