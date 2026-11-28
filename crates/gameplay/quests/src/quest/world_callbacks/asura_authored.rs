@@ -129,6 +129,7 @@ mod tests {
             ("oteryn:quest-progress/engenc/asura/s3/opened".into(), 2),
             ("oteryn:quest-progress/engenc/asura/hydra/count".into(), 3),
         ]);
+        tracks.insert("oteryn:quest-progress/engenc/asura/s3/entered".into(), 1);
         let entry = catalogue
             .transition("oteryn:quest-callback/engenc/asura/orchid/entry")
             .ok_or("Orchid entry transition")?;
@@ -152,6 +153,10 @@ mod tests {
             tracks["oteryn:quest-progress/engenc/asura/orchid/last_kill"],
             100_000
         );
+        let exit = catalogue
+            .transition("oteryn:quest-callback/engenc/asura/orchid-exit/door")
+            .ok_or("unlocked fire door")?;
+        assert!(catalogue.evaluate(exit, &tracks, 100_001).is_ok());
         assert!(catalogue.evaluate(entry, &tracks, 172_000).is_err());
         tracks.insert("oteryn:quest-progress/engenc/asura/hydra/count".into(), 3);
         tracks.insert("oteryn:quest-progress/engenc/asura/s3/count".into(), 2);

@@ -28,7 +28,10 @@ pub fn stage_quest_disguise_for(
     let current = state.conditions.get(ConflictKey::Outfit);
     let ours = current.is_some_and(|value| value.definition().key() == KEY);
     if (look_type.is_none() && !ours)
-        || (ours && look_type.is_some() && state.conditions.outfit_at(now_us(now_ms)?) == look_type)
+        || (ours
+            && duration_ms.is_none()
+            && look_type.is_some()
+            && state.conditions.outfit_at(now_us(now_ms)?) == look_type)
     {
         return Ok(None);
     }
@@ -143,6 +146,11 @@ mod tests {
             .expect("new disguise");
         assert_eq!(bat.conditions.outfit_at(120_000_999), Some(307));
         assert_eq!(bat.conditions.outfit_at(120_001_000), None);
+        let renewed = stage_quest_disguise_for(&bat, Some(307), Some(120_000), 120_000)
+            .expect("renew active bat disguise")
+            .expect("new deadline");
+        assert_eq!(renewed.conditions.outfit_at(239_999_999), Some(307));
+        assert_eq!(renewed.conditions.outfit_at(240_000_000), None);
         let clear = stage_quest_disguise(&disguised, None, 2)
             .expect("clear")
             .expect("changed");

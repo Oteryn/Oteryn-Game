@@ -45,11 +45,20 @@ impl Survey {
         }
         hash.update(reported_at.to_le_bytes());
         let digest = hash.finalize();
-        let x = u32::from_le_bytes(digest[..4].try_into().ok()?);
-        let y = u32::from_le_bytes(digest[4..8].try_into().ok()?);
+        // Draw inside an authored native site clipped to the donor rectangle.
+        let mut sites = self.areas.iter().filter_map(|area| {
+            let x_min = i32::from(area.minimum.x).max(32171);
+            let x_max = i32::from(area.maximum.x).min(32352);
+            let y_min = i32::from(area.minimum.y).max(32512);
+            let y_max = i32::from(area.maximum.y).min(32671);
+            (x_min <= x_max && y_min <= y_max).then_some((x_min, x_max, y_min, y_max))
+        });
+        let count = sites.clone().count();
+        let index = usize::from(digest[0]).checked_rem(count)?;
+        let (x_min, x_max, y_min, y_max) = sites.nth(index)?;
         Some((
-            32171 + (x % 182) as i32,
-            32512 + (y % 160) as i32,
+            x_min + i32::from(digest[1]) % (x_max - x_min + 1),
+            y_min + i32::from(digest[2]) % (y_max - y_min + 1),
             -i16::from(floor),
         ))
     }
@@ -101,5 +110,25 @@ impl Survey {
             "to the"
         };
         Some(format!("The detector points {distance} {direction}."))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn renewed_spike_commission_can_be_reported_from_a_native_site() -> Result<(), String> {
+        let survey = super::super::load()?
+            .into_iter()
+            .find(|row| row.key == "oteryn:quest-reward/l12-spike-tracking-survey-1")
+            .and_then(|row| row.survey)
+            .ok_or("presence detector")?;
+        let character = 0x00000000_0000_4000_8000_000000000031_u128.to_be_bytes();
+        let reported_at = 1_800_000_000;
+        assert!(
+            [(32197, 32527), (32327, 32572), (32217, 32661)]
+                .into_iter()
+                .any(|(x, y)| survey.clue(&character, reported_at, 0, x, y, 8).is_none())
+        );
+        Ok(())
     }
 }
