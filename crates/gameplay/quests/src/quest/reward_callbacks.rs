@@ -382,6 +382,35 @@ pub struct RewardCallback {
 }
 
 impl RewardCallback {
+    // Ongulf's authored finale grants settlement access in the completing receipt.
+    // Imported saves prove the same prerequisite through the mission-six track.
+    fn frontier_settlement_track(&self) -> Option<&'static str> {
+        (self.key == "oteryn:quest-reward/l2-alliance-start")
+            .then_some("oteryn:quest-progress/quest/u8_54/the_new_frontier/settlement_access")
+    }
+
+    pub fn prerequisite_tracks(&self) -> impl Iterator<Item = &str> {
+        self.requires
+            .iter()
+            .map(|gate| gate.track.as_str())
+            .chain(self.frontier_settlement_track())
+    }
+
+    pub fn meets_track_requirements(
+        &self,
+        catalogue: &QuestStateCatalogue,
+        stored: &BTreeMap<String, i64>,
+    ) -> bool {
+        self.requires.iter().all(|gate| {
+            gate.holds(catalogue, stored)
+                || (gate.track == "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission06"
+                    && self
+                        .frontier_settlement_track()
+                        .and_then(|key| stored.get(key))
+                        == Some(&1))
+        })
+    }
+
     /// Select the entire bundle using a zero-based percentile. The ordinary
     /// bundle comes first, followed by the alternatives in authored order.
     pub fn reward_for_percentile(&self, percentile: u8) -> Option<&ItemReward> {

@@ -288,7 +288,7 @@ pub(super) fn prepare(
                                     .iter()
                                     .all(|op| op.advisory_holds(catalogue, tracks))
                         })
-                        && c.requires.iter().all(|r| r.holds(catalogue, tracks))
+                        && c.meets_track_requirements(catalogue, tracks)
                 });
                 // Both programmes can teach Melchior's single greeting. The
                 // active Appease stage owns it when its transition is eligible.
@@ -317,6 +317,9 @@ pub(super) fn prepare(
                     // transition: its locked owner must reject the level gate.
                     // Falling through would return the ordinary dialogue's Ok.
                     failure_reply = callback.failure_reply.clone();
+                    if callback.key == "oteryn:quest-reward/oramond/native-roots-report-food" {
+                        failure_topic = Some(0);
+                    }
                     return Some(Choice {
                         transition: Some(callback.key.clone()),
                         next_topic: Some(Topic::from(callback.next_topic)),
@@ -601,6 +604,21 @@ fn matches_menu_or_exact_keyword(npc: &str, keywords: &[String], text: &str) -> 
 }
 
 fn matches_reward_keyword(callback: &reward_callbacks::RewardCallback, text: &str) -> bool {
+    if callback.keywords.iter().any(|word| {
+        let donor_keyword = match callback.npc.as_str() {
+            "oteryn:npc.chavis" => matches!(word.as_str(), "food" | "yes"),
+            "oteryn:npc.curos" => word == "mission",
+            "oteryn:npc.zalamon" => {
+                callback.quest == "oteryn:quest.children_of_the_revolution_quest"
+                    && text != "wrath mission"
+                    && matches!(word.as_str(), "mission" | "yes")
+            }
+            _ => false,
+        };
+        donor_keyword && crystal_keyword(text, word)
+    }) {
+        return true;
+    }
     if callback.npc == "oteryn:npc.gnome_trooper"
         && callback
             .key
@@ -624,6 +642,27 @@ fn matches_reward_keyword(callback: &reward_callbacks::RewardCallback, text: &st
                 .any(|word| message_contains(text, word));
     }
     matches_menu_or_exact_keyword(&callback.npc, &callback.keywords, text)
+}
+
+#[cfg(test)]
+#[test]
+fn donor_mission_and_root_keywords_match_in_speech() -> Result<(), String> {
+    let callbacks = reward_callbacks::load()?;
+    for (suffix, speech, unrelated) in [
+        ("/native-roots-start", "i brought food", "seafood"),
+        ("/native-roots-report-food", "yes please", "eyes"),
+        ("/l2-alliance-start", "my mission", "permission"),
+        ("/l2-zalamon-symbols", "yes please", "eyes"),
+        ("/l2-zalamon-poison-report", "my mission", "wrath mission"),
+    ] {
+        let row = callbacks
+            .iter()
+            .find(|row| row.key.ends_with(suffix))
+            .ok_or(suffix)?;
+        assert!(matches_reward_keyword(row, speech), "{suffix}");
+        assert!(!matches_reward_keyword(row, unrelated), "{suffix}");
+    }
+    Ok(())
 }
 
 #[cfg(test)]
