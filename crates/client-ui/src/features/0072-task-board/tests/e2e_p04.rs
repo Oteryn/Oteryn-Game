@@ -500,7 +500,7 @@ fn verify_lock_replay(
 }
 
 fn verify_locked_render(rendered: &str, before: &str) -> Result<(), Error> {
-    if rendered.strip_suffix(LOCKED_FEEDBACK).and_then(|body| body.strip_suffix('\n')) != Some(before) {
+    if rendered.strip_suffix(LOCKED_FEEDBACK) != Some(before) {
         return Err("P04 lock refusal changed the rendered board".into());
     }
     Ok(())
@@ -508,8 +508,8 @@ fn verify_locked_render(rendered: &str, before: &str) -> Result<(), Error> {
 
 #[test]
 fn p04_lock_render_rejects_changed_content_with_correct_feedback() -> Result<(), Error> {
-    let before = "Points: 0";
-    verify_locked_render(&format!("{before}\n{LOCKED_FEEDBACK}"), before)?;
+    let before = "Points: 0\n";
+    verify_locked_render(&format!("{before}{LOCKED_FEEDBACK}"), before)?;
     assert!(verify_locked_render(&format!("Points: 1\n{LOCKED_FEEDBACK}"), before).is_err());
     Ok(())
 }
