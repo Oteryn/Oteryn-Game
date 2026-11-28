@@ -21,10 +21,15 @@ use std::{sync::Arc, time::Duration};
 
 #[test]
 fn c07_idle_ground_fire_retires_with_one_receipt_per_stage_postgres() -> TestResult {
-    large_stack(|| run(scenario))
+    large_stack(|| run(async |admin| scenario(admin, false).await))
 }
 
-async fn scenario(admin: String) -> TestResult {
+#[test]
+fn c07_idle_fire_deadline_survives_ordinary_timer_failure_postgres() -> TestResult {
+    large_stack(|| run(async |admin| scenario(admin, true).await))
+}
+
+async fn scenario(admin: String, ordinary_timer_failure: bool) -> TestResult {
     let h = Harness::create_with_admission_seed(admin, "c07_idle_ground_fire", true, false).await?;
     prepare_current_session(&h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
@@ -187,7 +192,25 @@ async fn scenario(admin: String) -> TestResult {
     assert_eq!(aged.rows_affected(), u64::try_from(stage_count)?);
     aging.commit().await?;
 
-    let wake = owner.states.spell_states.lock().await.owner_wake.clone();
+    if ordinary_timer_failure {
+        // This view is exclusive to the ordinary floor-transform timer. Its
+        // failure must not abort the Fire chain in the same Channel.
+        sqlx::query(
+            "ALTER VIEW game_floor_transform_deadlines RENAME TO c07_unavailable_floor_deadlines",
+        )
+        .execute(&h.pool)
+        .await?;
+    }
+    // Keep the paused clock from auto-advancing I/O timeouts while PostgreSQL
+    // is working on another runtime. Advance only the live owner's cadence.
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let (ready, started) = tokio::sync::oneshot::channel();
+    let guard = tokio::task::spawn_blocking(move || {
+        let _ = ready.send(());
+        let _ = released.recv_timeout(Duration::from_secs(45));
+    });
+    started.await?;
+    tokio::time::pause();
     let swept = Arc::new(tokio::sync::Notify::new());
     let stop = oteryn_foundation::CancellationToken::new();
     let state = tokio::time::timeout(Duration::from_secs(20), async {
@@ -200,6 +223,7 @@ async fn scenario(admin: String) -> TestResult {
             let result = async {
                 let mut state = fire_state(&h, item).await?;
                 for _ in 0..8 {
+                    tokio::time::advance(Duration::from_secs(1)).await;
                     swept.notified().await;
                     state = fire_state(&h, item).await?;
                     if state.3 == stage_count {
@@ -212,10 +236,20 @@ async fn scenario(admin: String) -> TestResult {
             stop.cancel();
             result
         };
-        wake.notify_one();
         join_two(cycle, observe).await.1
     })
-    .await??;
+    .await;
+    tokio::time::resume();
+    drop(release);
+    guard.await?;
+    if ordinary_timer_failure {
+        sqlx::query(
+            "ALTER VIEW c07_unavailable_floor_deadlines RENAME TO game_floor_transform_deadlines",
+        )
+        .execute(&h.pool)
+        .await?;
+    }
+    let state = state??;
     assert_eq!(state, (2, 0, 0, stage_count, stage_count));
     eprintln!("C07 idle Fire retired with {stage_count} audited deadline receipts");
     Ok(())

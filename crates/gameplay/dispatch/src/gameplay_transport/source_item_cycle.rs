@@ -405,7 +405,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;
-        let now = self.owner_now().get();
+        // The sweep's retry cadence uses the same monotonic clock as its sleep.
+        // PostgreSQL still decides which immutable Item deadlines are due.
+        let elapsed = tokio::time::Instant::now()
+            .saturating_duration_since(tokio::time::Instant::from_std(self.clock_origin));
+        let now = u64::try_from(elapsed.as_micros()).unwrap_or(u64::MAX);
         if now < states.next_item_deadline_pass_us
             || runtime.owner_fence().is_err()
             || source.source_digest() != runtime.content_pin().server_artifact_digest()
