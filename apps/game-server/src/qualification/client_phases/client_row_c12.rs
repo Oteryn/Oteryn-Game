@@ -639,7 +639,7 @@ pub(super) fn collect_hits(
     }
 }
 
-async fn build_harmony<S: SessionStream>(
+pub(super) async fn build_harmony<S: SessionStream>(
     session: &mut Session<S>,
     own: EntityRef,
     target: EntityRef,
@@ -695,7 +695,7 @@ async fn build_harmony<S: SessionStream>(
     let trailing = session.take_events();
     let cast_at_us = owner_cast_clock(session, &path, offset, reply.command_id)?;
     if !(validate_client_cast_timers(session, &events, spell, 2_000, cast_at_us)?
-        || validate_client_cast_timers(session, &trailing, spell, 2_000, cast_at_us)?)
+        | validate_client_cast_timers(session, &trailing, spell, 2_000, cast_at_us)?)
     {
         return Err("C12 Swift Jab cooldown projection missing".into());
     }
@@ -824,7 +824,9 @@ pub(super) async fn cast_at_authored_spawn<S: SessionStream>(
         before.max_mana,
         update.server_sequence,
     );
-    if mana.and_then(|mana| mana.checked_sub(50)) != Some(update.value.mana) {
+    if mana.and_then(|mana| mana.checked_sub(50)) != Some(update.value.mana)
+        || update.value.harmony != 0
+    {
         return Err(
             format!("C12 authored cast did not commit its 50 mana debit: {outcome:?}").into(),
         );
@@ -842,14 +844,20 @@ pub(super) async fn cast_at_authored_spawn<S: SessionStream>(
         &damage,
     )?;
     let mut hits = Vec::new();
-    collect_hits(&events, own, target, spell, &mut hits);
+    collect_authored_hits(&events, own, target, spell, &mut hits);
+    let clock = owner_cast_clock(session, &path, offset, outcome.command_id)?;
+    let mut timers = validate_client_cast_timers(session, &events, spell, 8_000, clock)?;
     let until = tokio::time::Instant::now() + COMMAND_BUDGET;
-    while hits.is_empty() {
-        if tokio::time::Instant::now() >= until {
-            return Err("C12 authored Tarantula did not receive attributed cast damage".into());
-        }
-        session.service_liveness(Duration::from_millis(50)).await?;
-        collect_hits(&session.take_events(), own, target, spell, &mut hits);
+    while let Some(remaining) = until.checked_duration_since(tokio::time::Instant::now()) {
+        session
+            .service_liveness(remaining.min(Duration::from_millis(100)))
+            .await?;
+        let trailing = session.take_events();
+        timers |= validate_client_cast_timers(session, &trailing, spell, 8_000, clock)?;
+        collect_authored_hits(&trailing, own, target, spell, &mut hits);
+    }
+    if !timers {
+        return Err("C12 authored cast cooldown projection missing".into());
     }
     if !frame_capture::exact_hit(&hits, damage.committed) {
         return Err(format!(
@@ -860,6 +868,41 @@ pub(super) async fn cast_at_authored_spawn<S: SessionStream>(
     }
     evidence("C12_CLIENT_AUTHORED_CAST spawn=32294,32333,-8 cast=32295,32334,-8 mana_debit=50");
     Ok(())
+}
+
+fn collect_authored_hits(
+    events: &[SessionEvent],
+    own: EntityRef,
+    target: EntityRef,
+    spell: NonZeroU32,
+    hits: &mut Vec<u64>,
+) {
+    use oteryn_protocol_oteryn::presentation::PresentationEventKind;
+    for event in events {
+        let SessionEvent::Presentation(delta) = event else {
+            continue;
+        };
+        let attributed_batch = delta.value.iter().any(|event| {
+            matches!(
+                event.kind, PresentationEventKind::SpellWords { caster, spell: cue, .. }
+                    if caster == own && cue == spell.get()
+            )
+        });
+        let relevant: Vec<_> = delta
+            .value
+            .iter()
+            .filter(|event| match event.kind {
+                PresentationEventKind::ValueText {
+                    target: victim,
+                    attacker,
+                    ..
+                } => attributed_batch || victim == target || attacker == Some(own),
+                _ => true,
+            })
+            .copied()
+            .collect();
+        frame_capture::attributed_hits(&relevant, own, target, spell.get(), hits);
+    }
 }
 
 // Attack is the first entry in the authored cooldown group registry, whose wire IDs are 1-based.
@@ -882,7 +925,7 @@ fn c12_cooldown_rejects_wrong_attack_group() -> TestResult {
     Ok(())
 }
 
-fn owner_cast_clock<S: SessionStream>(
+pub(super) fn owner_cast_clock<S: SessionStream>(
     session: &Session<S>,
     path: &Path,
     offset: u64,
@@ -893,47 +936,12 @@ fn owner_cast_clock<S: SessionStream>(
     full_row_c12::committed_cast_clock(path, offset, &marker)
 }
 
-fn validate_client_cast_timers<S: SessionStream>(
+pub(super) fn validate_client_cast_timers<S: SessionStream>(
     session: &Session<S>,
     events: &[SessionEvent],
     spell: NonZeroU32,
     spell_ms: u64,
     cast_at_us: u64,
-) -> TestResult<bool> {
-    if !validate_cast_timers(session, events, spell, spell_ms)? {
-        return Ok(false);
-    }
-    use oteryn_protocol_oteryn::presentation::ActorCooldownKind;
-    for event in events {
-        if let SessionEvent::ActorCooldowns(update) = event {
-            let exact = |kind, id, duration| {
-                update.value.entries.iter().any(|entry| {
-                    entry.kind == kind
-                        && entry.id == id
-                        && full_row_c12::authored_cooldown(
-                            entry.expires_at_ms,
-                            update.value.server_now_ms,
-                            cast_at_us,
-                            duration,
-                        )
-                })
-            };
-            if !exact(ActorCooldownKind::Group, ATTACK_GROUP_ID, 2_000)
-                || !exact(ActorCooldownKind::Spell, spell.get(), spell_ms)
-            {
-                return Err(format!("C12 cooldown deadlines differ from authored durations at cast clock {cast_at_us}us: {:?}", update.value).into());
-            }
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
-pub(super) fn validate_cast_timers<S: SessionStream>(
-    session: &Session<S>,
-    events: &[SessionEvent],
-    spell: NonZeroU32,
-    spell_ms: u64,
 ) -> TestResult<bool> {
     let catalog = session
         .spell_catalog()?
@@ -946,24 +954,94 @@ pub(super) fn validate_cast_timers<S: SessionStream>(
             .ok_or("C12 cooldown spell is missing")?
             .cooldown_groups,
     )?;
-    let timers = events.iter().find_map(|event| match event {
-        SessionEvent::ActorCooldowns(update) => Some(&update.value),
-        _ => None,
-    });
-    match timers {
-        None => Ok(false),
-        Some(timers)
-            if frame_capture::exact_cast_cooldowns(
-                timers,
-                spell.get(),
+    validate_cooldown_projections(
+        events.iter().filter_map(|event| match event {
+            SessionEvent::ActorCooldowns(update) => Some(&update.value),
+            _ => None,
+        }),
+        spell.get(),
+        spell_ms,
+        cast_at_us,
+    )
+}
+
+fn validate_cooldown_projections<'a>(
+    projections: impl IntoIterator<Item = &'a oteryn_protocol_oteryn::presentation::ActorCooldowns>,
+    spell: u32,
+    spell_ms: u64,
+    cast_at_us: u64,
+) -> TestResult<bool> {
+    use oteryn_protocol_oteryn::presentation::ActorCooldownKind;
+    let mut saw_spell = false;
+    let mut saw_group = false;
+    for frame in projections {
+        for (kind, id, duration, saw) in [
+            (
+                ActorCooldownKind::Group,
                 ATTACK_GROUP_ID,
-                spell_ms,
-            ) =>
-        {
-            Ok(true)
+                2_000,
+                &mut saw_group,
+            ),
+            (ActorCooldownKind::Spell, spell, spell_ms, &mut saw_spell),
+        ] {
+            let mut entries = frame
+                .entries
+                .iter()
+                .filter(|entry| entry.kind == kind && entry.id == id);
+            let Some(entry) = entries.next() else {
+                continue;
+            };
+            let expired = entry.expires_at_ms == 0
+                && frame.server_now_ms >= cast_at_us.div_ceil(1_000) + duration;
+            if entries.next().is_some()
+                || (!expired
+                    && !full_row_c12::authored_cooldown(
+                        entry.expires_at_ms,
+                        frame.server_now_ms,
+                        cast_at_us,
+                        duration,
+                    ))
+            {
+                return Err(format!("C12 cooldown deadlines differ from authored durations at cast clock {cast_at_us}us: {frame:?}").into());
+            }
+            *saw |= !expired;
         }
-        Some(timers) => Err(format!("C12 incorrect spell or group deadlines: {timers:?}").into()),
     }
+    Ok(saw_spell && saw_group)
+}
+
+#[test]
+fn c12_rejects_correct_then_shortened_cooldown_projection() -> TestResult {
+    use oteryn_protocol_oteryn::presentation::{ActorCooldown, ActorCooldownKind, ActorCooldowns};
+    let frame = ActorCooldowns {
+        server_now_ms: 1_100,
+        rtt_ms: None,
+        entries: vec![
+            ActorCooldown {
+                kind: ActorCooldownKind::Spell,
+                id: 9,
+                expires_at_ms: 3_000,
+            },
+            ActorCooldown {
+                kind: ActorCooldownKind::Group,
+                id: ATTACK_GROUP_ID,
+                expires_at_ms: 3_000,
+            },
+        ],
+    };
+    assert!(validate_cooldown_projections(
+        [&frame],
+        9,
+        2_000,
+        1_000_000
+    )?);
+    let mut shortened = frame.clone();
+    shortened
+        .entries
+        .iter_mut()
+        .for_each(|entry| entry.expires_at_ms = 2_500);
+    assert!(validate_cooldown_projections([&frame, &shortened], 9, 2_000, 1_000_000).is_err());
+    Ok(())
 }
 
 pub(super) async fn require_cooldown<S: SessionStream>(

@@ -155,6 +155,7 @@ pub fn exact_target(origin: ActorPosition, target: ActorPosition, expected: Acto
         && target.y.checked_add(1) == Some(origin.y)
 }
 
+#[cfg(test)]
 pub fn exact_cast_cooldowns(
     timers: &oteryn_protocol_oteryn::presentation::ActorCooldowns,
     spell: u32,

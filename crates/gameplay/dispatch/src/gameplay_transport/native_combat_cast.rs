@@ -1034,7 +1034,7 @@ impl PreparedNativeCombatCast {
                 Some((effect.target, effect.health?.committed_health_loss()?))
             });
             let committed_hits = losses.clone().count();
-            for &(target, before, after, critical, element, augment_bps) in
+            for &(target, before, after, critical, element, augment_bps, armor_blocked) in
                 magnitude.base_damage_evidence()
             {
                 for (_, committed) in losses.clone().filter(|(actor, _)| *actor == target) {
@@ -1050,7 +1050,7 @@ impl PreparedNativeCombatCast {
                         .map(|byte| format!("{byte:02x}"))
                         .collect::<String>();
                     eprintln!(
-                        "SEAM_EVIDENCE c12_base_damage session={session_id} command={} target={target_id} generation={} before={before} after={after} critical={critical} element={element} committed={} committed_hits={committed_hits} augment_bps={augment_bps}",
+                        "SEAM_EVIDENCE c12_base_damage session={session_id} command={} target={target_id} generation={} before={before} after={after} critical={critical} element={element} committed={} committed_hits={committed_hits} augment_bps={augment_bps} armor_blocked={armor_blocked}",
                         command.command_id().get(),
                         target.actor_local_generation(),
                         committed.get()

@@ -18,6 +18,7 @@ use super::*;
 use oteryn_dev_client::{DevClientSession, EntityKind, SessionEvent};
 use oteryn_protocol_oteryn::actor_spell::{ActorVitals, SpellCastDisposition, SpellTarget};
 use oteryn_protocol_oteryn::item_view as items;
+#[cfg(test)]
 use oteryn_protocol_oteryn::presentation::{PresentationEventKind, PresentationValueKind};
 use std::num::NonZeroU32;
 
@@ -464,7 +465,13 @@ impl Hunt {
                 outcome.command_id
             ),
         )?;
-        let mut timers = validate_full_timers(client.session_mut(), &in_flight, spell, cast_at_us)?;
+        let mut timers = super::client_row_c12::validate_client_cast_timers(
+            client.session_mut(),
+            &in_flight,
+            spell,
+            8_000,
+            cast_at_us,
+        )?;
         // Swift Jab has no personal deadline at this point. Its refusal proves the
         // shared attack-group gate independently of Greater Tiger Clash's timer.
         let builder = spell_by_words(client, "exori infir pug")?;
@@ -477,7 +484,13 @@ impl Hunt {
                 .service_liveness(remaining.min(Duration::from_millis(250)))
                 .await?;
             let trailing = client.take_events();
-            timers |= validate_full_timers(client.session_mut(), &trailing, spell, cast_at_us)?;
+            timers |= super::client_row_c12::validate_client_cast_timers(
+                client.session_mut(),
+                &trailing,
+                spell,
+                8_000,
+                cast_at_us,
+            )?;
             super::client_row_c12::collect_hits(&trailing, own, victim, spell, &mut hits);
         }
         if !timers {
@@ -575,38 +588,6 @@ pub(super) fn authored_cooldown(
         .is_some_and(|duration| (duration_ms..=duration_ms + 1).contains(&duration))
 }
 
-fn validate_full_timers<S: oteryn_dev_client::native_session::SessionStream>(
-    session: &oteryn_dev_client::native_session::Session<S>,
-    events: &[SessionEvent],
-    spell: NonZeroU32,
-    cast_at_us: u64,
-) -> TestResult<bool> {
-    if !super::client_row_c12::validate_cast_timers(session, events, spell, 8_000)? {
-        return Ok(false);
-    }
-    use oteryn_protocol_oteryn::presentation::ActorCooldownKind;
-    let exact = events.iter().any(|event| match event {
-        SessionEvent::ActorCooldowns(update) => update.value.entries.iter().any(|entry| {
-            entry.kind == ActorCooldownKind::Spell
-                && entry.id == spell.get()
-                && authored_cooldown(
-                    entry.expires_at_ms,
-                    update.value.server_now_ms,
-                    cast_at_us,
-                    8_000,
-                )
-        }),
-        _ => false,
-    });
-    if !exact {
-        return Err(format!(
-            "C12 full cooldown deadline is inconsistent with applied cast clock {cast_at_us}us"
-        )
-        .into());
-    }
-    Ok(true)
-}
-
 #[test]
 fn c12_cooldown_accounts_for_projection_delay_without_accepting_shortened_duration() {
     assert!(authored_cooldown(9_000, 1_500, 1_000_000, 8_000));
@@ -666,6 +647,7 @@ fn read_damage_evidence(
     neutral: bool,
 ) -> TestResult<CommittedDamage> {
     let mut observed = None;
+    let mut armor_blocked = None;
     for line in reader.lines() {
         let line = line?;
         let Some(fields) = line.strip_prefix(marker) else {
@@ -687,6 +669,14 @@ fn read_damage_evidence(
         let (hits, observed_bps) = hits
             .split_once(" augment_bps=")
             .ok_or("C12 applied augment evidence missing")?;
+        let observed_bps = match observed_bps.split_once(" armor_blocked=") {
+            Some((bps, blocked)) => {
+                armor_blocked = Some(blocked.parse::<u64>()?);
+                bps
+            }
+            None if neutral => observed_bps,
+            None => return Err("C12 authored Tarantula armor draw missing".into()),
+        };
         if observed_bps.parse::<u64>()? != bps {
             return Err(format!(
                 "C12 expected {bps} base-damage basis points, observed {observed_bps}"
@@ -738,7 +728,24 @@ fn read_damage_evidence(
     } else {
         after
     };
-    if (neutral && committed != expected) || (!neutral && committed > expected) {
+    let expected = if neutral {
+        if armor_blocked.is_some_and(|blocked| blocked != 0) {
+            return Err("C12 neutral target unexpectedly blocked damage with armor".into());
+        }
+        expected
+    } else {
+        let blocked = armor_blocked.ok_or("C12 authored armor draw absent")?;
+        if !(10..=19).contains(&blocked) {
+            return Err(format!("C12 Tarantula armor 20 cannot block {blocked}").into());
+        }
+        // The authored Tarantula has 4/5 percent mitigation and zero physical resistance.
+        expected
+            .saturating_sub(blocked)
+            .checked_mul(124)
+            .ok_or("C12 mitigation overflow")?
+            / 125
+    };
+    if committed != expected {
         return Err(format!("C12 committed HP loss {committed} differs from downstream damage {expected} for {damage:?}").into());
     }
     Ok(damage)
@@ -749,7 +756,7 @@ fn c12_authored_damage_rejects_missing_augment_before_mitigation() -> TestResult
     let marker = "SEAM_EVIDENCE c12_base_damage ";
     let sample = |after| {
         format!(
-            "{marker}before=50 after={after} critical=false element=physical committed=40 committed_hits=1 augment_bps=800"
+            "{marker}before=50 after={after} critical=false element=physical committed=40 committed_hits=1 augment_bps=800 armor_blocked=13"
         )
     };
     assert_eq!(
@@ -757,22 +764,12 @@ fn c12_authored_damage_rejects_missing_augment_before_mitigation() -> TestResult
         40
     );
     assert!(read_damage_evidence(sample(50).as_bytes(), marker, 800, false).is_err());
+    let wrong_hp = sample(54).replace("committed=40 ", "committed=39 ");
+    assert!(read_damage_evidence(wrong_hp.as_bytes(), marker, 800, false).is_err());
     Ok(())
 }
 
-/// Damage to `victim` in presentation batches that also carry `own`'s SpellWords in the same decision.
-pub(super) fn cast_damage_in(
-    event: &SessionEvent,
-    own: oteryn_dev_client::EntityRef,
-    victim: oteryn_dev_client::EntityRef,
-    spell: u32,
-) -> u64 {
-    let SessionEvent::Presentation(delta) = event else {
-        return 0;
-    };
-    cast_damage_from_presentation(&delta.value, own, victim, spell)
-}
-
+#[cfg(test)]
 fn cast_damage_from_presentation(
     events: &[oteryn_protocol_oteryn::presentation::PresentationEvent],
     own: oteryn_dev_client::EntityRef,
@@ -848,55 +845,17 @@ async fn build_harmony(
 ) -> TestResult {
     let target = hunt.target(client).await?;
     let own = own_entity(client)?;
-    let before = *client.actor_vitals().ok_or("C12 builder vitals absent")?;
-    if before.harmony != 0 {
-        return Err(format!(
-            "C12 Swift Jab requires zero Harmony before cast, observed {}",
-            before.harmony
-        )
-        .into());
-    }
-    client.take_events();
-    let outcome = client
-        .cast_spell(spell, SpellTarget::AttackTarget, true)
-        .await?;
-    require_mechanic_acceptance(outcome.status, "C12 Swift Jab CAST")?;
-    let effect = outcome
-        .actor_vitals_delta
-        .ok_or("C12 Swift Jab omitted actor-vitals")?;
-    if outcome.disposition != SpellCastDisposition::Cast || effect.value.harmony != 1 {
-        return Err(format!(
-            "C12 Swift Jab did not build one Harmony: {:?}",
-            effect.value
-        )
-        .into());
-    }
-    let mut evidence = client.take_events();
-    let mana = super::client_row_c12::frame_capture::mana_before_cast(
-        evidence.iter().filter_map(|event| match event {
-            SessionEvent::ActorVitals(update) => Some((update.server_sequence, update.value.mana)),
-            _ => None,
-        }),
-        before.mana,
-        before.max_mana,
-        effect.server_sequence,
-    );
-    if mana.and_then(|mana| mana.checked_sub(3)) != Some(effect.value.mana) {
-        return Err("C12 full Swift Jab must spend exactly 3 mana".into());
-    }
-    // Swift Jab's authored attack group lasts two seconds.
-    client.service_liveness(Duration::from_secs(2)).await?;
-    evidence.extend(client.take_events());
-    if !super::client_row_c12::validate_cast_timers(client.session_mut(), &evidence, spell, 2_000)?
-    {
-        return Err("C12 full Swift Jab cooldown projection missing".into());
-    }
-    if evidence
-        .iter()
-        .all(|event| cast_damage_in(event, own, target, spell.get()) == 0)
-    {
-        return Err("C12 Swift Jab served no attributed physical damage".into());
-    }
+    let position = client.world_spatial().actor_position;
+    super::client_row_c12::build_harmony(
+        client.session_mut(),
+        own,
+        target,
+        position,
+        spell,
+        0,
+        false,
+    )
+    .await?;
     Ok(())
 }
 
@@ -2304,41 +2263,12 @@ async fn walk_authored_return(
             continue;
         }
         wait_for_return_clear(client, at, occupants).await?;
-        let mut step = tokio::time::timeout(COMMAND_BUDGET, client.step(direction)).await??;
-        if step.disposition == StepDisposition::Blocked
-            && tile(client.world_spatial().actor_position)? == from
-        {
-            let original = step.command_id;
-            let deadline = tokio::time::Instant::now() + Duration::from_secs(1);
-            let occupants = loop {
-                let ground = projected_return_ground(client, at);
-                let occupants = return_occupants(client, at)?;
-                if !occupants.is_empty() {
-                    break occupants;
-                }
-                if tokio::time::Instant::now() >= deadline {
-                    return Err(format!("BLOCKER-SERVER C12 return STEP blocked with no visible occupant command={original} sequence={} from={from:?} target={at:?} projected_ground_speed={ground:?}", step.result_server_sequence).into());
-                }
-                client.service_liveness(Duration::from_millis(50)).await?;
-            };
-            evidence(&format!(
-                "C12_RETURN_BLOCKED command={original} target={at:?} occupants={occupants:?} projected_ground_speed={:?}",
-                projected_return_ground(client, at)
-            ));
-            if allow_detour
-                && detours < 8
-                && let Some(detour) = detour_return(client, world, from, at, &path)
-            {
-                detours += 1;
-                evidence(&format!(
-                    "C12_RETURN_DETOUR count={detours} tile={at:?} occupants={occupants:?} steps={}",
-                    detour.len()
-                ));
-                path = detour.into();
-                continue;
-            }
-            wait_for_return_clear(client, at, occupants).await?;
-            step = tokio::time::timeout(COMMAND_BUDGET, client.step(direction)).await??;
+        let step = tokio::time::timeout(COMMAND_BUDGET, client.step(direction)).await??;
+        if step.disposition == StepDisposition::Blocked {
+            return Err(format!(
+                "BLOCKER-SERVER C12 return STEP blocked after a clear pre-command view command={} sequence={} from={from:?} target={at:?} projected_ground_speed={:?}",
+                step.command_id, step.result_server_sequence, projected_return_ground(client, at)
+            ).into());
         }
         require_mechanic_acceptance(step.status, "C12 authored return STEP")?;
         let actual = tile(client.world_spatial().actor_position)?;
@@ -2483,11 +2413,16 @@ pub(super) async fn prepare_client_capture(
         ChannelId::decode(&clients.channel)?,
     )?;
     let portals = guild_portals(&read_json("content/quests/world-callbacks.json")?)?;
+    let use_log = std::path::PathBuf::from(required("NODE_BOOT_CAST_EVIDENCE_LOG")?);
+    let offset = std::fs::metadata(&use_log)?.len();
     enter_guild(&mut client, world, dedicated_clients).await?;
+    require_no_use_holder_wait(&use_log, offset, "stone_")?;
     let purchase_balance =
         acquire_pema(&mut client, world, &metadata.npcs, definition, portals).await?;
     leave_guild(&mut client, world, &metadata.npcs, dedicated_clients).await?;
+    let offset = std::fs::metadata(&use_log)?.len();
     select_fists_damage_perks(&mut client, dedicated_clients, definition).await?;
+    require_no_use_holder_wait(&use_log, offset, "catalyst_")?;
     equip_right(&mut client, definition).await?;
 
     prove_authored_hunt(&mut client, world, &metadata.spawns, AUGMENT_BPS, false).await?;

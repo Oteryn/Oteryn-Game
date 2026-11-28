@@ -281,7 +281,7 @@ pub struct PreparedMagnitudeOwner {
         Vec<oteryn_gameplay_content::content::item_spell_augments::ItemSpellAugment>,
     caster: PlayerSpellState,
     #[cfg(feature = "qualification-cast-evidence")]
-    base_damage_evidence: Vec<(ExactActorRef, i64, i64, bool, &'static str, u64)>,
+    base_damage_evidence: Vec<(ExactActorRef, i64, i64, bool, &'static str, u64, i64)>,
     #[cfg(feature = "qualification-cast-evidence")]
     pub harmony_damage_evidence: Option<HarmonyDamageEvidence>,
     selected_spell: Option<String>,
@@ -551,7 +551,9 @@ impl PreparedMagnitudeOwner {
         Ok(())
     }
     #[cfg(feature = "qualification-cast-evidence")]
-    pub fn base_damage_evidence(&self) -> &[(ExactActorRef, i64, i64, bool, &'static str, u64)] {
+    pub fn base_damage_evidence(
+        &self,
+    ) -> &[(ExactActorRef, i64, i64, bool, &'static str, u64, i64)] {
         &self.base_damage_evidence
     }
 
@@ -1339,7 +1341,7 @@ impl PreparedMagnitudeOwner {
             }
         }
         #[cfg(feature = "qualification-cast-evidence")]
-        if element != Element::Healing
+        let evidence_index = if element != Element::Healing
             && self.selected_spell.as_deref().is_some_and(|spell| {
                 spell.eq_ignore_ascii_case("greater tiger clash")
                     || spell.eq_ignore_ascii_case("swift jab")
@@ -1355,8 +1357,12 @@ impl PreparedMagnitudeOwner {
                 self.selected_item_augments.iter()
                     .filter(|augment| augment.kind == oteryn_gameplay_content::content::item_spell_augments::ItemSpellAugmentKind::BaseDamage)
                     .map(|augment| u64::from(augment.value)).sum(),
+                0,
             ));
-        }
+            Some(self.base_damage_evidence.len() - 1)
+        } else {
+            None
+        };
         if critical {
             let bonus = self
                 .critical_extra()?
@@ -1533,6 +1539,10 @@ impl PreparedMagnitudeOwner {
             } else {
                 i64::from(armor_value > 0)
             };
+            #[cfg(feature = "qualification-cast-evidence")]
+            if let Some(index) = evidence_index {
+                self.base_damage_evidence[index].6 = blocked;
+            }
             value = value.saturating_sub(blocked).max(0);
         }
         let mitigation = policy.mitigation.ok_or(Error::InvalidBatch)?;
