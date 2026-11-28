@@ -130,6 +130,8 @@ fn derived_gated_routes_match_previous_table() -> Result<(), &'static str> {
         (445, &[730], &[]),
         (446, &[], &[]),
         (447, &[731], &[]),
+        // B10: imbuement shrine protection and affordability.
+        (582, &[6327, 6328], &[]),
         // CL25J: native feature adapters now use these existing gated wire routes.
         (151, &[177], &[]),
         (152, &[181, 668, 6116], &[]),
