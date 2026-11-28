@@ -30,36 +30,59 @@ pub struct Change {
 }
 
 impl Change {
+    pub fn encode(&self) -> Option<Vec<u8>> {
+        if !self.valid() {
+            return None;
+        }
+        let bytes = serde_json::to_vec(self).ok()?;
+        (bytes.len() <= MAX_CHANGE_BYTES).then_some(bytes)
+    }
+
     pub fn decode(bytes: &[u8]) -> Option<Self> {
         if bytes.len() > MAX_CHANGE_BYTES {
             return None;
         }
         let change: Self = serde_json::from_slice(bytes).ok()?;
-        (change.root_revision != 0 && valid_key(&change.key)).then_some(change)
+        change.valid().then_some(change)
+    }
+
+    fn valid(&self) -> bool {
+        self.root_revision != 0 && valid_key(&self.key)
     }
 }
 
 impl View {
     pub fn encode(&self) -> Option<Vec<u8>> {
-        if self.root_revision == 0
-            || self.choices.len() > 256
-            || !self
-                .choices
-                .windows(2)
-                .all(|pair| pair[0].key < pair[1].key)
-            || self
-                .choices
-                .iter()
-                .any(|choice| choice.look_type == 0 || !valid_key(&choice.key))
-            || self
-                .selected
-                .as_ref()
-                .is_some_and(|choice| !self.choices.contains(choice))
-        {
+        if !self.valid() {
             return None;
         }
         let bytes = serde_json::to_vec(self).ok()?;
         (bytes.len() <= MAX_VIEW_BYTES).then_some(bytes)
+    }
+
+    pub fn decode(bytes: &[u8]) -> Option<Self> {
+        if bytes.len() > MAX_VIEW_BYTES {
+            return None;
+        }
+        let view: Self = serde_json::from_slice(bytes).ok()?;
+        view.valid().then_some(view)
+    }
+
+    fn valid(&self) -> bool {
+        self.root_revision != 0
+            && self.choices.len() <= 256
+            && self
+                .choices
+                .windows(2)
+                .all(|pair| pair[0].key < pair[1].key)
+            && self
+                .choices
+                .iter()
+                .all(|choice| choice.look_type != 0 && valid_key(&choice.key))
+            && self
+                .selected
+                .as_ref()
+                .is_none_or(|choice| self.choices.contains(choice))
     }
 }
 
@@ -83,6 +106,10 @@ mod tests {
             root_revision: 4,
             key: key.into(),
         };
+        assert_eq!(
+            change.encode().as_deref(),
+            Some(br#"{"root_revision":4,"key":"oteryn:creature.knight-familiar"}"#.as_slice())
+        );
         assert_eq!(Change::decode(&serde_json::to_vec(&change)?), Some(change));
         assert!(
             Change::decode(br#"{"root_revision":4,"key":"oteryn:familiar","look_type":1}"#)
@@ -101,8 +128,10 @@ mod tests {
         };
         let encoded = view.encode().ok_or("valid familiar catalogue")?;
         assert_eq!(serde_json::from_slice::<View>(&encoded)?, view);
+        assert_eq!(View::decode(&encoded).as_ref(), Some(&view));
         view.choices.clear();
         assert!(view.encode().is_none());
+        assert!(View::decode(&serde_json::to_vec(&view)?).is_none());
         Ok(())
     }
 }

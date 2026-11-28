@@ -122,6 +122,7 @@ impl Mailbox {
         self.properties.appearance.riding_after_apply = None;
         self.properties.appearance.committed_riding = None;
         self.properties.appearance.pending = Default::default();
+        self.properties.appearance.familiar = Default::default();
         self.properties.charm_progression.pending = Default::default();
         self.properties.charm_progression.catalogue = Default::default();
         self.properties.charm_progression.charm_browser = Default::default();

@@ -275,11 +275,15 @@ fn outfit_content_updates_preserve_scroll_position() -> Result<(), Box<dyn std::
 }
 
 fn editor_app() -> Result<(App, crate::play::Outbox), Box<dyn std::error::Error>> {
-    let mut owner = HostOwner::new(None)?;
     let (link, _commands, outbox) = crate::play::play_channel();
     let mut p = panel();
     p.open = true;
     outbox.bevy_outfit_test_panel(p);
+    Ok((outfit_app(link)?, outbox))
+}
+
+fn outfit_app(link: crate::play::PlayLink) -> Result<App, Box<dyn std::error::Error>> {
+    let mut owner = HostOwner::new(None)?;
     owner.play = Some(crate::bevy_shell::owner::ActivePlay {
         view: crate::play::PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?,
         link,
@@ -294,8 +298,11 @@ fn editor_app() -> Result<(App, crate::play::Outbox), Box<dyn std::error::Error>
     super::super::modal::install(&mut app);
     install(&mut app);
     app.update();
-    Ok((app, outbox))
+    Ok(app)
 }
+#[path = "familiar_tests.rs"]
+mod familiar_tests;
+
 #[test]
 fn outfit_escape_respects_foreground_modal() -> Result<(), Box<dyn std::error::Error>> {
     let (mut app, _) = editor_app()?;

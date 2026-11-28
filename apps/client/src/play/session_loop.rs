@@ -287,6 +287,8 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                         },
                         500 => if let Some(query)=oteryn_session::server_info::Query::decode(&command.payload) {outbox.server_info_result(&query,&result);},
                         463 => outbox.bar_item_cooldowns_result(item_scope, &result),
+                        oteryn_client_runtime::appearance::familiar::CAPABILITY_FAMILIAR_APPEARANCE_V1 =>
+                            outbox.familiar_result(&command, &result),
                         _ => {}
                     }
                     publish(&mut session, &outbox, &mut held);

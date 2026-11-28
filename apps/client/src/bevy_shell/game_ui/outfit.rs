@@ -5,9 +5,11 @@ use super::{
     modal::ModalGuard,
 };
 use bevy::{prelude::*, ui_widgets::Activate};
+use oteryn_client_runtime::appearance::familiar as familiar_wire;
 use oteryn_client_ui::appearance::{Intent, Panel};
 use oteryn_client_ui_bevy as source;
 mod animation;
+mod familiar;
 mod gallery;
 mod presets;
 mod search;
@@ -28,6 +30,9 @@ enum Kind {
     Addon(u8),
     Colour(usize, usize),
     Mount(String),
+    Familiar(String),
+    FamiliarQuery,
+    FamiliarApply,
     Riding,
     Ok,
     Close,
@@ -117,6 +122,9 @@ fn edit(panel: &mut Panel, kind: &Kind) -> bool {
         | Kind::Preset(_)
         | Kind::Preview(_)
         | Kind::Ok
+        | Kind::Familiar(_)
+        | Kind::FamiliarQuery
+        | Kind::FamiliarApply
         | Kind::Close
         | Kind::Riding => false,
     }
@@ -170,7 +178,12 @@ fn activate(
         );
         return;
     }
-    presets::send_selection(&play.link, &action.kind, &mut state);
+    match &action.kind {
+        Kind::Familiar(key) => play.link.familiar_select(key),
+        Kind::FamiliarQuery => play.link.familiar_request(familiar_wire::QUERY),
+        Kind::FamiliarApply => play.link.familiar_request(familiar_wire::CHANGE),
+        kind => presets::send_selection(&play.link, kind, &mut state),
+    }
 }
 fn restore_draft(link: &crate::play::PlayLink) {
     let panel = link.appearance_panel();
@@ -480,6 +493,7 @@ fn project(
             );
         }
     }
+    familiar::build(&mut commands, &skin, root, generation, &panel.familiar);
     if let Some(art) = &state.artwork {
         state.metadata = art.mounts.clone();
     }

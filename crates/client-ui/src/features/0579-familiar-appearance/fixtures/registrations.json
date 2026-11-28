@@ -2,20 +2,41 @@
   {
     "mechanic": "0579-familiar-appearance",
     "kind": "handlers",
-    "id": "0579-familiar-appearance-commands",
-    "status": "unsupported",
+    "id": "0579-familiar-appearance-6324",
+    "status": "supported",
     "commands": [
-      6324,
+      6324
+    ],
+    "direction": "client_to_server",
+    "capability": 579,
+    "entry_owner": "session",
+    "entry": "gated_command.rs::gated_command",
+    "not_applicable": {
+      "state": "The outfit panel owns familiar state in 0025-appearance.",
+      "protocol": "The session gated command route uses the familiar appearance codec.",
+      "view": "Familiar controls share the native outfit panel.",
+      "input": "Familiar controls use native outfit actions.",
+      "settings": "Familiar appearances have no client setting."
+    }
+  },
+  {
+    "mechanic": "0579-familiar-appearance",
+    "kind": "handlers",
+    "id": "0579-familiar-appearance-6325",
+    "status": "supported",
+    "commands": [
       6325
     ],
     "direction": "client_to_server",
-    "reason": "The client lane owns the native controls for these negotiated commands.",
+    "capability": 579,
+    "entry_owner": "session",
+    "entry": "gated_command.rs::gated_command",
     "not_applicable": {
-      "state": "Game owns the state.",
-      "protocol": "The commands require the negotiated capability.",
-      "view": "The native client controls are pending.",
-      "input": "The native client controls are pending.",
-      "settings": "No client setting is required."
+      "state": "The outfit panel owns familiar state in 0025-appearance.",
+      "protocol": "The session gated command route uses the familiar appearance codec.",
+      "view": "Familiar controls share the native outfit panel.",
+      "input": "Familiar controls use native outfit actions.",
+      "settings": "Familiar appearances have no client setting."
     }
   }
 ]
