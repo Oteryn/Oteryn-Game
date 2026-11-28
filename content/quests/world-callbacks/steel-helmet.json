@@ -1,0 +1,87 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/steel-helmet-discover",
+      "quest": "oteryn:quest.steel_helmet_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32460,
+          "y": 31950,
+          "floor": -5
+        },
+        "ordinal": 0,
+        "unique": null,
+        "action": null,
+        "appearance": 4405
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/authored/steel-helmet/stage",
+          "minimum": 1,
+          "maximum": 2,
+          "set": 2,
+          "at_least": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/authored/steel-helmet/stage": 0
+      },
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "canonical:content/quests/definitions/quests-00000-00099.json:1#/records/85/definition/oteryn_recipe/payload/recipe/stages/1:sha256:72cb7754f79c766f91c1b5696ac29b7ab4133516a710ecd0a2774e70101dd229",
+        "https://tibia.fandom.com/index.php?curid=10334&oldid=855096",
+        "WorldPlacement.Base region-z04 through z08-x126-y124.b3"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/steel-helmet-enter",
+      "quest": "oteryn:quest.steel_helmet_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32465,
+          "y": 31966,
+          "floor": -7
+        },
+        "ordinal": 0,
+        "unique": null,
+        "action": null,
+        "appearance": 351
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/authored/steel-helmet/stage",
+          "minimum": 0,
+          "maximum": 2,
+          "set": 1,
+          "at_least": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/authored/steel-helmet/stage": 0
+      },
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "canonical:content/quests/definitions/quests-00000-00099.json:1#/records/85/definition/oteryn_recipe/payload/recipe/stages/0:sha256:539798ace5725d51d8e8851690a9c1a9b9147b71575eb6c53e4a64933ca4b025",
+        "https://tibia.fandom.com/index.php?curid=10334&oldid=855096",
+        "WorldPlacement.Base region-z04 through z08-x126-y124.b3"
+      ]
+    }
+  ]
+}

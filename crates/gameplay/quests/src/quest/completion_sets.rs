@@ -28,7 +28,9 @@ pub struct CompletionSet {
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 struct Finish {
-    transition: String,
+    /// A particular last interaction, when the source prescribes one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    transition: Option<String>,
     minimum_tracks: BTreeMap<String, i64>,
 }
 
@@ -51,7 +53,10 @@ impl QuestStateCatalogue {
                         .unwrap_or(0)
                 };
                 rule.finish.as_ref().is_none_or(|finish| {
-                    finish.transition == transition.key
+                    finish
+                        .transition
+                        .as_ref()
+                        .is_none_or(|key| key == &transition.key)
                         && finish
                             .minimum_tracks
                             .iter()
@@ -82,7 +87,10 @@ fn parse(text: &str) -> Result<BTreeMap<String, CompletionSet>, String> {
             return Err("completion set bounds".into());
         }
         if rule.finish.as_ref().is_some_and(|finish| {
-            !super::valid_quest_key(&finish.transition)
+            finish
+                .transition
+                .as_deref()
+                .map_or(!rule.mint_only, |key| !super::valid_quest_key(key))
                 || finish.minimum_tracks.is_empty()
                 || finish.minimum_tracks.len() > 16
                 || finish
@@ -215,13 +223,15 @@ pub fn extend(base: QuestStateCatalogue) -> Result<QuestStateCatalogue, String> 
                     .iter()
                     .any(|binding| binding.quest == *quest)
             });
-            let owns_finish = base
-                .transition(&finish.transition)
-                .is_some_and(|transition| transition.quest == *quest)
-                || (declaration.mint_only
-                    && declaration.groups.iter().flatten().any(|marker| {
-                        finish.transition == format!("oteryn:quest-transition/{marker}/chest")
-                    }));
+            let owns_finish =
+                finish.transition.as_deref().is_none_or(|key| {
+                    base.transition(key)
+                        .is_some_and(|transition| transition.quest == *quest)
+                        || (declaration.mint_only
+                            && declaration.groups.iter().flatten().any(|marker| {
+                                key == format!("oteryn:quest-transition/{marker}/chest")
+                            }))
+                });
             if !owns_finish
                 || finish.minimum_tracks.iter().any(|(key, minimum)| {
                     base.track(key).map_or_else(
@@ -481,7 +491,7 @@ mod tests {
         let lowered = super::super::loader::load_embedded_quest_state("content-1")
             .map_err(|e| format!("{e:?}"))?;
         let catalogue = lowered.catalogue();
-        assert_eq!(catalogue.completion_sets.len(), 26);
+        assert_eq!(catalogue.completion_sets.len(), 29);
         for (quest, rule) in &catalogue.completion_sets {
             if quest == "oteryn:quest.fanfare_quest" {
                 // Crystal chest.lua:1680-1687: the access key is not final loot.
@@ -495,6 +505,13 @@ mod tests {
                     rule.groups,
                     vec![vec![
                         "oteryn:quest-progress/kv/legiondawnport/claimed".to_owned()
+                    ]]
+                );
+            } else if quest == "oteryn:quest.strong_potions_quest" {
+                assert_eq!(
+                    rule.groups,
+                    vec![vec![
+                        "oteryn:quest-progress/quest/u8_1/strong_potions/reward/claimed".to_owned()
                     ]]
                 );
             } else {
@@ -535,8 +552,18 @@ mod tests {
                         }
                     }
                     if let Some(finish) = &rule.finish {
-                        let transition =
-                            catalogue.transition(&finish.transition).ok_or("finish")?;
+                        let last = if reverse {
+                            (shift + 1) % rule.groups.len()
+                        } else {
+                            (shift + rule.groups.len() - 1) % rule.groups.len()
+                        };
+                        let marker = rule.groups[last][0]
+                            .strip_prefix("oteryn:quest-progress/")
+                            .and_then(|key| key.strip_suffix("/claimed"))
+                            .ok_or("claim track")?;
+                        let claim = format!("oteryn:quest-transition/{marker}/chest");
+                        let key = finish.transition.as_deref().unwrap_or(&claim);
+                        let transition = catalogue.transition(key).ok_or("finish")?;
                         assert!(!catalogue.completes_after_claim_sets(transition, &stored, &[]));
                         stored.extend(finish.minimum_tracks.clone());
                         assert!(catalogue.completes_after_claim_sets(transition, &stored, &[]));

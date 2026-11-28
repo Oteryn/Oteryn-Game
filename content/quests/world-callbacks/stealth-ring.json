@@ -1,0 +1,96 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/stealth-ring-discover",
+      "quest": "oteryn:quest.stealth_ring_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33314,
+          "y": 32278,
+          "floor": -11
+        },
+        "ordinal": 0,
+        "unique": null,
+        "action": null,
+        "appearance": 410,
+        "position_aliases": [
+          {
+            "x": 33314,
+            "y": 32281,
+            "floor": -11
+          }
+        ]
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/authored/stealth-ring/stage",
+          "minimum": 1,
+          "maximum": 2,
+          "set": 2,
+          "at_least": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/authored/stealth-ring/stage": 0
+      },
+      "premium_required": true,
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "canonical:content/quests/definitions/quests-00000-00099.json:1#/records/84/definition/oteryn_recipe/payload/recipe/stages/1:sha256:e34c2f2a4dc941b7db52bb1402f55a6701f976e37a7f922d576b7aa20e82df68",
+        "https://tibia.fandom.com/index.php?curid=4562&oldid=749190",
+        "WorldPlacement.Base region-z07 through z11-x130-y126.b3"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/stealth-ring-enter",
+      "quest": "oteryn:quest.stealth_ring_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33312,
+          "y": 32282,
+          "floor": -8
+        },
+        "ordinal": 0,
+        "unique": null,
+        "action": null,
+        "appearance": 410
+      },
+      "lever": null,
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/authored/stealth-ring/stage",
+          "minimum": 0,
+          "maximum": 2,
+          "set": 1,
+          "at_least": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/authored/stealth-ring/stage": 0
+      },
+      "premium_required": true,
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "canonical:content/quests/definitions/quests-00000-00099.json:1#/records/84/definition/oteryn_recipe/payload/recipe/stages/0:sha256:515ad62dd181bba064aa7e686b2719ade00e5c9cf32d433fd98cf2003a709169",
+        "https://tibia.fandom.com/index.php?curid=4562&oldid=749190",
+        "WorldPlacement.Base region-z07 through z11-x130-y126.b3"
+      ]
+    }
+  ]
+}

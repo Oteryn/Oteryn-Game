@@ -286,6 +286,44 @@
       ]
     ]
   },
+  "oteryn:quest.stealth_ring_quest": {
+    "groups": [
+      [
+        "kv/stealhring1"
+      ],
+      [
+        "kv/stealhring2"
+      ]
+    ],
+    "mint_only": true,
+    "finish": {
+      "minimum_tracks": {
+        "oteryn:quest-progress/authored/stealth-ring/stage": 2
+      }
+    }
+  },
+  "oteryn:quest.steel_helmet_quest": {
+    "groups": [
+      [
+        "kv/steelhelmet1"
+      ],
+      [
+        "kv/steelhelmet2"
+      ],
+      [
+        "kv/steelhelmet3"
+      ],
+      [
+        "kv/steelhelmet4"
+      ]
+    ],
+    "mint_only": true,
+    "finish": {
+      "minimum_tracks": {
+        "oteryn:quest-progress/authored/steel-helmet/stage": 2
+      }
+    }
+  },
   "oteryn:quest.strong_potions_quest": {
     "groups": [
       [
