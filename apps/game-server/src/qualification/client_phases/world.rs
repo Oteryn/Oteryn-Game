@@ -1091,7 +1091,15 @@ pub(super) async fn journeys(
         )
         .into());
     }
-    let (result, logout, attempts, busy_timed_out) = logout_retrying_busy(&mut client).await?;
+    let (result, logout, attempts, busy_timed_out) = if groups.runs("rows") && e2e_row_selected(259) {
+        let outcome = client.session_mut().logout().await?;
+        evidence(&format!(
+            "row=G27.full prerequisite=first-town-entry-logout attempt=1 reply={outcome:?}"
+        ));
+        (outcome.result, format!("{outcome:?}"), 1, false)
+    } else {
+        logout_retrying_busy(&mut client).await?
+    };
     if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("first town entry logout refused: {logout}; attempts={attempts}; busy_timed_out={busy_timed_out}").into());
     }
