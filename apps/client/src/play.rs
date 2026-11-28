@@ -148,7 +148,7 @@ pub use feature_local_minimap::view::{
 
 pub use feature_0023_presentation::state::*;
 
-pub use end::{PlayEnd, public_class};
+pub use end::{PlayEnd, ProtocolErrorDiagnostic, public_class};
 use feature_0013_paced_movement::protocol::step_direction;
 pub use feature_0021_logout::protocol::logout_refusal_text;
 pub use feature_0031_tutorial_notices::protocol::run_session;

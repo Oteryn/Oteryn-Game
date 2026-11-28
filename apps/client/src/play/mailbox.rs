@@ -1,6 +1,6 @@
 //! Bounded, non-blocking mailbox between the session task and the shell.
 
-use super::{ServerMessageInbox, StepDir};
+use super::{ProtocolErrorDiagnostic, ServerMessageInbox, StepDir};
 use crate::combat_input::{CombatCommand, CombatReport, PlayCommand};
 use oteryn_platform_client::native_login::PublicClass;
 use oteryn_session::{
@@ -30,6 +30,8 @@ pub enum PlayEvent {
     LoggedOut,
     /// The session ended; return to login with this public class.
     Ended(PublicClass),
+    /// The server ended the session with a protocol diagnostic.
+    ProtocolError(ProtocolErrorDiagnostic),
 }
 
 /// Pushed deltas coalesced to latest state, so an undrained shell holds a bounded amount.

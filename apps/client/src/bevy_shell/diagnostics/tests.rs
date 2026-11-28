@@ -16,6 +16,7 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 /// renderer or the event loop.
 fn app(preferences: Option<std::path::PathBuf>) -> Result<App, Box<dyn std::error::Error>> {
     let mut app = App::new();
+    app.add_plugins(bevy::app::TaskPoolPlugin::default());
     app.insert_non_send(HostOwner::new(preferences)?)
         .insert_resource(Time::<Real>::default())
         .insert_resource(UiScale(1.25));
@@ -255,6 +256,30 @@ fn the_text_refreshes_at_most_twice_a_second() -> TestResult {
     app.update();
     let next = &app.world().resource::<DiagnosticsText>().0;
     assert!(next.contains("Connection closed  (closing)"), "{next}");
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_overlay_shows_rss_only_after_the_background_sample() -> TestResult {
+    let mut app = app(None)?;
+    app.update();
+    let text = &app.world().resource::<DiagnosticsText>().0;
+    assert!(!text.contains("Memory RSS"), "{text}");
+
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    loop {
+        app.world_mut()
+            .resource_mut::<Time<Real>>()
+            .update_with_duration(overlay::REFRESH);
+        app.update();
+        let text = &app.world().resource::<DiagnosticsText>().0;
+        if text.contains("Memory RSS") {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "{text}");
+        std::thread::yield_now();
+    }
     Ok(())
 }
 

@@ -52,6 +52,7 @@ impl PlayView {
                 PlayEvent::LogoutRefused(result) => self.apply_logout_refusal(result),
                 PlayEvent::LoggedOut => return Err(PlayEnd::LoggedOut),
                 PlayEvent::Ended(class) => return Err(PlayEnd::Ended(class)),
+                PlayEvent::ProtocolError(error) => return Err(PlayEnd::ProtocolError(error)),
             }
         }
         link.pump_store_inbox_refresh();

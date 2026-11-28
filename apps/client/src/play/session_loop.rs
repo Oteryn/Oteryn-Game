@@ -586,7 +586,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
         if publish_scope_transition(&ended, &mut session, &outbox, &mut held, &mut modal) {
             continue;
         }
-        outbox.end(public_class(&ended));
+        outbox.end_after_error(&ended);
         return;
     }
 }

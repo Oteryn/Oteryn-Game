@@ -207,8 +207,25 @@ impl Outbox {
         mailbox.logout_refused = Some(result);
     }
 
-    /// The first end wins.
     pub(in crate::play) fn end(&self, class: PublicClass) {
+        self.publish_end(PlayEvent::Ended(class));
+    }
+
+    pub(in crate::play) fn end_after_error(&self, error: &oteryn_session::SessionError) {
+        match *error {
+            oteryn_session::SessionError::ServerProtocolError {
+                code,
+                connection_trace,
+            } => self.publish_end(PlayEvent::ProtocolError(ProtocolErrorDiagnostic {
+                code,
+                connection_trace,
+            })),
+            _ => self.end(super::super::public_class(error)),
+        }
+    }
+
+    /// The first end wins.
+    fn publish_end(&self, event: PlayEvent) {
         self.market_details_end();
         self.performance_reset();
         self.inventory_end();
@@ -271,7 +288,7 @@ impl Outbox {
         mailbox.skill_progress = Default::default();
         mailbox.party_effects = Default::default();
         mailbox.potion_durations = Default::default();
-        mailbox.ended.get_or_insert(PlayEvent::Ended(class));
+        mailbox.ended.get_or_insert(event);
     }
 
     pub(in crate::play) fn logged_out(&self) {

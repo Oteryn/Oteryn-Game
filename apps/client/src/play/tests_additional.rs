@@ -108,6 +108,7 @@ fn pushed_events_are_drained_so_the_queue_never_overflows() -> Result<(), String
                         .map_err(|error| format!("{error:?}"))?;
                 }
                 PlayEvent::Ended(class) => return Err(format!("session ended: {class:?}")),
+                PlayEvent::ProtocolError(error) => return Err(format!("session ended: {error}")),
                 PlayEvent::LoggedOut => return Err("logged out".to_owned()),
                 PlayEvent::Stepped(_)
                 | PlayEvent::Combat(_)
