@@ -573,6 +573,53 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .active_generation
             .and_then(ActiveGeneration::native_gameplay)
             .ok_or(UseDisposition::Rejected)?;
+        let crystal_request = if let UseSource::Definition(wanted) = &source
+            && native
+                .item_index()
+                .and_then(|index| index.definition_at(*wanted))
+                .is_some_and(|(key, _)| {
+                    key == crate::durability::consume_transform::CRYSTAL_PACKAGE
+                }) {
+            use oteryn_protocol_oteryn::world_object::{
+                UseIntent, UseTarget, encode_item_use_intent,
+            };
+            let intent = UseIntent {
+                target: UseTarget::ItemByDefinition(*wanted),
+                use_with: None,
+                use_with_map_item: None,
+                use_with_position: None,
+            };
+            let request = crate::durability::consume_transform::ConsumeTransformRequest {
+                command: crate::foundation::CommandRef::new(
+                    session,
+                    crate::foundation::CommandId::new(command.command_id)
+                        .map_err(|_| UseDisposition::Rejected)?,
+                ),
+                source: [0; 16],
+                target: None,
+                intent: encode_item_use_intent(&intent).map_err(|_| UseDisposition::Rejected)?,
+            };
+            if let Some(receipt) = self
+                .root
+                .unpack_crystal(
+                    &permit,
+                    self.character,
+                    self.holder,
+                    fence,
+                    request.clone(),
+                    native,
+                    &super::item_ref_admission::NativeItemWeights(native),
+                    true,
+                )
+                .await
+                .map_err(|_| UseDisposition::Rejected)?
+            {
+                return Ok(receipt.disposition);
+            }
+            Some(request)
+        } else {
+            None
+        };
         let inventory = self
             .root
             .read_item_use_inventory(self.character, self.holder, fence)
@@ -611,6 +658,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         if !self.states.player_trades.physical(session, Some(source)) {
             return Err(UseDisposition::Rejected);
+        }
+        if let Some(mut request) = crystal_request {
+            request.source = source;
+            return self
+                .root
+                .unpack_crystal(
+                    &permit,
+                    self.character,
+                    self.holder,
+                    fence,
+                    request,
+                    native,
+                    &super::item_ref_admission::NativeItemWeights(native),
+                    false,
+                )
+                .await
+                .map_err(|_| UseDisposition::Rejected)?
+                .map(|receipt| receipt.disposition)
+                .ok_or(UseDisposition::Rejected);
         }
         let backpack = inventory
             .backpack

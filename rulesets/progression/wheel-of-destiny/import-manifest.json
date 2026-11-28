@@ -6,7 +6,7 @@
   "source": "tools/content-schema/wheel-authoring/samples/wheel-candidate.json",
   "files": {
     "wheel.json": "20d4da43556702e90a62a2450a34796a7c3be30765a298d5b834c2cff850df40",
-    "gems.json": "ab9352d2973ae268fa4a8299ef08cbd94075e530e3092e51aec9774e7df17b8e"
+    "gems.json": "04669cf08154e225b9b6fddcb729a42f7dfb741e851eaee649179ef677115387"
   },
   "coverage": {
     "vocations": 5,
