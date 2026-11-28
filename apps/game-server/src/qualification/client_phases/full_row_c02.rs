@@ -190,7 +190,7 @@ pub(super) async fn earn_gold(
     Ok(())
 }
 
-async fn walk_ranged_route(
+pub(super) async fn walk_ranged_route(
     client: &mut DevClientSession,
     world: &BundleWorld,
     path: &[StepDirection],

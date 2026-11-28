@@ -3,7 +3,7 @@
 
 use super::*;
 use full_row_c02::{
-    approach_rat, clear_bow_offhand, count, equip, logout, reference, retreat_from_combat,
+    clear_bow_offhand, count, equip, logout, reference, retreat_from_combat, walk_ranged_route,
 };
 use oteryn_dev_client::{DevClientSession, EntityKind, SessionEvent};
 use oteryn_protocol_oteryn::{attack::AttackIntentDisposition, item_view};
@@ -11,9 +11,74 @@ use std::{io::Write, num::NonZeroU32, path::PathBuf, process::Command};
 
 const BOW: u32 = 3350;
 const ARROW: u32 = 3447;
-// This row proves the ammunition delta and its replay. An adjacent shot has
-// no intermediate projectile cells, so the approach satisfies sight before ATTACK.
-const PROOF_RANGE: u16 = 1;
+const PROOF_RANGE: u16 = 4;
+
+fn clear_shot(
+    cells: &crate::content::NativeEntryMovementCells,
+    from: TilePos,
+    to: TilePos,
+) -> bool {
+    use crate::foundation::MovementLocalPosition;
+    let position = |tile: TilePos| MovementLocalPosition {
+        x: i32::from(tile.x),
+        y: i32::from(tile.y),
+        floor: -i16::from(tile.floor),
+    };
+    from.floor == to.floor
+        && from.x.abs_diff(to.x).max(from.y.abs_diff(to.y)) <= PROOF_RANGE
+        && crate::durability::native_world_read::source_sight_steps(position(from), position(to))
+            .is_ok_and(|steps| {
+                steps.into_iter().all(|(cell, exempt)| {
+                    exempt
+                        || cells
+                            .spell_tiles()
+                            .lookup(
+                                cells.scope(),
+                                crate::content::LogicalCell {
+                                    x: cell.x,
+                                    y: cell.y,
+                                    z: i32::from(cell.floor),
+                                },
+                            )
+                            .is_ok_and(|facts| !facts.flags().block_projectile)
+                })
+            })
+}
+
+async fn approach_clear_shot(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    spawns: &oteryn_world_bundle::spawn::Table,
+    cells: &crate::content::NativeEntryMovementCells,
+) -> TestResult {
+    let start = tile(client.world_spatial().actor_position)?;
+    let rats: Vec<_> = spawns
+        .sources
+        .iter()
+        .flat_map(|source| {
+            source.points.iter().filter_map(move |point| {
+                spawns
+                    .creatures
+                    .get(point.creature as usize)
+                    .filter(|entry| entry.key == "oteryn:creature.rat")
+                    .map(|_| TilePos {
+                        x: point.x,
+                        y: point.y,
+                        floor: source.floor,
+                    })
+            })
+        })
+        .collect();
+    let path = route(world, start, |at| {
+        world
+            .base()
+            .tile(at.x, at.y, at.floor)
+            .is_some_and(|cell| !cell.protection_zone())
+            && rats.iter().any(|&rat| clear_shot(cells, at, rat))
+    })
+    .ok_or("C02 has no route to a clear projectile ray to an authored Rat spawn")?;
+    walk_ranged_route(client, world, &path).await
+}
 
 fn ammo(inventory: &item_view::CharacterInventory, arrow: NonZeroU32) -> Option<u32> {
     inventory.equipment.iter().find_map(|entry| {
@@ -201,6 +266,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
+    let room = crate::content::qualify_selected_native_gameplay_room(
+        WorldId::decode(&clients.world)?,
+        native_input()?,
+    )?;
+    let cells = world.movement_cells(room.movement_cells())?;
     let dedicated = character_prep::dedicated_named_character(
         clients,
         "NODE_BOOT_C02_ACCOUNT",
@@ -250,27 +320,22 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .inspect_err(|error| {
             eprintln!("C02_READ_FAILED read=\"equip arrows ITEM_MOVE\" error={error}")
         })?;
-    approach_rat(&mut client, world, &metadata.spawns, PROOF_RANGE).await?;
+    approach_clear_shot(&mut client, world, &metadata.spawns, &cells).await?;
     let here = client.world_spatial().actor_position;
+    let from = tile(here)?;
     let target = client
         .world_entities()
         .and_then(|entities| {
             entities.iter().find(|entity| {
                 entity.kind == EntityKind::Creature
-                    && entity.position.floor == here.floor
-                    && entity
-                        .position
-                        .x
-                        .abs_diff(here.x)
-                        .max(entity.position.y.abs_diff(here.y))
-                        <= u32::from(PROOF_RANGE)
+                    && tile(entity.position).is_ok_and(|to| clear_shot(&cells, from, to))
                     && entity.display_name.is_some_and(|name| {
                         name.as_str()
                             .is_ok_and(|name| name.eq_ignore_ascii_case("rat"))
                     })
             })
         })
-        .ok_or("C02 attack route found no Rat in firing range")?
+        .ok_or("C02 attack route found no Rat on a clear projectile ray")?
         .entity;
     if client
         .inventory()
