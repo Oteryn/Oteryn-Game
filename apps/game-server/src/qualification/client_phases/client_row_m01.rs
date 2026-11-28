@@ -369,6 +369,37 @@ async fn expect_turn(
     }
 }
 
+fn verify_follow_state(
+    result: &GatedCommandResult,
+    expected: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
+) -> TestResult {
+    let observed = oteryn_protocol_oteryn::attack::decode_attack_target_intent(&result.payload)
+        .map_err(|error| format!("M01 FOLLOW_STATE decode: {error:?}"))?;
+    if result.status != CommandStatus::Accepted || observed != expected {
+        return Err(format!(
+            "M01 FOLLOW_STATE sequence={} status={:?} expected={expected:?} observed={observed:?}",
+            result.server_sequence, result.status
+        )
+        .into());
+    }
+    Ok(())
+}
+
+async fn assert_follow_state(
+    client: &mut Client,
+    expected: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
+) -> TestResult {
+    let result = client
+        .session_mut()
+        .gated_command(
+            oteryn_protocol_oteryn::actor_spell::CAPABILITY_ACTOR_LIVE_STATE_V1,
+            COMMAND_TYPE_FOLLOW_STATE,
+            &[],
+        )
+        .await?;
+    verify_follow_state(&result, expected)
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let mut client = connect_world(clients, 0x6d).await?;
     let capture = Capture::start(&client)?;
@@ -512,9 +543,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     .await?;
     evidence("M01_CHECK continued-follow PASS landed=32369,32237,7");
 
+    assert_follow_state(&mut client, Some(target)).await?;
     capture
         .command(&mut client, "stop-follow", TargetMoveIntent::Stop)
         .await?;
+    assert_follow_state(&mut client, None).await?;
+    evidence("M01_CHECK follow-state PASS active_before_stop=true cleared_after_stop=true");
     let peer_destination = ActorPosition {
         y: 32239,
         ..temple(0)
@@ -579,4 +613,32 @@ fn m01_path_abort_is_a_failure_even_without_translation() {
         new_revision: 1,
         value: TutorialNotice::StatusText("There is no way.".into()),
     })));
+}
+
+#[test]
+fn m01_follow_state_rejects_ended_route_and_noop_stop() -> TestResult {
+    use oteryn_protocol_oteryn::{
+        attack::encode_attack_target_intent, world_spatial_entities::EntityRef,
+    };
+    let target = EntityRef {
+        identity: [7; 16],
+        generation: 3,
+    };
+    let inactive = GatedCommandResult {
+        command_id: 1,
+        server_sequence: 2,
+        status: CommandStatus::Accepted,
+        payload: vec![],
+    };
+    let active = GatedCommandResult {
+        command_id: 2,
+        server_sequence: 3,
+        status: CommandStatus::Accepted,
+        payload: encode_attack_target_intent(Some(&target))
+            .map_err(|error| format!("{error:?}"))?,
+    };
+    assert!(verify_follow_state(&inactive, Some(target)).is_err());
+    assert!(verify_follow_state(&active, None).is_err());
+    verify_follow_state(&active, Some(target))?;
+    verify_follow_state(&inactive, None)
 }
