@@ -23,6 +23,9 @@ pub struct CompletionSet {
     /// Optional final interaction and personal progress to settle alongside the claims.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     finish: Option<Finish>,
+    /// Progress required independently of the order in which rewards were claimed.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    minimum_tracks: BTreeMap<String, i64>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -57,9 +60,13 @@ impl QuestStateCatalogue {
                             .iter()
                             .all(|(key, minimum)| value(key) >= *minimum)
                 }) && rule
-                    .groups
+                    .minimum_tracks
                     .iter()
-                    .all(|group| group.iter().any(|key| value(key) >= 1))
+                    .all(|(key, minimum)| value(key) >= *minimum)
+                    && rule
+                        .groups
+                        .iter()
+                        .all(|group| group.iter().any(|key| value(key) >= 1))
             },
         )
     }
@@ -80,6 +87,14 @@ fn parse(text: &str) -> Result<BTreeMap<String, CompletionSet>, String> {
     for (quest, rule) in &rules {
         if !super::valid_quest_key(quest) || rule.groups.is_empty() || rule.groups.len() > 32 {
             return Err("completion set bounds".into());
+        }
+        if rule.minimum_tracks.len() > 16
+            || rule
+                .minimum_tracks
+                .iter()
+                .any(|(key, minimum)| !super::valid_quest_key(key) || *minimum <= 0)
+        {
+            return Err("completion progress bounds".into());
         }
         if rule.finish.as_ref().is_some_and(|finish| {
             !super::valid_quest_key(&finish.transition)
@@ -230,6 +245,13 @@ pub fn extend(base: QuestStateCatalogue) -> Result<QuestStateCatalogue, String> 
                 );
             }
         }
+        if declaration.minimum_tracks.iter().any(|(key, minimum)| {
+            base.track(key).is_none_or(|track| {
+                track.quest != *quest || !(track.min..=track.max).contains(minimum)
+            })
+        }) {
+            return Err("completion progress requires its exact quest tracks".into());
+        }
         let mut seen = BTreeSet::new();
         let mut groups = Vec::new();
         for group in &declaration.groups {
@@ -260,6 +282,7 @@ pub fn extend(base: QuestStateCatalogue) -> Result<QuestStateCatalogue, String> 
                 groups,
                 mint_only: declaration.mint_only,
                 finish: declaration.finish.clone(),
+                minimum_tracks: declaration.minimum_tracks.clone(),
             },
         );
     }
@@ -284,8 +307,109 @@ pub fn extend(base: QuestStateCatalogue) -> Result<QuestStateCatalogue, String> 
     catalogue.authored_bindings = base.authored_bindings;
     catalogue.native_recipe_evidence = base.native_recipe_evidence;
     retain_alawar_predecessor(&mut catalogue, &rules)?;
+    retain_classic_predecessors(&mut catalogue, &rules)?;
     catalogue.completion_sets = rules;
     Ok(catalogue)
+}
+
+fn retain_classic_predecessors(
+    catalogue: &mut QuestStateCatalogue,
+    rules: &BTreeMap<String, CompletionSet>,
+) -> Result<(), String> {
+    const BERSERKER: &str = "oteryn:quest.berserker_treasure_quest";
+    const BLACK_KNIGHT: &str = "oteryn:quest.black_knight_quest";
+    for (quest, retained, previously_had_claim_set) in [
+        (
+            BERSERKER,
+            &["oteryn:quest-callback/m01b/berserker-treasure/s1/white_pearls"][..],
+            false,
+        ),
+        (
+            BLACK_KNIGHT,
+            &[
+                "oteryn:quest-collection/m01c-black-knight-key",
+                "oteryn:quest-transition/kv/blackknight1/chest",
+                "oteryn:quest-transition/kv/blackknight2/chest",
+            ][..],
+            true,
+        ),
+    ] {
+        // Custom binding snapshots can omit these routes entirely.
+        let Some(rule) = rules.get(quest) else {
+            continue;
+        };
+        let mut transitions = BTreeMap::new();
+        let mut tracks = BTreeMap::new();
+        for &key in retained {
+            if let Some(transition) = catalogue.transition(key).filter(|t| t.quest == quest) {
+                for effect in &transition.effects {
+                    let track = catalogue
+                        .track(&effect.track)
+                        .ok_or("missing predecessor track")?;
+                    tracks.insert(track.key.clone(), track.clone());
+                }
+                transitions.insert(key.to_owned(), transition.clone());
+            }
+        }
+        if transitions.len() != retained.len() {
+            continue;
+        }
+        let hash = super::definition_hash(quest, &tracks, &transitions);
+        let hash = if previously_had_claim_set {
+            Sha256::new()
+                .chain_update(hash)
+                .chain_update(serde_json::to_vec(rule).map_err(|error| error.to_string())?)
+                .finalize()
+                .into()
+        } else {
+            hash
+        };
+        catalogue
+            .predecessors
+            .entry(quest.into())
+            .or_default()
+            .push(super::NpcDefinitionPredecessor {
+                hash,
+                defaults: tracks
+                    .into_iter()
+                    .map(|(key, track)| (key, track.initial))
+                    .collect(),
+            });
+    }
+    // The new door flags start absent. Accept the prior Corym programme and its
+    // immutable receipts with exactly those flags and writers removed.
+    let quest = "oteryn:quest.hidden_threats_quest";
+    let door_keys = [45974, 45975, 45976]
+        .map(|action| format!("oteryn:quest-callback/hidden-threats/corym-works-door-{action}"));
+    if door_keys
+        .iter()
+        .all(|key| catalogue.transition(key).is_some())
+    {
+        let door_tracks =
+            [45974, 45975, 45976].map(|action| format!("oteryn:quest-progress/storage/{action}"));
+        let tracks: BTreeMap<_, _> = catalogue
+            .tracks
+            .iter()
+            .filter(|(key, track)| track.quest == quest && !door_tracks.contains(key))
+            .map(|(key, track)| (key.clone(), track.clone()))
+            .collect();
+        let transitions = catalogue
+            .transitions
+            .iter()
+            .filter(|(key, transition)| transition.quest == quest && !door_keys.contains(key))
+            .map(|(key, transition)| (key.clone(), transition.clone()))
+            .collect();
+        let hash = super::definition_hash(quest, &tracks, &transitions);
+        catalogue
+            .predecessors
+            .entry(quest.into())
+            .or_default()
+            .push(super::NpcDefinitionPredecessor {
+                hash: super::published_quest_pins::published_hash(quest, hash),
+                defaults: BTreeMap::new(),
+            });
+    }
+    Ok(())
 }
 
 // The original approach and the two independent chest transitions have the same
@@ -451,6 +575,7 @@ mod tests {
             CompletionSet {
                 mint_only: false,
                 finish: None,
+                minimum_tracks: BTreeMap::new(),
                 groups: vec![
                     vec![keys[0].clone(), keys[1].clone()],
                     vec![keys[2].clone()],
@@ -751,6 +876,7 @@ mod mint_authority_tests {
             groups: vec![vec!["kv/a".into()], vec!["kv/b".into()]],
             mint_only: false,
             finish: None,
+            minimum_tracks: BTreeMap::new(),
         };
         assert_eq!(
             serde_json::to_string(&rule).map_err(|e| e.to_string())?,

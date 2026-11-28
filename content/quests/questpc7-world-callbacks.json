@@ -2,6 +2,224 @@
   "schema": 1,
   "callbacks": [
     {
+      "key": "oteryn:quest-callback/black-knight-chamber",
+      "quest": "oteryn:quest.black_knight_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32874,
+          "y": 31948,
+          "floor": -11
+        },
+        "appearance": 351,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/black-knight/chamber",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/black-knight/kills",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/black-knight/chamber": 0,
+        "oteryn:quest-progress/black-knight/kills": 0
+      },
+      "minimum_level": 50,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requires_world_admission": true,
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=5609&oldid=855038",
+        "content/world/placements/region-z11-x128-y124.b3:32874,31948,11"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/hidden-threats/corym-works-door-45974",
+      "quest": "oteryn:quest.hidden_threats_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33025,
+          "y": 32008,
+          "floor": -12
+        },
+        "appearance": 1642,
+        "action": 45974,
+        "unique": null,
+        "native": {
+          "position": {
+            "x": 33025,
+            "y": 32008,
+            "floor": -12
+          },
+          "appearance": 1642,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/storage/45974",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "activation": {
+        "track": "oteryn:quest-progress/storage/45974",
+        "minimum": -1,
+        "maximum": -1
+      },
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i27269",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "The forged key unlocks the door.",
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=83384&oldid=849215",
+        "Crystal, Global silent: https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/hidden_threats/action-corym_works_doors.lua#L3-L19",
+        "content/world/placements/region-z12-x129-y125.b3"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/hidden-threats/corym-works-door-45975",
+      "quest": "oteryn:quest.hidden_threats_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33045,
+          "y": 32007,
+          "floor": -12
+        },
+        "appearance": 1642,
+        "action": 45975,
+        "unique": null,
+        "native": {
+          "position": {
+            "x": 33045,
+            "y": 32007,
+            "floor": -12
+          },
+          "appearance": 1642,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/storage/45975",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "activation": {
+        "track": "oteryn:quest-progress/storage/45975",
+        "minimum": -1,
+        "maximum": -1
+      },
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i27269",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "The forged key unlocks the door.",
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=83384&oldid=849215",
+        "Crystal, Global silent: https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/hidden_threats/action-corym_works_doors.lua#L3-L19",
+        "content/world/placements/region-z12-x129-y125.b3"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/hidden-threats/corym-works-door-45976",
+      "quest": "oteryn:quest.hidden_threats_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33001,
+          "y": 32047,
+          "floor": -12
+        },
+        "appearance": 1644,
+        "action": 45976,
+        "unique": null,
+        "native": {
+          "position": {
+            "x": 33001,
+            "y": 32047,
+            "floor": -12
+          },
+          "appearance": 1644,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/storage/45976",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "activation": {
+        "track": "oteryn:quest-progress/storage/45976",
+        "minimum": -1,
+        "maximum": -1
+      },
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i27269",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "The forged key unlocks the door.",
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=83384&oldid=849215",
+        "Crystal, Global silent: https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/hidden_threats/action-corym_works_doors.lua#L3-L19",
+        "content/world/placements/region-z12-x128-y125.b3"
+      ]
+    },
+    {
       "key": "oteryn:quest-callback/questpc7-formal-entry",
       "quest": "oteryn:quest.formal_dress_outfits_quest",
       "trigger": "step_in",

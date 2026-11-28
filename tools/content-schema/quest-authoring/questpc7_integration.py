@@ -47,6 +47,9 @@ def extend(root, callbacks, offers, inputs, pin, load_module):
         "tools/content-schema/quest-authoring/questpc7_encounters.py",
     )
     formal_worlds.extend(encounters.worlds(root))
+    for callback in [encounters.black_knight_entry(), *encounters.corym_works_doors(root)]:
+        index = next(i for i, row in enumerate(formal_worlds) if row["key"] > callback["key"])
+        formal_worlds.insert(index, callback)
     hoist = load_module(
         "questpc7_hoist_programme",
         "tools/content-schema/quest-authoring/questpc7_hoist_programme.py",
@@ -118,7 +121,8 @@ def extend(root, callbacks, offers, inputs, pin, load_module):
         if row.get("outfit_reward") is not None:
             row.setdefault("effects", {})["outfit_reward"] = row.pop("outfit_reward")
     objectives = (
-        encounters.objectives(root)
+        encounters.classic_objectives(root)
+        + encounters.objectives(root)
         + hydra_objectives
         + hero_objectives
         + ferumbras_objectives

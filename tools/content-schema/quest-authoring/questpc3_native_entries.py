@@ -105,7 +105,41 @@ def build_fanfare(root=ROOT):
 
 
 def build_black_knight(root=ROOT):
-    return collection_entry(root, 'oteryn:quest.black_knight_quest', ['Key 5010', 'dead trees'], 2969, 5010, 'black-knight', 50)
+    document = collection_entry(root, 'oteryn:quest.black_knight_quest', ['Key 5010', 'dead trees'], 2969, 5010, 'black-knight', 50)
+    quest = document['quests'][0]
+    position = (32824, 31969, 8)
+    capture_path = 'tools/content-schema/world-authoring/samples/m01c-key-doors.json'
+    doors = json.loads((root / capture_path).read_bytes())['bindings']
+    if not any(tuple(row['position']) == position and row['key_number'] == 5010 for row in doors):
+        raise ValueError('Black Knight Villa key door capture changed')
+    placement, source = native_numbered_door(root, position, 6248, 5010)
+    quest['stages'].append({'key': 's2-villa-entry', 'completes': False,
+        'trigger': {'kind': 'door_use', 'usage': {
+            'key': 'oteryn:quest-door-use/m01c-black-knight-villa',
+            'native_placement_key': placement, 'key_number': 5010,
+            'storage': [{'track': quest['tracks'][0]['key'], 'minimum': 1, 'maximum': 1, 'set': 2}],
+            'sources': ['https://tibia.fandom.com/index.php?curid=5609&oldid=855038',
+                        capture_path + ':key5010', source]}}})
+    return document
+
+
+def native_numbered_door(root, position, appearance, number):
+    sys.path.insert(0, str(ROOT / 'tools/content-schema/world-authoring'))
+    import world_region_codec as codec
+
+    x, y, z = position
+    region = f'content/world/placements/region-z{z:02d}-x{x // 256:03d}-y{y // 256:03d}.b3'
+    palette = json.loads((root / 'content/world/placements/index.json').read_bytes())['palette']
+    matches = [
+        ordinal for _, tiles in codec.decode_region((root / region).read_bytes())[3]
+        for tx, ty, _, house, _, items in tiles if (tx, ty) == (x, y) and not house
+        for ordinal, (index, _, attrs) in enumerate(item for item in items if not item[1])
+        if palette[index]['source_item_id'] == appearance and (attrs or {}).get('action') == number
+    ]
+    if len(matches) != 1:
+        raise ValueError(f'Expected one native key {number} door at {position}')
+    return (x << 32) | (y << 16) | (((-z) & 255) << 8) | matches[0], region + f':{x},{y},{z}'
+
 
 
 def build_grimvale(root=ROOT):

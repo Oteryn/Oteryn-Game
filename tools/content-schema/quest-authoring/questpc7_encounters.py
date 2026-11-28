@@ -56,3 +56,129 @@ def objectives(root):
             'guardian':{'position':{'x':33080,'y':32015,'floor':-13},'respawn_ms':60000} if species=='charlatan' else None,
             'sources':sources})
     return rows
+
+
+BERSERKER = 'oteryn:quest.berserker_treasure_quest'
+BLACK_KNIGHT = 'oteryn:quest.black_knight_quest'
+BLACK_KNIGHT_CHAMBER = 'oteryn:quest-progress/black-knight/chamber'
+BLACK_KNIGHT_KILLS = 'oteryn:quest-progress/black-knight/kills'
+BLACK_KNIGHT_SOURCE = 'https://tibia.fandom.com/index.php?curid=5609&oldid=855038'
+
+
+def position(x, y, floor):
+    return {'x': x, 'y': y, 'floor': floor}
+
+
+def black_knight_entry():
+    return {
+        'key': 'oteryn:quest-callback/black-knight-chamber',
+        'quest': BLACK_KNIGHT,
+        'trigger': 'step_in',
+        'selector': {'position': position(32874, 31948, -11), 'appearance': 351,
+                     'unique': None, 'action': None},
+        'lever': None, 'reversible': False, 'passages': [], 'teleport': None,
+        'storage': [
+            {'track': BLACK_KNIGHT_CHAMBER, 'minimum': 0, 'maximum': 0, 'set': 1},
+            {'track': BLACK_KNIGHT_KILLS, 'minimum': 0, 'maximum': 0, 'set': 0},
+        ],
+        'track_initials': {BLACK_KNIGHT_CHAMBER: 0, BLACK_KNIGHT_KILLS: 0},
+        'minimum_level': 50, 'offerings': [], 'item_on_target': None,
+        'return_on_failure': False, 'failure_message': None,
+        'requires_world_admission': True,
+        'sources': [BLACK_KNIGHT_SOURCE,
+                    'content/world/placements/region-z11-x128-y124.b3:32874,31948,11'],
+    }
+
+
+def classic_objectives(root):
+    berserker_spawns = []
+    for path in sorted((root / 'content/world/spawns').glob('spawns-*.json')):
+        for row in json.loads(path.read_bytes())['records']:
+            for point in row['declaration']['points']:
+                cell = point['cell']
+                if (point['creature'] == 'oteryn:creature.orc_berserker' and cell['floor'] == 11
+                        and 33170 <= cell['x'] <= 33200 and 31910 <= cell['y'] <= 31935):
+                    berserker_spawns.append(path.relative_to(root).as_posix())
+    if len(berserker_spawns) < 6:
+        raise ValueError('Berserker Treasure downstairs spawn area changed')
+    held_path = 'content/world/spawns/held-bosses.json'
+    held = [row['point'] for row in json.loads((root / held_path).read_bytes())['records']
+            if row['point']['creature'] == 'oteryn:creature.black_knight']
+    if len(held) != 1 or held[0]['cell'] != {'x': 32874, 'y': 31946, 'floor': 11}:
+        raise ValueError('Black Knight chamber spawn changed')
+    return [
+        {
+            'key': 'oteryn:quest-death/berserker-treasure',
+            'quest': BERSERKER, 'creature': 'oteryn:creature.orc_berserker',
+            'stage': 'oteryn:quest-progress/chosen-source/berserker_treasure_quest/s1',
+            'stage_value': 1, 'counter': 'oteryn:quest-progress/berserker-treasure/kills',
+            'required': 6,
+            'minimum': position(33170, 31910, -11), 'maximum': position(33200, 31935, -11),
+            'sources': ['https://tibia.fandom.com/index.php?curid=14794&oldid=295250',
+                        'content/quests/definitions/quests-00000-00099.json:chosen Berserker Treasure s2',
+                        *sorted(set(berserker_spawns))],
+        },
+        {
+            'key': 'oteryn:quest-death/black-knight',
+            'quest': BLACK_KNIGHT, 'creature': 'oteryn:creature.black_knight',
+            'stage': BLACK_KNIGHT_CHAMBER, 'stage_value': 1,
+            'counter': BLACK_KNIGHT_KILLS, 'required': 1,
+            'minimum': position(32868, 31944, -11), 'maximum': position(32880, 31955, -11),
+            'guardian': {'position': position(32874, 31946, -11),
+                         'respawn_ms': held[0]['respawn_ms']},
+            'sources': [BLACK_KNIGHT_SOURCE, held_path],
+        },
+    ]
+
+
+def corym_works_doors(root):
+    """Crystal, Global silent on the native selector and storage allocation."""
+    import sys
+
+    sys.path.insert(0, str(root / 'tools/content-schema/world-authoring'))
+    import world_region_codec as codec
+
+    palette = json.loads((root / 'content/world/placements/index.json').read_bytes())['palette']
+    actions = {45974, 45975, 45976}
+    doors = {}
+    for region_x in (128, 129):
+        region = f'content/world/placements/region-z12-x{region_x:03d}-y125.b3'
+        for _, tiles in codec.decode_region((root / region).read_bytes())[3]:
+            for x, y, _, house, _, items in tiles:
+                if house:
+                    continue
+                for ordinal, (index, _, attrs) in enumerate(item for item in items if not item[1]):
+                    action = (attrs or {}).get('action')
+                    if action in actions:
+                        appearance = palette[index]['source_item_id']
+                        if action in doors or appearance not in {1642, 1644}:
+                            raise ValueError('Corym Works door selector changed')
+                        doors[action] = (position(x, y, -12), ordinal, appearance, region)
+    if doors.keys() != actions:
+        raise ValueError('Missing Corym Works door')
+    callbacks = []
+    for action, (at, ordinal, appearance, region) in sorted(doors.items()):
+        callbacks.append({
+            'key': f'oteryn:quest-callback/hidden-threats/corym-works-door-{action}',
+            'quest': 'oteryn:quest.hidden_threats_quest',
+            'trigger': 'use',
+            'selector': {'position': at, 'appearance': appearance, 'action': action,
+                         'unique': None, 'native': {'position': at, 'appearance': appearance,
+                                                    'ordinal': ordinal}},
+            'lever': None, 'reversible': False, 'passages': [], 'teleport': None,
+            'storage': [{'track': f'oteryn:quest-progress/storage/{action}',
+                         'minimum': -1, 'maximum': -1, 'set': 1}],
+            'activation': {'track': f'oteryn:quest-progress/storage/{action}',
+                           'minimum': -1, 'maximum': -1},
+            'offerings': [],
+            'item_on_target': {'item': 'oteryn:item.tibia.i27269', 'count': 1,
+                               'selected_instance': True, 'reusable': True},
+            'requires_world_admission': True, 'return_on_failure': False,
+            'failure_message': None, 'success_message': 'The forged key unlocks the door.',
+            'sources': [
+                'https://tibia.fandom.com/index.php?curid=83384&oldid=849215',
+                'Crystal, Global silent: https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/hidden_threats/action-corym_works_doors.lua#L3-L19',
+                region,
+            ],
+        })
+    return callbacks

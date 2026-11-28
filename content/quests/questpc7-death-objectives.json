@@ -2,6 +2,61 @@
   "schema": 1,
   "objectives": [
     {
+      "key": "oteryn:quest-death/berserker-treasure",
+      "quest": "oteryn:quest.berserker_treasure_quest",
+      "creature": "oteryn:creature.orc_berserker",
+      "stage": "oteryn:quest-progress/chosen-source/berserker_treasure_quest/s1",
+      "stage_value": 1,
+      "counter": "oteryn:quest-progress/berserker-treasure/kills",
+      "required": 6,
+      "minimum": {
+        "x": 33170,
+        "y": 31910,
+        "floor": -11
+      },
+      "maximum": {
+        "x": 33200,
+        "y": 31935,
+        "floor": -11
+      },
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=14794&oldid=295250",
+        "content/quests/definitions/quests-00000-00099.json:chosen Berserker Treasure s2",
+        "content/world/spawns/spawns-38000-39999.json"
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/black-knight",
+      "quest": "oteryn:quest.black_knight_quest",
+      "creature": "oteryn:creature.black_knight",
+      "stage": "oteryn:quest-progress/black-knight/chamber",
+      "stage_value": 1,
+      "counter": "oteryn:quest-progress/black-knight/kills",
+      "required": 1,
+      "minimum": {
+        "x": 32868,
+        "y": 31944,
+        "floor": -11
+      },
+      "maximum": {
+        "x": 32880,
+        "y": 31955,
+        "floor": -11
+      },
+      "guardian": {
+        "position": {
+          "x": 32874,
+          "y": 31946,
+          "floor": -11
+        },
+        "respawn_ms": 80000
+      },
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=5609&oldid=855038",
+        "content/world/spawns/held-bosses.json"
+      ]
+    },
+    {
       "key": "oteryn:quest-death/questpc7-hidden-charlatan",
       "quest": "oteryn:quest.hidden_threats_quest",
       "creature": "oteryn:creature.corym_charlatan",
