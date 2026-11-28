@@ -117,14 +117,18 @@ fn adjacent(a: TilePos, b: TilePos) -> bool {
 
 const BATTLE_AXE_TRANSITION: &str = "oteryn:quest-transition/kv/battleaxe/chest";
 
-fn check_transition(transition: &str) -> TestResult {
+pub(super) fn check_transition(transition: &str) -> TestResult {
     if transition != BATTLE_AXE_TRANSITION {
         return Err(format!("Battle Axe chest bound to unexpected transition {transition}").into());
     }
     Ok(())
 }
 
-async fn check_inventory_frames(mut bytes: &[u8], expected: usize) -> TestResult {
+pub(super) async fn check_inventory_frames(
+    mut bytes: &[u8],
+    after_sequence: u64,
+    expected: usize,
+) -> TestResult {
     use oteryn_dev_client::native_session::read_frame;
     use oteryn_protocol_oteryn::{
         MessageType, decode_state_delta, decode_wire_envelope, item_view,
@@ -133,7 +137,8 @@ async fn check_inventory_frames(mut bytes: &[u8], expected: usize) -> TestResult
     while !bytes.is_empty() {
         let frame = read_frame(&mut bytes).await?;
         let envelope = decode_wire_envelope(&frame)?;
-        if envelope.message_type() == MessageType::StateDelta
+        if envelope.server_sequence() > after_sequence
+            && envelope.message_type() == MessageType::StateDelta
             && decode_state_delta(envelope.payload())?.domain_id
                 == item_view::STATE_DOMAIN_CHARACTER_INVENTORY
         {
@@ -213,14 +218,10 @@ async fn use_chest(client: &mut DevClientSession, chest: &Chest) -> TestResult<U
 }
 
 async fn fresh_admission(
-    client: &mut DevClientSession,
+    client: &DevClientSession,
     clients: &SeamClients<'_>,
 ) -> TestResult<DevClientSession> {
     let old = client.join_snapshot().game_session_id;
-    let reply = client.session_mut().logout().await?;
-    if reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("step-5: logout refused: {reply:?}").into());
-    }
     let fresh = connect_character(clients, 0xb7, 1).await?;
     if fresh.join_snapshot().game_session_id == old {
         return Err("step-5: fresh admission reused the old game session".into());
@@ -281,7 +282,7 @@ async fn quest_list(
     Ok(state.list.clone())
 }
 
-async fn check_duplicate(
+async fn check_duplicate_and_logout(
     client: &mut DevClientSession,
     journal: &mut journal::QuestState,
     chest: &Chest,
@@ -296,11 +297,18 @@ async fn check_duplicate(
         if quest_list(client, journal).await? != quests || custody(client)? != *awarded {
             return Err("W15b duplicate USE changed inventory or Quest Log".into());
         }
+        let logout = client.session_mut().logout().await?;
+        if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+            return Err(format!("W15b logout refused: {logout:?}").into());
+        }
+        if custody(client)? != *awarded {
+            return Err("W15b duplicate USE changed inventory before logout completed".into());
+        }
         TestResult::Ok(())
     })
     .await;
     result?;
-    check_inventory_frames(&wire, 0).await
+    check_inventory_frames(&wire, 0, 0).await
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
@@ -343,7 +351,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     })
     .await;
     let advanced = claim?;
-    check_inventory_frames(&wire, 1).await?;
+    check_inventory_frames(&wire, 0, 1).await?;
     let awarded = custody(&client)?;
     if !reward_increased(&before_items, &awarded, expected, 1) {
         return Err(
@@ -364,9 +372,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .into());
     }
 
-    check_duplicate(&mut client, &mut journal, &chest, &awarded, &advanced).await?;
+    check_duplicate_and_logout(&mut client, &mut journal, &chest, &awarded, &advanced).await?;
 
-    let mut fresh = fresh_admission(&mut client, clients).await?;
+    let mut fresh = fresh_admission(&client, clients).await?;
     let mut fresh_journal = quest_state(&mut fresh)?;
     if quest_list(&mut fresh, &mut fresh_journal).await? != advanced || custody(&fresh)? != awarded
     {
@@ -377,15 +385,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if tile(fresh.world_spatial().actor_position)? != BATTLE_AXE_APPROACH {
         return Err("step-5: relog did not restore the chest approach tile".into());
     }
-    check_duplicate(&mut fresh, &mut fresh_journal, &chest, &awarded, &advanced).await?;
+    check_duplicate_and_logout(&mut fresh, &mut fresh_journal, &chest, &awarded, &advanced).await?;
     if quest_receipts(&mut database, clients).await? != receipts_after {
         return Err(
             "step-5: duplicate USE or fresh admission changed durable quest receipts".into(),
         );
-    }
-    let logout = fresh.session_mut().logout().await?;
-    if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("step-6: final logout refused: {logout:?}").into());
     }
     Ok(format!("claim={} reward-and-quest-durable", chest.claim))
 }
@@ -453,7 +457,7 @@ mod tests {
     #[test]
     fn rejects_corrected_extra_grant_and_late_duplicate_inventory_push() -> TestResult {
         use oteryn_dev_client::native_session::write_frame;
-        use oteryn_protocol_oteryn::{encode_state_delta, item_view};
+        use oteryn_protocol_oteryn::{CommandStatus, encode_command_result, encode_state_delta, item_view};
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?;
@@ -462,17 +466,31 @@ mod tests {
             let mut wire = Vec::new();
             let first = encode_state_delta(1, 2, domain, 1, 2, 1, &[8, 2])?;
             write_frame(&mut wire, &first).await?;
-            assert!(check_inventory_frames(&wire, 1).await.is_ok());
+            assert!(check_inventory_frames(&wire, 0, 1).await.is_ok());
             let correction = encode_state_delta(1, 3, domain, 2, 3, 1, &[8, 1])?;
             write_frame(&mut wire, &correction).await?;
-            assert!(check_inventory_frames(&wire, 1).await.is_err());
+            assert!(check_inventory_frames(&wire, 0, 1).await.is_err());
+            // Both callers must inspect the frame after the journal reply and before logout.
+            let journal_reply = encode_command_result(1, 4, 2, CommandStatus::Accepted, &[])?;
+            let late_grant = encode_state_delta(1, 5, domain, 2, 3, 1, &[8, 2])?;
+            let logout_reply = encode_command_result(1, 6, 3, CommandStatus::Accepted, &[])?;
+            let mut duplicate = Vec::new();
+            write_frame(&mut duplicate, &journal_reply).await?;
+            assert!(check_inventory_frames(&duplicate, 0, 0).await.is_ok());
+            let mut clean = duplicate.clone();
+            write_frame(&mut clean, &logout_reply).await?;
+            assert!(check_inventory_frames(&clean, 0, 0).await.is_ok());
+            write_frame(&mut duplicate, &late_grant).await?;
+            write_frame(&mut duplicate, &logout_reply).await?;
+            assert!(check_inventory_frames(&duplicate, 0, 0).await.is_err());
+
             wire.clear();
-            let journal =
-                encode_state_delta(1, 2, journal::STATE_DOMAIN_QUEST_LOG, 1, 2, 1, &[8, 1])?;
-            write_frame(&mut wire, &journal).await?;
-            assert!(check_inventory_frames(&wire, 0).await.is_ok());
-            write_frame(&mut wire, &correction).await?;
-            assert!(check_inventory_frames(&wire, 0).await.is_err());
+            write_frame(&mut wire, &first).await?;
+            let mut clean_capture = wire.clone();
+            clean_capture.extend(clean);
+            assert!(check_inventory_frames(&clean_capture, 2, 0).await.is_ok());
+            wire.extend(duplicate);
+            assert!(check_inventory_frames(&wire, 2, 0).await.is_err());
             Ok(())
         })
     }

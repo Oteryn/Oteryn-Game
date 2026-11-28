@@ -61,6 +61,29 @@ pub(super) fn check_baseline(entries: &[journal::QuestListEntry]) -> TestResult 
     Ok(())
 }
 
+fn check_login_snapshot<S: oteryn_dev_client::native_session::SessionStream>(
+    session: &oteryn_dev_client::native_session::Session<S>,
+) -> TestResult {
+    let snapshot = session
+        .gated_snapshot(journal::STATE_DOMAIN_QUEST_LOG)
+        .ok_or("W15b login Quest Log snapshot missing")?;
+    let state = journal::QuestState::from_snapshot(session.selected_capabilities(), Some(snapshot))
+        .map_err(|error| format!("W15b login Quest Log snapshot: {error:?}"))?;
+    check_login_log(&state.log)
+}
+
+fn check_login_log(log: &journal::QuestLog) -> TestResult {
+    match &log.view {
+        None => {}
+        Some(journal::QuestLogView::List(entries)) => check_baseline(entries)?,
+        _ => return Err("W15b login Quest Log displayed an unexpected view".into()),
+    }
+    if !log.tracked.is_empty() {
+        return Err("W15b login Quest Log contained tracked quests".into());
+    }
+    Ok(())
+}
+
 fn check_relog_refusal(disposition: UseDisposition, unchanged: bool) -> TestResult {
     if disposition != UseDisposition::NothingToUse || !unchanged {
         return Err(format!(
@@ -76,6 +99,7 @@ struct Chest {
     at: TilePos,
     placement: Vec<u8>,
     claim: String,
+    transition: String,
 }
 
 fn quest_chests(world: &BundleWorld) -> TestResult<Vec<Chest>> {
@@ -93,9 +117,9 @@ fn quest_chests(world: &BundleWorld) -> TestResult<Vec<Chest>> {
     let mut chests = Vec::new();
     for claim in report.served {
         for placement in claim.placements {
-            if placement.placement.quest_transition.is_none() {
+            let Some(transition) = placement.placement.quest_transition else {
                 continue;
-            }
+            };
             let mut key = world.base().digest().to_vec();
             key.extend_from_slice(&placement.bundle_placement_key.to_be_bytes());
             chests.push(Chest {
@@ -106,6 +130,7 @@ fn quest_chests(world: &BundleWorld) -> TestResult<Vec<Chest>> {
                 },
                 placement: key,
                 claim: claim.key.as_str().to_owned(),
+                transition,
             });
         }
     }
@@ -122,6 +147,8 @@ async fn use_chest(client: &mut DevClientSession, chest: &Chest) -> TestResult<U
 }
 
 struct ReplayExpected {
+    before_claim_sequence: u64,
+    before_duplicate_sequence: u64,
     session_id: crate::foundation::GameSessionId,
     sequence: u64,
     placement: Vec<u8>,
@@ -135,9 +162,11 @@ struct ReplayExpected {
 
 async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<ReplayExpected> {
     use super::full_row_w15b::{
-        BATTLE_AXE_CHEST, BATTLE_AXE_CLAIM, connect_at_battle_axe, custody, reward_increased,
+        BATTLE_AXE_CHEST, BATTLE_AXE_CLAIM, check_transition, connect_at_battle_axe, custody,
+        reward_increased,
     };
     let mut client = connect_at_battle_axe(clients, 0x87, 0, "W15b.client").await?;
+    check_login_snapshot(client.session_mut())?;
     let before_inventory = client
         .inventory()
         .ok_or("missing pre-claim inventory")?
@@ -149,6 +178,8 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<R
         .into_iter()
         .find(|chest| chest.at == BATTLE_AXE_CHEST && chest.claim == BATTLE_AXE_CLAIM)
         .ok_or("step=use exact Battle Axe chest is not served")?;
+    check_transition(&chest.transition)?;
+    let before_claim_sequence = client.last_server_sequence();
     let first = use_chest(&mut client, &chest).await?;
     if first != UseDisposition::Committed {
         return Err(format!("step=use claim={} disposition={first:?}", chest.claim).into());
@@ -171,6 +202,7 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<R
         )
         .into());
     }
+    let before_duplicate_sequence = client.last_server_sequence();
     let second = use_chest(&mut client, &chest).await?;
     if second != UseDisposition::NothingToUse || custody(&client)? != awarded {
         return Err(format!("step=duplicate-use disposition={second:?}").into());
@@ -186,6 +218,8 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<R
     Ok(ReplayExpected {
         session_id: client.join_snapshot().game_session_id,
         sequence: client.last_server_sequence(),
+        before_claim_sequence,
+        before_duplicate_sequence,
         placement: chest.placement,
         before_inventory,
         after_inventory,
@@ -194,6 +228,21 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<R
         after,
         duplicate,
     })
+}
+
+fn capture_directory() -> TestResult<std::path::PathBuf> {
+    if let Some(path) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
+        return Ok(path.into());
+    }
+    let output = std::process::Command::new("mktemp")
+        .args(["-d", "-t", "w15b-wire.XXXXXXXX"])
+        .output()?;
+    if !output.status.success() {
+        return Err(format!("W15b could not create a fresh capture directory: {}", output.status).into());
+    }
+    let path = std::path::PathBuf::from(std::str::from_utf8(&output.stdout)?.trim_end());
+    evidence(&format!("W15b fresh capture directory={}", path.display()));
+    Ok(path)
 }
 
 fn persist_capture(root: &Path, name: &str, bytes: &[u8]) -> TestResult<Vec<u8>> {
@@ -213,12 +262,14 @@ fn persist_capture(root: &Path, name: &str, bytes: &[u8]) -> TestResult<Vec<u8>>
 }
 
 async fn capture_and_replay(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<String> {
+    use super::full_row_w15b::check_inventory_frames;
     use oteryn_dev_client::native_session::{Admission, Session, capture_inbound};
-    let root =
-        std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("W15b live capture directory missing")?;
+    let root = capture_directory()?;
     let (expected, bytes) = capture_inbound(journey(clients, world)).await;
     let expected = expected?;
-    let recorded = persist_capture(Path::new(&root), "w15b-server.wire", &bytes)?;
+    let recorded = persist_capture(&root, "w15b-server.wire", &bytes)?;
+    check_inventory_frames(&recorded, expected.before_duplicate_sequence, 0).await?;
+    check_inventory_frames(&recorded, expected.before_claim_sequence, 1).await?;
     let replay_admission = || -> TestResult<Admission<'static>> {
         Ok(Admission {
             appearance_items: None,
@@ -237,6 +288,7 @@ async fn capture_and_replay(clients: &SeamClients<'_>, world: &BundleWorld) -> T
     {
         return Err("W15b replay admission identity or inventory mismatch".into());
     }
+    check_login_snapshot(&session)?;
     let before = list_session(&mut session).await?;
     check_baseline(&before.entries)?;
     let first = session.use_object(&expected.placement, 0).await?;
@@ -264,11 +316,13 @@ async fn capture_and_replay(clients: &SeamClients<'_>, world: &BundleWorld) -> T
         {
             return Err("W15b fresh admission did not restore the exact reward".into());
         }
+        check_login_snapshot(fresh.session_mut())?;
         let inventory = fresh.inventory().ok_or("missing relog inventory")?.clone();
         let before = list(&mut fresh).await?;
         if before.entries != expected.after.entries {
             return Err("W15b fresh admission changed the Quest Log".into());
         }
+        let before_duplicate_sequence = fresh.last_server_sequence();
         let reply = fresh
             .session_mut()
             .use_object(&expected.placement, 0)
@@ -285,14 +339,16 @@ async fn capture_and_replay(clients: &SeamClients<'_>, world: &BundleWorld) -> T
         TestResult::Ok((
             fresh.join_snapshot().game_session_id,
             fresh.last_server_sequence(),
+            before_duplicate_sequence,
             inventory,
             before,
             after,
         ))
     })
     .await;
-    let (relog_id, relog_sequence, inventory, relog_before, relog_after) = relog?;
-    let relog_wire = persist_capture(Path::new(&root), "w15b-relog.wire", &relog_bytes)?;
+    let (relog_id, relog_sequence, before_duplicate_sequence, inventory, relog_before, relog_after) = relog?;
+    let relog_wire = persist_capture(&root, "w15b-relog.wire", &relog_bytes)?;
+    check_inventory_frames(&relog_wire, before_duplicate_sequence, 0).await?;
     let mut session = Session::admit(
         tokio::io::join(relog_wire.as_slice(), tokio::io::sink()),
         replay_admission()?,
@@ -303,6 +359,7 @@ async fn capture_and_replay(clients: &SeamClients<'_>, world: &BundleWorld) -> T
     {
         return Err("W15b relog replay admission identity or inventory mismatch".into());
     }
+    check_login_snapshot(&session)?;
     let before = list_session(&mut session).await?;
     let reply = session.use_object(&expected.placement, 0).await?;
     let after = list_session(&mut session).await?;
@@ -312,9 +369,10 @@ async fn capture_and_replay(clients: &SeamClients<'_>, world: &BundleWorld) -> T
     )?;
     let logout = session.logout().await?;
     if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
+        || session.inventory() != Some(&inventory)
         || session.last_server_sequence() != relog_sequence
     {
-        return Err("W15b relog replay logout or terminal sequence mismatch".into());
+        return Err("W15b relog replay logout, terminal inventory or sequence mismatch".into());
     }
     Ok(format!(
         "claim={} replay_sequence={} relog_replay_sequence={relog_sequence}",
@@ -355,6 +413,21 @@ mod tests {
             completed: true,
         }];
         assert!(check_baseline(&polluted).is_err());
+    }
+
+    #[test]
+    fn rejects_polluted_snapshot_before_empty_quest_log_reply() {
+        let entry = journal::QuestListEntry {
+            quest_index: 1,
+            completed: true,
+        };
+        let polluted = journal::QuestLog {
+            view: Some(journal::QuestLogView::List(vec![entry])),
+            ..journal::QuestLog::default()
+        };
+        assert!(check_baseline(&[]).is_ok());
+        assert!(check_login_log(&journal::QuestLog::default()).is_ok());
+        assert!(check_login_log(&polluted).is_err());
     }
 
     #[test]
