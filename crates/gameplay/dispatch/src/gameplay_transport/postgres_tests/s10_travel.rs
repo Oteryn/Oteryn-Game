@@ -20,7 +20,7 @@ fn s10_travel_postgres_source_keywords_and_free_arrival() -> TestResult {
     let started = std::time::Instant::now();
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(|| scenario(false, None, false).map_err(|error| error.to_string()))?
+        .spawn(|| scenario(false, None, None).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "S10 travel PostgreSQL thread panicked")??;
     eprintln!(
@@ -37,7 +37,7 @@ fn regional_travel_postgres_tarak_phrases_and_gulliver_fares() -> TestResult {
     }
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(|| scenario(true, None, false).map_err(|error| error.to_string()))?
+        .spawn(|| scenario(true, None, None).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "regional travel PostgreSQL thread panicked")??;
     eprintln!("POSTGRES_CASE_COMPLETED regional_travel tarak_and_gulliver");
@@ -53,13 +53,37 @@ fn s10_petros_postgres_pays_once_and_arrives_in_venore() -> TestResult {
     let started = std::time::Instant::now();
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(|| scenario(true, None, true).map_err(|error| error.to_string()))?
+        .spawn(|| {
+            scenario(true, None, Some(PetrosCase::Arrival)).map_err(|error| error.to_string())
+        })?
         .join()
         .map_err(|_| "Petros travel PostgreSQL thread panicked")??;
     eprintln!(
         "POSTGRES_CASE_COMPLETED S10 Petros duration={:?}",
         started.elapsed()
     );
+    Ok(())
+}
+
+#[derive(Clone, Copy)]
+enum PetrosCase {
+    Arrival,
+    Expired,
+}
+
+#[test]
+fn s10_petros_expired_premium_refuses_confirmation_without_charging() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    drop(admin);
+    std::thread::Builder::new()
+        .stack_size(256 << 20)
+        .spawn(|| {
+            scenario(true, None, Some(PetrosCase::Expired)).map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "Petros Premium PostgreSQL thread panicked")??;
     Ok(())
 }
 
@@ -86,7 +110,7 @@ fn regional_travel_postgres_confirmation_regressions() -> TestResult {
                 ConfirmationCase::CancelFree,
             ]
             .into_iter()
-            .filter_map(|case| match scenario(true, Some(case), false) {
+            .filter_map(|case| match scenario(true, Some(case), None) {
                 Ok(()) => {
                     eprintln!("POSTGRES_CASE_COMPLETED regional_travel {case:?}");
                     None
@@ -104,7 +128,7 @@ fn regional_travel_postgres_confirmation_regressions() -> TestResult {
 fn scenario(
     regional: bool,
     confirmation: Option<ConfirmationCase>,
-    petros_arrival: bool,
+    petros: Option<PetrosCase>,
 ) -> TestResult {
     run(async move |admin| {
         reset();
@@ -133,6 +157,7 @@ fn scenario(
             for (npc, key) in [
                 ("oteryn:npc.tarak_inner", "passage"),
                 ("oteryn:npc.captain_gulliver", "thais"),
+                ("oteryn:npc.petros", "issavi"),
             ] {
                 let entry = book.get(npc).ok_or(npc)?;
                 let route = entry
@@ -179,6 +204,15 @@ fn scenario(
             crate::spell::cast::v1_spell_book().map_err(debug)?,
             if regional { 5 } else { 4 },
         )?;
+        let premium = if regional
+            && confirmation.is_none()
+            && !matches!(petros, Some(PetrosCase::Arrival))
+        {
+            use crate::gameplay_transport::spell_premium_coordinator::purchase_fixture;
+            Some(purchase_fixture::expiring_travel(id(40), &h.root).await?)
+        } else {
+            None
+        };
         let mut owner = deps.owner(&h, &authority);
         owner.active_generation = Some(active);
         owner.movement_cells = room.movement_cells().into();
@@ -238,7 +272,7 @@ fn scenario(
         super::item_look_fixtures::seed_main_backpack(&h, coins).await?;
         assert!(owner.ensure_source_map_initialized().await);
         if regional {
-            owner.premium_coordinator = None;
+            owner.premium_coordinator = premium.as_ref().map(|(coordinator, _)| coordinator);
             let actors = actors
                 .iter()
                 .map(|actor| EntityRef {
@@ -246,7 +280,10 @@ fn scenario(
                     generation: actor.actor_local_generation(),
                 })
                 .collect::<Vec<_>>();
-            let result = if petros_arrival {
+            let result = if matches!(petros, Some(PetrosCase::Expired)) {
+                let (_, expire) = premium.as_ref().ok_or("Petros Premium fixture")?;
+                verify_petros_expiry(&mut owner, &deps, &h.pool, actors[1], expire).await
+            } else if matches!(petros, Some(PetrosCase::Arrival)) {
                 verify_petros_arrival(&owner, &deps, &h.pool, actors[1]).await
             } else if let Some(case) = confirmation {
                 confirmation_case(&owner, &deps, &h.pool, &book, &actors, case).await
@@ -510,10 +547,11 @@ async fn regional_quotes(
                     failures.push(format!("{stem} quoted its bare destination: {reply}"));
                 }
             }
+            let destination_words = slug.replace('_', " ");
             let input = if stem.starts_with("tarak_") {
-                format!("a {} please", slug.replace('_', " "))
+                format!("a {destination_words} please")
             } else {
-                slug.to_string()
+                destination_words
             };
             if stem.starts_with("tarak_") {
                 owner.clock_origin -= std::time::Duration::from_secs(1);
@@ -875,6 +913,74 @@ async fn regional_quotes(
     Ok(())
 }
 
+async fn verify_petros_expiry(
+    owner: &mut super::ComposedFreshAdmission<'_, '_, '_>,
+    deps: &Dependencies,
+    pool: &sqlx::PgPool,
+    npc: EntityRef,
+    expire: impl FnOnce(),
+) -> TestResult {
+    use super::npc_paid_travel_fixtures::{line, talk};
+
+    let before = deps
+        .runtime
+        .lock()
+        .await
+        .read_actor_position(deps.actor)
+        .map_err(debug)?
+        .position();
+    talk(owner, deps, npc, 1, "hi").await?;
+    let quote = talk(owner, deps, npc, 2, "issavi").await?;
+    assert_eq!(
+        quote.conversation.and_then(|reply| reply.open),
+        Some((npc, NpcConversationState::Confirming))
+    );
+    expire();
+    let refusal = talk(owner, deps, npc, 3, "yes").await?;
+    assert_eq!(
+        line(&refusal),
+        "I'm sorry, but you need a premium account in order to travel."
+    );
+    assert!(!refusal.inventory_changed);
+    let after = deps
+        .runtime
+        .lock()
+        .await
+        .read_actor_position(deps.actor)
+        .map_err(debug)?
+        .position();
+    assert_eq!(after, before);
+    let writes: (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM game_newhaven_travel_receipts),
+                (SELECT count(*) FROM game_item_fee_burns WHERE cause_kind=8)",
+    )
+    .fetch_one(pool)
+    .await?;
+    assert_eq!(writes, (0, 0));
+
+    for (command, destination) in (4..).zip([
+        "ankrahmun",
+        "gray island",
+        "issavi",
+        "krailos",
+        "liberty bay",
+        "port hope",
+    ]) {
+        owner.clock_origin -= std::time::Duration::from_secs(1);
+        let refusal = talk(owner, deps, npc, command, destination).await?;
+        assert_eq!(
+            line(&refusal),
+            "I'm sorry, but you need a premium account in order to travel.",
+            "{destination}"
+        );
+        assert_eq!(
+            refusal.conversation.and_then(|reply| reply.open),
+            Some((npc, NpcConversationState::Open))
+        );
+    }
+    Ok(())
+}
+
 async fn verify_petros_arrival(
     owner: &super::ComposedFreshAdmission<'_, '_, '_>,
     deps: &Dependencies,
@@ -887,6 +993,8 @@ async fn verify_petros_arrival(
     };
 
     let mut admitted = deps.admitted;
+    // The scenario already positioned the actor at the fixture entry cell.
+    admitted.first_entry = crate::gameplay_transport::connection::FirstEntryOutcome::Positioned;
     let selected = [CAPABILITY_NPC_SERVICE_V1];
     admitted.continuity.selected_capabilities =
         crate::gameplay_transport::capabilities::SelectedCapabilities::select(

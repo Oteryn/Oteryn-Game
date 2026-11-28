@@ -608,7 +608,8 @@ mod tests {
             .filter(|row| !row.native_addition || row.key == nargor)
             .collect::<Vec<_>>();
         assert_eq!(corrected.len(), 195);
-        assert_eq!(corrections.len() - corrected.len(), 60);
+        // Global Magic Carpet and Petros add Chemar/Farmine and Petros/Yalahar.
+        assert_eq!(corrections.len() - corrected.len(), 62);
         assert_eq!(sources.len(), 195);
         assert_eq!(evidence.len(), 195);
         for ((row, source), evidence) in corrected.into_iter().zip(sources).zip(evidence) {
@@ -657,6 +658,12 @@ mod tests {
                     row.quest_gate.as_deref(),
                     Some("oteryn:quest-progress/quest/u7_8/the_shattered_isles/access_to_nargor"),
                 );
+            } else if row.key == "oteryn:service.travel.petros/issavi" {
+                // The paid NPC travel transaction now enforces the Scarab Cheese guard.
+                assert!(!row.held);
+                let guard = &facts["travel_guard_conditions"]["value"];
+                assert_eq!(guard["kind"], "INVENTORY_GATE");
+                assert_eq!(guard["donor_item_id"], 169);
             } else if facts["quest_requirements"]["value"] != serde_json::json!([])
                 || !facts["travel_guard_conditions"]["value"].is_null()
                 || row.key == "oteryn:service.travel.kendra_thais/nostalgia"
@@ -882,7 +889,7 @@ mod tests {
                 ),
                 (
                     donor["donor_cost"].as_u64().ok_or("donor fare")?,
-                    npc != "petros" && donor["donor_premium"].as_bool().ok_or("donor premium")?,
+                    npc == "petros" || donor["donor_premium"].as_bool().ok_or("donor premium")?,
                     held,
                     true
                 ),
