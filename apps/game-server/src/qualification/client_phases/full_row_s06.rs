@@ -66,8 +66,9 @@ impl Row {
             .map(|failure| format!(" evidence={failure}"))
             .unwrap_or_default();
         evidence(&format!(
-            "e2e_all scenario=S06.full status={} seconds={:.3}{suffix}",
-            if complete { "PASS" } else { "FAIL" },
+            "{} scenario=S06.full status={} seconds={:.3}{suffix}",
+            if complete { "s06_live" } else { "e2e_all" },
+            if complete { "COMPLETE" } else { "FAIL" },
             self.started.elapsed().as_secs_f64(),
         ));
     }
@@ -219,8 +220,12 @@ fn own_binding<'a>(
         .ok_or_else(|| "own appearance binding absent".into())
 }
 
-fn unearned_addon(permitted: u8) -> u8 {
-    0b11 & !permitted
+fn unearned_addons(permitted: u8) -> impl Iterator<Item = u8> {
+    [1, 2].into_iter().filter(move |bit| permitted & bit == 0)
+}
+
+fn exact_relog_root(committed: u64, catalogue: u64, binding: u64) -> bool {
+    catalogue == committed && binding == committed
 }
 
 async fn outfit_and_refusal(
@@ -267,40 +272,55 @@ async fn outfit_and_refusal(
         format!("committed_revision={committed} sequence={sequence}"),
     );
 
-    let mut forbidden = selection.clone();
-    forbidden.addons = unearned_addon(permitted);
-    if forbidden.addons == 0 {
+    let mut locked = unearned_addons(permitted).peekable();
+    if locked.peek().is_none() {
         return Err("step=unearned-refusal need=a-locked-addon".into());
     }
     let after = state.catalogue.clone();
-    let before_refusal_binding = (*own_binding(client, state)?).clone();
-    let refusal = appearance::Change {
-        context: after.context,
-        expected_root_revision: after.root_revision,
-        prior: after.selected.clone(),
-        selection: forbidden,
-        content_revision: content_revision()?,
-    };
-    let (status, result, refusal_sequence) = change(client, &refusal).await?;
-    client.service_liveness(Duration::from_millis(500)).await?;
-    for event in client.take_events() {
-        if let SessionEvent::Appearance(delta) = event {
-            apply_appearance(state, delta.value);
+    let binding = own_binding(client, state)?.clone();
+    let mut sequences = Vec::new();
+    for addon in locked {
+        let mut forbidden = selection.clone();
+        forbidden.addons |= addon;
+        let refusal = appearance::Change {
+            context: after.context,
+            expected_root_revision: after.root_revision,
+            prior: after.selected.clone(),
+            selection: forbidden,
+            content_revision: request.content_revision.clone(),
+        };
+        let (status, result, sequence) = change(client, &refusal).await?;
+        if (status, result) != (CommandStatus::Rejected, appearance::ChangeResult::Rejected) {
+            return Err(format!("step=unearned-refusal addon={addon} status={status:?} result={result:?} sequence={sequence}").into());
         }
-    }
-    let after_refusal_binding = own_binding(client, state)?;
-    if status != CommandStatus::Rejected
-        || result != appearance::ChangeResult::Rejected
-        || state.catalogue != after
-        || after_refusal_binding.root_revision != before_refusal_binding.root_revision
-        || after_refusal_binding.selection_revision != before_refusal_binding.selection_revision
-        || after_refusal_binding.look != before_refusal_binding.look
-    {
-        return Err(format!("step=unearned-refusal observed=status-{status:?}-result-{result:?}-state-changed-{} need=rejected-with-unchanged-state", state.catalogue != after).into());
+        client.service_liveness(Duration::from_millis(500)).await?;
+        for event in client.take_events() {
+            match event {
+                SessionEvent::Appearance(delta) => apply_appearance(state, delta.value),
+                SessionEvent::GatedSnapshotReplaced(delta)
+                    if delta.value.domain_id == appearance::STATE_DOMAIN_APPEARANCE =>
+                {
+                    *state =
+                        appearance::Snapshot::decode(&delta.value.payload).map_err(|error| {
+                            format!("step=unearned-refusal replacement decode {error:?}")
+                        })?;
+                }
+                _ => continue,
+            }
+            let observed = own_binding(client, state)?;
+            if state.catalogue != after
+                || observed.root_revision != binding.root_revision
+                || observed.selection_revision != binding.selection_revision
+                || observed.look != binding.look
+            {
+                return Err(format!("step=unearned-refusal addon={addon} sequence={sequence} changed catalogue or binding").into());
+            }
+        }
+        sequences.push((addon, sequence));
     }
     row.pass(
         "unearned-refusal",
-        format!("rejected sequence={refusal_sequence}"),
+        format!("rejected addon-bit-and-sequence={sequences:?}"),
     );
     Ok(selection)
 }
@@ -321,6 +341,87 @@ fn carried(client: &DevClientSession, reference: std::num::NonZeroU32) -> TestRe
         .filter(|item| item.item_definition_ref == reference)
         .map(|item| u64::from(item.count.get()))
         .sum())
+}
+
+// Use the wire step directly so a generic rejection cannot disappear in the shared walker.
+async fn walk_bear_route(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    path: &[StepDirection],
+) -> TestResult {
+    use oteryn_dev_client::native_session::{STEP_RETRY_ATTEMPTS, STEP_RETRY_INITIAL_BACKOFF};
+
+    let mut path = VecDeque::from(path.to_vec());
+    let mut detours = 0;
+    while let Some(direction) = path.pop_front() {
+        let before = client.world_spatial().actor_position;
+        let from = tile(before)?;
+        let expected =
+            destination(world, from, direction).ok_or("bear route has no compiled landing")?;
+        let mut attempt = 1;
+        let mut delay = STEP_RETRY_INITIAL_BACKOFF;
+        let outcome = loop {
+            let reply = client.session_mut().step(direction).await?;
+            if reply.disposition != StepDisposition::TooEarly
+                || client.world_spatial().actor_position != before
+                || reply.world_spatial_delta.is_some()
+                || attempt >= STEP_RETRY_ATTEMPTS
+            {
+                break reply;
+            }
+            evidence(&format!(
+                "S06_MOVEMENT substep=Retry reason=TooEarly from={from:?} direction={direction:?} attempt={attempt} frame={reply:?}"
+            ));
+            client.service_liveness(delay).await?;
+            delay = delay.saturating_mul(2);
+            attempt += 1;
+        };
+
+        if outcome.disposition == StepDisposition::Blocked
+            && client.world_spatial().actor_position == before
+            && outcome.world_spatial_delta.is_none()
+        {
+            let occupant = client.world_entities().and_then(|entities| {
+                entities.iter().find(|entry| {
+                    entry.kind == oteryn_dev_client::EntityKind::Creature
+                        && tile(entry.position).ok() == Some(expected)
+                }).map(|entry| entry.entity)
+            }).ok_or_else(|| format!("BLOCKER-SERVER bear step blocked without a creature at {expected:?}: {outcome:?}"))?;
+            let observed = client
+                .world_entities()
+                .and_then(|entities| entities.get(&occupant))
+                .ok_or("bear route blocker no longer visible")?;
+            let occupied = tile(observed.position)?;
+            if detours < 8
+                && let Some(detour) = route_around_occupant(
+                    from,
+                    expected,
+                    &path,
+                    |at| at != occupied,
+                    |at, direction| destination(world, at, direction),
+                )
+            {
+                detours += 1;
+                evidence(&format!(
+                    "S06_MOVEMENT substep=Detour occupant={occupant:?} position={occupied:?} blocked={expected:?} count={detours} frame={outcome:?}"
+                ));
+                path = detour.into();
+                continue;
+            }
+        }
+        if outcome.disposition != StepDisposition::Moved
+            || outcome.world_spatial_delta.is_none()
+            || tile(client.world_spatial().actor_position)? != expected
+        {
+            return Err(format!(
+                "step=bear-route from={from:?} expected={expected:?} reply={outcome:?}"
+            )
+            .into());
+        }
+        verdict::Harness::global().progress("walk");
+        client.take_events();
+    }
+    Ok(())
 }
 
 async fn approach_taming_spawn(
@@ -368,7 +469,7 @@ async fn approach_taming_spawn(
     .map_err(|visited| {
         format!("no walkable route to an authored bear among {visited} tiles from {from:?}")
     })?;
-    walk(client, world, &path).await?;
+    walk_bear_route(client, world, &path).await?;
     let here = tile(client.world_spatial().actor_position)?;
     let anchor = points
         .into_iter()
@@ -404,7 +505,7 @@ async fn approach_taming_spawn(
         let path = route(world, here, |at| nearby(at, position, 1))
             .ok_or("visible bear is unreachable")?;
         let step = path.first().ok_or("bear approach did not advance")?;
-        walk(client, world, &[*step]).await?;
+        walk_bear_route(client, world, &[*step]).await?;
     }
     Err("could not approach the authored bear within the route budget".into())
 }
@@ -491,7 +592,7 @@ async fn earn_addon(
 fn taming_feedback(text: &str) -> Option<(bool, bool, bool)> {
     // (unlocked, bear removed, slingshot consumed)
     match text {
-        "You have tamed the war bear." => Some((true, true, true)),
+        "You tamed the wild bear." => Some((true, true, true)),
         "The bear ran away." => Some((false, true, false)),
         "Oh no! The slingshot broke." => Some((false, false, true)),
         "The bear is trying to hit you with its claws." => Some((false, false, false)),
@@ -762,10 +863,13 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         || !persisted.catalogue.outfits.iter().any(|outfit| {
             outfit.key == mounted.outfit_key && outfit.permitted_addons == mounted.addons
         })
-        || persisted.catalogue.root_revision < committed
+        || !exact_relog_root(
+            committed,
+            persisted.catalogue.root_revision,
+            persisted_binding.root_revision,
+        )
         || persisted.catalogue.selected.as_ref().map(|s| s.revision) != Some(selected_revision)
         || !look_matches(&persisted, &mounted, persisted_binding)
-        || persisted_binding.root_revision != persisted.catalogue.root_revision
         || persisted_binding.selection_revision != Some(selected_revision)
     {
         let option = persisted
@@ -774,7 +878,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
             .iter()
             .find(|outfit| outfit.key == mounted.outfit_key);
         return Err(format!(
-            "step=fresh-admission observed=new-session-{}-selected-{:?}-outfit-{:?}-mount-owned-{}-catalogue-root-{}-binding-root-{}-binding-selection-{:?}-look-{:?} need=mount-{mount}-matching-root-at-least-{committed}-selection-{selected_revision}",
+            "step=fresh-admission observed=new-session-{}-selected-{:?}-outfit-{:?}-mount-owned-{}-catalogue-root-{}-binding-root-{}-binding-selection-{:?}-look-{:?} need=mount-{mount}-exact-root-{committed}-selection-{selected_revision}",
             fresh.join_snapshot().game_session_id != previous,
             persisted.catalogue.selected,
             option,
@@ -803,14 +907,23 @@ mod tests {
 
     #[test]
     fn refusal_uses_a_real_unearned_addon_bit() {
-        assert_eq!(unearned_addon(2), 1);
-        assert_eq!(unearned_addon(3), 0);
+        assert!(unearned_addons(0).eq([1, 2]));
+        assert!(unearned_addons(1).eq([2]));
+        assert!(unearned_addons(2).eq([1]));
+        assert!(unearned_addons(3).next().is_none());
+    }
+
+    #[test]
+    fn relog_rejects_agreement_on_an_unexpected_root() {
+        assert!(exact_relog_root(11, 11, 11));
+        assert!(!exact_relog_root(11, 15, 15));
+        assert!(!exact_relog_root(11, 11, 15));
     }
 
     #[test]
     fn taming_requires_each_donor_outcome_to_match_its_effects() {
         for (feedback, expected) in [
-            ("You have tamed the war bear.", (true, true, true)),
+            ("You tamed the wild bear.", (true, true, true)),
             ("The bear ran away.", (false, true, false)),
             ("Oh no! The slingshot broke.", (false, false, true)),
             (

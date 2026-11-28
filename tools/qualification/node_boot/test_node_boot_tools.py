@@ -390,6 +390,19 @@ class ReuseTests(unittest.TestCase):
 
 
 class SeamPassThroughTests(unittest.TestCase):
+    def test_s06_full_only_batch_cannot_pass_without_fresh_capture(self):
+        live = 'echo "SEAM_EVIDENCE s06_live scenario=S06.full status=COMPLETE seconds=1.000"'
+        with tempfile.TemporaryDirectory() as temp:
+            log = subprocess.run(
+                ['bash', str(HERE / 's06_client_replay.sh'), temp, 'bash', '-c', live],
+                env={**os.environ, 'NODE_BOOT_E2E_ONLY': 'rows',
+                     'OTERYN_E2E_ROW_BATCH': '30:1'},
+                capture_output=True, text=True, check=False,
+            )
+        self.assertNotEqual(log.returncode, 0)
+        self.assertNotIn('scenario=S06.full status=PASS', log.stdout)
+        self.assertRegex(log.stdout, r'scenario=S06\.full status=FAIL seconds=\d+ evidence=live-capture-missing')
+
     def test_s06_replay_fails_when_cargo_matches_zero_tests(self):
         with tempfile.TemporaryDirectory() as temp:
             cargo = Path(temp, 'cargo')
@@ -399,6 +412,7 @@ class SeamPassThroughTests(unittest.TestCase):
                 for file in s06-before.bin s06-{commit,control}-event.bin s06-{commit,control}.bin s06-{commit,control}-request.bin s06-expected.txt s06-refusal-{1,2}.bin s06-refused-request-{1,2}.bin; do
                     printf fixture > "$NODE_BOOT_S06_CAPTURE_DIR/$file"
                 done
+                echo "SEAM_EVIDENCE s06_live scenario=S06.full status=COMPLETE seconds=1.000"
                 echo "SEAM_EVIDENCE e2e_capture scenario=S06.client status=CAPTURED evidence=run-$NODE_BOOT_S06_CAPTURE_RUN"
             ''')
             log = subprocess.run(
@@ -408,6 +422,8 @@ class SeamPassThroughTests(unittest.TestCase):
                 capture_output=True, text=True, check=False,
             )
         self.assertNotEqual(log.returncode, 0)
+        self.assertNotIn('scenario=S06.full status=PASS', log.stdout)
+        self.assertRegex(log.stdout, r'scenario=S06\.full status=FAIL seconds=\d+ evidence=client-replay-not-executed')
         self.assertRegex(log.stdout, r'scenario=S06\.client status=FAIL seconds=\d+ evidence=client-replay-not-executed')
 
     def test_s06_replay_rejects_a_capture_missing_the_matched_control(self):

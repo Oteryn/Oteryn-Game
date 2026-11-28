@@ -16,8 +16,11 @@ then
   exec "$@"
 fi
 batch=${OTERYN_E2E_ROW_BATCH:-0:15}
-if [[ "$batch" != all ]]; then
-  if ! python3 - "$batch" <<'PY'
+if [[ "$batch" == all ]]; then
+  full=1
+  client=1
+else
+  selected=$(python3 - "$batch" <<'PY'
 import re
 import sys
 
@@ -27,22 +30,31 @@ if not match:
 start, count = (part.lstrip("0") or "0" for part in match.groups())
 if len(start) > 3 or len(count) > 20:
     sys.exit(1)
-sys.exit(not (0 <= 197 - int(start) < int(count) <= 2**64 - 1))
+print(*(int(0 <= row - int(start) < int(count) <= 2**64 - 1) for row in (30, 197)))
 PY
-  then
-    exec "$@"
-  fi
+  ) || exec "$@"
+  read -r full client <<< "$selected"
 fi
+if [[ "$full$client" == 00 ]]; then exec "$@"; fi
 
 started=$SECONDS
 capture=$(mktemp -d "$work/s06-client.XXXXXXXXXXXX")
 run=${capture##*/}
 failed() {
-  printf 'SEAM_EVIDENCE e2e_all scenario=S06.client status=FAIL seconds=%d evidence=%s\n' "$((SECONDS - started))" "$1"
+  if [[ "$full" == 1 ]]; then
+    printf 'SEAM_EVIDENCE e2e_all scenario=S06.full status=FAIL seconds=%d evidence=%s\n' "$((SECONDS - started))" "$1"
+  fi
+  if [[ "$client" == 1 ]]; then
+    printf 'SEAM_EVIDENCE e2e_all scenario=S06.client status=FAIL seconds=%d evidence=%s\n' "$((SECONDS - started))" "$1"
+  fi
   exit 1
 }
 
-NODE_BOOT_S06_CAPTURE_DIR="$capture" NODE_BOOT_S06_CAPTURE_RUN="$run" "$@" | tee "$capture/live.log"
+NODE_BOOT_S06_CAPTURE_DIR="$capture" NODE_BOOT_S06_CAPTURE_RUN="$run" "$@" | tee "$capture/live.log" || failed live-seam-failed
+if [[ "$full" == 1 ]]; then
+  grep -Eq '^SEAM_EVIDENCE s06_live scenario=S06\.full status=COMPLETE seconds=[0-9]+\.[0-9]+$' "$capture/live.log" || failed full-live-verdict-missing
+  if grep -Eq '^SEAM_EVIDENCE e2e_all scenario=S06\.full status=FAIL ' "$capture/live.log"; then failed full-live-verdict-failed; fi
+fi
 grep -Fxq "SEAM_EVIDENCE e2e_capture scenario=S06.client status=CAPTURED evidence=run-$run" "$capture/live.log" \
   || failed live-capture-missing
 if grep -Eq '^SEAM_EVIDENCE (e2e_all scenario=S06\.client status=FAIL |QUALIFICATION_CAUSE row=S06\.client |S06_CLIENT_CAPTURE_WRITE_ERROR )' "$capture/live.log"; then
@@ -59,4 +71,9 @@ if ! NODE_BOOT_S06_CAPTURE_DIR="$capture" NODE_BOOT_S06_CAPTURE_RUN="$run" cargo
   failed client-replay-failed
 fi
 grep -Fxq "test $test_name ... ok" "$capture/replay.log" || failed client-replay-not-executed
-printf 'SEAM_EVIDENCE e2e_all scenario=S06.client status=PASS seconds=%d evidence=live-outfit-commit-and-addon-refusal-replayed\n' "$((SECONDS - started))"
+if [[ "$full" == 1 ]]; then
+  printf 'SEAM_EVIDENCE e2e_all scenario=S06.full status=PASS seconds=%d evidence=live-lifecycle-and-client-replay\n' "$((SECONDS - started))"
+fi
+if [[ "$client" == 1 ]]; then
+  printf 'SEAM_EVIDENCE e2e_all scenario=S06.client status=PASS seconds=%d evidence=live-outfit-commit-and-addon-refusal-replayed\n' "$((SECONDS - started))"
+fi
