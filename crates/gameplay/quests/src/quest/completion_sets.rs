@@ -520,7 +520,7 @@ mod tests {
         let lowered = super::super::loader::load_embedded_quest_state("content-1")
             .map_err(|e| format!("{e:?}"))?;
         let catalogue = lowered.catalogue();
-        assert_eq!(catalogue.completion_sets.len(), 26);
+        assert_eq!(catalogue.completion_sets.len(), 27);
         for (quest, rule) in &catalogue.completion_sets {
             if quest == "oteryn:quest.fanfare_quest" {
                 // Crystal chest.lua:1680-1687: the access key is not final loot.
@@ -536,6 +536,9 @@ mod tests {
                         "oteryn:quest-progress/kv/legiondawnport/claimed".to_owned()
                     ]]
                 );
+            } else if quest == "oteryn:quest.skeleton_decoration_quest" {
+                assert!(rule.mint_only);
+                assert_eq!(rule.groups.len(), 1);
             } else {
                 assert!(
                     rule.groups.len() >= 2,
@@ -546,7 +549,7 @@ mod tests {
             // independently necessary.
             for shift in 0..rule.groups.len() {
                 for reverse in [false, true] {
-                    let mut stored = BTreeMap::new();
+                    let mut stored = rule.required_progress.clone();
                     for index in 0..rule.groups.len() {
                         let position = if reverse {
                             (shift + rule.groups.len() - index) % rule.groups.len()
@@ -569,6 +572,14 @@ mod tests {
                             rule.finish.is_none() && index + 1 == rule.groups.len(),
                             "{quest}: {key}"
                         );
+                        for progress in rule.required_progress.keys() {
+                            let mut missing = stored.clone();
+                            missing.remove(progress);
+                            assert!(
+                                !catalogue
+                                    .completes_after_claim_sets(transition, &missing, &changes,)
+                            );
+                        }
                         for change in changes {
                             stored.insert(change.track, change.after);
                         }

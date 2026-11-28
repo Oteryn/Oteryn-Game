@@ -38,7 +38,7 @@ fn quest_log_content_loads_real_journals_and_records_unbound_entries() {
         matches!(&first.missions[0].journal, super::super::QuestJournal::PerStage(entries) if entries.len() == 2)
     );
     let source: serde_json::Value = serde_json::from_str(QUESTS).expect("source");
-    // Source missions retain their order, except for the native Monk pilgrimage journal.
+    // Source missions retain their order unless a native journey supplies its own journal.
     for quest in source["quests"].as_array().expect("quests") {
         let key = quest["identity"]["key"]
             .as_str()
@@ -76,6 +76,14 @@ fn quest_log_content_loads_real_journals_and_records_unbound_entries() {
                 "Shrine of Knowledge",
                 "Shrine of Serenity",
                 "Shrine of Eternity",
+            ]
+        } else if key == "oteryn:quest.skeleton_decoration_quest" {
+            assert!(admitted.shown_in_quest_log);
+            assert_eq!(admitted.kind, super::super::QuestLogKind::Storyline);
+            vec![
+                "Enter the Tyrsung chamber",
+                "Find the treasure chest",
+                "Claim the Skeleton Decoration",
             ]
         } else if key == "oteryn:quest.to_blind_the_enemy_quest" {
             // The donor has no journal mission for the independently bound Eroth route.
