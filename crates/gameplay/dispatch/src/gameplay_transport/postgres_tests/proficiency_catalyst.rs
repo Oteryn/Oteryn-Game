@@ -23,13 +23,18 @@ fn proficiency_catalyst_burns_one_unit_with_one_receipt() -> TestResult {
     std::thread::Builder::new()
         .name("proficiency_catalyst".into())
         .stack_size(64 << 20)
-        .spawn(|| scenario().map_err(|error| error.to_string()))?
+        .spawn(|| scenario(false).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "proficiency catalyst scenario panicked")?
         .map_err(Into::into)
 }
 
-fn scenario() -> TestResult {
+#[test]
+fn proficiency_catalyst_use_survives_lost_commit_ack() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("catalyst-lost-ack", || scenario(true))
+}
+
+fn scenario(stall_commit: bool) -> TestResult {
     run(async |admin| {
         let harness =
             Harness::create_with_admission_seed(admin, "proficiency_catalyst", false, false)
@@ -46,6 +51,9 @@ fn scenario() -> TestResult {
             super::death_ml_loss_composed_fixtures::production_generation_with_pin(world, "content-1")?;
         let generation = controller.active().ok_or("active")?;
         let room = pin.qualified_room().clone();
+        let wire_map = stall_commit.then(|| catalyst_wire_map(generation, world)).transpose()?;
+        let wire_cells = wire_map.as_ref().map(|map| map.movement_cells(room.movement_cells()))
+            .transpose().map_err(debug)?;
         let frame_digest = pin.frame_binding().digest();
         let deps = Dependencies::with_content(
             pin.into_channel_pin(),
@@ -76,6 +84,9 @@ fn scenario() -> TestResult {
         let mut owner = deps.owner(&harness, &authority);
         owner.active_generation = Some(generation);
         owner.proficiency_catalogue = Some(Arc::clone(&catalogue));
+        if let Some(cells) = &wire_cells {
+            owner.movement_cells = cells.into();
+        }
         deps.initialize(&owner).await;
         let actor = deps.actor;
         let session = deps.admitted.game_session_id;
@@ -133,7 +144,13 @@ fn scenario() -> TestResult {
 
         // One unit burns and the sword's track gains 25,000 (TibiaWiki; Crystal
         // proficiency_catalysts.lua:3) in the same transaction as the burn.
-        assert_eq!(use_with(2, WEAPON).await, Some(UseDisposition::Committed));
+        let used_command = if stall_commit {
+            use_with_stalled_commit(&owner, admitted, fence, generation).await?;
+            1
+        } else {
+            assert_eq!(use_with(2, WEAPON).await, Some(UseDisposition::Committed));
+            2
+        };
         assert_eq!(quantity(UNITS).await?, 1);
         assert_eq!(counts().await?, (1, 1));
         let paired: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_use_records u JOIN game_character_proficiency_receipts r ON r.proficiency_occurrence_id=u.transaction_id JOIN game_character_proficiency_receipt_lines l USING(proficiency_occurrence_id) WHERE u.cause_kind=494 AND u.shape=1 AND r.cause='catalyst' AND l.progress_after-l.progress_before=$1 AND u.source_definition_production_key=$2")
@@ -144,7 +161,7 @@ fn scenario() -> TestResult {
         assert_eq!(paired, 1);
 
         // The same command again answers from its receipt without a second burn.
-        assert_eq!(use_with(2, WEAPON).await, Some(UseDisposition::Committed));
+        assert_eq!(use_with(used_command, WEAPON).await, Some(UseDisposition::Committed));
         assert_eq!(quantity(UNITS).await?, 1);
         assert_eq!(counts().await?, (1, 1));
 
@@ -175,6 +192,74 @@ fn scenario() -> TestResult {
         eprintln!("proficiency_catalyst: cases executed");
         Ok(())
     })
+}
+
+fn catalyst_wire_map(
+    generation: &crate::content::ActiveGeneration,
+    world: crate::foundation::WorldId,
+) -> TestResult<crate::map::boot::BundleWorld> {
+    use crate::map::boot::{BootPins, boot, tests::bundle_with_item_ids};
+    let index = generation.native_gameplay().and_then(|native| native.item_index())
+        .ok_or("item definition index")?;
+    let reference = |key| index.definition_ref("Item", key, "definition-r1");
+    let (bytes, pins) = bundle_with_item_ids((SWORD, reference(SWORD).ok_or("sword")?.get() - 1),
+        (GOLD, reference(GOLD).ok_or("coin")?.get() - 1));
+    let base = crate::map::load(&bytes, &pins).map_err(debug)?;
+    boot(&bytes, &BootPins {
+        map_revision: crate::map::overlay::map_revision(&base),
+        bundle: pins,
+        start: crate::map::overlay::TilePos { x: 6, y: 0, floor: -7 },
+    }, world, crate::foundation::ChannelId::decode(&id(43))?, |key: &str| Some(crate::map::facts::ItemDefinition {
+        reference: index.definition_ref("Item", key, "definition-r1")?,
+        solid: Some(false), blocks_projectile: false, pickupable: true, door: false,
+    })).map_err(debug)
+}
+
+async fn use_with_stalled_commit(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: crate::gameplay_transport::connection::AdmittedSession,
+    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+    generation: &crate::content::ActiveGeneration,
+) -> TestResult {
+    use crate::gameplay_transport::capabilities::SelectedCapabilities;
+    use crate::gameplay_transport::weapon_proficiency_select::catalyst::CATALYST_COMMIT_STALLED;
+    use oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_VIEW_MOVE_V1;
+    use oteryn_protocol_oteryn::world_map::CAPABILITY_WORLD_MAP_VIEW_V1;
+    use oteryn_protocol_oteryn::world_object::{
+        CAPABILITY_ITEM_USE_V1, CAPABILITY_WORLD_INTERACTION_V1, MapUseTarget, UseIntent,
+        UseTarget, encode_item_use_intent,
+    };
+    use std::{cell::Cell, num::NonZeroU64};
+    use oteryn_protocol_oteryn::world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES;
+
+    admitted.item_fence = Some(fence);
+    admitted.first_entry = crate::gameplay_transport::connection::FirstEntryOutcome::Positioned;
+    let requested = [CAPABILITY_ITEM_VIEW_MOVE_V1, CAPABILITY_WORLD_INTERACTION_V1,
+        CAPABILITY_ITEM_USE_V1, CAPABILITY_WORLD_MAP_VIEW_V1, CAPABILITY_WORLD_SPATIAL_ENTITIES];
+    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+        owner.offered_capabilities(), &requested,
+    ).ok_or("catalyst USE capabilities")?;
+    assert!(requested.iter().all(|capability| admitted.continuity.selected_capabilities.contains(*capability)));
+    let index = generation.native_gameplay().and_then(|native| native.item_index())
+        .ok_or("item definition index")?;
+    let reference = |key| index.definition_ref("Item", key, "definition-r1");
+    let source = reference(CATALYST).ok_or("catalyst definition")?;
+    let weapon = reference(SWORD).ok_or("weapon definition")?;
+    let payload = encode_item_use_intent(&UseIntent {
+        target: UseTarget::Item(NonZeroU64::MIN),
+        use_with: None,
+        use_with_map_item: Some(MapUseTarget::Item(NonZeroU64::MIN)),
+        use_with_position: None,
+    }).map_err(debug)?;
+    CATALYST_COMMIT_STALLED.scope(Cell::new(false), async {
+        let result = super::item_craft_fixtures::exchange_carried(
+            owner, admitted, 1, &payload, Some(source), Some(weapon),
+        ).await;
+        assert!(CATALYST_COMMIT_STALLED.with(Cell::get), "the write must commit before losing its ACK");
+        let (_, disposition, _) = result?;
+        assert_eq!(disposition, UseDisposition::Committed);
+        Ok(())
+    }).await
 }
 
 /// One main backpack holding two catalysts, the sword and a coin.
