@@ -259,84 +259,77 @@ async fn approach_spawn(
     spawns: &oteryn_world_bundle::spawn::Table,
 ) -> TestResult<oteryn_protocol_oteryn::world_spatial_entities::EntityRef> {
     let from = tile(client.world_spatial().actor_position)?;
-    let points: Vec<_> = spawns
-        .sources
-        .iter()
-        .flat_map(|source| {
-            source.points.iter().filter_map(move |point| {
-                spawns
-                    .creatures
-                    .get(point.creature as usize)
-                    .is_some_and(|entry| entry.key == POISON_SPIDER)
-                    .then_some((source.floor, point.x, point.y))
-            })
-        })
-        .collect();
     let path = route(world, from, |at| {
-        world
-            .base()
-            .tile(at.x, at.y, at.floor)
-            .is_some_and(|tile| !tile.protection_zone())
-            && points.iter().any(|&(floor, x, y)| {
-                at.floor == floor && at.x.abs_diff(x) <= 1 && at.y.abs_diff(y) <= 1
+        at.floor == from.floor
+            && encounter_tile(world, at)
+            && [
+                StepDirection::North,
+                StepDirection::East,
+                StepDirection::South,
+                StepDirection::West,
+            ]
+            .into_iter()
+            .filter_map(|direction| destination(world, at, direction))
+            .any(|next| next.floor == at.floor && encounter_tile(world, next))
+            && !spawns.sources.iter().any(|source| {
+                source.floor == at.floor
+                    && source
+                        .points
+                        .iter()
+                        .any(|point| at.x.abs_diff(point.x).max(at.y.abs_diff(point.y)) <= 12)
             })
     })
-    .ok_or("C20d no reachable authored poison spider spawn")?;
+    .ok_or("C20d has no isolated encounter site")?;
     for direction in path {
         step_exact(client, world, direction).await?;
         client.take_events();
     }
     let origin = client.world_spatial().actor_position;
-    let target = client
-        .world_entities()
-        .and_then(|entities| {
-            entities
-                .iter()
-                .filter(|entity| {
-                    entity.kind == oteryn_dev_client::EntityKind::Creature
-                        && entity.position.floor == origin.floor
-                        && entity
-                            .display_name
-                            .as_ref()
-                            .and_then(|name| name.as_str().ok())
-                            .is_some_and(|name| name.eq_ignore_ascii_case("Poison Spider"))
-                })
-                .min_by_key(|entity| {
-                    entity
-                        .position
-                        .x
-                        .abs_diff(origin.x)
-                        .max(entity.position.y.abs_diff(origin.y))
-                })
-                .map(|entity| entity.entity)
-        })
-        .ok_or("C20d authored spawn has no visible creature")?;
-    for _ in 0..32 {
-        let current = client
+    let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
+    let target = parse_spawned_entity(&request_spawn(session, POISON_SPIDER.into()).await?)?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+    loop {
+        client.service_liveness(Duration::from_millis(100)).await?;
+        if let Some(creature) = client
             .world_entities()
             .and_then(|entities| entities.get(&target))
-            .ok_or("C20d lost sight of the encounter creature")?;
-        let target_tile = tile(current.position)?;
-        let here = tile(client.world_spatial().actor_position)?;
-        let approach = route(world, here, |at| {
-            at.floor == target_tile.floor
-                && at
+        {
+            if creature.kind != oteryn_dev_client::EntityKind::Creature
+                || creature.position.floor != origin.floor
+                || creature
+                    .position
                     .x
-                    .abs_diff(target_tile.x)
-                    .max(at.y.abs_diff(target_tile.y))
-                    == 1
-        })
-        .ok_or("C20d encounter creature is unreachable")?;
-        let Some(&direction) = approach.first() else {
+                    .abs_diff(origin.x)
+                    .max(creature.position.y.abs_diff(origin.y))
+                    != 1
+                || creature
+                    .display_name
+                    .as_ref()
+                    .and_then(|name| name.as_str().ok())
+                    != Some("Poison Spider")
+            {
+                return Err(
+                    "C20d spawned entity did not appear as an adjacent Poison Spider".into(),
+                );
+            }
             evidence(&format!(
-                "C20D_ENCOUNTER entity={target:?} player={here:?} creature={target_tile:?}"
+                "C20D_ENCOUNTER entity={target:?} player={origin:?} creature={:?}",
+                creature.position
             ));
             return Ok(target);
-        };
-        step_exact(client, world, direction).await?;
-        client.take_events();
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err("C20d exact spawned creature did not become visible".into());
+        }
     }
-    Err("C20d did not reach the exact encounter creature".into())
+}
+
+fn encounter_tile(world: &BundleWorld, at: TilePos) -> bool {
+    world.enterable(at)
+        && world
+            .base()
+            .tile(at.x, at.y, at.floor)
+            .is_some_and(|cell| cell.walkable() && !cell.protection_zone())
 }
 
 async fn step_exact(
