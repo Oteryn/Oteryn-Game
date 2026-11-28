@@ -4,6 +4,7 @@ use crate::text_sha256;
 pub use oteryn_world_bundle::sector::Budget;
 use oteryn_world_bundle::sector::{self, TileLimits};
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
 use std::io::Read;
 use std::path::Path;
 
@@ -72,6 +73,21 @@ pub fn read_capped(path: &Path, max: u64) -> Result<Vec<u8>, String> {
         return Err(format!("{}: larger than {max} bytes", path.display()));
     }
     Ok(bytes)
+}
+
+pub(crate) fn read_pinned_region(path: &Path, region: &RegionEntry) -> Result<Vec<u8>, String> {
+    let data = read_capped(path, MAX_REGION_BYTES)?;
+    let digest: String = Sha256::digest(&data)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    if digest != region.sha256 {
+        return Err(format!(
+            "{}: sha256 does not match the placement index",
+            region.path
+        ));
+    }
+    Ok(data)
 }
 
 /// Decodes an `OTERYN_WORLD_REGION_B3/v1` file the way `world-bundle-compiler`'s `b3` reader
@@ -161,7 +177,7 @@ pub fn depot_town_ids(root: &Path) -> Result<std::collections::BTreeSet<u16>, St
     let mut towns = std::collections::BTreeSet::new();
     let edge = i32::from(u16::MAX);
     for region in index.regions {
-        let data = read_capped(&root.join(&region.path), MAX_REGION_BYTES)?;
+        let data = read_pinned_region(&root.join(&region.path), &region)?;
         let Some(&[floor, x_lo, x_hi, y_lo, y_hi]) = data.get(5..10) else {
             return Err(format!("{}: missing B3 region coordinates", region.path));
         };

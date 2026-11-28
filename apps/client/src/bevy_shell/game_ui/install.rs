@@ -145,7 +145,7 @@ use super::inventory::ToolSnapshot;
 use super::modal::ModalGuard;
 use crate::play::feature_0037_depot::view::DepotUiAction;
 use bevy::{ui::InteractionDisabled, ui_widgets::Activate};
-use oteryn_client_ui::depot::{DepotPanel, Intent as DepotIntent};
+use oteryn_client_ui::depot::DepotPanel;
 use oteryn_client_ui_bevy as source;
 #[derive(Resource, Default)]
 struct ToolUi {
@@ -165,12 +165,6 @@ enum ToolAction {
         handle: oteryn_session::ItemHandle,
         index: u16,
     },
-    DepotBrowse {
-        box_number: u8,
-        page: u32,
-    },
-    Deposit(oteryn_session::ItemHandle),
-    Withdraw(usize),
     Search(oteryn_client_runtime::cui3::depot_search::Request),
     Sort {
         view: u8,
@@ -280,13 +274,17 @@ fn tool_activate(
         return;
     }
     if let ToolAction::Change(tool) = control.action {
-        owner.request_container_tool(tool, None, None);
+        if owner.request_container_tool(tool, None, None) && tool == ContainerTool::Depot {
+            state.request = None;
+        }
         return;
     }
     let Some(play) = &owner.play else {
         return;
     };
-    let snapshot = ToolSnapshot::read(&play.link, request.tool);
+    let Some(snapshot) = ToolSnapshot::read(&play.link, request.tool) else {
+        return;
+    };
     if play.view.gameplay_input_blocked(&play.link)
         || !snapshot.ready()
         || state.seen.as_ref() != Some(&snapshot)
@@ -326,27 +324,6 @@ fn tool_activate(
             if let Some(command) = oteryn_client_ui::browse_field::seek(&mut panel) {
                 play.link.browse_field_request(command.payload);
             }
-        }
-        (ToolAction::DepotBrowse { box_number, page }, ToolSnapshot::Depot(panel)) => {
-            depot_action(
-                &owner,
-                &panel,
-                DepotUiAction::Request(DepotIntent::Browse { box_number, page }),
-            );
-        }
-        (ToolAction::Deposit(handle), ToolSnapshot::Depot(panel)) => {
-            depot_action(
-                &owner,
-                &panel,
-                DepotUiAction::Request(DepotIntent::Deposit(handle)),
-            );
-        }
-        (ToolAction::Withdraw(row), ToolSnapshot::Depot(panel)) => {
-            depot_action(
-                &owner,
-                &panel,
-                DepotUiAction::Request(DepotIntent::Withdraw(row)),
-            );
         }
         (ToolAction::Search(request), ToolSnapshot::Search(_)) => {
             if let Ok(payload) = oteryn_client_runtime::cui3::depot_search::encode_request(request)

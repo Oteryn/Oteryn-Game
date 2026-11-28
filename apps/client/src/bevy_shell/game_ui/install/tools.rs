@@ -44,7 +44,9 @@ pub(super) fn project_tools(
     let Some(play) = &owner.play else {
         return;
     };
-    let snapshot = ToolSnapshot::read(&play.link, request.tool);
+    let Some(snapshot) = ToolSnapshot::read(&play.link, request.tool) else {
+        return;
+    };
     if state.seen.as_ref() == Some(&snapshot) {
         return;
     }
@@ -151,60 +153,6 @@ pub(super) fn project_tools(
                             ready && enabled,
                         );
                     }
-                }
-            }
-        }
-        ToolSnapshot::Depot(panel) => {
-            let (box_number, page) = panel
-                .reply
-                .as_ref()
-                .map_or((1, 0), |reply| (reply.box_number, reply.page));
-            for (label, box_number, page, enabled) in [
-                ("Refresh box", box_number, page, true),
-                (
-                    "Previous box",
-                    box_number.saturating_sub(1),
-                    0,
-                    box_number > 1,
-                ),
-                ("Next box", box_number.saturating_add(1), 0, box_number < 17),
-                (
-                    "Previous page",
-                    box_number,
-                    page.saturating_sub(1),
-                    page > 0,
-                ),
-                (
-                    "Next page",
-                    box_number,
-                    page.saturating_add(1),
-                    page < 468
-                        && panel
-                            .reply
-                            .as_ref()
-                            .is_some_and(|reply| !reply.entries.is_empty()),
-                ),
-            ] {
-                button(
-                    label,
-                    ToolAction::DepotBrowse { box_number, page },
-                    ready && enabled,
-                );
-            }
-            if let Some(reply) = &panel.reply {
-                for (row, entry) in reply.entries.iter().enumerate() {
-                    button(
-                        &format!("Withdraw item {} ×{}", entry.definition, entry.count),
-                        ToolAction::Withdraw(row),
-                        ready && reply.town.is_some(),
-                    );
-                }
-                for item in oteryn_client_ui::depot::deposit_items(panel) {
-                    button(
-                        &format!("Deposit item {} ×{}", item.item_definition_ref, item.count),
-                        ToolAction::Deposit(item.handle),
-                        ready && reply.town.is_some(),
-                    );
                 }
             }
         }

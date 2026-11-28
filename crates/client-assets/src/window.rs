@@ -1,11 +1,10 @@
 //! Bounded, pinned map-window and appearance resolution, independent of rendering.
 
 use crate::world::{
-    Budget, MANIFEST_PATH, MANIFEST_SHA256, MAX_REGION_BYTES, REGION_TILES, SECTOR_TILES,
-    decode_region, palette_entry, read_capped, read_placement_index,
+    Budget, MANIFEST_PATH, MANIFEST_SHA256, REGION_TILES, SECTOR_TILES, decode_region,
+    palette_entry, read_pinned_region, read_placement_index,
 };
 use crate::{AppearanceIndex, AssetStore, Catalog, DrawCell, Hook, Placement, SpriteSheets};
-use sha2::{Digest, Sha256};
 use std::path::Path;
 
 /// One resolved map item: draw layer, raw appearance elevation and cells.
@@ -81,15 +80,7 @@ impl ResolvedWindow {
                 else {
                     continue;
                 };
-                let data = read_capped(&placements.join(&name), MAX_REGION_BYTES)?;
-                let digest = Sha256::digest(&data);
-                let hex = digest
-                    .iter()
-                    .map(|byte| format!("{byte:02x}"))
-                    .collect::<String>();
-                if hex != entry.sha256 {
-                    return Err(format!("{name}: sha256 does not match the placement index"));
-                }
+                let data = read_pinned_region(&placements.join(&name), entry)?;
                 for tile in decode_region(
                     &data,
                     (floor, rx, ry),

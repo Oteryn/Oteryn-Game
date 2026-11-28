@@ -100,6 +100,33 @@ fn visible_carried_selection_stows_the_server_handle_and_blocks_repeated_input()
 }
 
 #[test]
+fn stow_sends_a_singleton_with_unknown_stackability() -> Result<(), &'static str> {
+    let item = oteryn_client_runtime::depot::ItemEntry {
+        appearance_id: 0,
+        handle: std::num::NonZeroU64::MIN,
+        item_definition_ref: std::num::NonZeroU32::MIN,
+        count: std::num::NonZeroU32::MIN,
+        sub_type: 0,
+    };
+    let mut panel = StashPanel {
+        selected: true,
+        carried: vec![item],
+        ..Default::default()
+    };
+
+    let command = request_stow(&mut panel, item.handle, |_| None).ok_or("stow command")?;
+    assert_eq!(
+        stash::decode_stash_query(&command.payload)
+            .map_err(|_| "stow payload")?
+            .0
+            .action,
+        stash::StashAction::Stow(item.handle)
+    );
+    assert!(panel.pending);
+    Ok(())
+}
+
+#[test]
 fn carried_click_rejects_a_changed_projection_and_invalid_row() {
     let item = oteryn_client_runtime::depot::ItemEntry {
         appearance_id: 0,

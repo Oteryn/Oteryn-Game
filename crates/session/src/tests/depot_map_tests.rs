@@ -255,7 +255,7 @@ fn depot_client_refuses_unselected_capability_without_sending() -> Result<(), Bo
 mod open_tests;
 
 #[test]
-fn depot_at_encodes_selected_town_and_preserves_legacy_bytes() -> Result<(), BoxError> {
+fn depot_at_preserves_legacy_bytes_and_depot_request_explicitly_opts_in() -> Result<(), BoxError> {
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(|| {
@@ -285,12 +285,10 @@ fn depot_at_encodes_selected_town_and_preserves_legacy_bytes() -> Result<(), Box
                         let local = [8, 1, 16, 1, 24, 0, 40, 0];
                         let named = [8, 1, 16, 1, 24, 0, 40, 0, 32, 6];
                         let remote = [8, 1, 16, 1, 24, 0, 40, 0, 32, 6, 56, 1];
-                        let expected = if negotiated {
-                            remote.as_slice()
-                        } else {
-                            named.as_slice()
-                        };
-                        for (sequence, payload) in [(41, local.as_slice()), (42, expected)] {
+                        let exchanges = [(41, local.as_slice()), (42, named.as_slice())]
+                            .into_iter()
+                            .chain(negotiated.then_some((43, remote.as_slice())));
+                        for (sequence, payload) in exchanges {
                             let frame = read_frame(&mut server).await?;
                             let envelope = decode_wire_envelope(&frame)?;
                             let command = envelope.client_command(1)?;
@@ -340,6 +338,22 @@ fn depot_at_encodes_selected_town_and_preserves_legacy_bytes() -> Result<(), Box
                                 Some(DepotOutcome::Opened)
                             );
                         }
+                        let reply = session
+                            .depot_request(DepotRequest {
+                                intent: DepotIntent {
+                                    town: Some(6),
+                                    box_number: 1,
+                                    page: 0,
+                                    action: DepotAction::Browse,
+                                },
+                                slot: None,
+                                cross_town: true,
+                            })
+                            .await?;
+                        assert_eq!(
+                            reply.map(|reply| reply.outcome),
+                            negotiated.then_some(DepotOutcome::Opened)
+                        );
                         Ok::<(), BoxError>(())
                     };
                     let result = exchange.await;

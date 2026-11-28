@@ -77,6 +77,74 @@ fn container_tool_shortcuts_present_the_retained_tools() -> Result<(), Box<dyn s
 }
 
 #[test]
+fn container_tool_depot_button_hands_off_to_the_dedicated_depot_window()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::{
+        bevy_shell::owner::{ActivePlay, Phase},
+        combat_input::PlayCommand,
+    };
+    use oteryn_client_ui::depot::{DepotAction, DepotOutcome, DepotReply};
+
+    let mut owner = HostOwner::new(None)?;
+    let (link, mut commands, outbox) = crate::play::play_channel();
+    link.use_shared_frontend();
+    outbox.bevy_depot_initialize(true, false);
+    let mut view = crate::play::PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?;
+    view.use_shared_frontend();
+    owner.play = Some(ActivePlay { view, link });
+    owner.phase = Phase::Playing;
+    assert!(owner.request_container_tool(ContainerTool::BrowseField, None, None));
+
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+        .init_asset::<Font>()
+        .init_asset::<Image>()
+        .insert_non_send(owner)
+        .add_systems(Startup, crate::bevy_shell::ui::setup);
+    install_container_tools(&mut app);
+    depot::install(&mut app);
+    app.update();
+    let launch = app
+        .world_mut()
+        .query::<(Entity, &ToolControl)>()
+        .iter(app.world())
+        .find_map(|(entity, control)| {
+            matches!(control.action, ToolAction::Change(ContainerTool::Depot)).then_some(entity)
+        })
+        .ok_or("depot launcher")?;
+    app.world_mut().trigger(Activate { entity: launch });
+    let PlayCommand::Depot(initial) = commands.try_recv()? else {
+        return Err("opening Depot should browse the first box".into());
+    };
+    assert_eq!(initial.intent.action, DepotAction::Browse);
+    assert_eq!(initial.intent.box_number, 1);
+    outbox.bevy_depot_result(Some(DepotReply {
+        outcome: DepotOutcome::Opened,
+        town: Some(2),
+        box_number: 1,
+        page: 0,
+        total: 0,
+        entries: vec![],
+    }));
+    app.update();
+
+    assert!(app.world().resource::<ToolUi>().root.is_none());
+    let second_box = app
+        .world_mut()
+        .query::<(&Text, &ChildOf)>()
+        .iter(app.world())
+        .find_map(|(text, parent)| (text.0 == "Box 2").then_some(parent.parent()))
+        .ok_or("dedicated depot box control")?;
+    app.world_mut().trigger(Activate { entity: second_box });
+    let PlayCommand::Depot(next) = commands.try_recv()? else {
+        return Err("dedicated Depot should browse the selected box".into());
+    };
+    assert_eq!(next.intent.action, DepotAction::Browse);
+    assert_eq!(next.intent.box_number, 2);
+    Ok(())
+}
+
+#[test]
 fn parity_a_container_sort_controls_dispatch_both_directions()
 -> Result<(), Box<dyn std::error::Error>> {
     for (descending, recursive, warn, stale) in [

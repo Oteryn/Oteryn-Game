@@ -41,9 +41,7 @@ fn request_with_stackability(
                 panel.feedback = Some(tr!("The item changed; select a carried item again").into());
                 return None;
             };
-            // Without appearance facts, only a visible multi-unit stack proves eligibility.
-            let eligible = stackable(item.appearance_id).unwrap_or_else(|| item.count.get() > 1);
-            if !eligible {
+            if stackable(item.appearance_id) == Some(false) {
                 panel.outcome = Some(stash::StashOutcome::Unsupported);
                 panel.feedback =
                     Some("Only stackable items can be stowed in the Supply Stash.".into());

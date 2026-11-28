@@ -288,7 +288,6 @@ use bevy::ui::InteractionDisabled;
 #[derive(Clone, PartialEq, Eq)]
 pub(super) enum ToolSnapshot {
     Browse(oteryn_client_ui::browse_field::BrowseFieldPanel),
-    Depot(oteryn_client_ui::depot::DepotPanel),
     Search(oteryn_client_ui::depot_search::DepotSearchPanel),
     Sort(
         oteryn_client_ui::container_sort::Panel,
@@ -297,22 +296,21 @@ pub(super) enum ToolSnapshot {
     ),
 }
 impl ToolSnapshot {
-    pub(super) fn read(link: &crate::play::PlayLink, tool: ContainerTool) -> Self {
-        match tool {
+    pub(super) fn read(link: &crate::play::PlayLink, tool: ContainerTool) -> Option<Self> {
+        Some(match tool {
             ContainerTool::BrowseField => Self::Browse(link.browse_field_panel()),
-            ContainerTool::Depot => Self::Depot(link.depot_panel()),
+            ContainerTool::Depot => return None,
             ContainerTool::Search => Self::Search(link.depot_search_panel()),
             ContainerTool::Sort => Self::Sort(
                 link.container_sort_panel(),
                 link.container_panel(),
                 link.container_manual_sort_mode(),
             ),
-        }
+        })
     }
     pub(super) fn ready(&self) -> bool {
         match self {
             Self::Browse(panel) => panel.selected && !panel.pending,
-            Self::Depot(panel) => panel.selected && !panel.pending,
             Self::Search(panel) => panel.selected && !panel.pending,
             Self::Sort(panel, ..) => panel.selected && !panel.pending,
         }
@@ -320,7 +318,6 @@ impl ToolSnapshot {
     pub(super) fn text(&self) -> String {
         match self {
             Self::Browse(panel) => oteryn_client_ui::browse_field::panel_text(panel),
-            Self::Depot(panel) => oteryn_client_ui::depot::panel_text(panel),
             Self::Search(panel) => oteryn_client_ui::depot_search::panel_text(panel),
             Self::Sort(panel, ..) => oteryn_client_ui::container_sort::panel_text(panel),
         }
