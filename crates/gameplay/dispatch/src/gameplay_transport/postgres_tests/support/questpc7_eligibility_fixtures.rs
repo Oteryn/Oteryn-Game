@@ -7,7 +7,7 @@ use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 
 pub(super) const MAKE_BELIEVE_CASE: &str = "questpc7-eligibility-make-believe-high";
-pub(super) const WAYLAND: Position = Position { x: 32961, y: 32076, floor: -6 };
+pub(super) const WAYLAND: Position = Position { x: 32960, y: 32075, floor: -6 };
 pub(super) const POCARO: Position = Position { x: 34073, y: 32504, floor: -6 };
 
 pub(super) async fn complete_parent_key(
