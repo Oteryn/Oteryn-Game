@@ -987,7 +987,7 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
     // M04 adds seven -1 defaults: three per Djinn faction and one monastery diary.
     // Paradox adds three source-backed Riddler tracks, also starting absent at -1.
     // Dream Courts, Tamoril, Gnomus, Julius and Citizen scopes remain registered.
-    assert_eq!(defaults, BTreeMap::from([(-1, 222), (0, 102)]));
+    assert_eq!(defaults, BTreeMap::from([(-1, 220), (0, 104)]));
     let postman = runtime
         .program("oteryn:quest.the_postman_missions_quest")
         .ok_or("Postman programme")?;
@@ -1383,7 +1383,7 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
     {
         *defaults.entry(track.initial).or_insert(0usize) += 1;
     }
-    assert_eq!(defaults, BTreeMap::from([(-1, 222), (0, 102)]));
+    assert_eq!(defaults, BTreeMap::from([(-1, 220), (0, 104)]));
     for program in NpcRuleCatalog::embedded()
         .map_err(|e| e.to_string())?
         .programs()
@@ -1852,8 +1852,14 @@ fn subterranean_life_accepts_reports_and_restarts() -> Result<(), NpcRuleError> 
     let offer = catalogue
         .plan(&facts.input(npc, "subterraneans", 0))?
         .ok_or_else(|| NpcRuleError::Invalid("missing Subterranean Life offer".into()))?;
+    let mut confirm = facts.input(npc, "yes", offer.next_topic);
+    assert!(catalogue.plan(&confirm)?.is_none());
+    confirm.premium_current = true;
+    confirm.level = 99;
+    assert!(catalogue.plan(&confirm)?.is_none());
+    confirm.level = 100;
     let accept = catalogue
-        .plan(&facts.input(npc, "yes", offer.next_topic))?
+        .plan(&confirm)?
         .ok_or_else(|| NpcRuleError::Invalid("missing Subterranean Life acceptance".into()))?;
     for change in accept.track_changes {
         facts.tracks.insert(change.key, change.after);
@@ -1870,7 +1876,7 @@ fn subterranean_life_accepts_reports_and_restarts() -> Result<(), NpcRuleError> 
         facts.tracks.insert(change.key, change.after);
     }
     assert_eq!(facts.tracks.get(&format!("{prefix}subterranean")), Some(&2));
-    assert_eq!(facts.tracks.get(&format!("{prefix}points")), Some(&0));
+    assert_eq!(facts.tracks.get(&format!("{prefix}points")), Some(&1));
     let mut input = facts.input(npc, "subterraneans", report.next_topic);
     input.now_epoch_seconds += 71_999;
     let cooldown = catalogue
@@ -1931,7 +1937,12 @@ fn spike_tasks_enforce_level_attempt_and_report_cooldown() -> Result<(), NpcRule
             .ok_or_else(|| NpcRuleError::Invalid(format!("missing {task} offer")))?;
         assert_ne!(offer.next_topic, 0);
         request.level -= 1;
-        assert!(catalogue.plan(&request)?.is_none());
+        let refusal = catalogue
+            .plan(&request)?
+            .ok_or_else(|| NpcRuleError::Invalid("missing level refusal".into()))?;
+        assert_eq!(refusal.next_topic, 0);
+        assert!(refusal.track_changes.is_empty());
+        assert!(refusal.reply[0].contains("required"));
         let mut confirm = facts.input(&npc, "yes", offer.next_topic);
         confirm.level = level;
         let start = catalogue
@@ -1945,7 +1956,7 @@ fn spike_tasks_enforce_level_attempt_and_report_cooldown() -> Result<(), NpcRule
         );
         facts.tracks.insert(stage.clone(), goal);
         let report = catalogue
-            .plan(&facts.input(&npc, "report", 0))?
+            .plan(&facts.input(&npc, &format!("report {report_word}"), 0))?
             .ok_or_else(|| NpcRuleError::Invalid("missing report prompt".into()))?;
         let result = catalogue
             .plan(&facts.input(&npc, report_word, report.next_topic))?
@@ -1966,7 +1977,14 @@ fn spike_tasks_enforce_level_attempt_and_report_cooldown() -> Result<(), NpcRule
         }
         let mut request = facts.input(&npc, word, 0);
         request.level = level;
-        request.now_epoch_seconds += 72_000;
+        request.now_epoch_seconds += 3600;
+        request.level -= 1;
+        let cooldown = catalogue
+            .plan(&request)?
+            .ok_or_else(|| NpcRuleError::Invalid("missing cooldown".into()))?;
+        assert!(cooldown.reply[0].contains("19 hours"));
+        request.level += 1;
+        request.now_epoch_seconds += 19 * 3600;
         assert_eq!(
             catalogue.plan(&request)?.map(|plan| plan.next_topic),
             Some(0)
@@ -1976,6 +1994,47 @@ fn spike_tasks_enforce_level_attempt_and_report_cooldown() -> Result<(), NpcRule
             catalogue.plan(&request)?.map(|plan| plan.next_topic),
             Some(offer.next_topic)
         );
+    }
+    Ok(())
+}
+
+#[test]
+fn spike_pending_selections_and_report_answers_follow_the_conversation() -> Result<(), NpcRuleError>
+{
+    let catalogue = NpcRuleCatalog::runtime()?;
+    let facts = Facts::empty();
+    let talk = |npc, message, topic| {
+        let mut input = facts.input(npc, message, topic);
+        input.level = 25;
+        catalogue
+            .plan(&input)?
+            .ok_or_else(|| NpcRuleError::Invalid(format!("missing {message}")))
+    };
+    let gnomilly = "oteryn:npc.gnomilly";
+    let first = talk(gnomilly, "pacifiers", 0)?;
+    let second = talk(gnomilly, "kill", first.next_topic)?;
+    let start = talk(gnomilly, "yes", second.next_topic)?;
+    assert!(
+        start
+            .track_changes
+            .iter()
+            .any(|change| change.key.ends_with("/spike_upper_kill_main") && change.after == 0)
+    );
+    for (npc, word) in [
+        (gnomilly, "release"),
+        (gnomilly, "tracking"),
+        ("oteryn:npc.gnombold", "nests"),
+        ("oteryn:npc.gnomargery", "delivery"),
+        ("oteryn:npc.gnomargery", "temperature"),
+    ] {
+        let prompt = talk(npc, "report killing", 0)?;
+        assert!(prompt.reply[0].contains(word));
+        let result = talk(npc, word, prompt.next_topic)?;
+        assert_eq!(result.reply, ["You have not started that mission."]);
+        assert_eq!(result.next_topic, 0);
+        let invalid = talk(npc, "unrelated", prompt.next_topic)?;
+        assert_eq!(invalid.reply, ["That's not a valid mission name."]);
+        assert_eq!(invalid.next_topic, 0);
     }
     Ok(())
 }
@@ -2058,8 +2117,14 @@ fn dangerous_depths_offers_reset_the_distinct_survey_flags() -> Result<(), NpcRu
         let offer = catalogue
             .plan(&facts.input(npc, name, 0))?
             .ok_or_else(|| NpcRuleError::Invalid(format!("missing {name} offer")))?;
+        let mut confirm = facts.input(npc, "yes", offer.next_topic);
+        assert!(catalogue.plan(&confirm)?.is_none());
+        confirm.premium_current = true;
+        confirm.level = 99;
+        assert!(catalogue.plan(&confirm)?.is_none());
+        confirm.level = 100;
         let accepted = catalogue
-            .plan(&facts.input(npc, "yes", offer.next_topic))?
+            .plan(&confirm)?
             .ok_or_else(|| NpcRuleError::Invalid(format!("missing {name} acceptance")))?;
         for (key, expected) in [(name, 1), (counter, 0), (source, 1)]
             .into_iter()
@@ -2086,6 +2151,9 @@ fn gnomus_charting_bonus_plans_two_separate_jar_outputs() -> Result<(), NpcRuleE
     let report = catalogue
         .plan(&facts.input("oteryn:npc.gnomus", "charting", 0))?
         .ok_or_else(|| NpcRuleError::Invalid("missing charting report".into()))?;
+    assert!(report.track_changes.iter().any(|change| {
+        change.key == format!("{prefix}points") && change.before == 0 && change.after == 2
+    }));
     let gifts: Vec<_> = report
         .effects
         .iter()

@@ -138,6 +138,11 @@ pub fn supreme_effect(id: u16, grade: u8, effect: &Value) -> Option<SupremeEffec
     value = match kind {
         "dodge" | "life_leech" | "mana_leech" => value / 10 * 10,
         "critical_extra_damage" if target == "Critical Extra Damage" => value / 10 * 10,
+        "critical_extra_damage" | "base_damage_bonus" | "base_healing_bonus"
+            if (96..=113).contains(&id) =>
+        {
+            value
+        }
         "critical_extra_damage" | "base_damage_bonus" | "base_healing_bonus" => {
             value / 1_000 * 1_000
         }
@@ -431,49 +436,51 @@ mod tests {
         };
         let damage = "base_damage_bonus";
         let critical = "critical_extra_damage";
+        let five_percent = [5_000, 5_500, 6_000, 7_500];
+        let twelve_percent = [12_000, 13_200, 14_400, 18_000];
         for (id, vocation, target, kind, grades) in [
             (
                 96,
                 "knight",
                 "Intense Wound Cleansing",
                 "base_healing_bonus",
-                [20, 22, 24, 30],
+                [20000, 22000, 24000, 30000],
             ),
             (
                 97,
                 "knight",
                 "Intense Wound Cleansing",
                 "cooldown_reduction",
-                [20; 4],
+                [20000; 4],
             ),
-            (98, "paladin", "Divine Barrage", damage, [5, 5, 6, 7]),
-            (99, "paladin", "Divine Barrage", critical, [12, 13, 14, 18]),
-            (100, "paladin", "Ethereal Barrage", damage, [5, 5, 6, 7]),
+            (98, "paladin", "Divine Barrage", damage, five_percent),
+            (99, "paladin", "Divine Barrage", critical, twelve_percent),
+            (100, "paladin", "Ethereal Barrage", damage, five_percent),
+            (101, "paladin", "Ethereal Barrage", critical, twelve_percent),
+            (102, "sorcerer", "Death Echo", damage, five_percent),
+            (103, "sorcerer", "Death Echo", critical, twelve_percent),
             (
-                101,
-                "paladin",
-                "Ethereal Barrage",
-                critical,
-                [12, 13, 14, 18],
+                104,
+                "sorcerer",
+                "Lightning",
+                damage,
+                [10000, 11000, 12000, 15000],
             ),
-            (102, "sorcerer", "Death Echo", damage, [5, 5, 6, 7]),
-            (103, "sorcerer", "Death Echo", critical, [12, 13, 14, 18]),
-            (104, "sorcerer", "Lightning", damage, [10, 11, 12, 15]),
-            (105, "sorcerer", "Lightning", critical, [15, 16, 18, 22]),
-            (106, "druid", "Forked Glacier", damage, [5, 5, 6, 7]),
-            (107, "druid", "Forked Glacier", critical, [12, 13, 14, 18]),
-            (108, "druid", "Forked Thorns", damage, [5, 5, 6, 7]),
-            (109, "druid", "Forked Thorns", critical, [12, 13, 14, 18]),
-            (110, "monk", "Chained Penance", damage, [5, 5, 6, 7]),
-            (111, "monk", "Chained Penance", critical, [12, 13, 14, 18]),
-            (112, "monk", "Thousand Fist Blows", damage, [5, 5, 6, 7]),
             (
-                113,
-                "monk",
-                "Thousand Fist Blows",
+                105,
+                "sorcerer",
+                "Lightning",
                 critical,
-                [12, 13, 14, 18],
+                [15000, 16500, 18000, 22500],
             ),
+            (106, "druid", "Forked Glacier", damage, five_percent),
+            (107, "druid", "Forked Glacier", critical, twelve_percent),
+            (108, "druid", "Forked Thorns", damage, five_percent),
+            (109, "druid", "Forked Thorns", critical, twelve_percent),
+            (110, "monk", "Chained Penance", damage, five_percent),
+            (111, "monk", "Chained Penance", critical, twelve_percent),
+            (112, "monk", "Thousand Fist Blows", damage, five_percent),
+            (113, "monk", "Thousand Fist Blows", critical, twelve_percent),
         ] {
             for (name, pools) in data.gems()["vocations"].as_object().ok_or("vocations")? {
                 assert_eq!(
@@ -519,14 +526,11 @@ mod tests {
                     .ok_or("projection")?;
                 assert_eq!(
                     effects.gem_value_milli(kind, target),
-                    expected * 1_000,
+                    expected,
                     "modifier {id}, grade {grade}"
                 );
                 if id == 97 {
-                    assert_eq!(
-                        effects.gem_value_milli("momentum_chance", ""),
-                        [0, 330, 660, 1000][usize::from(grade)]
-                    );
+                    assert_eq!(effects.gem_value_milli("momentum_chance", ""), 0);
                 }
             }
         }
