@@ -95,6 +95,34 @@ replay_loyalty_capture() {
   return 1
 }
 
+selected_tracker_replay() {
+  [[ "$1" == rows ]] || return 1
+  local batch=${OTERYN_E2E_ROW_BATCH:-} first length
+  [[ -z "$batch" ]] && return 0
+  [[ "$batch" =~ ^([0-9]{1,7}):([0-9]{1,7})$ ]] || return 1
+  first=$((10#${BASH_REMATCH[1]}))
+  length=$((10#${BASH_REMATCH[2]}))
+  (( first <= 282 && 282 < first + length ))
+}
+
+replay_tracker_capture() {
+  local log=$1 capture_dir=$2 replay_log=$3 boot_status=$4 binding
+  local test=play::tests::feature_0197_cyclopedia_tracker::p22d_replays_live_tracker_widget
+  local started=$SECONDS
+  if grep -q '^SEAM_EVIDENCE e2e_all scenario=P22d\.full status=FAIL ' "$log"; then
+    return 1
+  fi
+  binding=$(sed -nE 's/^SEAM_EVIDENCE e2e_capture scenario=P22d\.full status=CAPTURED seconds=[0-9.]+ evidence=([a-f0-9-]+:[0-9]+:[0-9]+:[0-9]+:[0-9]+)$/\1/p' "$log")
+  if [[ "$boot_status" == 0 && -n "$binding" && "$binding" != *$'\n'* ]] &&
+    P22D_CAPTURE_DIR="$capture_dir" P22D_CAPTURE_BINDING="$binding" cargo +1.100.0 test --locked -p oteryn-client --lib "$test" -- --ignored --exact >"$replay_log" 2>&1 &&
+    grep -Fqx "test $test ... ok" "$replay_log"; then
+    printf 'SEAM_EVIDENCE e2e_all scenario=P22d.full status=PASS seconds=%s evidence=live-and-durable-tracker-widget-replayed\n' "$((SECONDS - started))" >>"$log"
+    return 0
+  fi
+  printf 'SEAM_EVIDENCE e2e_all scenario=P22d.full status=FAIL seconds=%s evidence=client-replay-failed\nNODE_BOOT_RESULT=NODE_BOOT_FAIL mode=unprivileged\n' "$((SECONDS - started))" >>"$log"
+  return 1
+}
+
 if [[ ${1:-} == --summarize ]]; then
   [[ $# == 3 && -r "$2" && "$3" =~ ^[a-z0-9_]+$ ]] || blocked invalid_summary_arguments
   summarize "$2" "$3"
@@ -145,11 +173,16 @@ for group in "$@"; do
   started=$SECONDS
   status=0
   capture_dir=
+  tracker_capture_dir=
+  if selected_tracker_replay "$group"; then
+    tracker_capture_dir=$(mktemp -d "$work_dir/$index-tracker.XXXXXX") || blocked work_dir_unavailable
+  fi
   if selected_loyalty_replay "$group"; then
     capture_dir=$(mktemp -d "$work_dir/$index-loyalty.XXXXXX") || blocked work_dir_unavailable
   fi
   (
     [[ -z "$capture_dir" ]] || export E2E_ALL_CAPTURE_DIR="$capture_dir"
+    [[ -z "$tracker_capture_dir" ]] || export P22D_CAPTURE_DIR="$tracker_capture_dir"
     export NODE_BOOT_UNPRIVILEGED=1 NODE_BOOT_E2E_ONLY="$group"
     exec bash tools/qualification/node_boot/run.sh
   ) > "$log" 2>&1 &
@@ -157,6 +190,9 @@ for group in "$@"; do
   wait "$child_pid" || status=$?
   child_pid=
   if [[ -n "$capture_dir" ]] && ! replay_loyalty_capture "$log" "$capture_dir" "$work_dir/$index-loyalty.log"; then
+    status=1
+  fi
+  if [[ -n "$tracker_capture_dir" ]] && ! replay_tracker_capture "$log" "$tracker_capture_dir" "$work_dir/$index-tracker.log" "$status"; then
     status=1
   fi
   summarize "$log" "$group" "$((SECONDS - started))" "$status" || failed=1

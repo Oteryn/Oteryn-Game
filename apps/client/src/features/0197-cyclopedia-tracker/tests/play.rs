@@ -115,3 +115,44 @@ fn tracker_widgets_round_trip_admitted_commands_and_keep_independent_state()
     );
     Ok(())
 }
+
+#[test]
+#[ignore = "requires the fresh P22d capture from the live node-boot wrapper"]
+fn p22d_replays_live_tracker_widget() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::play::play_channel;
+    use oteryn_client_ui::cyclopedia_tracker::bestiary_rows;
+    use std::path::PathBuf;
+
+    let directory = PathBuf::from(std::env::var("P22D_CAPTURE_DIR")?);
+    let binding = std::fs::read_to_string(directory.join("binding"))?;
+    assert_eq!(binding, std::env::var("P22D_CAPTURE_BINDING")?);
+    let fields: Vec<_> = binding.split(':').collect();
+    let [session, before_sequence, after_sequence, before, after] = fields.as_slice() else {
+        return Err("malformed P22d capture binding".into());
+    };
+    assert_eq!(session.len(), 36);
+    assert!(before_sequence.parse::<u64>()? < after_sequence.parse::<u64>()?);
+    let before = before.parse::<u32>()?;
+    let after = after.parse::<u32>()?;
+    assert_eq!(before.checked_add(1), Some(after));
+
+    let (link, _commands, outbox) = play_channel();
+    outbox.cyclopedia_tracker_initialize(true);
+    let rat_rows = || {
+        bestiary_rows(&link.cyclopedia_tracker_panel())
+            .into_iter()
+            .filter(|row| row.creature_key == "oteryn:creature.rat")
+            .map(|row| row.kill_count)
+            .collect::<Vec<_>>()
+    };
+    outbox.cyclopedia_tracker_push(std::fs::read(directory.join("before.bin"))?);
+    assert_eq!(rat_rows(), [before]);
+    assert_ne!(
+        rat_rows(),
+        [after],
+        "stale widget would satisfy the post-state"
+    );
+    outbox.cyclopedia_tracker_push(std::fs::read(directory.join("after.bin"))?);
+    assert_eq!(rat_rows(), [after]);
+    Ok(())
+}

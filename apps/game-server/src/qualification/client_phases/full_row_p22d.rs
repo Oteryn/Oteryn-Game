@@ -15,6 +15,17 @@ const STAGING_TILE: TilePos = TilePos {
     floor: -7,
 };
 
+const RAT_SPAWN: TilePos = TilePos {
+    x: 32491,
+    y: 32169,
+    floor: -7,
+};
+const RAT_LANDING: TilePos = TilePos {
+    x: 32490,
+    y: 32169,
+    floor: -7,
+};
+
 fn selected(client: &DevClientSession) -> TestResult {
     expect(
         client
@@ -30,7 +41,7 @@ async fn call(
     client: &mut DevClientSession,
     command: u32,
     request: &tr::TrackerRequest,
-) -> TestResult<(CommandStatus, Option<tr::TrackerSnapshot>)> {
+) -> TestResult<(CommandStatus, Option<tr::TrackerSnapshot>, Vec<u8>, u64)> {
     let payload =
         tr::encode_request(request).ok_or("step=encode;observed=request-not-encodable")?;
     let reply = client
@@ -45,7 +56,7 @@ async fn call(
                 .ok_or("step=decode;observed=undecodable-tracker-snapshot")?,
         )
     };
-    Ok((reply.status, snapshot))
+    Ok((reply.status, snapshot, reply.payload, reply.server_sequence))
 }
 
 fn change(action: tr::TrackerAction, key: &str) -> tr::TrackerRequest {
@@ -55,49 +66,36 @@ fn change(action: tr::TrackerAction, key: &str) -> tr::TrackerRequest {
     }
 }
 
-fn has(snapshot: &Option<tr::TrackerSnapshot>, key: &str) -> bool {
-    snapshot
-        .as_ref()
-        .is_some_and(|list| list.entries.iter().any(|entry| entry.creature_key == key))
-}
-
 async fn read(
     client: &mut DevClientSession,
     command: u32,
 ) -> TestResult<Option<tr::TrackerSnapshot>> {
-    let (status, list) = call(client, command, &tr::TrackerRequest::Read).await?;
+    let (status, list, _, _) = call(client, command, &tr::TrackerRequest::Read).await?;
     expect(status == CommandStatus::Accepted, "read", status)?;
     Ok(list)
 }
 
-fn kills(snapshot: &tr::TrackerSnapshot, key: &str) -> Option<u32> {
-    snapshot
+fn rat_count(snapshot: Option<&tr::TrackerSnapshot>) -> TestResult<Option<u32>> {
+    let list = snapshot
+        .filter(|list| !list.boss)
+        .ok_or("missing Bestiary snapshot")?;
+    let mut rats = list
         .entries
         .iter()
-        .find(|entry| entry.creature_key == key)
-        .map(|entry| entry.kill_count)
+        .filter(|entry| entry.creature_key == RAT);
+    let count = rats.next().map(|entry| entry.kill_count);
+    if rats.next().is_some() {
+        return Err("duplicate Rat entries in Bestiary snapshot".into());
+    }
+    Ok(count)
 }
 
-fn adjacent_rat(client: &DevClientSession) -> Option<oteryn_dev_client::WorldSpatialEntity> {
-    let here = client.world_spatial().actor_position;
-    client
-        .world_entities()
-        .and_then(|entities| {
-            entities.iter().find(|entry| {
-                entry.kind == EntityKind::Creature
-                    && entry
-                        .display_name
-                        .is_some_and(|name| name.as_str() == Ok("Rat"))
-                    && entry.position.floor == here.floor
-                    && entry
-                        .position
-                        .x
-                        .abs_diff(here.x)
-                        .max(entry.position.y.abs_diff(here.y))
-                        <= 1
-            })
-        })
-        .copied()
+fn matches_rat_spawn(entity: &oteryn_dev_client::WorldSpatialEntity) -> bool {
+    entity.kind == EntityKind::Creature
+        && entity
+            .display_name
+            .is_some_and(|name| name.as_str() == Ok("Rat"))
+        && tile(entity.position).ok() == Some(RAT_SPAWN)
 }
 
 async fn walk_to_rat(
@@ -105,47 +103,69 @@ async fn walk_to_rat(
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
 ) -> TestResult<oteryn_dev_client::WorldSpatialEntity> {
+    expect(
+        spawns
+            .sources
+            .iter()
+            .filter(|source| source.floor == RAT_SPAWN.floor)
+            .flat_map(|source| &source.points)
+            .any(|point| {
+                point.x == RAT_SPAWN.x
+                    && point.y == RAT_SPAWN.y
+                    && spawns
+                        .creatures
+                        .get(point.creature as usize)
+                        .is_some_and(|entry| entry.key == RAT)
+            }),
+        "compiled-rat-spawn",
+        RAT_SPAWN,
+    )?;
     let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
-        world
-            .base()
-            .tile(at.x, at.y, at.floor)
-            .is_some_and(|tile| !tile.protection_zone())
-            && spawns.sources.iter().any(|source| {
-                source.floor == at.floor
-                    && source.points.iter().any(|point| {
-                        at.x.abs_diff(point.x).max(at.y.abs_diff(point.y)) <= 1
-                            && spawns
-                                .creatures
-                                .get(point.creature as usize)
-                                .is_some_and(|entry| entry.key == RAT)
-                    })
-            })
+        at == RAT_LANDING
     })
-    .ok_or("step=route;observed=no-reachable-rat-spawn")?;
-    walk_path(client, world, path, |client| {
-        let here = tile(client.world_spatial().actor_position).ok()?;
-        world
-            .base()
-            .tile(here.x, here.y, here.floor)
-            .filter(|tile| !tile.protection_zone())?;
-        adjacent_rat(client)
-    })
-    .await?
-    .ok_or_else(|| "step=hunt;observed=no-adjacent-rat".into())
+    .ok_or("step=route;observed=no-reachable-rat-landing")?;
+    walk_path(client, world, path).await?;
+    expect(
+        tile(client.world_spatial().actor_position)? == RAT_LANDING,
+        "planned-landing",
+        RAT_LANDING,
+    )?;
+    let mut rats = client
+        .world_entities()
+        .into_iter()
+        .flat_map(|view| view.iter())
+        .filter(|entity| matches_rat_spawn(entity));
+    let rat = rats
+        .next()
+        .copied()
+        .ok_or("step=hunt;observed=planned-spawn-empty")?;
+    expect(
+        rats.next().is_none(),
+        "planned-spawn",
+        "ambiguous Rat occupants",
+    )?;
+    evidence(&format!(
+        "p22d planned_spawn={RAT_SPAWN:?} landing={RAT_LANDING:?} entity={:?}",
+        rat.entity
+    ));
+    Ok(rat)
 }
 
-async fn walk_path<T>(
+fn corpse_for_target(
+    corpse: Option<oteryn_dev_client::EntityRef>,
+    actor: crate::foundation::ExactActorRef,
+) -> bool {
+    corpse.is_some_and(|corpse| corpse.identity == actor.corpse_identity())
+}
+
+async fn walk_path(
     client: &mut DevClientSession,
     world: &BundleWorld,
     path: Vec<StepDirection>,
-    stop_when: impl Fn(&DevClientSession) -> Option<T>,
-) -> TestResult<Option<T>> {
+) -> TestResult {
     let mut path = VecDeque::from(path);
     let mut detours = std::collections::BTreeSet::new();
     while let Some(direction) = path.pop_front() {
-        if let Some(target) = stop_when(client) {
-            return Ok(Some(target));
-        }
         let before = tile(client.world_spatial().actor_position)?;
         let expected =
             destination(world, before, direction).ok_or("step=route;observed=no-landing")?;
@@ -221,7 +241,7 @@ async fn walk_path<T>(
             .await?;
         client.take_events();
     }
-    Ok(stop_when(client))
+    Ok(())
 }
 
 async fn place_hunter(
@@ -320,23 +340,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
     let mut client = prepare_hunter(clients, world).await?;
     let initial = read(&mut client, best).await?;
     expect(
-        initial
-            .as_ref()
-            .is_some_and(|list| !list.boss && kills(list, RAT).is_none()),
+        rat_count(initial.as_ref())?.is_none(),
         "tracker-pre-state",
         initial,
     )?;
-    let (status, list) = call(&mut client, best, &change(tr::TrackerAction::Add, RAT)).await?;
-    expect(
-        status == CommandStatus::Accepted && has(&list, RAT),
-        "add",
-        status,
-    )?;
-    let before = list
-        .as_ref()
-        .filter(|list| !list.boss)
-        .and_then(|list| kills(list, RAT))
-        .ok_or("step=add;observed=missing-rat-count")?;
+    let (status, list, before_payload, before_sequence) =
+        call(&mut client, best, &change(tr::TrackerAction::Add, RAT)).await?;
+    expect(status == CommandStatus::Accepted, "add", status)?;
+    let before = rat_count(list.as_ref())?.ok_or("step=add;observed=missing-rat-count")?;
     let expected = before
         .checked_add(1)
         .ok_or("step=add;observed=kill-count-overflow")?;
@@ -417,7 +428,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
 
     let deadline = tokio::time::Instant::now() + Duration::from_secs(90);
     verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
-    let mut refreshed = false;
+    let mut refresh = None;
     while tokio::time::Instant::now() < deadline {
         for event in client.take_events() {
             if let SessionEvent::WorldSpatialEntities(delta) = &event {
@@ -431,9 +442,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
                     last_target_position = live.position;
                 }
                 if corpse.is_none()
-                    && client
-                        .world_entities()
-                        .is_some_and(|entities| entities.get(&target.entity).is_none())
+                    && delta.value.leave.contains(&target.entity)
                     && let Some(dead) = delta.value.enter.iter().find(|entity| {
                         entity.kind == EntityKind::Corpse
                             && entity.position == last_target_position
@@ -456,7 +465,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
             }
             let (bestiary, _) = tr::decode_domain_snapshot(&delta.value.payload)
                 .ok_or("step=live-refresh;observed=undecodable-domain")?;
-            let count = kills(&bestiary, RAT);
+            let count = rat_count(Some(&bestiary))?;
             expect(
                 count == Some(expected),
                 "live-refresh-count",
@@ -467,9 +476,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
                 delta.server_sequence, delta.new_revision,
             ));
             verdict::Harness::global().progress("p22d-live-tracker");
-            refreshed = true;
+            expect(
+                refresh.is_none() && delta.server_sequence > before_sequence,
+                "live-refresh-order",
+                delta.server_sequence,
+            )?;
+            refresh = Some((delta.server_sequence, delta.value.payload));
         }
-        if refreshed && corpse.is_some() {
+        if refresh.is_some() && corpse.is_some() {
             break;
         }
         client.service_liveness(Duration::from_millis(50)).await?;
@@ -486,10 +500,20 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
             surviving_target.map(|entity| entity.detail),
         ),
     )?;
+    let (after_sequence, after_payload) = refresh.ok_or("confirmed-kill-without-domain-98-push")?;
+    let receipt = committed_hunt_death(
+        &mut client,
+        clients,
+        Some(clients.characters[1]),
+        RAT,
+        target.entity,
+        deadline,
+    )
+    .await?;
     expect(
-        refreshed,
-        "live-refresh",
-        "confirmed-kill-without-domain-98-push",
+        corpse_for_target(corpse, receipt.actor),
+        "corpse-identity",
+        (target.entity, corpse, receipt.actor.corpse_identity()),
     )?;
     let clear = client.session_mut().attack_target(None).await?;
     expect(
@@ -519,29 +543,38 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         "reused-session",
     )?;
     let list = read(&mut fresh, best).await?;
-    let after = list
-        .as_ref()
-        .filter(|list| !list.boss)
-        .and_then(|list| kills(list, RAT));
+    let after = rat_count(list.as_ref())?;
     expect(
         after == Some(expected),
         "durable-kill-count",
         (expected, after),
     )?;
-    let (status, list) = call(&mut fresh, best, &change(tr::TrackerAction::Remove, RAT)).await?;
+    let (status, list, _, _) =
+        call(&mut fresh, best, &change(tr::TrackerAction::Remove, RAT)).await?;
     expect(
-        status == CommandStatus::Accepted
-            && list
-                .as_ref()
-                .is_some_and(|list| !list.boss && kills(list, RAT).is_none()),
+        status == CommandStatus::Accepted && rat_count(list.as_ref())?.is_none(),
         "remove",
         (status, list),
     )?;
     logout(&mut fresh).await?;
-    Ok((
-        "PASS",
-        format!("live-and-durable-kill-count:{before}->{expected}"),
-    ))
+    let capture = std::path::PathBuf::from(required("P22D_CAPTURE_DIR")?);
+    let binding = format!(
+        "{}:{before_sequence}:{after_sequence}:{before}:{expected}",
+        uuid_text(original_session.as_bytes())
+    );
+    for (name, bytes) in [
+        ("before.bin", before_payload.as_slice()),
+        ("after.bin", after_payload.as_slice()),
+        ("binding", binding.as_bytes()),
+    ] {
+        use std::io::Write as _;
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(capture.join(name))?
+            .write_all(bytes)?;
+    }
+    Ok(("CAPTURED", binding))
 }
 
 async fn leave_combat(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
@@ -565,7 +598,7 @@ async fn leave_combat(client: &mut DevClientSession, world: &BundleWorld) -> Tes
         "p22d retreat from={here:?} creatures={creatures:?} steps={}",
         path.len()
     ));
-    walk_path::<()>(client, world, path, |_| None).await?;
+    walk_path(client, world, path).await?;
     let safe = tile(client.world_spatial().actor_position)?;
     let view = client
         .world_entities()
@@ -669,6 +702,86 @@ async fn logout(client: &mut DevClientSession) -> TestResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn duplicate_rat_cannot_mask_a_conflicting_count() {
+        let rat = tr::TrackerEntry {
+            creature_key: RAT.into(),
+            kill_count: 1,
+            thresholds: [5, 25, 100],
+            completed: false,
+        };
+        let mut list = tr::TrackerSnapshot {
+            boss: false,
+            entries: vec![rat.clone()],
+        };
+        assert!(matches!(rat_count(Some(&list)), Ok(Some(1))));
+        list.entries.push(tr::TrackerEntry {
+            kill_count: 2,
+            ..rat
+        });
+        assert!(rat_count(Some(&list)).is_err());
+    }
+
+    #[test]
+    fn nearby_rat_cannot_substitute_for_the_planned_spawn() -> TestResult {
+        use oteryn_dev_client::{EntityDetail, EntityRef};
+        use oteryn_protocol_oteryn::{
+            entity_names::EntityDisplayName, world_spatial::ActorPosition,
+        };
+        let mut rat = oteryn_dev_client::WorldSpatialEntity {
+            motion: None,
+            display_name: Some(EntityDisplayName::new("Rat").map_err(|_| "Rat display name")?),
+            kind: EntityKind::Creature,
+            entity: EntityRef {
+                identity: [1; 16],
+                generation: 1,
+            },
+            position: ActorPosition {
+                x: i32::from(RAT_SPAWN.x),
+                y: i32::from(RAT_SPAWN.y),
+                floor: 7,
+            },
+            detail: EntityDetail::Actor {
+                direction: StepDirection::West,
+                appearance_ref: 1,
+                health_percent: 100,
+            },
+        };
+        assert!(matches_rat_spawn(&rat));
+        rat.position.y += 1;
+        assert!(!matches_rat_spawn(&rat));
+        Ok(())
+    }
+
+    #[test]
+    fn another_creatures_corpse_cannot_confirm_the_rat_kill() -> TestResult {
+        use crate::foundation::{
+            ActorLocalGeneration, ActorLocalId, ActorRef, ExactActorRef, ScopeOwnershipGeneration,
+        };
+        let id = v7(1, 1);
+        let world = WorldId::decode(&id)?;
+        let channel = ChannelId::decode(&id)?;
+        let scope = ScopeOwnershipGeneration::new(1).map_err(|_| "scope generation")?;
+        let actor = |slot| {
+            ExactActorRef(ActorRef::from_owner_parts(
+                world,
+                channel,
+                scope,
+                ActorLocalId(slot),
+                ActorLocalGeneration(1),
+            ))
+        };
+        let target = actor(1);
+        let corpse = |source: ExactActorRef| oteryn_dev_client::EntityRef {
+            identity: source.corpse_identity(),
+            generation: 0,
+        };
+        assert!(corpse_for_target(Some(corpse(target)), target));
+        assert!(!corpse_for_target(Some(corpse(actor(2))), target));
+        assert!(!corpse_for_target(None, target));
+        Ok(())
+    }
 
     #[test]
     fn token_has_no_whitespace_and_is_bounded() {
