@@ -2602,7 +2602,11 @@ pub(super) async fn drive_pvp_death(
         .ok_or("PvP own attacker actor absent")?
         .entity;
     let before = progress(victim).await?;
-    let history = death_frame(&tab(victim, 2).await?)?;
+    let history = if require_first_attack {
+        client_row_c20c::recent_deaths(victim).await?
+    } else {
+        death_frame(&tab(victim, 2).await?)?
+    };
     let home = world
         .base()
         .subareas
@@ -2817,11 +2821,23 @@ pub(super) async fn drive_pvp_death(
     if !require_first_attack {
         attacker.session_mut().attack_target(None).await?;
     }
-    let latest = death_frame(&tab(victim, 2).await?)?;
+    let latest = if require_first_attack {
+        client_row_c20c::recent_deaths(victim).await?
+    } else {
+        death_frame(&tab(victim, 2).await?)?
+    };
+    let expected_cause = if require_first_attack {
+        oteryn_protocol_oteryn::cyclopedia_character::death_cause(
+            u64::from(before.1),
+            &["Arena One".into()],
+        )
+    } else {
+        format!("Died at Level {}", before.1)
+    };
     if latest.first() == history.first()
         || latest
             .first()
-            .is_none_or(|(_, cause)| cause != &format!("Died at Level {}", before.1))
+            .is_none_or(|(_, cause)| cause != &expected_cause)
     {
         return Err(format!(
             "PvP respawn lacks new matching native history: before={history:?} after={latest:?}"

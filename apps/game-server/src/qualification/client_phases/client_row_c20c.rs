@@ -217,6 +217,50 @@ async fn journey(core: &SeamClients<'_>) -> TestResult<String> {
     Ok(binding)
 }
 
+pub(super) async fn recent_deaths(client: &mut DevClientSession) -> TestResult<Vec<(i64, String)>> {
+    use oteryn_dev_client::client_ui::cyclopedia_character as panel;
+    use oteryn_protocol_oteryn::cyclopedia_character as wire;
+
+    if !client
+        .selected_capabilities()
+        .contains(&wire::CAPABILITY_CYCLOPEDIA_DEATH_DETAILS_V1)
+    {
+        return Err("C20c did not negotiate detailed death history".into());
+    }
+    let mut view = panel::CyclopediaCharacterPanel {
+        selected: true,
+        limit: 50,
+        extensions: panel::TabExtensions {
+            death_details: true,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let command = panel::request(&mut view, panel::Intent::SelectTab(wire::CharacterTab::RecentDeaths))
+        .ok_or("C20c death-history request missing")?;
+    let reply = client
+        .session_mut()
+        .gated_command(command.capability, command.kind, &command.payload)
+        .await?;
+    if reply.status != CommandStatus::Accepted || !panel::apply_result(&mut view, &reply) {
+        return Err(format!("C20c detailed death history unavailable: {:?}", view.feedback).into());
+    }
+    view.history
+        .into_iter()
+        .map(|row| {
+            let detail = row.death.ok_or("C20c RecentDeaths row omitted negotiated details")?;
+            if detail.killer != "Arena One" || detail.most_damage != "Arena One" {
+                return Err(format!("C20c RecentDeaths attribution differs: {detail:?}").into());
+            }
+            let expected = wire::death_cause(u64::from(detail.level), &[detail.killer]);
+            if row.description != expected {
+                return Err(format!("C20c RecentDeaths cause differs: {}", row.description).into());
+            }
+            Ok((row.at, row.description))
+        })
+        .collect()
+}
+
 fn carried_gold(client: &DevClientSession, coins: &[(u32, u64); 3]) -> TestResult<u64> {
     let inventory = client.inventory().ok_or("C20c inventory missing")?;
     Ok(inventory
