@@ -81,7 +81,7 @@ impl Row {
         }
     }
 
-    fn finish(self, result: TestResult) {
+    fn finish(self, result: TestResult) -> bool {
         let missing = ACTIONS.iter().find(|action| !self.passed.contains(*action));
         let complete = result.is_ok() && missing.is_none();
         match result {
@@ -101,6 +101,7 @@ impl Row {
             if complete { "PASS" } else { "FAIL" },
             self.started.elapsed().as_secs_f64()
         ));
+        complete
     }
 }
 
@@ -114,8 +115,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) -> bool {
     {
         Ok(dedicated) => dedicated,
         Err(error) => {
-            row.finish(Err(error));
-            return false;
+            return row.finish(Err(error));
         }
     };
     let scope = dedicated.clients(clients);
@@ -137,10 +137,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) -> bool {
         evidence(&format!("P06_FIRST_FAILURE observed={error}"));
     }
     let cleanup = release_row_characters(&scope).await;
-    let result = result.and(cleanup);
-    let verified = result.is_ok();
-    row.finish(result);
-    verified
+    row.finish(result.and(cleanup))
 }
 
 fn command(request: &WheelAllocationRequest) -> TestResult<WheelCommand> {
@@ -165,10 +162,14 @@ async fn send(
                 &requested.payload,
             )
             .await?;
-        let mut view =
-            wheel_allocation::send(client.session_mut(), &command(&query_request())?).await?;
-        view.status = result.status;
-        view.payload = result.payload;
+        let view = WheelResponse {
+            kind: requested.kind,
+            status: result.status,
+            payload: result.payload,
+            wheel: None,
+            atelier: None,
+            resources: None,
+        };
         (view, result.server_sequence)
     } else {
         (
@@ -189,11 +190,17 @@ async fn send(
             request.action, response.payload
         )
     })?;
-    if request.action != 0 {
-        // WHEEL-ALLOCATION-V1 shares its 490 ms owner interval with Atelier mutations.
-        tokio::time::sleep(Duration::from_millis(490)).await;
-    }
     Ok((response, reply, result_sequence))
+}
+
+async fn query_current(client: &mut DevClientSession, expected: &WheelAllocationReply) -> TestResult {
+    let (current, _, _) = send(client, &query_request()).await?;
+    validate_current(&current, expected)
+}
+
+async fn pace_mutation() {
+    // WHEEL-ALLOCATION-V1 shares its 490 ms owner interval with Atelier mutations.
+    tokio::time::sleep(Duration::from_millis(490)).await;
 }
 
 fn request(
@@ -266,6 +273,41 @@ async fn next_vitals(
             return Ok(value.value);
         }
     }
+}
+
+const REVELATION_PRESENTATION: &[&str] = &[
+    "Maximum health: +50",
+    "Maximum mana: +900",
+    "Capacity: +100",
+    "Life leech: +0.75 percentage points",
+    "magic skill: +1",
+    "Gem Vessel nodes: 1 (+1 damage and healing)",
+    "gift of life: revelation stage 1",
+    "gift of life · battle sign cooldown: 108000 seconds",
+    "gift of life · exclusive overkill limit: 20 percent points",
+    "gift of life · flat damage bonus: 4 flat",
+    "gift of life · flat healing bonus: 4 flat",
+    "gift of life · restored max health: 20 percent points",
+    "gift of life · restored max mana: 20 percent points",
+    "gift of life · spell cooldown reduction: 60 seconds",
+];
+
+fn check_revelation_presentation(active: &[String]) -> TestResult {
+    if active.iter().map(String::as_str).ne(REVELATION_PRESENTATION.iter().copied()) {
+        return Err(format!("unexpected stage-one revelation presentation: {active:?}").into());
+    }
+    Ok(())
+}
+
+fn check_wheel_maxima(
+    observed: oteryn_protocol_oteryn::actor_spell::ActorVitals,
+    expected: (u32, u32, u32),
+) -> TestResult {
+    let maxima = (observed.max_health, observed.max_mana, observed.soul);
+    if maxima != expected {
+        return Err(format!("expected Wheel maxima/soul={expected:?}, observed={observed:?}").into());
+    }
+    Ok(())
 }
 
 async fn own_level(client: &mut DevClientSession) -> TestResult<u32> {
@@ -497,7 +539,7 @@ pub(super) async fn prepare_promotion(
         .map(|entity| entity.entity)
         .ok_or("step=promotion King Tibianus absent from the live entity view")?;
     evidence("P06_PREP king_tibianus=visible");
-    if talk_once(&mut client, npc, if client_row { "Hail King" } else { "hi" }).await?.is_empty() {
+    if talk_once(&mut client, npc, "Hail King").await?.is_empty() {
         return Err("step=promotion greeting absent".into());
     }
     let quote = talk_once(&mut client, npc, "promotion").await?;
@@ -527,12 +569,7 @@ pub(super) async fn prepare_promotion(
         "original temple tile",
     )
     .await?;
-    if client_row {
-        return Ok(client);
-    }
-    logout(&mut client).await?;
-    drop(client);
-    connect_eligible(clients, 0xd6).await
+    Ok(client)
 }
 
 async fn journey(
@@ -574,7 +611,7 @@ async fn journey(
     }
     let mut partial = [0; 36];
     partial[CORE_SLOT] = 25;
-    let (response, saved_partial, result_sequence) = send(
+    let (_, saved_partial, result_sequence) = send(
         &mut client,
         &request(1, v7(0xd6, 1), initial.revision, partial),
     )
@@ -588,14 +625,10 @@ async fn journey(
         )
         .into());
     }
-    validate_current(&response, &saved_partial)?;
     let partial_vitals = next_vitals(&mut client, "dedication-save", result_sequence).await?;
-    if partial_vitals.max_mana != baseline.max_mana + 25 * 6 {
-        return Err(format!(
-            "step 2 dedication save had no max-mana delta: before={baseline:?} after={partial_vitals:?} reply={saved_partial:?}"
-        )
-        .into());
-    }
+    query_current(&mut client, &saved_partial).await?;
+    pace_mutation().await;
+    check_wheel_maxima(partial_vitals, (baseline.max_health, baseline.max_mana + 25 * 6, baseline.soul))?;
     let dedication = full_row_p07::live_wheel_effects(&mut client, &saved_partial, 7).await?;
     if dedication != ["Maximum mana: +150"] {
         return Err(
@@ -609,7 +642,7 @@ async fn journey(
 
     let mut full = [0; 36];
     full[CORE_SLOT] = 50;
-    let (response, saved_full, result_sequence) = send(
+    let (_, saved_full, result_sequence) = send(
         &mut client,
         &request(1, v7(0xd6, 2), saved_partial.revision, full),
     )
@@ -622,14 +655,10 @@ async fn journey(
             format!("step 3 full-slot conviction save observed reply={saved_full:?}").into(),
         );
     }
-    validate_current(&response, &saved_full)?;
     let full_vitals = next_vitals(&mut client, "conviction-save", result_sequence).await?;
-    if full_vitals.max_mana != partial_vitals.max_mana + 25 * 6 {
-        return Err(format!(
-            "step 3 full-slot dedication/conviction delta absent: partial={partial_vitals:?} full={full_vitals:?}"
-        )
-        .into());
-    }
+    query_current(&mut client, &saved_full).await?;
+    pace_mutation().await;
+    check_wheel_maxima(full_vitals, (baseline.max_health, baseline.max_mana + 50 * 6, baseline.soul))?;
     let conviction = full_row_p07::live_wheel_effects(&mut client, &saved_full, 1).await?;
     if conviction
         != [
@@ -644,7 +673,7 @@ async fn journey(
     let before_stale = *client
         .actor_vitals()
         .ok_or("step 4 pre-save vitals absent")?;
-    let (response, stale, _) = send(
+    let (_, stale, _) = send(
         &mut client,
         &request(1, v7(0xd6, 3), initial.revision, partial),
     )
@@ -654,20 +683,13 @@ async fn journey(
             format!("step 4 stale save was not a state-preserving refusal: {stale:?}").into(),
         );
     }
-    validate_current(&response, &stale)?;
     let after_stale = *client
         .actor_vitals()
         .ok_or("step 4 post-save vitals absent")?;
-    // Current mana can rise on a periodic regeneration tick. Wheel dedication
-    // changes maxima and cannot grant mana, and this actor is already at full HP.
-    if (after_stale.max_health, after_stale.max_mana)
-        != (full_vitals.max_health, full_vitals.max_mana)
-        || after_stale
-            != (oteryn_protocol_oteryn::actor_spell::ActorVitals {
-                mana: after_stale.mana,
-                ..before_stale
-            })
-        || !(before_stale.mana..=full_vitals.max_mana).contains(&after_stale.mana)
+    query_current(&mut client, &stale).await?;
+    pace_mutation().await;
+    // Compare the snapshots taken around the refusal itself, before any readback.
+    if after_stale != before_stale
         || full_row_p07::live_wheel_effects(&mut client, &saved_full, 5).await? != conviction
     {
         return Err(format!("step 4 refused stale save changed actor vitals or Wheel effects: before={before_stale:?} after={after_stale:?}").into());
@@ -676,15 +698,11 @@ async fn journey(
 
     logout(&mut client).await?;
     drop(client);
-    let mut client = connect_eligible(clients, 0xd7).await?;
+    let mut client = connect_character(clients, 0xd7, 0).await?;
+    let reloaded_vitals = *client.actor_vitals().ok_or("conviction admission vitals absent")?;
     let (_, reloaded, _) = send(&mut client, &query_request()).await?;
-    let reloaded_vitals = next_vitals(&mut client, "fresh-admission-save", 0).await?;
     if reloaded != saved_full
-        || reloaded_vitals
-            != (oteryn_protocol_oteryn::actor_spell::ActorVitals {
-                mana: reloaded_vitals.mana,
-                ..full_vitals
-            })
+        || reloaded_vitals != after_stale
         || full_row_p07::live_wheel_effects(&mut client, &reloaded, 6).await? != conviction
     {
         return Err(format!(
@@ -705,7 +723,7 @@ async fn journey(
         // capacity demonstrates the server-side budget refusal without forging XP.
         let mut attempted = full;
         attempted[14] = 50;
-        let (response, refused, _) = send(
+        let (_, refused, _) = send(
             &mut client,
             &request(1, v7(0xd7, 1), reloaded.revision, attempted),
         )
@@ -716,7 +734,8 @@ async fn journey(
             )
             .into());
         }
-        validate_current(&response, &refused)?;
+        query_current(&mut client, &refused).await?;
+        pace_mutation().await;
         Some(format!(
             "step 6 revelation attempt observed semantic refusal with player level={level}, available Wheel points={available}, reply={refused:?}; need a legitimate level>=300 for the 250-point domain allocation"
         ))
@@ -728,7 +747,7 @@ async fn journey(
         revelation[8] = 75;
         revelation[13] = 75;
         revelation[7] = 50;
-        let (response, revealed, result_sequence) = send(
+        let (_, revealed, result_sequence) = send(
             &mut client,
             &request(1, v7(0xd7, 1), reloaded.revision, revelation),
         )
@@ -739,17 +758,9 @@ async fn journey(
         {
             return Err(format!("step 6 revelation save observed reply={revealed:?}").into());
         }
-        validate_current(&response, &revealed)?;
-        let active = full_row_p07::live_wheel_effects(&mut client, &revealed, 2).await?;
-        if !active
-            .iter()
-            .any(|line| line == "gift of life: revelation stage 1")
-        {
-            return Err(
-                format!("step=revelation-effect stage-one projection missing: {active:?}").into(),
-            );
-        }
         let vitals = next_vitals(&mut client, "revelation-save", result_sequence).await?;
+        query_current(&mut client, &revealed).await?;
+        pace_mutation().await;
         // Sorcerer slots 8, 9 and 14 contribute 50 HP and 900 mana to the maxima.
         let expected_maxima = (baseline.max_health + 50, baseline.max_mana + 900);
         if (vitals.max_health, vitals.max_mana) != expected_maxima {
@@ -758,14 +769,14 @@ async fn journey(
             )
             .into());
         }
+        let active = full_row_p07::live_wheel_effects(&mut client, &revealed, 2).await?;
+        check_revelation_presentation(&active)?;
         row.pass("revelation-save", (&revealed, vitals));
         logout(&mut client).await?;
         drop(client);
-        client = connect_eligible(clients, 0xd9).await?;
+        client = connect_character(clients, 0xd9, 0).await?;
+        let retained_vitals = *client.actor_vitals().ok_or("revelation admission vitals absent")?;
         let (_, retained, _) = send(&mut client, &query_request()).await?;
-        // The admission entitlement is delivered over the wire. Observe the first
-        // live vitals update and compare Wheel maxima independently of regeneration.
-        let retained_vitals = next_vitals(&mut client, "fresh-admission-revelation", 0).await?;
         if retained != revealed
             || (retained_vitals.max_health, retained_vitals.max_mana) != expected_maxima
         {
@@ -790,7 +801,7 @@ async fn journey(
     } else {
         reloaded.revision
     };
-    let (response, reset, result_sequence) = send(
+    let (_, reset, result_sequence) = send(
         &mut client,
         &request(2, v7(0xd7, 2), reset_revision, [0; 36]),
     )
@@ -798,8 +809,9 @@ async fn journey(
     if reset.refused || reset.revision != reset_revision + 1 || reset.points != [0; 36] {
         return Err(format!("step 7 reset observed reply={reset:?}").into());
     }
-    validate_current(&response, &reset)?;
     let reset_vitals = next_vitals(&mut client, "reset", result_sequence).await?;
+    query_current(&mut client, &reset).await?;
+    pace_mutation().await;
     if reset_vitals != baseline {
         return Err(format!(
             "step 7 reset did not remove Wheel vitals: baseline={baseline:?} observed={reset_vitals:?}"
@@ -818,10 +830,11 @@ async fn journey(
 
     logout(&mut client).await?;
     drop(client);
-    let mut final_client = connect_eligible(clients, 0xd8).await?;
+    let mut final_client = connect_character(clients, 0xd8, 0).await?;
+    let final_vitals = final_client.actor_vitals().copied();
     let (_, final_state, _) = send(&mut final_client, &query_request()).await?;
     if final_state != reset
-        || final_client.actor_vitals().copied() != Some(baseline)
+        || final_vitals != Some(baseline)
         || !full_row_p07::live_wheel_effects(&mut final_client, &final_state, 8)
             .await?
             .is_empty()
@@ -846,6 +859,31 @@ async fn journey(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+
+    #[test]
+    fn p06_revelation_presentation_rejects_extra_effects() -> TestResult {
+        let mut active = REVELATION_PRESENTATION.iter().map(|entry| (*entry).to_owned()).collect::<Vec<_>>();
+        check_revelation_presentation(&active)?;
+        active.push("another revelation: revelation stage 1".into());
+        assert!(check_revelation_presentation(&active).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn p06_maxima_rejects_correct_mana_with_wrong_health_or_soul() -> TestResult {
+        use oteryn_protocol_oteryn::actor_spell::ActorVitals;
+        let expected = (1645, 9000, 100);
+        let correct = ActorVitals {
+            health: 1645, max_health: 1645, mana: 8850, max_mana: 9000,
+            soul: 100, harmony: 0, serene: false,
+        };
+        check_wheel_maxima(correct, expected)?;
+        assert!(check_wheel_maxima(ActorVitals { max_health: 1646, ..correct }, expected).is_err());
+        assert!(check_wheel_maxima(ActorVitals { soul: 99, ..correct }, expected).is_err());
+        assert!(check_wheel_maxima(ActorVitals { max_mana: 8999, ..correct }, expected).is_err());
+        Ok(())
+    }
 
     #[test]
     fn request_shapes_use_the_registered_protocol_codec() -> TestResult {
@@ -916,6 +954,8 @@ mod tests {
         assert_eq!(row.passed.len(), ACTIONS.len());
         row.pass(ACTIONS[0], "duplicate");
         assert_eq!(row.passed.len(), ACTIONS.len());
+        assert!(row.finish(Ok(())));
+        assert!(!Row::new().finish(Ok(())));
     }
 }
 
