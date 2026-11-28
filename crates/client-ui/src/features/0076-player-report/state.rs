@@ -1,3 +1,5 @@
+use oteryn_client_runtime::player_report::SanctionSuggestion;
+
 #[path = "state/reasons.rs"]
 mod reasons;
 
@@ -5,9 +7,14 @@ mod reasons;
 pub enum Intent {
     Bug,
     Violation,
+    ContinueConversation,
+    CloseConversation,
 }
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Panel {
+    pub named_selected: bool,
+    pub suggestion: Option<SanctionSuggestion>,
+    pub conversation_message: String,
     pub bug: BugDraft,
     pub violation_reviewed: Option<Vec<u8>>,
     pub violation_preview: String,

@@ -98,7 +98,8 @@ impl Outbox {
             ..Default::default()
         };
         shared.properties.player_report = oteryn_client_ui::player_report::Panel {
-            selected: session.feature_selected(76),
+            selected: session.feature_selected(oteryn_client_runtime::player_report::CAPABILITY_PLAYER_REPORT_V1),
+            named_selected: session.feature_selected(oteryn_client_runtime::player_report::CAPABILITY_RULE_VIOLATION_V1),
             ..Default::default()
         };
         shared.properties.appearance = oteryn_client_ui::appearance::Panel {
@@ -241,7 +242,7 @@ impl Outbox {
                 command,
                 result,
             ),
-            76 => super::super::feature_0076_player_report::protocol::apply(
+            76 | 585 => oteryn_client_ui::player_report::apply_result(
                 &mut shared.properties.player_report,
                 command,
                 result,
