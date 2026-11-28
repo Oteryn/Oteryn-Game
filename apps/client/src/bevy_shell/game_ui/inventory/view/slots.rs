@@ -1,5 +1,6 @@
 //! Equipment and container slot grids.
 use super::*;
+use oteryn_client_ui::container_tree::pages::PageAction;
 
 pub(super) fn equipment_grid(
     commands: &mut Commands,
@@ -191,9 +192,14 @@ pub(super) fn grid(
     for index in 0..capacity {
         // A container slot names its index; the drop sends it only in Manual Sort Mode.
         let destination = match destination {
-            Some(ItemMoveDestination::Container(handle, _)) => Some(
-                ItemMoveDestination::Container(handle, u32::try_from(index).ok()),
-            ),
+            Some(ItemMoveDestination::Container(handle, offset)) => {
+                Some(ItemMoveDestination::Container(
+                    handle,
+                    u32::try_from(index)
+                        .ok()
+                        .and_then(|index| offset.unwrap_or(0).checked_add(index)),
+                ))
+            }
             destination => destination,
         };
         slot_node(
@@ -284,6 +290,8 @@ pub(super) fn container(
     snapshot: &Snapshot,
     scene: &crate::scene::Scene,
 ) {
+    let page = snapshot.containers.page(view);
+    let needs_refresh = snapshot.containers.page_needs_refresh(view.view_id);
     let title = if let Some(page) = view.browse {
         format!("Browse Field ({}/{})", view.entries.len(), page.total)
     } else {
@@ -292,12 +300,13 @@ pub(super) fn container(
             .get(&view.view_id)
             .and_then(|window| window.name.as_deref());
         let fallback = format!("Container #{}", view.view_id + 1);
-        format!(
-            "{} ({}/{})",
-            name.unwrap_or(&fallback),
-            view.entries.len(),
-            view.capacity
-        )
+        let name = name.unwrap_or(&fallback);
+        if needs_refresh {
+            name.to_owned()
+        } else {
+            let total = page.map_or(view.entries.len(), |page| usize::from(page.total));
+            format!("{name} ({total}/{})", view.capacity)
+        }
     };
     let panel = if snapshot.manual_sort && view.browse.is_none() {
         // Tibia Global renders container names orange while Manual Sort Mode is on.
@@ -377,7 +386,19 @@ pub(super) fn container(
         commands.entity(sort).add_child(caption);
         commands.entity(row).add_child(sort);
     }
-    super::super::bulk::header(commands, skins, row, snapshot.generation, view);
+    if let Some(page) = page {
+        page_controls(
+            commands,
+            skins,
+            panel,
+            snapshot.generation,
+            view,
+            page,
+            needs_refresh,
+        );
+    } else {
+        super::super::bulk::header(commands, skins, row, snapshot.generation, view);
+    }
     let body = presentation::body(
         commands,
         skins,
@@ -387,7 +408,7 @@ pub(super) fn container(
         snapshot.windows.get(&view.view_id),
         snapshot.manual_sort,
     );
-    let mut entries = view.entries.clone();
+    let mut entries = snapshot.containers.visible_rows(view).to_vec();
     if !snapshot.manual_sort
         && snapshot
             .windows
@@ -406,8 +427,149 @@ pub(super) fn container(
             handle: view.container_handle,
         },
         &entries,
-        usize::from(view.capacity),
-        Some(ItemMoveDestination::Container(view.container_handle, None)),
+        usize::from(page.map_or(view.capacity, |page| page.page_size.min(view.capacity)))
+            .max(entries.len()),
+        (!needs_refresh).then_some(ItemMoveDestination::Container(
+            view.container_handle,
+            page.map(|page| u32::from(page.offset)),
+        )),
         snapshot.selection,
     );
 }
+
+pub(super) fn corpse(commands: &mut Commands, skins: &Skins, parent: Entity, snapshot: &Snapshot) {
+    let Some(corpse) = snapshot.containers.corpse() else {
+        return;
+    };
+    let Some(handle) = corpse.container_handle else {
+        return;
+    };
+    let panel = panel(
+        commands,
+        skins,
+        parent,
+        &format!("Corpse ({})", corpse.entries.len()),
+    );
+    button(
+        commands,
+        skins,
+        panel,
+        "Close",
+        Control::CloseCorpse {
+            generation: snapshot.generation,
+            handle,
+        },
+        42.,
+    );
+    grid(
+        commands,
+        skins,
+        panel,
+        snapshot.generation,
+        Location::Corpse(handle),
+        &corpse.entries,
+        corpse.entries.len(),
+        None,
+        snapshot.selection,
+    );
+}
+
+#[derive(Component)]
+struct PageButton {
+    generation: u64,
+    view: u8,
+    handle: oteryn_session::ItemHandle,
+    page: oteryn_session::container_tree::ContainerPage,
+    action: PageAction,
+}
+
+fn page_controls(
+    commands: &mut Commands,
+    skins: &Skins,
+    parent: Entity,
+    generation: u64,
+    view: &oteryn_session::container_tree::ContainerView,
+    page: oteryn_session::container_tree::ContainerPage,
+    needs_refresh: bool,
+) {
+    let row = commands
+        .spawn(Node {
+            align_items: AlignItems::Center,
+            column_gap: px(3.),
+            ..default()
+        })
+        .id();
+    commands.entity(parent).add_child(row);
+    let width = u16::from(page.page_size);
+    if !needs_refresh {
+        let count = page.total.div_ceil(width).max(1);
+        label(
+            commands,
+            skins,
+            row,
+            &format!("Page {}/{}", page.offset / width + 1, count),
+        );
+    }
+    for (action, available, name, caption, button_width) in [
+        (
+            PageAction::Previous,
+            !needs_refresh && page.offset > 0,
+            "previous",
+            "Prev",
+            34.,
+        ),
+        (
+            PageAction::Next,
+            !needs_refresh && page.offset.saturating_add(width) < page.total,
+            "next",
+            "Next",
+            34.,
+        ),
+        (PageAction::First, needs_refresh, "first", "First page", 68.),
+    ] {
+        if available {
+            let entity = commands
+                .spawn((
+                    Name::new(format!("inventory.container.page.{name}")),
+                    source::button(skins.buttons.clone(), button_width),
+                    PageButton {
+                        generation,
+                        view: view.view_id,
+                        handle: view.container_handle,
+                        page,
+                        action,
+                    },
+                ))
+                .observe(activate_page)
+                .id();
+            let caption = commands
+                .spawn(source::button_caption(caption, skins.font.clone()))
+                .id();
+            commands.entity(entity).add_child(caption);
+            commands.entity(row).add_child(entity);
+        }
+    }
+}
+
+fn activate_page(
+    event: On<Activate>,
+    guard: ModalGuard,
+    buttons: Query<&PageButton>,
+    owner: NonSend<HostOwner>,
+) {
+    if guard.allows(event.entity)
+        && let Ok(button) = buttons.get(event.entity)
+    {
+        owner.request_container_page(
+            button.generation,
+            button.view,
+            button.handle,
+            button.page,
+            button.action,
+        );
+    }
+}
+
+#[cfg(test)]
+#[path = "windows_tests.rs"]
+mod windows_tests;

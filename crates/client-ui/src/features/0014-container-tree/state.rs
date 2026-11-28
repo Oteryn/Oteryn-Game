@@ -1,6 +1,12 @@
+use super::corpse::{self, CorpseWindow};
 use oteryn_client_runtime::container_tree::{
-    ContainerView, ContainerViewIntent, ContainerViews, ItemEntry, ItemHandle,
+    ContainerView, ContainerViewIntent, ContainerViews, ItemEntry, ItemHandle, OpenContainer,
 };
+
+use std::collections::BTreeMap;
+
+#[path = "state/pages.rs"]
+mod pages;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ContainerPanel {
@@ -8,6 +14,10 @@ pub struct ContainerPanel {
     pub open: bool,
     pub house_capacity_v2: bool,
     pub views: Option<ContainerViews>,
+    pub pages_selected: bool,
+    pages: BTreeMap<u8, pages::PageMetadata>,
+    page_request: Option<pages::PageRequest>,
+    corpse: CorpseWindow,
     pub active: Option<u8>,
     pub pending: bool,
     pub feedback: Option<&'static str>,
@@ -22,7 +32,12 @@ impl ContainerPanel {
         if self.ended {
             return;
         }
+        if views.is_none() {
+            self.apply_corpse(OpenContainer::default());
+        }
+        self.invalidate_changed_pages(views.as_ref());
         self.views = views;
+        self.retain_pages();
         self.focus_requested();
         if self.current().is_none() && (self.focus.is_none() || self.focus_accepted) {
             self.active = self
@@ -34,6 +49,17 @@ impl ContainerPanel {
         if self.selected_item().is_none() {
             self.selected = None;
         }
+    }
+    pub fn apply_corpse(&mut self, corpse: OpenContainer) {
+        if !self.ended {
+            corpse::apply(&mut self.corpse, corpse);
+        }
+    }
+    pub fn corpse(&self) -> Option<&OpenContainer> {
+        corpse::current(&self.corpse)
+    }
+    pub fn dismiss_corpse(&mut self, handle: ItemHandle) {
+        self.corpse.dismiss(handle);
     }
     fn focus_requested(&mut self) {
         if !self.focus_accepted {
@@ -56,7 +82,16 @@ impl ContainerPanel {
             .find(|v| Some(v.view_id) == self.active)
     }
     pub fn rows(&self) -> &[ItemEntry] {
-        self.current().map_or(&[], |v| &v.entries)
+        self.current().map_or(&[], |view| self.visible_rows(view))
+    }
+    pub fn visible_rows<'a>(&self, view: &'a ContainerView) -> &'a [ItemEntry] {
+        let page = self
+            .page(view)
+            .filter(|_| !self.page_needs_refresh(view.view_id));
+        let len = page.map_or(view.entries.len(), |page| {
+            view.entries.len().min(usize::from(page.page_size))
+        });
+        &view.entries[..len]
     }
     pub fn activate(&mut self, id: u8) -> bool {
         if !self

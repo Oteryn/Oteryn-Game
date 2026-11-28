@@ -60,6 +60,10 @@ pub(super) fn initialize<T: Stepper>(
         session.container_views(),
         session.feature_selected(446),
     );
+    outbox.container_windows_initialize(
+        session.open_corpse().unwrap_or_default(),
+        session.feature_selected(oteryn_session::container_tree::CAPABILITY_CONTAINER_PAGES_V1),
+    );
     outbox.target_walk_initialize(session.feature_selected(64));
     outbox.vitals(session.actor_vitals());
     outbox.channel_list_initialize(session.feature_snapshot(48));
