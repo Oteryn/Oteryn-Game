@@ -10,6 +10,85 @@ fn full_world_chain_survives_relogin_and_replays_move_no_value_on_postgres() -> 
     super::kill_reward_e2e_fixtures::scenario_thread::run("full-world-e2e", scenario)
 }
 
+#[test]
+fn c18a_named_spawn_projects_exact_rat_alongside_unbound_creature_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    drop(admin);
+    super::kill_reward_e2e_fixtures::scenario_thread::run("c18a-spawn-projection", || {
+        world_scenario!(
+            "c18a_spawn_projection",
+            |h, _request, seal, authority, world_id, _native, _world, _cells, _room, pin,
+             deps, actor, _session, owner, _fence, admitted| {
+                use crate::gameplay_transport::connection::{IDLE_LIVENESS, serve_admitted};
+                use oteryn_protocol_oteryn::entity_names::CAPABILITY_WORLD_SPATIAL_ENTITIES_V2;
+                use oteryn_protocol_oteryn::world_spatial_entities::{
+                    EntityFields, EntityKind, decode_world_spatial_entities_delta_with_sidecar,
+                };
+                use oteryn_protocol_oteryn::{MessageType, decode_state_delta, decode_wire_envelope};
+
+                admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+                    owner.offered_capabilities(), &[6, CAPABILITY_WORLD_SPATIAL_ENTITIES_V2],
+                ).ok_or("named spatial capabilities")?;
+                let selected = admitted.continuity.selected_capabilities;
+                let (mut server, mut client) = tokio::io::duplex(1 << 20);
+                let serving = serve_admitted(&mut server, admitted, &owner, IDLE_LIVENESS);
+                let driving = async {
+                    let (rat, unbound) = loop {
+                        let frame = super::item_look_fixtures::read_frame(&mut client).await?;
+                        if decode_wire_envelope(&frame).map_err(debug)?.message_type()
+                            == MessageType::SnapshotCommit
+                        {
+                            let mut runtime = deps.runtime.lock().await;
+                            let rat = runtime.realize_native_qualification_spawn(
+                                pin, "oteryn:creature.rat", RAT_CELL,
+                            ).map_err(debug)?.actor;
+                            let unbound = runtime.admit_pinned_test_creature(MovementLocalPosition {
+                                x: RAT_CELL.x + 1, ..RAT_CELL
+                            }).map_err(debug)?;
+                            assert!(runtime.companion_snapshot(unbound).is_err());
+                            break (rat, unbound);
+                        }
+                    };
+                    let target = EntityRef {
+                        identity: rat.placement_identity(), generation: rat.actor_local_generation(),
+                    };
+                    loop {
+                        let frame = super::item_look_fixtures::read_frame(&mut client).await?;
+                        let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+                        if envelope.message_type() != MessageType::StateDelta {
+                            continue;
+                        }
+                        let frame = decode_state_delta(envelope.payload()).map_err(debug)?;
+                        if frame.domain_id != 1 {
+                            continue;
+                        }
+                        let (delta, _, _) = decode_world_spatial_entities_delta_with_sidecar(
+                            frame.payload, EntityFields::selected(selected.as_slice()),
+                        ).map_err(debug)?;
+                        if let Some(entry) = delta.enter.iter().find(|entry| entry.entity == target) {
+                            assert_eq!(entry.kind, EntityKind::Creature);
+                            assert_eq!(entry.display_name.ok_or("Rat display name")?.as_str().map_err(debug)?, "Rat");
+                            assert!(!delta.enter.iter().any(|entry| entry.entity.identity == unbound.placement_identity()));
+                            return Ok::<_, Box<dyn std::error::Error>>(());
+                        }
+                    }
+                };
+                let result = tokio::select! {
+                    result = tokio::time::timeout(Duration::from_secs(3), driving) => result?,
+                    end = serving => Err(format!("the exact Rat spawn must reach the client: {end:?}").into()),
+                };
+                result?;
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                h.cleanup().await
+            }
+        )
+    })
+}
+
 fn scenario() -> TestResult {
     world_scenario!(
         "full_world_e2e",
