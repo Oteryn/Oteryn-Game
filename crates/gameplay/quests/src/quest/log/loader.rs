@@ -12,6 +12,8 @@ use super::{
 
 const APE_CITY: &str = "oteryn:quest.the_ape_city_quest";
 const APE_CITY_STAGE: &str = "oteryn:quest-progress/chosen/ape-city/stage";
+const FORMAL_DRESS: &str = "oteryn:quest.formal_dress_outfits_quest";
+const FORMAL_DRESS_PROGRAMME: &str = "oteryn:quest-progress/questpc7/formal/programme";
 
 const QUESTS: &str = include_str!(
     "../../../../../../tools/content-schema/quest-authoring/samples/questlog/quests.json"
@@ -93,6 +95,10 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
             .map(|(_, key)| key)
             .ok_or("foreign journal quest")?;
         let key = format!("oteryn:quest.{source}");
+        if key == FORMAL_DRESS && lowered.catalogue().track(FORMAL_DRESS_PROGRAMME).is_some() {
+            entries.push(formal_dress_journal(quest.display_name));
+            continue;
+        }
         let kind = match quest.kind.as_str() {
             "storyline" => QuestLogKind::Storyline,
             "reward_only" => QuestLogKind::RewardOnly,
@@ -200,6 +206,46 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
         content: QuestLogContent::new(catalogue, Vec::new()),
         exclusions,
     })
+}
+
+fn formal_dress_journal(title: String) -> QuestLogQuest {
+    use super::JournalText;
+
+    // The source script has no journal. The admitted exhibition programme
+    // starts when the king accepts the commission and ends at his final report.
+    QuestLogQuest {
+        key: FORMAL_DRESS.into(),
+        title,
+        kind: QuestLogKind::Storyline,
+        shown_in_quest_log: true,
+        start: Some((FORMAL_DRESS_PROGRAMME.into(), 0)),
+        hide_when_completed: false,
+        missions: vec![QuestLogMission {
+            name: "The Anniversary Exhibition".into(),
+            track: FORMAL_DRESS_PROGRAMME.into(),
+            start_value: 0,
+            end_value: 5,
+            journal: QuestJournal::PerStage(
+                [
+                    (0, "Visit the anniversary exhibition."),
+                    (1, "Use the display to claim your Formal Dress."),
+                    (2, "Ask the king for a Brass Button."),
+                    (
+                        3,
+                        "Attach the Brass Button, then ask the king for a Decorative Plume.",
+                    ),
+                    (
+                        4,
+                        "Attach the Decorative Plume, then report back to the king.",
+                    ),
+                    (5, "You completed the exhibition and earned Sharp Dressed."),
+                ]
+                .into_iter()
+                .map(|(value, text)| (value, JournalText::Text(text.into())))
+                .collect(),
+            ),
+        }],
+    }
 }
 
 fn blind_the_enemy_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
