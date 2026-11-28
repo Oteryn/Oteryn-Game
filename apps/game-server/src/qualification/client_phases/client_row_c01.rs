@@ -114,12 +114,13 @@ async fn capture_wire(clients: &SeamClients<'_>, index: usize) -> TestResult<Obs
             bytes: Arc::clone(&bytes),
         },
         admission,
+        || Ok(bytes.lock().map_err(|_| "C01 capture lock poisoned")?.len()),
     )
     .await?;
     file.write_all(&bytes.lock().map_err(|_| "C01 capture lock poisoned")?)?;
     drop(file);
 
-    let replay = replay_live_combat_stream(&path, admission).await?;
+    let replay = replay_live_combat_stream(&path, admission, live.logout_offset).await?;
     if replay != live {
         return Err(
             "C01 replay session, admission bytes or combat sequence differ from live".into(),
@@ -139,6 +140,7 @@ struct Observation {
     result_sequence: u64,
     delta_sequence: u64,
     logout_sequence: u64,
+    logout_offset: usize,
 }
 
 fn check_idle_baseline(stream: &Session<impl SessionStream>) -> TestResult<()> {
@@ -157,7 +159,11 @@ fn idle_baseline() -> ActorCombatState {
     }
 }
 
-async fn observe<S: SessionStream>(stream: S, admission: Admission<'_>) -> TestResult<Observation> {
+async fn observe<S: SessionStream>(
+    stream: S,
+    admission: Admission<'_>,
+    before_logout: impl FnOnce() -> TestResult<usize>,
+) -> TestResult<Observation> {
     let mut session = Session::admit(stream, admission).await?;
     let snapshot = session
         .admission_snapshot(attack::STATE_DOMAIN_ACTOR_COMBAT_STATE)
@@ -198,6 +204,7 @@ async fn observe<S: SessionStream>(stream: S, admission: Admission<'_>) -> TestR
     })
     .await
     .map_err(|_| "fight/chase domain-10 delta absent")??;
+    let logout_offset = before_logout()?;
     let logout = session.logout().await?;
     if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("C01 clean logout refused: {logout:?}").into());
@@ -209,6 +216,7 @@ async fn observe<S: SessionStream>(stream: S, admission: Admission<'_>) -> TestR
         result_sequence: reply.result_server_sequence,
         delta_sequence,
         logout_sequence: logout.result_server_sequence,
+        logout_offset,
     })
 }
 
@@ -259,24 +267,43 @@ fn verify_combat_batch(
 async fn replay_live_combat_stream(
     path: &Path,
     admission: Admission<'_>,
+    logout_offset: usize,
 ) -> TestResult<Observation> {
     let bytes = std::fs::read(path)?;
     if bytes.is_empty() || bytes.len() > MAX_CAPTURE_BYTES {
         return Err("C01 replay transcript outside capture bounds".into());
     }
+    let (before_logout, after_logout) = bytes
+        .split_at_checked(logout_offset)
+        .filter(|(before, after)| !before.is_empty() && !after.is_empty())
+        .ok_or("C01 missing recorded logout boundary")?;
     let (client, mut peer) = tokio::io::duplex(bytes.len());
-    peer.write_all(&bytes).await?;
-    // Keep the peer open while the session reads the exact recorded server frames.
-    // No bootstrap materials are written to the transcript.
+    peer.write_all(before_logout).await?;
+    // In live traffic the logout reply cannot reach the idle reader. Expose
+    // exactly the recorded suffix when the replay reaches the same boundary.
+    let (ready, start_logout) = tokio::sync::oneshot::channel();
     let consumed = Arc::new(Mutex::new(Vec::new()));
-    let result = observe(
+    let replay = observe(
         RecordingStream {
             stream: client,
             bytes: Arc::clone(&consumed),
         },
         admission,
-    )
-    .await?;
+        || {
+            verify_transcript_consumed(
+                before_logout,
+                consumed.lock().map_err(|_| "C01 replay lock poisoned")?.as_slice(),
+            )?;
+            ready.send(()).map_err(|_| "C01 replay lost logout writer")?;
+            Ok(logout_offset)
+        },
+    );
+    let logout_writer = async {
+        start_logout.await.map_err(|_| "C01 replay did not reach logout")?;
+        peer.write_all(after_logout).await?;
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    let (result, ()) = tokio::try_join!(replay, logout_writer)?;
     verify_transcript_consumed(
         &bytes,
         consumed.lock().map_err(|_| "C01 replay lock poisoned")?.as_slice(),
