@@ -30,7 +30,9 @@ const APPROACH: ActorPosition = ActorPosition {
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(180), verdict::observe(journey(clients))).await;
+    let result =
+        verdict::indexed_timeout(Duration::from_secs(180), verdict::observe(journey(clients)))
+            .await;
     let result = match result {
         Ok(result) => result,
         Err(_) => Err("step-1:timeout-walking-to-authored-bed".into()),
@@ -53,10 +55,22 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let mut sleeper = connect_character(clients, 0xb7, 1).await?;
+    let sleep_session = sleeper.join_snapshot().game_session_id;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
     travel(&mut sleeper, "step-1").await?;
     let handle = bed_handle(&mut sleeper, "step-1")?;
     let saved_position = sleeper.world_spatial().actor_position;
-    let first = sleep(&mut sleeper, handle, "step-2").await?;
+    let first_command = sleeper.session_mut().next_command_id();
+    if sleep_receipt(&mut database, sleep_session.as_bytes(), first_command)
+        .await?
+        .is_some()
+    {
+        return Err("step-2:sleep-receipt-existed-before-first-attempt".into());
+    }
+    let (first, actual_command) = sleep(&mut sleeper, handle, "step-2").await?;
+    if actual_command != first_command {
+        return Err("step-2:sleep-command-id-changed".into());
+    }
     if first != UseDisposition::OfflineTraining {
         return Err(format!("step-2:sleep-observed-{first:?}-need-OfflineTraining").into());
     }
@@ -66,13 +80,28 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             "step-2:sleep-release-observed-session-live-after-OfflineTraining-need-closed".into(),
         );
     }
+    let receipt = sleep_receipt(&mut database, sleep_session.as_bytes(), first_command)
+        .await?
+        .ok_or("step-2:missing-durable-sleep-receipt")?;
+    let expected_character = uuid_text(&clients.characters[1]);
+    let expected_world = uuid_text(&clients.world);
+    if receipt.0[0].as_str() != Some(expected_character.as_str())
+        || receipt.0[1].as_str() != Some(expected_world.as_str())
+        || receipt.0[7].as_i64() != Some(i64::from(BED.x))
+        || receipt.0[8].as_i64() != Some(i64::from(BED.y))
+        || receipt.0[9].as_i64() != Some(i64::from(BED.floor))
+        || receipt.0[11].as_u64() != Some(6)
+        || receipt.1 <= 0
+    {
+        return Err("step-2:sleep-receipt-does-not-match-character-world-bed-and-skill".into());
+    }
 
     let mut peer = connect_character(clients, 0xb8, 0).await?;
     travel(&mut peer, "step-3").await?;
     let peer_bed = bed_handle(&mut peer, "step-3")?;
     let peer_position = peer.world_spatial().actor_position;
     peer.take_events();
-    let occupied = sleep(&mut peer, peer_bed, "step-3").await?;
+    let (occupied, refused_command) = sleep(&mut peer, peer_bed, "step-3").await?;
     if occupied != UseDisposition::BedOccupied {
         return Err(
             format!("step-3:reservation-refusal-observed-{occupied:?}-need-BedOccupied").into(),
@@ -85,6 +114,20 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             peer.world_spatial().actor_position
         )
         .into());
+    }
+    if sleep_receipt(
+        &mut database,
+        peer.join_snapshot().game_session_id.as_bytes(),
+        refused_command,
+    )
+    .await?
+    .is_some()
+        || sleep_receipt(&mut database, sleep_session.as_bytes(), first_command)
+            .await?
+            .as_ref()
+            != Some(&receipt)
+    {
+        return Err("step-3:occupied-refusal-changed-sleep-receipts".into());
     }
     logout(&mut peer, "step-3").await?;
 
@@ -99,12 +142,31 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         )
         .into());
     }
+    if sleep_receipt(&mut database, sleep_session.as_bytes(), first_command).await? != Some(receipt)
+    {
+        return Err("step-4:sleep-receipt-changed-across-fresh-admission".into());
+    }
     let woke_bed = bed_handle(&mut woke, "step-4")?;
-    let again = sleep(&mut woke, woke_bed, "step-4").await?;
+    let (again, _) = sleep(&mut woke, woke_bed, "step-4").await?;
     if again != UseDisposition::OfflineTraining {
         return Err(format!("step-4:wake-release-observed-{again:?}-need-OfflineTraining").into());
     }
     Ok(())
+}
+
+async fn sleep_receipt(
+    database: &mut sqlx::PgConnection,
+    session: &[u8; 16],
+    command: u64,
+) -> TestResult<Option<(serde_json::Value, i64)>> {
+    Ok(sqlx::query_as(
+        "SELECT binding, slept_at FROM game_house_bed_sleep_receipts
+         WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric",
+    )
+    .bind(session.as_slice())
+    .bind(command.to_string())
+    .fetch_optional(database)
+    .await?)
 }
 
 async fn travel(client: &mut DevClientSession, step: &str) -> TestResult {
@@ -163,14 +225,16 @@ async fn sleep(
     client: &mut DevClientSession,
     handle: ItemHandle,
     step: &str,
-) -> TestResult<UseDisposition> {
+) -> TestResult<(UseDisposition, u64)> {
     let target = encode_item_target(handle);
     let mut payload = vec![0x0a, u8::try_from(target.len())?];
     payload.extend(target);
     payload.extend([0x10, 6]);
     let reply = client
         .session_mut()
-        .gated_command(oteryn_protocol_oteryn::world_interaction::CAPABILITY_WORLD_INTERACTION_V1, COMMAND_TYPE_BED_SLEEP_INTENT,
+        .gated_command(
+            oteryn_protocol_oteryn::world_interaction::CAPABILITY_WORLD_INTERACTION_V1,
+            COMMAND_TYPE_BED_SLEEP_INTENT,
             &payload,
         )
         .await?;
@@ -181,8 +245,9 @@ async fn sleep(
         )
         .into());
     }
-    decode_use_result(&reply.payload)
-        .map_err(|error| format!("{step}:bed-command-reply-decode-{error:?}").into())
+    let disposition = decode_use_result(&reply.payload)
+        .map_err(|error| format!("{step}:bed-command-reply-decode-{error:?}"))?;
+    Ok((disposition, reply.command_id))
 }
 
 async fn logout(client: &mut DevClientSession, step: &str) -> TestResult {
