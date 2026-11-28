@@ -401,6 +401,7 @@ async fn require_routes(
 
 struct Capture<'a> {
     directory: &'a Path,
+    full: bool,
     visible_top: Option<[u8; 16]>,
     gameplay_deadline: tokio::sync::watch::Receiver<tokio::time::Instant>,
     previous: (u64, u64),
@@ -1091,6 +1092,7 @@ async fn run_journey(
     let inbox_identity = capture_inbox(&mut client, capture_dir, "inbox", fulfilment).await?;
     let mut capture = Capture {
         directory: capture_dir,
+        full,
         visible_top: None,
         gameplay_deadline: budget.deadline.subscribe(),
         previous: inbox_identity,
