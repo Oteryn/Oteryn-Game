@@ -185,6 +185,10 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
             missions,
         });
     }
+    if let Some(journal) = child_of_destiny_journal(lowered) {
+        entries.retain(|entry| entry.key != journal.key);
+        entries.push(journal);
+    }
     entries.retain(|entry| entry.key != super::super::monk_shrines::QUEST);
     entries.push(super::super::monk_shrines::journal());
     entries.retain(|entry| entry.key != super::super::kill_objectives::QUEST);
@@ -199,6 +203,47 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
     Ok(LoadedQuestLog {
         content: QuestLogContent::new(catalogue, Vec::new()),
         exclusions,
+    })
+}
+
+fn child_of_destiny_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
+    use super::JournalText;
+
+    let key = "oteryn:quest.authored.child_of_destiny_quest";
+    let phase = "oteryn:quest-progress/engenc/child/phase";
+    lowered.catalogue().track(phase)?;
+    Some(QuestLogQuest {
+        key: key.into(),
+        title: "Child of Destiny Quest".into(),
+        kind: QuestLogKind::Storyline,
+        shown_in_quest_log: true,
+        start: Some((phase.into(), 1)),
+        hide_when_completed: false,
+        missions: vec![QuestLogMission {
+            name: "Combat Training".into(),
+            track: phase.into(),
+            start_value: 1,
+            end_value: 6,
+            journal: QuestJournal::PerStage(
+                [
+                    (1, "Defeat a Party Skeleton to finish Neill's first lesson."),
+                    (2, "Hit a Party Skeleton with a Mean Paladin Spear."),
+                    (
+                        3,
+                        "Hit a Party Skeleton with a Lightest Magic Missile Rune.",
+                    ),
+                    (4, "Speak to Salbra about training."),
+                    (5, "Speak to the Destiny Seer about the festival."),
+                    (
+                        6,
+                        "You completed your training and received the Seer's provisions.",
+                    ),
+                ]
+                .into_iter()
+                .map(|(value, text)| (value, JournalText::Text(text.into())))
+                .collect(),
+            ),
+        }],
     })
 }
 
