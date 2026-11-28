@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 const QUEST: &str = super::QUEST;
 
 struct Task {
+    key: &'static str,
     source_track: &'static str,
     phase: &'static str,
     count: &'static str,
@@ -20,6 +21,7 @@ macro_rules! tasks {
     ($(($key:literal, $source:literal, $quota:literal, $npc:literal, [$($creature:literal),+]),)+) => {
         const TASKS: &[Task] = &[
             $(Task {
+                key: $key,
                 source_track: concat!("canary:quest-progress/quest/u8_5/killing_in_the_name_of/", $source),
                 phase: concat!("oteryn:quest-progress/hunting-tasks/", $key, "/phase"),
                 count: concat!("oteryn:quest-progress/hunting-tasks/", $key, "/count"),
@@ -145,8 +147,8 @@ pub(super) fn journal(name: &str, source_track: &str) -> Option<QuestLogMission>
         .find(|task| task.source_track == source_track)?;
     let mut stages = BTreeMap::from([(1, hunt_text(task))]);
     let text = |line: &str| JournalText::Text(line.into());
-    let end_value = match task.phase {
-        LUGRI_PHASE => {
+    let end_value = match task.key {
+        "necromancers" => {
             let repeat = TASKS.iter().find(|task| task.phase == LUGRI_REPEAT_PHASE)?;
             stages.insert(2, text("If you dare, you can try finding and fighting Necropharus in his Halls of Sacrifice, deep under Drefia. Note that this will be the only time you're allowed to enter his room, so be well prepared."));
             stages.insert(
@@ -157,10 +159,44 @@ pub(super) fn journal(name: &str, source_track: &str) -> Option<QuestLogMission>
             stages.insert(5, text("You've finished this task - for now. If you want to kill the different necromancers and priestesses again for an experience and money bonus, talk to Lugri about this task."));
             5
         }
-        BUDRIK_PHASE => {
+        "minotaurs" => {
             stages.insert(2, text("Budrik found the hideout of The Horned Fox! You have a single chance of bringing him down. Go for it."));
             stages.insert(3, text("You have slain 5000 minotaurs and fought The Horned Fox for Budrik and the whole dwarven kind."));
             3
+        }
+        "blue-djinns" | "green-djinns" => {
+            let (boss, creatures) = if task.key == "blue-djinns" {
+                ("Fahim the wise", "blue djinns or Marid")
+            } else {
+                ("Merikh the Slaughterer", "green djinns or Efreet")
+            };
+            stages.insert(
+                2,
+                text(&format!(
+                    "If you dare, you can try finding and fighting {boss}."
+                )),
+            );
+            stages.insert(
+                3,
+                text(&format!("You faced {boss}. Go back to {}.", task.report_to)),
+            );
+            stages.insert(4, text(&format!("You've finished this task. If you want to kill {creatures} again, talk to {} about this task.", task.report_to)));
+            4
+        }
+        "pirates" => {
+            stages.insert(2, text("You succesfully killed 3000 pirates. Striker sent you to find the secret hideout of the pirate leaders on Nargor and vanquish whoever you find inside."));
+            stages.insert(3, text("You discovered the secret hideout of a pirate leader. Talk to Ray Striker if you like."));
+            stages.insert(4, text("You succesfully killed 3000 pirates."));
+            4
+        }
+        "trolls" | "goblins" | "rotworms" | "cyclops" => {
+            let level = match task.key {
+                "cyclops" => 60,
+                "rotworms" => 40,
+                _ => 20,
+            };
+            stages.insert(2, text(&format!("You succesfully killed {} {}. As long as you are level {level} or lower, you may repeat this task by talking to Daniel Steelsoul about it.", task.quota, task.key)));
+            2
         }
         _ => {
             stages.insert(
@@ -181,7 +217,6 @@ pub(super) fn journal(name: &str, source_track: &str) -> Option<QuestLogMission>
 
 const LUGRI_PHASE: &str = "oteryn:quest-progress/hunting-tasks/necromancers/phase";
 const LUGRI_REPEAT_PHASE: &str = "oteryn:quest-progress/hunting-tasks/necromancers-repeat/phase";
-const BUDRIK_PHASE: &str = "oteryn:quest-progress/hunting-tasks/minotaurs/phase";
 
 fn hunt_text(task: &Task) -> JournalText {
     JournalText::Template(vec![
@@ -200,6 +235,32 @@ pub(crate) fn journal_value(
     value: i64,
     facts: &(impl crate::quest::log::QuestLogFacts + ?Sized),
 ) -> i64 {
+    if value == 0
+        && let Some(task) = TASKS.iter().find(|task| task.phase == phase)
+    {
+        match task.key {
+            "blue-djinns" | "green-djinns" if facts.track_value(task.count) == Some(task.quota) => {
+                let bounty = format!(
+                    "oteryn:quest-progress/hunting-tasks/{}/bounty-due",
+                    task.key
+                );
+                return if facts.track_value(&bounty) == Some(1) {
+                    3
+                } else {
+                    4
+                };
+            }
+            "pirates"
+                if facts
+                    .track_value("oteryn:quest-progress/hunting-tasks/pirates/boss-visits")
+                    .unwrap_or(0)
+                    > 0 =>
+            {
+                return 3;
+            }
+            _ => {}
+        }
+    }
     if phase == LUGRI_PHASE && value == 3 {
         if facts.track_value(LUGRI_REPEAT_PHASE) == Some(1) {
             return 4;
