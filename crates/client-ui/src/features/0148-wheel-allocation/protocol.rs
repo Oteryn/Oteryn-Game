@@ -1,5 +1,6 @@
 use super::*;
 use crate::gem_atelier;
+use oteryn_client_runtime::wheel_presentation as wire;
 
 #[path = "../0272-atelier-resources/protocol.rs"]
 mod resource_projection;
@@ -224,11 +225,80 @@ fn operation_refused(response: &WheelResponse) -> Option<bool> {
     }
 }
 
+/// Query another character using the supplied Character UUID.
+pub fn inspect_character(panel: &mut WheelPanel, identity: [u8; 16]) -> Option<WheelCommand> {
+    presentation_request(
+        panel,
+        wire::COMMAND_TYPE_WHEEL_INSPECT_CHARACTER,
+        identity.to_vec(),
+    )
+}
+
+/// Refresh the local revelation stage, cooldown and negotiated activation observation.
+pub fn gift_status_query(panel: &mut WheelPanel) -> Option<WheelCommand> {
+    let command = presentation_request(
+        panel,
+        wire::COMMAND_TYPE_WHEEL_GIFT_OF_LIFE_STATUS,
+        Vec::new(),
+    )?;
+    panel.gift_status = None;
+    panel.gift_activation = None;
+    Some(command)
+}
+
+fn presentation_request(
+    panel: &mut WheelPanel,
+    kind: u32,
+    payload: Vec<u8>,
+) -> Option<WheelCommand> {
+    if !panel.selected || panel.pending.is_some() {
+        return None;
+    }
+    let command = WheelCommand::new(kind, payload)?;
+    panel.pending = Some(command.clone());
+    panel.feedback = None;
+    Some(command)
+}
+
+fn apply_presentation(panel: &mut WheelPanel, pending: &WheelCommand, response: &WheelResponse) {
+    if pending.kind != response.kind {
+        panel.feedback = Some("The response did not match this request");
+        return;
+    }
+    if response.kind == wire::COMMAND_TYPE_WHEEL_INSPECT_CHARACTER {
+        panel.feedback = if response.status == CommandStatus::Rejected
+            && response.payload == wire::WHEEL_INSPECT_REFUSAL
+        {
+            std::str::from_utf8(wire::WHEEL_INSPECT_REFUSAL).ok()
+        } else {
+            Some("Wheel inspection is unavailable")
+        };
+    } else {
+        if response.status == CommandStatus::Accepted
+            && let Ok(&[stage, seconds @ ..]) =
+                <&[u8; wire::GIFT_OF_LIFE_STATUS_BYTES]>::try_from(response.payload.as_slice())
+            && stage <= 3
+        {
+            panel.gift_status = Some((stage, u64::from_le_bytes(seconds)));
+        } else {
+            panel.feedback = Some("Gift of Life status is unavailable");
+        }
+        panel.gift_activation = response.gift_activation;
+    }
+}
+
 /// Historical mutation replies settle identity; only the following live queries replace views.
 pub fn apply_result(panel: &mut WheelPanel, response: &WheelResponse) -> bool {
     let Some(pending) = panel.pending.take() else {
         return false;
     };
+    if matches!(
+        pending.kind,
+        wire::COMMAND_TYPE_WHEEL_INSPECT_CHARACTER | wire::COMMAND_TYPE_WHEEL_GIFT_OF_LIFE_STATUS
+    ) {
+        apply_presentation(panel, &pending, response);
+        return false;
+    }
     panel.synchronized = false;
     // An absent or malformed optional query must never leave old balances
     // looking like the current result, or turn an unavailable value into zero.

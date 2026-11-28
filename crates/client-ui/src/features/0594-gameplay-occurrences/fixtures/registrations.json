@@ -3,18 +3,20 @@
     "mechanic": "0594-gameplay-occurrences",
     "kind": "handlers",
     "id": "0594-gameplay-occurrences-query",
-    "status": "unsupported",
+    "status": "supported",
     "commands": [
       6355
     ],
     "direction": "client_to_server",
-    "reason": "The capability is reserved for the client lane implementing the negotiated occurrence and inscription extensions.",
+    "capability": 594,
+    "entry": "session_exchange.rs::wheel_gift_activation",
+    "entry_owner": "session",
     "not_applicable": {
-      "state": "Reward-mint receipts and installed actor vitals supplies the server-owned fields.",
-      "protocol": "The server gates the request on its negotiated capability.",
-      "view": "Client presentation is owned by the client lane.",
-      "input": "The server owns the facts behind this read-only query.",
-      "settings": "The query has no client setting."
+      "state": "The Wheel panel retains Gift of Life activation and the existing USE flow presents reward receipts.",
+      "protocol": "Session gates the read-only Gift activation command and decodes reward occurrences in USE replies.",
+      "view": "The native Wheel and game window present these observations.",
+      "input": "The Wheel status control refreshes the latest activation when negotiated.",
+      "settings": "Occurrence observations have no client setting."
     }
   }
 ]

@@ -1,0 +1,157 @@
+use super::*;
+use crate::play::{Stepper, feature_0011_world_interaction::protocol::use_receipts as peer};
+use oteryn_session::CommandStatus;
+
+#[test]
+fn gap_0148_gift_of_life_status_reaches_native_wheel() -> TestResult {
+    gift_status_from_button(false)
+}
+
+#[test]
+fn gap_0594_gift_activation_reaches_native_wheel() -> TestResult {
+    gift_status_from_button(true)
+}
+
+fn gift_status_from_button(activation: bool) -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || -> Result<(), peer::Error> {
+            let (mut app, mut commands, outbox) =
+                fixture(model()).map_err(|error| error.to_string())?;
+            let button = app
+                .world_mut()
+                .query::<(&ChildOf, &Text)>()
+                .iter(app.world())
+                .find_map(|(parent, text)| {
+                    (text.0 == "Gift of Life status").then_some(parent.parent())
+                })
+                .ok_or("Gift of Life status control absent")?;
+            app.world_mut().trigger(Activate { entity: button });
+            let PlayCommand::Wheel(command) = commands.try_recv()? else {
+                return Err("expected a Wheel query".into());
+            };
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(async {
+                    let mut caps = vec![4, 6, 148];
+                    if activation {
+                        caps.push(594);
+                    }
+                    let (client, mut server) = tokio::io::duplex(4096);
+                    let server_caps = caps.clone();
+                    let server = tokio::spawn(async move {
+                        peer::admit_peer(&mut server, &server_caps).await?;
+                        let mut status = [2; 9];
+                        status[1..].copy_from_slice(&60_u64.to_le_bytes());
+                        peer::exchange(&mut server, 0, 6379, &[], CommandStatus::Accepted, &status)
+                            .await?;
+                        if activation {
+                            let reply = wheel::GiftActivationReply(Some([7; 16]))
+                                .encode()
+                                .ok_or("activation encoding")?;
+                            peer::exchange(
+                                &mut server,
+                                1,
+                                6355,
+                                &[],
+                                CommandStatus::Accepted,
+                                &reply,
+                            )
+                            .await?;
+                        }
+                        let mut extra = [0];
+                        assert_eq!(
+                            tokio::io::AsyncReadExt::read(&mut server, &mut extra).await?,
+                            0
+                        );
+                        Ok::<_, peer::Error>(())
+                    });
+                    let mut session = peer::admit(client, &caps).await?;
+                    outbox.bevy_wheel_result(&Stepper::wheel(&mut session, &command).await?);
+                    drop(session);
+                    server.await??;
+                    Ok::<_, peer::Error>(())
+                })?;
+            app.update();
+            let mut text = app.world_mut().query::<&Text>();
+            assert!(
+                text.iter(app.world())
+                    .any(|label| label.0 == "Gift of Life stage 2 · Cooldown 60 s")
+            );
+            assert_eq!(
+                text.iter(app.world())
+                    .any(|label| label.0 == "Gift of Life has activated."),
+                activation
+            );
+            Ok(())
+        })?
+        .join()
+        .map_err(|_| "Wheel status test failed")?
+        .map_err(|error| error.to_string().into())
+}
+
+#[test]
+fn gap_0148_character_inspection_displays_server_refusal() -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| -> Result<(), peer::Error> {
+            let (mut app, mut commands, outbox) =
+                fixture(model()).map_err(|error| error.to_string())?;
+            let id = "08080808-0808-7008-8008-080808080808";
+            let identity = peer::identity(8);
+            let button = app
+                .world_mut()
+                .query::<(&ChildOf, &Text)>()
+                .iter(app.world())
+                .find_map(|(parent, text)| {
+                    (text.0 == "Inspect Character Wheel").then_some(parent.parent())
+                })
+                .ok_or("character inspect control absent")?;
+            let world = app.world_mut();
+            world
+                .query_filtered::<&mut bevy::text::EditableText, Without<presets::Field>>()
+                .single_mut(world)?
+                .editor_mut()
+                .set_text(id);
+            app.world_mut().trigger(Activate { entity: button });
+            let PlayCommand::Wheel(command) = commands.try_recv()? else {
+                return Err("expected a Wheel query".into());
+            };
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(async {
+                    let caps = [4, 6, 148];
+                    let (client, mut server) = tokio::io::duplex(4096);
+                    let server = tokio::spawn(async move {
+                        peer::admit_peer(&mut server, &caps).await?;
+                        peer::exchange(
+                            &mut server,
+                            0,
+                            6378,
+                            &identity,
+                            CommandStatus::Rejected,
+                            wire::WHEEL_INSPECT_REFUSAL,
+                        )
+                        .await
+                    });
+                    let mut session = peer::admit(client, &caps).await?;
+                    outbox.bevy_wheel_result(&Stepper::wheel(&mut session, &command).await?);
+                    server.await??;
+                    Ok::<_, peer::Error>(())
+                })?;
+            app.update();
+            assert!(panel(&app).map_err(|error| error.to_string())?.synchronized);
+            assert!(
+                app.world_mut()
+                    .query::<&Text>()
+                    .iter(app.world())
+                    .any(|label| label.0 == "Sorry, not possible.")
+            );
+            Ok(())
+        })?
+        .join()
+        .map_err(|_| "Wheel inspect test failed")?
+        .map_err(|error| error.to_string().into())
+}

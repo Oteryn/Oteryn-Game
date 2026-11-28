@@ -1,13 +1,12 @@
 {
   "mechanic": "0148-wheel-allocation",
   "kind": "handlers",
-  "id": "0148-wheel-allocation-server-commands",
-  "status": "unsupported",
+  "id": "0148-wheel-allocation-gift-status",
+  "status": "supported",
   "commands": [
-    6378,
     6379
   ],
   "direction": "client_to_server",
   "capability": 148,
-  "reason": "Client wiring is delivered in its own lane."
+  "entry": "protocol.rs::gift_status_query"
 }

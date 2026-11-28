@@ -832,3 +832,6 @@ fn loading_a_saved_empty_legacy_vessel_clears_only_the_draft() -> TestResult {
     );
     Ok(())
 }
+
+#[path = "tests_receipts.rs"]
+mod receipts;

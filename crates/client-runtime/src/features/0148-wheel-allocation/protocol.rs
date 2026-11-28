@@ -1,4 +1,8 @@
 //! Commands and confirmed views share the session's capability, ordering and replay checks.
+use oteryn_session::{
+    CharacterId, wheel_presentation,
+    world_context::world_object::CAPABILITY_GAMEPLAY_OCCURRENCES_V1,
+};
 pub use oteryn_session::{CommandStatus, atelier, wheel};
 use oteryn_session::{GatedCommandResult, Session, SessionError, SessionStream};
 
@@ -10,7 +14,7 @@ pub struct WheelCommand {
 }
 
 impl WheelCommand {
-    /// Keep raw command construction inside the four registered feature codecs.
+    /// Keep raw command construction inside the registered feature codecs.
     pub fn new(kind: u32, payload: Vec<u8>) -> Option<Self> {
         let mutation = match kind {
             wheel::COMMAND_TYPE_WHEEL_ALLOCATION => {
@@ -48,6 +52,13 @@ impl WheelCommand {
                 atelier::v2::decode_reshape(&payload).ok()?;
                 true
             }
+            wheel_presentation::COMMAND_TYPE_WHEEL_INSPECT_CHARACTER => {
+                CharacterId::decode(&payload).ok()?;
+                false
+            }
+            wheel_presentation::COMMAND_TYPE_WHEEL_GIFT_OF_LIFE_STATUS if payload.is_empty() => {
+                false
+            }
             _ => return None,
         };
         Some(Self {
@@ -69,6 +80,7 @@ pub struct WheelResponse {
     pub atelier: Option<Vec<u8>>,
     /// Separately negotiated live balances; never part of a mutation receipt.
     pub resources: Option<Vec<u8>>,
+    pub gift_activation: Option<wheel::GiftActivationReply>,
 }
 
 fn accepted_payload(result: GatedCommandResult) -> Option<Vec<u8>> {
@@ -100,6 +112,29 @@ pub async fn send<S: SessionStream>(
     let result = session
         .gated_command(request_capability, request.kind, &request.payload)
         .await?;
+    if matches!(
+        request.kind,
+        wheel_presentation::COMMAND_TYPE_WHEEL_INSPECT_CHARACTER
+            | wheel_presentation::COMMAND_TYPE_WHEEL_GIFT_OF_LIFE_STATUS
+    ) {
+        let gift_activation = if request.kind
+            == wheel_presentation::COMMAND_TYPE_WHEEL_GIFT_OF_LIFE_STATUS
+            && session.is_selected(CAPABILITY_GAMEPLAY_OCCURRENCES_V1)
+        {
+            session.wheel_gift_activation().await?
+        } else {
+            None
+        };
+        return Ok(WheelResponse {
+            kind: request.kind,
+            status: result.status,
+            payload: result.payload,
+            wheel: None,
+            atelier: None,
+            resources: None,
+            gift_activation,
+        });
+    }
     let wheel = session
         .gated_command(
             wheel::CAPABILITY_WHEEL_ALLOCATION_V1,
@@ -145,6 +180,7 @@ pub async fn send<S: SessionStream>(
         wheel: accepted_payload(wheel),
         atelier: accepted_payload(atelier),
         resources,
+        gift_activation: None,
     })
 }
 

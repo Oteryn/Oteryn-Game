@@ -96,6 +96,7 @@ fn response(
         payload,
         wheel: Some(wire(wheel::encode_wheel_reply(wheel))?),
         atelier: Some(wire(atelier::encode_reply(atelier))?),
+        gift_activation: None,
         resources: None,
     })
 }
