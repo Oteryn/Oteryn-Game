@@ -198,6 +198,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if reply.disposition != AttackIntentDisposition::Ok {
         return Err(format!("C02 ATTACK refused: {reply:?}").into());
     }
+    evidence(&format!(
+        "C02_ATTACK_ACCEPTED session={:?} position={here:?} target={target:?} server_sequence={}",
+        client.join_snapshot().game_session_id.as_bytes(),
+        reply.result_server_sequence,
+    ));
     let debit_sequence = first_debit(&mut client, arrow, reply.result_server_sequence).await?;
     let after = client
         .session_mut()

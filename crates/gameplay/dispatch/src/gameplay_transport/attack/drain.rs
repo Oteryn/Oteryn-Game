@@ -465,6 +465,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     )
                     .await
             {
+                #[cfg(feature = "qualification-cast-evidence")]
+                super::qualification_attack_stage(entry.session, "ranged_shot_payment_refused");
                 if pvp_permit.has_unresolved() {
                     return;
                 }
@@ -2039,6 +2041,18 @@ pub(super) fn select_swing(
         skills.attack = skills.attack.checked_add(3)?;
     }
     let mut facts = target_facts(runtime, room, entry.actor, entry.session, target, now)?;
+    #[cfg(feature = "qualification-cast-evidence")]
+    if weapon.ranged.is_some()
+        && (!facts.present_and_visible || !facts.attackable_kind || !facts.alive)
+    {
+        super::qualification_attack_stage(
+            entry.session,
+            &format!(
+                "target_gate visible={} attackable={} alive={} distance={}",
+                facts.present_and_visible, facts.attackable_kind, facts.alive, facts.distance
+            ),
+        );
+    }
     // Vanished/dead/nonattackable targets still reach the original clearing rules, even
     // when ammunition is missing. Cost/range gates may only stall a valid held target.
     if let Some(ranged) = &weapon.ranged
@@ -2046,13 +2060,21 @@ pub(super) fn select_swing(
         && facts.attackable_kind
         && facts.alive
     {
-        ranged
-            .ready(
-                facts.distance,
-                facts.present_and_visible,
-                player.vitals().mana,
-            )
-            .ok()?;
+        if let Err(_reason) = ranged.ready(
+            facts.distance,
+            facts.present_and_visible,
+            player.vitals().mana,
+        ) {
+            #[cfg(feature = "qualification-cast-evidence")]
+            super::qualification_attack_stage(
+                entry.session,
+                &format!(
+                    "ranged_gate_refused reason={_reason:?} distance={}",
+                    facts.distance
+                ),
+            );
+            return None;
+        }
         // Range was checked with the qualified launcher range. All other target gates and
         // the timer remain the existing attack owner's rules.
         facts.distance = facts.distance.min(1);

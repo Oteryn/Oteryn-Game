@@ -192,6 +192,19 @@ struct WeaponFacts {
     read_at: SemanticTimeMicros,
 }
 
+#[cfg(feature = "qualification-cast-evidence")]
+#[track_caller]
+fn qualification_attack_stage(session: GameSessionId, stage: &str) {
+    if std::env::var_os("OTERYN_QUALIFICATION_ATTACK_TRACE").is_none() {
+        return;
+    }
+    let source = std::panic::Location::caller();
+    eprintln!(
+        "C02_ATTACK_TRACE session={:?} source={source} stage={stage}",
+        session.as_bytes()
+    );
+}
+
 /// The swing weapon of equipped hands, resolved by the pure Combat Rules owner.
 pub fn swing_weapon(content: &NativeGameplayState, items: &[EquippedItem]) -> Option<SwingWeapon> {
     oteryn_gameplay_combat_rules::resolution::swing_weapon(content, |slot| {
@@ -1334,6 +1347,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let Some(equipment) = super::equipment_move::read_current_equipment(self, session).await
         else {
+            #[cfg(feature = "qualification-cast-evidence")]
+            qualification_attack_stage(session, "equipment_read_unavailable");
             return;
         };
         let read_at = now.unwrap_or_else(|| self.owner_now());
@@ -1378,9 +1393,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Vec::new()
         };
         let Some(ranged) = ranged::loadout(content, &equipment, &quiver_entries) else {
+            #[cfg(feature = "qualification-cast-evidence")]
+            qualification_attack_stage(session, "ranged_loadout_unqualified");
             return;
         };
         let Some(weapon) = swing_weapon(content, &equipment.items) else {
+            #[cfg(feature = "qualification-cast-evidence")]
+            qualification_attack_stage(session, "swing_weapon_unqualified");
             return;
         };
         let item_key = self.proficiency_catalogue.as_ref().and_then(|catalogue| {
