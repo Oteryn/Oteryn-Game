@@ -378,9 +378,9 @@ fn cruelty_health_component(value: i64, drain: Option<u64>) -> Result<i64, Error
 fn percent(value: i64, multiplier: u32) -> Result<i64, Error> {
     signed_truncate(value as f64 * f64::from(multiplier) / 100.0)
 }
-fn compound(value: i64, bonus: u32) -> Result<i64, Error> {
+fn compound(value: i64, bonus: impl Into<f64>) -> Result<i64, Error> {
     // C++ compound += converts the complete expression, not the isolated bonus.
-    signed_truncate(value as f64 + value as f64 * f64::from(bonus) / 100.0)
+    signed_truncate(value as f64 + value as f64 * bonus.into() / 100.0)
 }
 fn analyser_damage_element(
     element: Element,
@@ -666,18 +666,12 @@ impl PreparedMagnitudeOwner {
     /// Retain the damage buffs sampled when the strike was planted.
     /// `attributes` and `caster` remain intact for commit-time owner validation.
     pub fn select_planted_strike(&mut self, snapshot: &StrikeCastModifiers) -> Result<(), Error> {
-        let wheel_bonus = self.selected_wheel_damage_bonus()?;
         self.selected_item_augments.retain(|augment| augment.kind != oteryn_gameplay_content::content::item_spell_augments::ItemSpellAugmentKind::BaseDamage);
         self.selected_item_augments
             .extend(snapshot.base_damage_augments.iter().cloned());
         // Wheel flat belongs to the current Combat after target block,
         // alongside its current gem/Focus modifiers.
-        self.resolved_attributes.source_damage_multiplier_percent = Some(
-            snapshot
-                .source_bonus
-                .checked_add(wheel_bonus)
-                .ok_or(Error::InvalidMagnitude)?,
-        );
+        self.resolved_attributes.source_damage_multiplier_percent = Some(snapshot.source_bonus);
         self.delayed_damage_percent = Some(snapshot.damage_percent);
         Ok(())
     }
@@ -697,9 +691,7 @@ impl PreparedMagnitudeOwner {
         self.resolved_attributes.equipment_critical_extra_permyriad = Some(0);
         self.resolved_attributes.source_damage_multiplier_percent = Some(
             u32::try_from(snapshot.damage_multiplier_permyriad / 100 - 100)
-                .map_err(|_| Error::InvalidMagnitude)?
-                .checked_add(self.selected_wheel_damage_bonus()?)
-                .ok_or(Error::InvalidMagnitude)?,
+                .map_err(|_| Error::InvalidMagnitude)?,
         );
         Ok(())
     }
@@ -728,11 +720,6 @@ impl PreparedMagnitudeOwner {
                     .ok_or(Error::InvalidMagnitude)?,
             );
         }
-        self.resolved_attributes.source_damage_multiplier_percent = Some(
-            needed(self.resolved_attributes.source_damage_multiplier_percent)?
-                .checked_add(self.selected_wheel_damage_bonus()?)
-                .ok_or(Error::InvalidMagnitude)?,
-        );
         if !matches!(spell.carrier, super::Carrier::Instant { .. }) {
             return Ok(());
         }
@@ -1720,13 +1707,14 @@ impl PreparedMagnitudeOwner {
         if primary == 0 && secondary == 0 {
             return Ok([0, 0]);
         }
+        let base_bonus = needed(a.source_damage_multiplier_percent)?
+            .checked_add(hit_bonus)
+            .ok_or(Error::InvalidMagnitude)?;
+        let bonus = f64::from(base_bonus) + self.selected_wheel_damage_bonus()?;
         let finish_component = |value: i64, primary: bool| -> Result<i64, Error> {
             if value == 0 && !primary {
                 return Ok(0);
             }
-            let bonus = needed(a.source_damage_multiplier_percent)?
-                .checked_add(hit_bonus)
-                .ok_or(Error::InvalidMagnitude)?;
             let mut flat = i64::from(needed(a.wheel_flat_damage)?);
             if let Some(side) = finish.side_percent {
                 flat = signed_round(flat as f64 * f64::from(side) / 100.0)?;
@@ -2111,23 +2099,20 @@ impl PreparedMagnitudeOwner {
 
     /// Crystal combat.cpp:197-208 and wheel:3510 read these for each real Combat.
     /// Retaining the source's raw/stance snapshot must not erase fresh Wheel bonuses.
-    fn selected_wheel_damage_bonus(&self) -> Result<u32, Error> {
+    fn selected_wheel_damage_bonus(&self) -> Result<f64, Error> {
         let Some(spell) = self.selected_spell.as_deref() else {
-            return Ok(0);
+            return Ok(0.0);
         };
-        let gem = self.attributes.wheel_effects.as_ref().map_or(0, |effects| {
-            effects.gem_value_milli("base_damage_bonus", spell) / 1_000
+        let gem_milli = self.attributes.wheel_effects.as_ref().map_or(0, |effects| {
+            effects.gem_value_milli("base_damage_bonus", spell)
         });
-        u32::try_from(gem)
-            .map_err(|_| Error::InvalidMagnitude)?
-            .checked_add(
-                self.caster.wheel_focus_damage_percent(
-                    self.now_ms
-                        .checked_mul(1_000)
-                        .ok_or(Error::InvalidMagnitude)?,
-                ),
-            )
-            .ok_or(Error::InvalidMagnitude)
+        let focus = self.caster.wheel_focus_damage_percent(
+            self.now_ms
+                .checked_mul(1_000)
+                .ok_or(Error::InvalidMagnitude)?,
+        );
+        Ok(f64::from(focus)
+            + f64::from(u32::try_from(gem_milli).map_err(|_| Error::InvalidMagnitude)?) / 1_000.0)
     }
 
     /// Commit-time caster successor for an actual Combat, including a delayed strike.

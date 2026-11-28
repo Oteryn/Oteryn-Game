@@ -6,6 +6,7 @@ use crate::foundation::{CommandRef, GameSessionId};
 #[derive(Clone, Copy)]
 pub(in crate::gameplay_transport) enum UseReceipt {
     Drome,
+    CrystalPackage,
     Craft,
     Harvest,
     Terrain,
@@ -116,6 +117,22 @@ impl SessionCommands {
         {
             pending.receipt = receipt;
         }
+    }
+
+    pub(in crate::gameplay_transport) fn crystal_use_pending(
+        &self,
+        session: GameSessionId,
+    ) -> bool {
+        let Ok(commands) = self.0.lock() else {
+            return true;
+        };
+        commands.get(&session).is_some_and(|entry| {
+            entry.lock().map_or(true, |state| {
+                state.pending_use.as_ref().is_some_and(|pending| {
+                    matches!(pending.receipt, Some(UseReceipt::CrystalPackage))
+                })
+            })
+        })
     }
 
     pub(in crate::gameplay_transport) fn pending_use_receipt(

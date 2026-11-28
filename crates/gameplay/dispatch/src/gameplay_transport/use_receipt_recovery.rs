@@ -87,6 +87,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.recover_drome_use(actor, fence, reference, &encoded)
                     .await?
             }
+            UseReceipt::CrystalPackage => {
+                let native = self.active_generation?.native_gameplay()?;
+                self.root
+                    .unpack_crystal(
+                        &permit,
+                        self.character,
+                        self.holder,
+                        fence,
+                        crate::durability::consume_transform::ConsumeTransformRequest {
+                            command: reference,
+                            source: [0; 16],
+                            target: None,
+                            intent: encoded,
+                        },
+                        native,
+                        &NativeItemWeights(native),
+                        true,
+                    )
+                    .await
+                    .ok()?
+                    .map_or(UseDisposition::Rejected, |result| result.disposition)
+            }
             UseReceipt::Craft => {
                 let native = self.active_generation?.native_gameplay()?;
                 let weights = NativeItemWeights(native).with_wheel(self.premium_coordinator);

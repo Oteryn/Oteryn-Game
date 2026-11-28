@@ -292,7 +292,7 @@ impl DurabilityRoot {
                         }
                         Request::BonusReroll {..} => {
                             if slot.state != 2 { return Ok(Err(Error::InvalidInput)); }
-                            if !catalogue.can_offer(&slot.selected) {
+                            if catalogue.unsupported_loot.contains(&slot.selected) || !catalogue.creatures.iter().any(|c| c.0 == slot.selected) {
                                 reply.status = wire::STATUS_CONTENT_UNAVAILABLE;
                                 mask_locked(&mut reply, &access);
                                 write_receipt(&mut tx, character, &occurrence, &binding, &reply, root.revision, ReceiptChange::default()).await?;

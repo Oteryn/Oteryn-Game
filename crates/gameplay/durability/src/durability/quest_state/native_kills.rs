@@ -266,12 +266,25 @@ impl NativeQuestDeath {
         let (minimum, maximum) = oteryn_gameplay_quests::quest::native_kills::counter(counter.transition).map_or((counter.gate_value, counter.gate_value), |counter| counter.gate_bounds());
         // Older Spike runs have only the main counter. Qualify its persisted
         // revision when there is no newer mission-start flag to fence the run.
+        // A kill that materialized the flag continued the legacy run. For deaths
+        // captured before that upgrade, apply the same legacy counter fence using
+        // its write history. An NPC start always establishes a new run.
         if oteryn_gameplay_quests::quest::native_kills::spike_task(counter.transition).is_some() {
             return Ok(sqlx::query_scalar("SELECT COALESCE(
-                (SELECT value = 1 AND committed_character_revision <= $3::text::numeric FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$2),
+                (SELECT g.value = 1 AND (g.committed_character_revision <= $3::text::numeric OR EXISTS (
+                    SELECT 1 FROM game_character_quest_receipts upgrade
+                    WHERE upgrade.character_id=g.character_id
+                      AND upgrade.committed_character_revision=g.committed_character_revision
+                      AND upgrade.cause_kind='creature_death' AND upgrade.transition_key=$5
+                      AND upgrade.values_before[array_position(upgrade.track_keys,$2)]=0
+                      AND NOT EXISTS (SELECT 1 FROM game_character_quest_receipts intervening
+                          WHERE intervening.character_id=g.character_id AND $4=ANY(intervening.track_keys)
+                            AND intervening.committed_character_revision > $3::text::numeric
+                            AND intervening.committed_character_revision < upgrade.committed_character_revision)))
+                 FROM game_character_quest_tracks g WHERE g.character_id=encode($1,'hex')::uuid AND g.track_key=$2),
                 (SELECT value BETWEEN 0 AND 6 AND committed_character_revision <= $3::text::numeric FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$4), false)")
                 .bind(character.as_bytes().as_slice()).bind(counter.gate)
-                .bind(self.observed_revision.to_string()).bind(counter.track).fetch_one(&mut **tx).await?);
+                .bind(self.observed_revision.to_string()).bind(counter.track).bind(counter.transition).fetch_one(&mut **tx).await?);
         }
         Ok(sqlx::query_scalar("SELECT COALESCE((SELECT value BETWEEN $4::bigint AND $5::bigint AND committed_character_revision <= $3::text::numeric FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$2), $6::bigint BETWEEN $4::bigint AND $5::bigint)")
             .bind(character.as_bytes().as_slice()).bind(counter.gate)
