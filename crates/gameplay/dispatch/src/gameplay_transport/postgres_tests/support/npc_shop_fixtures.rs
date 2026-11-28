@@ -314,7 +314,7 @@ pub(super) fn scenario_for(case: ShopScenario) -> TestResult {
             )
             .await?;
             let mut serial = 0;
-            for (npc, count) in npcs.into_iter().zip([3, 8]) {
+            for (npc, count) in npcs.into_iter().zip([5, 8]) {
                 let mut window = None;
                 for word in ["hi", "trade"] {
                     serial += 1;
@@ -381,6 +381,30 @@ pub(super) fn scenario_for(case: ShopScenario) -> TestResult {
                         owner.npc_trade(deps.actor, command(serial), buy).await,
                         crate::gameplay_transport::npc_trade_command::NpcTradeStep::Traded
                     ));
+                    let (item, _) = active
+                        .native_gameplay()
+                        .and_then(|native| native.item_index())
+                        .and_then(|items| {
+                            items.definition_at(std::num::NonZeroU32::new(offer.item_definition_ref)?)
+                        })
+                        .ok_or("seasonal offer item")?;
+                    if matches!(item, "oteryn:item.tibia.i10202" | "oteryn:item.tibia.i21953") {
+                        serial += 1;
+                        let current = owner
+                            .current_quest_fence(session)
+                            .await
+                            .map_err(|()| "fence")?
+                            .ok_or("fence")?;
+                        let retry = UseCommand {
+                            item_fence: Some(current.item_fence()),
+                            ..command(serial)
+                        };
+                        assert!(matches!(
+                            owner.npc_trade(deps.actor, retry, buy).await,
+                            crate::gameplay_transport::npc_trade_command::NpcTradeStep::Refused(refusal)
+                                if refusal.disposition == NpcIntentDisposition::Rejected
+                        ));
+                    }
                 }
                 serial += 1;
                 super::classic_quests_fixtures::talk(&mut owner, admitted, npc, serial, "bye")

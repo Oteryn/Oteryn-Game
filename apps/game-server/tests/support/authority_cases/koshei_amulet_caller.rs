@@ -387,6 +387,7 @@ async fn exercise(
             11,
             15,
             18,
+            oteryn_protocol_oteryn::presentation::CAPABILITY_AMBIENT_SOUND_V1,
         ],
     )
     .ok_or("capabilities")?;
@@ -1581,10 +1582,16 @@ async fn framed_attempt(
                 let delta = oteryn_protocol_oteryn::decode_state_delta(envelope.payload())?;
                 if delta.domain_id == oteryn_protocol_oteryn::chat::STATE_DOMAIN_CHAT
                     && delta.delta_type == 1
-                    && let oteryn_protocol_oteryn::chat::ChatLine::Private { text, .. } =
+                    && let oteryn_protocol_oteryn::chat::ChatLine::Local { mode: oteryn_protocol_oteryn::chat::ChatSpeechMode::MonsterSay, position, text, .. } =
                         oteryn_protocol_oteryn::chat::decode_chat_line(delta.payload)
                             .map_err(debug)?
                 {
+                    let expected = match text.as_str() {
+                        "CLICK" => (33273, 32458, 8),
+                        "Nothing happens" => (33281, 32447, 8),
+                        _ => (CORPSE.x, CORPSE.y, CORPSE.floor),
+                    };
+                    assert_eq!((position.x, position.y, position.floor), expected);
                     feedback = Some(text);
                 }
             }

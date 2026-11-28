@@ -74,6 +74,7 @@ impl NativeDecision {
             stampede: false,
             fire_from_the_earth: false,
             world_counters: false,
+            lumberjack: false,
             counter_stages: [0; 8],
             counter_generations: [0; 8],
             counter_quest_occurrences: [0; 8],

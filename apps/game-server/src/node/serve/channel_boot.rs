@@ -85,6 +85,7 @@ pub(super) async fn prepare_channel(
             .world_change_snapshot(material.world, reset_epoch)
             .await
             .map_err(|_| BootError::Readiness("world change snapshot"))?;
+        daily.lumberjack = occurrence.lumberjack;
         daily.fury_gates = occurrence.fury_gates;
         daily.grimvale_full_moon = occurrence.grimvale_full_moon;
         daily.their_masters_voice = occurrence.their_masters_voice;
@@ -456,6 +457,7 @@ pub(super) fn bootstrap_world_changes() -> oteryn_gameplay_world_change::daily::
         stampede: false,
         fire_from_the_earth: false,
         world_counters: false,
+        lumberjack: false,
         counter_stages: [0; 8],
         counter_generations: [0; 8],
         counter_quest_occurrences: [0; 8],

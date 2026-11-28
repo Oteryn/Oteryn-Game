@@ -1,4 +1,4 @@
-//! The source portal speaks privately as each current spectator at the room centre.
+//! Private monster speech at a source position, spoken as the receiving player.
 use super::*;
 
 impl ChatRuntime {
@@ -8,6 +8,17 @@ impl ChatRuntime {
         actor: ExactActorRef,
         session: GameSessionId,
         position: oteryn_protocol_oteryn::world_spatial::ActorPosition,
+    ) {
+        self.publish_private_monster_speech(runtime, actor, session, position, "the discharge of energy weakened the resistance of the boss shortly! PREPARE FOR 2 MASSIVE ATTACKS ON THE MAIN TARGET!");
+    }
+
+    pub(in crate::gameplay_transport) fn publish_private_monster_speech(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        position: oteryn_protocol_oteryn::world_spatial::ActorPosition,
+        text: &str,
     ) {
         if runtime.player_control_facts(actor, session).is_err() {
             return;
@@ -22,9 +33,12 @@ impl ChatRuntime {
             return;
         };
         entry.egress.push(ChatLine::Local {
-            speaker: ChatSpeaker { identity: actor.placement_identity(), generation },
+            speaker: ChatSpeaker {
+                identity: actor.placement_identity(),
+                generation,
+            },
             speaker_name: entry.name.clone(),
-            text: "the discharge of energy weakened the resistance of the boss shortly! PREPARE FOR 2 MASSIVE ATTACKS ON THE MAIN TARGET!".into(),
+            text: text.into(),
             mode: ChatSpeechMode::MonsterSay,
             position,
         });

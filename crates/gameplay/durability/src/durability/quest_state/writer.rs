@@ -1328,7 +1328,19 @@ impl DurabilityRoot {
                     let Some(transition) = catalogue.transition(&request.transition_key) else {
                         return Ok(Err(CharacterProgressionError::InvalidInput));
                     };
-                    if unavailable_personal_event(transition, request.cause, context.is_some(), callback.as_ref(),
+                    let lumberjack_dialogue = reward_callback.as_ref().is_some_and(|row| {
+                        matches!(request.cause, QuestCause::Command(_))
+                            && oteryn_gameplay_quests::quest::world_change_journals::lumberjack_dialogue(row)
+                            && oteryn_gameplay_quests::quest::reward_callbacks::primary_transition(row)
+                                .is_ok_and(|expected| expected == *transition)
+                    });
+                    if ((lumberjack_dialogue && request.transition_key.ends_with("/chip"))
+                        || (transition.quest == "oteryn:quest.authored.lumberjack_mini_world_change"
+                            && request.transition_key == "oteryn:quest-callback/worldchg-m31/lumberjack/clearing"))
+                        && !super::super::world_event::change_active(&mut tx, fence.runtime_scope.world_id(), "lumberjack").await? {
+                        return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
+                    }
+                    if !lumberjack_dialogue && unavailable_personal_event(transition, request.cause, context.is_some(), callback.as_ref(),
                         matches!(native.as_ref(), Some(super::native_observation::NativeQuestObservation::Death(_)))) {
                         return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::NotSupported)));
                     }

@@ -47,6 +47,7 @@ fn map_changes(world: WorldId, changes: &DailyWorldChanges) -> crate::map::daily
     crate::map::daily::DailyMap {
         seed: hash.finalize().into(),
         fungus: changes.their_masters_voice,
+        lumberjack: changes.lumberjack,
         grimvale_full_moon: changes.grimvale_full_moon,
         items: changes.items().collect(),
         trader: changes.oriental_trader.map(|town| town.layer()),

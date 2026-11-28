@@ -71,7 +71,11 @@ impl ConditionalNpcSpawns {
                     x,
                     y,
                     floor,
-                    direction: MovementFacing::South,
+                    direction: if seasonal_merchant(contact.npc) {
+                        MovementFacing::North
+                    } else {
+                        MovementFacing::South
+                    },
                 },
             )
             .ok()

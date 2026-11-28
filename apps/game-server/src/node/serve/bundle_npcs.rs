@@ -551,8 +551,9 @@ pub(super) fn place(
                 });
             }
             table.npcs.retain(|npc| {
-                !conditional::seasonal_merchant(&npc.key)
-                    && !event_contacts::owns_presence(&npc.key)
+                !admitted.contains(&npc.key)
+                    || !(conditional::seasonal_merchant(&npc.key)
+                        || event_contacts::owns_presence(&npc.key))
             });
             let unix_ms = crate::world_clock::now_utc_ms()
                 .and_then(|now| i64::try_from(now).ok())
@@ -903,6 +904,35 @@ pub(crate) mod tests {
         Ok(npc.position)
     }
 
+    #[test]
+    fn conditional_rows_still_require_catalogue_admission() {
+        for key in [
+            "oteryn:npc.stan",
+            "oteryn:npc.valentina",
+            "oteryn:npc.chip",
+            "oteryn:npc.rascalio",
+        ] {
+            let mut boot = timed_boot(&[]);
+            if let NpcBoot::Place { table, .. } = &mut boot {
+                table.npcs.push(NpcPlacements {
+                    key: key.into(),
+                    placements: vec![NpcPlacement {
+                        x: 1,
+                        y: 1,
+                        floor: -7,
+                        direction: MovementFacing::North,
+                    }],
+                });
+            }
+            assert!(matches!(
+                place(&mut channel_runtime(), Some(&boot), None),
+                Err(BootError::ContentActivation(
+                    "NPC not admitted by the NPC catalogue"
+                ))
+            ));
+        }
+    }
+
     fn timed_boot(keys: &[&str]) -> NpcBoot {
         NpcBoot::Place {
             table: NpcPlacementTable::default(),
@@ -1035,6 +1065,13 @@ pub(crate) mod tests {
                 .npcs
                 .into_iter()
                 .map(|npc| {
+                    assert_eq!(
+                        runtime
+                            .read_movement_actor_position(npc.actor)
+                            .expect("seasonal NPC")
+                            .facing(),
+                        Some(MovementFacing::North)
+                    );
                     (
                         runtime.npc_key(npc.actor).expect("source actor"),
                         npc.position.x,

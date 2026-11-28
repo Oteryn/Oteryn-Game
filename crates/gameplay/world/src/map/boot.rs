@@ -1939,6 +1939,7 @@ pub mod tests {
             .compose_epoch_layers(1, &["fury_gates/thais"], &["fury_gates/thais"])?
             .with_daily_map(super::super::daily::DailyMap {
                 seed: [7; 32],
+                lumberjack: false,
                 fungus: true,
                 grimvale_full_moon: false,
                 items: Vec::new(),
