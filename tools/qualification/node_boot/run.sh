@@ -17,6 +17,8 @@ readonly ACCOUNT_ID=01934f10-7c00-7000-8000-000000000001
 readonly SECOND_ACCOUNT_ID=01934f10-7c00-7000-8000-000000000002
 readonly PACKET_ACCOUNT_ID=01934f10-7c00-7000-8000-000000000003
 readonly SECOND_PACKET_ACCOUNT_ID=01934f10-7c00-7000-8000-000000000004
+readonly S07_OWNER_ACCOUNT=01934f10-7c00-7000-8000-0000000000b3
+readonly S07_PEER_ACCOUNT=01934f10-7c00-7000-8000-0000000000b4
 readonly G01_ACCOUNT=01934f10-7c00-7000-8000-000000000021
 readonly G17_ACCOUNT=01934f10-7c00-7000-8000-000000000020
 readonly EXIVA_ACCOUNT_ID=01934f10-7c00-7000-8000-00000000000e
@@ -189,6 +191,9 @@ BOOTSTRAP_ACCOUNTS=("$ACCOUNT_ID" "$SECOND_ACCOUNT_ID")
 if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
   # Packet journeys may move, loot or kill their Characters before the required core runs.
   BOOTSTRAP_ACCOUNTS+=("$PACKET_ACCOUNT_ID" "$SECOND_PACKET_ACCOUNT_ID" "${EXTRA_WORLD_ACCOUNTS[@]}" "$LIGHT_ACCOUNT_ID" "$EXIVA_ACCOUNT_ID" "$F5_C17A_ACCOUNT" "$F5_C17C_ACCOUNT" "$F5_C13_ACCOUNT" "$F5_C18A_ACCOUNT" "$F5_C17D_ACCOUNT" "$C11_UNASSIGNED_ACCOUNT" "$C11_KNIGHT_ACCOUNT" "$C12_MONK_ACCOUNT" "$S13_ACCOUNT" "$W19A_ACCOUNT" "$C05_TARGET_ACCOUNT" "$S13_PEER_ACCOUNT" "$C06_CASTER_ACCOUNT" "$C06_PEER_ACCOUNT" "$W18_ACCOUNT" "$C01_ACCOUNT" "$G17_ACCOUNT" "$G01_ACCOUNT" "$C20D_ACCOUNT" "$C19B_ACCOUNT" "$C10_FULL_ACCOUNT" "$C10_CLIENT_ACCOUNT")
+  if [[ "${NODE_BOOT_WORLD_PROFILE:-}" == s07 ]]; then
+    BOOTSTRAP_ACCOUNTS+=("$S07_OWNER_ACCOUNT" "$S07_PEER_ACCOUNT")
+  fi
 fi
 readonly BOOTSTRAP_ACCOUNTS
 source "$GAME_SOURCE/tools/qualification/node_boot/activation_wait.sh"
@@ -385,7 +390,11 @@ fi
 # Seed only this run's extra synthetic accounts through the same portal binary
 # and disposable environment as the upstream harness and composition.py.
 seed_mp_accounts() {
-  python3 - "$WORK" "$PVP_WORLD_ID" "${PVP_ACCOUNT_IDS[@]}" "${EXTRA_WORLD_ACCOUNTS[@]}" "$LIGHT_ACCOUNT_ID" "$EXIVA_ACCOUNT_ID" "$F5_C17A_ACCOUNT" "$F5_C17C_ACCOUNT" "$F5_C13_ACCOUNT" "$F5_C18A_ACCOUNT" "$F5_C17D_ACCOUNT" "$C11_UNASSIGNED_ACCOUNT" "$C11_KNIGHT_ACCOUNT" "$C12_MONK_ACCOUNT" "$S13_ACCOUNT" "$W19A_ACCOUNT" "$C05_TARGET_ACCOUNT" "$S13_PEER_ACCOUNT" "$C06_CASTER_ACCOUNT" "$C06_PEER_ACCOUNT" "$W18_ACCOUNT" "$C01_ACCOUNT" "$G17_ACCOUNT" "$G01_ACCOUNT" "$C20D_ACCOUNT" "$C19B_ACCOUNT" "$C10_FULL_ACCOUNT" "$C10_CLIENT_ACCOUNT" <<'PY_MP_SEED'
+  local -a s07_accounts=()
+  if [[ "$NODE_BOOT_WORLD_PROFILE" == s07 ]]; then
+    s07_accounts=("$S07_OWNER_ACCOUNT" "$S07_PEER_ACCOUNT")
+  fi
+  python3 - "$WORK" "$PVP_WORLD_ID" "${PVP_ACCOUNT_IDS[@]}" "${EXTRA_WORLD_ACCOUNTS[@]}" "$LIGHT_ACCOUNT_ID" "$EXIVA_ACCOUNT_ID" "$F5_C17A_ACCOUNT" "$F5_C17C_ACCOUNT" "$F5_C13_ACCOUNT" "$F5_C18A_ACCOUNT" "$F5_C17D_ACCOUNT" "$C11_UNASSIGNED_ACCOUNT" "$C11_KNIGHT_ACCOUNT" "$C12_MONK_ACCOUNT" "$S13_ACCOUNT" "$W19A_ACCOUNT" "$C05_TARGET_ACCOUNT" "$S13_PEER_ACCOUNT" "$C06_CASTER_ACCOUNT" "$C06_PEER_ACCOUNT" "$W18_ACCOUNT" "$C01_ACCOUNT" "$G17_ACCOUNT" "$G01_ACCOUNT" "$C20D_ACCOUNT" "$C19B_ACCOUNT" "$C10_FULL_ACCOUNT" "$C10_CLIENT_ACCOUNT" "${s07_accounts[@]}" <<'PY_MP_SEED'
 import json
 from pathlib import Path
 import secrets
@@ -1549,10 +1558,15 @@ PY
 
 character_bootstrap() { # §4.5 Characters from real Platform intents
   local index=0 account operation name requested_vocation failed=0 vocation="${NODE_BOOT_PROFILE^}"
+  local -a operations=("${INTENT_OPERATIONS[@]}") names=("${INTENT_NAMES[@]}")
+  if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_WORLD_PROFILE" == s07 ]]; then
+    operations+=(01934f10-7c04-7026-805b-3b1122334426 01934f10-7c04-7027-805b-3b1122334427)
+    names+=("S07 Bed Owner" "S07 Bed Guest")
+  fi
   [[ "$NODE_BOOT_PROFILE" != explorer ]] || vocation=Knight
   for account in "${BOOTSTRAP_ACCOUNTS[@]}"; do
-    operation="${INTENT_OPERATIONS[$index]}"
-    name="${INTENT_NAMES[$index]}"
+    operation="${operations[$index]}"
+    name="${names[$index]}"
     index=$((index + 1))
     requested_vocation="$vocation"
     case "$account" in
@@ -1665,6 +1679,9 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
     test_env+=("NODE_BOOT_W18_ACCOUNT=$W18_ACCOUNT")
     test_env+=("NODE_BOOT_C01_ACCOUNT=$C01_ACCOUNT" "NODE_BOOT_C20D_ACCOUNT=$C20D_ACCOUNT" "NODE_BOOT_C19B_ACCOUNT=$C19B_ACCOUNT")
     test_env+=("NODE_BOOT_C10_FULL_ACCOUNT=$C10_FULL_ACCOUNT" "NODE_BOOT_C10_CLIENT_ACCOUNT=$C10_CLIENT_ACCOUNT")
+    if [[ "$NODE_BOOT_WORLD_PROFILE" == s07 ]]; then
+      test_env+=("NODE_BOOT_S07_OWNER_ACCOUNT=$S07_OWNER_ACCOUNT" "NODE_BOOT_S07_PEER_ACCOUNT=$S07_PEER_ACCOUNT")
+    fi
     local row_batch
     row_batch="$(node_boot_row_selection batch)"
     test_env+=("OTERYN_E2E_ROW_BATCH=$row_batch" "NODE_BOOT_G17_ACCOUNT=$G17_ACCOUNT" "NODE_BOOT_G01_ACCOUNT=$G01_ACCOUNT")

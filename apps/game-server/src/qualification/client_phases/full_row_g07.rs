@@ -85,7 +85,7 @@ async fn logout(client: &mut DevClientSession) -> TestResult {
     Ok(())
 }
 
-async fn assign_fixture_scope(clients: &SeamClients<'_>) -> TestResult {
+pub(super) async fn assign_fixture_scope(clients: &SeamClients<'_>) -> TestResult {
     use crate::durability::house_scope_handoff::{
         HouseId, HouseScopeAssignmentCommand, HouseScopeAssignmentOutcome,
         HouseScopeAssignmentRequest,

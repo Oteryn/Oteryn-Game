@@ -5,21 +5,9 @@
 //! server-observed dispositions. Character one is re-admitted at the end to wake it.
 use super::*;
 use oteryn_dev_client::DevClientSession;
-use oteryn_dev_client::client_runtime::target_move::{WalkDisposition, send};
 use oteryn_protocol_oteryn::bed::COMMAND_TYPE_BED_SLEEP_INTENT;
-use oteryn_protocol_oteryn::item_view::{ItemHandle, encode_item_target};
+use oteryn_protocol_oteryn::item_view::encode_item_target;
 use oteryn_protocol_oteryn::world_object::{UseDisposition, decode_use_result};
-
-const BED: ActorPosition = ActorPosition {
-    x: 32311,
-    y: 32804,
-    floor: 7,
-};
-const APPROACH: ActorPosition = ActorPosition {
-    x: 32312,
-    y: 32804,
-    floor: 7,
-};
 
 fn capture(root: &Path, name: &str, bytes: &[u8]) -> TestResult {
     use std::io::Write;
@@ -32,54 +20,10 @@ fn capture(root: &Path, name: &str, bytes: &[u8]) -> TestResult {
     Ok(())
 }
 
-async fn travel(client: &mut DevClientSession) -> TestResult {
-    if client.world_spatial().actor_position == APPROACH {
-        return Err("step=walk already at the bed approach before the walk".into());
-    }
-    let reply = send(client.session_mut(), APPROACH).await?;
-    if reply.status != CommandStatus::Accepted
-        || reply.disposition != Some(WalkDisposition::Accepted)
-    {
-        return Err(format!(
-            "step=walk status={:?} disposition={:?}",
-            reply.status, reply.disposition
-        )
-        .into());
-    }
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
-    while tokio::time::Instant::now() < deadline {
-        client.service_liveness(Duration::from_millis(50)).await?;
-        client.take_events();
-        if client.world_spatial().actor_position == APPROACH {
-            return Ok(());
-        }
-    }
-    Err("step=walk stopped before the bed approach".into())
-}
-
-fn bed_handle(client: &mut DevClientSession) -> TestResult<ItemHandle> {
-    let snapshot = client
-        .session_mut()
-        .gated_snapshot(oteryn_protocol_oteryn::world_map::STATE_DOMAIN_WORLD_MAP_VIEW)
-        .ok_or("step=bed-handle missing world map")?;
-    let map = oteryn_protocol_oteryn::world_map::decode_world_map_snapshot(&snapshot.payload)
-        .map_err(|error| format!("step=bed-handle decode {error:?}"))?;
-    map.tiles
-        .iter()
-        .find(|tile| tile.position == BED)
-        .and_then(|tile| {
-            tile.items.iter().find_map(|item| match item.origin {
-                oteryn_protocol_oteryn::world_map::MapOrigin::Handle(handle) => Some(handle),
-                _ => None,
-            })
-        })
-        .ok_or_else(|| "step=bed-handle authored bed has no live item handle".into())
-}
-
 /// Sleeps on the bed with magic-level training and returns the raw reply payload plus its
 /// decoded disposition.
 async fn sleep(client: &mut DevClientSession) -> TestResult<(Vec<u8>, UseDisposition)> {
-    let target = encode_item_target(bed_handle(client)?);
+    let target = encode_item_target(full_row_s07::bed_handle(client, "step=bed-handle")?);
     let mut payload = vec![0x0a, u8::try_from(target.len())?];
     payload.extend(target);
     payload.extend([0x10, 6]);
@@ -100,21 +44,31 @@ async fn sleep(client: &mut DevClientSession) -> TestResult<(Vec<u8>, UseDisposi
 }
 
 async fn journey(clients: &SeamClients<'_>, capture_dir: &Path) -> TestResult<String> {
-    let mut sleeper = connect_character(clients, 0x60, 1).await?;
-    travel(&mut sleeper).await?;
+    let (accounts, characters) = full_row_s07::fixture_ids(clients).await?;
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    full_row_s07::prepare_house(clients).await?;
+    let mut sleeper = connect_character(clients, 0x60, 0).await?;
+    character_prep::grant_premium(&sleeper).await?;
+    full_row_s07::authorize_peer(&mut sleeper, clients).await?;
+    full_row_s07::travel(clients, &mut sleeper, "step-sleeper-walk").await?;
     let (sleep_payload, slept) = sleep(&mut sleeper).await?;
     if slept != UseDisposition::OfflineTraining {
         return Err(format!("step=sleep observed {slept:?}, expected OfflineTraining").into());
     }
-    let mut peer = connect_character(clients, 0x61, 0).await?;
-    travel(&mut peer).await?;
+    let mut peer = connect_character(clients, 0x61, 1).await?;
+    character_prep::grant_premium(&peer).await?;
+    full_row_s07::travel(clients, &mut peer, "step-peer-walk").await?;
     let (occupied_payload, occupied) = sleep(&mut peer).await?;
     let _ = peer.session_mut().logout().await;
     if occupied != UseDisposition::BedOccupied {
         return Err(format!("step=occupied observed {occupied:?}, expected BedOccupied").into());
     }
     // Wake the sleeper through an ordinary fresh admission.
-    let mut woke = connect_character(clients, 0x62, 1).await?;
+    let mut woke = connect_character(clients, 0x62, 0).await?;
     let _ = woke.session_mut().logout().await;
     capture(capture_dir, "s07-sleep.bin", &sleep_payload)?;
     capture(capture_dir, "s07-occupied.bin", &occupied_payload)?;
