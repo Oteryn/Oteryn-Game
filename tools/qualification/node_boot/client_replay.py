@@ -130,7 +130,7 @@ def replay_cause(row, package, test, names, captures, started_ns, server, log):
         return "replay-not-run"
     for path in captures.glob(f"{row.lower()}[-_.]*"):
         info = path.lstat()
-        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_mtime_ns < started_ns:
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_mtime_ns <= started_ns:
             return "capture-stale"
         if info.st_size:
             files.add(path.name)
