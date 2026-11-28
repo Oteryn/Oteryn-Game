@@ -40,6 +40,8 @@ fn derived_gated_routes_match_previous_table() -> Result<(), &'static str> {
         (68, &[85], &[]),
         (72, &[89, 6120], &[]),
         (75, &[], &[40]),
+        // B13: Player Report retains its legacy submission command.
+        (76, &[93], &[]),
         (81, &[97], &[]),
         (82, &[98], &[]),
         // P-C03 routes the existing character-info and raid-schedule commands.
@@ -151,6 +153,8 @@ fn derived_gated_routes_match_previous_table() -> Result<(), &'static str> {
         (87, &[103], &[52]),
         (507, &[6244, 6245], &[]),
         (511, &[6246], &[]),
+        // B13: named rule violations and report conversation requests.
+        (585, &[6333, 6334], &[]),
     ];
     let expected: std::collections::BTreeSet<_> = expected.iter().copied().collect();
     let derived: std::collections::BTreeSet<_> = gated_routes().collect();
