@@ -236,7 +236,7 @@ pub(in crate::bevy_shell) fn qualification_input(
         },
         InheritedVisibility::VISIBLE,
     ));
-    let equipment = app
+    let sidebar = app
         .world_mut()
         .spawn(Node {
             position_type: PositionType::Absolute,
@@ -247,7 +247,17 @@ pub(in crate::bevy_shell) fn qualification_input(
             ..default()
         })
         .id();
-    app.world_mut().resource_mut::<GameRegions>().equipment = equipment;
+    let equipment = app
+        .world_mut()
+        .spawn((Node::default(), ChildOf(sidebar)))
+        .id();
+    let containers = app
+        .world_mut()
+        .spawn((Node::default(), ChildOf(sidebar)))
+        .id();
+    let mut regions = app.world_mut().resource_mut::<GameRegions>();
+    regions.equipment = equipment;
+    regions.containers = containers;
     app.world_mut().resource_mut::<WorldViewport>().size = UVec2::new(w, h);
     app.world_mut().resource_mut::<InputFocus>().clear();
     app.world_mut().entity_mut(pointer).despawn();
@@ -299,4 +309,23 @@ pub(in crate::bevy_shell) fn qualification_right_click(
     mouse(app, click);
     app.update();
     Ok(())
+}
+#[cfg(all(test, feature = "qualification-i09"))]
+#[test]
+fn i09_inventory_overlay_preserves_the_world_pick() -> TestResult {
+    let tile = oteryn_renderer::TileCoord::new(100, 100);
+    let (mut app, _, _) = qualification_input(PlayView::new(tile, 7, &[])?)?;
+    let regions = app.world().resource::<GameRegions>();
+    let inventory = regions.containers;
+    app.world_mut().spawn((
+        Node {
+            position_type: PositionType::Absolute,
+            width: percent(100.),
+            height: percent(100.),
+            ..default()
+        },
+        Visibility::Inherited,
+        ChildOf(inventory),
+    ));
+    qualification_right_click(&mut app, tile)
 }
