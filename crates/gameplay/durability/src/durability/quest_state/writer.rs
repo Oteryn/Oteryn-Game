@@ -1661,7 +1661,7 @@ impl DurabilityRoot {
                     keys.extend(grizzly_keys.iter().map(String::as_str));
                     keys.extend(final_flags.iter().map(String::as_str));
                     if let Some(callback) = &reward_callback {
-                        keys.extend(callback.requires.iter().map(|r| r.track.as_str()));
+                        keys.extend(callback.prerequisite_tracks());
                         keys.extend(callback.participants.iter().flat_map(oteryn_gameplay_quests::quest::reward_callbacks::QuestParticipant::tracks));
                     }
                     if quest == venore_predecessor::QUEST {
@@ -1682,7 +1682,7 @@ impl DurabilityRoot {
                     for row in &rows {
                         let key: String = row.try_get("track_key")?;
                         let read_only = tower_rank == Some(key.as_str()) || reward_callback.as_ref().is_some_and(|c|
-                            c.requires.iter().any(|r| r.track == key) || c.participants.iter().any(|p| p.tracks().any(|track| track == key)));
+                            c.prerequisite_tracks().any(|track| track == key) || c.participants.iter().any(|p| p.tracks().any(|track| track == key)));
                         let expected_owner: &str = if read_only {
                             &catalogue.track(&key).ok_or(DurabilityError::InvalidStoredState)?.quest
                         } else { quest };
@@ -1751,7 +1751,7 @@ impl DurabilityRoot {
                     // owned writes. A conversation snapshot cannot authorize value.
                     let refusal = refusal.or_else(|| {
                         reward_callback.as_ref().is_some_and(|c|
-                            c.requires.iter().any(|r| !r.holds(&catalogue, &stored)))
+                            !c.meets_track_requirements(&catalogue, &stored))
                             .then_some(QuestRefusal::StageMismatch)
                     });
                     let refusal = refusal.or_else(|| {
@@ -1794,7 +1794,7 @@ impl DurabilityRoot {
                         transition.effects.iter().map(|effect|effect.track.as_str()).collect()
                     } else { grizzly_plan.as_ref().map_or_else(
                         || keys.iter().copied().filter(|key| tower_rank != Some(*key) && reward_callback.as_ref().is_none_or(|c|
-                            !c.requires.iter().any(|r| r.track == *key)))
+                            !c.prerequisite_tracks().any(|track| track == *key)))
                             .filter(|key| ![venore_predecessor::STAGE, venore_predecessor::LAST_REPORT].contains(key))
                             .filter(|key| transition.effects.iter().any(|effect| effect.track.as_str() == *key)
                                 || !catalogue.completion_tracks(quest).any(|read| read == *key)).collect(),
@@ -2017,23 +2017,16 @@ impl DurabilityRoot {
                         let Some(channel) = fence.runtime_scope.channel_id() else {
                             return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
                         };
-                        use oteryn_gameplay_quests::quest::reward_callbacks::StateCondition;
-                        let [clock] = world.state_ops.as_slice() else {
-                            return Err(DurabilityError::InvalidStoredState);
-                        };
-                        let StateCondition::ElapsedAtLeast { seconds } = clock.from else {
-                            return Err(DurabilityError::InvalidStoredState);
-                        };
                         let updated = sqlx::query(
                             "INSERT INTO game_captain_iglue_chest_stock (world_id, channel_id, collected_at)
                              VALUES (encode($1,'hex')::uuid, encode($2,'hex')::uuid, $3)
                              ON CONFLICT (world_id, channel_id) DO UPDATE SET collected_at = EXCLUDED.collected_at
-                             WHERE game_captain_iglue_chest_stock.collected_at <= EXCLUDED.collected_at - $4::bigint"
+                             WHERE ((to_timestamp(game_captain_iglue_chest_stock.collected_at) AT TIME ZONE 'Europe/Berlin') - interval '6 hours')::date
+                                 < ((to_timestamp(EXCLUDED.collected_at) AT TIME ZONE 'Europe/Berlin') - interval '6 hours')::date"
                         )
                         .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
                         .bind(channel.as_bytes().as_slice())
                         .bind(now)
-                        .bind(i64::from(seconds))
                         .execute(&mut *tx)
                         .await?;
                         if updated.rows_affected() != 1 {
