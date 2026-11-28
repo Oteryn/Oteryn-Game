@@ -267,10 +267,20 @@ async fn wait_inventory(
     }
 }
 
-async fn logout(client: &mut BrowseSession) -> TestResult {
-    if client.logout().await?.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("logout refused".into());
+async fn logout(client: &mut BrowseSession, phase: &str) -> TestResult {
+    require_logout(phase, client.logout().await?)
+}
+
+fn require_logout(
+    phase: &str,
+    outcome: oteryn_dev_client::native_session::LogoutOutcome,
+) -> TestResult {
+    if outcome.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!(
+            "step=logout phase={phase} command={} sequence={} status={:?} result={:?}",
+            outcome.command_id, outcome.result_server_sequence, outcome.status, outcome.result,
+        )
+        .into());
     }
     Ok(())
 }
@@ -779,7 +789,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err("step=drop observed=ambiguous-pickup-stack".into());
     }
     drop_first(&mut client, dropped, &after_drop).await?;
-    logout(&mut client).await?;
+    logout(&mut client, "drop-relog").await?;
     let (mut client, observed) = connect_browse(clients).await?;
     if persisted_inventory(inventory(&client)?) != persisted_inventory(&after_drop) {
         return Err("step=drop-relog observed=wrong-backpack-or-equipment".into());
@@ -888,7 +898,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if persisted_inventory(inventory(&client)?) != persisted_inventory(&initial) {
         return Err("step=restore observed=wrong-backpack-or-equipment".into());
     }
-    logout(&mut client).await?;
+    logout(&mut client, "pickup-relog").await?;
     let (mut relogged, observed) = connect_browse(clients).await?;
     if persisted_inventory(inventory(&relogged)?) != persisted_inventory(&initial) {
         return Err("step=pickup-relog observed=wrong-backpack-or-equipment".into());
@@ -897,7 +907,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err("step=relog observed=walk-to-position-not-restored".into());
     }
     assert_empty_field(&browse_open(&mut relogged, &observed, world, at, t0, false).await?)?;
-    logout(&mut relogged).await?;
+    logout(&mut relogged, "final").await?;
     Ok(format!(
         "drop-relog=exact-inventory;wrong-floor-unchanged;walk-frames-before-open;field-empty-after-pickup-and-relog;pickup-relog=exact-inventory;position-relog={},{},{};item-entries={}",
         arrived.x,
@@ -1271,4 +1281,22 @@ fn browse_audit_rejects_hidden_sidecar_excursions() -> TestResult {
         assert!(check_sidecar_position(&mut observer.positions, 13, tile(at)?).is_err());
     }
     Ok(())
+}
+
+#[test]
+fn browse_audit_reports_logout_refusal() {
+    use oteryn_dev_client::native_session::LogoutOutcome;
+    use oteryn_protocol_oteryn::{CommandStatus, logout::LogoutResult};
+
+    let refusal = LogoutOutcome {
+        command_id: 2,
+        status: CommandStatus::Rejected,
+        result: Some(LogoutResult::Busy),
+        result_server_sequence: 9,
+    };
+    let error = require_logout("final", refusal).expect_err("Busy must fail the row");
+    assert_eq!(
+        error.to_string(),
+        "step=logout phase=final command=2 sequence=9 status=Rejected result=Some(Busy)"
+    );
 }
