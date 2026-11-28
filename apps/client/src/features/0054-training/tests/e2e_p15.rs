@@ -29,10 +29,12 @@ fn captured_replies() -> Result<Replies, Box<dyn std::error::Error>> {
     let root = std::path::Path::new(&root);
     let (session, status) = captured_result(root, "p15-status.json")?;
     let (refusal_session, refused) = captured_result(root, "p15-refused.json")?;
+    let (range_session, range) = captured_result(root, "p15-range-refused.json")?;
     let (running_session, running) = captured_result(root, "p15-running.json")?;
     let (stop_session, stopped) = captured_result(root, "p15-stopped.json")?;
     assert_ne!(session, [0; 16]);
     assert_eq!(session, refusal_session);
+    assert_eq!(session, range_session);
     assert_eq!(session, running_session);
     assert_eq!(session, stop_session);
     let replies = Replies {
@@ -44,12 +46,24 @@ fn captured_replies() -> Result<Replies, Box<dyn std::error::Error>> {
     };
     for (before, after) in [
         (&replies.status, &replies.refused),
-        (&replies.refused, &replies.running),
+        (&replies.refused, &range),
+        (&range, &replies.running),
         (&replies.running, &replies.stopped),
     ] {
         assert!(after.command_id > before.command_id);
         assert!(after.server_sequence > before.server_sequence);
     }
+    assert_eq!(range.status, CommandStatus::Rejected);
+    assert_eq!(
+        adapter::training_result(&range.payload),
+        Some(wire::TrainingResult::REFUSED)
+    );
+    let mut panel = pending();
+    let start = command(&panel, Intent::Start)?;
+    apply(&mut panel, &start, &range);
+    assert!(!panel.pending);
+    assert_eq!(panel.feedback, "The server refused the training request");
+    assert_eq!(panel.charges, None);
     Ok(replies)
 }
 
@@ -129,18 +143,17 @@ fn summary(charges: u32) -> String {
 
 #[test]
 fn p15_applies_fixture_exercise_training_replies() -> Result<(), Box<dyn std::error::Error>> {
-    assert_training_replies(fixture_replies()?, true)
+    assert_training_replies(fixture_replies()?)
 }
 
 #[test]
 #[ignore = "requires a fresh P15.client live capture"]
 fn e2e_p15_replays_exercise_training_replies() -> Result<(), Box<dyn std::error::Error>> {
-    assert_training_replies(captured_replies()?, false)
+    assert_training_replies(captured_replies()?)
 }
 
 fn assert_training_replies(
     replies: Replies,
-    exercise_invalid_inputs: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(replies.status.status, CommandStatus::Accepted);
     assert_eq!(replies.refused.status, CommandStatus::Rejected);
@@ -214,34 +227,44 @@ fn assert_training_replies(
     assert_eq!(stopped.charges, Some(stopped_charges));
     assert_eq!(stopped.summary, summary(stopped_charges));
 
-    if exercise_invalid_inputs {
-        assert_invalid_inputs(panel, running, running_charges, &start, &replies.running);
-    }
+    assert_invalid_inputs(panel, running, &start, &replies.running);
     Ok(())
 }
 
 fn assert_invalid_inputs(
     panel: Panel,
     running: Panel,
-    running_charges: u32,
     start: &oteryn_client_runtime::raw_feature::FeatureCommand,
     reply: &GatedCommandResult,
 ) {
-    // A rejected status and malformed payloads leave the charges and summary as they were.
-    for (code, payload) in [
-        (CommandStatus::Rejected, reply.payload.as_slice()),
+    // Distinguish the pre-state from the captured START so an erroneous apply cannot pass.
+    let mut previous = running;
+    previous.pending = true;
+    previous.charges = Some(499);
+    previous.pool_seconds = Some(1);
+    previous.summary = "previous training state".into();
+    for (code, payload, feedback) in [
+        (
+            CommandStatus::Rejected,
+            reply.payload.as_slice(),
+            "The server refused the training request",
+        ),
         (
             CommandStatus::Accepted,
             &reply.payload[..reply.payload.len() - 1],
+            "Invalid training reply",
         ),
-        (CommandStatus::Accepted, &[]),
+        (CommandStatus::Accepted, &[], "Invalid training reply"),
     ] {
-        let mut invalid = running.clone();
-        invalid.pending = true;
-        apply(&mut invalid, start, &result(code, payload));
-        assert!(!invalid.pending);
-        assert_eq!(invalid.charges, Some(running_charges));
-        assert_eq!(invalid.summary, summary(running_charges));
+        let mut invalid = previous.clone();
+        let mut expected = previous.clone();
+        expected.pending = false;
+        expected.feedback = feedback.into();
+        let mut malformed = reply.clone();
+        malformed.status = code;
+        malformed.payload = payload.to_vec();
+        apply(&mut invalid, start, &malformed);
+        assert_eq!(invalid, expected);
     }
     // A reply for another request kind changes nothing.
     let mut other = Panel {
