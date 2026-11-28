@@ -1,8 +1,8 @@
 //! Prove native terrain actions from their receipts, including uncommitted
 //! receipts in the transaction that just changed the terrain.
 use super::super::{item_transfer::CurrentCharacterItemFence, terrain_tool::TerrainMutation};
-use crate::durability::db::commit_semantic_read;
 use super::*;
+use crate::durability::db::commit_semantic_read;
 use oteryn_gameplay_quests::quest::{
     authored_bindings::{Trigger, terrain_use::TerrainUse},
     npc_rules::legacy_defaults,
@@ -36,13 +36,14 @@ pub(in crate::durability) fn dragon_corpse_binding<'a>(
 
 /// The caller holds the complete item/command fence and the Character root lock.
 /// The same transaction owns the terrain CAS and any gathering outputs.
+/// False refuses the terrain transaction when eligible credit cannot fit.
 pub(in crate::durability) async fn credit_dragon_corpse(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     fence: CurrentCharacterItemFence,
     command: CommandRef,
     catalogue: &QuestStateCatalogue,
     mutation: &TerrainMutation,
-) -> StoredResult<()> {
+) -> StoredResult<bool> {
     let usage =
         dragon_corpse_binding(catalogue, mutation).ok_or(DurabilityError::InvalidStoredState)?;
     let transition = catalogue
@@ -78,7 +79,7 @@ pub(in crate::durability) async fn credit_dragon_corpse(
     if !super::authored_admission::permits_level(catalogue, DRAGON_CORPSE, level)
         || !super::authored_admission::prerequisites_hold(tx, id, catalogue, DRAGON_CORPSE).await?
     {
-        return Ok(());
+        return Ok(true);
     }
     let mut keys: Vec<_> = transition
         .effects
@@ -100,7 +101,7 @@ pub(in crate::durability) async fn credit_dragon_corpse(
     // Both Dragon Corpse actions have only fixed storage comparisons and assignments.
     let changes = match catalogue.evaluate(transition, &stored, 0) {
         Ok(changes) => changes,
-        Err(QuestRefusal::StageMismatch) => return Ok(()),
+        Err(QuestRefusal::StageMismatch) => return Ok(true),
         Err(_) => return Err(DurabilityError::InvalidStoredState),
     };
     let state: Option<(String, Vec<u8>, bool)> = sqlx::query_as(
@@ -123,19 +124,19 @@ pub(in crate::durability) async fn credit_dragon_corpse(
                 && !completed
                 && legacy_defaults(catalogue, DRAGON_CORPSE, &hash).is_none()
             {
-                return Ok(());
+                return Ok(true);
             }
             (pin.as_str(), hash)
         }
         None => {
             if !super::capacity::new_state_fits(tx, character).await? {
-                return Ok(());
+                return Ok(true);
             }
             (catalogue.content_revision(), current_hash)
         }
     };
     if !super::capacity::tracks_fit(tx, character, &keys, stored.len()).await? {
-        return Ok(());
+        return Ok(false);
     }
     if !matches_receipt(tx, fence, &request, DRAGON_CORPSE, usage).await? {
         return Err(DurabilityError::InvalidStoredState);
@@ -155,7 +156,7 @@ pub(in crate::durability) async fn credit_dragon_corpse(
         },
     )
     .await?;
-    Ok(())
+    Ok(true)
 }
 
 pub(super) async fn admit(
