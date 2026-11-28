@@ -68,17 +68,21 @@ fn capture(
 async fn named_replay(directory: &Path) -> TestResult {
     let executable = std::env::var_os("OTERYN_C03_REPLAY_BIN")
         .ok_or("C03 named replay binary absent")?;
-    let output = tokio::process::Command::new(executable)
-        .env("OTERYN_C03_REPLAY_DIR", directory)
-        .args([
-            "--exact",
-            "--ignored",
-            "--nocapture",
-            "cyclopedia_character::e2e_c03::e2e_c03_replays_combat_pages_with_server_observed_numbers",
-        ])
-        .kill_on_drop(true)
-        .output()
-        .await?;
+    let replay_dir = directory.to_owned();
+    let output = tokio::task::spawn_blocking(move || {
+        std::process::Command::new("timeout")
+            .args(["--kill-after=1s", "15s"])
+            .arg(executable)
+            .env("OTERYN_C03_REPLAY_DIR", replay_dir)
+            .args([
+                "--exact",
+                "--ignored",
+                "--nocapture",
+                "cyclopedia_character::e2e_c03::e2e_c03_replays_combat_pages_with_server_observed_numbers",
+            ])
+            .output()
+    })
+    .await??;
     let stdout = String::from_utf8(output.stdout)?;
     let session = directory.file_name().and_then(|name| name.to_str()).ok_or("C03 session directory")?;
     let marker = format!("C03_LIVE_REPLAY {session}");
