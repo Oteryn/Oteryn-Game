@@ -793,6 +793,13 @@ impl SessionItemView {
         self.table.resolve(handle)
     }
 
+    /// Resolve a handle while it is shown in the native map view.
+    pub(super) fn resolve_map_item(&self, handle: ItemHandle) -> Option<ItemKey> {
+        let slot = *self.table.by_handle.get(&handle)?;
+        let entry = self.table.slots[slot as usize];
+        (entry.views & (1 << View::Map as usize) != 0).then_some(entry.key)
+    }
+
     /// The domain 1 objects of a spatial snapshot or delta: each gets its handle (§4.1).
     pub fn attach_spatial_handles(
         &mut self,

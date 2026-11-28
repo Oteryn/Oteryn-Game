@@ -28,6 +28,7 @@ use crate::durability::item_transfer::{
     ItemTransferRequest, ItemWeightLookup, ItemWeightRefused,
 };
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef};
+use oteryn_gameplay_entities::VisibleRuntimeCorpse;
 use std::num::NonZeroU32;
 
 /// The non-empty Item definition index of the active generation, if it pins one.
@@ -168,51 +169,95 @@ pub(super) fn visible_corpses(
         .collect()
 }
 
-/// MAP-ITEM-REF-1 Part B: `USE` on a domain-1 object (ITEM-MOVE-WIRE-0 §4.3). Only a bound corpse
-/// is an item target; an unbound or vanished one is `Gone`, so no corpse Item id is ever made up.
-/// Its contents are the durable corpse entries, each named by the pinned index; any it does not
-/// name, or a failed read, is `None` (`STALE`).
+fn bound_corpse(runtime: &ChannelRuntimeV1, key: ItemKey) -> Option<VisibleRuntimeCorpse> {
+    match key {
+        ItemKey::Entity(identity) => runtime.bound_corpse(identity),
+        ItemKey::Instance(id) => runtime
+            .visible_corpses()
+            .into_iter()
+            .find(|corpse| corpse.item.item_instance_id == id),
+        _ => None,
+    }
+}
+
+/// A bound corpse opens the same read-only view from a spatial or native map handle.
+/// Once recognized, an unavailable observation yields the typed stale result.
 pub(super) async fn observe_item_target(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
     target: ItemKey,
 ) -> Option<ItemTargetObservation> {
-    let ItemKey::Entity(identity) = target else {
+    if !matches!(target, ItemKey::Entity(_) | ItemKey::Instance(_)) {
         return None;
-    };
-    let (position, corpse, index) = {
+    }
+    let (position, corpse, index, native_cell) = {
         let mut runtime = admission.runtime.lock().await;
-        let index = pinned_index(&runtime, admission.active_generation)?;
+        let corpse = bound_corpse(&runtime, target);
+        if corpse.is_none() && matches!(target, ItemKey::Instance(_)) {
+            return None;
+        }
+        let index = pinned_index(&runtime, admission.active_generation);
+        // The current map projection follows bodies moved after the death was bound.
+        let native_cell = match target {
+            ItemKey::Instance(id) => admission
+                .bundle_map()
+                .and_then(|map| {
+                    admission
+                        .states
+                        .loop_ground
+                        .current_for(&runtime, map.overlay.base())
+                })
+                .and_then(|ground| ground.ground_entry(&id))
+                .map(|(cell, _)| cell),
+            _ => None,
+        };
         let position = runtime
             .borrow_movement_position()
             .read(actor)
-            .ok()?
-            .position();
-        (position, runtime.bound_corpse(identity), index)
+            .ok()
+            .map(|proof| proof.position());
+        (position, corpse, index, native_cell)
     };
+    let observed_position = position.or_else(|| corpse.as_ref().map(|corpse| corpse.position))?;
     let actor_position = ActorPosition {
-        x: position.x,
-        y: position.y,
-        floor: position.floor,
+        x: observed_position.x,
+        y: observed_position.y,
+        floor: observed_position.floor,
     };
-    let Some(corpse) = corpse else {
-        return Some(ItemTargetObservation {
+    let gone = || {
+        Some(ItemTargetObservation {
             actor: actor_position,
             target: UseItemTarget::Gone,
-        });
+        })
     };
-    let Some(entries) = admission
+    let (Some(_), Some(corpse), Some(index)) = (position, corpse, index) else {
+        return gone();
+    };
+    let corpse_position = match target {
+        ItemKey::Instance(_) => {
+            let Some(cell) = native_cell else {
+                return gone();
+            };
+            ActorPosition {
+                x: i32::from(cell.x),
+                y: i32::from(cell.y),
+                floor: -i16::from(cell.floor),
+            }
+        }
+        _ => ActorPosition {
+            x: corpse.position.x,
+            y: corpse.position.y,
+            floor: corpse.position.floor,
+        },
+    };
+    let Ok(Some(entries)) = admission
         .root
         .read_corpse_contents(admission.character, corpse.item.item_instance_id)
         .await
-        .ok()?
     else {
-        return Some(ItemTargetObservation {
-            actor: actor_position,
-            target: UseItemTarget::Gone,
-        });
+        return gone();
     };
-    let contents = entries
+    let Some(contents) = entries
         .iter()
         .map(|entry| {
             Some(ViewItem {
@@ -223,15 +268,14 @@ pub(super) async fn observe_item_target(
                 sub_type: 0,
             })
         })
-        .collect::<Option<Vec<_>>>()?;
+        .collect::<Option<Vec<_>>>()
+    else {
+        return gone();
+    };
     Some(ItemTargetObservation {
         actor: actor_position,
         target: UseItemTarget::Corpse {
-            position: ActorPosition {
-                x: corpse.position.x,
-                y: corpse.position.y,
-                floor: corpse.position.floor,
-            },
+            position: corpse_position,
             contents,
         },
     })
@@ -285,10 +329,8 @@ impl ItemWeightLookup for NativeInboxItemWeights<'_> {
     }
 }
 
-/// The Channel half of a corpse take, decided before any durable call: the corpse is a bound
-/// D85 entity and the entry an Item instance, and a dead actor takes nothing. Gives the corpse's
-/// bound Item id and the entry id. An unbound corpse is refused as `AuthorityRejected`; no Item
-/// id is ever derived for it.
+/// The Channel half of a corpse take returns the bound corpse and entry Item IDs.
+/// Dead actors and unbound corpses are refused before the durable call.
 fn corpse_for_take(
     runtime: &ChannelRuntimeV1,
     dead: bool,
@@ -296,13 +338,16 @@ fn corpse_for_take(
     entry: ItemKey,
 ) -> Result<([u8; 16], [u8; 16]), GroundPickupError> {
     let rejected = || GroundPickupError::Transfer(ItemTransferError::AuthorityRejected);
-    let (ItemKey::Entity(identity), ItemKey::Instance(entry_id)) = (corpse, entry) else {
+    let ItemKey::Instance(entry_id) = entry else {
         return Err(rejected());
     };
     if dead {
         return Err(rejected());
     }
-    let corpse = runtime.bound_corpse(identity).ok_or_else(rejected)?;
+    let corpse = bound_corpse(runtime, corpse).ok_or_else(rejected)?;
+    if corpse.item.item_instance_id == entry_id {
+        return Err(rejected());
+    }
     Ok((corpse.item.item_instance_id, entry_id))
 }
 

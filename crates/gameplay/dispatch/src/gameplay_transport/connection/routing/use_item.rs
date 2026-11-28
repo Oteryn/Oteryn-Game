@@ -55,6 +55,21 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     {
         return Some(Dispatch::Use(outcome));
     }
+    // A plain native corpse USE opens a read-only view, independent of item writers.
+    if let Ok(UseIntent {
+        target: UseTarget::Item(handle),
+        use_with: None,
+        use_with_map_item: None,
+        use_with_position: None,
+    }) = &decoded
+        && let Some(view) = item_view.as_mut()
+        && let Some(key @ ItemKey::Instance(_)) = view.resolve_map_item(*handle)
+        && let Some(observation) = authority.observe_item_target(actor, key).await
+    {
+        let (decision, delta) = view.open(key, observation).ok()?;
+        admitted.continuity.item_view = view.continuity();
+        return Some(Dispatch::UseItem(decision, delta));
+    }
     // A pinned direct-backpack consumable has its own writer and custody check.
     if admitted.continuity.selected_capabilities.contains(CAPABILITY_ITEM_USE_V1)
         && admitted.item_fence.is_some_and(|fence| matches!(fence.runtime_scope,
