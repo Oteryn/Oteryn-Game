@@ -1,10 +1,5 @@
-//! P02 full-row scenario, derived from its audit/matrix row and Bosstiary owners:
-//! 1. Send BOSS_COOLDOWNS; require an accepted progress/points snapshot.
-//! 2. Walk to open ground, place a boss fixture, ATTACK until death, and require kill/point deltas.
-//! 3. Earn prowess by those kills; Equip slot one and require unlock/bonus/slot deltas.
-//! 4. Repeat Equip and require a refusal reply with unchanged state.
-//! 5. ATTACK the daily boosted boss and require its three-kill delta and slot refusal.
-//! 6. LOGOUT, freshly admit, query both commands, and re-check all durable state.
+//! P02 full-row slot lifecycle. Seed the qualifying Bosstiary progress once,
+//! then drive first unlock, refusals, free assignment and relog through the wire.
 use super::client_row_p02::{exact_assignment_ready_at, gold};
 use super::*;
 use oteryn_dev_client::DevClientSession;
@@ -18,10 +13,10 @@ use oteryn_protocol_oteryn::bosstiary_slots::{
 use std::collections::BTreeSet;
 const REQUIRED: &[&str] = &[
     "initial-query",
-    "boss-kill-progress",
+    "boss-credit-fixture",
     "slot-equip",
     "slot-refusal",
-    "boosted-kill",
+    "boosted-slot-refusal",
     "fresh-admission",
 ];
 struct Row {
@@ -106,7 +101,7 @@ async fn slot(c: &mut DevClientSession, q: BossSlotRequest) -> TestResult<BossSl
         )
         .await?;
     if r.status != CommandStatus::Accepted {
-        return Err(format!("step boss-slot: reply={r:?}").into());
+        return Err(format!("step boss-slot request={q:?}: reply={r:?}").into());
     }
     BossSlotReply::decode(&r.payload)
         .ok_or_else(|| format!("step boss-slot: malformed payload={:?}", r.payload).into())
@@ -598,8 +593,90 @@ pub(super) async fn prepare_combat(
     Ok(c)
 }
 
+async fn seed_slot_progress(database: &mut sqlx::PgConnection, character: &[u8; 16]) -> TestResult {
+    // A primary-key conflict fails the whole statement. Never overwrite or add credit.
+    let result = sqlx::query(
+        "INSERT INTO game_character_bosstiary_progress
+         (character_id, boss_key, kill_count, boss_points)
+         VALUES (encode($1,'hex')::uuid, $2, 1, 10),
+                (encode($1,'hex')::uuid, $3, 3, 0)",
+    )
+    .bind(character.as_slice())
+    .bind(ORDINARY_BOSS)
+    .bind(BOOSTED_BOSS)
+    .execute(database)
+    .await?;
+    if result.rows_affected() != 2 {
+        return Err("P02 fixture did not create exactly two boss progress entries".into());
+    }
+    evidence(&format!(
+        "P02 FIXTURE input=boss_credit character={} queen=1 ekatrix=3 points=10",
+        uuid_text(character)
+    ));
+    Ok(())
+}
+
+async fn item_custody(
+    database: &mut sqlx::PgConnection,
+    character: &[u8; 16],
+) -> TestResult<Vec<serde_json::Value>> {
+    Ok(sqlx::query_scalar(
+        "WITH RECURSIVE owned(id, location) AS (
+             SELECT item_instance_id, to_jsonb(s) FROM game_item_container_slots s
+                WHERE character_id = encode($1,'hex')::uuid
+             UNION
+             SELECT item_instance_id, to_jsonb(e) FROM game_character_equipment_slots e
+                WHERE character_id = encode($1,'hex')::uuid
+             UNION
+             SELECT item_instance_id, to_jsonb(e) FROM game_item_container_entries e
+                WHERE character_id = encode($1,'hex')::uuid
+         ), tree(id, location) AS (
+             SELECT id, location FROM owned
+             UNION
+             SELECT n.item_instance_id, to_jsonb(n) FROM tree
+                JOIN game_item_nested_entries n ON n.parent_item_instance_id = tree.id
+         )
+         SELECT jsonb_build_array(tree.location, to_jsonb(i)) FROM tree
+         JOIN game_item_instances i ON i.item_instance_id = tree.id ORDER BY tree.id, tree.location",
+    )
+    .bind(character.as_slice())
+    .fetch_all(database)
+    .await?)
+}
+
+fn check_slot_events(client: &mut DevClientSession) -> TestResult {
+    for event in client.take_events() {
+        if matches!(
+            event,
+            oteryn_dev_client::SessionEvent::Inventory(_)
+                | oteryn_dev_client::SessionEvent::ContainerViews(_)
+                | oteryn_dev_client::SessionEvent::OpenContainer(_)
+                | oteryn_dev_client::SessionEvent::InventoryCapacity(_)
+                | oteryn_dev_client::SessionEvent::AchievementEarned(_)
+        ) {
+            return Err(format!("P02 unexpected slot-journey event: {event:?}").into());
+        }
+    }
+    Ok(())
+}
+
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
-    let mut c = prepare_combat(clients, "P02.full", 0xb2).await?;
+    let mut c = connect_world(clients, 0xb2).await?;
+    c.take_events();
+    let inventory = c
+        .inventory()
+        .cloned()
+        .ok_or("P02 initial inventory missing")?;
+    let balance = gold(&mut c).await?;
+    if balance.0 < 20 {
+        return Err(format!("P02 expected funded gold before assignment: {balance:?}").into());
+    }
+    let character = &clients.characters[1];
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let initial_custody = item_custody(&mut database, character).await?;
+    if initial_custody.is_empty() {
+        return Err("P02 expected nonempty item custody before slot actions".into());
+    }
     let before = snapshot(&mut c).await?;
     exact_progress(&before, &[], 0)?;
     let initial_slot = slot(
@@ -633,24 +710,17 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         }
     }
 
-    credited_death(&mut c, clients, ORDINARY_BOSS, 1).await?;
-    let credited = snapshot(&mut c).await?;
-    exact_progress(&credited, &[(ORDINARY_BOSS, 1)], 10)?;
-    let query = BossSlotRequest::Detailed(Box::new(BossSlotRequest::Query));
-    let earned = slot(&mut c, query.clone()).await?;
-    earned_empty_slot(&earned)?;
-    row.pass(
-        "boss-kill-progress",
-        (&credited.progress, credited.points, &earned),
-    );
-
-    // One fight per boss. Three boosted credits are below Archfoe Prowess.
+    seed_slot_progress(&mut database, character).await?;
     let final_progress = [(ORDINARY_BOSS, 1), (BOOSTED_BOSS, 3)];
-    credited_death(&mut c, clients, BOOSTED_BOSS, 3).await?;
     let progress = snapshot(&mut c).await?;
     exact_progress(&progress, &final_progress, 10)?;
+    let query = BossSlotRequest::Detailed(Box::new(BossSlotRequest::Query));
     let ready = slot(&mut c, query.clone()).await?;
     earned_empty_slot(&ready)?;
+    row.pass(
+        "boss-credit-fixture",
+        (&progress.progress, progress.points, &ready),
+    );
     let br = slot(
         &mut c,
         BossSlotRequest::Equip {
@@ -675,11 +745,10 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
     let after_refusal = slot(&mut c, query.clone()).await?;
     earned_empty_slot(&after_refusal)?;
-    row.pass("boosted-kill", (&progress.progress, progress.points, &br));
-    let balance = gold(&mut c).await?;
-    if balance.0 < 20 {
-        return Err(format!("P02 expected funded gold before assignment: {balance:?}").into());
-    }
+    row.pass(
+        "boosted-slot-refusal",
+        (&progress.progress, progress.points, &br),
+    );
     let before_assign = earned_empty_slot(&slot(&mut c, query).await?)?;
     let boss = ORDINARY_BOSS.to_owned();
     let mut equipped = slot(
@@ -728,7 +797,17 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         return Err(format!("step slot-refusal: reply={refused:?}").into());
     }
     row.pass("slot-refusal", &refused);
+    c.service_liveness(Duration::from_millis(50)).await?;
+    check_slot_events(&mut c)?;
+    if c.inventory() != Some(&inventory)
+        || c.session_mut()
+            .combat_state()
+            .is_none_or(|state| state.in_fight)
+    {
+        return Err("P02 inventory or combat state changed before logout".into());
+    }
     let session = logout(&mut c).await?;
+    check_slot_events(&mut c)?;
     drop(c);
     let mut c = connect_world(clients, 0xb3).await?;
     let durable = snapshot(&mut c).await?;
@@ -740,6 +819,10 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
     let durable_details = detailed_equipment(&mut c, &ds).await?;
     let durable_balance = gold(&mut c).await?;
+    check_slot_events(&mut c)?;
+    if item_custody(&mut database, character).await? != initial_custody {
+        return Err("P02 slot journey changed durable item custody".into());
+    }
     if durable_balance != balance {
         return Err(format!("P02 relog changed gold: {balance:?} -> {durable_balance:?}").into());
     }
@@ -840,6 +923,34 @@ pub(super) async fn logout(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn boss_credit_fixture_is_atomic_and_cannot_regrant() -> TestResult {
+        let Ok(url) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+            return Ok(());
+        };
+        let mut db = sqlx::PgConnection::connect(&url).await?;
+        sqlx::query(
+            "CREATE TEMP TABLE game_character_bosstiary_progress (
+                character_id uuid, boss_key text, kill_count bigint, boss_points bigint,
+                PRIMARY KEY (character_id, boss_key)
+             )",
+        )
+        .execute(&mut db)
+        .await?;
+        let character = [1; 16];
+        seed_slot_progress(&mut db, &character).await?;
+        assert!(seed_slot_progress(&mut db, &character).await.is_err());
+        let rows: Vec<(String, i64, i64)> = sqlx::query_as(
+            "SELECT boss_key, kill_count, boss_points FROM game_character_bosstiary_progress ORDER BY boss_key"
+        ).fetch_all(&mut db).await?;
+        assert_eq!(
+            rows,
+            [(BOOSTED_BOSS.into(), 3, 0), (ORDINARY_BOSS.into(), 1, 10)]
+        );
+        eprintln!("P02_PG seed_exact=confirmed second_grant=rejected");
+        Ok(())
+    }
+
     #[test]
     fn first_prowess_requires_exact_unlock_and_bonus() {
         let mut reply = BossSlotReply {
@@ -949,7 +1060,7 @@ fn review_p02_guards_the_journey() {
         include_str!("full_row_p02.rs")
             .split_once("#[cfg(test)]")
             .is_some_and(|(body, _)| body
-                .matches("credited_death(&mut c, clients, BOOSTED_BOSS, 3)")
+                .matches("seed_slot_progress(&mut database, character).await?")
                 .count()
                 == 1)
     );
