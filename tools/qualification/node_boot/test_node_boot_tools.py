@@ -926,6 +926,7 @@ class CloudRunSummaryTests(unittest.TestCase):
         cases = [
             (False, 0, 1, 'PASS', 'FAIL cause=capture-missing', False),
             ('stale', 0, 1, 'PASS', 'FAIL cause=capture-stale', False),
+            ('same-time', 0, 1, 'PASS', 'FAIL cause=capture-stale', False),
             ('linked', 0, 1, 'PASS', 'FAIL cause=capture-stale', False),
             (True, 0, 0, 'PASS', 'FAIL cause=replay-not-run', True),
             (True, 1, 0, 'PASS', 'FAIL cause=replay-failed', True),
@@ -943,6 +944,8 @@ class CloudRunSummaryTests(unittest.TestCase):
                     captures.mkdir()
                     marker = work / 'capture-start'
                     marker.touch()
+                    started_ns = time.time_ns() - 1_000_000_000
+                    os.utime(marker, ns=(started_ns, started_ns))
                     (captures / 'n07d-stale-for-s18.bin').write_bytes(b'unrelated')
                     (captures / 's18-say.bin').write_bytes(b'fresh')
                     if capture:
@@ -950,6 +953,8 @@ class CloudRunSummaryTests(unittest.TestCase):
                             (captures / name).write_bytes(b'fresh')
                     if capture == 'stale':
                         os.utime(captures / 's18-say.bin', ns=(1, 1))
+                    if capture == 'same-time':
+                        os.utime(captures / 's18-say.bin', ns=(started_ns, started_ns))
                     if capture == 'linked':
                         target = work / 'old.bin'
                         (captures / 's18-say.bin').rename(target)
