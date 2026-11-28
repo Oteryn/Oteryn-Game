@@ -19,20 +19,32 @@ fn replace(
     now: u64,
     entries: Vec<ActorCooldown>,
 ) -> TestResult {
-    outbox.push(vec![SessionEvent::ActorCooldowns(AppliedDelta {
-        server_sequence: revision,
-        base_revision: revision - 1,
-        new_revision: revision,
-        value: oteryn_session::ActorCooldownUpdate {
-            value: ActorCooldowns {
-                server_now_ms: now,
-                rtt_ms: None,
-                entries,
+    render_events(
+        app,
+        outbox,
+        vec![SessionEvent::ActorCooldowns(AppliedDelta {
+            server_sequence: revision,
+            base_revision: revision - 1,
+            new_revision: revision,
+            value: oteryn_session::ActorCooldownUpdate {
+                value: ActorCooldowns {
+                    server_now_ms: now,
+                    rtt_ms: None,
+                    entries,
+                },
+                received_at: std::time::Instant::now(),
+                snapshot: true,
             },
-            received_at: std::time::Instant::now(),
-            snapshot: true,
-        },
-    })]);
+        })],
+    )
+}
+
+fn render_events(
+    app: &mut App,
+    outbox: &crate::play::Outbox,
+    events: Vec<SessionEvent>,
+) -> TestResult {
+    outbox.push(events);
     {
         let mut owner = app.world_mut().non_send_mut::<HostOwner>();
         let play = owner.play.as_mut().ok_or("play")?;
@@ -251,5 +263,198 @@ fn slot_timer_formats_follow_independent_settings() -> TestResult {
             assert!(matches!(node.height, Val::Percent(p) if p > 0. && p <= 100.));
         }
     }
+    Ok(())
+}
+
+#[test]
+fn cooldown_strip_progress_survives_snapshot_replacement()
+-> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(cooldown_strip_from_wire())
+        })?
+        .join()
+        .map_err(|_| "cooldown strip thread failed")?
+}
+
+async fn cooldown_strip_from_wire() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    use oteryn_protocol_oteryn::{
+        self as wire, presentation as cooldown, world_spatial_entities as entities,
+    };
+    use oteryn_session::{Admission, Session, read_frame, write_frame};
+    use std::time::Duration;
+
+    let (mut app, _) = fixture().map_err(|error| error.to_string())?;
+    let (link, _, outbox) = crate::play::play_channel();
+    app.world_mut()
+        .non_send_mut::<HostOwner>()
+        .play
+        .as_mut()
+        .ok_or("play")?
+        .link = link;
+
+    let caps = &[
+        entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
+        cooldown::CAPABILITY_PRESENTATION_V1,
+        cooldown::CAPABILITY_ACTOR_COOLDOWN_DELTAS_V1,
+    ];
+    let id = |marker| {
+        let mut id = [marker; 16];
+        id[6] = 0x70;
+        id[8] = 0x80;
+        id
+    };
+    let deadline = Duration::from_secs(3);
+    let accepted = wire::encode_server_accepted(&wire::ServerAcceptedValue {
+        game_session_id: wire::GameSessionId::decode(&id(1))?,
+        world_id: wire::WorldId::decode(&id(2))?,
+        channel_id: wire::ChannelId::decode(&id(3))?,
+        connection_generation: 1,
+        current_server_sequence: 0,
+        next_command_id: 1,
+        schema_revision: 1,
+        selected_capabilities: caps,
+    })?;
+    let position = wire::world_spatial::ActorPosition {
+        x: 100,
+        y: 100,
+        floor: 7,
+    };
+    let spatial =
+        entities::encode_world_spatial_entities_snapshot(&entities::WorldSpatialEntitiesSnapshot {
+            content_generation: [17; 32],
+            actor_position: position,
+            own_identity: id(4),
+            entities: vec![entities::WorldSpatialEntity {
+                motion: None,
+                display_name: None,
+                kind: entities::EntityKind::Player,
+                entity: entities::EntityRef {
+                    identity: id(4),
+                    generation: 1,
+                },
+                position,
+                detail: entities::EntityDetail::Actor {
+                    direction: wire::world_spatial::StepDirection::South,
+                    appearance_ref: 1,
+                    health_percent: 100,
+                },
+            }],
+        })
+        .map_err(|error| format!("{error:?}"))?;
+    let overlay = wire::world_object::encode_world_object_overlay_snapshot(&[])
+        .map_err(|error| format!("{error:?}"))?;
+    let payload = |server_now_ms, entries| {
+        cooldown::encode_actor_cooldowns(&ActorCooldowns {
+            server_now_ms,
+            rtt_ms: None,
+            entries,
+        })
+        .map_err(|error| format!("{error:?}"))
+    };
+    let cooldown_domain = |payload, revision| wire::DomainSnapshot {
+        domain_id: cooldown::STATE_DOMAIN_ACTOR_COOLDOWNS,
+        snapshot_type: cooldown::SNAPSHOT_TYPE_ACTOR_COOLDOWNS_V1,
+        revision,
+        payload,
+    };
+    let initial_cooldowns = payload(0, vec![])?;
+    let initial = wire::encode_single_chunk_snapshot(
+        1,
+        1,
+        0,
+        &[
+            wire::DomainSnapshot {
+                domain_id: wire::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
+                revision: 0,
+                snapshot_type: entities::SNAPSHOT_TYPE_WORLD_SPATIAL_ENTITIES_V2,
+                payload: &spatial,
+            },
+            wire::DomainSnapshot {
+                domain_id: wire::world_object::STATE_DOMAIN_WORLD_OBJECT_OVERLAY,
+                revision: 0,
+                snapshot_type: wire::world_object::SNAPSHOT_TYPE_WORLD_OBJECT_OVERLAY_V1,
+                payload: &overlay,
+            },
+            wire::DomainSnapshot {
+                domain_id: cooldown::STATE_DOMAIN_WORLD_PRESENTATION,
+                snapshot_type: cooldown::SNAPSHOT_TYPE_WORLD_PRESENTATION_V1,
+                revision: 0,
+                payload: &cooldown::encode_presentation_snapshot(),
+            },
+            cooldown_domain(&initial_cooldowns, 0),
+        ],
+    )?;
+    let (client, mut peer) = tokio::io::duplex(64 * 1024);
+    let (session, joined) = tokio::join!(
+        Session::admit(
+            client,
+            Admission {
+                appearance_items: None,
+                schema_revision: 1,
+                character_id: wire::CharacterId::decode(&id(4))?,
+                admission_material: b"grant",
+                client_build_id: "native-cooldown-test",
+                supported_capabilities: caps,
+                deadline,
+            }
+        ),
+        tokio::time::timeout(deadline, async {
+            read_frame(&mut peer).await?;
+            write_frame(&mut peer, &accepted).await?;
+            for frame in initial {
+                write_frame(&mut peer, &frame).await?;
+            }
+            Ok::<(), oteryn_session::SessionError>(())
+        }),
+    );
+    joined??;
+    let mut session = session?;
+
+    let group = |expires_at_ms| ActorCooldown {
+        kind: ActorCooldownKind::Group,
+        id: 2,
+        expires_at_ms,
+    };
+    let duration_ms = 100_000;
+    let sparse = wire::encode_state_delta(
+        1,
+        1,
+        cooldown::STATE_DOMAIN_ACTOR_COOLDOWNS,
+        0,
+        1,
+        cooldown::DELTA_TYPE_ACTOR_COOLDOWNS_SPARSE_V1,
+        &payload(0, vec![group(duration_ms)])?,
+    )?;
+    write_frame(&mut peer, &sparse).await?;
+    let events = session.wait_for_events(deadline).await?;
+    render_events(&mut app, &outbox, events).map_err(|error| error.to_string())?;
+    let icon =
+        named(&mut app, "Cooldown group 2").ok_or("sparse update did not create group icon")?;
+    assert!(
+        matches!(fill_widths(&mut app).as_slice(), [Val::Percent(width)] if (98. ..=100.).contains(width))
+    );
+
+    let server_started_ms = 1_000_000;
+    let absolute = payload(
+        server_started_ms + duration_ms / 2,
+        vec![group(server_started_ms + duration_ms)],
+    )?;
+    // The replacement carries the same domain revision and the same running cooldown.
+    for frame in wire::encode_single_chunk_snapshot(1, 2, 2, &[cooldown_domain(&absolute, 1)])? {
+        write_frame(&mut peer, &frame).await?;
+    }
+    let events = session.wait_for_events(deadline).await?;
+    render_events(&mut app, &outbox, events).map_err(|error| error.to_string())?;
+    assert_eq!(named(&mut app, "Cooldown group 2"), Some(icon));
+    let fills = fill_widths(&mut app);
+    assert!(
+        matches!(fills.as_slice(), [Val::Percent(width)] if (48. ..=50.).contains(width)),
+        "expected half of the original cooldown, got {fills:?}",
+    );
     Ok(())
 }
