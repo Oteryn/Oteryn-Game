@@ -395,6 +395,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             if prompt.route.is_transfer_platform() && !prompt.departure_confirmed {
                 prompt.departure_confirmed = true;
+                prompt.opened = self.owner_now().get();
                 let Ok(mut prompts) = self.states.newhaven_travel.paid_prompts.lock() else {
                     return ordinary;
                 };
@@ -555,7 +556,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             arrival: request.arrival,
         };
         {
-            let mut runtime = self.runtime.lock().await;
+            let (mut runtime, states) =
+                super::lock_runtime_and_spell_states(&self.runtime, &self.states.spell_states)
+                    .await;
             if self.states.npc_conversations.current_npc(
                 &self.states.chat,
                 &runtime,
@@ -566,7 +569,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return refusal(intent, TravelRefusal::StaleQuote);
             }
-            let states = self.states.spell_states.lock().await;
             if states.is_dead(actor) || states.has_pending_spell_commit(actor, session) {
                 return ordinary;
             }

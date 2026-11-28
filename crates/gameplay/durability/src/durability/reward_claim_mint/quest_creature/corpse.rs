@@ -18,7 +18,7 @@ pub struct QuestCorpseOperand {
     pub ground: SpellGroundTarget,
 }
 pub(super) struct CorpseUse<'runtime> {
-    actor: CorpseActorSnapshot<'runtime>,
+    actor: CorpseActorSnapshot,
     operand: QuestCorpseOperand,
     permit: &'runtime SpellLanePermit,
 }
@@ -36,6 +36,20 @@ impl<'runtime> QuestCreatureUseProof<'runtime> {
     )]
     pub fn read_corpse(
         runtime: &'runtime ChannelRuntimeV1,
+        actor: ExactActorRef,
+        fence: CurrentCharacterGameplayFence,
+        command: CommandRef,
+        callback: &RewardCallback,
+        intent: &UseIntent,
+        operand: QuestCorpseOperand,
+        permit: &'runtime SpellLanePermit,
+    ) -> Option<Self> {
+        Self::snapshot_read_corpse(
+            runtime, actor, fence, command, callback, intent, operand, permit,
+        )
+    }
+    pub(super) fn snapshot_read_corpse(
+        runtime: &ChannelRuntimeV1,
         actor: ExactActorRef,
         fence: CurrentCharacterGameplayFence,
         command: CommandRef,

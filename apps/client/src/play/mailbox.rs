@@ -212,6 +212,7 @@ pub(super) struct Mailbox {
     pub(super) inventory: oteryn_client_ui::inventory::InventoryPanel,
     pub(super) inventory_shutdown: bool,
     pub(super) item_movement: oteryn_client_ui::inventory::movement::Movement,
+    pub(super) rune_use_selected: bool,
     pub(super) item_count_selected: bool,
     /// Tibia Global's Manual Sort Mode of this session (capability 510).
     pub(super) container_manual_sort: oteryn_client_ui::container_manual_sort::ManualSort,
@@ -328,6 +329,9 @@ pub(super) struct Mailbox {
         std::collections::BTreeMap<oteryn_session::EntityRef, oteryn_session::EntityRef>,
     >,
     pub(super) party: oteryn_client_ui::party::PartyPanel,
+    pub(super) party_initialized: bool,
+    /// A Party join or leave notice (capability 576) owes a successful Party query.
+    pub(super) party_notice_refresh: oteryn_client_ui::party_membership_notices::Refresh,
     pub(super) hireling: oteryn_client_ui::hireling::HirelingPanel,
     pub(super) hireling_shutdown: bool,
     pub(super) hireling_management: oteryn_client_ui::hireling_management::Panel,
@@ -370,6 +374,7 @@ impl Mailbox {
             connection: std::mem::take(&mut self.connection),
             player_typing_shutdown: self.player_typing_shutdown,
             server_modal: std::mem::take(&mut self.server_modal),
+            party_notice_refresh: std::mem::take(&mut self.party_notice_refresh),
             ..Default::default()
         };
     }

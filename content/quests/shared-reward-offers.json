@@ -6116,7 +6116,6 @@
     },
     {
       "npc": "oteryn:npc.skjaar",
-      "crystal_keyword": true,
       "keywords": [
         "key"
       ],
@@ -6130,7 +6129,6 @@
     },
     {
       "npc": "oteryn:npc.skjaar",
-      "crystal_keyword": true,
       "keywords": [
         "yes"
       ],
@@ -6143,7 +6141,6 @@
     },
     {
       "npc": "oteryn:npc.skjaar",
-      "crystal_keyword": true,
       "keywords": [
         "redips"
       ],
@@ -6156,7 +6153,6 @@
     },
     {
       "npc": "oteryn:npc.skjaar",
-      "crystal_keyword": true,
       "keywords": [
         "7"
       ],
@@ -6169,7 +6165,6 @@
     },
     {
       "npc": "oteryn:npc.skjaar",
-      "crystal_keyword": true,
       "keywords": [
         "black"
       ],

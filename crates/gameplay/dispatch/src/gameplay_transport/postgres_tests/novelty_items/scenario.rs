@@ -219,10 +219,17 @@ pub(super) fn scenario(case: Case) -> TestResult {
                             .is_none_or(|policy| !policy.record().admission.materializable)
                     );
                     assert!(lines.is_empty());
-                    let clue = owner
-                        .lantern_feedback(fence, origin, false)
+                    let inventory = owner
+                        .root
+                        .read_item_use_inventory(owner.character, owner.holder, fence)
                         .await
-                        .ok_or("key-present clue from the fenced carried snapshot")?;
+                        .map_err(debug)?;
+                    let clue = crate::gameplay_transport::novelty_item_use::lantern_feedback(
+                        origin,
+                        crate::gameplay_transport::novelty_item_use::carries_lantern_key(
+                            &inventory,
+                        ),
+                    );
                     assert!(clue.contains("hidden door") && clue.contains("have the key"));
                     eprintln!("PARTIAL: Ghostsilver Lantern with unadmitted old silver key");
                     false
@@ -609,6 +616,20 @@ pub(super) fn scenario(case: Case) -> TestResult {
                     .bind(source.as_slice()).bind(fence.character_id.as_bytes().as_slice()).fetch_one(&harness.pool).await?;
                 assert_eq!(key, expected.outputs[0].0.production_key);
                 assert!(durable.entries.is_empty());
+                let (current, stale): (bool, bool) = sqlx::query_as(
+                    "SELECT game_ghostsilver_equipped_current(r), EXISTS (
+                       SELECT 1 FROM (VALUES
+                         (jsonb_build_object('game_session_id',uuidv7())),
+                         (jsonb_build_object('audit_context',r.audit_context || '{\"connection_generation\":0}'::jsonb)),
+                         (jsonb_build_object('audit_context',r.audit_context || '{\"lease_generation\":0}'::jsonb)),
+                         (jsonb_build_object('audit_context',r.audit_context || '{\"scope_generation\":0}'::jsonb))
+                       ) overrides(patch)
+                       WHERE game_ghostsilver_equipped_current(jsonb_populate_record(r, patch))
+                     ) FROM game_item_consume_transform_records r",
+                )
+                .fetch_one(&harness.pool)
+                .await?;
+                assert!(current && !stale, "only the current equipped USE has authority");
             } else if expected.consume_source {
                 assert_eq!(durable.entries.len(), expected.outputs.len());
                 for (entry, (definition, count)) in durable.entries.iter().zip(&expected.outputs) {
