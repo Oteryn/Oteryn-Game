@@ -200,15 +200,15 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::item_view::CAPABILITY_CORPSE_CONTAINER_48_V1,
     // Party join and leave notices on domain 57 (576, requires 42 and 92).
     party::CAPABILITY_PARTY_MEMBERSHIP_NOTICES_V1,
-    account_achievements::CAPABILITY_ACHIEVEMENT_COMPLETION_FILTER_V1,
-    cyclopedia_character::gallery::owned::CAPABILITY,
-    actor_spell_v2::CAPABILITY_ACTOR_SPELL_PARAMETERS_V2,
-    property_services::loop_training::CAPABILITY_OFFLINE_TRAINING_CHOICE_V1,
+    oteryn_protocol_oteryn::npc_shop::CAPABILITY_NPC_SHOP_OPTIONS_V1,
+    player_trade::CAPABILITY_PLAYER_TRADE_ARTWORK_V1,
+    party::CAPABILITY_PARTY_REVOKE_V1,
     world_object::CAPABILITY_POTION_UTTERANCE_V1,
     world_object::CAPABILITY_GAMEPLAY_OCCURRENCES_V1,
-    party::CAPABILITY_PARTY_REVOKE_V1,
-    player_trade::CAPABILITY_PLAYER_TRADE_ARTWORK_V1,
-    oteryn_protocol_oteryn::npc_shop::CAPABILITY_NPC_SHOP_OPTIONS_V1,
+    property_services::loop_training::CAPABILITY_OFFLINE_TRAINING_CHOICE_V1,
+    actor_spell_v2::CAPABILITY_ACTOR_SPELL_PARAMETERS_V2,
+    cyclopedia_character::gallery::owned::CAPABILITY,
+    account_achievements::CAPABILITY_ACHIEVEMENT_COMPLETION_FILTER_V1,
     oteryn_protocol_oteryn::presentation::CAPABILITY_ACTOR_COOLDOWN_DELTAS_V1,
 ];
 
