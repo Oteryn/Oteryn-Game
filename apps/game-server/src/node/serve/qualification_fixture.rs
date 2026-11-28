@@ -105,6 +105,7 @@ fn request(bytes: &[u8]) -> Option<([u8; 16], &str)> {
         || spell_build(profile).is_some()
         || named_item(profile).is_some()
         || profile.strip_prefix("p04-").and_then(named_item).is_some()
+        || profile == "p04-master-pool"
         || p04_max_item(profile).is_some()
         || profile == "premium";
     allowed.then_some((session, profile))
@@ -834,6 +835,7 @@ async fn prepare_build(
             | "w20b-light"
             | "p04-master-399"
             | "p04-master-400"
+            | "p04-master-pool"
             | "p04-task-board"
             | "s08-knight"
             | "s08-sorcerer"
@@ -878,6 +880,7 @@ async fn prepare_build(
             | ("p04-task-board", Q_P04_ACCOUNT)
             | ("s08-knight", PVP_KNIGHT_ACCOUNT)
             | ("s08-sorcerer", PVP_SORCERER_ACCOUNT) => {}
+            ("p04-master-pool", Q_P04_400_ACCOUNT) => return p04_master_pool::verify(native),
             _ => return Err("preparation profile does not match dedicated account".into()),
         }
     }
@@ -1605,6 +1608,10 @@ fn fixture_item_committed(
     }
     Ok(())
 }
+
+#[cfg(feature = "qualification-spawn")]
+#[path = "qualification_fixture/p04_master_pool.rs"]
+mod p04_master_pool;
 
 #[cfg(test)]
 #[path = "qualification_fixture/p04_spawn_bounty.rs"]
