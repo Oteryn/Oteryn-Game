@@ -145,6 +145,9 @@ fn replay() -> Result<(), Error> {
     let logout: Envelope = serde_json::from_slice(&std::fs::read(root.join("n07d-logout.json"))?)?;
     let second: Envelope = serde_json::from_slice(&std::fs::read(root.join("n07d-relog.json"))?)?;
     let terrain = std::fs::read(root.join("n07d-snapshot.bin"))?;
+    let moved_terrain = decode_world_map_snapshot(
+        &std::fs::read(root.join("n07d-moved-snapshot.bin"))?,
+    ).map_err(|error| format!("N07d invalid moved viewport reference: {error:?}"))?;
     let ground: (BTreeSet<CellPosition>, BTreeSet<CellPosition>) =
         serde_json::from_slice(&std::fs::read(root.join("n07d-ground.json"))?)?;
     // The production host shuts down its own runtime when dropped.
@@ -154,7 +157,7 @@ fn replay() -> Result<(), Error> {
         .build()?
         .block_on(verify(
             [first, step, logout, second],
-            terrain,
+            (terrain, moved_terrain),
             ground,
             &expected,
             &mut host,
@@ -216,7 +219,7 @@ async fn check_reply(
 #[cfg(bevy_shell)]
 async fn verify(
     [first, step, logout, second]: [Envelope; 4],
-    terrain: Vec<u8>,
+    (terrain, moved_terrain): (Vec<u8>, WorldMapViewSnapshot),
     ground: (BTreeSet<CellPosition>, BTreeSet<CellPosition>),
     expected: &str,
     host: &mut crate::bevy_shell::N07dHost,
@@ -442,6 +445,12 @@ async fn verify(
         .map(|&(x, y, floor, _)| (floor, x, y))
         .collect();
     assert_eq!(projected_ground, moved_ground, "N07d exact post-step viewport ground");
+
+    assert_eq!(moved_terrain.header.origin, destination);
+    assert_eq!(moved_terrain.header.first_visible_floor, destination.floor);
+    assert_eq!(binding(&moved_terrain), pinned_binding);
+    let moved_pixels = host.minimap_pixels()?;
+    assert_projected_ground(host.view()?, &moved_terrain, &moved_ground, &moved_pixels)?;
 
     let retained: BTreeSet<_> = walkable
         .iter()
@@ -752,7 +761,7 @@ fn assert_projected_ground(
             assert_eq!(colors, expected, "N07d sidebar paint order at {key:?}");
             let away_from_own_glyph =
                 (pos.x - map.header.origin.x).abs() > 1 || (pos.y - map.header.origin.y).abs() > 1;
-            if away_from_own_glyph && !view.entities.iter().any(|entity| entity.position == pos) {
+            if away_from_own_glyph {
                 let rgba = expected[expected.len() - 1];
                 assert_sidebar_tile(pixels, at, rgba);
                 verified_pixels += 1;

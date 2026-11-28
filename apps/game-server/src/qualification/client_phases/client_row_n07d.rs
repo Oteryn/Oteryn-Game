@@ -190,20 +190,25 @@ fn viewport_ground(
     verify_ground_speeds(observed.iter().map(|(&key, tile)| (key, tile.ground_speed)))?;
     // Bind the client's pinned appearance colours to the pinned World stack at this position.
     // The fixed walk never changes a tile entry, so a different served stack is an error.
-    use oteryn_gameplay_world::map::view::{compose_into, cut_indices};
-    let mut entries = Vec::new();
+    use oteryn_gameplay_world::map::view::MapFacts;
+    use oteryn_protocol_oteryn::world_map::MAX_TILE_ITEMS;
     for (key, snapshot_tile) in observed {
-        entries.clear();
-        compose_into(
-            world.base(),
-            None,
-            world.facts(),
-            tile(snapshot_tile.position)?,
-            &mut entries,
-        ).map_err(|error| format!("N07d pinned terrain stack at {key:?}: {error:?}"))?;
-        let (kept, more) = cut_indices(entries.len());
-        if more != snapshot_tile.more || !kept
-            .map(|index| entries[index].facts.appearance_id)
+        let at = tile(snapshot_tile.position)?;
+        let base = world.base().tile(at.x, at.y, at.floor)
+            .ok_or_else(|| format!("N07d missing pinned terrain at {key:?}"))?;
+        let appearances = base.ids().iter().zip(base.depths())
+            .filter(|&(_, depth)| *depth == 0)
+            .enumerate()
+            .map(|(ordinal, (&id, _))| {
+                world.facts().base_entry(at, u8::try_from(ordinal)?, id)
+                    .map(|entry| entry.appearance_id)
+                    .ok_or_else(|| format!("N07d missing pinned appearance at {key:?} ordinal={ordinal}").into())
+            })
+            .collect::<TestResult<Vec<_>>>()?;
+        let more = appearances.len() > MAX_TILE_ITEMS;
+        let first_tail = if more { appearances.len() - (MAX_TILE_ITEMS - 1) } else { 1 };
+        if more != snapshot_tile.more || !appearances.iter().take(1)
+            .chain(appearances.iter().skip(first_tail)).copied()
             .eq(snapshot_tile.items.iter().map(|item| item.appearance_id))
         {
             return Err(format!("N07d appearance stack differs from pinned World at {key:?}").into());
@@ -478,6 +483,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     std::fs::write(root.join("n07d-logout.json"), logout_capture)?;
     std::fs::write(root.join("n07d-relog.json"), second_capture)?;
     std::fs::write(root.join("n07d-snapshot.bin"), &row.payload)?;
+    let moved_bytes = oteryn_protocol_oteryn::world_map::encode_world_map_snapshot(&moved)
+        .map_err(|error| format!("N07d encode verified moved viewport: {error:?}"))?;
+    std::fs::write(root.join("n07d-moved-snapshot.bin"), moved_bytes)?;
     std::fs::write(root.join("n07d-expected.txt"), expected.as_bytes())?;
     Ok(format!(
         "first_session={first_id};second_session={second_id};walkable={walkable}"
