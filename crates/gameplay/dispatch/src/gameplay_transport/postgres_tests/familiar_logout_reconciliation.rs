@@ -60,6 +60,15 @@ fn logout_training_refusal_releases_kill_hold_before_retry_postgres() -> TestRes
     scenario(false, Finish::TrainingRefused)
 }
 
+#[test]
+fn logout_retries_busy_offline_training_fence_and_releases_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    drop(admin);
+    scenario(false, Finish::TrainingHolderBusy)
+}
+
 #[derive(Clone, Copy)]
 enum Finish {
     BusyVerification,
@@ -67,6 +76,7 @@ enum Finish {
     Loss,
     ContendedLoss,
     TrainingRefused,
+    TrainingHolderBusy,
     Terminal,
     RetiredOwner,
 }
@@ -84,6 +94,7 @@ fn scenario(committed: bool, finish: Finish) -> TestResult {
             (false, Finish::Loss) => "familiar_logout_absent_loss",
             (_, Finish::ContendedLoss) => "familiar_logout_contended_loss",
             (_, Finish::TrainingRefused) => "logout_training_kill_hold",
+            (_, Finish::TrainingHolderBusy) => "logout_training_holder_busy",
             (_, Finish::Terminal) => "familiar_logout_terminal",
             (_, Finish::RetiredOwner) => "familiar_logout_retired",
         };
@@ -143,6 +154,60 @@ fn scenario(committed: bool, finish: Finish) -> TestResult {
                 .item_fence(),
         );
         let store = FreshAdmissionStore::from_root(h.root.clone());
+
+        if matches!(finish, Finish::TrainingHolderBusy) {
+            use crate::gameplay_transport::loop_training::TRAINING_RELEASE_FENCE_BARRIER;
+            use std::future::{Future, poll_fn};
+            use std::sync::Arc;
+            use std::task::Poll;
+            use std::time::Duration;
+            use tokio::sync::Notify;
+
+            let barrier = Arc::new((Notify::new(), Notify::new()));
+            let reply = tokio::time::timeout(Duration::from_secs(10), async {
+                let mut logout = std::pin::pin!(
+                    TRAINING_RELEASE_FENCE_BARRIER.scope(barrier.clone(), owner.logout(admitted)),
+                );
+                tokio::select! {
+                    () = barrier.0.notified() => {}
+                    reply = &mut logout => return Err(format!("logout ended before the training fence: {reply:?}").into()),
+                }
+                let held = crate::gameplay_transport::fixture_checkout(
+                    h.root.checkout_semantic_pass(),
+                )?;
+                barrier.1.notify_one();
+                assert!(
+                    poll_fn(|cx| Poll::Ready(logout.as_mut().poll(cx)))
+                        .await
+                        .is_pending(),
+                    "logout must wait when the training fence checkout is busy"
+                );
+                held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+                TestResult::Ok(logout.await)
+            })
+            .await??;
+            assert_eq!(
+                reply,
+                LogoutReply::Result(LogoutResult::Accepted),
+                "temporary holder contention must not refuse the first logout"
+            );
+            assert_eq!(
+                store.current_session(session).await?.session_state(),
+                GameSessionState::Terminal
+            );
+            let markers: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM game_character_training_markers \
+                 WHERE game_session_id=encode($1,'hex')::uuid AND cause='logout'",
+            )
+            .bind(session.as_bytes().as_slice())
+            .fetch_one(&h.pool)
+            .await?;
+            assert_eq!(markers, 1, "logout commits its training marker once");
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
 
         if matches!(finish, Finish::BusyVerification) {
             use crate::gameplay_transport::logout::{DURABILITY_RETRY_BARRIER, RetryBarrier};
@@ -347,7 +412,7 @@ fn scenario(committed: bool, finish: Finish) -> TestResult {
                         GameSessionState::Active
                     );
                 }
-                Finish::BusyVerification | Finish::Logout | Finish::Loss | Finish::ContendedLoss | Finish::TrainingRefused => {
+                Finish::BusyVerification | Finish::Logout | Finish::Loss | Finish::ContendedLoss | Finish::TrainingRefused | Finish::TrainingHolderBusy => {
                     return Err("not a refusal case".into());
                 }
             }
@@ -419,6 +484,9 @@ fn scenario(committed: bool, finish: Finish) -> TestResult {
                     .await;
                 assert_eq!(reply, LogoutReply::Result(LogoutResult::Accepted));
                 assert_eq!(writes, if committed { 0 } else { 1 });
+            }
+            Finish::TrainingHolderBusy => {
+                return Err("training holder case already finished".into());
             }
             Finish::TrainingRefused => {
                 let principal = (session, original_fence.character_lease_generation);
