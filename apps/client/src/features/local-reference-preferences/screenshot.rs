@@ -127,7 +127,7 @@ impl crate::play::mailbox::Mailbox {
         };
         match event {
             SessionEvent::ServerMessage(delta)
-                if matches!(delta.value, oteryn_session::ServerMessage::BossDefeated(_)) =>
+                if matches!(delta.value.message, oteryn_session::ServerMessage::BossDefeated(_)) =>
             {
                 let observed = &mut self.capture_observations;
                 if oteryn_client_ui::boss_defeated::advanced(

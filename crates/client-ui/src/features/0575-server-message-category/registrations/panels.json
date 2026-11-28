@@ -1,0 +1,8 @@
+{
+  "mechanic": "0575-server-message-category",
+  "kind": "panels",
+  "id": "0575-server-message-category-panel",
+  "status": "supported",
+  "entry": "view.rs::screen_message",
+  "parent": "0092-zones-nologout-panel"
+}

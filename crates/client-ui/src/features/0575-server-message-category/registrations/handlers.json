@@ -2,14 +2,20 @@
   "mechanic": "0575-server-message-category",
   "kind": "handlers",
   "id": "0575-server-message-category-push",
-  "status": "unsupported",
+  "status": "supported",
   "commands": [],
-  "reason": "This branch delivers the server and protocol support. The native client integration is maintained separately.",
+  "direction": "server_to_client",
   "not_applicable": {
-    "state": "The existing feature continues to own its client state.",
+    "state": "The existing domain 57 inbox retains category metadata.",
     "protocol": "Category metadata on domain 57 notices.",
-    "view": "Display is owned by the native client integration.",
-    "input": "This capability carries unsolicited server output.",
-    "settings": "The capability has no client setting."
-  }
+    "input": "The server publishes notices without a client command.",
+    "settings": "The existing game-window message preferences apply."
+  },
+  "capability": 575,
+  "entry": "view.rs::screen_message",
+  "push_messages": [
+    "SessionEvent::ServerMessage"
+  ],
+  "reducer": "view.rs::screen_message",
+  "test": "view.rs::gap_0575_server_message_categories_select_the_screen_area"
 }

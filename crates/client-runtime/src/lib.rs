@@ -367,3 +367,4 @@ pub use oteryn_session::personal_map_marks;
 
 pub use oteryn_session::item_inscription;
 pub use oteryn_session::server_info;
+pub use oteryn_session::{ServerMessage, ServerMessageCategory, ServerNotification};

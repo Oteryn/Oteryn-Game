@@ -1,6 +1,7 @@
 //! Per-connection notification ownership. Native surfaces hold only a weak reference.
 use oteryn_client_ui::notifications::NotificationCenter;
-use oteryn_session::{AppliedDelta, ServerMessage};
+use oteryn_client_ui::{server_message_category::screen_message, server_messages::MessageArea};
+use oteryn_session::{AppliedDelta, ServerNotification};
 use std::{
     sync::{Arc, Mutex, MutexGuard, PoisonError},
     time::Instant,
@@ -32,17 +33,18 @@ impl State {
         self.0.shared_frontend.store(true, std::sync::atomic::Ordering::Relaxed);
     }
 
-    pub fn observe(&self, message: &AppliedDelta<ServerMessage>) {
+    pub fn observe(&self, message: &AppliedDelta<ServerNotification>) {
         // The shared frontend projects these receipts into its timed screen areas.
         if self.0.shared_frontend.load(std::sync::atomic::Ordering::Relaxed) {
             return;
         }
-        let (text, popup) = match &message.value {
-            ServerMessage::StatusText(text) | ServerMessage::Advance(text) => (text, false),
-            ServerMessage::Warning(text) => (text, true),
-            ServerMessage::BossDefeated(_) => return,
-        };
-        self.show(&message.server_sequence.to_string(), text, popup);
+        if let Some((area, text)) = screen_message(&message.value) {
+            self.show(
+                &message.server_sequence.to_string(),
+                text,
+                area == MessageArea::Warning,
+            );
+        }
     }
     pub(in crate::play) fn show(&self, id: &str, text: &str, popup: bool) {
         let now_ms = self.elapsed(Instant::now());

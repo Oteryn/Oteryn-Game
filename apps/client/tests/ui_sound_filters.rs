@@ -70,9 +70,9 @@ fn channel_switches_filter_confirmed_messages_before_native_playback()
                 speaker_name: "Friend".into(),
                 text: "Hello".into(),
             })),
-            SessionEvent::ServerMessage(delta(oteryn_session::ServerMessage::StatusText(
-                "Ready".into(),
-            ))),
+            SessionEvent::ServerMessage(delta(
+                oteryn_session::ServerMessage::StatusText("Ready".into()).into(),
+            )),
             SessionEvent::ChatLine(delta(ChatLine::Party {
                 speaker_name: "Leader".into(),
                 text: "Hello".into(),

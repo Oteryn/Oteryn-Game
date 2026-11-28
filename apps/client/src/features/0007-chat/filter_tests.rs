@@ -12,13 +12,13 @@ fn console_filters_route_real_notices_store_results_and_private_tabs()
             server_sequence: 1,
             base_revision: 0,
             new_revision: 1,
-            value: ServerMessage::Advance("The ridge event has started.".into()),
+            value: ServerMessage::Advance("The ridge event has started.".into()).into(),
         }),
         SessionEvent::ServerMessage(AppliedDelta {
             server_sequence: 2,
             base_revision: 1,
             new_revision: 2,
-            value: ServerMessage::StatusText("You are in a safe area.".into()),
+            value: ServerMessage::StatusText("You are in a safe area.".into()).into(),
         }),
     ]);
     outbox.chat_public_state(
@@ -148,7 +148,7 @@ fn applied_console_options_filter_received_notices() {
         server_sequence: 1,
         base_revision: 0,
         new_revision: 1,
-        value: ServerMessage::Advance("Festival".into()),
+        value: ServerMessage::Advance("Festival".into()).into(),
     })]);
     let mut settings = crate::play::SettingsState::new(None);
     assert!(panel_text(&link.chat_panel()).contains("Festival"));

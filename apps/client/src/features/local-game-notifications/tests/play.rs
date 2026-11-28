@@ -17,7 +17,7 @@ fn game_notices_follow_real_delivery_configuration_expiry_and_reconnect() -> Res
             server_sequence: sequence,
             base_revision: sequence - 1,
             new_revision: sequence,
-            value: message,
+            value: message.into(),
         })]);
     }
     view.tick(&link).map_err(|e| format!("{e:?}"))?;

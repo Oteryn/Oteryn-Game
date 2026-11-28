@@ -798,7 +798,7 @@ fn personal_boss_defeat_wire_requests_screenshot() -> Result<(), Box<dyn std::er
             .process_screenshots(now, Some(&link), &mut Source(vec![]))?
             .is_empty()
     );
-    let value = oteryn_protocol_oteryn::zones_nologout::decode_server_message(b"\x2a\x04boss")
+    let value = oteryn_protocol_oteryn::zones_nologout::decode_server_notification(b"\x2a\x04boss")
         .map_err(|error| format!("{error:?}"))?;
     outbox.push(vec![oteryn_session::SessionEvent::ServerMessage(
         oteryn_session::AppliedDelta {
@@ -828,7 +828,7 @@ fn each_personal_defeat_before_the_first_frame_requests_one_capture()
     let mut settings = SettingsState::new(None);
     settings.preferences.screenshots.on_boss_defeat = true;
     settings.preferences.screenshots.directory = folder.path().to_string_lossy().into_owned();
-    let value = oteryn_protocol_oteryn::zones_nologout::decode_server_message(b"\x2a\x04boss")
+    let value = oteryn_protocol_oteryn::zones_nologout::decode_server_notification(b"\x2a\x04boss")
         .map_err(|error| format!("{error:?}"))?;
     for revision in [2, 8, 8] {
         outbox.push(vec![oteryn_session::SessionEvent::ServerMessage(

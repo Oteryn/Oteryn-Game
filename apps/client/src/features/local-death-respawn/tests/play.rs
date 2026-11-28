@@ -258,7 +258,7 @@ fn death_notice_preserves_logout_feedback_and_server_warning() -> Result<(), Str
         server_sequence: 1,
         base_revision: 0,
         new_revision: 1,
-        value: oteryn_session::ServerMessage::Warning("Server warning".into()),
+        value: oteryn_session::ServerMessage::Warning("Server warning".into()).into(),
     })]);
     assert_eq!(view.tick(&link), Ok(()));
     let status = view.hud_status();

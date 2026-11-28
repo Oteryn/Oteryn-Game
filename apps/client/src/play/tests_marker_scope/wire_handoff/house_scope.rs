@@ -141,7 +141,7 @@ fn house_transfer_drops_inflight_source_events_and_keeps_destination_motd() -> R
         view.tick(&link).map_err(|error| format!("{error:?}"))?;
         let messages: Vec<_> = view
             .server_messages()
-            .map(|message| &message.value)
+            .map(|message| &message.value.message)
             .collect();
         assert_eq!(
             messages,

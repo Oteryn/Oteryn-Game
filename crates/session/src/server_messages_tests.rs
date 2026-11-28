@@ -34,11 +34,11 @@ fn raids_global_server_messages_reach_typed_events_in_order_only_when_selected()
                 assert_eq!(events.len(), 3);
                 assert!(matches!(&events[0], SessionEvent::ServerMessage(delta)
                     if delta.base_revision == 0 && delta.new_revision == 1
-                    && delta.value == ServerMessage::StatusText("Status".into())));
+                    && delta.value.message == ServerMessage::StatusText("Status".into())));
                 assert!(matches!(&events[1], SessionEvent::ServerMessage(delta)
-                    if delta.value == ServerMessage::Warning("A raid approaches.".into())));
+                    if delta.value.message == ServerMessage::Warning("A raid approaches.".into())));
                 assert!(matches!(&events[2], SessionEvent::ServerMessage(delta)
-                    if delta.value == ServerMessage::Advance("The creatures have arrived.".into())));
+                    if delta.value.message == ServerMessage::Advance("The creatures have arrived.".into())));
                 assert!(events.iter().all(|event| event.domain_id() == 57));
             } else {
                 assert!(matches!(step, Err(SessionError::UnselectedDomain { domain_id: 57 })));
@@ -58,7 +58,7 @@ fn raids_global_server_message_join_accepts_only_empty_or_status_snapshot() -> R
     let status = encode_server_message(&ServerMessage::StatusText("Welcome".into())).map_err(|error| format!("{error:?}"))?;
     let events = server_messages::validate_join(&[92], &[row(1, status)], 40)?;
     assert!(matches!(events.as_slice(), [SessionEvent::ServerMessage(delta)]
-        if delta.server_sequence == 40 && delta.value == ServerMessage::StatusText("Welcome".into())));
+        if delta.server_sequence == 40 && delta.value.message == ServerMessage::StatusText("Welcome".into())));
     let warning = encode_server_message(&ServerMessage::Warning("Old raid".into())).map_err(|error| format!("{error:?}"))?;
     assert!(server_messages::validate_join(&[92], &[row(1, warning)], 40).is_err());
     Ok(())
@@ -153,4 +153,35 @@ fn party_membership_notices_share_the_domain_57_revision_only_when_selected() ->
         })??;
     }
     Ok(())
+}
+
+#[test]
+fn gap_0575_server_message_categories_keep_legacy_bytes_without_selection() -> Result<(), BoxError> {
+    use oteryn_protocol_oteryn::zones_nologout::{
+        CAPABILITY_SERVER_MESSAGE_CATEGORY_V1, CAPABILITY_ZONES_NOLOGOUT_V1, ServerMessage,
+    };
+    let legacy = b"\x12\x07Welcome";
+    let tagged = b"\x12\x07Welcome\x30\x04";
+    const ADVERTISED: &[u32] = &[CAPABILITY_ZONES_NOLOGOUT_V1, CAPABILITY_SERVER_MESSAGE_CATEGORY_V1];
+    const SELECTED: &[u32] = &[CAPABILITY_ZONES_NOLOGOUT_V1];
+    block_on(async {
+        let (client, mut server) = tokio::io::duplex(64 * 1024);
+        let peer = tokio::spawn(async move {
+            join_peer_with(&mut server, ADVERTISED, SELECTED, &[],
+                (SNAPSHOT_TYPE_WORLD_SPATIAL_V1, spatial(0)), &[(57, 0, 1, vec![8, 1])]).await
+        });
+        let mut session = Session::admit(client, admission_with(ADVERTISED)?).await?;
+        peer.await??;
+
+        let payload = |bytes: &[u8]| -> Result<Vec<u8>, BoxError> {
+            let frame = encode_state_delta(1, 41, 57, 0, 1, 1, bytes)?;
+            Ok(decode_wire_envelope(&frame)?.payload().to_vec())
+        };
+        assert!(matches!(session.apply_state_delta(41, &payload(tagged)?),
+            Err(SessionError::CapabilityNotSelected { capability }) if capability == CAPABILITY_SERVER_MESSAGE_CATEGORY_V1));
+        let event = session.apply_state_delta(41, &payload(legacy)?)?;
+        assert!(matches!(event, SessionEvent::ServerMessage(delta)
+            if delta.new_revision == 1 && delta.value == ServerMessage::StatusText("Welcome".into()).into()));
+        Ok(())
+    })?
 }
