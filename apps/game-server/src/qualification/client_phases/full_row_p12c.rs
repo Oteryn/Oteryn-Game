@@ -270,10 +270,117 @@ async fn stow_victim_equipment(client: &mut DevClientSession) -> TestResult {
     .await
 }
 
+use oteryn_dev_client::client_ui::cyclopedia_character as panel;
+use oteryn_protocol_oteryn::cyclopedia_character as history;
+
+async fn cyclopedia_rows(
+    client: &mut DevClientSession,
+    tab: history::CharacterTab,
+    offset: u16,
+    limit: u8,
+) -> TestResult<Vec<panel::HistoryRow>> {
+    let capabilities = client.selected_capabilities();
+    if !capabilities.contains(&history::CAPABILITY_CYCLOPEDIA_DEATH_DETAILS_V1) {
+        return Err("P12c missing structured Cyclopedia death capability".into());
+    }
+    let mut view = panel::CyclopediaCharacterPanel {
+        selected: true,
+        tab,
+        offset,
+        limit,
+        extensions: panel::TabExtensions {
+            death_details: true,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let request = panel::request(&mut view, panel::Intent::Tab)
+        .ok_or("P12c Cyclopedia panel could not send history request")?;
+    let reply = client
+        .session_mut()
+        .gated_command(request.capability, request.kind, &request.payload)
+        .await?;
+    if reply.status != CommandStatus::Accepted || !panel::apply_result(&mut view, &reply) {
+        return Err(format!("P12c Cyclopedia tab {tab:?} offset {offset}: {reply:?}").into());
+    }
+    Ok(panel::history_rows(&view).into_iter().cloned().collect())
+}
+
+async fn death_timestamp(clients: &SeamClients<'_>, character: [u8; 16]) -> TestResult<i64> {
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let at = sqlx::query_scalar(
+        "SELECT committed_at FROM game_character_death_receipts
+         WHERE character_id=encode($1,'hex')::uuid ORDER BY committed_at DESC LIMIT 1",
+    )
+    .bind(character.as_slice())
+    .fetch_one(&mut db)
+    .await?;
+    Ok(at)
+}
+
+async fn kill_timestamp(clients: &SeamClients<'_>) -> TestResult<i64> {
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let at = sqlx::query_scalar(
+        "SELECT floor(extract(epoch FROM committed_at)*1000)::bigint
+         FROM game_character_unjustified_points WHERE character_id=encode($1,'hex')::uuid
+         AND victim_character_id=encode($2,'hex')::uuid ORDER BY committed_at DESC LIMIT 1",
+    )
+    .bind(clients.characters[0].as_slice())
+    .bind(clients.characters[1].as_slice())
+    .fetch_one(&mut db)
+    .await?;
+    Ok(at)
+}
+
+fn require_kill(rows: &[panel::HistoryRow], at: i64, victim: &str) -> TestResult {
+    let expected = format!("{at}\tUnjustified\tKilled {victim}.");
+    require_history_label(rows, &expected)
+}
+
+fn require_death(rows: &[panel::HistoryRow], at: i64, killer: &str, pvp: bool) -> TestResult {
+    let unjustified = if pvp { "Yes" } else { "No" };
+    let expected =
+        format!("{at}\tDeath\t8\t{killer}\t{killer}\t{unjustified}\tDied at Level 8 by {killer}");
+    require_history_label(rows, &expected)
+}
+
+fn require_history_label(rows: &[panel::HistoryRow], expected: &str) -> TestResult {
+    let [row] = rows else {
+        return Err(format!(
+            "P12c expected one Cyclopedia history row, found {}",
+            rows.len()
+        )
+        .into());
+    };
+    let label = oteryn_dev_client::client_ui::cyclopedia_death_details::history_label(row);
+    if label != expected {
+        return Err(
+            format!("P12c Cyclopedia history: expected {expected:?}, observed {label:?}").into(),
+        );
+    }
+    evidence(&format!("P12C_CYCLOPEDIA {label:?}"));
+    Ok(())
+}
+
+fn served_name(viewer: &DevClientSession, identity: &[u8; 16]) -> TestResult<String> {
+    let name = viewer
+        .world_entities()
+        .and_then(|view| {
+            view.iter()
+                .find(|entry| &entry.entity.identity == identity)
+                .and_then(|entry| entry.display_name)
+        })
+        .ok_or("P12c named player absent from the served world view")?;
+    Ok(name
+        .as_str()
+        .map_err(|error| format!("P12c invalid served name: {error:?}"))?
+        .to_owned())
+}
+
 async fn earn_pvp_kill(
     clients: &SeamClients<'_>,
     world: &BundleWorld,
-) -> TestResult<DevClientSession> {
+) -> TestResult<(DevClientSession, Vec<panel::HistoryRow>)> {
     use oteryn_protocol_oteryn::{attack, pvp_expert};
     let mut attacker = prepare_pvp_player(clients, "s08-knight", 0xca, 0).await?;
     let axe_id = 3266;
@@ -345,6 +452,20 @@ async fn earn_pvp_kill(
             }
         }
     };
+    let attacker_identity = *attacker
+        .world_entities()
+        .ok_or("P12c attacker visibility absent")?
+        .own_identity();
+    let attacker_name = served_name(&victim, &attacker_identity)?;
+    let victim_name = served_name(&attacker, &victim_identity)?;
+    for (player, tab) in [
+        (&mut attacker, history::CharacterTab::RecentPvpKills),
+        (&mut victim, history::CharacterTab::RecentDeaths),
+    ] {
+        if !cyclopedia_rows(player, tab, 0, 1).await?.is_empty() {
+            return Err(format!("P12c pre-fight Cyclopedia {tab:?} was not empty").into());
+        }
+    }
     let before = query(&mut attacker, 0, 50).await?;
     let before_victim = query(&mut victim, 0, 50).await?;
     let modes = pvp_expert::ExpertFightModes {
@@ -426,6 +547,19 @@ async fn earn_pvp_kill(
     if after.pvp_kills != before.pvp_kills + 1 || victim_page.deaths != before_victim.deaths + 1 {
         return Err(format!("PvP respawn lacked exact history credit; killer-history={}->{} victim-deaths={}->{} victim-health={initial_health}->{lowest_health}", before.pvp_kills, after.pvp_kills, before_victim.deaths, victim_page.deaths).into());
     }
+    let kill_at = kill_timestamp(clients).await?;
+    let victim_death_at = death_timestamp(clients, clients.characters[1]).await?;
+    let kills = cyclopedia_rows(&mut attacker, history::CharacterTab::RecentPvpKills, 0, 1).await?;
+    require_kill(&kills, kill_at, &victim_name)?;
+    if !cyclopedia_rows(&mut attacker, history::CharacterTab::RecentPvpKills, 1, 1)
+        .await?
+        .is_empty()
+    {
+        return Err("P12c Cyclopedia offset one repeated the only kill".into());
+    }
+    let victim_history =
+        cyclopedia_rows(&mut victim, history::CharacterTab::RecentDeaths, 0, 1).await?;
+    require_death(&victim_history, victim_death_at, &attacker_name, true)?;
     attacker.session_mut().attack_target(None).await?;
     let victim_session = victim.join_snapshot().game_session_id;
     let releasing = async {
@@ -438,6 +572,12 @@ async fn earn_pvp_kill(
         if durable != victim_page {
             return Err(format!("P12c victim death history changed after relog: before={victim_page:?} after={durable:?}").into());
         }
+        require_death(
+            &cyclopedia_rows(&mut fresh, history::CharacterTab::RecentDeaths, 0, 1).await?,
+            victim_death_at,
+            &attacker_name,
+            true,
+        )?;
         TestResult::Ok((fresh, durable))
     };
     let (mut fresh, durable) = {
@@ -480,7 +620,7 @@ async fn earn_pvp_kill(
         return Err(format!("P12c same foreign target after consent: {allowed:?}").into());
     }
     logout(&mut fresh).await?;
-    Ok(attacker)
+    Ok((attacker, kills))
 }
 
 async fn walk_first_attempt(
@@ -692,12 +832,18 @@ async fn journey(core: &SeamClients<'_>) -> TestResult {
         "Open-PvP level-8 knight and sorcerer",
         "ordinary leveling exceeds the row budget",
     );
-    let mut client = earn_pvp_kill(clients, world).await.map_err(|error| {
+    let (mut client, kills) = earn_pvp_kill(clients, world).await.map_err(|error| {
         verdict::context(format!("step=pvp-kill-history need=credited-unjustified-Open-PvP-kill observed={error}; source:crates/gameplay/durability/src/durability/character_title.rs:309"), error)
     })?;
     let baseline = query(&mut client, 0, 50).await?;
     let paged = query(&mut client, 1, 1).await?;
     validate_kill_pages(baseline, paged)?;
+    if !cyclopedia_rows(&mut client, history::CharacterTab::RecentDeaths, 0, 1)
+        .await?
+        .is_empty()
+    {
+        return Err("P12c pre-encounter Cyclopedia deaths were not empty".into());
+    }
 
     approach_poison_spider(&mut client, world, &metadata.spawns).await?;
     observe_temple_respawn(&mut client).await?;
@@ -705,6 +851,13 @@ async fn journey(core: &SeamClients<'_>) -> TestResult {
     if !one_pve_death(baseline, after) {
         return Err(format!("step 4 history delta: before={baseline:?} after={after:?}; need one death and retained PvP kill").into());
     }
+    let death_at = death_timestamp(clients, clients.characters[0]).await?;
+    require_death(
+        &cyclopedia_rows(&mut client, history::CharacterTab::RecentDeaths, 0, 1).await?,
+        death_at,
+        "Poison Spider",
+        false,
+    )?;
     let old_session = client.join_snapshot().game_session_id;
     logout(&mut client).await?;
     client = connect_character(clients, 0xcb, 0).await?;
@@ -714,6 +867,20 @@ async fn journey(core: &SeamClients<'_>) -> TestResult {
     let durable = query(&mut client, 0, 50).await?;
     if durable != after {
         return Err(format!("step 5 durable recheck: before-logout={after:?} fresh={durable:?}; need identical summary/history counts").into());
+    }
+    require_death(
+        &cyclopedia_rows(&mut client, history::CharacterTab::RecentDeaths, 0, 1).await?,
+        death_at,
+        "Poison Spider",
+        false,
+    )?;
+    let durable_kills =
+        cyclopedia_rows(&mut client, history::CharacterTab::RecentPvpKills, 0, 1).await?;
+    if durable_kills != kills {
+        return Err(format!(
+            "P12c Cyclopedia PvP history changed after relog: {kills:?} -> {durable_kills:?}"
+        )
+        .into());
     }
     logout(&mut client).await?;
     if durable.pvp_kills == 0 {
@@ -785,6 +952,34 @@ mod tests {
         assert!(
             validate_kill_pages(Page { level: 0, ..first }, Page { level: 0, ..second }).is_err()
         );
+        Ok(())
+    }
+
+    #[test]
+    fn cyclopedia_history_rejects_wrong_identity_time_and_cause() -> TestResult {
+        let kill = panel::HistoryRow {
+            at: 42,
+            status: Some(history::KillStatus::Unjustified),
+            description: "Killed Victim.".into(),
+            death: None,
+        };
+        require_kill(std::slice::from_ref(&kill), 42, "Victim")?;
+        assert!(require_kill(std::slice::from_ref(&kill), 42, "Other").is_err());
+        assert!(require_kill(std::slice::from_ref(&kill), 41, "Victim").is_err());
+        let mut death = panel::HistoryRow {
+            at: 43,
+            status: None,
+            description: "Died at Level 8 by Poison Spider".into(),
+            death: Some(history::DeathDetails {
+                level: 8,
+                killer: "Poison Spider".into(),
+                most_damage: "Poison Spider".into(),
+                unjustified: false,
+            }),
+        };
+        require_death(std::slice::from_ref(&death), 43, "Poison Spider", false)?;
+        death.description = "Died at Level 8 by a rat".into();
+        assert!(require_death(&[death], 43, "Poison Spider", false).is_err());
         Ok(())
     }
 
