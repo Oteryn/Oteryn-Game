@@ -219,10 +219,17 @@ pub(super) fn scenario(case: Case) -> TestResult {
                             .is_none_or(|policy| !policy.record().admission.materializable)
                     );
                     assert!(lines.is_empty());
-                    let clue = owner
-                        .lantern_feedback(fence, origin, false)
+                    let inventory = owner
+                        .root
+                        .read_item_use_inventory(owner.character, owner.holder, fence)
                         .await
-                        .ok_or("key-present clue from the fenced carried snapshot")?;
+                        .map_err(debug)?;
+                    let clue = crate::gameplay_transport::novelty_item_use::lantern_feedback(
+                        origin,
+                        crate::gameplay_transport::novelty_item_use::carries_lantern_key(
+                            &inventory,
+                        ),
+                    );
                     assert!(clue.contains("hidden door") && clue.contains("have the key"));
                     eprintln!("PARTIAL: Ghostsilver Lantern with unadmitted old silver key");
                     false
