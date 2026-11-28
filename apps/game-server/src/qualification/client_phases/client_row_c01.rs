@@ -209,6 +209,9 @@ async fn observe<S: SessionStream>(
     if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("C01 clean logout refused: {logout:?}").into());
     }
+    if !session.take_duplicate_outcomes().is_empty() {
+        return Err("C01 unexpected duplicate command outcome".into());
+    }
     verify_logout_combat(session.take_events(), session.combat_state(), expected)?;
     Ok(Observation {
         session: session.join_snapshot().game_session_id,
@@ -226,6 +229,7 @@ fn verify_logout_combat(
     expected: ActorCombatState,
 ) -> TestResult {
     for event in events {
+        verify_no_collateral(&event)?;
         if let SessionEvent::ActorCombatState(delta) = event
             && delta.value != expected
         {
@@ -247,6 +251,7 @@ fn verify_combat_batch(
 ) -> TestResult<Option<u64>> {
     let mut first = None;
     for event in events {
+        verify_no_collateral(&event)?;
         if let SessionEvent::ActorCombatState(delta) = event
             && delta.server_sequence > result_sequence
         {
@@ -262,6 +267,22 @@ fn verify_combat_batch(
         return Err("C01 installed combat state differs from expected".into());
     }
     Ok(first)
+}
+
+fn verify_no_collateral(event: &SessionEvent) -> TestResult {
+    use oteryn_protocol_oteryn::container_tree::STATE_DOMAIN_CONTAINER_VIEWS;
+    use oteryn_protocol_oteryn::item_view::{
+        STATE_DOMAIN_CHARACTER_INVENTORY, STATE_DOMAIN_OPEN_CONTAINER,
+    };
+
+    if matches!(
+        event.domain_id(),
+        STATE_DOMAIN_CHARACTER_INVENTORY | STATE_DOMAIN_OPEN_CONTAINER | STATE_DOMAIN_CONTAINER_VIEWS
+    ) || matches!(event, SessionEvent::AchievementEarned(_))
+    {
+        return Err(format!("C01 unexpected collateral update in domain {}", event.domain_id()).into());
+    }
+    Ok(())
 }
 
 async fn replay_live_combat_stream(
@@ -471,6 +492,27 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn rejects_collateral_snapshot_before_and_during_logout() {
+        use oteryn_dev_client::native_session::{AppliedDelta, GatedSnapshot};
+        use oteryn_protocol_oteryn::container_tree::STATE_DOMAIN_CONTAINER_VIEWS;
+
+        let event = SessionEvent::GatedSnapshotReplaced(AppliedDelta {
+            server_sequence: 4,
+            base_revision: 1,
+            new_revision: 2,
+            value: GatedSnapshot {
+                domain_id: STATE_DOMAIN_CONTAINER_VIEWS,
+                snapshot_type: 1,
+                revision: 2,
+                payload: vec![1],
+            },
+        });
+        let expected = idle_baseline();
+        assert!(verify_combat_batch([event.clone()], Some(&expected), 1, 1, expected).is_err());
+        assert!(verify_logout_combat([event], Some(&expected), expected).is_err());
     }
 
     #[test]
