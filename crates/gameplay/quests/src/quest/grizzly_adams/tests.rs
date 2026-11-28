@@ -772,6 +772,85 @@ fn grizzly_real_quest_log_shows_live_counts() -> Result<(), String> {
         state.insert(entry.storage[0].track.clone(), entry.storage[0].set);
         check_mission(&state, task, after_entry, done)?;
     }
+    for (hunt, boss, creatures, npc) in [
+        (
+            "blue-djinns",
+            "Fahim the wise",
+            "blue djinns or Marid",
+            "Malor",
+        ),
+        (
+            "green-djinns",
+            "Merikh the Slaughterer",
+            "green djinns or Efreet",
+            "Gabel",
+        ),
+    ] {
+        let prefix = format!("oteryn:quest-progress/hunting-tasks/{hunt}");
+        state.insert(format!("{prefix}/count"), 500);
+        state.insert(format!("{prefix}/phase"), 2);
+        state.insert(format!("{prefix}/bounty-due"), 1);
+        check_mission(
+            &state,
+            hunt,
+            &format!("If you dare, you can try finding and fighting {boss}."),
+            false,
+        )?;
+        state.insert(format!("{prefix}/phase"), 0);
+        check_mission(
+            &state,
+            hunt,
+            &format!("You faced {boss}. Go back to {npc}."),
+            false,
+        )?;
+        state.insert(format!("{prefix}/bounty-due"), 0);
+        check_mission(
+            &state,
+            hunt,
+            &format!(
+                "You've finished this task. If you want to kill {creatures} again, talk to {npc} about this task."
+            ),
+            true,
+        )?;
+    }
+    let pirate_phase = "oteryn:quest-progress/hunting-tasks/pirates/phase";
+    state.insert(pirate_phase.into(), 2);
+    check_mission(
+        &state,
+        "pirates",
+        "You succesfully killed 3000 pirates. Striker sent you to find the secret hideout of the pirate leaders on Nargor and vanquish whoever you find inside.",
+        false,
+    )?;
+    state.insert(pirate_phase.into(), 0);
+    state.insert(
+        "oteryn:quest-progress/hunting-tasks/pirates/boss-visits".into(),
+        1,
+    );
+    check_mission(
+        &state,
+        "pirates",
+        "You discovered the secret hideout of a pirate leader. Talk to Ray Striker if you like.",
+        false,
+    )?;
+    for (hunt, quota, level) in [
+        ("trolls", 100, 20),
+        ("goblins", 150, 20),
+        ("rotworms", 300, 40),
+        ("cyclops", 500, 60),
+    ] {
+        state.insert(
+            format!("oteryn:quest-progress/hunting-tasks/{hunt}/phase"),
+            2,
+        );
+        check_mission(
+            &state,
+            hunt,
+            &format!(
+                "You succesfully killed {quota} {hunt}. As long as you are level {level} or lower, you may repeat this task by talking to Daniel Steelsoul about it."
+            ),
+            true,
+        )?;
+    }
     let programme = NpcRuleCatalog::runtime()
         .map_err(|e| e.to_string())?
         .admitted_for_npc(npc, catalogue)
