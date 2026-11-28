@@ -22,7 +22,7 @@ pub async fn send<S: SessionStream>(
     session: &mut Session<S>,
     command: &DailyRewardCommand,
 ) -> Result<DailyRewardResponse, SessionError> {
-    let result = send_frame(session, command).await?;
+    let (_, result) = send_frame(session, command).await?;
     let reply = (matches!(
         result.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
@@ -42,23 +42,34 @@ pub async fn send<S: SessionStream>(
 pub async fn send_frame<S: SessionStream>(
     session: &mut Session<S>,
     command: &DailyRewardCommand,
-) -> Result<oteryn_session::GatedCommandResult, SessionError> {
+) -> Result<
+    (
+        Option<oteryn_session::UseOutcome>,
+        oteryn_session::GatedCommandResult,
+    ),
+    SessionError,
+> {
     // Opening the wall also attempts the server-owned shrine interaction. The
     // server checks reach and generation; a refused USE still permits viewing.
-    if *command == DailyRewardCommand::Query
+    let shrine = if *command == DailyRewardCommand::Query
         && session.is_selected(daily_reward::CAPABILITY_DAILY_REWARD_V2)
     {
-        session
-            .use_object(b"oteryn:placement/daily-reward-shrine", 0)
-            .await?;
-    }
+        Some(
+            session
+                .use_object(b"oteryn:placement/daily-reward-shrine", 0)
+                .await?,
+        )
+    } else {
+        None
+    };
     let command_type = match command {
         DailyRewardCommand::Query => daily_reward::COMMAND_TYPE_DAILY_REWARD_QUERY,
         DailyRewardCommand::Claim => daily_reward::COMMAND_TYPE_DAILY_REWARD_CLAIM,
     };
-    session
+    let frame = session
         .gated_command(daily_reward::CAPABILITY_DAILY_REWARD_V2, command_type, &[])
-        .await
+        .await?;
+    Ok((shrine, frame))
 }
 
 fn varint(bytes: &[u8], at: &mut usize) -> Result<u64, SessionError> {

@@ -70,6 +70,7 @@ pub(in crate::play) fn enqueue(
     if let Some(command) = request(&mut mailbox.daily_reward, intent) {
         if intent == Intent::Refresh {
             mailbox.daily_reward.details_attempted = false;
+            mailbox.daily_reward.details = None;
         }
         if commands.send(PlayCommand::DailyReward(command)).is_err() {
             mailbox.daily_reward.pending = false;

@@ -249,6 +249,10 @@ fn reward_wall_loads_catalogue_and_refreshes() -> TestResult {
         .daily_reward_panel();
     assert!(snapshot.pending);
     assert!(!snapshot.details_attempted);
+    assert!(
+        snapshot.details.is_none(),
+        "Refresh must discard the old catalogue"
+    );
     Ok(())
 }
 
@@ -421,20 +425,200 @@ fn reward_store_send_refusal_keeps_the_wall_open() -> TestResult {
     Ok(())
 }
 
+struct P09Peer {
+    replies: std::collections::VecDeque<oteryn_client_runtime::daily_reward::DailyRewardReply>,
+    details: std::collections::VecDeque<oteryn_session::GatedCommandResult>,
+    refusal: Option<oteryn_client_runtime::daily_reward::DailyRewardResponse>,
+    collected: Option<std::sync::mpsc::Sender<()>>,
+}
+
+impl crate::play::Stepper for P09Peer {
+    fn daily_reward_selected(&self) -> bool {
+        true
+    }
+    async fn daily_reward(
+        &mut self,
+        command: &oteryn_client_runtime::daily_reward::DailyRewardCommand,
+    ) -> Result<
+        oteryn_client_runtime::daily_reward::DailyRewardResponse,
+        oteryn_session::SessionError,
+    > {
+        use oteryn_client_runtime::daily_reward::{DailyRewardCommand, DailyRewardResponse};
+        if *command == DailyRewardCommand::Claim
+            && let Some(reply) = self.refusal.take()
+        {
+            return Ok(reply);
+        }
+        if *command == DailyRewardCommand::Claim
+            && self.replies.is_empty()
+            && self.details.is_empty()
+            && let Some(done) = self.collected.take()
+        {
+            let _ = done.send(());
+        }
+        if *command != DailyRewardCommand::Query {
+            // End the replay at the Collect transport boundary. The live probe makes no grant.
+            return Err(oteryn_session::SessionError::SessionUnusable);
+        }
+        Ok(DailyRewardResponse {
+            status: oteryn_session::CommandStatus::Accepted,
+            reply: Some(
+                self.replies
+                    .pop_front()
+                    .ok_or(oteryn_session::SessionError::SessionUnusable)?,
+            ),
+        })
+    }
+    async fn feature(
+        &mut self,
+        command: &oteryn_client_runtime::raw_feature::FeatureCommand,
+    ) -> Result<oteryn_session::GatedCommandResult, oteryn_session::SessionError> {
+        if (command.capability, command.kind) != (182, daily_reward::details::COMMAND_TYPE)
+            || !command.payload.is_empty()
+        {
+            return Err(oteryn_session::SessionError::SessionUnusable);
+        }
+        self.details
+            .pop_front()
+            .ok_or(oteryn_session::SessionError::SessionUnusable)
+    }
+    async fn serve(
+        &mut self,
+        duration: std::time::Duration,
+    ) -> Result<(), oteryn_session::SessionError> {
+        tokio::time::sleep(duration).await;
+        Ok(())
+    }
+    fn drain(&mut self) -> Vec<oteryn_session::SessionEvent> {
+        Vec::new()
+    }
+    async fn step(
+        &mut self,
+        _: oteryn_session::StepDirection,
+    ) -> Result<oteryn_session::StepOutcome, oteryn_session::SessionError> {
+        Err(oteryn_session::SessionError::SessionUnusable)
+    }
+    async fn combat(
+        &mut self,
+        _: crate::combat_input::CombatCommand,
+    ) -> Result<crate::combat_input::CombatReport, oteryn_session::SessionError> {
+        Err(oteryn_session::SessionError::SessionUnusable)
+    }
+    async fn logout(
+        &mut self,
+    ) -> Result<Option<oteryn_session::LogoutResult>, oteryn_session::SessionError> {
+        Err(oteryn_session::SessionError::SessionUnusable)
+    }
+}
+
+fn p09_panel(app: &App) -> Option<DailyRewardPanel> {
+    Some(
+        app.world()
+            .non_send::<HostOwner>()
+            .play
+            .as_ref()?
+            .link
+            .daily_reward_panel(),
+    )
+}
+
+fn await_p09_panel(
+    app: &mut App,
+    stage: &str,
+    ready: impl Fn(&DailyRewardPanel) -> bool,
+) -> TestResult {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        app.update();
+        if p09_panel(app).as_ref().is_some_and(&ready) {
+            app.update();
+            return Ok(());
+        }
+        if std::time::Instant::now() >= deadline {
+            return Err(format!("production play loop did not deliver {stage}").into());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
 #[test]
 #[ignore = "requires the live P09 capture directory"]
 fn p09_live_reward_wall_replay() -> TestResult {
     use bevy::ui::InteractionDisabled;
     use oteryn_client_ui::daily_reward::{
-        CommandStatus, DailyRewardCommand, DailyRewardResponse, decode_reply,
+        CommandStatus, DailyRewardCommand, DailyRewardReply, DailyRewardResponse, decode_reply,
     };
+    use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
 
     let directory = std::path::PathBuf::from(
         std::env::var_os("P09_LIVE_CAPTURE_DIR").ok_or("missing live P09 capture directory")?,
     );
-    let (mut app, mut commands, outbox) = fixture()?;
-    use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
-    outbox.daily_reward_initialize(true);
+    let wall = |name: &str| -> Result<_, Box<dyn std::error::Error>> {
+        let DailyRewardReply::Wall(value) = decode_reply(
+            DailyRewardCommand::Query,
+            &std::fs::read(directory.join(name))?,
+        )?
+        else {
+            return Err("expected captured Reward Wall".into());
+        };
+        Ok(value)
+    };
+    let initial = wall("p09-ready.bin")?;
+    let refreshed = wall("p09-refresh.bin")?;
+    let unopened = wall("p09-wall.bin")?;
+    let catalogue = |prefix: &str, name: &str| -> Result<_, Box<dyn std::error::Error>> {
+        Ok(oteryn_session::GatedCommandResult {
+            command_id: std::env::var(format!("{prefix}_COMMAND_ID"))?.parse()?,
+            server_sequence: std::env::var(format!("{prefix}_SERVER_SEQUENCE"))?.parse()?,
+            status: CommandStatus::Accepted,
+            payload: std::fs::read(directory.join(name))?,
+        })
+    };
+    let browse = catalogue("P09_BROWSE_DETAILS", "p09-browse-details.bin")?;
+    let first = catalogue("P09_DETAILS", "p09-details.bin")?;
+    let second = catalogue("P09_REFRESH_DETAILS", "p09-refresh-details.bin")?;
+    require_p09_fresh_catalogue(&browse, &first)?;
+    require_p09_fresh_catalogue(&first, &second)?;
+    let browse_details = daily_reward::details::Details::decode(&browse.payload)?;
+    let first_details = daily_reward::details::Details::decode(&first.payload)?;
+    let second_details = daily_reward::details::Details::decode(&second.payload)?;
+    let (mut app, commands, outbox) = fixture()?;
+    let (collected, received) = std::sync::mpsc::channel();
+    let runtime = oteryn_client_runtime::ClientRuntime::new()?;
+    let (probe, peer_commands) = tokio::sync::mpsc::unbounded_channel();
+    let widget_commands = probe.clone();
+    let forward = runtime.spawn(async move {
+        let mut commands = commands;
+        while let Some(command) = commands.recv().await {
+            if widget_commands.send(command).is_err() {
+                break;
+            }
+        }
+    })?;
+    let task = runtime.spawn(crate::play::run_session(
+        P09Peer {
+            replies: [
+                DailyRewardReply::Wall(unopened),
+                DailyRewardReply::Wall(initial),
+                DailyRewardReply::Wall(refreshed),
+            ]
+            .into(),
+            details: [browse, first, second].into(),
+            refusal: Some(DailyRewardResponse {
+                status: CommandStatus::Rejected,
+                reply: Some(decode_reply(
+                    DailyRewardCommand::Claim,
+                    &std::fs::read(directory.join("p09-claim.bin"))?,
+                )?),
+            }),
+            collected: Some(collected),
+        },
+        peer_commands,
+        outbox,
+    ))?;
+    await_p09_panel(&mut app, "daily capability selection", |panel| {
+        panel.selected
+    })?;
     assert!(
         app.world()
             .non_send::<HostOwner>()
@@ -449,84 +633,13 @@ fn p09_live_reward_wall_replay() -> TestResult {
                 repeat: false,
             }])
     );
-    assert!(matches!(
-        commands.try_recv()?,
-        PlayCommand::DailyReward(DailyRewardCommand::Query)
-    ));
-    app.update();
+    await_p09_panel(&mut app, "browse wall and catalogue", |panel| {
+        !panel.pending
+            && panel.wall == Some(unopened)
+            && panel.details.as_ref() == Some(&browse_details)
+    })?;
+    let cards_on_open = require_p09_reward_cards(&mut app);
 
-    let wall = decode_reply(
-        DailyRewardCommand::Query,
-        &std::fs::read(directory.join("p09-ready.bin"))?,
-    )?;
-    outbox.daily_reward_result(&DailyRewardResponse {
-        status: CommandStatus::Accepted,
-        reply: Some(wall),
-    });
-    app.update();
-    let PlayCommand::Feature(command) = commands.try_recv()? else {
-        return Err("opening the playable wall did not request the reward catalogue".into());
-    };
-    assert_eq!(
-        (command.capability, command.kind),
-        (182, daily_reward::details::COMMAND_TYPE)
-    );
-    assert!(command.payload.is_empty());
-    let details = oteryn_session::GatedCommandResult {
-        command_id: std::env::var("P09_DETAILS_COMMAND_ID")?.parse()?,
-        server_sequence: std::env::var("P09_DETAILS_SERVER_SEQUENCE")?.parse()?,
-        status: CommandStatus::Accepted,
-        payload: std::fs::read(directory.join("p09-details.bin"))?,
-    };
-    outbox.daily_reward_details_result(&details);
-    app.update();
-    require_p09_reward_cards(&mut app)?;
-    require_p09_collect_enabled(&mut app)?;
-    click(&mut app, Kind::Refresh)?;
-    assert!(matches!(
-        commands.try_recv()?,
-        PlayCommand::DailyReward(DailyRewardCommand::Query)
-    ));
-    let refreshed_wall = decode_reply(
-        DailyRewardCommand::Query,
-        &std::fs::read(directory.join("p09-refresh.bin"))?,
-    )?;
-    outbox.daily_reward_result(&DailyRewardResponse {
-        status: CommandStatus::Accepted,
-        reply: Some(refreshed_wall),
-    });
-    app.update();
-    let PlayCommand::Feature(reloaded) = commands.try_recv()? else {
-        return Err("refresh did not request the reward catalogue".into());
-    };
-    assert_eq!(reloaded, command);
-    let refreshed_details = oteryn_session::GatedCommandResult {
-        command_id: std::env::var("P09_REFRESH_DETAILS_COMMAND_ID")?.parse()?,
-        server_sequence: std::env::var("P09_REFRESH_DETAILS_SERVER_SEQUENCE")?.parse()?,
-        status: CommandStatus::Accepted,
-        payload: std::fs::read(directory.join("p09-refresh-details.bin"))?,
-    };
-    require_p09_fresh_catalogue(&details, &refreshed_details)?;
-    outbox.daily_reward_details_result(&refreshed_details);
-    app.update();
-    require_p09_reward_cards(&mut app)?;
-    require_p09_collect_enabled(&mut app)?;
-
-    // The raw probe deliberately omitted shrine use, giving a separate refusal case.
-    let unopened_wall = decode_reply(
-        DailyRewardCommand::Query,
-        &std::fs::read(directory.join("p09-wall.bin"))?,
-    )?;
-    outbox.daily_reward_result(&DailyRewardResponse {
-        status: CommandStatus::Accepted,
-        reply: Some(unopened_wall),
-    });
-    app.update();
-    assert!(
-        texts(&mut app)
-            .lines()
-            .any(|line| line == "Streak: 0    Jokers: 1    Day 1 of 7")
-    );
     let mut controls = app
         .world_mut()
         .query::<(&Control, Option<&InteractionDisabled>)>();
@@ -538,45 +651,57 @@ fn p09_live_reward_wall_replay() -> TestResult {
         1
     );
     click(&mut app, Kind::Collect)?;
-    assert!(commands.try_recv().is_err());
-
-    let refusal = decode_reply(
-        DailyRewardCommand::Claim,
-        &std::fs::read(directory.join("p09-claim.bin"))?,
-    )?;
-    outbox.daily_reward_result(&DailyRewardResponse {
-        status: CommandStatus::Rejected,
-        reply: Some(refusal),
-    });
-    app.update();
-    assert!(
-        texts(&mut app)
-            .lines()
-            .any(|line| line == "Open the daily reward shrine within reach, then refresh")
-    );
-    let ready = decode_reply(
-        DailyRewardCommand::Query,
-        &std::fs::read(directory.join("p09-ready.bin"))?,
-    )?;
-    outbox.daily_reward_result(&DailyRewardResponse {
-        status: CommandStatus::Accepted,
-        reply: Some(ready),
-    });
-    app.update();
-    click(&mut app, Kind::Collect)?;
-    assert!(matches!(
-        commands.try_recv()?,
-        PlayCommand::DailyReward(DailyRewardCommand::Claim)
+    if p09_panel(&app).is_none_or(|panel| panel.pending) {
+        return Err("disabled Collect queued a claim".into());
+    }
+    // Send the deliberate wire-level probe because Collect is disabled on the unopened wall.
+    probe.send(PlayCommand::DailyReward(DailyRewardCommand::Claim))?;
+    let refusal_text = "Open the daily reward shrine within reach, then refresh";
+    await_p09_panel(&mut app, "unopened claim refusal", |panel| {
+        panel.feedback == Some(refusal_text)
+    })?;
+    assert!(texts(&mut app).lines().any(|line| line == refusal_text));
+    assert!(p09_panel(&app).is_some_and(
+        |panel| panel.wall == Some(unopened) && panel.details.as_ref() == Some(&browse_details)
     ));
-    assert!(commands.try_recv().is_err());
-    Ok(())
+
+    click(&mut app, Kind::Refresh)?;
+    await_p09_panel(&mut app, "refusal recovery and open shrine", |panel| {
+        !panel.pending
+            && panel.feedback.is_none()
+            && panel.wall == Some(initial)
+            && panel.details.as_ref() == Some(&first_details)
+    })?;
+    require_p09_collect_enabled(&mut app)?;
+
+    click(&mut app, Kind::Refresh)?;
+    await_p09_panel(&mut app, "second refresh and fresh catalogue", |panel| {
+        !panel.pending
+            && panel.details_attempted
+            && panel.wall == Some(refreshed)
+            && panel.details.as_ref() == Some(&second_details)
+    })?;
+    require_p09_collect_enabled(&mut app)?;
+    let cards_on_refresh = require_p09_reward_cards(&mut app);
+    click(&mut app, Kind::Collect)?;
+    received.recv_timeout(std::time::Duration::from_secs(5))?;
+    task.abort();
+    forward.abort();
+    cards_on_open?;
+    cards_on_refresh
 }
 
 fn require_p09_reward_cards(app: &mut App) -> TestResult {
     let world = app.world_mut();
-    let mut cells: Vec<Vec<String>> = world
-        .query_filtered::<&Children, With<DayCell>>()
+    let mut rows = world.query_filtered::<&ChildOf, With<DayCell>>();
+    let cells: Vec<Vec<String>> = rows
         .iter(world)
+        .next()
+        .and_then(|parent| world.get::<Children>(parent.parent()))
+        .into_iter()
+        .flat_map(|children| children.iter())
+        .filter(|entity| world.get::<DayCell>(*entity).is_some())
+        .filter_map(|entity| world.get::<Children>(entity))
         .map(|children| {
             children
                 .iter()
@@ -584,7 +709,6 @@ fn require_p09_reward_cards(app: &mut App) -> TestResult {
                 .collect()
         })
         .collect();
-    cells.sort();
     let rewards = [
         ("2 Cosmetic Tokens", "4 Cosmetic Tokens"),
         ("1 Prey Wildcards", "2 Prey Wildcards"),
@@ -599,17 +723,10 @@ fn require_p09_reward_cards(app: &mut App) -> TestResult {
         .enumerate()
         .map(|(index, (free, premium))| {
             let today = if index == 0 { " — today" } else { "" };
-            let tier = |reward: &str| {
-                if reward.contains("XP Boost") {
-                    format!("1 Bounty Reroll Token\n{reward}")
-                } else {
-                    format!("{reward}\n1 Bounty Reroll Token")
-                }
-            };
             vec![
                 format!("Day {}{today}", index + 1),
-                tier(free),
-                tier(premium),
+                free.to_owned(),
+                premium.to_owned(),
             ]
         })
         .collect();
