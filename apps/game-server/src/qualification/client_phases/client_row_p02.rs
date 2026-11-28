@@ -78,15 +78,7 @@ fn empty_slots(reply: &BossSlotReply, unlocked: u8, points: u32, bonus: u16) -> 
         && reply.bosses == ["", ""]
 }
 
-pub(super) fn assignment_ready_at(before: u64, after: u64, ready: u64) -> bool {
-    before != 0
-        && after.checked_sub(before).is_some_and(|span| span <= 2_000)
-        && ready
-            .checked_sub(ASSIGN_COOLDOWN_MS)
-            .is_some_and(|operation_time| (before..=after).contains(&operation_time))
-}
-
-fn exact_assignment_ready_at(now: u64, ready: u64) -> bool {
+pub(super) fn exact_assignment_ready_at(now: u64, ready: u64) -> bool {
     now != 0 && now.checked_add(ASSIGN_COOLDOWN_MS) == Some(ready)
 }
 
@@ -352,11 +344,6 @@ fn p02_client_preconditions_reject_the_audited_false_positives() {
     slot.bonus = 25;
     slot.remove_fee = 0;
     assert!(!empty_slots(&slot, 0, 0, 25));
-    assert!(assignment_ready_at(1000, 1010, 1490));
-    assert!(!assignment_ready_at(1000, 1010, 1501));
-    assert!(!assignment_ready_at(1000, 1010, 1000));
-    assert!(!assignment_ready_at(1000, 3010, 1490));
-    assert!(!assignment_ready_at(1000, 999, 1490));
 }
 
 #[test]

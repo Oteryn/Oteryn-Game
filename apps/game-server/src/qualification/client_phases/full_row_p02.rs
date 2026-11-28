@@ -5,7 +5,7 @@
 //! 4. Repeat Equip and require a refusal reply with unchanged state.
 //! 5. ATTACK the daily boosted boss and require its three-kill delta and slot refusal.
 //! 6. LOGOUT, freshly admit, query both commands, and re-check all durable state.
-use super::client_row_p02::{assignment_ready_at, gold};
+use super::client_row_p02::{exact_assignment_ready_at, gold};
 use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_dev_client::client_runtime::boss_encounter;
@@ -13,7 +13,7 @@ use oteryn_protocol_oteryn::attack::{
     ActorCombatState, AttackIntentDisposition, ChaseMode, FightMode, FightModes,
 };
 use oteryn_protocol_oteryn::bosstiary_slots::{
-    BossSlotReply, BossSlotRequest, COMMAND_TYPE_BOSSTIARY_SLOTS,
+    BossSlotReply, BossSlotRequest, COMMAND_TYPE_BOSSTIARY_SLOTS, SlotDetails,
 };
 use std::collections::BTreeSet;
 const REQUIRED: &[&str] = &[
@@ -682,21 +682,28 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
     let before_assign = earned_empty_slot(&slot(&mut c, query).await?)?;
     let boss = ORDINARY_BOSS.to_owned();
-    let equipped = slot(
+    let mut equipped = slot(
         &mut c,
-        BossSlotRequest::Equip {
+        BossSlotRequest::Detailed(Box::new(BossSlotRequest::Equip {
             slot: 1,
             boss: boss.clone(),
-        },
+        })),
     )
-    .await?;
+    .await
+    .map_err(|error| format!("P02 Detailed(Equip) slot=1 boss={ORDINARY_BOSS}: {error}"))?;
     exact_slots(&equipped, 0, 1, 26, 10, [ORDINARY_BOSS, ""])?;
-    let equipped_details = detailed_equipment(&mut c, &equipped).await?;
+    let equipped_details = require_equipped_details(&mut equipped)?;
+    if equipped_details.now < before_assign {
+        return Err(format!(
+            "P02 assignment server time moved backwards: {before_assign} -> {}",
+            equipped_details.now
+        )
+        .into());
+    }
     let after_balance = gold(&mut c).await?;
     free_assignment(
         balance,
         after_balance,
-        before_assign,
         equipped_details.now,
         equipped.ready_at_ms,
     )?;
@@ -752,40 +759,43 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
 fn free_assignment(
     before_balance: (u64, u64),
     after_balance: (u64, u64),
-    before_ms: u64,
-    after_ms: u64,
+    assignment_ms: u64,
     ready_at_ms: u64,
 ) -> TestResult {
     if before_balance.0 < 20
         || after_balance != before_balance
-        || !assignment_ready_at(before_ms, after_ms, ready_at_ms)
+        || !exact_assignment_ready_at(assignment_ms, ready_at_ms)
     {
         return Err(format!(
-            "P02 free assignment expected funded unchanged gold and exact cooldown: gold={before_balance:?}->{after_balance:?} server_ms={before_ms}..={after_ms} ready_at_ms={ready_at_ms}"
+            "P02 free assignment expected funded unchanged gold and exact cooldown: gold={before_balance:?}->{after_balance:?} server_ms={assignment_ms} ready_at_ms={ready_at_ms}"
         ).into());
     }
     Ok(())
 }
 
+fn require_equipped_details(reply: &mut BossSlotReply) -> TestResult<SlotDetails> {
+    let details = reply
+        .details
+        .take()
+        .ok_or("P02 missing equipped slot details")?;
+    if details.base_bonus != 26 || details.bonuses != [26, 0] || details.boosted != BOOSTED_BOSS {
+        return Err(format!("P02 equipped slot detail mismatch: {reply:?} {details:?}").into());
+    }
+    Ok(details)
+}
+
 async fn detailed_equipment(
     c: &mut DevClientSession,
     plain: &BossSlotReply,
-) -> TestResult<oteryn_protocol_oteryn::bosstiary_slots::SlotDetails> {
+) -> TestResult<SlotDetails> {
     let mut reply = slot(
         c,
         BossSlotRequest::Detailed(Box::new(BossSlotRequest::Query)),
     )
     .await?;
-    let details = reply
-        .details
-        .take()
-        .ok_or("P02 missing equipped slot details")?;
-    if &reply != plain
-        || details.base_bonus != 26
-        || details.bonuses != [26, 0]
-        || details.boosted != BOOSTED_BOSS
-    {
-        return Err(format!("P02 equipped slot detail mismatch: {reply:?} {details:?}").into());
+    let details = require_equipped_details(&mut reply)?;
+    if &reply != plain {
+        return Err(format!("P02 equipped slot reply mismatch: {reply:?}").into());
     }
     Ok(details)
 }
@@ -858,11 +868,11 @@ mod tests {
     #[test]
     fn first_assignment_rejects_charges_and_wrong_cooldown() {
         let before = (20, 8);
-        assert!(free_assignment(before, before, 1000, 1010, 1495).is_ok());
-        assert!(free_assignment(before, (19, 8), 1000, 1010, 1495).is_err());
-        assert!(free_assignment(before, (20, 7), 1000, 1010, 1495).is_err());
-        assert!(free_assignment(before, before, 1000, 1010, 1501).is_err());
-        assert!(free_assignment(before, before, 1000, 1010, 1489).is_err());
+        assert!(free_assignment(before, before, 1005, 1495).is_ok());
+        assert!(free_assignment(before, (19, 8), 1005, 1495).is_err());
+        assert!(free_assignment(before, (20, 7), 1005, 1495).is_err());
+        assert!(free_assignment(before, before, 1005, 1500).is_err());
+        assert!(free_assignment(before, before, 1005, 1494).is_err());
     }
 
     #[test]
