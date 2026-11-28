@@ -156,6 +156,52 @@ case "$NODE_BOOT_D150_LEGACY" in
     ;;
   *) blocked invalid_d150_mode ;;
 esac
+# Give the journey runner the same parsed range used by the fixture and verifier.
+node_boot_row_selection() { # batch|w11|w19a
+  python3 - "$1" "${OTERYN_E2E_ROW_BATCH-0:15}" "${NODE_BOOT_E2E_ONLY:-}" <<'PY_ROW_SELECTION'
+import os
+import re
+import struct
+import sys
+
+def env_text(value, default):
+    try:
+        return os.fsencode(value).decode("utf-8")
+    except UnicodeDecodeError:
+        # Rust env::var treats non-Unicode values as unset at this caller.
+        return default
+
+mode, raw_batch, raw_groups = sys.argv[1:]
+batch = env_text(raw_batch, "0:15")
+usize_max = (1 << (8 * struct.calcsize("P"))) - 1
+if batch == "all":
+    start, length = 0, usize_max
+else:
+    # Match Rust's unsigned decimal parser, including one optional leading +.
+    match = re.fullmatch(r"\+?([0-9]+):\+?([0-9]+)", batch)
+    if not match:
+        sys.exit(0)
+    digits = tuple(part.lstrip("0") or "0" for part in match.groups())
+    if any(len(part) > len(str(usize_max)) for part in digits):
+        sys.exit(0)
+    start, length = map(int, digits)
+    if max(start, length) > usize_max:
+        sys.exit(0)
+
+if mode == "batch":
+    print(batch if batch == "all" else f"{start}:{length}")
+else:
+    groups = env_text(raw_groups, "").strip()
+    if not groups or "rows" in (group.strip() for group in groups.split(",")):
+        # Indices passed to e2e_row_selected in the Rust journeys.
+        rows = ((22, "W11.full"),) if mode == "w11" else ((12, "W19a.full"), (216, "W19a.client"))
+        for index, row in rows:
+            if index >= start and index - start < length:
+                print(row)
+PY_ROW_SELECTION
+}
+
+
 NODE_BOOT_WORLD_PROFILE="${NODE_BOOT_WORLD_PROFILE:-town}"
 case "$NODE_BOOT_WORLD_PROFILE" in
   # Real Thais/town outskirts and the default-start and seller regions.
@@ -163,6 +209,10 @@ case "$NODE_BOOT_WORLD_PROFILE" in
   quests) WORLD_REGIONS='125,121;126,124;126,125;126,126;126,127;127,123;127,125;127,126;127,127;128,122;128,125;128,126;128,128;129,123;129,124;129,126;129,127;130,126;132,125;133,123;133,124' ;;
   *) blocked invalid_world_profile ;;
 esac
+# Extend only the indexed W11 run with its published contacts and boss cells.
+if [[ "$NODE_BOOT_WORLD" == 1 && -n "$(node_boot_row_selection w11)" ]]; then
+  WORLD_REGIONS+=";$(<"$GAME_SOURCE/tools/qualification/node_boot/w11-regions.txt")"
+fi
 readonly NODE_BOOT_WORLD_PROFILE WORLD_REGIONS
 # A kept or reused stack is one topology, so it never runs the separate basic pass.
 # The game_platform lifecycle owns one Platform stack, so it never runs the basic pass either.
@@ -1128,49 +1178,6 @@ stage_rows() { grep -oE "e2e_all scenario=[^ ]+ status=$2( |$)" "$1" | sed -E 's
 # Row ids listed in the known-failure file (first field, comments skipped); a missing file lists none.
 known_rows() { [[ -f $1 ]] && grep -vE '^[[:space:]]*(#|$)' "$1" | awk '{print $1}' || true; }
 
-# Give the journey runner the same parsed range used by the fixture and verifier.
-node_boot_row_selection() { # batch|w19a
-  python3 - "$1" "${OTERYN_E2E_ROW_BATCH-0:15}" "${NODE_BOOT_E2E_ONLY:-}" <<'PY_ROW_SELECTION'
-import os
-import re
-import struct
-import sys
-
-def env_text(value, default):
-    try:
-        return os.fsencode(value).decode("utf-8")
-    except UnicodeDecodeError:
-        # Rust env::var treats non-Unicode values as unset at this caller.
-        return default
-
-mode, raw_batch, raw_groups = sys.argv[1:]
-batch = env_text(raw_batch, "0:15")
-usize_max = (1 << (8 * struct.calcsize("P"))) - 1
-if batch == "all":
-    start, length = 0, usize_max
-else:
-    # Match Rust's unsigned decimal parser, including one optional leading +.
-    match = re.fullmatch(r"\+?([0-9]+):\+?([0-9]+)", batch)
-    if not match:
-        sys.exit(0)
-    digits = tuple(part.lstrip("0") or "0" for part in match.groups())
-    if any(len(part) > len(str(usize_max)) for part in digits):
-        sys.exit(0)
-    start, length = map(int, digits)
-    if max(start, length) > usize_max:
-        sys.exit(0)
-
-if mode == "batch":
-    print(batch if batch == "all" else f"{start}:{length}")
-else:
-    groups = env_text(raw_groups, "").strip()
-    if not groups or "rows" in (group.strip() for group in groups.split(",")):
-        # Indices passed to e2e_row_selected in the Rust journeys.
-        for index, row in ((12, "W19a.full"), (216, "W19a.client")):
-            if index >= start and index - start < length:
-                print(row)
-PY_ROW_SELECTION
-}
 
 w19a_rows() {
   [[ "$NODE_BOOT_WORLD" == 1 && "${NODE_BOOT_D150_LEGACY:-0}" == 0 ]] || return 0

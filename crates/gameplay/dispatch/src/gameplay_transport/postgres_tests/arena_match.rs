@@ -491,6 +491,17 @@ fn scenario_route_with_expiry(funded: bool, route: Option<NativeScenario>, expir
         } else {
             None
         };
+        let advertised_pit_seconds = if funded && !timeout_early {
+            let command = admitted.continuity.next_command_id;
+            let (status, catalogue) = super::guild_wire_fixtures::exchange(
+                &owner, &mut admitted, command, wire::COMMAND_TYPE_ARENA_CATALOGUE, &[],
+            ).await?;
+            assert_eq!(status, oteryn_protocol_oteryn::CommandStatus::Accepted);
+            let challenges = wire::decode_catalogue(&catalogue).map_err(debug)?;
+            Some(challenges[0].room_seconds)
+        } else {
+            None
+        };
         let entry_id = admitted.continuity.next_command_id;
         let entered = if fee_inventory {
             fee_inventory::enter_and_check_inventory_frame(&owner, admitted).await?
@@ -512,6 +523,9 @@ fn scenario_route_with_expiry(funded: bool, route: Option<NativeScenario>, expir
         }
         assert_eq!(entered.disposition, D::Applied, "{entered:?}");
         assert_eq!(entered.state.pit, 1);
+        if let Some(seconds) = advertised_pit_seconds {
+            assert_eq!(entered.state.remaining_seconds, u32::from(seconds));
+        }
         let fee_count: i64 =
             sqlx::query_scalar("SELECT count(*) FROM game_item_fee_burns WHERE cause_kind=17")
                 .fetch_one(&harness.pool)

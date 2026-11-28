@@ -28,7 +28,15 @@ pub(super) async fn legacy(
     sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now()) ON CONFLICT DO NOTHING")
         .execute(&h.pool).await?;
     seed_bank(h).await?;
-    for (command, word) in [(800, "Hail King!"), (801, "outfit"), (802, "yes")] {
+    let reply = super::classic_quests_fixtures::talk_expecting(
+        owner, admitted, king, 799, "hi", NpcIntentDisposition::NoConversation,
+    ).await?;
+    assert!(reply.is_empty());
+    assert_eq!(
+        talk(owner, admitted, king, 800, "Hail King!").await?,
+        ["I greet thee, my loyal subject."],
+    );
+    for (command, word) in [(801, "outfit"), (802, "yes")] {
         talk(owner, admitted, king, command, word).await?;
     }
     for (index, (keyword, price, stage)) in [

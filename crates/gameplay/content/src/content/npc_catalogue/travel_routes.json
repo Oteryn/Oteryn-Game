@@ -1,6 +1,7 @@
 [
   {
     "key": "oteryn:service.travel.a_ghostly_sage/help",
+    "teleport": true,
     "keyword": "help",
     "price": 0,
     "premium": false,
@@ -2471,7 +2472,7 @@
     "key": "oteryn:service.travel.petros/venore",
     "keyword": "venore",
     "price": 60,
-    "premium": false,
+    "premium": true,
     "x": 32954,
     "y": 32022,
     "floor": 6,
@@ -2484,7 +2485,7 @@
     "key": "oteryn:service.travel.petros/yalahar",
     "keyword": "yalahar",
     "price": 210,
-    "premium": false,
+    "premium": true,
     "x": 32816,
     "y": 31272,
     "floor": 6,
@@ -2618,6 +2619,7 @@
   },
   {
     "key": "oteryn:service.travel.scrutinon/ab_dendriel",
+    "teleport": true,
     "keyword": "ab'dendriel",
     "price": 0,
     "premium": false,
@@ -2631,6 +2633,7 @@
   },
   {
     "key": "oteryn:service.travel.scrutinon/darashia",
+    "teleport": true,
     "keyword": "darashia",
     "price": 0,
     "premium": false,
@@ -2644,6 +2647,7 @@
   },
   {
     "key": "oteryn:service.travel.scrutinon/edron",
+    "teleport": true,
     "keyword": "edron",
     "price": 0,
     "premium": false,
@@ -2657,6 +2661,7 @@
   },
   {
     "key": "oteryn:service.travel.scrutinon/venore",
+    "teleport": true,
     "keyword": "venore",
     "price": 0,
     "premium": false,

@@ -25,7 +25,7 @@ GLOBAL_FARES = {
 
 
 PETROS_PREMIUM_DESTINATIONS = {
-    "ankrahmun", "gray_island", "issavi", "krailos", "liberty_bay", "port_hope",
+    "ankrahmun", "gray_island", "issavi", "krailos", "liberty_bay", "port_hope", "venore", "yalahar",
 }
 
 
@@ -98,7 +98,7 @@ class S10TravelBankTests(unittest.TestCase):
                 )
 
     def test_petros_premium_destinations_require_current_entitlement(self):
-        # Fandom Petros lists the routes. Boat lists the Free Account cities.
+        # Global Petros sails from Darashia, outside the free-account boat network.
         prefix = "oteryn:service.travel.petros/"
         routes = {
             row["key"].removeprefix(prefix): row["premium"]
@@ -109,8 +109,6 @@ class S10TravelBankTests(unittest.TestCase):
             {name for name, premium in routes.items() if premium},
             PETROS_PREMIUM_DESTINATIONS,
         )
-        self.assertFalse(routes["venore"])
-        self.assertFalse(routes["yalahar"])
 
     def test_s10_placed_crystal_bankers_have_a_bank_binding(self):
         placements = {

@@ -41,6 +41,7 @@ const RAT: &str = "oteryn:creature.rat";
 enum Case {
     Roundtrip { boss: bool },
     FullRenown,
+    StoreOutfit,
     Refusals,
     MissingCapability,
     Walk,
@@ -73,6 +74,11 @@ fn house_podium_dispatch_full_renown_roundtrip_postgres() -> TestResult {
     };
     drop(admin);
     postgres_case("house_podium_renown", Case::FullRenown)
+}
+
+#[test]
+fn house_podium_dispatch_displays_owned_store_outfit_postgres() -> TestResult {
+    postgres_case("house_podium_store_outfit", Case::StoreOutfit)
 }
 
 #[test]
@@ -200,6 +206,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     let mut packet = cosmetics_test_packet();
     packet["authoring"]["document"]["content_revision"] = "content-1".into();
     let full_renown = matches!(case, Case::FullRenown);
+    let store_outfit = matches!(case, Case::StoreOutfit);
     let mount_key = "oteryn:content.mount.proposed";
     if full_renown {
         packet = serde_json::from_str(&serde_json::to_string(&packet)?
@@ -216,7 +223,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         .to_owned();
     let bytes = serde_json::to_vec(&packet)?;
     let (controller, native_pin) =
-        activated_with_optional_cosmetics(base.admitted.world_id, None, Some(&bytes));
+        activated_with_optional_cosmetics(base.admitted.world_id, None, (!store_outfit).then_some(bytes.as_slice()));
     let room = if walks {
         native_pin.qualified_room().clone()
     } else {
@@ -339,7 +346,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     let mut admitted = inside.ok_or("house transfer admission")?;
 
     let boss = matches!(case, Case::Roundtrip { boss: true });
-    let (item_key, podium_kind, display_key) = if full_renown {
+    let (item_key, podium_kind, display_key) = if full_renown || store_outfit {
         ("oteryn:item.tibia.i35973", 1, RAT)
     } else if boss {
         ("oteryn:item.tibia.i38707", 2, BOSS)
@@ -394,6 +401,9 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
 
     if full_renown {
         return renown_roundtrip(&owner, h, admitted, &outfit_key, mount_key).await;
+    }
+    if store_outfit {
+        return store_outfit_roundtrip(&owner, h, admitted).await;
     }
     let set = wire::SetRequest {
         item: id(71),
@@ -735,7 +745,87 @@ async fn renown_roundtrip(
             })));
         }
         set.expected_revision = revision;
+        if mounted {
+            set.direction = (set.direction + 1) % 4;
+            let command = admitted.continuity.next_command_id;
+            let legacy = set.encode().ok_or("legacy podium SET")?;
+            let (status, reply) = exchange(owner, &mut admitted, command, wire::COMMAND_SET, &legacy)
+                .await?.ok_or("legacy podium SET result")?;
+            set.expected_revision += 1;
+            assert_eq!(status, CommandStatus::Accepted);
+            assert_eq!(wire::SetResult::decode(&reply), Some(wire::SetResult::Accepted {
+                revision: set.expected_revision,
+            }));
+            let command = admitted.continuity.next_command_id;
+            let (status, reply) = exchange(owner, &mut admitted, command, wire::COMMAND_PROJECTION, &set.item)
+                .await?.ok_or("legacy edit full projection")?;
+            assert_eq!(status, CommandStatus::Accepted);
+            assert_eq!(wire::FullProjection::decode(&reply), Some(Some(wire::FullProjection {
+                display: wire::Projection {
+                    direction: set.direction,
+                    revision: set.expected_revision,
+                    ..projection
+                },
+                flags,
+                renown: Some(appearance.clone()),
+            })));
+        }
     }
+    Ok(())
+}
+
+async fn store_outfit_roundtrip(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    mut admitted: AdmittedSession,
+) -> TestResult {
+    let offer = crate::content::store_cosmetics::offer("store:outfit:beastmaster")
+        .ok_or("Beastmaster Store offer")?;
+    let set = wire::SetRequest {
+        item: id(71),
+        expected_revision: 0,
+        display_kind: 1,
+        direction: 2,
+        key: offer.unlock_key.clone(),
+    };
+    let bytes = set.encode().ok_or("Store podium SET")?;
+    let command = admitted.continuity.next_command_id;
+    let (status, reply) = exchange(owner, &mut admitted, command, wire::COMMAND_SET, &bytes)
+        .await?.ok_or("unowned outfit refusal")?;
+    assert_eq!(status, CommandStatus::Accepted);
+    assert_eq!(wire::SetResult::decode(&reply), Some(wire::SetResult::Refused(wire::SetRefusal::NotOwned)));
+
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role = replica").execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO store_purchase_requests
+        (purchase_request_id,account_id,character_id,binding_digest,state,answer)
+        VALUES (encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,decode(repeat('00',32),'hex'),2,decode('01','hex'))")
+        .bind(id(80).as_slice()).bind(id(40).as_slice()).bind(id(41).as_slice())
+        .execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO store_delivery_receipts
+        (operation_id,account_id,character_id,world_id,fulfilment_unit_id,result,recovery_generation,decided_at,receipt,entitlement_key,purchase_request_id)
+        VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,
+          'podium-beastmaster','COMMITTED',1,1,decode('01','hex'),'store-cosmetic:'||$5,encode($6,'hex')::uuid)")
+        .bind(id(81).as_slice()).bind(id(40).as_slice()).bind(id(41).as_slice()).bind(id(42).as_slice())
+        .bind(&offer.key).bind(id(80).as_slice()).execute(&mut *tx).await?;
+    tx.commit().await?;
+
+    let command = admitted.continuity.next_command_id;
+    let (status, reply) = exchange(owner, &mut admitted, command, wire::COMMAND_SET, &bytes)
+        .await?.ok_or("owned Store outfit SET result")?;
+    assert_eq!(status, CommandStatus::Accepted);
+    assert_eq!(wire::SetResult::decode(&reply), Some(wire::SetResult::Accepted { revision: 1 }));
+    let command = admitted.continuity.next_command_id;
+    let (status, reply) = exchange(owner, &mut admitted, command, wire::COMMAND_PROJECTION, &set.item)
+        .await?.ok_or("Store outfit projection")?;
+    assert_eq!(status, CommandStatus::Accepted);
+    assert_eq!(wire::Projection::decode(&reply), Some(Some(wire::Projection {
+        podium_kind: 1,
+        display_kind: set.display_kind,
+        direction: set.direction,
+        revision: 1,
+        key: set.key,
+    })));
     Ok(())
 }
 

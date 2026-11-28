@@ -329,6 +329,7 @@ fn travel_route(key: &str) -> oteryn_gameplay_content::content::npc_catalogue::t
         crystal_callback: false,
         postman: false,
         carpet: false,
+        boat: true,
         held: false,
         yalahar_gate: false,
         yalahar_town_gate: None,

@@ -42,26 +42,26 @@ pub fn decode_catalogue_request(payload: &[u8]) -> Result<(), Error> {
 
 // TibiaWiki Svargrond Arena gives six minutes to finish the fight and reach the next pit.
 // https://web.archive.org/web/20260310192530/https://tibia.fandom.com/wiki/Svargrond_Arena
-const SVARGROND_CATALOGUE_PIT_SECONDS: u16 = 360;
+pub const SVARGROND_PIT_SECONDS: u16 = 360;
 
 pub const SVARGROND_CHALLENGES: [ArenaChallenge; 3] = [
     ArenaChallenge {
         rank: ArenaRank::Greenhorn,
         fee: 1_000,
         rooms: 10,
-        room_seconds: SVARGROND_CATALOGUE_PIT_SECONDS,
+        room_seconds: SVARGROND_PIT_SECONDS,
     },
     ArenaChallenge {
         rank: ArenaRank::Scrapper,
         fee: 5_000,
         rooms: 10,
-        room_seconds: SVARGROND_CATALOGUE_PIT_SECONDS,
+        room_seconds: SVARGROND_PIT_SECONDS,
     },
     ArenaChallenge {
         rank: ArenaRank::Warlord,
         fee: 10_000,
         rooms: 10,
-        room_seconds: SVARGROND_CATALOGUE_PIT_SECONDS,
+        room_seconds: SVARGROND_PIT_SECONDS,
     },
 ];
 

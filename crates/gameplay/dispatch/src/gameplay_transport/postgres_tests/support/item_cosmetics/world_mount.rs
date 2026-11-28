@@ -126,13 +126,15 @@ pub(super) async fn execute(
         assert_eq!(positive::grant_count(harness).await?, 1);
         admitted = next;
     }
-    let achievements: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM game_account_achievements WHERE achievement_key=$1",
-    )
-    .bind(achievement)
-    .fetch_one(&harness.pool)
-    .await?;
-    assert_eq!(achievements, 1);
+    for key in [achievement, "oteryn:achievement/natural_born_cowboy"] {
+        let achievements: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM game_account_achievements WHERE achievement_key=$1",
+        )
+        .bind(key)
+        .fetch_one(&harness.pool)
+        .await?;
+        assert_eq!(achievements, 1, "{key}");
+    }
 
     let seen = observe(admitted).await?;
     assert!(seen.catalogue.mounts.iter().any(|key| key == mount));

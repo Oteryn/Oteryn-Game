@@ -5421,7 +5421,8 @@
           "required": [],
           "cues": [],
           "achievements": [
-            "oteryn:achievement/alpha_rider"
+            "oteryn:achievement/alpha_rider",
+            "oteryn:achievement/natural_born_cowboy"
           ]
         }
       ]

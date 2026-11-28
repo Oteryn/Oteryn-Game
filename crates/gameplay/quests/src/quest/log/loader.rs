@@ -225,9 +225,22 @@ fn make_believe_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
             track: track.key.clone(),
             start_value: 1,
             end_value,
-            journal: QuestJournal::Fixed(JournalText::Text(
-                "Wayland has recorded your offer to help. Passage to Thalassara is currently unavailable.".into(),
-            )),
+            journal: QuestJournal::PerStage(
+                [
+                    (
+                        1,
+                        "Ask Wayland about infiltration to hear the Venore storehouse briefing.",
+                    ),
+                    (
+                        2,
+                        "Wayland has briefed you. Passage to Thalassara is currently unavailable.",
+                    ),
+                    (3, "Passage to Thalassara is currently unavailable."),
+                ]
+                .into_iter()
+                .map(|(value, text)| (value, JournalText::Text(text.into())))
+                .collect(),
+            ),
         }],
     })
 }

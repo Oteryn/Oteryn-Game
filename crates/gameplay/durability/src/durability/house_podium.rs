@@ -306,7 +306,45 @@ impl DurabilityRoot {
                         2 => Some(EarnedCosmetic::Mount(&request.display_key)),
                         _ => None,
                     };
-                    let renown = options.renown.as_ref();
+                    // The SET revision check also fences this snapshot against a concurrent edit.
+                    let stored = if options.flags.is_none()
+                        || (kind == PodiumKind::Renown && options.renown.is_none())
+                    {
+                        let rows = match fenced(LOAD, &node, &fence, &house)
+                            .fetch_all(&mut *tx)
+                            .await
+                        {
+                            Ok(rows) => rows,
+                            Err(error) => {
+                                return match HousePodiumRefusal::of(&error) {
+                                    Some(refusal) => Ok(Err(refusal)),
+                                    None => Err(error.into()),
+                                };
+                            }
+                        };
+                        if rows.len() > HOUSE_PODIUM_DISPLAYS_MAX {
+                            return Err(DurabilityError::InvalidStoredState);
+                        }
+                        let mut stored = None;
+                        for row in &rows {
+                            let item: Vec<u8> = row.try_get("item_instance_id")?;
+                            if item == request.item_instance_id {
+                                stored = Some(decode(row)?);
+                                break;
+                            }
+                        }
+                        stored
+                    } else {
+                        None
+                    };
+                    // Older clients can rotate the same display without rewriting appearance fields.
+                    // A different primary display has its own outfit and addon selection.
+                    let renown = options.renown.as_ref().or_else(|| {
+                        stored.as_ref()
+                            .filter(|row| row.display_kind == request.display_kind
+                                && row.display_key == request.display_key)
+                            .and_then(|row| row.renown.as_ref())
+                    });
                     let sex = renown.and_then(|appearance| appearance.outfit_sex).map(|sex| match sex {
                         OutfitSex::Female => Sex::Female,
                         OutfitSex::Male => Sex::Male,
@@ -362,34 +400,8 @@ impl DurabilityRoot {
                             return Ok(Err(HousePodiumRefusal::NotOwned));
                         }
                     }
-                    let flags = match options.flags {
-                        Some(flags) => flags,
-                        None => {
-                            let rows = match fenced(LOAD, &node, &fence, &house)
-                                .fetch_all(&mut *tx)
-                                .await
-                            {
-                                Ok(rows) => rows,
-                                Err(error) => {
-                                    return match HousePodiumRefusal::of(&error) {
-                                        Some(refusal) => Ok(Err(refusal)),
-                                        None => Err(error.into()),
-                                    };
-                                }
-                            };
-                            if rows.len() > HOUSE_PODIUM_DISPLAYS_MAX {
-                                return Err(DurabilityError::InvalidStoredState);
-                            }
-                            let mut stored = NEW_PODIUM_FLAGS;
-                            for row in &rows {
-                                let item: Vec<u8> = row.try_get("item_instance_id")?;
-                                if item == request.item_instance_id {
-                                    stored = decode(row)?.flags;
-                                }
-                            }
-                            stored
-                        }
-                    };
+                    let flags = options.flags.or_else(|| stored.as_ref().map(|row| row.flags))
+                        .unwrap_or(NEW_PODIUM_FLAGS);
                     let mut display_variant = variant(request.direction, flags);
                     if let Some(appearance) = renown {
                         display_variant["renown"] = serde_json::json!({

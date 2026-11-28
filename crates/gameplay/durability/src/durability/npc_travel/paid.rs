@@ -67,9 +67,10 @@ async fn quote(
         return Ok(Err(TravelRefusal::UnavailableRoute));
     }
     // The quote and settlement both run under the fenced Character root lock.
-    // Crystal (Global silent for carpets and the custody predicate): chemar.lua:62-64,
-    // petros.lua:53-55. Reuse the bounded carried projection, including nested bags.
-    if matches!(route.service.as_str(), "oteryn:service.travel.chemar" | "oteryn:service.travel.petros") {
+    // Global Travelling Trader Wednesday bars boats. Crystal chemar.lua:62-64
+    // supplies the carpet restriction where Global is silent. The carried
+    // projection includes nested bags.
+    if route.boat || (route.carpet && route.service == "oteryn:service.travel.chemar") {
         let has_cheese: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1
                 FROM game_quest_callback_carried(encode($1,'hex')::uuid,encode($2,'hex')::uuid) carried

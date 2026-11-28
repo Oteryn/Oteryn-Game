@@ -54,7 +54,7 @@ fn s10_petros_postgres_pays_once_and_arrives_in_venore() -> TestResult {
     std::thread::Builder::new()
         .stack_size(256 << 20)
         .spawn(|| {
-            scenario(true, None, Some(PetrosCase::Arrival)).map_err(|error| error.to_string())
+            scenario(true, None, Some(PassageCase::Arrival)).map_err(|error| error.to_string())
         })?
         .join()
         .map_err(|_| "Petros travel PostgreSQL thread panicked")??;
@@ -66,9 +66,10 @@ fn s10_petros_postgres_pays_once_and_arrives_in_venore() -> TestResult {
 }
 
 #[derive(Clone, Copy)]
-enum PetrosCase {
+enum PassageCase {
     Arrival,
     Expired,
+    ScarabCheese,
 }
 
 #[test]
@@ -80,10 +81,27 @@ fn s10_petros_expired_premium_refuses_confirmation_without_charging() -> TestRes
     std::thread::Builder::new()
         .stack_size(256 << 20)
         .spawn(|| {
-            scenario(true, None, Some(PetrosCase::Expired)).map_err(|error| error.to_string())
+            scenario(true, None, Some(PassageCase::Expired)).map_err(|error| error.to_string())
         })?
         .join()
         .map_err(|_| "Petros Premium PostgreSQL thread panicked")??;
+    Ok(())
+}
+
+#[test]
+fn s10_fearless_refuses_scarab_cheese_at_quote_and_settlement() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    std::thread::Builder::new()
+        .stack_size(256 << 20)
+        .spawn(|| {
+            scenario(true, None, Some(PassageCase::ScarabCheese))
+                .map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "Scarab Cheese PostgreSQL thread panicked")??;
+    eprintln!("POSTGRES_CASE_COMPLETED S10 Scarab Cheese");
     Ok(())
 }
 
@@ -128,7 +146,7 @@ fn regional_travel_postgres_confirmation_regressions() -> TestResult {
 fn scenario(
     regional: bool,
     confirmation: Option<ConfirmationCase>,
-    petros: Option<PetrosCase>,
+    passage: Option<PassageCase>,
 ) -> TestResult {
     run(async move |admin| {
         reset();
@@ -152,12 +170,14 @@ fn scenario(
         .map_err(debug)?;
         let model = catalogue.service_model_for_project().map_err(debug)?;
         let book = NpcTalkBook::from_model(&model);
+        let scarab_cheese = matches!(passage, Some(PassageCase::ScarabCheese));
         let mut destinations = Vec::new();
         if regional {
             for (npc, key) in [
                 ("oteryn:npc.tarak_inner", "passage"),
                 ("oteryn:npc.captain_gulliver", "thais"),
                 ("oteryn:npc.petros", "issavi"),
+                ("oteryn:npc.captain_fearless", "port_hope"),
             ] {
                 let entry = book.get(npc).ok_or(npc)?;
                 let route = entry
@@ -204,10 +224,7 @@ fn scenario(
             crate::spell::cast::v1_spell_book().map_err(debug)?,
             if regional { 5 } else { 4 },
         )?;
-        let premium = if regional
-            && confirmation.is_none()
-            && !matches!(petros, Some(PetrosCase::Arrival))
-        {
+        let premium = if regional && confirmation.is_none() {
             use crate::gameplay_transport::spell_premium_coordinator::purchase_fixture;
             Some(purchase_fixture::expiring_travel(id(40), &h.root).await?)
         } else {
@@ -233,7 +250,9 @@ fn scenario(
             .chat
             .admit(session, "Fixture Hero", owner.owner_now());
         owner.states.chat.set_npc_service(session);
-        let keys: &[_] = if regional {
+        let keys: &[_] = if scarab_cheese {
+            &["captain_fearless"]
+        } else if regional {
             &["captain_gulliver", "petros", "tarak_inner", "tarak_sunken"]
         } else {
             &["a_ghostly_sage", "rapanaio_isle_of_evil", "scrutinon"]
@@ -269,7 +288,9 @@ fn scenario(
         } else {
             &[("oteryn:item.tibia.i3031", 100)]
         };
-        super::item_look_fixtures::seed_main_backpack(&h, coins).await?;
+        if !scarab_cheese {
+            super::item_look_fixtures::seed_main_backpack(&h, coins).await?;
+        }
         assert!(owner.ensure_source_map_initialized().await);
         if regional {
             owner.premium_coordinator = premium.as_ref().map(|(coordinator, _)| coordinator);
@@ -280,10 +301,12 @@ fn scenario(
                     generation: actor.actor_local_generation(),
                 })
                 .collect::<Vec<_>>();
-            let result = if matches!(petros, Some(PetrosCase::Expired)) {
+            let result = if scarab_cheese {
+                verify_scarab_cheese(&mut owner, &deps, &h, actors[0]).await
+            } else if matches!(passage, Some(PassageCase::Expired)) {
                 let (_, expire) = premium.as_ref().ok_or("Petros Premium fixture")?;
                 verify_petros_expiry(&mut owner, &deps, &h.pool, actors[1], expire).await
-            } else if matches!(petros, Some(PetrosCase::Arrival)) {
+            } else if matches!(passage, Some(PassageCase::Arrival)) {
                 verify_petros_arrival(&owner, &deps, &h.pool, actors[1]).await
             } else if let Some(case) = confirmation {
                 confirmation_case(&owner, &deps, &h.pool, &book, &actors, case).await
@@ -913,6 +936,50 @@ async fn regional_quotes(
     Ok(())
 }
 
+async fn verify_scarab_cheese(
+    owner: &mut super::ComposedFreshAdmission<'_, '_, '_>,
+    deps: &Dependencies,
+    h: &Harness,
+    npc: EntityRef,
+) -> TestResult {
+    use super::npc_paid_travel_fixtures::{line, talk};
+
+    let before = deps.runtime.lock().await.read_actor_position(deps.actor)
+        .map_err(debug)?.position();
+    talk(owner, deps, npc, 1, "hi").await?;
+    let quote = talk(owner, deps, npc, 2, "port_hope").await?;
+    assert_eq!(
+        quote.conversation.and_then(|reply| reply.open),
+        Some((npc, NpcConversationState::Confirming)),
+    );
+
+    super::item_look_fixtures::seed_main_backpack(h, &[
+        ("oteryn:item.tibia.i3035", 2),
+        ("oteryn:item.tibia.i169", 1),
+    ]).await?;
+    for (command, text) in [(3, "yes"), (4, "port_hope")] {
+        owner.clock_origin -= std::time::Duration::from_secs(1);
+        let refusal = talk(owner, deps, npc, command, text).await?;
+        assert_eq!(line(&refusal), "That cheese of yours stinks! Please leave!");
+        assert_eq!(
+            refusal.conversation.and_then(|reply| reply.open),
+            Some((npc, NpcConversationState::Open)),
+        );
+        assert!(!refusal.inventory_changed);
+    }
+    let after = deps.runtime.lock().await.read_actor_position(deps.actor)
+        .map_err(debug)?.position();
+    assert_eq!(after, before);
+    let writes: (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM game_newhaven_travel_receipts),
+                (SELECT count(*) FROM game_item_fee_burns WHERE cause_kind=8)",
+    )
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(writes, (0, 0));
+    Ok(())
+}
+
 async fn verify_petros_expiry(
     owner: &mut super::ComposedFreshAdmission<'_, '_, '_>,
     deps: &Dependencies,
@@ -965,6 +1032,8 @@ async fn verify_petros_expiry(
         "krailos",
         "liberty bay",
         "port hope",
+        "venore",
+        "yalahar",
     ]) {
         owner.clock_origin -= std::time::Duration::from_secs(1);
         let refusal = talk(owner, deps, npc, command, destination).await?;

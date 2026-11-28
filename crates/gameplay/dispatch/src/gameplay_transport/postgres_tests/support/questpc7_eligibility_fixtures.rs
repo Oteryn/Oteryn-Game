@@ -325,6 +325,9 @@ async fn make_believe_contacts(
         (wayland, "yes"),
         (wayland, "infiltration"),
         (wayland, "yes"),
+        (wayland, "infiltration"),
+        (wayland, "yes"),
+        (wayland, "bye"),
         (pocaro, "hi"),
         (pocaro, "help"),
     ];
@@ -340,14 +343,18 @@ async fn make_believe_contacts(
             Ok((id, COMMAND_TYPE_NPC_TALK_INTENT, payload))
         })
         .collect::<TestResult<_>>()?;
+    let entry_session = *admitted;
+    let mut recovery_cell = None;
     let replies = super::questl2_fixture::wire_sequence_observed(
         owner,
         admitted,
         commands,
         async |index, reply| {
-            if index <= 2 {
-                assert_eq!(decode_npc_intent_result(reply).map_err(debug)?, NpcIntentDisposition::Ok);
-            }
+            assert_eq!(
+                decode_npc_intent_result(reply).map_err(debug)?,
+                NpcIntentDisposition::Ok,
+                "Make Believe NPC command {index}",
+            );
             let receipts = sqlx::query_scalar::<_, String>(
                 "SELECT transition_key FROM game_character_quest_receipts
                  WHERE quest_key=$1 AND transition_key IN ($2, $3, $4)
@@ -359,7 +366,11 @@ async fn make_believe_contacts(
             .bind(DEFENCE)
             .fetch_all(&h.pool)
             .await?;
-            let expected: &[&str] = if index < 2 { &[] } else { &[START] };
+            let expected: &[&str] = match index {
+                0..=1 => &[],
+                2..=3 => &[START],
+                _ => &[START, READY],
+            };
             assert_eq!(receipts, expected, "progress after NPC command {index}");
             let QuestLogObservation::Changed(journal) =
                 owner.quest_log_observation(actor, session, None).await
@@ -374,14 +385,31 @@ async fn make_believe_contacts(
             assert!(journal.copy.quest_state(QUEST).is_none_or(|state| !state.completed));
             assert_eq!(
                 journal.copy.track_value("oteryn:quest-progress/make-believe/story").unwrap_or(0),
-                i64::from(index >= 2),
-                "the live track stops at acceptance",
+                i64::try_from(expected.len())?,
+                "the live track stops at the confirmed briefing",
             );
             assert_eq!(
                 owner.runtime.lock().await.read_actor_position(actor).map_err(debug)?.position(),
-                entry,
-                "the held route keeps the player at the Venore contact",
+                recovery_cell.unwrap_or(entry),
+                "the NPC commands do not relocate the player",
             );
+            if index == 7 {
+                // Also prove Pocaro refuses progression for a character already
+                // near him with a saved briefing, independent of the held passage.
+                for (x, y) in [
+                    (POCARO.x - 1, POCARO.y), (POCARO.x + 1, POCARO.y),
+                    (POCARO.x, POCARO.y - 1), (POCARO.x, POCARO.y + 1),
+                ] {
+                    if super::classic_quests_fixtures::travel(
+                        owner, &entry_session, Position { x, y, floor: POCARO.floor },
+                    ).await.is_ok() {
+                        recovery_cell = Some(owner.runtime.lock().await
+                            .read_actor_position(actor).map_err(debug)?.position());
+                        break;
+                    }
+                }
+                assert!(recovery_cell.is_some(), "Pocaro needs a published approach cell");
+            }
             if (index + 1).is_multiple_of(MAX_TALK_INTENTS_PER_SECOND as usize) {
                 // Wait for the production admission window to expire.
                 tokio::time::sleep(std::time::Duration::from_micros(RATE_WINDOW_MICROS)).await;

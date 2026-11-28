@@ -48,7 +48,8 @@ def append_world_items(packet):
     packet['rules'].append({'item_id': 50063, 'donor': donor, 'mode': 'direct',
                             'premium': False, 'choices': [{
                                 'grants': [grant], 'owned': grant, 'required': [], 'cues': [],
-                                'achievements': ['oteryn:achievement/alpha_rider'],
+                                'achievements': ['oteryn:achievement/alpha_rider',
+                                                 'oteryn:achievement/natural_born_cowboy'],
                             }]})
     packet['grants'].sort(key=lambda row: row['key'])
     packet['rules'].sort(key=lambda row: row['item_id'])

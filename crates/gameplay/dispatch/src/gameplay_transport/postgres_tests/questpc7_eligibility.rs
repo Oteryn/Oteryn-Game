@@ -47,6 +47,6 @@ fn questpc7_wayland_outfit_repeats_full_menu_with_one_intro_receipt() -> TestRes
 }
 
 #[test]
-fn w16_make_believe_stops_at_venore_acceptance() -> TestResult {
+fn w16_make_believe_confirms_venore_briefing_and_holds_passage() -> TestResult {
     run_case(MAKE_BELIEVE_CASE)
 }

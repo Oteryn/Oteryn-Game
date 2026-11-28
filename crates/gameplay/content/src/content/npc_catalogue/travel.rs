@@ -45,6 +45,7 @@ pub struct TravelRoute {
     pub crystal_callback: bool,
     pub postman: bool,
     pub carpet: bool,
+    pub boat: bool,
     pub held: bool,
     pub yalahar_gate: bool,
     pub yalahar_town_gate: Option<String>,
@@ -75,6 +76,8 @@ struct Correction {
     crystal_callback: bool,
     postman: bool,
     carpet: bool,
+    #[serde(default)]
+    teleport: bool,
     held: bool,
     #[serde(default)]
     yalahar_gate: bool,
@@ -229,6 +232,7 @@ pub fn resolve(
                 crystal_callback: correction.crystal_callback,
                 postman: correction.postman,
                 carpet: correction.carpet,
+                boat: !correction.carpet && !correction.teleport,
                 held: correction.held,
                 yalahar_gate: correction.yalahar_gate,
                 yalahar_town_gate: correction.yalahar_town_gate.clone(),
@@ -269,6 +273,7 @@ pub fn resolve(
                     crystal_callback: false,
                     postman: false,
                     carpet: false,
+                    boat: true,
                     held: false,
                     yalahar_gate: false,
                     yalahar_town_gate: None,
