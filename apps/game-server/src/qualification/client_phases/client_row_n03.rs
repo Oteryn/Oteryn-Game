@@ -310,71 +310,26 @@ fn n03_pages_reject_extra_rows_overlap_and_wrong_terminal_status() -> TestResult
     Ok(())
 }
 
-async fn seed_pagination_inputs(
-    db: &mut sqlx::PgConnection,
-    clients: &SeamClients<'_>,
-    index: &crate::content::item_ref::ItemDefinitionIndex,
-    items: &[u32],
-) -> TestResult {
-    let keys: Vec<_> = items
-        .iter()
-        .map(|id| format!("oteryn:item.tibia.i{id}"))
-        .collect();
-    let revisions: Vec<_> = keys
-        .iter()
-        .map(|key| {
-            index
-                .revision(key)
-                .ok_or_else(|| format!("N03 missing pagination fixture definition {key}"))
-        })
-        .collect::<Result<_, _>>()?;
-
-    // Only fixture inputs are placed in the offline character's backpack.
-    let mut tx = db.begin().await?;
-    sqlx::query("SET LOCAL session_replication_role = replica")
-        .execute(&mut *tx)
-        .await?;
-    let inserted = sqlx::query(
-        "WITH items AS (
-             INSERT INTO game_item_instances(item_instance_id, world_id, definition_family,
-                 definition_production_key, definition_revision_ref, quantity, lifecycle, minted_transaction_id)
-             SELECT game_character_uuid_v7(), encode($1,'hex')::uuid, 'Item', key, revision, 1, 1,
-                    game_character_uuid_v7() FROM unnest($3::text[], $4::text[]) AS input(key,revision)
-             RETURNING item_instance_id, world_id
-         ) INSERT INTO game_item_container_entries
-           (item_instance_id, world_id, character_id, parent_item_instance_id, placement_ordinal, placed_transaction_id)
-         SELECT i.item_instance_id, i.world_id, s.character_id, s.item_instance_id,
-                COALESCE((SELECT max(placement_ordinal) FROM game_item_container_entries
-                          WHERE parent_item_instance_id=s.item_instance_id), 0)
-                + row_number() OVER (ORDER BY i.item_instance_id), game_character_uuid_v7()
-         FROM items i JOIN game_item_container_slots s USING(world_id)
-         WHERE s.character_id=encode($2,'hex')::uuid",
-    )
-    .bind(clients.world.as_slice())
-    .bind(clients.characters[1].as_slice())
-    .bind(&keys)
-    .bind(revisions)
-    .execute(&mut *tx)
-    .await?;
-    if inserted.rows_affected() != u64::try_from(items.len())? {
-        return Err("N03 did not provision the complete carried item batch".into());
-    }
-    tx.commit().await?;
-    Ok(())
-}
-
 async fn deposit_pagination_inputs(
     mut client: DevClientSession,
-    db: &mut sqlx::PgConnection,
     clients: &SeamClients<'_>,
     index: &crate::content::item_ref::ItemDefinitionIndex,
 ) -> TestResult<DevClientSession> {
     for (batch, items) in PAGINATION_ITEMS.chunks(16).enumerate() {
+        for id in items {
+            let definition = provisioning::item_reference(index, *id)?;
+            if carried_count(&client, definition)? != 0 {
+                return Err(
+                    format!("N03 pagination item {id} was carried before provisioning").into(),
+                );
+            }
+            character_prep::grant_item(&client, *id, 1).await?;
+            client.service_liveness(Duration::from_millis(1)).await?;
+            client.take_events();
+        }
         let previous_session = client.join_snapshot().game_session_id;
         logout(&mut client).await?;
         drop(client);
-        wait_character_released(clients, 1).await?;
-        seed_pagination_inputs(db, clients, index, items).await?;
         let batch = u8::try_from(batch)?;
         client = connect_character(clients, 0xb0 + batch, 1).await?;
         if client.join_snapshot().game_session_id == previous_session {
@@ -719,7 +674,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         wire::Outcome::Listed,
         &[depot_row(client_id, DEPOSIT_UNITS)],
     )?;
-    let mut client = deposit_pagination_inputs(client, &mut db, clients, &item_index).await?;
+    let mut client = deposit_pagination_inputs(client, clients, &item_index).await?;
     let page_rows: Vec<_> = PAGINATION_ITEMS
         .into_iter()
         .map(|id| depot_row(id, 1))
