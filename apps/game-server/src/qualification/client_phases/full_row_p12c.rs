@@ -424,7 +424,10 @@ async fn earn_pvp_kill(
     let moving = async {
         let mut attacker = connect_character(clients, 0xce, 0).await?;
         equip_pvp_axe(&mut attacker, axe).await?;
-        let path = route(
+        evidence(&format!(
+            "P12C_PVP_ROUTE stationary_victim={victim_identity:?} tile={victim_tile:?}"
+        ));
+        let path = route_avoiding(
             world,
             tile(attacker.world_spatial().actor_position)?,
             |at| {
@@ -437,6 +440,7 @@ async fn earn_pvp_kill(
                         .max(at.y.abs_diff(victim_tile.y))
                         == 1
             },
+            |at| at != victim_tile,
         )
         .ok_or("no walkable adjacent Open PvP tile for the attacker")?;
         walk_first_attempt(&mut attacker, world, &path).await?;
@@ -716,7 +720,7 @@ async fn walk_first_attempt(
             let occupant = client.world_entities().and_then(|view| {
                 view.iter()
                     .find(|entry| tile(entry.position).ok() == Some(expected))
-                    .map(|entry| entry.entity)
+                    .map(|entry| (entry.entity, entry.kind))
             });
             return Err(format!(
                 "P12c route step from={from:?} expected={expected:?} actual={actual:?} occupant={occupant:?} outcome={outcome:?}"
