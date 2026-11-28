@@ -399,6 +399,9 @@ async fn replay_original(root: &Path) -> Result<(), BoxError> {
             }
             last_sequence = sequence;
         }
+        if logged_out && sequence != 0 {
+            return Err("I09 received a sequenced frame after clean logout".into());
+        }
         if frame.message_type() == MessageType::CommandResult {
             let result = decode_command_result(frame.payload())?;
             if sequence == logout_sequence {
@@ -428,6 +431,20 @@ async fn replay_original(root: &Path) -> Result<(), BoxError> {
             continue;
         }
         let delta = decode_state_delta(frame.payload())?;
+        if sequence > before_use_sequence
+            && matches!(
+                delta.domain_id,
+                oteryn_protocol_oteryn::item_view::STATE_DOMAIN_CHARACTER_INVENTORY
+                    | oteryn_protocol_oteryn::item_view::STATE_DOMAIN_OPEN_CONTAINER
+                    | oteryn_protocol_oteryn::container_tree::STATE_DOMAIN_CONTAINER_VIEWS
+            )
+        {
+            return Err(format!(
+                "I09 collateral item or container delta at sequence {sequence} in domain {}",
+                delta.domain_id
+            )
+            .into());
+        }
         if delta.domain_id != world_map::STATE_DOMAIN_WORLD_MAP_VIEW {
             continue;
         }

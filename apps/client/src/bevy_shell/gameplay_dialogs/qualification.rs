@@ -162,6 +162,21 @@ pub async fn rotate_live_chair<S: SessionStream + Send>(
         .ok_or("I09 native session saw no chair update")??;
     require_map_window(exchange.reply_at, received_at)?;
     require_display_window(exchange.reply_at, displayed_at)?;
+    eprintln!(
+        "I09_PRESENTATION_TIMING command={} reply_sequence={} delta_sequence={} reply_to_map_ms={} map_to_presentation_ms={} reply_to_presentation_ms={}",
+        exchange.command_id,
+        exchange.reply_sequence,
+        delta.server_sequence,
+        received_at
+            .saturating_duration_since(exchange.reply_at)
+            .as_millis(),
+        displayed_at
+            .saturating_duration_since(received_at)
+            .as_millis(),
+        displayed_at
+            .saturating_duration_since(exchange.reply_at)
+            .as_millis(),
+    );
     if deltas.next().is_some() {
         return Err("I09 native session saw a second chair update or replacement".into());
     }

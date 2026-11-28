@@ -1,8 +1,43 @@
 //! Appearance projection of server tiles. Local assets supply pixels, never placements.
 use super::*;
 use oteryn_client_assets::world::{MANIFEST_PATH, MANIFEST_SHA256};
-use oteryn_client_assets::{AppearanceIndex, AssetStore, Catalog, Hook, Placement, SpriteSheets};
+use oteryn_client_assets::{
+    AppearanceIndex, AssetStore, Catalog, EffectCatalog, Hook, Placement, SpriteSheets,
+};
 use oteryn_session::world_map::WorldMapViewSnapshot;
+
+// Live updates replace placements, but their pinned appearance assets are
+// immutable. Keep one catalog and bounded sheet cache per presentation thread.
+thread_local! {
+    static LIVE_APPEARANCES: std::cell::RefCell<Option<(std::path::PathBuf, LiveAppearances)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+struct LiveAppearances {
+    index: AppearanceIndex,
+    sheets: SpriteSheets,
+    effects: EffectCatalog,
+}
+
+impl LiveAppearances {
+    fn load(root: &Path) -> Result<Self, String> {
+        let store = AssetStore::open_pinned(
+            &root.join("content/assets/files"),
+            &root.join(MANIFEST_PATH),
+            MANIFEST_SHA256,
+        )
+        .map_err(|error| error.to_string())?;
+        let effects = store.effects().clone();
+        let catalog = Catalog::load(&store).map_err(|error| error.to_string())?;
+        let index = AppearanceIndex::load(&store, &catalog).map_err(|error| error.to_string())?;
+        let sheets = SpriteSheets::new(store, catalog);
+        Ok(Self {
+            index,
+            sheets,
+            effects,
+        })
+    }
+}
 
 impl World {
     pub(crate) fn from_live_map(map: &WorldMapViewSnapshot) -> Result<Self, BatchError> {
@@ -39,16 +74,28 @@ impl World {
         root: &Path,
         map: &WorldMapViewSnapshot,
     ) -> Result<Self, String> {
-        let store = AssetStore::open_pinned(
-            &root.join("content/assets/files"),
-            &root.join(MANIFEST_PATH),
-            MANIFEST_SHA256,
-        )
-        .map_err(|error| error.to_string())?;
-        let effects = store.effects().clone();
-        let catalog = Catalog::load(&store).map_err(|error| error.to_string())?;
-        let index = AppearanceIndex::load(&store, &catalog).map_err(|error| error.to_string())?;
-        let mut sheets = SpriteSheets::new(store, catalog);
+        LIVE_APPEARANCES.with_borrow_mut(|cached| {
+            if let Some((cached_root, assets)) = cached
+                && cached_root == root
+            {
+                return Self::project_live_map(map, assets);
+            }
+            let mut assets = LiveAppearances::load(root)?;
+            let result = Self::project_live_map(map, &mut assets);
+            *cached = Some((root.to_path_buf(), assets));
+            result
+        })
+    }
+
+    fn project_live_map(
+        map: &WorldMapViewSnapshot,
+        assets: &mut LiveAppearances,
+    ) -> Result<Self, String> {
+        let LiveAppearances {
+            index,
+            sheets,
+            effects,
+        } = assets;
         let origin = map.header.origin;
         let mut entries = Vec::new();
         #[cfg(test)]
@@ -120,7 +167,7 @@ impl World {
                 placement.sub_type = item.sub_type;
                 placement.hook = hook;
                 if let Ok(frames) =
-                    index.resolve_frames(&sheets, u32::from(item.appearance_id), placement)
+                    index.resolve_frames(sheets, u32::from(item.appearance_id), placement)
                     && let Some(resolved) = frames.first()
                 {
                     #[cfg(test)]
@@ -170,7 +217,7 @@ impl World {
         let mut player: [Vec<oteryn_client_assets::DrawCell>; 4] = Default::default();
         for (direction, cells) in (0..).zip(&mut player) {
             *cells = index
-                .resolve_outfit(&sheets, PLAYER_LOOK_TYPE, direction)
+                .resolve_outfit(sheets, PLAYER_LOOK_TYPE, direction)
                 .map_err(|error| error.to_string())?
                 .cells;
             within_draw_cap(cells.len())?;
@@ -253,7 +300,7 @@ impl World {
                 .filter(|tile| tile.items.iter().any(|item| item.frames.len() > 1))
                 .collect(),
         }
-        .with_effect_catalog(effects);
+        .with_effect_catalog(effects.clone());
         for (position, tile) in tiles {
             world.insert_floor_tile(position, tile);
         }
