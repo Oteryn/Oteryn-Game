@@ -334,13 +334,11 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), Box<Failure>> {
         ));
     }
 
-    let initial_balance = u64::try_from(client_row_w12::DONATION_FUNDS)
-        .map_err(|error| Failure::new(5, error.to_string()))?;
     let before_wallet = wallet(clients, 5).await?;
     let before_donation = query(&mut client, 5).await?;
-    let goal_amount = 10_000_000;
-    if before_wallet.bank != initial_balance
-        || !(1..=u64::from(goal_amount)).contains(&before_wallet.coins)
+    let goal_amount = client_row_w12::DONATION_GOAL;
+    if before_wallet.bank != 0
+        || before_wallet.coins != u64::from(goal_amount) + 50
         || before_donation.pool != 0
         || before_donation.improved
     {
@@ -365,7 +363,7 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), Box<Failure>> {
     let goal = action(&mut client, 5, 4, goal_amount).await?;
     let goal_wallet = wallet(clients, 5).await?;
     if goal.code != 0
-        || goal.pool != initial_balance
+        || goal.pool != u64::from(goal_amount) + 1
         || goal.epoch != donated.epoch
         || goal.improved != donated.improved
         || !debit_matches(&donated_wallet, &goal_wallet, u64::from(goal_amount))

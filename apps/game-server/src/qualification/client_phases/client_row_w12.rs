@@ -21,7 +21,7 @@ const CLIENT_STAGE: TilePos = TilePos {
     floor: -7,
 };
 const DISCOVERY_NOTICE: &str = "Subarea discovered! All seven points of interest found.";
-pub(super) const DONATION_FUNDS: i64 = 10_000_001;
+pub(super) const DONATION_GOAL: u32 = 10_000_000;
 
 pub(super) async fn staged_character(
     clients: &SeamClients<'_>,
@@ -45,6 +45,15 @@ pub(super) async fn staged_character(
             .await?;
     let scope = dedicated.clients(clients);
     let mut initial = connect_character(&scope, 0xfa, 0).await?;
+    if funded {
+        request_fixture_control(
+            uuid_text(initial.join_snapshot().game_session_id.as_bytes()),
+            "--profile",
+            "w12-donation".into(),
+        )
+        .await
+        .map_err(|reason| format!("W12 crystal-coin fixture refused: {reason}"))?;
+    }
     logout_once(&mut initial).await?;
     drop(initial);
     wait_character_released(&scope, 0).await?;
@@ -69,50 +78,10 @@ pub(super) async fn staged_character(
     if changed.rows_affected() != 1 {
         return Err("W12 staging requires one saved offline position".into());
     }
-    if funded {
-        // Match the PostgreSQL bank fixture's opening deposit shape. No game
-        // command or postcondition runs with fixture-only trigger settings.
-        sqlx::query("SET LOCAL session_replication_role=replica")
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query(
-            "WITH opening AS (
-               INSERT INTO game_account_bank_operations(
-                   operation_occurrence_id,transaction_id,event_id,kind,request_binding,
-                   acting_character_id,account_id,world_id,channel_id,
-                   runtime_scope_ownership_generation,amount,outcome,occurred_at,
-                   envelope_sha256,committed_at,planned_platinum_item_instance_id,
-                   planned_gold_item_instance_id,backpack_item_instance_id)
-               VALUES(game_character_uuid_v7(),game_character_uuid_v7(),game_character_uuid_v7(),
-                   1,sha256('w12 opening deposit'),encode($1,'hex')::uuid,$2::uuid,
-                   encode($3,'hex')::uuid,encode($4,'hex')::uuid,$5::text::numeric,$6,
-                   0,1,sha256('w12 opening deposit'),0,game_character_uuid_v7(),
-                   game_character_uuid_v7(),game_character_uuid_v7())
-               RETURNING transaction_id,acting_character_id,account_id,world_id,amount
-             ), head AS (
-               INSERT INTO game_account_bank_entries(
-                   entry_id,transaction_id,account_id,world_id,kind,amount,
-                   balance_before,balance_after,acting_character_id)
-               SELECT game_character_uuid_v7(),transaction_id,account_id,world_id,1,amount,
-                   0,amount,acting_character_id FROM opening
-               RETURNING entry_id,account_id,world_id,balance_after
-             )
-             INSERT INTO game_account_bank_balances(account_id,world_id,balance,last_entry_id)
-             SELECT account_id,world_id,balance_after,entry_id FROM head",
-        )
-        .bind(scope.characters[0].as_slice())
-        .bind(&scope.accounts[0])
-        .bind(scope.world.as_slice())
-        .bind(scope.channel.as_slice())
-        .bind(scope.scope_generation.to_string())
-        .bind(DONATION_FUNDS)
-        .execute(&mut *tx)
-        .await?;
-    }
     tx.commit().await?;
     evidence(&format!(
-        "W12_FIXTURE character={name:?} position={stage:?} bank={}",
-        if funded { DONATION_FUNDS } else { 0 }
+        "W12_FIXTURE account=q_w12 character={name:?} position={stage:?} carried_gold_granted={}",
+        if funded { DONATION_GOAL } else { 0 }
     ));
     Ok(dedicated)
 }
