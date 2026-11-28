@@ -25,7 +25,9 @@ use super::db::{
 use super::item_transfer::CurrentCharacterItemFence;
 use super::runtime_scope_assignment::NodeIncarnationProof;
 use crate::domain::CharacterId;
-use oteryn_protocol_oteryn::character_info::{HISTORY_WINDOW_MS, PageRequest};
+use oteryn_protocol_oteryn::character_info::{
+    HISTORY_WINDOW_MS, PVP_KILL_HISTORY_WINDOW_MS, PageRequest,
+};
 use oteryn_protocol_oteryn::cyclopedia_character::{
     CharacterTab, DeathDetails, EquippedItem, GeneralStats, KillStatus, StoreSummary,
     TabExtension, TabView, bounded_death_name, death_cause, pvp_kill_description, vocation_id,
@@ -192,7 +194,6 @@ impl DurabilityRoot {
                 .bind(viewer.as_bytes().as_slice()).bind(target.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
             if !allowed { return Ok(Err(CharacterAuthorityError::Rejected)); }
             let id = target.as_bytes().to_vec();
-            let window = now_unix_ms.saturating_sub(HISTORY_WINDOW_MS);
             let (offset, limit) = (i64::from(page.offset), i64::from(page.limit));
             let mut extension = TabExtension::default();
             let view = match tab {
@@ -222,6 +223,7 @@ impl DurabilityRoot {
                     })
                 }
                 CharacterTab::RecentDeaths => {
+                    let window = now_unix_ms.saturating_sub(HISTORY_WINDOW_MS);
                     let rows = sqlx::query(DEATHS_SQL).bind(&id).bind(window).bind(now_unix_ms).bind(offset).bind(limit).fetch_all(&mut *tx).await?;
                     let mut entries = Vec::with_capacity(rows.len());
                     let mut details = Vec::with_capacity(rows.len());
@@ -250,6 +252,7 @@ impl DurabilityRoot {
                     TabView::RecentDeaths(entries)
                 }
                 CharacterTab::RecentPvpKills => {
+                    let window = now_unix_ms.saturating_sub(PVP_KILL_HISTORY_WINDOW_MS);
                     let rows = sqlx::query(KILLS_SQL).bind(&id).bind(window).bind(now_unix_ms).bind(offset).bind(limit).fetch_all(&mut *tx).await?;
                     let mut entries = Vec::with_capacity(rows.len());
                     for row in rows {

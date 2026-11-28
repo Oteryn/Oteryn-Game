@@ -20,10 +20,11 @@ little-endian `u16`, limits and title IDs are `u8`. The registered maximum is 20
 
 ## Result
 
-Replies are bounded to 32 KiB. They may contain base/progression statistics, native death and PvP
-history from the preceding 30 days, item counts grouped by inventory/depot/stash/inboxes, appearance
-and achievement summary counters, earned titles, and the currently qualified display title. The
-query reads those native owners and does not persist derived aggregate data.
+Replies are bounded to 32 KiB. They may contain base/progression statistics, native death history
+from the preceding 30 days, native PvP kill history from the preceding 70 days, item counts grouped
+by inventory/depot/stash/inboxes, appearance and achievement summary counters, earned titles, and
+the currently qualified display title. The query reads those native owners and does not persist
+derived aggregate data. [Tibia Global character information teaser](https://api.tibiadata.com/v4/news/id/4784)
 
 Permanent titles remain earned. Conditional titles are displayable only while their predicate is
 true. Rotation titles carry the next-rotation expiry. A read or look requalifies the selected title;

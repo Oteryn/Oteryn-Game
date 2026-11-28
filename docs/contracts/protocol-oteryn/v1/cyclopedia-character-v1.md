@@ -66,8 +66,10 @@ session fence; a foreign query reads its most recent permitted observation.
 | 9 | Defence | the same observation, with live defence and protection facts |
 | 10 | Misc | the same observation, including blessings and active Wealth Duplex |
 
-Tabs 2 and 3 page the last 30 days (`HISTORY_WINDOW_MS`), newest first; tabs 4
-and 5 page by key. Tabs 1, 6, 7, 8, 9 and 10 ignore the page.
+Tab 2 pages the last 30 days of deaths (`HISTORY_WINDOW_MS`). Tab 3 pages the
+last 70 days of PvP kills (`PVP_KILL_HISTORY_WINDOW_MS`). Both page newest first.
+Tabs 4 and 5 page by key. Tabs 1, 6, 7, 8, 9 and 10 ignore the page.
+[Tibia Global character information teaser](https://api.tibiadata.com/v4/news/id/4784)
 
 ## Character tab reply
 
@@ -89,9 +91,7 @@ The death cause follows Crystal `player_cyclopedia.cpp:72-80`: `Died at Level
 names at most the last-hit and the most-damage killer; Oteryn names every
 Character its PvP owners recorded for the death, in name order). The PvP kill
 description follows Crystal `player_cyclopedia.cpp:134`: `Killed {victim}.`;
-the status values are Crystal's `game_definitions.hpp:107-111`. Crystal reads
-70 days of kills (`player_cyclopedia.cpp:94`); Oteryn keeps the 30-day window
-`CHARACTER_INFO_V1` already uses for both histories.
+the status values are Crystal's `game_definitions.hpp:107-111`.
 
 ## Combat observation (tabs 8–10)
 

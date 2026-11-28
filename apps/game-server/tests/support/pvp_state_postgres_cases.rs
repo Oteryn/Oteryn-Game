@@ -111,7 +111,7 @@ fn world_pass_roles_can_lock_the_reset_pointer_and_expire_unjustified_points() -
                (SELECT p.character_id, p.death_occurrence_id FROM game_character_unjustified_points p \
                   JOIN game_character_roots r ON r.character_id = p.character_id \
                  WHERE r.world_id = encode($1,'hex')::uuid \
-                   AND p.committed_at < clock_timestamp() - interval '45 days' \
+                   AND p.committed_at < clock_timestamp() - interval '1680 hours' \
                  ORDER BY p.committed_at, p.character_id LIMIT 64 FOR UPDATE OF p)",
         )
         .bind(id(WORLD).as_slice())
@@ -429,7 +429,7 @@ fn refused_write_aheads_write_nothing() -> TestResult {
 }
 
 /// §6.2, §8.3: a victim ledger holds at most 16 full and 64 compact rows, and a compact row keeps
-/// no buckets; the World job deletes ledger rows older than 5 minutes, points older than 45 days
+/// no buckets; the World job deletes ledger rows older than 5 minutes, points older than 70 days
 /// and expired marks, at most 100 per kind per pass, and only of its World.
 #[test]
 fn ledger_caps_hold_and_the_world_job_is_bounded() -> TestResult {
@@ -524,7 +524,7 @@ fn ledger_caps_hold_and_the_world_job_is_bounded() -> TestResult {
             Ok(())
         };
         // Aged rows are fixtures (triggers off, receipt created in the same transaction): 101
-        // points of 46 days and one mark expired a day ago.
+        // points of 71 days and one mark expired a day ago.
         for n in 0..101u8 {
             let mut tx = h.pool.begin().await?;
             receipt(&mut tx, n, OTHER).await?;
@@ -535,7 +535,7 @@ fn ledger_caps_hold_and_the_world_job_is_bounded() -> TestResult {
                 "INSERT INTO game_character_unjustified_points (character_id, death_occurrence_id, \
                     victim_character_id, points_milli, committed_at) \
                  VALUES (encode($1,'hex')::uuid, encode($2,'hex')::uuid, encode($3,'hex')::uuid, 1000, \
-                    clock_timestamp() - interval '46 days')",
+                    clock_timestamp() - interval '1704 hours')",
             )
             .bind(id(CHARACTER).as_slice())
             .bind(death_of(n).as_slice())
