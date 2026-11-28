@@ -29,9 +29,11 @@ pub(super) fn advance(
         return;
     }
     let rejected = oteryn_session::NpcIntentDisposition::Rejected;
-    let Some(result) = panel.result.as_ref().filter(|r| {
-        panel.feedback.is_none() || r.disposition == rejected
-    }) else {
+    let Some(result) = panel
+        .result
+        .as_ref()
+        .filter(|r| panel.feedback.is_none() || r.disposition == rejected)
+    else {
         state.sales.clear();
         return;
     };

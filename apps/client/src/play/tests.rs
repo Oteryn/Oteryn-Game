@@ -634,9 +634,15 @@ fn legacy_house_handoff_keeps_the_negotiated_spell_parameters_flag() {
     let mut peer = ScopePeer { session: [1; 16] };
     outbox.scope_publish(&mut peer);
     // Admission delivered SessionEvent::SpellParametersSelected for capability 608.
-    super::mailbox::lock(&outbox.0).bar_actions.parameters_selected = true;
+    super::mailbox::lock(&outbox.0)
+        .bar_actions
+        .parameters_selected = true;
     // The House handoff ACK moves the session to a new GameSessionId without an ActivityScope.
     peer.session = [2; 16];
     outbox.scope_publish(&mut peer);
-    assert!(super::mailbox::lock(&outbox.0).bar_actions.parameters_selected);
+    assert!(
+        super::mailbox::lock(&outbox.0)
+            .bar_actions
+            .parameters_selected
+    );
 }
