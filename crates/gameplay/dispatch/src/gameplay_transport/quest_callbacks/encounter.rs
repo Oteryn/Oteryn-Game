@@ -287,7 +287,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         if matches!(delivery, Ok(true)) {
             let (mut runtime, mut states) = self.callback_guards().await;
+            // The durable delivery row owns recovery even if the live publication conflicts.
+            if let Ok(mut records) = self.states.quest_callbacks.records.lock()
+                && records
+                    .get(&session)
+                    .is_some_and(|record| record.cause == cause && record.actor == actor)
+            {
+                records.remove(&session);
+            }
             if !states.current_cooldown_transport(actor, session, fence.connection_generation.get())
+                || !runtime
+                    .bound_attacker_lease(actor, session)
+                    .is_ok_and(|lease| {
+                        lease.character_id().as_bytes() == fence.character_id.as_bytes()
+                            && lease.generation() == fence.character_lease_generation
+                    })
             {
                 reserved.slots.cancel(&mut runtime);
                 return UseDisposition::StaleState;

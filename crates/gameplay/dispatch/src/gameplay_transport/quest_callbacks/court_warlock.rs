@@ -14,6 +14,7 @@ pub(super) struct SourceBossUse<'a> {
     pub(super) after: crate::map::view::EntryFacts,
     pub(super) cause: QuestCause,
     pub(super) lever: SourceBossLever,
+    pub(super) publication: Option<&'a std::sync::atomic::AtomicBool>,
 }
 
 /// The SQL receipt remains the authority for payment. Keep the command identity
@@ -50,6 +51,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             after,
             cause,
             lever,
+            publication,
         } = source_use;
         let QuestCause::Use(command) = cause else {
             return UseDisposition::Rejected;
@@ -81,7 +83,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         drop(states_guard);
         drop(runtime_guard);
         let mut observed = Vec::new();
-        let mut party = Vec::new();
         for &(member, _, member_session) in &census {
             let Some(member_session) = member_session else {
                 continue;
@@ -96,22 +97,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if staging(runtime).ok().as_ref() != Some(&census) {
             return UseDisposition::StaleState;
         }
-        for &(member, member_session, fence) in &observed {
-            if !states.current_cooldown_transport(
-                member,
-                member_session,
-                fence.connection_generation.get(),
-            ) || !runtime
-                .bound_attacker_lease(member, member_session)
-                .is_ok_and(|lease| {
-                    lease.character_id().as_bytes() == fence.character_id.as_bytes()
-                        && lease.generation() == fence.character_lease_generation
-                })
-            {
-                return UseDisposition::Rejected;
-            }
-            party.push(fence.item_fence());
+        let party_is_current = |runtime: &ChannelRuntimeV1, states: &ChannelSpellStates| {
+            observed.iter().all(|&(member, member_session, fence)| {
+                states.current_cooldown_transport(
+                    member,
+                    member_session,
+                    fence.connection_generation.get(),
+                ) && runtime
+                    .bound_attacker_lease(member, member_session)
+                    .is_ok_and(|lease| {
+                        lease.character_id().as_bytes() == fence.character_id.as_bytes()
+                            && lease.generation() == fence.character_lease_generation
+                    })
+            })
+        };
+        if !party_is_current(runtime, states) {
+            return UseDisposition::Rejected;
         }
+        let party = observed
+            .iter()
+            .map(|(_, _, fence)| fence.item_fence())
+            .collect();
         // Key and revision describe the wire target. Current party fences
         // authorize the write but are never part of the command identity.
         let mut identity = match lever {
@@ -145,6 +151,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         characters.sort_unstable();
         let party_key = (key, characters);
         let pending = &self.states.quest_callbacks.boss_admissions;
+        let fresh_id = admission.id;
         let recovering = {
             let mut pending = pending
                 .lock()
@@ -167,6 +174,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             barrier.0.notify_one();
             barrier.1.notified().await;
         }
+        if let Some(publication) = publication {
+            publication.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
         let retry = super::super::AdmissionRetryBudget::for_command(self.root);
         let receipt = if recovering {
             retry
@@ -178,6 +188,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(false)
         };
         let paid = if matches!(receipt, Ok(false)) {
+            admission.id = fresh_id;
             retry
                 .retry_durability("source_boss_admission", || {
                     self.source_boss_admission(&admission, SourceBossAdmission::Commit)
@@ -202,6 +213,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             paid,
             Err(DurabilityError::CommitOutcomeUnknown | DurabilityError::RootPassDeadlineExceeded)
         );
+        if (ambiguous || matches!(paid, Ok(true)))
+            && let Some((_, since, id)) = pending
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .get_mut(&party_key)
+            && *id != admission.id
+        {
+            *since = std::time::Instant::now();
+            *id = admission.id;
+        }
         let paid = if ambiguous {
             retry
                 .retry_durability("source_boss_admission_reconcile", || {
@@ -224,18 +245,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     reserved.slots.cancel(&mut runtime);
                     return UseDisposition::Rejected;
                 }
-                if observed.iter().any(|(member, session, fence)| {
-                    !states.current_cooldown_transport(
-                        *member,
-                        *session,
-                        fence.connection_generation.get(),
-                    ) || !runtime
-                        .bound_attacker_lease(*member, *session)
-                        .is_ok_and(|lease| {
-                            lease.character_id().as_bytes() == fence.character_id.as_bytes()
-                                && lease.generation() == fence.character_lease_generation
-                        })
-                }) {
+                if !party_is_current(&runtime, &states)
+                    || staging(&runtime).ok().as_ref() != Some(&census)
+                {
                     reserved.slots.cancel(&mut runtime);
                     return UseDisposition::StaleState;
                 }
