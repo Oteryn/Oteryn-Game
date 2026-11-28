@@ -711,6 +711,8 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
         selected
     ));
 
+    assert_eq!(menu::rendered_corpse_items(&mut menu_app), vec![sibling]);
+
     // Replay the captured stale receipt against the obsolete action. The rendered
     // menu has already removed that row and correctly refuses to submit it again.
     assert!(menu::corpse_menu_link(&menu_app)?.quick_loot_action(click.clone()));
@@ -824,7 +826,7 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
         false,
     );
     assert_eq!(expected.nearby_extra_coins.len(), 6);
-    assert_eq!(expected.cap_coins.len(), 31);
+    assert_eq!(expected.cap_coins.len(), 62);
     let nearby_items: Vec<_> = expected
         .nearby_extra_coins
         .iter()
@@ -845,7 +847,7 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
     let cap_items: Vec<_> = expected
         .cap_coins
         .iter()
-        .take(30)
+        .take(60)
         .copied()
         .map(|item| (item, true))
         .collect();
@@ -1086,10 +1088,11 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
             None,
         ),
     ));
+    probes.push((27, (Action::LootAll, &[], None)));
     {
         probes.push((
             26,
-            (Action::LootAll, &cap_items, Some("Looted 30 of 30 items")),
+            (Action::LootAll, &cap_items, Some("Looted 60 of 60 items")),
         ));
     }
     for (key, (action, expected_items, notice)) in probes {
@@ -1149,7 +1152,7 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
             );
             ui::open(&mut app)?;
         }
-        let status = if matches!(key, 19 | 20) {
+        let status = if matches!(key, 19 | 20 | 27) {
             CommandStatus::Rejected
         } else {
             CommandStatus::Accepted
@@ -1184,7 +1187,9 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
                     .iter()
                     .filter(|(x, y, _, _)| *x == tile.x && *y == tile.y)
                     .count(),
-                if key == 26 {
+                if key == 27 {
+                    1
+                } else if key == 26 {
                     33
                 } else if key >= 15 {
                     2
@@ -1207,7 +1212,16 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
                 .checked_add(1)
                 .ok_or("I07 corpse tile overflow")?;
             let south = tile.y.checked_add(1).ok_or("I07 corpse tile overflow")?;
-            assert_eq!(tile.x, if key >= 15 { east } else { tile.actor_x });
+            assert_eq!(
+                tile.x,
+                if key == 27 {
+                    east + 1
+                } else if key >= 15 {
+                    east
+                } else {
+                    tile.actor_x
+                }
+            );
             let stack_count = if key == 26 { 33 } else { 2 };
             let mut expected_tiles = vec![
                 ((tile.actor_x, tile.y), 1),
@@ -1218,6 +1232,9 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
                 for (dx, dy) in [(-1, -1), (0, -1), (1, -1), (-1, 0), (-1, 1), (0, 1)] {
                     expected_tiles.push(((tile.actor_x + dx, tile.y + dy), 1));
                 }
+            }
+            if key == 27 {
+                expected_tiles.push(((east + 1, tile.y), 1));
             }
             assert_eq!(
                 tile.corpses.len(),
@@ -1233,7 +1250,7 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
                     "I07 probe {key} live corpse tile {position:?}"
                 );
             }
-            if key >= 15 && key != 26 {
+            if key >= 15 && !matches!(key, 26 | 27) {
                 let top = tile
                     .corpses
                     .iter()
@@ -1367,7 +1384,7 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
         );
         let panel = link.discovery_panel().loot;
         assert_eq!(panel.pending, None);
-        if matches!(key, 19 | 20) {
+        if matches!(key, 19 | 20 | 27) {
             assert_eq!(panel.destinations, before_panel.destinations);
             assert_eq!(
                 panel.filter_mode, before_panel.filter_mode,

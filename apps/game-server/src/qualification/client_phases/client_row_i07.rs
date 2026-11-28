@@ -419,9 +419,13 @@ impl Capture<'_> {
         let actor = client.world_spatial().actor_position;
         let x = actor
             .x
-            .checked_add(i32::from(east_stack))
+            .checked_add(if key == 27 { 2 } else { i32::from(east_stack) })
             .ok_or("I07 corpse tile overflow")?;
-        let expected_corpse_count = if key == 26 { 41 } else { 10 };
+        let expected_corpse_count = match key {
+            26 => 41,
+            27 => 11,
+            _ => 10,
+        };
         // The control socket can finish before the gameplay socket publishes the last fixture corpses.
         let deadline = *self.gameplay_deadline.borrow();
         let nearby = loop {
@@ -431,7 +435,10 @@ impl Capture<'_> {
                 .others()
                 .filter(|entity| {
                     entity.kind == EntityKind::Corpse
-                        && entity.position.x.abs_diff(actor.x) <= 1
+                        && (entity.position.x.abs_diff(actor.x) <= 1
+                            || (key == 27
+                                && entity.position.x == x
+                                && entity.position.y == actor.y))
                         && entity.position.y.abs_diff(actor.y) <= 1
                         && entity.position.floor == actor.floor
                 })
@@ -470,6 +477,9 @@ impl Capture<'_> {
                 expected_tiles.push(((actor.x + dx, actor.y + dy), 1));
             }
         }
+        if key == 27 {
+            expected_tiles.push(((x, actor.y), 1));
+        }
         if nearby.len() != expected_tiles.iter().map(|(_, count)| count).sum::<usize>() {
             return Err(format!(
                 "I07 probe {key} expected {expected_corpse_count} nearby corpses, saw {:?}",
@@ -494,7 +504,7 @@ impl Capture<'_> {
             }
         }
         let anchor = clicked.last().ok_or("I07 missing selected corpse")?.2;
-        if east_stack && key != 26 && Some(anchor) != self.visible_top {
+        if east_stack && !matches!(key, 26 | 27) && Some(anchor) != self.visible_top {
             return Err(
                 "I07 the last published corpse must be the visible top of the east stack".into(),
             );
@@ -549,7 +559,7 @@ impl Capture<'_> {
             "I07_CAPTURE_PROBE probe={key} elapsed_ms={}",
             started.elapsed().as_millis()
         ));
-        let expected_status = if matches!(key, 19 | 20 | 25) {
+        let expected_status = if matches!(key, 19 | 20 | 25 | 27) {
             CommandStatus::Rejected
         } else {
             CommandStatus::Accepted
@@ -1782,6 +1792,11 @@ async fn run_journey(
     )
     .await?;
     evidence("I07_FOREIGN_CLICK refusal=stale live_item=foreign_corpse custody=unchanged");
+    let before_distant_loot = fresh.session_mut().last_server_sequence();
+    capture.loot_all(&mut fresh, 27, false, &[]).await?;
+    quick_loot_reply_barrier(&mut fresh).await?;
+    require_no_refusal_custody_events(fresh.take_events(), before_distant_loot, capture.previous)?;
+    evidence("I07_TARGETED_REACH distance=2 refusal=stale");
     let mut cap_items = Vec::new();
     {
         budget.begin_fixture();
@@ -1807,20 +1822,23 @@ async fn run_journey(
         }
         for id in ids {
             let contents = placements(&mut database, Storage::Corpse, character, &id).await?;
-            let [item] = contents.as_slice() else {
-                return Err("I07 cap corpse must contain one coin".into());
-            };
-            if item.key != "oteryn:item.tibia.i3031" || item.quantity != 1 || item.slot != 1 {
-                return Err("I07 cap coin fixture differs".into());
+            if contents.len() != 2
+                || contents.iter().enumerate().any(|(index, item)| {
+                    item.key != "oteryn:item.tibia.i3031"
+                        || item.quantity != 1
+                        || item.slot != (index as i64 + 1)
+                })
+            {
+                return Err("I07 cap corpse must contain two separate one-coin entries".into());
             }
-            cap_items.push((id, item.clone()));
+            cap_items.push((id, contents));
         }
         let outcomes: Vec<_> = cap_items[..30]
             .iter()
-            .map(|(_, item)| (item, true))
+            .flat_map(|(_, items)| items.iter().map(|item| (item, true)))
             .collect();
         capture.loot_all(&mut fresh, 26, true, &outcomes).await?;
-        expected_pouch[0].quantity += 30;
+        expected_pouch[0].quantity += 60;
         require_placements(
             &mut database,
             Storage::InboxPouch,
@@ -1905,21 +1923,19 @@ async fn run_journey(
         )
         .await?;
     }
-    for (index, (id, item)) in cap_items.iter().enumerate() {
+    for (index, (id, items)) in cap_items.iter().enumerate() {
         require_placements(
             &mut database,
             Storage::Corpse,
             character,
             id,
-            if index < 30 {
-                &[]
-            } else {
-                std::slice::from_ref(item)
-            },
+            if index < 30 { &[] } else { items },
         )
         .await?;
         if index < 30 {
-            require_retired_donor(&mut database, &item.item).await?;
+            for item in items {
+                require_retired_donor(&mut database, &item.item).await?;
+            }
         }
     }
     evidence("I07_MERGE_DONOR lifecycle=retired quantity=0 after_relog=true donors=food,gold");
@@ -1990,7 +2006,7 @@ async fn run_journey(
                 "corpse_definition": provisioning::item_reference(&index, 5973)?.get(),
                 "primary_use_sequence": primary_use_sequence,
                 "nearby_extra_coins": boundary.iter().filter(|(_, _, inside)| *inside).map(|(_, item, _)| &item.item).collect::<Vec<_>>(),
-                "cap_coins": cap_items.iter().map(|(_, item)| &item.item).collect::<Vec<_>>(),
+                "cap_coins": cap_items.iter().flat_map(|(_, items)| items.iter().map(|item| &item.item)).collect::<Vec<_>>(),
                 "opened": captured_container(opened)?, "after_click": captured_container(after_click)?,
                 "coin": coin.item, "diagonal_coin": diagonal_coin.item, "top_food": top_food.item, "bottom_food": bottom_food.item, "armor": armor.item, "filtered": filtered.item, "spare": spare.item, "other": other.item,
             }))?,

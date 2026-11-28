@@ -143,7 +143,8 @@ pub(super) async fn seed(
     let coin = &[(1, 3031, 1)][..];
     let mut corpses: Vec<(u32, i32, i32, &[(u32, u32, u32)])> = Vec::new();
     if matches!(layout, Layout::Cap) {
-        corpses.extend((0..31).map(|index| (u32::MAX - 100 + index, 1, 0, coin)));
+        let two_coins = &[(1, 3031, 1), (2, 3031, 1)][..];
+        corpses.extend((0..31).map(|index| (u32::MAX - 100 + index, 1, 0, two_coins)));
     } else {
         corpses.extend([
             (
