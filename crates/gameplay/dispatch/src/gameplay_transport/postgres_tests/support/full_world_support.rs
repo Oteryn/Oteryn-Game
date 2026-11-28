@@ -704,3 +704,161 @@ macro_rules! world_scenario {
 }
 
 pub(super) use world_scenario;
+
+/// Exercise a fresh admission after the quest session has written its logout position.
+pub(super) async fn reconnect_quest(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut super::AdmittedSession,
+    h: &Harness,
+    deps: &Dependencies,
+) -> TestResult {
+    use crate::gameplay_transport::connection::{ControllerBinding, SessionContinuity};
+    let fence = owner
+        .current_quest_fence(admitted.game_session_id)
+        .await
+        .map_err(debug)?
+        .ok_or("original quest fence")?;
+    let store = FreshAdmissionStore::from_root(h.root.clone());
+    let old = admitted.game_session_id;
+    owner.clock_origin -= Duration::from_secs(120);
+    assert_eq!(
+        owner.logout_session(*admitted).await,
+        LogoutReply::Result(LogoutResult::Accepted)
+    );
+    let session = relogin(h).await?;
+    assert_ne!(session, old);
+    let current = store.current_session(session).await?;
+    let successor_fence = owner
+        .current_quest_fence(session)
+        .await
+        .map_err(debug)?
+        .ok_or("successor fence")?;
+    assert_eq!(successor_fence.character_id, fence.character_id);
+    assert_eq!(
+        successor_fence.character_lease_generation,
+        fence.character_lease_generation + 1
+    );
+    let restored = owner
+        .read_admission_position(successor_fence)
+        .await
+        .map_err(debug)?;
+    let actor = {
+        let mut runtime = owner.runtime.lock().await;
+        let reserved = runtime.reserve_fresh_session(session).map_err(debug)?;
+        let actor = runtime.commit_fresh_session(reserved).map_err(debug)?;
+        runtime
+            .bind_attacker_lease(actor, session, current.current_character_lease())
+            .map_err(debug)?;
+        owner
+            .initialize_admitted_position(&mut runtime, actor, session, &restored)
+            .await
+            .map_err(debug)?;
+        actor
+    };
+    assert!(owner.track_restored(session, actor, &restored, successor_fence));
+    *admitted = super::AdmittedSession {
+        game_session_id: session,
+        runtime_actor: Some(actor),
+        controller: Some(ControllerBinding {
+            transport: current.current_transport().ok_or("successor controller")?,
+            account_id: id(40),
+        }),
+        item_fence: Some(successor_fence.item_fence()),
+        continuity: SessionContinuity {
+            connection_generation: current.current_connection_generation().get(),
+            selected_capabilities: admitted.continuity.selected_capabilities,
+            ..SessionContinuity::FRESH
+        },
+        ..*admitted
+    };
+    owner.admit_premium(id(40), session);
+    owner.admit_progression_session(admitted).await;
+    owner.admit_quest_session(admitted).await;
+    deps.initialize_player(owner, actor, session).await;
+    Ok(())
+}
+
+/// Wait for the session's actual query limiter to make room for a LOG command.
+pub(super) async fn await_quest_log_slot(admitted: &super::AdmittedSession) -> TestResult {
+    use crate::gameplay_transport::quest_log::QUEST_LOG_QUERY_WINDOW;
+
+    let window = admitted.continuity.quest_log.queries;
+    let mut poll = tokio::time::interval(Duration::from_millis(10));
+    tokio::time::timeout(2 * QUEST_LOG_QUERY_WINDOW, async {
+        loop {
+            poll.tick().await;
+            let mut candidate = window;
+            if candidate.admit(tokio::time::Instant::now()) {
+                break;
+            }
+        }
+    })
+    .await?;
+    Ok(())
+}
+
+pub(super) async fn journal_line(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut super::AdmittedSession,
+    quest_index: u32,
+) -> TestResult<oteryn_protocol_oteryn::quest_log::QuestLine> {
+    use crate::gameplay_transport::connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted};
+    use oteryn_protocol_oteryn::quest_log::{
+        COMMAND_TYPE_QUEST_LOG_QUERY, QuestLogQuery, QuestLogView, decode_quest_log,
+        encode_quest_log_query,
+    };
+    use oteryn_protocol_oteryn::{
+        ClientCommandValue, MessageType, decode_state_delta, decode_wire_envelope,
+        encode_client_command,
+    };
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    await_quest_log_slot(admitted).await?;
+    let payload = encode_quest_log_query(&QuestLogQuery::Quest { quest_index }).map_err(debug)?;
+    let command = encode_client_command(
+        admitted.continuity.connection_generation,
+        &ClientCommandValue {
+            command_id: admitted.continuity.next_command_id,
+            command_type: COMMAND_TYPE_QUEST_LOG_QUERY,
+            payload: &payload,
+        },
+    )
+    .map_err(debug)?;
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    client
+        .write_all(&u32::try_from(command.len())?.to_be_bytes())
+        .await?;
+    client.write_all(&command).await?;
+    client.shutdown().await?;
+    let serving = async {
+        let end = serve_admitted(&mut server, *admitted, owner, IDLE_LIVENESS).await;
+        drop(server);
+        end
+    };
+    let receiving = async {
+        let mut output = Vec::new();
+        client.read_to_end(&mut output).await.map(|_| output)
+    };
+    let (end, output) = tokio::join!(serving, receiving);
+    let ConnectionEnd::AdmittedThenDisconnected(next) = end else {
+        return Err(format!("Quest log transport ended as {end:?}").into());
+    };
+    *admitted = next;
+    let output = output?;
+    let mut frames = output.as_slice();
+    while !frames.is_empty() {
+        let frame = crate::gameplay_transport::tcp_tls::read_frame(&mut frames).await?;
+        let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+        if envelope.message_type() == MessageType::StateDelta {
+            let delta = decode_state_delta(envelope.payload()).map_err(debug)?;
+            if delta.domain_id == 16
+                && let Some(QuestLogView::Line(line)) =
+                    decode_quest_log(delta.payload).map_err(debug)?.view
+            {
+                assert_eq!(line.quest_index, quest_index);
+                return Ok(line);
+            }
+        }
+    }
+    Err("missing quest journal line in the LOG response".into())
+}

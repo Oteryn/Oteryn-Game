@@ -173,6 +173,8 @@ pub(super) fn scene(
     use std::collections::BTreeMap;
     let at = entry.selector.position.ok_or("entry")?;
     let landing = entry.teleport.ok_or("landing")?;
+    let seal_action = seal.selector.action.ok_or("source seal action")?;
+    let seal_appearance = u32::from(seal.selector.appearance.ok_or("source seal appearance")?);
     let seal = seal.selector.position.ok_or("seal")?;
     let (bytes, mut pins) = crate::map::boot::tests::bundle();
     let mut data = bundle::read(&bytes)?;
@@ -228,7 +230,10 @@ pub(super) fn scene(
                                         + 1,
                                 )?,
                                 depth: 0,
-                                attrs: Default::default(),
+                                attrs: sector::Attrs {
+                                    action: (*appearance == seal_appearance).then_some(seal_action),
+                                    ..Default::default()
+                                },
                             })
                         })
                         .collect::<TestResult<Vec<_>>>()?

@@ -166,9 +166,15 @@ def expected(root=ROOT):
     dungeon = world(p, "dungeon", position(33290, 31786, 13), 10549, (1, 5), 2, ["s2"],
                     trigger="step_in", writes=[state(active, 0, 1, 1)])
     dungeon["storage"][0]["at_least"] = True
-    world(p, "seal", position(33290, 31785, 13), 776, (2, 2), 5, ["s4", "s5"],
-          guards=[state(progress, 10, 10, 10, preserve=True)],
-          writes=[state(active, 1, 1, 0)], completes=True, teleport=position(32265, 32164, 7))
+    portal_bindings = json.loads(
+        (root / "content/encounters/world-changes/portal-bindings-candidate.json").read_text()
+    )
+    return_arch = next(row["return_marker"] for row in portal_bindings["records"] if row["key"] == p["key"])
+    seal = world(p, "seal", position(*return_arch["position"]), return_arch["appearance"],
+                 (2, 2), 5, ["s4", "s5"], guards=[state(progress, 10, 10, 10, preserve=True)],
+                 writes=[state(active, 1, 1, 0)], completes=True, teleport=position(32265, 32164, 7))
+    # The B3 return arch retains Crystal's AID; a position-only USE does not own it.
+    seal["selector"]["action"] = return_arch["action_id"]
     egress = world(p, "egress", position(33290, 31786, 13), 10549, (1, 7), 1, [],
                    teleport=position(32265, 32164, 7))
     egress["minimum_level"] = None
