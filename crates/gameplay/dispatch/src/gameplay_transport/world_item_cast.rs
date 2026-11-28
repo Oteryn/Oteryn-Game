@@ -49,6 +49,51 @@ pub struct PreparedWorldItemCast {
     physical: StagedSpellBatch,
     player: PlayerBatchPreflight,
     presentation: super::super::spell_presentations::PreparedPresentation,
+    connection_trace: Option<[u8; 16]>,
+}
+
+struct CommittedConjureCooldown {
+    started: SemanticTimeMicros,
+    deadlines: Vec<(String, u64)>,
+    trace: Option<[u8; 16]>,
+}
+
+impl CommittedConjureCooldown {
+    fn emit(
+        self,
+        emit: fn(&str, &oteryn_error_codes::Line<'_>),
+        spell: &SpellDefinition,
+        intent: SpellCastIntent,
+        command: u64,
+    ) {
+        use std::fmt::Write as _;
+
+        let mut detail = format!(
+            "conjure_cooldown command={command} cast_index={} started_at_us={}",
+            intent.spell,
+            self.started.get(),
+        );
+        for (key, expiry) in self.deadlines {
+            if key.strip_prefix("spell:") == Some(spell.key.as_str()) {
+                let _ = write!(detail, " spell_expires_at_us={expiry}");
+            } else if let Some(group) = key.strip_prefix("group:")
+                && spell.groups.iter().any(|current| current.key == group)
+            {
+                let _ = write!(detail, " {group}_expires_at_us={expiry}");
+            }
+        }
+        let trace = self.trace.map(super::super::format_connection_trace);
+        let mut line = oteryn_error_codes::Line::new(
+            oteryn_error_codes::Level::Warn,
+            "gameplay_transport",
+            "transport_diagnostic",
+        )
+        .detail(&detail);
+        if let Some(trace) = trace.as_deref() {
+            line = line.trace(trace);
+        }
+        emit("oteryn-game-server", &line);
+    }
 }
 
 fn nonce(
@@ -601,6 +646,7 @@ async fn prepare_item_grant(
         physical,
         player,
         presentation,
+        connection_trace: super::super::connection::diagnostic_connection_trace(),
     })
 }
 
@@ -925,9 +971,9 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         // before the commit window it stays in the context, after it the window
         // parks it in the lane.
         let objects = self.door.lock().await;
-        let mut context = (self, access, writer, Some((runtime, states, objects)));
+        let mut context = (self, access, writer, Some((runtime, states, objects)), None);
         let result=pass.run_with_context(&mut context,move|holder,deadline,ctx|Box::pin(async move{
-            let (owner,access,writer,guards)=ctx;
+            let (owner,access,writer,guards,cooldown)=ctx;
             let (permit,pending)=writer.parts();
             let active=owner.active_generation.ok_or(DurabilityError::Unavailable)?;
             let content=active.native_gameplay().ok_or(DurabilityError::Unavailable)?;
@@ -946,8 +992,11 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     None=>return Err(DurabilityError::Unavailable),
                 };
                 let state=states.get(runtime,actor,session).ok_or(DurabilityError::Unavailable)?;
+                // The cast and its access snapshot share one preparation time. An access
+                // read crossing expiry cannot admit a command that was still cooling.
+                let now=owner.owner_now();
                 let owned=load_owned_cast_facts_in_transaction(&mut tx,owner.root,owner.character,owner.holder,&item_fence,
-                    command,runtime,actor,state,active,*access,owner.owner_now().get()).await.map_err(|_|DurabilityError::Unavailable)?;
+                    command,runtime,actor,state,active,*access,now.get()).await.map_err(|_|DurabilityError::Unavailable)?;
                 if pending.is_none(){
                     let decision=oteryn_simulation_determinism::DecisionOccurrenceId::from_bytes(nonce(
                         b"oteryn:world-item-draw:v1",actor,session,command_id,&[]));
@@ -963,7 +1012,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                         }
                     };
                     let prepared=match prepare_item_grant(&mut tx,&authority,runtime,states,room,objects,content,owned.clone(),
-                        spell,intent,fence,command,owner.owner_now(),&mut draw).await{
+                        spell,intent,fence,command,now,&mut draw).await{
                         Ok(p)=>p,Err(disposition)=>return Ok(NativeCastDispatch::Outcome(SpellCastOutcome{disposition,vitals:None})),
                     };
                     if invalid_draw{return Err(DurabilityError::Unavailable);}
@@ -1084,10 +1133,16 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             if receipt.applied && let Some(presentations)=states.presentations.as_mut(){
                 presentations.install_preflighted(attempt.presentation,&receipt);
             }
+            if receipt.applied && key=="conjure"
+                && let (Some(started),Some(anchor))=(attempt.batch.now_us,attempt.batch.anchor){
+                *cooldown=Some(CommittedConjureCooldown{
+                    started,deadlines:anchor.cooldown_deadlines,trace:attempt.connection_trace,
+                });
+            }
             Ok(NativeCastDispatch::Outcome(SpellCastOutcome{disposition:SpellCastDisposition::Cast,
                 vitals:super::observe_vitals(&runtime,&states,actor,session)}))
         })).await;
-        let (_, _, writer, guards) = context;
+        let (_, _, writer, guards, cooldown) = context;
         drop(guards);
         let mut states = self.states.spell_states.lock().await;
         let (leftover, parked) = writer.finish();
@@ -1100,6 +1155,10 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             leftover,
             parked,
         );
+        drop(states);
+        if let Some(cooldown) = cooldown {
+            cooldown.emit(self.emit, spell, intent, command_id);
+        }
         match result {
             Ok(result) => result,
             Err(_) => NativeCastDispatch::Pending,
