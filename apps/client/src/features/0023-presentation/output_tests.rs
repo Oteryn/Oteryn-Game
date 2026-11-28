@@ -123,7 +123,11 @@ fn w24_ambient_capture_reaches_native_mixer() -> Result<(), Box<dyn std::error::
         "Thais day and night resolve to identical production audio"
     );
 
-    let root = Path::new(&root).join("full");
+    let mode = std::env::var("E2E_ALL_W24_MODE")?;
+    if !matches!(mode.as_str(), "client" | "full") {
+        return Err("unknown W24 playback mode".into());
+    }
+    let root = Path::new(&root).join(mode);
     let (mixer, mut samples) = rodio::mixer::mixer(1, 48_000);
     let mut player = desktop_driver::Player::<ObservedOutput>::default();
     let active = std::rc::Rc::new(std::cell::Cell::new(None));
@@ -196,7 +200,7 @@ fn w24_ambient_capture_reaches_native_mixer() -> Result<(), Box<dyn std::error::
         assert_eq!(active.get(), None);
         assert_mixer_audio(&mut samples, false);
     }
-    assert_eq!(total, 8, "full replay must exercise every captured cue");
+    assert_eq!(total, 8, "replay must exercise every captured cue");
     println!("W24_PRODUCTION_AUDIO_PLAYBACK_VERIFIED");
     Ok(())
 }

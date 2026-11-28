@@ -374,27 +374,21 @@ async fn replay_connection(
 
 async fn replay_live(path: &std::path::Path) -> Result<(), BoxError> {
     let mode = std::env::var("E2E_ALL_W24_MODE").unwrap_or_else(|_| "client".to_owned());
-    let full = match mode.as_str() {
-        "full" => true,
-        "client" => false,
-        _ => return Err("unknown W24 replay mode".into()),
-    };
+    if !matches!(mode.as_str(), "full" | "client") {
+        return Err("unknown W24 replay mode".into());
+    }
     let root = path.join(mode);
     let path = root.as_path();
     let entry = Action::Boundary { silent: false };
     let exit = Action::Boundary { silent: true };
-    let actions: &[Action] = if full {
-        &[
-            entry,
-            Action::Approach,
-            Action::Blocked,
-            exit,
-            entry,
-            Action::Period,
-        ]
-    } else {
-        &[entry]
-    };
+    let actions = &[
+        entry,
+        Action::Approach,
+        Action::Blocked,
+        exit,
+        entry,
+        Action::Period,
+    ];
     let (exit_id, _, exit_position) = replay_connection(path, "w24-exit", false, &[exit]).await?;
     let (entry_id, outside, inside) = replay_connection(path, "w24-entry", true, actions).await?;
     assert_ne!(exit_id, entry_id);

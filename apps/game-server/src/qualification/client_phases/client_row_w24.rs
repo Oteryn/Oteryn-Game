@@ -304,18 +304,16 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld, full: bool) -> 
     }
     let replacement = city_cue(intended_city, entry, observed_minute)?;
     actions.push_str(&format!(" {replacement} {city_sequence}"));
-    if full {
-        full_checks(
-            &mut client,
-            world,
-            &mut minute,
-            intended_city,
-            entered,
-            outside_tile,
-            &mut actions,
-        )
-        .await?;
-    }
+    verify_city_ambience(
+        &mut client,
+        world,
+        &mut minute,
+        intended_city,
+        entered,
+        outside_tile,
+        &mut actions,
+    )
+    .await?;
     let expected_position = client.world_spatial().actor_position;
     let session = client.join_snapshot().game_session_id;
     capture_logout(
@@ -361,7 +359,7 @@ fn boundary_collision(
     blocked.filter(|_| CARDINAL.into_iter().any(walkable_outside))
 }
 
-async fn full_checks(
+async fn verify_city_ambience(
     client: &mut DevClientSession,
     world: &BundleWorld,
     minute: &mut u16,

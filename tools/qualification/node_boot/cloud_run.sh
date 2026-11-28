@@ -90,9 +90,9 @@ sys.exit(not (start <= index and index - start < length <= 2**64 - 1))
 PY
 }
 
-w24_full_playback() {
-  local capture_dir=$1 playback_log=$1.playback.log
-  E2E_ALL_W24_PLAYBACK_DIR="$capture_dir" cargo +1.100.0 test --locked -p oteryn-client \
+w24_playback() {
+  local capture_dir=$1 mode=$2 playback_log=$1.$2.playback.log
+  E2E_ALL_W24_MODE="$mode" E2E_ALL_W24_PLAYBACK_DIR="$capture_dir" cargo +1.100.0 test --locked -p oteryn-client \
     --features native-audio --lib w24_ambient_capture_reaches_native_mixer \
     -- --nocapture > "$playback_log" 2>&1 || return 1
   grep -Fxq 'W24_PRODUCTION_AUDIO_PLAYBACK_VERIFIED' "$playback_log" &&
@@ -179,7 +179,7 @@ for group in "$@"; do
   if [[ -n $capture_dir && $status == 0 ]]; then
     for w24_mode in "${w24_modes[@]}"; do
       if w24_client_replay "$capture_dir" "$log" "$w24_mode" &&
-        { [[ $w24_mode != full ]] || w24_full_playback "$capture_dir"; }; then
+        w24_playback "$capture_dir" "$w24_mode"; then
         printf 'SEAM_EVIDENCE e2e_all scenario=W24.%s status=PASS evidence=live-capture-replayed\n' "$w24_mode" >> "$log"
       else
         status=1
