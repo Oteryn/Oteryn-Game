@@ -37,6 +37,18 @@ struct LiveExchange {
     clock_before: Option<(u64, Vec<u8>)>,
     charged: actor_spell::ActorVitals,
     combat_after_exchange: Option<(u64, ActorCombatState)>,
+    impact: Option<LiveImpact>,
+}
+
+struct LiveImpact {
+    selected: Vec<u32>,
+    snapshots: Vec<(u32, u64, u32, Vec<u8>)>,
+    last_sequence: u64,
+    health_sequence: u64,
+    damage_sequence: u64,
+    lock_sequence: u64,
+    rat: oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
+    health: u8,
 }
 
 fn fixture() -> Result<Fixture, Error> {
@@ -131,11 +143,19 @@ fn replay_through_session(fixture: Fixture) -> Result<(), Error> {
                 .block_on(async move {
                     let charged = live.as_ref().map(|live| live.charged);
                     let combat_after_exchange = live.as_ref().and_then(|live| live.combat_after_exchange);
-                    let selected: &[u32] = if live.as_ref().is_some_and(|live| live.clock_before.is_some()) {
-                        &[6, 17, world_clock::CAPABILITY_WORLD_LIGHT_V1]
+                    let impact = live.as_ref().and_then(|row| row.impact.as_ref());
+                    let selected = if let Some(impact) = impact {
+                        impact.selected.clone()
+                    } else if live.as_ref().is_some_and(|live| live.clock_before.is_some()) {
+                        vec![6, 17, world_clock::CAPABILITY_WORLD_LIGHT_V1]
                     } else {
-                        &[6, 17]
+                        vec![6, 17]
                     };
+                    let supported = selected.clone();
+                    let facing_cast = impact.is_some();
+                    let impact_checkpoint = impact.map(|row| (row.last_sequence, row.health_sequence,
+                        row.damage_sequence, row.lock_sequence, row.rat, row.health));
+                    let (drained_tx, drained_rx) = tokio::sync::oneshot::channel::<()>();
                     let (generation, command_id, sequence, session_id) = if let Some(live) = &live {
                         let frame = read_frame(&mut live.inbound.as_slice()).await?;
                         let generation = oteryn_protocol_oteryn::decode_wire_envelope(&frame)?.connection_generation();
@@ -156,7 +176,7 @@ fn replay_through_session(fixture: Fixture) -> Result<(), Error> {
                                 current_server_sequence: sequence - 1,
                                 next_command_id: command_id,
                                 schema_revision: 1,
-                                selected_capabilities: selected,
+                                selected_capabilities: &selected,
                             })?,
                         )
                         .await?;
@@ -204,6 +224,13 @@ fn replay_through_session(fixture: Fixture) -> Result<(), Error> {
                                 });
                             }
                         }
+                        if let Some(impact) = live.as_ref().and_then(|row| row.impact.as_ref()) {
+                            domains.retain(|row| !impact.snapshots.iter().any(|(id, _, _, _)| *id == row.domain_id));
+                            domains.extend(impact.snapshots.iter().map(|(domain_id, revision, snapshot_type, payload)| DomainSnapshot {
+                                domain_id: *domain_id, revision: *revision, snapshot_type: *snapshot_type, payload
+                            }));
+                            domains.sort_by_key(|row| row.domain_id);
+                        }
                         for frame in encode_single_chunk_snapshot(generation, 1, sequence, &domains)? {
                             write_frame(&mut peer, &frame).await?;
                         }
@@ -219,6 +246,9 @@ fn replay_through_session(fixture: Fixture) -> Result<(), Error> {
                             assert_eq!(command.command_id, live.command_id);
                             assert_eq!(command.payload, live.intent);
                             replay_wire_frames(&mut peer, after_cast, generation, &mut last_sequence).await?;
+                            if live.impact.is_some() {
+                                drained_rx.await?;
+                            }
                             return Ok::<_, Error>(());
                         }
                         let frame = read_frame(&mut peer).await?;
@@ -255,19 +285,43 @@ fn replay_through_session(fixture: Fixture) -> Result<(), Error> {
                             character_id: CharacterId::decode(&id(4))?,
                             admission_material: b"grant",
                             client_build_id: "c18a-replay",
-                            supported_capabilities: selected,
+                            supported_capabilities: &supported,
                             deadline: Duration::from_secs(5),
                         },
                     )
                     .await?;
                     let before = session.combat_state().cloned();
                     let mut feedback = SpellFeedback::default();
-                    let report = run_combat(
-                        &mut session,
-                        &mut feedback,
-                        CombatCommand::Cast(spell),
-                    )
-                    .await?;
+                    let report = if facing_cast {
+                        let cast = oteryn_client_runtime::spell::cast_selected(&mut session, &mut feedback, spell, false).await?;
+                        CombatReport::Cast(cast.disposition)
+                    } else {
+                        run_combat(&mut session, &mut feedback, CombatCommand::Cast(spell)).await?
+                    };
+                    if let Some((last, health_seq, damage_seq, lock_seq, rat, health)) = impact_checkpoint {
+                        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+                        while session.last_server_sequence() < last {
+                            if tokio::time::Instant::now() >= deadline {
+                                return Err("C18a session did not apply the complete cast exchange".into());
+                            }
+                            session.service_liveness(Duration::from_millis(20)).await?;
+                        }
+                        let mut applied = (false, false, false);
+                        for event in session.take_events() {
+                            match event {
+                                oteryn_session::SessionEvent::WorldSpatialEntities(delta) if delta.server_sequence == health_seq =>
+                                    applied.0 = delta.value.update.iter().any(|row| row.entity == rat && health_percent(&row.detail) == Some(health)),
+                                oteryn_session::SessionEvent::Presentation(delta) if delta.server_sequence == damage_seq =>
+                                    applied.1 = delta.value.iter().any(|event| matches!(event.kind, oteryn_protocol_oteryn::presentation::PresentationEventKind::ValueText {
+                                        target, .. } if target == rat)),
+                                oteryn_session::SessionEvent::ActorCombatState(delta) if delta.server_sequence == lock_seq =>
+                                    applied.2 = delta.value.in_fight && delta.value.target == Some(rat),
+                                _ => {}
+                            }
+                        }
+                        assert_eq!(applied, (true, true, true));
+                        drained_tx.send(()).map_err(|_| "C18a replay peer closed before application")?;
+                    }
                     assert!(matches!(report, CombatReport::Cast(_)));
                     let CombatReport::Cast(disposition) = report else { return Err("cast returned a non-cast report".into()); };
                     assert_eq!(disposition, expected);
@@ -323,10 +377,12 @@ struct Proof {
     cast_send_offset: usize,
     vitals_sequence: u64,
     logout_sequence: u64,
+    logout_elapsed_ms: u64,
     soul_before: u32,
     soul_after: u32,
     soul_relog: u32,
     clock_before: Option<(u64, Vec<u8>)>,
+    entities_before: Option<Vec<u8>>,
     combat_before: Vec<u8>,
     clear_sequence: u64,
     cleared_combat: Vec<u8>,
@@ -456,12 +512,16 @@ fn replay_capture(root: &std::path::Path) -> Result<(), Error> {
                 proof.soul_logout,
             ),
             proof.conjure_debit_sequence,
+            proof.logout_elapsed_ms,
         )
     {
         return Err("C18a replay found unexplained mana or soul after conjure".into());
     }
+    if proof.scenario == "C18a.client" && proof.mana_before_conjure != charged.max_mana {
+        return Err("C18a replay did not observe all eight fed mana credits before conjure".into());
+    }
     let intent = std::fs::read(root.join("c18a-intent.bin"))?;
-    verify_aimed_intent(&intent, proof.spell)?;
+    verify_cast_intent(&intent, proof.spell, proof.scenario == "C18a.full")?;
     let before = attack::decode_actor_combat_state(&proof.combat_before)
         .map_err(|error| format!("{error:?}"))?;
     let after = attack::decode_actor_combat_state(&proof.combat_after)
@@ -493,6 +553,11 @@ fn replay_capture(root: &std::path::Path) -> Result<(), Error> {
         proof.cast_send_offset,
         vitals_before,
     )?;
+    let impact = if proof.scenario == "C18a.client" {
+        Some(live_impact(&inbound, &proof, &health, &damage, &lock)?)
+    } else {
+        None
+    };
     replay_through_session(Fixture {
         combat: proof.combat_before,
         result: cast.payload,
@@ -511,6 +576,7 @@ fn replay_capture(root: &std::path::Path) -> Result<(), Error> {
             clock_before: proof.clock_before,
             charged,
             combat_after_exchange,
+            impact,
         }),
     })?;
 
@@ -628,14 +694,16 @@ fn valid_run_log(log: &str, binding: &str, scenario: &str) -> bool {
         && !log.lines().any(|line| line.contains("FIXTURE_RETRY "))
 }
 
-fn verify_aimed_intent(payload: &[u8], spell: u32) -> Result<(), Error> {
+fn verify_cast_intent(payload: &[u8], spell: u32, aimed: bool) -> Result<(), Error> {
     let intent =
         actor_spell::decode_spell_cast_intent(payload).map_err(|error| format!("{error:?}"))?;
-    if intent.spell.get() != spell
-        || intent.target != SpellTarget::AttackTarget
-        || !intent.aim_at_target
-    {
-        return Err("C18a outbound cast was did not aim at the selected opponent".into());
+    let target = if aimed {
+        SpellTarget::AttackTarget
+    } else {
+        SpellTarget::None
+    };
+    if intent.spell.get() != spell || intent.target != target || intent.aim_at_target != aimed {
+        return Err("C18a outbound cast mode disagrees with the selected scenario".into());
     }
     Ok(())
 }
@@ -666,7 +734,10 @@ fn rejects_false_c18a_damage_cost_and_aim() {
             target,
             aim_at_target,
         });
-        assert_eq!(verify_aimed_intent(&payload, spell.get()).is_ok(), expected);
+        assert_eq!(
+            verify_cast_intent(&payload, spell.get(), true).is_ok(),
+            expected
+        );
     }
     assert!(exact_rat_loss(100, 60, 8));
     assert!(!exact_rat_loss(75, 50, 5));
@@ -881,7 +952,7 @@ fn rejects_an_unexplained_cast_refund() {
         (16, 28, 100, 21_691),
         (18, 30, 100, 24_663),
     ];
-    assert!(crate::qualification_mana_history(
+    assert!(!crate::qualification_mana_history(
         charged, &jittered, 30, logout
     ));
     // Three early intervals cannot all fit one timeline within the sampling window.
@@ -920,14 +991,190 @@ fn logout_vitals_require_the_exact_conjure_and_verified_food_credit() {
         (16, 176, 99, 8_000),
         (18, 178, 99, 9_000),
     ];
-    assert!(verify(initial, &history, 300, (20, 178, 99), 16));
-    assert!(!verify(initial, &history, 300, (20, 180, 99), 16));
+    assert!(verify(initial, &history, 300, (20, 178, 99), 16, 9_100));
+    assert!(!verify(initial, &history, 300, (20, 178, 99), 16, 12_201));
+    assert!(!verify(initial, &history, 300, (20, 180, 99), 16, 9_100));
     let mut wrong_debit = history;
     wrong_debit[2].2 = 100;
-    assert!(!verify(initial, &wrong_debit, 300, (20, 178, 99), 16));
+    assert!(!verify(
+        initial,
+        &wrong_debit,
+        300,
+        (20, 178, 99),
+        16,
+        9_100
+    ));
     let mut early_credit = history;
-    early_credit[3].3 = 8_500;
-    assert!(!verify(initial, &early_credit, 300, (20, 178, 99), 16));
+    early_credit[3].3 = 11_201;
+    assert!(!verify(
+        initial,
+        &early_credit,
+        300,
+        (20, 178, 99),
+        16,
+        9_100
+    ));
+}
+
+fn health_percent(
+    detail: &oteryn_protocol_oteryn::world_spatial_entities::EntityDetail,
+) -> Option<u8> {
+    use oteryn_protocol_oteryn::world_spatial_entities::EntityDetail;
+    match detail {
+        EntityDetail::Actor { health_percent, .. }
+        | EntityDetail::ActorWithIcons { health_percent, .. } => Some(*health_percent),
+        _ => None,
+    }
+}
+
+fn require_raw_impact_frames(
+    inbound: &[u8],
+    required: [(u32, &Envelope); 3],
+) -> Result<(std::collections::BTreeMap<u32, u64>, u64), Error> {
+    use oteryn_protocol_oteryn::{MessageType, decode_state_delta, decode_wire_envelope};
+    let mut revisions = std::collections::BTreeMap::new();
+    let mut matched = [false; 3];
+    let mut last_sequence = 0;
+    tokio::runtime::Builder::new_current_thread()
+        .build()?
+        .block_on(async {
+            let mut input = inbound;
+            while !input.is_empty() {
+                let frame = read_frame(&mut input).await?;
+                let wire = decode_wire_envelope(&frame)?;
+                last_sequence = last_sequence.max(wire.server_sequence());
+                if wire.message_type() != MessageType::StateDelta {
+                    continue;
+                }
+                let delta = decode_state_delta(wire.payload())?;
+                revisions
+                    .entry(delta.domain_id)
+                    .or_insert(delta.base_revision);
+                for (index, &(domain, expected)) in required.iter().enumerate() {
+                    if wire.server_sequence() == expected.server_sequence {
+                        matched[index] =
+                            delta.domain_id == domain && delta.payload == expected.payload;
+                    }
+                }
+            }
+            Ok::<_, Error>(())
+        })?;
+    if matched != [true; 3] {
+        return Err(
+            "C18a raw frames do not contain the exact health, damage and lock evidence".into(),
+        );
+    }
+    Ok((revisions, last_sequence))
+}
+
+#[test]
+fn capture_sidecars_cannot_replace_the_original_wire_frames() {
+    let envelope = Envelope {
+        command_id: 1,
+        server_sequence: 2,
+        status: 0,
+        game_session_id: "unused".into(),
+        payload: vec![1],
+    };
+    assert!(
+        require_raw_impact_frames(&[], [(1, &envelope), (19, &envelope), (10, &envelope)]).is_err()
+    );
+}
+
+fn live_impact(
+    inbound: &[u8],
+    proof: &Proof,
+    health: &Envelope,
+    damage: &Envelope,
+    lock: &Envelope,
+) -> Result<LiveImpact, Error> {
+    use oteryn_protocol_oteryn::{
+        presentation as pres, world_spatial as spatial, world_spatial_entities as entities,
+    };
+    let required = [
+        (spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY, health),
+        (pres::STATE_DOMAIN_WORLD_PRESENTATION, damage),
+        (attack::STATE_DOMAIN_ACTOR_COMBAT_STATE, lock),
+    ];
+    let (revisions, last_sequence) = require_raw_impact_frames(inbound, required)?;
+    let mut selected = vec![6, 17, pres::CAPABILITY_PRESENTATION_V1];
+    selected.extend(
+        proof
+            .capabilities
+            .iter()
+            .copied()
+            .filter(|cap| matches!(*cap, 19 | 286 | 372 | 502)),
+    );
+    selected.sort_unstable();
+    selected.dedup();
+    let snapshot = proof
+        .entities_before
+        .clone()
+        .ok_or("C18a no observed pre-cast world snapshot")?;
+    let (before, _) = entities::decode_world_spatial_entities_snapshot_with_fields(
+        &snapshot,
+        entities::EntityFields::selected(&selected),
+    )
+    .map_err(|error| format!("C18a replay pre-cast entities: {error:?}"))?;
+    let has_east_caster = before.entities.iter().any(|row| {
+        row.entity.identity == proof.caster_identity
+            && row.entity.generation == proof.caster_generation
+            && row.position == before.actor_position
+            && matches!(
+                row.detail,
+                entities::EntityDetail::Actor {
+                    direction: spatial::StepDirection::East,
+                    ..
+                } | entities::EntityDetail::ActorWithIcons {
+                    direction: spatial::StepDirection::East,
+                    ..
+                }
+            )
+    });
+    if before.own_identity != proof.caster_identity || !has_east_caster {
+        return Err("C18a replay lacks the east-facing caster checkpoint".into());
+    }
+    let cooldown = pres::encode_actor_cooldowns(&pres::ActorCooldowns {
+        server_now_ms: 0,
+        rtt_ms: None,
+        entries: Vec::new(),
+    })
+    .map_err(|error| format!("{error:?}"))?;
+    Ok(LiveImpact {
+        selected,
+        snapshots: vec![
+            (
+                spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
+                revisions[&spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY],
+                entities::SNAPSHOT_TYPE_WORLD_SPATIAL_ENTITIES_V2,
+                snapshot,
+            ),
+            (
+                pres::STATE_DOMAIN_WORLD_PRESENTATION,
+                revisions[&pres::STATE_DOMAIN_WORLD_PRESENTATION],
+                pres::SNAPSHOT_TYPE_WORLD_PRESENTATION_V1,
+                pres::encode_presentation_snapshot(),
+            ),
+            (
+                pres::STATE_DOMAIN_ACTOR_COOLDOWNS,
+                revisions
+                    .get(&pres::STATE_DOMAIN_ACTOR_COOLDOWNS)
+                    .copied()
+                    .unwrap_or(1),
+                pres::SNAPSHOT_TYPE_ACTOR_COOLDOWNS_V1,
+                cooldown,
+            ),
+        ],
+        last_sequence,
+        health_sequence: health.server_sequence,
+        damage_sequence: damage.server_sequence,
+        lock_sequence: lock.server_sequence,
+        rat: entities::EntityRef {
+            identity: proof.identity,
+            generation: proof.generation,
+        },
+        health: proof.after,
+    })
 }
 
 fn cast_exchange_revision(
@@ -1228,6 +1475,7 @@ fn replay_successful_aimed_exchange(
         clock_before,
         charged,
         combat_after_exchange: None,
+        impact: None,
     });
     replay_through_session(fixture)
 }

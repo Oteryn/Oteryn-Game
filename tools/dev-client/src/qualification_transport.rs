@@ -144,7 +144,7 @@ pub fn qualification_mana_history(
     max_mana: u32,
     logout: (u64, u32, u32),
 ) -> bool {
-    mana_history(charged, history, max_mana, logout, None)
+    mana_history(charged, history, max_mana, logout, None, None)
 }
 
 /// Verify the same food schedule across the exact Light Magic Missile debit.
@@ -154,8 +154,16 @@ pub fn qualification_mana_history_with_conjure(
     max_mana: u32,
     logout: (u64, u32, u32),
     conjure_debit: u64,
+    logout_elapsed_ms: u64,
 ) -> bool {
-    mana_history(charged, history, max_mana, logout, Some(conjure_debit))
+    mana_history(
+        charged,
+        history,
+        max_mana,
+        logout,
+        Some(conjure_debit),
+        Some(logout_elapsed_ms),
+    )
 }
 
 fn mana_history(
@@ -164,12 +172,14 @@ fn mana_history(
     max_mana: u32,
     logout: (u64, u32, u32),
     conjure_debit: Option<u64>,
+    logout_elapsed_ms: Option<u64>,
 ) -> bool {
     let mut saw_conjure = false;
     let mut last = charged;
     let mut last_observation_ms = 0;
     let mut earliest_credit_ms: Option<u64> = None;
     let mut observed_full_interval = false;
+    let mut credit_deadline_ms = (charged.1 < max_mana).then_some(3_200);
     // The caster may already have a partial interval when Scorch is cast.
     const FED_MANA_INTERVAL_MS: u64 = 3_000;
     // The row drains events after each 200 ms liveness poll while waiting out combat.
@@ -182,6 +192,11 @@ fn mana_history(
             if last.1.checked_sub(120) != Some(mana) || last.2.checked_sub(1) != Some(soul) {
                 return false;
             }
+            if credit_deadline_ms.is_some_and(|deadline| elapsed_ms > deadline) {
+                return false;
+            }
+            credit_deadline_ms = Some(elapsed_ms.saturating_add(3_200));
+            earliest_credit_ms = None;
             saw_conjure = true;
             last_observation_ms = elapsed_ms;
             last = (sequence, mana, soul);
@@ -190,7 +205,11 @@ fn mana_history(
         if soul != last.2 || (mana != last.1 && mana != last.1.saturating_add(2).min(max_mana)) {
             return false;
         }
+        if credit_deadline_ms.is_some_and(|deadline| elapsed_ms > deadline) {
+            return false;
+        }
         if mana != last.1 {
+            credit_deadline_ms = (mana < max_mana).then_some(elapsed_ms.saturating_add(3_200));
             let window_start = elapsed_ms.saturating_sub(OBSERVATION_WINDOW_MS);
             let earliest = earliest_credit_ms.map_or(window_start, |previous| {
                 window_start.max(previous.saturating_add(FED_MANA_INTERVAL_MS))
@@ -204,8 +223,10 @@ fn mana_history(
         last_observation_ms = elapsed_ms;
         last = (sequence, mana, soul);
     }
-    (conjure_debit.is_none() || saw_conjure)
-        && (earliest_credit_ms.is_none() || observed_full_interval)
+    logout_elapsed_ms.is_none_or(|end| {
+        end >= last_observation_ms && credit_deadline_ms.is_none_or(|deadline| end <= deadline)
+    }) && (conjure_debit.is_none() || saw_conjure)
+        && observed_full_interval
         && (last.1, last.2) == (logout.1, logout.2)
 }
 

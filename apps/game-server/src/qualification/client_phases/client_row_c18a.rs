@@ -42,6 +42,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>, scenario: &str) {
 }
 
 async fn capture(clients: &SeamClients<'_>, scenario: &str) -> TestResult {
+    let facing_cast = scenario == "C18a.client";
     let wrapper = oteryn_dev_client::qualification_runner_identity()?;
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
@@ -179,7 +180,7 @@ async fn capture(clients: &SeamClients<'_>, scenario: &str) -> TestResult {
         &mut client,
         world,
         &spawn_cells,
-        approach,
+        (approach, !facing_cast),
         approach_goal,
         None,
         clock_before.as_mut(),
@@ -245,6 +246,8 @@ async fn capture(clients: &SeamClients<'_>, scenario: &str) -> TestResult {
         .ok_or("C18a missing meat handle")?
         .handle;
     let fed_since = tokio::time::Instant::now();
+    collect_events(&mut client, None, clock_before.as_mut())?;
+    let food_before = client.last_server_sequence();
     let food_command = client.next_command_id();
     evidence(&format!(
         "c18a_food_send command={food_command} last_frame={}",
@@ -263,19 +266,12 @@ async fn capture(clients: &SeamClients<'_>, scenario: &str) -> TestResult {
     if eaten.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed {
         return Err(format!("C18a first meat use refused: {eaten:?}").into());
     }
-    let food_deadline = tokio::time::Instant::now() + Duration::from_secs(2);
-    while item_count(&client, meat)? != 0 {
-        if tokio::time::Instant::now() >= food_deadline {
-            return Err("C18a first meat use did not consume exactly one".into());
-        }
-        client.service_liveness(Duration::from_millis(20)).await?;
-        collect_events(&mut client, None, clock_before.as_mut())?;
-    }
+    first_inventory_publication(&mut client, food_before, &[(meat, 0)], None, clock_before.as_mut()).await?;
     let final_approach_aggressors = walk_path(
         &mut client,
         world,
         &spawn_cells,
-        &[last_step],
+        (&[last_step], !facing_cast),
         CAST_TILE,
         None,
         clock_before.as_mut(),
@@ -302,9 +298,8 @@ async fn capture(clients: &SeamClients<'_>, scenario: &str) -> TestResult {
     if initial_combat.in_fight {
         return Err(format!("C18a combat lock already present before Rat placement: {initial_combat:?}").into());
     }
-    // Complete the turn before the live Rat can engage the caster. The cast
-    // still has to follow the held target instead of this verified direction.
-    let facing = StepDirection::West;
+    // Finish the turn before the live Rat can engage the caster.
+    let facing = if facing_cast { StepDirection::East } else { StepDirection::West };
     let intent =
         target_move::encode_target_move_intent(target_move::TargetMoveIntent::Turn(facing))
             .map_err(|error| format!("C18a turn encoding failed: {error:?}"))?;
@@ -415,7 +410,7 @@ async fn capture(clients: &SeamClients<'_>, scenario: &str) -> TestResult {
         }
         if tokio::time::Instant::now() >= aim_deadline {
             return Err(format!(
-                "C18a exact Rat was not held in the Scorch cone while facing away: rat={:?} combat={combat:?} frame={precast_frame:?}",
+                "C18a exact Rat was not held in the Scorch cone at the verified facing: rat={:?} combat={combat:?} frame={precast_frame:?}",
                 rat.position
             ).into());
         }
@@ -425,18 +420,42 @@ async fn capture(clients: &SeamClients<'_>, scenario: &str) -> TestResult {
         "c18a_precast_lock session={cast_session} last_frame={} combat_frame={precast_frame:?} state={combat_before:?}",
         client.last_server_sequence()
     ));
+    let entities_before = if facing_cast {
+        use oteryn_protocol_oteryn::world_spatial_entities as wire;
+        let view = client.world_entities().ok_or("C18a cast snapshot missing")?;
+        let shape = client.world_spatial();
+        let snapshot = wire::WorldSpatialEntitiesSnapshot {
+            content_generation: shape.content_generation,
+            actor_position: shape.actor_position,
+            own_identity: *view.own_identity(),
+            entities: view.iter().filter(|entity| matches!(
+                entity.kind, oteryn_dev_client::EntityKind::Player
+                    | oteryn_dev_client::EntityKind::Creature | oteryn_dev_client::EntityKind::Npc
+            )).copied().collect(),
+        };
+        let fields = wire::EntityFields::selected(client.selected_capabilities());
+        Some(wire::encode_world_spatial_entities_snapshot_with_fields(
+            &snapshot, fields, &wire::EntityLights::new(),
+        ).map_err(|error| format!("C18a pre-cast entity snapshot: {error:?}"))?)
+    } else {
+        None
+    };
     let pre_cast_sequence = client.last_server_sequence();
     let before = *client.actor_vitals().ok_or("C18a caster vitals absent")?;
     let mut feedback = SpellFeedback::default();
     let command_id = client.next_command_id();
     let mut lock_trace = CombatLockTrace::open(caster.generation)?;
     let cast_started = tokio::time::Instant::now();
-    let (report, mut exchange) = oteryn_dev_client::capture_qualification_exchange(run_combat(
-        client.session_mut(),
-        &mut feedback,
-        CombatCommand::Cast(spell),
-    ))
-    .await;
+    let (report, mut exchange) = oteryn_dev_client::capture_qualification_exchange(async {
+        if facing_cast {
+            let cast = oteryn_dev_client::client_runtime::spell::cast_selected(
+                client.session_mut(), &mut feedback, spell, false,
+            ).await?;
+            Ok(CombatReport::Cast(cast.disposition))
+        } else {
+            run_combat(client.session_mut(), &mut feedback, CombatCommand::Cast(spell)).await
+        }
+    }).await;
     let report = report?;
     let (result_server_sequence, status, cast_payload) =
         received_cast_payload(&exchange.inbound, command_id).await?;
@@ -484,6 +503,7 @@ async fn capture(clients: &SeamClients<'_>, scenario: &str) -> TestResult {
         charge_sequence: vitals_sequence,
         regeneration: Vec::new(),
         first_unlock: None,
+        first_unlock_ms: None,
     };
     let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
     let mut health = None;
@@ -608,6 +628,21 @@ async fn capture(clients: &SeamClients<'_>, scenario: &str) -> TestResult {
     let lock_payload = received_state_payload(&exchange.inbound, lock_sequence,
         attack::STATE_DOMAIN_ACTOR_COMBAT_STATE, attack::DELTA_TYPE_ACTOR_COMBAT_STATE_V1).await?;
 
+    if facing_cast {
+        let before_refusal = client.actor_vitals().copied().ok_or("C18a refusal vitals absent")?;
+        let inventory_before = client.inventory().cloned();
+        let refusal = client.session_mut().logout().await?;
+        if !matches!(refusal.result, Some(LogoutResult::InFight { .. }))
+            || client.actor_vitals() != Some(&before_refusal)
+            || client.inventory() != inventory_before.as_ref()
+            || client.session_mut().combat_state() != Some(&combat_after)
+            || tile(client.world_spatial().actor_position)? != CAST_TILE
+        {
+            return Err(format!("C18a combat logout did not refuse without changing state: {refusal:?}").into());
+        }
+        evidence(&format!("c18a_combat_logout_refused {refusal:?}"));
+    }
+
     let clear = client.session_mut().attack_target(None).await?;
     require_mechanic_acceptance(clear.status, "C18a first target clear")?;
     if clear.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok {
@@ -654,7 +689,7 @@ async fn capture(clients: &SeamClients<'_>, scenario: &str) -> TestResult {
         &mut client,
         world,
         &spawn_cells,
-        &retreat,
+        (&retreat, !facing_cast),
         rest,
         Some(&mut observation),
         None,
@@ -676,7 +711,9 @@ async fn capture(clients: &SeamClients<'_>, scenario: &str) -> TestResult {
                 expiry_started_out_of_sight = false;
             }
         }
-        if let Some((goal, path)) = outdoor_escape(&client, world, &spawn_cells, &aggressors, require_lost_rat)? {
+        if !require_lost_rat
+            && let Some((goal, path)) = outdoor_escape(&client, world, &spawn_cells, &aggressors, false)?
+        {
             evasions += 1;
             if evasions > 2 || fed_since.elapsed() >= MEAT_SATIETY {
                 return Err(format!(
@@ -693,7 +730,7 @@ async fn capture(clients: &SeamClients<'_>, scenario: &str) -> TestResult {
                 &mut client,
                 world,
                 &spawn_cells,
-                &path,
+                (&path, true),
                 rest,
                 Some(&mut observation),
                 None,
@@ -739,6 +776,9 @@ async fn capture(clients: &SeamClients<'_>, scenario: &str) -> TestResult {
             .combat_state()
             .ok_or("C18a missing outdoor combat state")?;
         if !state.in_fight {
+            if facing_cast {
+                require_renewal_window(observation.first_unlock_ms, deadline_ms)?;
+            }
             break;
         }
         if lock_trace_time_ms() >= deadline_ms {
@@ -767,6 +807,9 @@ async fn capture(clients: &SeamClients<'_>, scenario: &str) -> TestResult {
         .actor_vitals()
         .ok_or("C18a pre-conjure vitals absent")?;
     let conjure_sequence = client.last_server_sequence();
+    if facing_cast && before_conjure.mana != before_conjure.max_mana {
+        return Err("C18a fed Sorcerer did not regain all eight mana before conjure".into());
+    }
     if !oteryn_dev_client::qualification_mana_history(
         (vitals_sequence, after.mana, after.soul),
         &regeneration,
@@ -804,15 +847,7 @@ async fn capture(clients: &SeamClients<'_>, scenario: &str) -> TestResult {
     }
     let debit = (conjure_debit.server_sequence, conjure_debit.value.mana, conjure_debit.value.soul,
         cast_started.elapsed().as_millis() as u64);
-    let inventory_deadline = tokio::time::Instant::now() + Duration::from_secs(2);
-    while item_count(&client, blank)? != blank_after
-        || item_count(&client, missile)? != missile_after
-    {
-        if tokio::time::Instant::now() >= inventory_deadline {
-            return Err("C18a soul preparation did not consume one blank rune and produce ten missile charges".into());
-        }
-        client.service_liveness(Duration::from_millis(20)).await?;
-    }
+    first_inventory_publication(&mut client, conjure_sequence, &[(blank, blank_after), (missile, missile_after)], Some(&mut observation), None).await?;
     let (result, detail, _, _) = logout_once(&mut client).await?;
     if result != Some(LogoutResult::Accepted) {
         return Err(format!("C18a first logout refused: {detail}").into());
@@ -821,6 +856,7 @@ async fn capture(clients: &SeamClients<'_>, scenario: &str) -> TestResult {
         .actor_vitals()
         .ok_or("C18a missing final logout vitals")?;
     let logout_sequence = client.last_server_sequence();
+    let logout_elapsed_ms = cast_started.elapsed().as_millis() as u64;
     collect_events(&mut client, Some(&mut observation), None)?;
     let mut logout_history = regeneration.clone();
     logout_history.push(debit);
@@ -828,7 +864,7 @@ async fn capture(clients: &SeamClients<'_>, scenario: &str) -> TestResult {
     if fed_since.elapsed() >= MEAT_SATIETY
         || !oteryn_dev_client::qualification_mana_history_with_conjure(
             (vitals_sequence, after.mana, after.soul), &logout_history, after.max_mana,
-            (logout_sequence.saturating_add(1), logout_vitals.mana, logout_vitals.soul), debit.0,
+            (logout_sequence.saturating_add(1), logout_vitals.mana, logout_vitals.soul), debit.0, logout_elapsed_ms,
         )
     {
         return Err(format!("C18a unexplained logout vitals: debit={debit:?} saved={logout_vitals:?} history={logout_history:?}").into());
@@ -839,7 +875,8 @@ async fn capture(clients: &SeamClients<'_>, scenario: &str) -> TestResult {
     if fresh.join_snapshot().game_session_id == session {
         return Err("C18a relog reused the cast session".into());
     }
-    if tile(fresh.world_spatial().actor_position)? != rest {
+    let saved_tile = if facing_cast { REST_TILE } else { rest };
+    if tile(fresh.world_spatial().actor_position)? != saved_tile {
         return Err("C18a relog did not retain the fixed outdoor tile".into());
     }
     if item_count(&fresh, blank)? != blank_after || item_count(&fresh, missile)? != missile_after {
@@ -860,7 +897,7 @@ async fn capture(clients: &SeamClients<'_>, scenario: &str) -> TestResult {
         "SEAM_EVIDENCE c18a_mana before={} pre_cast_sequence={pre_cast_sequence} cast_sequence={result_server_sequence} charge={} vitals_sequence={vitals_sequence} logout={} logout_sequence={logout_sequence} relog={}",
         before.mana, after.mana, logout_vitals.mana, fresh_vitals.mana
     ));
-    walk_once(&mut fresh, world, &spawn_cells, CAST_TILE, None).await?;
+    walk_once(&mut fresh, world, &spawn_cells, CAST_TILE, !facing_cast, None).await?;
     let relogged = fresh
         .world_entities()
         .and_then(|entities| entities.get(&target))
@@ -881,7 +918,7 @@ async fn capture(clients: &SeamClients<'_>, scenario: &str) -> TestResult {
     }
     std::fs::write(
         root.join("c18a-exchange.bin"),
-        &exchange.inbound[..cast_exchange_len],
+        if facing_cast { &exchange.inbound } else { &exchange.inbound[..cast_exchange_len] },
     )?;
     std::fs::write(root.join("c18a-intent.bin"), cast_intent)?;
     use std::os::unix::fs::MetadataExt;
@@ -960,7 +997,9 @@ async fn capture(clients: &SeamClients<'_>, scenario: &str) -> TestResult {
             "after": health_after,
             "capabilities": capabilities,
     });
+    proof["entities_before"] = serde_json::json!(entities_before);
     proof["cast_send_offset"] = serde_json::json!(cast_send_offset);
+    proof["logout_elapsed_ms"] = serde_json::json!(logout_elapsed_ms);
     proof["logout_history"] = serde_json::json!(logout_history);
     proof["conjure_debit_sequence"] = serde_json::json!(debit.0);
     std::fs::write(root.join("c18a-proof.json"), serde_json::to_vec(&proof)?)?;
@@ -1194,17 +1233,18 @@ async fn walk_once(
     world: &BundleWorld,
     spawn_cells: &std::collections::BTreeSet<TilePos>,
     goal: TilePos,
+    allow_detour: bool,
     clock: Option<&mut (u64, Vec<u8>)>,
 ) -> TestResult {
     let path = fixed_cast_route(client, world, spawn_cells, goal)?;
-    walk_path(client, world, spawn_cells, &path, goal, None, clock).await.map(drop)
+    walk_path(client, world, spawn_cells, (&path, allow_detour), goal, None, clock).await.map(drop)
 }
 
 async fn walk_path(
     client: &mut oteryn_dev_client::DevClientSession,
     world: &BundleWorld,
     spawn_cells: &std::collections::BTreeSet<TilePos>,
-    path: &[StepDirection],
+    (path, allow_detour): (&[StepDirection], bool),
     goal: TilePos,
     mut vitals: Option<&mut CastObservation>,
     mut clock: Option<&mut (u64, Vec<u8>)>,
@@ -1224,7 +1264,7 @@ async fn walk_path(
                 && actor_state(entity.detail).is_some())
             .filter_map(|entity| tile(entity.position).ok().map(|at| (at, entity.entity)))
             .collect();
-        if detours < 8
+        if allow_detour && detours < 8
             && let Some(blocker) = occupied.get(&expected)
             && let Some(detour) = route_avoiding(world, from, |at| at == goal, |at| {
                 !occupied.contains_key(&at)
@@ -1775,18 +1815,69 @@ async fn wait_for_walk_tile(
     }
 }
 
+async fn first_inventory_publication(
+    client: &mut oteryn_dev_client::DevClientSession,
+    preceding: u64,
+    expected: &[(std::num::NonZeroU32, u64)],
+    mut observation: Option<&mut CastObservation>,
+    mut clock: Option<&mut (u64, Vec<u8>)>,
+) -> TestResult {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+    loop {
+        let mut first = None;
+        for event in client.take_events() {
+            if let Some(observation) = observation.as_deref_mut() {
+                observation.record(&event);
+            }
+            match event {
+                SessionEvent::Inventory(delta) if delta.server_sequence > preceding => {
+                    first.get_or_insert((delta.server_sequence, delta.value));
+                }
+                SessionEvent::WorldClock(delta) => {
+                    if let Some(clock) = clock.as_deref_mut() {
+                        *clock = (delta.new_revision, world_clock::encode_world_clock(delta.value)
+                            .map_err(|error| format!("C18a invalid applied clock: {error:?}"))?);
+                    }
+                }
+                _ => {}
+            }
+        }
+        if let Some((sequence, inventory)) = first {
+            return require_inventory_counts(&inventory, sequence, expected);
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err("C18a missing first inventory publication".into());
+        }
+        client.service_liveness(Duration::from_millis(20)).await?;
+    }
+}
+
+fn require_inventory_counts(
+    inventory: &items::CharacterInventory,
+    sequence: u64,
+    expected: &[(std::num::NonZeroU32, u64)],
+) -> TestResult {
+    for &(reference, count) in expected {
+        let actual = inventory_count(inventory, reference);
+        if actual != count {
+            return Err(format!("C18a first inventory publication sequence={sequence} item={reference} expected={count} actual={actual}").into());
+        }
+    }
+    Ok(())
+}
+
 fn item_count(
     client: &oteryn_dev_client::DevClientSession,
     reference: std::num::NonZeroU32,
 ) -> TestResult<u64> {
-    Ok(client
-        .inventory()
-        .ok_or("C18a inventory absent")?
-        .entries
-        .iter()
+    Ok(inventory_count(client.inventory().ok_or("C18a inventory absent")?, reference))
+}
+
+fn inventory_count(inventory: &items::CharacterInventory, reference: std::num::NonZeroU32) -> u64 {
+    inventory.entries.iter()
         .filter(|entry| entry.item_definition_ref == reference)
         .map(|entry| u64::from(entry.count.get()))
-        .sum())
+        .sum()
 }
 
 fn rat_in_scorch_cone(
@@ -1821,6 +1912,7 @@ struct CastObservation {
     charge_sequence: u64,
     regeneration: Vec<(u64, u32, u32, u64)>,
     first_unlock: Option<Duration>,
+    first_unlock_ms: Option<u128>,
 }
 
 impl CastObservation {
@@ -1841,11 +1933,19 @@ impl CastObservation {
                     self.lock_sequence.get_or_insert(delta.server_sequence);
                 } else if self.lock_sequence.is_some() {
                     self.first_unlock.get_or_insert_with(|| self.started.elapsed());
+                    self.first_unlock_ms.get_or_insert_with(lock_trace_time_ms);
                 }
             }
             _ => {}
         }
     }
+}
+
+fn require_renewal_window(observed: Option<u128>, deadline_ms: u128) -> TestResult {
+    if !observed.is_some_and(|at| (deadline_ms.saturating_sub(250)..=deadline_ms).contains(&at)) {
+        return Err(format!("C18a unlock outside last renewal window: observed_ms={observed:?} deadline_ms={deadline_ms}").into());
+    }
+    Ok(())
 }
 
 // Global outdoor monster combat applies a 60-second logout block.
@@ -1877,6 +1977,22 @@ fn actor_state(detail: EntityDetail) -> Option<(StepDirection, u8)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn c18a_rejects_wrong_first_inventory_publication() {
+        let inventory = items::CharacterInventory::default();
+        let reference = std::num::NonZeroU32::MIN;
+        assert!(require_inventory_counts(&inventory, 5, &[(reference, 10)]).is_err());
+        assert!(require_inventory_counts(&inventory, 5, &[(reference, 0)]).is_ok());
+    }
+
+    #[test]
+    fn c18a_rejects_early_and_late_unlock_after_renewal() {
+        assert!(require_renewal_window(Some(59_999), 60_250).is_err());
+        assert!(require_renewal_window(Some(60_251), 60_250).is_err());
+        assert!(require_renewal_window(None, 60_250).is_err());
+        assert!(require_renewal_window(Some(60_000), 60_250).is_ok());
+    }
 
     #[test]
     fn c18a_rejects_multiple_actors_on_the_rat_tile() {
