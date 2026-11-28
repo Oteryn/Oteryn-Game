@@ -7,6 +7,9 @@ use oteryn_client_ui::character_info::{OwnTitles, TitleFilter, title_rows};
 type Error = Box<dyn std::error::Error>;
 
 struct Captured {
+    initial: Vec<u8>,
+    select: Vec<u8>,
+    same: Vec<u8>,
     query: Vec<u8>,
     after: Vec<u8>,
     refused: Vec<u8>,
@@ -28,12 +31,16 @@ fn reply(values: [i64; 8], deaths: u16, kills: u16, earned: &[u8], selected: u8)
 }
 
 fn fixture() -> Captured {
-    let query = reply([37, 120_500, 4, 6, 12, 3, 1, 0], 1, 0, &[1, 2], 2);
+    let values = [100, 15_694_800, 4, 6, 12, 3, 1, 0];
+    let query = reply(values, 1, 0, &[20, 42], 42);
     Captured {
+        initial: reply(values, 1, 0, &[20, 42], 0),
+        select: vec![3, 1, 0, 0, 0, 0, 0, 0, 0],
         after: query.clone(),
+        same: query.clone(),
         refused: Vec::new(),
         query,
-        expected: "values=37,120500,4,6,12,3,1,0\ndeaths=1\nkills=0\nearned=1,2\nselected=2\nrefused_title=3\nsession=00000000-0000-7000-8000-000000000001\nafter_session=00000000-0000-7000-8000-000000000002\nquery_result=1,1,Accepted\nrefused_result=2,2,Rejected\nafter_result=1,1,Accepted\n".into(),
+        expected: "values=100,15694800,4,6,12,3,1,0\ndeaths=1\nkills=0\nearned=20,42\nselected=42\nrefused_title=4\nsession=00000000-0000-7000-8000-000000000001\nafter_session=00000000-0000-7000-8000-000000000002\ninitial_result=1,1,Accepted\nselect_result=2,2,Accepted\nquery_result=3,3,Accepted\nrefused_result=4,4,Rejected\nsame_result=5,5,Accepted\nafter_result=1,1,Accepted\n".into(),
     }
 }
 
@@ -43,6 +50,9 @@ fn captured() -> Result<Captured, Error> {
     };
     let path = std::path::Path::new(&path);
     Ok(Captured {
+        initial: std::fs::read(path.join("p12a-initial.bin"))?,
+        select: std::fs::read(path.join("p12a-select.bin"))?,
+        same: std::fs::read(path.join("p12a-same.bin"))?,
         query: std::fs::read(path.join("p12a-query.bin"))?,
         after: std::fs::read(path.join("p12a-query-after.bin"))?,
         refused: std::fs::read(path.join("p12a-refused.bin"))?,
@@ -117,6 +127,9 @@ fn e2e_p12a_replays_titles_and_refused_unearned_select() -> Result<(), Error> {
         assert_eq!(session, expected_session);
         assert!(std::env::var_os("E2E_ALL_CAPTURE_DIR").is_some());
     }
+    let initial = captured_result(value(e, "initial_result")?, captured.initial)?;
+    let selected = captured_result(value(e, "select_result")?, captured.select)?;
+    let same = captured_result(value(e, "same_result")?, captured.same)?;
     let before = captured_result(value(e, "query_result")?, captured.query)?;
     let refused = captured_result(value(e, "refused_result")?, captured.refused)?;
     let after = captured_result(value(e, "after_result")?, captured.after)?;
@@ -124,7 +137,10 @@ fn e2e_p12a_replays_titles_and_refused_unearned_select() -> Result<(), Error> {
     assert_eq!(refused.status, CommandStatus::Rejected);
     assert!(refused.payload.is_empty());
     assert_eq!(after.status, CommandStatus::Accepted);
-    assert_eq!(before.command_id.checked_add(1), Some(refused.command_id));
+    for (earlier, later) in [(&initial, &selected), (&selected, &before), (&before, &refused), (&refused, &same)] {
+        assert_eq!(earlier.command_id.checked_add(1), Some(later.command_id));
+        assert!(earlier.server_sequence < later.server_sequence);
+    }
     assert_ne!(value(e, "after_session")?, session);
     assert_eq!(after.command_id, 1);
     assert!(before.server_sequence < refused.server_sequence);
@@ -134,6 +150,22 @@ fn e2e_p12a_replays_titles_and_refused_unearned_select() -> Result<(), Error> {
         ..Panel::default()
     };
 
+    let owned = vec![wire::CharacterTitle::Cyclopscamper, wire::CharacterTitle::Trolltrasher];
+    assert_eq!(value(e, "earned")?, "20,42");
+    assert_eq!(value(e, "selected")?, "42");
+    assert_eq!(value(e, "refused_title")?, "4");
+    let query = pend(&mut panel, Intent::Query)?;
+    apply(&mut panel, &query, &initial);
+    assert_eq!(panel.feedback, "Character information updated");
+    assert_eq!(panel.own_titles, Some(OwnTitles { earned: owned.clone(), selected: None }));
+    panel.fields[3] = wire::CharacterTitle::Trolltrasher.id().to_string();
+    let select = pend(&mut panel, Intent::Select)?;
+    assert_eq!(select.payload, [3, 42]);
+    apply(&mut panel, &select, &selected);
+    assert_eq!(panel.feedback, "Character information updated");
+    assert_eq!(panel.own_titles, Some(OwnTitles {
+        earned: owned.clone(), selected: Some(wire::CharacterTitle::Trolltrasher),
+    }));
     let query = pend(&mut panel, Intent::Query)?;
     assert_eq!(query.payload, [0, 0, 0, 50]);
     apply(&mut panel, &query, &before);
@@ -165,6 +197,12 @@ fn e2e_p12a_replays_titles_and_refused_unearned_select() -> Result<(), Error> {
     assert_eq!(panel.summary, confirmed);
     assert!(!panel.pending);
     assert_eq!(panel.own_titles, Some(own.clone()));
+
+    let query = pend(&mut panel, Intent::Query)?;
+    apply(&mut panel, &query, &same);
+    assert_eq!(panel.feedback, "Character information updated");
+    assert_eq!(panel.own_titles, Some(own.clone()));
+    assert_eq!(panel.summary, confirmed);
 
     // A new panel must build both the summary and picker from the new session's reply.
     panel = Panel {

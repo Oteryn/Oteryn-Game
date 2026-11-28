@@ -80,15 +80,35 @@ async fn durable_titles(
     .await?)
 }
 
+async fn logout_once(client: &mut DevClientSession, step: &str) -> TestResult {
+    let reply = client.session_mut().logout().await?;
+    if reply.status != CommandStatus::Accepted
+        || reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
+    {
+        return Err(format!("P12a {step} first logout refused: {reply:?}").into());
+    }
+    Ok(())
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let root = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("P12a capture directory absent")?;
     let root = Path::new(&root);
-    let mut client = character_prep::Seeded {
-        profile: "explorer",
-        reason: "qualify for Trolltrasher without seeding a title or selection",
-    }
-    .connect(clients, 0x30, 1)
+    character_prep::declare_seeded("P12a.client", "level-100", "exercise both level titles");
+    let mut preparation = connect_world(clients, 0x30).await?;
+    let preparation_session = preparation.join_snapshot().game_session_id;
+    request_fixture_control_at(
+        "NODE_BOOT_CONTROL_SOCKET",
+        uuid_text(preparation_session.as_bytes()),
+        "--profile",
+        "p12a-level".into(),
+    )
     .await?;
+    logout_once(&mut preparation, "fixture").await?;
+    drop(preparation);
+    let mut client = connect_world(clients, 0x32).await?;
+    if client.join_snapshot().game_session_id == preparation_session {
+        return Err("P12a preparation reused the old session".into());
+    }
     let session = *client.join_snapshot().game_session_id.as_bytes();
     let page = info::PageRequest::new(0, 50).ok_or("page")?;
     let character = clients.characters.get(1).ok_or("P12a character absent")?;
@@ -105,14 +125,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let initial = send(&mut client, info::CharacterInfoOperation::QuerySelf(page)).await?;
     let earned_title = info::CharacterTitle::Trolltrasher;
     let unearned = info::CharacterTitle::ReigningDromeChampion;
-    let initial_summary = summary(&initial.payload)?;
-    let initial_owned = initial_summary.lines().find_map(|line| line.strip_prefix("earned="))
-        .ok_or("P12a initial earned list absent")?;
     if initial.status != CommandStatus::Accepted
-        || !initial_owned.split(',').any(|id| id.parse() == Ok(earned_title.id()))
-        || initial_owned.split(',').any(|id| id.parse() == Ok(unearned.id()))
+        || initial.payload.get(69..) != Some(&[2, info::CharacterTitle::Cyclopscamper.id(), earned_title.id(), 0])
     {
-        return Err(format!("P12a unexpected title qualification: {initial:?}").into());
+        return Err(format!("P12a expected exactly Cyclopscamper and Trolltrasher, neither selected: {initial:?}").into());
     }
     let preselect = durable_titles(&mut database, character).await?;
     if preselect.0.is_some() || initial.payload.last() != Some(&0) {
@@ -145,7 +161,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .into());
     }
     let before = summary(&query.payload)?;
-    if query.payload.last() != Some(&earned_title.id()) {
+    if query.payload.get(69..) != Some(&[2, info::CharacterTitle::Cyclopscamper.id(), earned_title.id(), earned_title.id()]) {
         return Err(format!("P12a selected title absent from query: {query:?}").into());
     }
     let refused = send(&mut client, info::CharacterInfoOperation::Select(Some(unearned))).await?;
@@ -155,12 +171,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if durable_titles(&mut database, character).await? != durable {
         return Err("P12a refused Select changed durable title state before refresh".into());
     }
-    let logout = client.session_mut().logout().await?;
-    if logout.status != CommandStatus::Accepted
-        || logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
+    let same = send(&mut client, info::CharacterInfoOperation::QuerySelf(page)).await?;
+    if same.status != CommandStatus::Accepted
+        || same.payload != query.payload
+        || durable_titles(&mut database, character).await? != durable
     {
-        return Err(format!("P12a logout refused: {logout:?}").into());
+        return Err(format!("P12a refusal changed same-session title state: {same:?}").into());
     }
+    logout_once(&mut client, "durability").await?;
     drop(client);
     let mut fresh = connect_world(clients, 0x31).await?;
     let after_session = *fresh.join_snapshot().game_session_id.as_bytes();
@@ -176,14 +194,20 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
     evidence(&format!("P12A_CLIENT_DURABLE selected={} revision={revision} unchanged_after_refusal_and_relog=true", earned_title.id()));
     let expected = format!(
-        "{before}refused_title={}\nsession={}\nafter_session={}\nquery_result={}\nrefused_result={}\nafter_result={}\n",
+        "{before}refused_title={}\nsession={}\nafter_session={}\ninitial_result={}\nselect_result={}\nquery_result={}\nrefused_result={}\nsame_result={}\nafter_result={}\n",
         unearned.id(),
         uuid_text(&session),
         uuid_text(&after_session),
+        response_metadata(&initial),
+        response_metadata(&select),
         response_metadata(&query),
         response_metadata(&refused),
+        response_metadata(&same),
         response_metadata(&after)
     );
+    capture(root, "p12a-initial.bin", &initial.payload)?;
+    capture(root, "p12a-select.bin", &select.payload)?;
+    capture(root, "p12a-same.bin", &same.payload)?;
     capture(root, "p12a-query.bin", &query.payload)?;
     capture(root, "p12a-refused.bin", &refused.payload)?;
     capture(root, "p12a-query-after.bin", &after.payload)?;
