@@ -1,0 +1,20 @@
+{
+  "mechanic": "0597-analyser-party-interval",
+  "kind": "handlers",
+  "id": "0597-analyser-party-interval-query",
+  "status": "supported",
+  "commands": [
+    6358
+  ],
+  "direction": "client_to_server",
+  "capability": 597,
+  "entry": "gated_command.rs::gated_command",
+  "entry_owner": "session",
+  "not_applicable": {
+    "state": "The 0010-analyser panel retains the confirmed reply.",
+    "protocol": "The negotiated analyser codec uses the Session gated command path.",
+    "view": "Rendered in the existing 0010-analyser window.",
+    "input": "The existing 0010-analyser feature owns native input.",
+    "settings": "Connection-local analyser controls."
+  }
+}

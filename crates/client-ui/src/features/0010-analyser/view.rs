@@ -118,7 +118,7 @@ fn loot_text_at(panel: &Panel, seconds: u64, elapsed: u64, consolidated: bool) -
             panel
                 .item_info
                 .get(item)
-                .is_none_or(|info| info.coin_worth == 0 && !panel.loot_prices.contains_key(item))
+                .is_none_or(|info| info.coin_worth == 0 && panel.loot_unit_value(**item).is_none())
         })
         .fold(0u64, |total, (_, row)| total.saturating_add(row.count));
     let mut text = lfmt!(
@@ -153,12 +153,18 @@ fn loot_text_at(panel: &Panel, seconds: u64, elapsed: u64, consolidated: bool) -
                 if info.coin_worth != 0 {
                     tr!("currency (already included in gold)").into()
                 } else {
-                    panel.loot_prices.get(item).map_or_else(
-                        || "unpriced".into(),
+                    panel.loot_unit_value(*item).map_or_else(
+                        || {
+                            if panel.npc_prices.get(item) == Some(&None) {
+                                tr!("unpriced (no NPC quote)").into()
+                            } else {
+                                "unpriced".into()
+                            }
+                        },
                         |price| {
                             lfmt!(
                                 "unit {price} | value {}",
-                                row.count.saturating_mul(*price),
+                                row.count.saturating_mul(price),
                                 price = price
                             )
                         },

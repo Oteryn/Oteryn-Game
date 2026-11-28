@@ -17,6 +17,7 @@ pub(super) fn build(
     skins: &Skins,
     generation: u64,
     tool: Tool,
+    capabilities: oteryn_client_ui::analyser::Capabilities,
 ) -> Widgets {
     let overlay = commands
         .spawn((
@@ -202,6 +203,22 @@ pub(super) fn build(
                 (ConfigKind::Handoff, "Send to Loot Splitter"),
                 (ConfigKind::CopySplit, "Copy settlement instructions"),
             ]);
+            if capabilities.party_valuation {
+                use oteryn_session::analyser_party::ValuationSource;
+                controls.extend([
+                    (
+                        ConfigKind::PartyValuation(ValuationSource::Market),
+                        tr!("Use market prices"),
+                    ),
+                    (
+                        ConfigKind::PartyValuation(ValuationSource::Leader),
+                        tr!("Use leader prices"),
+                    ),
+                ]);
+            }
+        }
+        if tool == Tool::Loot && capabilities.npc_prices {
+            controls.push((ConfigKind::NpcPrices, tr!("NPC mean buy prices")));
         }
         if tool == Tool::Bosses {
             controls.extend([
@@ -280,6 +297,8 @@ pub(super) fn build(
     }
     let reset_label = if tool == Tool::Hunting {
         "Start new session"
+    } else if tool == Tool::Party && capabilities.party_interval {
+        tr!("Reset party interval")
     } else {
         "Reset session"
     };

@@ -58,7 +58,7 @@ pub(super) fn check_value(panel: &mut Panel, item: u32, threshold: u64) {
         let value = if info.coin_worth > 0 {
             Some(info.coin_worth)
         } else {
-            panel.loot_prices.get(&item).copied()
+            panel.loot_unit_value(item)
         };
         if value.is_some_and(|value| value >= threshold) {
             panel.loot_tracked.insert(item);

@@ -119,7 +119,7 @@
  "Overview\r\n{}", "Own channel ({id})", "Own channel: {id}",
  "Owned blessings: {count}", "Page {}\r\n", "Page {} · Total: {}",
  "Page {}. Placement: {}, {}, floor {}\r\n", "Page {}{}", "Palette RGB (head/body/legs/feet): {colours:?}\r\n",
- "Palette indices: 0..{}", "Party shields and skulls\r\n{}\r\n{}", "Perk group {}",
+ "Palette indices: 0..{}", "Party interval {} | {} s | {source}\r", "Party shields and skulls\r\n{}\r\n{}", "Perk group {}",
  "Permanent prey slots: {}\nPrey wildcards: {}\nHirelings: {}", "Permission request {}", "Personal bank: {}\r\nGuild bank: {}\r\nClaim: {}",
  "Placed at {x}, {y}, {z}", "Player reports\r\nGuided bug report: Ctrl+Shift+F12\r\nName: quote the name; statement: quote the original words; bot: describe repeated behavior and time. Optional translations are labelled unverified. Choose a named reason with Previous reason / Next reason.\r\n{}\r\n{}\r\n{}\r\n{}", "Player typing: {}\nVisible typing players: {}",
  "Podium edit refused: {reason:?}. Refresh before retrying", "Points: {}  Bounty points: {}\n", "Premium service unavailable ({:?}).",

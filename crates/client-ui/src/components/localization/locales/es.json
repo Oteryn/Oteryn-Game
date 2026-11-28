@@ -558,5 +558,18 @@
  "Unconfirmed": "Sin confirmar",
  "{name} has logged in on channel {channel}.": "{name} se ha conectado en el canal {channel}.",
  "{name} has logged out of channel {channel}.": "{name} se ha desconectado del canal {channel}.",
- "{name} has changed to channel {channel}.": "{name} ha cambiado al canal {channel}."
+ "{name} has changed to channel {channel}.": "{name} ha cambiado al canal {channel}.",
+ "Market prices": "Precios de mercado",
+ "Leader prices": "Precios del líder",
+ "Party interval {} | {} s | {source}\r": "Intervalo del grupo {} | {} s | {source}\r",
+ "Set loot and supply prices, then select Use leader prices to apply the list.\r\n": "Fija los precios del botín y de los suministros y elige Usar precios del líder para aplicar la lista.\r\n",
+ "No resolved loot items need NPC prices": "Ningún objeto de botín identificado necesita precios de PNJ",
+ "Reading NPC mean buy prices": "Consultando los precios medios de compra de PNJ",
+ "NPC prices received. Request again if more items remain": "Precios de PNJ recibidos. Vuelve a consultar si quedan objetos.",
+ "NPC prices unavailable. Previous quotes retained": "Precios de PNJ no disponibles. Se conservan las cotizaciones anteriores.",
+ "unpriced (no NPC quote)": "sin precio (sin oferta de PNJ)",
+ "Use market prices": "Usar precios de mercado",
+ "Use leader prices": "Usar precios del líder",
+ "NPC mean buy prices": "Precios medios de compra de PNJ",
+ "Reset party interval": "Reiniciar intervalo del grupo"
 }
