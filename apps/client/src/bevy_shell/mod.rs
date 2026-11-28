@@ -169,7 +169,6 @@ fn build_app(options: Options, owner: HostOwner, plugins: bevy::app::PluginGroup
             .chain(),
     )
     .add_systems(PreUpdate, selection::poll.before(poll_owner))
-    .add_systems(PreUpdate, poll_owner)
     .add_systems(
         Update,
         (
@@ -208,6 +207,7 @@ fn build_app(options: Options, owner: HostOwner, plugins: bevy::app::PluginGroup
             .before(ui::keyboard)
             .before(ui::project),
     );
+    install_owner_poll(&mut app);
     account_services::install(&mut app);
     audio::install(&mut app);
     creature_bars::install(&mut app);
@@ -231,6 +231,10 @@ fn smoke_exit(mut frames: Local<u8>, mut exit: MessageWriter<AppExit>) {
     if *frames == 3 {
         exit.write(AppExit::Success);
     }
+}
+
+fn install_owner_poll(app: &mut App) {
+    app.add_systems(PreUpdate, poll_owner);
 }
 
 fn poll_owner(

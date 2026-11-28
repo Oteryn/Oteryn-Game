@@ -350,16 +350,30 @@ mod tests {
     }
 
     fn finish_transfer(app: &mut App) -> TestResult {
-        let mut owner = app.world_mut().non_send_mut::<HostOwner>();
-        assert!(owner.settings.preference_transfer_pending());
+        wait_for_write(app, |owner| owner.settings.preference_transfer_pending())
+    }
+
+    fn wait_for_write(app: &mut App, pending: impl Fn(&HostOwner) -> bool) -> TestResult {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while owner.settings.preference_transfer_pending() {
+        while pending(app.world().non_send::<HostOwner>()) {
             if std::time::Instant::now() >= deadline {
-                return Err("background preferences transfer did not complete".into());
+                return Err(
+                    "desktop schedule did not complete the background preference write".into(),
+                );
             }
-            owner.poll([800, 600]);
+            app.update();
             std::thread::yield_now();
         }
+        Ok(())
+    }
+
+    fn assert_feedback(app: &mut App, expected: &str) -> TestResult {
+        app.update();
+        let world = app.world_mut();
+        let label = world
+            .query_filtered::<&Text, With<super::super::Feedback>>()
+            .single(world)?;
+        assert_eq!(label.0, expected);
         Ok(())
     }
 
@@ -433,6 +447,8 @@ mod tests {
         .add_message::<bevy::picking::events::PointerRelease>()
         .add_systems(Startup, crate::bevy_shell::ui::setup)
         .add_systems(PostUpdate, bevy::ui::widget::update_editable_text_styles);
+        app.init_resource::<crate::bevy_shell::game_ui::viewport::WorldViewport>();
+        crate::bevy_shell::install_owner_poll(&mut app);
         super::super::install(&mut app);
         {
             let mut owner = app.world_mut().non_send_mut::<HostOwner>();
@@ -504,6 +520,7 @@ mod tests {
             owner.edit_preferences(|draft| draft.audio_device = "Unsaved draft".into());
         }
         press_built(&mut app, "misc.transfer.export")?;
+        assert_feedback(&mut app, "Options exported")?;
         assert_eq!(PreferenceStore::read_transfer(&export)?, exported);
         assert_eq!(device(&app)?, ("Unsaved draft".into(), "Headset".into()));
 
@@ -536,6 +553,7 @@ mod tests {
             .use_background_preferences();
         press_built(&mut app, "misc.transfer.defaults")?;
         finish_transfer(&mut app)?;
+        assert_feedback(&mut app, "Applied and saved")?;
         holds_live(&app, &expected_defaults);
         assert_eq!(PreferenceStore::read_transfer(&active)?, expected_defaults);
         let backup = active.with_extension("backup.json");
@@ -544,20 +562,11 @@ mod tests {
         // Use a non-default pre-import state whose backup differs from the export.
         press_built(&mut app, "misc.transfer.restore")?;
         finish_transfer(&mut app)?;
+        assert_feedback(&mut app, "Applied and saved")?;
         assert_eq!(PreferenceStore::read_transfer(&active)?, reset_backup);
         holds_live(&app, &reset_backup);
         save_device(&mut app, "Desk", 81);
-        {
-            let mut owner = app.world_mut().non_send_mut::<HostOwner>();
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-            while owner.settings.preference_save_pending() {
-                if std::time::Instant::now() >= deadline {
-                    return Err("background preference save did not complete".into());
-                }
-                owner.poll([800, 600]);
-                std::thread::yield_now();
-            }
-        }
+        wait_for_write(&mut app, |owner| owner.settings.preference_save_pending())?;
         let overwritten = PreferenceStore::read_transfer(&active)?;
         assert_eq!(overwritten.audio_device, "Desk");
         assert_eq!(overwritten.audio.master_volume, 81);
@@ -588,12 +597,14 @@ mod tests {
         enter_path(&mut app, &export)?;
         press_built(&mut app, "misc.transfer.import")?;
         finish_transfer(&mut app)?;
+        assert_feedback(&mut app, "Applied and saved")?;
         assert_eq!(PreferenceStore::read_transfer(&active)?, exported);
         assert_eq!(PreferenceStore::read_transfer(&backup)?, overwritten);
         holds_live(&app, &exported);
 
         press_built(&mut app, "misc.transfer.restore")?;
         finish_transfer(&mut app)?;
+        assert_feedback(&mut app, "Applied and saved")?;
         assert_eq!(PreferenceStore::read_transfer(&active)?, overwritten);
         holds_live(&app, &overwritten);
         drop(app);
