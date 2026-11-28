@@ -149,7 +149,10 @@ pub(super) fn initialize<T: Stepper>(
         session.server_mechanic_selected(9),
         session.feature_selected(498),
     );
-    outbox.highscores_catalogue_initialize(session.feature_selected(507));
+    outbox.highscores_catalogue_initialize(
+        session.feature_selected(oteryn_session::highscores_catalogue::CAPABILITY),
+        session.feature_selected(oteryn_session::highscores_catalogue::CAPABILITY_BATTLEYE),
+    );
     outbox.tutorial_vocation_initialize(session.feature_selected(504));
     outbox.sanction_initialize(session.feature_selected(497));
     outbox.depot_search_initialize(session.server_mechanic_selected(153));

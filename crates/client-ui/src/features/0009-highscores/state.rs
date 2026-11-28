@@ -1,10 +1,16 @@
-use oteryn_client_runtime::highscores::wire::{HighscoresQuery, HighscoresResult};
+use oteryn_client_runtime::highscores::{
+    catalogue::{BattlEyeStatus, WorldId},
+    wire::{HighscoresQuery, HighscoresResult},
+};
+use std::collections::BTreeMap;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HighscoresPanel {
     pub selected: bool,
     /// Capability 498: category 13, Loyalty, is offered.
     pub loyalty_selected: bool,
     pub catalogue_selected: bool,
+    pub battleye_selected: bool,
+    pub battleye: BTreeMap<WorldId, BattlEyeStatus>,
     pub catalogue_loaded: bool,
     pub catalogue_pending: bool,
     pub catalogue: Vec<oteryn_client_runtime::highscores::catalogue::Entry>,
@@ -24,6 +30,8 @@ impl Default for HighscoresPanel {
             selected: false,
             loyalty_selected: false,
             catalogue_selected: false,
+            battleye_selected: false,
+            battleye: BTreeMap::new(),
             catalogue_loaded: false,
             catalogue_pending: false,
             catalogue: Vec::new(),

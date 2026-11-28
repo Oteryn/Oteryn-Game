@@ -2,17 +2,19 @@
   "mechanic": "0583-highscores-battleye",
   "kind": "handlers",
   "id": "0583-highscores-battleye-commands",
-  "status": "unsupported",
+  "status": "supported",
   "commands": [
     6329
   ],
   "direction": "client_to_server",
-  "reason": "The client highscores lane has yet to select the BattlEye catalogue capability.",
+  "capability": 583,
+  "entry": "gated_command.rs::gated_command",
+  "entry_owner": "session",
   "not_applicable": {
-    "state": "The World policy owns the BattlEye metadata.",
-    "protocol": "The protocol registry defines the capability and its command schemas.",
-    "view": "The highscores panel currently lists World types from command 6244.",
-    "input": "Command 6329 is a read of the published catalogue.",
+    "state": "The retained highscores panel stores the World policy's published BattlEye status.",
+    "protocol": "The shared highscores catalogue codec decodes the extended World rows.",
+    "view": "The native highscores panel displays BattlEye status alongside each World choice.",
+    "input": "The highscores catalogue refresh requests command 6329 when negotiated.",
     "settings": "The capability adds no client settings."
   }
 }
