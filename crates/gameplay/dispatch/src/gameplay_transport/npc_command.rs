@@ -909,6 +909,7 @@ pub(super) async fn npc_bank_talk(
         service_context::npc_in_talk_range(&runtime, actor, session, intent.npc_actor)
             .filter(|npc| {
                 npc.key == "oteryn:npc.gnome_trooper"
+                    && admission.states.chat.engaged(session) != Some(npc.actor)
                     && admission
                         .states
                         .chat
@@ -957,6 +958,7 @@ pub(super) async fn npc_bank_talk(
     }
     if parcel_site.is_some()
         && let Some(conversation) = &mut ordinary.conversation
+        && conversation.open == Some((intent.npc_actor, NpcConversationState::Open))
     {
         conversation.lines = vec![rewards::PARCEL_GREETING.into()];
         return ordinary;

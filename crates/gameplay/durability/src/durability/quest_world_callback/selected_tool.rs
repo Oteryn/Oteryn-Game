@@ -17,6 +17,8 @@ pub struct QuestWorldToolContext {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub(super) struct SelectedQuestTool {
+    #[serde(skip)]
+    pub bare: bool,
     pub source: [u8; 16],
     pub intent: Vec<u8>,
 }
@@ -74,14 +76,18 @@ impl QuestWorldContext {
         if matches!(decoded.target, UseTarget::WorldObject(_))
             || decoded.use_with.is_some()
             || decoded.use_with_position.is_some()
-            || !matches!(decoded.use_with_map_item, Some(MapUseTarget::Object(_)))
+            || matches!(decoded.use_with_map_item, Some(MapUseTarget::Item(_)))
         {
             return None;
         }
         Some(QuestWorldToolContext {
             world: self,
             paid_arrivals: Vec::new(),
-            selected_tool: Some(SelectedQuestTool { source, intent }),
+            selected_tool: Some(SelectedQuestTool {
+                source,
+                intent,
+                bare: decoded.use_with_map_item.is_none(),
+            }),
         })
     }
 }

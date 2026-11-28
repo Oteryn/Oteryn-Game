@@ -216,16 +216,16 @@ pub(super) async fn exercise_horn(
         assert_cue(cursor, horn_start(position), 3);
         tokio::time::sleep(use_interval).await;
     }
-    let horn_use = || {
+    let horn_use = |targeted: bool| {
         encode_item_use_intent(&UseIntent {
             target: UseTarget::Item(std::num::NonZeroU64::MIN),
             use_with: None,
-            use_with_map_item: Some(MapUseTarget::Object(target())),
+            use_with_map_item: targeted.then(|| MapUseTarget::Object(target())),
             use_with_position: None,
         })
         .map_err(debug)
     };
-    let payload = horn_use()?;
+    let payload = horn_use(true)?;
     let before_stun = owner.owner_now().get();
     let cursor = cue_cursor();
     let (next, result, _) = super::item_craft_fixtures::exchange(
@@ -268,7 +268,7 @@ pub(super) async fn exercise_horn(
             owner,
             *admitted,
             admitted.continuity.next_command_id,
-            &horn_use()?,
+            &horn_use(false)?,
             Some(source),
         )
         .await?;

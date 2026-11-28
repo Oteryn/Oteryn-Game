@@ -169,17 +169,8 @@ pub(super) async fn exercise(
         .find(|c| c.track == mead::TRACKS[2])
         .ok_or("streak receipt")?;
     let draw = receipt.changes.iter().find(|c| c.track == mead::DRAW).ok_or("draw")?.after;
-    assert_eq!((streak.before, streak.after), (-1, i64::from(draw > 1)));
-    assert!(
-        (1..=5).contains(
-            &receipt
-                .changes
-                .iter()
-                .find(|c| c.track == mead::DRAW)
-                .ok_or("receipt draw")?
-                .after
-        )
-    );
+    assert!((1..=5).contains(&draw));
+    assert_eq!((streak.before, streak.after), (-1, 0));
     assert_eq!(
         receipt
             .changes

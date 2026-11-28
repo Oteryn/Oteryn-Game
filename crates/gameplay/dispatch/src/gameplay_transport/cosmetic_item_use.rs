@@ -358,7 +358,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
     }
 
-    /// Ordinary self-use may reach only the registered item-disguise arm.
+    /// Ordinary self-use admits registered disguises and the two fixed-target horns.
     /// Other carried actions keep their existing target and receipt owners.
     pub(super) async fn use_carried_item_disguise(
         &self,
@@ -489,6 +489,53 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Ok(None);
         };
         let source = item.item_instance_id;
+        if disguise_only
+            && matches!(
+                item.definition.production_key.as_str(),
+                "oteryn:item.tibia.i7140" | "oteryn:item.tibia.i7141"
+            )
+        {
+            use crate::map::view::{MapFacts, placement_key};
+            use oteryn_protocol_oteryn::world_object::WorldObjectTarget;
+
+            let callback = self.callback_content().iter().find(|callback| {
+                callback.fixed_horn_target()
+                    && callback.item_on_target.as_ref().is_some_and(|tool| {
+                        tool.selected_instance && tool.item == item.definition.production_key
+                    })
+            });
+            let Some(callback) = callback else {
+                return Ok(None);
+            };
+            let pos = callback.selector.position.ok_or(())?;
+            let ordinal = callback
+                .selector
+                .ordinal
+                .and_then(|o| u8::try_from(o).ok())
+                .ok_or(())?;
+            let key = placement_key(
+                crate::map::overlay::TilePos {
+                    x: pos.x,
+                    y: pos.y,
+                    floor: pos.floor,
+                },
+                ordinal,
+            )
+            .ok_or(())?;
+            let map = self.bundle_map().ok_or(())?;
+            if !super::quest_callbacks::matches(map, callback, key) {
+                return Ok(Some(outcome(UseDisposition::NothingToUse)));
+            }
+            let mut placement = map.overlay.base().digest().to_vec();
+            placement.extend_from_slice(&key.to_be_bytes());
+            let target = WorldObjectTarget {
+                placement,
+                expected_revision: map.facts.object_revision(key),
+            };
+            return Ok(self
+                .use_quest_callback_with_tool(actor, command, map, &target, Some((source, encoded)))
+                .await);
+        }
         if let Some(rules) =
             oteryn_gameplay_quests::quest::item_disguises::rules().filter(|rules| {
                 rules

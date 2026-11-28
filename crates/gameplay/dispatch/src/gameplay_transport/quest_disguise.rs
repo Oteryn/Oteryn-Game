@@ -9,28 +9,35 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return false;
         };
-        let creature = self.states.quest_sessions.lock().ok().and_then(|sessions| {
+        let tracks = self.states.quest_sessions.lock().ok().and_then(|sessions| {
             sessions
-                .get(&session)
-                .and_then(|entry| entry.copy.as_ref())
-                .and_then(|copy| copy.read_tracks(self.quest_catalogue.as_deref()?))
-                .and_then(|tracks| {
-                    let remaining = tracks
-                        .get("oteryn:quest-progress/spike/nests/transformed_at")
-                        .and_then(|at| super::unix_seconds()?.checked_sub(*at))
-                        .filter(|elapsed| (0..120).contains(elapsed));
-                    if let Some(elapsed) = remaining {
-                        return Some((
-                            "oteryn:creature.mutated_bat".to_owned(),
-                            Some((120 - elapsed as u32) * 1000),
-                        ));
-                    }
-                    oteryn_gameplay_quests::quest::world_callbacks::active_disguise(&tracks)
-                        .ok()
-                        .flatten()
-                        .map(|rule| (rule.creature.clone(), None))
-                })
+                .get(&session)?
+                .copy
+                .as_ref()?
+                .read_tracks(self.quest_catalogue.as_deref()?)
         });
+        let mut creature = tracks.as_ref().and_then(|tracks| {
+            oteryn_gameplay_quests::quest::world_callbacks::active_disguise(tracks)
+                .ok()
+                .flatten()
+                .map(|rule| (rule.creature.clone(), None))
+        });
+        if let Some(&stamp) = tracks
+            .as_ref()
+            .and_then(|tracks| tracks.get("oteryn:quest-progress/spike/nests/transformed_at"))
+            .filter(|stamp| **stamp > 0)
+        {
+            let Ok(now) = self.root.quest_clock_seconds().await else {
+                return true;
+            };
+            let elapsed = now.saturating_sub(stamp);
+            if (0..120).contains(&elapsed) {
+                creature = Some((
+                    "oteryn:creature.mutated_bat".into(),
+                    Some((120 - elapsed as u32) * 1000),
+                ));
+            }
+        }
         let look = creature.as_ref().and_then(|(key, _)| {
             native
                 .policies()

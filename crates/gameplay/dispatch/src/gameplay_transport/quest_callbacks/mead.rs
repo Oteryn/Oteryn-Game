@@ -43,9 +43,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             map.facts.emit_movement_effect(position, 3);
         }
-        self.states
-            .chat
-            .push_quest_feedback(session, "The bear lashes out.");
+        for line in ["Grr.", "The bear is not amused by the disturbance."] {
+            self.states
+                .chat
+                .publish_quest_speech(runtime, actor, session, line);
+        }
         UseDisposition::Committed
     }
 

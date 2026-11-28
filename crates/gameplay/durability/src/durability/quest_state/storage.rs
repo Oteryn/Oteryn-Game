@@ -2,6 +2,29 @@ use super::super::db::commit_semantic_read;
 use super::*;
 
 impl DurabilityRoot {
+    /// Time used by quest SET_NOW and elapsed predicates, including the fixture override.
+    pub async fn quest_clock_seconds(&self) -> std::result::Result<i64, DurabilityError> {
+        #[cfg(any(test, feature = "test-support"))]
+        if let Some(clock) = self.quest_test_clock_handle() {
+            let now = clock.load(std::sync::atomic::Ordering::Acquire);
+            if now >= 0 {
+                return Ok(now);
+            }
+        }
+        self.try_issue_semantic_pass()?
+            .run(|holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    let now = sqlx::query_scalar("SELECT floor(extract(epoch FROM now()))::bigint")
+                        .fetch_one(&mut *tx)
+                        .await?;
+                    commit_semantic_read(tx, deadline).await?;
+                    Ok(now)
+                })
+            })
+            .await
+    }
+
     /// Historical carried USE is answered only by the immutable consumed-instance
     /// proof and its exact ingress; this never reacquires gameplay authority.
     pub async fn reconcile_quest_carried_use(
