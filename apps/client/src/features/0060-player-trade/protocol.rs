@@ -49,22 +49,7 @@ pub(in crate::play) fn reduce(panel: &mut PlayerTradePanel, events: &[SessionEve
             SessionEvent::OpenContainer(update) => panel.items.corpse = update.value.clone(),
             SessionEvent::ContainerViews(update) => panel.items.containers = update.value.clone(),
             SessionEvent::PlayerTrade(update) => {
-                if matches!(update.value.phase, 1..=3)
-                    && !panel
-                        .state
-                        .as_ref()
-                        .is_some_and(|state| matches!(state.phase, 1..=3))
-                {
-                    panel.show_requested = true;
-                }
-                panel.state = Some(update.value.clone());
-                panel.feedback = None;
-                if matches!(update.value.phase, 1..=3) {
-                    panel.partner = update.value.partner;
-                } else {
-                    panel.offer = None;
-                    panel.partner = None;
-                }
+                oteryn_client_ui::player_trade::apply_projection(panel, &update.value);
             }
             _ => {}
         }
