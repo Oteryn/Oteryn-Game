@@ -305,7 +305,7 @@ async fn verify(
     let (link, commands, outbox) = crate::play::play_channel();
     host.admit(view, link);
     let pixels = host.minimap_pixels()?;
-    let first_colors = assert_projected_ground(host.view()?, &map, &walkable, &pixels)?;
+    let first_colors = assert_projected_ground(host.view()?, &map, None, &walkable, &pixels)?;
     {
         let minimap = super::lock(&host.view()?.minimap);
         assert_eq!(
@@ -450,7 +450,9 @@ async fn verify(
     assert_eq!(moved_terrain.header.first_visible_floor, destination.floor);
     assert_eq!(binding(&moved_terrain), pinned_binding);
     let moved_pixels = host.minimap_pixels()?;
-    assert_projected_ground(host.view()?, &moved_terrain, &moved_ground, &moved_pixels)?;
+    assert_projected_ground(
+        host.view()?, &moved_terrain, Some(&map), &moved_ground, &moved_pixels,
+    )?;
 
     let retained: BTreeSet<_> = walkable
         .iter()
@@ -560,7 +562,7 @@ async fn verify(
     // snapshot alone cannot create them, so they discriminate restoration from rebuild.
     host.admit(reopened, crate::play::play_channel().0);
     let pixels = host.minimap_pixels()?;
-    assert_projected_ground(host.view()?, &relogged_map, &moved_ground, &pixels)?;
+    assert_projected_ground(host.view()?, &relogged_map, None, &moved_ground, &pixels)?;
     {
         let minimap = super::lock(&host.view()?.minimap);
         assert_eq!(minimap.cells, remembered);
@@ -656,6 +658,7 @@ fn map_ground(map: &WorldMapViewSnapshot) -> BTreeSet<CellPosition> {
 fn assert_projected_ground(
     view: &crate::play::PlayView,
     map: &WorldMapViewSnapshot,
+    previous: Option<&WorldMapViewSnapshot>,
     expected: &BTreeSet<CellPosition>,
     pixels: &[[u8; 4]],
 ) -> Result<BTreeMap<CellPosition, u8>, Error> {
@@ -663,9 +666,14 @@ fn assert_projected_ground(
     assert!(memory.binding.is_some());
     assert_eq!(memory, &view.local.preferences.minimap);
     let projected: BTreeSet<_> = memory.tiles.iter().copied().collect();
+    let retained = previous
+        .into_iter()
+        .flat_map(|snapshot| &snapshot.tiles)
+        .filter(|tile| !in_window(map.header.origin, tile.position));
     let snapshot: BTreeSet<_> = map
         .tiles
         .iter()
+        .chain(retained)
         .map(|tile| {
             (
                 tile.position.x,
@@ -675,7 +683,12 @@ fn assert_projected_ground(
             )
         })
         .collect();
-    assert_eq!(projected, snapshot);
+    assert!(
+        projected == snapshot,
+        "N07d exact projected terrain speed mismatch: first unexpected={:?}, first missing={:?}",
+        projected.difference(&snapshot).next(),
+        snapshot.difference(&projected).next()
+    );
     use oteryn_client_assets::{AppearanceIndex, AssetStore, Catalog, world};
     let root = std::path::PathBuf::from(
         std::env::var_os("OTERYN_ASSET_DIR").ok_or("N07d requires pinned appearance assets")?,
