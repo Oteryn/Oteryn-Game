@@ -464,6 +464,7 @@ impl DurabilityRoot {
 // Pick and process in tile stack order, but lock by instance ID alongside Click
 // and source-less LootAll. The source still has to be live if below the batch cap.
 // A move can keep a corpse live while changing its address, so check the locked revision.
+// Prefer corpses with contents so a repeat activation can reach past drained bodies.
 const LOOT_ALL_ON_TILE: &str = "
     WITH reachable AS NOT MATERIALIZED (
         SELECT i.item_instance_id, i.state_revision, g.spatial_position, g.stack_ordinal,
@@ -479,7 +480,11 @@ const LOOT_ALL_ON_TILE: &str = "
         WHERE item_instance_id=encode($5,'hex')::uuid
     ), picked AS MATERIALIZED (
         SELECT c.* FROM reachable c JOIN source s USING (spatial_position)
-        ORDER BY c.stack_ordinal DESC NULLS FIRST, c.item_instance_id LIMIT $6
+        ORDER BY EXISTS (
+            SELECT 1 FROM game_item_corpse_container_entries e
+            JOIN game_item_instances loot USING (item_instance_id)
+            WHERE e.parent_item_instance_id=c.item_instance_id AND loot.lifecycle=1
+        ) DESC, c.stack_ordinal DESC NULLS FIRST, c.item_instance_id LIMIT $6
     ), locked AS MATERIALIZED (
         SELECT i.item_instance_id, i.state_revision FROM game_item_instances i
         WHERE i.lifecycle=1 AND i.item_instance_id IN (

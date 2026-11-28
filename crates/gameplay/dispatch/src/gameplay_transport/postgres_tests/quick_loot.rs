@@ -395,13 +395,7 @@ fn scenario(case: Case) -> impl AsyncFnOnce(String) -> TestResult {
                 other => return Err(debug(other)),
             };
             let mut items = Vec::new();
-            let entry_count = if cap_case {
-                1
-            } else if pouch {
-                3
-            } else {
-                2
-            };
+            let entry_count = if pouch { 3 } else { 2 };
             for ordinal in 1..=entry_count {
                 let mut entry = harness
                     .root
@@ -1356,6 +1350,28 @@ async fn tile_loot_all(
     }
     for (corpse, items) in untouched {
         assert_eq!(corpse_items(pool, *corpse).await?, *items);
+    }
+    if case == Case::TileLootAllCap {
+        let command_id = admitted.continuity.next_command_id;
+        let replies = wire_request_replies(owner, admitted, &[(command_id, request)]).await?;
+        let [(status, payload)] = replies.as_slice() else {
+            return Err(debug(replies));
+        };
+        assert_eq!(*status, CommandStatus::Accepted);
+        let remaining = decode_quick_loot_result(payload).map_err(debug)?;
+        let expected: Vec<_> = corpses[0]
+            .1
+            .iter()
+            .map(|&item| QuickLootItemResult {
+                item,
+                accepted: true,
+            })
+            .collect();
+        assert_eq!(
+            remaining.items, expected,
+            "a repeat activation reaches corpse 31"
+        );
+        assert!(corpse_items(pool, *source).await?.is_empty());
     }
     Ok(())
 }
