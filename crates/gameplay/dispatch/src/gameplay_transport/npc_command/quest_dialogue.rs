@@ -130,6 +130,15 @@ pub(super) struct Step {
 }
 
 impl Step {
+    pub(super) fn append_reply(&mut self, lines: &[&str]) {
+        self.reply
+            .extend(lines.iter().map(|line| (*line).to_owned()));
+        if !self.failure_reply.is_empty() {
+            self.failure_reply
+                .extend(lines.iter().map(|line| (*line).to_owned()));
+        }
+    }
+
     pub(super) fn with_shop_window(mut self, open_shop: bool) -> Self {
         self.open_shop = open_shop;
         self

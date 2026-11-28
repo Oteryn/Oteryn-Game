@@ -49,7 +49,7 @@ impl DurabilityRoot {
         clippy::too_many_arguments,
         reason = "the publication uses the same current item fence as payment"
     )]
-    pub async fn deliver_vampire_coffin(
+    pub async fn deliver_vampire_coffin<F: Future<Output = bool> + Send>(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
         node: &NodeIncarnationProof,
@@ -59,7 +59,7 @@ impl DurabilityRoot {
         content: [u8; 32],
         kind: VampireCoffinKind,
         count: ExactActorRef,
-        mut retains_previous: impl FnMut(ExactActorRef) -> bool + Send,
+        mut retains_previous: impl FnMut(ExactActorRef) -> F + Send,
     ) -> Result<bool, DurabilityError> {
         permit.check_scope(fence.runtime_scope)?;
         if count.runtime_scope() != fence.runtime_scope
@@ -131,11 +131,11 @@ impl DurabilityRoot {
     }
 }
 
-async fn previous_spawn_ended(
+async fn previous_spawn_ended<F: Future<Output = bool> + Send>(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     fence: &CurrentCharacterItemFence,
     current_scope: &[u8; 33],
-    retains_previous: impl FnOnce(ExactActorRef) -> bool,
+    retains_previous: impl FnOnce(ExactActorRef) -> F,
 ) -> Result<bool, DurabilityError> {
     // The current Character fence locks the root before reading or replacing
     // this row. A prior assignment's generation can only advance.
@@ -169,7 +169,7 @@ async fn previous_spawn_ended(
             ActorLocalId(id),
             ActorLocalGeneration(actor_generation),
         ));
-        return Ok(!retains_previous(previous));
+        return Ok(!retains_previous(previous).await);
     }
     let previous = load_assignment(tx, &scope, false).await?;
     Ok(previous.is_some_and(|assignment| {

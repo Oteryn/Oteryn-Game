@@ -95,6 +95,22 @@ pub(super) enum Phase {
     Offers,
 }
 
+// Crystal ruprecht.lua:136-149, after the independent offer and exchange branches.
+const RUPRECHT_STORY: &[&str] = &[
+    "Well, he does not really like it if someone tells his story ... but I do! A long, long time ago Santa was nothing but a greedy little dwarf. A real miser, I tell ya ...",
+    "He was greedy even by dwarven standards. He would never share anything or give away the cheapest thing in his possession ...",
+    "One day a woman came to his house and asked him for a cup of water ...",
+    "Of course he refused. He even mocked her for being so naive. But what he did not know was that this woman was some kind of mighty faery or perhaps a goddess in disguise ...",
+    "Be it as it may, the woman cursed old Santa, forcing him to share his fortune with everyone he met ...",
+    "Santa was horrified. Of course, he could not bear the thought of sharing anything at all. So he went into hiding ...",
+    "He hid in the most remote places in the world, but time and again someone found him out, and the curse made him share his wealth ...",
+    "And know something? Old Santa actually came to like it! He saw the joy his presents brought, and this opened his old stony heart ...",
+    "And he learned that this way his fortune gave him more joy and pleasure than it ever did when he locked it away. ...",
+    "Over the years he turned it into a game. He hid somewhere to reward those who found him ...",
+    "But once every year, on a very special day which happens to be his curse's anniversary, he goes out and brings presents to the people, and especially to the children ...",
+    "Well, that is his story ... Nah, that's not a tear in my eye. It's just the wind, you know.",
+];
+
 pub(super) fn cledwyn_silver_trade(npc: &str, text: &str) -> bool {
     use oteryn_gameplay_quests::quest::npc_rules::msg_contains;
 
@@ -178,6 +194,22 @@ pub(super) fn prepare(
     )?;
     let text = callback_keyword(admission, command, &context.2, &intent.text);
     let raw_text = intent.text.trim().to_ascii_lowercase();
+    let amount_prompt = context.2 == "oteryn:npc.gnomally"
+        && admission
+            .states
+            .npc_conversations
+            .sessions
+            .lock()
+            .ok()?
+            .get(&command.game_session_id)
+            .is_some_and(|state| {
+                catalogue::awaiting_gnomally_amount(state, &context, actor, intent.npc_actor)
+            });
+    let offers = offers
+        .iter()
+        .filter(|offer| !(amount_prompt && offer.npc == context.2 && offer.keywords == ["items"]));
+    let santa_story = context.2 == "oteryn:npc.ruprecht"
+        && oteryn_gameplay_quests::quest::npc_rules::msg_contains(&raw_text, "santa claus");
     let requests_offer = if context.2 == storkus::NPC {
         &text
     } else {
@@ -188,7 +220,7 @@ pub(super) fn prepare(
         || (!matches!(
             requests_offer.as_str(),
             "yes" | "hi" | "hello" | "bye" | "farewell"
-        ) && offers.iter().any(|offer| {
+        ) && offers.clone().any(|offer| {
             offer.npc == context.2
                 && (phase == Phase::Offers || offer.reward_order.is_some())
                 && offer.matches_keyword(requests_offer)
@@ -198,7 +230,7 @@ pub(super) fn prepare(
         sessions
             .get_mut(&command.game_session_id)?
             .quest_dialogue
-            .reward_request = (!says_no).then_some(context);
+            .reward_request = (!says_no).then_some(context.clone());
     }
     let mut failure_reply = Vec::new();
     let mut refused = false;
@@ -207,6 +239,7 @@ pub(super) fn prepare(
     let refusal_topic = |callback: &reward_callbacks::RewardCallback| {
         callback.clear_topic_on_refusal.then(Topic::default)
     };
+    let mut append_story = santa_story;
     let step = quest_dialogue::prepare(
         admission,
         actor,
@@ -214,6 +247,13 @@ pub(super) fn prepare(
         intent,
         runtime,
         |context, topic, _, tracks| {
+            // The present-bag confirmation returns before Ruprecht tells his story.
+            if santa_story
+                && topic.number == 116
+                && oteryn_gameplay_quests::quest::npc_rules::msg_contains(&text, "yes")
+            {
+                append_story = false;
+            }
             const EROTH_AUTHORED: &str = "oteryn:quest-reward/to-blind-the-enemy/";
             const EROTH_LEGACY: &str = "oteryn:quest-reward/elvenbane-mirror-";
             const EROTH_LEGACY_TRACK: &str =
@@ -240,7 +280,7 @@ pub(super) fn prepare(
                     Some(false) => !callback.key.starts_with(EROTH_AUTHORED),
                     None => true,
                 });
-            let offers = offers.iter().filter(|offer| {
+            let offers = offers.filter(|offer| {
                 eroth_uses_authored != Some(true)
                     || offer.npc != context.2
                     || !offer
@@ -513,9 +553,24 @@ pub(super) fn prepare(
             })
         },
     );
+    let step = step.or_else(|| {
+        if !append_story || phase != Phase::Offers {
+            return None;
+        }
+        quest_dialogue::prepare(admission, actor, command, intent, runtime, |_, _, _, _| {
+            Some(Choice {
+                transition: None,
+                next_topic: None,
+                reply: Vec::new(),
+            })
+        })
+    });
     step.map(|step| {
-        step.with_failure_reply(failure_reply)
-            .with_refusal(refused)
+        let mut step = step.with_failure_reply(failure_reply);
+        if append_story {
+            step.append_reply(RUPRECHT_STORY);
+        }
+        step.with_refusal(refused)
             .with_quote_retirement(clear_topic_on_refusal)
             .with_shop_window(open_shop)
     })

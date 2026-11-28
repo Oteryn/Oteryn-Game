@@ -380,6 +380,7 @@ fn scenario(_admin: String, mode: u8) -> TestResult {
             let began = owner.owner_now().get();
             if interrupted {
                 assert_eq!(outcome, UseDisposition::Rejected);
+                assert!(owner.quest_callback_unresolved(admitted.game_session_id).await);
                 assert!(!owner.states.quest_callbacks.interrupt_source_boss_before_projection
                     .load(Ordering::Acquire));
                 let runtime = owner.runtime.lock().await;
