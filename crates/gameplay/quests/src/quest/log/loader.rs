@@ -193,6 +193,7 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
         entries.retain(|entry| entry.key != journal.key);
         entries.push(journal);
     }
+    super::venore_daily::append_journal(lowered.catalogue(), &mut entries);
     super::super::world_change_journals::append_journals(&mut entries)?;
     let catalogue = QuestLogCatalogue::new(lowered.catalogue(), entries)
         .map_err(|e| format!("journal catalogue: {e:?}"))?;

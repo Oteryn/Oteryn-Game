@@ -56,6 +56,7 @@ fn scenario_case(
 ) -> TestResult {
     let explorer = name == super::super::explorer_society_journey_fixtures::NAME;
     let (name, variant) = name.split_once('#').unwrap_or((name, ""));
+    let venore_journey = name == "authored-venore" && variant == "full-journey";
     let (name, grave_report_case) = match name.strip_prefix("questpc7-grave/") {
         Some(case) => ("questpc7-grave", Some(case)),
         None => (name, None),
@@ -164,7 +165,7 @@ fn scenario_case(
     let hot_cuisine_books = name == "m42-hot-cookbooks";
     let katana_lever = name == "katana-hidden-lever";
     let hunter_hymn = name == "hunter-hymn-piano";
-    let native_crop = hot_cuisine_books || pinned_qc_world
+    let native_crop = venore_journey || hot_cuisine_books || pinned_qc_world
         || katana_lever
         || hunter_hymn
         || eroth_mirror
@@ -2050,6 +2051,20 @@ fn scenario_case(
         }
         .map_err(debug)?;
         owner.quest_catalogue = Some(std::sync::Arc::new(lowered.catalogue().clone()));
+        let journey_journal = if venore_journey {
+            let quest = oteryn_gameplay_quests::quest::venore_predecessor::QUEST;
+            let journal = oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?;
+            let index = journal.content.active().quests().iter()
+                .position(|entry| entry.key == quest && entry.shown_in_quest_log)
+                .ok_or_else(|| format!("no production quest log entry for {quest}"))?;
+            owner.quest_log_content = Some(
+                crate::gameplay_transport::quest_log::QuestLogLines::new(journal.content)
+                    .ok_or("journey journal line bounds")?,
+            );
+            Some(u32::try_from(index)?)
+        } else {
+            None
+        };
         if koshei || alawars_vault || (frontier && !recover_bait) {
             let journal = oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?;
             owner.quest_log_content = Some(
@@ -3612,7 +3627,13 @@ fn scenario_case(
         } else if name == "authored-winterlight" {
             super::super::questpc8_winterlight_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
         } else if name == "authored-venore" {
-            super::super::questpc8_venore_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
+            if let Some(index) = journey_journal {
+                Box::pin(super::super::venore_daily_tasks_quest_journey_fixtures::exercise(
+                    &mut owner, &mut admitted, &h, index,
+                )).await?;
+            } else {
+                super::super::questpc8_venore_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
+            }
         } else if name == "authored-venore-supplies" {
             super::super::questpc8_venore_supplies_fixtures::exercise_supplies(
                 &mut owner,

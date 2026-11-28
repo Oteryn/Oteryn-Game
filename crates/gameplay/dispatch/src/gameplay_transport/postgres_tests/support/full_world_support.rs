@@ -26,7 +26,7 @@ pub(super) use crate::gameplay_transport::ComposedFreshAdmission;
 pub(super) use crate::gameplay_transport::capabilities::SelectedCapabilities;
 
 pub(super) use crate::gameplay_transport::connection::{
-    FirstEntryOutcome, FreshAdmissionAuthority, LogoutReply, UseCommand,
+    AdmittedSession, ControllerBinding, FirstEntryOutcome, FreshAdmissionAuthority, LogoutReply, SessionContinuity, UseCommand,
 };
 
 pub(super) use crate::gameplay_transport::item_ref_admission::{
@@ -704,3 +704,190 @@ macro_rules! world_scenario {
 }
 
 pub(super) use world_scenario;
+
+/// End the admitted session, then restore the same character under the next durable lease.
+pub(super) async fn relog_quest_journey(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    let previous_session = admitted.game_session_id;
+    let previous_actor = admitted.runtime_actor.ok_or("journey actor")?;
+    let last = position(owner, previous_actor).await?;
+    let previous = owner
+        .current_quest_fence(previous_session)
+        .await
+        .map_err(|()| "journey logout fence")?
+        .ok_or("journey logout session")?;
+    assert!(owner.track_restored(
+        previous_session,
+        previous_actor,
+        &AdmissionPosition::FirstLogin,
+        previous
+    ));
+    owner.clock_origin = owner
+        .clock_origin
+        .checked_sub(Duration::from_secs(120))
+        .ok_or("journey logout clock")?;
+    assert_eq!(
+        owner.logout_session(*admitted).await,
+        LogoutReply::Result(LogoutResult::Accepted)
+    );
+
+    let session = relogin(h).await?;
+    assert_ne!(session, previous_session);
+    let current = FreshAdmissionStore::from_root(h.root.clone())
+        .current_session(session)
+        .await?;
+    let fence = owner
+        .current_quest_fence(session)
+        .await
+        .map_err(|()| "journey relog fence")?
+        .ok_or("journey relog session")?;
+    assert_eq!(fence.character_id, previous.character_id);
+    assert_eq!(
+        fence.character_lease_generation,
+        previous.character_lease_generation + 1
+    );
+    let saved = owner
+        .read_admission_position(fence)
+        .await
+        .map_err(|()| "journey stored position")?;
+    assert!(matches!(saved, AdmissionPosition::Stored(_)));
+    let actor = {
+        let mut runtime = owner.runtime.lock().await;
+        let reservation = runtime.reserve_fresh_session(session).map_err(debug)?;
+        let actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
+        runtime
+            .bind_attacker_lease(actor, session, current.current_character_lease())
+            .map_err(debug)?;
+        owner
+            .initialize_admitted_position(&mut runtime, actor, session, &saved)
+            .await
+            .map_err(debug)?;
+        actor
+    };
+    assert!(owner.track_restored(session, actor, &saved, fence));
+    *admitted = AdmittedSession {
+        game_session_id: session,
+        runtime_actor: Some(actor),
+        first_entry: crate::gameplay_transport::connection::FirstEntryOutcome::Positioned,
+        item_fence: Some(fence.item_fence()),
+        controller: Some(ControllerBinding {
+            transport: current
+                .current_transport()
+                .ok_or("journey relog controller")?,
+            account_id: id(40),
+        }),
+        continuity: SessionContinuity {
+            selected_capabilities: admitted.continuity.selected_capabilities,
+            connection_generation: current.current_connection_generation().get(),
+            ..SessionContinuity::FRESH
+        },
+        ..*admitted
+    };
+    owner.admit_progression_session(admitted).await;
+    owner.admit_quest_session(admitted).await;
+    assert_eq!(position(owner, actor).await?, last);
+    Ok(())
+}
+
+pub(super) async fn journey_log(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    command: &mut u64,
+    quest_index: u32,
+    completed: Option<bool>,
+) -> TestResult<Option<oteryn_protocol_oteryn::quest_log::QuestLine>> {
+    use oteryn_protocol_oteryn::quest_log::{
+        COMMAND_TYPE_QUEST_LOG_QUERY, QuestLogQuery, QuestLogView, decode_quest_log,
+        encode_quest_log_query,
+    };
+
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
+    // All queries share the live client's sliding rate window, including ListOnly.
+    // Poll a copy so the actual command still owns admission to the window.
+    let deadline = tokio::time::Instant::now()
+        + 2 * crate::gameplay_transport::quest_log::QUEST_LOG_QUERY_WINDOW;
+    loop {
+        let now = tokio::time::Instant::now();
+        let mut window = admitted.continuity.quest_log.queries;
+        if window.admit(now) {
+            break;
+        }
+        assert!(now < deadline, "quest log query window stayed full");
+        tokio::task::yield_now().await;
+    }
+    let query = match completed {
+        Some(_) => QuestLogQuery::Quest { quest_index },
+        None => QuestLogQuery::ListOnly,
+    };
+    let payload = encode_quest_log_query(&query).map_err(debug)?;
+    let Some(completed) = completed else {
+        let reply = super::quest_world_callbacks_fixtures::wire(
+            owner,
+            admitted,
+            *command,
+            COMMAND_TYPE_QUEST_LOG_QUERY,
+            payload,
+        )
+        .await?;
+        *command += 1;
+        let Some(QuestLogView::List(entries)) = decode_quest_log(&reply).map_err(debug)?.view
+        else {
+            return Err("missing initial quest log list".into());
+        };
+        assert!(entries.iter().all(|entry| entry.quest_index != quest_index));
+        return Ok(None);
+    };
+
+    use crate::gameplay_transport::connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted};
+    use oteryn_protocol_oteryn::{
+        ClientCommandValue, MessageType, decode_state_delta, decode_wire_envelope,
+        encode_client_command,
+    };
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let frame = encode_client_command(
+        admitted.continuity.connection_generation,
+        &ClientCommandValue {
+            command_id: *command,
+            command_type: COMMAND_TYPE_QUEST_LOG_QUERY,
+            payload: &payload,
+        },
+    )
+    .map_err(debug)?;
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    client
+        .write_all(&u32::try_from(frame.len())?.to_be_bytes())
+        .await?;
+    client.write_all(&frame).await?;
+    client.shutdown().await?;
+    let end = serve_admitted(&mut server, *admitted, owner, IDLE_LIVENESS).await;
+    drop(server);
+    let ConnectionEnd::AdmittedThenDisconnected(next) = end else {
+        return Err(format!("journey journal connection: {end:?}").into());
+    };
+    *admitted = next;
+    *command += 1;
+    let mut output = Vec::new();
+    client.read_to_end(&mut output).await?;
+    let mut frames = output.as_slice();
+    while !frames.is_empty() {
+        let frame = crate::gameplay_transport::tcp_tls::read_frame(&mut frames).await?;
+        let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+        if envelope.message_type() == MessageType::StateDelta {
+            let delta = decode_state_delta(envelope.payload()).map_err(debug)?;
+            if delta.domain_id == oteryn_protocol_oteryn::quest_log::STATE_DOMAIN_QUEST_LOG
+                && let Some(QuestLogView::Line(line)) =
+                    decode_quest_log(delta.payload).map_err(debug)?.view
+            {
+                assert_eq!(line.quest_index, quest_index);
+                assert_eq!(line.completed, completed);
+                return Ok(Some(line));
+            }
+        }
+    }
+    Err(format!("missing production journal line {quest_index}, completed={completed}").into())
+}
