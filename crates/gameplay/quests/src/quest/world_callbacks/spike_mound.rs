@@ -160,6 +160,8 @@ mod tests {
         for row in &callbacks {
             if let Some(range) = chances(row) {
                 let p = row.selector.position.ok_or("mound position")?;
+                let magic = row.effects.magic.as_ref().ok_or("mound effect")?;
+                assert_eq!((magic.position, magic.effect), (p, 35));
                 let draws = mounds.entry((p.x, p.y, p.floor)).or_insert([0u8; 100]);
                 assert_eq!(
                     row.committed_message(&[])
@@ -203,6 +205,11 @@ mod tests {
                 .key
                 .starts_with("oteryn:quest-callback/spike/transform-")
             {
+                let magic = row.effects.magic.as_ref().ok_or("transformer effect")?;
+                assert_eq!(
+                    (Some(magic.position), magic.effect),
+                    (row.selector.position, 11)
+                );
                 assert_eq!(row.trigger, Trigger::StepIn);
                 assert!(row.return_on_failure);
                 assert!(matches!(
