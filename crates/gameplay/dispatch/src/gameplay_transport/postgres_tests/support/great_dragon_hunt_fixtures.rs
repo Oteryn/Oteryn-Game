@@ -42,14 +42,14 @@ pub(super) fn world(
             NativeCrop {
                 bytes: include_bytes!(concat!(
                     env!("CARGO_MANIFEST_DIR"),
-                    "/../../../content/world/placements/region-z07-x128-y128.b3"
+                    "/../../../content/world/placements/region-z05-x128-y127.b3"
                 )),
-                region: (7, 128, 128),
-                bounds: (33013, 32774, 33016, 32776),
-                start: (33014, 32775),
+                region: (5, 128, 127),
+                bounds: (33009, 32638, 33011, 32639),
+                start: (33009, 32638),
                 expected: vec![ExpectedTile {
-                    position: (33015, 32775),
-                    ids: vec![231, 21964],
+                    position: (33010, 32638),
+                    ids: vec![231, 13501],
                     counted_entry: None,
                 }],
             },
@@ -106,14 +106,14 @@ pub(super) async fn exercise(
     assert_eq!(leather, 1);
 
     let hoard = crate::map::overlay::TilePos {
-        x: 33015,
-        y: 32775,
-        floor: -7,
+        x: 33010,
+        y: 32638,
+        floor: -5,
     };
     super::questpc8_mystery_geometry_fixtures::arrive(
         owner,
         admitted,
-        crate::map::overlay::TilePos { x: 33014, ..hoard },
+        crate::map::overlay::TilePos { x: 33009, ..hoard },
     )
     .await?;
     let target = super::questpc8_authored_programmes_fixtures::object_target(owner, hoard, 1)?;
@@ -146,7 +146,7 @@ pub(super) async fn exercise(
             super::qengine_kill_stories_fixtures::drain_deaths(owner, admitted, &[first]).await?;
             assert_eq!(progress(owner, admitted, authority, kills).await?, 50);
             super::qengine_kill_stories_fixtures::queue_death_at(owner, admitted, "oteryn:creature.dragon_lord", 24002, None, Some(spawn)).await?;
-            super::questpc8_mystery_geometry_fixtures::arrive(owner, admitted, crate::map::overlay::TilePos { x: 33014, ..hoard }).await?;
+            super::questpc8_mystery_geometry_fixtures::arrive(owner, admitted, crate::map::overlay::TilePos { x: 33009, ..hoard }).await?;
         }
         assert_eq!(
             super::questpc8_authored_programmes_fixtures::use_target(
@@ -159,6 +159,27 @@ pub(super) async fn exercise(
             expected
         );
     }
+    let minted: String = sqlx::query_scalar(
+        "SELECT i.definition_production_key FROM game_reward_claim_mint_receipts m
+         JOIN game_item_instances i USING (item_instance_id)
+         WHERE m.game_session_id=encode($1,'hex')::uuid AND m.command_id=4",
+    )
+    .bind(admitted.game_session_id.as_bytes().as_slice())
+    .fetch_one(&h.pool)
+    .await?;
+    let description = match minted.as_str() {
+        "oteryn:item.tibia.i3035" => "a platinum coins",
+        "oteryn:item.tibia.i3029" => "some gems",
+        "oteryn:item.tibia.i3089" => "a life ring",
+        "oteryn:item.tibia.i3039" => "a red gem",
+        "oteryn:item.tibia.i237" => "a mana potion",
+        "oteryn:item.tibia.i236" => "a health potion",
+        _ => return Err(format!("unexpected hoard reward {minted}").into()),
+    };
+    let expected_message = format!("It is impossible to take along all of the treasures here. But you pick out {description}");
+    let messages = owner.states.chat.drain(admitted.game_session_id);
+    assert_eq!(messages.iter().filter(|line| matches!(line,
+        oteryn_protocol_oteryn::chat::ChatLine::Private { text, .. } if text == &expected_message)).count(), 1);
     super::qengine_kill_stories_fixtures::drain_deaths(owner, admitted, &[]).await?;
     assert_eq!(progress(owner, admitted, authority, kills).await?, 0);
     assert_eq!(progress(owner, admitted, authority, claims).await?, 10);

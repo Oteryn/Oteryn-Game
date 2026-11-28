@@ -229,6 +229,8 @@ impl QuestXpObligation {
 /// One committed transition: its receipt.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommittedQuestTransition {
+    /// Fresh-commit feedback for the primary item selected from a dragon hoard.
+    pub hoard_reward: Option<String>,
     pub character_id: CharacterId,
     pub cause: QuestCause,
     pub transition_key: String,

@@ -65,6 +65,11 @@ pub(super) async fn exercise(
     // Start the Captain case one second before a different collector's stock renews.
     // This character has no quest receipt and would pass a personal clock alone.
     if captain {
+        let direct_write: bool = sqlx::query_scalar(
+            "SELECT has_table_privilege('oteryn_game_runtime','game_captain_iglue_chest_stock','INSERT,UPDATE,DELETE,TRUNCATE')",
+        )
+        .fetch_one(&h.pool).await?;
+        assert!(!direct_write);
         sqlx::query("INSERT INTO game_captain_iglue_chest_stock(world_id, channel_id, collected_at) VALUES (encode($1,'hex')::uuid, encode($2,'hex')::uuid, $3)")
             .bind(admitted.world_id.as_bytes().as_slice())
             .bind(admitted.channel_id.as_bytes().as_slice())

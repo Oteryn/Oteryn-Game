@@ -4928,6 +4928,9 @@
         "y": 31288,
         "floor": -14
       },
+      "effects": {
+        "teleport_effect": 11
+      },
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u9_4/liquid_black_quest/visitor",

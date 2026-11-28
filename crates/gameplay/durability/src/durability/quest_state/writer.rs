@@ -1871,7 +1871,7 @@ impl DurabilityRoot {
                         Some(u8::try_from(draw).map_err(|_| DurabilityError::InvalidStoredState)?)
                     } else { None };
                     // Keep the real personal before/after values for the collection receipt.
-                    // The atomic stock reservation below checks the interval under its channel key.
+                    // The receipt trigger checks the stock interval under its Channel key.
                     let shared_chest = callback.as_ref().is_some_and(|world|
                         world.key == "oteryn:quest-callback/captain-iglues-left-chest");
                     let mut collection;
@@ -2009,31 +2009,7 @@ impl DurabilityRoot {
                     if let (Some(callback), Some((permit, context, _))) = (&callback, &context)
                         && !super::super::quest_world_callback::consume(&mut tx, permit, fence, &request, callback, &changes, context, (&recovery, &node)).await?
                     { return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch))); }
-                    // The native left chest is shared by this Channel. Reserve its stock
-                    // in the reward transaction so a refused mint returns the entire bundle.
-                    if let Some(world) = &callback
-                        && world.key == "oteryn:quest-callback/captain-iglues-left-chest"
-                    {
-                        let Some(channel) = fence.runtime_scope.channel_id() else {
-                            return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
-                        };
-                        let updated = sqlx::query(
-                            "INSERT INTO game_captain_iglue_chest_stock (world_id, channel_id, collected_at)
-                             VALUES (encode($1,'hex')::uuid, encode($2,'hex')::uuid, $3)
-                             ON CONFLICT (world_id, channel_id) DO UPDATE SET collected_at = EXCLUDED.collected_at
-                             WHERE ((to_timestamp(game_captain_iglue_chest_stock.collected_at) AT TIME ZONE 'Europe/Berlin') - interval '6 hours')::date
-                                 < ((to_timestamp(EXCLUDED.collected_at) AT TIME ZONE 'Europe/Berlin') - interval '6 hours')::date"
-                        )
-                        .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
-                        .bind(channel.as_bytes().as_slice())
-                        .bind(now)
-                        .execute(&mut *tx)
-                        .await?;
-                        if updated.rows_affected() != 1 {
-                            tx.rollback().await?;
-                            return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
-                        }
-                    }
+                    let mut hoard_reward = None;
                     if native_claim {
                         let Some((permit, world, _)) = &context else { return Err(DurabilityError::InvalidStoredState); };
                         if !super::super::quest_world_callback::context_is_current(&mut tx, permit, fence, world).await? {
@@ -2078,6 +2054,9 @@ impl DurabilityRoot {
                             std::iter::once(reward).chain(alternatives).nth(usize::try_from(index).map_err(|_| DurabilityError::InvalidStoredState)?)
                                 .ok_or(DurabilityError::InvalidStoredState)?
                         };
+                        if world.key == "oteryn:quest-callback/great-dragon-hunt-hoard" {
+                            hoard_reward = Some(reward.item.clone());
+                        }
                         if context.as_ref().is_none_or(|(_, world, _)| world.content_revision != revision)
                             || admission.weights.generation_digest() != admission.native.source_digest()
                             || super::super::reward_claim_mint::quest::mint(&mut tx,tuple,&node,fence,command,&world.key,claim,reward,admission,legacy_world_claim).await?.is_none()
@@ -2294,8 +2273,14 @@ impl DurabilityRoot {
                     .bind(&original)
                     .bind(&committed)
                     .execute(&mut *tx)
-                    .await?;
-                    if receipt.rows_affected() != 1 {
+                    .await;
+                    if let Err(sqlx::Error::Database(error)) = &receipt
+                        && error.constraint() == Some("game_captain_iglue_stock_available")
+                    {
+                        tx.rollback().await?;
+                        return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
+                    }
+                    if receipt?.rows_affected() != 1 {
                         return Err(DurabilityError::InvalidStoredState);
                     }
                     // The same native receipt that owns shared Hive/Deeplings credit
@@ -2454,6 +2439,7 @@ impl DurabilityRoot {
                         map_marks::record(&mut tx, fence, callback, committed_revision).await?;
                     }
                     let committed = CommittedQuestTransition {
+                        hoard_reward,
                         character_id: character,
                         cause: request.cause,
                         transition_key: request.transition_key,
