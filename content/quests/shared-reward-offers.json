@@ -3326,8 +3326,7 @@
       ],
       "any_topic": true,
       "reward_order": "before",
-      "msg_contains": true,
-      "exclude_topic": 122
+      "msg_contains": true
     },
     {
       "npc": "oteryn:npc.gnomally",
