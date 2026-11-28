@@ -595,7 +595,17 @@ pub(super) async fn apply(
                 Completion::Refused
             };
             finish(admission, command.game_session_id, completion);
-            if step.failure_reply.is_empty() {
+            let failure_reply = if matches!(
+                other,
+                Ok(QuestTransitionOutcome::Refused(
+                    QuestRefusal::TomeDeliveryCooldown
+                ))
+            ) {
+                vec!["I am still reading your last tome. I can accept another twenty hours after the last delivery.".into()]
+            } else {
+                step.failure_reply
+            };
+            if failure_reply.is_empty() {
                 return rejected();
             }
             let rendered = reply(
@@ -603,7 +613,7 @@ pub(super) async fn apply(
                 command.game_session_id,
                 &step.context,
                 &intent,
-                step.failure_reply,
+                failure_reply,
             );
             let runtime = admission.runtime.lock().await;
             let mut outcome = publish_committed_reply(

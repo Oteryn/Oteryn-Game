@@ -8770,7 +8770,7 @@
       ]
     },
     "oteryn:npc.tereban": {
-      "basis": "Crystal world-npc.xml supplies the Tereban spawn on shipped mainland ground. The XML has no facing, so use the NPC engine default north.",
+      "basis": "Crystal world-npc.xml:628 gives the Tereban spawn on retained terrain. The XML has no facing, so use the NPC engine default north.",
       "source": {
         "origin": "crystal",
         "revision": "201189f871d23597b82caf88fd611454a2ddefb8",

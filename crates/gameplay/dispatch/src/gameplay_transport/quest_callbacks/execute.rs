@@ -224,10 +224,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .key
                 .starts_with("oteryn:quest-callback/spike/transform-")
                 && !states.get(runtime, actor, session).is_some_and(|state| {
-                    state
-                        .owned_conditions()
-                        .outfit_at(self.owner_now().get())
-                        .is_none()
+                    let now = self.owner_now().get();
+                    let outfit = crate::domain::condition::ConflictKey::Outfit;
+                    state.owned_conditions().active_at(outfit, now).is_none()
+                        && runtime
+                            .actor_conditions_at(actor, Some(session), now)
+                            .is_ok_and(|conditions| conditions.active_at(outfit, now).is_none())
                 }))
             || (callback.requires_live_drunk()
                 && !states.get(runtime, actor, session).is_some_and(|state| {
@@ -957,6 +959,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     context: None,
                     paid_arrivals: Vec::new(),
                     flame: None,
+                    gate_admitted: false,
                     ingress_settled: false,
                     nest_spawn: None,
                     participants: Vec::new(),
@@ -1139,6 +1142,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     context: None,
                     paid_arrivals: Vec::new(),
                     flame: None,
+                    gate_admitted: false,
                     ingress_settled: false,
                     nest_spawn: None,
                     participants: Vec::new(),
@@ -1295,12 +1299,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Ok(mut records) = self.states.quest_callbacks.records.lock() else {
                 return UseDisposition::Rejected;
             };
-            if !records.get(&session).is_some_and(owns_reservation) {
+            let Some(record) = records.get_mut(&session).filter(|p| owns_reservation(p)) else {
                 return UseDisposition::StaleState;
-            }
-            records.remove(&session);
+            };
             if matches!(admitted, shared_gate::GateObservation::Closed) {
+                records.remove(&session);
                 return UseDisposition::Rejected;
+            }
+            if gate.progress.is_some() {
+                record.gate_admitted = true;
+            } else {
+                records.remove(&session);
             }
         }
         if stateless_observation_required(callback) {
@@ -1572,6 +1581,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     context: None,
                     paid_arrivals: Vec::new(),
                     flame: None,
+                    gate_admitted: false,
                     ingress_settled: false,
                     nest_spawn: None,
                     participants: party.as_ref().map_or_else(Vec::new, |plan| plan.sessions()),
@@ -1601,7 +1611,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             .states
                             .quest_callbacks
                             .nest_draw
-                            .load(std::sync::atomic::Ordering::Relaxed)
+                            .swap(0, std::sync::atomic::Ordering::AcqRel)
                         {
                             0 => draw,
                             forced => forced,
