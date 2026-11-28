@@ -73,14 +73,15 @@ impl DurabilityRoot {
             count.actor_local_id(),
             count.actor_local_generation(),
         );
-        let recovery = authority
-            .record_for(self)
-            .map_err(|_| DurabilityError::Unavailable)?;
-        let node = node.clone();
-        self.try_issue_semantic_pass()?
-            .run_with_context(
-                &mut retains_previous,
-                move |holder, deadline, retains_previous| {
+        let mut retired_actor = None;
+        loop {
+            let recovery = authority
+                .record_for(self)
+                .map_err(|_| DurabilityError::Unavailable)?;
+            let node = node.clone();
+            let decision = self
+                .try_issue_semantic_pass()?
+                .run(move |holder, deadline| {
                     Box::pin(async move {
                         let mut tx = begin_semantic_transaction(holder, deadline).await?;
                         assert_current_equipment_in_transaction(
@@ -94,13 +95,17 @@ impl DurabilityRoot {
                         .await
                         .map_err(|_| DurabilityError::Unavailable)?;
                         if pending_encounter(&mut tx, fence.character_id).await? != Some(kind) {
-                            return Ok(false);
+                            return Ok(Delivery::Finished(false));
                         }
                         let scope_key = assignment_scope_key(fence.runtime_scope);
-                        if !previous_spawn_ended(&mut tx, &fence, &scope_key, retains_previous)
-                            .await?
-                        {
-                            return Ok(false);
+                        match previous_spawn(&mut tx, &fence, &scope_key).await? {
+                            PreviousSpawn::Ended => {}
+                            PreviousSpawn::Unproven => return Ok(Delivery::Finished(false)),
+                            PreviousSpawn::Local(actor) if retired_actor == Some(actor) => {}
+                            PreviousSpawn::Local(actor) => {
+                                commit_semantic_read(tx, deadline).await?;
+                                return Ok(Delivery::CheckActor(actor));
+                            }
                         }
                         sqlx::query(
                             "INSERT INTO game_pending_vampire_coffin_payments \
@@ -123,20 +128,41 @@ impl DurabilityRoot {
                         .execute(&mut *tx)
                         .await?;
                         commit_semantic_transaction(tx, deadline).await?;
-                        Ok(true)
+                        Ok(Delivery::Finished(true))
                     })
-                },
-            )
-            .await
+                })
+                .await?;
+            match decision {
+                Delivery::Finished(delivered) => return Ok(delivered),
+                Delivery::CheckActor(actor) => {
+                    // The pass has returned its connection. Recheck the Character fence,
+                    // hunt stage and exact spawn in the write transaction after this lookup.
+                    if retired_actor.is_some() || retains_previous(actor).await {
+                        return Ok(false);
+                    }
+                    retired_actor = Some(actor);
+                }
+            }
+        }
     }
 }
 
-async fn previous_spawn_ended<F: Future<Output = bool> + Send>(
+enum Delivery {
+    Finished(bool),
+    CheckActor(ExactActorRef),
+}
+
+enum PreviousSpawn {
+    Ended,
+    Unproven,
+    Local(ExactActorRef),
+}
+
+async fn previous_spawn(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     fence: &CurrentCharacterItemFence,
     current_scope: &[u8; 33],
-    retains_previous: impl FnOnce(ExactActorRef) -> F,
-) -> Result<bool, DurabilityError> {
+) -> Result<PreviousSpawn, DurabilityError> {
     // The current Character fence locks the root before reading or replacing
     // this row. A prior assignment's generation can only advance.
     let row = sqlx::query(
@@ -147,10 +173,12 @@ async fn previous_spawn_ended<F: Future<Output = bool> + Send>(
     .bind(fence.character_id.as_bytes().as_slice())
     .fetch_optional(&mut **tx)
     .await?;
-    let Some(row) = row else { return Ok(true) };
+    let Some(row) = row else {
+        return Ok(PreviousSpawn::Ended);
+    };
     let Some(scope) = row.try_get::<Option<Vec<u8>>, _>("spawn_scope")? else {
         // Older records cannot prove a still-live spawn has been retired.
-        return Ok(false);
+        return Ok(PreviousSpawn::Unproven);
     };
     let generation = row
         .try_get::<String, _>("spawn_scope_generation")?
@@ -169,14 +197,19 @@ async fn previous_spawn_ended<F: Future<Output = bool> + Send>(
             ActorLocalId(id),
             ActorLocalGeneration(actor_generation),
         ));
-        return Ok(!retains_previous(previous).await);
+        return Ok(PreviousSpawn::Local(previous));
     }
     let previous = load_assignment(tx, &scope, false).await?;
-    Ok(previous.is_some_and(|assignment| {
+    let ended = previous.is_some_and(|assignment| {
         assignment.ownership_generation > generation
             || (assignment.ownership_generation == generation
                 && assignment.state == AssignmentState::Revoked)
-    }))
+    });
+    Ok(if ended {
+        PreviousSpawn::Ended
+    } else {
+        PreviousSpawn::Unproven
+    })
 }
 
 /// The hunt-stage writer determines the variant. For saves published before
