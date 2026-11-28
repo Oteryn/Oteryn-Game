@@ -188,9 +188,21 @@ pub(super) fn build(
     if let Some(feedback) = panel.feedback {
         label(commands, skin, window, feedback);
     }
-    if panel
-        .wall
-        .is_some_and(|wall| !wall.claimed && !wall.claim_enabled)
+    if let Some(access) = panel.access {
+        label(
+            commands,
+            skin,
+            window,
+            &format!(
+                "Instant Reward Access tokens: {}",
+                access.instant_access_tokens
+            ),
+        );
+    }
+    if !panel.remote_claim_available()
+        && panel
+            .wall
+            .is_some_and(|wall| !wall.claimed && !wall.claim_enabled)
     {
         label(
             commands,
@@ -211,6 +223,19 @@ pub(super) fn build(
         "Collect",
         collectable(panel),
     );
+    if panel.access_selected {
+        button(
+            commands,
+            skin,
+            actions,
+            Control {
+                kind: Kind::CollectRemotely,
+                ..control
+            },
+            "Collect remotely (1 token)",
+            panel.selected && !panel.pending && panel.remote_claim_available(),
+        );
+    }
     button(
         commands,
         skin,
@@ -300,8 +325,15 @@ fn help_text(panel: &DailyRewardPanel, kind: Help) -> String {
                 Some(wall) if wall.claim_enabled => "Shrine access is ready. Use Collect to claim.",
                 _ => "Shrine access is not ready. Open a reward shrine, then use Refresh.",
             };
+            let remote = if panel.remote_claim_available() {
+                "You can spend one Instant Reward Access token to collect from here."
+            } else if panel.access_selected {
+                "Remote collection is currently unavailable."
+            } else {
+                "Portable Instant Reward Access is unavailable in this session."
+            };
             format!(
-                "To collect, stand within reach of a reward shrine, open it, and stay nearby. You can browse rewards and history from anywhere.\n{status}\nThis wall supports shrine access only; portable Instant Reward Access is unavailable."
+                "To collect at a shrine, stand within reach of a reward shrine, open it, and stay nearby. You can browse rewards and history from anywhere.\n{status}\n{remote}"
             )
         }
     }
@@ -365,8 +397,13 @@ fn button(
     text: &str,
     enabled: bool,
 ) {
+    let width = if control.kind == Kind::CollectRemotely {
+        164.
+    } else {
+        90.
+    };
     let entity = commands
-        .spawn((source::button(skin.buttons.clone(), 90.), control))
+        .spawn((source::button(skin.buttons.clone(), width), control))
         .observe(activate)
         .id();
     if !enabled {

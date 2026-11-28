@@ -92,7 +92,10 @@ pub(super) fn initialize<T: Stepper>(
     outbox.dialogue_initialize(session);
     outbox.npc_shop_initialize(session);
     outbox.prey_initialize(session.prey_selected());
-    outbox.daily_reward_initialize(session.daily_reward_selected());
+    outbox.daily_reward_initialize(
+        session.daily_reward_selected(),
+        session.feature_selected(oteryn_session::daily_reward::CAPABILITY_DAILY_REWARD_ACCESS_V1),
+    );
     outbox.boss_rewards_initialize(session.boss_rewards_selected());
     outbox.imbue_initialize(session.imbue_selected());
     outbox.player_trade_initialize(

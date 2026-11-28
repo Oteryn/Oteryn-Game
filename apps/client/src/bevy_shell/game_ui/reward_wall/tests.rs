@@ -420,3 +420,6 @@ fn reward_store_send_refusal_keeps_the_wall_open() -> TestResult {
     assert!(!owner.play.as_ref().ok_or("play")?.link.store_panel().open);
     Ok(())
 }
+
+#[path = "tests/access.rs"]
+mod access;

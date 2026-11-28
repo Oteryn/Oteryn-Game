@@ -4,7 +4,7 @@ use crate::{combat_input::PlayCommand, play::mailbox::lock};
 fn returner_real_caller_requires_server_offer_and_confirms_claim() -> Result<(), Error> {
     use daily_reward::returner::{CLAIM, QUERY, Reply};
     let (link, mut incoming, outbox) = play_channel();
-    outbox.daily_reward_initialize(true);
+    outbox.daily_reward_initialize(true, false);
     lock(&link.mailbox).daily_reward.wall = Some(daily_reward::DailyRewardWall {
         lane_day: 30,
         streak: 10000,
