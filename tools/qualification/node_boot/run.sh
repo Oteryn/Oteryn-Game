@@ -394,6 +394,20 @@ compose() {
     --file "$GAME_SOURCE/$COMPOSE_S3B" --file "$GAME_SOURCE/$COMPOSE_OVERLAY" "$@"
 }
 psql_admin() { docker exec -i "$PG_CONTAINER" psql -v ON_ERROR_STOP=1 -qAt -U oteryn_node_boot_admin -d "$1" "${@:2}"; }
+capture_s16a() {
+  [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_D150_LEGACY" == 0 ]] || return 0
+  local selected capture_dir="${E2E_ALL_CAPTURE_DIR:-}"
+  selected="$(python3 "$GAME_SOURCE/tools/qualification/node_boot/row_selection.py" --s16a)" || return 1
+  [[ "$selected" == 1 ]] || return 0
+  if [[ -z "$capture_dir" ]]; then
+    capture_dir="$(mktemp -d "$WORK/s16a-captures.XXXXXX")" || return 1
+  fi
+  if ! E2E_ALL_CAPTURE_DIR="$capture_dir" OTERYN_TEST_POSTGRES_ADMIN_URL="$ADMIN_URL" \
+    bash "$GAME_SOURCE/tools/qualification/node_boot/s16a_capture.sh"; then
+    printf '%s\n' 'SEAM_EVIDENCE e2e_all scenario=S16a.client status=FAIL seconds=0 cause=assertion root=S16a.client/capture-or-replay'
+    return 1
+  fi
+}
 evidence() { printf 'NODE_BOOT_EVIDENCE %s\n' "$*"; }
 install_owned() {
   local owner=$1
@@ -605,6 +619,10 @@ echo "CREATE EXTENSION pg_stat_statements" | psql_admin postgres
 [[ "$(echo 'SHOW server_version_num' | psql_admin oteryn_node_boot)" == 180006 ]] || fail "postgres_version"
 [[ "$(echo 'SHOW ssl' | psql_admin oteryn_node_boot)" == on ]] || fail "postgres_tls"
 ADMIN_URL="postgresql://oteryn_node_boot_admin:$PG_ADMIN_PASSWORD@127.0.0.1:$PG_PORT/oteryn_node_boot"
+
+# S16a uses its own disposable Character and authored Oressa room through the
+# PostgreSQL dispatch harness. Capture it before Platform/node startup.
+capture_s16a
 
 # Use the merged native producer for every shard; the PHP producer is retired.
 game_platform_start
@@ -1854,6 +1872,7 @@ if [[ "$NODE_BOOT_REUSE_STACK" == 1 ]]; then
     result='BLOCKED reason=kept_stack_requires_christmas_epoch_1'
     exit 2
   fi
+  capture_s16a
   stage "$seam_stage_name" -- seam_stages
 else
 stage operator_setup -- operator_setup

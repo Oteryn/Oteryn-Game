@@ -10,7 +10,7 @@ already reads:
 * ``NODE_BOOT_WORLD=0``: the basic seam only;
 * ``NODE_BOOT_SKIP_BASIC=1``: the World pass without the basic pass;
 * ``NODE_BOOT_E2E_ONLY``: the journey groups in ``verdict.rs`` ``GROUPS``;
-* ``OTERYN_E2E_ROW_BATCH=start:len``: the row journeys in ``world.rs``;
+* ``OTERYN_E2E_ROW_BATCH=start:len``: the indexed journey and capture rows;
 * ``NODE_BOOT_SPELLS=1``: the spell scenarios.
 
 Group names and row indices come from the sources, so a new group or row is
@@ -81,7 +81,9 @@ def journey_groups(root: Path = ROOT) -> list[str]:
 
 
 def row_indices(root: Path = ROOT) -> list[int]:
-    indices: list[int] = []
+    from row_selection import ISOLATED_CLIENT_ROWS
+
+    indices = list(ISOLATED_CLIENT_ROWS)
     for path in sorted((root / CLIENT_PHASES).glob("*.rs")):
         indices += [int(n) for n in re.findall(r"\be2e_row_selected\((\d+)\)", path.read_text(encoding="utf-8"))]
     if not indices:

@@ -2,8 +2,14 @@
 import os
 from pathlib import Path
 import re
+import sys
 
 PHASES = Path(__file__).resolve().parents[3] / "apps/game-server/src/qualification/client_phases"
+
+
+# This row has its own disposable Character and real dispatch on the runner's
+# PostgreSQL. Ordinary Platform v4 Characters already have a birth vocation.
+ISOLATED_CLIENT_ROWS = {209: "S16a.client"}
 
 
 def selected_rows():
@@ -29,7 +35,10 @@ def selected_rows():
         if max(start, length) >= 2**64:
             return {}
 
-    selected = {}
+    selected = {
+        scenario: False for index, scenario in ISOLATED_CLIENT_ROWS.items()
+        if start <= index < start + length
+    }
     dispatch = (PHASES / "world.rs").read_text()
     for index, premium, scenario, direct_client in re.findall(
         r'e2e_row_selected\((\d+)\) \{\s*'
@@ -44,4 +53,8 @@ def selected_rows():
 
 
 if __name__ == "__main__":
-    print(int(any(selected_rows().values())))
+    rows = selected_rows()
+    if sys.argv[1:] == ["--s16a"]:
+        print(int("S16a.client" in rows))
+    else:
+        print(int(any(rows.values())))

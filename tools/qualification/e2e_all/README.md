@@ -6,7 +6,7 @@ Run from the Game worktree:
 bash tools/qualification/e2e_all/run.sh
 ```
 
-This reuses `node_boot/run.sh` unchanged, including its prerequisite pinned
+This reuses `node_boot/run.sh`, including its prerequisite pinned
 Platform checkout, privileged disposable topology, PostgreSQL version and real
 world compilation. It also retains node_boot's fixture pass. It is not a way
 to run against a production server. See that runner for its host prerequisites.
@@ -45,6 +45,20 @@ require explicit content/source evidence and also leave the suite incomplete.
 `OTERYN_E2E_ROW_BATCH=start:len` still selects their batch. The existing `core`
 and F4–F7 groups run without those indexed rows when selected explicitly.
 Leaving `NODE_BOOT_E2E_ONLY` unset runs every group as before.
+
+S16a.client (index 209) uses an isolated vocationless Character in the
+authored Oressa room. Node boot runs the PostgreSQL dispatch capture and native
+session replay before starting Platform and the node. The isolated row can
+also be run with an existing disposable PostgreSQL admin route and an empty,
+private capture directory.
+
+```sh
+E2E_ALL_CAPTURE_DIR="$(mktemp -d)" bash tools/qualification/node_boot/s16a_capture.sh
+```
+
+The row requires both recorded sessions. Its replay checks the server's
+dialogue, Knight choice, subsequent refused Druid choice, and level and XP
+after relog.
 
 MAPBOT-1 adds `client_phases/map_journey.rs` to the real-world journey. Its
 MapModel uses `world::load_world` (the production boot loader), the existing

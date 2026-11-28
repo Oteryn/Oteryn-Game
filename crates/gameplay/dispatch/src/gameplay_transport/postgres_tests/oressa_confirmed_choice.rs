@@ -33,6 +33,7 @@ use oteryn_protocol_oteryn::{
     decode_command_result, decode_snapshot_chunk, decode_state_delta, decode_wire_envelope,
     encode_client_command, logout, npc_service as npc, world_spatial as spatial,
 };
+use std::io::Write as _;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::{AsyncWriteExt, DuplexStream};
@@ -46,11 +47,25 @@ fn oressa_confirmed_choice_relog_postgres() -> TestResult {
         eprintln!("PG_EXECUTED S16a oressa_confirmed_choice_relog_postgres");
         let result = journey(&h).await;
         let cleanup = h.cleanup().await;
-        result.and(cleanup)
+        let recordings = result?;
+        cleanup?;
+        if let Some(dir) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
+            let path = std::path::Path::new(&dir).join("s16a-wire.bin");
+            let mut file = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(path)?;
+            file.write_all(&recordings)?;
+            file.sync_all()?;
+            println!(
+                "SEAM_EVIDENCE e2e_capture scenario=S16a.client status=CAPTURED evidence=s16a-wire.bin"
+            );
+        }
+        Ok(())
     })
 }
 
-async fn journey(h: &Harness) -> TestResult {
+async fn journey(h: &Harness) -> TestResult<Vec<u8>> {
     let request = prepare_current_session(h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
@@ -189,7 +204,7 @@ async fn journey(h: &Harness) -> TestResult {
     )
     .ok_or("Oressa wire capabilities")?;
 
-    serve_until_logout(&owner, admitted, async |client| {
+    let mut recordings = serve_until_logout(&owner, admitted, async |client| {
         let view = spatial_snapshot(client).await?;
         let oressa = view
             .entities
@@ -263,7 +278,7 @@ async fn journey(h: &Harness) -> TestResult {
     let mut fresh = enter(&owner, second, actor, &request).await?;
     fresh.continuity.selected_capabilities = admitted.continuity.selected_capabilities;
 
-    serve_until_logout(&owner, fresh, async |client| {
+    let relog = serve_until_logout(&owner, fresh, async |client| {
         let view = spatial_snapshot(client).await?;
         assert_eq!(
             (
@@ -278,8 +293,43 @@ async fn journey(h: &Harness) -> TestResult {
             ),
             "relog restores the approach tile",
         );
+        let oressa = view
+            .entities
+            .iter()
+            .find(|entry| {
+                entry.kind == EntityKind::Npc
+                    && entry.position.x == i32::from(x)
+                    && entry.position.y == i32::from(y)
+                    && entry.position.floor == view.actor_position.floor
+            })
+            .ok_or("Oressa in relog client interest")?;
         assert_stats(client, 1, xp, "knight").await?;
-        send_logout(client, 2).await
+        talk(
+            client,
+            2,
+            oressa.entity,
+            "hi",
+            "Welcome. Ask about a vocation when you are ready to choose.",
+        )
+        .await?;
+        talk(
+            client,
+            3,
+            oressa.entity,
+            "druid",
+            "Do you wish to become a druid? Say yes to confirm, or no to reconsider.",
+        )
+        .await?;
+        talk(
+            client,
+            4,
+            oressa.entity,
+            "yes",
+            "Reach level 8 before making your first vocation choice.",
+        )
+        .await?;
+        assert_stats(client, 5, xp, "knight").await?;
+        send_logout(client, 6).await
     })
     .await?;
 
@@ -299,7 +349,8 @@ async fn journey(h: &Harness) -> TestResult {
         receipts,
         [("none".into(), "knight".into(), level, level, xp, xp)]
     );
-    Ok(())
+    recordings.extend(relog);
+    Ok(recordings)
 }
 
 async fn enter(
@@ -346,9 +397,13 @@ async fn enter(
 async fn serve_until_logout(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
-    journey: impl AsyncFnOnce(&mut DuplexStream) -> TestResult,
-) -> TestResult {
-    let (mut server, mut client) = tokio::io::duplex(1 << 16);
+    journey: impl AsyncFnOnce(&mut RecordingClient) -> TestResult,
+) -> TestResult<Vec<u8>> {
+    let (mut server, stream) = tokio::io::duplex(1 << 16);
+    let mut client = RecordingClient {
+        stream,
+        frames: Vec::new(),
+    };
     let serve = async {
         let end = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await;
         assert!(
@@ -362,14 +417,37 @@ async fn serve_until_logout(
     })
     .await
     .map_err(|_| "Oressa wire journey timed out")??;
-    Ok(())
+    // Use the real admitted identifiers and preserve every received post-admission frame.
+    // The session replay supplies only the fixture handshake, never gameplay payloads.
+    let mut transcript = Vec::new();
+    transcript.extend(admitted.game_session_id.as_bytes());
+    transcript.extend(admitted.world_id.as_bytes());
+    transcript.extend(admitted.channel_id.as_bytes());
+    transcript.extend(u32::try_from(client.frames.len())?.to_be_bytes());
+    transcript.extend(client.frames);
+    Ok(transcript)
+}
+
+struct RecordingClient {
+    stream: DuplexStream,
+    frames: Vec<u8>,
+}
+
+impl RecordingClient {
+    async fn receive(&mut self) -> TestResult<Vec<u8>> {
+        let frame = read_frame(&mut self.stream).await?;
+        self.frames
+            .extend(u32::try_from(frame.len())?.to_be_bytes());
+        self.frames.extend_from_slice(&frame);
+        Ok(frame)
+    }
 }
 
 async fn spatial_snapshot(
-    client: &mut DuplexStream,
+    client: &mut RecordingClient,
 ) -> TestResult<entities::WorldSpatialEntitiesSnapshot> {
     loop {
-        let frame = read_frame(client).await?;
+        let frame = client.receive().await?;
         let envelope = decode_wire_envelope(&frame).map_err(debug)?;
         if envelope.message_type() == MessageType::SnapshotChunk {
             let (_, domains) = decode_snapshot_chunk(envelope.payload()).map_err(debug)?;
@@ -389,7 +467,7 @@ async fn spatial_snapshot(
 }
 
 async fn command(
-    client: &mut DuplexStream,
+    client: &mut RecordingClient,
     id: u64,
     kind: u32,
     payload: &[u8],
@@ -403,10 +481,10 @@ async fn command(
         },
     )
     .map_err(debug)?;
-    client.write_u32(u32::try_from(frame.len())?).await?;
-    client.write_all(&frame).await?;
+    client.stream.write_u32(u32::try_from(frame.len())?).await?;
+    client.stream.write_all(&frame).await?;
     loop {
-        let frame = read_frame(client).await?;
+        let frame = client.receive().await?;
         let envelope = decode_wire_envelope(&frame).map_err(debug)?;
         assert_ne!(
             envelope.message_type(),
@@ -427,7 +505,7 @@ async fn command(
 }
 
 async fn talk(
-    client: &mut DuplexStream,
+    client: &mut RecordingClient,
     id: u64,
     oressa: EntityRef,
     text: &str,
@@ -440,15 +518,16 @@ async fn talk(
     .map_err(debug)?;
     let reply = command(client, id, npc::COMMAND_TYPE_NPC_TALK_INTENT, &intent).await?;
     let disposition = npc::decode_npc_intent_result(&reply.payload).map_err(debug)?;
-    assert!(
-        matches!(
-            disposition,
-            npc::NpcIntentDisposition::Ok | npc::NpcIntentDisposition::Rejected
-        ),
-        "Oressa {text}: {disposition:?}"
-    );
+    let offered = expected != "Reach level 8 before making your first vocation choice.";
+    let (status, expected_disposition) = if offered {
+        (CommandStatus::Accepted, npc::NpcIntentDisposition::Ok)
+    } else {
+        (CommandStatus::Rejected, npc::NpcIntentDisposition::Rejected)
+    };
+    assert_eq!(disposition, expected_disposition, "Oressa {text}");
+    assert_eq!(reply.status, status, "Oressa {text}");
     loop {
-        let frame = read_frame(client).await?;
+        let frame = client.receive().await?;
         let envelope = decode_wire_envelope(&frame).map_err(debug)?;
         if envelope.message_type() == MessageType::StateDelta {
             let delta = decode_state_delta(envelope.payload()).map_err(debug)?;
@@ -462,15 +541,18 @@ async fn talk(
                     [expected],
                     "Oressa {text}: {disposition:?}"
                 );
-                assert_eq!(disposition, npc::NpcIntentDisposition::Ok, "Oressa {text}");
-                assert_eq!(reply.status, CommandStatus::Accepted);
                 return Ok(());
             }
         }
     }
 }
 
-async fn assert_stats(client: &mut DuplexStream, id: u64, xp: u64, vocation: &str) -> TestResult {
+async fn assert_stats(
+    client: &mut RecordingClient,
+    id: u64,
+    xp: u64,
+    vocation: &str,
+) -> TestResult {
     let mut panel = CyclopediaCharacterPanel {
         selected: true,
         extensions: TabExtensions {
@@ -494,7 +576,7 @@ async fn assert_stats(client: &mut DuplexStream, id: u64, xp: u64, vocation: &st
     Ok(())
 }
 
-async fn send_logout(client: &mut DuplexStream, id: u64) -> TestResult {
+async fn send_logout(client: &mut RecordingClient, id: u64) -> TestResult {
     let reply = command(client, id, logout::COMMAND_TYPE_LOGOUT_INTENT, &[]).await?;
     assert_eq!(
         logout::decode_logout_result(&reply.payload).map_err(debug)?,
