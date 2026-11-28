@@ -32,7 +32,7 @@ enum Kind {
     Modify(usize),
     Shape(oteryn_client_ui::weapon_proficiency::Intent),
 }
-use bevy::{prelude::*, ui_widgets::Activate};
+use bevy::{prelude::*, ui::InteractionDisabled, ui_widgets::Activate};
 use oteryn_client_ui::weapon_proficiency::WeaponProficiencyPanel;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -143,7 +143,7 @@ fn perform(owner: &HostOwner, state: &mut State, control: Control) {
 }
 fn activate(
     event: On<Activate>,
-    controls: Query<&Control>,
+    controls: Query<&Control, Without<InteractionDisabled>>,
     owner: NonSend<HostOwner>,
     mut state: ResMut<State>,
     guard: ModalGuard,
