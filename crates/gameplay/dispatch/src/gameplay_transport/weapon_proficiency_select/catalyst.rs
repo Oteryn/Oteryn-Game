@@ -2,11 +2,24 @@
 //! gains the catalyst's progress, capped at its final progress, in one durable write
 //! (`commit_proficiency_catalyst`). A maxed track refuses before anything is spent.
 use super::*;
+use crate::durability::character_authority::CharacterAuthorityError;
 use crate::durability::item_use::proficiency_catalyst::catalyst_progress;
-use crate::durability::item_use::{ItemUseFlaskPlan, ItemUseKind, ItemUseRequest};
+use crate::durability::item_use::{ItemUseError, ItemUseFlaskPlan, ItemUseKind, ItemUseRequest};
+use crate::durability::{DurabilityError, SqlxFailureClass};
+use crate::gameplay_transport::AdmissionRetryBudget;
 use crate::gameplay_transport::connection::UseOutcome;
 use crate::gameplay_transport::item_view::ItemKey;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
+
+pub(in crate::gameplay_transport) async fn is_definition(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    definition: std::num::NonZeroU32,
+) -> bool {
+    let runtime = owner.runtime.lock().await;
+    pinned_index(&runtime, owner.active_generation)
+        .and_then(|index| index.definition_at(definition))
+        .is_some_and(|(key, _)| catalyst_progress(key).is_some())
+}
 
 fn disposition(disposition: UseDisposition) -> Option<Result<UseOutcome, ()>> {
     Some(Ok(UseOutcome {
@@ -50,11 +63,15 @@ pub(in crate::gameplay_transport) async fn use_catalyst(
     let session = command.game_session_id;
     let fence = command.item_fence?;
     let catalogue = owner.proficiency_catalogue.as_ref()?;
-    let inventory = owner
-        .root
-        .read_item_use_inventory(owner.character, owner.holder, fence)
-        .await
-        .ok()?;
+    let budget = AdmissionRetryBudget::for_command(owner.root);
+    let Ok(Ok(inventory)) = budget.retry_durability("catalyst_inventory", || async {
+        match owner.root.read_item_use_inventory(owner.character, owner.holder, fence).await {
+            Err(ItemUseError::Unavailable(error)) => Err(error),
+            result => Ok(result),
+        }
+    }).await else {
+        return None;
+    };
     let carried = || {
         inventory
             .backpack
@@ -74,7 +91,7 @@ pub(in crate::gameplay_transport) async fn use_catalyst(
     let binding = owner.progression_binding(session)?;
     let definitions =
         catalogue.for_content(&binding.context.content) as Arc<dyn ProficiencyDefinitions>;
-    // Crystal proficiency_catalysts.lua:9-16: only a weapon with a proficiency takes it.
+    // TibiaWiki (Lesser Proficiency Catalyst): "Use it on a weapon".
     let Some(resolved) = definitions.resolve_weapon(&target.definition.production_key) else {
         return disposition(UseDisposition::NotPossible);
     };
@@ -89,32 +106,39 @@ pub(in crate::gameplay_transport) async fn use_catalyst(
     ))
     .ok()?;
     // Uncheckpointed kill progress is committed first, so the catalyst adds to it.
-    match owner.save_weapon_proficiency(actor, session, true).await {
+    match owner.save_weapon_proficiency_with_budget(actor, session, true, &budget).await {
         TrainingSave::Saved | TrainingSave::NotApplicable => {}
         TrainingSave::FencedOut => return None,
         TrainingSave::Unknown => return disposition(UseDisposition::Rejected),
     }
-    let current = owner.current_quest_fence(session).await.ok()??;
+    let Ok(Some(current)) = budget.retry_durability("catalyst_fence", || {
+        owner.current_quest_fence_durable(session)
+    }).await else {
+        return disposition(UseDisposition::Rejected);
+    };
     let mut slot = owner.revision_sequencer.acquire(current.character_id).await;
-    let root = owner
-        .root
-        .read_current_character(owner.character, current.character_id)
-        .await
-        .ok()?;
+    let Ok(Ok(root)) = budget.retry_durability("catalyst_character", || async {
+        match owner.root.read_current_character(owner.character, current.character_id).await {
+            Err(CharacterAuthorityError::Unavailable(error)) => Err(error),
+            result => Ok(result),
+        }
+    }).await else {
+        return disposition(UseDisposition::Rejected);
+    };
     let gameplay = CurrentCharacterGameplayFence {
         expected_character_revision: root.revision,
         ..current
     };
-    let (tracks, receipt) = owner
-        .root
-        .read_character_proficiency_with_definitions(
-            owner.character,
-            gameplay.character_id,
-            Some(occurrence),
-            Arc::clone(&definitions),
-        )
-        .await
-        .ok()?;
+    let Ok(Ok((tracks, receipt))) = budget.retry_durability("catalyst_receipt", || async {
+        match owner.root.read_character_proficiency_with_definitions(
+            owner.character, gameplay.character_id, Some(occurrence), Arc::clone(&definitions),
+        ).await {
+            Err(CharacterProgressionError::Unavailable(error)) => Err(error),
+            result => Ok(result),
+        }
+    }).await else {
+        return disposition(UseDisposition::Rejected);
+    };
     if let Some(receipt) = receipt {
         return disposition(if receipt.cause == ProficiencyCause::Catalyst {
             UseDisposition::Committed
@@ -187,18 +211,19 @@ pub(in crate::gameplay_transport) async fn use_catalyst(
         source_quantity_before: source.quantity,
         flask: ItemUseFlaskPlan::None,
     };
-    let outcome = slot
-        .commit_proficiency_catalyst(
-            owner.root,
-            owner.character,
-            owner.holder,
-            gameplay,
-            item,
-            change.clone(),
-            Arc::clone(&definitions),
+    let outcome = loop {
+        let outcome = slot.commit_proficiency_catalyst(
+            owner.root, owner.character, owner.holder, gameplay,
+            item.clone(), change.clone(), Arc::clone(&definitions),
             Some(gameplay.expected_character_revision),
-        )
-        .await;
+        ).await;
+        if matches!(outcome, Err(CharacterProgressionError::Unavailable(DurabilityError::RootUnavailable)))
+            && budget.retries_unavailable(super::super::AdmissionRefusal::Unavailable).await
+        {
+            continue;
+        }
+        break outcome;
+    };
     let receipt = match outcome {
         Ok(
             ProficiencyCommitOutcome::Committed(receipt)
@@ -209,9 +234,18 @@ pub(in crate::gameplay_transport) async fn use_catalyst(
         }
         Ok(ProficiencyCommitOutcome::Refused(_))
         | Err(
-            CharacterProgressionError::CharacterRevisionMismatch
+            CharacterProgressionError::InvalidInput
+            | CharacterProgressionError::AuthorityRejected
+            | CharacterProgressionError::CharacterRevisionMismatch
             | CharacterProgressionError::ConflictingOccurrence,
         ) => return disposition(UseDisposition::Rejected),
+        // Checkout failures and confirmed rollbacks leave the catalyst and track untouched.
+        Err(CharacterProgressionError::Unavailable(
+            DurabilityError::Database(SqlxFailureClass::Database(_) | SqlxFailureClass::RetryableStatement)
+            | DurabilityError::CommitRejected
+            | DurabilityError::CommitTransactionTimeout
+            | DurabilityError::RootUnavailable,
+        )) => return disposition(UseDisposition::Rejected),
         // An unknown outcome is reconciled by the occurrence; still unknown disconnects.
         Err(_) => match owner
             .root

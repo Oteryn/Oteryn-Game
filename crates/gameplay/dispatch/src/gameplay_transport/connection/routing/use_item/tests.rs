@@ -12,9 +12,12 @@ use crate::gameplay_transport::item_view::{
     ViewItem,
 };
 use crate::gameplay_transport::world_map::{MapUpdate, MapViewError, SessionMapView};
-use crate::gameplay_transport::world_spatial::{ActorPosition, WorldSpatialObservation};
+use crate::gameplay_transport::world_spatial::{
+    ActorPosition, ChannelEntities, ChannelEntity, VisibleKind, WorldSpatialObservation,
+};
 use oteryn_protocol_oteryn::item_view::{
-    CAPABILITY_ITEM_VIEW_MOVE_V1, STATE_DOMAIN_OPEN_CONTAINER, decode_open_container,
+    CAPABILITY_ITEM_EQUIP_DROP_V1, CAPABILITY_ITEM_VIEW_MOVE_V1, EquipmentSlot,
+    STATE_DOMAIN_OPEN_CONTAINER, decode_open_container,
 };
 use oteryn_protocol_oteryn::refusal_detail::{
     CAPABILITY_REFUSAL_DETAIL_V1, RefusalDetail, split_refusal_detail,
@@ -47,17 +50,26 @@ enum Failure {
     MapToolProbe,
     CubeWriteUnknown,
     CorpseEventRead,
+    SpatialCorpseEventRead,
     CorpseContentsUnavailable,
+    CatalystSoulCoreReceiptUnavailable,
 }
 
 impl Failure {
     fn uses_corpse(self) -> bool {
-        matches!(self, Self::CorpseEventRead | Self::CorpseContentsUnavailable)
+        matches!(self, Self::CorpseEventRead | Self::CorpseContentsUnavailable | Self::SpatialCorpseEventRead)
+    }
+
+    fn corpse_key(self) -> ItemKey {
+        if self == Self::SpatialCorpseEventRead { ItemKey::Entity(SPATIAL_CORPSE) } else { CORPSE }
     }
 }
 
 const CORPSE: ItemKey = ItemKey::Instance([4; 16]);
+const SPATIAL_CORPSE: [u8; 16] = [8; 16];
 const CORPSE_ENTRY: ItemKey = ItemKey::Instance([5; 16]);
+const CATALYST: ItemKey = ItemKey::Instance([6; 16]);
+const WEAPON: ItemKey = ItemKey::Instance([7; 16]);
 
 struct Authority {
     failure: Failure,
@@ -84,7 +96,55 @@ impl FreshAdmissionAuthority for Authority {
         _: ExactActorRef,
         _: GameSessionId,
     ) -> Option<InventoryItems> {
+        if self.failure == Failure::CatalystSoulCoreReceiptUnavailable {
+            let item = |key| ViewItem {
+                    key,
+                    item_definition_ref: NonZeroU32::MIN,
+                    count: NonZeroU32::MIN,
+                    appearance_id: 0,
+                    sub_type: 0,
+                };
+            return Some(InventoryItems {
+                entries: vec![item(CATALYST)],
+                equipment: vec![(EquipmentSlot::RightHand, item(WEAPON))],
+                ..InventoryItems::default()
+            });
+        }
         Some(InventoryItems::default())
+    }
+
+    async fn observe_visible_entities(&self, actor: ExactActorRef) -> Option<ChannelEntities> {
+        let own = ChannelEntity {
+            source_icons: Default::default(),
+            motion: None,
+            display_name: None,
+            health_percent: 100,
+            direction: oteryn_protocol_oteryn::world_spatial::StepDirection::South,
+            kind: VisibleKind::Player,
+            identity: actor.placement_identity(),
+            generation: 1,
+            position: POSITION,
+            revision: 1,
+        };
+        let mut entities = vec![own];
+        if self.failure == Failure::SpatialCorpseEventRead {
+            entities.push(ChannelEntity {
+                kind: VisibleKind::Corpse {
+                    item_definition_ref: NonZeroU32::MIN,
+                    native_appearance_id: None,
+                },
+                identity: SPATIAL_CORPSE,
+                generation: 0,
+                ..own
+            });
+        }
+        Some(ChannelEntities {
+            content_generation: [0x5c; 32],
+            observer: own.identity,
+            entities,
+            lights: Default::default(),
+            observed_at_ms: 0,
+        })
     }
 
     async fn observe_world_map(
@@ -96,7 +156,7 @@ impl FreshAdmissionAuthority for Authority {
         if view.revision() != 0 {
             return Some(Ok(None));
         }
-        let tiles = if self.failure.uses_corpse() {
+        let tiles = if self.failure.uses_corpse() && self.failure != Failure::SpatialCorpseEventRead {
             let handle = items
                 .map_view(&[CORPSE], |table| {
                     table.handle(&CORPSE).ok_or(ItemViewError::Encode)
@@ -201,11 +261,45 @@ impl FreshAdmissionAuthority for Authority {
         _: bool,
     ) -> Result<Option<UseOutcome>, ()> {
         if self.failure.uses_corpse() && command.command_id == 1 {
-            assert_eq!(source, Some(CORPSE));
+            assert_eq!(source, Some(self.failure.corpse_key()));
             self.hits.set(self.hits.get() + 1);
             return Err(());
         }
         Ok(None)
+    }
+
+    async fn use_soulpit_items(
+        &self,
+        _: ExactActorRef,
+        _: UseCommand,
+        _: UseIntent,
+        source: Option<ItemKey>,
+        target: Option<ItemKey>,
+    ) -> Result<Option<UseOutcome>, ()> {
+        if self.failure == Failure::CatalystSoulCoreReceiptUnavailable {
+            assert_eq!((source, target), (Some(CATALYST), Some(WEAPON)));
+            self.hits.set(self.hits.get() + 1);
+            return Err(());
+        }
+        Ok(None)
+    }
+
+    async fn proficiency_catalyst_definition(&self, definition: NonZeroU32) -> bool {
+        self.failure == Failure::CatalystSoulCoreReceiptUnavailable && definition == NonZeroU32::MIN
+    }
+
+    async fn use_proficiency_catalyst(
+        &self,
+        _: ExactActorRef,
+        _: UseCommand,
+        source: ItemKey,
+        target: ItemKey,
+    ) -> Result<Option<UseOutcome>, ()> {
+        assert_eq!((source, target), (CATALYST, WEAPON));
+        Ok(Some(UseOutcome {
+            disposition: UseDisposition::Committed,
+            ..UseOutcome::rejected()
+        }))
     }
 
     async fn observe_item_target(
@@ -213,7 +307,7 @@ impl FreshAdmissionAuthority for Authority {
         _: ExactActorRef,
         target: ItemKey,
     ) -> Option<ItemTargetObservation> {
-        if !self.failure.uses_corpse() || target != CORPSE {
+        if !self.failure.uses_corpse() || target != self.failure.corpse_key() {
             return None;
         }
         Some(ItemTargetObservation {
@@ -280,6 +374,7 @@ async fn drive_use(
     let channel_id = ChannelId::decode(&id(2))?;
     let capabilities = [
         CAPABILITY_ITEM_VIEW_MOVE_V1,
+        CAPABILITY_ITEM_EQUIP_DROP_V1,
         CAPABILITY_ITEM_USE_V1,
         CAPABILITY_WORLD_INTERACTION_V1,
         CAPABILITY_WORLD_MAP_VIEW_V1,
@@ -309,7 +404,11 @@ async fn drive_use(
     let payload = encode_item_use_intent(&UseIntent {
         target: UseTarget::Item(NonZeroU64::MIN),
         use_with: None,
-        use_with_map_item: target.map(MapUseTarget::Object),
+        use_with_map_item: if failure == Failure::CatalystSoulCoreReceiptUnavailable {
+            Some(MapUseTarget::Item(NonZeroU64::new(2).ok_or("weapon handle")?))
+        } else {
+            target.map(MapUseTarget::Object)
+        },
         use_with_position: None,
     })
     .map_err(|error| format!("{error:?}"))?;
@@ -355,13 +454,20 @@ async fn drive_use(
             }
         }
     }
+    if failure == Failure::CatalystSoulCoreReceiptUnavailable {
+        assert_eq!(results.len(), 2, "both commands must receive results");
+        assert_eq!(results[0], (1, CommandStatus::Accepted, Ok(UseDisposition::Committed), None));
+        assert_eq!(results[1].0, 2);
+        assert_eq!(authority.hits.get(), 0, "catalyst USE must bypass the Soul Core receipt probe");
+        return Ok(());
+    }
     if failure.uses_corpse() {
         assert_eq!(results.len(), 2, "both commands must receive results");
         assert_eq!(authority.hits.get(), 0, "corpse USE must bypass the event receipt probe");
         assert_eq!(results[0].0, 1);
         assert_eq!(results[0].1, CommandStatus::Accepted);
         assert_eq!(results[1].0, 2);
-        if failure == Failure::CorpseEventRead {
+        if failure != Failure::CorpseContentsUnavailable {
             assert_eq!(results[0].2, Ok(UseDisposition::Committed));
             let loot = open_container.ok_or("missing corpse contents")?;
             assert_eq!(loot.container_handle, Some(NonZeroU64::MIN));
@@ -454,4 +560,14 @@ fn native_corpse_use_opens_loot_without_the_event_receipt_probe() -> Result<(), 
 #[test]
 fn native_corpse_use_reports_stale_when_contents_are_unavailable() -> Result<(), String> {
     run_wire_case(Failure::CorpseContentsUnavailable, None)
+}
+
+#[test]
+fn spatial_corpse_use_bypasses_the_unavailable_event_receipt() -> Result<(), String> {
+    run_wire_case(Failure::SpatialCorpseEventRead, None)
+}
+
+#[test]
+fn catalyst_use_bypasses_the_unavailable_soul_core_receipt() -> Result<(), String> {
+    run_wire_case(Failure::CatalystSoulCoreReceiptUnavailable, None)
 }

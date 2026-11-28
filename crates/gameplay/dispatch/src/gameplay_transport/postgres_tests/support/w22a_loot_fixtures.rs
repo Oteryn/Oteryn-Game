@@ -11,6 +11,8 @@ use serde_json::{Value, json};
 
 #[derive(Clone, Copy)]
 pub(super) enum Case {
+    BusyDeath,
+    BusyOpen,
     Large,
     Nested,
     Outside,
@@ -48,6 +50,7 @@ pub(super) fn table_override() -> TestResult<Option<Vec<u8>>> {
         .find(|row| row["identity"]["key"] == "oteryn:loot.creature.rat")
         .ok_or("rat table")?;
     match case {
+        Case::BusyDeath | Case::BusyOpen => return Ok(None),
         Case::Large => table["entries"] = Value::Array(vec![entry(3031); 20]),
         Case::DuplexOn | Case::DuplexOff | Case::DuplexOfflineIgnored | Case::DuplexOnlineSpent => {
             table["entries"] = Value::Array(vec![entry(3031); DUPLEX_BASE_ENTRIES]);
@@ -103,6 +106,63 @@ pub(super) fn table_override() -> TestResult<Option<Vec<u8>>> {
         }
     }
     Ok(Some(serde_json::to_vec(&section)?))
+}
+
+/// Give the production future its first poll before returning the checked-out holder.
+async fn with_initial_contention<T>(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    operation: impl std::future::Future<Output = T>,
+) -> TestResult<T> {
+    use std::future::poll_fn;
+    use std::task::Poll;
+
+    let held = owner.root.try_issue_semantic_pass().map_err(debug)?;
+    let mut operation = std::pin::pin!(operation);
+    let first = poll_fn(|cx| Poll::Ready(operation.as_mut().poll(cx))).await;
+    held.run(|_, _| Box::pin(async { Ok(()) })).await.map_err(debug)?;
+    Ok(match first {
+        Poll::Ready(result) => result,
+        Poll::Pending => operation.await,
+    })
+}
+
+pub(super) async fn settle_with_busy_holder(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+    session: crate::foundation::GameSessionId,
+    rat: oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
+) -> TestResult {
+    if matches!(CASE.get(), Some(Case::BusyDeath)) {
+        use crate::gameplay_transport::kill_reward::DrainOutcome;
+        use crate::gameplay_transport::world_spatial::VisibleKind;
+        let outcome = with_initial_contention(owner, owner.drain_kill_rewards(session)).await?;
+        assert_eq!(outcome, DrainOutcome::Drained, "the Rat must settle after the holder returns");
+        let entities = owner.observe_channel_entities(actor).await.ok_or("spatial observation")?;
+        assert!(entities.entities.iter().all(|entry| entry.identity != rat.identity));
+        assert_eq!(entities.entities.iter().filter(|entry| matches!(entry.kind, VisibleKind::Corpse { .. })).count(), 1);
+    }
+    Ok(())
+}
+
+pub(super) async fn open_with_busy_holder(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+) -> TestResult {
+    if matches!(CASE.get(), Some(Case::BusyOpen)) {
+        use crate::gameplay_transport::connection::FreshAdmissionAuthority;
+        use crate::gameplay_transport::item_view::{ItemKey, SessionItemView, InventoryItems, OpenDecision};
+        let corpse = owner.runtime.lock().await.visible_corpses().into_iter().next()
+            .ok_or("Rat corpse must be bound before its first USE")?;
+        let key = ItemKey::Entity(corpse.identity);
+        let observed = with_initial_contention(owner, owner.observe_item_target(actor, key)).await?
+            .ok_or("bound corpse observation")?;
+        let mut view = SessionItemView::resume(Default::default());
+        view.snapshot(InventoryItems::default(), None).map_err(debug)?;
+        let (decision, delta) = view.open(key, observed).map_err(debug)?;
+        assert_eq!(decision, OpenDecision::Open);
+        assert!(delta.is_some());
+    }
+    Ok(())
 }
 
 const GUT_PROBABILITY_PPM: u32 = 800_000;
@@ -381,6 +441,7 @@ pub(super) async fn qualify(
         .fetch_one(&h.pool)
         .await?;
     match case {
+        Case::BusyDeath | Case::BusyOpen => {}
         Case::Gut => assert_eq!(nested, 0),
         Case::DuplexOn | Case::DuplexOff | Case::DuplexOfflineIgnored | Case::DuplexOnlineSpent => {
             // W22b: two wall-clock hours spent offline leave the online hour live; spent

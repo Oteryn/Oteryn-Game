@@ -47,7 +47,7 @@ use {
 };
 
 use super::attack::ChannelAttackStates;
-use super::{ComposedFreshAdmission, operator_event};
+use super::{AdmissionRetryBudget, ComposedFreshAdmission, operator_event};
 
 #[path = "boss_reward_contribution.rs"]
 mod boss_reward_contribution;
@@ -3355,7 +3355,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Ok(None) => return self.reconcile_boss_achievement_queue().await,
                 Err(()) => return DrainOutcome::Deferred,
             };
-            let fence = match self.current_quest_fence(principal.0).await {
+            let budget = AdmissionRetryBudget::for_command(self.root);
+            let fence = match budget
+                .retry_durability("kill_reward_fence", || {
+                    self.current_quest_fence_durable(principal.0)
+                })
+                .await
+            {
                 Ok(Some(fence)) => fence,
                 Ok(None) => {
                     self.states
@@ -3366,7 +3372,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .discard_gone(principal.0, None);
                     continue;
                 }
-                Err(()) => return DrainOutcome::Deferred,
+                Err(_) => return DrainOutcome::Deferred,
             };
             let core_head = match self.states.attack.lock().await.kills().core_head() {
                 Ok(Some(head)) => head,
@@ -3429,6 +3435,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 fence,
                 event_rates: taken.event_rates,
                 initial_loot_mints: taken.loot_mints,
+                read_budget: &budget,
             }
             .settle(entry, taken.inflight_before())
             .await;
@@ -3649,6 +3656,7 @@ struct DurableKillSettle<'s, 'a, 'f, 'g> {
     initial_loot_mints: usize,
     event_rates: oteryn_gameplay_foundation::scheduled_events::EventRates,
     admission: &'s ComposedFreshAdmission<'a, 'f, 'g>,
+    read_budget: &'s AdmissionRetryBudget<'a>,
     fence: crate::durability::character_progression::CurrentCharacterGameplayFence,
 }
 impl KillSettle for DurableKillSettle<'_, '_, '_, '_> {
@@ -4125,10 +4133,17 @@ impl DurableKillSettle<'_, '_, '_, '_> {
             };
         };
         if entry.row.as_ref().is_some_and(|row| row.race.is_some())
-            && admission
-                .freeze_task_board_recipients(&permit, entry)
-                .await
-                .is_err()
+            && !matches!(
+                self.read_budget
+                    .retry_durability("kill_reward_recipients", || async {
+                        match admission.freeze_task_board_recipients(&permit, entry).await {
+                            Err(CharacterProgressionError::Unavailable(error)) => Err(error),
+                            result => Ok(result),
+                        }
+                    })
+                    .await,
+                Ok(Ok(()))
+            )
         {
             return SettleReport {
                 verdict: SettleVerdict::Retry,
@@ -4231,15 +4246,24 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                 expected_character_revision,
                 ..self.fence
             };
-            let Ok(snapshot) = admission
-                .root
-                .capture_bestiary_talisman(
-                    admission.character,
-                    admission.holder,
-                    fence,
-                    occurrence,
-                    race,
-                )
+            let Ok(Ok(snapshot)) = self
+                .read_budget
+                .retry_durability("kill_reward_talisman", || async {
+                    match admission
+                        .root
+                        .capture_bestiary_talisman(
+                            admission.character,
+                            admission.holder,
+                            fence,
+                            occurrence,
+                            race,
+                        )
+                        .await
+                    {
+                        Err(BestiaryProgressError::Unavailable(error)) => Err(error),
+                        result => Ok(result),
+                    }
+                })
                 .await
             else {
                 return SettleReport {
@@ -4396,9 +4420,19 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                 apply_scheduled_loot_rate(&mut loot_table, self.event_rates.loot);
             }
             if !loot_table.entries.is_empty() {
-                let Ok(active) = admission
-                    .root
-                    .wealth_duplex_active(admission.character, self.fence.character_id)
+                use crate::durability::item_use::ItemUseError;
+                let Ok(Ok(active)) = self
+                    .read_budget
+                    .retry_durability("kill_reward_wealth_duplex", || async {
+                        match admission
+                            .root
+                            .wealth_duplex_active(admission.character, self.fence.character_id)
+                            .await
+                        {
+                            Err(ItemUseError::Unavailable(error)) => Err(error),
+                            result => Ok(result),
+                        }
+                    })
                     .await
                 else {
                     return SettleReport {
@@ -4639,23 +4673,8 @@ impl DurableKillSettle<'_, '_, '_, '_> {
         drop(slot);
         drop(other_slots);
         drop(permit);
-        // Never complete the bounty while this death's Bestiary/loot receipt is unresolved.
-        // Crystal creature.cpp:536-590 credits every contributor and enabled shared-XP party.
-        if report.verdict == SettleVerdict::Final
-            && outcome.is_ok()
-            && let Some(race) = &row.race
-            && !admission
-                .credit_frozen_task_board_recipients(&entry, race.key())
-                .await
-        {
-            report.verdict = SettleVerdict::Retry;
-        }
-        if outcome.is_ok() {
-            admission.credit_weapon_proficiency_kill(&entry).await;
-        }
-        // Crystal boss_lever_death.lua:21-32 keeps the physical corpse in the room.
-        // Refresh ordinary Ground views for both first commits and retained/replayed
-        // corpse receipts, including a resumed settle after commit cancellation.
+        // Publish the committed body before work on bounty and proficiency credit can
+        // yield. The next spatial or Ground refresh can then show it.
         if let Ok(outcome) = &outcome
             && matches!(
                 outcome.rewards.loot,
@@ -4678,11 +4697,13 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                 policy.record().semantics.container
                     == crate::content::ReferenceItemField::NotApplicable
             });
-        let mut runtime = admission.runtime.lock().await;
         if !source_plain_body
             && let Ok(outcome) = &outcome
-            && let CorpseBind::Refused(error) =
-                bind_settled_corpse(&mut runtime, &entry, &outcome.rewards.loot)
+            && let CorpseBind::Refused(error) = bind_settled_corpse(
+                &mut *admission.runtime.lock().await,
+                &entry,
+                &outcome.rewards.loot,
+            )
         {
             operator_event(&format!(
                 "kill_reward_corpse_unbound creature={} reason={error:?}",
@@ -4691,6 +4712,20 @@ impl DurableKillSettle<'_, '_, '_, '_> {
         }
         if source_plain_body && outcome.is_ok() {
             admission.states.loop_ground.invalidate();
+        }
+        // Never complete the bounty while this death's Bestiary/loot receipt is unresolved.
+        // Crystal creature.cpp:536-590 credits every contributor and enabled shared-XP party.
+        if report.verdict == SettleVerdict::Final
+            && outcome.is_ok()
+            && let Some(race) = &row.race
+            && !admission
+                .credit_frozen_task_board_recipients(&entry, race.key())
+                .await
+        {
+            report.verdict = SettleVerdict::Retry;
+        }
+        if outcome.is_ok() {
+            admission.credit_weapon_proficiency_kill(&entry).await;
         }
         if outcome.as_ref().is_ok_and(|outcome| {
             outcome.rewards.loot.is_ok() && boss_xp_settled(&outcome.rewards.xp)

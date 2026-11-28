@@ -1438,6 +1438,7 @@ fn scenario_with_creature_observed(
         } else {
             None
         };
+        super::w22a_loot_fixtures::settle_with_busy_holder(&owner, actor, session, rat).await?;
         let mut drains = 0;
         while owner.drain_kill_rewards(session).await != DrainOutcome::Drained {
             drains += 1;
@@ -1487,6 +1488,7 @@ fn scenario_with_creature_observed(
             "{creature_key} commits a positive native loot plan"
         );
 
+        super::w22a_loot_fixtures::open_with_busy_holder(&owner, actor).await?;
         let mut analyser_facts = Vec::new();
         if analyser {
             use oteryn_protocol_oteryn::analyser::{

@@ -193,7 +193,7 @@ pub(super) async fn observe_item_target(
     let (position, corpse, index, native_cell) = {
         let mut runtime = admission.runtime.lock().await;
         let corpse = bound_corpse(&runtime, target);
-        if corpse.is_none() && matches!(target, ItemKey::Instance(_)) {
+        if corpse.is_none() {
             return None;
         }
         let index = pinned_index(&runtime, admission.active_generation);
@@ -250,9 +250,18 @@ pub(super) async fn observe_item_target(
             floor: corpse.position.floor,
         },
     };
-    let Ok(Some(entries)) = admission
-        .root
-        .read_corpse_contents(admission.character, corpse.item.item_instance_id)
+    let budget = super::AdmissionRetryBudget::for_command(admission.root);
+    let Ok(Ok(Some(entries))) = budget
+        .retry_durability("corpse_contents", || async {
+            match admission
+                .root
+                .read_corpse_contents(admission.character, corpse.item.item_instance_id)
+                .await
+            {
+                Err(ItemTransferError::Unavailable(error)) => Err(error),
+                result => Ok(result),
+            }
+        })
         .await
     else {
         return gone();

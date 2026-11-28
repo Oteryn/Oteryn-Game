@@ -55,7 +55,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     {
         return Some(Dispatch::Use(outcome));
     }
-    // A plain native corpse USE opens a read-only view, independent of item writers.
+    // A plain corpse USE opens a read-only view, independent of item writers.
     if let Ok(UseIntent {
         target: UseTarget::Item(handle),
         use_with: None,
@@ -63,7 +63,9 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         use_with_position: None,
     }) = &decoded
         && let Some(view) = item_view.as_mut()
-        && let Some(key @ ItemKey::Instance(_)) = view.resolve_map_item(*handle)
+        && let Some(key) = view.resolve(*handle)
+        && (matches!(key, ItemKey::Entity(_))
+            || matches!(view.resolve_map_item(*handle), Some(ItemKey::Instance(_))))
         && let Some(observation) = authority.observe_item_target(actor, key).await
     {
         let (decision, delta) = view.open(key, observation).ok()?;
@@ -168,6 +170,32 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 .unwrap_or(false)
         {
             return Some(Dispatch::Use(UseOutcome::rejected()));
+        }
+        // A current backpack catalyst goes to its own writer before unrelated
+        // item-pair receipt probes. The writer still proves both items' custody.
+        if let Some(source @ ItemKey::Instance(_)) = source.flatten()
+            && let (None, Some(oteryn_protocol_oteryn::world_object::MapUseTarget::Item(target)), None) =
+                (intent.use_with, intent.use_with_map_item.as_ref(), intent.use_with_position)
+            && let Some(view) = item_view.as_ref()
+            && let Some(target @ ItemKey::Instance(_)) = view.resolve(*target)
+            && let Some(definition) = view.backpack_definition(&source)
+            && authority.proficiency_catalyst_definition(definition).await
+        {
+            let result = authority.use_proficiency_catalyst(actor, UseCommand {
+                game_session_id: admitted.game_session_id,
+                command_id: command.command_id,
+                item_fence: admitted.item_fence,
+            }, source, target).await;
+            return match result {
+                Ok(outcome) => Some(Dispatch::Use(outcome.unwrap_or_else(UseOutcome::rejected))),
+                Err(()) => {
+                    transport::operator_event(&format!(
+                        "event=use_dispatch_unresolved stage=proficiency_catalyst command_id={}",
+                        command.command_id,
+                    ));
+                    None
+                }
+            };
         }
         // Global retired melee weapon enchanting in 11.40. For two current
         // backpack handles the pinned definitions can answer before any writable
