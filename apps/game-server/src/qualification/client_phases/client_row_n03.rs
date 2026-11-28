@@ -763,7 +763,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    match verdict::indexed_timeout(Duration::from_secs(150), verdict::observe(journey(clients)))
+    // Fixture work includes 64 wire deposits across eight separate admissions.
+    // The fixture budget does not change the per-command or movement deadlines.
+    match verdict::indexed_timeout(Duration::from_secs(360), verdict::observe(journey(clients)))
         .await
     {
         Ok(Ok(observed)) => evidence(&format!(
