@@ -9,6 +9,7 @@ use super::*;
 use oteryn_dev_client::client_runtime::inventory::MoveRequest;
 use oteryn_dev_client::native_session as native;
 use oteryn_protocol_oteryn::item_view as items;
+use std::num::NonZeroU32;
 
 const ENERGY_RING: u32 = 3051;
 const ACTIVE_ENERGY_RING: u32 = 3088;
@@ -39,18 +40,10 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
 
     let mut client = connect_character(clients, 0xb3, 0).await?;
     let inventory = client.inventory().ok_or("i05-grant-inventory-missing")?;
-    let mut rings = inventory
-        .entries
-        .iter()
-        .filter(|item| item.item_definition_ref == base);
-    let ring = rings.next().ok_or("i05-base-ring-not-durable")?;
-    if ring.count.get() != 1 || rings.next().is_some() || equipped_ring(inventory).is_some() {
-        return Err("i05-unexpected-starting-ring-custody".into());
-    }
-    let handle = ring.handle;
+    let handle = ring_custody(inventory, base, active, false)?;
     let slot = items::ItemMoveDestination::Equipment(items::EquipmentSlot::Ring);
     let delta = move_ring(client.session_mut(), handle, slot).await?;
-    verify_active_ring(&delta.value, active)?;
+    verify_move_custody(&delta.value, base, active, true, handle)?;
     logout(client).await?;
 
     let (live, frames) = native::test_support::capture_inbound(async {
@@ -60,7 +53,7 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         let handle = unequip(session, base, active).await?;
         let split = native::test_support::captured_frame_count();
         let delta = move_ring(session, handle, slot).await?;
-        verify_active_ring(&delta.value, active)?;
+        verify_move_custody(&delta.value, base, active, true, handle)?;
         Ok::<_, Box<dyn std::error::Error>>((client, id, delta.server_sequence, split))
     })
     .await;
@@ -68,11 +61,13 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
     logout(client).await?;
 
     let client = connect_character(clients, 0xb5, 0).await?;
-    verify_active_ring(
+    ring_custody(
         client
             .inventory()
             .ok_or("i05-final-equipped-inventory-missing")?,
+        base,
         active,
+        true,
     )?;
     logout(client).await?;
     replay(
@@ -88,22 +83,69 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
     Ok(())
 }
 
-fn equipped_ring(inventory: &items::CharacterInventory) -> Option<&items::EquippedItem> {
-    inventory
+pub(super) fn ring_custody(
+    inventory: &items::CharacterInventory,
+    base: NonZeroU32,
+    active: NonZeroU32,
+    equipped: bool,
+) -> TestResult<items::ItemHandle> {
+    let ring_entries = inventory
+        .entries
+        .iter()
+        .filter(|entry| entry.item_definition_ref == base || entry.item_definition_ref == active)
+        .collect::<Vec<_>>();
+    let slots = inventory
         .equipment
         .iter()
-        .find(|entry| entry.slot == items::EquipmentSlot::Ring)
+        .filter(|entry| {
+            entry.slot == items::EquipmentSlot::Ring
+                || entry.item.item_definition_ref == base
+                || entry.item.item_definition_ref == active
+        })
+        .collect::<Vec<_>>();
+    match (equipped, ring_entries.as_slice(), slots.as_slice()) {
+        (true, [], [slot])
+            if slot.slot == items::EquipmentSlot::Ring
+                && slot.item.item_definition_ref == active
+                && slot.item.count.get() == 1
+                && !inventory
+                    .entries
+                    .iter()
+                    .any(|entry| entry.handle == slot.item.handle) =>
+        {
+            Ok(slot.item.handle)
+        }
+        (false, [entry], []) if entry.item_definition_ref == base && entry.count.get() == 1 => {
+            Ok(entry.handle)
+        }
+        _ => Err(format!(
+            "i05-ring-custody-mismatch:equipped={equipped}:carried={ring_entries:?}:slots={slots:?}"
+        )
+        .into()),
+    }
 }
 
-fn verify_active_ring(
+pub(super) fn verify_move_custody(
     inventory: &items::CharacterInventory,
+    base: std::num::NonZeroU32,
     active: std::num::NonZeroU32,
+    equipped: bool,
+    source: items::ItemHandle,
 ) -> TestResult<items::ItemHandle> {
-    let ring = equipped_ring(inventory).ok_or("i05-active-ring-not-durable")?;
-    if ring.item.item_definition_ref != active || ring.item.count.get() != 1 {
-        return Err("i05-ring-slot-does-not-contain-one-active-ring".into());
+    let observed = ring_custody(inventory, base, active, equipped)?;
+    if observed != source {
+        return Err(
+            format!("i05-move-substituted-ring:source={source}:observed={observed}").into(),
+        );
     }
-    Ok(ring.item.handle)
+    Ok(observed)
+}
+
+fn inventory_applied(
+    retained: Option<&items::CharacterInventory>,
+    event: &items::CharacterInventory,
+) -> bool {
+    retained == Some(event)
 }
 
 pub(super) async fn move_ring<S: native::SessionStream>(
@@ -130,6 +172,9 @@ pub(super) async fn move_ring<S: native::SessionStream>(
                 if delta.server_sequence <= result_sequence {
                     return Err("i05-inventory-delta-precedes-move-result".into());
                 }
+                if !inventory_applied(client.inventory(), &delta.value) {
+                    return Err("i05-inventory-event-not-applied-to-session".into());
+                }
                 return Ok(delta);
             }
         }
@@ -153,31 +198,22 @@ async fn unequip<S: native::SessionStream>(
     base: std::num::NonZeroU32,
     active: std::num::NonZeroU32,
 ) -> TestResult<items::ItemHandle> {
-    let handle = verify_active_ring(
+    let handle = ring_custody(
         session
             .inventory()
             .ok_or("i05-initial-equipped-inventory-missing")?,
+        base,
         active,
+        true,
     )?;
     let removed = move_ring(session, handle, items::ItemMoveDestination::MainBackpack).await?;
-    if equipped_ring(&removed.value).is_some()
-        || !removed.value.entries.iter().any(|item| {
-            item.handle == handle && item.item_definition_ref == base && item.count.get() == 1
-        })
-    {
-        return Err("i05-unequip-did-not-restore-base-ring".into());
-    }
-    Ok(handle)
+    verify_move_custody(&removed.value, base, active, false, handle)
 }
 
-async fn replay(
-    character: [u8; 16],
+fn persist_capture(
     id: oteryn_protocol_oteryn::GameSessionId,
-    sequence: u64,
-    capture_frames: (Vec<Vec<u8>>, usize),
-    base: std::num::NonZeroU32,
-    active: std::num::NonZeroU32,
-) -> TestResult {
+    (frames, split): (Vec<Vec<u8>>, usize),
+) -> TestResult<(Vec<u8>, usize)> {
     use std::io::Write as _;
 
     let root = std::env::var_os("E2E_ALL_CAPTURE_DIR")
@@ -188,7 +224,6 @@ async fn replay(
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     let mut capture = options.open(&path)?;
-    let (frames, split) = capture_frames;
     let mut boundary = 0;
     for (index, frame) in frames.into_iter().enumerate() {
         if index == split {
@@ -197,15 +232,73 @@ async fn replay(
         capture.write_all(&(u32::try_from(frame.len())?).to_be_bytes())?;
         capture.write_all(&frame)?;
     }
+    drop(capture);
+    Ok((std::fs::read(&path)?, boundary))
+}
+
+pub(super) async fn replay_equip(
+    character: [u8; 16],
+    id: oteryn_protocol_oteryn::GameSessionId,
+    sequence: u64,
+    frames: Vec<Vec<u8>>,
+    base: NonZeroU32,
+    active: NonZeroU32,
+) -> TestResult {
+    let (bytes, _) = persist_capture(id, (frames, usize::MAX))?;
+    let (stream, mut peer) = tokio::io::duplex(bytes.len().max(65_536));
+    use tokio::io::AsyncWriteExt as _;
+    peer.write_all(&bytes).await?;
+    let mut session = replay_admission(stream, character, id).await?;
+    let source = ring_custody(
+        session.inventory().ok_or("i05-replay-inventory-missing")?,
+        base,
+        active,
+        false,
+    )?;
+    let delta = move_ring(
+        &mut session,
+        source,
+        items::ItemMoveDestination::Equipment(items::EquipmentSlot::Ring),
+    )
+    .await?;
+    verify_move_custody(&delta.value, base, active, true, source)?;
+    verify_replay_sequence(id, sequence, delta.server_sequence)
+}
+
+async fn replay(
+    character: [u8; 16],
+    id: oteryn_protocol_oteryn::GameSessionId,
+    sequence: u64,
+    capture_frames: (Vec<Vec<u8>>, usize),
+    base: std::num::NonZeroU32,
+    active: std::num::NonZeroU32,
+) -> TestResult {
+    let (bytes, boundary) = persist_capture(id, capture_frames)?;
     if boundary == 0 {
         return Err("i05-capture-missing-move-boundary".into());
     }
-    drop(capture);
-    let bytes = std::fs::read(&path)?;
     let (stream, mut peer) = tokio::io::duplex(bytes.len().max(65_536));
     use tokio::io::AsyncWriteExt as _;
     peer.write_all(&bytes[..boundary]).await?;
-    let mut session = native::Session::admit(
+    let mut session = replay_admission(stream, character, id).await?;
+    let handle = unequip(&mut session, base, active).await?;
+    peer.write_all(&bytes[boundary..]).await?;
+    let delta = move_ring(
+        &mut session,
+        handle,
+        items::ItemMoveDestination::Equipment(items::EquipmentSlot::Ring),
+    )
+    .await?;
+    verify_move_custody(&delta.value, base, active, true, handle)?;
+    verify_replay_sequence(id, sequence, delta.server_sequence)
+}
+
+async fn replay_admission(
+    stream: tokio::io::DuplexStream,
+    character: [u8; 16],
+    id: oteryn_protocol_oteryn::GameSessionId,
+) -> TestResult<native::Session<tokio::io::DuplexStream>> {
+    let session = native::Session::admit(
         stream,
         native::Admission {
             appearance_items: None,
@@ -221,16 +314,15 @@ async fn replay(
     if session.join_snapshot().game_session_id != id {
         return Err("i05-replay-session-mismatch".into());
     }
-    let handle = unequip(&mut session, base, active).await?;
-    peer.write_all(&bytes[boundary..]).await?;
-    let delta = move_ring(
-        &mut session,
-        handle,
-        items::ItemMoveDestination::Equipment(items::EquipmentSlot::Ring),
-    )
-    .await?;
-    verify_active_ring(&delta.value, active)?;
-    if delta.server_sequence != sequence {
+    Ok(session)
+}
+
+fn verify_replay_sequence(
+    id: oteryn_protocol_oteryn::GameSessionId,
+    sequence: u64,
+    observed: u64,
+) -> TestResult {
+    if observed != sequence {
         return Err("i05-replay-sequence-mismatch".into());
     }
     evidence(&format!(
@@ -238,4 +330,65 @@ async fn replay(
         uuid_text(id.as_bytes())
     ));
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn replay_rejects_inventory_event_without_reducer_update() {
+        let (before, after, _) = ring_move();
+        assert!(inventory_applied(Some(&after), &after));
+        assert!(!inventory_applied(Some(&before), &after));
+        assert!(!inventory_applied(None, &after));
+    }
+
+    #[test]
+    fn move_rejects_equipped_substitute_and_duplicated_source() {
+        let (before, mut after, source) = ring_move();
+        let base = before.entries[0].item_definition_ref;
+        let active = after.equipment[0].item.item_definition_ref;
+        assert_eq!(
+            verify_move_custody(&after, base, active, true, source).unwrap(),
+            source
+        );
+        after.entries = before.entries;
+        assert!(verify_move_custody(&after, base, active, true, source).is_err());
+        after.entries.clear();
+        after.equipment[0].item.handle = items::ItemHandle::new(2).unwrap();
+        assert!(verify_move_custody(&after, base, active, true, source).is_err());
+    }
+
+    fn ring_move() -> (
+        items::CharacterInventory,
+        items::CharacterInventory,
+        items::ItemHandle,
+    ) {
+        let source = items::ItemHandle::MIN;
+        let inactive = items::ItemEntry {
+            appearance_id: 0,
+            handle: source,
+            item_definition_ref: NonZeroU32::new(ENERGY_RING).unwrap(),
+            count: NonZeroU32::MIN,
+            sub_type: 0,
+        };
+        (
+            items::CharacterInventory {
+                entries: vec![inactive],
+                ..Default::default()
+            },
+            items::CharacterInventory {
+                equipment: vec![items::EquippedItem {
+                    slot: items::EquipmentSlot::Ring,
+                    item: items::ItemEntry {
+                        item_definition_ref: NonZeroU32::new(ACTIVE_ENERGY_RING).unwrap(),
+                        ..inactive
+                    },
+                }],
+                ..Default::default()
+            },
+            source,
+        )
+    }
 }
