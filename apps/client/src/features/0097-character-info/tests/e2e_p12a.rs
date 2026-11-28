@@ -106,6 +106,7 @@ fn e2e_p12a_replays_titles_and_refused_unearned_select() -> Result<(), Error> {
     let e = captured.expected.as_str();
     let mut panel = Panel {
         selected: true,
+        title_refusal_selected: true,
         ..Panel::default()
     };
 
@@ -139,6 +140,16 @@ fn e2e_p12a_replays_titles_and_refused_unearned_select() -> Result<(), Error> {
 
     let select = pend(&mut panel, Intent::Select)?;
     apply(&mut panel, &select, &result(CommandStatus::Rejected, &[]));
+    assert_eq!(panel.feedback, "The server refused the request");
+    assert_eq!(panel.summary, confirmed);
+
+    panel.title_refusal_selected = false;
+    let select = pend(&mut panel, Intent::Select)?;
+    apply(
+        &mut panel,
+        &select,
+        &result(CommandStatus::Rejected, &captured.refused),
+    );
     assert_eq!(panel.feedback, "The server refused the request");
     assert_eq!(panel.summary, confirmed);
 

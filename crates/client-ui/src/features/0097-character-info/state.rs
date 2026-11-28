@@ -9,6 +9,7 @@ pub enum Intent {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Panel {
     pub selected: bool,
+    pub title_refusal_selected: bool,
     pub open: bool,
     pub titles_open: bool,
     pub own_titles: Option<super::titles::OwnTitles>,
