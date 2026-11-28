@@ -596,6 +596,83 @@
           }
         },
         {
+          "key": "orchid-exit",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/engenc/asura/orchid-exit/door",
+              "quest": "oteryn:quest.authored.asura_palace_quest",
+              "trigger": "use",
+              "admission": {
+                "premium": true
+              },
+              "selector": {
+                "position": {
+                  "x": 32959,
+                  "y": 32679,
+                  "floor": -2
+                },
+                "unique": null,
+                "action": null,
+                "appearance": 1674,
+                "native": {
+                  "position": {
+                    "x": 32959,
+                    "y": 32679,
+                    "floor": -2
+                  },
+                  "ordinal": 1,
+                  "appearance": 1674
+                }
+              },
+              "lever": null,
+              "reversible": false,
+              "requires_world_admission": true,
+              "passages": [],
+              "teleport": {
+                "x": 32960,
+                "y": 32679,
+                "floor": -2
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/engenc/asura/s3/entered",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/engenc/asura/s3/count",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "set": 0,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/engenc/asura/s3/opened",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 2
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "failure_message": null,
+              "sources": [
+                "tools/content-schema/quest-authoring/samples/engenc/asura-chambers.json",
+                "authored per owner rule"
+              ],
+              "activation": {
+                "track": "oteryn:quest-progress/engenc/asura/s3/opened",
+                "minimum": 2,
+                "maximum": 2
+              }
+            }
+          }
+        },
+        {
           "key": "s4-entry",
           "completes": false,
           "trigger": {
@@ -831,7 +908,11 @@
               "reversible": false,
               "requires_world_admission": true,
               "passages": [],
-              "teleport": null,
+              "teleport": {
+                "x": 32943,
+                "y": 32678,
+                "floor": -8
+              },
               "storage": [
                 {
                   "track": "oteryn:quest-progress/engenc/asura/hydra/entered",
@@ -841,7 +922,7 @@
                 }
               ],
               "offerings": [],
-              "return_on_failure": false,
+              "return_on_failure": true,
               "failure_message": null,
               "sources": [
                 "tools/content-schema/quest-authoring/samples/engenc/asura-chambers.json",

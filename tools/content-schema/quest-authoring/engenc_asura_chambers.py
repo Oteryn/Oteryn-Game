@@ -176,6 +176,21 @@ def attach_chambers(document, root):
                 },
             ]
         )
+        if stage == "s3":
+            # Orchid consumes the fire kills, but the personal door stays unlocked.
+            unlocked = copy.deepcopy(door)
+            unlocked["key"] = "oteryn:quest-callback/engenc/asura/orchid-exit/door"
+            unlocked["storage"] = [
+                gate(entered, 1),
+                {**gate(count, 0), "maximum": 1},
+                {"track": opened, "minimum": 2, "maximum": 2, "set": 2},
+            ]
+            unlocked["activation"] = {"track": opened, "minimum": 2, "maximum": 2}
+            quest["stages"].append({
+                "key": "orchid-exit",
+                "completes": False,
+                "trigger": {"kind": "map_use", "callback": unlocked},
+            })
     # The pitfall and the cave directly beneath it are the Global Hydra hideout.
     hydra_source = "oteryn:quest-callback/engenc/asura/hydra/entry"
     hydra_count = f"{BASE}/hydra/count"
@@ -190,12 +205,13 @@ def attach_chambers(document, root):
             {"track": hydra_entered, "minimum": 0, "maximum": 1, "set": 1},
         ],
     )
-    hydra["trigger"] = "step_in"
+    landing = pos([32943, 32678, 8])
+    hydra.update(trigger="step_in", teleport=landing, return_on_failure=True)
     hydra["sources"].append("https://tibia.fandom.com/wiki/Cave_Hydra")
     hydra["effects"] = {
         "encounter": {
             "minimum_level": 1,
-            "players": [{"from": pos(pit), "to": pos([32943, 32678, 8])}],
+            "players": [{"from": pos(pit), "to": landing}],
             "room_min": pos([32938, 32677, 8]),
             "room_max": pos([32944, 32681, 8]),
             "monsters": [

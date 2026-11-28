@@ -678,8 +678,10 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
     ),
     (
         "oteryn:quest.authored.asura_palace_quest",
-        hash(b"cfee58077cc792a8e8360d96a51c5fae025a539009d3f82689121dfc20290ede"),
+        hash(b"ccd2084c6a9fff8b9135ddba4a23810031a4469c1cad814a6d8576c9c96b3235"),
         &[
+            hash(b"2e736ccb9483a27dc5d2b69ca4c4df36abd6f659c00654e5ca8760c2d5b8c6e5"),
+            hash(b"cfee58077cc792a8e8360d96a51c5fae025a539009d3f82689121dfc20290ede"),
             hash(b"a807363e56c5966b6e3bba458b4e29151bbf31230de20d129e0864e13c795a53"),
             hash(b"f46458b071254e14908bea9b5f40d7924f6a3ca818e27c8961e01b35632d0518"),
             hash(b"7d2ff46451588dd3ff2352c5db743480e1511730cce8c4ffcdf10f716a1d7caa"),

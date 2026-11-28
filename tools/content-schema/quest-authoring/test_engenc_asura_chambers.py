@@ -79,6 +79,9 @@ class AsuraChambers(unittest.TestCase):
         )
         milestone, clock, hydra, fire = counter["on_defeat"]
         self.assertEqual(hydra["effect"], {"kind": "add", "value": -3})
+        pit = stages["hydra-entry"]["trigger"]["callback"]
+        self.assertTrue(pit["return_on_failure"])
+        self.assertEqual(pit["teleport"], pit["effects"]["encounter"]["players"][0]["to"])
         hunt = stages["hydra"]["trigger"]["counter"]
         self.assertEqual(hunt["creature"], "oteryn:creature.cave_hydra")
         self.assertEqual(hunt["maximum"], 3)
