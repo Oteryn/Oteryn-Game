@@ -315,9 +315,9 @@ async fn capture(clients: &SeamClients<'_>, scenario: &str) -> TestResult {
     let turn = turn?;
     let turn_reply = turn.server_sequence;
     evidence(&format!("c18a_turn command={turn_id} before={turn_before} reply={turn_reply}"));
-    require_mechanic_acceptance(turn.status, "C18a turn away from the Rat tile")?;
+    require_mechanic_acceptance(turn.status, "C18a turn before Rat placement")?;
     if turn.payload != [8, 1] {
-        return Err("C18a turn away from the Rat tile was refused".into());
+        return Err("C18a turn before Rat placement was refused".into());
     }
     let turn_deadline = tokio::time::Instant::now() + Duration::from_secs(2);
     let caster = loop {
@@ -333,12 +333,15 @@ async fn capture(clients: &SeamClients<'_>, scenario: &str) -> TestResult {
                 "C18a caster moved during turn: before={here:?} after={:?}", own.position
             ).into());
         }
-        if matches!(actor_state(own.detail), Some((direction, _)) if direction == facing) {
-            trace_turn_frames(&turn_capture.inbound, own.entity, client.selected_capabilities()).await?;
+        if matches!(actor_state(own.detail), Some((direction, _)) if direction == facing)
+            && let Some(projected) = trace_turn_frames(
+                &turn_capture.inbound, own.entity, client.selected_capabilities(), turn_before, here, facing,
+            ).await?
+        {
+            evidence(&format!("c18a_turn_before_placement command={turn_id} reply={turn_reply} projection={projected} caster={:?}", own.entity));
             break own.entity;
         }
         if tokio::time::Instant::now() >= turn_deadline {
-            trace_turn_frames(&turn_capture.inbound, own.entity, client.selected_capabilities()).await?;
             return Err(format!(
                 "C18a TURN direction unobserved: command={turn_id} reply={turn_reply} last_frame={} expected={facing:?} actual={:?}",
                 client.last_server_sequence(), actor_state(own.detail)
@@ -1017,9 +1020,13 @@ async fn trace_turn_frames(
     mut inbound: &[u8],
     caster: oteryn_dev_client::EntityRef,
     capabilities: &[u32],
-) -> TestResult {
+    preceding: u64,
+    position: oteryn_protocol_oteryn::world_spatial::ActorPosition,
+    facing: StepDirection,
+) -> TestResult<Option<u64>> {
     use oteryn_protocol_oteryn::{MessageType, decode_state_delta, decode_wire_envelope};
     use oteryn_protocol_oteryn::world_spatial_entities as entities;
+    let mut observed = None;
     while !inbound.is_empty() {
         let frame = oteryn_dev_client::native_session::read_frame(&mut inbound).await?;
         let envelope = decode_wire_envelope(&frame)?;
@@ -1040,12 +1047,28 @@ async fn trace_turn_frames(
             ).map_err(|error| format!("C18a TURN entity frame {sequence} cannot decode: {error:?}"))?;
             let own = changes.enter.iter().chain(&changes.update)
                 .find(|entry| entry.entity == caster);
+            if let Some(own) = own
+                && is_fresh_turn(sequence, preceding, own, position, facing)
+            {
+                observed = Some(sequence);
+            }
             evidence(&format!(
                 "c18a_turn_entity_frame sequence={sequence} caster={caster:?} own={own:?}"
             ));
         }
     }
-    Ok(())
+    Ok(observed)
+}
+
+fn is_fresh_turn(
+    sequence: u64,
+    preceding: u64,
+    own: &oteryn_protocol_oteryn::world_spatial_entities::WorldSpatialEntity,
+    position: oteryn_protocol_oteryn::world_spatial::ActorPosition,
+    facing: StepDirection,
+) -> bool {
+    sequence > preceding && own.position == position
+        && matches!(actor_state(own.detail), Some((direction, _)) if direction == facing)
 }
 
 async fn received_cast_payload(
@@ -1977,6 +2000,23 @@ fn actor_state(detail: EntityDetail) -> Option<(StepDirection, u8)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn c18a_turn_requires_a_fresh_stationary_projection() {
+        use oteryn_protocol_oteryn::world_spatial_entities::{EntityRef, WorldSpatialEntity};
+        let position = oteryn_protocol_oteryn::world_spatial::ActorPosition { x: 32405, y: 32204, floor: 7 };
+        let own = WorldSpatialEntity {
+            entity: EntityRef { identity: [1; 16], generation: 1 },
+            position,
+            detail: EntityDetail::Actor { direction: StepDirection::East, appearance_ref: 1, health_percent: 100 },
+            kind: oteryn_dev_client::EntityKind::Player,
+            motion: None,
+            display_name: None,
+        };
+        assert!(!is_fresh_turn(7, 7, &own, position, StepDirection::East));
+        assert!(!is_fresh_turn(8, 7, &own, position, StepDirection::West));
+        assert!(is_fresh_turn(8, 7, &own, position, StepDirection::East));
+    }
 
     #[test]
     fn c18a_rejects_wrong_first_inventory_publication() {
