@@ -161,6 +161,9 @@ pub fn counter_helper_quest(quest: &str) -> Option<&'static str> {
 
 /// Do not advertise absent donor missions through the native NPC adapter.
 pub fn personal_event_offered(callback: &RewardCallback) -> bool {
+    if crate::quest::world_change_journals::lumberjack_dialogue(callback) {
+        return true;
+    }
     if callback.quest == "oteryn:quest.authored.demon_wars_world_change"
         && matches!(
             callback.key.as_str(),

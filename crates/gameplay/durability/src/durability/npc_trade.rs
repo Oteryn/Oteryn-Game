@@ -1093,6 +1093,35 @@ impl DurabilityRoot {
                     if !yasir_permitted(&mut tx, world_id, &request.cause.npc_key, yasir_position).await? {
                         return Ok(Err(NpcTradeError::RequirementNotMet));
                     }
+                    if request.cause.npc_key == "oteryn:npc.chip"
+                        && !super::world_event::change_active(&mut tx, world_id, "lumberjack").await? {
+                        return Ok(Err(NpcTradeError::RequirementNotMet));
+                    }
+                    // The character fence serializes buyers. Use the existing committed trade
+                    // receipt so retries and purchases before this gate share the same limit.
+                    if request.cause.side == NpcTradeSide::Buy
+                        && request.cause.npc_key == "oteryn:npc.valentina"
+                        && matches!(request.item.definition.production_key.as_str(),
+                            "oteryn:item.tibia.i10202" | "oteryn:item.tibia.i21953")
+                    {
+                        let bought: bool = sqlx::query_scalar(
+                            "SELECT EXISTS(SELECT 1 FROM game_npc_trades
+                             WHERE character_id = encode($1,'hex')::uuid AND npc_key = $2
+                               AND item_definition_production_key = $3 AND side = $4
+                               AND extract(year FROM to_timestamp(occurred_at / 1000) AT TIME ZONE 'UTC')
+                                 = extract(year FROM to_timestamp($5::bigint / 1000) AT TIME ZONE 'UTC'))",
+                        )
+                        .bind(fence.character_id.as_bytes().as_slice())
+                        .bind(&request.cause.npc_key)
+                        .bind(&request.item.definition.production_key)
+                        .bind(i16::try_from(request.cause.side.code()).map_err(|_| DurabilityError::InvalidStoredState)?)
+                        .bind(request.occurred_at_unix_ms)
+                        .fetch_one(&mut **tx)
+                        .await?;
+                        if bought || request.quantity != 1 || request.offer_count != 1 {
+                            return Ok(Err(NpcTradeError::RequirementNotMet));
+                        }
+                    }
                     let house_key=if hireling.is_some() {Some(super::house_hireling::audit::read_key(&mut tx,&fence).await?)} else {None};
 
                     if !grizzly::permitted(&mut tx, fence.character_id, &request).await?

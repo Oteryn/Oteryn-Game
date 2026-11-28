@@ -190,6 +190,7 @@ impl DurabilityRoot {
             // Same key order as definition and kill writers.
             changes.fury_gates = change_active(&mut tx, world, "fury_gates").await?.then_some(changes.fury_exit);
             changes.grimvale_full_moon = change_active(&mut tx, world, "grimvale").await?;
+            changes.lumberjack = change_active(&mut tx, world, "lumberjack").await?;
             changes.their_masters_voice = change_active(&mut tx, world, "their_masters_voice").await?;
             commit_semantic_transaction(tx, deadline).await?;
             Ok(changes)

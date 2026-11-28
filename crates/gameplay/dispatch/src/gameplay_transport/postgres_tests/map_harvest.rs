@@ -254,6 +254,7 @@ fn scenario(
             let checked = if projected_flower {
                 checked.with_daily_map(crate::map::daily::DailyMap {
                     seed: [0; 32],
+                    lumberjack: false,
                     fungus: false,
                     grimvale_full_moon: false,
                     items: vec![(13842, (target_pos.x, target_pos.y, -target_pos.floor))],

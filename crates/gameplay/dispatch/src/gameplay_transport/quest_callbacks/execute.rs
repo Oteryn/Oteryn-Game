@@ -298,7 +298,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 && callback.trigger == Trigger::Use
                 && let Some(message) = &callback.failure_message
             {
-                self.states.chat.push_quest_feedback(session, message);
+                if callback.key == oteryn_gameplay_quests::quest::koshei_amulet::SUNDIAL {
+                    self.states.chat.publish_private_monster_speech(
+                        runtime,
+                        actor,
+                        session,
+                        oteryn_protocol_oteryn::world_spatial::ActorPosition {
+                            x: i32::from(pos.x),
+                            y: i32::from(pos.y),
+                            floor: -i16::from(pos.floor),
+                        },
+                        message,
+                    );
+                } else {
+                    self.states.chat.push_quest_feedback(session, message);
+                }
             }
             return UseDisposition::Rejected;
         }
@@ -2108,7 +2122,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .publish_quest_speech(runtime, actor, session, speech);
         }
         if let Some(message) = success_message {
-            self.states.chat.push_quest_feedback(session, &message);
+            if callback.key == oteryn_gameplay_quests::quest::koshei_amulet::SUNDIAL {
+                let Some(coffin) = callback.passages.first() else {
+                    return UseDisposition::Committed;
+                };
+                let origin = coffin.position;
+                self.states.chat.publish_private_monster_speech(
+                    runtime,
+                    actor,
+                    session,
+                    oteryn_protocol_oteryn::world_spatial::ActorPosition {
+                        x: i32::from(origin.x),
+                        y: i32::from(origin.y),
+                        floor: -i16::from(origin.floor),
+                    },
+                    &message,
+                );
+            } else {
+                self.states.chat.push_quest_feedback(session, &message);
+            }
         }
         UseDisposition::Committed
     }

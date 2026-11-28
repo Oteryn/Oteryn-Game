@@ -519,9 +519,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if matches!(result, QuestTransitionOutcome::Committed(_))
             && let Some(message) = &callback.success_message
         {
-            self.states
-                .chat
-                .push_quest_feedback(command.game_session_id, message);
+            if callback.key == oteryn_gameplay_quests::quest::koshei_amulet::KEY {
+                let runtime = self.runtime.lock().await;
+                self.states.chat.publish_private_monster_speech(
+                    &runtime,
+                    actor,
+                    command.game_session_id,
+                    oteryn_protocol_oteryn::world_spatial::ActorPosition {
+                        x: target_position.x,
+                        y: target_position.y,
+                        floor: target_position.floor,
+                    },
+                    message,
+                );
+            } else {
+                self.states
+                    .chat
+                    .push_quest_feedback(command.game_session_id, message);
+            }
         }
         if committed {
             self.refresh_quest_session(command.game_session_id, false)

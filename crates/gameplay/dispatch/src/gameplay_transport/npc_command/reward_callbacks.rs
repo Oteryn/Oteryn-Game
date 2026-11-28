@@ -675,7 +675,7 @@ fn cwdoor_key_dialogue_follows_native_offer_topics()
                 (4, "yes", 5),
             ][..],
         ),
-        ("oteryn:npc.shirith", &[(1, "key", 1)]),
+        ("oteryn:npc.shirith", &[(1, "key", 1), (1, "a key", 1)]),
         (
             "oteryn:npc.skjaar",
             &[
@@ -683,6 +683,7 @@ fn cwdoor_key_dialogue_follows_native_offer_topics()
                 (1, "yes", 2),
                 (3, "redips", 4),
                 (4, "7", 5),
+                (4, "7 fingers", 5),
                 (5, "black", 6),
                 (0, "i need a key", 1),
                 (1, "yes please", 2),
@@ -703,6 +704,18 @@ fn cwdoor_key_dialogue_follows_native_offer_topics()
                 "{npc} {text}"
             );
         }
+    }
+    let callbacks = reward_callbacks::load()?;
+    for key in [
+        "oteryn:quest-reward/shirith-key-3033",
+        "oteryn:quest-reward/skjaar-quiz-donation",
+        "oteryn:quest-reward/skjaar-key-3142",
+        "oteryn:quest-reward/l6-mad-mage-prisoner-apples",
+        "oteryn:quest-reward/l6-mad-mage-prisoner-key",
+    ] {
+        let callback = callbacks.iter().find(|row| row.key == key).ok_or(key)?;
+        assert!(matches_reward_keyword(callback, "yes please"), "{key}");
+        assert!(!matches_reward_keyword(callback, "eyes"), "{key}");
     }
     let npc = "oteryn:npc.a_prisoner";
     let mut tracks = std::collections::BTreeMap::from([(
@@ -839,6 +852,17 @@ fn matches_menu_or_exact_keyword(npc: &str, keywords: &[String], text: &str) -> 
 }
 
 fn matches_reward_keyword(callback: &reward_callbacks::RewardCallback, text: &str) -> bool {
+    if matches!(
+        callback.key.as_str(),
+        "oteryn:quest-reward/shirith-key-3033"
+            | "oteryn:quest-reward/l6-mad-mage-prisoner-apples"
+            | "oteryn:quest-reward/l6-mad-mage-prisoner-key"
+    ) {
+        return callback
+            .keywords
+            .iter()
+            .any(|word| crystal_keyword(text, word));
+    }
     if callback.npc == JORGE
         && callback.quest == "oteryn:quest.hunting_for_tokens"
         && callback.topic == 1

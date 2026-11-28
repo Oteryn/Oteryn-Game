@@ -525,6 +525,11 @@ impl NpcTalkBook {
         native_npcs: &[&str],
         source: &str,
     ) -> Self {
+        // Chip buys wood at the Fields of Glory clearing (TibiaWiki 76247, rev 893906).
+        // Stan's February prices are from Dia das Máscaras, rev 419853.
+        const EVENT_TRADE: &str = include_str!("../../../../content/npcs/event-trade.json");
+        let event_offers: HashMap<String, Vec<ProjectV2ServiceOffer>> =
+            serde_json::from_str(EVENT_TRADE).expect("authored event trade offers");
         let journal_npcs = world_change_journals::npc_keys(source).unwrap_or_default();
         let mut book = Self {
             catalogue_revision: revision_of(&format!(
@@ -560,13 +565,14 @@ impl NpcTalkBook {
                 YASIR_NAME,
                 YASIR_PASSAGE,
                 format_args!(
-                    "{}\0{}\0{}\0{}\0{}\0{}",
+                    "{}\0{}\0{}\0{}\0{}\0{}\0{}",
                     literal_contacts::REVISION_MATERIAL,
                     source_dialogue::SOURCE,
                     source_dialogue::TRAVEL_DECLINES,
                     literal_contacts::REGIONAL_SOURCE,
                     regional_contacts::DATA,
                     crate::content::npc_catalogue::subtype_trades::REGIONAL_DATA,
+                    EVENT_TRADE,
                 ),
             )),
             ..Self::default()
@@ -1278,6 +1284,7 @@ impl NpcTalkBook {
                         .iter()
                         .filter_map(|service| model.services().get(service))
                         .flat_map(|service| &service.offers)
+                        .chain(event_offers.get(&reference.key).into_iter().flatten())
                         .filter(|offer| !held_rune_shop_offer(&reference.key, offer))
                         .cloned()
                         .collect(),
@@ -2175,8 +2182,16 @@ mod tests {
         );
         let stan = "oteryn:npc.stan";
         let entry = book.get(stan).ok_or("Stan's source shop must open focus")?;
-        assert_eq!(entry.offers().len(), 3);
-        assert!(entry.offers().iter().any(|offer| offer.item.key == "oteryn:item.tibia.i654" && offer.unit_price == 1000));
+        assert_eq!(entry.offers().len(), 5);
+        for (id, price) in [(653, 500), (654, 1000), (655, 1500)] {
+            assert!(
+                entry
+                    .offers()
+                    .iter()
+                    .any(|offer| offer.item.key == format!("oteryn:item.tibia.i{id}")
+                        && offer.unit_price == price)
+            );
+        }
         Ok(())
     }
 

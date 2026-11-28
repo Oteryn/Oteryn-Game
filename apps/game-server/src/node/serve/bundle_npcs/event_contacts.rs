@@ -59,7 +59,11 @@ impl EventContacts {
                         x: tile.x,
                         y: tile.y,
                         floor: tile.floor,
-                        direction: MovementFacing::South,
+                        direction: if npc == "oteryn:npc.chip" {
+                            MovementFacing::North
+                        } else {
+                            MovementFacing::South
+                        },
                     },
                 )
                 .ok()?;

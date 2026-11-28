@@ -2283,14 +2283,17 @@
           "give": null,
           "key": "oteryn:quest-reward/worldchg-m31/lumberjack/chip",
           "keywords": [
-            "work"
+            "work",
+            "job",
+            "wood",
+            "logging"
           ],
           "next_topic": 0,
           "npc": "oteryn:npc.chip",
           "outfit": null,
           "quest": "oteryn:quest.authored.lumberjack_mini_world_change",
           "reply": [
-            "Your personal world-change journey has been recorded."
+            "Shh... I don't really have a job. I need the wood I chop here, though."
           ],
           "sources": [
             "oteryn-native:world-change-journal:v1",
@@ -2300,7 +2303,7 @@
           "storage": [
             {
               "maximum": 1,
-              "minimum": 1,
+              "minimum": -1,
               "set": 2,
               "track": "oteryn:quest-progress/world-change-journal/lumberjack/phase"
             }
@@ -2314,14 +2317,15 @@
           "give": null,
           "key": "oteryn:quest-reward/worldchg-m31/lumberjack/report",
           "keywords": [
-            "lumberjack"
+            "lumberjack",
+            "chip"
           ],
           "next_topic": 0,
           "npc": "oteryn:npc.queen_eloise",
           "outfit": null,
           "quest": "oteryn:quest.authored.lumberjack_mini_world_change",
           "reply": [
-            "Your personal world-change journey has been recorded."
+            "Thank you for reporting the logging in the Fields of Glory."
           ],
           "sources": [
             "oteryn-native:world-change-journal:v1",
@@ -2344,7 +2348,7 @@
       "quest": "oteryn:quest.authored.lumberjack_mini_world_change",
       "repeat": "once",
       "requires_premium": false,
-      "runtime_enabled": false,
+      "runtime_enabled": true,
       "sources": [
         "https://tibia.fandom.com/index.php?curid=76246&oldid=845163",
         "https://tibia.fandom.com/index.php?curid=76247&oldid=893906"

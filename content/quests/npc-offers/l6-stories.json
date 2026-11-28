@@ -104,6 +104,7 @@
     },
     {
       "npc": "oteryn:npc.a_prisoner",
+      "crystal_keyword": true,
       "keywords": [
         "riddle"
       ],
@@ -131,6 +132,7 @@
     },
     {
       "npc": "oteryn:npc.a_prisoner",
+      "crystal_keyword": true,
       "keywords": [
         "riddle",
         "key"
@@ -158,6 +160,7 @@
     },
     {
       "npc": "oteryn:npc.a_prisoner",
+      "crystal_keyword": true,
       "keywords": [
         "key"
       ],
@@ -170,6 +173,7 @@
     },
     {
       "npc": "oteryn:npc.a_prisoner",
+      "crystal_keyword": true,
       "keywords": [
         "pd-d-ks-p-pd"
       ],
@@ -189,6 +193,7 @@
     },
     {
       "npc": "oteryn:npc.a_prisoner",
+      "crystal_keyword": true,
       "keywords": [
         "yes"
       ],
@@ -208,6 +213,7 @@
     },
     {
       "npc": "oteryn:npc.a_prisoner",
+      "crystal_keyword": true,
       "keywords": [
         "yes"
       ],
@@ -227,6 +233,7 @@
     },
     {
       "npc": "oteryn:npc.a_prisoner",
+      "crystal_keyword": true,
       "keywords": [
         "no"
       ],
@@ -246,6 +253,7 @@
     },
     {
       "npc": "oteryn:npc.a_prisoner",
+      "crystal_keyword": true,
       "keywords": [
         "no"
       ],
@@ -265,6 +273,7 @@
     },
     {
       "npc": "oteryn:npc.a_prisoner",
+      "crystal_keyword": true,
       "keywords": [
         "no"
       ],
@@ -284,6 +293,7 @@
     },
     {
       "npc": "oteryn:npc.a_prisoner",
+      "crystal_keyword": true,
       "keywords": [
         "no"
       ],
@@ -303,6 +313,7 @@
     },
     {
       "npc": "oteryn:npc.a_prisoner",
+      "crystal_keyword": true,
       "keywords": [
         "no"
       ],
