@@ -127,6 +127,7 @@ pub(super) struct PendingCallbacks {
     pub(super) interrupt_source_boss_before_projection: std::sync::atomic::AtomicBool,
     timed: std::sync::Mutex<Vec<timed_encounter::TimedEncounter>>,
     encounters: std::sync::Mutex<Vec<encounter::EncounterVisit>>,
+    pub(super) cancelled_creature_uses: std::sync::Mutex<Vec<ExactActorRef>>,
     ground_use_cleanup: std::sync::Mutex<Vec<definition_target::GroundUseTurn>>,
     ground_uses: std::sync::Mutex<
         std::collections::HashMap<GameSessionId, definition_target::PendingGroundUse>,
@@ -778,6 +779,18 @@ impl PendingCallbacks {
     }
 
     pub(super) fn finish_cancelled_ground_uses(&self, runtime: &mut ChannelRuntimeV1) {
+        for actor in self
+            .cancelled_creature_uses
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .drain(..)
+        {
+            if runtime.binding().runtime_scope() == actor.runtime_scope()
+                && runtime.binding().scope_generation() == actor.scope_generation()
+            {
+                runtime.retire_owner_cycle();
+            }
+        }
         if let Ok(mut pending) = self.ground_use_cleanup.lock() {
             for turn in pending.drain(..) {
                 turn.release(runtime);

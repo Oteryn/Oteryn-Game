@@ -176,8 +176,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Ok(Some(outcome(UseDisposition::Rejected)));
         }
         {
-            let runtime = self.runtime.lock().await;
-            let states = self.states.spell_states.lock().await;
+            let (runtime, states) =
+                super::lock_runtime_and_spell_states(&self.runtime, &self.states.spell_states)
+                    .await;
             if states.is_dead(actor) || !states.spell_idle(&runtime, actor, command.game_session_id)
             {
                 return Ok(Some(outcome(UseDisposition::Rejected)));
@@ -240,8 +241,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 timed_output: None,
                 ground: None,
             };
-            let runtime = self.runtime.lock().await;
-            let mut states = self.states.spell_states.lock().await;
+            let (runtime, mut states) =
+                super::lock_runtime_and_spell_states(&self.runtime, &self.states.spell_states)
+                    .await;
             if let Err(disposition) = states.prepare_novelty_effect(
                 &runtime,
                 native,
@@ -249,6 +251,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     actor,
                     fence,
                     request: &request,
+                    lantern_key: false,
                     effects,
                     target: None,
                     now_us: self.owner_now().get(),
@@ -301,8 +304,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         request: &ConsumeTransformRequest,
         receipt: crate::durability::consume_transform::ConsumeTransformResult,
     ) -> Result<UseOutcome, ()> {
-        let runtime = self.runtime.lock().await;
-        let mut states = self.states.spell_states.lock().await;
+        let (runtime, mut states) =
+            super::lock_runtime_and_spell_states(&self.runtime, &self.states.spell_states).await;
         let original_pending = states.pending_item_effects.iter().any(|memo| {
             memo.actor == actor
                 && memo.request.command == request.command
@@ -485,28 +488,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 &retained
             }
         };
+        let source = match source {
+            Some(source) => source,
+            None => match self
+                .quest_hotkey_source(actor, command, intent, inventory)
+                .await
+            {
+                Some(source) => source,
+                None => return Ok(None),
+            },
+        };
         let Some(item) = inventory
             .backpack
             .iter()
             .flat_map(|bag| bag.entries.iter().map(|entry| &entry.item))
             .chain(inventory.nested.iter().map(|(_, entry)| &entry.item))
-            .find(|item| {
-                super::mount_taming::quest_objects::matches_source(
-                    &intent.target,
-                    source,
-                    item.item_instance_id,
-                    self.active_generation
-                        .and_then(crate::content::ActiveGeneration::native_gameplay)
-                        .and_then(|native| native.item_index())
-                        .and_then(|index| {
-                            index.definition_ref(
-                                &item.definition.family,
-                                &item.definition.production_key,
-                                &item.definition.revision_ref,
-                            )
-                        }),
-                )
-            })
+            .find(|item| item.item_instance_id == source)
         else {
             return Ok(None);
         };
@@ -594,8 +591,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             else {
                 return Err(());
             };
-            let runtime = self.runtime.lock().await;
-            let mut states = self.states.spell_states.lock().await;
+            let (runtime, mut states) =
+                super::lock_runtime_and_spell_states(&self.runtime, &self.states.spell_states)
+                    .await;
             if !runtime
                 .player_control_facts(actor, command.game_session_id)
                 .is_ok_and(|facts| facts.control_loss.is_none())
@@ -787,8 +785,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Ok(Some(outcome(UseDisposition::Rejected)));
         }
         {
-            let runtime = self.runtime.lock().await;
-            let states = self.states.spell_states.lock().await;
+            let (runtime, states) =
+                super::lock_runtime_and_spell_states(&self.runtime, &self.states.spell_states)
+                    .await;
             if states.is_dead(actor) || !states.spell_idle(&runtime, actor, command.game_session_id)
             {
                 return Ok(Some(outcome(UseDisposition::Rejected)));
@@ -872,77 +871,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
-        // Lane -> Character sequence -> runtime is retained through COMMIT.
-        // The proof's borrow prevents detaching a live target snapshot.
+        // Reserve only the participants during the Character commit.
         let mut sequence = self.revision_sequencer.acquire(fence.character_id).await;
-        let sample = if callback.corpse_target.is_some() {
-            let Some(ItemKey::Instance(corpse)) = target else {
-                return Ok(Some(outcome(UseDisposition::Rejected)));
-            };
-            let Some(sample) = self
-                .reserve_corpse_sample(
-                    actor,
-                    fence,
-                    command_ref,
-                    &callback,
-                    intent,
-                    &encoded,
-                    corpse,
-                    &permit,
-                )
-                .await
-            else {
-                return Ok(Some(outcome(UseDisposition::Rejected)));
-            };
-            Some(sample)
-        } else {
-            None
-        };
-        let mut creature_runtime = if sample.is_none()
-            && (callback.creature_target.is_some() || callback.self_target.is_some())
-        {
-            Some(self.runtime.lock().await)
-        } else {
-            None
-        };
-        let mut capture_guard = creature_runtime.as_mut().map(|runtime| {
-            capture_commit::CaptureCommitGuard::new(runtime, callback.capture_creature)
-        });
-        let creature = if let Some(guard) = capture_guard.as_ref() {
-            let runtime = guard.runtime();
-            use crate::durability::reward_claim_mint::quest_creature::QuestCreatureUseProof;
-            let proof = if let Some(operand) = corpse_operand {
-                QuestCreatureUseProof::read_corpse(
-                    runtime,
-                    actor,
-                    fence,
-                    command_ref,
-                    &callback,
-                    intent,
-                    operand,
-                    &permit,
-                )
-            } else {
-                QuestCreatureUseProof::read_current(
-                    runtime,
-                    actor,
-                    fence,
-                    command_ref,
-                    &callback,
-                    intent,
-                )
-            };
-            let Some(proof) = proof else {
-                return Ok(Some(outcome(UseDisposition::Rejected)));
-            };
-            Some(proof)
-        } else {
-            None
-        };
         let native = self
             .active_generation
             .and_then(|g| g.native_gameplay())
             .ok_or(())?;
+        let Ok(creature) = super::quest_tool_use::CreatureTurn::acquire(
+            self,
+            actor,
+            fence,
+            command_ref,
+            &callback,
+            intent,
+            match target {
+                Some(ItemKey::Instance(id)) => Some(id),
+                _ => None,
+            },
+            corpse_operand,
+            &permit,
+        )
+        .await
+        else {
+            return Ok(Some(outcome(UseDisposition::Rejected)));
+        };
         let weights = NativeItemWeights(native).with_wheel(self.premium_coordinator);
         let use_ = QuestCarriedUse {
             source,
@@ -950,11 +902,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             intent: encoded,
         };
         let samples_corpse = callback.corpse_target.is_some();
-        let capture_target = creature.as_ref().and_then(|proof| proof.live_target());
-        let capture_key = callback.creature_target.clone();
-        if let Some(guard) = capture_guard.as_ref() {
-            guard.arm();
-        }
+        let capture_key = callback
+            .creature_target
+            .as_deref()
+            .filter(|_| callback.capture_creature);
         let result = sequence
             .commit_quest_reward(
                 self.root,
@@ -973,22 +924,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     fee_payment: None,
                     actor_conditions: None,
                     carried_use: Some(&use_),
-                    creature_use: creature
-                        .as_ref()
-                        .or_else(|| sample.as_ref().map(|(proof, _)| proof)),
+                    creature_use: creature.as_ref().and_then(|turn| turn.proof()),
                     peer_use: peer.as_ref(),
                 },
                 &self.premium_coordinator,
             )
             .await
             .map_err(|_| ())?;
-        drop(creature);
-        if let Some(guard) = capture_guard.as_mut() {
-            guard.finish(&result, capture_target, capture_key.as_deref())?;
-        }
-        drop(capture_guard);
-        drop(creature_runtime);
-        drop(sample);
+        super::quest_tool_use::CreatureTurn::finish(creature, &result, capture_key).await?;
         drop(sequence);
         drop(permit);
         let disposition = if matches!(

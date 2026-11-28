@@ -7,6 +7,8 @@ use oteryn_protocol_oteryn::world_object::{MapUseTarget, UseIntent};
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 
 mod capture;
+mod reservation;
+pub use reservation::ReservedQuestCreature;
 #[derive(Clone, Copy)]
 enum Target<'runtime> {
     FreshCorpse,
@@ -77,6 +79,16 @@ impl std::fmt::Debug for QuestCreatureUseProof<'_> {
 impl<'runtime> QuestCreatureUseProof<'runtime> {
     pub fn read_current(
         runtime: &'runtime ChannelRuntimeV1,
+        actor: ExactActorRef,
+        fence: CurrentCharacterGameplayFence,
+        command: CommandRef,
+        callback: &oteryn_gameplay_quests::quest::reward_callbacks::RewardCallback,
+        intent: &UseIntent,
+    ) -> Option<Self> {
+        Self::snapshot_read_current(runtime, actor, fence, command, callback, intent)
+    }
+    fn snapshot_read_current(
+        runtime: &ChannelRuntimeV1,
         actor: ExactActorRef,
         fence: CurrentCharacterGameplayFence,
         command: CommandRef,
@@ -172,33 +184,11 @@ impl<'runtime> QuestCreatureUseProof<'runtime> {
         corpse: [u8; 16],
         permit: &'runtime SpellLanePermit,
     ) -> Option<Self> {
-        Self::sample_corpse(runtime, actor, fence, command, callback, intent, corpse, permit)
+        Self::snapshot_read_current_corpse(
+            runtime, actor, fence, command, callback, intent, corpse, permit,
+        )
     }
-
-    /// Reserve the sampling actor before releasing the channel runtime for the SQL transaction.
-    #[allow(clippy::too_many_arguments)]
-    pub fn reserve_current_corpse(
-        runtime: &mut ChannelRuntimeV1,
-        actor: ExactActorRef,
-        fence: CurrentCharacterGameplayFence,
-        command: CommandRef,
-        callback: &oteryn_gameplay_quests::quest::reward_callbacks::RewardCallback,
-        intent: &UseIntent,
-        corpse: [u8; 16],
-        permit: &'runtime SpellLanePermit,
-        binding: &impl crate::foundation::SourceActorReservationProof,
-    ) -> Option<(Self, crate::foundation::SourceActorReservation)> {
-        if binding.owner() != (actor, command.game_session_id()) {
-            return None;
-        }
-        let sample = Self::sample_corpse(runtime, actor, fence, command, callback, intent, corpse, permit)?;
-        let mut reservation = runtime.prepare_source_actor_reservation(binding).ok()?;
-        runtime.reserve_source_actors(&mut reservation, binding).ok()?;
-        Some((sample, reservation))
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn sample_corpse(
+    fn snapshot_read_current_corpse(
         runtime: &ChannelRuntimeV1,
         actor: ExactActorRef,
         fence: CurrentCharacterGameplayFence,
