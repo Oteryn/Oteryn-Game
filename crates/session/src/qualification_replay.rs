@@ -44,6 +44,7 @@ pub async fn replay_respawn(
     final_sequence: u64,
     temple: world_spatial::ActorPosition,
     max_health: u32,
+    verified_death_cell: Option<world_spatial::ActorPosition>,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     if capture.is_empty() || capture.len() > MAX_CAPTURE_BYTES {
         return Err("invalid C20d capture length".into());
@@ -61,7 +62,8 @@ pub async fn replay_respawn(
     {
         return Err("C20d replay baseline does not match the live session".into());
     }
-    let mut damaged = false;
+    let mut lethal = false;
+    let mut damaged_at_death_cell = false;
     let mut returned = false;
     let mut first = [0];
     while session.stream.read(&mut first).await? != 0 {
@@ -72,6 +74,14 @@ pub async fn replay_respawn(
         match envelope.message_type() {
             MessageType::LivenessProbe => {
                 decode_liveness_probe(envelope.payload())?;
+            }
+            MessageType::SnapshotBegin => {
+                let before = session.world_spatial.actor_position;
+                session.replace_snapshot(envelope.payload()).await?;
+                returned |= (lethal
+                    || damaged_at_death_cell && verified_death_cell == Some(before))
+                    && before != temple
+                    && session.world_spatial.actor_position == temple;
             }
             MessageType::CommandResult => {
                 session.next_sequence(&envelope)?;
@@ -88,14 +98,18 @@ pub async fn replay_respawn(
                     let before = session.world_spatial.actor_position;
                     let event = session.apply_state_delta(sequence, envelope.payload())?;
                     if let SessionEvent::ActorVitals(delta) = event {
-                        damaged |= delta.value.health < delta.value.max_health && before != temple;
+                        lethal |= delta.value.health == 0 && before != temple;
+                        damaged_at_death_cell |= delta.value.health < delta.value.max_health
+                            && verified_death_cell == Some(before)
+                            && before != temple;
                     }
-                    returned |= damaged
+                    returned |= (lethal
+                        || damaged_at_death_cell && verified_death_cell == Some(before))
                         && before != temple
                         && session.world_spatial.actor_position == temple;
                 }
             }
-            _ => return Err("unexpected frame in C20d replay".into()),
+            other => return Err(format!("unexpected frame in C20d replay: {other:?}").into()),
         }
     }
     if !returned

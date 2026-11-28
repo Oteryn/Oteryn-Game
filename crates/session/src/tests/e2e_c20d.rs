@@ -109,7 +109,8 @@ fn original_respawn_frames_require_the_live_session_and_complete_sequence() -> R
             })
             .map_err(|error| format!("{error:?}"))
         };
-        let damaged = encode_state_delta(1, 41, 3, 3, 4, 1, &vitals(60)?)?;
+        let damaged = encode_state_delta(1, 41, 3, 3, 4, 1, &vitals(0)?)?;
+        let lethal_frame = damaged.clone();
         let moved = encode_state_delta(1, 42, 1, 5, 6, 1, &position)?;
         let healed = encode_state_delta(1, 43, 3, 4, 5, 1, &vitals(150)?)?;
         let (client, mut peer) = tokio::io::duplex(64 * 1024);
@@ -132,9 +133,27 @@ fn original_respawn_frames_require_the_live_session_and_complete_sequence() -> R
         })
         .await?;
         sender.await??;
-        replay_respawn(capture.clone(), admission()?, id, 43, temple, 150)
+        replay_respawn(capture.clone(), admission()?, id, 43, temple, 150, None)
             .await
             .map_err(|error| error.to_string())?;
+        let nonlethal = encode_state_delta(1, 41, 3, 3, 4, 1, &vitals(60)?)?;
+        let start = capture
+            .windows(lethal_frame.len())
+            .position(|window| window == lethal_frame)
+            .ok_or("recorded lethal frame absent")?;
+        let mut false_positive = capture.clone();
+        false_positive.splice(
+            start - 4..start + lethal_frame.len(),
+            (nonlethal.len() as u32)
+                .to_be_bytes()
+                .into_iter()
+                .chain(nonlethal),
+        );
+        assert!(
+            replay_respawn(false_positive, admission()?, id, 43, temple, 150, None)
+                .await
+                .is_err()
+        );
         let other_session = GameSessionId::decode(&uuid_v7(9))?;
         assert!(
             replay_respawn(
@@ -143,13 +162,14 @@ fn original_respawn_frames_require_the_live_session_and_complete_sequence() -> R
                 other_session,
                 43,
                 temple,
-                150
+                150,
+                None,
             )
             .await
             .is_err()
         );
         assert!(
-            replay_respawn(capture.clone(), admission()?, id, 44, temple, 150)
+            replay_respawn(capture.clone(), admission()?, id, 44, temple, 150, None)
                 .await
                 .is_err()
         );
@@ -160,7 +180,8 @@ fn original_respawn_frames_require_the_live_session_and_complete_sequence() -> R
                 id,
                 43,
                 temple,
-                150
+                150,
+                None,
             )
             .await
             .is_err()

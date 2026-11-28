@@ -42,38 +42,45 @@ async fn journey(
             .actor_vitals()
             .ok_or("C20d admission vitals absent")?
             .max_health;
-        let home = world
-            .base()
-            .subareas
-            .default_town
-            .and_then(|id| world.base().subareas.town(id))
-            .and_then(|town| town.temple)
-            .ok_or("C20d capture has no configured home temple")?;
-        let temple = oteryn_protocol_oteryn::world_spatial::ActorPosition {
-            x: i32::from(home.x),
-            y: i32::from(home.y),
-            floor: -i16::from(home.floor),
-        };
-        if client.world_spatial().actor_position == temple {
-            return Err("C20d encounter must start away from the temple".into());
+        let initial = client.world_spatial().actor_position;
+        let temple = choose_hometown(&mut client, &scoped, world).await?;
+        if initial == temple {
+            return Err("C20d initial admission already equals the chosen temple".into());
         }
-        approach_spawn(&mut client, world, spawns).await?;
+        let target = approach_spawn(&mut client, world, spawns).await?;
         let encounter = client.world_spatial().actor_position;
         if encounter == temple {
             return Err("C20d lethal encounter reached the temple before death".into());
         }
+        let mut db = sqlx::PgConnection::connect(scoped.url).await?;
+        if !death_receipts(&mut db, &scoped).await?.is_empty() {
+            return Err("C20d dedicated character already has a death receipt".into());
+        }
+        client.take_events();
         client.session_mut().attack_target(None).await?;
         let mut damaged = false;
+        let mut hit_by_target = false;
         let deadline = tokio::time::Instant::now() + Duration::from_secs(180);
         verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
         loop {
             client.service_liveness(Duration::from_millis(100)).await?;
             for event in client.take_events() {
-                if let SessionEvent::ActorVitals(delta) = event {
-                    damaged |= delta.value.health < delta.value.max_health;
+                match event {
+                    SessionEvent::ActorVitals(delta) => damaged |= delta.value.health < delta.value.max_health,
+                    SessionEvent::AnalyserAttributedFacts(delta) => {
+                        for fact in delta.value {
+                            if matches!(fact.fact, oteryn_protocol_oteryn::analyser::AnalyserFact::DamageInput { .. }) {
+                                if fact.attacker != Some(target) {
+                                    return Err(format!("C20d damage came from a different attacker: {:?}", fact.attacker).into());
+                                }
+                                hit_by_target = true;
+                            }
+                        }
+                    }
+                    _ => {}
                 }
             }
-            if damaged
+            if damaged && hit_by_target
                 && client.world_spatial().actor_position == temple
                 && client.actor_vitals().is_some_and(|vitals| {
                     vitals.health == max_health && vitals.max_health == max_health
@@ -83,22 +90,31 @@ async fn journey(
             }
             if tokio::time::Instant::now() >= deadline {
                 return Err(
-                    "C20d capture did not observe damage followed by temple respawn".into(),
+                    "C20d capture did not observe attributed lethal damage followed by temple respawn".into(),
                 );
             }
         }
+        let receipts = death_receipts(&mut db, &scoped).await?;
+        let [(occurrence, death_cell, respawn_cell)] = receipts.as_slice() else {
+            return Err("C20d requires exactly one fresh committed death receipt".into());
+        };
+        if death_cell != &position_bytes(encounter) || respawn_cell != &position_bytes(temple) {
+            return Err("C20d death receipt does not bind the encounter to the chosen temple".into());
+        }
+        evidence(&format!("C20D_DEATH_RECEIPT id={occurrence}"));
         let vitals = *client.actor_vitals().ok_or("C20d respawn vitals absent")?;
         evidence(&format!(
             "C20D_TEMPLE_RESPAWN encounter={encounter:?} temple={temple:?} health={} max_health={}",
             vitals.health, vitals.max_health
         ));
-        Ok((temple, vitals, client.last_server_sequence()))
+        Ok((temple, encounter, vitals, client.last_server_sequence()))
     }
     .await;
     let capture = qualification_replay::finish_capture();
     let prior = client.join_snapshot().game_session_id;
     let released = logout(&mut client).await;
-    let (temple, vitals, sequence) = result.and_then(|proof| released.map(|()| proof))?;
+    let (temple, encounter, vitals, sequence) =
+        result.and_then(|proof| released.map(|()| proof))?;
     drop(client);
     let mut fresh = connect_character(&scoped, 0xc2, 0).await?;
     if fresh.join_snapshot().game_session_id == prior
@@ -150,6 +166,7 @@ async fn journey(
         sequence,
         temple,
         vitals.max_health,
+        Some(encounter),
     )
     .await
     .map_err(|error| error.to_string())?;
@@ -160,11 +177,86 @@ async fn journey(
     Ok(())
 }
 
+async fn death_receipts(
+    db: &mut sqlx::PgConnection,
+    clients: &SeamClients<'_>,
+) -> TestResult<Vec<(String, Vec<u8>, Vec<u8>)>> {
+    Ok(sqlx::query_as(
+        "SELECT death_occurrence_id::text, death_spatial_position, respawn_position
+         FROM game_character_death_receipts
+         WHERE character_id=encode($1,'hex')::uuid
+         AND death_world_id=encode($2,'hex')::uuid
+         AND death_channel_id=encode($3,'hex')::uuid LIMIT 2",
+    )
+    .bind(clients.characters[0].as_slice())
+    .bind(clients.world.as_slice())
+    .bind(clients.channel.as_slice())
+    .fetch_all(db)
+    .await?)
+}
+
+fn position_bytes(position: ActorPosition) -> Vec<u8> {
+    [
+        position.x.to_be_bytes().as_slice(),
+        position.y.to_be_bytes().as_slice(),
+        position.floor.to_be_bytes().as_slice(),
+    ]
+    .concat()
+}
+
+async fn choose_hometown(
+    client: &mut oteryn_dev_client::DevClientSession,
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+) -> TestResult<ActorPosition> {
+    let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let previous = full_row_w23::home_town(&mut db, &clients.characters[0]).await?;
+    let from = tile(client.world_spatial().actor_position)?;
+    let (town, path, direction) = full_row_w23::citizen_tiles(&bytes)?
+        .into_iter()
+        .filter(|entry| {
+            entry.unique != 9066
+                && Some(entry.town) != world.base().subareas.default_town
+                && i32::try_from(entry.town).ok() != previous
+        })
+        .filter_map(|entry| {
+            full_row_w23::approach(world, from, entry.at)
+                .map(|(path, direction)| (entry.town, path, direction))
+        })
+        .min_by_key(|(_, path, _)| path.len())
+        .ok_or("C20d has no reachable nondefault citizenship tile")?;
+    let area = world
+        .base()
+        .subareas
+        .town(town)
+        .ok_or("C20d chosen town absent")?;
+    let home = area.temple.ok_or("C20d chosen temple absent")?;
+    let temple = ActorPosition {
+        x: i32::from(home.x),
+        y: i32::from(home.y),
+        floor: -i16::from(home.floor),
+    };
+    for direction in path {
+        step_exact(client, world, direction).await?;
+        client.take_events();
+    }
+    step_exact_to(client, direction, tile(temple)?).await?;
+    full_row_w23::messages_until(client, &format!("You are now a citizen of {}.", area.name))
+        .await?;
+    if full_row_w23::home_town(&mut db, &clients.characters[0]).await? != Some(i32::try_from(town)?)
+    {
+        return Err("C20d chosen citizenship was not committed".into());
+    }
+    evidence(&format!("C20D_CHOSEN_HOME town={town} temple={temple:?}"));
+    Ok(temple)
+}
+
 async fn approach_spawn(
     client: &mut oteryn_dev_client::DevClientSession,
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
-) -> TestResult {
+) -> TestResult<oteryn_protocol_oteryn::world_spatial_entities::EntityRef> {
     let from = tile(client.world_spatial().actor_position)?;
     let points: Vec<_> = spawns
         .sources
@@ -191,6 +283,7 @@ async fn approach_spawn(
     .ok_or("C20d no reachable authored poison spider spawn")?;
     for direction in path {
         step_exact(client, world, direction).await?;
+        client.take_events();
     }
     let origin = client.world_spatial().actor_position;
     let target = client
@@ -201,6 +294,11 @@ async fn approach_spawn(
                 .filter(|entity| {
                     entity.kind == oteryn_dev_client::EntityKind::Creature
                         && entity.position.floor == origin.floor
+                        && entity
+                            .display_name
+                            .as_ref()
+                            .and_then(|name| name.as_str().ok())
+                            .is_some_and(|name| name.eq_ignore_ascii_case("Poison Spider"))
                 })
                 .min_by_key(|entity| {
                     entity
@@ -232,9 +330,10 @@ async fn approach_spawn(
             evidence(&format!(
                 "C20D_ENCOUNTER entity={target:?} player={here:?} creature={target_tile:?}"
             ));
-            return Ok(());
+            return Ok(target);
         };
         step_exact(client, world, direction).await?;
+        client.take_events();
     }
     Err("C20d did not reach the exact encounter creature".into())
 }
@@ -247,6 +346,15 @@ async fn step_exact(
     let before = client.world_spatial().actor_position;
     let expected =
         destination(world, tile(before)?, direction).ok_or("C20d invalid planned step")?;
+    step_exact_to(client, direction, expected).await
+}
+
+async fn step_exact_to(
+    client: &mut oteryn_dev_client::DevClientSession,
+    direction: StepDirection,
+    expected: TilePos,
+) -> TestResult {
+    let before = client.world_spatial().actor_position;
     let outcome = client.step(direction).await?;
     let outcome = if outcome.disposition == StepDisposition::Blocked {
         if client.world_spatial().actor_position != before {
@@ -314,7 +422,6 @@ async fn step_exact(
             .service_liveness(Duration::from_millis(u64::from(outcome.step_wait_ms)))
             .await?;
     }
-    client.take_events();
     Ok(())
 }
 
