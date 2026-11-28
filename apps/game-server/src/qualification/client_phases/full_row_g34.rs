@@ -13,7 +13,7 @@ const NPC: &str = "oteryn:npc.hanna";
 const HANNA_PLACEMENT: TilePos = TilePos {
     x: 32408,
     y: 32220,
-    floor: 7,
+    floor: -7,
 };
 const QUEST: &str = "oteryn:quest.outfit_and_addon_quests";
 const TRANSITION: &str = "oteryn:quest-reward/qb-citizen-hat-start";
