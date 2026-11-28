@@ -278,10 +278,16 @@
       "level": "info",
       "span": false,
       "fields": [
-        "stage"
+        "caller",
+        "held_ms",
+        "holder_connection_generation",
+        "holder_lease_generation",
+        "holder_trace",
+        "stage",
+        "waiter"
       ],
       "codes": [],
-      "note": "Closed logout refusal stage with the connection trace in the log envelope. A release_retry_lifted summary is followed by one detail stage: release_condition_save, release_death_save, release_drome_sync, release_familiar_save, release_fence_wait, release_gourmet_checkpoint, release_item_effects, release_kill_rewards, release_offline_training, release_spell_training, release_timed_equipment, or release_wheel_or_monk_save. No account, session or authentication material."
+      "note": "Closed logout refusal stage with the waiter's connection trace in the log envelope. A release_retry_lifted summary is followed by one detail stage: release_condition_save, release_death_save, release_drome_sync, release_familiar_save, release_fence_wait, release_gourmet_checkpoint, release_item_effects, release_kill_rewards, release_offline_training, release_spell_training, release_timed_equipment, or release_wheel_or_monk_save. Optional checkout fields capture the last refusal in that release attempt and name the issuing call site and held time. The holder trace and its admitted connection and character lease generations are present when known. No account, session ID or authentication material."
     },
     {
       "event": "logout_unknown",

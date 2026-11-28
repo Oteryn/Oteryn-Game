@@ -9,7 +9,9 @@ use super::{
     TerminalRelease, UnendedSettle, operator_event,
 };
 use crate::durability::fresh_admission::FreshAdmissionStore;
+use crate::durability::{HolderCheckoutRefusal, observe_holder_checkout_refusal};
 use crate::foundation::{ExactActorRef, GameSessionId, GameSessionState};
+use std::fmt::Write as _;
 
 #[cfg(test)]
 tokio::task_local! {
@@ -50,6 +52,37 @@ pub enum LogoutReply {
 pub(super) struct LogoutZones {
     pub(super) no_logout: bool,
     pub(super) protection_zone: Option<bool>,
+}
+
+fn log_release_busy(stage: &str, refusal: Option<HolderCheckoutRefusal>) {
+    let mut line = format!("event=logout_busy stage={stage}");
+    if let Some(refusal) = refusal {
+        let _ = write!(line, " waiter={}", refusal.waiter);
+        if let Some(owner) = refusal.owner {
+            let _ = write!(
+                line,
+                " caller={} held_ms={}",
+                owner.caller,
+                owner.held.as_millis(),
+            );
+            if let Some(trace) = owner.trace {
+                let _ = write!(
+                    line,
+                    " holder_trace={}",
+                    super::format_connection_trace(trace)
+                );
+            }
+            if let Some(generation) = owner.connection_generation {
+                let _ = write!(line, " holder_connection_generation={generation}");
+            }
+            if let Some(generation) = owner.lease_generation {
+                let _ = write!(line, " holder_lease_generation={generation}");
+            }
+        } else {
+            line.push_str(" caller=none");
+        }
+    }
+    operator_event(&line);
 }
 
 /// `retry_after_ms` of an in-fight refusal: the time left until `until`, rounded up to whole
@@ -372,25 +405,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // stage. Keep each stage's original deadline across re-entry so
         // alternating deferrals cannot renew the release indefinitely.
         let mut stage_budgets = std::collections::HashMap::new();
-        let step = loop {
-            let step = Box::pin(self.release_attempt(
+        let (step, refusal) = loop {
+            let attempt = Box::pin(self.release_attempt(
                 &admitted,
                 &store,
                 release,
                 &mut hold,
                 &mut settled_death,
                 &mut kills,
-            ))
-            .await;
+            ));
+            let (step, refusal) = observe_holder_checkout_refusal(attempt).await;
             let ReleaseAttempt::Retry(stage) = step else {
-                break step;
+                break (step, refusal);
             };
             // Familiar and training have their own checkout retries. A familiar
             // write with an unknown outcome must retain its original snapshot.
             if channel_switch
                 || matches!(stage, "release_familiar_save" | "release_offline_training")
             {
-                break step;
+                break (step, refusal);
             }
             let stage_budget = stage_budgets
                 .entry(stage)
@@ -399,7 +432,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .retries_unavailable(AdmissionRefusal::Unavailable)
                 .await
             {
-                break step;
+                break (step, refusal);
             }
             if !hold.held
                 && let Err(reply) = self.logout_preflight(admitted).await
@@ -429,8 +462,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 UnendedSettle::Lifted => {
                     // Retain the summary consumed by node-boot diagnostics.
-                    operator_event("event=logout_busy stage=release_retry_lifted");
-                    operator_event(&format!("event=logout_busy stage={stage}"));
+                    log_release_busy("release_retry_lifted", refusal);
+                    log_release_busy(stage, refusal);
                     LogoutReply::Result(LogoutResult::Busy)
                 }
                 UnendedSettle::Terminal => {
