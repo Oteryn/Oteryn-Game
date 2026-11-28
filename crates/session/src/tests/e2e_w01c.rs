@@ -160,6 +160,7 @@ fn e2e_w01c_creature_attack_vitals_replay() -> Result<(), BoxError> {
             Some(SessionError::ActorSpell(_))
         ));
         assert_eq!(session.vitals_revision, revision);
+        assert_eq!(session.actor_vitals().copied(), after);
         apply(&mut session, sequence + 1, revision, &encoded)?;
         assert_eq!(session.actor_vitals().copied(), after);
         Ok(())

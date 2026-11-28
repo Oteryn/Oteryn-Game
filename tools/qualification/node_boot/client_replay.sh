@@ -34,9 +34,23 @@ selected_client_replays() {
   if [[ $batch == all ]]; then
     start=0
     length=197
-  elif [[ $batch =~ ^([0-9]{1,7}):([0-9]{1,7})$ ]]; then
-    start=$((10#${BASH_REMATCH[1]}))
-    length=$((10#${BASH_REMATCH[2]}))
+  elif [[ $batch =~ ^([+]?[0-9]+):([+]?[0-9]+)$ ]]; then
+    start=${BASH_REMATCH[1]#+}
+    length=${BASH_REMATCH[2]#+}
+    start=${start#"${start%%[!0]*}"}
+    length=${length#"${length%%[!0]*}"}
+    # The registry ends at 196. Bound the operands before signed shell arithmetic.
+    (( ${#start} <= 3 )) || return 0
+    if (( ${#length} > 3 )); then
+      local LC_ALL=C
+      (( ${#length} <= 20 )) || return 0
+      if (( ${#length} == 20 )) && [[ $length > 18446744073709551615 ]]; then
+        return 0
+      fi
+      length=197
+    fi
+    start=$((10#${start:-0}))
+    length=$((10#${length:-0}))
   else
     return 0
   fi

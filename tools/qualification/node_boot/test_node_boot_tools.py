@@ -794,6 +794,10 @@ class ClientReplayTests(unittest.TestCase):
         for batch, expected in (
             ('186:1', ''),
             ('187:1', 'W01c.client oteryn-session e2e_w01c_creature_attack_vitals_replay\n'),
+            ('00000187:1', 'W01c.client oteryn-session e2e_w01c_creature_attack_vitals_replay\n'),
+            ('+00000187:+00000001', 'W01c.client oteryn-session e2e_w01c_creature_attack_vitals_replay\n'),
+            ('196:18446744073709551615', 'W13.client oteryn-client-ui e2e_w13_replays_daily_boost_selection_and_refusal\n'),
+            ('187:18446744073709551616', ''),
             ('188:1', ''),
         ):
             with self.subTest(batch=batch):

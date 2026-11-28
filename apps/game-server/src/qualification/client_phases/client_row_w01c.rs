@@ -8,6 +8,7 @@ use oteryn_protocol_oteryn::analyser::{
 use oteryn_protocol_oteryn::attack::AttackIntentDisposition;
 use oteryn_protocol_oteryn::damage_element::DamageElement;
 use oteryn_protocol_oteryn::logout::LogoutResult;
+use oteryn_protocol_oteryn::world_spatial::ActorPosition;
 use oteryn_protocol_oteryn::{actor_spell, decode_wire_envelope};
 use sha2::{Digest, Sha256};
 use std::io::Write;
@@ -124,14 +125,17 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     walk_to(&mut client, world, TOWN).await?;
     let first_session = client.join_snapshot().game_session_id;
     let position = client.world_spatial().actor_position;
+    let saved = *client
+        .actor_vitals()
+        .ok_or("W01c pre-logout vitals absent")?;
     let logout = client.session_mut().logout().await?;
     if logout.result != Some(LogoutResult::Accepted) {
         return Err(format!("W01c client capture: town logout refused: {logout:?}").into());
     }
 
-    let saved = *client.actor_vitals().ok_or("W01c saved vitals absent")?;
     if saved.health == 0
         || saved.health >= before.health
+        || !logout_preserved_vitals(saved, client.actor_vitals().copied())
         || client.world_spatial().actor_position != position
     {
         return Err("W01c logout did not preserve a damaged actor at town".into());
@@ -176,6 +180,75 @@ fn damage_matches(
     vitals_sequence.abs_diff(hit_sequence) == 1 && before.checked_sub(amount) == Some(after)
 }
 
+fn logout_preserved_vitals(
+    saved: actor_spell::ActorVitals,
+    observed: Option<actor_spell::ActorVitals>,
+) -> bool {
+    observed == Some(saved)
+}
+
+fn reject_uncaptured_damage(
+    events: &[SessionEvent],
+    mut health: u32,
+    captured_sequence: Option<u64>,
+    during_cancel: bool,
+) -> TestResult<u32> {
+    for event in events {
+        match event {
+            SessionEvent::ActorVitals(delta) => {
+                if delta.value.health < health && captured_sequence != Some(delta.server_sequence) {
+                    return Err(format!(
+                        "W01c uncaptured damage at sequence {}: HP {health} -> {}",
+                        delta.server_sequence, delta.value.health
+                    )
+                    .into());
+                }
+                health = delta.value.health;
+            }
+            SessionEvent::AnalyserAttributedFacts(delta) if during_cancel => {
+                if delta
+                    .value
+                    .iter()
+                    .any(|fact| matches!(fact.fact, AnalyserFact::DamageInput { .. }))
+                {
+                    return Err(format!(
+                        "W01c damage attribution during attack cancel at sequence {}",
+                        delta.server_sequence
+                    )
+                    .into());
+                }
+            }
+            SessionEvent::GatedSnapshotReplaced(_) => {
+                return Err("W01c encounter snapshot replaced during damage observation".into());
+            }
+            _ => {}
+        }
+    }
+    Ok(health)
+}
+
+fn update_spider_position(
+    positions: &mut Vec<(EntityRef, ActorPosition)>,
+    id: EntityRef,
+    position: Option<ActorPosition>,
+) {
+    positions.retain(|(tracked, _)| *tracked != id);
+    if let Some(position) = position {
+        positions.push((id, position));
+    }
+}
+
+fn melee_adjacent(actor: ActorPosition, attacker: Option<ActorPosition>) -> bool {
+    attacker.is_some_and(|attacker| {
+        actor.floor == attacker.floor
+            && actor
+                .x
+                .abs_diff(attacker.x)
+                .max(actor.y.abs_diff(attacker.y))
+                == 1
+    })
+}
+
 pub(super) async fn observe_damage(
     client: &mut DevClientSession,
     spiders: &[EntityRef],
@@ -186,11 +259,26 @@ pub(super) async fn observe_damage(
     {
         return Err("W01c missing hit attribution capability".into());
     }
+    let initial_health = client
+        .actor_vitals()
+        .ok_or("W01c encounter vitals absent")?
+        .health;
     let cancel = client.session_mut().attack_target(None).await?;
     if cancel.disposition != AttackIntentDisposition::Ok {
         return Err(format!("W01c client capture: attack-cancel refused: {cancel:?}").into());
     }
-    client.take_events();
+    let mut health = reject_uncaptured_damage(&client.take_events(), initial_health, None, true)?;
+    if client.actor_vitals().map(|vitals| vitals.health) != Some(health) {
+        return Err("W01c attack cancel changed HP without a captured delta".into());
+    }
+    let mut actor = client.world_spatial().actor_position;
+    let mut positions = client
+        .world_entities()
+        .ok_or("W01c encounter entities absent")?
+        .iter()
+        .filter(|entity| spiders.contains(&entity.entity))
+        .map(|entity| (entity.entity, entity.position))
+        .collect::<Vec<_>>();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(45);
     let mut captured = None;
     let mut hit = None;
@@ -214,15 +302,54 @@ pub(super) async fn observe_damage(
         } else {
             client.service_liveness(Duration::from_millis(50)).await?;
         }
-        for event in client.take_events() {
-            if let SessionEvent::AnalyserAttributedFacts(delta) = event {
-                for fact in delta.value {
-                    if let Some(damage) = incoming_damage(&fact, spiders)?
-                        && hit.replace((delta.server_sequence, damage)).is_some()
-                    {
-                        return Err("W01c ambiguous damage attribution".into());
+        let events = client.take_events();
+        let captured_sequence = captured
+            .as_ref()
+            .map(|capture| {
+                decode_wire_envelope(&capture.frame).map(|envelope| envelope.server_sequence())
+            })
+            .transpose()?;
+        // Keep the original command barrier strict, then account for every HP decrease
+        // while following the position updates in their wire order.
+        health = reject_uncaptured_damage(&events, health, captured_sequence, false)?;
+        for event in events {
+            match event {
+                SessionEvent::WorldSpatialEntities(delta) => {
+                    actor = delta.value.actor_position;
+                    for id in delta.value.leave {
+                        update_spider_position(&mut positions, id, None);
+                    }
+                    for entity in delta.value.enter.into_iter().chain(delta.value.update) {
+                        if spiders.contains(&entity.entity) {
+                            update_spider_position(
+                                &mut positions,
+                                entity.entity,
+                                Some(entity.position),
+                            );
+                        }
                     }
                 }
+                SessionEvent::AnalyserAttributedFacts(delta) => {
+                    for fact in delta.value {
+                        if let Some(damage) = incoming_damage(&fact, spiders)? {
+                            if let IncomingDamage::Melee { attacker, .. } = damage
+                                && !melee_adjacent(
+                                    actor,
+                                    positions
+                                        .iter()
+                                        .find(|(id, _)| *id == attacker)
+                                        .map(|(_, position)| *position),
+                                )
+                            {
+                                return Err(format!("W01c attacker {attacker:?} was outside melee range at sequence {}", delta.server_sequence).into());
+                            }
+                            if hit.replace((delta.server_sequence, damage)).is_some() {
+                                return Err("W01c ambiguous damage attribution".into());
+                            }
+                        }
+                    }
+                }
+                _ => {}
             }
         }
         if let (Some(capture), Some((hit_sequence, damage))) = (&captured, hit) {
@@ -315,6 +442,98 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn test_vitals(health: u32, mana: u32) -> actor_spell::ActorVitals {
+        actor_spell::ActorVitals {
+            health,
+            max_health: 150,
+            mana,
+            max_mana: 55,
+            soul: 100,
+            harmony: 0,
+            serene: false,
+        }
+    }
+
+    #[test]
+    fn logout_rejects_hp_and_mana_mutations_even_when_the_new_baseline_would_relog() {
+        let saved = test_vitals(117, 55);
+        for changed in [test_vitals(116, 55), test_vitals(117, 54)] {
+            assert!(verify_relog(1, 2, 3, 3, changed, Some(changed)).is_ok());
+            assert!(!logout_preserved_vitals(saved, Some(changed)));
+        }
+        assert!(logout_preserved_vitals(saved, Some(saved)));
+    }
+
+    #[test]
+    fn cancel_damage_and_additional_uncaptured_hp_loss_fail_closed() -> TestResult {
+        let damage = SessionEvent::AnalyserAttributedFacts(oteryn_dev_client::AppliedDelta {
+            server_sequence: 10,
+            base_revision: 1,
+            new_revision: 2,
+            value: vec![AttributedFact {
+                attacker: None,
+                fact: AnalyserFact::DamageInput {
+                    value: std::num::NonZeroU32::new(6).ok_or("zero test damage")?,
+                    element: DamageElement::Physical,
+                    source: AnalyserDamageSource::Creature(None),
+                },
+            }],
+        });
+        let vitals = |sequence, health| {
+            SessionEvent::ActorVitals(oteryn_dev_client::AppliedDelta {
+                server_sequence: sequence,
+                base_revision: 1,
+                new_revision: 2,
+                value: test_vitals(health, 55),
+            })
+        };
+        assert!(reject_uncaptured_damage(&[damage], 150, None, true).is_err());
+        assert!(
+            reject_uncaptured_damage(&[vitals(10, 144), vitals(11, 150)], 150, None, true).is_err()
+        );
+        assert_eq!(
+            reject_uncaptured_damage(&[vitals(10, 144)], 150, Some(10), false)?,
+            144
+        );
+        assert!(
+            reject_uncaptured_damage(&[vitals(10, 144), vitals(11, 143)], 150, Some(10), false)
+                .is_err()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn moving_a_known_spider_out_of_range_invalidates_its_next_hit() {
+        let id = EntityRef {
+            identity: [1; 16],
+            generation: 1,
+        };
+        let actor = ActorPosition {
+            x: 10,
+            y: 10,
+            floor: 7,
+        };
+        let adjacent = ActorPosition { x: 11, ..actor };
+        let mut positions = vec![(id, adjacent)];
+        assert!(melee_adjacent(actor, Some(positions[0].1)));
+        update_spider_position(&mut positions, id, Some(ActorPosition { x: 12, ..actor }));
+        assert!(!melee_adjacent(actor, Some(positions[0].1)));
+        update_spider_position(
+            &mut positions,
+            id,
+            Some(ActorPosition {
+                floor: 8,
+                ..adjacent
+            }),
+        );
+        assert!(!melee_adjacent(actor, Some(positions[0].1)));
+        update_spider_position(&mut positions, id, None);
+        assert!(!melee_adjacent(
+            actor,
+            positions.first().map(|(_, position)| *position)
+        ));
+    }
 
     #[test]
     fn only_adjacent_spider_physical_melee_in_global_range_qualifies() -> TestResult {
