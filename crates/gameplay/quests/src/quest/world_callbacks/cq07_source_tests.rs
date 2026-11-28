@@ -330,6 +330,7 @@ fn great_dragon_hoard_publishes_all_six_rewards_and_resets_the_hunt()
         .into_iter()
         .find(|c| c.selector.action == Some(50808))
         .ok_or("hoard")?;
+    assert!(callback.selector.native.is_none());
     let reward = callback.effects.item_reward.as_ref().ok_or("coins")?;
     let rows: Vec<_> = std::iter::once(reward)
         .chain(&callback.effects.alternative_rewards)
@@ -340,7 +341,7 @@ fn great_dragon_hoard_publishes_all_six_rewards_and_resets_the_hunt()
         [
             (3035, 5),
             (3029, 1),
-            (3052, 1),
+            (3089, 1),
             (3039, 1),
             (237, 10),
             (236, 8)

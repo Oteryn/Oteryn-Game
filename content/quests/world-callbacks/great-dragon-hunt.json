@@ -59,16 +59,7 @@
         "position": null,
         "unique": null,
         "action": 50808,
-        "appearance": null,
-        "native": {
-          "position": {
-            "x": 33015,
-            "y": 32775,
-            "floor": -7
-          },
-          "ordinal": 1,
-          "appearance": 21964
-        }
+        "appearance": null
       },
       "lever": null,
       "reversible": false,
@@ -115,7 +106,7 @@
             ]
           },
           {
-            "item": "oteryn:item.tibia.i3052",
+            "item": "oteryn:item.tibia.i3089",
             "count": 1
           },
           {

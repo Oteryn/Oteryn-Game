@@ -1970,6 +1970,7 @@ mod tests {
             } else {
                 assert_eq!(callback.trigger, Trigger::StepIn);
                 assert!(callback.return_on_failure && callback.is_read_only());
+                assert_eq!(callback.effects.teleport_effect, Some(11));
                 assert_eq!(visitor.minimum, 4);
                 let destination = (name == "quick-access").then_some(Position {
                     x: 33446,
