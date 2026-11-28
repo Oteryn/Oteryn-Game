@@ -93,6 +93,31 @@ tokio::task_local! {
     static CONNECTION_TRACE: ConnectionTraceContext;
 }
 
+#[cfg(test)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum TransferGuard {
+    House,
+    Activity,
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static TRANSFER_GUARD_BARRIER: (
+        TransferGuard,
+        std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>,
+    );
+}
+
+#[cfg(test)]
+async fn pause_transfer_guard(guard: TransferGuard) {
+    if let Ok(Some(barrier)) = TRANSFER_GUARD_BARRIER
+        .try_with(|(target, barrier)| (*target == guard).then(|| barrier.clone()))
+    {
+        barrier.0.notify_one();
+        barrier.1.notified().await;
+    }
+}
+
 pub(super) async fn with_connection_trace<F: Future>(trace: [u8; 16], future: F) -> F::Output {
     with_connection_trace_state(trace, false, future).await
 }

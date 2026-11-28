@@ -828,7 +828,7 @@ async fn case(h: &Harness, check_imbuements: bool) -> TestResult {
     assert_eq!(consumed, 2);
     Ok(())
 }
-async fn drive(
+pub(super) async fn drive(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
     exit: bool,

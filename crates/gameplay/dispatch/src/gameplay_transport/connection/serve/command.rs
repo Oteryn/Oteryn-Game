@@ -4,6 +4,9 @@ use super::*;
 use crate::gameplay_transport::hotkey_equip::RejectionStage;
 use oteryn_protocol_oteryn::chat::{COMMAND_TYPE_CHAT_INTENT, ChatDisposition};
 use oteryn_protocol_oteryn::hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP;
+use oteryn_protocol_oteryn::house_transfer::{
+    COMMAND_TYPE_HOUSE_TRANSFER, decode_house_transfer_intent,
+};
 
 pub(super) struct CommandOutcome {
     pub(super) second_logout: bool,
@@ -181,8 +184,7 @@ where
     // written, so the shutdown snapshot waits for the effect only.
     if input_permit.is_some()
         && !guard_deferred
-        && command.command_type
-            == oteryn_protocol_oteryn::house_transfer::COMMAND_TYPE_HOUSE_TRANSFER
+        && command.command_type == COMMAND_TYPE_HOUSE_TRANSFER
         && session
             .selected_capabilities
             .command_selected(command.command_type)
@@ -557,12 +559,23 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
     command: oteryn_protocol_oteryn::ClientCommandView<'_>,
 ) -> Result<bool, ServeEnd> {
     let admitted_for_guard = *admitted;
-    let logout_deadline = selected_logout(*admitted, command)
+    let logout = selected_logout(*admitted, command);
+    let house_transfer = command.command_type == COMMAND_TYPE_HOUSE_TRANSFER
+        && admitted
+            .continuity
+            .selected_capabilities
+            .command_selected(command.command_type)
+        && decode_house_transfer_intent(command.payload).is_ok();
+    let guard_deadline = (logout || house_transfer)
         .then(|| tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW);
     let house_input = match admitted.continuity.house_input_pending {
         Some(false) => Ok(()),
         pending => {
-            let result = retry_command_guard(logout_deadline, || {
+            #[cfg(test)]
+            if house_transfer {
+                pause_transfer_guard(TransferGuard::House).await;
+            }
+            let result = retry_command_guard(guard_deadline, || {
                 authority.house_transfer_input(admitted_for_guard)
             })
             .await;
@@ -575,7 +588,11 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
     let failure = match house_input {
         Err(error) => Some(("house_transfer_input", error)),
         Ok(()) => {
-            let activity_deadline = logout_deadline.or_else(|| {
+            #[cfg(test)]
+            if house_transfer {
+                pause_transfer_guard(TransferGuard::Activity).await;
+            }
+            let activity_deadline = guard_deadline.or_else(|| {
                 (command.command_type == COMMAND_TYPE_HOTKEY_EQUIP
                     && admitted
                         .continuity
@@ -611,7 +628,7 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
     ));
     // A logout still needs these authority checks. On an exhausted recovery
     // window the existing control-loss path owns the session.
-    if logout_deadline.is_some() {
+    if logout {
         return Err(ServeEnd::Disconnected);
     }
     Ok(false)
