@@ -136,6 +136,7 @@ async fn exploration_step(
     let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
     while tokio::time::Instant::now() < deadline {
         client.service_liveness(Duration::from_millis(100)).await?;
+        client.take_events();
         let current = client.world_entities().and_then(|entities| {
             entities
                 .iter()
@@ -227,6 +228,9 @@ async fn explore(
         }
         verdict::Harness::global().progress("w12-exploration-step");
         let (next, reply) = exchange(client, 0).await?;
+        // STEP and QUERY have applied these deltas to the session view. Consume the
+        // event queue so a long survey cannot exhaust the session's envelope budget.
+        client.take_events();
         let expected_found = observed.found + u8::from(known.remove(&landed));
         if next.code != 0
             || next.found != expected_found
