@@ -481,6 +481,13 @@ async fn seed(
                 from: QuestComparison::Any,
                 effect: QuestEffectKind::Set(r.minimum),
             })
+            .chain(callback.storage.iter()
+                .filter(|s| s.track == "oteryn:quest-progress/chosen/magic_sword/stage")
+                .map(|s| QuestEffect {
+                    track: s.track.clone(),
+                    from: QuestComparison::Any,
+                    effect: QuestEffectKind::Set(s.minimum),
+                }))
             .collect(),
     });
     let catalogue = std::sync::Arc::new(

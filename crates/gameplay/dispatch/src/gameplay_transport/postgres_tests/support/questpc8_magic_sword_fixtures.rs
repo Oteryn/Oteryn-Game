@@ -143,7 +143,7 @@ pub(super) async fn exercise(
         UseDisposition::Committed
     );
     assert_eq!(progress(h, "stage").await?, 3);
-    for (item, count) in [(651, 1), (3388, 1), (3389, 1), (3288, 0)] {
+    for (item, count) in [(3073, 1), (3388, 1), (3389, 1), (3288, 0)] {
         assert_eq!(quantity(h, item).await?, count);
     }
     assert_eq!(
@@ -176,7 +176,7 @@ pub(super) async fn exercise(
         claim(owner, admitted, &mut command, south).await?,
         UseDisposition::Rejected
     );
-    for (item, count) in [(651, 1), (3388, 2), (3389, 2), (3288, 1)] {
+    for (item, count) in [(3073, 1), (3388, 2), (3389, 2), (3288, 1)] {
         assert_eq!(quantity(h, item).await?, count);
     }
     let completed:bool=sqlx::query_scalar("SELECT completed_character_revision IS NOT NULL FROM game_character_quest_states WHERE character_id=encode($1,'hex')::uuid AND quest_key='oteryn:quest.authored.magic_sword_quest'").bind(id(41).as_slice()).fetch_one(&h.pool).await?;

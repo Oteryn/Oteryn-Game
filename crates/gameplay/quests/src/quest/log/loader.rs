@@ -80,6 +80,72 @@ pub fn load_embedded_quest_log(lowered: &LoweredQuestState) -> Result<LoadedQues
     parse(QUESTS, TEXTS, lowered)
 }
 
+fn magic_sword_journal() -> QuestLogQuest {
+    use super::JournalText;
+
+    const CHOSEN: &str = "oteryn:quest-progress/chosen/magic_sword";
+    const AUTHORED: &str = "oteryn:quest-progress/authored/magic_sword_quest";
+    let mission = |name: &str, track: String, start_value, end_value, text: &str| QuestLogMission {
+        name: name.into(),
+        track,
+        start_value,
+        end_value,
+        journal: QuestJournal::Fixed(JournalText::Text(text.into())),
+    };
+    QuestLogQuest {
+        key: "oteryn:quest.authored.magic_sword_quest".into(),
+        title: "Magic Sword Quest".into(),
+        kind: QuestLogKind::Storyline,
+        shown_in_quest_log: true,
+        start: Some((format!("{CHOSEN}/stage"), 1)),
+        hide_when_completed: false,
+        missions: vec![
+            mission(
+                "Mintwallin Vault",
+                format!("{CHOSEN}/entry"),
+                1,
+                1,
+                "Find the southern Mintwallin vault entrance.",
+            ),
+            mission(
+                "Upper Chamber",
+                format!("{CHOSEN}/upper"),
+                0,
+                2,
+                "Defeat the two Demons in the upper chamber.",
+            ),
+            mission(
+                "Fire Corridor",
+                format!("{CHOSEN}/passage"),
+                1,
+                1,
+                "Descend through the western hole and open the fire corridor.",
+            ),
+            mission(
+                "Lower Vault",
+                format!("{CHOSEN}/lower"),
+                0,
+                4,
+                "Defeat the four Demons guarding the lower vault.",
+            ),
+            mission(
+                "Northern Chest",
+                format!("{AUTHORED}/s5"),
+                0,
+                1,
+                "Open the northern chest for the wand and first armour set.",
+            ),
+            mission(
+                "Southern Chest",
+                format!("{AUTHORED}/s6"),
+                0,
+                1,
+                "Open the southern chest for the sword and second armour set.",
+            ),
+        ],
+    }
+}
+
 fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<LoadedQuestLog, String> {
     let document: Document = serde_json::from_str(quests).map_err(|e| e.to_string())?;
     let texts = SourceTexts::parse(texts)?;
@@ -193,6 +259,7 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
         entries.retain(|entry| entry.key != journal.key);
         entries.push(journal);
     }
+    entries.push(magic_sword_journal());
     super::super::world_change_journals::append_journals(&mut entries)?;
     let catalogue = QuestLogCatalogue::new(lowered.catalogue(), entries)
         .map_err(|e| format!("journal catalogue: {e:?}"))?;

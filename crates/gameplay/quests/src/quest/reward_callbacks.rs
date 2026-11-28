@@ -2087,6 +2087,14 @@ pub(super) fn retain_qc_reward_predecessors(active: &mut QuestStateCatalogue) {
     type DefinitionPin = (&'static str, [u8; 32], &'static [(&'static str, i64)]);
     const PREVIOUS: &[DefinitionPin] = &[
         (
+            "oteryn:quest.authored.magic_sword_quest",
+            // Retain in-progress Mintwallin saves from the split reward routes.
+            super::published_quest_pins::hash(
+                b"be324e0177ccefdfb5275e84ebebcd7a420128b352aadb233b8a2508a6f72dcf",
+            ),
+            &[("oteryn:quest-progress/chosen/magic_sword/entry", -1)],
+        ),
+        (
             "oteryn:quest.brotherhood_outfits_quest",
             super::published_quest_pins::BROTHERHOOD_BEFORE_DREAD_LORD,
             &[(

@@ -578,6 +578,49 @@ def committed_errors() -> list[str]:
     return errors
 
 
+def bind_magic_sword_to_mintwallin(outputs: dict[str, str]) -> None:
+    """Bind the M34 rewards to the later authored encounter's retained cache bank."""
+    import engclaim_native as native
+
+    claims = json.loads(outputs[native.SHARD])
+    rules = json.loads(outputs[native.CALLBACKS])
+    quest = "oteryn:quest.authored.magic_sword_quest"
+    chosen = "oteryn:quest-progress/chosen/magic_sword"
+    for suffix, x, prior in (("north", 32577, 2), ("south", 32578, 3)):
+        key = f"oteryn:reward-claim.authored.magic_sword.{suffix}"
+        definition = next(
+            row["definition"]
+            for row in claims["records"]
+            if row["definition"]["identity"]["key"] == key
+        )
+        definition["placements"][0]["source_binding"]["project_position"] = {
+            "x": x, "y": 32193, "z": 15,
+        }
+        terms = {k: definition[k] for k in ("identity", "claim", "placements")}
+        callback = next(c for c in rules["callbacks"] if c["world_claim"]["key"] == key)
+        callback["world_claim"]["authority_sha256"] = hashlib.sha256(
+            native.canonical(terms).rstrip(b"\n")
+        ).hexdigest()
+        # Preserve the previous cache stage fence so old payouts cannot recur.
+        callback["storage"].append({
+            "track": f"{chosen}/stage", "minimum": prior, "maximum": prior, "set": prior + 1,
+        })
+        callback["requires"] = [
+            {"track": f"{chosen}/upper", "minimum": 2, "maximum": 2},
+            {"track": f"{chosen}/lower", "minimum": 4, "maximum": 4},
+        ]
+    rules["tracks"] = [row for row in rules["tracks"] if row["key"] != native.track("magic_sword", 4)]
+    after_north = next(
+        i for i, row in enumerate(rules["tracks"]) if row["key"] == native.track("magic_sword", 5)
+    ) + 1
+    rules["tracks"].insert(after_north, {
+        "key": f"{chosen}/lower", "quest": quest, "initial": -1,
+        "min": -1, "max": 4, "sources": [native.SOURCE],
+    })
+    outputs[native.SHARD] = compact(claims)
+    outputs[native.CALLBACKS] = native.canonical(rules).decode()
+
+
 def generate() -> dict[str, str]:
     claims_bytes = (ROOT / CLAIMS_REL).read_bytes()
     claims = json.loads(claims_bytes)
@@ -604,6 +647,7 @@ def generate() -> dict[str, str]:
     import engclaim_native
     import nrwicked_native
     records += engclaim_native.extend_outputs(outputs, compact)
+    bind_magic_sword_to_mintwallin(outputs)
     records += nrwicked_native.extend_outputs(outputs, compact)
     names = ("project", "manifest", "content.lock")
     docs = [load_json(ROOT / f"content/{name}.json") for name in names]

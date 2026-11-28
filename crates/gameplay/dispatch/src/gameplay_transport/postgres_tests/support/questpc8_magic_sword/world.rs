@@ -79,7 +79,10 @@ pub(super) fn world(
                                 + 1,
                         )?,
                         depth: 0,
-                        attrs: Default::default(),
+                        attrs: sector::Attrs {
+                            action: (appearance == 1631).then_some(3666),
+                            ..Default::default()
+                        },
                     });
                 }
                 grouped
