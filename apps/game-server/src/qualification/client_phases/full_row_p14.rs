@@ -117,7 +117,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         positions.iter().any(|statue| adjacent(at, *statue))
     })
     .ok_or("step=walk-to-statue observed=no-reachable-authored-statue need=statue-population-near-provisioned-character")?;
-    walk(&mut client, world, &path).await?;
+    walk_first_attempt(&mut client, world, &path).await?;
     let statue = adjacent_map_handle(&mut client, &references).ok_or(
         "step=statue-handle observed=authored-statue-without-live-handle need=map-item-handle",
     )?;
@@ -125,6 +125,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if training_receipt(clients.url, character, before_session.as_bytes()).await?.is_some() {
         return Err("P14 statue session already had a training logout receipt".into());
     }
+    begin_statue_exchange(&mut client)?;
     let selected = training(&mut client, statue, CommandStatus::Accepted).await?;
     if selected == TrainingResult::REFUSED {
         let current_pool = general_stats(&mut client).await?;
@@ -146,15 +147,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         )
         .into());
     }
-    let ended = match client.service_liveness(Duration::from_secs(5)).await {
-        Err(error) if server_closed_transport(&error) => error.to_string(),
-        observed => {
-            return Err(format!(
-                "step=3-server-ended-session observed={observed:?} need=server-closed-connection-after-disposition-3"
-            )
-            .into());
-        }
-    };
+    let ended = verify_statue_close(&mut client).await?;
     evidence(&format!(
         "P14_CHECK step=3 status=PASS observed=walked,statue-handle-{},disposition-3,revision-{},pool-seconds-{},server-ended-session-{ended}",
         statue.get(),
@@ -239,7 +232,7 @@ async fn probe_training_book(
     let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
         positions.iter().any(|book| adjacent(at, *book))
     }).ok_or("step=offline-training-book observed=no-reachable-i11441-placement; source:content/items/definitions/items-01000-01499.json:1")?;
-    walk(client, world, &path).await?;
+    walk_first_attempt(client, world, &path).await?;
     let handle = adjacent_map_handle(client, &[reference])
         .ok_or("step=offline-training-book observed=no-live-i11441-handle")?;
     use oteryn_protocol_oteryn::{server_modal as modal, world_object::UseDisposition};
@@ -312,6 +305,68 @@ fn adjacent_map_handle(
         })
 }
 
+pub(super) fn begin_statue_exchange(client: &mut DevClientSession) -> TestResult {
+    client.take_events();
+    if !client.take_duplicate_outcomes().is_empty() {
+        return Err("P14 received a duplicate command outcome before selecting the statue".into());
+    }
+    Ok(())
+}
+
+pub(super) async fn verify_statue_close(client: &mut DevClientSession) -> TestResult<String> {
+    let ended = match client.service_liveness(Duration::from_secs(5)).await {
+        Err(error) if server_closed_transport(&error) => error.to_string(),
+        observed => {
+            return Err(format!(
+                "step=3-server-ended-session observed={observed:?} need=server-closed-connection-after-disposition-3"
+            )
+            .into());
+        }
+    };
+    use oteryn_dev_client::native_session::SessionEvent;
+    for event in client.take_events() {
+        if matches!(
+            event,
+            SessionEvent::Inventory(_)
+                | SessionEvent::OpenContainer(_)
+                | SessionEvent::ContainerViews(_)
+                | SessionEvent::AchievementEarned(_)
+        ) {
+            return Err(format!("P14 statue selection changed unrelated state: {event:?}").into());
+        }
+    }
+    if !client.take_duplicate_outcomes().is_empty() {
+        return Err("P14 received a duplicate command outcome before statue logout".into());
+    }
+    Ok(ended)
+}
+
+pub(super) async fn walk_first_attempt(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    path: &[StepDirection],
+) -> TestResult {
+    for &direction in path {
+        let before = tile(client.world_spatial().actor_position)?;
+        let expected = destination(world, before, direction);
+        let outcome = client.step(direction).await?;
+        let actual = tile(client.world_spatial().actor_position)?;
+        if outcome.disposition != StepDisposition::Moved
+            || outcome.world_spatial_delta.is_none()
+            || Some(actual) != expected
+        {
+            return Err(format!(
+                "P14 first step direction={direction:?} from={before:?} expected={expected:?} actual={actual:?} server_sequence={} outcome={outcome:?}",
+                client.last_server_sequence(),
+            )
+            .into());
+        }
+        verdict::Harness::global().progress("walk");
+        client.take_events();
+    }
+    Ok(())
+}
+
 pub(super) fn offline_status_matches(actual: CommandStatus, expected: CommandStatus) -> bool {
     actual == expected
 }
@@ -334,8 +389,8 @@ async fn training(
         .await?;
     if !offline_status_matches(reply.status, expected) {
         return Err(format!(
-            "step=offline-training-command observed=status:{:?},payload:{:?} need=status:{expected:?}-with-training-result",
-            reply.status, reply.payload
+            "step=offline-training-command observed=status:{:?},typed:{:?},command_id={},server_sequence={},payload:{:?} need=status:{expected:?}-with-training-result",
+            reply.status, decode_training_result(&reply.payload), reply.command_id, reply.server_sequence, reply.payload
         )
         .into());
     }

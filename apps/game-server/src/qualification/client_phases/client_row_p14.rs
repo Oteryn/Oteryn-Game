@@ -2,7 +2,10 @@
 //! and for a walked-to authored statue (disposition 3). The consumer is `apply` in
 //! `apps/client/src/features/0054-training/protocol.rs`.
 use super::client_row_p15::training_reply;
-use super::full_row_p14::{general_stats, offline_status_matches, prepare_premium};
+use super::full_row_p14::{
+    begin_statue_exchange, general_stats, offline_status_matches, prepare_premium,
+    verify_statue_close, walk_first_attempt,
+};
 use super::*;
 use oteryn_dev_client::{DevClientSession, native_session::GatedCommandResult};
 use oteryn_protocol_oteryn::item_view::ItemHandle;
@@ -101,8 +104,8 @@ async fn offline(
         .await?;
     if !offline_status_matches(reply.status, expected) {
         return Err(format!(
-            "offline training expected={expected:?} status={:?}",
-            reply.status
+            "offline training expected={expected:?} status={:?} typed={:?} command_id={} server_sequence={} payload={:?}",
+            reply.status, training_reply(&reply.payload), reply.command_id, reply.server_sequence, reply.payload
         )
         .into());
     }
@@ -159,12 +162,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         positions.iter().any(|statue| adjacent(at, *statue))
     })
     .ok_or("no reachable authored statue")?;
-    walk(&mut client, world, &path).await?;
+    walk_first_attempt(&mut client, world, &path).await?;
     let statue = map_statue_handle(&mut client, &references)?;
+    begin_statue_exchange(&mut client)?;
     let (selected_frame, selected) = offline(&mut client, statue, CommandStatus::Accepted).await?;
     if selected.disposition != 3 || selected.revision == 0 || selected.pool_seconds == 0 {
         return Err(format!("statue reply={selected:?}").into());
     }
+    verify_statue_close(&mut client).await?;
     capture(capture_dir, "p14-selected.bin", &selected_frame.payload)?;
     let expected = format!(
         "refused_disposition={}\nselected_disposition={}\nselected_pool_seconds={}\nselected_charges={}\nsession={}\nrefused_status={}\nrefused_command_id={}\nrefused_sequence={}\nselected_status={}\nselected_command_id={}\nselected_sequence={}\n",
