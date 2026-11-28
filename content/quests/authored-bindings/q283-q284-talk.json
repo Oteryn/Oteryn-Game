@@ -1,0 +1,122 @@
+{
+  "schema": 1,
+  "quests": [
+    {
+      "quest": "oteryn:quest.authored.20_years_a_cook_quest",
+      "recipe_sha256": "0de8cd2e6d5dd7b2dae35d60fa075202e1f55fdebf6ce997a252a2b7e8ac2944",
+      "tracks": [
+        {
+          "key": "oteryn:quest-progress/authored/20_years_a_cook_quest/s1",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        }
+      ],
+      "stages": [
+        {
+          "key": "s1",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/native-talk/authored.20_years_a_cook_quest/s1",
+              "quest": "oteryn:quest.authored.20_years_a_cook_quest",
+              "npc": "oteryn:npc.cheaty",
+              "keywords": [
+                "talk"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "requires_premium": true,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/20_years_a_cook_quest/s1",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "Find the Draccoon's hideout at the Venore dumpster."
+              ],
+              "sources": [
+                "https://tibia.fandom.com/wiki/20_Years_a_Cook_Quest/Spoiler",
+                "content/quests/definitions/quests-00200-00299.json"
+              ]
+            }
+          }
+        }
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/20_Years_a_Cook_Quest/Spoiler",
+        "content/quests/definitions/quests-00200-00299.json"
+      ]
+    },
+    {
+      "quest": "oteryn:quest.within_the_tides_quest",
+      "recipe_sha256": "5668186c86c7e56fc634e408902e29713fdef1af0bff6ce61b7dcc02b0722a83",
+      "tracks": [
+        {
+          "key": "oteryn:quest-progress/chosen-source/within_the_tides_quest/s1",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        }
+      ],
+      "stages": [
+        {
+          "key": "s1",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/native-talk/within_the_tides_quest/s1",
+              "quest": "oteryn:quest.within_the_tides_quest",
+              "npc": "oteryn:npc.tarun",
+              "keywords": [
+                "asuri"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "requires_premium": true,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/chosen-source/within_the_tides_quest/s1",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "Investigate the palace and recover the three Asuri feathers."
+              ],
+              "sources": [
+                "https://tibia.fandom.com/wiki/Within_the_Tides_Quest/Spoiler",
+                "content/quests/definitions/quests-00200-00299.json"
+              ],
+              "requires": [
+                {
+                  "track": "oteryn:quest-progress/quest/u10_80/the_lost_brother_quest",
+                  "minimum": 3,
+                  "maximum": 3
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Within_the_Tides_Quest/Spoiler",
+        "content/quests/definitions/quests-00200-00299.json"
+      ]
+    }
+  ]
+}

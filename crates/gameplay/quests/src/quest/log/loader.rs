@@ -7,7 +7,8 @@ use super::super::loader::LoweredQuestState;
 use super::journal_source::{Journal, track};
 use super::source_texts::SourceTexts;
 use super::{
-    QuestJournal, QuestLogCatalogue, QuestLogContent, QuestLogKind, QuestLogMission, QuestLogQuest,
+    JournalText, QuestJournal, QuestLogCatalogue, QuestLogContent, QuestLogKind, QuestLogMission,
+    QuestLogQuest,
 };
 
 const APE_CITY: &str = "oteryn:quest.the_ape_city_quest";
@@ -194,6 +195,7 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
         entries.push(journal);
     }
     super::super::world_change_journals::append_journals(&mut entries)?;
+    apply_assignment_journals(lowered, &mut entries);
     let catalogue = QuestLogCatalogue::new(lowered.catalogue(), entries)
         .map_err(|e| format!("journal catalogue: {e:?}"))?;
     Ok(LoadedQuestLog {
@@ -202,8 +204,64 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
     })
 }
 
+fn apply_assignment_journals(lowered: &LoweredQuestState, entries: &mut Vec<QuestLogQuest>) {
+    let assignments = [
+        (
+            "oteryn:quest.authored.20_years_a_cook_quest",
+            "oteryn:quest-progress/authored/20_years_a_cook_quest/s1",
+            "20 Years a Cook",
+            "Cheaty referred you to the Draccoon at the Venore dumpster.",
+        ),
+        (
+            "oteryn:quest.authored.a_pirate_s_death_to_me",
+            "oteryn:quest-progress/authored/a_pirate_s_death_to_me/s1",
+            "A Pirate's Death to Me",
+            "Smaralda marked your soul with the Torch.",
+        ),
+        (
+            "oteryn:quest.authored.annual_autumn_vintage",
+            "oteryn:quest-progress/authored/annual_autumn_vintage/s1",
+            "Annual Autumn Vintage",
+            "Emilie assigned you to help with the winterberry vintage.",
+        ),
+        (
+            "oteryn:quest.within_the_tides_quest",
+            "oteryn:quest-progress/chosen-source/within_the_tides_quest/s1",
+            "Within the Tides",
+            "Tarun asked you to investigate the Asuri palace.",
+        ),
+    ];
+    entries.sort_unstable_by(|left, right| left.key.cmp(&right.key));
+    for (quest, track, title, text) in assignments {
+        if lowered.catalogue().track(track).is_none() {
+            continue;
+        }
+        let assignment = QuestLogQuest {
+            key: quest.into(),
+            title: title.into(),
+            kind: QuestLogKind::Storyline,
+            shown_in_quest_log: true,
+            start: Some((track.into(), 1)),
+            hide_when_completed: false,
+            missions: vec![QuestLogMission {
+                name: "Assignment".into(),
+                track: track.into(),
+                start_value: 1,
+                end_value: 1,
+                journal: QuestJournal::Fixed(JournalText::Text(text.into())),
+            }],
+        };
+        match entries.binary_search_by(|entry| entry.key.as_str().cmp(quest)) {
+            Ok(index) if entries[index].start.is_none() && entries[index].missions.is_empty() => {
+                entries[index] = assignment;
+            }
+            Ok(_) => {}
+            Err(index) => entries.insert(index, assignment),
+        }
+    }
+}
+
 fn blind_the_enemy_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
-    use super::JournalText;
     let key = "oteryn:quest.to_blind_the_enemy_quest";
     let mission = "oteryn:quest-progress/to-blind-the-enemy/mission";
     lowered.catalogue().track(mission)?;
@@ -241,8 +299,6 @@ fn blind_the_enemy_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest>
 }
 
 fn ape_city_mission(name: String) -> QuestLogMission {
-    use super::{JournalText, QuestJournal};
-
     // The playable route uses its own stage numbers and tasks. In particular,
     // Hairycles asks for a banana and parchment where the donor journal describes
     // alternate tasks, so these entries describe the stages that actually commit.

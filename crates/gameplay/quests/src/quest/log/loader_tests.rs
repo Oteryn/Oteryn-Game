@@ -85,6 +85,10 @@ fn quest_log_content_loads_real_journals_and_records_unbound_entries() {
                 "oteryn:quest-progress/to-blind-the-enemy/mission"
             );
             vec!["To Blind the Enemy"]
+        } else if key == "oteryn:quest.within_the_tides_quest" {
+            assert!(admitted.shown_in_quest_log);
+            assert!(admitted.start.is_some());
+            vec!["Assignment"]
         } else if matches!(
             key.as_str(),
             "oteryn:quest.fury_gates_mini_world_change" | "oteryn:quest.grimvale_mini_world_change"

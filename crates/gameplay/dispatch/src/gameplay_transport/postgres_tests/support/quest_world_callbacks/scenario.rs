@@ -1912,7 +1912,12 @@ fn scenario_case(
             )
             || name.contains("l6-beggar-")
             || name == "npcfix-m38-mistrock"
-            || name == "qengine-rewards-m01a-sven"
+            || matches!(
+                name,
+                "qengine-rewards-m01a-sven"
+                    | "qengine-rewards-q283-tarun"
+                    | "qengine-rewards-q284-cook"
+            )
             || name == super::super::qd_world_fixtures::AHMET
             || (qm03 && name.ends_with("-premium"))
             || name.contains("l7-knight-")
