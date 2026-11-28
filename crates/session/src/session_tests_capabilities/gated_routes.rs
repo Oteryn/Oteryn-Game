@@ -11,6 +11,8 @@ fn derived_gated_routes_match_previous_table() -> Result<(), &'static str> {
         (17, &[11, 12, 740], &[10]),
         // WU26 retires picker commands 6122/6123; their numbers remain reserved.
         (182, &[354, 355, 738, 6124, 6125], &[]),
+        // B09 Daily Reward access adds remote claim, remote query, and reset details.
+        (580, &[6321, 6322, 6323], &[]),
         (49, &[56, 57, 6129], &[]),
         (51, &[60, 61], &[]),
         // P-C06 routes existing timed-item, cyclopedia-map and party-skull queries/intents.
