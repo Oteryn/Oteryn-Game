@@ -115,17 +115,31 @@ pub async fn rotate_live_chair<S: SessionStream + Send>(
             (session, observed, TRACE.with(|trace| trace.take()))
         })
         .await;
-    let displayed_at = observed?;
-    let [exchange]: [Exchange; 1] = trace
-        .commands
-        .try_into()
-        .map_err(|_| "I09 native loop did not dispatch exactly one world-context command")?;
+    let [exchange] = trace.commands.as_slice() else {
+        observed?;
+        return Err("I09 native loop did not dispatch exactly one world-context command".into());
+    };
     if &exchange.command != expected || exchange.command_id.checked_add(1) != Some(exchange.next_id)
     {
-        return Err(
-            "I09 native loop did not send the exact clicked placement and selection".into(),
-        );
+        return Err(format!(
+            "I09 native command mismatch command_id={} sequence={} actual={:?} expected={expected:?}",
+            exchange.command_id, exchange.reply_sequence, exchange.command,
+        ).into());
     }
+    let displayed_at = match observed {
+        Ok(at) => at,
+        Err(error) => {
+            let reply = describe_failed_rotate_reply(exchange.command_id)
+                .unwrap_or_else(|diagnostic| format!("typed reply unavailable ({diagnostic})"));
+            return Err(format!(
+                "{error} [I09 session={:?} command_id={} before_sequence={} {reply}]",
+                session.join_snapshot().game_session_id,
+                exchange.command_id,
+                exchange.before_sequence,
+            )
+            .into());
+        }
+    };
     let mut deltas = trace
         .map_events
         .into_iter()
@@ -159,10 +173,53 @@ pub async fn rotate_live_chair<S: SessionStream + Send>(
             reply_sequence: exchange.reply_sequence,
             predecessor: exchange
                 .predecessor
+                .clone()
                 .ok_or("I09 native USE predecessor absent")?,
             delta,
         },
     ))
+}
+
+// Read the original command result before the failed journey drops its transcript.
+fn describe_failed_rotate_reply(command_id: u64) -> Result<String> {
+    use oteryn_protocol_oteryn::{
+        FrameLength, MessageType, decode_command_result, decode_wire_envelope,
+        refusal_detail::split_refusal_detail, world_object::decode_use_result_with_gate,
+    };
+
+    let transcript =
+        oteryn_session::take_qualification_transcript().ok_or("missing received frames")?;
+    let mut frames = transcript.as_slice();
+    while !frames.is_empty() {
+        let length = FrameLength::from_prefix(frames.get(..4).ok_or("short frame prefix")?)?;
+        let end = 4 + length.get() as usize;
+        let frame = decode_wire_envelope(frames.get(4..end).ok_or("short frame body")?)?;
+        frames = &frames[end..];
+        if frame.message_type() != MessageType::CommandResult {
+            continue;
+        }
+        let reply = decode_command_result(frame.payload())?;
+        if reply.command_id != command_id {
+            continue;
+        }
+        let typed = split_refusal_detail(reply.payload)
+            .map_err(|error| format!("{error:?}"))
+            .and_then(|(payload, detail)| {
+                decode_use_result_with_gate(payload)
+                    .map(|(disposition, gate)| {
+                        format!("disposition={disposition:?} gate={gate:?} detail={detail:?}")
+                    })
+                    .map_err(|error| format!("{error:?}"))
+            });
+        return Ok(format!(
+            "server_sequence={} status={:?} error_code={} typed={}",
+            frame.server_sequence(),
+            reply.status,
+            reply.error_code,
+            typed.unwrap_or_else(|error| format!("unavailable ({error})")),
+        ));
+    }
+    Err("matching command result missing".into())
 }
 
 async fn observe_rotation(
@@ -179,7 +236,9 @@ async fn observe_rotation(
     let mut feedback_at = None;
     let mut clicked = false;
     loop {
+        let ui_started = Instant::now();
         app.update();
+        let ui_elapsed = ui_started.elapsed();
         let mut rotated = false;
         let ready_to_click = {
             let mut owner = app.world_mut().non_send_mut::<HostOwner>();
@@ -191,13 +250,20 @@ async fn observe_rotation(
                     feedback_at.get_or_insert_with(Instant::now);
                 }
             }
+            let tick_started = Instant::now();
             play.view
                 .tick(&play.link)
                 .map_err(|error| format!("I09 native play ended: {error:?}"))?;
             let orientation = displayed_chair(&play.view, tile, ordinal);
             if clicked {
                 if let Some(start) = feedback_at {
-                    require_display_window(start, Instant::now())?;
+                    require_display_window(start, Instant::now()).map_err(|error| {
+                        format!(
+                            "{error} [chair={orientation:?} ui_update_ms={} play_tick_ms={}]",
+                            ui_elapsed.as_millis(),
+                            tick_started.elapsed().as_millis(),
+                        )
+                    })?;
                 }
                 if rotate_presented(feedback_seen, orientation) {
                     textures.check(&play.view, target, true)?;

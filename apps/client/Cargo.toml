@@ -25,7 +25,7 @@ path = "src/bin/oteryn-client-bevy.rs"
 required-features = ["bevy-shell"]
 
 [features]
-qualification-i09 = ["bevy-shell"]
+qualification-i09 = ["bevy-shell", "dep:oteryn-protocol-oteryn"]
 bevy-shell = ["dep:bevy", "dep:bevy_tasks", "dep:oteryn-client-ui-bevy", "dep:rodio", "dep:winit", "oteryn-input-platform/native-winit"]
 
 [dependencies]
@@ -45,6 +45,7 @@ oteryn-input-actions = { version = "=0.1.0", path = "../../crates/input-actions"
 oteryn-input-platform = { version = "=0.1.0", path = "../../crates/input-platform" }
 oteryn-platform-client = { version = "=0.1.0", path = "../../crates/platform-client" }
 oteryn-platform-contracts = { version = "=0.1.0", path = "../../crates/platform-contracts" }
+oteryn-protocol-oteryn = { version = "=0.1.0", path = "../../crates/protocol-oteryn", optional = true }
 oteryn-renderer = { version = "=0.1.0", path = "../../crates/renderer" }
 oteryn-session = { version = "=0.1.0", path = "../../crates/session" }
 oteryn-session-tcp = { version = "=0.1.0", path = "../../crates/session-tcp" }
