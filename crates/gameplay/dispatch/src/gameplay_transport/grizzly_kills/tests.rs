@@ -31,6 +31,7 @@ fn snapshot(seed: u8, active: &[u8], revision: u64) -> TaskSnapshot {
         observed_revision: revision,
         objective_keys: Vec::new(),
         active_tasks: active.to_vec(),
+        organisms: 0,
         native_counters: vec![],
         active_goals: Vec::new(),
         source_objectives: vec![],
@@ -367,5 +368,62 @@ fn qn5_grimvale_area_uses_frozen_victim_position_and_retains_first_capture() -> 
         "later movement cannot rewrite eligibility of a queued death"
     );
     assert_eq!(replay.native.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn organisms_credit_depends_on_the_most_damage_players_count() -> Result<(), String> {
+    use oteryn_gameplay_quests::quest::native_kills;
+    let loaded = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("organisms")
+        .map_err(|error| format!("{error:?}"))?;
+    for counter in native_kills::COUNTERS
+        .iter()
+        .filter(|counter| counter.track == native_kills::ORGANISMS)
+    {
+        let observe = |id, count| {
+            let mut observed = snapshot(id, &[], 10);
+            observed.organisms = count;
+            observed.native_counters = capture_native(
+                loaded.catalogue(),
+                &std::collections::BTreeMap::from([
+                    (counter.gate.into(), 1),
+                    (counter.track.into(), count),
+                ]),
+            );
+            observed
+        };
+        for member in [20, 50] {
+            let frozen = freeze(
+                Some(party(1, &[2, 1], true)),
+                id(1),
+                true,
+                counter.creature,
+                &[observe(1, 4), observe(2, member)],
+            );
+            assert_eq!(
+                frozen
+                    .native
+                    .iter()
+                    .map(|recipient| recipient.character)
+                    .collect::<Vec<_>>(),
+                vec![id(1), id(2)]
+            );
+            assert!(matches!(
+                frozen.native[1].death.source,
+                crate::durability::quest_state::native_kills::NativeDeathSource::OrganismsPeer {
+                    uncredited_killer_value: None,
+                    ..
+                }
+            ));
+        }
+        let capped = freeze(
+            Some(party(1, &[2, 1], true)),
+            id(1),
+            true,
+            counter.creature,
+            &[observe(1, 50), observe(2, 20)],
+        );
+        assert!(capped.native.is_empty());
+    }
     Ok(())
 }

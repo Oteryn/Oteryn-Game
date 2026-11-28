@@ -32,6 +32,7 @@ struct TaskSnapshot {
     lease_generation: u64,
     observed_revision: u64,
     active_tasks: Vec<u8>,
+    organisms: i64,
     native_counters: Vec<NativeCounterCapture>,
     source_objectives: Vec<&'static str>,
     active_goals: Vec<String>,
@@ -52,7 +53,22 @@ fn capture_native(
     tracks: &std::collections::BTreeMap<String, i64>,
 ) -> Vec<NativeCounterCapture> {
     use oteryn_gameplay_quests::quest::native_kills;
-    native_kills::active_for(catalogue, tracks)
+    let mut active = native_kills::active_for(catalogue, tracks);
+    // Only the killer is capped. A peer at the cap can still receive the killer's value.
+    if tracks
+        .get(native_kills::ORGANISMS)
+        .is_some_and(|value| *value >= 50)
+    {
+        active.extend(
+            native_kills::COUNTERS
+                .iter()
+                .filter(|counter| {
+                    counter.track == native_kills::ORGANISMS && tracks.get(counter.gate) == Some(&1)
+                })
+                .map(|counter| counter.transition.to_owned()),
+        );
+    }
+    active
         .into_iter()
         .filter_map(|key| {
             let counter = native_kills::counter_for(catalogue, &key)?;
@@ -197,6 +213,31 @@ fn freeze_at(
                     death_position,
                 )
             {
+                use crate::durability::quest_state::native_kills::NativeDeathSource;
+                let mut death_source = NativeDeathSource::Party(Arc::clone(&native_source));
+                if oteryn_gameplay_quests::quest::native_kills::organisms_task(&counter.transition)
+                {
+                    let Some(killer) = snapshots
+                        .iter()
+                        .find(|snap| snap.character == principal && snap.observed_revision > 0)
+                    else {
+                        continue;
+                    };
+                    if !(0..50).contains(&killer.organisms) {
+                        continue;
+                    }
+                    if character != principal {
+                        let killer_on_task = killer
+                            .native_counters
+                            .iter()
+                            .any(|k| k.transition == counter.transition);
+                        death_source = NativeDeathSource::OrganismsPeer {
+                            party: Arc::clone(&native_source),
+                            uncredited_killer_value: (!killer_on_task)
+                                .then_some(killer.organisms + 1),
+                        };
+                    }
+                }
                 native.push(super::quest_kills::Recipient {
                     actor: snapshot.actor,
                     session: snapshot.session,
@@ -207,10 +248,7 @@ fn freeze_at(
                         definition_hash: counter.definition_hash,
                         creature: creature.into(),
                         observed_revision: snapshot.observed_revision,
-                        source:
-                            crate::durability::quest_state::native_kills::NativeDeathSource::Party(
-                                Arc::clone(&native_source),
-                            ),
+                        source: death_source,
                     },
                 });
             }
@@ -264,6 +302,12 @@ fn freeze_at(
                 objective_actions,
             });
         }
+    }
+    if matches!(
+        creature,
+        "oteryn:creature.deepworm" | "oteryn:creature.diremaw"
+    ) {
+        native.sort_by_key(|recipient| recipient.character != principal);
     }
     FrozenGrizzlyDeath {
         source: Some(source),
@@ -546,6 +590,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             character: *lease.character_id().as_bytes(),
                             lease_generation: lease.generation(),
                             observed_revision: revision,
+                            organisms: tracks
+                                .get(oteryn_gameplay_quests::quest::native_kills::ORGANISMS)
+                                .copied()
+                                .unwrap_or(0),
                             active_tasks,
                             native_counters: self
                                 .quest_catalogue

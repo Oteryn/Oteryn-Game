@@ -137,6 +137,27 @@ pub(super) async fn settle(
             )
             .await;
         drop(slot);
+        if let Ok(QuestTransitionOutcome::Committed(receipt)) = &outcome
+            && let Some((species, npc)) =
+                oteryn_gameplay_quests::quest::native_kills::spike_task(&receipt.transition_key)
+            && let Some(counter) =
+                oteryn_gameplay_quests::quest::native_kills::counter(&receipt.transition_key)
+            && let Some(change) = receipt
+                .changes
+                .iter()
+                .find(|change| change.track == counter.track)
+        {
+            owner.states.chat.push_quest_feedback(
+                recipient.session,
+                &format!("You have slayed {} out of 7 {species}.", change.after),
+            );
+            if change.after == counter.maximum {
+                owner
+                    .states
+                    .chat
+                    .push_quest_feedback(recipient.session, &format!("Report the task to {npc}."));
+            }
+        }
         match outcome {
             Ok(
                 QuestTransitionOutcome::Committed(receipt)

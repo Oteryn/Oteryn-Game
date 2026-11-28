@@ -1200,7 +1200,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await;
             let result = match observation {
                 Ok(observation) => {
-                    Box::pin(self.execute_quest_callback(
+                    let execution = Box::pin(self.execute_quest_callback(
                         &permit,
                         pending.expected,
                         pending.actor,
@@ -1217,8 +1217,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         None,
                         pending.selected_tool.as_ref(),
                         None,
-                    ))
-                    .await
+                    ));
+                    encounter::STEP_ORIGIN
+                        .scope(pending.origin.map(|origin| origin.position()), execution)
+                        .await
                 }
                 Err(disposition) => disposition,
             };
@@ -1394,7 +1396,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if source_trial && selected.is_empty() {
             return Some(UseOutcome::rejected());
         }
-        if selected.len() > 1
+        let tool_feedback = selected_tool.is_some()
+            && selected
+                .iter()
+                .any(|callback| callback.effects.tool_refusal.is_some());
+        if (selected.len() > 1 || tool_feedback)
             && selected.iter().all(|callback| {
                 callback
                     .item_on_target
@@ -1414,16 +1420,55 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             else {
                 return Some(UseOutcome::rejected());
             };
+            let mut refusal = None;
             selected.retain(|callback| {
-                callback.storage.iter().all(|state| {
-                    snapshot
+                let mut failed = callback.storage.iter().filter(|guard| {
+                    !snapshot
                         .tracks()
-                        .get(&state.track)
+                        .get(&guard.track)
                         .copied()
-                        .or_else(|| catalogue.track(&state.track).map(|track| track.initial))
-                        .is_some_and(|value| (state.minimum..=state.maximum).contains(&value))
-                })
+                        .or_else(|| catalogue.track(&guard.track).map(|track| track.initial))
+                        .is_some_and(|value| (guard.minimum..=guard.maximum).contains(&value))
+                });
+                let Some(guard) = failed.next() else {
+                    return true;
+                };
+                if tool_feedback
+                    && failed.next().is_none()
+                    && let Some(feedback) = &callback.effects.tool_refusal
+                    && feedback.track == guard.track
+                {
+                    refusal = Some((*callback, feedback.message.as_str()));
+                }
+                false
             });
+            if selected.is_empty()
+                && let Some((callback, message)) = refusal
+            {
+                let runtime = self.runtime.lock().await;
+                if let Some(at) = runtime
+                    .read_actor_position(actor)
+                    .ok()
+                    .and_then(|p| native(p.position()))
+                    && callback.reaches(
+                        Position {
+                            x: at.x,
+                            y: at.y,
+                            floor: at.floor,
+                        },
+                        Position {
+                            x: resolved.pos.x,
+                            y: resolved.pos.y,
+                            floor: resolved.pos.floor,
+                        },
+                    )
+                {
+                    self.states
+                        .chat
+                        .push_quest_feedback(command.game_session_id, message);
+                }
+                return Some(UseOutcome::rejected());
+            }
         }
         let mut selection_permit = None;
         let mut selection_deadline = None;
@@ -2005,6 +2050,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     });
             (result, unresolved, optional_pvp)
         };
+        let operation = encounter::STEP_ORIGIN.scope(Some(origin.position()), operation);
         match tokio::time::timeout(std::time::Duration::from_secs(10), operation).await {
             Ok((result, unresolved, optional_pvp)) => {
                 let (mut runtime, mut states) =

@@ -42,13 +42,6 @@ def extend_supreme_pool(gems):
                       'unit': row['unit'], 'target': target}
             effects = [effect]
             text = f'{value:+g}{"s" if cooldown else "%"} {label}'
-            if cooldown and grade:
-                # Apply the existing cooldown grade pattern to the independently observed Grade IV value.
-                momentum, = row['planner_grade_iv_crosscheck']['additional_effects']
-                chance = (0, 0.33, 0.66, 1)[grade] * momentum['value']
-                effects.append({'kind': momentum['effect'], 'value': chance,
-                                'unit': momentum['unit'], 'target': target})
-                text += f', +{chance:g}% Momentum'
             grades.append({'grade': grade, 'reference_text': text, 'numeric_effects': effects})
         gems['catalogue']['supreme_mods'].append({
             'source_id': identifier, 'name': target, 'summary_name': target,

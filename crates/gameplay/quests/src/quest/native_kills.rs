@@ -9,23 +9,31 @@ pub use registry::{CounterRef, active_for, counter_for, tracks_creature_for};
 mod fugue;
 mod phase_settlements;
 
-/// The lower Spike task also credits the two Drillworm Caves beneath Kazordoon.
+/// Area-bound deaths require an observed victim tile inside the authored bounds.
 pub fn death_position_matches(
-    transition: &str,
+    _transition: &str,
     area: Option<super::authored_bindings::kills::DeathArea>,
     position: Option<[i32; 3]>,
 ) -> bool {
-    area.is_none_or(|area| {
-        position.is_some_and(|cell| {
-            area.contains(cell)
-                || (transition == "oteryn:quest-transition/native-kills/spike-lower-kill"
-                    && super::authored_bindings::kills::DeathArea {
-                        minimum: [32520, 31995, 15],
-                        maximum: [32705, 32090, 15],
-                    }
-                    .contains(cell))
-        })
-    })
+    area.is_none_or(|area| position.is_some_and(|cell| area.contains(cell)))
+}
+
+pub fn spike_task(transition: &str) -> Option<(&'static str, &'static str)> {
+    match transition.strip_prefix(PREFIX)? {
+        "spike-lower-kill" => Some(("Drillworms", "Gnomargery")),
+        "spike-middle-kill" => Some(("Crystalcrushers", "Gnombold")),
+        "spike-upper-kill" => Some(("Demon Skeletons", "Gnomilly")),
+        _ => None,
+    }
+}
+
+pub const ORGANISMS: &str = "oteryn:quest-progress/quest/u11_50/dangerous_depths/dwarves/organisms";
+
+pub fn organisms_task(transition: &str) -> bool {
+    matches!(
+        transition.strip_prefix(PREFIX),
+        Some("dangerous-depths-subterranean-deepworm" | "dangerous-depths-subterranean-diremaw")
+    )
 }
 
 pub const PREFIX: &str = "oteryn:quest-transition/native-kills/";
@@ -234,7 +242,7 @@ pub const COUNTERS: &[Counter] = &[
         transition: "oteryn:quest-transition/native-kills/dangerous-depths-subterranean-deepworm",
         creature: "oteryn:creature.deepworm",
         quest: "oteryn:quest.dangerous_depths_quest",
-        track: "oteryn:quest-progress/quest/u11_50/dangerous_depths/dwarves/organisms",
+        track: ORGANISMS,
         gate: "oteryn:quest-progress/quest/u11_50/dangerous_depths/dwarves/subterranean",
         maximum: 50,
         authored_stage: false,
@@ -246,7 +254,7 @@ pub const COUNTERS: &[Counter] = &[
         transition: "oteryn:quest-transition/native-kills/dangerous-depths-subterranean-diremaw",
         creature: "oteryn:creature.diremaw",
         quest: "oteryn:quest.dangerous_depths_quest",
-        track: "oteryn:quest-progress/quest/u11_50/dangerous_depths/dwarves/organisms",
+        track: ORGANISMS,
         gate: "oteryn:quest-progress/quest/u11_50/dangerous_depths/dwarves/subterranean",
         maximum: 50,
         authored_stage: false,
@@ -316,6 +324,11 @@ pub fn tracks_creature(creature: &str) -> bool {
 pub fn active(tracks: &BTreeMap<String, i64>) -> Vec<&'static str> {
     counters()
         .filter(|counter| {
+            if spike_task(counter.transition).is_some() {
+                return tracks
+                    .get(counter.track)
+                    .is_some_and(|value| (0..counter.maximum).contains(value));
+            }
             let (minimum, maximum) = counter.gate_bounds();
             (minimum..=maximum).contains(&tracks.get(counter.gate).copied().unwrap_or(0))
                 && counter
