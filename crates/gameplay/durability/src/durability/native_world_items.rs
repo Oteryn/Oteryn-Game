@@ -344,7 +344,9 @@ impl DurableCorpseReservation {
             .placement
             .corpse_ref
             .strip_prefix(super::item_loop_move::ITEM_LOOP_DROP_REF_PREFIX);
-        if loop_drop.is_some_and(|receipt| receipt.len() == 16) {
+        if loop_drop.is_some_and(|receipt| receipt.len() == 16)
+            && !super::item_loop_move::rat_drag_stage(&self.definition.production_key)
+        {
             // Animate Dead spawns in runtime coordinates even when its exact
             // removal reservation retains Command 9's bundle position.
             cell.z = -cell.z;

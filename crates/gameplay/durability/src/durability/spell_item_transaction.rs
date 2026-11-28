@@ -1552,7 +1552,6 @@ pub async fn locked_tile_rows_for_scope(
         .bind(&target.placement_context)
         .bind(scope_kind)
         .bind(instance.map(|id| id.to_vec()))
-        .bind(authority.ownership_generation.to_string())
         .bind(other_cell)
         .bind(other_map)
         .bind(authority.ownership_generation.to_string())
