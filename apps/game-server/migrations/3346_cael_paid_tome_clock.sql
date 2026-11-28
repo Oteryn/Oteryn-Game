@@ -21,7 +21,8 @@ DECLARE
             AND p.plan->'storage'='[{"track":"oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge","minimum":12,"maximum":12,"set":12,"preserve":true}]'::jsonb
             AND p.plan->'state_ops'='[{"track":"oteryn:quest-progress/quest/u8_54/the_new_frontier/last_tome_delivery","from":{"kind":"elapsed_at_least","seconds":72000},"effect":{"kind":"set_now"}}]'::jsonb,
             false);$declare$,
-        $plan$OR (NOT timed_tome AND coalesce(p.plan->'state_ops','[]'::jsonb)<>'[]'::jsonb)$plan$,
+        $plan$OR (p.transition_key='oteryn:quest-reward/l2-cael-tome-13' AND NOT timed_tome)
+        OR (NOT timed_tome AND coalesce(p.plan->'state_ops','[]'::jsonb)<>'[]'::jsonb)$plan$,
         $receipt$OR (CASE WHEN timed_tome THEN NOT game_quest_reward_effects_valid(
             p.plan,r.track_keys,r.values_before,r.values_after)
         ELSE r.values_before IS DISTINCT FROM r.values_after
@@ -36,3 +37,27 @@ BEGIN
     END LOOP;
     EXECUTE body;
 END $migration$;
+
+-- Historical receipts predate the clock effect. Seed the missing track once,
+-- under the table lock, using the latest committed tome payment as its proof.
+ALTER TABLE game_character_quest_tracks
+    DISABLE TRIGGER game_character_quest_track_consistent,
+    DISABLE TRIGGER game_bazaar_frozen_character;
+
+INSERT INTO game_character_quest_tracks
+    (character_id, track_key, quest_key, value, committed_character_revision)
+SELECT DISTINCT ON (r.character_id) r.character_id,
+       'oteryn:quest-progress/quest/u8_54/the_new_frontier/last_tome_delivery',
+       r.quest_key, r.committed_at / 1000, r.committed_character_revision
+FROM game_character_quest_receipts r
+JOIN game_quest_reward_sources s USING (character_id, cause_id, cause_ordinal, transition_key)
+WHERE r.quest_key = 'oteryn:quest.the_new_frontier_quest'
+  AND r.transition_key ~ '^oteryn:quest-reward/l2-cael-tome-([1-9]|1[0-3])$'
+  AND s.plan->>'npc' = 'oteryn:npc.cael'
+  AND s.plan->'take' = '[{"item":"oteryn:item.tibia.i10217","count":1}]'::jsonb
+ORDER BY r.character_id, r.committed_character_revision DESC
+ON CONFLICT (character_id, track_key) DO NOTHING;
+
+ALTER TABLE game_character_quest_tracks
+    ENABLE TRIGGER game_character_quest_track_consistent,
+    ENABLE TRIGGER game_bazaar_frozen_character;

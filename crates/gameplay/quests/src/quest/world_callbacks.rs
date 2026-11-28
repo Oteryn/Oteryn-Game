@@ -656,9 +656,18 @@ impl Callback {
     /// Uses the same-floor Chebyshev rule; legacy callbacks retain one-cell reach.
     #[must_use]
     pub fn reaches(&self, actor: Position, target: Position) -> bool {
-        actor.floor == target.floor
-            && actor.x.abs_diff(target.x) <= u16::from(self.use_range)
-            && actor.y.abs_diff(target.y) <= u16::from(self.use_range)
+        (self.fixed_horn_target() && self.selector.position == Some(target))
+            || actor.floor == target.floor
+                && actor.x.abs_diff(target.x) <= u16::from(self.use_range)
+                && actor.y.abs_diff(target.y) <= u16::from(self.use_range)
+    }
+
+    pub fn fixed_horn_target(&self) -> bool {
+        matches!(
+            self.key.as_str(),
+            "oteryn:quest-callback/barbarian-test/fill-horn"
+                | "oteryn:quest-callback/barbarian-test/stun-bear"
+        )
     }
 
     /// A pure quest-state predicate, with no Quest mutation or receipt.
