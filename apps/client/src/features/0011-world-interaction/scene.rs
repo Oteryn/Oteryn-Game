@@ -77,7 +77,33 @@ impl Scene {
 
     /// Keeps a selection only while that exact visible identity still exists.
     pub(crate) fn retain_target(&mut self, target: Option<Targetable>) -> Result<(), BatchError> {
-        self.target = target.filter(|target| self.visible.contains(target));
+        self.target = target.and_then(|selected| {
+            self.visible.iter().copied().find(|current| {
+                use crate::play::GroundItem::Map;
+                match (selected.item, current.item) {
+                    (
+                        Some(Map {
+                            header: old,
+                            position,
+                            item,
+                        }),
+                        Some(Map {
+                            header,
+                            position: now,
+                            item: observed,
+                        }),
+                    ) => {
+                        selected.tile == current.tile
+                            && position == now
+                            && item == observed
+                            && old.content_generation == header.content_generation
+                            && old.bundle_digest == header.bundle_digest
+                            && old.reset_epoch == header.reset_epoch
+                    }
+                    _ => selected == *current,
+                }
+            })
+        });
         self.rebuild_sprites()
     }
 }

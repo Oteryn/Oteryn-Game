@@ -52,7 +52,8 @@ pub struct AccountAchievement {
     pub account_id: [u8; 16],
     pub achievement_key: String,
     pub achievement_revision: String,
-    pub character_id: CharacterId,
+    /// Unknown for historical account grants with indistinguishable purchase times.
+    pub character_id: Option<CharacterId>,
     pub earned_at_unix_ms: i64,
     pub source: AchievementSourceEvent,
 }
@@ -210,7 +211,7 @@ async fn write_achievement_grant(
     if inserted.rows_affected() == 0 {
         // A replay of the same request is idempotent; other facts conflict.
         let same: bool = sqlx::query_scalar(
-            "SELECT account_id = $4::uuid AND character_id = encode($5,'hex')::uuid \
+            "SELECT account_id = $4::uuid AND character_id IS NOT DISTINCT FROM encode($5,'hex')::uuid \
                     AND achievement_revision = $6 \
                FROM game_account_achievement_grant_requests \
               WHERE source_kind = $1 AND source_event_id = $2 AND achievement_key = $3",
@@ -815,8 +816,13 @@ async fn load_fact(
             account_id: uuid_text(row.try_get("account_id")?)?,
             achievement_key: key.to_owned(),
             achievement_revision: row.try_get("achievement_revision")?,
-            character_id: CharacterId::from_bytes(uuid_text(row.try_get("character_id")?)?)
-                .map_err(|_| DurabilityError::InvalidStoredState)?,
+            character_id: row
+                .try_get::<Option<&str>, _>("character_id")?
+                .map(|id| {
+                    CharacterId::from_bytes(uuid_text(id)?)
+                        .map_err(|_| DurabilityError::InvalidStoredState)
+                })
+                .transpose()?,
             earned_at_unix_ms: row.try_get("earned_at")?,
             source: AchievementSourceEvent {
                 kind: row.try_get("source_kind")?,

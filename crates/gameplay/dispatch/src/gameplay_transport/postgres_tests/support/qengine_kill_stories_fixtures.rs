@@ -635,6 +635,25 @@ async fn spike(
         .await?;
         assert_eq!((facts, progress), (1, (lifecycle != 2).then_some(2)), "lifecycle {lifecycle}");
     }
+    // An account fact written during a listing still needs its counter after cancellation.
+    {
+        let mut upgrade = h.pool.begin().await?;
+        sqlx::raw_sql("SET LOCAL session_replication_role=replica;
+            DELETE FROM game_account_achievements WHERE achievement_key='oteryn:achievement/cave_completionist';
+            DELETE FROM game_account_achievement_grant_requests WHERE achievement_key='oteryn:achievement/cave_completionist';
+            DELETE FROM game_character_achievement_progress WHERE achievement_key='oteryn:achievement/cave_completionist';
+            UPDATE game_character_roots SET lifecycle=2;
+            SET LOCAL session_replication_role=origin").execute(&mut *upgrade).await?;
+        sqlx::raw_sql(legacy).execute(&mut *upgrade).await?;
+        sqlx::raw_sql("SET LOCAL session_replication_role=replica;
+            UPDATE game_character_roots SET lifecycle=1;
+            SET LOCAL session_replication_role=origin").execute(&mut *upgrade).await?;
+        sqlx::raw_sql(migration).execute(&mut *upgrade).await?;
+        let progress: i64 = sqlx::query_scalar("SELECT progress FROM game_character_achievement_progress
+            WHERE achievement_key='oteryn:achievement/cave_completionist'").fetch_one(&mut *upgrade).await?;
+        assert_eq!(progress, 2);
+        upgrade.rollback().await?;
+    }
     // Replay a pre-achievement purchase after a sale with an active seller alt.
     // Keep this reconstruction in one transaction so the live story can resume.
     let mut sale = h.pool.begin().await?;
@@ -726,6 +745,14 @@ async fn spike(
                  AND account_id=(SELECT account_id FROM game_character_roots WHERE character_id=$1)",
             ).bind(alt).fetch_one(&mut *split).await?;
             assert_eq!((facts, counters), (1, i64::from(!tied)));
+            let (earner, receipt_time): (Option<sqlx::types::Uuid>, bool) = sqlx::query_as(
+                "SELECT character_id, earned_at=(SELECT max(committed_at) FROM game_character_quest_receipts
+                    WHERE transition_key IN ('oteryn:quest-reward/l12-cave-explorer-first',
+                                             'oteryn:quest-reward/l12-cave-explorer-second'))
+                 FROM game_account_achievement_grant_requests
+                 WHERE achievement_key='oteryn:achievement/cave_completionist'",
+            ).fetch_one(&mut *split).await?;
+            assert_eq!((earner, receipt_time), ((!tied).then_some(alt), true));
         }
         if tied {
             split.rollback().await?;
