@@ -5,7 +5,7 @@ use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_dev_client::client_runtime::character_info_panel as info;
 
-use std::io::Write;
+use std::io::{Read, Seek, SeekFrom, Write};
 
 fn capture(
     session: [u8; 16],
@@ -18,6 +18,36 @@ async fn logout(client: &mut DevClientSession) -> TestResult {
     let reply = client.session_mut().logout().await?;
     if reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("N07a logout result={:?}", reply.result).into());
+    }
+    Ok(())
+}
+
+async fn finish_preparation(client: &mut DevClientSession) -> TestResult {
+    use oteryn_protocol_oteryn::logout::LogoutResult;
+
+    let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
+    let mut log = std::fs::File::open(required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?;
+    log.seek(SeekFrom::End(0))?;
+    let mut missing_busy_evidence = false;
+    let mut observe = |attempt, detail: &str| {
+        evidence(&format!("N07A_PREP_LOGOUT session={session} attempt={attempt} {detail}"));
+        let mut appended = String::new();
+        let read = log.read_to_string(&mut appended);
+        if detail.contains("result: Some(Busy)") {
+            let mut found = false;
+            for line in appended.lines().filter(|line| line.contains(" event=logout_busy ")) {
+                found |= line.contains(" ts=") && line.contains(" stage=");
+                evidence(&format!("N07A_PREP_LOGOUT_SERVER attempt={attempt} {line}"));
+            }
+            missing_busy_evidence |= read.is_err() || !found;
+        }
+    };
+    let (result, detail, attempts, timed_out) =
+        logout_retrying_busy_observed(client, Some(&mut observe)).await?;
+    if missing_busy_evidence || result != Some(LogoutResult::Accepted) {
+        return Err(format!(
+            "N07a preparation logout attempts={attempts} timed_out={timed_out} missing_busy_evidence={missing_busy_evidence} {detail}"
+        ).into());
     }
     Ok(())
 }
@@ -59,7 +89,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         "--profile",
         "n07a-titles".into(),
     ).await?;
-    logout(&mut prep).await?;
+    finish_preparation(&mut prep).await?;
     drop(prep);
 
     let mut client = connect_character(&scope, 0xf8, 0).await?;
