@@ -140,6 +140,20 @@ fn cyclopedia_history_uses_separate_death_and_kill_windows_postgres() -> TestRes
         .bind(id(41).as_slice())
         .fetch_all(&h.pool)
         .await?;
+        let mut tx = h.pool.begin().await?;
+        sqlx::query("SET LOCAL ROLE oteryn_game_runtime")
+            .execute(&mut *tx)
+            .await?;
+        let early_delete = sqlx::query(
+            "DELETE FROM game_character_unjustified_points
+             WHERE character_id = encode($1,'hex')::uuid
+               AND death_occurrence_id = encode($2,'hex')::uuid",
+        )
+        .bind(id(41).as_slice())
+        .bind(id(93).as_slice())
+        .execute(&mut *tx)
+        .await;
+        tx.rollback().await?;
         drop(owner);
         drop(store);
         drop(authority);
@@ -165,6 +179,10 @@ fn cyclopedia_history_uses_separate_death_and_kill_windows_postgres() -> TestRes
         );
         assert_eq!(cleaned.points, 1);
         assert_eq!(retained, [id(93).to_vec()]);
+        assert!(
+            matches!(&early_delete, Err(sqlx::Error::Database(error)) if error.code().as_deref() == Some("23514")),
+            "the database must reject an early delete: {early_delete:?}"
+        );
         Ok(())
     })
 }
