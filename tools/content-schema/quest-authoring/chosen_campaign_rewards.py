@@ -85,7 +85,17 @@ if __name__ == "__main__":
                 rows[i] = owned.pop(row["key"])
         rows.extend(owned.values())
         greetings = "content/dialogues/quests/chosen-reward-greetings.json"
-        outputs = {name: document, greetings: outputs[greetings]}
+        offers = "content/quests/chosen-reward-offers.json"
+        offer_document = json.loads((ROOT / offers).read_text())
+        for offer in outputs[offers]["offers"]:
+            if offer["npc"] == "oteryn:npc.zizzle":
+                offer_document["offers"] = [
+                    row for row in offer_document["offers"]
+                    if (row["npc"], row["topic"], row["keywords"])
+                    != (offer["npc"], offer["topic"], offer["keywords"])
+                ]
+                offer_document["offers"].append(offer)
+        outputs = {name: document, greetings: outputs[greetings], offers: offer_document}
     for name, data in outputs.items():
         raw = json.dumps(data, indent=2) + "\n"
         path = ROOT / name

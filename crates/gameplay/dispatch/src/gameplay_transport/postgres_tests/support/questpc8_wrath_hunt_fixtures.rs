@@ -236,143 +236,143 @@ pub(super) async fn exercise(
             24
         );
         assert_eq!(noble_counter(h).await?, Some(0));
-        return Ok(());
+    } else {
+        refused(owner, admitted, npc, 8002, "imperial report").await?;
+        talk(owner, admitted, npc, 8003, "imperial hunt").await?;
+        assert_eq!(progress(owner, admitted, authority, MAG).await?, 0);
+        assert_eq!(noble_counter(h).await?, None);
+        super::questpc8_mystery_geometry_fixtures::arrive(
+            owner,
+            admitted,
+            TilePos {
+                x: 33083,
+                y: 31217,
+                floor: -7,
+            },
+        )
+        .await?;
+        super::grizzly_npc_fixtures::questpc8_campaign::hunt(
+            owner,
+            admitted,
+            "oteryn:creature.lizard_magistratus",
+            1,
+            8100,
+        )
+        .await?;
+        assert_eq!(
+            progress(owner, admitted, authority, MAG).await?,
+            0,
+            "wrong native floor must not count"
+        );
+        super::questpc8_mystery_geometry_fixtures::arrive(
+            owner,
+            admitted,
+            TilePos {
+                x: 33079,
+                y: 31192,
+                floor: -3,
+            },
+        )
+        .await?;
+        super::grizzly_npc_fixtures::questpc8_campaign::hunt(
+            owner,
+            admitted,
+            "oteryn:creature.lizard_magistratus",
+            3,
+            8101,
+        )
+        .await?;
+        super::grizzly_npc_fixtures::questpc8_campaign::hunt(
+            owner,
+            admitted,
+            "oteryn:creature.lizard_noble",
+            7,
+            8102,
+        )
+        .await?;
+        assert_eq!(progress(owner, admitted, authority, MAG).await?, 3);
+        assert_eq!(
+            progress(
+                owner,
+                admitted,
+                authority,
+                "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/mission06"
+            )
+            .await?,
+            4
+        );
+        assert_eq!(
+            noble_counter(h).await?,
+            None,
+            "noble kills before the Office Job report earn no credit"
+        );
+        super::questpc8_mystery_geometry_fixtures::arrive(
+            owner,
+            admitted,
+            TilePos {
+                x: 33081,
+                y: 31220,
+                floor: -7,
+            },
+        )
+        .await?;
+        talk(owner, admitted, npc, 8200, "hi").await?;
+        refused(owner, admitted, npc, 8201, "imperial report").await?;
+        assert_eq!(
+            progress(owner, admitted, authority, STAGE).await?,
+            5,
+            "ten kills with wrong quotas cannot advance"
+        );
+        owner
+            .states
+            .quest_sessions
+            .lock()
+            .map_err(debug)?
+            .remove(&admitted.game_session_id);
+        owner.admit_quest_session(admitted).await;
+        super::questpc8_mystery_geometry_fixtures::arrive(
+            owner,
+            admitted,
+            TilePos {
+                x: 33079,
+                y: 31192,
+                floor: -3,
+            },
+        )
+        .await?;
+        super::grizzly_npc_fixtures::questpc8_campaign::hunt(
+            owner,
+            admitted,
+            "oteryn:creature.lizard_magistratus",
+            1,
+            8103,
+        )
+        .await?;
+        assert_eq!(progress(owner, admitted, authority, MAG).await?, 4);
+        assert_eq!(
+            progress(
+                owner,
+                admitted,
+                authority,
+                "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/mission06"
+            )
+            .await?,
+            5
+        );
+        super::questpc8_mystery_geometry_fixtures::arrive(
+            owner,
+            admitted,
+            TilePos {
+                x: 33081,
+                y: 31220,
+                floor: -7,
+            },
+        )
+        .await?;
+        talk(owner, admitted, npc, 8202, "hi").await?;
+        talk(owner, admitted, npc, 8203, "tell me about the mission").await?;
+        assert_eq!(noble_counter(h).await?, Some(0));
     }
-    refused(owner, admitted, npc, 8002, "imperial report").await?;
-    talk(owner, admitted, npc, 8003, "imperial hunt").await?;
-    assert_eq!(progress(owner, admitted, authority, MAG).await?, 0);
-    assert_eq!(noble_counter(h).await?, None);
-    super::questpc8_mystery_geometry_fixtures::arrive(
-        owner,
-        admitted,
-        TilePos {
-            x: 33083,
-            y: 31217,
-            floor: -7,
-        },
-    )
-    .await?;
-    super::grizzly_npc_fixtures::questpc8_campaign::hunt(
-        owner,
-        admitted,
-        "oteryn:creature.lizard_magistratus",
-        1,
-        8100,
-    )
-    .await?;
-    assert_eq!(
-        progress(owner, admitted, authority, MAG).await?,
-        0,
-        "wrong native floor must not count"
-    );
-    super::questpc8_mystery_geometry_fixtures::arrive(
-        owner,
-        admitted,
-        TilePos {
-            x: 33079,
-            y: 31192,
-            floor: -3,
-        },
-    )
-    .await?;
-    super::grizzly_npc_fixtures::questpc8_campaign::hunt(
-        owner,
-        admitted,
-        "oteryn:creature.lizard_magistratus",
-        3,
-        8101,
-    )
-    .await?;
-    super::grizzly_npc_fixtures::questpc8_campaign::hunt(
-        owner,
-        admitted,
-        "oteryn:creature.lizard_noble",
-        7,
-        8102,
-    )
-    .await?;
-    assert_eq!(progress(owner, admitted, authority, MAG).await?, 3);
-    assert_eq!(
-        progress(
-            owner,
-            admitted,
-            authority,
-            "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/mission06"
-        )
-        .await?,
-        4
-    );
-    assert_eq!(
-        noble_counter(h).await?,
-        None,
-        "noble kills before the Office Job report earn no credit"
-    );
-    super::questpc8_mystery_geometry_fixtures::arrive(
-        owner,
-        admitted,
-        TilePos {
-            x: 33081,
-            y: 31220,
-            floor: -7,
-        },
-    )
-    .await?;
-    talk(owner, admitted, npc, 8200, "hi").await?;
-    refused(owner, admitted, npc, 8201, "imperial report").await?;
-    assert_eq!(
-        progress(owner, admitted, authority, STAGE).await?,
-        5,
-        "ten kills with wrong quotas cannot advance"
-    );
-    owner
-        .states
-        .quest_sessions
-        .lock()
-        .map_err(debug)?
-        .remove(&admitted.game_session_id);
-    owner.admit_quest_session(admitted).await;
-    super::questpc8_mystery_geometry_fixtures::arrive(
-        owner,
-        admitted,
-        TilePos {
-            x: 33079,
-            y: 31192,
-            floor: -3,
-        },
-    )
-    .await?;
-    super::grizzly_npc_fixtures::questpc8_campaign::hunt(
-        owner,
-        admitted,
-        "oteryn:creature.lizard_magistratus",
-        1,
-        8103,
-    )
-    .await?;
-    assert_eq!(progress(owner, admitted, authority, MAG).await?, 4);
-    assert_eq!(
-        progress(
-            owner,
-            admitted,
-            authority,
-            "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/mission06"
-        )
-        .await?,
-        5
-    );
-    super::questpc8_mystery_geometry_fixtures::arrive(
-        owner,
-        admitted,
-        TilePos {
-            x: 33081,
-            y: 31220,
-            floor: -7,
-        },
-    )
-    .await?;
-    talk(owner, admitted, npc, 8202, "hi").await?;
-    talk(owner, admitted, npc, 8203, "tell me about the mission").await?;
-    assert_eq!(noble_counter(h).await?, Some(0));
     assert_eq!(progress(owner, admitted, authority, NOBLE).await?, 0);
     refused(owner, admitted, npc, 8205, "imperial report").await?;
     super::questpc8_mystery_geometry_fixtures::arrive(
@@ -438,6 +438,9 @@ pub(super) async fn exercise(
     assert_eq!(progress(owner, admitted, authority, STAGE).await?, 6);
     let questline = "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline";
     assert_eq!(progress(owner, admitted, authority, questline).await?, 24);
+    if legacy {
+        return Ok(());
+    }
     talk(owner, admitted, npc, 8214, "bye").await?;
     talk(owner, admitted, npc, 8215, "hi").await?;
     talk(owner, admitted, npc, 8216, "tell me about the mission").await?;
@@ -483,8 +486,18 @@ pub(super) async fn exercise(
     );
     let palace = "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/mission08";
     assert_eq!(progress(owner, admitted, authority, palace).await?, 2);
-    talk(owner, admitted, zizzle, 8222, "mission").await?;
-    talk(owner, admitted, zizzle, 8223, "yes").await?;
+    let question = talk(owner, admitted, zizzle, 8222, "mission").await?;
+    assert_eq!(
+        talk(owner, admitted, zizzle, 8223, "mission yes").await?,
+        question
+    );
+    assert_eq!(
+        progress(owner, admitted, authority, dream::QUESTLINE).await?,
+        26
+    );
+    assert_eq!(quantity(h, 11372).await?, 0);
+    assert_eq!(quantity(h, 11426).await?, 0);
+    talk(owner, admitted, zizzle, 8224, "yes").await?;
     assert_eq!(
         progress(owner, admitted, authority, dream::QUESTLINE).await?,
         27
