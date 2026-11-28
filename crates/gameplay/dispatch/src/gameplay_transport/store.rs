@@ -297,8 +297,14 @@ pub(super) async fn execute(
             if recent && query.category != "featured" {
                 return REJECTED;
             }
-            let Some(page) = browse::execute(owner, admitted, &query, recent).await else {
-                return REJECTED;
+            let page = match browse::execute(owner, admitted, &query, recent).await {
+                Ok(page) => page,
+                // All work above this point is read-only. The reconciliation below can write.
+                Err(browse::BrowseError::Busy) => return (
+                    CommandStatus::Rejected,
+                    oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
+                ),
+                Err(browse::BrowseError::Rejected) => return REJECTED,
             };
             if !recent && query.cursor.is_empty() && let Some(active) = CATALOGUE.as_ref() {
                 let _ = resume_removed_item(owner, admitted, active, command_id).await;

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Wire real purpose-separated Game channels from the upstream harness report."""
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -19,6 +20,11 @@ def node_documents(report, text, base):
         ("account_characters", "lcfa", f'source_authority = "oteryn-game-e2e"\nepoch_fence_file = {q(str(base / "run/lcfa-epoch-fence"))}\n'),
     ]:
         text += f'\n[platform.{section}]\nclient_certificate_file = {q(str(base / "node/secrets" / (role + ".crt")))}\nclient_key_file = {q(str(base / "node/secrets" / (role + ".key")))}\n{extra}'
+    if os.environ.get("NODE_BOOT_STORE_BROWSE") == "1":
+        text += f'\n[platform.store]\nclient_certificate_file = {q(str(base / "node/secrets/store.crt"))}\nclient_key_file = {q(str(base / "node/secrets/store.key"))}\n'
+        # The pinned harness issues no T94 identity. Store startup checks the
+        # certificates of every enabled Platform purpose for identity reuse.
+        text += '\n[platform.world_event_outcomes]\nenabled = false\n'
     route = report["seed"]["route"]
     identity = report["clients"]["runtime-status"]["san"]
     # The node identity comes from the actual runtime-status certificate's one SAN.
@@ -47,7 +53,10 @@ def configure(work, node, base, uid, unprivileged=False):
         ownership = [] if unprivileged else ["-o", owner]
         subprocess.run([*operator, "install", *ownership, "-m", mode, str(source), str(destination)],
                        check=True, capture_output=True)
-    for role in ["runtime-status", "lcfa", "bootstrap-intents"]:
+    service_roles = ["runtime-status", "lcfa", "bootstrap-intents"]
+    if os.environ.get("NODE_BOOT_STORE_BROWSE") == "1":
+        service_roles.append("store")
+    for role in service_roles:
         for key, ext in [("cert", "crt"), ("key", "key")]:
             install(report["clients"][role][key], base / "node/secrets" / f"{role}.{ext}", uid, "0600")
     for role in ["runtime-status", "lcfa", "bootstrap-intents", "scope-assignment"]:

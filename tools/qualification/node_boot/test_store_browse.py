@@ -1,0 +1,53 @@
+"""The G22 profile uses the pinned portal's dedicated Store identity."""
+
+import os
+from pathlib import Path
+import runpy
+import sys
+from tempfile import TemporaryDirectory
+import tomllib
+import unittest
+from unittest.mock import patch
+
+
+PLATFORM = Path(__file__).resolve().parents[1] / "game_platform"
+
+
+class StoreBrowseTests(unittest.TestCase):
+    def test_g22_store_browse_wires_purpose_identity_and_enables_balance(self):
+        report = {
+            "clients": {"runtime-status": {"san": "runtime-status.game.e2e.oteryn.test"}},
+            "baseUrls": {"internal": "https://127.0.0.1:18543"},
+            "seed": {"route": {"worldId": "world", "channelId": "channel", "routeRevision": "route"}},
+        }
+        composition = runpy.run_path(str(PLATFORM / "composition.py"))
+        with TemporaryDirectory() as directory:
+            work = Path(directory)
+            binary = work / "oteryn-portal"
+            binary.touch(mode=0o700)
+            (work / "portal-meta.json").write_text(f'{{"executable":"{binary}"}}')
+            prepare = runpy.run_path(str(PLATFORM / "prepare.py"))
+            argv = ["prepare.py", directory, "a", "b", "world", "channel", "f", "r", "fk", "rk"]
+            for enabled in ("0", "1"):
+                with self.subTest(enabled=enabled), patch.dict(os.environ, {
+                    "NODE_BOOT_STORE_BROWSE": enabled,
+                    "NODE_BOOT_GAME_PORT": "17181",
+                }), patch.object(sys, "argv", argv):
+                    prepare["main"]()
+                    launcher = (work / "portal-exec").read_text()
+                    rendered, _ = composition["node_documents"](report, "[platform]\n", work)
+                    platform = tomllib.loads(rendered)["platform"]
+                    store = platform.get("store")
+                    flag = "export PRODUCTS_ENTITLEMENTS_STORE_PURCHASE_ENABLED=true"
+                    if enabled == "1":
+                        self.assertIn(flag, launcher)
+                        self.assertIn('export PRODUCTS_ENTITLEMENTS_STORE_ENABLED_UNIT_KINDS="[]"', launcher)
+                        self.assertEqual(platform.get("world_event_outcomes"), {"enabled": False})
+                        self.assertEqual(store, {
+                            "client_certificate_file": str(work / "node/secrets/store.crt"),
+                            "client_key_file": str(work / "node/secrets/store.key"),
+                        })
+                    else:
+                        self.assertNotIn(flag, launcher)
+                        self.assertIsNone(store)
+                        self.assertIsNone(platform.get("world_event_outcomes"))

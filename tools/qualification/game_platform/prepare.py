@@ -56,6 +56,13 @@ def main():
     (work / "oauth.json").write_text(json.dumps({"enabled": True, "clients": [{"client_id": client, "redirect_uris": [callback]}]}))
     custody = work / "portal" / "secrets" / "admission-custody"
     custody_args = shlex.quote(json.dumps({"directory": str(custody), "purpose": "fresh_admission"}))
+    # The pinned portal gates balance alongside purchase. No delivery unit kind
+    # is enabled in this disposable browse profile.
+    store_browse = (
+        '  export PRODUCTS_ENTITLEMENTS_STORE_PURCHASE_ENABLED=true\n'
+        '  export PRODUCTS_ENTITLEMENTS_STORE_ENABLED_UNIT_KINDS="[]"\n'
+        if os.environ.get("NODE_BOOT_STORE_BROWSE") == "1" else ""
+    )
     launcher = work / "portal-exec"
     launcher.write_text("#!/usr/bin/env bash\nset -euo pipefail\nset +x\n"
                         "export OTERYN_ACCOUNT_MFA=true APP_ENV=testing\n"
@@ -67,6 +74,7 @@ def main():
                         f"export PORTAL_OAUTH_CONFIG=\"$(cat {shlex.quote(str(work / 'oauth.json'))})\"\n"
                         'if [[ "${1:-}" == serve ]]; then\n'
                         '  export OTERYN_ACCOUNT_LOGIN=true\n'
+                        f'{store_browse}'
                         f"  {shlex.quote(str(binary))} seed signing-custody {custody_args} > {shlex.quote(str(work / 'custody-result.json'))}\n"
                         f"  export PORTAL_NATIVE_ADMISSION_KEY_CUSTODY_FILE={shlex.quote(str(custody / 'admission-custody.bin'))}\n"
                         f"  export PORTAL_NATIVE_ADMISSION_KEY_WRAPPING_KEY_FILE={shlex.quote(str(custody / 'admission-wrapping.key'))}\n"

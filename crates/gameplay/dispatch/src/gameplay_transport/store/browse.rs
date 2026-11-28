@@ -1,8 +1,25 @@
 //! Full-catalogue search/sort and server-resolved artwork; quotes stay with their owner.
 use super::*;
 use crate::content::native_gameplay::NativeGameplayState;
+use crate::durability::character_authority::CharacterAuthorityError;
+use crate::durability::store::StoreDurabilityError;
 use std::collections::{BTreeMap, BTreeSet};
 use wire::browse::{Artwork, Category, Page, Product, Query};
+
+pub(super) enum BrowseError {
+    Busy,
+    Rejected,
+}
+
+impl From<crate::durability::DurabilityError> for BrowseError {
+    fn from(error: crate::durability::DurabilityError) -> Self {
+        use crate::durability::DurabilityError;
+        match error {
+            DurabilityError::RootUnavailable | DurabilityError::RootPassDeadlineExceeded => Self::Busy,
+            _ => Self::Rejected,
+        }
+    }
+}
 
 // Crystal 201189f8, gamestore.lua:12–15. These are opaque asset identifiers.
 pub(super) fn banners() -> wire::browse::Banners {
@@ -32,27 +49,28 @@ pub(super) async fn execute(
     admitted: AdmittedSession,
     q: &Query,
     recent: bool,
-) -> Option<Page> {
-    super::gameplay_fence(owner, admitted).await?;
+) -> Result<Page, BrowseError> {
+    use BrowseError::Rejected;
+    observe_active_session(owner, admitted).await?;
     {
         let runtime = owner.runtime.lock().await;
         runtime
-            .player_control_facts(admitted.runtime_actor?, admitted.game_session_id)
-            .ok()?;
+            .player_control_facts(admitted.runtime_actor.ok_or(Rejected)?, admitted.game_session_id)
+            .map_err(|_| Rejected)?;
     }
     let native = owner
         .active_generation
         .and_then(|generation| generation.native_gameplay());
     if !recent && native.is_none() {
-        return None;
+        return Err(Rejected);
     }
     let mut catalogues = vec![
-        CATALOGUE.as_ref()?,
-        COSMETIC_CATALOGUE.as_ref()?,
-        BLESSING_CATALOGUE.as_ref()?,
+        CATALOGUE.as_ref().ok_or(Rejected)?,
+        COSMETIC_CATALOGUE.as_ref().ok_or(Rejected)?,
+        BLESSING_CATALOGUE.as_ref().ok_or(Rejected)?,
     ];
     if admitted.continuity.selected_capabilities.contains(250) {
-        catalogues.push(HIRELING_CATALOGUE.as_ref()?);
+        catalogues.push(HIRELING_CATALOGUE.as_ref().ok_or(Rejected)?);
     }
     let mut products = Vec::new();
     for catalogue in catalogues {
@@ -64,7 +82,7 @@ pub(super) async fn execute(
                 if recent {
                     continue;
                 }
-                return None;
+                return Err(Rejected);
             };
             products.push(Product {
                 category: offer.category.clone(),
@@ -86,37 +104,59 @@ pub(super) async fn execute(
             .root
             .store_popularity(products.iter().map(|p| p.offer.offer_key.clone()).collect())
             .await
-            .ok()?
+            .map_err(|error| match error {
+                StoreDurabilityError::Unavailable(error) => error.into(),
+                _ => Rejected,
+            })?
     };
     let cursor_domain = if recent {
         b"store-recent-v1\0".as_slice()
     } else {
         b"store-browse-v1\0"
     };
-    let mut page = project_in_view(products, q, &ranks, cursor_domain)?;
+    let mut page = project_in_view(products, q, &ranks, cursor_domain).ok_or(Rejected)?;
     // Reuse the accepted Platform balance projection; never synthesize a commercial balance.
-    let account = uuid_text(&admitted.controller?.account_id);
-    let mut client = owner.store.as_ref()?.lock().await;
-    let balances = client.balance(&account).await.ok()?;
+    let account = uuid_text(&admitted.controller.ok_or(Rejected)?.account_id);
+    let mut client = owner.store.as_ref().ok_or(Rejected)?.lock().await;
+    let balances = client.balance(&account).await.map_err(|_| Rejected)?;
     let [balance] = balances.balances.as_slice() else {
-        return None;
+        return Err(Rejected);
     };
     if balance.currency != "COINS" {
-        return None;
+        return Err(Rejected);
     }
-    page.total = balance.available.parse().ok()?;
+    page.total = balance.available.parse().map_err(|_| Rejected)?;
     page.transferable = 0;
     page.transferable_known = false;
     drop(client);
-    super::gameplay_fence(owner, admitted).await?;
+    observe_active_session(owner, admitted).await?;
     {
         let runtime = owner.runtime.lock().await;
         runtime
-            .player_control_facts(admitted.runtime_actor?, admitted.game_session_id)
-            .ok()?;
+            .player_control_facts(admitted.runtime_actor.ok_or(Rejected)?, admitted.game_session_id)
+            .map_err(|_| Rejected)?;
     }
-    Some(page)
+    Ok(page)
 }
+
+async fn observe_active_session(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> Result<(), BrowseError> {
+    use BrowseError::Rejected;
+    let expected = admitted.item_fence.ok_or(Rejected)?;
+    let current = owner
+        .root
+        .observe_current_gameplay_fence(owner.character, admitted.game_session_id, false)
+        .await
+        .map_err(|error| match error {
+            CharacterAuthorityError::Unavailable(error) => error.into(),
+            _ => Rejected,
+        })?
+        .ok_or(Rejected)?;
+    (current.item_fence() == expected).then_some(()).ok_or(Rejected)
+}
+
 fn artwork(
     native: &NativeGameplayState,
     catalogue: &RuntimeCatalogue,
