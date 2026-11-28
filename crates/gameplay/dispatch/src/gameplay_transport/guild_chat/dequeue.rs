@@ -28,13 +28,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .chat
                     .private_channel_destination(admitted.game_session_id)?;
                 *remaining -= 1;
-                if let Some(line) = self
+                match self
                     .private_channel_accept(admitted, &candidate, destination)
                     .await
                 {
-                    return Some(line);
+                    Ok(Some(line)) => return Some(line),
+                    Ok(None) => continue,
+                    Err(_) => return None,
                 }
-                continue;
             }
             if let ChatLine::Party { .. } = &candidate {
                 let destination = self

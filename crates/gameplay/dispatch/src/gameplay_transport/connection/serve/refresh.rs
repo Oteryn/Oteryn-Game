@@ -146,10 +146,25 @@ where
     typing(stream, authority, session).await?;
     super::vip_presence::refresh(stream, authority, session).await?;
     private_echoes(stream, authority, session).await?;
-    // CHAT-WIRE-1: every heard line queued since the last tick is one domain 12
-    // delta; an empty queue sends nothing.
-    // At most one full queue per refresh: lines that keep arriving cannot hold the
-    // connection here, and the rest waits for the next tick.
+    chat_lines(stream, authority, session).await
+}
+
+pub(super) async fn chat_lines<S, A>(
+    stream: &mut S,
+    authority: &A,
+    session: &mut ServeState,
+) -> Result<(), ServeEnd>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+    A: FreshAdmissionAuthority,
+{
+    if !session
+        .selected_capabilities
+        .domain_selected(STATE_DOMAIN_CHAT)
+    {
+        return Ok(());
+    }
+    // At most one full queue per turn, whether woken by the relay or the refresh cadence.
     let mut owner_reads = EGRESS_MAX_LINES;
     for _ in 0..EGRESS_MAX_LINES {
         let Some(line) = authority

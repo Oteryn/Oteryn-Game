@@ -5,6 +5,7 @@ use super::connection::AdmittedSession;
 use crate::chat::{ChatText, relay::RelayDestination};
 use crate::domain::premium::PremiumStatus;
 use crate::durability::{
+    DurabilityError,
     item_transfer::CurrentCharacterItemFence,
     private_channel::{ChannelMember, ChannelView, JoinedChannel, MemberView, Prepared},
 };
@@ -323,16 +324,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         admitted: AdmittedSession,
         fence: CurrentCharacterItemFence,
+        retry: &super::AdmissionRetryBudget<'_>,
     ) {
-        let joined = self
-            .root
-            .read_private_channel_list(self.character, self.holder, fence)
+        if let Ok(view) = retry
+            .retry_command_guard(async || {
+                self.root
+                    .read_private_channel_list(self.character, self.holder, fence)
+                    .await
+            })
             .await
-            .ok()
-            .flatten()
-            .map(|view| view.joined)
-            .unwrap_or_default();
-        self.states.chat.private_world.remember(&admitted, joined);
+        {
+            let joined = view.map(|view| view.joined).unwrap_or_default();
+            self.states.chat.private_world.remember(&admitted, joined);
+        }
     }
 
     pub(super) async fn private_channel_command(
@@ -357,41 +361,47 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Some(result(ChatDisposition::Rejected));
         };
         // Replay before any current Premium gate, mute, spam token or new relay publication.
-        let prepared = match self
-            .root
-            .prepare_private_channel(
-                self.character,
-                self.holder,
-                fence,
-                command_id,
-                intent.clone(),
-            )
+        let retry = super::AdmissionRetryBudget::for_foreground_command(self.root).ok()?;
+        let prepared = match retry
+            .retry_command_guard(async || {
+                self.root
+                    .prepare_private_channel(
+                        self.character,
+                        self.holder,
+                        fence,
+                        command_id,
+                        intent.clone(),
+                    )
+                    .await
+            })
             .await
         {
             Ok(Prepared::Replayed(reply)) => {
                 if reply.disposition == ChatDisposition::Ok {
-                    self.private_channel_refresh_interest(admitted, fence).await;
+                    self.private_channel_refresh_interest(admitted, fence, &retry)
+                        .await;
                 }
                 return Some(reply);
             }
             Ok(Prepared::Fresh(write)) => write,
             Err(_) => return None,
         };
+        let refuse = async |reply| {
+            retry
+                .retry_command_guard(async || prepared.refuse(reply).await)
+                .await
+                .ok()
+        };
         let sealed = if let PrivateChannelIntent::Say { text, .. } = intent {
             let Ok(text) = ChatText::parse(text) else {
-                return prepared
-                    .refuse(result(ChatDisposition::Rejected))
-                    .await
-                    .ok();
+                return refuse(result(ChatDisposition::Rejected)).await;
             };
             if let Some(wait_seconds) = self.staff_mute_wait(admitted.game_session_id).await {
-                return prepared
-                    .refuse(ChatIntentResult {
-                        disposition: ChatDisposition::Muted,
-                        wait_seconds,
-                    })
-                    .await
-                    .ok();
+                return refuse(ChatIntentResult {
+                    disposition: ChatDisposition::Muted,
+                    wait_seconds,
+                })
+                .await;
             }
             if let Some(publication) = prepared.publication.as_ref() {
                 if let Some(refused) = self.states.chat.pre_gate_relay(
@@ -400,13 +410,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     text.as_str(),
                     self.owner_now(),
                 ) {
-                    return prepared.refuse(refused).await.ok();
+                    return refuse(refused).await;
                 }
                 let Some(relay) = self.states.chat.relay() else {
-                    return prepared
-                        .refuse(result(ChatDisposition::ChatUnavailable))
-                        .await
-                        .ok();
+                    return refuse(result(ChatDisposition::ChatUnavailable)).await;
                 };
                 match relay.seal_line(
                     RelayDestination::PrivateChannel {
@@ -417,7 +424,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     text,
                 ) {
                     Ok(sealed) => Some(sealed),
-                    Err(disposition) => return prepared.refuse(result(disposition)).await.ok(),
+                    Err(disposition) => return refuse(result(disposition)).await,
                 }
             } else {
                 None
@@ -427,14 +434,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let reply = if matches!(intent, PrivateChannelIntent::Create) {
             self.with_premium_gate(prepared.account, move |status, tx| {
-                Box::pin(async move { prepared.commit(status, tx, sealed).await })
+                Box::pin(async move { prepared.commit(status, tx, sealed.as_ref()).await })
             })
             .await
             .ok()
             .and_then(std::result::Result::ok)
         } else {
-            prepared
-                .commit(PremiumStatus::NotCurrent, None, sealed)
+            retry
+                .retry_command_guard(async || {
+                    prepared
+                        .commit(PremiumStatus::NotCurrent, None, sealed.as_ref())
+                        .await
+                })
                 .await
                 .ok()
         };
@@ -446,7 +457,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     | PrivateChannelIntent::Leave { .. }
             )
         {
-            self.private_channel_refresh_interest(admitted, fence).await;
+            self.private_channel_refresh_interest(admitted, fence, &retry)
+                .await;
         }
         // Membership operations and explicit queries request a fresh list. Invitations
         // and exclusions use the next durable diff rather than forcing an unchanged list.
@@ -552,12 +564,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         admitted: AdmittedSession,
         candidate: &ChatLine,
         destination: crate::chat::egress::PrivateChannelChatDestination,
-    ) -> Option<ChatLine> {
+    ) -> Result<Option<ChatLine>, DurabilityError> {
         if !self.states.chat.private_world.matches(&admitted) {
-            self.states
-                .chat
-                .accept_private_channel_line(&admitted, candidate, destination, false);
-            return None;
+            return Ok(None);
         }
         let fence = {
             let runtime = self.runtime.lock().await;
@@ -584,17 +593,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     },
                 )
                 .await
-                .ok()
-                .flatten()
         } else {
-            None
+            Ok(None)
         };
-        if accepted.is_none() {
-            self.states
-                .chat
-                .accept_private_channel_line(&admitted, candidate, destination, false);
+        match accepted {
+            Ok(Some(line)) => Ok(Some(line)),
+            // A busy holder has not reached the custody callback. Let the next
+            // cadence prove membership and the current session again.
+            Err(DurabilityError::RootUnavailable) => Err(DurabilityError::RootUnavailable),
+            _ => {
+                self.states.chat.accept_private_channel_line(
+                    &admitted,
+                    candidate,
+                    destination,
+                    false,
+                );
+                Ok(None)
+            }
         }
-        accepted
     }
 }
 

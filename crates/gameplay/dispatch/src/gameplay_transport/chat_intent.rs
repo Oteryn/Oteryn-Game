@@ -39,7 +39,7 @@ use crate::domain::premium::PremiumGate;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
 use oteryn_protocol_oteryn::chat::ChatRoomSet;
 
-/// How often a connection drains the lines queued for its session.
+/// Chat state refresh and retry cadence. Relay delivery can wake a connection earlier.
 pub const CHAT_REFRESH: std::time::Duration = std::time::Duration::from_millis(250);
 
 /// The result of an intent that changes nothing.
@@ -66,6 +66,7 @@ struct ChatSession {
     rooms: ChatRoomSet,
     rooms_shown: ChatRoomSet,
     egress: ChatEgress,
+    relay_wake: Arc<tokio::sync::Notify>,
     /// The NPC this session is in conversation with (NPC-TALK-1).
     engaged: Option<ExactActorRef>,
     /// When the session joined its NPC's customer queue: the newest customer has the highest
@@ -204,6 +205,7 @@ impl ChatRuntime {
                 rooms: ChatRoomSet::default(),
                 rooms_shown: ChatRoomSet::default(),
                 egress: ChatEgress::new(),
+                relay_wake: Arc::new(tokio::sync::Notify::new()),
                 engaged: None,
                 joined: 0,
                 walked_away: Vec::new(),
@@ -304,6 +306,11 @@ impl ChatRuntime {
     /// has the room open. Nothing is written or logged.
     pub fn deliver(&self, line: &RelayLine) {
         self.deliver_relay(line);
+    }
+
+    pub(super) fn relay_wake(&self, session: GameSessionId) -> Option<Arc<tokio::sync::Notify>> {
+        let sessions = self.sessions.lock().ok()?;
+        Some(Arc::clone(&sessions.get(&session)?.relay_wake))
     }
 
     /// Installs the NPC talk of the Channel once; a second install is ignored.
