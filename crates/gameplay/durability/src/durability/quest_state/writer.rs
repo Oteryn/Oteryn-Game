@@ -1871,7 +1871,7 @@ impl DurabilityRoot {
                         Some(u8::try_from(draw).map_err(|_| DurabilityError::InvalidStoredState)?)
                     } else { None };
                     // Keep the real personal before/after values for the collection receipt.
-                    // The atomic stock reservation below checks the interval under its channel key.
+                    // The atomic stock reservation below checks shared stock under its channel key.
                     let shared_chest = callback.as_ref().is_some_and(|world|
                         world.key == "oteryn:quest-callback/captain-iglues-left-chest");
                     let mut collection;
@@ -2019,10 +2019,9 @@ impl DurabilityRoot {
                         };
                         let updated = sqlx::query(
                             "INSERT INTO game_captain_iglue_chest_stock (world_id, channel_id, collected_at)
-                             VALUES (encode($1,'hex')::uuid, encode($2,'hex')::uuid, $3)
+                             VALUES (encode($1,'hex')::uuid, encode($2,'hex')::uuid, greatest($3::bigint, 1))
                              ON CONFLICT (world_id, channel_id) DO UPDATE SET collected_at = EXCLUDED.collected_at
-                             WHERE ((to_timestamp(game_captain_iglue_chest_stock.collected_at) AT TIME ZONE 'Europe/Berlin') - interval '6 hours')::date
-                                 < ((to_timestamp(EXCLUDED.collected_at) AT TIME ZONE 'Europe/Berlin') - interval '6 hours')::date"
+                             WHERE game_captain_iglue_chest_stock.collected_at = 0"
                         )
                         .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
                         .bind(channel.as_bytes().as_slice())

@@ -79,6 +79,11 @@ async fn activate(
             None => None,
             _ => return Err(DurabilityError::InvalidStoredState),
         };
+        if outcome.as_deref() == Some("NEW_EPOCH") {
+            // Zero marks available stock. Replaying this save must preserve later collections.
+            sqlx::query("UPDATE game_captain_iglue_chest_stock SET collected_at=0 WHERE world_id=encode($1,'hex')::uuid AND collected_at<>0")
+                .bind(reset.world.as_bytes().as_slice()).execute(&mut *tx).await?;
+        }
         if let Some(epoch) = epoch {
             // Same transaction as epoch, calendar and content issuance. Historical
             // replay verifies the immutable decision; it never redraws at channel boot.
