@@ -104,7 +104,7 @@ impl Row {
     }
 }
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>) {
+pub(super) async fn run_packet(clients: &SeamClients<'_>) -> bool {
     let mut row = Row::new();
     let dedicated = match verdict::observe(character_prep::dedicated_character(
         clients,
@@ -115,7 +115,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
         Ok(dedicated) => dedicated,
         Err(error) => {
             row.finish(Err(error));
-            return;
+            return false;
         }
     };
     let scope = dedicated.clients(clients);
@@ -137,7 +137,10 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
         evidence(&format!("P06_FIRST_FAILURE observed={error}"));
     }
     let cleanup = release_row_characters(&scope).await;
-    row.finish(result.and(cleanup));
+    let result = result.and(cleanup);
+    let verified = result.is_ok();
+    row.finish(result);
+    verified
 }
 
 fn command(request: &WheelAllocationRequest) -> TestResult<WheelCommand> {
@@ -420,8 +423,15 @@ pub(super) async fn connect_eligible(clients: &SeamClients<'_>, tag: u8) -> Test
 }
 
 pub(super) async fn prepare(clients: &SeamClients<'_>) -> TestResult<DevClientSession> {
+    prepare_promotion(clients, false).await
+}
+
+pub(super) async fn prepare_promotion(
+    clients: &SeamClients<'_>,
+    client_row: bool,
+) -> TestResult<DevClientSession> {
     character_prep::declare_seeded(
-        "P06.full",
+        if client_row { "P06.client" } else { "P06.full" },
         "q_p06,sorcerer-level-300,premium,20000-promotion-gold",
         "the first revelation requires 250 Wheel points",
     );
@@ -487,7 +497,7 @@ pub(super) async fn prepare(clients: &SeamClients<'_>) -> TestResult<DevClientSe
         .map(|entity| entity.entity)
         .ok_or("step=promotion King Tibianus absent from the live entity view")?;
     evidence("P06_PREP king_tibianus=visible");
-    if talk_once(&mut client, npc, "hi").await?.is_empty() {
+    if talk_once(&mut client, npc, if client_row { "Hail King" } else { "hi" }).await?.is_empty() {
         return Err("step=promotion greeting absent".into());
     }
     let quote = talk_once(&mut client, npc, "promotion").await?;
@@ -517,6 +527,9 @@ pub(super) async fn prepare(clients: &SeamClients<'_>) -> TestResult<DevClientSe
         "original temple tile",
     )
     .await?;
+    if client_row {
+        return Ok(client);
+    }
     logout(&mut client).await?;
     drop(client);
     connect_eligible(clients, 0xd6).await

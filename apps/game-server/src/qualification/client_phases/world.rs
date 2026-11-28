@@ -1495,9 +1495,10 @@ pub(super) async fn journeys(
                 })
                 .await;
             }
+            let mut p06_full_reset = None;
             if e2e_row_selected(57) {
                 verdict::indexed("P06.full", async {
-                    full_row_p06::run_packet(clients).await;
+                    p06_full_reset = Some(full_row_p06::run_packet(clients).await);
                     release_row_characters(clients).await
                 })
                 .await;
@@ -2234,7 +2235,7 @@ pub(super) async fn journeys(
             }
             if e2e_row_selected(161) {
                 verdict::indexed("P06.client", async {
-                    client_row_p06::run_packet(clients).await;
+                    client_row_p06::run_packet(clients, p06_full_reset).await;
                     release_row_characters(clients).await
                 })
                 .await;
