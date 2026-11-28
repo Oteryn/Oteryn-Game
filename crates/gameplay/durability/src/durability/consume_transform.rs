@@ -299,6 +299,15 @@ impl DurabilityRoot {
                 .bind(fence.game_session_id.as_bytes().as_slice()).bind(request.command.command_id().get().to_string())
                 .fetch_optional(&mut **tx).await?;
             if let Some((intent, character, effects, recipe)) = previous {
+                if recipe == UNPACK_CRYSTAL {
+                    use super::character_equipment::EquipmentError;
+                    match assert_current_equipment_in_transaction(&mut tx, &record, &node, &fence, Some(request.command), context.1.loop_content_digest()).await {
+                        Ok(_) => {}
+                        Err(EquipmentError::Rejected(_)) => return Ok(Some(ConsumeTransformResult::refused(UseDisposition::Rejected))),
+                        Err(EquipmentError::Database(error)) => return Err(error.into()),
+                        Err(EquipmentError::Durability(error)) => return Err(error),
+                    }
+                }
                 let caller_matches = match context.3 {
                     ActionContext::CakeBaker(caller) => recipe==cake::RECIPE
                         && cake::is_baker(&caller.npc_key)

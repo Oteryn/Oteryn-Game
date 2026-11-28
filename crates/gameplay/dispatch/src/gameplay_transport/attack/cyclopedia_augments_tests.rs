@@ -3,7 +3,7 @@ use super::*;
 fn cyclopedia_spell_modifiers_keep_cast_units_and_merge_same_source() -> Result<(), &'static str> {
     assert_eq!(
         gem("base_damage_bonus", 1750).map_err(|_| "damage")?,
-        Some((Effect::BaseDamage, 100))
+        Some((Effect::BaseDamage, 175))
     );
     assert_eq!(
         gem("base_healing_bonus", 750).map_err(|_| "healing")?,

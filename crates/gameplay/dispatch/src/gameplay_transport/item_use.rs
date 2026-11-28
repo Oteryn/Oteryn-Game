@@ -599,7 +599,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 target: None,
                 intent: encode_item_use_intent(&intent).map_err(|_| UseDisposition::Rejected)?,
             };
-            if let Some(receipt) = self
+            self.mark_use_receipt(
+                command,
+                Some(super::session_ingress::UseReceipt::CrystalPackage),
+            );
+            let receipt = self
                 .root
                 .unpack_crystal(
                     &permit,
@@ -612,8 +616,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     true,
                 )
                 .await
-                .map_err(|_| UseDisposition::Rejected)?
-            {
+                .map_err(|_| UseDisposition::Rejected)?;
+            self.mark_use_receipt(command, None);
+            if let Some(receipt) = receipt {
                 return Ok(receipt.disposition);
             }
             Some(request)
@@ -661,7 +666,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         if let Some(mut request) = crystal_request {
             request.source = source;
-            return self
+            self.mark_use_receipt(
+                command,
+                Some(super::session_ingress::UseReceipt::CrystalPackage),
+            );
+            let result = self
                 .root
                 .unpack_crystal(
                     &permit,
@@ -674,7 +683,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     false,
                 )
                 .await
-                .map_err(|_| UseDisposition::Rejected)?
+                .map_err(|_| UseDisposition::Rejected)?;
+            self.mark_use_receipt(command, None);
+            return result
                 .map(|receipt| receipt.disposition)
                 .ok_or(UseDisposition::Rejected);
         }

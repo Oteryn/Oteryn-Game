@@ -2339,6 +2339,48 @@ fn active_gem_healing_is_named_and_precedes_the_wheel_flat_stage() {
 }
 
 #[test]
+fn divine_barrage_applies_half_percent_before_truncating_damage() {
+    let mut f = fixture();
+    f.state = PlayerSpellState::new(FACTS, 0, 0).expect("caster without Avatar");
+    let mut spell = wheel_healing_spell();
+    spell.name = "Divine Barrage".into();
+    let mut wheel = oteryn_gameplay_progression::wheel_effects::WheelRuntimeEffects::default();
+    wheel
+        .sockets
+        .gem_values_milli
+        .insert(("base_damage_bonus".into(), spell.name.clone()), 5_500);
+    f.attributes.wheel_effects = Some(wheel.clone());
+    f.state.install_wheel_effects(wheel);
+    f.attributes.binding.player_revision = f.state.revision();
+    f.attributes.base_critical_chance_permyriad = Some(0);
+    f.attributes.equipment_critical_chance_permyriad = Some(0);
+    f.attributes.fatal_chance_permyriad = Some(ExactRatio {
+        numerator: 0,
+        denominator: 1,
+    });
+    let mut p = plan();
+    let NativeCombatPlan::Combat(combat) = &mut p else {
+        panic!("combat");
+    };
+    combat.element = Element::Physical;
+    combat.block_armor = false;
+    combat.hits.truncate(1);
+    combat.hits[0].magnitude = 1_000;
+    combat.hits[0].bonus_percent = 0;
+    combat.hits[0].side_percent = None;
+    let hit = combat.hits[0].clone();
+    let mut owner = qualify(&f, &p).expect("current magnitude owner");
+    owner.select_item_spell(&spell).expect("selected spell");
+    // 950 after creature mitigation, plus 5.5% and the fixture's four flat damage.
+    assert_eq!(
+        owner.finish(&p, &hit, &f.bindings[1], &mut |_, _| panic!(
+            "unexpected roll"
+        )),
+        Ok(1_006)
+    );
+}
+
+#[test]
 fn delayed_snapshot_selection_keeps_current_gems_and_focus_exactly_once() {
     for echo in [false, true] {
         let mut f = fixture();
