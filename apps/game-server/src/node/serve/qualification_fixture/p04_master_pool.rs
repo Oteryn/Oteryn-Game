@@ -8,17 +8,7 @@ type ProofResult<T> = Result<T, Box<dyn std::error::Error>>;
 
 pub(super) fn verify(native: &NativeGameplayState) -> ProofResult<()> {
     let catalogue = TaskBoardCatalogue::try_from(native)?;
-    let context = rules::TaskBoardContext {
-        level: 400,
-        has_vocation: true,
-        now_unix_seconds: 1_800_000_000,
-        period: 42,
-        reset_day: Some(42),
-        creatures: &catalogue.creatures,
-        available_gold: 0,
-        reroll_tokens: 0,
-    };
-    let observed = selectable_races(&context)?;
+    let observed = selectable_races(&catalogue.creatures)?;
     let expected =
         include_str!("../../../qualification/client_phases/p04_master_creature_oracle.txt")
             .lines()
@@ -30,7 +20,17 @@ pub(super) fn verify(native: &NativeGameplayState) -> ProofResult<()> {
     Ok(())
 }
 
-fn selectable_races(context: &rules::TaskBoardContext<'_>) -> ProofResult<BTreeSet<String>> {
+fn selectable_races(creatures: &[rules::TaskBoardCreature]) -> ProofResult<BTreeSet<String>> {
+    let context = rules::TaskBoardContext {
+        level: 400,
+        has_vocation: true,
+        now_unix_seconds: 1_800_000_000,
+        period: 42,
+        reset_day: Some(42),
+        creatures,
+        available_gold: 0,
+        reroll_tokens: 0,
+    };
     let mut observed = BTreeSet::new();
     let mut index = 0;
     loop {
@@ -40,7 +40,7 @@ fn selectable_races(context: &rules::TaskBoardContext<'_>) -> ProofResult<BTreeS
             &mut data,
             &mut rules::TaskBoardBalances::default(),
             &rules::TaskBoardAction::StartWeekly { difficulty: 3 },
-            context,
+            &context,
             &mut |width| {
                 if first_draw_width.is_some() {
                     return 0;
@@ -83,11 +83,36 @@ mod tests {
 
     #[test]
     fn rejects_a_missing_runtime_candidate() -> ProofResult<()> {
-        let expected = BTreeSet::from(["cliff_strider".to_owned(), "sabretooth".to_owned()]);
-        compare_races(&expected, &expected)?;
-        let observed = BTreeSet::from(["cliff_strider".to_owned()]);
+        let mut creatures: Vec<_> = [
+            "adult_goanna",
+            "afflicted_strider",
+            "angry_sugar_fairy",
+            "animated_feather",
+            "arachnophobica",
+            "sabretooth",
+        ]
+        .into_iter()
+        .map(|key| rules::TaskBoardCreature {
+            race: format!("oteryn:creature.{key}"),
+            bestiary_stars: 4,
+            experience: 1000,
+            preyable: true,
+            prey_exclusive: false,
+        })
+        .collect();
+        let expected = creatures
+            .iter()
+            .map(|creature| creature.race.clone())
+            .collect();
+        compare_races(&expected, &selectable_races(&creatures)?)?;
+        creatures.pop();
+        let observed = selectable_races(&creatures)?;
         let result = compare_races(&expected, &observed);
-        assert!(result.is_err_and(|error| error.to_string().contains("missing=[\"sabretooth\"]")));
+        assert!(result.is_err_and(|error| {
+            error
+                .to_string()
+                .contains("missing=[\"oteryn:creature.sabretooth\"]")
+        }));
         Ok(())
     }
 }
