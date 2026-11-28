@@ -89,6 +89,24 @@ fn reject_spatial_movement(event: &SessionEvent, position: ActorPosition) -> Res
     Ok(())
 }
 
+fn check_step_event(
+    event: &SessionEvent,
+    from: ActorPosition,
+    landing: &AppliedDelta<WorldSpatialObservation>,
+) -> Result<(), BoxError> {
+    let sequence = match event {
+        SessionEvent::WorldSpatial(delta) => delta.server_sequence,
+        SessionEvent::WorldSpatialEntities(delta) => delta.server_sequence,
+        _ => return Ok(()),
+    };
+    let expected = if sequence < landing.server_sequence {
+        from
+    } else {
+        landing.value.actor_position
+    };
+    reject_spatial_movement(event, expected)
+}
+
 fn drain_cues(session: &mut Session<ReplayStream>) -> Result<Vec<Cue>, BoxError> {
     let position = session.world_spatial().actor_position;
     session
@@ -209,6 +227,13 @@ fn w24_rejects_false_boundary_evidence() -> Result<(), BoxError> {
             },
         })
     };
+    let SessionEvent::WorldSpatial(mut landing) = pushed_position(adjacent) else {
+        unreachable!()
+    };
+    landing.server_sequence = 3;
+    check_step_event(&pushed_position(from), from, &landing)?;
+    assert!(check_step_event(&pushed_position(adjacent), from, &landing).is_err());
+    check_step_event(&SessionEvent::WorldSpatial(landing.clone()), from, &landing)?;
     // Returning to the saved tile cannot erase the earlier unsolicited movement.
     let events = [pushed_position(adjacent), pushed_position(from)];
     assert!(
@@ -272,9 +297,17 @@ async fn replay_walk(
             .ok_or("missing replay spatial delta")?;
         assert!(delta.server_sequence > reply.result_server_sequence);
         require_ordinary_step(from, delta.value.actor_position, direction)?;
-        if !crossing || directions.peek().is_some() {
-            require_no_cues(&drain_cues(session)?, "walking approach")?;
+        let mut cues = Vec::new();
+        for event in session.take_events() {
+            check_step_event(&event, from, &delta)?;
+            cues.extend(observed_cue(event)?);
         }
+        let phase = if crossing && directions.peek().is_none() {
+            "boundary STEP before landing"
+        } else {
+            "walking approach"
+        };
+        require_no_cues(&cues, phase)?;
         sequence = Some(delta.server_sequence);
     }
     sequence.ok_or_else(|| "missing W24 replay STEP".into())
