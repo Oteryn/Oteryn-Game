@@ -61,6 +61,11 @@ const C10_FULL_ACCOUNT: &str = "01934f10-7c00-7000-8000-000000000024";
 const C10_CLIENT_ACCOUNT: &str = "01934f10-7c00-7000-8000-000000000025";
 
 #[cfg(feature = "qualification-spawn")]
+const S07_OWNER_ACCOUNT: &str = "01934f10-7c00-7000-8000-0000000000b3";
+#[cfg(feature = "qualification-spawn")]
+const S07_PEER_ACCOUNT: &str = "01934f10-7c00-7000-8000-0000000000b4";
+
+#[cfg(feature = "qualification-spawn")]
 fn lane_spell_build(profile: &str) -> Option<(&'static str, u32)> {
     match profile {
         "s02-knight" => Some(("knight", 8)),
@@ -819,7 +824,7 @@ async fn prepare_build(
             (
                 "premium",
                 KNIGHT_ACCOUNT | MONK_ACCOUNT | HASTE_ACCOUNT | CHALLENGE_ACCOUNT | LIGHT_ACCOUNT
-                | PARTY_CASTER_ACCOUNT,
+                | PARTY_CASTER_ACCOUNT | S07_OWNER_ACCOUNT | S07_PEER_ACCOUNT,
             ) => {
                 if !config
                     .premium_activation
