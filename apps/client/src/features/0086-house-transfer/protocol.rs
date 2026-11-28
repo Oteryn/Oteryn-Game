@@ -3,7 +3,10 @@ use oteryn_client_runtime::{
     house_transfer as wire,
     raw_feature::{FeatureCommand, GatedCommandResult},
 };
-use oteryn_client_ui::house_transfer::{Intent, Panel};
+use oteryn_client_ui::{
+    house_transfer::{Intent, Panel},
+    localization,
+};
 
 pub(in crate::play) fn command(panel: &Panel, intent: Intent) -> Result<FeatureCommand, String> {
     let request = wire::HouseTransferIntent {
@@ -28,7 +31,22 @@ pub(in crate::play) fn apply(
     }
     panel.pending = false;
     if !accepted(result) {
-        panel.feedback = tr!("The server refused the request").into();
+        use wire::HouseTransferRefusal;
+        let message = match wire::decode_house_transfer_refusal(&result.payload) {
+            Some(HouseTransferRefusal::Unavailable) => "House transfer is currently unavailable.",
+            Some(HouseTransferRefusal::InvalidIntent) => "Invalid request",
+            Some(HouseTransferRefusal::NotAtEntrance) => {
+                "You must be at the house entrance to enter."
+            }
+            Some(HouseTransferRefusal::NoAccess) => "You do not have access to this house.",
+            Some(HouseTransferRefusal::InCombat) => "You cannot transfer while in combat.",
+            Some(HouseTransferRefusal::Busy) => "House transfer is busy. Try again shortly.",
+            Some(HouseTransferRefusal::HouseClosed) => "This house is closed.",
+            Some(HouseTransferRefusal::NoRoom) => "There is no room at the transfer destination.",
+            Some(HouseTransferRefusal::CapabilityRequired) => "Unavailable in this session",
+            None => "The server refused the request",
+        };
+        panel.feedback = localization::tr(message).into();
         return;
     }
     let (Ok(reply), Ok(request)) = (
@@ -58,3 +76,7 @@ pub(in crate::play) fn apply(
     );
     panel.feedback = tr!("Transfer committed").into();
 }
+
+#[cfg(test)]
+#[path = "tests/refusal_peer.rs"]
+pub(crate) mod refusal_peer;
