@@ -9,15 +9,12 @@
 //! 3. Provision the fare after the refusal; repeat
 //!    `hi`, destination, `yes`, then assert “Set the sails!”, an inventory delta, and the
 //!    authoritative spatial relocation to the authored arrival.
-//! 4. Walk to today's UTC Rashid placement, say `hi` and `trade`, and assert that the native
-//!    conversation opens a shop, and assert the compiled native actor has exactly the one
-//!    placement selected by the node's UTC weekday rotation (weekday shop gate).
-//! 5. Log out, make a fresh admission, and re-check the paid arrival and spent carried money;
-//!    walk back to today's Rashid and re-check that the shop remains available.
+//! 4. Relog at the exact paid arrival and verify the fare burn before walking.
+//! 5. Observe Rashid at the independent Wednesday anchor and check that he leaves on Thursday.
+//!    Request trade before completing the quest and verify that the shop stays closed.
 //!
 use super::*;
 use oteryn_dev_client::{DevClientSession, EntityKind, SessionEvent};
-use oteryn_gameplay_entities::rashid_schedule::RashidDestination;
 use oteryn_protocol_oteryn::npc_service as wire;
 
 const BLUEBEAR: &str = "oteryn:npc.captain_bluebear";
@@ -35,7 +32,14 @@ const THAIS_DOCK_LADDER_APPEARANCE: u16 = 1948;
 
 // Crystal 201189f8 data-global/npc/rashid.lua:261.
 pub(super) const RASHID_TRADE_REPLY: &str = "Take all the time you need to decide what you want!";
-const DESTINATION: &str = "Port Hope";
+// Clyde's tavern, Port Hope. Keep the oracle independent of the server scheduler.
+const WEDNESDAY_RASHID: (u16, u16, i8) = (32577, 32753, -7);
+const PORT_HOPE_QUOTE: &str = "Do you seek a passage to Port Hope for 160 gold?";
+const BLUEBEAR_GREETING: &str =
+    "Welcome on board, Rashid Qualification. Where can I {sail} you today?";
+const GLOBAL_RASHID_GREETING: &str = "Ah, a customer! Be greeted, Rashid Qualification!";
+const GLOBAL_RASHID_TRADE: &str = "Of course, old friend. You can also browse only armor, legs, shields, helmets, boots, weapons, enchanted weapons, jewelry or miscellaneous stuff.";
+const GLOBAL_RASHID_REFUSAL: &str = "Sorry, but you do not belong to my exclusive customers. I have to make sure that I can trust in the quality of your wares.";
 const FARE: u64 = 160;
 const ARRIVAL: ActorPosition = ActorPosition {
     x: 32527,
@@ -48,8 +52,10 @@ const ACTIONS: &[&str] = &[
     "refusal",
     "return-to-captain",
     "travel",
-    "rashid-gate",
     "fresh-admission",
+    "weekday-rotation",
+    "rashid-refusal",
+    "rashid-gate",
 ];
 
 fn gap(attempted: &[&str]) -> Option<&'static str> {
@@ -114,7 +120,10 @@ async fn talk(
     client: &mut DevClientSession,
     npc: oteryn_dev_client::EntityRef,
     text: &str,
-) -> TestResult<(Vec<String>, bool, bool)> {
+    state: wire::NpcConversationState,
+    expected: &str,
+    observe_refusal: bool,
+) -> TestResult<(Vec<String>, bool)> {
     client.take_events();
     let payload = wire::encode_npc_talk_intent(&wire::NpcTalkIntent {
         npc_actor: npc,
@@ -136,46 +145,58 @@ async fn talk(
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
     let mut inventory_changed = false;
-    let mut shop_opened = false;
     let mut lines = None;
+    let mut spatial_changed = false;
     loop {
         for event in client.take_events() {
             match event {
                 SessionEvent::NpcConversation(delta)
                     if delta.server_sequence > reply.server_sequence =>
                 {
+                    check_dialogue(&delta.value, npc, state, expected)?;
                     lines = Some(delta.value.lines);
                 }
                 SessionEvent::Inventory(_) => inventory_changed = true,
+                SessionEvent::WorldSpatial(_) => spatial_changed = true,
                 SessionEvent::NpcTradeWindow(delta)
                     if delta.server_sequence > reply.server_sequence =>
                 {
-                    if delta.value.open.map(|(actor, _)| actor) != Some(npc)
-                        || delta.value.offers.is_empty()
-                    {
+                    if delta.value.open.is_some() || !delta.value.offers.is_empty() {
                         return Err(format!(
-                            "step talk-{text}: wrong shop window {:?}",
+                            "step talk-{text}: unexpected shop window {:?}",
                             delta.value.open
                         )
                         .into());
                     }
-                    shop_opened = true
                 }
                 _ => {}
             }
         }
-        if (text != "trade" || shop_opened) && lines.is_some() {
-            return Ok((
-                lines.take().unwrap_or_default(),
-                inventory_changed,
-                shop_opened,
-            ));
+        if observe_refusal && (inventory_changed || spatial_changed) {
+            return Err(format!("step talk-{text}: refusal mutated inventory or position").into());
+        }
+        if lines.is_some() && (!observe_refusal || tokio::time::Instant::now() >= deadline) {
+            return Ok((lines.take().unwrap_or_default(), inventory_changed));
         }
         if tokio::time::Instant::now() >= deadline {
             return Err(format!("step talk-{text}: accepted at sequence {} but conversation delta timed out; need STATE_DOMAIN_NPC_CONVERSATION", reply.server_sequence).into());
         }
         client.service_liveness(Duration::from_millis(25)).await?;
     }
+}
+
+fn check_dialogue(
+    actual: &wire::NpcConversation,
+    npc: oteryn_dev_client::EntityRef,
+    state: wire::NpcConversationState,
+    expected: &str,
+) -> TestResult {
+    if actual.open != Some((npc, state)) || actual.lines != [expected] {
+        return Err(format!(
+            "wrong NPC dialogue: expected actor={npc:?} state={state:?} line={expected:?}, observed={actual:?}",
+        ).into());
+    }
+    Ok(())
 }
 
 fn actor_at(
@@ -395,8 +416,7 @@ async fn approach_rashid(
     world: &BundleWorld,
     npcs: &oteryn_world_bundle::npc::Table,
 ) -> TestResult<oteryn_dev_client::EntityRef> {
-    let today = utc_rashid_destination()?;
-    let expected = rashid_bundle_cell(today);
+    let expected = WEDNESDAY_RASHID;
     let mut npc = npcs
         .npcs
         .iter()
@@ -407,7 +427,7 @@ async fn approach_rashid(
     if npc.placements.len() != 1 {
         return Err(format!(
             "step=rashid-gate need=unique-{}-placement-{expected:?}",
-            today.city
+            "Wednesday"
         )
         .into());
     }
@@ -422,7 +442,7 @@ async fn approach_rashid(
     .map_err(|_| {
         format!(
             "step=rashid-gate need=connected-walking-route-to-{}-Rashid-{expected:?}",
-            today.city
+            "Wednesday"
         )
     })?;
     // Keep a blocked step's detour goal inside the local route window.
@@ -430,7 +450,7 @@ async fn approach_rashid(
         walk_exact(client, world, segment).await?;
     }
     for _ in 0..8 {
-        if utc_rashid_destination()? != today {
+        if !is_wednesday()? {
             return Err("step=rashid-gate observed=weekday-changed-on-route".into());
         }
         let actor = actor_at(client, &npc)
@@ -476,6 +496,27 @@ fn in_talk_range(player: TilePos, npc: TilePos) -> bool {
             <= oteryn_protocol_oteryn::npc_service::TALK_RANGE_TILES
 }
 
+fn inventory_contents(
+    client: &DevClientSession,
+) -> TestResult<oteryn_protocol_oteryn::item_view::CharacterInventory> {
+    let mut inventory = client
+        .inventory()
+        .ok_or("refusal inventory missing")?
+        .clone();
+    // Wire handles are scoped to the admission, so compare contents and slots.
+    for entry in inventory
+        .main_backpack
+        .iter_mut()
+        .chain(&mut inventory.entries)
+    {
+        entry.handle = std::num::NonZeroU64::MIN;
+    }
+    for equipped in &mut inventory.equipment {
+        equipped.item.handle = std::num::NonZeroU64::MIN;
+    }
+    Ok(inventory)
+}
+
 fn carried_gold(client: &DevClientSession) -> TestResult<u64> {
     let index = provisioning::item_index()?;
     let coins = [
@@ -497,16 +538,68 @@ fn carried_gold(client: &DevClientSession) -> TestResult<u64> {
         .sum())
 }
 
-fn rashid_bundle_cell(day: RashidDestination) -> (u16, u16, i8) {
-    (day.placement.x, day.placement.y, day.placement.floor)
-}
-
-fn utc_rashid_destination() -> TestResult<RashidDestination> {
+fn is_wednesday() -> TestResult<bool> {
     let now =
         crate::world_clock::now_utc_ms().ok_or("step rashid-gate: World clock unavailable")?;
-    Ok(oteryn_gameplay_entities::rashid_schedule::destination_at(
-        i64::try_from(now)?,
-    ))
+    // 1970-01-07 was the first Wednesday after the Unix epoch.
+    Ok(now / 86_400_000 % 7 == 6)
+}
+
+async fn verify_weekday_departure(
+    client: &mut DevClientSession,
+    actor: oteryn_dev_client::EntityRef,
+) -> TestResult {
+    let path = std::path::PathBuf::from(required("OTERYN_QUALIFICATION_CLOCK_FILE")?);
+    let original = std::fs::read_to_string(&path)?;
+    let tomorrow = original
+        .trim()
+        .parse::<i64>()?
+        .checked_add(86_400_000)
+        .ok_or("weekday clock offset overflow")?;
+    let temporary = path.with_extension("s10-next");
+    let set_offset = |offset: &str| -> TestResult {
+        std::fs::write(&temporary, offset)?;
+        std::fs::rename(&temporary, &path)?;
+        Ok(())
+    };
+    set_offset(&tomorrow.to_string())?;
+    let observed: TestResult = async {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
+        loop {
+            client.service_liveness(Duration::from_millis(25)).await?;
+            let visible = client
+                .world_entities()
+                .ok_or("weekday entity view missing")?;
+            if visible.get(&actor).is_none()
+                && !visible.iter().any(|entry| {
+                    entry.kind == EntityKind::Npc
+                        && entry
+                            .display_name
+                            .as_ref()
+                            .and_then(|name| name.as_str().ok())
+                            == Some("Rashid")
+                })
+            {
+                return Ok(());
+            }
+            if tokio::time::Instant::now() >= deadline {
+                return Err("Wednesday Rashid survived the Thursday clock transition".into());
+            }
+        }
+    }
+    .await;
+    set_offset(&original)?;
+    observed
+}
+
+fn check_paid_admission(position: ActorPosition, gold: u64, funded_gold: u64) -> TestResult {
+    let expected_gold = funded_gold
+        .checked_sub(FARE)
+        .ok_or("fare exceeds funding")?;
+    if position != ARRIVAL || gold != expected_gold {
+        return Err(format!("step fresh-admission: durable state mismatch position={position:?}/{ARRIVAL:?} gold={gold}/{expected_gold}").into());
+    }
+    Ok(())
 }
 
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
@@ -521,71 +614,70 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     )?;
     let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_Q_S10_ACCOUNT").await?;
     let clients = &dedicated.clients(clients);
-    character_prep::declare_seeded(
-        "S10.full",
-        "Premium and Travelling Trader stage 13",
-        "exercise paid travel and the unlocked weekday shop",
-    );
-    let mut preparation = connect_character(clients, 0xf7, 0).await?;
-    request_fixture_control(
-        uuid_text(preparation.join_snapshot().game_session_id.as_bytes()),
-        "--profile",
-        "s10-rashid".into(),
-    )
-    .await?;
-    if preparation.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("step=preparation need=accepted-logout".into());
-    }
-    drop(preparation);
+    character_prep::declare_seeded("S10.full", "Premium and fare only", "exercise paid travel");
     let mut client = connect_character(clients, 0xf8, 0).await?;
-    let expected_rashid = utc_rashid_destination()?;
-    if expected_rashid.city != "Wednesday" {
-        return Err(format!(
-            "step travel-plan: expected Wednesday, observed {}",
-            expected_rashid.city
-        )
-        .into());
+    if !is_wednesday()? {
+        return Err("step travel-plan: expected Wednesday UTC".into());
     }
+    use wire::NpcConversationState::{Confirming, Open};
     let npc = metadata
         .npcs
         .npcs
         .iter()
         .find(|npc| npc.key == BLUEBEAR)
         .ok_or("step travel-plan: Captain Bluebear missing")?;
-    let (key, keyword, display, fare, arrival) =
-        (BLUEBEAR, "port hope", DESTINATION, FARE, ARRIVAL);
+    let (key, keyword, fare, arrival) = (BLUEBEAR, "port hope", FARE, ARRIVAL);
     let actor = approach(&mut client, world, npc).await?;
     character_prep::grant_premium(&client).await?;
     evidence("S10_FIXTURE premium=current phase=unfunded");
-    let _ = talk(&mut client, actor, "hi").await?;
-    let (quote, _, _) = talk(&mut client, actor, keyword).await?;
-    if !quote
-        .iter()
-        .any(|line| line.contains(display) && line.contains(&fare.to_string()))
-    {
-        return Err(format!(
-            "step quote: {key} observed reply={quote:?}; need destination and fare {fare}"
-        )
-        .into());
-    }
+    talk(&mut client, actor, "hi", Open, BLUEBEAR_GREETING, false).await?;
+    let (quote, _) = talk(
+        &mut client,
+        actor,
+        keyword,
+        Confirming,
+        PORT_HOPE_QUOTE,
+        false,
+    )
+    .await?;
     row.step("quote", &quote);
     let before_position = client.world_spatial().actor_position;
     let before_gold = carried_gold(&client)?;
+    let before_inventory = inventory_contents(&client)?;
     if before_gold >= fare {
         return Err(format!(
             "step refusal: expected below-fare pre-state, observed {before_gold} >= {fare}"
         )
         .into());
     }
-    let (refusal, inventory, _) = talk(&mut client, actor, "yes").await?;
+    let (refusal, inventory) = talk(
+        &mut client,
+        actor,
+        "yes",
+        Open,
+        "You don't have enough money.",
+        true,
+    )
+    .await?;
     if refusal != ["You don't have enough money."]
         || inventory
         || carried_gold(&client)? != before_gold
         || client.world_spatial().actor_position != before_position
     {
         return Err(format!("step refusal: observed reply={refusal:?} inventory_delta={inventory} position={:?}; need insufficient-funds refusal without mutation", client.world_spatial().actor_position).into());
+    }
+    if client.session_mut().logout().await?.result
+        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
+    {
+        return Err("step refusal: logout refused".into());
+    }
+    drop(client);
+    let mut client = connect_character(clients, 0xf7, 0).await?;
+    if inventory_contents(&client)? != before_inventory
+        || carried_gold(&client)? != before_gold
+        || client.world_spatial().actor_position != before_position
+    {
+        return Err("step refusal: late mutation persisted across relog".into());
     }
     row.step("refusal", &refusal);
     character_prep::grant_item(&client, 3035, 2).await?;
@@ -609,9 +701,18 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     row.step("return-to-captain", (key, departure, funded_gold));
     character_prep::grant_premium(&client).await?;
     evidence("S10_FIXTURE premium=current phase=funded");
-    let _ = talk(&mut client, actor, "hi").await?;
-    let _ = talk(&mut client, actor, keyword).await?;
-    let (travelled, inventory_changed, _) = talk(&mut client, actor, "yes").await?;
+    talk(&mut client, actor, "hi", Open, BLUEBEAR_GREETING, false).await?;
+    talk(
+        &mut client,
+        actor,
+        keyword,
+        Confirming,
+        PORT_HOPE_QUOTE,
+        false,
+    )
+    .await?;
+    let (travelled, inventory_changed) =
+        talk(&mut client, actor, "yes", Open, "Set the sails!", false).await?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
     let mut inventory_changed = inventory_changed;
     while tokio::time::Instant::now() < deadline
@@ -623,31 +724,16 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
             .iter()
             .any(|event| matches!(event, SessionEvent::Inventory(_)));
     }
-    if !travelled.iter().any(|line| line.contains("Set the sails"))
-        || !inventory_changed
+    if !inventory_changed
         || client.world_spatial().actor_position != arrival
         || carried_gold(&client)? + fare != funded_gold
     {
         return Err(format!("step travel: observed reply={travelled:?} position={:?} carried_gold={}; need authored arrival {arrival:?} and atomic fare burn", client.world_spatial().actor_position, carried_gold(&client)?).into());
     }
     row.step("travel", &travelled);
-    let rashid_actor = approach_rashid(&mut client, world, &metadata.npcs).await?;
-    let _ = talk(&mut client, rashid_actor, "hi").await?;
-    let (trade, _, shop_opened) = talk(&mut client, rashid_actor, "trade").await?;
-    if trade != [RASHID_TRADE_REPLY] || !shop_opened {
-        return Err(format!("step rashid-gate: expected Rashid trade reply and open shop, observed reply={trade:?} shop_delta={shop_opened}").into());
-    }
-    row.step(
-        "rashid-gate",
-        (
-            expected_rashid.city,
-            rashid_bundle_cell(utc_rashid_destination()?),
-            client.world_spatial().actor_position,
-            &trade,
-        ),
-    );
-    let saved_position = client.world_spatial().actor_position;
-    let saved_gold = carried_gold(&client)?;
+    let saved_gold = funded_gold
+        .checked_sub(fare)
+        .ok_or("fare exceeds funding")?;
     if client.session_mut().logout().await?.result
         != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
     {
@@ -655,23 +741,52 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
     drop(client);
     let mut fresh = connect_character(clients, 0xf9, 0).await?;
-    if fresh.world_spatial().actor_position != saved_position || carried_gold(&fresh)? != saved_gold
-    {
-        return Err(format!("step fresh-admission: durable state mismatch position={:?}/{saved_position:?} gold={}/{}", fresh.world_spatial().actor_position, carried_gold(&fresh)?, saved_gold).into());
+    check_paid_admission(
+        fresh.world_spatial().actor_position,
+        carried_gold(&fresh)?,
+        funded_gold,
+    )?;
+    row.step("fresh-admission", (arrival, saved_gold));
+    let wednesday_actor = approach_rashid(&mut fresh, world, &metadata.npcs).await?;
+    verify_weekday_departure(&mut fresh, wednesday_actor).await?;
+    row.step("weekday-rotation", wednesday_actor);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
+    while fresh.world_entities().is_none_or(|entities| {
+        !entities.iter().any(|entry| {
+            entry.kind == EntityKind::Npc
+                && entry
+                    .display_name
+                    .as_ref()
+                    .and_then(|name| name.as_str().ok())
+                    == Some("Rashid")
+        })
+    }) {
+        if tokio::time::Instant::now() >= deadline {
+            return Err("Rashid did not return after restoring the Wednesday clock".into());
+        }
+        fresh.service_liveness(Duration::from_millis(25)).await?;
     }
     let fresh_rashid = approach_rashid(&mut fresh, world, &metadata.npcs).await?;
-    let _ = talk(&mut fresh, fresh_rashid, "hi").await?;
-    let (fresh_trade, _, fresh_shop) = talk(&mut fresh, fresh_rashid, "trade").await?;
-    if fresh_trade != [RASHID_TRADE_REPLY] || !fresh_shop {
-        return Err(format!("step fresh-admission: Rashid shop was not restored; observed reply={fresh_trade:?} shop_delta={fresh_shop}").into());
-    }
-    row.step("fresh-admission", (saved_position, saved_gold, fresh_trade));
-    if fresh.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("step=final-logout need=accepted-logout-after-rashid-shop".into());
-    }
-    Ok(())
+    talk(
+        &mut fresh,
+        fresh_rashid,
+        "hi",
+        Open,
+        GLOBAL_RASHID_GREETING,
+        false,
+    )
+    .await?;
+    let (refusal, _) = talk(
+        &mut fresh,
+        fresh_rashid,
+        "trade",
+        Open,
+        GLOBAL_RASHID_REFUSAL,
+        true,
+    )
+    .await?;
+    row.step("rashid-refusal", refusal);
+    Err(format!("step rashid-gate: live Travelling Trader completion required before asserting {GLOBAL_RASHID_TRADE:?}").into())
 }
 
 #[cfg(test)]
@@ -679,9 +794,44 @@ mod tests {
     use super::*;
 
     #[test]
-    fn weekday_schedule_matches_the_bundle_npc_floor() {
-        let sunday = oteryn_gameplay_entities::rashid_schedule::destination_at(3 * 86_400_000);
-        assert_eq!(rashid_bundle_cell(sunday), (32328, 31782, -6));
+    fn paid_relog_rejects_a_refund_or_a_later_position() {
+        assert!(check_paid_admission(ARRIVAL, 90, 250).is_ok());
+        assert!(check_paid_admission(ARRIVAL, 250, 250).is_err());
+        assert!(
+            check_paid_admission(
+                ActorPosition {
+                    x: ARRIVAL.x + 1,
+                    ..ARRIVAL
+                },
+                90,
+                250
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn exact_quote_rejects_wrong_actor_state_and_1600_gold() {
+        use wire::NpcConversationState::{Confirming, Open};
+        let actor = oteryn_dev_client::EntityRef {
+            identity: [1; 16],
+            generation: 1,
+        };
+        let other = oteryn_dev_client::EntityRef {
+            identity: [2; 16],
+            generation: 1,
+        };
+        let mut delta = wire::NpcConversation {
+            open: Some((actor, Confirming)),
+            lines: vec![PORT_HOPE_QUOTE.into()],
+        };
+        assert!(check_dialogue(&delta, actor, Confirming, PORT_HOPE_QUOTE).is_ok());
+        assert!(check_dialogue(&delta, other, Confirming, PORT_HOPE_QUOTE).is_err());
+        assert!(check_dialogue(&delta, actor, Open, PORT_HOPE_QUOTE).is_err());
+        delta.lines = vec![PORT_HOPE_QUOTE.replace("160", "1600")];
+        assert!(check_dialogue(&delta, actor, Confirming, PORT_HOPE_QUOTE).is_err());
+        delta.lines = vec![RASHID_TRADE_REPLY.into()];
+        assert!(check_dialogue(&delta, actor, Confirming, GLOBAL_RASHID_TRADE).is_err());
     }
 
     #[test]

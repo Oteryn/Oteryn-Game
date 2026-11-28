@@ -1411,8 +1411,23 @@ pub(crate) mod tests {
     fn questpc8_weekday_npc_ticks_preserve_actor_then_rotate_and_retry() {
         use oteryn_gameplay_entities::rashid_schedule::{RASHID_NPC_KEY, destination_at};
         const MONDAY: i64 = 4 * 86_400_000;
-        let placements = (0..7)
-            .map(|day| destination_at(MONDAY + day * 86_400_000).placement)
+        let expected_cells = [
+            (32207, 31155, -7), // Svargrond
+            (32300, 32837, -7), // Liberty Bay
+            (32577, 32753, -7), // Port Hope
+            (33066, 32879, -6), // Ankrahmun
+            (33235, 32483, -7), // Darashia
+            (33166, 31810, -6), // Edron
+            (32328, 31782, -6), // Carlin
+        ];
+        let placements = expected_cells
+            .iter()
+            .map(|&(x, y, floor)| NpcPlacement {
+                x,
+                y,
+                floor,
+                direction: oteryn_gameplay_entities::MovementFacing::South,
+            })
             .collect();
         let mut boot = timed_boot(&[RASHID_NPC_KEY]);
         if let NpcBoot::Place { table, .. } = &mut boot {
@@ -1437,18 +1452,14 @@ pub(crate) mod tests {
             let actors = runtime.visible_entities().npcs;
             assert_eq!(actors.len(), 1);
             let actor = actors[0].actor;
-            let expected = destination_at(now).placement;
+            let (x, y, floor) = expected_cells[usize::try_from(day % 7).expect("weekday")];
             assert_eq!(
                 (
                     actors[0].position.x,
                     actors[0].position.y,
                     actors[0].position.floor
                 ),
-                (
-                    i32::from(expected.x),
-                    i32::from(expected.y),
-                    -i16::from(expected.floor)
-                )
+                (i32::from(x), i32::from(y), -i16::from(floor))
             );
             if let Some(old) = previous {
                 assert!(
