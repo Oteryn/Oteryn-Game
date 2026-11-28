@@ -511,14 +511,16 @@ fn p09_replay_rejects_incorrect_fresh_wall_values() -> TestResult {
 fn p09_rejects_missing_rendered_refusal_and_unintended_grants() {
     assert!(rendered_refusal("Status: not available").is_err());
     assert!(rendered_refusal("Open the daily reward shrine within reach, then refresh").is_ok());
-    let before = (0, 0, 0, false, None, None);
+    let empty_custody = || "[]".to_owned();
+    let before = (0, 0, 0, false, None, None, empty_custody());
     for after in [
-        (2, 0, 0, false, None, None),
-        (0, 1, 0, false, None, None),
-        (0, 0, 1, false, None, None),
-        (0, 0, 0, true, None, None),
-        (0, 0, 0, false, Some("materialized joker".into()), None),
-        (0, 0, 0, false, None, Some("grant ledger entry".into())),
+        (2, 0, 0, false, None, None, empty_custody()),
+        (0, 1, 0, false, None, None, empty_custody()),
+        (0, 0, 1, false, None, None, empty_custody()),
+        (0, 0, 0, true, None, None, empty_custody()),
+        (0, 0, 0, false, Some("materialized joker".into()), None, empty_custody()),
+        (0, 0, 0, false, None, Some("grant ledger entry".into()), empty_custody()),
+        (0, 0, 0, false, None, None, "changed nested item".into()),
     ] {
         assert!(unchanged_rewards(&before, &after).is_err());
     }
