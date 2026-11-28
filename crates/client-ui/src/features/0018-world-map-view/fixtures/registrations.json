@@ -2,16 +2,24 @@
   {
     "mechanic": "0018-world-map-view",
     "kind": "handlers",
-    "id": "0018-world-map-view-unsupported",
-    "status": "unsupported",
-    "reason": "CLIENT-STRUCT-1 installs guards only; feature migration is pending.",
+    "id": "0018-world-map-view-handler",
+    "status": "supported",
     "commands": [],
+    "direction": "server_to_client",
+    "capability": 18,
+    "entry_owner": "native",
+    "entry": "features/local-world-view/view.rs::PlayView::set_live_map",
+    "test": "features/local-minimap/tests/e2e_n07d.rs::cgap_0018_world_map_view",
+    "push_messages": [
+      "WorldMapView"
+    ],
+    "reducer": "features/local-world-view/protocol.rs::world_map",
     "not_applicable": {
-      "state": "Unsupported until the owning mechanic migration.",
-      "protocol": "Unsupported until the owning mechanic migration.",
-      "view": "Unsupported until the owning mechanic migration.",
-      "input": "Unsupported until the owning mechanic migration.",
-      "settings": "Unsupported until the owning mechanic migration."
+      "state": "Session retains the current server map window and revision.",
+      "protocol": "The WorldMapView domain carries map snapshots and deltas.",
+      "view": "The native scene and minimap draw the admitted window.",
+      "input": "Map clicks use the existing walking and inspection controls.",
+      "settings": "This capability adds no client settings."
     }
   }
 ]

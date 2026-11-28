@@ -1,15 +1,23 @@
 {
   "mechanic": "0023-presentation",
   "kind": "handlers",
-  "id": "0023-presentation-unsupported",
-  "status": "unsupported",
-  "reason": "CLIENT-STRUCT-1 installs guards only; feature migration is pending.",
+  "id": "0023-presentation-handler",
+  "status": "supported",
   "commands": [],
+  "direction": "server_to_client",
+  "capability": 23,
+  "entry_owner": "native",
+  "entry": "features/0023-presentation/protocol.rs::absorb_visuals",
+  "test": "features/0023-presentation/tests/native_missile_merged.rs::cgap_0023_presentation",
+  "push_messages": [
+    "Presentation"
+  ],
+  "reducer": "features/0023-presentation/protocol.rs::presentation",
   "not_applicable": {
-    "state": "Unsupported until the owning mechanic migration.",
-    "protocol": "Unsupported until the owning mechanic migration.",
-    "view": "Unsupported until the owning mechanic migration.",
-    "input": "Unsupported until the owning mechanic migration.",
-    "settings": "Unsupported until the owning mechanic migration."
+    "state": "The native play mailbox retains pending visual and sound events.",
+    "protocol": "Session dispatches presentation observations and event deltas.",
+    "view": "Native world cues are rendered over the live scene.",
+    "input": "The presentation stream is driven by server events.",
+    "settings": "This capability adds no client settings."
   }
 }

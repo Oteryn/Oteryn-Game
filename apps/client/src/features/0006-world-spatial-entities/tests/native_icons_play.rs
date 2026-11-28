@@ -247,3 +247,10 @@ fn srx3_native_creature_modification_icons_cross_real_session_stationary_delta_a
         .join()
         .map_err(|_| "native creature icon play thread panicked")?
 }
+
+#[test]
+fn cgap_0006_world_spatial_entities() -> Result<(), Box<dyn std::error::Error>> {
+    srx3_native_creature_modification_icons_cross_real_session_stationary_delta_and_clear()
+        .map_err(|error| format!("{error:?}"))?;
+    crate::registration_tests::assert_handler("0006-world-spatial-entities", "supported", &[])
+}

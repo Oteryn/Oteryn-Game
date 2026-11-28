@@ -333,3 +333,11 @@ fn facing_choice_applies_to_confirmed_steps_without_a_keypress()
     assert_eq!(view.scene().facing(), StepDir::SouthEast);
     Ok(())
 }
+
+#[test]
+fn cgap_0013_paced_movement() -> Result<(), Box<dyn std::error::Error>> {
+    m40_keypad_diagonals_reach_wire_and_apply_only_authoritative_positions().map_err(|error| format!("{error:?}"))?;
+    committed_step_timing_controls_first_and_continuous_visual_glides()
+        .map_err(|error| format!("{error:?}"))?;
+    crate::registration_tests::assert_handler("0013-paced-movement", "supported", &[])
+}
