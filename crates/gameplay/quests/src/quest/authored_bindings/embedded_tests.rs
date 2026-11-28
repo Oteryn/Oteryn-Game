@@ -671,7 +671,7 @@ mod main_native_contract {
         let before = baseline.catalogue();
         let after = explicit.catalogue();
         // The lowerer includes the expanded native programme and route inventory.
-        assert_eq!(before.tracks.len(), 2_316);
+        assert_eq!(before.tracks.len(), 2_321);
         for (name, max) in [("rank", 6), ("door", 1)] {
             let key = format!("oteryn:quest-progress/quest/u8_2/vampire_hunter_quest/{name}");
             assert_eq!(
