@@ -1,0 +1,7 @@
+{
+  "mechanic": "0588-market-catalogue-presentation",
+  "kind": "panels",
+  "id": "0588-market-catalogue-presentation-panel",
+  "status": "supported",
+  "entry": "protocol.rs::retain_negotiated_artwork"
+}

@@ -1,8 +1,10 @@
 use crate::play::{Outbox, mailbox::lock};
 use oteryn_client_runtime::market::MarketResponse;
 impl Outbox {
-    pub(in crate::play) fn market_initialize(&self, selected: bool) {
-        lock(&self.0).market.selected = selected;
+    pub(in crate::play) fn market_initialize(&self, selected: bool, presentation_selected: bool) {
+        let mut mailbox = lock(&self.0);
+        mailbox.market.selected = selected;
+        mailbox.market.details.presentation_selected = selected && presentation_selected;
     }
     pub(in crate::play) fn market_result(&self, response: &MarketResponse) {
         let mut mailbox = lock(&self.0);

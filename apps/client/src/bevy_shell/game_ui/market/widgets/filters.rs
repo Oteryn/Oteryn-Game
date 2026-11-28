@@ -73,7 +73,16 @@ pub(super) fn catalogue_filters(
             "Forge class (0–4; blank = any)",
             filter.forge_class.map(u16::from),
         ),
+        (
+            FilterKind::Tier,
+            "tier",
+            "Forge tier (0–255; blank = any)",
+            filter.forge_tier.map(u16::from),
+        ),
     ] {
+        if kind == FilterKind::Tier && !panel.details.presentation_selected {
+            continue;
+        }
         label(commands, skin, filters, caption);
         let initial = value.map(|v| v.to_string()).unwrap_or_default();
         let field = drafts.field(commands, DraftRole::Filter(kind), &initial, |commands| {
