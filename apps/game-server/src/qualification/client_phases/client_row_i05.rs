@@ -337,43 +337,45 @@ mod tests {
     use super::*;
 
     #[test]
-    fn replay_rejects_inventory_event_without_reducer_update() {
-        let (before, after, _) = ring_move();
+    fn replay_rejects_inventory_event_without_reducer_update() -> TestResult {
+        let (before, after, _) = ring_move()?;
         assert!(inventory_applied(Some(&after), &after));
         assert!(!inventory_applied(Some(&before), &after));
         assert!(!inventory_applied(None, &after));
+        Ok(())
     }
 
     #[test]
-    fn move_rejects_equipped_substitute_and_duplicated_source() {
-        let (before, mut after, source) = ring_move();
+    fn move_rejects_equipped_substitute_and_duplicated_source() -> TestResult {
+        let (before, mut after, source) = ring_move()?;
         let base = before.entries[0].item_definition_ref;
         let active = after.equipment[0].item.item_definition_ref;
         assert_eq!(
-            verify_move_custody(&after, base, active, true, source).unwrap(),
+            verify_move_custody(&after, base, active, true, source)?,
             source
         );
         after.entries = before.entries;
         assert!(verify_move_custody(&after, base, active, true, source).is_err());
         after.entries.clear();
-        after.equipment[0].item.handle = items::ItemHandle::new(2).unwrap();
+        after.equipment[0].item.handle = items::ItemHandle::new(2).ok_or("substitute handle")?;
         assert!(verify_move_custody(&after, base, active, true, source).is_err());
+        Ok(())
     }
 
-    fn ring_move() -> (
+    fn ring_move() -> TestResult<(
         items::CharacterInventory,
         items::CharacterInventory,
         items::ItemHandle,
-    ) {
+    )> {
         let source = items::ItemHandle::MIN;
         let inactive = items::ItemEntry {
             appearance_id: 0,
             handle: source,
-            item_definition_ref: NonZeroU32::new(ENERGY_RING).unwrap(),
+            item_definition_ref: NonZeroU32::new(ENERGY_RING).ok_or("base item reference")?,
             count: NonZeroU32::MIN,
             sub_type: 0,
         };
-        (
+        Ok((
             items::CharacterInventory {
                 entries: vec![inactive],
                 ..Default::default()
@@ -382,13 +384,14 @@ mod tests {
                 equipment: vec![items::EquippedItem {
                     slot: items::EquipmentSlot::Ring,
                     item: items::ItemEntry {
-                        item_definition_ref: NonZeroU32::new(ACTIVE_ENERGY_RING).unwrap(),
+                        item_definition_ref: NonZeroU32::new(ACTIVE_ENERGY_RING)
+                            .ok_or("active item reference")?,
                         ..inactive
                     },
                 }],
                 ..Default::default()
             },
             source,
-        )
+        ))
     }
 }

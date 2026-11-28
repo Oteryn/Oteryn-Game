@@ -207,6 +207,36 @@ fn shield_absorbed(
             .is_some_and(|spent| spent > 0 && spent.is_multiple_of(2))
 }
 
+async fn walk_once(
+    client: &mut oteryn_dev_client::DevClientSession,
+    world: &BundleWorld,
+    path: &[StepDirection],
+) -> TestResult {
+    for direction in path {
+        let from = tile(client.world_spatial().actor_position)?;
+        let expected = destination(world, from, *direction).ok_or("i05-route-landing-missing")?;
+        // Pace the ordinary walking input before sending each step exactly once.
+        client.service_liveness(Duration::from_millis(750)).await?;
+        let outcome = client.step(*direction).await?;
+        if outcome.disposition != StepDisposition::Moved
+            || outcome.world_spatial_delta.is_none()
+            || tile(client.world_spatial().actor_position)? != expected
+        {
+            let occupant = client
+                .world_entities()
+                .and_then(|entities| {
+                    entities
+                        .iter()
+                        .find(|entity| tile(entity.position).ok() == Some(expected))
+                })
+                .map(|entity| entity.entity);
+            return Err(format!("i05-first-step-failed:from={from:?}:expected={expected:?}:occupant={occupant:?}:result={outcome:?}").into());
+        }
+        verdict::Harness::global().progress("i05-shield-route");
+    }
+    Ok(())
+}
+
 async fn verify_shield(
     client: &mut oteryn_dev_client::DevClientSession,
     clients: &SeamClients<'_>,
@@ -219,7 +249,18 @@ async fn verify_shield(
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
+    let start = tile(client.world_spatial().actor_position)?;
+    let snapshot = world.clone();
+    let path = route_work(client, move || {
+        route(&snapshot, start, |at| is_logout_rest_tile(&snapshot, at))
+            .ok_or("i05-no-protected-expiry-observation-tile".into())
+    })
+    .await?;
+    walk_once(client, world, &path).await?;
     let safe = tile(client.world_spatial().actor_position)?;
+    if !is_logout_rest_tile(world, safe) {
+        return Err("i05-expiry-observation-tile-not-protected".into());
+    }
     let snapshot = world.clone();
     let path = route_work(client, move || {
         let open = |at: TilePos| {
@@ -244,15 +285,8 @@ async fn verify_shield(
         .ok_or("i05-no-shield-test-ground".into())
     })
     .await?;
-    walk(client, &world, &path).await?;
+    walk_once(client, world, &path).await?;
     let combat_tile = tile(client.world_spatial().actor_position)?;
-    let safe_tile = world
-        .base()
-        .tile(safe.x, safe.y, safe.floor)
-        .ok_or("i05-no-entry-tile")?;
-    if !safe_tile.protection_zone() {
-        return Err("i05-entry-is-not-protected".into());
-    }
     let before = *client.actor_vitals().ok_or("i05-shield-prestate-missing")?;
     let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
     client.take_events();
@@ -293,7 +327,7 @@ async fn verify_shield(
             .ok_or("i05-no-return-to-protection-zone".into())
     })
     .await?;
-    walk(client, &world, &path).await?;
+    walk_once(client, world, &path).await?;
     if tile(client.world_spatial().actor_position)? != safe {
         return Err("i05-protection-zone-return-mismatch".into());
     }
@@ -327,6 +361,10 @@ async fn wait_for_expiry(
                 {
                     return Err(format!("i05-invalid-expiry:observed={observed}:equip={equipped_before}..={equipped_after}:budget={remaining}:delta={delta:?}").into());
                 }
+                evidence(&format!(
+                    "I05_EXPIRY observed_ms={observed} equipped_before_ms={equipped_before} equipped_after_ms={equipped_after} duration_ms={remaining} sequence={}",
+                    delta.server_sequence
+                ));
                 return Ok(());
             }
         }
@@ -414,6 +452,7 @@ async fn journey(row: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
         {
             return Err(format!("i05-live-countdown-invalid:previous={remaining}:observed={current_ms}:elapsed={}..={}", current_start-first_end, current_end-first_start).into());
         }
+        evidence(&format!("I05_TIMER initial_ms={remaining} equipped_ms={current_ms} elapsed_min_ms={} elapsed_max_ms={}", current_start-first_end, current_end-first_start));
         row.passed(4, "ten-minute-initial-budget+bounded-live-countdown+stale-use-rollback");
         client.service_liveness(Duration::from_secs(3)).await?;
         let old_session = client.join_snapshot().game_session_id;
@@ -483,6 +522,7 @@ async fn journey(row: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
         super::client_row_i05::replay_equip(
             clients.characters[0], capture_session, sequence, frames, base, active,
         ).await?;
+        evidence(&format!("I05_TIMER durable_equipped_ms={last_equipped_ms} durable_paused_ms={}", budget(durable_pause)?));
         row.passed(6, "exclusive-base-custody+paused-duration-exact-after-relog+fresh-replay");
         client.take_events();
         let expiry_start = server_ms(&mut database).await?;
@@ -523,29 +563,30 @@ mod tests {
     use super::*;
 
     #[test]
-    fn rollback_detects_backpack_mutation_and_transient_delta() {
+    fn rollback_detects_backpack_mutation_and_transient_delta() -> TestResult {
         let original = items::CharacterInventory::default();
         let mut changed = original.clone();
-        changed.entries.push(entry(1, ENERGY_RING));
+        changed.entries.push(entry(1, ENERGY_RING)?);
         assert!(rollback_unchanged(&original, &original, false));
         assert!(!rollback_unchanged(&original, &changed, false));
         assert!(!rollback_unchanged(&original, &original, true));
+        Ok(())
     }
 
-    fn entry(handle: u64, definition: u32) -> items::ItemEntry {
-        items::ItemEntry {
+    fn entry(handle: u64, definition: u32) -> TestResult<items::ItemEntry> {
+        Ok(items::ItemEntry {
             appearance_id: 0,
-            handle: items::ItemHandle::new(handle).unwrap(),
-            item_definition_ref: NonZeroU32::new(definition).unwrap(),
+            handle: items::ItemHandle::new(handle).ok_or("test handle")?,
+            item_definition_ref: NonZeroU32::new(definition).ok_or("test item definition")?,
             count: NonZeroU32::MIN,
             sub_type: 0,
-        }
+        })
     }
 
     #[test]
-    fn custody_rejects_duplicated_source_and_wrong_slot_occupant() {
-        let base = entry(1, ENERGY_RING);
-        let active = entry(2, ACTIVE_ENERGY_RING);
+    fn custody_rejects_duplicated_source_and_wrong_slot_occupant() -> TestResult {
+        let base = entry(1, ENERGY_RING)?;
+        let active = entry(2, ACTIVE_ENERGY_RING)?;
         let mut view = items::CharacterInventory {
             equipment: vec![items::EquippedItem {
                 slot: items::EquipmentSlot::Ring,
@@ -561,13 +602,14 @@ mod tests {
                 equipped,
             )
         };
-        assert_eq!(check(&view, true).unwrap(), active.handle);
+        assert_eq!(check(&view, true)?, active.handle);
         view.entries.push(base);
         assert!(check(&view, true).is_err());
-        view.equipment[0].item = entry(3, 3000);
+        view.equipment[0].item = entry(3, 3000)?;
         assert!(check(&view, false).is_err());
         view.equipment.clear();
-        assert_eq!(check(&view, false).unwrap(), base.handle);
+        assert_eq!(check(&view, false)?, base.handle);
+        Ok(())
     }
 
     #[test]
