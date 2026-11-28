@@ -45,6 +45,32 @@ impl PlayLink {
             }
         }
     }
+    #[cfg(bevy_shell)]
+    pub(crate) fn bosstiary_select_boss(&self, previous: bool) {
+        use oteryn_client_runtime::boss_difficulty::boss_maximum;
+        use oteryn_client_ui::boss_difficulty::Intent::Open;
+
+        let mut mailbox = lock(&self.mailbox);
+        let mailbox = &mut *mailbox;
+        let panel = &mut mailbox.boss_encounter;
+        let difficulty = &mut mailbox.boss_difficulty;
+        let request_pity = difficulty.selected && difficulty.pity_selected;
+        if !panel.selected || panel.pending || (request_pity && difficulty.pending) {
+            return;
+        }
+        let search = panel.browser_search.clone();
+        browse(panel, &search, panel.browser_category, previous);
+
+        let key = &panel.fields[0];
+        if request_pity && boss_maximum(key).is_some() {
+            // Catalogue rows identify the creature; Open expects the boss room key.
+            difficulty.boss_key = key
+                .strip_prefix("oteryn:creature.")
+                .map_or_else(|| key.clone(), |name| format!("oteryn:boss.{name}"));
+            send_difficulty(difficulty, &self.commands, Open);
+        }
+    }
+
     pub fn boss_encounter_browse(&self, search: &str, category: BossCategory, previous: bool) {
         browse(
             &mut lock(&self.mailbox).boss_encounter,
@@ -196,11 +222,18 @@ pub(in crate::play) fn enqueue_difficulty(
         return;
     }
     mailbox.boss_difficulty.difficulty = difficulty;
-    if let Some(command) =
-        oteryn_client_ui::boss_difficulty::request(&mut mailbox.boss_difficulty, intent)
+    send_difficulty(&mut mailbox.boss_difficulty, commands, intent);
+}
+
+fn send_difficulty(
+    panel: &mut oteryn_client_ui::boss_difficulty::BossDifficultyPanel,
+    commands: &UnboundedSender<PlayCommand>,
+    intent: oteryn_client_ui::boss_difficulty::Intent,
+) {
+    if let Some(command) = oteryn_client_ui::boss_difficulty::request(panel, intent)
         && commands.send(PlayCommand::Feature(command)).is_err()
     {
-        mailbox.boss_difficulty.pending = false;
-        mailbox.boss_difficulty.feedback = Some(tr!("The session has ended"));
+        panel.pending = false;
+        panel.feedback = Some(tr!("The session has ended"));
     }
 }
