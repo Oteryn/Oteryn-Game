@@ -8,6 +8,17 @@ impl Outbox {
             .details_selected = selected;
     }
 
+    pub(in crate::play) fn blessing_holdings_initialize(&self, selected: bool) {
+        lock(&self.0).cyclopedia_character.blessings.holdings_selected = selected;
+    }
+
+    pub(in crate::play) fn blessing_holdings_result(&self, result: &GatedCommandResult) {
+        oteryn_client_ui::cyclopedia_character::apply_blessing_holdings(
+            &mut lock(&self.0).cyclopedia_character.blessings,
+            result,
+        );
+    }
+
     pub(in crate::play) fn cyclopedia_character_initialize(&self, selected: bool) {
         let mut mailbox = lock(&self.0);
         mailbox.cyclopedia_character.selected = selected;
@@ -20,6 +31,17 @@ impl Outbox {
                 vocation,
                 death_details: deaths,
             };
+    }
+    pub(in crate::play) fn kill_credits_initialize(&self, selected: bool) {
+        let mut mailbox = lock(&self.0);
+        let credits = &mut mailbox.cyclopedia_character.kill_credits;
+        *credits = Default::default();
+        credits.selected = selected;
+    }
+    pub(in crate::play) fn movement_speed_initialize(&self, selected: bool) {
+        let mut mailbox = lock(&self.0);
+        mailbox.cyclopedia_character.movement_speed_selected = selected;
+        mailbox.cyclopedia_character.movement_speed = None;
     }
     pub(in crate::play) fn holdings_initialize(&self, selected: bool) {
         lock(&self.0).cyclopedia_character.holdings_selected = selected;

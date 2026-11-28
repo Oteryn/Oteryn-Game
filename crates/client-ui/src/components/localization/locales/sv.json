@@ -558,5 +558,16 @@
  "Unconfirmed": "Obekräftad",
  "{name} has logged in on channel {channel}.": "{name} har loggat in på kanal {channel}.",
  "{name} has logged out of channel {channel}.": "{name} har loggat ut från kanal {channel}.",
- "{name} has changed to channel {channel}.": "{name} har bytt till kanal {channel}."
+ "{name} has changed to channel {channel}.": "{name} har bytt till kanal {channel}.",
+ "Assist": "Assist",
+ "Base speed": "Grundhastighet",
+ "Death type: {}": "Dödstyp: {}",
+ "Environment": "Miljö",
+ "Experience lost: {}": "Förlorad erfarenhet: {}",
+ "Final blow": "Sista träffen",
+ "Final blow: {}": "Sista träffen: {}",
+ "PvE": "PvE",
+ "PvP": "PvP",
+ "Speed": "Hastighet",
+ "You are dead.\n{}\n{}\nExact skill and item losses are unavailable.": "Du är död.\n{}\n{}\nExakta förluster av färdigheter och föremål är inte tillgängliga."
 }

@@ -465,6 +465,12 @@ pub(super) fn status_line(
     format!("{} — {status}", play.link.custom_hotkey_status())
 }
 #[cfg(test)]
+pub(super) fn install_blessings_for_test(app: &mut App) {
+    app.init_resource::<EquipmentWidget>();
+    blessings::spawn(app);
+}
+
+#[cfg(test)]
 #[path = "hud/tests.rs"]
 mod tests;
 

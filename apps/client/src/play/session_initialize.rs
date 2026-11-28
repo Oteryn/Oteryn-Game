@@ -84,6 +84,12 @@ pub(super) fn initialize<T: Stepper>(
     outbox.party_effects_initialize(session.feature_selected(280));
     outbox.potion_durations_initialize(session.feature_selected(381));
     outbox.death_protection_initialize(session.feature_selected(382));
+    outbox.death_report_extensions(
+        session
+            .feature_selected(oteryn_session::death_protection::CAPABILITY_DEATH_AND_BLESSINGS_V1),
+        session
+            .feature_selected(oteryn_session::death_protection::CAPABILITY_COMBAT_OCCURRENCES_V1),
+    );
     outbox.quest_initialize(session.quest_state());
     outbox.server_info_initialize(session.feature_selected(500));
     outbox.task_board_initialize(session.task_board_selected());
@@ -133,6 +139,10 @@ pub(super) fn initialize<T: Stepper>(
     outbox.chat_party_room_initialize(session.feature_selected(240));
     outbox.cyclopedia_character_initialize(session.feature_selected(199));
     outbox.blessings_details_initialize(session.feature_selected(503));
+    outbox.blessing_holdings_initialize(
+        session
+            .feature_selected(oteryn_session::death_protection::CAPABILITY_DEATH_AND_BLESSINGS_V1),
+    );
     outbox.cyclopedia_character_extensions(
         session.feature_selected(
             oteryn_session::cyclopedia_character::CAPABILITY_CYCLOPEDIA_CHARACTER_VOCATION_V1,
@@ -142,6 +152,13 @@ pub(super) fn initialize<T: Stepper>(
         ),
     );
     outbox.holdings_initialize(session.feature_selected(506));
+    outbox.kill_credits_initialize(
+        session
+            .feature_selected(oteryn_session::death_protection::CAPABILITY_COMBAT_OCCURRENCES_V1),
+    );
+    outbox.movement_speed_initialize(session.feature_selected(
+        oteryn_session::cyclopedia_character::CAPABILITY_CYCLOPEDIA_MOVEMENT_SPEED_V1,
+    ));
     outbox.cyclopedia_tracker_initialize(session.feature_selected(197));
     outbox.world_event_initialize(session.feature_selected(53));
     outbox.daily_boost_initialize(session.feature_selected(151));

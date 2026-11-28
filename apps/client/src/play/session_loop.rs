@@ -276,6 +276,12 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                         280 => outbox.party_effects_result(&result),
                         381 => outbox.potion_durations_result(&result),
                         382 => outbox.death_protection_result(&result),
+                        584 if command.kind == oteryn_session::death_protection::COMMAND_TYPE_DEATH_REPORT_QUERY =>
+                            outbox.death_report_result(&result),
+                        584 => outbox.blessing_holdings_result(&result),
+                        595 if command.kind == oteryn_session::death_protection::COMMAND_TYPE_DEATH_OCCURRENCE =>
+                            outbox.death_occurrence_result(&result),
+                        595 => outbox.cyclopedia_character_result(&result),
                         449 => {
                             outbox.spellbook_details_result(&result);
                             for info_command in outbox.server_info_spell_commands() {
