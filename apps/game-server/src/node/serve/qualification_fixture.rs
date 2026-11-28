@@ -51,6 +51,9 @@ const PARTY_CASTER_ACCOUNT: &str = "01934f10-7c00-7000-8000-000000000017";
 const C06_CASTER_ACCOUNT: &str = "01934f10-7c00-7000-8000-00000000001c";
 
 #[cfg(feature = "qualification-spawn")]
+const W12_DONATION_ITEMS: (u32, u32) = (3043, 1_000);
+
+#[cfg(feature = "qualification-spawn")]
 fn spell_build(profile: &str) -> Option<(&'static str, u32)> {
     match profile {
         "s08-knight" => Some(("knight", 8)),
@@ -84,7 +87,7 @@ fn request(bytes: &[u8]) -> Option<([u8; 16], &str)> {
     let allowed = allowed
         || spell_build(profile).is_some()
         || named_item(profile).is_some()
-        || profile == "premium";
+        || matches!(profile, "premium" | "w12-donation");
     allowed.then_some((session, profile))
 }
 
@@ -772,6 +775,7 @@ async fn prepare_build(
             | "c06-sorcerer"
             | "s13-party"
             | "w10-primal"
+            | "w12-donation"
             | "w20b-light"
             | "s08-knight"
             | "s08-sorcerer"
@@ -804,6 +808,18 @@ async fn prepare_build(
                     return Err("qualification Premium activation absent".into());
                 }
                 return grant_premium(root, premium, *record.account_id.as_bytes(), deadline).await;
+            }
+            ("w12-donation", "01934f10-7c00-7000-8000-000000000022") => {
+                return prepare_items(
+                    root,
+                    authority,
+                    proof,
+                    &current,
+                    native,
+                    deadline,
+                    Some(W12_DONATION_ITEMS),
+                )
+                .await;
             }
             ("c11-unassigned", UNASSIGNED_ACCOUNT)
             | ("c11-knight", KNIGHT_ACCOUNT)
@@ -1115,6 +1131,13 @@ async fn prepare_items(
         let offset = named.map_or(ordinal as u64, |(id, count)| {
             (u64::from(id) << 5) | u64::from(count)
         });
+        // The dedicated donation count exceeds named_item's five-bit count field.
+        #[cfg(feature = "qualification-spawn")]
+        let offset = if named == Some(W12_DONATION_ITEMS) {
+            1 << 56
+        } else {
+            offset
+        };
         let claim_key = if named.is_some() {
             format!("named-i{id}-{count}")
         } else {
@@ -2019,6 +2042,7 @@ mod tests {
             "c12-monk",
             "c06-sorcerer",
             "premium",
+            "w12-donation",
             "item-43895-1",
             "item-6506-2",
         ] {
@@ -2034,6 +2058,7 @@ mod tests {
             format!("qualify {id} item-0-1"),
             format!("qualify {id} item-43895-0"),
             format!("qualify {id} item-43895-21"),
+            format!("qualify {id} item-3043-1000"),
             format!("qualify {id} item-4294967296-1"),
             format!("qualify {id} item-43895-1-extra"),
             format!("qualify {id} knight extra"),
