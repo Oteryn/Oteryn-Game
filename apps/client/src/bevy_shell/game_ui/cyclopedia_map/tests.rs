@@ -566,25 +566,32 @@ fn area_view_and_separator_change_the_rendered_map_pixels() -> Result<(), Box<dy
     Ok(())
 }
 
-#[test]
-fn cyclopedia_map_renders_raid_warning_overlay() -> Result<(), Box<dyn std::error::Error>> {
-    use crate::{combat_input::PlayCommand, play::Outbox};
-    use oteryn_client_runtime::{
-        cyclopedia_map::{geometry as atlas, raid_warnings as raid},
-        raw_feature::{CommandStatus, FeatureCommand, GatedCommandResult},
-    };
+fn raid_warning_reply(
+    outbox: &crate::play::Outbox,
+    command: &oteryn_client_runtime::raw_feature::FeatureCommand,
+    payload: Vec<u8>,
+) {
+    use oteryn_client_runtime::raw_feature::{CommandStatus, GatedCommandResult};
+    outbox.bevy_cyclopedia_map_reply(
+        command,
+        &GatedCommandResult {
+            command_id: 1,
+            server_sequence: 1,
+            status: CommandStatus::Accepted,
+            payload,
+        },
+    );
+}
 
-    fn reply(outbox: &Outbox, command: &FeatureCommand, payload: Vec<u8>) {
-        outbox.bevy_cyclopedia_map_reply(
-            command,
-            &GatedCommandResult {
-                command_id: 1,
-                server_sequence: 1,
-                status: CommandStatus::Accepted,
-                payload,
-            },
-        );
-    }
+type RaidWarningFixture = (
+    App,
+    crate::play::Outbox,
+    oteryn_client_runtime::raw_feature::FeatureCommand,
+);
+
+fn raid_warning_fixture() -> Result<RaidWarningFixture, Box<dyn std::error::Error>> {
+    use crate::combat_input::PlayCommand;
+    use oteryn_client_runtime::cyclopedia_map::{geometry as atlas, raid_warnings as raid};
 
     let (link, mut commands, outbox) = play_channel();
     link.use_shared_frontend();
@@ -598,7 +605,7 @@ fn cyclopedia_map_renders_raid_warning_overlay() -> Result<(), Box<dyn std::erro
         return Err("expected a raid warning query".into());
     };
     assert_eq!(warnings.payload, raid::QUERY);
-    reply(
+    raid_warning_reply(
         &outbox,
         &regions,
         atlas::encode_reply(&atlas::Reply::Areas(atlas::AreaPage {
@@ -617,7 +624,7 @@ fn cyclopedia_map_renders_raid_warning_overlay() -> Result<(), Box<dyn std::erro
     let PlayCommand::Feature(geometry) = commands.try_recv()? else {
         return Err("expected an atlas footprint request".into());
     };
-    reply(
+    raid_warning_reply(
         &outbox,
         &geometry,
         atlas::encode_reply(&atlas::Reply::Geometry(atlas::GeometryPage {
@@ -644,7 +651,14 @@ fn cyclopedia_map_renders_raid_warning_overlay() -> Result<(), Box<dyn std::erro
         }))
         .map_err(|error| format!("{error:?}"))?,
     );
-    let mut app = fixture(link)?;
+    Ok((fixture(link)?, outbox, warnings))
+}
+
+#[test]
+fn cyclopedia_map_renders_raid_warning_overlay() -> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_client_runtime::cyclopedia_map::raid_warnings as raid;
+
+    let (mut app, outbox, warnings) = raid_warning_fixture()?;
     let overlays = |app: &mut App| {
         app.world_mut()
             .query_filtered::<(&BackgroundColor, &Node), With<RaidWarningOverlay>>()
@@ -659,14 +673,13 @@ fn cyclopedia_map_renders_raid_warning_overlay() -> Result<(), Box<dyn std::erro
         subarea: Some(109),
     }])
     .map_err(|error| format!("{error:?}"))?;
-    reply(&outbox, &warnings, payload);
+    raid_warning_reply(&outbox, &warnings, payload);
     app.update();
     let rects = overlays(&mut app);
     assert_eq!(rects.len(), 3);
     assert!(rects.contains(&(AREA_WARNING_COLOR, px(16.), px(300.))));
     assert!(rects.contains(&(AREA_WARNING_COLOR, px(316.), px(300.))));
     assert!(rects.contains(&(SUBAREA_WARNING_COLOR, px(16.), px(300.))));
-
     app.world()
         .non_send::<HostOwner>()
         .play
@@ -676,5 +689,52 @@ fn cyclopedia_map_renders_raid_warning_overlay() -> Result<(), Box<dyn std::erro
         .cyclopedia_atlas_close();
     app.update();
     assert!(overlays(&mut app).is_empty());
+    Ok(())
+}
+
+#[test]
+fn cyclopedia_map_raid_warning_refresh_preserves_focus_and_scroll()
+-> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_client_runtime::cyclopedia_map::raid_warnings as raid;
+
+    let (mut app, outbox, warnings) = raid_warning_fixture()?;
+    let root = app
+        .world()
+        .resource::<State>()
+        .root
+        .ok_or("missing atlas")?;
+    let editor = app
+        .world_mut()
+        .query_filtered::<Entity, With<Donation>>()
+        .single(app.world())?;
+    app.world_mut()
+        .resource_mut::<bevy::input_focus::InputFocus>()
+        .set(editor, bevy::input_focus::FocusCause::Pressed);
+    let scroll = Vec2::new(0., 50.);
+    app.world_mut()
+        .entity_mut(root)
+        .insert(bevy::ui::ScrollPosition(scroll));
+
+    let payload = raid::encode(&[raid::Warning {
+        area: 23,
+        subarea: Some(109),
+    }])
+    .map_err(|error| format!("{error:?}"))?;
+    raid_warning_reply(&outbox, &warnings, payload);
+    app.update();
+    assert_eq!(app.world().resource::<State>().root, Some(root));
+    assert_eq!(
+        app.world()
+            .resource::<bevy::input_focus::InputFocus>()
+            .get(),
+        Some(editor)
+    );
+    assert_eq!(
+        app.world()
+            .get::<bevy::ui::ScrollPosition>(root)
+            .map(|position| position.0),
+        Some(scroll)
+    );
+
     Ok(())
 }

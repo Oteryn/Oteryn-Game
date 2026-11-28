@@ -16,22 +16,14 @@ impl PlayLink {
         let mut mailbox = lock(&self.mailbox);
         submit(&mut mailbox, &self.commands, 0);
         mailbox.properties.cyclopedia_map.geometry.open = true;
-        super::raid_warnings::poll(
-            &mut mailbox.properties,
-            &self.commands,
-            std::time::Instant::now(),
-        );
+        super::raid_warnings::poll(&mut mailbox, &self.commands, std::time::Instant::now());
     }
     pub fn cyclopedia_atlas_action(&self, action: usize) {
         submit(&mut lock(&self.mailbox), &self.commands, action);
     }
     pub fn cyclopedia_atlas_pump(&self) {
         let mut mailbox = lock(&self.mailbox);
-        super::raid_warnings::poll(
-            &mut mailbox.properties,
-            &self.commands,
-            std::time::Instant::now(),
-        );
+        super::raid_warnings::poll(&mut mailbox, &self.commands, std::time::Instant::now());
         let panel = &mut mailbox.properties.cyclopedia_map;
         if panel.pending || !panel.geometry.open || !panel.geometry.auto_load {
             return;

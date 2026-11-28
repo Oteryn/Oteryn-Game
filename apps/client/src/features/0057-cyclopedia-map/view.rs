@@ -26,6 +26,7 @@ impl PlayLink {
         let mut mailbox = lock(&self.mailbox);
         mailbox.properties.cyclopedia_map.geometry.open = false;
         mailbox.properties.cyclopedia_map.open = false;
+        mailbox.properties.cyclopedia_map.raid_warnings = Default::default();
         mailbox.properties.raid_warning_poll.closed();
     }
     pub fn cyclopedia_map_panel(&self) -> oteryn_client_ui::cyclopedia_map::Panel {

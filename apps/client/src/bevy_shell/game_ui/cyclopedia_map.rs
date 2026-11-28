@@ -23,6 +23,7 @@ struct State {
     faded: u8,
     generation: u64,
     root: Option<Entity>,
+    warning_layer: Option<Entity>,
     snapshot: Option<Panel>,
     serial: u64,
     /// A pressed Donate button (its window serial), sent once the gold editor settled.
@@ -79,11 +80,11 @@ fn activate(
     let Some(play) = &owner.play else {
         return;
     };
-    let panel = play.link.cyclopedia_map_panel();
+    let mut panel = play.link.cyclopedia_map_panel();
     if action.generation != owner.generation()
         || action.serial != state.serial
         || !panel.geometry.open
-        || state.snapshot.as_ref() != Some(&panel)
+        || !same_window(state.snapshot.as_ref(), &mut panel)
     {
         return;
     }
@@ -148,7 +149,7 @@ fn donate(
         state.donate = None;
         return;
     };
-    let panel = play.link.cyclopedia_map_panel();
+    let mut panel = play.link.cyclopedia_map_panel();
     if serial != state.serial
         || state.generation != owner.generation()
         || owner.modal_active()
@@ -159,7 +160,7 @@ fn donate(
         return;
     }
     // A map update since the press redraws the window first; the press waits for that redraw.
-    if state.snapshot.as_ref() != Some(&panel) {
+    if !same_window(state.snapshot.as_ref(), &mut panel) {
         return;
     }
     state.donate = None;
@@ -180,6 +181,20 @@ fn label(commands: &mut Commands, skins: &Skins, parent: Entity, text: impl Into
         .id();
     commands.entity(parent).add_child(child);
 }
+// Warning snapshots have their own layer and do not invalidate window controls.
+fn same_window(snapshot: Option<&Panel>, panel: &mut Panel) -> bool {
+    let Some(snapshot) = snapshot else {
+        return false;
+    };
+    if snapshot.raid_warnings == panel.raid_warnings {
+        return snapshot == panel;
+    }
+    let warnings = std::mem::replace(&mut panel.raid_warnings, snapshot.raid_warnings.clone());
+    let unchanged = snapshot == panel;
+    panel.raid_warnings = warnings;
+    unchanged
+}
+
 fn remove_root(
     state: &mut State,
     commands: &mut Commands,
@@ -196,6 +211,7 @@ fn remove_root(
             current = parents.get(entity).ok().map(ChildOf::parent);
         }
         commands.entity(root).despawn();
+        state.warning_layer = None;
     }
 }
 fn project(
@@ -227,7 +243,7 @@ fn project(
         state.faded = 0;
         state.generation = owner.generation();
     }
-    let Some(panel) = panel else {
+    let Some(mut panel) = panel else {
         return;
     };
     let missing = panel
@@ -254,7 +270,21 @@ fn project(
             )
         })
         .unwrap_or_default();
-    if state.snapshot.as_ref() == Some(&panel) && state.flags == flags {
+    if same_window(state.snapshot.as_ref(), &mut panel) && state.flags == flags {
+        if let Some(layer) = state.warning_layer
+            && state
+                .snapshot
+                .as_ref()
+                .is_some_and(|old| old.raid_warnings != panel.raid_warnings)
+        {
+            commands.entity(layer).despawn_related::<Children>();
+            spawn_warnings(
+                &mut commands,
+                layer,
+                atlas_view::project(&panel).raid_warnings,
+            );
+            state.snapshot = Some(panel);
+        }
         return;
     }
     // Let queued edits reach the old editor before preserving its draft and replacing it.
@@ -474,25 +504,19 @@ fn project(
             .id();
         commands.entity(canvas).add_child(cell);
     }
-    for ([x, y, width, height], level) in drawing.raid_warnings {
-        let color = match level {
-            atlas_view::WarningLevel::Area => AREA_WARNING_COLOR,
-            atlas_view::WarningLevel::Subarea => SUBAREA_WARNING_COLOR,
-        };
-        commands.spawn((
+    let warning_layer = commands
+        .spawn((
             ChildOf(canvas),
-            RaidWarningOverlay,
             Node {
                 position_type: PositionType::Absolute,
-                left: px(x as f32),
-                top: px(y as f32),
-                width: px(width as f32),
-                height: px(height as f32),
+                width: percent(100.),
+                height: percent(100.),
                 ..default()
             },
-            BackgroundColor(color),
-        ));
-    }
+            Pickable::IGNORE,
+        ))
+        .id();
+    spawn_warnings(&mut commands, warning_layer, drawing.raid_warnings);
     if let Some([left, top, right, bottom]) = panel.geometry.bounds {
         let (w, h) = (u32::from(right - left) + 1, u32::from(bottom - top) + 1);
         let (num, den) = if w * 400 >= h * 600 {
@@ -562,7 +586,34 @@ fn project(
         "Yellow diamonds: server-visible POIs. Exploration status refers to your current location, independently of the selected area.",
     );
     state.root = Some(root);
+    state.warning_layer = Some(warning_layer);
     state.snapshot = Some(panel);
 }
+fn spawn_warnings(
+    commands: &mut Commands,
+    layer: Entity,
+    warnings: Vec<([i32; 4], atlas_view::WarningLevel)>,
+) {
+    for ([x, y, width, height], level) in warnings {
+        let color = match level {
+            atlas_view::WarningLevel::Area => AREA_WARNING_COLOR,
+            atlas_view::WarningLevel::Subarea => SUBAREA_WARNING_COLOR,
+        };
+        commands.spawn((
+            ChildOf(layer),
+            RaidWarningOverlay,
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(x as f32),
+                top: px(y as f32),
+                width: px(width as f32),
+                height: px(height as f32),
+                ..default()
+            },
+            BackgroundColor(color),
+        ));
+    }
+}
+
 #[cfg(test)]
 mod tests;

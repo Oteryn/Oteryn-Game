@@ -70,11 +70,7 @@ impl PlayLink {
     pub fn cyclopedia_map_open(&self) {
         let mut mailbox = lock(&self.mailbox);
         mailbox.properties.cyclopedia_map.open = true;
-        raid_warnings::poll(
-            &mut mailbox.properties,
-            &self.commands,
-            std::time::Instant::now(),
-        );
+        raid_warnings::poll(&mut mailbox, &self.commands, std::time::Instant::now());
     }
     pub fn cyclopedia_map_input(&self, events: &[NormalizedInputEvent]) -> bool {
         if !oteryn_client_ui::cyclopedia_map::open_key(events) {
