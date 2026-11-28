@@ -257,9 +257,9 @@ async fn seed_approach(clients: &SeamClients<'_>) -> TestResult<TilePos> {
         ..entrance
     };
     let revision = required("NODE_BOOT_MAP_REVISION")?;
-    let revision = revision
-        .strip_prefix("sha256:")
-        .ok_or("G07 map revision format")?;
+    if revision.len() != 64 || !revision.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err("step=fixture-approach observed=invalid-world-map-digest".into());
+    }
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
     let result = sqlx::query(
         "INSERT INTO game_character_last_positions
