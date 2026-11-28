@@ -46,10 +46,18 @@ pub(super) async fn connect_speaker(
         "sorcerer".into(),
     )
     .await?;
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("speaker fixture logout was refused".into());
+    // This logout reloads the build fixture. The logout under test remains a single request.
+    let mut observe = |attempt, frame: &str| {
+        evidence(&format!(
+            "row={row} substep=speaker-fixture-logout attempt={attempt} {frame}"
+        ));
+    };
+    let (result, frame, attempts, timed_out) =
+        logout_retrying_busy_observed(&mut client, Some(&mut observe)).await?;
+    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!(
+            "speaker fixture logout was refused: attempts={attempts} timed_out={timed_out} {frame}"
+        ).into());
     }
     drop(client);
 
