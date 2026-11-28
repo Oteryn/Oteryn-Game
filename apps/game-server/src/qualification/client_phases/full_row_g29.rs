@@ -1,5 +1,6 @@
 //! G29: live quest tracker and filters, achievements, titles, defence and blessings.
 use super::*;
+use crate::map::view::MapFacts;
 use oteryn_dev_client::{DevClientSession, client_ui::quest_log as journal};
 use oteryn_protocol_oteryn::{
     character_info::{CAPABILITY_CHARACTER_INFO_V1, COMMAND_TYPE_CHARACTER_INFO, CharacterTitle},
@@ -319,6 +320,80 @@ async fn quest_list(client: &mut DevClientSession) -> TestResult<Vec<journal::Qu
     }
 }
 
+// The entrance on the street and the door into Henricus's room below it.
+const HENRICUS_DOORS: [(TilePos, TilePos, StepDirection); 2] = [
+    (
+        TilePos {
+            x: 32328,
+            y: 32273,
+            floor: -7,
+        },
+        TilePos {
+            x: 32328,
+            y: 32274,
+            floor: -7,
+        },
+        StepDirection::South,
+    ),
+    (
+        TilePos {
+            x: 32319,
+            y: 32272,
+            floor: -8,
+        },
+        TilePos {
+            x: 32319,
+            y: 32271,
+            floor: -8,
+        },
+        StepDirection::North,
+    ),
+];
+const HENRICUS_APPROACH: TilePos = TilePos {
+    x: 32316,
+    y: 32268,
+    floor: -8,
+};
+
+fn henricus_leg(world: &BundleWorld, from: TilePos, to: TilePos) -> TestResult<Vec<StepDirection>> {
+    route(world, from, |at| at == to).ok_or_else(|| {
+        format!("step=henricus observed=no-walking-route from={from:?} to={to:?}").into()
+    })
+}
+
+const HENRICUS_DOOR_ORDINAL: u8 = 1;
+
+fn henricus_door(world: &BundleWorld, door: TilePos) -> TestResult<(Vec<u8>, u16)> {
+    let ordinal = HENRICUS_DOOR_ORDINAL;
+    let key =
+        crate::map::view::placement_key(door, ordinal).ok_or("step=henricus invalid-door-key")?;
+    if world.facts().doors().authored_closed(key)
+        != Some(crate::map::door::AuthoredClosedDoor::KeyUnlocked)
+    {
+        return Err(
+            format!("step=henricus door={door:?} expected=authored-closed-unlocked").into(),
+        );
+    }
+    let mut placement = world.base().digest().to_vec();
+    placement.extend_from_slice(&key.to_be_bytes());
+    let base = world
+        .base()
+        .tile(door.x, door.y, door.floor)
+        .ok_or("step=henricus door-base-missing")?;
+    let (id, _) = base
+        .ids()
+        .iter()
+        .zip(base.depths())
+        .filter(|(_, depth)| **depth == 0)
+        .nth(usize::from(ordinal))
+        .ok_or("step=henricus door-item-missing")?;
+    let item = world
+        .facts()
+        .base_entry(door, ordinal, *id)
+        .ok_or("step=henricus door-facts-missing")?;
+    Ok((placement, item.appearance_id))
+}
+
 async fn start_inquisition(clients: &SeamClients<'_>, client: &mut DevClientSession) -> TestResult {
     let world = full_e2ef7::qualification_world(clients)?;
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
@@ -334,12 +409,48 @@ async fn start_inquisition(clients: &SeamClients<'_>, client: &mut DevClientSess
     else {
         return Err("step=henricus observed=ambiguous-placement".into());
     };
-    let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
-        at.floor == placement.floor
-            && u32::from(at.x.abs_diff(placement.x).max(at.y.abs_diff(placement.y)))
-                <= npc::TALK_RANGE_TILES
-    })
-    .ok_or("step=henricus observed=no-walking-route")?;
+    for (approach, door, direction) in HENRICUS_DOORS {
+        let path = henricus_leg(
+            world,
+            tile(client.world_spatial().actor_position)?,
+            approach,
+        )?;
+        walk_to_henricus(world, client, &path).await?;
+        let (target, closed_appearance) = henricus_door(world, door)?;
+        let map = client
+            .session_mut()
+            .world_map_snapshot()
+            .ok_or("step=henricus live-map-missing")?;
+        let closed = map
+            .tiles
+            .iter()
+            .filter(|cell| tile(cell.position).ok() == Some(door))
+            .flat_map(|cell| &cell.items)
+            .any(|item| {
+                item.appearance_id == closed_appearance
+                    && item.origin
+                        == oteryn_protocol_oteryn::world_map::MapOrigin::BaseOrdinal {
+                            ordinal: HENRICUS_DOOR_ORDINAL,
+                            object_revision: 0,
+                        }
+            });
+        if !closed {
+            return Err(
+                format!("step=henricus door={door:?} observed=no-closed-door-in-live-map").into(),
+            );
+        }
+        let opened = client.use_object(&target, 0).await?;
+        if opened.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed {
+            return Err(format!("step=henricus door={door:?} observed={opened:?}").into());
+        }
+        // Crossing the previously solid tile proves USE changed collision.
+        henricus_step(client, direction, door).await?;
+    }
+    let path = henricus_leg(
+        world,
+        tile(client.world_spatial().actor_position)?,
+        HENRICUS_APPROACH,
+    )?;
     walk_to_henricus(world, client, &path).await?;
     let actor = client
         .world_entities()
@@ -354,8 +465,8 @@ async fn start_inquisition(clients: &SeamClients<'_>, client: &mut DevClientSess
         .map(|e| e.entity)
         .ok_or("step=henricus observed=actor-not-visible")?;
     for (text, prefix) in [
-        ("hi", ""),
-        ("mission", "Do you want to join the inquisition?"),
+        ("hi", "Greetings, fellow "),
+        ("join", "Do you want to join the inquisition?"),
         ("yes", "So be it. Now you are a member of the inquisition."),
         ("mission", "Let's see if you are worthy."),
     ] {
@@ -406,51 +517,63 @@ async fn walk_to_henricus(
         let before = client.world_spatial().actor_position;
         let expected = destination(world, tile(before)?, direction)
             .ok_or("step=henricus observed=planned-landing-disappeared")?;
-        let mut outcome = client.step(direction).await?;
-        if outcome.disposition == StepDisposition::Blocked
-            && client.world_spatial().actor_position == before
-        {
-            let blocker = client.world_entities().and_then(|view| view.iter().find(|e| {
+        henricus_step(client, direction, expected).await?;
+    }
+    Ok(())
+}
+
+async fn henricus_step(
+    client: &mut DevClientSession,
+    direction: StepDirection,
+    expected: TilePos,
+) -> TestResult {
+    let before = client.world_spatial().actor_position;
+    let mut outcome = client.step(direction).await?;
+    if outcome.disposition == StepDisposition::Blocked
+        && client.world_spatial().actor_position == before
+    {
+        let blocker = client.world_entities().and_then(|view| view.iter().find(|e| {
                 matches!(e.kind, oteryn_dev_client::EntityKind::Creature | oteryn_dev_client::EntityKind::Npc | oteryn_dev_client::EntityKind::Player)
                     && tile(e.position).ok() == Some(expected)
             })).map(|e| e.entity).ok_or_else(|| {
                 format!("BLOCKER-SERVER step=henricus blocked={expected:?} occupant=none frame={outcome:?}")
             })?;
-            evidence(&format!(
-                "G29 movement blocked tile={expected:?} actor={blocker:?} frame={outcome:?}"
-            ));
-            let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
-            loop {
-                let position = client
-                    .world_entities()
-                    .and_then(|view| view.iter().find(|e| e.entity == blocker))
-                    .map(|e| e.position);
-                if position.is_some_and(|position| tile(position).ok() != Some(expected)) {
-                    evidence(&format!(
-                        "G29 movement blocker-cleared actor={blocker:?} position={position:?}"
-                    ));
-                    break;
-                }
-                if tokio::time::Instant::now() >= deadline {
-                    return Err(
-                        format!("step=henricus blocker={blocker:?} observed={position:?}").into(),
-                    );
-                }
-                client.service_liveness(Duration::from_millis(50)).await?;
+        evidence(&format!(
+            "G29 movement blocked tile={expected:?} actor={blocker:?} frame={outcome:?}"
+        ));
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+        loop {
+            let position = client
+                .world_entities()
+                .and_then(|view| view.iter().find(|e| e.entity == blocker))
+                .map(|e| e.position);
+            if position.is_some_and(|position| tile(position).ok() != Some(expected)) {
+                evidence(&format!(
+                    "G29 movement blocker-cleared actor={blocker:?} position={position:?}"
+                ));
+                break;
             }
-            outcome = client.step(direction).await?;
+            if tokio::time::Instant::now() >= deadline {
+                return Err(
+                    format!("step=henricus blocker={blocker:?} observed={position:?}").into(),
+                );
+            }
+            client.service_liveness(Duration::from_millis(50)).await?;
         }
-        if outcome.disposition != StepDisposition::Moved
-            || outcome.world_spatial_delta.is_none()
-            || before == client.world_spatial().actor_position
-            || tile(client.world_spatial().actor_position)? != expected
-        {
-            return Err(format!(
-                "step=henricus from={before:?} expected={expected:?} frame={outcome:?}"
-            )
-            .into());
-        }
-        verdict::Harness::global().progress("walk");
+        outcome = client.step(direction).await?;
     }
+    if outcome.disposition != StepDisposition::Moved
+        || outcome.world_spatial_delta.is_none()
+        || before == client.world_spatial().actor_position
+        || tile(client.world_spatial().actor_position)? != expected
+    {
+        return Err(format!(
+            "step=henricus from={before:?} expected={expected:?} frame={outcome:?}"
+        )
+        .into());
+    }
+    verdict::Harness::global().progress("walk");
+    client.take_events();
+    tokio::time::sleep(Duration::from_millis(u64::from(outcome.step_wait_ms))).await;
     Ok(())
 }
