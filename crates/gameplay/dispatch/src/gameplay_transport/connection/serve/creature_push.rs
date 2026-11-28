@@ -1,10 +1,8 @@
 //! PUSH-ROUTE-1: one push per command, paced by the connection's push delay.
 use super::*;
+use crate::gameplay_transport::creature_push::PUSH_DELAY;
 use oteryn_protocol_oteryn::creature_push::{CreaturePushDisposition, decode_creature_push_intent};
 use std::time::Duration;
-
-/// Canary configmanager.cpp:337 `PUSH_DELAY`: 1000 ms between committed pushes (`PUSH-RL-03`).
-const PUSH_DELAY: Duration = Duration::from_millis(1000);
 
 fn reply(disposition: CreaturePushDisposition) -> Dispatch {
     Dispatch::Reply(

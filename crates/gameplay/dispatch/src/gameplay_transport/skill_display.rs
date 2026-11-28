@@ -154,7 +154,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                     let battle =
                         state.wheel_battle_instinct(&runtime, admitted.runtime_actor?, now)?;
-                    for value in &mut values[1..5] {
+                    for value in &mut values[2..5] {
                         *value = value.checked_add(battle.melee)?;
                     }
                     values[6] = values[6].checked_add(battle.shielding)?;

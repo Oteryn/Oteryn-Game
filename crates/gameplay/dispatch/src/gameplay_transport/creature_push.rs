@@ -7,17 +7,39 @@ use crate::foundation::MovementLocalPosition;
 use crate::foundation::MovementPositionSnapshot;
 use oteryn_protocol_oteryn::creature_push::{CreaturePushDisposition, CreaturePushIntent};
 
+pub(in crate::gameplay_transport) const PUSH_DELAY: std::time::Duration =
+    std::time::Duration::from_millis(1000);
+
+pub(super) enum PushTiming {
+    #[cfg(test)]
+    Immediate,
+    Schedule,
+    Due(MovementLocalPosition),
+}
+
 enum Target {
     Creature(MovementLocalPosition),
     Player(GameSessionId, MovementPositionSnapshot),
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    #[cfg(test)]
     pub(super) async fn push_creature_now(
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
         intent: CreaturePushIntent,
+    ) -> CreaturePushDisposition {
+        self.push_creature_with_timing(actor, session, intent, PushTiming::Immediate)
+            .await
+    }
+
+    pub(super) async fn push_creature_with_timing(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        intent: CreaturePushIntent,
+        timing: PushTiming,
     ) -> CreaturePushDisposition {
         use CreaturePushDisposition::{
             DestinationOutOfReach, Moved, NotEnoughRoom, NotMovable, NotPossible, Rejected,
@@ -106,6 +128,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Target::Creature(position) => position,
             Target::Player(_, snapshot) => snapshot.position(),
         };
+        if matches!(timing, PushTiming::Due(original) if original != from) {
+            return NotPossible;
+        }
         let here = pusher.position();
         // Canary game.cpp:1851: the destination is a neighbour of the pushed creature.
         if destination.floor != from.floor
@@ -139,6 +164,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .unwrap_or(true)
         {
             return NotEnoughRoom;
+        }
+        if matches!(timing, PushTiming::Schedule) {
+            // Release owner state before waiting. The due turn resolves the wire
+            // generation and rechecks movement authority against the original tile.
+            drop(states);
+            drop(runtime);
+            drop(_permit);
+            tokio::time::sleep(PUSH_DELAY).await;
+            return Box::pin(self.push_creature_with_timing(
+                actor,
+                session,
+                intent,
+                PushTiming::Due(from),
+            ))
+            .await;
         }
         match at {
             Target::Creature(_) => {
@@ -326,7 +366,13 @@ macro_rules! composed_methods {
             session: $crate::foundation::GameSessionId,
             intent: oteryn_protocol_oteryn::creature_push::CreaturePushIntent,
         ) -> oteryn_protocol_oteryn::creature_push::CreaturePushDisposition {
-            self.push_creature_now(actor, session, intent).await
+            self.push_creature_with_timing(
+                actor,
+                session,
+                intent,
+                $crate::gameplay_transport::creature_push::PushTiming::Schedule,
+            )
+            .await
         }
     };
 }
