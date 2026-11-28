@@ -66,8 +66,8 @@ use super::character_authority::{
     ReconciledCharacterAuthority, SERVER_BUILD_ID, assert_recovery_fence,
 };
 use super::db::{
-    begin_semantic_transaction, begin_type2_transaction, commit_semantic_transaction,
-    lock_admission_relations,
+    begin_semantic_transaction, begin_type2_transaction, commit_semantic_read,
+    commit_semantic_transaction, lock_admission_relations,
 };
 use super::item_mint::{
     CORPSE_MATERIALIZATION_PURPOSE_KEY, TypedDefinitionRef, decode_ground_scope,
@@ -789,14 +789,29 @@ impl DurabilityRoot {
         self.read_corpse_contents_checked(authority, corpse_item_instance_id, None).await
     }
 
-    /// USE may wait for a checkout. Once issued, the read runs exactly once.
+    /// USE retries transient storage failures within the same holder window.
     pub async fn read_corpse_contents_for_use(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
         corpse_item_instance_id: [u8; 16],
         checkout_deadline: tokio::time::Instant,
     ) -> Result<Option<Vec<BackpackEntry>>> {
-        self.read_corpse_contents_checked(authority, corpse_item_instance_id, Some(checkout_deadline)).await
+        self.retry_foreground_holder(
+            checkout_deadline,
+            |error| {
+                matches!(
+                    error,
+                    ItemTransferError::Unavailable(
+                        DurabilityError::RootUnavailable | DurabilityError::RootPassDeadlineExceeded
+                    )
+                )
+            },
+            async || {
+                self.read_corpse_contents_checked(authority, corpse_item_instance_id, Some(checkout_deadline))
+                    .await
+            },
+        )
+        .await
     }
 
     async fn read_corpse_contents_checked(
@@ -833,7 +848,7 @@ impl DurabilityRoot {
                     .fetch_one(&mut *tx)
                     .await?;
                     if !live_corpse {
-                        commit_semantic_transaction(tx, deadline).await?;
+                        commit_semantic_read(tx, deadline).await?;
                         return Ok(Ok(None));
                     }
                     let rows = sqlx::query(
@@ -869,7 +884,7 @@ impl DurabilityRoot {
                             })
                         })
                         .collect::<std::result::Result<Vec<_>, DurabilityError>>()?;
-                    commit_semantic_transaction(tx, deadline).await?;
+                    commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(Some(entries)))
                 })
             })

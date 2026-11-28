@@ -268,6 +268,7 @@ pub(super) async fn open_fresh_rat_while_holder_returns(
     owner.root.maintain_ready_once().await.map_err(debug)?;
     let held = owner.root.try_issue_semantic_pass().map_err(debug)?;
     let open = regression_routed_corpse_open(owner, &mut admitted, handle, &mut items, visibility);
+    let open = crate::durability::item_transfer::with_refused_first_corpse_read(open);
     tokio::pin!(open);
     let first_poll = tokio::select! {
         biased;

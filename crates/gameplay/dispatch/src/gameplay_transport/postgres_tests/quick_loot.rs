@@ -95,7 +95,7 @@ fn managed_assign_loot_resolves_gold_pouch_fulfilment_postgres() -> TestResult {
 }
 
 #[test]
-fn corpse_use_refuses_initial_durable_read_failure_postgres() -> TestResult {
+fn corpse_use_recovers_initial_durable_read_failure_postgres() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
@@ -1070,23 +1070,6 @@ async fn selected_item_cases(
                 &encode_use_item_intent(corpse_handle),
             )
             .await?;
-            if case == Case::CorpseReadFailure {
-                let (status, payload) = command_reply(&mut client, command_id).await?;
-                assert_eq!(status, CommandStatus::Accepted);
-                assert_eq!(
-                    decode_use_result(&payload).map_err(debug)?,
-                    UseDisposition::StaleState
-                );
-                assert_eq!(corpse_items(pool, corpse).await?, items);
-                command_id += 1;
-                send(
-                    &mut client,
-                    command_id,
-                    COMMAND_TYPE_USE_INTENT,
-                    &encode_use_item_intent(corpse_handle),
-                )
-                .await?;
-            }
             let (status, payload) = command_reply(&mut client, command_id).await?;
             assert_eq!(status, CommandStatus::Accepted);
             assert_eq!(
@@ -1099,6 +1082,7 @@ async fn selected_item_cases(
                 return Err("open corpse should show both entries".into());
             };
             if case == Case::CorpseReadFailure {
+                assert_eq!(corpse_items(pool, corpse).await?, items);
                 return Ok(());
             }
             if case == Case::StaleHandle {
