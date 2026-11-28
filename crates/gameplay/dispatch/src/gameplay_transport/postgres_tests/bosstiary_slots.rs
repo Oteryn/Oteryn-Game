@@ -133,7 +133,14 @@ fn scenario() -> TestResult {
             .iter()
             .find(|b| b.key == "oteryn:creature.ferumbras")
             .ok_or("ferumbras")?;
-        let locked = exchange(&owner, &mut admitted, BossSlotRequest::Query).await?;
+        let revision = owner.revision_sequencer.acquire(fence.character_id).await;
+        let locked = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            exchange(&owner, &mut admitted, BossSlotRequest::Query),
+        )
+        .await
+        .map_err(|_| "slot query waited on the character revision writer")??;
+        drop(revision);
         assert_eq!(locked.unlocked, 0);
         assert_eq!(
             exchange(
