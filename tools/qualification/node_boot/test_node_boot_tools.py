@@ -291,6 +291,24 @@ WORK=.
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertEqual(Path(work, 'world-compile.json').read_text().strip(), command)
 
+    def test_p14_account_has_its_own_bootstrap_intent(self):
+        fixtures = section('readonly ACCOUNT_ID=', '# Runtime build writers')
+        fixtures += section('BOOTSTRAP_ACCOUNTS=(', 'source "$GAME_SOURCE/tools/qualification/node_boot/activation_wait.sh"')
+        result = bash(
+            'set -Eeuo pipefail\nNODE_BOOT_WORLD=1\n' + fixtures
+            + 'test "${#BOOTSTRAP_ACCOUNTS[@]}" = "${#INTENT_OPERATIONS[@]}"\n'
+            + 'test "${#BOOTSTRAP_ACCOUNTS[@]}" = "${#INTENT_NAMES[@]}"\n'
+            + 'for i in "${!BOOTSTRAP_ACCOUNTS[@]}"; do\n'
+            + '  if [[ "${BOOTSTRAP_ACCOUNTS[i]}" == "$Q_P14_ACCOUNT" ]]; then\n'
+            + '    printf "%s|%s|%s\\n" "$Q_P14_ACCOUNT" "${INTENT_OPERATIONS[i]}" "${INTENT_NAMES[i]}"\n'
+            + '  fi\ndone\n'
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            result.stdout.splitlines(),
+            ["01934f10-7c00-7000-8000-000000000022|01934f10-7c04-7022-805b-3b1122334422|Training Candidate"],
+        )
+
     def test_fresh_world_has_disjoint_core_packet_mp_and_sweep_fixtures(self):
         fixtures = section('readonly ACCOUNT_ID=', 'readonly FRESH_KEY_ID=')
         fixtures += section('BOOTSTRAP_ACCOUNTS=(', 'source "$GAME_SOURCE/tools/qualification/node_boot/activation_wait.sh"')
@@ -298,7 +316,7 @@ WORK=.
                       + 'printf "%s\\n" "${BOOTSTRAP_ACCOUNTS[@]}"\n')
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         accounts = result.stdout.splitlines()
-        self.assertEqual(len(accounts), 28)
+        self.assertEqual(len(accounts), 29)
         self.assertEqual(len(set(accounts)), len(accounts))
         self.assertEqual(accounts[11], "01934f10-7c00-7000-8000-00000000000e")
 

@@ -77,7 +77,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         })
         .collect::<TestResult<_>>()?;
     let positions = placement_positions(&bytes, &references)?;
-    let mut client = connect_world(clients, 0xb4).await?;
+    let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_Q_P14_ACCOUNT").await?;
+    let scope = dedicated.clients(clients);
+    let mut client = connect_character(&scope, 0xb4, 0).await?;
+    prepare_premium(&mut client, "P14.full").await?;
     let offered = client
         .selected_capabilities()
         .contains(&CAPABILITY_TRAINING_V1);
@@ -154,7 +157,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         selected.pool_seconds,
     ));
 
-    let mut fresh = connect_world(clients, 0xb5).await?;
+    let mut fresh = connect_character(&scope, 0xb5, 0).await?;
     let fresh_pool = general_stats(&mut fresh).await?;
     if fresh.join_snapshot().game_session_id == before_session
         || !matches_short_offline_pool(selected.pool_seconds, fresh_pool)
@@ -356,6 +359,37 @@ fn decode_training_result(bytes: &[u8]) -> Option<TrainingResult> {
     };
     (oteryn_protocol_oteryn::loop_training::encode_training_result(result).ok()? == bytes)
         .then_some(result)
+}
+
+pub(super) async fn prepare_premium(client: &mut DevClientSession, row: &str) -> TestResult {
+    use oteryn_protocol_oteryn::{character_info, premium_overview};
+
+    character_prep::grant_premium(client).await?;
+    let reply = client
+        .session_mut()
+        .gated_command(
+            character_info::CAPABILITY_CHARACTER_INFO_V1,
+            character_info::COMMAND_TYPE_CHARACTER_INFO,
+            &[premium_overview::OPERATION],
+        )
+        .await?;
+    let overview = premium_overview::Overview::decode(&reply.payload)
+        .ok_or("P14 Premium overview malformed")?;
+    if reply.status != CommandStatus::Accepted
+        || overview.state != premium_overview::State::Active
+        || overview.valid_for_us == 0
+    {
+        return Err(format!(
+            "P14 Premium fixture status={:?} state={:?} valid_for_us={}",
+            reply.status, overview.state, overview.valid_for_us
+        )
+        .into());
+    }
+    evidence(&format!(
+        "P14_FIXTURE row={row} account=q_p14 premium=active authority_revision={} valid_for_us={}",
+        overview.authority_revision, overview.valid_for_us
+    ));
+    Ok(())
 }
 
 pub(super) async fn general_stats(client: &mut DevClientSession) -> TestResult<u16> {

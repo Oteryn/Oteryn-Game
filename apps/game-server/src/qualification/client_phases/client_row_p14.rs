@@ -2,7 +2,7 @@
 //! and for a walked-to authored statue (disposition 3). The consumer is `apply` in
 //! `apps/client/src/features/0054-training/protocol.rs`.
 use super::client_row_p15::training_reply;
-use super::full_row_p14::{general_stats, offline_status_matches};
+use super::full_row_p14::{general_stats, offline_status_matches, prepare_premium};
 use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_protocol_oteryn::item_view::ItemHandle;
@@ -132,7 +132,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err("no statue definition in the item index".into());
     }
     let positions = statue_positions(&bytes, &references)?;
-    let mut client = connect_world(clients, 0x40).await?;
+    let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_Q_P14_ACCOUNT").await?;
+    let scope = dedicated.clients(clients);
+    let mut client = connect_character(&scope, 0x40, 0).await?;
+    prepare_premium(&mut client, "P14.client").await?;
     let before_session = client.join_snapshot().game_session_id;
     let before_position = client.world_spatial().actor_position;
     let before_pool = general_stats(&mut client).await?;
