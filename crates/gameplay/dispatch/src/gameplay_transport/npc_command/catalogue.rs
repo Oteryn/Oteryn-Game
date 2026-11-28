@@ -59,6 +59,18 @@ pub(super) struct CommitStep {
     supersedes_topic: bool,
 }
 
+pub(super) fn awaiting_renown_amount(
+    conversations: &NpcConversations,
+    session: GameSessionId,
+    context: &Context,
+) -> bool {
+    context.2 == "oteryn:npc.gnomally"
+        && conversations.sessions.lock().is_ok_and(|sessions| {
+            matches!(sessions.get(&session).and_then(|state| state.catalogue.as_ref()),
+                Some(Pending::Topic(topic)) if topic.context == *context && topic.topic == 122)
+        })
+}
+
 pub(super) fn awaiting_gnomally_amount(
     state: &SessionNpc,
     context: &Context,

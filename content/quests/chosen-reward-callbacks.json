@@ -1539,7 +1539,7 @@
         {
           "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/mission06",
           "minimum": 0,
-          "maximum": 4,
+          "maximum": 5,
           "set": 5
         },
         {
@@ -1558,7 +1558,8 @@
           "track": "oteryn:quest-progress/chosen/wrath/nobles",
           "minimum": -1,
           "maximum": 6,
-          "set": 0
+          "set": 0,
+          "at_least": true
         }
       ],
       "take": [],
@@ -1572,15 +1573,15 @@
       "sources": [
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/zlak.lua",
         "https://tibia.fandom.com/index.php?curid=46608&oldid=1103771"
-      ]
+      ],
+      "msg_contains": true
     },
     {
       "key": "oteryn:quest-reward/chosen/wrath/noble-hunt",
       "quest": "oteryn:quest.wrath_of_the_emperor_quest",
       "npc": "oteryn:npc.zlak",
       "keywords": [
-        "mission",
-        "yes"
+        "mission"
       ],
       "topic": 0,
       "next_topic": 0,
@@ -1601,7 +1602,8 @@
           "track": "oteryn:quest-progress/chosen/wrath/nobles",
           "minimum": -1,
           "maximum": 6,
-          "set": 0
+          "set": 0,
+          "at_least": true
         }
       ],
       "take": [],
@@ -1621,8 +1623,14 @@
           "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/mission06",
           "minimum": 5,
           "maximum": 5
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/wrath/magistrati",
+          "minimum": -1,
+          "maximum": 3
         }
-      ]
+      ],
+      "msg_contains": true
     },
     {
       "key": "oteryn:quest-reward/chosen/wrath/imperial-report",
@@ -1633,7 +1641,7 @@
         "imperial report"
       ],
       "topic": 0,
-      "next_topic": 0,
+      "next_topic": 1,
       "storage": [
         {
           "track": "oteryn:quest-progress/chosen/wrath/stage",
@@ -1680,7 +1688,8 @@
           "minimum": 24,
           "maximum": 24
         }
-      ]
+      ],
+      "msg_contains": true
     },
     {
       "key": "oteryn:quest-reward/chosen/hunter-outfits/elane-gloves",
@@ -3130,7 +3139,7 @@
       "keywords": [
         "mission"
       ],
-      "topic": 0,
+      "topic": 1,
       "next_topic": 0,
       "storage": [
         {
@@ -3164,7 +3173,8 @@
           "minimum": 6,
           "maximum": 6
         }
-      ]
+      ],
+      "msg_contains": true
     },
     {
       "key": "oteryn:quest-reward/chosen/wrath/noble-hunt-confirm",
@@ -3192,7 +3202,8 @@
           "track": "oteryn:quest-progress/chosen/wrath/nobles",
           "minimum": -1,
           "maximum": 6,
-          "set": 0
+          "set": 0,
+          "at_least": true
         }
       ],
       "take": [],
@@ -3213,7 +3224,8 @@
           "minimum": 5,
           "maximum": 5
         }
-      ]
+      ],
+      "msg_contains": true
     },
     {
       "key": "oteryn:quest-reward/chosen/wrath/palace-report",
@@ -3267,7 +3279,8 @@
           "minimum": 6,
           "maximum": 6
         }
-      ]
+      ],
+      "msg_contains": true
     },
     {
       "key": "oteryn:quest-reward/chosen/wrath/dream-supplies",
@@ -3287,6 +3300,12 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/mission09",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/teleport_access/sleeping_dragon",
           "minimum": 0,
           "maximum": 0,
           "set": 1
@@ -3319,7 +3338,8 @@
           "minimum": 6,
           "maximum": 6
         }
-      ]
+      ],
+      "msg_contains": true
     },
     {
       "key": "oteryn:quest-reward/chosen/wrath/drink-potion",
@@ -3347,7 +3367,7 @@
       "give": null,
       "outfit": null,
       "achievement": null,
-      "requires_premium": true,
+      "requires_premium": false,
       "reply": [
         "You are ready to enter the dragon's dream."
       ],
@@ -3372,7 +3392,58 @@
           "maximum": 1
         }
       ],
-      "carried_item": "oteryn:item.tibia.i11372"
+      "carried_item": "oteryn:item.tibia.i11372",
+      "msg_contains": true,
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_MAGIC_BLUE",
+          "target": "player"
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/wrath/resume-imperial-hunt",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "npc": "oteryn:npc.zlak",
+      "keywords": [
+        "imperial hunt"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/wrath/stage",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/wrath/magistrati",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
+          "minimum": -1,
+          "maximum": 22,
+          "set": 23
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "requires_premium": true,
+      "reply": [
+        "Your previous kills still count. Report your mission once four Magistratus have fallen."
+      ],
+      "sources": [
+        "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/zlak.lua",
+        "https://tibia.fandom.com/index.php?curid=46608&oldid=1103771"
+      ]
     }
   ]
 }
