@@ -200,6 +200,7 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::item_view::CAPABILITY_CORPSE_CONTAINER_48_V1,
     // Party join and leave notices on domain 57 (576, requires 42 and 92).
     party::CAPABILITY_PARTY_MEMBERSHIP_NOTICES_V1,
+    oteryn_protocol_oteryn::appearance::familiar::CAPABILITY_FAMILIAR_APPEARANCE_V1,
     oteryn_protocol_oteryn::presentation::CAPABILITY_ACTOR_COOLDOWN_DELTAS_V1,
 ];
 
@@ -225,6 +226,7 @@ const CLIENT_GATED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::presentation::CAPABILITY_PRESENTATION_V1,
     oteryn_protocol_oteryn::actor_motion::CAPABILITY_ACTOR_MOTION_V1,
     oteryn_protocol_oteryn::appearance::CAPABILITY_APPEARANCE_V1,
+    oteryn_protocol_oteryn::appearance::familiar::CAPABILITY_FAMILIAR_APPEARANCE_V1,
     oteryn_protocol_oteryn::world_weather::CAPABILITY_WORLD_WEATHER_V1,
     oteryn_protocol_oteryn::capability_tables::CAPABILITY_ITEM_LOOK_V1,
     oteryn_protocol_oteryn::tutorial_notices::CAPABILITY_TUTORIAL_NOTICES_V1,

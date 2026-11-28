@@ -173,9 +173,24 @@ fn catalogue(panel: &mut Panel, value: wire::Catalogue) -> Vec<String> {
     unlocked
 }
 impl Outbox {
+    pub(in crate::play) fn familiar_result(
+        &self,
+        command: &FeatureCommand,
+        result: &GatedCommandResult,
+    ) {
+        lock(&self.0)
+            .properties
+            .appearance
+            .familiar
+            .apply(command, result);
+    }
+
     pub(in crate::play) fn appearance_initialize<T: Stepper>(&self, session: &T) {
         let mut shared = lock(&self.0);
         let panel = &mut shared.properties.appearance;
+        panel.familiar = oteryn_client_ui::appearance::FamiliarPanel::new(
+            session.feature_selected(wire::familiar::CAPABILITY_FAMILIAR_APPEARANCE_V1),
+        );
         if !panel.selected {
             return;
         }

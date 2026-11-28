@@ -1,6 +1,9 @@
 #[path = "state/memorial.rs"]
 mod memorial;
 pub use memorial::{MemorialGallery, MemorialOffer, MemorialTab};
+#[path = "state/familiar.rs"]
+mod familiar;
+pub use familiar::FamiliarPanel;
 mod input;
 mod protocol;
 mod state;
