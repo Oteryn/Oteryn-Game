@@ -113,6 +113,130 @@ use oteryn_client_runtime::raid_schedule as wire;
 use oteryn_client_ui::raid_schedule::Intent;
 
 #[test]
+fn finished_raid_is_not_shown_as_scheduled() -> Result<(), Error> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(async {
+                    tokio::time::timeout(Duration::from_secs(5), refresh_finished_raid()).await?
+                })
+        })?
+        .join()
+        .map_err(|_| "raid refresh thread failed")?
+}
+
+async fn refresh_finished_raid() -> Result<(), Error> {
+    use crate::play::FeatureForm;
+    use oteryn_session::test_support::wire as framing;
+    use oteryn_session::{Admission, Session, read_frame, write_frame};
+
+    let caps = &[wire::CAPABILITY_RAID_SCHEDULE_V1];
+    let (client, mut peer) = tokio::io::duplex(16 * 1024);
+    let id = |marker| {
+        let mut id = [marker; 16];
+        id[6] = 0x70;
+        id[8] = 0x80;
+        id
+    };
+    let admission = Session::admit(
+        client,
+        Admission {
+            appearance_items: None,
+            schema_revision: 1,
+            character_id: framing::CharacterId::decode(&id(4))?,
+            admission_material: b"grant",
+            client_build_id: "raid-refresh-test",
+            supported_capabilities: caps,
+            deadline: Duration::from_secs(5),
+        },
+    );
+    let (session, joined) = tokio::join!(admission, async {
+        read_frame(&mut peer).await?;
+        let accepted = framing::encode_server_accepted(&framing::ServerAcceptedValue {
+            game_session_id: framing::GameSessionId::decode(&id(1))?,
+            world_id: framing::WorldId::decode(&id(2))?,
+            channel_id: framing::ChannelId::decode(&id(3))?,
+            connection_generation: 1,
+            current_server_sequence: 0,
+            next_command_id: 1,
+            schema_revision: 1,
+            selected_capabilities: caps,
+        })?;
+        write_frame(&mut peer, &accepted).await?;
+        let spatial = framing::world_spatial::encode_world_spatial(
+            &framing::world_spatial::WorldSpatialObservation {
+                content_generation: [17; 32],
+                actor_position: framing::world_spatial::ActorPosition {
+                    x: 100,
+                    y: 0,
+                    floor: 0,
+                },
+            },
+        );
+        let overlay = framing::world_object::encode_world_object_overlay_snapshot(&[]).checked()?;
+        let domains = [
+            framing::DomainSnapshot {
+                domain_id: framing::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
+                revision: 1,
+                snapshot_type: 1,
+                payload: &spatial,
+            },
+            framing::DomainSnapshot {
+                domain_id: framing::world_object::STATE_DOMAIN_WORLD_OBJECT_OVERLAY,
+                revision: 1,
+                snapshot_type: 1,
+                payload: &overlay,
+            },
+        ];
+        for frame in framing::encode_single_chunk_snapshot(1, 1, 0, &domains)? {
+            write_frame(&mut peer, &frame).await?;
+        }
+        Ok::<(), Error>(())
+    });
+    joined?;
+    let (link, commands, outbox) = play_channel();
+    let task = tokio::spawn(run_session(session?, commands, outbox));
+    ready(&link).await?;
+
+    let form = FeatureForm::all()
+        .iter()
+        .copied()
+        .find(|form| form.title(&link) == "Raid schedule")
+        .ok_or("missing raid schedule form")?;
+    link.raid_schedule_open();
+    assert_eq!(link.feature_form_view(form).buttons, ["Refresh"]);
+    link.feature_form_submit(form, 0, Vec::new());
+    assert!(link.feature_form_view(form).pending);
+    let frame = read_frame(&mut peer).await?;
+    let query = framing::decode_wire_envelope(&frame)?.client_command(1)?;
+    assert_eq!(query.command_type, wire::COMMAND_TYPE_RAID_SCHEDULE_QUERY);
+    assert!(query.payload.is_empty());
+
+    // W04's completed run retains its progress and can leave creatures alive.
+    let finished = wire::encode_raid_schedule_state(&wire::RaidScheduleState {
+        raid_key: "raid:badger".into(),
+        running: false,
+        committed_steps: 3,
+        active_creatures: 2,
+    })
+    .checked()?;
+    let reply =
+        framing::encode_command_result(1, 1, query.command_id, CommandStatus::Accepted, &finished)?;
+    write_frame(&mut peer, &reply).await?;
+    ready(&link).await?;
+    assert_eq!(
+        link.feature_form_view(form).text,
+        "Raid schedule\r\nNo raid scheduled\r\nRaid schedule updated",
+    );
+    drop(link);
+    task.await?;
+    Ok(())
+}
+
+#[test]
 fn pc03_raid_schedule_scenario() -> Result<(), Error> {
     std::thread::Builder::new()
         .stack_size(64 << 20)
