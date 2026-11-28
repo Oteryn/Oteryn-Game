@@ -179,7 +179,7 @@ fn summon_fixture() -> Result<ReplayInput, BoxError> {
         detail: EntityDetail::Object {
             item_definition_ref: 9,
             quantity: 1,
-            item_handle: None,
+            item_handle: Some(oteryn_protocol_oteryn::item_view::ItemHandle::MIN),
         },
     };
     let snapshot = WorldSpatialEntitiesSnapshot {
