@@ -30,7 +30,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return Ok(None);
         };
-        if !novelty_items::is_ground_action(&source.definition().production_key) {
+        let watch = is_watch(&source.definition().production_key);
+        if !watch && !novelty_items::is_ground_action(&source.definition().production_key) {
             return Ok(None);
         }
         if !self
@@ -43,9 +44,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(room) = self.rooms().gate_ground_item_action() else {
             return Ok(Some(outcome(UseDisposition::NotPossible)));
         };
+        let lantern_key = if source.definition().production_key == "oteryn:item.tibia.i23734" {
+            carries_lantern_key(
+                &self
+                    .root
+                    .read_item_use_inventory(self.character, self.holder, fence)
+                    .await
+                    .map_err(|_| ())?,
+            )
+        } else {
+            false
+        };
         let context = {
-            let runtime = self.runtime.lock().await;
-            let mut states = self.states.spell_states.lock().await;
+            let (runtime, mut states) = super::super::lock_runtime_and_spell_states(
+                &self.runtime,
+                &self.states.spell_states,
+            )
+            .await;
             let definition = source.definition().clone();
             let context = match GroundActionContext::from_native_owner(
                 room,
@@ -57,6 +72,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Ok(context) => context,
                 Err(_) => return Ok(Some(outcome(UseDisposition::TargetIllegal))),
             };
+            if watch {
+                return self.use_channel_watch(&runtime, actor, command, fence, intent);
+            }
             let plan = if oteryn_gameplay_items::event_items::is_event_reward(
                 &definition.production_key,
             ) {
@@ -126,6 +144,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     actor,
                     fence,
                     request,
+                    lantern_key,
                     effects,
                     target,
                     now_us: self.owner_now().get(),

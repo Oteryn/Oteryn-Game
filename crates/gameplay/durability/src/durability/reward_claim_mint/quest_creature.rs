@@ -7,6 +7,8 @@ use oteryn_protocol_oteryn::world_object::{MapUseTarget, UseIntent};
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 
 mod capture;
+mod reservation;
+pub use reservation::ReservedQuestCreature;
 #[derive(Clone, Copy)]
 enum Target<'runtime> {
     FreshCorpse,
@@ -77,6 +79,16 @@ impl std::fmt::Debug for QuestCreatureUseProof<'_> {
 impl<'runtime> QuestCreatureUseProof<'runtime> {
     pub fn read_current(
         runtime: &'runtime ChannelRuntimeV1,
+        actor: ExactActorRef,
+        fence: CurrentCharacterGameplayFence,
+        command: CommandRef,
+        callback: &oteryn_gameplay_quests::quest::reward_callbacks::RewardCallback,
+        intent: &UseIntent,
+    ) -> Option<Self> {
+        Self::snapshot_read_current(runtime, actor, fence, command, callback, intent)
+    }
+    fn snapshot_read_current(
+        runtime: &ChannelRuntimeV1,
         actor: ExactActorRef,
         fence: CurrentCharacterGameplayFence,
         command: CommandRef,
@@ -164,6 +176,20 @@ impl<'runtime> QuestCreatureUseProof<'runtime> {
     #[allow(clippy::too_many_arguments)]
     pub fn read_current_corpse(
         runtime: &'runtime ChannelRuntimeV1,
+        actor: ExactActorRef,
+        fence: CurrentCharacterGameplayFence,
+        command: CommandRef,
+        callback: &oteryn_gameplay_quests::quest::reward_callbacks::RewardCallback,
+        intent: &UseIntent,
+        corpse: [u8; 16],
+        permit: &'runtime SpellLanePermit,
+    ) -> Option<Self> {
+        Self::snapshot_read_current_corpse(
+            runtime, actor, fence, command, callback, intent, corpse, permit,
+        )
+    }
+    fn snapshot_read_current_corpse(
+        runtime: &ChannelRuntimeV1,
         actor: ExactActorRef,
         fence: CurrentCharacterGameplayFence,
         command: CommandRef,
