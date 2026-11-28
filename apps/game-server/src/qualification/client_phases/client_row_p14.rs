@@ -4,7 +4,7 @@
 use super::client_row_p15::training_reply;
 use super::full_row_p14::{general_stats, offline_status_matches, prepare_premium};
 use super::*;
-use oteryn_dev_client::DevClientSession;
+use oteryn_dev_client::{DevClientSession, native_session::GatedCommandResult};
 use oteryn_protocol_oteryn::item_view::ItemHandle;
 use oteryn_protocol_oteryn::loop_training::{
     CAPABILITY_TRAINING_V1, COMMAND_TYPE_OFFLINE_TRAINING, TrainingResult,
@@ -21,13 +21,9 @@ const STATUES: [&str; 6] = [
     "oteryn:item.tibia.i50296",
 ];
 
-fn capture(name: &str, bytes: &[u8]) {
-    let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") else {
-        return;
-    };
-    if let Err(error) = std::fs::write(Path::new(&root).join(name), bytes) {
-        evidence(&format!("P14_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"));
-    }
+fn capture(root: &Path, name: &str, bytes: &[u8]) -> TestResult {
+    std::fs::write(root.join(name), bytes)?;
+    Ok(())
 }
 
 fn adjacent(a: TilePos, b: TilePos) -> bool {
@@ -87,7 +83,7 @@ async fn offline(
     client: &mut DevClientSession,
     target: ItemHandle,
     expected: CommandStatus,
-) -> TestResult<(Vec<u8>, TrainingResult)> {
+) -> TestResult<(GatedCommandResult, TrainingResult)> {
     let mut payload = vec![8];
     let mut value = target.get();
     while value >= 128 {
@@ -111,10 +107,12 @@ async fn offline(
         .into());
     }
     let decoded = training_reply(&reply.payload).ok_or("malformed training reply")?;
-    Ok((reply.payload, decoded))
+    Ok((reply, decoded))
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
+    let capture_dir = required("E2E_ALL_CAPTURE_DIR")?;
+    let capture_dir = Path::new(&capture_dir);
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
@@ -139,7 +137,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let before_session = client.join_snapshot().game_session_id;
     let before_position = client.world_spatial().actor_position;
     let before_pool = general_stats(&mut client).await?;
-    let (refused_bytes, refused) =
+    let (refused_frame, refused) =
         offline(&mut client, NonZeroU64::MAX, CommandStatus::Rejected).await?;
     if refused != TrainingResult::REFUSED {
         return Err(format!("unknown handle reply={refused:?}").into());
@@ -154,7 +152,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         )
         .into());
     }
-    capture("p14-refused.bin", &refused_bytes);
+    capture(capture_dir, "p14-refused.bin", &refused_frame.payload)?;
 
     let from = tile(client.world_spatial().actor_position)?;
     let path = route(world, from, |at| {
@@ -163,16 +161,26 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     .ok_or("no reachable authored statue")?;
     walk(&mut client, world, &path).await?;
     let statue = map_statue_handle(&mut client, &references)?;
-    let (selected_bytes, selected) = offline(&mut client, statue, CommandStatus::Accepted).await?;
+    let (selected_frame, selected) = offline(&mut client, statue, CommandStatus::Accepted).await?;
     if selected.disposition != 3 || selected.revision == 0 || selected.pool_seconds == 0 {
         return Err(format!("statue reply={selected:?}").into());
     }
-    capture("p14-selected.bin", &selected_bytes);
+    capture(capture_dir, "p14-selected.bin", &selected_frame.payload)?;
     let expected = format!(
-        "refused_disposition={}\nselected_disposition={}\nselected_pool_seconds={}\nselected_charges={}\n",
-        refused.disposition, selected.disposition, selected.pool_seconds, selected.charges
+        "refused_disposition={}\nselected_disposition={}\nselected_pool_seconds={}\nselected_charges={}\nsession={}\nrefused_status={}\nrefused_command_id={}\nrefused_sequence={}\nselected_status={}\nselected_command_id={}\nselected_sequence={}\n",
+        refused.disposition,
+        selected.disposition,
+        selected.pool_seconds,
+        selected.charges,
+        uuid_text(before_session.as_bytes()),
+        refused_frame.status as u32,
+        refused_frame.command_id,
+        refused_frame.server_sequence,
+        selected_frame.status as u32,
+        selected_frame.command_id,
+        selected_frame.server_sequence,
     );
-    capture("p14-expected.txt", expected.as_bytes());
+    capture(capture_dir, "p14-expected.txt", expected.as_bytes())?;
     Ok(expected.replace('\n', ";"))
 }
 

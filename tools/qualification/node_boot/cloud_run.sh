@@ -41,7 +41,7 @@ summarize() {
 
   rows=$(awk '
     $1 == "SEAM_EVIDENCE" && $2 == "e2e_all" &&
-      $3 ~ /^scenario=([[:alnum:]_.-]+\.full|P13\.client)$/ && $4 ~ /^status=(PASS|FAIL)$/ {
+      $3 ~ /^scenario=([[:alnum:]_.-]+\.full|P13\.client|P14\.client)$/ && $4 ~ /^status=(PASS|FAIL)$/ {
       row = $3
       sub(/^scenario=/, "", row)
       sub(/\.full$/, "", row)
@@ -92,6 +92,38 @@ replay_loyalty_capture() {
     return 0
   fi
   printf 'SEAM_EVIDENCE e2e_all scenario=P13.client status=FAIL seconds=%s evidence=client-replay-failed\n' "$((SECONDS - started))" >>"$log"
+  return 1
+}
+
+selected_p14_replay() {
+  [[ "$1" == rows ]] || return 1
+  local batch=${OTERYN_E2E_ROW_BATCH:-} first length
+  [[ "$batch" != all ]] || return 0
+  [[ "$batch" =~ ^([0-9]{1,7}):([0-9]{1,7})$ ]] || return 1
+  first=$((10#${BASH_REMATCH[1]}))
+  length=$((10#${BASH_REMATCH[2]}))
+  local training_row=170 # client_phases/world.rs, P14.client
+  (( first <= training_row && training_row < first + length ))
+}
+
+replay_p14_capture() {
+  local log=$1 capture_dir=$2 replay_log=$3
+  local test=play::feature_0054_training::protocol::e2e_p14::e2e_p14_replays_live_offline_training_replies
+  local started=$SECONDS
+  local -a markers=()
+  if grep -q '^SEAM_EVIDENCE e2e_all scenario=P14\.client status=FAIL ' "$log"; then
+    return 1
+  fi
+  mapfile -t markers < <(sed -n 's/^SEAM_EVIDENCE e2e_capture scenario=P14\.client status=CAPTURED evidence=//p' "$log")
+  if [[ ${#markers[@]} == 1 && ${markers[0]} == *';session='*';refused_status='* ]]; then
+    if E2E_ALL_CAPTURE_DIR="$capture_dir" P14_CAPTURE_EXPECTED="${markers[0]}" \
+        cargo +1.100.0 test --locked -p oteryn-client --lib "$test" -- --ignored --exact >"$replay_log" 2>&1 &&
+      grep -Fqx "test $test ... ok" "$replay_log"; then
+      printf 'SEAM_EVIDENCE e2e_all scenario=P14.client status=PASS seconds=%s evidence=live-capture-replayed\n' "$((SECONDS - started))" >>"$log"
+      return 0
+    fi
+  fi
+  printf 'SEAM_EVIDENCE e2e_all scenario=P14.client status=FAIL seconds=%s evidence=client-replay-failed\n' "$((SECONDS - started))" >>"$log"
   return 1
 }
 
@@ -147,6 +179,8 @@ for group in "$@"; do
   capture_dir=
   if selected_loyalty_replay "$group"; then
     capture_dir=$(mktemp -d "$work_dir/$index-loyalty.XXXXXX") || blocked work_dir_unavailable
+  elif selected_p14_replay "$group"; then
+    capture_dir=$(mktemp -d "$work_dir/$index-p14.XXXXXX") || blocked work_dir_unavailable
   fi
   (
     [[ -z "$capture_dir" ]] || export E2E_ALL_CAPTURE_DIR="$capture_dir"
@@ -156,7 +190,10 @@ for group in "$@"; do
   child_pid=$!
   wait "$child_pid" || status=$?
   child_pid=
-  if [[ -n "$capture_dir" ]] && ! replay_loyalty_capture "$log" "$capture_dir" "$work_dir/$index-loyalty.log"; then
+  if selected_loyalty_replay "$group" && ! replay_loyalty_capture "$log" "$capture_dir" "$work_dir/$index-loyalty.log"; then
+    status=1
+  fi
+  if selected_p14_replay "$group" && ! replay_p14_capture "$log" "$capture_dir" "$work_dir/$index-p14-replay.log"; then
     status=1
   fi
   summarize "$log" "$group" "$((SECONDS - started))" "$status" || failed=1

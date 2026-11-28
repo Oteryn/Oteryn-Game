@@ -56,6 +56,16 @@ fn matches_short_offline_pool(seconds: u32, fresh_minutes: u16) -> bool {
     fresh_minutes != 0 && u32::from(fresh_minutes) == seconds / 60
 }
 
+fn server_closed_transport(error: &DevClientError) -> bool {
+    match error {
+        DevClientError::Context { source, .. } => server_closed_transport(source),
+        DevClientError::Session(oteryn_dev_client::SessionError::Io(error)) => {
+            error.kind() == std::io::ErrorKind::UnexpectedEof
+        }
+        _ => false,
+    }
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
@@ -111,6 +121,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let statue = adjacent_map_handle(&mut client, &references).ok_or(
         "step=statue-handle observed=authored-statue-without-live-handle need=map-item-handle",
     )?;
+    let character = &scope.characters[0];
+    if training_receipt(clients.url, character, before_session.as_bytes()).await?.is_some() {
+        return Err("P14 statue session already had a training logout receipt".into());
+    }
     let selected = training(&mut client, statue, CommandStatus::Accepted).await?;
     if selected == TrainingResult::REFUSED {
         let current_pool = general_stats(&mut client).await?;
@@ -133,16 +147,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .into());
     }
     let ended = match client.service_liveness(Duration::from_secs(5)).await {
-        Err(DevClientError::Session(error)) => {
-            let observed = error.to_string();
-            if !observed.starts_with("transport I/O failed: ") {
-                return Err(format!(
-                    "step=3-server-ended-session observed={error:?} need=server-closed-connection-after-disposition-3"
-                )
-                .into());
-            }
-            observed
-        }
+        Err(error) if server_closed_transport(&error) => error.to_string(),
         observed => {
             return Err(format!(
                 "step=3-server-ended-session observed={observed:?} need=server-closed-connection-after-disposition-3"
@@ -159,6 +164,21 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
 
     let mut fresh = connect_character(&scope, 0xb5, 0).await?;
     let fresh_pool = general_stats(&mut fresh).await?;
+    let (revision, pool_seconds, before_skill, selected_skill, after_skill) =
+        training_receipt(clients.url, character, before_session.as_bytes())
+            .await?
+            .ok_or("P14 training logout receipt absent after relog")?;
+    if revision.parse::<u64>()? != selected.revision
+        || u32::try_from(pool_seconds)? != selected.pool_seconds
+        || before_skill != -1
+        || !(0..=5).contains(&selected_skill)
+        || after_skill != selected_skill
+    {
+        return Err(format!(
+            "P14 durable training receipt revision={revision} pool={pool_seconds} skill={before_skill}->{after_skill} selected_skill={selected_skill} reply={selected:?}"
+        ).into());
+    }
+
     if fresh.join_snapshot().game_session_id == before_session
         || !matches_short_offline_pool(selected.pool_seconds, fresh_pool)
     {
@@ -179,6 +199,32 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err("step=final-logout observed=refused need=accepted-ordinary-logout".into());
     }
     book
+}
+
+type TrainingReceipt = (String, i32, i16, i16, i16);
+
+async fn training_receipt(
+    database_url: &str,
+    character: &[u8; 16],
+    session: &[u8; 16],
+) -> TestResult<Option<TrainingReceipt>> {
+    use sqlx::Connection;
+
+    let mut database = sqlx::PgConnection::connect(database_url).await?;
+    let receipt = sqlx::query_as::<_, TrainingReceipt>(
+        "SELECT b.committed_character_revision::text, b.offline_pool_s_after,
+                b.offline_skill_before, m.selected_skill, b.offline_skill_after
+         FROM game_character_training_markers m
+         JOIN game_character_build_receipts b USING (build_occurrence_id)
+         WHERE m.character_id=encode($1,'hex')::uuid
+           AND m.game_session_id=encode($2,'hex')::uuid AND m.cause='logout'",
+    )
+    .bind(character.as_slice())
+    .bind(session.as_slice())
+    .fetch_optional(&mut database)
+    .await?;
+    database.close().await?;
+    Ok(receipt)
 }
 
 async fn probe_training_book(
@@ -491,6 +537,19 @@ mod tests {
         assert!(offline_status_matches(Accepted, Accepted));
         assert!(!offline_status_matches(Accepted, Rejected));
         assert!(!offline_status_matches(Rejected, Accepted));
+    }
+
+    #[test]
+    fn statue_logout_requires_eof_through_liveness_context() {
+        let error = |kind: std::io::ErrorKind| DevClientError::Context {
+            phase: "liveness",
+            elapsed: Duration::ZERO,
+            last_frame: "server_sequence=235".into(),
+            source: Box::new(DevClientError::Session(oteryn_dev_client::SessionError::Io(kind.into()))),
+        };
+        assert!(server_closed_transport(&error(std::io::ErrorKind::UnexpectedEof)));
+        assert!(!server_closed_transport(&error(std::io::ErrorKind::ConnectionReset)));
+        assert!(!server_closed_transport(&DevClientError::Timeout("liveness")));
     }
 
     #[test]

@@ -144,3 +144,47 @@ fn e2e_p14_replays_offline_training_replies() -> Result<(), Box<dyn std::error::
     assert_eq!(idle, before);
     Ok(())
 }
+
+#[test]
+#[ignore = "requires fresh node-boot capture"]
+fn e2e_p14_replays_live_offline_training_replies() -> Result<(), Box<dyn std::error::Error>> {
+    let root = std::path::PathBuf::from(std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("missing live capture directory")?);
+    let expected = std::fs::read_to_string(root.join("p14-expected.txt"))?;
+    assert_eq!(expected.replace('\n', ";"), std::env::var("P14_CAPTURE_EXPECTED")?);
+    let frame = |name: &str, status: CommandStatus| -> Result<GatedCommandResult, Box<dyn std::error::Error>> {
+        assert_eq!(value(&expected, &format!("{name}_status"))?, status as u64);
+        Ok(GatedCommandResult {
+            command_id: value(&expected, &format!("{name}_command_id"))?,
+            server_sequence: value(&expected, &format!("{name}_sequence"))?,
+            status,
+            payload: std::fs::read(root.join(format!("p14-{name}.bin")))?,
+        })
+    };
+    let refused = frame("refused", CommandStatus::Rejected)?;
+    let selected = frame("selected", CommandStatus::Accepted)?;
+    assert!(refused.command_id > 0 && refused.command_id < selected.command_id);
+    assert!(refused.server_sequence > 0 && refused.server_sequence < selected.server_sequence);
+    assert_eq!(
+        adapter::training_result(&refused.payload),
+        Some(adapter::loop_training::TrainingResult::REFUSED)
+    );
+    let decoded = adapter::training_result(&selected.payload).ok_or("malformed selected frame")?;
+    assert_eq!(decoded.disposition, 3);
+    assert!(decoded.revision > 0 && decoded.pool_seconds > 0);
+    assert_eq!(u64::from(decoded.pool_seconds), value(&expected, "selected_pool_seconds")?);
+    assert_eq!(u64::from(decoded.charges), value(&expected, "selected_charges")?);
+
+    let mut panel = pending();
+    let command = command(&panel, Intent::Offline)?;
+    apply(&mut panel, &command, &refused);
+    assert!(!panel.pending && !panel.offline_confirmed);
+    assert_eq!(panel.feedback, "The server refused the training request");
+    assert_eq!((panel.pool_seconds, panel.charges), (None, None));
+
+    let mut panel = pending();
+    apply(&mut panel, &command, &selected);
+    assert!(!panel.pending && panel.offline_confirmed);
+    assert_eq!(panel.feedback, "Offline training selected; the server is logging you out");
+    assert_eq!((panel.pool_seconds, panel.charges), (Some(decoded.pool_seconds), Some(decoded.charges)));
+    Ok(())
+}
