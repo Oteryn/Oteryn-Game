@@ -1,0 +1,688 @@
+{
+  "schema": 1,
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/podzilla/mission",
+      "quest": "oteryn:quest.authored.podzilla_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Podzilla_Quest/Spoiler"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/rathleton/rank",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 4,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Rathleton_Quest/Spoiler"
+      ]
+    }
+  ],
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/podzilla/accept",
+      "quest": "oteryn:quest.authored.podzilla_quest",
+      "npc": "oteryn:npc.gunther",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/podzilla/mission",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Speak to Captain Seahorse about Gunther at the Edron ship."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Podzilla_Quest/Spoiler"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/cast-boss-bullwark",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 23,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 2,
+          "maximum": 4,
+          "set": 2,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your vote for bullwark was recorded."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Rathleton_Quest/Spoiler"
+      ],
+      "counter": {
+        "track": "oteryn:quest-progress/rathleton/votes-spent",
+        "maximum": 2147483647
+      },
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 1,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -1
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/cast-boss-glooth-fairy",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 27,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 2,
+          "maximum": 4,
+          "set": 2,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your vote for glooth fairy was recorded."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Rathleton_Quest/Spoiler"
+      ],
+      "counter": {
+        "track": "oteryn:quest-progress/rathleton/votes-spent",
+        "maximum": 2147483647
+      },
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 1,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -1
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/cast-boss-lisa",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 25,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 2,
+          "maximum": 4,
+          "set": 2,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your vote for lisa was recorded."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Rathleton_Quest/Spoiler"
+      ],
+      "counter": {
+        "track": "oteryn:quest-progress/rathleton/votes-spent",
+        "maximum": 2147483647
+      },
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 1,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -1
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/cast-dungeon-golems",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 17,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 1,
+          "maximum": 4,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your vote for golems was recorded."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Rathleton_Quest/Spoiler"
+      ],
+      "counter": {
+        "track": "oteryn:quest-progress/rathleton/votes-spent",
+        "maximum": 2147483647
+      },
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 1,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -1
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/cast-dungeon-minotaurs",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 19,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 1,
+          "maximum": 4,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your vote for minotaurs was recorded."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Rathleton_Quest/Spoiler"
+      ],
+      "counter": {
+        "track": "oteryn:quest-progress/rathleton/votes-spent",
+        "maximum": 2147483647
+      },
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 1,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -1
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/cast-dungeon-wrath",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 21,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 1,
+          "maximum": 4,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your vote for wrath of evil was recorded."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Rathleton_Quest/Spoiler"
+      ],
+      "counter": {
+        "track": "oteryn:quest-progress/rathleton/votes-spent",
+        "maximum": 2147483647
+      },
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 1,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -1
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/cast-shortcut-catacombs",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 15,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your vote for catacombs was recorded."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Rathleton_Quest/Spoiler"
+      ],
+      "counter": {
+        "track": "oteryn:quest-progress/rathleton/votes-spent",
+        "maximum": 2147483647
+      },
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 1,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -1
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/cast-shortcut-fungi",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 13,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your vote for fungi was recorded."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Rathleton_Quest/Spoiler"
+      ],
+      "counter": {
+        "track": "oteryn:quest-progress/rathleton/votes-spent",
+        "maximum": 2147483647
+      },
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 1,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -1
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/cast-shortcut-minotaurs",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 11,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your vote for minotaurs was recorded."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Rathleton_Quest/Spoiler"
+      ],
+      "counter": {
+        "track": "oteryn:quest-progress/rathleton/votes-spent",
+        "maximum": 2147483647
+      },
+      "participants": [
+        {
+          "quest": "oteryn:quest.oramond_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+              "from": {
+                "kind": "between",
+                "minimum": 1,
+                "maximum": 2147483647
+              },
+              "effect": {
+                "kind": "add",
+                "value": -1
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/promote-citizen",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "promotion"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": "oteryn:achievement/rathleton_citizen",
+      "reply": [
+        "You have reached the rank of Rathleton Citizen."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Rathleton_Quest/Spoiler"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/votes-spent",
+          "minimum": 300,
+          "maximum": 2147483647
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/promote-commoner",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "promotion"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": "oteryn:achievement/rathleton_commoner",
+      "reply": [
+        "You have reached the rank of Rathleton Commoner."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Rathleton_Quest/Spoiler"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/votes-spent",
+          "minimum": 50,
+          "maximum": 2147483647
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/promote-inhabitant",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "promotion"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": "oteryn:achievement/rathleton_inhabitant",
+      "reply": [
+        "You have reached the rank of Rathleton Inhabitant."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Rathleton_Quest/Spoiler"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/votes-spent",
+          "minimum": 150,
+          "maximum": 2147483647
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rathleton/promote-squire",
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "npc": "oteryn:npc.marvin",
+      "keywords": [
+        "promotion"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rathleton/rank",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": "oteryn:achievement/rathleton_squire",
+      "reply": [
+        "You have reached the rank of Rathleton Squire."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Rathleton_Quest/Spoiler"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/rathleton/votes-spent",
+          "minimum": 500,
+          "maximum": 2147483647
+        }
+      ]
+    }
+  ]
+}

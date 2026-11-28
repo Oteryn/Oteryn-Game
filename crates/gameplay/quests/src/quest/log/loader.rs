@@ -193,12 +193,86 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
         entries.retain(|entry| entry.key != journal.key);
         entries.push(journal);
     }
+    for journal in [podzilla_journal(lowered), rathleton_journal(lowered)]
+        .into_iter()
+        .flatten()
+    {
+        entries.retain(|entry| entry.key != journal.key);
+        entries.push(journal);
+    }
     super::super::world_change_journals::append_journals(&mut entries)?;
     let catalogue = QuestLogCatalogue::new(lowered.catalogue(), entries)
         .map_err(|e| format!("journal catalogue: {e:?}"))?;
     Ok(LoadedQuestLog {
         content: QuestLogContent::new(catalogue, Vec::new()),
         exclusions,
+    })
+}
+
+fn podzilla_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
+    let mission = "oteryn:quest-progress/podzilla/mission";
+    lowered.catalogue().track(mission)?;
+    Some(QuestLogQuest {
+        key: "oteryn:quest.authored.podzilla_quest".into(),
+        title: "Podzilla Quest".into(),
+        kind: QuestLogKind::Storyline,
+        shown_in_quest_log: true,
+        start: Some((mission.into(), 1)),
+        hide_when_completed: false,
+        missions: vec![QuestLogMission {
+            name: "The Rise of Podzilla".into(),
+            track: mission.into(),
+            start_value: 1,
+            end_value: 1,
+            journal: QuestJournal::Fixed(super::JournalText::Text(
+                "You accepted Gunther's mission. Speak to Captain Seahorse about Gunther at the Edron ship."
+                    .into(),
+            )),
+        }],
+    })
+}
+
+fn rathleton_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
+    use super::JournalText;
+    let key = "oteryn:quest.authored.rathleton_quest";
+    let rank = "oteryn:quest-progress/rathleton/rank";
+    let spent = "oteryn:quest-progress/rathleton/votes-spent";
+    lowered.catalogue().track(rank)?;
+    lowered.catalogue().track(spent)?;
+    Some(QuestLogQuest {
+        key: key.into(),
+        title: "Rathleton Quest".into(),
+        kind: QuestLogKind::Storyline,
+        shown_in_quest_log: true,
+        start: Some((spent.into(), 1)),
+        hide_when_completed: false,
+        missions: vec![QuestLogMission {
+            name: "Citizen Rank".into(),
+            track: rank.into(),
+            start_value: 0,
+            end_value: 4,
+            journal: QuestJournal::PerStage(
+                [
+                    (0, "Cast 50 votes and ask Marvin for promotion to Commoner."),
+                    (
+                        1,
+                        "Cast 150 votes in total and ask Marvin for promotion to Inhabitant.",
+                    ),
+                    (
+                        2,
+                        "Cast 300 votes in total and ask Marvin for promotion to Citizen.",
+                    ),
+                    (
+                        3,
+                        "Cast 500 votes in total and ask Marvin for promotion to Squire.",
+                    ),
+                    (4, "Marvin promoted you to Rathleton Squire."),
+                ]
+                .into_iter()
+                .map(|(stage, text)| (stage, JournalText::Text(text.into())))
+                .collect(),
+            ),
+        }],
     })
 }
 

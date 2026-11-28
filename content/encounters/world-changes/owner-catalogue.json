@@ -1283,9 +1283,10 @@
           "url": "https://www.tibiawiki.com.br/index.php?curid=33732&oldid=386889"
         }
       ],
-      "reason": "50/150/300/500 spent-vote rank thresholds are known. Ballot identity, election period, eligibility/point debit, winner transition and native rank admission are absent.",
+      "reason": "Marvin records named ballot choices, debits earned Oramond voting points and promotes at 50/150/300/500 spent votes. World election periods, winner transitions and native rank admissions remain held.",
       "missing_facts": [
-        "50/150/300/500 spent-vote rank thresholds are known. Ballot identity, election period, eligibility/point debit, winner transition and native rank admission are absent."
+        "Election-period tally and winner projection for the shortcut, dungeon and boss.",
+        "Citizen admissions for the Slime Slide, travel and Underground Glooth Factory, and Squire admission for Hero of Rathleton."
       ]
     },
     {
