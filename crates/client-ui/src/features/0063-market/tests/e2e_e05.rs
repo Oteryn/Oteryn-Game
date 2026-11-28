@@ -1,200 +1,325 @@
-//! E05 replay ownership: `request` and `apply_result` in `protocol.rs` consume the Market wares,
-//! create, My Offers, cancel and History replies; `row_text` and `panel_text` in `view.rs` project
-//! them. The command path (`oteryn_client_runtime::market::send`) decodes the same payloads.
+//! Replay actual E05 replies against the server's content and outgoing command inputs.
 use super::*;
+use crate::depot_search as inbox_panel;
+use oteryn_client_runtime::cui3::depot_search;
+use oteryn_client_runtime::server_mechanic::ServerMechanicResponse;
+use serde_json::Value;
+use std::path::Path;
+
+mod contract {
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tools/qualification/e2e_all/e05_market_evidence.rs"
+    ));
+}
+use contract::{AMOUNT, PRICE, ROPE, offer_id};
 
 type Error = Box<dyn std::error::Error>;
 
-struct Capture {
-    wares: Vec<u8>,
-    create: Vec<u8>,
-    own: Vec<u8>,
-    cancel: Vec<u8>,
-    own_after: Vec<u8>,
-    history: Vec<u8>,
-    expected: String,
-}
+struct Capture<'a>(&'a Path);
 
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
-fn unhex(text: &str) -> Result<[u8; 16], Error> {
-    let mut out = [0; 16];
-    for (index, byte) in out.iter_mut().enumerate() {
-        *byte = u8::from_str_radix(text.get(index * 2..index * 2 + 2).ok_or("short hex")?, 16)?;
+impl Capture<'_> {
+    fn payload(&self, step: &str) -> Result<Vec<u8>, Error> {
+        let path = self.0.join(format!("e05-{step}.bin"));
+        std::fs::read(&path).map_err(|error| format!("{}: {error}", path.display()).into())
     }
-    Ok(out)
+
+    fn response(&self, step: &str) -> Result<MarketResponse, Error> {
+        let reply = market::decode_reply(&self.payload(step)?)
+            .map_err(|error| format!("{step}: {error:?}"))?;
+        Ok(MarketResponse {
+            status: CommandStatus::Accepted,
+            reply: Some(reply),
+        })
+    }
+
+    fn apply(&self, panel: &mut MarketPanel, step: &str) -> Result<market::MarketReply, Error> {
+        let response = self.response(step)?;
+        assert!(
+            apply_result(panel, &response),
+            "Market rejected {step}: {:?}",
+            panel.feedback
+        );
+        response
+            .reply
+            .ok_or_else(|| format!("{step}: no Market reply").into())
+    }
+
+    fn inbox(&self, step: &str, units: u32) -> Result<(), Error> {
+        let mut panel = inbox_panel::DepotSearchPanel {
+            selected: true,
+            item_id: ROPE,
+            ..Default::default()
+        };
+        let command = inbox_panel::search(&mut panel).ok_or("Inbox search command")?;
+        assert_eq!(
+            (command.capability, command.command_type),
+            (
+                depot_search::CAPABILITY_DEPOT_SEARCH_V1,
+                depot_search::COMMAND_TYPE_DEPOT_SEARCH
+            )
+        );
+        assert_eq!(
+            depot_search::decode_request(&command.payload).map_err(|error| format!("{error:?}"))?,
+            depot_search::Request::Search { client_id: ROPE }
+        );
+        inbox_panel::apply_result(
+            &mut panel,
+            &ServerMechanicResponse {
+                command_id: 1,
+                status: CommandStatus::Accepted,
+                server_sequence: 1,
+                payload: self.payload(step)?,
+            },
+        );
+        assert!(!panel.pending);
+        assert_eq!(panel.feedback, None);
+        let outcome = if units == 0 {
+            depot_search::Outcome::NotFound
+        } else {
+            depot_search::Outcome::Found
+        };
+        let results = if units == 0 {
+            vec![]
+        } else {
+            vec![depot_search::SearchResult {
+                client_id: ROPE,
+                depot: 0,
+                stash: 0,
+                inbox: units,
+                tiers: vec![depot_search::TierCount {
+                    tier: 0,
+                    count: units,
+                }],
+            }]
+        };
+        assert_eq!(
+            panel.reply,
+            Some(depot_search::Reply {
+                outcome,
+                retrieved: 0,
+                results
+            })
+        );
+        Ok(())
+    }
 }
 
-fn encode(reply: &market::MarketReply) -> Result<Vec<u8>, Error> {
-    market::encode_reply(reply).map_err(|error| format!("{error:?}").into())
+fn field<T>(
+    oracle: &Value,
+    key: &str,
+    decode: impl FnOnce(Value) -> Result<T, serde_json::Error>,
+) -> Result<T, Error> {
+    let value = oracle
+        .get(key)
+        .ok_or_else(|| format!("E05 server oracle is missing {key}"))?;
+    Ok(decode(value.clone())?)
 }
 
-fn row(offer: [u8; 16], state: u8) -> market::MarketRow {
+fn open_panel(definition: u32) -> MarketPanel {
+    MarketPanel {
+        selected: true,
+        sell: false,
+        definition,
+        amount: AMOUNT,
+        price: PRICE,
+        ..Default::default()
+    }
+}
+
+fn row(offer: [u8; 16], definition: u32, state: u8) -> market::MarketRow {
     market::MarketRow {
         offer,
-        definition: 3031,
+        definition,
         side: 1,
-        amount: 1,
-        price: 1,
+        amount: AMOUNT,
+        price: PRICE,
         state,
         anonymous: false,
     }
 }
 
-fn capture() -> Result<Capture, Error> {
-    if let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
-        let root = std::path::Path::new(&root);
-        return Ok(Capture {
-            wares: std::fs::read(root.join("e05-wares.bin"))?,
-            create: std::fs::read(root.join("e05-create.bin"))?,
-            own: std::fs::read(root.join("e05-own.bin"))?,
-            cancel: std::fs::read(root.join("e05-cancel.bin"))?,
-            own_after: std::fs::read(root.join("e05-own-after.bin"))?,
-            history: std::fs::read(root.join("e05-history.bin"))?,
-            expected: std::fs::read_to_string(root.join("e05-expected.txt"))?,
-        });
-    }
-    let mut offer = [0x55; 16];
-    offer[6] = 0x75;
-    offer[8] = 0x85;
-    let reply = |action, offer, rows| market::MarketReply {
-        action,
-        code: 1,
-        offer,
-        rows,
-    };
-    Ok(Capture {
-        wares: encode(&reply(
-            1,
-            [0; 16],
-            vec![market::MarketRow {
-                offer: [0; 16],
-                definition: 3031,
-                side: 0,
-                amount: 0,
-                price: 0,
-                state: 0,
-                anonymous: false,
-            }],
-        ))?,
-        create: encode(&reply(5, offer, vec![]))?,
-        own: encode(&reply(3, [0; 16], vec![row(offer, 1)]))?,
-        cancel: encode(&reply(7, [0; 16], vec![]))?,
-        own_after: encode(&reply(3, [0; 16], vec![]))?,
-        history: encode(&reply(4, [0; 16], vec![row(offer, 2)]))?,
-        expected: format!(
-            "definition=3031\noffer={}\nside=1\namount=1\nprice=1\nown_after_cancel=0\nhistory_state=2\n",
-            hex(&offer)
-        ),
-    })
-}
-
-fn value<'a>(expected: &'a str, key: &str) -> Result<&'a str, Error> {
-    expected
-        .lines()
-        .find_map(|line| line.strip_prefix(key)?.strip_prefix('='))
-        .ok_or_else(|| format!("expected.txt lacks {key}").into())
-}
-
-fn response(payload: &[u8]) -> Result<MarketResponse, Error> {
-    Ok(MarketResponse {
-        status: CommandStatus::Accepted,
-        reply: Some(market::decode_reply(payload).map_err(|error| format!("{error:?}"))?),
-    })
-}
-
-#[test]
-fn e05_real_server_payloads_replay_into_market_panel() -> Result<(), Error> {
-    let data = capture()?;
-    let definition: u32 = value(&data.expected, "definition")?.parse()?;
-    let offer = unhex(value(&data.expected, "offer")?)?;
-    let state: u8 = value(&data.expected, "history_state")?.parse()?;
-    let mut panel = MarketPanel {
-        selected: true,
-        ..Default::default()
-    };
-
-    let command = request(&mut panel, Intent::Wares).ok_or("wares")?;
-    assert_eq!(command.0.action, 1);
-    assert!(apply_result(&mut panel, &response(&data.wares)?));
-    assert_eq!(panel.view, MarketView::Browse);
-    assert_eq!(panel.rows.first().map(|r| r.definition), Some(definition));
+fn read<'a>(
+    data: &Capture<'_>,
+    panel: &'a mut MarketPanel,
+    intent: Intent,
+    step: &str,
+    action: u8,
+) -> Result<&'a [market::MarketRow], Error> {
+    let definition = if action == 2 { panel.definition } else { 0 };
+    let command = request(panel, intent)
+        .ok_or_else(|| format!("{step} request"))?
+        .0;
     assert_eq!(
-        row_text(&panel.rows[0]),
-        format!("Item {definition} · select and Browse to see offers")
+        (command.action, command.definition, command.page),
+        (action, definition, 0)
     );
+    data.apply(panel, step)?;
+    Ok(&panel.rows)
+}
 
-    panel.definition = definition;
-    panel.sell = false;
-    let command = request(&mut panel, Intent::CreateOffer).ok_or("create")?;
+fn create(
+    data: &Capture<'_>,
+    panel: &mut MarketPanel,
+    step: &str,
+    definition: u32,
+    offer: [u8; 16],
+) -> Result<(), Error> {
+    let command = request(panel, Intent::CreateOffer)
+        .ok_or("create offer request")?
+        .0;
     assert_eq!(
         (
-            command.0.action,
-            command.0.definition,
-            command.0.amount,
-            command.0.price
+            command.action,
+            command.definition,
+            command.amount,
+            command.price
         ),
-        (5, definition, 1, 1)
+        (5, definition, AMOUNT, PRICE)
     );
-    assert!(apply_result(&mut panel, &response(&data.create)?));
-    assert_eq!(
-        market::decode_reply(&data.create)
-            .map_err(|e| format!("{e:?}"))?
-            .offer,
-        offer
-    );
+    assert_eq!(data.apply(panel, step)?.offer, offer);
+    Ok(())
+}
 
-    request(&mut panel, Intent::OwnOffers).ok_or("own")?;
-    assert!(apply_result(&mut panel, &response(&data.own)?));
-    assert_eq!(panel.view, MarketView::Own);
-    assert_eq!(panel.rows.len(), 1);
-    assert_eq!(panel.rows[0].offer, offer);
+fn replay(data: &Capture<'_>) -> Result<(), Error> {
+    let oracle: Value = serde_json::from_slice(&std::fs::read(data.0.join("e05-oracle.json"))?)?;
+    let wares: Vec<u32> = field(&oracle, "wares", serde_json::from_value)?;
+    let definition: u32 = field(&oracle, "definition", serde_json::from_value)?;
+    let buyer: [u8; 16] = field(&oracle, "buyer_session", serde_json::from_value)?;
+    let successor: [u8; 16] = field(&oracle, "successor_session", serde_json::from_value)?;
+    let cancel_command: u64 = field(&oracle, "cancel_command", serde_json::from_value)?;
+    let settle_command: u64 = field(&oracle, "settle_command", serde_json::from_value)?;
+    let first = *wares
+        .first()
+        .ok_or("server oracle has an empty Market catalogue")?;
+    assert!(
+        first > 0
+            && wares.len() <= 32
+            && wares.windows(2).all(|adjacent| adjacent[0] < adjacent[1])
+    );
+    assert!(definition > 0 && buyer != [0; 16] && successor != [0; 16] && buyer != successor);
+    assert!(cancel_command > 0 && settle_command > cancel_command);
+    let cancelled = offer_id(&buyer, cancel_command);
+    let settled = offer_id(&buyer, settle_command);
+    assert_ne!(cancelled, settled);
+
+    let mut panel = open_panel(definition);
+    let expected_wares: Vec<_> = wares
+        .into_iter()
+        .map(|definition| market::MarketRow {
+            offer: [0; 16],
+            definition,
+            side: 0,
+            amount: 0,
+            price: 0,
+            state: 0,
+            anonymous: false,
+        })
+        .collect();
+    assert_eq!(
+        read(data, &mut panel, Intent::Wares, "wares", 1)?,
+        expected_wares
+    );
+    assert_eq!(panel.view, MarketView::Browse);
     assert_eq!(
         row_text(&panel.rows[0]),
-        format!("Item {definition} · buy · amount 1 · price 1 · total 1")
+        format!("Item {first} · select and Browse to see offers")
     );
+    panel.definition = first;
+    assert!(read(data, &mut panel, Intent::Browse, "empty-book", 2)?.is_empty());
 
-    panel.selected_offer = Some(offer);
-    let command = request(&mut panel, Intent::CancelOffer).ok_or("cancel")?;
-    assert_eq!((command.0.action, command.0.offer), (7, offer));
-    assert!(apply_result(&mut panel, &response(&data.cancel)?));
-    assert_eq!(panel.selected_offer, None);
-
-    request(&mut panel, Intent::OwnOffers).ok_or("own after")?;
-    assert!(apply_result(&mut panel, &response(&data.own_after)?));
+    panel.definition = definition;
+    create(data, &mut panel, "create", definition, cancelled)?;
     assert_eq!(
-        panel.rows.len(),
-        value(&data.expected, "own_after_cancel")?.parse::<usize>()?
+        read(data, &mut panel, Intent::OwnOffers, "own", 3)?,
+        [row(cancelled, definition, 1)]
     );
-
-    request(&mut panel, Intent::History).ok_or("history")?;
-    assert!(apply_result(&mut panel, &response(&data.history)?));
+    assert_eq!(panel.view, MarketView::Own);
+    assert_eq!(
+        row_text(&panel.rows[0]),
+        format!("Item {definition} · buy · amount 1 · price 100 · total 100")
+    );
+    panel.selected_offer = Some(cancelled);
+    let command = request(&mut panel, Intent::CancelOffer).ok_or("cancel")?.0;
+    assert_eq!((command.action, command.offer), (7, cancelled));
+    assert_eq!(data.apply(&mut panel, "cancel")?.offer, cancelled);
+    assert_eq!(panel.selected_offer, None);
+    assert!(read(data, &mut panel, Intent::OwnOffers, "own-after", 3)?.is_empty());
+    let cancelled_row = row(cancelled, definition, 2);
+    assert_eq!(
+        read(data, &mut panel, Intent::History, "history", 4)?.first(),
+        Some(&cancelled_row)
+    );
     assert_eq!(panel.view, MarketView::History);
-    assert_eq!((panel.rows[0].offer, panel.rows[0].state), (offer, state));
 
-    // A reply for the wrong action, and a refused reply, leave the shown rows unchanged.
+    // Deliberately wrong-action and refused inputs exercise the reducer's guards.
     let shown = panel.rows.clone();
     request(&mut panel, Intent::Browse).ok_or("browse")?;
-    assert!(!apply_result(&mut panel, &response(&data.own_after)?));
+    assert!(!apply_result(&mut panel, &data.response("own-after")?));
     assert_eq!(panel.rows, shown);
     assert_eq!(
         panel.feedback,
         Some("The market response did not match the request")
     );
     request(&mut panel, Intent::History).ok_or("history again")?;
-    let refused = encode(&market::MarketReply {
-        action: 4,
-        code: 14,
-        offer: [0; 16],
-        rows: vec![],
-    })?;
-    assert!(!apply_result(&mut panel, &response(&refused)?));
+    let refused = MarketResponse {
+        status: CommandStatus::Accepted,
+        reply: Some(market::MarketReply {
+            action: 4,
+            code: 14,
+            offer: [0; 16],
+            rows: vec![],
+        }),
+    };
+    assert!(!apply_result(&mut panel, &refused));
     assert_eq!(panel.rows, shown);
     assert_eq!(
         panel.feedback,
         Some("Market refused: item is not marketable")
     );
-    Ok(())
+
+    data.inbox("inbox-before", 0)?;
+    create(data, &mut panel, "create-settle", definition, settled)?;
+    let mut seller = open_panel(definition);
+    assert_eq!(
+        read(data, &mut seller, Intent::Browse, "book-live", 2)?,
+        [row(settled, definition, 1)]
+    );
+    seller.selected_offer = Some(settled);
+    let command = request(&mut seller, Intent::AcceptOffer)
+        .ok_or("accept offer")?
+        .0;
+    assert_eq!(
+        (command.action, command.offer, command.amount),
+        (8, settled, AMOUNT)
+    );
+    assert_eq!(data.apply(&mut seller, "accept")?.offer, settled);
+    assert!(read(data, &mut seller, Intent::Browse, "book-after", 2)?.is_empty());
+    assert!(read(data, &mut panel, Intent::OwnOffers, "own-after-settle", 3)?.is_empty());
+    let settled_row = row(settled, definition, 2);
+    let history = [settled_row.clone(), cancelled_row];
+    assert!(read(data, &mut panel, Intent::History, "history-settled", 4)?.starts_with(&history));
+    assert_eq!(
+        read(data, &mut seller, Intent::History, "seller-history", 4)?.first(),
+        Some(&settled_row)
+    );
+    data.inbox("inbox-settled", AMOUNT)?;
+
+    // The capture producer required a terminal logout and a distinct fresh
+    // admission before collecting these replies. Replay into a new panel.
+    let mut fresh = open_panel(definition);
+    assert!(fresh.rows.is_empty());
+    assert!(read(data, &mut fresh, Intent::History, "history-relog", 4)?.starts_with(&history));
+    data.inbox("inbox-relog", AMOUNT)
+}
+
+#[test]
+fn e05_real_server_payloads_replay_into_market_panel() -> Result<(), Error> {
+    // The qualification dispatcher only selects this test for a successful writer
+    // in this run. Ordinary unit runs have no qualification input.
+    let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") else {
+        eprintln!("E05 capture replay not selected (E2E_ALL_CAPTURE_DIR absent)");
+        return Ok(());
+    };
+    replay(&Capture(Path::new(&root)))
 }

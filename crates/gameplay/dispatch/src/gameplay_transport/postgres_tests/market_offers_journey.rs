@@ -33,8 +33,24 @@ use tokio::io::AsyncWriteExt;
 
 const BUYER_ACCOUNT: u8 = 40;
 const SELLER_ACCOUNT: u8 = 63;
-const ROPE: u32 = 3003;
-const PRICE: u64 = 100;
+mod contract {
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../tools/qualification/e2e_all/e05_market_evidence.rs"
+    ));
+}
+use contract::{AMOUNT, PRICE, ROPE, offer_id};
+
+struct Capture(Option<std::path::PathBuf>);
+
+impl Capture {
+    fn save(&self, name: &str, bytes: &[u8]) -> TestResult {
+        if let Some(root) = &self.0 {
+            std::fs::write(root.join(format!("e05-{name}.bin")), bytes)?;
+        }
+        Ok(())
+    }
+}
 const LOCKER_SIDE: MovementLocalPosition = MovementLocalPosition {
     x: 7,
     y: 0,
@@ -220,16 +236,30 @@ async fn journey(h: &Harness) -> TestResult {
     };
     let item: [u8; 16] = item.as_slice().try_into()?;
 
-    let wares = market_command(&owner, &mut buyer, query(1)).await?;
-    let advertised = wares
-        .rows
-        .first()
-        .ok_or("Market wares catalogue is empty")?;
+    let capture = Capture(std::env::var_os("OTERYN_E05_PG_CAPTURE_DIR").map(Into::into));
+    let wares: Vec<_> = native
+        .market_references()
+        .into_iter()
+        .take(32)
+        .map(std::num::NonZeroU32::get)
+        .collect();
+    let advertised = *wares.first().ok_or("server Market catalogue is empty")?;
+    let reply = market_command(&capture, "wares", &owner, &mut buyer, query(1)).await?;
+    assert_eq!(
+        reply
+            .rows
+            .iter()
+            .map(|row| row.definition)
+            .collect::<Vec<_>>(),
+        wares
+    );
     let first_book = market_command(
+        &capture,
+        "empty-book",
         &owner,
         &mut buyer,
         market::MarketRequest {
-            definition: advertised.definition,
+            definition: advertised,
             ..query(2)
         },
     )
@@ -272,23 +302,35 @@ async fn journey(h: &Harness) -> TestResult {
     super::item_forge_fusion_fixtures::fixture::seed_bank(h).await?;
     let buyer_before = bank(h, BUYER_ACCOUNT).await?;
     let seller_before = bank(h, SELLER_ACCOUNT).await?;
-    let fee =
-        i64::try_from(oteryn_gameplay_economy::market::placement_fee(1, PRICE).map_err(debug)?)?;
+    let fee = i64::try_from(
+        oteryn_gameplay_economy::market::placement_fee(AMOUNT, PRICE).map_err(debug)?,
+    )?;
     let price = i64::try_from(PRICE)?;
     let create = market::MarketRequest {
         definition: definition.get(),
-        amount: 1,
+        amount: AMOUNT,
         price: PRICE,
         ..query(5)
     };
 
-    let cancelled = market_command(&owner, &mut buyer, create).await?.offer;
+    let cancel_command = buyer.continuity.next_command_id;
+    let cancelled = offer_id(buyer_session.as_bytes(), cancel_command);
+    assert_eq!(
+        market_command(&capture, "create", &owner, &mut buyer, create)
+            .await?
+            .offer,
+        cancelled
+    );
     assert_ne!(cancelled, [0; 16]);
     assert_eq!(
-        market_command(&owner, &mut buyer, query(3)).await?.rows,
+        market_command(&capture, "own", &owner, &mut buyer, query(3))
+            .await?
+            .rows,
         [offer_row(cancelled, definition.get(), 1)]
     );
-    market_command(
+    let cancellation = market_command(
+        &capture,
+        "cancel",
         &owner,
         &mut buyer,
         market::MarketRequest {
@@ -297,19 +339,30 @@ async fn journey(h: &Harness) -> TestResult {
         },
     )
     .await?;
+    assert_eq!(cancellation.offer, cancelled);
     assert!(
-        market_command(&owner, &mut buyer, query(3))
+        market_command(&capture, "own-after", &owner, &mut buyer, query(3))
             .await?
             .rows
             .is_empty()
     );
     assert_eq!(
-        market_command(&owner, &mut buyer, query(4)).await?.rows,
+        market_command(&capture, "history", &owner, &mut buyer, query(4))
+            .await?
+            .rows,
         [offer_row(cancelled, definition.get(), 2)]
     );
     assert_eq!(bank(h, BUYER_ACCOUNT).await?, buyer_before - fee);
 
-    let offer = market_command(&owner, &mut buyer, create).await?.offer;
+    assert_inbox(&capture, "inbox-before", &owner, &mut buyer, 0).await?;
+    let settle_command = buyer.continuity.next_command_id;
+    let offer = offer_id(buyer_session.as_bytes(), settle_command);
+    assert_eq!(
+        market_command(&capture, "create-settle", &owner, &mut buyer, create)
+            .await?
+            .offer,
+        offer
+    );
     assert_ne!(offer, [0; 16]);
     assert_ne!(offer, cancelled);
     let book = market::MarketRequest {
@@ -317,28 +370,32 @@ async fn journey(h: &Harness) -> TestResult {
         ..query(2)
     };
     assert_eq!(
-        market_command(&owner, &mut seller, book).await?.rows,
+        market_command(&capture, "book-live", &owner, &mut seller, book)
+            .await?
+            .rows,
         [offer_row(offer, definition.get(), 1)]
     );
     let accepted = market_command(
+        &capture,
+        "accept",
         &owner,
         &mut seller,
         market::MarketRequest {
             offer,
-            amount: 1,
+            amount: AMOUNT,
             ..query(8)
         },
     )
     .await?;
     assert_eq!(accepted.offer, offer);
     assert!(
-        market_command(&owner, &mut seller, book)
+        market_command(&capture, "book-after", &owner, &mut seller, book)
             .await?
             .rows
             .is_empty()
     );
     assert!(
-        market_command(&owner, &mut buyer, query(3))
+        market_command(&capture, "own-after-settle", &owner, &mut buyer, query(3))
             .await?
             .rows
             .is_empty()
@@ -346,11 +403,15 @@ async fn journey(h: &Harness) -> TestResult {
     let settled = offer_row(offer, definition.get(), 2);
     let buyer_history = [settled.clone(), offer_row(cancelled, definition.get(), 2)];
     assert_eq!(
-        market_command(&owner, &mut buyer, query(4)).await?.rows,
+        market_command(&capture, "history-settled", &owner, &mut buyer, query(4))
+            .await?
+            .rows,
         buyer_history
     );
     assert_eq!(
-        market_command(&owner, &mut seller, query(4)).await?.rows,
+        market_command(&capture, "seller-history", &owner, &mut seller, query(4))
+            .await?
+            .rows,
         [settled]
     );
     assert!(
@@ -359,7 +420,7 @@ async fn journey(h: &Harness) -> TestResult {
             .entries
             .is_empty()
     );
-    assert_inbox(&owner, &mut buyer).await?;
+    assert_inbox(&capture, "inbox-settled", &owner, &mut buyer, AMOUNT).await?;
     eprintln!(
         "E05 cancellation, cross-account settlement and both histories read through dispatch"
     );
@@ -375,6 +436,7 @@ async fn journey(h: &Harness) -> TestResult {
         logout::decode_logout_result(&reply).map_err(debug)?,
         logout::LogoutResult::Accepted
     );
+    capture.save("logout", &reply)?;
     assert_eq!(
         store.current_session(buyer_session).await?.session_state(),
         GameSessionState::Terminal
@@ -384,10 +446,12 @@ async fn journey(h: &Harness) -> TestResult {
     assert_ne!(buyer_session, successor);
     let mut buyer = attach(&deps, &owner, h, successor, None).await?;
     assert_eq!(
-        market_command(&owner, &mut buyer, query(4)).await?.rows,
+        market_command(&capture, "history-relog", &owner, &mut buyer, query(4))
+            .await?
+            .rows,
         buyer_history
     );
-    assert_inbox(&owner, &mut buyer).await?;
+    assert_inbox(&capture, "inbox-relog", &owner, &mut buyer, AMOUNT).await?;
     let received: Vec<(Vec<u8>, i64)> = sqlx::query_as(
         "SELECT uuid_send(i.item_instance_id), i.quantity
          FROM game_item_character_inbox_locations l JOIN game_item_instances i USING(item_instance_id)
@@ -407,6 +471,15 @@ async fn journey(h: &Harness) -> TestResult {
         buyer_before - 2 * fee - price
     );
     assert_eq!(bank(h, SELLER_ACCOUNT).await?, seller_before + price);
+    if let Some(root) = &capture.0 {
+        std::fs::write(
+            root.join("e05-oracle.json"),
+            serde_json::to_vec(&serde_json::json!({
+                "wares": wares, "definition": definition.get(), "buyer_session": buyer_session.as_bytes(),
+                "successor_session": successor.as_bytes(), "cancel_command": cancel_command, "settle_command": settle_command,
+            }))?,
+        )?;
+    }
     eprintln!(
         "E05 PostgreSQL case completed: fresh buyer session sees history, exact Inbox custody and gold deltas"
     );
@@ -617,7 +690,7 @@ fn offer_row(offer: [u8; 16], definition: u32, state: u8) -> market::MarketRow {
         offer,
         definition,
         side: 1,
-        amount: 1,
+        amount: AMOUNT,
         price: PRICE,
         state,
         anonymous: false,
@@ -641,6 +714,8 @@ async fn exchange(
 }
 
 async fn market_command(
+    capture: &Capture,
+    step: &str,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     session: &mut AdmittedSession,
     request: market::MarketRequest,
@@ -658,6 +733,7 @@ async fn market_command(
         (1, request.action),
         "{request:?}: {reply:?}"
     );
+    capture.save(step, &bytes)?;
     Ok(reply)
 }
 
@@ -766,8 +842,11 @@ async fn depot_page(
 }
 
 async fn assert_inbox(
+    capture: &Capture,
+    step: &str,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     buyer: &mut AdmittedSession,
+    amount: u32,
 ) -> TestResult {
     let bytes = exchange(
         owner,
@@ -778,18 +857,27 @@ async fn assert_inbox(
     )
     .await?;
     let reply = depot_search::decode_reply(&bytes).map_err(debug)?;
-    assert_eq!(reply.outcome, depot_search::Outcome::Found);
-    assert_eq!(
-        reply.results,
-        [depot_search::SearchResult {
-            client_id: ROPE,
-            depot: 0,
-            stash: 0,
-            inbox: 1,
-            tiers: vec![depot_search::TierCount { tier: 0, count: 1 }],
-        }]
-    );
-    Ok(())
+    assert_eq!(reply.retrieved, 0);
+    if amount == 0 {
+        assert_eq!(reply.outcome, depot_search::Outcome::NotFound);
+        assert!(reply.results.is_empty());
+    } else {
+        assert_eq!(reply.outcome, depot_search::Outcome::Found);
+        assert_eq!(
+            reply.results,
+            [depot_search::SearchResult {
+                client_id: ROPE,
+                depot: 0,
+                stash: 0,
+                inbox: amount,
+                tiers: vec![depot_search::TierCount {
+                    tier: 0,
+                    count: amount
+                }],
+            }]
+        );
+    }
+    capture.save(step, &bytes)
 }
 
 async fn bank(h: &Harness, account: u8) -> TestResult<i64> {
