@@ -27,7 +27,8 @@ WITH purchases AS (
 )
 SELECT later.account_id, later.granting_character_id AS character_id,
        later.committed_at <> earlier.committed_at OR
-           later.granting_character_id = earlier.granting_character_id AS completion_known
+           later.granting_character_id = earlier.granting_character_id AS completion_known,
+       later.committed_at AS earned_at
 FROM purchases later JOIN purchases earlier USING (account_id)
 WHERE earlier.unlock_key <> later.unlock_key
   AND (later.committed_at > earlier.committed_at OR
@@ -47,7 +48,8 @@ DECLARE body TEXT;
                   AND r.source_kind = 'quest'
                   AND r.content_revision = 'crystal-9f5a72c-quest-rewards-v1'$sql$;
     replacement CONSTANT TEXT := $sql$SELECT 1 FROM game_cave_completionist_purchasers p
-                WHERE p.account_id = NEW.account_id AND p.character_id = NEW.character_id$sql$;
+                WHERE p.account_id = NEW.account_id AND NEW.character_id IS NOT DISTINCT FROM
+                    CASE WHEN p.completion_known THEN p.character_id END$sql$;
 BEGIN
     body := pg_get_functiondef('game_account_achievement_request_guard()'::regprocedure);
     IF strpos(body, legacy) > 0 THEN
@@ -60,18 +62,19 @@ END $migration$;
 -- Live achievement writers lock their Character before the request table.
 -- Keep the locked lifecycle and ownership for the progress write as well.
 CREATE TEMP TABLE cave_completionist_reconciliation ON COMMIT DROP AS
-    SELECT p.account_id, p.character_id, p.completion_known,
+    SELECT p.account_id, CASE WHEN p.completion_known THEN p.character_id END AS character_id,
+           p.earned_at,
            p.completion_known AND holder.account_id = p.account_id AND holder.lifecycle <> 2 AS write_progress
     FROM game_cave_completionist_purchasers p
     JOIN game_character_roots holder USING (character_id)
     FOR SHARE OF holder;
 
 -- 3339 bound the account request and the completed counter to addon 2.
--- Repair only facts derived from that migration. Preserve earned_at and the
+-- Repair the earner and earned_at only for that migration. Preserve the
 -- account fact's immutable source, and leave independent completions alone.
 CREATE TEMP TABLE cave_completionist_previous ON COMMIT DROP AS
     SELECT r.account_id, r.character_id AS previous_character, e.character_id,
-           e.write_progress, holder.account_id = r.account_id AND holder.lifecycle <> 2 AS can_clear
+           e.earned_at, e.write_progress, holder.account_id = r.account_id AND holder.lifecycle <> 2 AS can_clear
     FROM cave_completionist_reconciliation e
     JOIN game_account_achievements f USING (account_id)
     JOIN game_account_achievement_grant_requests r
@@ -80,18 +83,38 @@ CREATE TEMP TABLE cave_completionist_previous ON COMMIT DROP AS
     WHERE f.achievement_key = 'oteryn:achievement/cave_completionist'
       AND f.source_kind = 'oteryn:cave-explorer-backfill'
       AND f.source_event_id = uuid_send(f.account_id)
-      AND (r.character_id <> e.character_id OR NOT e.completion_known)
     FOR SHARE OF holder;
 
 DELETE FROM game_character_achievement_progress p
 USING cave_completionist_previous old
-WHERE old.can_clear AND p.character_id = old.previous_character
+WHERE old.previous_character IS DISTINCT FROM old.character_id AND old.can_clear AND p.character_id = old.previous_character
   AND p.achievement_key = 'oteryn:achievement/cave_completionist' AND p.progress = 2
   AND NOT EXISTS (
       SELECT 1 FROM game_account_achievement_grant_requests r
       WHERE r.character_id = p.character_id AND r.achievement_key = p.achievement_key
         AND (r.account_id <> old.account_id OR r.source_kind <> 'oteryn:cave-explorer-backfill')
   );
+
+-- The account earned the achievement even when the two receipt times cannot
+-- distinguish its purchasers. Only this owner-proven backfill can omit the earner.
+DO $migration$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM pg_attribute
+        WHERE attrelid = 'game_account_achievement_grant_requests'::regclass
+          AND attname = 'character_id' AND attnotnull
+    ) THEN
+        ALTER TABLE game_account_achievement_grant_requests
+            ALTER COLUMN character_id DROP NOT NULL,
+            ADD CONSTRAINT game_achievement_backfill_unknown_earner CHECK (
+                character_id IS NOT NULL OR (
+                    source_kind = 'oteryn:cave-explorer-backfill'
+                    AND achievement_key = 'oteryn:achievement/cave_completionist'
+                    AND source_event_id = uuid_send(account_id)
+                )
+            );
+    END IF;
+END $migration$;
 
 -- Only the migration writes historical requests against Bazaar-locked roots.
 ALTER TABLE game_account_achievement_grant_requests
@@ -101,9 +124,9 @@ ALTER TABLE game_account_achievement_grant_requests
     DISABLE TRIGGER game_account_achievement_request_immutable;
 
 UPDATE game_account_achievement_grant_requests r
-SET character_id = old.character_id
+SET character_id = old.character_id, earned_at = old.earned_at
 FROM cave_completionist_previous old
-WHERE r.account_id = old.account_id AND r.character_id <> old.character_id
+WHERE r.account_id = old.account_id AND (r.character_id IS DISTINCT FROM old.character_id OR r.earned_at <> old.earned_at)
   AND r.achievement_key = 'oteryn:achievement/cave_completionist'
   AND r.source_kind = 'oteryn:cave-explorer-backfill'
   AND r.source_event_id = uuid_send(old.account_id);
@@ -117,7 +140,7 @@ WITH requests AS (
        account_id, character_id, earned_at)
     SELECT 'oteryn:cave-explorer-backfill', uuid_send(account_id),
            'oteryn:achievement/cave_completionist', '1',
-           account_id, character_id, floor(extract(epoch FROM statement_timestamp()) * 1000)::bigint
+           account_id, character_id, earned_at
     FROM cave_completionist_reconciliation AS eligible
     WHERE NOT EXISTS (
         SELECT 1 FROM game_account_achievements AS fact

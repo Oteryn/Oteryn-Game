@@ -442,13 +442,15 @@ fn stack_cycle_passes_identical_display_items_after_a_rebuild() -> Result<(), Ba
 #[test]
 fn inventory_rune_uses_selected_realm_fire_below_an_occupied_stack() -> Result<(), Box<dyn std::error::Error>> {
     for appearances in [false, true] {
-        select_realm_fire_with_inventory_snapshot(appearances)?;
+        for equipped in [false, true] {
+            select_realm_fire_with_inventory_snapshot(appearances, equipped)?;
+        }
     }
     Ok(())
 }
 
-fn select_realm_fire_with_inventory_snapshot(appearances: bool) -> Result<(), Box<dyn std::error::Error>> {
-    use oteryn_protocol_oteryn::item_view::{encode_character_inventory_with_appearances, decode_character_inventory_with_appearances};
+fn select_realm_fire_with_inventory_snapshot(appearances: bool, equipped: bool) -> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_protocol_oteryn::item_view::{EquipmentSlot, EquippedItem, encode_character_inventory_with_appearances, decode_character_inventory_with_appearances};
     use oteryn_client_runtime::world_interaction::{Action, Target};
     use oteryn_input_actions::{ButtonState, Modifier, Modifiers, MouseButton, NormalizedInputEvent, PointerCoordinate, PointerDelta, PointerMotion, PointerPosition};
     use oteryn_session::world_map::MapOrigin;
@@ -478,17 +480,20 @@ fn select_realm_fire_with_inventory_snapshot(appearances: bool) -> Result<(), Bo
         .position(|row| row[0] == "oteryn:item.tibia.i3148").ok_or("Destroy Field")?;
     let rune = oteryn_session::ItemEntry {
         handle: std::num::NonZeroU64::MIN,
-        item_definition_ref: u32::try_from(index + 1)?.try_into()?,
+        item_definition_ref: u32::try_from(index + 1 + usize::from(appearances))?.try_into()?,
         appearance_id: 3148, count: NonZeroU32::MIN, sub_type: 0,
     };
     let inventory = oteryn_session::CharacterInventory {
         main_backpack: Some(oteryn_session::ItemEntry { handle: 2.try_into()?, appearance_id: 2854, item_definition_ref: NonZeroU32::MIN, ..rune }),
-        entries: vec![rune],
-        ..Default::default()
+        entries: if equipped { vec![] } else { vec![rune] },
+        equipment: if equipped {
+            vec![EquippedItem { slot: EquipmentSlot::LeftHand, item: rune }]
+        } else { vec![] },
     };
-    let snapshot = encode_character_inventory_with_appearances(&inventory, false, appearances).map_err(|e| format!("{e:?}"))?;
-    let decoded = decode_character_inventory_with_appearances(&snapshot, false, appearances).map_err(|e| format!("{e:?}"))?;
-    assert_eq!(decoded.entries[0].appearance_id, if appearances { 3148 } else { 0 });
+    let snapshot = encode_character_inventory_with_appearances(&inventory, equipped, appearances).map_err(|e| format!("{e:?}"))?;
+    let decoded = decode_character_inventory_with_appearances(&snapshot, equipped, appearances).map_err(|e| format!("{e:?}"))?;
+    let source = if equipped { decoded.equipment[0].item } else { decoded.entries[0] };
+    assert_eq!(source.appearance_id, if appearances { 3148 } else { 0 });
     outbox.inventory_initialize(Some(decoded), false);
     let at = TileCoord::new(position.x, position.y);
     let screen = world.scene().view().tile_to_screen(at);
@@ -506,8 +511,15 @@ fn select_realm_fire_with_inventory_snapshot(appearances: bool) -> Result<(), Bo
         let [click] = clicks.as_slice() else { return Err("stack selection gesture".into()) };
         assert!(world.modifier_click(world.click_tile(click.x, click.y).ok_or("stack tile")?, &link, click.shortcut.ok_or("stack modifier")?));
     }
-    assert!(link.inventory_select(rune.handle));
-    assert!(link.inventory_use_rune());
+    map.header.origin.x += 1;
+    world.set_live_map(&map)?;
+    if equipped {
+        let menu = oteryn_client_ui::world_interaction::menu::Menu::new(Target::Item(rune.handle), true, false).with_targeting(true);
+        assert!(world.world_context_choose(&link, &menu, Action::UseRune));
+    } else {
+        assert!(link.inventory_select(rune.handle));
+        assert!(link.inventory_use_rune());
+    }
     #[cfg(bevy_shell)]
     assert!(world.direct_click(at, &link, crate::play::MouseScheme::LeftSmart));
     #[cfg(not(bevy_shell))]
