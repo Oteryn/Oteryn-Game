@@ -63,6 +63,7 @@ enum LootScenario {
 fn scenario_with_loot(scenario: LootScenario) -> TestResult {
     let pouch = matches!(scenario, LootScenario::Pouch);
     let nested = matches!(scenario, LootScenario::Nested | LootScenario::NestedDecay);
+    let decay = matches!(scenario, LootScenario::NestedDecay);
     run(async |admin| {
         let harness = Harness::create_with_admission_seed(admin, "quick_loot", true, false).await?;
         prepare_current_session(&harness).await?;
@@ -186,18 +187,24 @@ fn scenario_with_loot(scenario: LootScenario) -> TestResult {
             production_key: key.into(),
             revision_ref: "definition-r1".into(),
         };
+        let corpse_key = "oteryn:item.tibia.i5973";
         let cause = |purpose: &str, ordinal: u32| {
+            let source = if decay && purpose == CORPSE_MATERIALIZATION_PURPOSE_KEY {
+                typed(corpse_key)
+            } else {
+                TypedDefinitionRef {
+                    family: "LootTable".into(),
+                    production_key: "fixture:loot.quick".into(),
+                    revision_ref: "definition-r1".into(),
+                }
+            };
             ItemMintCause::for_test(
                 world,
                 deps.admitted.channel_id,
                 fence.scope_ownership_generation,
                 99,
                 1,
-                TypedDefinitionRef {
-                    family: "LootTable".into(),
-                    production_key: "fixture:loot.quick".into(),
-                    revision_ref: "definition-r1".into(),
-                },
+                source,
                 purpose.into(),
                 ordinal,
             )
@@ -209,7 +216,7 @@ fn scenario_with_loot(scenario: LootScenario) -> TestResult {
                 &harness.node,
                 ItemMintRequest {
                     cause: cause(CORPSE_MATERIALIZATION_PURPOSE_KEY, 0),
-                    item: typed("oteryn:item.tibia.i5973"),
+                    item: typed(corpse_key),
                     quantity: 1,
                     ground: GroundPlacement {
                         spatial_position:
@@ -376,7 +383,7 @@ fn scenario_with_loot(scenario: LootScenario) -> TestResult {
                 corpse_id,
                 &items,
                 assign,
-                matches!(scenario, LootScenario::NestedDecay),
+                decay,
             )
             .await?;
             drop(owner);
@@ -772,7 +779,22 @@ async fn quick_loot_nested(
     );
 
     if decay {
-        fixture_corpse(pool, corpse, near, id(41), 60_001).await?;
+        let lifetime: i64 = sqlx::query_scalar(
+            "SELECT game_corpse_retirement_deadline(item_instance_id) - materialized_at
+             FROM game_item_mint_receipts WHERE item_instance_id=encode($1,'hex')::uuid",
+        )
+        .bind(corpse.as_slice())
+        .fetch_one(pool)
+        .await?;
+        fixture_corpse(pool, corpse, near, id(41), lifetime + 1).await?;
+        owner.states.spell_states.lock().await.next_item_deadline_pass_us = 0;
+        owner.drain_source_item_deadlines().await;
+        let terminal_ready: bool =
+            sqlx::query_scalar("SELECT game_corpse_terminal_stage_ready(encode($1,'hex')::uuid)")
+                .bind(corpse.as_slice())
+                .fetch_one(pool)
+                .await?;
+        assert!(terminal_ready, "the Item clock must commit the terminal corpse stage");
         owner.drain_corpse_deadlines().await;
         let remaining = owner
             .root
@@ -1193,7 +1215,27 @@ async fn fixture_corpse(
         .execute(&mut *tx)
         .await?;
     sqlx::query("UPDATE game_item_ground_locations SET spatial_position=$2 WHERE item_instance_id=encode($1,'hex')::uuid").bind(corpse.as_slice()).bind(cell.as_slice()).execute(&mut *tx).await?;
-    sqlx::query("UPDATE game_item_mint_receipts SET corpse_top_damage_character_id=encode($2,'hex')::uuid,materialized_at=floor(extract(epoch FROM clock_timestamp())*1000)::bigint-$3 WHERE item_instance_id=encode($1,'hex')::uuid").bind(corpse.as_slice()).bind(top.as_slice()).bind(age).execute(&mut *tx).await?;
+    // Move the mint clock and its source stages together, keeping their original offsets.
+    sqlx::query(
+        "WITH original AS (
+             SELECT item_instance_id, materialized_at FROM game_item_mint_receipts
+             WHERE item_instance_id=encode($1,'hex')::uuid
+         ), shifted AS (
+             UPDATE game_item_mint_receipts r
+             SET corpse_top_damage_character_id=encode($2,'hex')::uuid,
+                 materialized_at=floor(extract(epoch FROM clock_timestamp())*1000)::bigint-$3
+             FROM original WHERE r.item_instance_id=original.item_instance_id
+             RETURNING r.item_instance_id, r.materialized_at-original.materialized_at AS delta
+         )
+         UPDATE game_spell_field_temporal_schedules s
+         SET expires_at_unix_ms=s.expires_at_unix_ms+shifted.delta
+         FROM shifted WHERE s.item_instance_id=shifted.item_instance_id AND s.source_ordinal=0",
+    )
+    .bind(corpse.as_slice())
+    .bind(top.as_slice())
+    .bind(age)
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await?;
     Ok(())
 }
