@@ -823,8 +823,8 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
         Some(expected.fulfilment),
         false,
     );
-    assert_eq!(expected.nearby_extra_coins.len(), if full { 6 } else { 0 });
-    assert_eq!(expected.cap_coins.len(), if full { 31 } else { 0 });
+    assert_eq!(expected.nearby_extra_coins.len(), 6);
+    assert_eq!(expected.cap_coins.len(), 31);
     let nearby_items: Vec<_> = expected
         .nearby_extra_coins
         .iter()
@@ -869,15 +869,7 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
         (unassigned_pouch.clone(), &[], None),
         (gold, &[], None),
         (main.clone(), &[], None),
-        (
-            Action::LootAll,
-            &nearby_items,
-            Some(if full {
-                "Looted 8 of 15 items"
-            } else {
-                "Looted 2 of 9 items"
-            }),
-        ),
+        (Action::LootAll, &nearby_items, Some("Looted 8 of 15 items")),
         (gold_main.clone(), &[], None),
         (armor(false), &[], None),
         (
@@ -1094,7 +1086,7 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
             None,
         ),
     ));
-    if full {
+    {
         probes.push((
             26,
             (Action::LootAll, &cap_items, Some("Looted 30 of 30 items")),
@@ -1222,7 +1214,7 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
                 ((east, tile.y), stack_count),
                 ((east, south), 1),
             ];
-            if full {
+            {
                 for (dx, dy) in [(-1, -1), (0, -1), (1, -1), (-1, 0), (-1, 1), (0, 1)] {
                     expected_tiles.push(((tile.actor_x + dx, tile.y + dy), 1));
                 }

@@ -401,7 +401,6 @@ async fn require_routes(
 
 struct Capture<'a> {
     directory: &'a Path,
-    full: bool,
     visible_top: Option<[u8; 16]>,
     gameplay_deadline: tokio::sync::watch::Receiver<tokio::time::Instant>,
     previous: (u64, u64),
@@ -421,11 +420,7 @@ impl Capture<'_> {
             .x
             .checked_add(i32::from(east_stack))
             .ok_or("I07 corpse tile overflow")?;
-        let expected_corpse_count = match (self.full, key) {
-            (true, 26) => 41,
-            (true, _) => 10,
-            (false, _) => 4,
-        };
+        let expected_corpse_count = if key == 26 { 41 } else { 10 };
         // The control socket can finish before the gameplay socket publishes the last fixture corpses.
         let deadline = *self.gameplay_deadline.borrow();
         let nearby = loop {
@@ -469,7 +464,7 @@ impl Capture<'_> {
             ((east, actor.y), stack_count),
             ((east, south), 1),
         ];
-        if self.full {
+        {
             for (dx, dy) in [(-1, -1), (0, -1), (1, -1), (-1, 0), (-1, 1), (0, 1)] {
                 expected_tiles.push(((actor.x + dx, actor.y + dy), 1));
             }
@@ -832,11 +827,7 @@ async fn run_journey(
         return Err("I07 fixture requires admission at the seeded corpse tile".into());
     }
     timing.enter("loot_provisioning");
-    let provisioning_log = provision_while_serving(
-        &mut client,
-        if full { "i07-loot-full" } else { "i07-loot" }.into(),
-    )
-    .await?;
+    let provisioning_log = provision_while_serving(&mut client, "i07-loot-full".into()).await?;
     if !provisioning_log.is_empty() {
         evidence(&provisioning_log);
     }
@@ -965,7 +956,7 @@ async fn run_journey(
         return Err("I07 fixture corpse count differs".into());
     };
     let mut boundary = Vec::new();
-    if full {
+    {
         for (dx, dy) in [(-1, -1), (0, -1), (1, -1), (-1, 0), (-1, 1), (0, 1), (2, 0)] {
             let position = cell(admitted_position.x + dx, admitted_position.y + dy);
             let ids: Vec<Vec<u8>> = sqlx::query_scalar(
@@ -995,9 +986,9 @@ async fn run_journey(
         }
     }
     evidence(if full {
-        "I07_FULL_INPUT corpses=4 east_stack=2 diagonal=1 source=qualification_fixture"
+        "I07_FULL_INPUT corpses=11 east_stack=2 diagonal=1 source=qualification_fixture"
     } else {
-        "FIXTURE I07.client corpses=4 east_stack=2 diagonal=1 source=qualification_fixture"
+        "FIXTURE I07.client corpses=11 east_stack=2 diagonal=1 source=qualification_fixture"
     });
     if !before
         .iter()
@@ -1100,7 +1091,6 @@ async fn run_journey(
     let inbox_identity = capture_inbox(&mut client, capture_dir, "inbox", fulfilment).await?;
     let mut capture = Capture {
         directory: capture_dir,
-        full,
         visible_top: None,
         gameplay_deadline: budget.deadline.subscribe(),
         previous: inbox_identity,
@@ -1218,9 +1208,7 @@ async fn run_journey(
         )
         .await?;
     }
-    if full {
-        evidence("I07_NEARBY_BOUNDARY checked_tiles=9 outside_sentinel=retained");
-    }
+    evidence("I07_NEARBY_BOUNDARY checked_tiles=9 outside_sentinel=retained");
     require_placements(
         &mut database,
         Storage::InboxPouch,
@@ -1693,6 +1681,9 @@ async fn run_journey(
     } else {
         "I07_LOOT_CUSTODY unassigned=pouch_refused_then_main_moved"
     });
+    quick_loot_reply_barrier(&mut fresh).await?;
+    let _ = fresh.take_events();
+    let before_invalid_pouch = fresh.session_mut().last_server_sequence();
     capture
         .probe(
             &mut fresh,
@@ -1703,17 +1694,13 @@ async fn run_journey(
         .await?;
     require_routes(&mut database, character, &pouch, false, false, full, false).await?;
     require_filters(&mut database, character, false, &expected_filters).await?;
+    quick_loot_reply_barrier(&mut fresh).await?;
+    require_no_refusal_custody_events(fresh.take_events(), before_invalid_pouch, capture.previous)?;
     evidence("I07_INVALID_POUCH status=rejected settings=unchanged");
-    let _ = fresh.take_events();
+    let before_stale_click = fresh.session_mut().last_server_sequence();
     capture.probe(&mut fresh, 20, click, &[]).await?;
     quick_loot_reply_barrier(&mut fresh).await?;
-    if fresh
-        .take_events()
-        .into_iter()
-        .any(|event| matches!(event, oteryn_dev_client::SessionEvent::OpenContainer(_)))
-    {
-        return Err("I07 stale Click emitted an open-container delta".into());
-    }
+    require_no_refusal_custody_events(fresh.take_events(), before_stale_click, capture.previous)?;
     require_placements(
         &mut database,
         Storage::Corpse,
@@ -1775,11 +1762,7 @@ async fn run_journey(
         )
         .await?;
     quick_loot_reply_barrier(&mut fresh).await?;
-    require_no_foreign_container_events(
-        fresh.take_events(),
-        before_foreign_click,
-        capture.previous,
-    )?;
+    require_no_refusal_custody_events(fresh.take_events(), before_foreign_click, capture.previous)?;
     require_placements(
         &mut database,
         Storage::Corpse,
@@ -1798,7 +1781,7 @@ async fn run_journey(
     .await?;
     evidence("I07_FOREIGN_CLICK refusal=stale live_item=foreign_corpse custody=unchanged");
     let mut cap_items = Vec::new();
-    if full {
+    {
         budget.begin_fixture();
         timing.enter("cap_provisioning");
         provision_while_serving(&mut fresh, "i07-loot-cap".into()).await?;
@@ -2481,21 +2464,29 @@ async fn require_corpse_view(
     }
 }
 
-fn require_no_foreign_container_events(
+fn require_no_refusal_custody_events(
     events: Vec<oteryn_dev_client::SessionEvent>,
     before_send: u64,
     (command_id, reply_sequence): (u64, u64),
 ) -> TestResult {
-    let containers: Vec<_> = events
+    use oteryn_protocol_oteryn::{
+        container_tree::STATE_DOMAIN_CONTAINER_VIEWS,
+        item_view::{STATE_DOMAIN_CHARACTER_INVENTORY, STATE_DOMAIN_OPEN_CONTAINER},
+    };
+    let custody_events: Vec<_> = events
         .into_iter()
-        .filter_map(|event| match event {
-            oteryn_dev_client::SessionEvent::OpenContainer(delta) => Some(delta),
-            _ => None,
+        .filter(|event| {
+            matches!(
+                event.domain_id(),
+                STATE_DOMAIN_CHARACTER_INVENTORY
+                    | STATE_DOMAIN_CONTAINER_VIEWS
+                    | STATE_DOMAIN_OPEN_CONTAINER
+            )
         })
         .collect();
-    if !containers.is_empty() {
+    if !custody_events.is_empty() {
         return Err(format!(
-            "I07 a live foreign handle changed a container: command_id={command_id} before_send={before_send} reply_sequence={reply_sequence} open_container_events={containers:?}"
+            "I07 a refused Quick Loot command emitted custody updates: command_id={command_id} before_send={before_send} reply_sequence={reply_sequence} custody_events={custody_events:?}"
         )
         .into());
     }
@@ -2503,9 +2494,9 @@ fn require_no_foreign_container_events(
 }
 
 #[test]
-fn i07_foreign_container_failure_preserves_frame_order() -> TestResult {
+fn i07_refusal_custody_updates_fail_in_frame_order() -> TestResult {
     use oteryn_dev_client::SessionEvent;
-    require_no_foreign_container_events(Vec::new(), 34, (23, 36))?;
+    require_no_refusal_custody_events(Vec::new(), 34, (23, 36))?;
     let events = [35, 37]
         .into_iter()
         .map(|server_sequence| {
@@ -2517,9 +2508,29 @@ fn i07_foreign_container_failure_preserves_frame_order() -> TestResult {
             })
         })
         .collect();
-    let Err(error) = require_no_foreign_container_events(events, 34, (23, 36)) else {
+    let Err(error) = require_no_refusal_custody_events(events, 34, (23, 36)) else {
         return Err("I07 accepted container events around a refusal".into());
     };
+    for event in [
+        SessionEvent::Inventory(oteryn_dev_client::AppliedDelta {
+            server_sequence: 37,
+            base_revision: 2,
+            new_revision: 3,
+            value: Default::default(),
+        }),
+        SessionEvent::ContainerViews(oteryn_dev_client::AppliedDelta {
+            server_sequence: 37,
+            base_revision: 2,
+            new_revision: 3,
+            value: Default::default(),
+        }),
+    ] {
+        let label = format!("{event:?}");
+        assert!(
+            require_no_refusal_custody_events(vec![event], 34, (23, 36)).is_err(),
+            "I07 accepted {label} after a refusal"
+        );
+    }
     let message = error.to_string();
     for field in [
         "command_id=23",

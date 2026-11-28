@@ -153,7 +153,7 @@ def read_i07_live_session(log, captures):
         return values
 
     try:
-        for key in [*range(1, 21), 24, *(range(21, 24) if captures.name == "i07-full" else ())]:
+        for key in [*range(1, 21), 24, 26, *(range(21, 24) if captures.name == "i07-full" else ())]:
             envelope = json.loads((captures / f"i07-{key}.json").read_text(),
                                   object_pairs_hook=read_fields)
             if not isinstance(envelope, dict) or envelope["game_session_id"] != (first if key < 12 else relog):
@@ -234,9 +234,15 @@ def main(log, batch, validate=False, *, mode=None):
 
     rows = sorted(scenario for scenario in selected if scenario.endswith(".client") or scenario == "I07.full")
     if mode == "--i07-only":
-        rows = [row for row in rows if row == "I07.client"]
+        rows = [row for row in rows if row in {"I07.client", "I07.full"}]
     elif mode == "--exclude-i07":
-        rows = [row for row in rows if row != "I07.client"]
+        excluded = [row for row in rows if row in {"I07.client", "I07.full"}]
+        if excluded:
+            for scenario in excluded:
+                print(f"SEAM_EVIDENCE e2e_all scenario={scenario} "
+                      "replay=e2e_i07_real_replies_replay_through_play_outbox "
+                      "status=FAIL cause=i07-excluded")
+            return 1
     if not rows:
         return 0
     captures = Path(os.environ.get("E2E_ALL_CAPTURE_DIR") or "/dev/null")
