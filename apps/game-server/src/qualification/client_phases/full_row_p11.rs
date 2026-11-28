@@ -966,13 +966,13 @@ async fn use_reward_chest(
         }
         if attempt == 1
             && (reply.status, reply.disposition) == (CommandStatus::Rejected, UseDisposition::Rejected)
-            && has_exact_chest_reason(&appended, command, "MintHolderBusy")
+            && let Some(server_ts_ms) = chest_refusal_timestamp(&appended, command, "MintHolderBusy")
         {
             if client.inventory() != Some(&before) {
                 return Err("P11 replayable chest refusal changed inventory".into());
             }
             evidence(&format!(
-                "P11_USE_RETRY session={} command={command} sequence={} cause=MintHolderBusy attempt=2",
+                "P11_USE_RETRY session={} command={command} sequence={} server_ts_ms={server_ts_ms} cause=MintHolderBusy attempt=2",
                 uuid_text(client.join_snapshot().game_session_id.as_bytes()), reply.result_server_sequence,
             ));
             reject_earned_notices(client)?;
@@ -999,10 +999,10 @@ async fn assert_claim_refused(client: &mut DevClientSession, target: &[u8]) -> T
 }
 
 fn has_exact_claim_refusal(log: &str, command: u64) -> bool {
-    has_exact_chest_reason(log, command, "AlreadyClaimed")
+    chest_refusal_timestamp(log, command, "AlreadyClaimed").is_some()
 }
 
-fn has_exact_chest_reason(log: &str, command: u64, reason: &str) -> bool {
+fn chest_refusal_timestamp(log: &str, command: u64, reason: &str) -> Option<u64> {
     let command_field = format!("command_id={command}");
     let reason_field = format!("reason={reason}");
     let mut reasons = log.lines().filter(|line| {
@@ -1010,9 +1010,13 @@ fn has_exact_chest_reason(log: &str, command: u64, reason: &str) -> bool {
         fields.any(|field| field == "event=chest_command_refused")
             && fields.any(|field| field == command_field)
     });
-    reasons.next().is_some_and(|line| {
-        line.split_ascii_whitespace().any(|field| field == reason_field)
-    }) && reasons.next().is_none()
+    let line = reasons.next()?;
+    if reasons.next().is_some() || !line.split_ascii_whitespace().any(|field| field == reason_field) {
+        return None;
+    }
+    let mut timestamps = line.split_ascii_whitespace().filter_map(|field| field.strip_prefix("ts="));
+    let timestamp = timestamps.next()?.parse().ok()?;
+    timestamps.next().is_none().then_some(timestamp)
 }
 
 async fn leave_reward_room(
@@ -1121,7 +1125,7 @@ async fn prepare_knight(clients: &SeamClients<'_>, index: usize, leader: bool) -
         "NODE_BOOT_CONTROL_SOCKET",
         session.clone(),
         "--profile",
-        profile.into(),
+        profile.to_owned(),
     )
     .await?;
     if leader {
@@ -1634,13 +1638,29 @@ mod tests {
     #[test]
     fn p11_claim_refusal_requires_the_chest_owner_and_exact_command() {
         use super::has_exact_claim_refusal;
-        let right = "event=chest_command_refused trace=live command_id=8 reason=AlreadyClaimed";
+        let right = "ts=1795880420617 event=chest_command_refused trace=live command_id=8 reason=AlreadyClaimed";
         assert!(has_exact_claim_refusal(right, 8));
         assert!(!has_exact_claim_refusal(right, 80));
         assert!(!has_exact_claim_refusal("", 8));
         assert!(!has_exact_claim_refusal(&right.replace("AlreadyClaimed", "TooFar"), 8));
         assert!(!has_exact_claim_refusal(&right.replace("chest_command_refused", "map_use"), 8));
         assert!(!has_exact_claim_refusal(&format!("{right}\n{right}"), 8));
+    }
+
+    #[test]
+    fn p11_busy_refusal_requires_one_server_timestamp() {
+        use super::chest_refusal_timestamp;
+        let right = "ts=1795880420617 event=chest_command_refused command_id=8 reason=MintHolderBusy";
+        assert_eq!(chest_refusal_timestamp(right, 8, "MintHolderBusy"), Some(1795880420617));
+        for bad in [
+            right.replace("ts=1795880420617 ", ""),
+            right.replace("1795880420617", "invalid"),
+            format!("ts=2 {right}"),
+            format!("{right}\n{right}"),
+            right.replace("MintHolderBusy", "MintUnavailable"),
+        ] {
+            assert_eq!(chest_refusal_timestamp(&bad, 8, "MintHolderBusy"), None);
+        }
     }
 
     #[test]
