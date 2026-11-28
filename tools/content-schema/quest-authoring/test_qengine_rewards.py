@@ -5,6 +5,7 @@ import json
 import unittest
 
 import qengine_rewards as q
+import spike_world
 from jsonschema import Draft202012Validator, ValidationError
 
 
@@ -1053,9 +1054,31 @@ class QuestRewards(unittest.TestCase):
 
     def test_qengine_rewards_outputs_reproduce_and_validate(self):
         q.validate_callbacks(self.callbacks)
-        q.validate_callbacks(self.classic)
+        world_callbacks = json.loads(self.outputs[spike_world.WORLD])["callbacks"]
+        q.validate_callbacks(self.classic, world_callbacks)
         for path, raw in self.outputs.items():
             self.assertEqual((q.ROOT / path).read_bytes(), raw, path)
+
+    def test_spike_transform_clock_requires_its_world_callback_owner(self):
+        world_callbacks = json.loads(self.outputs[spike_world.WORLD])["callbacks"]
+        track = "oteryn:quest-progress/spike/nests/transformed_at"
+        self.assertIn(track, {row["key"] for row in self.classic["tracks"]})
+        with self.assertRaisesRegex(ValueError, track):
+            q.validate_callbacks(self.classic)
+        read_only = [
+            callback for callback in world_callbacks
+            if not any(
+                state["track"] == track and state["effect"]["kind"] == "set_now"
+                for state in callback.get("state_ops", [])
+            )
+        ]
+        with self.assertRaisesRegex(ValueError, track):
+            q.validate_callbacks(self.classic, read_only)
+        for callback in world_callbacks:
+            if any(state["track"] == track for state in callback.get("state_ops", [])):
+                callback["quest"] = "oteryn:quest.test"
+        with self.assertRaisesRegex(ValueError, track):
+            q.validate_callbacks(self.classic, world_callbacks)
 
     def test_quest_catalogue_pairs_both_sexes_and_explicit_addon_bits(self):
         outfits = {r["key"]: r for r in self.author["document"]["outfits"]}
@@ -1417,6 +1440,20 @@ class QuestRewards(unittest.TestCase):
             "data-global/npc/the_bone_master.lua:78-80,123-128:sha256:"
             "65a6ff562c38b78383ad4e9a4ba13ede2e875cd07686955f7c7741308d8fe3b1",
         }
+        spike_references = {
+            **dict.fromkeys(
+                ("nests-accept", "nests-report", "release-accept", "release-report"),
+                "https://www.tibiawiki.com.br/wiki/Spike_Tasks",
+            ),
+            **dict.fromkeys(
+                (
+                    "temperature-accept", "temperature-report", "temperature-survey-1",
+                    "tracking-accept", "tracking-report", "tracking-survey-1",
+                    "tracking-survey-2", "tracking-survey-3",
+                ),
+                "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler",
+            ),
+        }
         source_routes = (
             "l12-cave-explorer-",
             "l12-spike-",
@@ -1436,6 +1473,9 @@ class QuestRewards(unittest.TestCase):
                 )
                 continue
             key = callback["key"].rsplit("/", 1)[-1]
+            if key.startswith("l12-spike-") and key[10:] in spike_references:
+                self.assertEqual(callback["sources"][0], spike_references[key[10:]])
+                continue
             if key in {
                 "l12-cave-explorer-legacy-report",
                 "l12-cave-explorer-legacy-addon-1",
@@ -1450,7 +1490,7 @@ class QuestRewards(unittest.TestCase):
             revision = (
                 "201189f871d23597b82caf88fd611454a2ddefb8" if new_source else q.PIN
             )
-            self.assertTrue(callback["sources"][0].startswith(f"crystal:{revision}:"))
+            self.assertTrue(callback["sources"][0].startswith(f"crystal:{revision}:"), key)
 
     def test_l1_handins_preserve_source_crest_identity_and_exclusive_sides(self):
         callbacks = {c["key"].split("/")[-1]: c for c in self.callbacks["callbacks"]}

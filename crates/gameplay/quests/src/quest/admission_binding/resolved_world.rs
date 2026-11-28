@@ -157,7 +157,7 @@ mod tests {
                 bindings.world_callbacks().count(),
                 callbacks.len()
             ),
-            (1_268, 101, 1_369)
+            (1_446, 103, 1_549)
         );
         assert!(base.len() <= MAX_RESOLVED_CALLBACKS);
         assert!(bindings.world_callbacks().next().is_some());

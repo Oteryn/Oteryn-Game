@@ -297,7 +297,7 @@ mod tests {
             }
             assert!(!admitted(&callback));
         }
-        assert_eq!(count, 10);
+        assert_eq!(count, 12);
         Ok(())
     }
 }

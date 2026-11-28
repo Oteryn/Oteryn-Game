@@ -671,7 +671,7 @@ mod main_native_contract {
         let before = baseline.catalogue();
         let after = explicit.catalogue();
         // Pin the complete lowered inventory before the explicit admission step.
-        assert_eq!(before.tracks.len(), 2_304);
+        assert_eq!(before.tracks.len(), 2_323);
         for (name, max) in [("rank", 6), ("door", 1)] {
             let key = format!("oteryn:quest-progress/quest/u8_2/vampire_hunter_quest/{name}");
             assert_eq!(

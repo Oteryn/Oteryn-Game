@@ -476,7 +476,7 @@ async fn spike(
     authority: &ReconciledCharacterAuthority<'_, '_>,
     inherited: Option<i64>,
 ) -> TestResult {
-    use super::qengine_rewards_fixtures::talk;
+    use super::qengine_rewards_fixtures::{talk, talk_outcome};
     use super::{classic_quests_fixtures as npc, qengine_voucher_stories_fixtures as items};
     use crate::gameplay_transport::connection::FreshAdmissionAuthority;
     use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
@@ -547,6 +547,20 @@ async fn spike(
             SELECT character_id,'oteryn:achievement/cave_completionist',$1 FROM game_character_roots")
             .bind(progress).execute(&h.pool).await?;
     }
+    assert_eq!(
+        talk(owner, admitted, commander, 201, "worthy").await?,
+        NpcIntentDisposition::Ok
+    );
+    let missing_base = talk_outcome(owner, admitted, commander, 202, "first addon").await?;
+    assert_eq!(missing_base.disposition, NpcIntentDisposition::Rejected);
+    assert_eq!(
+        missing_base
+            .conversation
+            .ok_or("missing outfit refusal")?
+            .lines,
+        ["You do not have the Cave Explorer outfit."]
+    );
+    assert_eq!(count(h, FAME).await?, 300);
     for (index, (keyword, remaining, mask)) in
         [("basic", 200, 0), ("second", 100, 2), ("first addon", 0, 3)]
             .into_iter()
@@ -561,6 +575,22 @@ async fn spike(
         }
         assert_eq!(count(h, FAME).await?, remaining);
         items::mask(owner, admitted, OUTFIT, mask).await?;
+        if mask == 0 {
+            assert_eq!(
+                talk(owner, admitted, commander, 203, "worthy").await?,
+                NpcIntentDisposition::Ok
+            );
+            let duplicate_base = talk_outcome(owner, admitted, commander, 204, "basic").await?;
+            assert_eq!(duplicate_base.disposition, NpcIntentDisposition::Rejected);
+            assert_eq!(
+                duplicate_base
+                    .conversation
+                    .ok_or("owned outfit refusal")?
+                    .lines,
+                ["You already have that outfit."]
+            );
+            assert_eq!(count(h, FAME).await?, remaining);
+        }
         let achievement: i64 = sqlx::query_scalar("SELECT count(*) FROM game_account_achievements WHERE achievement_key='oteryn:achievement/cave_completionist'")
             .fetch_one(&h.pool).await?;
         assert_eq!(achievement, i64::from(mask == 3));
@@ -920,7 +950,7 @@ pub(super) async fn recover_nest(
                 match runtime.admit_encounter_actor("oteryn:creature.rat", 1, at) {
                     Ok(actor) => blockers.push(actor),
                     Err(crate::domain::carrier_values::CarrierError::CapacityExceeded) => break,
-                    Err(error) => return Err(debug(error).into()),
+                    Err(error) => return Err(debug(error)),
                 }
             }
         }
@@ -1027,14 +1057,16 @@ async fn spike_hunting(
     authority: &ReconciledCharacterAuthority<'_, '_>,
     [argery, commander, milly, bold]: [oteryn_protocol_oteryn::world_spatial_entities::EntityRef; 4],
 ) -> TestResult {
-    use super::qengine_rewards_fixtures::talk;
+    use super::qengine_rewards_fixtures::{talk, talk_outcome};
     use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
     const FAME: &str = "oteryn:quest-progress/quest/u10_20/spike_task_quest/constants/spike_fame_points";
     const DRILLWORM: &str = "oteryn:creature.drillworm";
     const REPORTED_AT: &str = "oteryn:quest-progress/spike/lower/reported_at";
     const PHASE: &str = "oteryn:quest-progress/spike/lower/phase";
     const KILLS: &str = "oteryn:quest-progress/spike/lower/kills";
-    for (tier, npc, maximum, id) in [("upper", milly, 49, 101), ("middle", bold, 79, 111)] {
+    for (tier, npc, minimum, maximum, id, occurrence) in
+        [("upper", milly, 25, 49, 101, 80), ("middle", bold, 50, 79, 111, 81)]
+    {
         use super::qengine_outfit_stories_fixtures::earn_level;
         earn_level(owner, admitted, authority, maximum).await?;
         assert_eq!(talk(owner, admitted, npc, id, "hi").await?, NpcIntentDisposition::Ok);
@@ -1042,7 +1074,21 @@ async fn spike_hunting(
         earn_level(owner, admitted, authority, maximum + 1).await?;
         assert_eq!(talk(owner, admitted, npc, id + 2, "yes").await?, NpcIntentDisposition::Rejected);
         assert_eq!(count(h, &format!("oteryn:quest-progress/spike/{tier}/phase")).await?, 0);
-        assert_eq!(talk(owner, admitted, npc, id + 3, "kill").await?, NpcIntentDisposition::Rejected);
+        let reported = crate::gameplay_transport::unix_seconds().ok_or("clock")?;
+        super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+            h,
+            owner,
+            admitted,
+            &[(format!("oteryn:quest-progress/spike/{tier}/reported_at"), reported)],
+            occurrence,
+        ).await?;
+        owner.refresh_quest_session(admitted.game_session_id, false).await;
+        let outcome = talk_outcome(owner, admitted, npc, id + 3, "kill").await?;
+        assert_eq!(outcome.disposition, NpcIntentDisposition::Rejected);
+        assert_eq!(
+            outcome.conversation.ok_or("level refusal")?.lines,
+            [format!("Sorry, you are not on the required range of levels [{minimum}-{maximum}].")]
+        );
         let _ = talk(owner, admitted, npc, id + 4, "bye").await?;
     }
     let native = owner

@@ -4455,6 +4455,12 @@ def build():
         for effects in [callback, *callback.get("participants", [])]
         for state in [*effects.get("storage", []), *effects.get("state_ops", [])]
     }
+    spike_objectives = spike_world.world(ROOT)
+    classic_track_keys.update(
+        state["track"]
+        for callback in spike_objectives["callbacks"]
+        for state in callback.get("state_ops", [])
+    )
     classic_tracks = [
         track for track in declarations if track["key"] in classic_track_keys
     ]
@@ -4466,7 +4472,7 @@ def build():
         "tracks": classic_tracks,
         "callbacks": classic_callbacks,
     }
-    validate_callbacks(classic_document)
+    validate_callbacks(classic_document, spike_objectives["callbacks"])
     shared_callbacks = [
         row
         for row in callbacks
@@ -4566,7 +4572,7 @@ def build():
             "callbacks": sorted(m39_callbacks, key=lambda callback: callback["key"]),
         }
     )
-    generated[spike_world.WORLD] = encoded(spike_world.world(ROOT))
+    generated[spike_world.WORLD] = encoded(spike_objectives)
     generated[qmech_m39.WORLD_SHARD] = encoded(qmech_m39.worlds(inputs))
     from hot_cuisine_books import build as cookbook_sources
 
@@ -4821,7 +4827,7 @@ def build():
     return generated
 
 
-def validate_callbacks(document):
+def validate_callbacks(document, world_callbacks=()):
     schema = json.loads(
         (
             ROOT
@@ -4842,6 +4848,11 @@ def validate_callbacks(document):
         ]:
             for state in states:
                 owners.setdefault(state["track"], set()).add(owner)
+    for callback in world_callbacks:
+        for state in callback.get("state_ops", []):
+            if state["effect"] == {"kind": "add", "value": 0}:
+                continue
+            owners.setdefault(state["track"], set()).add(callback["quest"])
     written = set(owners)
     for track in declarations:
         writable = track.get("writable", False)

@@ -26,6 +26,7 @@
       "keywords": [
         "bast skirt"
       ],
+      "crystal_keyword": true,
       "topic": 0,
       "any_topic": true,
       "next_topic": 4,
@@ -1077,6 +1078,7 @@
     },
     {
       "npc": "oteryn:npc.cael",
+      "crystal_keyword": true,
       "keywords": [
         "tome",
         "knowledge",
@@ -1110,6 +1112,7 @@
     },
     {
       "npc": "oteryn:npc.cael",
+      "crystal_keyword": true,
       "keywords": [
         "tome",
         "knowledge",
@@ -1143,6 +1146,7 @@
     },
     {
       "npc": "oteryn:npc.cael",
+      "crystal_keyword": true,
       "keywords": [
         "tome",
         "knowledge",
@@ -1176,6 +1180,7 @@
     },
     {
       "npc": "oteryn:npc.cael",
+      "crystal_keyword": true,
       "keywords": [
         "tome",
         "knowledge",
@@ -1209,6 +1214,7 @@
     },
     {
       "npc": "oteryn:npc.cael",
+      "crystal_keyword": true,
       "keywords": [
         "tome",
         "knowledge",
@@ -1242,6 +1248,7 @@
     },
     {
       "npc": "oteryn:npc.cael",
+      "crystal_keyword": true,
       "keywords": [
         "tome",
         "knowledge",
@@ -1275,6 +1282,7 @@
     },
     {
       "npc": "oteryn:npc.cael",
+      "crystal_keyword": true,
       "keywords": [
         "tome",
         "knowledge",
@@ -1313,6 +1321,7 @@
     },
     {
       "npc": "oteryn:npc.cael",
+      "crystal_keyword": true,
       "keywords": [
         "tome",
         "knowledge",
@@ -1351,6 +1360,7 @@
     },
     {
       "npc": "oteryn:npc.cael",
+      "crystal_keyword": true,
       "keywords": [
         "tome",
         "knowledge",
@@ -1389,6 +1399,7 @@
     },
     {
       "npc": "oteryn:npc.cael",
+      "crystal_keyword": true,
       "keywords": [
         "tome",
         "knowledge",
@@ -1427,6 +1438,7 @@
     },
     {
       "npc": "oteryn:npc.cael",
+      "crystal_keyword": true,
       "keywords": [
         "tome",
         "knowledge",
@@ -1465,6 +1477,7 @@
     },
     {
       "npc": "oteryn:npc.cael",
+      "crystal_keyword": true,
       "keywords": [
         "tome",
         "knowledge",
@@ -1503,6 +1516,7 @@
     },
     {
       "npc": "oteryn:npc.cael",
+      "crystal_keyword": true,
       "keywords": [
         "tome",
         "knowledge",
@@ -2825,33 +2839,6 @@
       "npc": "oteryn:npc.gnomargery",
       "crystal_keyword": true,
       "keywords": [
-        "deliver",
-        "delivery"
-      ],
-      "topic": 0,
-      "next_topic": 31,
-      "minimum_level": 80,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/spike/lower/parcel/progress",
-          "minimum": 0,
-          "maximum": 0,
-          "set": 0,
-          "preserve": true
-        }
-      ],
-      "cooldown": {
-        "track": "oteryn:quest-progress/spike/lower/parcel/reported_at",
-        "seconds": 72001
-      },
-      "reply": [
-        "Will you deliver supplies to four different gnome outposts?"
-      ]
-    },
-    {
-      "npc": "oteryn:npc.gnomargery",
-      "crystal_keyword": true,
-      "keywords": [
         "kill"
       ],
       "topic": 0,
@@ -2892,11 +2879,132 @@
       "npc": "oteryn:npc.gnomargery",
       "crystal_keyword": true,
       "keywords": [
+        "deliver",
+        "delivery"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/lower/parcel/progress",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "You have not started that mission."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnomargery",
+      "crystal_keyword": true,
+      "keywords": [
+        "deliver",
+        "delivery"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/lower/parcel/progress",
+          "minimum": 1,
+          "maximum": 4,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Gnowful! Deliver the four parcels to some of our far away outposts in the caverns."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnomargery",
+      "crystal_keyword": true,
+      "keywords": [
         "temperature"
       ],
-      "topic": 0,
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/temperature/progress",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "You have not started that mission."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnomargery",
+      "crystal_keyword": true,
+      "keywords": [
+        "temperature"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/temperature/progress",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Gnowful! Use the gnomish temperature measurement device to locate the hottest spot at the lava pools in the cave."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnomargery",
+      "crystal_keyword": true,
+      "keywords": [
+        "deliver",
+        "delivery"
+      ],
+      "topic": 31,
+      "any_topic": true,
+      "next_topic": 31,
+      "minimum_level": 80,
+      "failure_reply": [
+        "Sorry, you are not on the required minimum level [80]."
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/lower/parcel/progress",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "cooldown": {
+        "track": "oteryn:quest-progress/spike/lower/parcel/reported_at",
+        "seconds": 72001
+      },
+      "reply": [
+        "Will you deliver supplies to four different gnome outposts?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnomargery",
+      "crystal_keyword": true,
+      "keywords": [
+        "temperature"
+      ],
+      "topic": 32,
+      "any_topic": true,
       "next_topic": 32,
       "minimum_level": 80,
+      "failure_reply": [
+        "Sorry, you are not on the required minimum level [80]."
+      ],
       "storage": [
         {
           "track": "oteryn:quest-progress/spike/temperature/progress",
@@ -2947,14 +3055,74 @@
     },
     {
       "npc": "oteryn:npc.gnombold",
+      "crystal_keyword": true,
+      "keywords": [
+        "report"
+      ],
       "topic": 0,
+      "any_topic": true,
+      "next_topic": 1,
+      "storage": [],
+      "reply": [
+        "Which task are you reporting?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnombold",
       "crystal_keyword": true,
       "keywords": [
         "nests"
       ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/nests/progress",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "You have not started that mission."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnombold",
+      "crystal_keyword": true,
+      "keywords": [
+        "nests"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/nests/progress",
+          "minimum": 1,
+          "maximum": 5,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Gnowful! Step into the transformer and destroy five monster nests."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnombold",
+      "crystal_keyword": true,
+      "keywords": [
+        "nests"
+      ],
+      "topic": 31,
+      "any_topic": true,
       "next_topic": 31,
       "minimum_level": 50,
       "maximum_level": 79,
+      "failure_reply": [
+        "Sorry, you are not on the required range of levels [50-79]."
+      ],
       "storage": [
         {
           "track": "oteryn:quest-progress/spike/nests/progress",
@@ -2970,20 +3138,6 @@
       },
       "reply": [
         "Will you use the gnomish transformer and destroy five monster nests?"
-      ]
-    },
-    {
-      "npc": "oteryn:npc.gnombold",
-      "crystal_keyword": true,
-      "keywords": [
-        "report"
-      ],
-      "topic": 0,
-      "any_topic": true,
-      "next_topic": 1,
-      "storage": [],
-      "reply": [
-        "Which task are you reporting?"
       ]
     },
     {
@@ -3019,14 +3173,120 @@
     },
     {
       "npc": "oteryn:npc.gnomilly",
+      "crystal_keyword": true,
+      "keywords": [
+        "report"
+      ],
       "topic": 0,
+      "any_topic": true,
+      "next_topic": 1,
+      "storage": [],
+      "reply": [
+        "Which task are you reporting?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnomilly",
+      "crystal_keyword": true,
+      "keywords": [
+        "release",
+        "releasing"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/release/progress",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "You have not started that mission."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnomilly",
+      "crystal_keyword": true,
+      "keywords": [
+        "release",
+        "releasing"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/release/progress",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Gnowful! Take the spirit shovel and use it on the graves in the cave system."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnomilly",
+      "crystal_keyword": true,
+      "keywords": [
+        "track",
+        "tracking"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/tracking/progress",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "You have not started that mission."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnomilly",
+      "crystal_keyword": true,
+      "keywords": [
+        "track",
+        "tracking"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/tracking/progress",
+          "minimum": 1,
+          "maximum": 3,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Gnowful! Take the tracking device in the caves and locate the residual spirit energy."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnomilly",
       "crystal_keyword": true,
       "keywords": [
         "release"
       ],
+      "topic": 31,
+      "any_topic": true,
       "next_topic": 31,
       "minimum_level": 25,
       "maximum_level": 49,
+      "failure_reply": [
+        "Sorry, you are not on the required range of levels [25-49]."
+      ],
       "storage": [
         {
           "track": "oteryn:quest-progress/spike/release/progress",
@@ -3048,27 +3308,17 @@
       "npc": "oteryn:npc.gnomilly",
       "crystal_keyword": true,
       "keywords": [
-        "report"
-      ],
-      "topic": 0,
-      "any_topic": true,
-      "next_topic": 1,
-      "storage": [],
-      "reply": [
-        "Which task are you reporting?"
-      ]
-    },
-    {
-      "npc": "oteryn:npc.gnomilly",
-      "crystal_keyword": true,
-      "keywords": [
         "track",
         "tracking"
       ],
-      "topic": 0,
+      "topic": 32,
+      "any_topic": true,
       "next_topic": 32,
       "minimum_level": 25,
       "maximum_level": 49,
+      "failure_reply": [
+        "Sorry, you are not on the required range of levels [25-49]."
+      ],
       "storage": [
         {
           "track": "oteryn:quest-progress/spike/tracking/progress",
@@ -3088,6 +3338,7 @@
     },
     {
       "npc": "oteryn:npc.gnommander",
+      "crystal_keyword": true,
       "keywords": [
         "reward"
       ],
@@ -3101,6 +3352,7 @@
     },
     {
       "npc": "oteryn:npc.gnommander",
+      "crystal_keyword": true,
       "keywords": [
         "worthy"
       ],
@@ -3124,6 +3376,7 @@
     },
     {
       "npc": "oteryn:npc.gnommander",
+      "crystal_keyword": true,
       "keywords": [
         "basic"
       ],
@@ -3139,7 +3392,7 @@
         }
       ],
       "reply": [
-        "Buy the basic outfit reward for 1,000 gold? You qualify with 100 Spike fame."
+        "Buy the basic outfit reward for 1,000 gold? This also costs 100 Spike fame."
       ],
       "failure_reply": [
         "You need more experience or Spike fame."
@@ -3147,6 +3400,7 @@
     },
     {
       "npc": "oteryn:npc.gnommander",
+      "crystal_keyword": true,
       "keywords": [
         "first"
       ],
@@ -3162,7 +3416,7 @@
         }
       ],
       "reply": [
-        "Buy the first outfit reward for 2,000 gold? You qualify with 100 Spike fame."
+        "Buy the first outfit reward for 2,000 gold? This also costs 100 Spike fame."
       ],
       "failure_reply": [
         "You need more experience or Spike fame."
@@ -3170,6 +3424,7 @@
     },
     {
       "npc": "oteryn:npc.gnommander",
+      "crystal_keyword": true,
       "keywords": [
         "second"
       ],
@@ -3185,7 +3440,7 @@
         }
       ],
       "reply": [
-        "Buy the second outfit reward for 3,000 gold? You qualify with 100 Spike fame."
+        "Buy the second outfit reward for 3,000 gold? This also costs 100 Spike fame."
       ],
       "failure_reply": [
         "You need more experience or Spike fame."
@@ -7723,6 +7978,7 @@
     },
     {
       "npc": "oteryn:npc.zalamon",
+      "crystal_keyword": true,
       "keywords": [
         "mission"
       ],
@@ -7744,6 +8000,7 @@
     },
     {
       "npc": "oteryn:npc.zalamon",
+      "crystal_keyword": true,
       "keywords": [
         "mission"
       ],
@@ -7765,6 +8022,7 @@
     },
     {
       "npc": "oteryn:npc.zalamon",
+      "crystal_keyword": true,
       "keywords": [
         "mission"
       ],
@@ -7786,6 +8044,7 @@
     },
     {
       "npc": "oteryn:npc.zalamon",
+      "crystal_keyword": true,
       "keywords": [
         "mission"
       ],
@@ -7807,6 +8066,7 @@
     },
     {
       "npc": "oteryn:npc.zalamon",
+      "crystal_keyword": true,
       "keywords": [
         "mission"
       ],
@@ -7828,6 +8088,7 @@
     },
     {
       "npc": "oteryn:npc.zalamon",
+      "crystal_keyword": true,
       "keywords": [
         "mission"
       ],
@@ -7849,6 +8110,7 @@
     },
     {
       "npc": "oteryn:npc.zalamon",
+      "crystal_keyword": true,
       "keywords": [
         "mission"
       ],
@@ -7870,6 +8132,7 @@
     },
     {
       "npc": "oteryn:npc.zalamon",
+      "crystal_keyword": true,
       "keywords": [
         "poison",
         "poizzon"
@@ -7892,6 +8155,7 @@
     },
     {
       "npc": "oteryn:npc.zalamon",
+      "crystal_keyword": true,
       "keywords": [
         "symbols",
         "strange symbols"
@@ -7921,6 +8185,7 @@
     },
     {
       "npc": "oteryn:npc.zalamon",
+      "crystal_keyword": true,
       "keywords": [
         "symbols",
         "strange symbols"
@@ -7950,6 +8215,7 @@
     },
     {
       "npc": "oteryn:npc.zalamon",
+      "crystal_keyword": true,
       "keywords": [
         "yes"
       ],
@@ -7971,6 +8237,7 @@
     },
     {
       "npc": "oteryn:npc.zalamon",
+      "crystal_keyword": true,
       "keywords": [
         "yes"
       ],
@@ -7992,6 +8259,7 @@
     },
     {
       "npc": "oteryn:npc.zalamon",
+      "crystal_keyword": true,
       "keywords": [
         "yes"
       ],

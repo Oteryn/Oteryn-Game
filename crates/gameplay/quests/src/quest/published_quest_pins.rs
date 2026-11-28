@@ -39,6 +39,7 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
     (
         "oteryn:quest.formogar_mine_hoist",
         &[
+            hash(b"a27c7afb8402fe6c8a278b29175bc591979b4a8f5f7d807dd351a3fc17e8982d"),
             hash(b"94a749650b719e1d0221aa6ae103980b293e217efbc39da5e294e07a3f60987d"),
             hash(b"4dd6fb32f7883de4278a7096fa5a36ae077efa682522ae94abf97d8f02c1242c"),
             hash(b"573f5ae9cf08a05018a99b7b773797326f93a2fd2e62025f5541bbcafb8795e7"),
@@ -116,12 +117,14 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
         &[
             hash(b"8d739e34de08f00342139183123982adb253d99776829429bcccaa471136702d"),
             hash(b"87207e32015277e46a85905acf5e59ce524c22817b920255eeb62a7310f68923"),
+            hash(b"ce0357431a6feabe284f18419a37c22954712d3db6f2d0fe6a48be04d2df7360"),
         ],
         hash(b"a12ba535924a59362bc81815385cc2164cd29b0a666f71c94340ff98a5a3970d"),
     ),
     (
         "oteryn:quest.heart_of_destruction_quest",
         &[
+            hash(b"b6ee9b7a77b8c4022e4ea0255624491bc49143aadb19becadcc4254e9a110c5f"),
             hash(b"d562a2963056485a18d5066552f7ece897ef7642bc2d4c703baebea8cfd45c88"),
             hash(b"ca161893db0debcd005d1359f804106925c73f3e9fe397abb2fb710425dbb157"),
             hash(b"b49004b3ac6547cf7f916ddfb0b343e2fd4a0315bcdf1d46c71f1a66def59154"),
@@ -139,6 +142,7 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
     (
         "oteryn:quest.hero_of_rathleton_quest",
         &[
+            hash(b"f7654ead9fe5aa6b83b20943a64555d54534d3822036faac0b3b53171a90cd97"),
             hash(b"8395212c1ba468cb27802cf62a6235028b8b4500f9b4bcb053711bfda65fef1d"),
             hash(b"36e6a39b51ab64edf9e285c81cb6248266c201b428f61841c490d136db4464e0"),
             hash(b"13841887d2cda6862f0898037cc6441d42b704872ded826dfbecb3261a7727a7"),
@@ -156,6 +160,7 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
     (
         "oteryn:quest.hidden_threats_quest",
         &[
+            hash(b"3999288fde0b6a6b2ce1a351f4a361edcf085b81d7e51e9ee4757edd436a37e4"),
             hash(b"c605417d3767ce5d646d6fd8f78eb64fc7c742ad26307249aa7205a49625e338"),
             hash(b"c00b18f773d09c9c372771d066dc470d85365aa27bfd2a1014583812cbccbd9b"),
             hash(b"0a77d4d929a6c9719f3f39eb88a631595cf515da121f64fe84b4dc5e63826823"),
@@ -241,44 +246,50 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
     // Exact citation refreshes measured across the integrated content train.
     (
         "oteryn:quest.ferumbras_ascension_quest",
-        &[hash(
-            b"b5c362e28e85b935de1d7013a6cac14af4762101b7180dfa624a8199284ce206",
-        )],
+        &[
+            hash(b"b5c362e28e85b935de1d7013a6cac14af4762101b7180dfa624a8199284ce206"),
+            hash(b"bf08b3e67a14405a9e534c8030cb1a6dbb1bcb324d40feb10e8829fb4bf9f5de"),
+        ],
         hash(b"e612ad0f379b601b86b10d7c2b46d8e8ac7ce64c828cc12c5e4d686b9bf49620"),
     ),
     (
         "oteryn:quest.forgotten_knowledge_quest",
-        &[hash(
-            b"6aa8ccd292372accd01854fad5cc220d5af321308631bc1658172474dc005c20",
-        )],
+        &[
+            hash(b"6aa8ccd292372accd01854fad5cc220d5af321308631bc1658172474dc005c20"),
+            hash(b"67cdfc865296c128468cb3914da00bbb89fdcab9211a57879df2f1023c249f3b"),
+        ],
         hash(b"2c3b037dd13d724ea7b0371afc5756318c94d91285bfc6620aa710bb3005899f"),
     ),
     (
         "oteryn:quest.giant_smithhammer_quest",
-        &[hash(
-            b"2e4114efbc89f46d333713805e8ab81bc8c9205e5f213efbf96e71ab9e7aaaa3",
-        )],
+        &[
+            hash(b"2e4114efbc89f46d333713805e8ab81bc8c9205e5f213efbf96e71ab9e7aaaa3"),
+            hash(b"4e500995e5c4e532c0c1a5fc42d8dc9aef88a551b177fa2762f1225d47df12d6"),
+        ],
         hash(b"4242553063eec3ce16dd533c848c3f6a5cd716943b713c53a713ff42d8c80ce1"),
     ),
     (
         "oteryn:quest.goblin_merchant_quest",
-        &[hash(
-            b"649dd6d0d108b695fb8c2c6fa3f0f7bbefeb6228a572603ac1ddb32ecfb1e8bf",
-        )],
+        &[
+            hash(b"649dd6d0d108b695fb8c2c6fa3f0f7bbefeb6228a572603ac1ddb32ecfb1e8bf"),
+            hash(b"040138a3db251241aea648bfa4eb3d513445403534f7fa51ecef4623a90b2f7d"),
+        ],
         hash(b"52f34079861497c5687b92fc1b02cc48bfd5072af466ca308c112c946c25f81f"),
     ),
     (
         "oteryn:quest.grave_danger_quest",
-        &[hash(
-            b"5cbcc415adb5bb8ed3b77d0729ecff0950da236c0d0daa2aa03d4d1310241d18",
-        )],
+        &[
+            hash(b"5cbcc415adb5bb8ed3b77d0729ecff0950da236c0d0daa2aa03d4d1310241d18"),
+            hash(b"3bdee16746deca8cdd330199b8a0d495d43b33eefa61adfa5cd88a1b1a8d5dff"),
+        ],
         hash(b"d1cdf6655a94744e239e485b9051f8e7d073be20d228a64e2fd1e19eda40840a"),
     ),
     (
         "oteryn:quest.hydra_egg_quest",
-        &[hash(
-            b"4ccce72f5f05d84b3b7d08d6700eeb4870b3eb1fe51035c9a365a5eb8ce157ef",
-        )],
+        &[
+            hash(b"4ccce72f5f05d84b3b7d08d6700eeb4870b3eb1fe51035c9a365a5eb8ce157ef"),
+            hash(b"1340761bfbdacd2e05b795c423e911fd1f02ee51a231dde935656d42ac65e32b"),
+        ],
         hash(b"ae002be99d3196b93a23087bd929766e6160482da9fc3f36e054d91e5acc32e6"),
     ),
 ];
@@ -288,7 +299,13 @@ type GameplayPredecessors = (&'static str, DefinitionHash, &'static [DefinitionH
 const NEW_FRONTIER_SOURCE_PIN: DefinitionHash =
     hash(b"e947f2485cdf2c3094ba301e71369a208d98b017d08aef8e727705a992b6f0be");
 const NEW_FRONTIER_AUTHORED_PIN: DefinitionHash =
-    hash(b"e781a83be954e7111b4aec158c5d0f17e101441b1c242380cd8d432f55d019ef");
+    hash(b"01379af8fd71e9cd2d6fcdc60ded0350a0e24dac00136fa09a5a736d8eab6963");
+const NEW_FRONTIER_NATIVE_PIN: DefinitionHash =
+    hash(b"814bc54103a2a42287b0518b2d56cdf2b319945eb0226f083c72b880866cacd0");
+const BATTLE_MAGE_TRAIN_PIN: DefinitionHash =
+    hash(b"bf24b693b8465b1fec5abb34015bfba0de01da69addd023156ec598fdf14ebb7");
+const ICE_ISLANDS_TRAIN_PIN: DefinitionHash =
+    hash(b"2eb05dabef70f2009581381cb23fa2bd3c4cbd966b59dcc8fe36358587b0f9c0");
 // The native route is also loaded without authored bindings. Keep its exact predecessor.
 const NEW_FRONTIER_NATIVE_PREDECESSORS: GameplayPredecessors = (
     "oteryn:quest.the_new_frontier_quest",
@@ -308,9 +325,9 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
     ),
     (
         "oteryn:quest.adventures_of_galthen_quest",
-        hash(b"97f814314ddbe2aa7ca889e426f88d64c8fc38f83ae1bb753ddd9c23f18923bf"),
+        hash(b"610d37ee99a353c9a5cb00020f3d425e1e8fe72df4b585878968abfb559a6445"),
         &[hash(
-            b"610d37ee99a353c9a5cb00020f3d425e1e8fe72df4b585878968abfb559a6445",
+            b"97f814314ddbe2aa7ca889e426f88d64c8fc38f83ae1bb753ddd9c23f18923bf",
         )],
     ),
     // Captured by quest_definition_hashes on main 9295760b3 and the reviewed route definitions.
@@ -618,9 +635,10 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
     (
         "oteryn:quest.the_ice_islands_quest",
         hash(b"fdaedce30df4cf940d0022e341e5c0e9be4025a17564ae8f0fed960e350cfe4e"),
-        &[hash(
-            b"299b92c459921a7f30b4128518dc869fc7e7f6de3d50dbcf3be09ee05dcb44c0",
-        )],
+        &[
+            hash(b"299b92c459921a7f30b4128518dc869fc7e7f6de3d50dbcf3be09ee05dcb44c0"),
+            hash(b"026ddacf9e11904f68123efbfaf0f8b19337ad6fd717809e2bf18e426d30a0ae"),
+        ],
     ),
     (
         "oteryn:quest.the_new_frontier_quest",
@@ -721,6 +739,7 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
         &[
             hash(b"292c00bd7c415835a998f3f249239c9b0b78d2f712bd8a347cb0759bfbdc81e8"),
             hash(b"5ad0bfbad1d580750ff170af788693571ddf9dcd7cd544a4a001c315e74f38b9"),
+            hash(b"7e24a445ca8fc5bc5e3443dd38c23bafa6f01b4815b666a652291f36305a1edf"),
         ],
     ),
     (
@@ -837,6 +856,16 @@ const TIBIA_TALES_WITH_LIONS_ROCK: DefinitionHash =
 // hashes remain valid predecessors for their own quest.
 const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
     (
+        "oteryn:quest.adventurers_guild",
+        hash(b"1ccc6851351d21c2d18943b259dbb017060607f9ab1421c4c36be4aadb4e9978"),
+        hash(b"5bfe56aaa563b7f3a693c6d756ba896d255591b6bb0469232b0ba5879afa2371"),
+    ),
+    (
+        "oteryn:quest.chayenne_realm",
+        hash(b"cf99ff0b1b68f740343bc53faeff3928a1dd510b10b69f28a17c58c26f669a31"),
+        hash(b"e40fa310dc8cd91bb54565b8a89f0b41e059078b7e894254b127da1b5a6555b0"),
+    ),
+    (
         "oteryn:quest.the_explorer_society_quest",
         hash(b"f51489994ea4f58e5ed3bd18de0a2120cb2852b8005a63eaee08ff86b4128fb1"),
         hash(b"f303676654b1838969e71f6327afe356168855d601e5fb1c46a1605f9c62ce8a"),
@@ -868,8 +897,18 @@ const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
         hash(b"4242553063eec3ce16dd533c848c3f6a5cd716943b713c53a713ff42d8c80ce1"),
     ),
     (
+        "oteryn:quest.giant_smithhammer_quest",
+        hash(b"50bcf5c02dbbbd3a4ac6326dcd43ea563fa96fc8b1ca5d9274d3aa989a04d215"),
+        hash(b"4242553063eec3ce16dd533c848c3f6a5cd716943b713c53a713ff42d8c80ce1"),
+    ),
+    (
         "oteryn:quest.goblin_merchant_quest",
         hash(b"75ed65085049b76c051ac4d92a8af8d59a3d015fa4cf1c0a973d0c5287f661f2"),
+        hash(b"52f34079861497c5687b92fc1b02cc48bfd5072af466ca308c112c946c25f81f"),
+    ),
+    (
+        "oteryn:quest.goblin_merchant_quest",
+        hash(b"6a7abf586d279cd807c0ebd03967cab2116fc3bb036e72072a9ac1fccf81129b"),
         hash(b"52f34079861497c5687b92fc1b02cc48bfd5072af466ca308c112c946c25f81f"),
     ),
     (
@@ -883,8 +922,18 @@ const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
         hash(b"a12ba535924a59362bc81815385cc2164cd29b0a666f71c94340ff98a5a3970d"),
     ),
     (
+        "oteryn:quest.grimvale_quest",
+        hash(b"8485475de7287c1d16beffe6e14612fac04e2c8717c5c25ffb49012ea79d4de8"),
+        hash(b"a12ba535924a59362bc81815385cc2164cd29b0a666f71c94340ff98a5a3970d"),
+    ),
+    (
         "oteryn:quest.hydra_egg_quest",
         hash(b"c2247451fc15ba29360c581a59805205a6b8d3a606392342f1c99660cfdea6fa"),
+        hash(b"ae002be99d3196b93a23087bd929766e6160482da9fc3f36e054d91e5acc32e6"),
+    ),
+    (
+        "oteryn:quest.hydra_egg_quest",
+        hash(b"78c0d4800b0094afbdf9a91ad444c7b8adbad1b2c6c5d8b3b48602837c69ffca"),
         hash(b"ae002be99d3196b93a23087bd929766e6160482da9fc3f36e054d91e5acc32e6"),
     ),
     (
@@ -908,6 +957,16 @@ const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
         NEW_FRONTIER_AUTHORED_PIN,
     ),
     (
+        "oteryn:quest.the_new_frontier_quest",
+        hash(b"61034f9e3365c8817d659f8ffa59a0f21e404d2a41dfc6099a48a5cedd71018f"),
+        NEW_FRONTIER_NATIVE_PIN,
+    ),
+    (
+        "oteryn:quest.the_new_frontier_quest",
+        hash(b"6aba631a049bcb9213d7192bcc98fcaf7c94ef7ce643c4c741c7f738f3e0a233"),
+        NEW_FRONTIER_NATIVE_PIN,
+    ),
+    (
         "oteryn:quest.barbarian_test",
         hash(b"18aa3b81e3b3462295a80b435696a7e9e66a739b0c26c199e6c0f1abbe6f89cb"),
         hash(b"b093eed3bfc25b81c1aff81ab93a2316ba426353ec608ff705f21b3bd410f1be"),
@@ -915,7 +974,7 @@ const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
     (
         "oteryn:quest.battle_mage_outfits_quest",
         hash(b"a19162baec7e41dd0e4c5b3332819dce4dd6b8f4a2bb300cd5f14ab58c4aff90"),
-        hash(b"7e24a445ca8fc5bc5e3443dd38c23bafa6f01b4815b666a652291f36305a1edf"),
+        BATTLE_MAGE_TRAIN_PIN,
     ),
     (
         "oteryn:quest.ferumbras_ascension_quest",
@@ -935,12 +994,12 @@ const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
     (
         "oteryn:quest.the_ice_islands_quest",
         hash(b"fdaedce30df4cf940d0022e341e5c0e9be4025a17564ae8f0fed960e350cfe4e"),
-        hash(b"026ddacf9e11904f68123efbfaf0f8b19337ad6fd717809e2bf18e426d30a0ae"),
+        ICE_ISLANDS_TRAIN_PIN,
     ),
     (
         "oteryn:quest.the_ice_islands_quest",
         hash(b"b31bab1af5526262b5b0590cf13b3b99947d18fe0d40ff1fbbbf24189199fdea"),
-        hash(b"026ddacf9e11904f68123efbfaf0f8b19337ad6fd717809e2bf18e426d30a0ae"),
+        ICE_ISLANDS_TRAIN_PIN,
     ),
     (
         "oteryn:quest.the_secret_library_quest",
@@ -979,6 +1038,7 @@ const AUTHORED_GAMEPLAY_PREDECESSORS: &[(&str, DefinitionHash, &[DefinitionHash]
     "oteryn:quest.the_new_frontier_quest",
     NEW_FRONTIER_AUTHORED_PIN,
     &[
+        hash(b"e781a83be954e7111b4aec158c5d0f17e101441b1c242380cd8d432f55d019ef"),
         hash(b"f419510de4813df96a8270dcd2f648101981daa98ef1fe46fade5dab4d636984"),
         hash(b"78161561d1fda5955ac5783020a521447d1924558bd69fad889b1bf8ba39a4d6"),
         hash(b"af6dcf481c46b3e06577bd6ba47cb37fa06aca9e37b48b21c36b6159b3b4d462"),
@@ -1021,22 +1081,40 @@ fn retain_npc_snapshot_predecessors(catalogue: &mut QuestStateCatalogue) {
         if catalogue.definition_hash(quest) != Some(active) {
             continue;
         }
-        let Some(defaults) =
-            super::npc_rules::legacy_defaults(catalogue, quest, &replacement).cloned()
-        else {
-            continue;
+        let defaults = match quest {
+            "oteryn:quest.grave_danger_quest" => catalogue
+                .declared_tracks()
+                .filter(|track| track.quest == quest)
+                .map(|track| (track.key.clone(), track.initial))
+                .collect(),
+            "oteryn:quest.hero_of_rathleton_quest" => {
+                let revised =
+                    hash(b"ff35b12cadbb49906f18eb3bc278667569849055d3a1ae1ad753720b86fcd025");
+                let Some(defaults) = super::npc_rules::legacy_defaults(catalogue, quest, &revised)
+                else {
+                    continue;
+                };
+                defaults.clone()
+            }
+            _ => {
+                let Some(defaults) =
+                    super::npc_rules::legacy_defaults(catalogue, quest, &replacement)
+                else {
+                    continue;
+                };
+                defaults.clone()
+            }
         };
         let predecessors = catalogue.predecessors.entry(quest.into()).or_default();
-        if let Some(previous) = predecessors
-            .iter_mut()
-            .find(|previous| previous.hash == saved)
-        {
-            previous.defaults = defaults;
-        } else {
-            predecessors.push(NpcDefinitionPredecessor {
-                hash: saved,
-                defaults,
-            });
+        for pin in [saved, replacement] {
+            if let Some(previous) = predecessors.iter_mut().find(|entry| entry.hash == pin) {
+                previous.defaults.clone_from(&defaults);
+            } else {
+                predecessors.push(NpcDefinitionPredecessor {
+                    hash: pin,
+                    defaults: defaults.clone(),
+                });
+            }
         }
     }
 }

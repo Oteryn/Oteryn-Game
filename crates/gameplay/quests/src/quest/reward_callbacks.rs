@@ -1134,6 +1134,14 @@ fn external_track_owners() -> Result<&'static [(String, String)], String> {
         .get_or_init(|| {
             let mut owners = Vec::new();
             for callback in super::world_callbacks::load()? {
+                owners.extend(
+                    callback
+                        .operations()
+                        .filter(|operation| {
+                            !matches!(operation.effect, StateMutation::Add { value: 0 })
+                        })
+                        .map(|operation| (callback.quest.clone(), operation.track.clone())),
+                );
                 for storage in callback.storage {
                     if !storage.read_only {
                         owners.push((callback.quest.clone(), storage.track));
@@ -3898,7 +3906,7 @@ mod tests {
             (
                 "oteryn:quest.the_ice_islands_quest",
                 // The source Sven route binds the Barbarian Test and native mammoth.
-                "026ddacf9e11904f68123efbfaf0f8b19337ad6fd717809e2bf18e426d30a0ae",
+                "2eb05dabef70f2009581381cb23fa2bd3c4cbd966b59dcc8fe36358587b0f9c0",
             ),
             (
                 "oteryn:quest.the_spirit_will_get_you_quest",

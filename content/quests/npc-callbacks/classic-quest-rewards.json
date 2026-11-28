@@ -873,12 +873,6 @@
           "minimum": 6,
           "maximum": 9,
           "set": 0
-        },
-        {
-          "track": "oteryn:quest-progress/spike/nests/transformed_at",
-          "minimum": 0,
-          "maximum": 9223372036854775807,
-          "set": 0
         }
       ],
       "take": [],
@@ -1237,7 +1231,8 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Here are the four parcels. Give one to each outpost."
+        "Here are the four parcels. Give one to each outpost.",
+        "If you lose a parcel, you can buy a replacement from Gnomux."
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomargery.lua:92-103,150-179"
@@ -1367,7 +1362,8 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Take this spirit shovel and use it on the graves in the cave system.",
+        "If you lose the shovel, you can buy a replacement from Gnomux."
       ],
       "sources": [
         "https://www.tibiawiki.com.br/wiki/Spike_Tasks"
@@ -1474,7 +1470,8 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Take the thermometer and find the hottest spot in the lava pools.",
+        "Gnomux sells replacements if you lose your equipment."
       ],
       "sources": [
         "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler"
@@ -1720,7 +1717,8 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Take the tracking device into the caves and locate the residual spirit energy.",
+        "Gnomux sells replacements if you lose your equipment."
       ],
       "sources": [
         "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler"

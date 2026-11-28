@@ -420,18 +420,6 @@ pub(super) fn prepare(
                     && carried_matches(c)
                     && account_matches(c)
             }) {
-                if let Some(cooldown) = &offer.cooldown {
-                    let reported = track_value(&cooldown.track)?;
-                    let now = crate::gameplay_transport::unix_seconds()?;
-                    let remaining =
-                        i64::from(cooldown.seconds).saturating_sub(now.saturating_sub(reported));
-                    if remaining > 0 {
-                        return refusal(&[format!(
-                            "Sorry, you have to wait {} seconds before this task gets available again.",
-                            remaining - 1
-                        )]);
-                    }
-                }
                 let cave_purchase = offer.npc == "oteryn:npc.gnommander" && offer.topic == 20;
                 if !meets_level(offer.minimum_level, offer.maximum_level) {
                     if cave_purchase {
@@ -453,6 +441,18 @@ pub(super) fn prepare(
                         return refusal(&[line]);
                     }
                     return refusal(&offer.failure_reply);
+                }
+                if let Some(cooldown) = &offer.cooldown {
+                    let reported = track_value(&cooldown.track)?;
+                    let now = crate::gameplay_transport::unix_seconds()?;
+                    let remaining =
+                        i64::from(cooldown.seconds).saturating_sub(now.saturating_sub(reported));
+                    if remaining > 0 {
+                        return refusal(&[format!(
+                            "Sorry, you have to wait {} seconds before this task gets available again.",
+                            remaining - 1
+                        )]);
+                    }
                 }
                 if cave_purchase {
                     let owned = inventory?.cave_explorer_addons;

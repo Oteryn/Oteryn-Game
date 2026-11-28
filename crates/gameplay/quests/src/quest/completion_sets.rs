@@ -657,16 +657,18 @@ mod journey_predecessor_tests {
         let active =
             loader::load_embedded_quest_state("content-1").map_err(|error| format!("{error:?}"))?;
         let active = active.catalogue();
-        for (quest, transition, saved) in [
+        for (quest, transition, saved, now) in [
             (
                 "oteryn:quest.the_new_frontier_quest",
                 "oteryn:quest-reward/l2-cael-tome-2",
                 "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+                72_000,
             ),
             (
                 "oteryn:quest.the_shattered_isles_quest",
                 "oteryn:quest-callback/authored-shattered-isles-ring",
                 "oteryn:quest-progress/quest/u7_8/the_shattered_isles/the_governor_daughter",
+                0,
             ),
         ] {
             let pin = previous.catalogue().definition_hash(quest).ok_or(quest)?;
@@ -676,8 +678,14 @@ mod journey_predecessor_tests {
                 .clone();
             progress.insert(saved.to_owned(), 1);
             let transition = active.transition(transition).ok_or(transition)?;
+            if now != 0 {
+                assert!(matches!(
+                    active.evaluate(transition, &progress, now - 1),
+                    Err(crate::quest::QuestRefusal::TomeDeliveryCooldown)
+                ));
+            }
             let changes = active
-                .evaluate(transition, &progress, 0)
+                .evaluate(transition, &progress, now)
                 .map_err(|error| format!("{quest}: {error:?}"))?;
             assert!(
                 changes
