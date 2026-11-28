@@ -57,3 +57,53 @@ fn no_next_page_does_not_repeat_the_first_page() {
     assert!(panel.roster.is_empty());
     assert!(!panel_text(&panel).contains("Alice"));
 }
+
+#[test]
+fn own_guild_rank_name_resolves_by_one_based_level() -> Result<(), Box<dyn std::error::Error>> {
+    let mut panel = GuildPanel {
+        selected: true,
+        ..Default::default()
+    };
+    let mut guild_id = [1; 16];
+    guild_id[6] = 0x70;
+    guild_id[8] = 0x80;
+    let mut displayed = Vec::new();
+    for own_rank in [1, 3] {
+        assert_eq!(
+            request(&mut panel, Intent::RefreshOwn),
+            Some(GuildCommand::Query(guild::GuildQuery::Own))
+        );
+        let bytes = guild::encode_guild_query_result(&guild::GuildQueryResult::Own(Some(
+            guild::GuildSummary {
+                guild: guild_id,
+                name: "Knights".into(),
+                state: 1,
+                revision: 3,
+                own_rank,
+                title: String::new(),
+                message: String::new(),
+                ranks: vec!["Leader".into(), "Vice Leader".into(), "Member".into()],
+            },
+        )))
+        .map_err(|error| format!("{error:?}"))?;
+        apply_result(
+            &mut panel,
+            &GuildReply::Query {
+                status: oteryn_client_runtime::guild::CommandStatus::Accepted,
+                result: Some(
+                    guild::decode_guild_query_result(&bytes)
+                        .map_err(|error| format!("{error:?}"))?,
+                ),
+            },
+        );
+        displayed.push(
+            panel_text(&panel)
+                .lines()
+                .find_map(|line| line.strip_prefix("Rank: "))
+                .ok_or("guild rank missing from panel")?
+                .to_owned(),
+        );
+    }
+    assert_eq!(displayed, ["Leader", "Member"]);
+    Ok(())
+}

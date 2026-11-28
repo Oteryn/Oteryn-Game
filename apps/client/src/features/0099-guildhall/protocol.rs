@@ -3,18 +3,11 @@ use oteryn_client_runtime::{
     guildhall as wire,
     raw_feature::{FeatureCommand, GatedCommandResult},
 };
-use oteryn_client_ui::guildhall::{Intent, Panel};
+use oteryn_client_ui::guildhall::Panel;
 
-pub(in crate::play) fn command(panel: &Panel, intent: Intent) -> Result<FeatureCommand, String> {
-    let Intent::Transfer = intent;
-    let request = wire::GuildhallLeadershipIntent {
-        guild: crate::play::feature_0115_mail::protocol::uuid(&panel.fields[0])?,
-        successor: crate::play::feature_0115_mail::protocol::uuid(&panel.fields[1])?,
-        expected_revision: panel.fields[2]
-            .trim()
-            .parse()
-            .map_err(|_| tr!("Enter a positive guild revision"))?,
-    };
+pub(in crate::play) fn command(
+    request: wire::GuildhallLeadershipIntent,
+) -> Result<FeatureCommand, String> {
     let payload = wire::encode_guildhall_leadership(request)
         .map_err(|_| tr!("Enter UUIDv7 identifiers and a positive guild revision"))?;
     Ok(FeatureCommand {
