@@ -47,6 +47,22 @@ replay_suite() {
     fi
 }
 
+replay_m06() {
+    local selected shard
+    selected="$(python3 "$ROOT/tools/qualification/e2e_all/select_replays.py" --m06-selected)" || return 1
+    [[ "$selected" == 1 ]] || return 0
+    if [[ -z "${OTERYN_TEST_POSTGRES_ADMIN_URL:-}" ]]; then
+        printf 'M06.client requires routed PostgreSQL for both live dispatch replays\n' >&2
+        return 1
+    fi
+    shard="$(python3 "$ROOT/tools/repository/check_dispatch_pg_shards.py" 3 --test \
+        gameplay_transport::monk_save::postgres_tests::m06_earned_doors::m06_desert_level_door_opens_after_earned_level_and_relog)" || return 1
+    OTERYN_DISPATCH_PG_SHARD="$shard" env -u OTERYN_DISPATCH_TEST_ARCHIVE \
+        "$CARGO" test --offline --locked -p oteryn-gameplay-dispatch --lib m06_earned_doors \
+        -- --nocapture --test-threads=1 2>&1 | tee "$RUN/m06-live-replays.log" || return 1
+    python3 "$ROOT/tools/qualification/e2e_all/select_replays.py" --verify-m06 "$RUN/m06-live-replays.log"
+}
+
 # Both sides use the existing capture-directory interface. Copy the completed
 # capture set before replay so a reader cannot change the original evidence.
 (
@@ -59,6 +75,7 @@ replay_suite() {
     replay_suite -p oteryn-client || status=1
     replay_suite -p oteryn-session || status=1
     replay_suite -p oteryn-dev-client || status=1
+    replay_m06 || status=1
     python3 "$ROOT/tools/qualification/e2e_all/select_replays.py" --verify-passes \
         "$RUN"/oteryn-*.log || status=1
     exit "$status"

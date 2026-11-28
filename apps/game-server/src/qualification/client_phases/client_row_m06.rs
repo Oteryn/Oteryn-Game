@@ -1,12 +1,14 @@
-//! M06 client replay capture: a real key USE-WITH produces the domain-2 overlay payload consumed
-//! by `Session::apply_state_delta` in `crates/session/src/domain_dispatch.rs`; the resulting entry
-//! is exposed by `Session::world_object_overlay` in `crates/session/src/session_access.rs` and by
-//! `DevClientSession::world_object_overlay` in `tools/dev-client/src/lib.rs`.
+//! M06 live key USE-WITH. Bundle door poses are published in WORLD_MAP_VIEW.
 
 use super::*;
+use oteryn_protocol_oteryn::world_map::{MapOrigin, WorldMapViewSnapshot};
 use oteryn_protocol_oteryn::world_object::{
     MapUseTarget, UseDisposition, UseIntent, UseTarget, WorldObjectTarget, encode_item_use_intent,
 };
+use oteryn_protocol_oteryn::world_spatial::ActorPosition;
+
+const LOCKED_APPEARANCE: u16 = 1628;
+const OPEN_APPEARANCE: u16 = 1629;
 
 #[derive(Clone, Copy)]
 struct Door {
@@ -24,10 +26,9 @@ fn key_doors(bytes: &[u8], world: &BundleWorld) -> TestResult<Vec<Door>> {
                 floor: sector.floor,
             };
             for (ordinal, item) in tile.items.iter().filter(|item| item.depth == 0).enumerate() {
-                let appearance = crate::map::palette_appearance(
-                    &manifest.palette[item.palette as usize].key,
-                );
-                if appearance == Some(1628) && world.facts().doors().at(at) {
+                let appearance =
+                    crate::map::palette_appearance(&manifest.palette[item.palette as usize].key);
+                if appearance == Some(LOCKED_APPEARANCE) && world.facts().doors().at(at) {
                     found.push(Door {
                         at,
                         ordinal: u8::try_from(ordinal).map_err(|_| {
@@ -43,8 +44,8 @@ fn key_doors(bytes: &[u8], world: &BundleWorld) -> TestResult<Vec<Door>> {
 }
 
 fn target(world: &BundleWorld, door: Door) -> TestResult<WorldObjectTarget> {
-    let key = crate::map::view::placement_key(door.at, door.ordinal)
-        .ok_or("M06 client placement key")?;
+    let key =
+        crate::map::view::placement_key(door.at, door.ordinal).ok_or("M06 client placement key")?;
     let mut placement = world.base().digest().to_vec();
     placement.extend_from_slice(&key.to_be_bytes());
     Ok(WorldObjectTarget {
@@ -53,10 +54,25 @@ fn target(world: &BundleWorld, door: Door) -> TestResult<WorldObjectTarget> {
     })
 }
 
-fn capture(path: &Path, name: &str, bytes: &[u8]) {
-    if let Err(error) = std::fs::write(path.join(name), bytes) {
-        evidence(&format!("M06_CLIENT_CAPTURE_WRITE name={name} error={error}"));
-    }
+fn door_pose(map: &WorldMapViewSnapshot, door: Door) -> TestResult<(u16, u64)> {
+    let position = ActorPosition {
+        x: i32::from(door.at.x),
+        y: i32::from(door.at.y),
+        floor: -i16::from(door.at.floor),
+    };
+    map.tiles
+        .iter()
+        .find(|tile| tile.position == position)
+        .and_then(|tile| {
+            tile.items.iter().find_map(|item| match item.origin {
+                MapOrigin::BaseOrdinal {
+                    ordinal,
+                    object_revision,
+                } if ordinal == door.ordinal => Some((item.appearance_id, object_revision)),
+                _ => None,
+            })
+        })
+        .ok_or_else(|| "M06 missing authored door in live map".into())
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
@@ -81,6 +97,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         })
         .ok_or("M06 client has no reachable authored key door")?;
     walk(&mut client, world, &path).await?;
+    let before = client
+        .session_mut()
+        .world_map_snapshot()
+        .ok_or("M06 missing live map")?;
+    assert_eq!(before.header.bundle_digest, world.base().digest());
+    assert_eq!(door_pose(&before, door)?, (LOCKED_APPEARANCE, 0));
+    let _ = client.take_events();
     let carried = client
         .inventory()
         .and_then(|inventory| inventory.entries.first())
@@ -93,10 +116,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         use_with_position: None,
     };
     let payload = encode_item_use_intent(&intent).map_err(|error| format!("{error:?}"))?;
-    let result = client
-        .session_mut()
-        .world_context_use(&payload)
-        .await?;
+    let result = client.session_mut().world_context_use(&payload).await?;
     let disposition = oteryn_protocol_oteryn::world_object::decode_use_result(&result.payload)
         .map_err(|error| format!("{error:?}"))?;
     if result.status != CommandStatus::Accepted || disposition != UseDisposition::Committed {
@@ -106,42 +126,28 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         )
         .into());
     }
-    let delta = client
-        .session_mut()
-        .read_gated_delta(
-            oteryn_protocol_oteryn::world_object::STATE_DOMAIN_WORLD_OBJECT_OVERLAY,
-            1,
-        )
-        .await?;
-    let entry = oteryn_protocol_oteryn::world_object::decode_world_object_overlay_delta(
-        &delta.payload,
-    )
-    .map_err(|error| format!("{error:?}"))?;
-    if let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
-        let root = Path::new(&root);
-        capture(root, "m06-overlay.bin", &delta.payload);
-        capture(root, "m06-placement.bin", &entry.placement);
-        capture(
-            root,
-            "m06-expected.txt",
-            format!(
-                "{} {} {} {}\n{}\n",
-                delta.server_sequence,
-                delta.base_revision,
-                delta.new_revision,
-                entry.revision,
-                String::from_utf8_lossy(&entry.state)
-            )
-            .as_bytes(),
-        );
-    }
+    // The key-door registry's 1628/1629/1630 triple supplies the open pose.
+    // Observe the bound placement through the live Session's map reducer.
+    let session = client.session_mut();
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            let map = session.world_map_snapshot().ok_or("M06 lost live map")?;
+            assert_eq!(map.header.bundle_digest, world.base().digest());
+            let pose = door_pose(&map, door)?;
+            if pose != (LOCKED_APPEARANCE, 0) {
+                assert_eq!(pose, (OPEN_APPEARANCE, 1));
+                return Ok::<_, Box<dyn std::error::Error>>(());
+            }
+            session
+                .wait_for_events(std::time::Duration::from_secs(5))
+                .await?;
+        }
+    })
+    .await??;
     Ok(())
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    if std::env::var_os("E2E_ALL_CAPTURE_DIR").is_none() {
-        return;
-    }
     let result = verdict::observe(journey(clients)).await;
     evidence(&format!(
         "e2e_all scenario=M06.client status={}{}",

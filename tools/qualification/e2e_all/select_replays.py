@@ -59,8 +59,23 @@ def verify_passes(logs):
         raise SystemExit("\n".join(f"{row}: no passing capture replay" for row in sorted(missing)))
 
 
+def verify_m06(log):
+    """Require both routed PostgreSQL cases, including their client assertions."""
+    lines = log.read_text().splitlines()
+    for case, test in (
+        ("m06_desert_level_door", "m06_desert_level_door_opens_after_earned_level_and_relog"),
+        ("m06_mining_helmet_door", "m06_mining_helmet_door_opens_after_budrik_acceptance_and_relog"),
+    ):
+        if lines.count(f"POSTGRES_CASE_COMPLETED {case} client_replays=4") != 1:
+            raise SystemExit(f"M06.client: missing or duplicate live replay evidence for {test}")
+
+
 if __name__ == "__main__":
-    if sys.argv[1] == "--verify-passes":
+    if sys.argv[1] == "--m06-selected":
+        print(int("M06.client" in selected_rows()))
+    elif sys.argv[1] == "--verify-m06":
+        verify_m06(Path(sys.argv[2]))
+    elif sys.argv[1] == "--verify-passes":
         verify_passes(map(Path, sys.argv[2:]))
     else:
         for test in select(*map(Path, sys.argv[1:])):

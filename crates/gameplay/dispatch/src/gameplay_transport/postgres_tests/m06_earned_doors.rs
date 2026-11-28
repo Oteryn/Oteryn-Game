@@ -16,14 +16,18 @@ use oteryn_protocol_oteryn::logout::{
     CAPABILITY_LOGOUT_V1, COMMAND_TYPE_LOGOUT_INTENT, LogoutResult, decode_logout_result,
 };
 use oteryn_protocol_oteryn::npc_service::{CAPABILITY_NPC_SERVICE_V1, NpcIntentDisposition};
-use oteryn_protocol_oteryn::world_map::CAPABILITY_WORLD_MAP_VIEW_V1;
+use oteryn_protocol_oteryn::world_map::{
+    CAPABILITY_WORLD_MAP_VIEW_V1, MapOrigin, STATE_DOMAIN_WORLD_MAP_VIEW,
+};
 use oteryn_protocol_oteryn::world_object::{
     CAPABILITY_ITEM_USE_V1, CAPABILITY_WORLD_INTERACTION_V1, COMMAND_TYPE_USE_INTENT,
     UseDisposition, WorldObjectTarget, decode_use_result, encode_use_intent,
 };
+use oteryn_protocol_oteryn::world_spatial::ActorPosition;
 use oteryn_protocol_oteryn::world_spatial::{CAPABILITY_PACED_MOVEMENT_V1, StepDirection};
 use oteryn_protocol_oteryn::world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES;
 use oteryn_protocol_oteryn::{ClientCommandValue, CommandStatus, MessageType};
+use oteryn_session::{Admission, Session, SessionError, read_frame, write_frame};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -44,6 +48,7 @@ struct Door {
     tile: TilePos,
     start: TilePos,
     step_back: StepDirection,
+    appearances: [u16; 2],
 }
 
 #[test]
@@ -62,6 +67,8 @@ fn m06_desert_level_door_opens_after_earned_level_and_relog() -> TestResult {
                 floor: -8,
             },
             step_back: StepDirection::South,
+            // Authored Desert placement and the server level-door pair.
+            appearances: [5102, 5103],
         },
         DoorEntryRequirement::Level(20),
     )
@@ -83,6 +90,8 @@ fn m06_mining_helmet_door_opens_after_budrik_acceptance_and_relog() -> TestResul
                 floor: -5,
             },
             step_back: StepDirection::North,
+            // Authored Mining Helmet placement and the server quest-door pair.
+            appearances: [6260, 6261],
         },
         DoorEntryRequirement::Storage(41492),
     )
@@ -98,7 +107,7 @@ fn run(name: &'static str, door: Door, expected: DoorEntryRequirement) -> TestRe
         let result = journey(&h, door, expected).await;
         h.cleanup().await?;
         result?;
-        eprintln!("POSTGRES_CASE_COMPLETED {name}");
+        eprintln!("POSTGRES_CASE_COMPLETED {name} client_replays=4");
         Ok(())
     })
 }
@@ -259,10 +268,7 @@ async fn journey(h: &Harness, door: Door, expected: DoorEntryRequirement) -> Tes
         assert_eq!(quest_track(&owner, character).await?, Some(1));
     }
 
-    assert_eq!(
-        use_door(&mut owner, &mut player, &target).await?,
-        (CommandStatus::Accepted, UseDisposition::Committed)
-    );
+    replay_opening(&mut owner, &mut player, door, &target).await?;
     assert_eq!(position(&owner, &player).await?, local(door.tile));
     assert_eq!(world.facts().doors().revision(key), 1);
     super::desert_earned_route_fixtures::step(&mut owner, &mut player, door.step_back).await?;
@@ -302,10 +308,7 @@ async fn journey(h: &Harness, door: Door, expected: DoorEntryRequirement) -> Tes
         assert_eq!(quest_track(&owner, character).await?, Some(1));
     }
     assert_eq!(position(&owner, &player).await?, start);
-    assert_eq!(
-        use_door(&mut owner, &mut player, &target).await?,
-        (CommandStatus::Accepted, UseDisposition::Committed)
-    );
+    replay_opening(&mut owner, &mut player, door, &target).await?;
     assert_eq!(position(&owner, &player).await?, local(door.tile));
     assert_eq!(
         world.facts().doors().revision(key),
@@ -565,4 +568,282 @@ async fn command(
         }
     }
     Ok(reply)
+}
+
+/// The only source of these bytes is the real dispatch future below. Keep them
+/// in the test process so a file from any other build or invocation cannot
+/// satisfy the replay. Only the admission acknowledgement is fixture framing.
+async fn replay_opening(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    player: &mut AdmittedSession,
+    door: Door,
+    target: &WorldObjectTarget,
+) -> TestResult {
+    owner.clock_origin = owner
+        .clock_origin
+        .checked_sub(Duration::from_secs(2))
+        .ok_or("owner clock")?;
+    let live = *player;
+    let generation = live.continuity.connection_generation;
+    let command_id = live.continuity.next_command_id;
+    let payload = encode_use_intent(target).map_err(debug)?;
+    let command = oteryn_protocol_oteryn::encode_client_command(
+        generation,
+        &ClientCommandValue {
+            command_id,
+            command_type: COMMAND_TYPE_USE_INTENT,
+            payload: &payload,
+        },
+    )?;
+
+    let (mut server, mut capture) = tokio::io::duplex(1 << 20);
+    let mut join = Vec::new();
+    let mut updates = Vec::new();
+    let record = async move {
+        loop {
+            let frame = read_frame(&mut capture).await?;
+            let envelope = crate::foundation::decode_wire_envelope(&frame)?;
+            assert_eq!(envelope.connection_generation(), generation);
+            let committed = envelope.message_type() == MessageType::SnapshotCommit;
+            join.push(frame);
+            if committed {
+                break;
+            }
+        }
+        write_frame(&mut capture, &command).await?;
+        let mut result_seen = false;
+        loop {
+            let frame = read_frame(&mut capture).await?;
+            let envelope = crate::foundation::decode_wire_envelope(&frame)?;
+            assert_eq!(envelope.connection_generation(), generation);
+            if envelope.message_type() == MessageType::CommandResult {
+                let result = oteryn_protocol_oteryn::decode_command_result(envelope.payload())?;
+                assert!(!result_seen);
+                assert_eq!(result.command_id, command_id);
+                assert_eq!(result.status, CommandStatus::Accepted);
+                assert_eq!(
+                    decode_use_result(result.payload).map_err(debug)?,
+                    UseDisposition::Committed
+                );
+                result_seen = true;
+            }
+            let map = is_map_delta(&envelope)?;
+            updates.push(frame);
+            if map {
+                assert!(result_seen, "map delta must follow the matching USE result");
+                return Ok::<_, Box<dyn std::error::Error>>((join, command, updates));
+            }
+        }
+    };
+    let (end, recorded) = tokio::time::timeout(
+        Duration::from_secs(15),
+        super::fixture::join_two(
+            serve_admitted(&mut server, live, owner, IDLE_LIVENESS),
+            record,
+        ),
+    )
+    .await?;
+    let (join, command, updates) = recorded?;
+    let ConnectionEnd::AdmittedThenDisconnected(next) = end else {
+        return Err(format!("M06 live capture ended {end:?}").into());
+    };
+    *player = next;
+
+    let frames = DoorReplay {
+        join: &join,
+        command: &command,
+        updates: &updates,
+        payload: &payload,
+    };
+    for malformed in [false, true] {
+        replay_door_frames(frames, door, target, live, malformed).await?;
+    }
+    Ok(())
+}
+
+fn is_map_delta(envelope: &oteryn_protocol_oteryn::WireEnvelopeView<'_>) -> TestResult<bool> {
+    Ok(envelope.message_type() == MessageType::StateDelta
+        && oteryn_protocol_oteryn::decode_state_delta(envelope.payload())?.domain_id
+            == STATE_DOMAIN_WORLD_MAP_VIEW)
+}
+
+#[derive(Clone, Copy)]
+struct DoorReplay<'a> {
+    join: &'a [Vec<u8>],
+    command: &'a [u8],
+    updates: &'a [Vec<u8>],
+    payload: &'a [u8],
+}
+
+async fn replay_door_frames(
+    frames: DoorReplay<'_>,
+    door: Door,
+    target: &WorldObjectTarget,
+    admitted: AdmittedSession,
+    malformed: bool,
+) -> TestResult {
+    use oteryn_protocol_oteryn::{ServerAcceptedValue, encode_server_accepted};
+    // Transport framing for an already committed fixture admission. The
+    // subsequent snapshot, command result and map delta remain server bytes.
+    let accepted = encode_server_accepted(&ServerAcceptedValue {
+        game_session_id: admitted.game_session_id,
+        world_id: admitted.world_id,
+        channel_id: admitted.channel_id,
+        connection_generation: admitted.continuity.connection_generation,
+        current_server_sequence: admitted.continuity.server_sequence,
+        next_command_id: admitted.continuity.next_command_id,
+        schema_revision: 1,
+        selected_capabilities: admitted.continuity.selected_capabilities.as_slice(),
+    })?;
+    let (stream, mut peer) = tokio::io::duplex(1 << 20);
+    let (checked, served) = tokio::time::timeout(
+        Duration::from_secs(10),
+        super::fixture::join_two(
+            async {
+                let mut session = Session::admit(
+                    stream,
+                    Admission {
+                        appearance_items: None,
+                        schema_revision: 1,
+                        character_id: oteryn_protocol_oteryn::CharacterId::decode(&id(41))?,
+                        admission_material: b"committed M06 fixture admission",
+                        client_build_id: "m06-server-wire-replay",
+                        supported_capabilities: CAPABILITIES,
+                        deadline: Duration::from_secs(5),
+                    },
+                )
+                .await?;
+                assert_eq!(
+                    session.join_snapshot().game_session_id,
+                    admitted.game_session_id
+                );
+                assert!(
+                    session.world_object_overlay().is_empty(),
+                    "bundle doors use the map domain"
+                );
+                let before = session
+                    .world_map_snapshot()
+                    .ok_or("M06 captured map baseline")?;
+                check_door_tile(&before, door, door.appearances[0], target.expected_revision)?;
+                assert_eq!(
+                    before.header.bundle_digest.as_slice(),
+                    &target.placement[..32]
+                );
+                let result = session.world_context_use(frames.payload).await?;
+                assert_eq!(result.status, CommandStatus::Accepted);
+                assert_eq!(
+                    decode_use_result(&result.payload).map_err(debug)?,
+                    UseDisposition::Committed
+                );
+                if malformed {
+                    assert!(matches!(
+                        session.service_liveness(Duration::from_secs(2)).await,
+                        Err(SessionError::Protocol(
+                            oteryn_protocol_oteryn::FoundationProtocolError::StateRevisionMismatch
+                        ))
+                    ));
+                    assert_eq!(session.world_map_snapshot().as_ref(), Some(&before));
+                    assert!(
+                        !session.take_events().iter().any(|event| matches!(
+                            event,
+                            oteryn_session::SessionEvent::WorldMap(_)
+                        ))
+                    );
+                } else {
+                    loop {
+                        if session
+                            .wait_for_events(Duration::from_secs(3))
+                            .await?
+                            .into_iter()
+                            .any(|event| matches!(event, oteryn_session::SessionEvent::WorldMap(_)))
+                        {
+                            break;
+                        }
+                    }
+                    let after = session
+                        .world_map_snapshot()
+                        .ok_or("M06 applied map delta")?;
+                    check_door_tile(
+                        &after,
+                        door,
+                        door.appearances[1],
+                        target.expected_revision + 1,
+                    )?;
+                }
+                Ok::<_, Box<dyn std::error::Error>>(())
+            },
+            async {
+                let hello = read_frame(&mut peer).await?;
+                assert_eq!(
+                    crate::foundation::decode_wire_envelope(&hello)?.message_type(),
+                    MessageType::ClientBootstrap
+                );
+                write_frame(&mut peer, &accepted).await?;
+                for frame in frames.join {
+                    write_frame(&mut peer, frame).await?;
+                }
+                assert_eq!(read_frame(&mut peer).await?, frames.command);
+                for frame in frames.updates {
+                    let envelope = crate::foundation::decode_wire_envelope(frame)?;
+                    if malformed && is_map_delta(&envelope)? {
+                        let delta = oteryn_protocol_oteryn::decode_state_delta(envelope.payload())?;
+                        let invalid = oteryn_protocol_oteryn::encode_state_delta(
+                            envelope.connection_generation(),
+                            envelope.server_sequence(),
+                            delta.domain_id,
+                            delta.base_revision,
+                            delta.new_revision,
+                            delta.delta_type,
+                            &[0xff],
+                        )?;
+                        write_frame(&mut peer, &invalid).await?;
+                    } else {
+                        write_frame(&mut peer, frame).await?;
+                    }
+                }
+                Ok::<_, Box<dyn std::error::Error>>(())
+            },
+        ),
+    )
+    .await?;
+    served?;
+    checked
+}
+
+fn check_door_tile(
+    map: &oteryn_protocol_oteryn::world_map::WorldMapViewSnapshot,
+    door: Door,
+    appearance: u16,
+    object_revision: u64,
+) -> TestResult {
+    let cell = local(door.tile);
+    let tile = map
+        .tiles
+        .iter()
+        .find(|tile| {
+            tile.position
+                == ActorPosition {
+                    x: cell.x,
+                    y: cell.y,
+                    floor: cell.floor,
+                }
+        })
+        .ok_or("M06 door tile absent from client map")?;
+    let mut entries = tile
+        .items
+        .iter()
+        .filter(|item| matches!(item.origin, MapOrigin::BaseOrdinal { ordinal: 1, .. }));
+    let entry = entries
+        .next()
+        .ok_or("M06 door placement absent from client map")?;
+    assert!(entries.next().is_none());
+    assert_eq!(entry.appearance_id, appearance);
+    assert_eq!(
+        entry.origin,
+        MapOrigin::BaseOrdinal {
+            ordinal: 1,
+            object_revision
+        }
+    );
+    Ok(())
 }

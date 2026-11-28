@@ -168,6 +168,27 @@ class IndexedVerdictTests(unittest.TestCase):
                     result = invoke('--verify-passes', str(suite_log))
                     self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_m06_requires_both_completed_live_replays(self):
+        selector = ROOT / 'tools/qualification/e2e_all/select_replays.py'
+        level = 'POSTGRES_CASE_COMPLETED m06_desert_level_door client_replays=4'
+        quest = 'POSTGRES_CASE_COMPLETED m06_mining_helmet_door client_replays=4'
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / 'm06-live-replays.log'
+            for lines, expected in [
+                (['test result: ok. 2 passed'], False),
+                ([level], False),
+                ([quest], False),
+                ([level, quest, quest], False),
+                ([level, quest], True),
+            ]:
+                with self.subTest(lines=lines):
+                    log.write_text('\n'.join(lines) + '\n')
+                    result = subprocess.run(
+                        ['python3', str(selector), '--verify-m06', str(log)],
+                        capture_output=True, text=True, check=False, timeout=10,
+                    )
+                    self.assertEqual(result.returncode == 0, expected, result.stderr)
+
     def test_real_c16_captures_do_not_write_fabricated_ids_or_repeat_full_packets(self):
         source = (PHASES / 'client_row_c16c.rs').read_text()
         self.assertIn('status=PASS evidence=animate-dead-replay-captured', source)

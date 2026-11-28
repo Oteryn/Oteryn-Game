@@ -29,6 +29,12 @@ grant, database URL or private key. The client replay test must read that run's
 captures; missing captures fail. Its ordinary unit mode uses an explicit
 synthetic fixture and does not claim node qualification.
 
+M06 verifies the live key-door map change in the node client. When M06.client
+is selected, the runner also requires routed PostgreSQL for its two
+`m06_earned_doors` cases. Each case records real dispatch frames and replays
+them in the same process before and after relog. The verifier requires both
+cases to finish their positive and malformed-delta assertions.
+
 The summary has every DONE/PARTIAL mechanic from `SCENARIO_MATRIX.md`, plus
 the later full journeys registered in `supplemental_rows.json` and bounded
 scenario results. The supplemental registry keeps the original re-audit matrix
