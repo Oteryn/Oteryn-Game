@@ -71,7 +71,7 @@ pub(super) async fn connect_rope_caster(
         return Ok(client);
     }
     let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
-    request_fixture_control(session, "--profile", "magic-rope".into()).await?;
+    request_fixture_control(session, "--profile", "magic-rope".to_owned()).await?;
     let (result, logout, _, _) = logout_retrying_busy(&mut client).await?;
     if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("Magic Rope fixture logout refused: {logout}").into());
