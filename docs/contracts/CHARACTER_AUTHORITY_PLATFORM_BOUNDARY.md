@@ -379,7 +379,7 @@ build seed atomically with the root. Historical roots keep NULL choices without
 a guessed backfill. Recovery verifies historical tags 2/3 as well as tag 4;
 reissuing a committed v3 operation as v4 conflicts with its retained binding.
 
-Platform PR #1940 (`6d04b52a16145723eedb0c56640ad052dbd26e94`) makes sex and
+Platform PR #1940 (`90681496a9bfcb11bb735a629a16267b20abc528`) makes sex and
 vocation required in create-command v2 too. The create receipt remains v1. See
 `OTERYN_GAME_CHARACTER_AUTHORITY_COMMANDS_V1.md` §4.2, including its Deploy order
 note, and the byte-exact bootstrap v4 and create v2 fixture directories.
