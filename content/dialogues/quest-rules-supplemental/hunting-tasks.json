@@ -14,6 +14,16 @@
       ]
     },
     {
+      "key": "oteryn:quest-progress/hunting-tasks/blue-djinns/bounty-due",
+      "quest": "oteryn:quest.killing_in_the_name_of_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/quests/killing_in_the_name_of.lua:72-212"
+      ]
+    },
+    {
       "key": "oteryn:quest-progress/hunting-tasks/blue-djinns/phase",
       "quest": "oteryn:quest.killing_in_the_name_of_quest",
       "initial": 0,
@@ -69,6 +79,16 @@
       "initial": 0,
       "min": 0,
       "max": 500,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/quests/killing_in_the_name_of.lua:72-212"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/hunting-tasks/green-djinns/bounty-due",
+      "quest": "oteryn:quest.killing_in_the_name_of_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/quests/killing_in_the_name_of.lua:72-212"
       ]
@@ -1559,6 +1579,12 @@
           "track": "oteryn:quest-progress/hunting-tasks/green-djinns/phase",
           "op": "eq",
           "value": 0
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/hunting-tasks/green-djinns/bounty-due",
+          "op": "eq",
+          "value": 0
         }
       ],
       "reply": [
@@ -1630,6 +1656,12 @@
         {
           "kind": "storage",
           "track": "oteryn:quest-progress/hunting-tasks/green-djinns/phase",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/hunting-tasks/green-djinns/bounty-due",
           "op": "eq",
           "value": 0
         }
@@ -1720,6 +1752,12 @@
           "track": "oteryn:quest-progress/hunting-tasks/blue-djinns/phase",
           "op": "eq",
           "value": 0
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/hunting-tasks/blue-djinns/bounty-due",
+          "op": "eq",
+          "value": 0
         }
       ],
       "reply": [
@@ -1791,6 +1829,12 @@
         {
           "kind": "storage",
           "track": "oteryn:quest-progress/hunting-tasks/blue-djinns/phase",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/hunting-tasks/blue-djinns/bounty-due",
           "op": "eq",
           "value": 0
         }
