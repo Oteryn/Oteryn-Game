@@ -125,6 +125,8 @@ fn derived_gated_routes_match_previous_table() -> Result<(), &'static str> {
         (463, &[6147], &[]),
         (470, &[], &[]),
         (474, &[6172, 6174], &[]),
+        // B07: Task Board daily bounty token claim.
+        (578, &[6319], &[]),
         (449, &[733], &[]),
         (207, &[402], &[]),
         (445, &[730], &[]),
