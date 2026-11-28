@@ -32,6 +32,7 @@
         "addons": 1
       },
       "achievement": "oteryn:achievement/exalted_battle_mage",
+      "completes": true,
       "reply": [
         "Thank you for your help."
       ],
@@ -81,6 +82,7 @@
         "addons": 2
       },
       "achievement": "oteryn:achievement/exalted_battle_mage",
+      "completes": true,
       "reply": [
         "Thank you for your help."
       ],

@@ -407,7 +407,7 @@ pub(super) fn prepare(
                     && c.topic == topic.number
                     && matches_reward_keyword(c, &text)
             });
-            let callback = matching.next()?;
+            let mut callback = matching.next()?;
             if let Some(other) = matching.next() {
                 // Eroth uses "mission" both before accepting and for the terminal
                 // report. When neither stage applies, the terminal source owns
@@ -419,7 +419,20 @@ pub(super) fn prepare(
                 {
                     return refusal(&terminal.failure_reply);
                 }
-                return None;
+                // Dedoras has two branches per addon. If that addon's track
+                // is spent, send the terminal branch to the locked owner for
+                // a stage refusal, even after a fresh session has loaded it.
+                if context.2 == "oteryn:npc.dedoras"
+                    && callback.quest == "oteryn:quest.battle_mage_outfits_quest"
+                    && other.quest == callback.quest
+                    && matching.next().is_none()
+                    && !eligible(&callback.storage)
+                    && !eligible(&other.storage)
+                {
+                    callback = [callback, other].into_iter().find(|c| c.completes)?;
+                } else {
+                    return None;
+                }
             }
             if (!meets_level(callback.minimum_level)
                 || !callback

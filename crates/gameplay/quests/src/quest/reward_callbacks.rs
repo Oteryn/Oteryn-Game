@@ -1728,6 +1728,11 @@ const ROOK_CITIZEN_BEFORE_NORMA_RESTART: [u8; 32] = [
     0x3b, 0x94, 0x9b, 0x19, 0x08, 0x96, 0x3c, 0x93, 0x5a, 0x57, 0xfb, 0x99, 0x24, 0x4d, 0xef, 0x4a,
 ];
 
+// Published Battle Mage definition before the second hand-in records completion.
+const BATTLE_MAGE_BEFORE_COMPLETION_RECEIPTS: [u8; 32] = super::published_quest_pins::hash(
+    b"292c00bd7c415835a998f3f249239c9b0b78d2f712bd8a347cb0759bfbdc81e8",
+);
+
 // Active definitions on 3e099164 before adding full-outfit reward branches.
 const BEFORE_FULL_OUTFIT_REWARDS: [(&str, [u8; 32]); 5] = [
     (
@@ -1776,6 +1781,10 @@ pub fn extend(mut catalogue: QuestStateCatalogue) -> Result<QuestStateCatalogue,
     let document = embedded_document()?;
     // These changes preserve every track default.
     for (quest, hash) in [
+        (
+            "oteryn:quest.battle_mage_outfits_quest",
+            BATTLE_MAGE_BEFORE_COMPLETION_RECEIPTS,
+        ),
         (
             "oteryn:quest.citizen_outfits_quest_on_rook",
             ROOK_CITIZEN_BEFORE_NORMA_RESTART,
@@ -2960,8 +2969,20 @@ mod tests {
         let mut transitions = catalogue.transitions.clone();
         for suffix in ["book", "epaulettes"] {
             let key = format!("oteryn:quest-reward/l2-battle-mage-{suffix}-complete");
-            assert!(transitions.remove(&key).is_some(), "{key}");
+            let transition = transitions.remove(&key).ok_or(key)?;
+            assert!(
+                transition.completes,
+                "either second addon completes the quest"
+            );
         }
+        assert_eq!(
+            super::super::npc_rules::legacy_defaults(
+                catalogue,
+                quest,
+                &BATTLE_MAGE_BEFORE_COMPLETION_RECEIPTS
+            ),
+            Some(&BTreeMap::new())
+        );
         let published = super::super::definition_hash(quest, &catalogue.tracks, &transitions);
         assert_ne!(catalogue.definition_hash(quest), Some(published));
         assert_eq!(
