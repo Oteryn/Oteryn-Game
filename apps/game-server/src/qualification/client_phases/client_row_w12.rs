@@ -1,8 +1,8 @@
 //! Live Cyclopedia map replies for the production client reducer replay.
 use super::*;
+use oteryn_dev_client::client_runtime::cyclopedia_map as wire;
 use oteryn_dev_client::{DevClientSession, SessionEvent};
 use sqlx::Connection;
-use oteryn_dev_client::client_runtime::cyclopedia_map as wire;
 use std::collections::BTreeSet;
 
 fn capture(root: &Path, name: &str, bytes: &[u8]) -> TestResult {
@@ -10,8 +10,11 @@ fn capture(root: &Path, name: &str, bytes: &[u8]) -> TestResult {
     Ok(())
 }
 
-
-const W12_STAGE: TilePos = TilePos { x: 33722, y: 31185, floor: -7 };
+const W12_STAGE: TilePos = TilePos {
+    x: 33722,
+    y: 31185,
+    floor: -7,
+};
 pub(super) const DONATION_FUNDS: i64 = 10_000_001;
 
 pub(super) async fn staged_character(
@@ -19,13 +22,22 @@ pub(super) async fn staged_character(
     world: &BundleWorld,
     funded: bool,
 ) -> TestResult<character_prep::DedicatedCharacter> {
-    if world.base().subareas.resolve(W12_STAGE.x, W12_STAGE.y, W12_STAGE.floor)
+    if world
+        .base()
+        .subareas
+        .resolve(W12_STAGE.x, W12_STAGE.y, W12_STAGE.floor)
         != Some((305, 306))
         || !world.enterable(W12_STAGE)
     {
-        return Err(format!("W12 staging tile is not enterable Boss Lairs terrain: {W12_STAGE:?}").into());
+        return Err(
+            format!("W12 staging tile is not enterable Boss Lairs terrain: {W12_STAGE:?}").into(),
+        );
     }
-    let name = if funded { "Cyclopedia Explorer" } else { "Cyclopedia Surveyor" };
+    let name = if funded {
+        "Cyclopedia Explorer"
+    } else {
+        "Cyclopedia Surveyor"
+    };
     let dedicated =
         character_prep::dedicated_named_character(clients, "NODE_BOOT_W12_ACCOUNT", Some(name))
             .await?;
@@ -56,18 +68,50 @@ pub(super) async fn staged_character(
         return Err("W12 staging requires one saved offline position".into());
     }
     if funded {
+        // Match the PostgreSQL bank fixture's opening deposit shape. No game
+        // command or postcondition runs with fixture-only trigger settings.
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *tx)
+            .await?;
         sqlx::query(
-            "INSERT INTO game_account_bank_balances(account_id,world_id,balance)
-             VALUES($1::uuid,encode($2,'hex')::uuid,$3)",
+            "WITH opening AS (
+               INSERT INTO game_account_bank_operations(
+                   operation_occurrence_id,transaction_id,event_id,kind,request_binding,
+                   acting_character_id,account_id,world_id,channel_id,
+                   runtime_scope_ownership_generation,amount,outcome,occurred_at,
+                   envelope_sha256,committed_at,planned_platinum_item_instance_id,
+                   planned_gold_item_instance_id,backpack_item_instance_id)
+               VALUES(game_character_uuid_v7(),game_character_uuid_v7(),game_character_uuid_v7(),
+                   1,sha256('w12 opening deposit'),encode($1,'hex')::uuid,$2::uuid,
+                   encode($3,'hex')::uuid,encode($4,'hex')::uuid,$5::text::numeric,$6,
+                   0,1,sha256('w12 opening deposit'),0,game_character_uuid_v7(),
+                   game_character_uuid_v7(),game_character_uuid_v7())
+               RETURNING transaction_id,acting_character_id,account_id,world_id,amount
+             ), head AS (
+               INSERT INTO game_account_bank_entries(
+                   entry_id,transaction_id,account_id,world_id,kind,amount,
+                   balance_before,balance_after,acting_character_id)
+               SELECT game_character_uuid_v7(),transaction_id,account_id,world_id,1,amount,
+                   0,amount,acting_character_id FROM opening
+               RETURNING entry_id,account_id,world_id,balance_after
+             )
+             INSERT INTO game_account_bank_balances(account_id,world_id,balance,last_entry_id)
+             SELECT account_id,world_id,balance_after,entry_id FROM head",
         )
+        .bind(scope.characters[0].as_slice())
         .bind(&scope.accounts[0])
         .bind(scope.world.as_slice())
+        .bind(scope.channel.as_slice())
+        .bind(scope.scope_generation.to_string())
         .bind(DONATION_FUNDS)
         .execute(&mut *tx)
         .await?;
     }
     tx.commit().await?;
-    evidence(&format!("W12_FIXTURE character={name:?} position={W12_STAGE:?} bank={}", if funded { DONATION_FUNDS } else { 0 }));
+    evidence(&format!(
+        "W12_FIXTURE character={name:?} position={W12_STAGE:?} bank={}",
+        if funded { DONATION_FUNDS } else { 0 }
+    ));
     Ok(dedicated)
 }
 
@@ -81,8 +125,13 @@ pub(super) fn check_staged_position(client: &DevClientSession) -> TestResult {
 
 pub(super) fn check_events(client: &mut DevClientSession) -> TestResult {
     for event in client.take_events() {
-        if matches!(event, SessionEvent::Inventory(_) | SessionEvent::ContainerViews(_)
-            | SessionEvent::OpenContainer(_) | SessionEvent::AchievementEarned(_)) {
+        if matches!(
+            event,
+            SessionEvent::Inventory(_)
+                | SessionEvent::ContainerViews(_)
+                | SessionEvent::OpenContainer(_)
+                | SessionEvent::AchievementEarned(_)
+        ) {
             return Err(format!("W12 unexpected collateral frame: {event:?}").into());
         }
     }
@@ -248,7 +297,11 @@ pub(super) async fn explore(
         let stepped = client.session_mut().step(direction).await?;
         if stepped.disposition == StepDisposition::Blocked {
             let occupant = occupant(client, expected);
-            let classification = if occupant.is_none() { "BLOCKER-SERVER" } else { "W12" };
+            let classification = if occupant.is_none() {
+                "BLOCKER-SERVER"
+            } else {
+                "W12"
+            };
             return Err(format!("{classification} movement blocked {from:?} -> {expected:?} occupant={occupant:?} frame={stepped:?}").into());
         }
         let landed = tile(client.world_spatial().actor_position)?;
@@ -277,7 +330,9 @@ pub(super) async fn explore(
             ).into());
         }
         if let Some(root) = capture_root
-            && next.found == 6 && observed.found == 5 {
+            && next.found == 6
+            && observed.found == 5
+        {
             capture_reply(root, "w12-progress.bin", &reply)?;
             capture(
                 root,
@@ -295,7 +350,9 @@ pub(super) async fn explore(
                 )
                 .into());
             }
-            if let Some(root) = capture_root { capture_reply(root, "w12-complete.bin", &reply)?; }
+            if let Some(root) = capture_root {
+                capture_reply(root, "w12-complete.bin", &reply)?;
+            }
             tokio::time::sleep(Duration::from_millis(stepped.step_wait_ms.into())).await;
             return Ok(next);
         }
@@ -408,7 +465,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let mut fresh = connect_character(clients, 0xfd, 0).await?;
     let fresh_session = fresh.join_snapshot().game_session_id;
     let landed = tile(fresh.world_spatial().actor_position)?;
-    if fresh_session == session || landed != saved_position
+    if fresh_session == session
+        || landed != saved_position
         || world
             .base()
             .subareas
