@@ -5,7 +5,7 @@ use crate::durability::character_authority::observe_recovery_fence;
 use crate::durability::character_progression::observe_item_only_fence;
 use crate::durability::db::{begin_observation_transaction, commit_semantic_read};
 use crate::durability::item_transfer::CurrentCharacterItemFence;
-use oteryn_gameplay_encounter_rules::raid::MAX_CANDIDATES;
+use oteryn_gameplay_encounter_rules::raid::{AREA_WARNING_LEAD_MS, MAX_CANDIDATES};
 
 pub struct CommittedRaidPlan {
     pub firing_id: [u8; 16],
@@ -87,8 +87,8 @@ impl DurabilityRoot {
                                   WHERE j.world_id=a.world_id AND j.phase='RETIRING')
                    AND t.channel_id=encode($3,'hex')::uuid
                    AND t.owner_generation=$4::text::numeric
-                   AND f.fired_at_ms BETWEEN $5 AND $6
-                 ORDER BY f.fired_at_ms,f.firing_id LIMIT $7",
+                   AND f.fired_at_ms BETWEEN $5 AND $7
+                 ORDER BY f.fired_at_ms,f.firing_id LIMIT $8",
                     )
                     .bind(world.as_bytes().as_slice())
                     .bind(bundle.as_slice())
@@ -96,6 +96,7 @@ impl DurabilityRoot {
                     .bind(fence.scope_ownership_generation.get().to_string())
                     .bind(now_ms.saturating_sub(i64::from(u32::MAX)))
                     .bind(now_ms)
+                    .bind(now_ms.saturating_add(AREA_WARNING_LEAD_MS))
                     .bind(
                         i64::try_from(MAX_CANDIDATES + 1)
                             .map_err(|_| DurabilityError::InvalidStoredState)?,

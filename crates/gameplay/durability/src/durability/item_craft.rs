@@ -705,11 +705,10 @@ async fn write<C: ItemLoopContent>(
             .is_none_or(|ctx| ctx.operand.target.is_none());
     let output_count =
         i64::try_from(conversion.outputs.len()).map_err(|_| DurabilityError::InvalidStoredState)?;
-    let tree_full = tree_count + output_count
+    let tree_after = tree_count + output_count
         - i64::from(retires_source)
         - i64::from(retired_carried_ingredient)
-        - i64::from(retires_crusher)
-        > 500;
+        - i64::from(retires_crusher);
     let bag = sqlx::query("SELECT definition_family,definition_production_key,definition_revision_ref FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid AND lifecycle=1 FOR UPDATE")
         .bind(&parent).fetch_one(&mut ***tx).await?;
     let bag_definition = TypedDefinitionRef {
@@ -722,11 +721,21 @@ async fn write<C: ItemLoopContent>(
         .and_then(|f| f.container_capacity)
         .unwrap_or(0)
         .min(20);
-    let bag_full = occupied + output_count
+    let bag_after = occupied + output_count
         - i64::from(frees_output_slot)
         - i64::from(crusher_charge.as_ref().is_some_and(crusher::Charge::frees_output_slot))
-        - i64::from(retired_carried_ingredient && ingredient_location.is_none())
-        > i64::from(capacity);
+        - i64::from(retired_carried_ingredient && ingredient_location.is_none());
+    let stack_output = if crusher_charge.is_some()
+        && (tree_after > 500 || bag_after > i64::from(capacity))
+        && let [(output, count)] = conversion.outputs.as_slice()
+    {
+        crusher::stack_output(tx, &fence, &parent, output, *count, content).await?
+    } else {
+        None
+    };
+    let stack_slots = i64::from(stack_output.is_some());
+    let tree_full = tree_after - stack_slots > 500;
+    let bag_full = bag_after - stack_slots > i64::from(capacity);
     let nested_destination = if marble_yield
         && !tree_full
         && let [(output, _)] = conversion.outputs.as_slice()
@@ -848,6 +857,10 @@ async fn write<C: ItemLoopContent>(
     };
     let mut outputs = Vec::new();
     for (position, (definition, count)) in conversion.outputs.iter().enumerate() {
+        if let Some(output) = &stack_output {
+            outputs.push(output.clone());
+            break;
+        }
         let item: String = sqlx::query_scalar("SELECT game_character_uuid_v7()::text")
             .fetch_one(&mut ***tx)
             .await?;
@@ -1024,6 +1037,15 @@ async fn write<C: ItemLoopContent>(
         None
     };
     for output in outputs {
+        if output.get("stack_before").is_some() {
+            sqlx::query(
+                "UPDATE game_item_instances SET quantity=quantity+($1->>'count')::bigint,
+                    last_transaction_id=$2::uuid
+                 WHERE item_instance_id=($1->>'item')::uuid",
+            )
+            .bind(&output).bind(&transaction).execute(&mut ***tx).await?;
+            continue;
+        }
         if let (Some(ctx), Some(placement)) = (&ground, &ground_output)
             && let Err(disposition) = ctx.check_room(tx, permit, fence, placement, &output).await?
         {

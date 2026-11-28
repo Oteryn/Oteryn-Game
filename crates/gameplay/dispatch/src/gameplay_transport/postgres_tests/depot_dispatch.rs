@@ -253,6 +253,7 @@ fn write_text_ground_real_dispatch_movement_closes_external_views() -> TestResul
 enum Mode {
     Plain,
     CrossTown,
+    CrossTownFull,
     StashEligibility,
     ManagedContainerMove,
     ManagedArmor,
@@ -324,7 +325,7 @@ fn scenario_with_premium(
         Mode::Mail | Mode::MailCapacity | Mode::MailPostCapacity | Mode::List
     );
     let retrieve = mode == Mode::Retrieve;
-    let two_towns = matches!(mode, Mode::CrossTown | Mode::StashEligibility);
+    let two_towns = matches!(mode, Mode::CrossTown | Mode::CrossTownFull | Mode::StashEligibility);
     let managed = matches!(mode, Mode::ManagedContainerMove | Mode::ManagedArmor);
     let batch = mode == Mode::StashContainer || managed;
     run(async |admin| {
@@ -886,6 +887,14 @@ fn scenario_with_premium(
                 )
                 .await
                 .map_err(|_| "cross-town depot exchange timed out")??;
+            } else if mode == Mode::CrossTownFull {
+                cross_town_cases::full(
+                    &owner,
+                    admitted,
+                    &harness.pool,
+                    handle,
+                    carried.ok_or("source")?,
+                ).await?;
             } else {
                 let nonstackable = view
                     .table()

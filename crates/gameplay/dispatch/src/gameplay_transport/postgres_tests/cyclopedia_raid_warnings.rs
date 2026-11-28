@@ -15,25 +15,36 @@ use crate::gameplay_transport::connection::{
 use crate::gameplay_transport::world_required_capabilities::{
     BootCapabilityError, BoundRequiredCapabilities, offered_for_scope, with_cyclopedia_offer,
 };
-use oteryn_gameplay_encounter_rules::raid::{CHECK_INTERVAL_MS, RaidCatalogue, RaidPolicy};
+use oteryn_gameplay_encounter_rules::raid::{
+    AREA_WARNING_LEAD_MS, CHECK_INTERVAL_MS, RaidCatalogue, RaidPolicy,
+};
 use oteryn_protocol_oteryn::CommandStatus;
 use oteryn_protocol_oteryn::cyclopedia::{self, raid_warnings as wire};
 
 #[test]
 fn cyclopedia_raid_warnings_postgres_dispatch() -> TestResult {
+    run_scenario("raid:libertybay.ferumbras", false)
+}
+
+#[test]
+fn cyclopedia_command_72_warns_before_the_thais_rat_raid() -> TestResult {
+    run_scenario("raid:thais.rats", true)
+}
+
+fn run_scenario(key: &'static str, short_wave: bool) -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
     drop(admin);
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(|| scenario().map_err(|error| error.to_string()))?
+        .spawn(move || scenario(key, short_wave).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "Cyclopedia raid warning scenario panicked")??;
     Ok(())
 }
 
-fn scenario() -> TestResult {
+fn scenario(key: &str, short_wave: bool) -> TestResult {
     run(async |admin| {
         reset();
         let h = Harness::create_with_admission_seed(admin, "cyclopedia_raid_warnings", true, false)
@@ -45,7 +56,7 @@ fn scenario() -> TestResult {
             .open_character_authority(&seal)
             .await
             .map_err(debug)?;
-        let key = ProductionKey::new("raid:libertybay.ferumbras")?;
+        let key = ProductionKey::new(key)?;
         let firing = id(98);
         let catalogue = RaidCatalogue::embedded()?;
         let raid = catalogue.get(&key).ok_or("Ferumbras raid")?;
@@ -192,17 +203,22 @@ fn scenario() -> TestResult {
             min_gap_s: 0,
         };
         let now = i64::try_from(oteryn_error_codes::unix_ms())?;
-        let fired_at = now - i64::from(wave.delay_ms) + 10 * 60 * 1_000;
+        let selected_at = if short_wave {
+            assert_eq!(wave.delay_ms, 2_000);
+            now - 10 * 60 * 1_000
+        } else {
+            now - i64::from(wave.delay_ms).max(AREA_WARNING_LEAD_MS) + 10 * 60 * 1_000
+        };
         let mut check = RaidSchedulerCheck {
             world: admitted.world_id,
             channel: admitted.channel_id,
             generation: ScopeOwnershipGeneration::new(1).map_err(debug)?,
             reset_epoch: 1,
-            now_ms: fired_at - CHECK_INTERVAL_MS,
+            now_ms: selected_at - CHECK_INTERVAL_MS,
             bundle_digest: digest,
             candidates: vec![RaidScheduleCandidate {
                 key,
-                definition,
+                definition: definition.clone(),
                 eligible: true,
                 calendar: None,
                 firing_id: firing,
@@ -218,7 +234,7 @@ fn scenario() -> TestResult {
                 .firings
                 .is_empty()
         );
-        check.now_ms = fired_at;
+        check.now_ms = selected_at;
         assert_eq!(
             h.root
                 .check_raid_schedules(&authority, &h.node, check)
@@ -239,20 +255,27 @@ fn scenario() -> TestResult {
             "partial area discovery"
         );
         set_discovery(&h, admitted, digest, true).await?;
-        assert_eq!(
-            read(&owner, &mut admitted).await?,
-            [
-                wire::Warning {
-                    area: 1,
-                    subarea: None
-                },
-                wire::Warning {
-                    area: 1,
-                    subarea: Some(3)
-                },
-            ],
-            "the committed upcoming wave appears on the explored area and ground-floor subarea"
-        );
+        let expected = [
+            wire::Warning { area: 1, subarea: None },
+            wire::Warning { area: 1, subarea: Some(3) },
+        ];
+        // Ten minutes after the Thais raid was selected, its first wave should
+        // still be outside the fifteen-minute subarea warning window.
+        let expected = if short_wave { &expected[..1] } else { &expected[..] };
+        assert_eq!(read(&owner, &mut admitted).await?, expected);
+        if short_wave {
+            let start: i64 = sqlx::query_scalar(
+                "SELECT fired_at_ms FROM game_world_raid_firings WHERE firing_id=encode($1,'hex')::uuid",
+            )
+            .bind(firing.as_slice())
+            .fetch_one(&h.pool)
+            .await?;
+            assert_eq!(start + i64::from(wave.delay_ms), selected_at + AREA_WARNING_LEAD_MS);
+            assert!(h.root.advance_raid_run(
+                &h.node, firing, admitted.channel_id, ScopeOwnershipGeneration::new(1).map_err(debug)?,
+                definition, now,
+            ).await?.is_none(), "the same durable start also gates the raid runner");
+        }
         sqlx::query(
             "UPDATE game_world_raid_firings SET state=3 WHERE firing_id=encode($1,'hex')::uuid",
         )

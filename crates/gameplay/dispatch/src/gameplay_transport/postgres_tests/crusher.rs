@@ -16,7 +16,7 @@ fn crusher_item_use_commits_charge_and_fragments_once() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
-    run(admin, false)
+    run(admin, Case::Direct)
 }
 
 #[test]
@@ -24,10 +24,25 @@ fn crusher_item_use_from_open_nested_bags() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
-    run(admin, true)
+    run(admin, Case::Nested)
 }
 
-fn run(admin: String, nested: bool) -> TestResult {
+#[test]
+fn crusher_item_use_stacks_fragments_in_a_full_backpack() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    run(admin, Case::FullBackpack)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Case {
+    Direct,
+    Nested,
+    FullBackpack,
+}
+
+fn run(admin: String, case: Case) -> TestResult {
     std::thread::Builder::new()
         .stack_size(128 << 20)
         .spawn(move || -> Result<(), String> {
@@ -35,7 +50,7 @@ fn run(admin: String, nested: bool) -> TestResult {
                 .enable_all()
                 .build()
                 .map_err(|error| error.to_string())?
-                .block_on(Box::pin(scenario(admin, nested)))
+                .block_on(Box::pin(scenario(admin, case)))
                 .map_err(|error| error.to_string())
         })?
         .join()
@@ -43,7 +58,7 @@ fn run(admin: String, nested: bool) -> TestResult {
     Ok(())
 }
 
-async fn scenario(admin: String, nested: bool) -> TestResult {
+async fn scenario(admin: String, case: Case) -> TestResult {
     let h = Harness::create_with_admission_seed(admin, "crusher", true, false).await?;
     super::reset();
     prepare_current_session(&h).await?;
@@ -103,8 +118,8 @@ async fn scenario(admin: String, nested: bool) -> TestResult {
         .bind(pin.identity().server_artifact_digest().as_slice())
         .bind(pin.identity().client_artifact_digest().as_slice())
         .bind(pin.frame_binding().digest().as_slice()).execute(&h.pool).await?;
-    if nested {
-        check_nested(&h, &owner, deps.actor, fence).await?;
+    if case != Case::Direct {
+        check_nested(&h, &owner, deps.actor, fence, case == Case::FullBackpack).await?;
         drop(owner);
         drop(authority);
         drop(seal);
@@ -427,22 +442,25 @@ async fn check_nested(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     actor: crate::foundation::ExactActorRef,
     fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+    full: bool,
 ) -> TestResult {
     use crate::gameplay_transport::connection::FreshAdmissionAuthority;
     use crate::gameplay_transport::container_view::{ContainerPlan, ContainerViewState};
     use oteryn_protocol_oteryn::container_tree::{ContainerViewIntent, ContainerViewOutcome};
 
-    super::item_look_fixtures::seed_main_backpack(
-        h,
-        &[
-            ("oteryn:item.tibia.i2854", 1),
-            ("oteryn:item.tibia.i46627", 1),
-            ("oteryn:item.tibia.i44608", 2),
-            ("oteryn:item.tibia.i46627", 1),
-            ("oteryn:item.tibia.i44610", 1),
-        ],
-    )
-    .await?;
+    let mut entries = vec![
+        ("oteryn:item.tibia.i2854", 1),
+        ("oteryn:item.tibia.i46627", 1),
+        ("oteryn:item.tibia.i44608", 2),
+        ("oteryn:item.tibia.i46627", 1),
+        ("oteryn:item.tibia.i44610", 1),
+    ];
+    if full {
+        entries.push(("oteryn:item.tibia.i46625", 90));
+        // Two of the 22 seeded items are moved under the inner bag below.
+        entries.resize(22, ("oteryn:item.tibia.i3031", 1));
+    }
+    super::item_look_fixtures::seed_main_backpack(h, &entries).await?;
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
@@ -562,6 +580,22 @@ async fn check_nested(
             .fetch_one(&h.pool)
             .await?;
             assert_eq!(checkpoint, (1, 1));
+            if full {
+                let (quantity, occupied, awarded): (i64, i64, i64) = sqlx::query_as(
+                    "SELECT i.quantity,(SELECT count(*) FROM game_item_container_entries
+                     WHERE parent_item_instance_id=e.parent_item_instance_id),
+                     (r.outputs->0->>'count')::bigint
+                     FROM game_item_instances i JOIN game_item_container_entries e USING(item_instance_id)
+                     JOIN game_item_craft_records r ON r.transaction_id=i.last_transaction_id
+                     WHERE i.item_instance_id=encode($1,'hex')::uuid
+                     AND (r.outputs->0->>'item')::uuid=i.item_instance_id",
+                ).bind(id(76).as_slice()).fetch_one(&h.pool).await?;
+                assert!((1..=4).contains(&awarded));
+                assert_eq!(quantity, 90 + awarded);
+                assert_eq!(occupied, 20);
+                eprintln!("POSTGRES_CASE_COMPLETED crusher_item_use_stacks_fragments_in_a_full_backpack");
+                return Ok(());
+            }
         }
     }
     let remaining: i64 = sqlx::query_scalar(

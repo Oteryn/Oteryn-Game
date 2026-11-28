@@ -17,6 +17,52 @@ use oteryn_gameplay_progression::wheel_gem_data::WheelGemData;
 pub const CRUSHER_KEY: &str = "oteryn:item.tibia.i46627";
 pub(super) const RECIPE: &str = "oteryn:gem-atelier.crush";
 
+/// An existing plain fragment stack that can hold the entire output in the
+/// main backpack. The craft receipt carries the locked item and custody preimages.
+pub(super) async fn stack_output<C: ItemLoopContent>(
+    tx: &mut Type2Transaction<'_>,
+    fence: &CurrentCharacterItemFence,
+    parent: &[u8],
+    output: &TypedDefinitionRef,
+    count: u32,
+    content: &C,
+) -> Result<Option<Value>, DurabilityError> {
+    let Some((maximum, true)) = content.loop_facts(output)
+        .and_then(|facts| stack_maximum(facts.stack).ok()) else {
+        return Ok(None);
+    };
+    if count == 0 || count >= maximum {
+        return Ok(None);
+    }
+    Ok(sqlx::query_scalar(
+        "SELECT jsonb_build_object('item',i.item_instance_id,'key',i.definition_production_key,
+            'revision',i.definition_revision_ref,'count',$6::bigint,'ordinal',e.placement_ordinal::text,
+            'stack_before',to_jsonb(i),'stack_location',to_jsonb(e))
+         FROM game_item_container_entries e JOIN game_item_instances i USING(item_instance_id,world_id)
+         WHERE e.character_id=encode($1,'hex')::uuid AND e.world_id=encode($2,'hex')::uuid
+           AND e.parent_item_instance_id=encode($3,'hex')::uuid AND i.lifecycle=1
+           AND i.definition_family='Item' AND i.definition_production_key=$4
+           AND i.definition_revision_ref=$5 AND i.quantity BETWEEN 1 AND $7
+           AND NOT EXISTS(SELECT 1 FROM game_item_keys WHERE item_instance_id=i.item_instance_id)
+           AND NOT EXISTS(SELECT 1 FROM game_item_timed_states WHERE item_instance_id=i.item_instance_id)
+           AND NOT EXISTS(SELECT 1 FROM game_item_texts WHERE item_instance_id=i.item_instance_id)
+           AND NOT EXISTS(SELECT 1 FROM game_item_imbuements WHERE item_instance_id=i.item_instance_id)
+           AND NOT EXISTS(SELECT 1 FROM game_item_fluid_states WHERE item_instance_id=i.item_instance_id)
+           AND NOT EXISTS(SELECT 1 FROM game_item_container_entries WHERE parent_item_instance_id=i.item_instance_id)
+           AND NOT EXISTS(SELECT 1 FROM game_item_nested_entries WHERE parent_item_instance_id=i.item_instance_id)
+         ORDER BY e.placement_ordinal DESC LIMIT 1 FOR UPDATE OF i",
+    )
+    .bind(fence.character_id.as_bytes().as_slice())
+    .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
+    .bind(parent)
+    .bind(&output.production_key)
+    .bind(&output.revision_ref)
+    .bind(i64::from(count))
+    .bind(i64::from(maximum - count))
+    .fetch_optional(&mut ***tx)
+    .await?)
+}
+
 pub(super) struct Charge {
     item: [u8; 16],
     definition: TimedDefinitionFacts,

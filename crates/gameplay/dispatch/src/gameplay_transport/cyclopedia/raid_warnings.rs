@@ -2,12 +2,12 @@
 use super::*;
 use crate::durability::character_cyclopedia::CyclopediaRaidWarnings;
 use oteryn_gameplay_encounter_rules::raid::{RaidArea, RaidCatalogue, SelectedRaid};
+use oteryn_gameplay_encounter_rules::raid::AREA_WARNING_LEAD_MS as AREA_LEAD_MS;
 use oteryn_protocol_oteryn::cyclopedia::raid_warnings::{self as warnings_wire, Warning};
 use oteryn_world_bundle::subarea::Table;
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
-const AREA_LEAD_MS: i64 = 60 * 60 * 1_000;
 const SUBAREA_LEAD_MS: i64 = 15 * 60 * 1_000;
 const GROUND_FLOOR: i8 = -7;
 static CATALOGUE: LazyLock<Option<RaidCatalogue>> =
