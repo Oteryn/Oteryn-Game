@@ -677,6 +677,7 @@ pub trait FreshAdmissionAuthority {
     fn use_map_item(
         &self,
         _actor: ExactActorRef,
+        _admitted: AdmittedSession,
         _command: UseCommand,
         _item: ItemKey,
     ) -> impl Future<Output = Option<UseOutcome>> {

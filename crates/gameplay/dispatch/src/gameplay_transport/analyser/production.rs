@@ -140,12 +140,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
 impl crate::gameplay_transport::actor_spell::ChannelSpellStates {
     pub(in crate::gameplay_transport) fn analyser_batch(
-        &self,
+        &mut self,
         runtime: &ChannelRuntimeV1,
         batch: &crate::spell::combat_batch::OwnerCombatBatch,
         receipt: &crate::spell::combat_batch::CombatBatchReceipt,
         element: DamageElement,
         split: Option<(u32, DamageElement, DamageElement)>,
+        publish_spell_damage: bool,
     ) {
         use crate::spell::combat_batch::OwnerCombatChange as C;
         for effect in &batch.effects {
@@ -202,6 +203,18 @@ impl crate::gameplay_transport::actor_spell::ChannelSpellStates {
                 _ => continue,
             }
             for (value, element) in parts {
+                if publish_spell_damage
+                    && element == DamageElement::Energy
+                    && let Some(value) = std::num::NonZeroU64::new(value)
+                {
+                    self.sounds.record_spell_damage(
+                        runtime,
+                        batch.caster,
+                        effect.target,
+                        value,
+                        element,
+                    );
+                }
                 self.analyser.impact_amount(
                     batch.caster,
                     batch.command.game_session_id(),

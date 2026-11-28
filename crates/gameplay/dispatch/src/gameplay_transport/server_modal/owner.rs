@@ -260,6 +260,22 @@ impl ModalHub {
         state.entries.get_mut(&root)?.notification = Some(dialog);
         Some(())
     }
+
+    pub(super) fn offer_reading(&self, root: Root, dialog: Dialog) -> Option<()> {
+        if !dialog.valid() {
+            return None;
+        }
+        let mut state = self.state.lock().ok()?;
+        if !state.entries.contains_key(&root) && state.entries.len() >= 256 {
+            return None;
+        }
+        let entry = state.entries.entry(root).or_default();
+        if entry.pending.is_some() || entry.notification.is_some() {
+            return None;
+        }
+        entry.notification = Some(dialog);
+        Some(())
+    }
     pub(in crate::gameplay_transport) fn leave(&self, root: Root) {
         if let Ok(mut state) = self.state.lock() {
             state.entries.remove(&root);

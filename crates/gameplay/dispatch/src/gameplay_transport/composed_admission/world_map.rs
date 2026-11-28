@@ -167,7 +167,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         .chain(visible.npcs.iter().map(|entry| (VisibleKind::Npc, entry)))
         .filter(|(_, entry)| in_view(entry.position))
         .filter(|(_, entry)| !states.player_hidden_from(&runtime, actor, entry.actor, now))
-        .map(|(kind, entry)| world_spatial::ChannelEntity {
+        .map(|(kind, entry)| (kind, entry, runtime.companion_snapshot(entry.actor).ok()))
+        .map(|(kind, entry, creature)| world_spatial::ChannelEntity {
             source_icons: source_icons(
                 &runtime,
                 kind,
@@ -190,16 +191,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                 },
             ),
-            display_name: None,
-            health_percent: runtime
-                .companion_snapshot(entry.actor)
+            display_name: creature.as_ref().and_then(|snapshot| {
+                oteryn_protocol_oteryn::entity_names::EntityDisplayName::new(
+                    &snapshot.state.policy.display_name,
+                )
                 .ok()
-                .map_or(100, |s| {
-                    u8::try_from(
-                        (i128::from(s.health) * 100 / i128::from(s.maximum_health)).clamp(1, 100),
-                    )
-                    .unwrap_or(100)
-                }),
+            }),
+            health_percent: creature.as_ref().map_or(100, |s| {
+                u8::try_from(
+                    (i128::from(s.health) * 100 / i128::from(s.maximum_health)).clamp(1, 100),
+                )
+                .unwrap_or(100)
+            }),
             direction: match runtime
                 .read_actor_position(entry.actor)
                 .ok()

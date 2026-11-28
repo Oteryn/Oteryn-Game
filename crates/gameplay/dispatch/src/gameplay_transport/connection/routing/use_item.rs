@@ -153,6 +153,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             std::time::Duration::from_secs(10),
             authority.use_map_item(
                 actor,
+                *admitted,
                 UseCommand {
                     game_session_id: admitted.game_session_id,
                     command_id: command.command_id,
