@@ -415,6 +415,15 @@ pub(super) async fn walk_to(
     world: &BundleWorld,
     goal: TilePos,
 ) -> TestResult {
+    walk_to_observing(client, world, goal, |_, _| Ok(())).await
+}
+
+pub(super) async fn walk_to_observing(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    goal: TilePos,
+    mut observe: impl FnMut(&DevClientSession, &[oteryn_dev_client::SessionEvent]) -> TestResult,
+) -> TestResult {
     let mut position = tile(client.world_spatial().actor_position)?;
     let route = route(world, position, |at| at == goal)
         .filter(|steps| !steps.is_empty())
@@ -440,7 +449,11 @@ pub(super) async fn walk_to(
         client
             .service_liveness(Duration::from_millis(u64::from(outcome.step_wait_ms)))
             .await?;
-        client.take_events();
+        let events = client.take_events();
+        observe(client, &events)?;
+        if tile(client.world_spatial().actor_position)? != expected {
+            return Err("W01c actor was displaced after its commanded step".into());
+        }
     }
     if position != goal {
         return Err(format!("W01c walk ended at {position:?}, expected {goal:?}").into());

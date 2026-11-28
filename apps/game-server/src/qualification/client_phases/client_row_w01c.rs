@@ -1,5 +1,5 @@
 //! W01c captures the original server envelope for the live damage delta.
-use super::full_row_w01c::{ENCOUNTER, adjacent_spiders, walk_to};
+use super::full_row_w01c::{ENCOUNTER, adjacent_spiders, walk_to_observing};
 use super::*;
 use oteryn_dev_client::{DevClientSession, EntityRef, SessionEvent};
 use oteryn_protocol_oteryn::analyser::{
@@ -12,6 +12,7 @@ use oteryn_protocol_oteryn::world_spatial::ActorPosition;
 use oteryn_protocol_oteryn::{actor_spell, decode_wire_envelope};
 use sha2::{Digest, Sha256};
 use std::io::Write;
+use std::num::NonZeroU32;
 
 fn sha256_hex(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
@@ -83,6 +84,106 @@ fn verify_relog<T: Eq, P: Eq, V: Eq>(
     Ok(())
 }
 
+fn spider_race() -> TestResult<NonZeroU32> {
+    use oteryn_gameplay_content::content::{ProjectEvidenceLimits, canonical_bestiary_rows};
+    let races = canonical_bestiary_rows(ProjectEvidenceLimits {
+        max_documents: 5,
+        max_document_bytes: 2_500_000,
+        max_total_bytes: 8_000_000,
+        max_json_depth: 10,
+        max_decoded_fields: 65_000,
+        max_string_bytes: 1_000_000,
+        max_locator_bytes: 128,
+        max_locator_segments: 5,
+        max_reference_records: 4096,
+        max_import_records: 1,
+        max_reimport_states: 1,
+    })?;
+    let index = races
+        .binary_search_by(|(race, _)| race.key().cmp("oteryn:creature.poison_spider"))
+        .map_err(|_| "W01c Poison Spider absent from canonical Bestiary")?;
+    NonZeroU32::new(u32::try_from(index + 1)?).ok_or("W01c Poison Spider has no wire race".into())
+}
+
+fn check_fixed_encounter(position: TilePos, protected: Option<bool>) -> TestResult {
+    if position != ENCOUNTER || protected != Some(false) {
+        return Err(format!("W01c expected the authored unprotected encounter: {position:?}, protection={protected:?}").into());
+    }
+    Ok(())
+}
+
+fn check_walk_vitals(events: &[SessionEvent], baseline: actor_spell::ActorVitals) -> TestResult {
+    for event in events {
+        match event {
+            SessionEvent::ActorVitals(delta) if delta.value != baseline => {
+                return Err(format!(
+                    "W01c unverified walk vitals at sequence {}: {:?} -> {:?}",
+                    delta.server_sequence, baseline, delta.value
+                )
+                .into());
+            }
+            SessionEvent::AnalyserAttributedFacts(delta) => {
+                if let Some(fact) = delta
+                    .value
+                    .iter()
+                    .find(|fact| matches!(fact.fact, AnalyserFact::DamageInput { .. }))
+                {
+                    return Err(format!(
+                        "W01c unverified walk damage at sequence {}: {fact:?}",
+                        delta.server_sequence
+                    )
+                    .into());
+                }
+            }
+            SessionEvent::GatedSnapshotReplaced(_) => {
+                return Err("W01c snapshot replaced during walk".into());
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+async fn walk_with_vitals(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    goal: TilePos,
+    baseline: actor_spell::ActorVitals,
+) -> TestResult {
+    walk_to_observing(client, world, goal, |client, events| {
+        check_walk_vitals(events, baseline)?;
+        if client.actor_vitals() != Some(&baseline) {
+            return Err("W01c walk changed vitals without a verified frame".into());
+        }
+        Ok(())
+    })
+    .await
+}
+
+type ReleaseSnapshot = (i16, bool, String, i64);
+
+async fn release_snapshot(
+    connection: &mut sqlx::PgConnection,
+    session: &[u8; 16],
+) -> TestResult<ReleaseSnapshot> {
+    Ok(sqlx::query_as("SELECT session_state, current_transport_ref IS NOT NULL, control_loss_epoch::text, original_grace_deadline
+        FROM game_durability_reconnect_sessions WHERE game_session_id=encode($1,'hex')::uuid")
+        .bind(session.as_slice())
+        .fetch_one(connection)
+        .await?)
+}
+
+fn assert_terminal_logout(before: &ReleaseSnapshot, after: &ReleaseSnapshot) -> TestResult {
+    if (before.0, before.1) != (1, true)
+        || (after.0, after.1) != (3, false)
+        || before.2 != after.2
+        || before.3 != after.3
+    {
+        return Err(format!("W01c logout did not commit terminal release on the original transport: {before:?} -> {after:?}").into());
+    }
+    Ok(())
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let capture_root = std::env::var_os("E2E_ALL_CAPTURE_DIR")
         .ok_or("W01c client capture: E2E_ALL_CAPTURE_DIR missing")?;
@@ -96,6 +197,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
+    let race = spider_race()?;
+    let protected = world
+        .base()
+        .tile(ENCOUNTER.x, ENCOUNTER.y, ENCOUNTER.floor)
+        .map(|tile| tile.protection_zone());
+    check_fixed_encounter(ENCOUNTER, protected)?;
+    if !is_logout_rest_tile(world, TOWN) {
+        return Err("W01c town tile does not permit protection-zone logout".into());
+    }
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
     let mut client = connect_world(clients, 0x0d).await?;
     if !metadata.spawns.sources.iter().any(|source| {
         source.floor == ENCOUNTER.floor
@@ -114,17 +225,23 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }) {
         return Err("W01c fixed encounter has no authored adjacent spider spawn".into());
     }
-    walk_to(&mut client, world, ENCOUNTER).await?;
+    let initial = client
+        .actor_vitals()
+        .copied()
+        .ok_or("W01c admission vitals missing")?;
+    walk_with_vitals(&mut client, world, ENCOUNTER, initial).await?;
+    check_fixed_encounter(tile(client.world_spatial().actor_position)?, protected)?;
     let spiders = adjacent_spiders(&client)?;
-    let damage = observe_damage(&mut client, &spiders).await?;
+    let damage = observe_damage_at(&mut client, &spiders, Some(race)).await?;
     let before = damage.before;
     let session_id = client.join_snapshot().game_session_id;
 
     // Release the character through the normal logout path. Dropping the
     // session at the encounter leaves the fixture held by combat loss/grace.
-    walk_to(&mut client, world, TOWN).await?;
+    walk_with_vitals(&mut client, world, TOWN, damage.damaged).await?;
     let first_session = client.join_snapshot().game_session_id;
     let position = client.world_spatial().actor_position;
+    let active = release_snapshot(&mut database, first_session.as_bytes()).await?;
     let saved = *client
         .actor_vitals()
         .ok_or("W01c pre-logout vitals absent")?;
@@ -133,13 +250,19 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err(format!("W01c client capture: town logout refused: {logout:?}").into());
     }
 
-    if saved.health == 0
+    if saved != damage.damaged
+        || saved.health == 0
         || saved.health >= before.health
         || !logout_preserved_vitals(saved, client.actor_vitals().copied())
         || client.world_spatial().actor_position != position
     {
         return Err("W01c logout did not preserve a damaged actor at town".into());
     }
+    let terminal = release_snapshot(&mut database, first_session.as_bytes()).await?;
+    assert_terminal_logout(&active, &terminal)?;
+    evidence(&format!(
+        "W01C_TERMINAL_LOGOUT before={active:?} after={terminal:?}"
+    ));
     drop(client);
     let mut client = connect_world(clients, 0x0e).await?;
     verify_relog(
@@ -253,12 +376,55 @@ pub(super) async fn observe_damage(
     client: &mut DevClientSession,
     spiders: &[EntityRef],
 ) -> TestResult<DamageCapture> {
+    observe_damage_at(client, spiders, None).await
+}
+
+fn checked_damage(
+    fact: &AttributedFact,
+    spiders: &[EntityRef],
+    race: Option<NonZeroU32>,
+) -> TestResult<Option<IncomingDamage>> {
+    if let Some(expected) = race
+        && let AnalyserFact::DamageInput {
+            element, source, ..
+        } = &fact.fact
+        && (*element != DamageElement::Physical
+            || *source != AnalyserDamageSource::Creature(Some(expected)))
+    {
+        return Err(format!(
+            "W01c damage lacks expected physical Poison Spider race {expected}: {fact:?}"
+        )
+        .into());
+    }
+    incoming_damage(fact, spiders)
+}
+
+fn check_hit_vitals(
+    before: actor_spell::ActorVitals,
+    after: actor_spell::ActorVitals,
+) -> TestResult {
+    if (actor_spell::ActorVitals {
+        health: after.health,
+        ..before
+    }) != after
+    {
+        return Err(format!("W01c hit changed non-HP vitals: {before:?} -> {after:?}").into());
+    }
+    Ok(())
+}
+
+async fn observe_damage_at(
+    client: &mut DevClientSession,
+    spiders: &[EntityRef],
+    race: Option<NonZeroU32>,
+) -> TestResult<DamageCapture> {
     if !client
         .selected_capabilities()
         .contains(&CAPABILITY_ANALYSER_HIT_ATTRIBUTION_V1)
     {
         return Err("W01c missing hit attribution capability".into());
     }
+    let encounter = client.world_spatial().actor_position;
     let initial_health = client
         .actor_vitals()
         .ok_or("W01c encounter vitals absent")?
@@ -272,6 +438,9 @@ pub(super) async fn observe_damage(
         return Err("W01c attack cancel changed HP without a captured delta".into());
     }
     let mut actor = client.world_spatial().actor_position;
+    if race.is_some() && (actor != encounter || tile(actor)? != ENCOUNTER) {
+        return Err("W01c actor displaced from the fixed encounter during cancel".into());
+    }
     let mut positions = client
         .world_entities()
         .ok_or("W01c encounter entities absent")?
@@ -316,6 +485,13 @@ pub(super) async fn observe_damage(
             match event {
                 SessionEvent::WorldSpatialEntities(delta) => {
                     actor = delta.value.actor_position;
+                    if race.is_some() && actor != encounter {
+                        return Err(format!(
+                            "W01c actor displaced from fixed encounter at sequence {}",
+                            delta.server_sequence
+                        )
+                        .into());
+                    }
                     for id in delta.value.leave {
                         update_spider_position(&mut positions, id, None);
                     }
@@ -329,9 +505,18 @@ pub(super) async fn observe_damage(
                         }
                     }
                 }
+                SessionEvent::WorldSpatial(delta)
+                    if race.is_some() && delta.value.actor_position != encounter =>
+                {
+                    return Err(format!(
+                        "W01c actor displaced from fixed encounter at sequence {}",
+                        delta.server_sequence
+                    )
+                    .into());
+                }
                 SessionEvent::AnalyserAttributedFacts(delta) => {
                     for fact in delta.value {
-                        if let Some(damage) = incoming_damage(&fact, spiders)? {
+                        if let Some(damage) = checked_damage(&fact, spiders, race)? {
                             if let IncomingDamage::Melee { attacker, .. } = damage
                                 && !melee_adjacent(
                                     actor,
@@ -353,6 +538,9 @@ pub(super) async fn observe_damage(
             }
         }
         if let (Some(capture), Some((hit_sequence, damage))) = (&captured, hit) {
+            if race.is_some() {
+                check_hit_vitals(capture.before, capture.damaged)?;
+            }
             let amount = damage.amount();
             let vitals_sequence = decode_wire_envelope(&capture.frame)?.server_sequence();
             if !damage_matches(
@@ -453,6 +641,106 @@ mod tests {
             harmony: 0,
             serene: false,
         }
+    }
+
+    #[test]
+    fn client_rejects_protected_missing_or_displaced_encounter() {
+        assert!(check_fixed_encounter(ENCOUNTER, Some(false)).is_ok());
+        assert!(check_fixed_encounter(ENCOUNTER, Some(true)).is_err());
+        assert!(check_fixed_encounter(ENCOUNTER, None).is_err());
+        assert!(check_fixed_encounter(TOWN, Some(false)).is_err());
+    }
+
+    #[test]
+    fn client_rejects_wrong_race_and_anonymous_earth_damage() -> TestResult {
+        let race = spider_race()?;
+        let id = EntityRef {
+            identity: [1; 16],
+            generation: 1,
+        };
+        let fact = |element, source, attacker| AttributedFact {
+            fact: AnalyserFact::DamageInput {
+                value: NonZeroU32::MIN,
+                element,
+                source,
+            },
+            attacker,
+        };
+        assert!(
+            checked_damage(
+                &fact(
+                    DamageElement::Physical,
+                    AnalyserDamageSource::Creature(Some(race)),
+                    Some(id)
+                ),
+                &[id],
+                Some(race)
+            )?
+            .is_some()
+        );
+        for reported in [None, NonZeroU32::new(race.get() + 1)] {
+            assert!(
+                checked_damage(
+                    &fact(
+                        DamageElement::Physical,
+                        AnalyserDamageSource::Creature(reported),
+                        Some(id)
+                    ),
+                    &[id],
+                    Some(race)
+                )
+                .is_err()
+            );
+        }
+        assert!(
+            checked_damage(
+                &fact(
+                    DamageElement::Earth,
+                    AnalyserDamageSource::Creature(None),
+                    None
+                ),
+                &[id],
+                Some(race)
+            )
+            .is_err()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn walk_and_hit_reject_collateral_vitals_and_replaced_damage() {
+        let before = test_vitals(150, 55);
+        let hit = test_vitals(144, 55);
+        assert!(check_hit_vitals(before, hit).is_ok());
+        for changed in [
+            test_vitals(144, 54),
+            actor_spell::ActorVitals {
+                max_health: 151,
+                ..hit
+            },
+            actor_spell::ActorVitals { soul: 99, ..hit },
+        ] {
+            assert!(check_hit_vitals(before, changed).is_err());
+        }
+        let vitals = |sequence, value| {
+            SessionEvent::ActorVitals(oteryn_dev_client::AppliedDelta {
+                server_sequence: sequence,
+                base_revision: sequence,
+                new_revision: sequence + 1,
+                value,
+            })
+        };
+        assert!(check_walk_vitals(&[vitals(10, hit)], before).is_err());
+        assert!(check_walk_vitals(&[vitals(11, before), vitals(12, hit)], hit).is_err());
+    }
+
+    #[test]
+    fn relog_requires_terminal_commit_before_disconnect_and_unchanged_grace_identity() {
+        let active = (1, true, String::from("1"), 0);
+        assert!(assert_terminal_logout(&active, &(3, false, String::from("1"), 0)).is_ok());
+        assert!(assert_terminal_logout(&active, &active).is_err());
+        assert!(assert_terminal_logout(&active, &(3, false, String::from("2"), 60)).is_err());
+        assert!(assert_terminal_logout(&active, &(3, false, String::from("1"), 60)).is_err());
     }
 
     #[test]

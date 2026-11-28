@@ -125,6 +125,15 @@ fn e2e_w01c_creature_attack_vitals_replay() -> Result<(), BoxError> {
         }
         let vitals = session.actor_vitals().ok_or("vitals absent")?;
         assert_eq!(vitals.health, health);
+        if let Some((_, _, checkpoint)) = &live {
+            assert_eq!(
+                *vitals,
+                actor_spell::ActorVitals {
+                    health,
+                    ..*checkpoint
+                }
+            );
+        }
         assert_eq!(
             vitals.max_health,
             value(&expected, "max_health")?.parse::<u32>()?
