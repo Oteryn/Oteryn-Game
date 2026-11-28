@@ -215,7 +215,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             )),
         }),
     };
-    let stale_payload = intent(0)?;
+    const STALE_REVISION: u64 = 0;
+    let stale_payload = intent(STALE_REVISION)?;
     let session = client.session_mut();
     let next_command_id = session.next_command_id();
     let mut unselected = command.clone();
@@ -320,12 +321,23 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .session_mut()
         .world_context_use(&stale_payload)
         .await?;
-    if stale.status != CommandStatus::Accepted
-        || decode_use_result(&stale.payload)
-            .map_err(|error| format!("I09 stale decode: {error:?}"))?
-            != UseDisposition::StaleState
+    let decoded = oteryn_protocol_oteryn::refusal_detail::split_refusal_detail(&stale.payload)
+        .map_err(|error| format!("{error:?}"))
+        .and_then(|(payload, detail)| {
+            decode_use_result(payload)
+                .map(|disposition| (disposition, detail))
+                .map_err(|error| format!("{error:?}"))
+        });
+    evidence(&format!(
+        "I09_STALE_PROBE command_id={} reply_sequence={} requested_revision={STALE_REVISION} authoritative_revision=1 status={:?} decoded={decoded:?} payload={:02x?}",
+        stale.command_id, stale.server_sequence, stale.status, stale.payload,
+    ));
+    if stale.status != CommandStatus::Accepted || decoded != Ok((UseDisposition::StaleState, None))
     {
-        return Err("stale rotation was not refused".into());
+        return Err(format!(
+            "I09 stale rotation expected Accepted/StaleState for command {} at sequence {}; got {:?}/{decoded:?}",
+            stale.command_id, stale.server_sequence, stale.status,
+        ).into());
     }
     assert_chair(&mut client, target, item)?;
     probe_chair_collision(&mut client, world, approach, at).await?;
@@ -580,8 +592,8 @@ async fn walk_once(
         let expected =
             destination(world, from, direction).ok_or("I09 route step has no landing")?;
         let outcome = client.step(direction).await?;
-        require_mechanic_acceptance(outcome.status, "I09 fixed route step")?;
-        if outcome.disposition != StepDisposition::Moved
+        if outcome.status != CommandStatus::Accepted
+            || outcome.disposition != StepDisposition::Moved
             || outcome.world_spatial_delta.is_none()
             || tile(client.world_spatial().actor_position)? != expected
         {

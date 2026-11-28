@@ -420,7 +420,12 @@ async fn replay_original(root: &Path) -> Result<(), BoxError> {
             if sequence == stale_sequence {
                 if result.command_id != stale_command
                     || result.status != CommandStatus::Accepted
-                    || decode_use_result(result.payload) != Ok(UseDisposition::StaleState)
+                    || oteryn_protocol_oteryn::refusal_detail::split_refusal_detail(result.payload)
+                        .ok()
+                        .is_none_or(|(payload, detail)| {
+                            detail.is_some()
+                                || decode_use_result(payload) != Ok(UseDisposition::StaleState)
+                        })
                 {
                     return Err("I09 original stale refusal did not match".into());
                 }
