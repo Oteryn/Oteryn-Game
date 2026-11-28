@@ -340,6 +340,7 @@
           "maximum": 23
         }
       ],
+      "requires_premium": true,
       "reply": [
         "The officials are gone. Will you eliminate six imperial nobles?"
       ]
@@ -370,6 +371,7 @@
           "maximum": 6
         }
       ],
+      "requires_premium": true,
       "reply": [
         "Word of your deeds is spreading. Your next mission will be a strike into the heart of the empire."
       ]
@@ -394,6 +396,7 @@
           "maximum": 26
         }
       ],
+      "requires_premium": true,
       "reply": [
         "The emperor has bound the dragon in an eternal slumber. Are you prepared to enter its dreams?"
       ],

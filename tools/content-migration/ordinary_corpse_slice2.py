@@ -100,6 +100,7 @@ def admit_items(root, items, order, shared_ids, capacity_projections, loot_admis
     selected.update(binding['item'] for binding in source['creature_bindings'].values())
     required_loot = set(source['required_loot'])
     selected.update(required_loot)
+    selected.update(source['decay_stages'])
     records = source['records']
     if [int(record['production_binding']['external_id']) for record in records] != sorted(selected):
         raise ValueError('ordinary corpse Item capture differs from the selected creatures')

@@ -85,6 +85,39 @@ fn unavailable_personal_event(
 }
 
 impl DurabilityRoot {
+    /// Sample the same transaction timestamp used by quest elapsed-time predicates.
+    pub async fn read_quest_clock(&self) -> StoredResult<i64> {
+        let root = self.clone();
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    let now = root.quest_transaction_seconds(&mut tx).await?;
+                    super::super::db::commit_semantic_read(tx, deadline).await?;
+                    Ok(now)
+                })
+            })
+            .await
+    }
+
+    async fn quest_transaction_seconds(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    ) -> StoredResult<i64> {
+        #[cfg(any(test, feature = "test-support"))]
+        if let Some(clock) = self.quest_test_clock_handle() {
+            let configured = clock.load(std::sync::atomic::Ordering::Acquire);
+            if configured >= 0 {
+                return Ok(configured);
+            }
+        }
+        Ok(
+            sqlx::query_scalar("SELECT floor(extract(epoch FROM now()))::bigint")
+                .fetch_one(&mut **tx)
+                .await?,
+        )
+    }
+
     /// Isolated source fixtures exercise the production reward transaction without adding quest content.
     #[cfg(feature = "test-support")]
     #[allow(
@@ -1209,8 +1242,7 @@ impl DurabilityRoot {
             reward_admission,
             benevola,
         );
-        #[cfg(any(test, feature = "test-support"))]
-        let test_clock = self.quest_test_clock_handle();
+        let quest_root = self.clone();
         self.try_issue_semantic_pass()?
             .run_with_context(&mut context, move |holder, deadline, (context, grizzly_gate, grizzly_boss, grizzly_policy, reward_admission, benevola)| {
                 Box::pin(async move {
@@ -1841,10 +1873,7 @@ impl DurabilityRoot {
                         }
                         _ => false,
                     };
-                    let now: i64 =
-                        sqlx::query_scalar("SELECT floor(extract(epoch FROM now()))::bigint")
-                            .fetch_one(&mut *tx)
-                            .await?;
+                    let now = quest_root.quest_transaction_seconds(&mut tx).await?;
                     if let Some(defaults) = oteryn_gameplay_quests::quest::npc_rules::legacy_defaults(&catalogue, quest, &hash) {
                         for key in &keys {
                             if let Some(value) = defaults.get(*key) {
@@ -1852,11 +1881,6 @@ impl DurabilityRoot {
                             }
                         }
                     }
-                    #[cfg(any(test, feature = "test-support"))]
-                    let now = test_clock.as_ref().map_or(now, |clock| {
-                        let configured = clock.load(std::sync::atomic::Ordering::Acquire);
-                        if configured >= 0 { configured } else { now }
-                    });
                     if let Some(super::QuestSourceAction::SoulWar(input))=&source_action
                         && let super::soul_war_source::SoulWarSourceAction::Step(step)=input.as_ref() {
                         step.observe_spite_clock(stored.get(oteryn_gameplay_quests::quest::soul_war::source_items::SPITE_FIRE).copied().unwrap_or(0),now);
