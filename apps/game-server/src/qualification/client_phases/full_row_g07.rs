@@ -222,10 +222,8 @@ async fn assign_fixture_scope(clients: &SeamClients<'_>) -> TestResult {
     Ok(())
 }
 
-async fn enter_house(client: &mut DevClientSession, clients: &SeamClients<'_>) -> TestResult {
+fn authored_entrance() -> TestResult<TilePos> {
     use full_row_g01::HOUSE;
-    use oteryn_dev_client::client_runtime::house_transfer as transfer;
-    let world = full_e2ef7::qualification_world(clients)?;
     let catalogue: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../../content/houses/houses-00500-00994.json"
     ))?;
@@ -242,11 +240,56 @@ async fn enter_house(client: &mut DevClientSession, clients: &SeamClients<'_>) -
             .as_u64()
             .ok_or("G07 authored entrance coordinate")
     };
-    let entrance = TilePos {
+    Ok(TilePos {
         x: u16::try_from(coordinate("x")?)?,
         y: u16::try_from(coordinate("y")?)?,
         floor: -i8::try_from(coordinate("z")?)?,
+    })
+}
+
+async fn seed_approach(clients: &SeamClients<'_>) -> TestResult<TilePos> {
+    let entrance = authored_entrance()?;
+    let approach = TilePos {
+        y: entrance
+            .y
+            .checked_sub(1)
+            .ok_or("G07 entrance has no north tile")?,
+        ..entrance
     };
+    let revision = required("NODE_BOOT_MAP_REVISION")?;
+    let revision = revision
+        .strip_prefix("sha256:")
+        .ok_or("G07 map revision format")?;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let result = sqlx::query(
+        "INSERT INTO game_character_last_positions
+            (character_id,world_id,tile_x,tile_y,tile_floor,coordinate_frame_digest,
+             map_revision_digest,server_artifact_digest,character_lease_generation,write_sequence)
+         SELECT encode($1,'hex')::uuid,world_id,$4,$5,$6,frame_binding_digest,
+                decode($7,'hex'),server_artifact_digest,1,1
+         FROM game_content_activations WHERE world_id=encode($2,'hex')::uuid
+           AND channel_id=encode($3,'hex')::uuid ORDER BY activation_sequence DESC LIMIT 1",
+    )
+    .bind(clients.characters[0].as_slice())
+    .bind(clients.world.as_slice())
+    .bind(clients.channel.as_slice())
+    .bind(i32::from(approach.x))
+    .bind(i32::from(approach.y))
+    .bind(-i16::from(approach.floor))
+    .bind(revision)
+    .execute(&mut database)
+    .await?;
+    if result.rows_affected() != 1 {
+        return Err("step=fixture-approach observed=missing-channel-content-activation".into());
+    }
+    Ok(approach)
+}
+
+async fn enter_house(client: &mut DevClientSession, clients: &SeamClients<'_>) -> TestResult {
+    use full_row_g01::HOUSE;
+    use oteryn_dev_client::client_runtime::house_transfer as transfer;
+    let world = full_e2ef7::qualification_world(clients)?;
+    let entrance = authored_entrance()?;
     let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
         at == entrance
     })
@@ -284,12 +327,22 @@ async fn enter_house(client: &mut DevClientSession, clients: &SeamClients<'_>) -
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
     character_prep::declare_seeded(
         "G07",
-        "level 20 and ended authored auction",
+        "level 20, ended authored auction and approach tile",
         "house ownership prerequisite",
     );
     let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_G07_ACCOUNT").await?;
     let clients = &dedicated.clients(clients);
+    let approach = seed_approach(clients).await?;
     let mut client = full_row_g01::prepare_owned_house_live(clients, 0xc9).await?;
+    let actual = tile(client.world_spatial().actor_position)?;
+    if actual != approach {
+        return Err(
+            format!("step=fixture-approach expected={approach:?} observed={actual:?}").into(),
+        );
+    }
+    evidence(&format!(
+        "G07_CHECK step=fixture-approach position={approach:?}"
+    ));
     assign_fixture_scope(clients).await?;
     if !client
         .selected_capabilities()
