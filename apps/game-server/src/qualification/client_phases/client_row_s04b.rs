@@ -107,7 +107,26 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         "s04b-invited-list.bin",
         &wire::encode_channel_list(&invited).map_err(|e| format!("encode list: {e:?}"))?,
     );
-    accepted(&mut b, PrivateChannelIntent::Join { channel_id }).await?;
+    let join_session = b.join_snapshot().game_session_id;
+    let join = b
+        .chat(&ChatIntent::PrivateChannel(PrivateChannelIntent::Join {
+            channel_id,
+        }))
+        .await?;
+    evidence(&format!(
+        "S04B_JOIN session={} character={} world={} channel={} command_id={} server_sequence={} status={:?} disposition={:?}",
+        uuid_text(join_session.as_bytes()),
+        uuid_text(&clients.characters[1]),
+        uuid_text(&clients.world),
+        channel_id,
+        join.command_id,
+        join.result_server_sequence,
+        join.status,
+        join.disposition,
+    ));
+    if join.disposition != ChatDisposition::Ok {
+        return Err(format!("private channel Join refused: {:?}", join.disposition).into());
+    }
 
     let text = "s04b-channel-line";
     mp::observations::while_servicing_liveness(
