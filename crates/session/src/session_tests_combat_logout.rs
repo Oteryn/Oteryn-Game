@@ -206,6 +206,7 @@ fn attack_intents_are_refused_before_sending_when_capability_17_is_not_selected(
 async fn logout_server(
     mut stream: DuplexStream,
     results: Vec<(CommandStatus, Option<LogoutResult>)>,
+    trailing: Option<&[u8]>,
 ) -> Result<(), BoxError> {
     read_frame(&mut stream).await?;
     write_frame(
@@ -261,6 +262,9 @@ async fn logout_server(
         )
         .await?;
     }
+    if let Some(trailing) = trailing {
+        write_frame(&mut stream, trailing).await?;
+    }
     Ok(())
 }
 
@@ -274,7 +278,7 @@ async fn logout_session(
     BoxError,
 > {
     let (client, server) = tokio::io::duplex(64 * 1024);
-    let server = tokio::spawn(logout_server(server, results));
+    let server = tokio::spawn(logout_server(server, results, None));
     let mut admission = admission()?;
     admission.supported_capabilities = &[logout::CAPABILITY_LOGOUT_V1];
     Ok((Session::admit(client, admission).await?, server))
@@ -325,6 +329,41 @@ fn a_refused_logout_keeps_the_session_playing_and_an_accepted_one_ends_it() -> R
             Err(SessionError::SessionUnusable)
         ));
         assert_eq!(session.next_command_id(), 11);
+        Ok(())
+    })?
+}
+
+#[test]
+fn strict_logout_checks_transport_close_after_the_result() -> Result<(), BoxError> {
+    block_on(async {
+        for trailing in [None, Some(b"unexpected frame".as_slice())] {
+            let (client, server) = tokio::io::duplex(64 * 1024);
+            let server = tokio::spawn(logout_server(
+                server,
+                vec![
+                    (CommandStatus::Rejected, Some(LogoutResult::Busy)),
+                    (CommandStatus::Accepted, Some(LogoutResult::Accepted)),
+                ],
+                trailing,
+            ));
+            let mut request = admission()?;
+            request.supported_capabilities = &[logout::CAPABILITY_LOGOUT_V1];
+            let mut session = Session::admit(client, request).await?;
+            assert_eq!(
+                session.logout_and_expect_eof().await?.result,
+                Some(LogoutResult::Busy)
+            );
+            let result = session.logout_and_expect_eof().await;
+            if trailing.is_some() {
+                assert!(matches!(
+                    result,
+                    Err(SessionError::Io(error)) if error.kind() == io::ErrorKind::InvalidData
+                ));
+            } else {
+                assert_eq!(result?.result, Some(LogoutResult::Accepted));
+            }
+            server.await??;
+        }
         Ok(())
     })?
 }

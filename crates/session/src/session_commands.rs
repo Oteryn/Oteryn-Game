@@ -298,6 +298,35 @@ impl<S: SessionStream> Session<S> {
         self.poison_on_error(outcome)
     }
 
+    /// Requests logout once and, on acceptance, verifies the transport terminates
+    /// without sending any additional data.
+    pub async fn logout_and_expect_eof(&mut self) -> Result<LogoutOutcome, SessionError> {
+        let outcome = self.logout().await?;
+        if outcome.result == Some(LogoutResult::Accepted) {
+            let mut trailing = [0];
+            match bounded(
+                self.deadline,
+                "logout transport close",
+                self.stream.read(&mut trailing),
+            )
+            .await
+            {
+                Ok(0) => {}
+                // A TLS peer can close the underlying socket without close_notify.
+                Err(SessionError::Io(error)) if error.kind() == io::ErrorKind::UnexpectedEof => {}
+                Err(error) => return Err(error),
+                Ok(_) => {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "unexpected server data after accepted logout",
+                    )
+                    .into());
+                }
+            }
+        }
+        Ok(outcome)
+    }
+
     pub(super) async fn exchange_logout(&mut self) -> Result<LogoutOutcome, SessionError> {
         let result = self
             .send_and_read_result(
