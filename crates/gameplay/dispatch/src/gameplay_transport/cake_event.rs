@@ -1,7 +1,7 @@
 //! Crystal201189f data-global/scripts/quests/a_piece_of_cake/actions_cake_bite.lua:5-63
 //! and data-global/scripts/lib/a_piece_of_cake_config.lua:127-185,508-512:
 //! normal fixed-map USE and the existing terrain projection.
-use super::world_map::{MapViewSource, resolve_map_target};
+use super::world_map::{MapTargetRefusal, MapViewSource, resolve_map_target};
 use super::{
     ComposedFreshAdmission,
     connection::{UseCommand, UseOutcome},
@@ -499,7 +499,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             Ok(Some(disposition)) => return Some(outcome(disposition)),
             Ok(None) => {}
-            Err(_) => return Some(outcome(UseDisposition::NotPossible)),
+            Err(_) => {
+                // A stale non-cake target can be refused from current map truth.
+                // Neither a cake replay nor a new USE can commit for that target.
+                let facts = map.facts.pinned();
+                let source = MapViewSource {
+                    overlay: &map.overlay,
+                    facts: &facts,
+                    content_generation: generation,
+                    reset_epoch: self.reset_epoch,
+                };
+                return Some(outcome(
+                    if !candidate
+                        && matches!(
+                            resolve_map_target(&source, target, |_| None::<()>),
+                            Err(MapTargetRefusal::Use(UseDisposition::StaleState))
+                        )
+                    {
+                        UseDisposition::StaleState
+                    } else {
+                        UseDisposition::NotPossible
+                    },
+                ));
+            }
         }
         if !candidate {
             return None;
