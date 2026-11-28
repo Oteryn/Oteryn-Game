@@ -551,3 +551,134 @@ fn c2d_dock_reset_completes_after_frame_releases_lock() -> TestResult {
     }
     Ok(())
 }
+
+use crate::play::feature_0276_condition_status::protocol::test_support::{
+    Error as StatusTestError, StatusWindowTest, scenario,
+};
+
+impl StatusWindowTest {
+    pub(crate) fn app(link: crate::play::PlayLink, compact: bool) -> Result<App, StatusTestError> {
+        let mut host = HostOwner::new(None).map_err(|error| error.to_string())?;
+        host.phase = Phase::Playing;
+        host.settings.preferences.compact_status = compact;
+        let mut view = PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])
+            .map_err(|error| error.to_string())?;
+        view.use_shared_frontend();
+        link.use_shared_frontend();
+        host.play = Some(ActivePlay { view, link });
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Image>()
+            .init_asset::<Font>()
+            .init_resource::<bevy::input_focus::InputFocus>()
+            .insert_non_send(host)
+            .add_systems(
+                Startup,
+                (crate::bevy_shell::ui::setup, super::super::setup).chain(),
+            );
+        super::super::modal::install(&mut app);
+        super::super::feature_forms::install(&mut app);
+        install(&mut app);
+        app.update();
+        Ok(app)
+    }
+
+    pub(crate) fn press(&mut self, code: u16) -> Result<(), StatusTestError> {
+        use oteryn_input_actions::{
+            ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent,
+        };
+        self.app
+            .world_mut()
+            .non_send_mut::<HostOwner>()
+            .route_input(
+                &[NormalizedInputEvent::Key {
+                    code: KeyCode::new(code)?,
+                    state: ButtonState::Pressed,
+                    modifiers: Modifiers::one(Modifier::Control)
+                        .with(Modifier::Alt)
+                        .with(Modifier::Shift),
+                    repeat: false,
+                }],
+                false,
+            );
+        self.app.update();
+        Ok(())
+    }
+
+    pub(crate) fn link(app: &App) -> Option<&crate::play::PlayLink> {
+        Some(&app.world().non_send::<HostOwner>().play.as_ref()?.link)
+    }
+
+    pub(crate) fn shows(app: &mut App, fragments: &[&str]) -> bool {
+        app.world_mut()
+            .query::<&Text>()
+            .iter(app.world())
+            .any(|text| fragments.iter().all(|fragment| text.0.contains(fragment)))
+    }
+
+    pub(crate) fn click(&mut self, caption: &str) -> Result<(), StatusTestError> {
+        let entity = self
+            .app
+            .world_mut()
+            .query::<(&Text, &ChildOf)>()
+            .iter(self.app.world())
+            .find_map(|(text, parent)| (text.0 == caption).then_some(parent.parent()))
+            .ok_or("form button missing")?;
+        activate(&mut self.app, entity);
+        Ok(())
+    }
+}
+
+#[test]
+fn skill_progress_shortcut_reopens_closed_skills_widget() -> Result<(), StatusTestError> {
+    use oteryn_session::skill_progress::{SkillProgress, SkillProgressSnapshot};
+    scenario(|| {
+        let mut fixture = StatusWindowTest::new(279, false)?;
+        let root = entity_with::<super::super::GameRoot>(&mut fixture.app, |_| true)
+            .map_err(|error| error.to_string())?;
+        fixture
+            .app
+            .world_mut()
+            .get_mut::<Node>(root)
+            .ok_or("GameRoot node")?
+            .display = Display::Flex;
+        fixture.app.update();
+        let close = entity_with::<TitleButton>(&mut fixture.app, |button| {
+            matches!(button, TitleButton::Close(Widget::Skills))
+        })
+        .map_err(|error| error.to_string())?;
+        activate(&mut fixture.app, close);
+        let display = |app: &mut App| {
+            frame_node(app, Widget::Skills)
+                .map(|node| node.display)
+                .map_err(|error| error.to_string())
+        };
+        assert_eq!(display(&mut fixture.app)?, Display::None);
+        fixture.press(14)?;
+        assert_eq!(display(&mut fixture.app)?, Display::Flex);
+        let mut snapshot = SkillProgressSnapshot::default();
+        snapshot.skills[0] = SkillProgress {
+            level: 20,
+            progress: 125,
+            required: 500,
+            percent: 2500,
+        };
+        fixture.reply(
+            495,
+            1,
+            oteryn_session::CommandStatus::Accepted,
+            &snapshot.encode().ok_or("skill progress payload")?,
+        )?;
+        fixture.wait_for(|app| {
+            StatusWindowTest::link(app).is_some_and(|link| {
+                link.skills_widget().rows.iter().any(|row| {
+                    row.family == 0
+                        && row.trained == 20
+                        && row.progress == Some(2500)
+                        && row.counts == Some((125, 500))
+                })
+            })
+        })?;
+        Ok(())
+    })
+}

@@ -459,7 +459,7 @@ use drag::{cancel, move_end, move_start, resize, resize_end, resize_start};
 fn project(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
-    state: Res<SidebarWidgets>,
+    mut state: ResMut<SidebarWidgets>,
     layouts: Option<Res<WindowLayouts>>,
     sidebar: Option<Res<super::Sidebar>>,
     frames: Query<(Entity, &WidgetFrame)>,
@@ -472,6 +472,13 @@ fn project(
     children: Query<&Children>,
     fills: Query<(), With<FillPane>>,
 ) {
+    if let Some(play) = &owner.play
+        && play.link.take_skills_widget_open_request()
+        && let Some(entry) = state.entry_mut(Widget::Skills)
+    {
+        entry.open = true;
+        entry.minimised = false;
+    }
     for (frame, mut node) in &mut nodes.p0() {
         let display = if shown(&owner, &state, frame.0) {
             Display::Flex
