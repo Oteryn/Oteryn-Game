@@ -3,9 +3,19 @@ use super::fixture::{Harness, debug, id};
 use super::m01b_explore_fixtures::koshei::{POINTS, TRACK, relocate, step};
 use super::quest_world_callbacks_fixtures::{input_item, wire};
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
-use crate::gameplay_transport::connection::FreshAdmissionAuthority;
+use crate::durability::fresh_admission::FreshAdmissionStore;
+use crate::foundation::GameSessionState;
+use crate::gameplay_transport::connection::{
+    ControllerBinding, FreshAdmissionAuthority, LogoutReply, SessionContinuity,
+};
+use crate::gameplay_transport::last_position::AdmissionPosition;
 use oteryn_gameplay_quests::quest::world_callbacks::{Callback, Offering, Position};
 use oteryn_gameplay_world::map::view::MapFacts;
+use oteryn_protocol_oteryn::logout::LogoutResult;
+use oteryn_protocol_oteryn::quest_log::{
+    COMMAND_TYPE_QUEST_LOG_QUERY, QuestLogQuery, QuestLogView, decode_quest_log,
+    encode_quest_log_query,
+};
 use oteryn_protocol_oteryn::world_object::{
     self as use_wire, MapUseTarget, UseDisposition, UseIntent, UseTarget, WorldObjectTarget,
 };
@@ -15,6 +25,7 @@ pub(super) const NAME: &str = "koshei_the_deathless_full_journey";
 const QUEST: &str = "oteryn:quest.koshei_the_deathless_quest";
 const ENTRY: &str = "oteryn:quest-callback/koshei/tomb-entry";
 const FORGE: &str = "oteryn:quest-progress/qnpcfx/koshei/amulet";
+const FORGE_COLLECT: &str = "oteryn:quest-reward/qnpcfx-koshei-collect";
 const FORGE_STARTED_AT: &str = "oteryn:quest-progress/qnpcfx/koshei/amulet_started_at";
 const AGE_FORGE: &str = "oteryn:quest-transition/koshei/fixture-age-forge-order";
 const ENTERED: &str = "oteryn:quest-progress/koshei/tomb-entered";
@@ -28,7 +39,10 @@ const NPC: Position = at(32699, 31674, -3);
 const DOOR: Position = at(33269, 32446, -12);
 const LEGS: Position = at(33261, 32444, -12);
 const PLATINUM: Position = at(33261, 32448, -12);
-const ITEMS: [i32; 7] = [7530, 7528, 7531, 7529, 7532, 645, 3035];
+const GOLD: Position = at(33273, 32470, -11);
+const GOLD_CLAIM: &str =
+    "oteryn:reward-claim.quest.u8_1.koshei_the_deathless.koshei_the_deathless_gold";
+const ITEMS: [i32; 8] = [7530, 7528, 7531, 7529, 7532, 645, 3035, 3031];
 
 const fn at(x: u16, y: u16, floor: i8) -> Position {
     Position { x, y, floor }
@@ -135,9 +149,12 @@ impl State {
         let mut items = [0; ITEMS.len()];
         for (index, item) in ITEMS.iter().enumerate() {
             items[index] = sqlx::query_scalar(
-                "SELECT coalesce(sum(quantity),0)::bigint FROM game_item_instances \
-                 WHERE lifecycle=1 AND definition_production_key=$1",
+                "SELECT coalesce(sum(i.quantity),0)::bigint FROM game_item_container_entries e
+                 JOIN game_item_instances i USING (item_instance_id)
+                 WHERE e.character_id=encode($1,'hex')::uuid AND i.lifecycle=1
+                   AND i.definition_production_key=$2",
             )
+            .bind(id(41).as_slice())
             .bind(format!("oteryn:item.tibia.i{item}"))
             .fetch_one(&h.pool)
             .await?;
@@ -189,8 +206,7 @@ async fn use_object(
         payload,
     )
     .await?;
-    use_wire::decode_use_result(&reply)
-        .map_err(debug)
+    use_wire::decode_use_result(&reply).map_err(debug)
 }
 
 async fn move_to(
@@ -232,7 +248,7 @@ async fn commission(
         .ok_or("forge start")?;
     let collect = callbacks
         .iter()
-        .find(|c| c.key == "oteryn:quest-reward/qnpcfx-koshei-collect")
+        .find(|c| c.key == FORGE_COLLECT)
         .ok_or("forge collect")?;
     move_to(owner, admitted, at(NPC.x + 1, NPC.y, NPC.floor)).await?;
     let [npc] =
@@ -411,8 +427,7 @@ async fn seal_client(
             let result = wire::decode_command_result(frame.payload())?;
             assert_eq!(result.command_id, command);
             client.shutdown().await?;
-            return use_wire::decode_use_result(result.payload)
-                .map_err(debug);
+            return use_wire::decode_use_result(result.payload).map_err(debug);
         }
     }
 }
@@ -423,8 +438,23 @@ pub(super) async fn exercise(
     h: &Harness,
 ) -> TestResult {
     use crate::gameplay_transport::capabilities::SelectedCapabilities;
-    use oteryn_gameplay_quests::quest::{QuestComparison, QuestEffect, QuestEffectKind, QuestTransition};
+    use oteryn_gameplay_quests::quest::{
+        QuestComparison, QuestEffect, QuestEffectKind, QuestTransition,
+    };
     use oteryn_protocol_oteryn::attack::ChaseMode;
+    let map = owner.bundle_map().ok_or("Koshei map")?;
+    let report = crate::content::world_reward_claims::bind_embedded_reward_claims(
+        map.overlay.base().as_ref(),
+        &|_| true,
+    )?;
+    assert!(
+        report
+            .served
+            .iter()
+            .any(|claim| claim.key.as_str() == GOLD_CLAIM),
+        "the native gold box must bind the Crystal claim: {:?}",
+        report.unbound.iter().find(|row| row.claim == GOLD_CLAIM)
+    );
     let mut capabilities = admitted
         .continuity
         .selected_capabilities
@@ -459,8 +489,22 @@ pub(super) async fn exercise(
     owner
         .refresh_quest_session(admitted.game_session_id, false)
         .await;
+    let lowered = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(debug)?;
+    let log =
+        oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?.content;
+    let listed = log.active().quests();
+    let journal_index = listed.iter().position(|quest| quest.key == QUEST);
+    assert!(journal_index.is_none_or(|index| !listed[index].shown_in_quest_log));
+    assert!(
+        owner
+            .session_premium_gate(admitted.game_session_id)
+            .await
+            .premium_current()
+    );
     let mut expected = State::default();
     assert_eq!(State::read(h).await?, expected);
+    assert_hidden_log(owner, admitted, journal_index).await?;
 
     let fence = owner
         .current_quest_fence(admitted.game_session_id)
@@ -519,9 +563,11 @@ pub(super) async fn exercise(
         );
         expected.items[index] = 1;
         assert_eq!(State::read(h).await?, expected);
+        assert_hidden_log(owner, admitted, journal_index).await?;
     }
 
     commission(owner, admitted, h, &mut expected).await?;
+    assert_hidden_log(owner, admitted, journal_index).await?;
     // The fragments and forge already existed before the tomb journey shipped.
     // Resume the same durable state under the exact pre-journey definition pin.
     let previous = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state_with_bindings(
@@ -529,7 +575,10 @@ pub(super) async fn exercise(
         &oteryn_gameplay_quests::quest::authored_bindings::Bindings::parse_documents(&[])?,
     )
     .map_err(debug)?;
-    let pin = previous.catalogue().definition_hash(QUEST).ok_or("pre-journey Koshei pin")?;
+    let pin = previous
+        .catalogue()
+        .definition_hash(QUEST)
+        .ok_or("pre-journey Koshei pin")?;
     let mut saved = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *saved)
@@ -575,6 +624,16 @@ pub(super) async fn exercise(
         )
         .await?;
     }
+    // The upper-floor box is on the approach to the encounter in the donor.
+    move_to(owner, admitted, at(GOLD.x - 1, GOLD.y, GOLD.floor)).await?;
+    let gold = target(owner, GOLD, 1)?;
+    assert_eq!(
+        use_next(owner, admitted, &gold).await?,
+        UseDisposition::Committed
+    );
+    expected.items[7] = 100;
+    assert_eq!(State::read(h).await?, expected);
+
     move_to(owner, admitted, at(SWITCH.x - 1, SWITCH.y, SWITCH.floor)).await?;
     let switch = target(owner, SWITCH, 1)?;
     assert_eq!(
@@ -583,6 +642,7 @@ pub(super) async fn exercise(
     );
     expected.mission[2] = 1;
     assert_eq!(State::read(h).await?, expected);
+    assert_hidden_log(owner, admitted, journal_index).await?;
     let boss = {
         let runtime = owner.runtime.lock().await;
         runtime
@@ -590,12 +650,13 @@ pub(super) async fn exercise(
             .creatures
             .into_iter()
             .find(|creature| {
-                runtime
-                    .matches_live_creature_identity(creature.actor, CREATURE.as_bytes())
-                    && runtime.read_actor_position(creature.actor).is_ok_and(|snapshot| {
-                        let p = snapshot.position();
-                        (p.x, p.y, p.floor) == (33271, 32406, 12)
-                    })
+                runtime.matches_live_creature_identity(creature.actor, CREATURE.as_bytes())
+                    && runtime
+                        .read_actor_position(creature.actor)
+                        .is_ok_and(|snapshot| {
+                            let p = snapshot.position();
+                            (p.x, p.y, p.floor) == (33271, 32406, 12)
+                        })
             })
             .ok_or(CREATURE)?
     };
@@ -610,6 +671,7 @@ pub(super) async fn exercise(
     .await?;
     expected.mission[3] = 1;
     assert_eq!(State::read(h).await?, expected);
+    assert_hidden_log(owner, admitted, journal_index).await?;
 
     let corpse = seal(owner, admitted).await?;
     let sample: bool = sqlx::query_scalar(
@@ -628,6 +690,7 @@ pub(super) async fn exercise(
     expected.mission[4] = 1;
     expected.items[4] = 0;
     assert_eq!(State::read(h).await?, expected);
+    assert_hidden_log(owner, admitted, journal_index).await?;
 
     move_to(owner, admitted, at(DOOR.x + 1, DOOR.y, DOOR.floor)).await?;
     let door = target(owner, DOOR, 1)?;
@@ -657,6 +720,7 @@ pub(super) async fn exercise(
             UseDisposition::Committed
         );
         assert_eq!(State::read(h).await?, expected);
+        assert_hidden_log(owner, admitted, journal_index).await?;
     }
 
     let previous = *admitted;
@@ -686,15 +750,58 @@ pub(super) async fn exercise(
     );
     assert_eq!(State::read(h).await?, expected);
 
-    use oteryn_protocol_oteryn::quest_log::{
-        QuestLogQuery, QuestLogView, decode_quest_log, encode_quest_log_query,
-    };
+    assert_hidden_log(owner, admitted, journal_index).await?;
+    assert_claims(h).await?;
+
+    let xp = super::rottin_rewards_fixtures::experience(h).await?;
+    let parked =
+        super::full_world_support::position(owner, admitted.runtime_actor.ok_or("actor")?).await?;
+    relog(owner, admitted, h).await?;
+    assert_eq!(
+        super::full_world_support::position(owner, admitted.runtime_actor.ok_or("relog actor")?)
+            .await?,
+        parked,
+    );
+    assert_eq!(State::read(h).await?, expected);
+    assert_hidden_log(owner, admitted, journal_index).await?;
+    assert_claims(h).await?;
+    let chest = target(owner, PLATINUM, 1)?;
+    assert_eq!(
+        use_next(owner, admitted, &chest).await?,
+        UseDisposition::NothingToUse
+    );
+    assert_eq!(State::read(h).await?, expected);
+    assert_claims(h).await?;
+    assert_eq!(super::rottin_rewards_fixtures::experience(h).await?, xp);
+    Ok(())
+}
+
+async fn assert_hidden_log(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    index: Option<usize>,
+) -> TestResult {
+    use crate::gameplay_transport::quest_log::QUEST_LOG_QUERY_WINDOW;
+
+    // Movement and USE advance the owner clock. LOG uses the session's Tokio clock,
+    // so a fast run must wait for an actual opening in the retained query window.
+    tokio::time::timeout(QUEST_LOG_QUERY_WINDOW * 2, async {
+        let mut poll = tokio::time::interval(std::time::Duration::from_millis(10));
+        loop {
+            poll.tick().await;
+            let mut window = admitted.continuity.quest_log.queries;
+            if window.admit(tokio::time::Instant::now()) {
+                return;
+            }
+        }
+    })
+    .await?;
     let command = admitted.continuity.next_command_id;
     let reply = wire(
         owner,
         admitted,
         command,
-        22,
+        COMMAND_TYPE_QUEST_LOG_QUERY,
         encode_quest_log_query(&QuestLogQuery::ListOnly).map_err(debug)?,
     )
     .await?;
@@ -702,16 +809,119 @@ pub(super) async fn exercise(
     let Some(QuestLogView::List(entries)) = log.view else {
         return Err("quest log list".into());
     };
-    let lowered = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
-        .map_err(debug)?;
-    let log_content =
-        oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?;
-    let listed = log_content.content.active().quests();
-    assert!(entries.iter().all(|entry| {
-        listed
-            .get(entry.quest_index as usize)
-            .is_some_and(|quest| quest.key != QUEST)
-    }));
-    assert_eq!(State::read(h).await?, expected);
+    assert!(
+        entries
+            .iter()
+            .all(|entry| Some(entry.quest_index as usize) != index)
+    );
+    Ok(())
+}
+
+async fn assert_claims(h: &Harness) -> TestResult {
+    let definition: serde_json::Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../content/quests/definitions/quests-00000-00099.json"
+    )))?;
+    let quest = &definition["records"][52]["definition"];
+    assert_eq!(quest["identity"]["key"], QUEST);
+    assert_eq!(quest["shown_in_quest_log"], false);
+    let mut expected = quest["claims"]
+        .as_array()
+        .ok_or("Koshei claim records")?
+        .iter()
+        .map(|claim| claim["key"].as_str().ok_or("Koshei claim key"))
+        .collect::<Result<Vec<_>, _>>()?;
+    expected.push(FORGE_COLLECT);
+    expected.sort_unstable();
+    let actual: Vec<String> = sqlx::query_scalar(
+        "SELECT claim_production_key FROM game_reward_claims
+         WHERE character_id=encode($1,'hex')::uuid ORDER BY claim_production_key",
+    )
+    .bind(id(41).as_slice())
+    .fetch_all(&h.pool)
+    .await?;
+    assert_eq!(actual, expected);
+    Ok(())
+}
+
+async fn relog(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    let previous = *admitted;
+    let previous_actor = previous.runtime_actor.ok_or("logout actor")?;
+    let fence = owner
+        .current_quest_fence(previous.game_session_id)
+        .await
+        .map_err(|()| "logout fence")?
+        .ok_or("logout session")?;
+    assert!(owner.track_restored(
+        previous.game_session_id,
+        previous_actor,
+        &AdmissionPosition::FirstLogin,
+        fence,
+    ));
+    owner.clock_origin = owner
+        .clock_origin
+        .checked_sub(std::time::Duration::from_secs(120))
+        .ok_or("logout clock")?;
+    assert_eq!(
+        owner.logout_session(previous).await,
+        LogoutReply::Result(LogoutResult::Accepted)
+    );
+    let store = FreshAdmissionStore::from_root(h.root.clone());
+    let old = store.current_session(previous.game_session_id).await?;
+    assert_eq!(old.session_state(), GameSessionState::Terminal);
+    let session = super::full_world_support::relogin(h).await?;
+    assert_ne!(session, previous.game_session_id);
+    let current = store.current_session(session).await?;
+    assert_eq!(current.commit().character_id(), old.commit().character_id());
+    assert_eq!(
+        current.current_character_lease().generation(),
+        fence.character_lease_generation + 1,
+    );
+    let fence = owner
+        .current_quest_fence(session)
+        .await
+        .map_err(|()| "relog fence")?
+        .ok_or("relog session")?;
+    let position = owner
+        .read_admission_position(fence)
+        .await
+        .map_err(|()| "relog position")?;
+    assert!(matches!(position, AdmissionPosition::Stored(_)));
+    let actor = {
+        let mut runtime = owner.runtime.lock().await;
+        let reservation = runtime.reserve_fresh_session(session).map_err(debug)?;
+        let actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
+        runtime
+            .bind_attacker_lease(actor, session, current.current_character_lease())
+            .map_err(debug)?;
+        owner
+            .initialize_admitted_position(&mut runtime, actor, session, &position)
+            .await
+            .map_err(debug)?;
+        actor
+    };
+    assert!(owner.track_restored(session, actor, &position, fence));
+    *admitted = AdmittedSession {
+        game_session_id: session,
+        runtime_actor: Some(actor),
+        controller: Some(ControllerBinding {
+            transport: current.current_transport().ok_or("relog controller")?,
+            account_id: id(40),
+        }),
+        item_fence: Some(fence.item_fence()),
+        continuity: SessionContinuity {
+            connection_generation: current.current_connection_generation().get(),
+            selected_capabilities: previous.continuity.selected_capabilities,
+            ..SessionContinuity::FRESH
+        },
+        ..previous
+    };
+    owner.admit_progression_session(admitted).await;
+    owner.admit_premium(id(40), session);
+    owner.admit_quest_session(admitted).await;
     Ok(())
 }
