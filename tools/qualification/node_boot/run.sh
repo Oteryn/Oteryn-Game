@@ -1561,7 +1561,7 @@ character_bootstrap() { # §4.5 Characters from real Platform intents
   local -a operations=("${INTENT_OPERATIONS[@]}") names=("${INTENT_NAMES[@]}")
   if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_WORLD_PROFILE" == s07 ]]; then
     operations+=(01934f10-7c04-7026-805b-3b1122334426 01934f10-7c04-7027-805b-3b1122334427)
-    names+=("S07 Bed Owner" "S07 Bed Guest")
+    names+=("Bed Qualification Owner" "Bed Qualification Guest")
   fi
   [[ "$NODE_BOOT_PROFILE" != explorer ]] || vocation=Knight
   for account in "${BOOTSTRAP_ACCOUNTS[@]}"; do

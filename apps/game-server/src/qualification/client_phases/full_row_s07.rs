@@ -1,21 +1,13 @@
-//! S07 full-row player scenario, derived from the S07 matrix/audit row and the
-//! production owner in `gameplay_transport/bed_sleep_production.rs`:
-//! 1. Walk an ordinarily admitted, Premium character into its House and beside the
-//!    reciprocal bed pair; obtain the bed's session-local handle from WORLD_MAP.
-//! 2. Send BED_SLEEP_INTENT (magic-level training) and require an Accepted command
-//!    carrying OfflineTraining; this proves ACL approval, canonical pair reservation,
-//!    saved rest/position, and the sleep-triggered session release.
-//! 3. Admit the other provisioned character, walk it to the same pair, send the same
-//!    player command, and require BedOccupied without a logout or reservation delta.
-//! 4. Freshly admit the sleeper (the wake action), require its new session and world
-//!    snapshot, then use the same bed again. OfflineTraining proves the prior durable
-//!    reservation was released and that sleep/wake state survived logout/admission.
+//! S07 full row exercises the fixed pillow in Upper Swamp Lane 4. The owner
+//! walks in, uses the pillow through world interaction, and chooses magic
+//! training in the modal. The authorized guest walks to the same pillow and
+//! receives the occupied-bed refusal. A fresh owner admission verifies the
+//! saved position and releases the pair for another sleep.
 use super::*;
 use oteryn_dev_client::DevClientSession;
-use oteryn_protocol_oteryn::bed::COMMAND_TYPE_BED_SLEEP_INTENT;
-use oteryn_protocol_oteryn::item_view::{ItemHandle, encode_item_target};
+use oteryn_protocol_oteryn::item_view::ItemHandle;
 use oteryn_protocol_oteryn::world_map::MapDefinition;
-use oteryn_protocol_oteryn::world_object::{UseDisposition, decode_use_result};
+use oteryn_protocol_oteryn::world_object::UseDisposition;
 
 // The served Upper Swamp Lane 4 tile has authored pillow i2487 and foot i2488
 // one cell south. The approach is clear floor, immediately north of the pillow.
@@ -67,10 +59,27 @@ pub(super) async fn authorize_peer(
 ) -> TestResult {
     use oteryn_dev_client::client_runtime::{house, raw_feature};
     let house = full_row_g01::HOUSE;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let members = |world: [u8; 16]| {
+        sqlx::query_scalar::<_, Vec<String>>(
+            "SELECT ARRAY(SELECT character_id::text FROM game_house_acl_entries
+             WHERE world_id=encode($1,'hex')::uuid AND house_key=$2 AND list_key='guest'
+             ORDER BY character_id LIMIT 2)",
+        )
+        .bind(world.to_vec())
+        .bind(house)
+    };
+    if !members(clients.world)
+        .fetch_one(&mut database)
+        .await?
+        .is_empty()
+    {
+        return Err("step=guest-acl expected-empty-guest-list".into());
+    }
     let request = house::mutation(
         clients.world,
         house,
-        0,
+        1,
         &house::Action::Guests(vec![clients.characters[1]]),
     )
     .map_err(|error| format!("step=guest-acl encode={error:?}"))?;
@@ -81,10 +90,14 @@ pub(super) async fn authorize_peer(
         || result
             != (
                 oteryn_protocol_oteryn::house::HouseDisposition::Ok as u64,
-                1,
+                2,
             )
     {
         return Err(format!("step=guest-acl status={:?} result={result:?}", reply.status).into());
+    }
+    if members(clients.world).fetch_one(&mut database).await? != [uuid_text(&clients.characters[1])]
+    {
+        return Err("step=guest-acl expected-exact-durable-guest".into());
     }
     Ok(())
 }
@@ -128,19 +141,18 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let sleep_session = sleeper.join_snapshot().game_session_id;
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
     travel(clients, &mut sleeper, "step-1").await?;
-    let handle = bed_handle(&mut sleeper, "step-1")?;
     let saved_position = sleeper.world_spatial().actor_position;
-    let first_command = sleeper.session_mut().next_command_id();
-    if sleep_receipt(&mut database, sleep_session.as_bytes(), first_command)
-        .await?
-        .is_some()
-    {
+    let has_receipt: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_house_bed_sleep_receipts
+         WHERE game_session_id=encode($1,'hex')::uuid)",
+    )
+    .bind(sleep_session.as_bytes().as_slice())
+    .fetch_one(&mut database)
+    .await?;
+    if has_receipt {
         return Err("step-2:sleep-receipt-existed-before-first-attempt".into());
     }
-    let (first, actual_command) = sleep(&mut sleeper, handle, "step-2").await?;
-    if actual_command != first_command {
-        return Err("step-2:sleep-command-id-changed".into());
-    }
+    let (first, first_command) = sleep(&mut sleeper, "step-2").await?;
     if first != UseDisposition::OfflineTraining {
         return Err(format!("step-2:sleep-observed-{first:?}-need-OfflineTraining").into());
     }
@@ -169,10 +181,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let mut peer = connect_character(clients, 0xb8, 1).await?;
     character_prep::grant_premium(&peer).await?;
     travel(clients, &mut peer, "step-3").await?;
-    let peer_bed = bed_handle(&mut peer, "step-3")?;
     let peer_position = peer.world_spatial().actor_position;
     peer.take_events();
-    let (occupied, refused_command) = sleep(&mut peer, peer_bed, "step-3").await?;
+    let (occupied, refused_command) = sleep(&mut peer, "step-3").await?;
     if occupied != UseDisposition::BedOccupied {
         return Err(
             format!("step-3:reservation-refusal-observed-{occupied:?}-need-BedOccupied").into(),
@@ -217,8 +228,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     {
         return Err("step-4:sleep-receipt-changed-across-fresh-admission".into());
     }
-    let woke_bed = bed_handle(&mut woke, "step-4")?;
-    let (again, _) = sleep(&mut woke, woke_bed, "step-4").await?;
+    let (again, _) = sleep(&mut woke, "step-4").await?;
     if again != UseDisposition::OfflineTraining {
         return Err(format!("step-4:wake-release-observed-{again:?}-need-OfflineTraining").into());
     }
@@ -359,33 +369,114 @@ pub(super) fn bed_handle(client: &mut DevClientSession, step: &str) -> TestResul
         .ok_or_else(|| format!("{step}:no-active-bed-pair-handle-in-house-scope").into())
 }
 
-async fn sleep(
-    client: &mut DevClientSession,
-    handle: ItemHandle,
-    step: &str,
-) -> TestResult<(UseDisposition, u64)> {
-    let target = encode_item_target(handle);
-    let mut payload = vec![0x0a, u8::try_from(target.len())?];
-    payload.extend(target);
-    payload.extend([0x10, 6]);
-    let reply = client
-        .session_mut()
+async fn sleep(client: &mut DevClientSession, step: &str) -> TestResult<(UseDisposition, u64)> {
+    use oteryn_dev_client::client_runtime::world_interaction as interaction;
+    use oteryn_protocol_oteryn::server_modal as modal;
+    use oteryn_protocol_oteryn::world_map::MapOrigin;
+    use oteryn_protocol_oteryn::world_object::WorldObjectTarget;
+    let session = client.session_mut();
+    let opt_in = session
         .gated_command(
-            oteryn_protocol_oteryn::world_interaction::CAPABILITY_WORLD_INTERACTION_V1,
-            COMMAND_TYPE_BED_SLEEP_INTENT,
-            &payload,
+            modal::CAPABILITY_SERVER_MODAL_V1,
+            modal::COMMAND_TYPE_SERVER_MODAL_QUERY,
+            modal::QUERY_WITH_TERMINAL_REPLY,
         )
         .await?;
-    if reply.status != CommandStatus::Accepted {
-        return Err(format!(
-            "{step}:bed-command-observed-status-{:?}-payload-{:02x?}",
-            reply.status, reply.payload
-        )
-        .into());
+    if opt_in.status != CommandStatus::Accepted
+        || modal::Reply::decode(&opt_in.payload) != Ok(modal::Reply::None)
+    {
+        return Err(format!("{step}:modal-opt-in-{opt_in:?}").into());
     }
-    let disposition = decode_use_result(&reply.payload)
-        .map_err(|error| format!("{step}:bed-command-reply-decode-{error:?}"))?;
-    Ok((disposition, reply.command_id))
+    let definitions = provisioning::item_index()?;
+    let revision = definitions
+        .revision(BED_DEFINITION)
+        .ok_or("S07 pillow revision")?;
+    let pillow = definitions
+        .definition_ref("Item", BED_DEFINITION, revision)
+        .ok_or("S07 pillow definition")?;
+    let map = session
+        .world_map_snapshot()
+        .ok_or("S07 missing world map at approach")?;
+    let origin = map
+        .tiles
+        .iter()
+        .find(|entry| entry.position == BED)
+        .and_then(|entry| {
+            entry
+                .items
+                .iter()
+                .find(|item| item.definition == MapDefinition::Item(pillow))
+        })
+        .map(|item| item.origin)
+        .ok_or("S07 fixed pillow missing from the live map")?;
+    let MapOrigin::BaseOrdinal {
+        ordinal,
+        object_revision,
+    } = origin
+    else {
+        return Err(format!("{step}:fixed-pillow-origin-{origin:?}").into());
+    };
+    let mut placement = map.header.bundle_digest.to_vec();
+    let key =
+        crate::map::view::placement_key(tile(BED)?, ordinal).ok_or("S07 pillow placement key")?;
+    placement.extend_from_slice(&key.to_be_bytes());
+    let command = interaction::Command {
+        target: interaction::Target::Object(WorldObjectTarget {
+            placement,
+            expected_revision: object_revision,
+        }),
+        action: interaction::Action::BedInteract,
+        selection: Some(interaction::Selection {
+            position: BED,
+            binding: Some((
+                map.header.content_generation,
+                map.header.bundle_digest,
+                map.header.reset_epoch,
+            )),
+        }),
+    };
+    let use_command = session.next_command_id();
+    let result = interaction::send(session, &command).await?;
+    match result.as_str() {
+        "Bed: this bed is occupied" => return Ok((UseDisposition::BedOccupied, use_command)),
+        "Bed: choose an offline training skill in the server dialog" => {}
+        _ => return Err(format!("{step}:fixed-pillow-use-observed-{result:?}").into()),
+    }
+    let query = session
+        .gated_command(
+            modal::CAPABILITY_SERVER_MODAL_V1,
+            modal::COMMAND_TYPE_SERVER_MODAL_QUERY,
+            &[],
+        )
+        .await?;
+    let Ok(modal::Reply::Dialog(dialog)) = modal::Reply::decode(&query.payload) else {
+        return Err(format!("{step}:bed-modal-observed-{query:?}").into());
+    };
+    if query.status != CommandStatus::Accepted
+        || dialog.title != "Choose a Skill"
+        || !dialog.buttons.iter().any(|(id, _)| *id == 1)
+        || !dialog.choices.iter().any(|(id, _)| *id == 6)
+    {
+        return Err(format!("{step}:bed-modal-content-{dialog:?}").into());
+    }
+    let answer = modal::Answer {
+        dialog_id: dialog.id,
+        button_id: 1,
+        choice_id: Some(6),
+    };
+    let reply = session
+        .gated_command(
+            modal::CAPABILITY_SERVER_MODAL_V1,
+            modal::COMMAND_TYPE_SERVER_MODAL_ANSWER,
+            &answer.encode()?,
+        )
+        .await?;
+    if reply.status != CommandStatus::Accepted
+        || modal::Reply::decode(&reply.payload) != Ok(modal::Reply::AnsweredAndLoggedOut(answer))
+    {
+        return Err(format!("{step}:bed-modal-answer-{reply:?}").into());
+    }
+    Ok((UseDisposition::OfflineTraining, reply.command_id))
 }
 
 async fn logout(client: &mut DevClientSession, step: &str) -> TestResult {
@@ -410,7 +501,7 @@ mod tests {
     #[test]
     fn bed_payload_round_trips_through_the_native_decoder() -> TestResult {
         let handle = ItemHandle::new(41).ok_or("handle")?;
-        let target = encode_item_target(handle);
+        let target = oteryn_protocol_oteryn::item_view::encode_item_target(handle);
         let mut payload = vec![0x0a, u8::try_from(target.len())?];
         payload.extend(target);
         payload.extend([0x10, 6]);
