@@ -3,6 +3,7 @@
 use super::*;
 use crate::gameplay_transport::hotkey_equip::RejectionStage;
 use oteryn_protocol_oteryn::chat::{COMMAND_TYPE_CHAT_INTENT, ChatDisposition};
+use oteryn_protocol_oteryn::hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP;
 
 pub(super) struct CommandOutcome {
     pub(super) second_logout: bool,
@@ -104,8 +105,7 @@ where
         Ok(crate::gameplay_transport::session_ingress::CommandAction::Execute) => {}
     }
     session.admitted.continuity.next_command_id = session.commands.next_command_id();
-    let selected_hotkey = command.command_type
-        == oteryn_protocol_oteryn::hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP
+    let selected_hotkey = command.command_type == COMMAND_TYPE_HOTKEY_EQUIP
         && session
             .selected_capabilities
             .command_selected(command.command_type);
@@ -445,6 +445,9 @@ where
             oteryn_protocol_oteryn::pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT => {
                 Dispatch::Attack(oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected)
             }
+            COMMAND_TYPE_HOTKEY_EQUIP => {
+                Dispatch::ItemMove(ItemMoveOutcome::Rejected, Vec::new(), None)
+            }
             oteryn_protocol_oteryn::daily_boost::COMMAND_TYPE_DAILY_BOOST_QUERY
             | oteryn_protocol_oteryn::party_skull::COMMAND_TYPE_PARTY_SKULL_QUERY => {
                 Dispatch::Reply(
@@ -559,7 +562,7 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
     let house_input = match admitted.continuity.house_input_pending {
         Some(false) => Ok(()),
         pending => {
-            let result = logout_command_guard(logout_deadline, || {
+            let result = retry_command_guard(logout_deadline, || {
                 authority.house_transfer_input(admitted_for_guard)
             })
             .await;
@@ -571,12 +574,22 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
     };
     let failure = match house_input {
         Err(error) => Some(("house_transfer_input", error)),
-        Ok(()) => logout_command_guard(logout_deadline, || {
-            authority.activity_transfer_input(*admitted)
-        })
-        .await
-        .err()
-        .map(|error| ("activity_transfer_input", error)),
+        Ok(()) => {
+            let activity_deadline = logout_deadline.or_else(|| {
+                (command.command_type == COMMAND_TYPE_HOTKEY_EQUIP
+                    && admitted
+                        .continuity
+                        .selected_capabilities
+                        .command_selected(command.command_type))
+                .then(|| tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW)
+            });
+            retry_command_guard(activity_deadline, || {
+                authority.activity_transfer_input(*admitted)
+            })
+            .await
+            .err()
+            .map(|error| ("activity_transfer_input", error))
+        }
     };
     let Some((guard, error)) = failure else {
         return Ok(true);
@@ -604,7 +617,7 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
     Ok(false)
 }
 
-async fn logout_command_guard<
+async fn retry_command_guard<
     F: std::future::Future<Output = Result<(), crate::durability::DurabilityError>>,
 >(
     deadline: Option<tokio::time::Instant>,
