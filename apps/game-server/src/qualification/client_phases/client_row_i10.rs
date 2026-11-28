@@ -82,7 +82,7 @@ async fn prepare(clients: &SeamClients<'_>) -> TestResult<DevClientSession> {
         "house-i10-build".into(),
     )
     .await?;
-    logout(&mut client).await?;
+    fixture_logout(&mut client).await?;
     drop(client);
     let client = connect_character(clients, 0xb0, 0).await?;
     if client.join_snapshot().game_session_id == session {
@@ -393,11 +393,75 @@ async fn capture_refusal(
         .collect())
 }
 
+pub(super) async fn fixture_logout(client: &mut DevClientSession) -> TestResult {
+    use oteryn_protocol_oteryn::logout::LogoutResult;
+    use std::io::{Read, Seek, SeekFrom};
+
+    let path = required("NODE_BOOT_CAST_EVIDENCE_LOG")?;
+    for attempt in 1..=3 {
+        let mut log = std::fs::File::open(&path)?;
+        log.seek(SeekFrom::End(0))?;
+        let session = client.join_snapshot().game_session_id;
+        let position = client.world_spatial().actor_position;
+        let inventory = client.inventory().cloned();
+        let vitals = client.actor_vitals().copied();
+        let reply = client.session_mut().logout().await?;
+        match reply.result {
+            Some(LogoutResult::Accepted) => return Ok(()),
+            Some(LogoutResult::Busy)
+                if attempt < 3
+                    && client.join_snapshot().game_session_id == session
+                    && client.world_spatial().actor_position == position
+                    && client.inventory() == inventory.as_ref()
+                    && client.actor_vitals() == vitals.as_ref() => {}
+            _ => {
+                return Err(format!("I10 fixture logout attempt={attempt} reply={reply:?}").into());
+            }
+        }
+
+        let mut lines = String::new();
+        log.read_to_string(&mut lines)?;
+        let busy: Vec<_> = lines
+            .lines()
+            .filter(|line| line.contains(" event=logout_busy "))
+            .collect();
+        let [summary, stage] = busy.as_slice() else {
+            return Err(format!(
+                "I10 fixture logout Busy without unique Server evidence: {reply:?}"
+            )
+            .into());
+        };
+        let summary_trace = summary
+            .split_whitespace()
+            .find(|field| field.starts_with("trace="));
+        if !summary.ends_with(" stage=release_retry_lifted")
+            || !stage.ends_with(" stage=release_offline_training")
+            || summary_trace.is_none()
+            || summary_trace
+                != stage
+                    .split_whitespace()
+                    .find(|field| field.starts_with("trace="))
+            || !stage
+                .split_whitespace()
+                .any(|field| field.starts_with("ts="))
+        {
+            return Err(format!(
+                "I10 fixture logout Busy at an unverified release stage: {reply:?}"
+            )
+            .into());
+        }
+        evidence(&format!(
+            "I10_FIXTURE logout=Retry attempt={attempt} reply={reply:?} {summary} | {stage}"
+        ));
+        client.service_liveness(Duration::from_millis(250)).await?;
+    }
+    Err("I10 fixture logout exhausted its attempt bound".into())
+}
+
 pub(super) async fn logout(client: &mut DevClientSession) -> TestResult {
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("I10 fixture logout refused".into());
+    let reply = client.session_mut().logout().await?;
+    if reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("I10 asserted logout refused: {reply:?}").into());
     }
     Ok(())
 }
@@ -416,7 +480,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let account = character_prep::dedicated_character(clients, "NODE_BOOT_I10_ACCOUNT").await?;
     let scope = account.clients(clients);
     let mut prepared = prepare(&scope).await?;
-    logout(&mut prepared).await?;
+    fixture_logout(&mut prepared).await?;
     drop(prepared);
 
     let mut client = connect_character(&scope, 0xb2, 0).await?;

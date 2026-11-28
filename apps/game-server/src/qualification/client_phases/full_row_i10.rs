@@ -123,12 +123,20 @@ async fn prepare(clients: &SeamClients<'_>) -> TestResult<DevClientSession> {
         "level 20, settled Upper Swamp Lane 2 auction, construction kit and tools",
         "isolate the furniture and fluid actions from house auction and item acquisition",
     );
-    let client = character_prep::Seeded {
-        profile: "house-i10-build",
-        reason: "authored house requires level 20",
-    }
-    .connect(clients, 0xb0, 0)
+    let mut client = connect_character(clients, 0xb0, 0).await?;
+    let session = client.join_snapshot().game_session_id;
+    request_fixture_control(
+        uuid_text(session.as_bytes()),
+        "--profile",
+        "house-i10-build".into(),
+    )
     .await?;
+    client_row_i10::fixture_logout(&mut client).await?;
+    drop(client);
+    let client = connect_character(clients, 0xb0, 0).await?;
+    if client.join_snapshot().game_session_id == session {
+        return Err("I10 seeded admission reused its original session".into());
+    }
     let vitals = client.actor_vitals().ok_or("I10 fixture vitals missing")?;
     let (health, mana, _) = oteryn_gameplay_characters::vitals::maxima(
         "sorcerer",
@@ -613,11 +621,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let clients = &account.clients(clients);
     let mut prepared = prepare(clients).await?;
     let town = tile(prepared.world_spatial().actor_position)?;
-    if prepared.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("step=fixture-logout observed=refused".into());
-    }
+    client_row_i10::fixture_logout(&mut prepared).await?;
     drop(prepared);
     stage_position(clients, town, BARS_START).await?;
     let mut bars = connect_character(clients, 0xb0, 0).await?;
