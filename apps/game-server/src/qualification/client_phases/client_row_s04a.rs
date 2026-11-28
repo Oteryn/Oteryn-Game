@@ -165,7 +165,7 @@ async fn capture_and_relog(
     let new_entry = only_entry(&added_view)?;
     if after_add.code != 1 || after_add.revision != added.revision
         || new_entry["entry"].as_u64() != Some(entry)
-        || new_entry["name"].as_str() != Some(&name)
+        || new_entry["name"].as_str() != Some(name)
         || new_entry["description"].as_str() != Some("")
         || new_entry["icon"].as_u64() != Some(0)
         || new_entry["notify"].as_bool() != Some(false)
@@ -209,7 +209,7 @@ async fn capture_and_relog(
     let edited_entry = only_entry(&edit_view)?;
     if after_edit.code != 1 || after_edit.revision != edited.revision
         || edited_entry["entry"].as_u64() != Some(entry)
-        || edited_entry["name"].as_str() != Some(&name)
+        || edited_entry["name"].as_str() != Some(name)
         || edited_entry["description"].as_str() != Some("node-boot friend")
         || edited_entry["icon"].as_u64() != Some(7)
         || edited_entry["notify"].as_bool() != Some(true)
@@ -232,7 +232,7 @@ async fn capture_and_relog(
     let entry_ok = view["entries"].as_array().is_some_and(|entries| {
         entries.iter().any(|item| {
             item["entry"].as_u64() == Some(entry)
-                && item["name"].as_str() == Some(&name)
+                && item["name"].as_str() == Some(name)
                 && item["description"].as_str() == Some("node-boot friend")
                 && item["icon"].as_u64() == Some(7)
                 && item["notify"].as_bool() == Some(true)
