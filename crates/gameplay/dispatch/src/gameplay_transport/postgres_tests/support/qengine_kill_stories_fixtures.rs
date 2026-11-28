@@ -809,8 +809,6 @@ pub(super) async fn recover_nest(
     let before = owner.runtime.lock().await.current_live_creature_census().map_err(debug)?;
     owner.states.quest_callbacks.nest_draw.store(draw, std::sync::atomic::Ordering::Release);
     let target = object_target(owner, tile, 1)?;
-    owner.states.quest_callbacks.nest_draw.store(100, std::sync::atomic::Ordering::Relaxed);
-    let before = owner.runtime.lock().await.current_live_creature_census().map_err(debug)?.len();
     owner.states.quest_callbacks.interrupt_after_commit.store(true, std::sync::atomic::Ordering::Release);
     let command = admitted.continuity.next_command_id;
     assert!(use_target(owner, admitted, command, &target).await.is_err());
@@ -843,14 +841,14 @@ pub(super) async fn recover_nest(
     assert!(!owner.has_pending_quest_callback(session));
     assert_eq!(use_target(owner, admitted, command, &target).await?, UseDisposition::Committed);
     assert_eq!(count(h, PROGRESS).await?, 2);
+    assert!(owner.reconcile_quest_callbacks(session).await);
     let runtime = owner.runtime.lock().await;
     assert_eq!(object_target(owner, tile, 1)?.expected_revision, target.expected_revision + 1);
     let after = runtime.current_live_creature_census().map_err(debug)?;
+    assert_eq!(after.len(), before.len() + 1);
     let spawned: Vec<_> = after.iter().filter(|a| !before.contains(a)).collect();
     assert_eq!(spawned.len(), 1);
     assert_eq!(runtime.current_live_creature_identity(*spawned[0]).map_err(debug)?, creature.as_bytes());
-    assert!(owner.reconcile_quest_callbacks(session).await);
-    assert_eq!(owner.runtime.lock().await.current_live_creature_census().map_err(debug)?.len(), before + 1);
     Ok(())
 }
 

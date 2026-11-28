@@ -960,7 +960,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     paid_arrivals: Vec::new(),
                     flame: None,
                     gate_admitted: false,
-                    nest_draw: None,
                     ingress_settled: false,
                     nest_spawn: None,
                     participants: Vec::new(),
@@ -1144,7 +1143,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     paid_arrivals: Vec::new(),
                     flame: None,
                     gate_admitted: false,
-                    nest_draw: None,
                     ingress_settled: false,
                     nest_spawn: None,
                     participants: Vec::new(),
@@ -1421,7 +1419,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let durable = callback.requires_durable_commit()
             && !callback.is_read_only()
             && !(close && callback.opening_only);
-        let mut nest_spawn = None;
         let mut fresh_effects = !durable;
         let mut success_message = if !durable {
             callback.success_message.clone()
@@ -1585,7 +1582,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     paid_arrivals: Vec::new(),
                     flame: None,
                     gate_admitted: false,
-                    nest_draw: None,
                     ingress_settled: false,
                     nest_spawn: None,
                     participants: party.as_ref().map_or_else(Vec::new, |plan| plan.sessions()),
@@ -1595,30 +1591,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 });
                 if !owns_reservation(record) {
                     return UseDisposition::StaleState;
-                }
-                if callback
-                    .key
-                    .starts_with("oteryn:quest-callback/spike/nest-")
-                    && let QuestCause::Use(command) = cause
-                {
-                    let draw = record.nest_draw.get_or_insert_with(|| {
-                        #[cfg(test)]
-                        {
-                            let forced = self
-                                .states
-                                .quest_callbacks
-                                .nest_draw
-                                .swap(0, std::sync::atomic::Ordering::AcqRel);
-                            if forced != 0 {
-                                return forced;
-                            }
-                        }
-                        use std::hash::{BuildHasher, RandomState};
-                        static DRAW: OnceLock<RandomState> = OnceLock::new();
-                        1 + (DRAW.get_or_init(RandomState::new).hash_one((command, key)) % 100)
-                            as u8
-                    });
-                    nest_spawn = nest_creature(*draw);
                 }
                 record.projection_target = projection_target;
                 // The tool is bound with the first durable context. A replay keeps
@@ -1639,7 +1611,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             .states
                             .quest_callbacks
                             .nest_draw
-                            .load(std::sync::atomic::Ordering::Relaxed)
+                            .swap(0, std::sync::atomic::Ordering::AcqRel)
                         {
                             0 => draw,
                             forced => forced,
