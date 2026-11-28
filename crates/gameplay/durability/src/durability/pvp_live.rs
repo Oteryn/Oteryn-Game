@@ -4,7 +4,9 @@ use super::character_progression::CharacterProgressionError;
 use super::spell_field_policy::{FieldWorldType, read_world_field_policy_in_transaction};
 use super::spell_item_transaction::{SpellItemAuthority, SpellItemError, check_transaction};
 use super::{DurabilityError, DurabilityRoot};
-use crate::foundation::{ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId};
+use crate::foundation::{
+    ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId, RuntimeScopeRefV1,
+};
 use oteryn_gameplay_combat_rules::pvp::{PvpRelation, WorldPvpType};
 use sqlx::{Postgres, Row, Transaction};
 
@@ -36,9 +38,40 @@ pub async fn read_expert_pvp_context_in_transaction(
         FieldWorldType::Pvp => WorldPvpType::Open,
         FieldWorldType::PvpEnforced => WorldPvpType::Hardcore,
     };
-    let black = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_pvp_state WHERE character_id=encode($1,'hex')::uuid AND skull=2 AND skull_until>clock_timestamp())")
-        .bind(authority.character_id_bytes().as_slice()).fetch_one(&mut **tx).await?;
+    let black = read_black_skull(tx, authority).await?;
     Ok((world, black))
+}
+
+/// Read the caster's current skull for Animate Dead under the cast's item fence.
+pub async fn read_animate_dead_black_skull_in_transaction(
+    tx: &mut Transaction<'_, Postgres>,
+    root: &DurabilityRoot,
+    authority: &SpellItemAuthority,
+) -> Result<bool> {
+    match authority.runtime_scope() {
+        RuntimeScopeRefV1::Channel { .. } => {
+            let (_, black) = read_expert_pvp_context_in_transaction(tx, root, authority).await?;
+            Ok(black)
+        }
+        RuntimeScopeRefV1::Instance { .. } => {
+            // Animate Dead needs the Character's skull, independent of field policy.
+            check_transaction(tx, authority).await?;
+            read_black_skull(tx, authority).await
+        }
+    }
+}
+
+async fn read_black_skull(
+    tx: &mut Transaction<'_, Postgres>,
+    authority: &SpellItemAuthority,
+) -> Result<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_character_pvp_state
+         WHERE character_id=encode($1,'hex')::uuid AND skull=2 AND skull_until>clock_timestamp())",
+    )
+    .bind(authority.character_id_bytes().as_slice())
+    .fetch_one(&mut **tx)
+    .await?)
 }
 
 /// Data sampled under current session, lease, scope, World policy and physical owner guards.

@@ -862,12 +862,11 @@ pub(super) async fn read_current_restrictions(
         Some(projection) => qualify_current_black_skull(Some(projection), b, now.get())?,
         // Admitted USE has no cached skull projection. Read the existing PvP
         // owner under this same current session/scope/Character transaction.
-        None => {
-            crate::durability::pvp_live::read_expert_pvp_context_in_transaction(tx, root, authority)
-                .await
-                .map_err(|_| SpellCastDisposition::NotAvailable)?
-                .1
-        }
+        None => crate::durability::pvp_live::read_animate_dead_black_skull_in_transaction(
+            tx, root, authority,
+        )
+        .await
+        .map_err(|_| SpellCastDisposition::NotAvailable)?,
     };
     Ok(AcquisitionOwnerFacts {
         mana: u64::from(before.vitals().mana),
