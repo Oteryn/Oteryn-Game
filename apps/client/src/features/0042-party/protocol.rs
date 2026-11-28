@@ -1,6 +1,10 @@
 use crate::play::{Outbox, mailbox::lock};
 use std::time::Instant;
-use oteryn_client_runtime::party::{CommandStatus, PartyResponse, party::COMMAND_TYPE_PARTY_QUERY};
+use oteryn_client_runtime::{
+    party::{CommandStatus, PartyResponse, party},
+    party_skull,
+};
+use party::COMMAND_TYPE_PARTY_QUERY;
 
 impl Outbox {
     pub(in crate::play) fn party_initialize(&self, selected: bool, chat_selected: bool) {
@@ -20,6 +24,7 @@ impl Outbox {
         panel.received_at = None;
         panel.selected_member = None;
         panel.selected_invitation = None;
+        panel.outgoing_invitations.clear();
         panel.list_order.clear();
         panel.awaiting_shared_feedback = false;
         panel.server_feedback = None;
@@ -116,6 +121,34 @@ impl Outbox {
             result?
         };
         self.party_result(&response);
+        if request.kind == COMMAND_TYPE_PARTY_QUERY
+            && session.feature_selected(party::CAPABILITY_PARTY_REVOKE_V1)
+            && session.feature_selected(party_skull::CAPABILITY_PARTY_SKULL_V1)
+        {
+            let fetch = {
+                let mailbox = lock(&self.0);
+                mailbox.shared_frontend && mailbox.party.open && mailbox.party.is_leader()
+            };
+            if fetch {
+                let result = session
+                    .feature(&oteryn_client_runtime::raw_feature::FeatureCommand {
+                        capability: party_skull::CAPABILITY_PARTY_SKULL_V1,
+                        kind: party_skull::COMMAND_TYPE_PARTY_SKULL_QUERY,
+                        payload: Vec::new(),
+                    })
+                    .await?;
+                if matches!(
+                    result.status,
+                    CommandStatus::Accepted | CommandStatus::DuplicateReplay
+                ) && let Ok(icons) = party_skull::decode_party_icons(&result.payload)
+                {
+                    oteryn_client_ui::party::replace_outgoing_invitations(
+                        &mut lock(&self.0).party,
+                        &icons,
+                    );
+                }
+            }
+        }
         Ok(())
     }
 }
@@ -125,6 +158,13 @@ impl Outbox {
     pub(crate) fn bevy_party_selected(&self, selected: bool, chat: bool, name: &str) {
         self.party_initialize(selected, chat);
         lock(&self.0).party.own_character_name = name.to_owned();
+    }
+    pub(crate) async fn bevy_party_run<S: oteryn_session::SessionStream + Send>(
+        &self,
+        session: &mut oteryn_session::Session<S>,
+        request: &oteryn_client_runtime::party::PartyCommand,
+    ) -> Result<(), oteryn_session::SessionError> {
+        self.party_run(session, request).await
     }
     pub(crate) fn bevy_party_response(&self, response: &PartyResponse) {
         self.party_result(response);

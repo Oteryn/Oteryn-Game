@@ -170,6 +170,47 @@ fn core_extension_requires_exact_contract_command_binding_and_test() -> Result<(
 }
 
 #[test]
+fn negotiated_extension_requires_an_explicit_command_owned_by_a_prerequisite() -> Result<(), String>
+{
+    let f = Fixture::structure()?;
+    let feature = "crates/client-ui/src/features/0592-party-revoke";
+    f.json(
+        "crates/protocol-oteryn/capabilities/0592-party-revoke-v1.json",
+        &json!({"id":592,"name":"PARTY_REVOKE_V1","requires":[42],"commands":[]}),
+    )?;
+    f.json(
+        "docs/contracts/protocol-oteryn/v1/registry/capabilities/0592-party-revoke-v1.json",
+        &json!({"id":592,"extends_capability_commands":[45]}),
+    )?;
+    f.write(&format!("{feature}/protocol.rs"), "fn request() {}")?;
+    f.write(&format!("{feature}/tests.rs"), "fn proves_revoke() {}")?;
+    let entry = json!({"mechanic":"0592-party-revoke","kind":"handlers","id":"revoke-handler",
+        "status":"supported","commands":[],"capability":592,"direction":"client_to_server",
+        "shared_commands":[45],"entry":"protocol.rs::request","test":"tests.rs::proves_revoke",
+        "not_applicable":{"state":"shared party state","view":"shared party view","input":"shared party input","settings":"no settings"}});
+    f.json(&format!("{feature}/registrations/handlers.json"), &entry)?;
+    f.json(
+        &format!("{feature}/fixtures/registrations.json"),
+        &json!([entry]),
+    )?;
+    let descriptor =
+        "docs/contracts/protocol-oteryn/v1/registry/command_types/0045-party-intent.json";
+    f.json(descriptor, &json!({"id":45,"capability":42}))?;
+    client_fragments::scan(&f.0)?;
+    for owner in [json!(null), json!(13), json!(592)] {
+        f.json(descriptor, &json!({"id":45,"capability":owner}))?;
+        let error = client_fragments::scan(&f.0)
+            .err()
+            .ok_or("extension accepted an undeclared owner")?;
+        assert!(
+            error.contains("extension target is not owned by a required capability"),
+            "{error}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn pushed_handler_requires_reducer_window_and_test() -> Result<(), String> {
     for missing in ["reducer", "window", "test"] {
         let f = Fixture::structure()?;
