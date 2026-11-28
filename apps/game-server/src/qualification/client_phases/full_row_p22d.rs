@@ -383,6 +383,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         .collect();
     let mut last_target_position = target.position;
     let mut corpse = None;
+    let mut corpse_enters = BTreeMap::new();
+    let mut target_left = false;
+    let mut death_actor = None;
     client.take_events();
     let attack = client
         .session_mut()
@@ -441,20 +444,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
                 {
                     last_target_position = live.position;
                 }
-                if corpse.is_none()
-                    && delta.value.leave.contains(&target.entity)
-                    && let Some(dead) = delta.value.enter.iter().find(|entity| {
-                        entity.kind == EntityKind::Corpse
-                            && entity.position == last_target_position
-                            && !prior_corpses.contains(&entity.entity)
-                    })
-                {
-                    evidence(&format!(
-                        "p22d kill target={:?} corpse={:?} sequence={}",
-                        target.entity, dead.entity, delta.server_sequence
-                    ));
-                    corpse = Some(dead.entity);
-                    verdict::Harness::global().progress("p22d-kill");
+                target_left |= delta.value.leave.contains(&target.entity);
+                for dead in delta.value.enter.iter().filter(|entity| {
+                    entity.kind == EntityKind::Corpse && !prior_corpses.contains(&entity.entity)
+                }) {
+                    corpse_enters.insert(dead.entity, (dead.position, delta.server_sequence));
                 }
             }
             let SessionEvent::GatedSnapshotReplaced(delta) = event else {
@@ -483,8 +477,36 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
             )?;
             refresh = Some((delta.server_sequence, delta.value.payload));
         }
-        if refresh.is_some() && corpse.is_some() {
-            break;
+        if target_left && refresh.is_some() {
+            let actor = match death_actor {
+                Some(actor) => actor,
+                None => {
+                    let receipt = committed_hunt_death(
+                        &mut client,
+                        clients,
+                        Some(clients.characters[1]),
+                        RAT,
+                        target.entity,
+                        deadline,
+                    )
+                    .await?;
+                    death_actor = Some(receipt.actor);
+                    receipt.actor
+                }
+            };
+            if let Some((&dead, &(_, sequence))) =
+                corpse_enters.iter().find(|(entity, (position, _))| {
+                    *position == last_target_position && corpse_for_target(Some(**entity), actor)
+                })
+            {
+                evidence(&format!(
+                    "p22d kill target={:?} corpse={dead:?} sequence={sequence}",
+                    target.entity
+                ));
+                corpse = Some(dead);
+                verdict::Harness::global().progress("p22d-kill");
+                break;
+            }
         }
         client.service_liveness(Duration::from_millis(50)).await?;
     }
@@ -501,20 +523,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         ),
     )?;
     let (after_sequence, after_payload) = refresh.ok_or("confirmed-kill-without-domain-98-push")?;
-    let receipt = committed_hunt_death(
-        &mut client,
-        clients,
-        Some(clients.characters[1]),
-        RAT,
-        target.entity,
-        deadline,
-    )
-    .await?;
-    expect(
-        corpse_for_target(corpse, receipt.actor),
-        "corpse-identity",
-        (target.entity, corpse, receipt.actor.corpse_identity()),
-    )?;
     let clear = client.session_mut().attack_target(None).await?;
     expect(
         clear.disposition == AttackIntentDisposition::Ok,
