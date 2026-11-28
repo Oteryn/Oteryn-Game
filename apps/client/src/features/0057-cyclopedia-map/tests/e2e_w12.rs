@@ -13,6 +13,7 @@ struct Replies {
     start: GatedCommandResult,
     refused: GatedCommandResult,
     relog: GatedCommandResult,
+    notice: Vec<u8>,
     expected: String,
 }
 
@@ -43,6 +44,7 @@ fn replies() -> Result<Replies, Error> {
             find: read("w12-find.bin")?,
             start: read("w12-start.bin")?,
             refused: read("w12-refused.bin")?,
+            notice: std::fs::read(root.join("w12-notice.bin"))?,
             expected: std::fs::read_to_string(root.join("w12-expected.txt"))?,
         };
         let binding = value(&replies.expected, "binding")?;
@@ -100,6 +102,7 @@ fn control_replies() -> Result<Replies, Error> {
         start: encode("start", 3, 11, 7, true, 25)?,
         refused: result(CommandStatus::Rejected, &[]),
         relog: encode("relog", 0, 12, 7, true, 25)?,
+        notice: Vec::new(),
         expected,
     })
 }
@@ -149,7 +152,36 @@ fn summary(expected: &str, prefix: &str) -> Result<String, Error> {
 #[ignore = "node boot supplies fresh W12 captures"]
 fn e2e_w12_replays_map_query_find_and_start() -> Result<(), Error> {
     let replies = replies()?;
+    use crate::play::{mailbox::lock, play_channel};
     let expected = replies.expected.as_str();
+    let (header, text) = replies
+        .notice
+        .split_at_checked(24)
+        .ok_or("truncated discovery notice")?;
+    let sequence = u64::from_le_bytes(header[..8].try_into()?);
+    assert!(
+        sequence > replies.progress.server_sequence && sequence <= replies.complete.server_sequence
+    );
+    let base_revision = u64::from_le_bytes(header[8..16].try_into()?);
+    let new_revision = u64::from_le_bytes(header[16..24].try_into()?);
+    assert_eq!(base_revision.checked_add(1), Some(new_revision));
+    let text = std::str::from_utf8(text)?;
+    assert_eq!(text, DISCOVERY_NOTICE);
+    let (link, _, _) = play_channel();
+    let mut mailbox = lock(&link.mailbox);
+    mailbox.cyclopedia_discovery_events(&[oteryn_session::SessionEvent::TutorialNotice(
+        oteryn_session::AppliedDelta {
+            server_sequence: sequence,
+            base_revision,
+            new_revision,
+            value: oteryn_client_runtime::tutorial_notices::TutorialNotice::StatusText(text.into()),
+        },
+    )]);
+    assert_eq!(
+        mailbox.properties.cyclopedia_map.discovery_banner,
+        Some(sequence)
+    );
+
     let query = queued_request(Intent::Query)?;
     assert_eq!((query.capability, query.kind), (57, 72));
     assert!(query.payload.is_empty());
@@ -234,7 +266,10 @@ fn e2e_w12_replays_map_query_find_and_start() -> Result<(), Error> {
 }
 
 fn queued_request(intent: Intent) -> Result<FeatureCommand, Error> {
-    use crate::{combat_input::PlayCommand, play::{mailbox::lock, play_channel}};
+    use crate::{
+        combat_input::PlayCommand,
+        play::{mailbox::lock, play_channel},
+    };
     let (link, mut queue, _) = play_channel();
     lock(&link.mailbox).properties.cyclopedia_map.selected = true;
     link.cyclopedia_map_open();
@@ -245,14 +280,19 @@ fn queued_request(intent: Intent) -> Result<FeatureCommand, Error> {
     let PlayCommand::Feature(speed) = queue.try_recv()? else {
         return Err("missing accompanying Cyclopedia speed query".into());
     };
-    assert_eq!((speed.capability, speed.kind), (57, wire::COMMAND_TYPE_CYCLOPEDIA_SPEED_QUERY));
+    assert_eq!(
+        (speed.capability, speed.kind),
+        (57, wire::COMMAND_TYPE_CYCLOPEDIA_SPEED_QUERY)
+    );
     assert!(speed.payload.is_empty());
     assert!(queue.try_recv().is_err());
     Ok(request)
 }
 
 fn decode(reply: &GatedCommandResult) -> Result<wire::MapResult, Error> {
-    if reply.status != CommandStatus::Accepted { return Err("captured map command was not accepted".into()); }
+    if reply.status != CommandStatus::Accepted {
+        return Err("captured map command was not accepted".into());
+    }
     wire::decode_result(&reply.payload).map_err(|error| format!("{error:?}").into())
 }
 

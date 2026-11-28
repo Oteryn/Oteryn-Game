@@ -10,11 +10,17 @@ fn capture(root: &Path, name: &str, bytes: &[u8]) -> TestResult {
     Ok(())
 }
 
-const W12_STAGE: TilePos = TilePos {
-    x: 33722,
+const FULL_STAGE: TilePos = TilePos {
+    x: 33713,
     y: 31185,
     floor: -7,
 };
+const CLIENT_STAGE: TilePos = TilePos {
+    x: 32551,
+    y: 32515,
+    floor: -7,
+};
+const DISCOVERY_NOTICE: &str = "Subarea discovered! All seven points of interest found.";
 pub(super) const DONATION_FUNDS: i64 = 10_000_001;
 
 pub(super) async fn staged_character(
@@ -22,22 +28,18 @@ pub(super) async fn staged_character(
     world: &BundleWorld,
     funded: bool,
 ) -> TestResult<character_prep::DedicatedCharacter> {
-    if world
-        .base()
-        .subareas
-        .resolve(W12_STAGE.x, W12_STAGE.y, W12_STAGE.floor)
-        != Some((305, 306))
-        || !world.enterable(W12_STAGE)
+    let (name, stage, membership) = if funded {
+        ("Cyclopedia Explorer", FULL_STAGE, (305, 306))
+    } else {
+        ("Cyclopedia Surveyor", CLIENT_STAGE, (24, 514))
+    };
+    if world.base().subareas.resolve(stage.x, stage.y, stage.floor) != Some(membership)
+        || !world.enterable(stage)
     {
         return Err(
-            format!("W12 staging tile is not enterable Boss Lairs terrain: {W12_STAGE:?}").into(),
+            format!("W12 staging tile is not enterable in {membership:?}: {stage:?}").into(),
         );
     }
-    let name = if funded {
-        "Cyclopedia Explorer"
-    } else {
-        "Cyclopedia Surveyor"
-    };
     let dedicated =
         character_prep::dedicated_named_character(clients, "NODE_BOOT_W12_ACCOUNT", Some(name))
             .await?;
@@ -59,9 +61,9 @@ pub(super) async fn staged_character(
     )
     .bind(scope.characters[0].as_slice())
     .bind(scope.world.as_slice())
-    .bind(i32::from(W12_STAGE.x))
-    .bind(i32::from(W12_STAGE.y))
-    .bind(i16::from(-W12_STAGE.floor))
+    .bind(i32::from(stage.x))
+    .bind(i32::from(stage.y))
+    .bind(i16::from(-stage.floor))
     .execute(&mut *tx)
     .await?;
     if changed.rows_affected() != 1 {
@@ -109,30 +111,59 @@ pub(super) async fn staged_character(
     }
     tx.commit().await?;
     evidence(&format!(
-        "W12_FIXTURE character={name:?} position={W12_STAGE:?} bank={}",
+        "W12_FIXTURE character={name:?} position={stage:?} bank={}",
         if funded { DONATION_FUNDS } else { 0 }
     ));
     Ok(dedicated)
 }
 
-pub(super) fn check_staged_position(client: &DevClientSession) -> TestResult {
+pub(super) fn check_staged_position(client: &DevClientSession, funded: bool) -> TestResult {
+    let expected = if funded { FULL_STAGE } else { CLIENT_STAGE };
     let actual = tile(client.world_spatial().actor_position)?;
-    if actual != W12_STAGE {
-        return Err(format!("W12 expected placement {W12_STAGE:?}, landed at {actual:?}").into());
+    if actual != expected {
+        return Err(format!("W12 expected placement {expected:?}, landed at {actual:?}").into());
     }
     Ok(())
 }
 
 pub(super) fn check_events(client: &mut DevClientSession) -> TestResult {
+    drain_events(client, false, None)
+}
+
+fn drain_events(
+    client: &mut DevClientSession,
+    discovered: bool,
+    root: Option<&Path>,
+) -> TestResult {
+    use oteryn_protocol_oteryn::tutorial_notices::TutorialNotice;
+    let mut notice = None;
     for event in client.take_events() {
-        if matches!(
-            event,
+        match event {
+            SessionEvent::TutorialNotice(delta) if matches!(&delta.value, TutorialNotice::StatusText(text) if text == DISCOVERY_NOTICE) => {
+                if !discovered || notice.replace(delta).is_some() {
+                    return Err("W12 unexpected or duplicate discovery notice".into());
+                }
+            }
             SessionEvent::Inventory(_)
-                | SessionEvent::ContainerViews(_)
-                | SessionEvent::OpenContainer(_)
-                | SessionEvent::AchievementEarned(_)
-        ) {
-            return Err(format!("W12 unexpected collateral frame: {event:?}").into());
+            | SessionEvent::ContainerViews(_)
+            | SessionEvent::OpenContainer(_)
+            | SessionEvent::AchievementEarned(_) => {
+                return Err(format!("W12 unexpected collateral frame: {event:?}").into());
+            }
+            _ => {}
+        }
+    }
+    if discovered {
+        let delta = notice.ok_or("W12 completion did not send its discovery notice")?;
+        if let Some(root) = root {
+            let TutorialNotice::StatusText(text) = delta.value else {
+                return Err("W12 discovery notice was not status text".into());
+            };
+            let mut observed = delta.server_sequence.to_le_bytes().to_vec();
+            observed.extend_from_slice(&delta.base_revision.to_le_bytes());
+            observed.extend_from_slice(&delta.new_revision.to_le_bytes());
+            observed.extend_from_slice(text.as_bytes());
+            capture(root, "w12-notice.bin", &observed)?;
         }
     }
     Ok(())
@@ -217,6 +248,25 @@ pub(super) fn exploration_tiles(
             tiles.len()
         )
         .into());
+    }
+    if let Some(unreachable) = tiles.iter().find(|&&target| {
+        route_avoiding(
+            world,
+            origin,
+            |at| at == target,
+            |at| {
+                world
+                    .base()
+                    .subareas
+                    .resolve(at.x, at.y, at.floor)
+                    .is_some_and(|(_, id)| id == subarea)
+            },
+        )
+        .is_none()
+    }) {
+        return Err(
+            format!("W12 placement has an unreachable POI candidate: {unreachable:?}").into(),
+        );
     }
     Ok(tiles)
 }
@@ -318,7 +368,6 @@ pub(super) async fn explore(
         let (next, reply) = exchange(client, 0).await?;
         // STEP and QUERY have applied these deltas to the session view. Consume the
         // event queue so a long survey cannot exhaust the session's envelope budget.
-        check_events(client)?;
         let expected_found = observed.found + u8::from(known.remove(&landed));
         if next.code != 0
             || next.found != expected_found
@@ -329,6 +378,7 @@ pub(super) async fn explore(
                 "W12 invalid movement discovery at {landed:?} expected_found={expected_found}: {observed:?} -> {next:?}"
             ).into());
         }
+        drain_events(client, next.discovered, capture_root)?;
         if let Some(root) = capture_root
             && next.found == 6
             && observed.found == 5
@@ -392,7 +442,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let dedicated = staged_character(clients, world, false).await?;
     let clients = &dedicated.clients(clients);
     let mut client = connect_character(clients, 0xfc, 0).await?;
-    check_staged_position(&client)?;
+    check_staged_position(&client, false)?;
     let origin = tile(client.world_spatial().actor_position)?;
     let (region, subarea) = world
         .base()

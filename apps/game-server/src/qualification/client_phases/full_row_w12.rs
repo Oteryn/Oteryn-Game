@@ -155,12 +155,16 @@ async fn paced_probe(
     expected: ActorPosition,
     step: u8,
 ) -> Result<u32, Box<Failure>> {
-    let outcome = client.session_mut().step(direction).await.map_err(|error| {
-        verdict::record_error(verdict::IndexedError::as_error(&error));
-        let mut failure = Failure::new(step, format!("paced-step={error}"));
-        failure.source = Some(error.into());
-        failure
-    })?;
+    let outcome = client
+        .session_mut()
+        .step(direction)
+        .await
+        .map_err(|error| {
+            verdict::record_error(verdict::IndexedError::as_error(&error));
+            let mut failure = Failure::new(step, format!("paced-step={error}"));
+            failure.source = Some(error.into());
+            failure
+        })?;
     if outcome.status != CommandStatus::Accepted
         || outcome.disposition != StepDisposition::Moved
         || outcome.step_wait_ms == 0
@@ -187,12 +191,17 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), Box<Failure>> {
         failure.source = Some(error);
         failure
     })?;
-    client_row_w12::check_staged_position(&client)
+    client_row_w12::check_staged_position(&client, true)
         .map_err(|error| Failure::new(1, error.to_string()))?;
     let first_session = client.join_snapshot().game_session_id;
     let initial = query(&mut client, 1).await?;
     let initial_speed = discovery_speed(&mut client, 1).await?;
-    if initial.code != 0 || initial.area_percent != 0 || initial.found != 0 || initial.discovered || initial_speed != 0 {
+    if initial.code != 0
+        || initial.area_percent != 0
+        || initial.found != 0
+        || initial.discovered
+        || initial_speed != 0
+    {
         return Err(Failure::new(
             1,
             format!(
@@ -226,7 +235,10 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), Box<Failure>> {
 
     let progress = query(&mut client, 4).await?;
     if progress.found != 0 || progress.discovered || progress.area_percent != 0 {
-        return Err(Failure::new(4, format!("pacing probe changed discovery: {progress:?}")));
+        return Err(Failure::new(
+            4,
+            format!("pacing probe changed discovery: {progress:?}"),
+        ));
     }
     let terrain = client_row_w12::exploration_tiles(world, origin, subarea)
         .map_err(|error| Failure::new(4, error.to_string()))?;
@@ -235,9 +247,13 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), Box<Failure>> {
         .map_err(|error| Failure::new(4, error.to_string()))?;
     let from = tile(client.world_spatial().actor_position)
         .map_err(|error| Failure::new(4, error.to_string()))?;
-    let return_path = route_avoiding(world, from, |at| at == origin, |at| {
-        membership(world, at) == Some((area, subarea))
-    }).ok_or_else(|| Failure::new(4, "no return route to pacing probe"))?;
+    let return_path = route_avoiding(
+        world,
+        from,
+        |at| at == origin,
+        |at| membership(world, at) == Some((area, subarea)),
+    )
+    .ok_or_else(|| Failure::new(4, "no return route to pacing probe"))?;
     let mut at = from;
     for step in return_path {
         at = destination(world, at, step)
@@ -255,8 +271,13 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), Box<Failure>> {
     let rules = oteryn_gameplay_domain::domain::cyclopedia::DiscoverySpeed::embedded()
         .ok_or_else(|| Failure::new(4, "missing discovery speed rules"))?;
     let speed = discovery_speed(&mut client, 4).await?;
-    let regions = world.base().subareas.areas.iter()
-        .filter_map(|entry| entry.parent).collect::<BTreeSet<_>>();
+    let regions = world
+        .base()
+        .subareas
+        .areas
+        .iter()
+        .filter_map(|entry| entry.parent)
+        .collect::<BTreeSet<_>>();
     let expected_speed = rules.bonus(1, regions.len() as u32, true);
     if speed != expected_speed {
         return Err(Failure::new(
@@ -274,8 +295,12 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), Box<Failure>> {
         .map_err(|error| Failure::new(5, error.to_string()))?;
     let inventory = client.session_mut().inventory().cloned();
     let before_donation = query(&mut client, 5).await?;
-    if balance(5).await? != initial_balance || before_donation.pool != 0 || before_donation.improved {
-        return Err(Failure::new(5, format!("expected isolated donation preconditions: {before_donation:?}")));
+    if balance(5).await? != initial_balance || before_donation.pool != 0 || before_donation.improved
+    {
+        return Err(Failure::new(
+            5,
+            format!("expected isolated donation preconditions: {before_donation:?}"),
+        ));
     }
     let donated = action(&mut client, 5, 4, 1).await?;
     if donated.code != 0 || donated.pool != 1 || balance(5).await? != initial_balance - 1 {
@@ -283,8 +308,11 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), Box<Failure>> {
     }
     let goal_amount = 10_000_000;
     let goal = action(&mut client, 5, 4, goal_amount).await?;
-    if goal.code != 0 || goal.pool != initial_balance || goal.epoch != donated.epoch
-        || goal.improved != donated.improved || balance(5).await? != 0
+    if goal.code != 0
+        || goal.pool != initial_balance
+        || goal.epoch != donated.epoch
+        || goal.improved != donated.improved
+        || balance(5).await? != 0
         || client.session_mut().inventory() != inventory.as_ref()
     {
         return Err(Failure::new(5, format!("goal-donation={goal:?}")));
@@ -303,7 +331,10 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), Box<Failure>> {
 
     let already_discovered = action(&mut client, 6, 1, 0).await?;
     if already_discovered.code != 3 || !stable(&goal, &already_discovered) {
-        return Err(Failure::new(6, format!("completed START refusal={already_discovered:?}")));
+        return Err(Failure::new(
+            6,
+            format!("completed START refusal={already_discovered:?}"),
+        ));
     }
     let malformed = exchange(
         &mut client,
@@ -327,7 +358,57 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), Box<Failure>> {
             format!("before={goal:?};after={retained:?}"),
         ));
     }
+    let approach = TilePos {
+        x: 33707,
+        y: 31183,
+        floor: -7,
+    };
+    let exit = TilePos {
+        x: 33799,
+        y: 31356,
+        floor: -7,
+    };
+    if membership(world, exit) != Some((355, 394))
+        || !world
+            .base()
+            .tile(exit.x, exit.y, exit.floor)
+            .is_some_and(|tile| !tile.no_logout())
+        || destination(world, approach, StepDirection::West) != Some(exit)
+    {
+        return Err(Failure::new(
+            7,
+            "authored Boss Lairs exit or logout tile unavailable",
+        ));
+    }
+    let from = tile(client.world_spatial().actor_position)
+        .map_err(|error| Failure::new(7, error.to_string()))?;
+    let exit_path = route_avoiding(
+        world,
+        from,
+        |at| at == approach,
+        |at| membership(world, at) == Some((area, subarea)),
+    )
+    .ok_or_else(|| Failure::new(7, "no route to the authored Boss Lairs exit"))?;
+    let mut at = from;
+    for step in exit_path {
+        at = destination(world, at, step)
+            .ok_or_else(|| Failure::new(7, "exit route has no landing"))?;
+        paced_probe(&mut client, step, basis.position(at), 7).await?;
+    }
+    paced_probe(&mut client, StepDirection::West, basis.position(exit), 7).await?;
     let saved_position = client.world_spatial().actor_position;
+    let outside_speed = discovery_speed(&mut client, 7).await?;
+    evidence(&format!(
+        "W12_SPEED completed={speed} outside_completed_region={outside_speed} position={exit:?}"
+    ));
+    if outside_speed != expected_speed {
+        return Err(Failure::new(
+            7,
+            format!(
+                "permanent-discovery-speed={outside_speed};expected={expected_speed};position={exit:?}"
+            ),
+        ));
+    }
     logout(&mut client, 7).await?;
     drop(client);
 
@@ -337,43 +418,50 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), Box<Failure>> {
         failure.source = Some(error);
         failure
     })?;
-    if fresh.join_snapshot().game_session_id == first_session {
-        return Err(Failure::new(7, "fresh-admission-reused-session"));
-    }
-    let observed_position = fresh.world_spatial().actor_position;
-    if observed_position != saved_position {
+    if fresh.join_snapshot().game_session_id == first_session
+        || fresh.world_spatial().actor_position != saved_position
+    {
         return Err(Failure::new(
             7,
-            format!("saved-position={saved_position:?};fresh-position={observed_position:?}"),
+            "fresh admission did not restore the exact saved position",
         ));
     }
-    // Observe STEP before any Cyclopedia query could refresh the live contribution.
-    let fresh_wait = paced_probe(&mut fresh, direction, basis.position(neighbour), 7).await?;
-    paced_probe(&mut fresh, reverse, basis.position(origin), 7).await?;
-    let after = query(&mut fresh, 7).await?;
     let fresh_speed = discovery_speed(&mut fresh, 7).await?;
-    if balance(7).await? != 0 || fresh.session_mut().inventory() != inventory.as_ref() {
-        return Err(Failure::new(7, "durable donation changed unrelated inventory or bank debit"));
+    if fresh_speed != expected_speed
+        || balance(7).await? != 0
+        || fresh.session_mut().inventory() != inventory.as_ref()
+    {
+        return Err(Failure::new(
+            7,
+            format!(
+                "durable speed={fresh_speed};expected={expected_speed}; check bank and inventory"
+            ),
+        ));
+    }
+    // QUERY scopes the wire result to the player's new region. Confirm the
+    // previously observed Boss Lairs pool by its exact durable World key.
+    let mut db = sqlx::PgConnection::connect(clients.url)
+        .await
+        .map_err(|error| Failure::new(7, error.to_string()))?;
+    let saved_pool: i64 = sqlx::query_scalar(
+        "SELECT pool FROM game_world_cyclopedia
+         WHERE world_id=encode($1,'hex')::uuid AND bundle_digest=$2 AND area_id=$3",
+    )
+    .bind(clients.world.as_slice())
+    .bind(world.base().digest().as_slice())
+    .bind(i64::from(area))
+    .fetch_one(&mut db)
+    .await
+    .map_err(|error| Failure::new(7, error.to_string()))?;
+    if u64::try_from(saved_pool).ok() != Some(goal.pool) {
+        return Err(Failure::new(
+            7,
+            format!("durable pool={saved_pool};expected={}", goal.pool),
+        ));
     }
     logout(&mut fresh, 7).await?;
-    if !stable(&retained, &after) {
-        return Err(Failure::new(
-            7,
-            format!(
-                "saved-position={saved_position:?};fresh-position={observed_position:?};before={retained:?};after={after:?}"
-            ),
-        ));
-    }
-    if fresh_speed != speed || fresh_wait != completed_wait {
-        return Err(Failure::new(
-            7,
-            format!(
-                "movement-changed-on-relog;speed={speed}/{fresh_speed};step_wait_ms={completed_wait}/{fresh_wait}"
-            ),
-        ));
-    }
     evidence(&format!(
-        "W12_SPEED step=7 discovery_speed_initial={initial_speed} discovery_speed_completed={speed} discovery_speed_after_donation={donated_speed} discovery_speed_relog={fresh_speed} step_wait_ms_initial={baseline_wait} step_wait_ms_completed={completed_wait} step_wait_ms_after_donation={donated_wait} step_wait_ms_relog={fresh_wait}"
+        "W12_SPEED initial={initial_speed} completed={speed} after_donation={donated_speed} outside={outside_speed} relog={fresh_speed} step_wait_ms_initial={baseline_wait} step_wait_ms_completed={completed_wait} step_wait_ms_after_donation={donated_wait} durable_pool={saved_pool}"
     ));
     Ok(())
 }

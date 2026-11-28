@@ -179,9 +179,8 @@ case "$NODE_BOOT_WORLD_PROFILE" in
         w12_batch="${OTERYN_E2E_ROW_BATCH:-0:15}"
         if [[ "$w12_batch" == all ]] ||
           { [[ "$w12_batch" =~ ^\+?0*([0-9]{1,9}):\+?0*([0-9]{1,9})$ ]] &&
-            (( (10#${BASH_REMATCH[1]} <= 36 && 36 - 10#${BASH_REMATCH[1]} < 10#${BASH_REMATCH[2]}) ||
-               (10#${BASH_REMATCH[1]} <= 195 && 195 - 10#${BASH_REMATCH[1]} < 10#${BASH_REMATCH[2]}) )); }; then
-          WORLD_REGIONS+=";131,121"
+            (( (10#${BASH_REMATCH[1]} <= 36 && 36 - 10#${BASH_REMATCH[1]} < 10#${BASH_REMATCH[2]}) )); }; then
+          WORLD_REGIONS+=";131,121;132,122"
         fi
         ;;
     esac
@@ -421,7 +420,8 @@ def seed(entity, args):
 seed("world", {"worldId": world, "name": "Open PvP", "region": "local"})
 row_accounts = {}
 for account in accounts:
-    credentials = {"email": f"nb-{account}@example.invalid", "password": secrets.token_urlsafe(48)}
+    alias = "q_w12" if account.endswith("000000000022") else f"nb-{account}"
+    credentials = {"email": f"{alias}@example.invalid", "password": secrets.token_urlsafe(48)}
     seed("account", {"accountId": account, **credentials})
     if account.endswith(("000000000016", "00000000001c", "00000000001d")):
         row_accounts[account] = credentials
