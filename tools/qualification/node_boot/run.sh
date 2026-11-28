@@ -1193,6 +1193,10 @@ else:
     groups = env_text(raw_groups, "").strip()
     if not groups or "rows" in (group.strip() for group in groups.split(",")):
         # Indices passed to e2e_row_selected in the Rust journeys.
+        if mode == "g17":
+            if start <= 249 and 249 - start < length:
+                print("G17.full")
+            sys.exit(0)
         for index, row in ((12, "W19a.full"), (216, "W19a.client")):
             if index >= start and index - start < length:
                 print(row)
@@ -1663,6 +1667,13 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
     test_env+=("NODE_BOOT_C10_FULL_ACCOUNT=$C10_FULL_ACCOUNT" "NODE_BOOT_C10_CLIENT_ACCOUNT=$C10_CLIENT_ACCOUNT")
     local row_batch
     row_batch="$(node_boot_row_selection batch)"
+    if [[ "${NODE_BOOT_D150_LEGACY:-0}" == 0 && "$(node_boot_row_selection g17)" == G17.full ]]; then
+      local g17_history
+      g17_history="$(psql_admin oteryn_node_boot -v account="$G17_ACCOUNT" -v world="$WORLD_ID" \
+        -v channel="$CHANNEL_ID" < "$GAME_SOURCE/tools/qualification/node_boot/g17_history.sql")" ||
+        { fail "G17 historical account fixture"; return 1; }
+      evidence "$g17_history"
+    fi
     test_env+=("OTERYN_E2E_ROW_BATCH=$row_batch" "NODE_BOOT_G17_ACCOUNT=$G17_ACCOUNT" "NODE_BOOT_G01_ACCOUNT=$G01_ACCOUNT")
     test_env+=("NODE_BOOT_PACKET_ACCOUNT_ID=$PACKET_ACCOUNT_ID" "NODE_BOOT_PACKET_SECOND_ACCOUNT_ID=$SECOND_PACKET_ACCOUNT_ID" "NODE_BOOT_LIGHT_ACCOUNT_ID=$LIGHT_ACCOUNT_ID")
   fi
