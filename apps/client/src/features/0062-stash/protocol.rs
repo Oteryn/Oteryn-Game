@@ -8,11 +8,8 @@ use oteryn_client_runtime::stash::StashResponse;
 mod reverse;
 impl Outbox {
     pub(in crate::play) fn stash_publish(&self, session: &impl Stepper) {
-        let sources = oteryn_client_ui::depot::DepotPanel {
-            items: session.depot_items(),
-            ..Default::default()
-        };
-        lock(&self.0).stash.carried = oteryn_client_ui::depot::deposit_items(&sources);
+        let items = session.depot_items();
+        oteryn_client_ui::stash::publish_carried(&mut lock(&self.0).stash, items);
     }
     pub(in crate::play) fn stash_initialize(&self, selected: bool) {
         lock(&self.0).stash.selected = selected;

@@ -2,11 +2,12 @@
 //! the Stash open, stow, browse and withdraw replies; `panel_text` and `row_label` in `view.rs`
 //! project them.
 use super::*;
-use oteryn_client_runtime::stash::CommandStatus;
+use oteryn_client_runtime::{cui3::item_view, depot::Items, stash::CommandStatus};
 
 type Error = Box<dyn std::error::Error>;
 
 struct Capture {
+    items: Items,
     open: Vec<u8>,
     stow: Vec<u8>,
     browse: Vec<u8>,
@@ -41,7 +42,20 @@ fn reply(outcome: stash::StashOutcome, stowed: u32, quantity: u32) -> Result<Vec
 fn capture() -> Result<Capture, Error> {
     if let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
         let root = std::path::Path::new(&root);
+        let decode = |name| -> Result<item_view::CharacterInventory, Error> {
+            item_view::decode_character_inventory_with_appearances(
+                &std::fs::read(root.join(name))?,
+                true,
+                true,
+            )
+            .map_err(|error| format!("{name}: {error:?}").into())
+        };
         return Ok(Capture {
+            items: Items {
+                inventory: decode("e07-inventory.bin")?,
+                views: decode("e07-carried-views.bin")?.entries,
+                ..Default::default()
+            },
             open: std::fs::read(root.join("e07-open.bin"))?,
             stow: std::fs::read(root.join("e07-stow.bin"))?,
             browse: std::fs::read(root.join("e07-browse.bin"))?,
@@ -50,13 +64,36 @@ fn capture() -> Result<Capture, Error> {
             expected: std::fs::read_to_string(root.join("e07-expected.txt"))?,
         });
     }
+    offline_capture()
+}
+
+fn offline_capture() -> Result<Capture, Error> {
+    let fixture_entry = |handle, definition, count| -> Result<item_view::ItemEntry, Error> {
+        Ok(item_view::ItemEntry {
+            appearance_id: 0,
+            handle: std::num::NonZeroU64::new(handle).ok_or("fixture handle")?,
+            item_definition_ref: std::num::NonZeroU32::new(definition)
+                .ok_or("fixture definition")?,
+            count: std::num::NonZeroU32::new(count).ok_or("fixture count")?,
+            sub_type: 0,
+        })
+    };
     Ok(Capture {
+        items: Items {
+            inventory: item_view::CharacterInventory {
+                entries: vec![fixture_entry(2, 2, 50)?, fixture_entry(1, 1, 2)?],
+                ..Default::default()
+            },
+            ..Default::default()
+        },
         open: reply(stash::StashOutcome::Opened, 0, 0)?,
         stow: reply(stash::StashOutcome::Committed, 2, 2)?,
         browse: reply(stash::StashOutcome::Opened, 0, 2)?,
         withdraw: reply(stash::StashOutcome::Committed, 0, 1)?,
         after: reply(stash::StashOutcome::Opened, 0, 1)?,
-        expected: "key=oteryn:item.tibia.i3277\nrevision=r1\nstowed=2\n".into(),
+        expected:
+            "key=oteryn:item.tibia.i3277\nrevision=r1\nstowed=2\nhandle=1\ndefinition_ref=1\n"
+                .into(),
     })
 }
 
@@ -106,10 +143,59 @@ fn check_withdrawal(
         && exact_page(panel, Some((key, revision, 1)))
 }
 
+fn projected_stow(
+    panel: &mut StashPanel,
+    items: Items,
+    handle: item_view::ItemHandle,
+    definition: std::num::NonZeroU32,
+    quantity: u32,
+) -> Option<Intent> {
+    publish_carried(panel, items);
+    let displayed = panel.carried.clone();
+    let row = displayed.iter().position(|item| {
+        item.handle == handle
+            && item.item_definition_ref == definition
+            && item.count.get() == quantity
+    })?;
+    carried_intent(panel, &displayed, row)
+}
+
+#[test]
+fn e07_projection_rejects_missing_potion_with_recorded_handle_present() -> Result<(), Error> {
+    let data = offline_capture()?.items;
+    let mut panel = StashPanel {
+        selected: true,
+        ..Default::default()
+    };
+    let potion = data.inventory.entries[1];
+    assert_eq!(
+        projected_stow(
+            &mut panel,
+            data.clone(),
+            potion.handle,
+            potion.item_definition_ref,
+            2
+        ),
+        Some(Intent::Stow(potion.handle))
+    );
+    let mut missing = data;
+    missing.inventory.entries.remove(1);
+    assert_eq!(
+        projected_stow(
+            &mut panel,
+            missing,
+            potion.handle,
+            potion.item_definition_ref,
+            2
+        ),
+        None
+    );
+    Ok(())
+}
+
 #[test]
 fn e07_real_server_payloads_replay_into_stash_panel() -> Result<(), Error> {
     let data = capture()?;
-    let live = std::env::var_os("E2E_ALL_CAPTURE_DIR").is_some();
     if let Ok(binding) = std::env::var("NODE_BOOT_E07_CAPTURE_BINDING") {
         let session = value(&data.expected, "session")?;
         let sequences = value(&data.expected, "sequences")?;
@@ -134,27 +220,12 @@ fn e07_real_server_payloads_replay_into_stash_panel() -> Result<(), Error> {
     assert!(exact_page(&panel, None));
     assert_eq!(panel.feedback, None);
 
-    let item = oteryn_client_runtime::depot::ItemEntry {
-        appearance_id: 0,
-        handle: if live {
-            value(&data.expected, "handle")?.parse()?
-        } else {
-            std::num::NonZeroU64::MIN
-        },
-        item_definition_ref: if live {
-            value(&data.expected, "definition_ref")?.parse()?
-        } else {
-            std::num::NonZeroU32::MIN
-        },
-        count: std::num::NonZeroU32::new(stowed).ok_or("stowed zero")?,
-        sub_type: 0,
-    };
-    panel.carried = vec![item];
-    assert_eq!(
-        carried_intent(&panel, &[item], 0),
-        Some(Intent::Stow(item.handle))
-    );
-    request(&mut panel, Intent::Stow(item.handle)).ok_or("stow")?;
+    let handle = value(&data.expected, "handle")?.parse()?;
+    let definition = value(&data.expected, "definition_ref")?.parse()?;
+    let intent = projected_stow(&mut panel, data.items, handle, definition, stowed)
+        .ok_or("expected potion missing from published Stash choices")?;
+    assert_eq!(intent, Intent::Stow(handle));
+    request(&mut panel, intent).ok_or("stow")?;
     assert!(panel.pending);
     apply_result(&mut panel, &response(&data.stow)?);
     assert!(!panel.pending);

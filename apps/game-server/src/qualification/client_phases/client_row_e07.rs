@@ -4,7 +4,7 @@
 use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_dev_client::client_ui::stash as ui;
-use oteryn_protocol_oteryn::stash;
+use oteryn_protocol_oteryn::{item_view, stash};
 
 fn capture(name: &str, bytes: &[u8]) {
     let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") else {
@@ -109,35 +109,39 @@ fn exact_page(reply: &stash::StashReply, expected: Option<(&str, &str, u32)>) ->
     Ok(())
 }
 
-fn carried_quantity(
-    client: &DevClientSession,
-    definition: std::num::NonZeroU32,
-) -> TestResult<u64> {
-    let inventory = client.inventory().ok_or("E07 inventory snapshot absent")?;
-    Ok(inventory
-        .entries
-        .iter()
-        .filter(|entry| entry.item_definition_ref == definition)
-        .map(|entry| u64::from(entry.count.get()))
-        .sum())
+#[derive(Debug, PartialEq, Eq)]
+struct Backpack {
+    bag: Option<(u32, u16, u32, u32)>,
+    entries: Vec<(u32, u16, u32, u32)>,
 }
 
-async fn await_carried_quantity(
-    client: &mut DevClientSession,
-    definition: std::num::NonZeroU32,
-    expected: u64,
-) -> TestResult {
+fn item_facts(item: &item_view::ItemEntry) -> (u32, u16, u32, u32) {
+    (
+        item.item_definition_ref.get(),
+        item.appearance_id,
+        item.sub_type,
+        item.count.get(),
+    )
+}
+
+fn backpack(inventory: &item_view::CharacterInventory) -> Backpack {
+    let mut entries: Vec<_> = inventory.entries.iter().map(item_facts).collect();
+    entries.sort_unstable();
+    Backpack {
+        bag: inventory.main_backpack.as_ref().map(item_facts),
+        entries,
+    }
+}
+
+async fn await_backpack(client: &mut DevClientSession, expected: &Backpack) -> TestResult {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
     loop {
-        let observed = carried_quantity(client, definition)?;
-        if observed == expected {
+        let observed = backpack(client.inventory().ok_or("E07 inventory snapshot absent")?);
+        if &observed == expected {
             return Ok(());
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err(format!(
-                "E07 carried Health Potions expected={expected} observed={observed}"
-            )
-            .into());
+            return Err(format!("E07 backpack expected={expected:?} observed={observed:?}").into());
         }
         client.service_liveness(Duration::from_millis(25)).await?;
         client.take_events();
@@ -187,19 +191,59 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .definition_at(item.item_definition_ref)
         .map(|(key, revision)| (key.to_owned(), revision.to_owned()))
         .ok_or("carried definition unknown")?;
-    if carried_quantity(&client, potion)? != 2 {
-        return Err("E07 requires exactly two carried Health Potions".into());
+    let sources = oteryn_dev_client::client_runtime::depot::items(client.session_mut());
+    let mut after_stow = backpack(&sources.inventory);
+    let gold = provisioning::item_reference(&definitions, 3031)?;
+    if after_stow.bag.is_none()
+        || after_stow
+            .entries
+            .iter()
+            .filter(|entry| entry.0 == potion.get())
+            .count()
+            != 1
+        || !after_stow.entries.iter().any(|entry| entry.0 == gold.get())
+    {
+        return Err(
+            "E07 fixture must carry one potion stack and starter gold in its backpack".into(),
+        );
     }
-    panel.carried = vec![item];
-    let (stowed, stow_bytes, stow_sequence) =
-        send(&mut client, &mut panel, ui::Intent::Stow(item.handle)).await?;
+    after_stow.entries.retain(|entry| entry.0 != potion.get());
+    let mut after_withdraw = Backpack {
+        bag: after_stow.bag,
+        entries: after_stow.entries.clone(),
+    };
+    let mut returned = item_facts(&item);
+    returned.3 = 1;
+    after_withdraw.entries.push(returned);
+    after_withdraw.entries.sort_unstable();
+    let inventory_bytes =
+        item_view::encode_character_inventory_with_appearances(&sources.inventory, true, true)
+            .map_err(|error| format!("E07 inventory capture: {error:?}"))?;
+    let views_bytes = item_view::encode_character_inventory_with_appearances(
+        &item_view::CharacterInventory {
+            entries: sources.views.clone(),
+            ..Default::default()
+        },
+        true,
+        true,
+    )
+    .map_err(|error| format!("E07 carried views capture: {error:?}"))?;
+    ui::publish_carried(&mut panel, sources);
+    let displayed = panel.carried.clone();
+    let row = displayed
+        .iter()
+        .position(|entry| *entry == item)
+        .ok_or("E07 potion missing from Stash projection")?;
+    let intent =
+        ui::carried_intent(&panel, &displayed, row).ok_or("E07 stow selection unavailable")?;
+    let (stowed, stow_bytes, stow_sequence) = send(&mut client, &mut panel, intent).await?;
     if stowed.outcome != stash::StashOutcome::Committed
         || stowed.stowed_quantity != item.count.get()
     {
         return Err(format!("stow reply {stowed:?}").into());
     }
     exact_page(&stowed, Some((&key, &revision, 2)))?;
-    await_carried_quantity(&mut client, potion, 0).await?;
+    await_backpack(&mut client, &after_stow).await?;
     let (browsed, browse_bytes, browse_sequence) =
         send(&mut client, &mut panel, ui::Intent::Refresh).await?;
     if browsed.outcome != stash::StashOutcome::Opened {
@@ -221,7 +265,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .into());
     }
     exact_page(&withdrawn, Some((&key, &revision, 1)))?;
-    await_carried_quantity(&mut client, potion, 1).await?;
+    await_backpack(&mut client, &after_withdraw).await?;
     let (after, after_bytes, after_sequence) =
         send(&mut client, &mut panel, ui::Intent::Refresh).await?;
     if after.outcome != stash::StashOutcome::Opened {
@@ -238,8 +282,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err("E07 relog reused the old session".into());
     }
     let (persisted, _, _) = send(&mut fresh, &mut panel, ui::Intent::Refresh).await?;
-    if carried_quantity(&fresh, potion)? != 1 || persisted.outcome != stash::StashOutcome::Opened {
-        return Err("E07 relog did not preserve the withdrawal".into());
+    let relogged = backpack(fresh.inventory().ok_or("E07 relog inventory absent")?);
+    if relogged != after_withdraw || persisted.outcome != stash::StashOutcome::Opened {
+        return Err(format!(
+            "E07 relog backpack expected={after_withdraw:?} observed={relogged:?}"
+        )
+        .into());
     }
     exact_page(&persisted, Some((&key, &revision, 1)))?;
     let session = uuid_text(previous_session.as_bytes());
@@ -252,6 +300,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         item.handle,
         item.item_definition_ref
     );
+    capture("e07-inventory.bin", &inventory_bytes);
+    capture("e07-carried-views.bin", &views_bytes);
     capture("e07-open.bin", &open_bytes);
     capture("e07-stow.bin", &stow_bytes);
     capture("e07-browse.bin", &browse_bytes);
@@ -282,6 +332,37 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn e07_full_backpack_rejects_collateral_gold_loss() -> TestResult {
+        let gold = item_view::ItemEntry {
+            appearance_id: 0,
+            handle: std::num::NonZeroU64::MIN,
+            item_definition_ref: std::num::NonZeroU32::new(3031).ok_or("gold ref")?,
+            count: std::num::NonZeroU32::new(50).ok_or("gold count")?,
+            sub_type: 0,
+        };
+        let potion = item_view::ItemEntry {
+            item_definition_ref: std::num::NonZeroU32::new(266).ok_or("potion ref")?,
+            count: std::num::NonZeroU32::MIN,
+            ..gold
+        };
+        let mut inventory = item_view::CharacterInventory {
+            entries: vec![gold, potion],
+            ..Default::default()
+        };
+        let expected = backpack(&inventory);
+        inventory.entries.reverse();
+        assert_eq!(backpack(&inventory), expected);
+        inventory.entries.pop();
+        assert_ne!(backpack(&inventory), expected);
+        inventory.entries.push(item_view::ItemEntry {
+            count: std::num::NonZeroU32::MIN,
+            ..gold
+        });
+        assert_ne!(backpack(&inventory), expected);
+        Ok(())
+    }
 
     #[test]
     fn e07_first_step_refusals_cannot_count_as_movement() {

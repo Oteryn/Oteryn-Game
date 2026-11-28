@@ -63,6 +63,14 @@ pub fn apply_result(panel: &mut StashPanel, response: &StashResponse) {
     panel.feedback = (!message.is_empty()).then_some(message);
 }
 
+/// Publish the selectable Stash entries from the current session inventory and carried views.
+pub fn publish_carried(panel: &mut StashPanel, items: oteryn_client_runtime::depot::Items) {
+    panel.carried = crate::depot::deposit_items(&crate::depot::DepotPanel {
+        items,
+        ..Default::default()
+    });
+}
+
 /// Resolve a click only while the displayed carried list still matches live items.
 pub fn carried_intent(
     panel: &StashPanel,
