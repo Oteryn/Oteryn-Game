@@ -125,7 +125,7 @@ async fn journey(core: &SeamClients<'_>) -> TestResult<String> {
         world,
         &metadata.npcs,
         &metadata.spawns,
-        "oteryn:npc.norf",
+        ("oteryn:npc.norf", "Norf"),
         "The Spiritual Shielding",
     )
     .await?;
@@ -138,7 +138,7 @@ async fn journey(core: &SeamClients<'_>) -> TestResult<String> {
         world,
         &metadata.npcs,
         &metadata.spawns,
-        "oteryn:npc.quentin",
+        ("oteryn:npc.quentin", "Quentin"),
         "Twist of Fate",
     )
     .await?;
@@ -437,7 +437,7 @@ async fn buy(
     world: &BundleWorld,
     npcs: &oteryn_world_bundle::npc::Table,
     spawns: &oteryn_world_bundle::spawn::Table,
-    seller: &str,
+    (seller, display_name): (&str, &str),
     name: &str,
 ) -> TestResult {
     let npc = npcs
@@ -465,15 +465,24 @@ async fn buy(
         y: i32::from(placement.y),
         floor: basis.floor(placement.floor),
     };
-    let npc = client
-        .world_entities()
-        .and_then(|entities| {
-            entities.iter().find(|entity| {
-                entity.kind == oteryn_dev_client::EntityKind::Npc && entity.position == npc_position
-            })
-        })
+    let npc = {
+    let entities = client.world_entities().ok_or("C20c NPC visibility missing")?;
+    let mut matches = entities.iter().filter(|entity| {
+        entity.kind == oteryn_dev_client::EntityKind::Npc
+            && entity.position == npc_position
+            && entity
+                .display_name
+                .is_some_and(|label| label.as_str() == Ok(display_name))
+    });
+    let entity_ref = matches
+        .next()
         .map(|entity| entity.entity)
         .ok_or_else(|| format!("C20c {seller} is absent at its authored placement"))?;
+    if matches.next().is_some() {
+        return Err(format!("C20c {seller} visibility is ambiguous").into());
+    }
+        entity_ref
+    };
     client_row_p20::talk(client, npc, "hi").await?;
     let (_, quote) = client_row_p20::talk(client, npc, name).await?;
     if quote

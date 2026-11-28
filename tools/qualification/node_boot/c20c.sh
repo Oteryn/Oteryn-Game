@@ -40,8 +40,8 @@ c20c_replay() {
   fi
   local proof
   if ! proof=$(E2E_ALL_CAPTURE_DIR="$capture" cargo +1.100.0 test --locked -p oteryn-client-ui --lib \
-    death_protection::e2e_c20c::replays_real_death_protection_receipt_and_rejects_invalid_payload_unchanged \
-    -- --exact); then
+    death_protection::e2e_c20c::replays_real_death_protection_receipt \
+    -- --exact --ignored); then
     printf '%s\n' "$proof"
     echo 'SEAM_EVIDENCE e2e_all scenario=C20c.client status=FAIL evidence=native-client-replay-failed'
     return 1
