@@ -832,9 +832,26 @@ async fn observe_positive_delivery(
     verify_durable_carried(&carried, &durable_carried(database, character).await?)?;
     let (after, frame) = send(&mut fresh, 4, 0, "p04-master-availability.json").await?;
     verify_delivery_availability(board, &after, item, 2)?;
+    let maximum = *delivery_oracle()?.get(&item).map(|(_, maximum)| maximum)
+        .ok_or("P04 mixed delivery item has no authored maximum")?;
+    request_fixture_control_at("NODE_BOOT_CONTROL_SOCKET", uuid_text(fresh_session.as_bytes()),
+        "--profile", format!("p04-max-item-{item}")).await?;
     logout_released(&mut fresh, database).await?;
+    drop(fresh);
+    let mut mixed = connect_character_once(scope, 0x2b, 0).await?;
+    let mixed_session = mixed.join_snapshot().game_session_id;
+    if mixed_session == fresh_session
+        || stash_quantity(database, scope, item).await? != 2
+        || durable_delivery_amounts(&durable_carried(database, character).await?)?.get(&item) != Some(&maximum)
+    {
+        return Err("P04 mixed delivery custody does not match its fixture".into());
+    }
+    let (mixed_board, mixed_frame) = send(&mut mixed, 4, 0, "p04-master-mixed.json").await?;
+    verify_delivery_availability(board, &mixed_board, item, maximum + 2)?;
+    logout_released(&mut mixed, database).await?;
+    evidence(&format!("P04_DELIVERY_MIXED item={item} carried={maximum} stash=2 current={}", maximum + 2));
     evidence(&format!("P04_DELIVERY_AVAILABILITY item={item} stash=2 carried=0 after_relog=2"));
-    Ok(format!("{},{},{},{item};carried={},{},{}", uuid_text(fresh_session.as_bytes()), frame.command_id, frame.server_sequence, uuid_text(stow_session.as_bytes()), carried_frame.command_id, carried_frame.server_sequence))
+    Ok(format!("{},{},{},{item};carried={},{},{};mixed={},{},{},{maximum}", uuid_text(fresh_session.as_bytes()), frame.command_id, frame.server_sequence, uuid_text(stow_session.as_bytes()), carried_frame.command_id, carried_frame.server_sequence, uuid_text(mixed_session.as_bytes()), mixed_frame.command_id, mixed_frame.server_sequence))
 }
 
 fn verify_locked_difficulty(started: &Reply, refused: &Reply) -> TestResult {
@@ -967,10 +984,12 @@ async fn verify_boundary(
         durable_experience(database, character).await?,
     )?;
     let availability = if let Some(catalogue) = catalogue {
+        let (refused, relog_lock) = send(&mut fresh, 5, 2, "p04-master-relog-locked.json").await?;
+        verify_locked_difficulty(&after, &refused)?;
         let proof = observe_positive_delivery(fresh, database, &clients, &after).await?;
         verify_delivery_pool(&catalogue.amounts, &production_delivery_pool()?)?;
         verify_master_pool(&catalogue.races, PRODUCTION_MASTER_CREATURES)?;
-        format!(";availability={proof}")
+        format!(";availability={proof};relock={},{}", relog_lock.command_id, relog_lock.server_sequence)
     } else {
         logout_released(&mut fresh, database).await?;
         String::new()
@@ -1102,7 +1121,12 @@ mod tests {
         let mut changed = board.clone();
         changed.weekly.deliveries[0].current = 1;
         assert!(verify_delivery_availability(&board, &changed, 813, 2).is_err());
-        verify_delivery_availability(&board, &changed, 813, 1)
+        verify_delivery_availability(&board, &changed, 813, 1)?;
+        // Ten carried plus two stashed for a requirement of ten.
+        changed.weekly.deliveries[0].current = 10;
+        assert!(verify_delivery_availability(&board, &changed, 813, 12).is_err());
+        changed.weekly.deliveries[0].current = 12;
+        verify_delivery_availability(&board, &changed, 813, 12)
     }
 
     #[test]

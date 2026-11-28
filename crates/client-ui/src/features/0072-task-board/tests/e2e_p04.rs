@@ -13,6 +13,9 @@ struct MasterCapture {
     availability: GatedCommandResult,
     carried: GatedCommandResult,
     locked: GatedCommandResult,
+    relock: GatedCommandResult,
+    mixed: GatedCommandResult,
+    mixed_carried: u32,
     available_item: u32,
 }
 
@@ -96,7 +99,13 @@ fn captured() -> Result<Captured, Error> {
     let (availability, carried) = availability
         .split_once(";carried=")
         .ok_or("missing carried binding")?;
-    let (carried, locked) = carried
+    let (carried, mixed) = carried
+        .split_once(";mixed=")
+        .ok_or("missing mixed binding")?;
+    let (mixed, relock) = mixed
+        .split_once(";relock=")
+        .ok_or("missing relock binding")?;
+    let (relock, locked) = relock
         .split_once(";locked=")
         .ok_or("missing locked binding")?;
     let (carried_session, carried_frame) =
@@ -104,6 +113,16 @@ fn captured() -> Result<Captured, Error> {
     if !is_uuid7(carried_session) || !sessions.insert(carried_session) {
         return Err("invalid carried session".into());
     }
+    let (mixed_session, mixed) = mixed.split_once(',').ok_or("missing mixed session")?;
+    if !is_uuid7(mixed_session) || !sessions.insert(mixed_session) {
+        return Err("invalid mixed session".into());
+    }
+    let (mixed_frame, mixed_carried) = mixed.rsplit_once(',').ok_or("missing mixed count")?;
+    let mixed = read_live_result(
+        &path.join("p04-master-mixed.json"),
+        mixed_session,
+        mixed_frame,
+    )?;
     let carried = read_live_result(
         &path.join("p04-master-carried.json"),
         carried_session,
@@ -124,7 +143,17 @@ fn captured() -> Result<Captured, Error> {
         ],
         &mut sessions,
     )?;
-    if locked.command_id != boundary[1].command_id + 1
+    let relog_session = at.split(',').nth(1).ok_or("missing Master relog session")?;
+    let relock = read_live_result(
+        &path.join("p04-master-relog-locked.json"),
+        relog_session,
+        relock,
+    )?;
+    if Some(relock.command_id) != boundary[2].command_id.checked_add(1)
+        || relock.server_sequence <= boundary[2].server_sequence
+        || relock.status != CommandStatus::Accepted
+        || mixed.status != CommandStatus::Accepted
+        || Some(locked.command_id) != boundary[1].command_id.checked_add(1)
         || locked.server_sequence <= boundary[1].server_sequence
         || locked.status != CommandStatus::Accepted
         || carried.status != CommandStatus::Accepted
@@ -154,6 +183,9 @@ fn captured() -> Result<Captured, Error> {
             availability,
             carried,
             locked,
+            relock,
+            mixed,
+            mixed_carried: mixed_carried.parse()?,
             available_item: item.parse()?,
         }),
         expected: std::fs::read_to_string(path.join("p04-expected.txt"))?,
@@ -448,6 +480,39 @@ fn p04_feedback_rejects_wrong_lock_message_and_false_availability_refusal() -> R
     Ok(())
 }
 
+fn verify_lock_replay(
+    panel: &mut TaskBoardPanel,
+    reply: &GatedCommandResult,
+    active: &Reply,
+    before: &str,
+) -> Result<(), Error> {
+    let request = full_request(panel, FullIntent::StartWeekly(2)).ok_or("Master lock request")?;
+    verify_route(&request);
+    let sent = decode_request(&request.payload).map_err(|error| format!("{error:?}"))?;
+    assert_eq!((sent.action, sent.selection), (5, 2));
+    apply_full_result(panel, reply);
+    let mut expected_locked = active.clone();
+    expected_locked.refusal = 2;
+    assert_eq!(panel.weekly.as_ref(), Some(&expected_locked));
+    verify_feedback(panel, Some(LOCKED_FEEDBACK))?;
+    verify_locked_render(&panel_text(panel), before)
+}
+
+fn verify_locked_render(rendered: &str, before: &str) -> Result<(), Error> {
+    if rendered.strip_suffix(LOCKED_FEEDBACK).and_then(|body| body.strip_suffix('\n')) != Some(before) {
+        return Err("P04 lock refusal changed the rendered board".into());
+    }
+    Ok(())
+}
+
+#[test]
+fn p04_lock_render_rejects_changed_content_with_correct_feedback() -> Result<(), Error> {
+    let before = "Points: 0";
+    verify_locked_render(&format!("{before}\n{LOCKED_FEEDBACK}"), before)?;
+    assert!(verify_locked_render(&format!("Points: 1\n{LOCKED_FEEDBACK}"), before).is_err());
+    Ok(())
+}
+
 fn verify_master_replay(master: MasterCapture, baseline: &Reply) -> Result<(), Error> {
     let [query, start, after] = master.boundary;
     let assignments = &master.assignments;
@@ -483,16 +548,7 @@ fn verify_master_replay(master: MasterCapture, baseline: &Reply) -> Result<(), E
     assert_eq!(active.weekly.deliveries.len(), 6);
     assert!(panel.feedback.is_none());
     let started_text = panel_text(&panel);
-    let request =
-        full_request(&mut panel, FullIntent::StartWeekly(2)).ok_or("Master lock request")?;
-    verify_route(&request);
-    let sent = decode_request(&request.payload).map_err(|error| format!("{error:?}"))?;
-    assert_eq!((sent.action, sent.selection), (5, 2));
-    apply_full_result(&mut panel, &master.locked);
-    let mut expected_locked = active.clone();
-    expected_locked.refusal = 2;
-    assert_eq!(panel.weekly.as_ref(), Some(&expected_locked));
-    verify_feedback(&panel, Some(LOCKED_FEEDBACK))?;
+    verify_lock_replay(&mut panel, &master.locked, &active, &started_text)?;
     let mut fresh = TaskBoardPanel {
         selected: true,
         ..TaskBoardPanel::default()
@@ -512,7 +568,26 @@ fn verify_master_replay(master: MasterCapture, baseline: &Reply) -> Result<(), E
     let relog_text = panel_text(&fresh);
     verify_master_renderings(&started_text, &relog_text, baseline, assignments)?;
 
-    for (reply, count) in [(&master.carried, 1), (&master.availability, 2)] {
+    verify_lock_replay(&mut fresh, &master.relock, &active, &relog_text)?;
+    let required = active
+        .weekly
+        .deliveries
+        .iter()
+        .find(|task| task.item == master.available_item)
+        .ok_or("P04 mixed delivery assignment absent")?
+        .required;
+    if master.mixed_carried < required {
+        return Err("P04 mixed fixture must exercise above-requirement availability".into());
+    }
+    let mixed_count = master
+        .mixed_carried
+        .checked_add(2)
+        .ok_or("P04 mixed count overflow")?;
+    for (reply, count) in [
+        (&master.carried, 1),
+        (&master.availability, 2),
+        (&master.mixed, mixed_count),
+    ] {
         let mut available = assignments.clone();
         available
             .1
