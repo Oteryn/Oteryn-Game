@@ -120,6 +120,9 @@ fn owner_with_equipment(
         "Food" | "Heal Friend" | "Druid familiar" => (Vocation::Druid, "druid"),
         "Chained Penance" => (Vocation::Monk, "monk"),
         "Annihilation" => (Vocation::Knight, "knight"),
+        _ if spell.vocations.len() == 1 && spell.vocations.contains(&Vocation::Monk) => {
+            (Vocation::Monk, "monk")
+        }
         _ => (Vocation::Paladin, "paladin"),
     };
     let mut state = PlayerSpellState::new(
@@ -384,6 +387,55 @@ fn gp001_qualified_magic_keeps_raw_build_binding_and_live_state_checks() -> Resu
 }
 
 #[test]
+fn qualified_unarmed_skill_casts_receive_source_attack_inputs() -> Result<(), String> {
+    let content = content()?;
+    for name in [
+        "Lesser Ethereal Spear",
+        "Ethereal Spear",
+        "Strong Ethereal Spear",
+        "Ethereal Barrage",
+        "Swift Jab",
+        "Double Jab",
+        "Forceful Uppercut",
+        "Tiger Clash",
+        "Greater Tiger Clash",
+        "Devastating Knockout",
+        "Greater Flurry of Blows",
+        "Mystic Repulse",
+        "Thousand Fist Blows",
+        "Chained Penance",
+        "Spiritual Outburst",
+        "Flurry of Blows",
+    ] {
+        let mut spell = spell(&content, name)?;
+        let (state, owned) = owner(&content, &spell, 0, 0)?;
+        let caster = owned
+            .caster(&state, &spell, &content, HarmonyMultiplier::ONE, NOW)
+            .map_err(|error| format!("{name}: {error:?}"))?;
+        assert_eq!(
+            (
+                caster.attack_skill,
+                caster.attack_value,
+                caster.attack_factor,
+                caster.melee_weapon
+            ),
+            (0, 7, 0.0, false),
+            "{name}"
+        );
+        assert!(
+            owned.intrinsic_weapon_for_spell(&spell, &content).is_none(),
+            "{name}"
+        );
+        spell.needs_weapon = true;
+        assert!(matches!(
+            owned.numerical_caster(&state, &spell, &content, HarmonyMultiplier::ONE, NOW),
+            Err(OwnedFactsError::UnavailableEquipment)
+        ));
+    }
+    Ok(())
+}
+
+#[test]
 fn source_skill_formulas_without_a_weapon_use_unarmed_inputs() -> Result<(), String> {
     let content = content()?;
     for name in ["Chained Penance", "Ethereal Spear"] {
@@ -556,14 +608,15 @@ fn equipped_spell_fixture() -> Result<(NativeGameplayState, Vec<EquippedItem>), 
         )),
         hatchet,
     )?;
-    let offhand = record(
+    let mut offhand = record(
         include_bytes!(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../../content/items/definitions/starting-loadout-profiles.json"
         )),
         spellbook,
     )?;
-    assert_eq!(offhand["semantics"]["weapon"]["state"], "UNKNOWN");
+    // Exercise an unresolved offhand profile even when the served spellbook has complete facts.
+    offhand["semantics"]["weapon"] = json!({"state": "UNKNOWN"});
     let profiles = serde_json::to_vec(&json!({
         "schema": "OTERYN_NATIVE_ITEM_PROFILES/v1",
         "records": [offhand, weapon],

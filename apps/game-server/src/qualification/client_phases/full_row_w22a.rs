@@ -214,6 +214,27 @@ pub(super) async fn prepare_rat_attack(client: &mut DevClientSession) -> TestRes
     Ok(())
 }
 
+pub(super) fn log_rat_attack(
+    client: &DevClientSession,
+    target: oteryn_dev_client::EntityRef,
+    server_sequence: u64,
+) {
+    use oteryn_protocol_oteryn::item_view::EquipmentSlot;
+
+    let equipment = |slot| {
+        client.inventory().and_then(|inventory| {
+            inventory.equipment.iter().find(|entry| entry.slot == slot)
+                .map(|entry| (entry.item.item_definition_ref.get(), entry.item.count.get()))
+        })
+    };
+    evidence(&format!(
+        "W22A_ATTACK server_sequence={server_sequence} target={target:?} left_hand_ref_and_count={:?} right_hand_ref_and_count={:?} ammo_ref_and_count={:?}",
+        equipment(EquipmentSlot::LeftHand),
+        equipment(EquipmentSlot::RightHand),
+        equipment(EquipmentSlot::Ammo)
+    ));
+}
+
 fn shows_damage(detail: EntityDetail) -> bool {
     matches!(detail,
         EntityDetail::Actor { health_percent, .. } | EntityDetail::ActorWithIcons { health_percent, .. }
@@ -261,6 +282,9 @@ async fn kill_and_open_tracked(
     let reply = client.session_mut().attack_target(Some(&target.entity)).await?;
     if reply.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok {
         return Err(format!("step-2-attack-refused-observed={reply:?}").into());
+    }
+    if selected.is_some() {
+        log_rat_attack(client, target.entity, reply.result_server_sequence);
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
     verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
@@ -453,6 +477,7 @@ pub(super) async fn walk_rat_route(
                 continue;
             }
             remaining = route_around_occupant(
+                from,
                 from,
                 expected,
                 &remaining,

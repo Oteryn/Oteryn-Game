@@ -66,6 +66,7 @@ async fn kill_and_open(
     if reply.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok {
         return Err(format!("step=attack refused {reply:?}").into());
     }
+    super::full_row_w22a::log_rat_attack(client, target.entity, reply.result_server_sequence);
     let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
     verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
     let mut last_position = target.position;
@@ -102,7 +103,7 @@ async fn kill_and_open(
         | EntityDetail::ObjectWithAppearance { item_handle: Some(handle), .. }) = corpse.detail else {
         return Err("step=corpse the corpse has no item handle".into());
     };
-    if client.open_container().is_none_or(|view| view.container_handle.is_some()) {
+    if client.open_container() != Some(&OpenContainer::default()) {
         return Err("step=open expected no corpse open before USE".into());
     }
     client.session_mut().begin_open_container_delta_capture();
@@ -259,13 +260,25 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<S
     ))
 }
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>, world: &BundleWorld) {
-    match verdict::indexed_timeout(Duration::from_secs(300), verdict::observe(journey(clients, world))).await {
-        Ok(Ok(observed)) => evidence(&format!("e2e_all scenario=W22a.client status=CAPTURED evidence={observed}")),
-        Ok(Err(error)) => evidence(&format!(
+pub(super) async fn run_packet(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
+    let observed = verdict::indexed_timeout(
+        Duration::from_secs(300),
+        verdict::observe(journey(clients, world)),
+    ).await;
+    let released = release_row_characters(clients).await;
+    match (observed, &released) {
+        (Ok(Ok(observed)), Ok(())) => evidence(&format!(
+            "e2e_all scenario=W22a.client status=CAPTURED evidence={observed}"
+        )),
+        (Ok(Ok(_)), Err(error)) => evidence(&format!(
+            "e2e_all scenario=W22a.client status=FAIL evidence=release-{}",
+            error.to_string().replace(' ', "_")
+        )),
+        (Ok(Err(error)), _) => evidence(&format!(
             "e2e_all scenario=W22a.client status=FAIL evidence={}",
             error.to_string().replace(' ', "_")
         )),
-        Err(_) => evidence("e2e_all scenario=W22a.client status=FAIL evidence=timeout"),
+        (Err(_), _) => evidence("e2e_all scenario=W22a.client status=FAIL evidence=timeout"),
     }
+    released
 }
