@@ -381,6 +381,12 @@ pub struct JournalConfig {
     pub client_key_file: PathBuf,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChatRelayConfig {
+    pub keys_file: PathBuf,
+}
+
 /// `oteryn-game-server serve --config <path>`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -388,6 +394,7 @@ pub struct NodeConfig {
     #[serde(default)]
     pub game_journal_items_export_enabled: bool,
     pub journal: Option<JournalConfig>,
+    pub chat_relay: Option<ChatRelayConfig>,
     #[serde(default)]
     pub audit_collector: AuditCollectorConfig,
     /// Explicit disposable node-boot fixture opt-in; never enabled by default.
@@ -593,6 +600,13 @@ impl NodeConfig {
     }
 
     fn validate(&self) -> Result<(), ConfigError> {
+        if self
+            .chat_relay
+            .as_ref()
+            .is_some_and(|relay| !outside(&relay.keys_file, &self.character))
+        {
+            return reject("chat_relay.keys_file");
+        }
         if self.game_journal_items_export_enabled {
             let Some(journal) = &self.journal else {
                 return reject("journal");

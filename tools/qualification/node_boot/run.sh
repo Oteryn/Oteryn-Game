@@ -722,6 +722,17 @@ SQL
 secret_to() { # owner source destination
   install_owned "$1" -m 0600 "$2" "$3"
 }
+stage_chat_relay_keys() { # node secrets directory
+  { printf '1 0 '; openssl rand -base64 32; } |
+    secret_to "$SERVICE_UID" /dev/stdin "$1/chat-relay.keys"
+}
+if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
+  # The runtime login pins logging off on its relay connections (migration 0122).
+  psql_admin oteryn_node_boot <<'SQL'
+GRANT SET ON PARAMETER log_parameter_max_length, log_statement, log_min_duration_statement TO nb_runtime;
+SQL
+  stage_chat_relay_keys "$BASE/node/secrets"
+fi
 printf '%s\n' "$CONTROL_PASSWORD" > "$WORK/control-password"
 printf '%s\n' "$RUNTIME_PASSWORD" > "$WORK/runtime-password"
 secret_to root "$WORK/control-password" "$BASE/ops/pg-password"
@@ -830,6 +841,10 @@ start_x = 32369
 start_y = 32238
 start_floor = 7''')
 PY_WORLD
+    cat >> "$WORK/node.toml" <<TOML
+[chat_relay]
+keys_file = "$BASE/node/secrets/chat-relay.keys"
+TOML
   fi
   if [[ "${NODE_BOOT_LIFECYCLE:-}" == game_platform || "${NODE_BOOT_LIFECYCLE:-}" == native_reference ]]; then
     game_platform_config "$WORK/node.toml"
@@ -1717,8 +1732,11 @@ pvp_world_ready() {
   install_owned root:root -d -m 0755 "$PVP_BASE" "$PVP_BASE/state" "$PVP_BASE/fence-parent" "$PVP_BASE/node"
   install_owned root:root -d -m 0700 "$PVP_BASE/ops"
   install_owned "$SERVICE_UID" -d -m 0700 "$PVP_BASE/fence-parent/fence" "$PVP_BASE/run"
+  install_owned "$SERVICE_UID" -d -m 0700 "$PVP_BASE/node/secrets"
+  stage_chat_relay_keys "$PVP_BASE/node/secrets"
   sed -e "s|^state_directory = .*|state_directory = \"$PVP_BASE/state\"|" \
     -e "s|^database = .*|database = \"$PVP_DATABASE\"|" \
+    -e "s|^keys_file = \"$BASE/node/secrets/chat-relay.keys\"$|keys_file = \"$PVP_BASE/node/secrets/chat-relay.keys\"|" \
     -e "s|^fence_directory = .*|fence_directory = \"$PVP_BASE/fence-parent/fence\"|" \
     "$WORK/ops.toml" > "$WORK/pvp-ops.toml"
   install_owned root -m 0600 "$WORK/pvp-ops.toml" "$PVP_BASE/ops/ops.toml"

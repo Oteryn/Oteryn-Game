@@ -418,6 +418,7 @@ async fn first<T>(primary: impl Future<Output = T>, stop: impl Future<Output = (
 pub struct GameplaySeamOwners<'a, 'f, 's> {
     /// Validated once by the composition root before serving.
     pub platform_enforcement_enabled: bool,
+    pub chat_relay_keys_file: Option<&'a std::path::Path>,
     pub cast: Option<cast::CastRuntimeConfig>,
     /// Sealed bounded templates issued by the same existing Content activation owner.
     pub activity_templates:

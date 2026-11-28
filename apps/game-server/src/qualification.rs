@@ -2002,6 +2002,7 @@ async fn seam_flow(accounts: &[String; 2], key_id: &str, signing: &SigningKey) -
         },
         GameplaySeamOwners {
             platform_enforcement_enabled: false,
+            chat_relay_keys_file: None,
             soulpit_template: None,
         cast: None,
             gameplay_idle_policy: Default::default(),

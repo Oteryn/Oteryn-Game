@@ -196,6 +196,7 @@ pub async fn serve_gameplay(
     if let Some(relay) = chat_relay::configured(
         *owners.world_id.as_bytes(),
         owners.root.chat_relay_connect_options(),
+        owners.chat_relay_keys_file,
     ) {
         authority
             .states
