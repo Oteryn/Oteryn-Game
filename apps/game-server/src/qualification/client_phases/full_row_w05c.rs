@@ -258,8 +258,27 @@ pub(super) async fn admit_weekday(
     target: TilePos,
     tag: u8,
 ) -> TestResult<DevClientSession> {
+    use oteryn_protocol_oteryn::logout::LogoutResult;
+
     let mut initial = connect_character(clients, tag, 0).await?;
-    logout(&mut initial).await?;
+    let before = tile(initial.world_spatial().actor_position)?;
+    let reply = initial.session_mut().logout().await?;
+    match (reply.status, reply.result) {
+        (CommandStatus::Accepted, Some(LogoutResult::Accepted)) => {}
+        (CommandStatus::Rejected, Some(LogoutResult::Busy)) => {
+            evidence(&format!(
+                "W05c_FIXTURE step=preparation-logout first_frame={reply:?}"
+            ));
+            initial.service_liveness(Duration::from_secs(1)).await?;
+            if tile(initial.world_spatial().actor_position)? != before {
+                return Err("W05c preparation logout Busy changed position".into());
+            }
+            logout(&mut initial).await?;
+        }
+        _ => {
+            return Err(format!("step=preparation-logout observed={reply:?} need=Accepted").into());
+        }
+    }
     drop(initial);
     admit_staged(clients, world, target, tag).await
 }
