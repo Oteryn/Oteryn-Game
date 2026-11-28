@@ -758,7 +758,10 @@ class CloudRunSummaryTests(unittest.TestCase):
                 [[ $E2E_ALL_W24_PLAYBACK_DIR == "$capture" ]] || return 1
                 echo 'test output::tests::w24_ambient_capture_reaches_native_mixer ... ok'
                 echo 'test result: ok. 1 passed; 0 failed; 0 ignored;'
+                if [[ ${proof:-} == verified ]]; then echo W24_PRODUCTION_AUDIO_PLAYBACK_VERIFIED; fi
             }
+            if w24_full_playback "$capture"; then exit 1; fi
+            proof=verified
             w24_full_playback "$capture"
             """)
         with tempfile.TemporaryDirectory() as temp:

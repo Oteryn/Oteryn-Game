@@ -1067,8 +1067,7 @@ fn admitted_clock(
         .map_err(|error| format!("world-clock snapshot: {error:?}").into())
 }
 
-// Advances are explicit and occur only while W20 observes time. Other packet
-// rows, immediate cooldown refusals and offline restoration retain real time.
+// Advances are explicit in qualification rows that exercise time transitions.
 fn qualification_deadline(real_seconds: u64) -> Duration {
     Duration::from_secs(
         if std::env::var_os("OTERYN_QUALIFICATION_CLOCK_FILE").is_some() {
@@ -1094,7 +1093,7 @@ fn qualification_offset() -> Duration {
     }
 }
 
-fn advance_qualification_time(step: Duration) -> TestResult {
+pub(super) fn advance_qualification_time(step: Duration) -> TestResult {
     if let Some(path) = std::env::var_os("OTERYN_QUALIFICATION_CLOCK_FILE") {
         if !cfg!(feature = "qualification-clock") {
             return Err("qualification clock requires the disposable build feature".into());

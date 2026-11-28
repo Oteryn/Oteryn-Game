@@ -95,7 +95,8 @@ w24_full_playback() {
   E2E_ALL_W24_PLAYBACK_DIR="$capture_dir" cargo +1.100.0 test --locked -p oteryn-client \
     --features native-audio --lib w24_ambient_capture_reaches_native_mixer \
     -- --nocapture > "$playback_log" 2>&1 || return 1
-  grep -Eq '^test .*::w24_ambient_capture_reaches_native_mixer \.\.\. ok$' "$playback_log" &&
+  grep -Fxq 'W24_PRODUCTION_AUDIO_PLAYBACK_VERIFIED' "$playback_log" &&
+    grep -Eq '^test .*::w24_ambient_capture_reaches_native_mixer \.\.\. ok$' "$playback_log" &&
     grep -q '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$playback_log"
 }
 

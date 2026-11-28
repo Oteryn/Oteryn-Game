@@ -114,6 +114,41 @@ async fn read_cue(session: &mut Session<ReplayStream>, expected: Cue) -> Result<
     require_cue(&cues, expected)
 }
 
+async fn read_period(
+    session: &mut Session<ReplayStream>,
+    expected: Cue,
+    minute: u16,
+) -> Result<(), BoxError> {
+    let position = session.world_spatial().actor_position;
+    let mut clock_seen = false;
+    let mut cues = Vec::new();
+    let mut events = session.take_events().into_iter();
+    loop {
+        let event = if let Some(event) = events.next() {
+            event
+        } else {
+            let (kind, sequence, payload) = session.read_sequenced_push("W24 period").await?;
+            assert_eq!(kind, MessageType::StateDelta);
+            session.apply_state_delta(sequence, &payload)?
+        };
+        reject_spatial_movement(&event, position)?;
+        if let SessionEvent::WorldClock(delta) = &event {
+            clock_seen |= delta.value.tibian_minute == minute;
+        }
+        cues.extend(observed_cue(event)?);
+        if !cues.is_empty() {
+            require_cue(&cues, expected)?;
+            if clock_seen {
+                for pending in events {
+                    reject_spatial_movement(&pending, position)?;
+                    require_no_cues(observed_cue(pending)?.as_slice(), "period tail")?;
+                }
+                return Ok(());
+            }
+        }
+    }
+}
+
 fn require_cue(cues: &[Cue], expected: Cue) -> Result<(), BoxError> {
     if cues == [expected] {
         Ok(())
@@ -207,6 +242,7 @@ enum Action {
     Boundary { silent: bool },
     Approach,
     Blocked,
+    Period,
 }
 
 fn direction(letter: char) -> Result<StepDirection, BoxError> {
@@ -263,8 +299,21 @@ async fn replay_connection(
     let before = session.world_spatial().actor_position;
     read_cue(&mut session, initial).await?;
     let mut exit_from = None;
+    let mut previous_cue = initial;
     for action in actions {
         match *action {
+            Action::Period => {
+                let (cue, minute) = lines
+                    .next()
+                    .and_then(|line| line.strip_prefix("T "))
+                    .and_then(|record| record.rsplit_once(' '))
+                    .ok_or("missing in-place period replacement")?;
+                let expected = cue_record(cue)?;
+                assert_ne!(expected.0, 0);
+                assert_ne!(expected.0, previous_cue.0);
+                assert!(expected.1 > previous_cue.1);
+                read_period(&mut session, expected, minute.parse()?).await?;
+            }
             Action::Approach => {
                 if let Some(path) = lines.peek().and_then(|line| line.strip_prefix("W ")) {
                     replay_walk(&mut session, path, false).await?;
@@ -294,6 +343,7 @@ async fn replay_connection(
                 let sequence = replay_walk(&mut session, path, true).await?;
                 require_after_crossing(expected, sequence)?;
                 read_cue(&mut session, expected).await?;
+                previous_cue = expected;
                 let at = session.world_spatial().actor_position;
                 if silent {
                     let direction = direction(path.chars().last().ok_or("missing exit STEP")?)?;
@@ -334,7 +384,14 @@ async fn replay_live(path: &std::path::Path) -> Result<(), BoxError> {
     let entry = Action::Boundary { silent: false };
     let exit = Action::Boundary { silent: true };
     let actions: &[Action] = if full {
-        &[entry, Action::Approach, Action::Blocked, exit, entry]
+        &[
+            entry,
+            Action::Approach,
+            Action::Blocked,
+            exit,
+            entry,
+            Action::Period,
+        ]
     } else {
         &[entry]
     };

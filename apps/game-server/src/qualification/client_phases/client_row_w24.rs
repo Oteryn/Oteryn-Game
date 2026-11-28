@@ -171,10 +171,9 @@ async fn capture_logout(
     capture: ((u32, u64), &str),
 ) -> TestResult {
     let position = client.world_spatial().actor_position;
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err(format!("step={name} logout refused").into());
+    let logout = client.session_mut().logout().await?;
+    if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("step={name} logout refused result={:?}", logout.result).into());
     }
     if client.world_spatial().actor_position != position || ambient_batch(client, minute)?.is_some()
     {
@@ -457,7 +456,69 @@ async fn full_checks(
     }
     let cue = city_cue(city, event, observed_minute)?;
     actions.push_str(&format!("\n{route} {cue} {sequence}"));
+    let (replacement, sequence) =
+        observe_city_period_change(client, minute, city, (cue, sequence)).await?;
+    actions.push_str(&format!("\nT {replacement} {sequence} {minute}"));
     Ok(())
+}
+
+fn period_advance(minute: u16) -> Duration {
+    use crate::world_clock::{SUNRISE_START, SUNSET_START, TIBIAN_MINUTE_MS};
+    use oteryn_protocol_oteryn::world_clock::TIBIAN_MINUTES_PER_DAY;
+    let minute = u32::from(minute);
+    let next = if (SUNRISE_START..SUNSET_START).contains(&minute) {
+        SUNSET_START
+    } else if minute < SUNRISE_START {
+        SUNRISE_START
+    } else {
+        TIBIAN_MINUTES_PER_DAY + SUNRISE_START
+    };
+    Duration::from_millis(u64::from(next - minute + 8) * TIBIAN_MINUTE_MS)
+}
+
+async fn observe_city_period_change(
+    client: &mut DevClientSession,
+    minute: &mut u16,
+    city: &str,
+    previous: (u32, u64),
+) -> TestResult<(u32, u64)> {
+    if std::env::var_os("OTERYN_QUALIFICATION_CLOCK_FILE").is_none() {
+        return Err("step=city-period qualification clock is required".into());
+    }
+    super::full_e2ef7::advance_qualification_time(period_advance(*minute))?;
+    let position = client.world_spatial().actor_position;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(4);
+    let mut replacement = None;
+    loop {
+        if client.world_spatial().actor_position != position {
+            return Err("step=city-period actor moved".into());
+        }
+        if let Some((event, _, sequence)) = ambient_batch(client, minute)?
+            && replacement.replace((event, sequence)).is_some()
+        {
+            return Err("step=city-period multiple replacements".into());
+        }
+        if let Some((event, sequence)) = replacement
+            && !city_replacement(city, &[(previous.0, *minute)])
+        {
+            let cue = city_cue(city, event, *minute)?;
+            if cue == previous.0 || sequence <= previous.1 {
+                return Err("step=city-period did not replace the previous cue".into());
+            }
+            evidence(&format!(
+                "e2e_w24_period city={city} from_cue={} to_cue={cue} tibian_minute={} sequence={sequence} position={position:?}",
+                previous.0, *minute
+            ));
+            return Ok((cue, sequence));
+        }
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return Err("step=city-period missing clock transition or replacement".into());
+        }
+        client
+            .service_liveness(remaining.min(Duration::from_millis(25)))
+            .await?;
+    }
 }
 
 fn require_silence(event: PresentationEvent) -> TestResult {
@@ -497,6 +558,18 @@ pub(super) async fn run_journey(clients: &SeamClients<'_>, world: &BundleWorld, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn w24_period_advance_targets_the_opposite_period() {
+        use crate::world_clock::{SUNRISE_START, SUNSET_START, TIBIAN_MINUTE_MS};
+        use oteryn_protocol_oteryn::world_clock::TIBIAN_MINUTES_PER_DAY;
+        for start in 0..TIBIAN_MINUTES_PER_DAY {
+            let offset = period_advance(start as u16).as_millis() as u32 / TIBIAN_MINUTE_MS as u32;
+            let end = (start + offset) % TIBIAN_MINUTES_PER_DAY;
+            let day = SUNRISE_START..SUNSET_START;
+            assert_ne!(day.contains(&start), day.contains(&end));
+        }
+    }
 
     #[test]
     fn w24_rejects_collision_without_walkable_outside_neighbor() {

@@ -49,19 +49,23 @@ impl AudioOutput {
             let _ = report.try_send(error.to_string());
         }
     }
-    pub(crate) fn open_reporting(
-        requested: &str,
-        report: std::sync::mpsc::SyncSender<String>,
-    ) -> Result<Self, String> {
-        #[cfg(test)]
-        verify_audio_thread();
+    fn configured_catalog() -> Result<SoundCatalog, String> {
         let manifest = std::env::var("OTERYN_SOUND_MANIFEST")
             .map_err(|_| tr!("sound manifest not configured"))?;
         let pin = std::env::var("OTERYN_SOUND_MANIFEST_SHA256")
             .map_err(|_| tr!("sound manifest SHA-256 not configured"))?;
         let dir =
             std::env::var("OTERYN_SOUND_DIR").map_err(|_| tr!("sound directory not configured"))?;
-        let catalog = SoundCatalog::open(Path::new(&dir), Path::new(&manifest), &pin)?;
+        SoundCatalog::open(Path::new(&dir), Path::new(&manifest), &pin)
+    }
+
+    pub(crate) fn open_reporting(
+        requested: &str,
+        report: std::sync::mpsc::SyncSender<String>,
+    ) -> Result<Self, String> {
+        #[cfg(test)]
+        verify_audio_thread();
+        let catalog = Self::configured_catalog()?;
         pin_audio_host();
         let devices: Vec<_> = rodio::cpal::default_host()
             .output_devices()
