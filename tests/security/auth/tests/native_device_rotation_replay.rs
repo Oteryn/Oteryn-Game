@@ -111,7 +111,7 @@ async fn journey(t: Topology) -> TestResult {
     persisted(&t, &third, &t.input.accounts[0].account_id)?;
     let (status, body) = post(&http, origin, "/tickets", &format!("OterynDevice {}", third.device_credential.expose()), json!({"protocol_version":1,"client_id":t.input.client,"account_id":t.input.accounts[1].account_id})).await?;
     check(
-        status == 400 && body == json!({"status":400,"error":"Invalid request"}),
+        status == 400 && body == json!({"error":"invalid_request"}),
         "wrong_account_override_accepted",
     )?;
     persisted(&t, &third, &t.input.accounts[0].account_id)?;
@@ -221,7 +221,7 @@ async fn journey(t: Topology) -> TestResult {
                 .await,
             Err(NativeLoginError::DeviceRefused(DeviceRefusal {
                 status: 503,
-                error: "Temporarily unavailable"
+                error: "device_authorization_unavailable"
             }))
         ),
         "disabled_oauth_accepted",
