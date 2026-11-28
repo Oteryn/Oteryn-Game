@@ -718,13 +718,15 @@ message OneItemUseFlaskV1 {
 }
 
 // One item use: exactly one unit of `source_before` leaves (quantity - 1 and
-// the identity kept, or RETIRED at quantity 0) from its container entry. A
+// the identity kept, or RETIRED at quantity 0) from its carried custody. A
 // potion with an empty flask adds `flask` (the TRANSFORM output); `flask_missing`
 // records a flask the character had no room for (burn shape, PARITY_PENDING
 // until ITEM-MOVE-2b); `flask` and `flask_missing` are never both set, and
 // neither is set for Food. Touches 1 ItemInstance (2 with `flask`). E12 HirelingLamp
-// may consume its one physical item directly from native character Inbox custody;
-// exactly one of source_entry and source_inbox_ordinal identifies the real source.
+// may consume its one physical item directly from native character Inbox custody.
+// Food and potions may consume one unit directly from native character equipment.
+// Exactly one of source_entry, source_inbox_ordinal and source_equipment_slot
+// identifies the real source.
 message OneItemUseV1 {
   OneItemStateV1 source_before = 1; // LIVE, quantity >= 1
   OneItemStateV1 source_after = 2;  // same identity, World and definition
@@ -741,6 +743,7 @@ message OneItemUseV1 {
   optional uint64 source_inbox_ordinal = 13; // positive; HirelingLamp cause 470 only
   optional string house_key = 14; // required470, optional471; world_id + key name the House; channel_id is origin provenance
   optional bytes instance_id = 15; // SRX-3 source essence cause4; exactly16-byte UUIDv7; channel_id empty and house_key absent
+  optional uint32 source_equipment_slot = 16; // native equipment slot 1..8 or 10; food and potion only
 }
 
 // D1230 closed material-free ForgeCause::DustLimit. Exactly one Character dust debit

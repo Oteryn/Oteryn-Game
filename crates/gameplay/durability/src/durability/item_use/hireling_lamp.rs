@@ -64,6 +64,7 @@ pub(super) async fn write_if_inbox(
             source_after: Some(state(0, ITEM_LIFECYCLE_RETIRED)),
             source_entry: None,
             source_inbox_ordinal: Some(ordinal),
+            source_equipment_slot: None,
             house_key: Some(house.clone()),
             instance_id: None,
             cause: Some(OneItemUseCauseV1 {

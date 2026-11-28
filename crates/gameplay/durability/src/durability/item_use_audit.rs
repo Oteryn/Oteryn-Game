@@ -111,6 +111,9 @@ pub struct OneItemUseV1 {
     /// Closed source essence USE: actual Instance, exclusive with Channel/House provenance.
     #[prost(bytes = "vec", optional, tag = "15")]
     pub instance_id: Option<Vec<u8>>,
+    /// Native equipment slot of a food or potion source.
+    #[prost(uint32, optional, tag = "16")]
+    pub source_equipment_slot: Option<u32>,
 }
 
 /// The shapes a use admits (decision §4.1).
@@ -217,7 +220,7 @@ fn check_entry(value: &OneItemContainerEntryV1) -> Result<(), AuditError> {
 fn check_flask(
     flask: &OneItemUseFlaskV1,
     source_before: &OneItemStateV1,
-    source_entry: &OneItemContainerEntryV1,
+    source_entry: Option<&OneItemContainerEntryV1>,
 ) -> Result<ItemUseShape, AuditError> {
     let after = flask.after.as_ref().ok_or(AuditError::InvalidInput)?;
     let entry = flask.entry.as_ref().ok_or(AuditError::InvalidInput)?;
@@ -231,8 +234,10 @@ fn check_flask(
         || after.item_instance_id == source_before.item_instance_id
         || after.definition == source_before.definition
         || entry.parent_item_instance_id == after.item_instance_id
-        || (entry.parent_item_instance_id == source_entry.parent_item_instance_id
-            && entry.placement_ordinal == source_entry.placement_ordinal)
+        || source_entry.is_some_and(|source| {
+            entry.parent_item_instance_id == source.parent_item_instance_id
+                && entry.placement_ordinal == source.placement_ordinal
+        })
     {
         return Err(AuditError::InvalidInput);
     }
@@ -326,9 +331,11 @@ pub fn check_item_use(value: &OneItemUseV1) -> Result<ItemUseShape, AuditError> 
     {
         return Err(AuditError::InvalidInput);
     }
-    match (entry, value.source_inbox_ordinal) {
-        (Some(entry), None) => check_entry(entry)?,
-        (None, Some(ordinal))
+    match (entry, value.source_inbox_ordinal, value.source_equipment_slot) {
+        (Some(entry), None, None) => check_entry(entry)?,
+        (None, None, Some(1..=8 | 10))
+            if matches!(cause.kind, ITEM_USE_CAUSE_FOOD | ITEM_USE_CAUSE_POTION) => {}
+        (None, Some(ordinal), None)
             if ordinal > 0
                 && cause.kind == super::house_hireling::LAMP_USE_CAUSE
                 && before.quantity == 1
@@ -450,7 +457,12 @@ pub fn check_item_use(value: &OneItemUseV1) -> Result<ItemUseShape, AuditError> 
             | super::item_use::drome_cube::DROME_CUBE_CAUSE,
             Some(flask),
             false,
-        ) => check_flask(flask, before, entry.ok_or(AuditError::InvalidInput)?)?,
+        ) => {
+            if entry.is_none() && value.source_equipment_slot.is_none() {
+                return Err(AuditError::InvalidInput);
+            }
+            check_flask(flask, before, entry)?
+        },
         _ => return Err(AuditError::InvalidInput),
     };
     shape.usage(source_retires).check()?;
@@ -678,9 +690,54 @@ mod tests {
             flask: None,
             flask_missing: false,
             source_inbox_ordinal: None,
+            source_equipment_slot: None,
             house_key: None,
             instance_id: None,
         }
+    }
+
+    #[test]
+    fn old_container_use_bytes_decode_without_equipment_custody() {
+        // OneItemTransactionV1 field 10 before the equipment source field was added.
+        let legacy = [
+        0x08, 0x01, 0x52, 0x9f, 0x02, 0x0a, 0x42, 0x0a, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x01, 0x70, 0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x09, 0x12, 0x10, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x01, 0x70, 0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x01, 0x1a, 0x18, 0x0a, 0x08, 0x49, 0x74, 0x65, 0x6d, 0x54, 0x79, 0x70, 0x65, 0x12,
+        0x05, 0x61, 0x70, 0x70, 0x6c, 0x65, 0x1a, 0x05, 0x72, 0x65, 0x76, 0x2d, 0x31, 0x20,
+        0x03, 0x28, 0x01, 0x12, 0x42, 0x0a, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x70,
+        0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x09, 0x12, 0x10, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x01, 0x70, 0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x1a,
+        0x18, 0x0a, 0x08, 0x49, 0x74, 0x65, 0x6d, 0x54, 0x79, 0x70, 0x65, 0x12, 0x05, 0x61,
+        0x70, 0x70, 0x6c, 0x65, 0x1a, 0x05, 0x72, 0x65, 0x76, 0x2d, 0x31, 0x20, 0x02, 0x28,
+        0x01, 0x1a, 0x14, 0x0a, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x70, 0x00, 0x80,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x07, 0x10, 0x04, 0x22, 0x33, 0x08, 0x01, 0x32,
+        0x09, 0x63, 0x6f, 0x6e, 0x74, 0x65, 0x6e, 0x74, 0x2d, 0x31, 0x3a, 0x07, 0x72, 0x75,
+        0x6c, 0x65, 0x73, 0x2d, 0x31, 0x42, 0x05, 0x73, 0x69, 0x6d, 0x2d, 0x31, 0x4a, 0x14,
+        0x0a, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x70, 0x00, 0x80, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x05, 0x10, 0x0c, 0x2a, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
+        0x70, 0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0x32, 0x10, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x01, 0x70, 0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
+        0x3a, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x70, 0x00, 0x80, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x02, 0x40, 0x01, 0x48, 0x02, 0x52, 0x10, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x01, 0x70, 0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x05,
+        ];
+        assert_eq!(decode_item_use_payload(&legacy), Ok(burn()));
+    }
+
+    #[test]
+    fn equipped_use_requires_exclusive_native_slot_and_a_food_or_potion_cause() {
+        let mut value = flask_new();
+        value.source_entry = None;
+        value.source_equipment_slot = Some(10);
+        let wire = encode_item_use_event(identity(), value.clone(), mint::Type2EventTuple::V1)
+            .unwrap();
+        assert_eq!(decode_item_use_envelope(&wire).unwrap().1, value);
+        value.source_entry = Some(entry(4));
+        assert_eq!(check_item_use(&value), Err(AuditError::InvalidInput));
+        value.source_entry = None;
+        value.source_equipment_slot = Some(9);
+        assert_eq!(check_item_use(&value), Err(AuditError::InvalidInput));
     }
 
     #[test]

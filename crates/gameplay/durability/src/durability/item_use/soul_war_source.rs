@@ -328,7 +328,7 @@ impl DurabilityRoot {
         request: ItemUseRequest,
         target: QualifiedSoulWarUseTarget,
     ) -> Result<ItemUseOutcome> {
-        self.commit_use_inner(authority, node, fence, request, None, Some(target))
+        self.commit_use_inner(authority, node, fence, request, None, Some(target), false)
             .await
             .map_err(|error| match error {
                 DromeCubeError::ItemUse(error) => error,
