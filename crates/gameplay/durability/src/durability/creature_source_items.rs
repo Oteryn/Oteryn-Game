@@ -1059,12 +1059,15 @@ async fn prepare_creature_source_fields_in_transaction<
         if !positions.insert((pos.x, pos.y, pos.floor)) {
             return Err(SpellItemError::Rejected("Creature field duplicate tile"));
         }
-        let tile =
-            crate::durability::native_world_read::qualified_creature_source_tile_in_transaction(
+        let Some(tile) =
+            crate::durability::native_world_read::probe_creature_source_tile_in_transaction(
                 tx, authority, room, runtime, objects, pos,
             )
             .await
-            .map_err(|_| SpellItemError::Rejected("Creature field tile qualification"))?;
+            .map_err(|_| SpellItemError::Rejected("Creature field tile qualification"))?
+        else {
+            continue;
+        };
         if !tile.ground_present()
             || tile.block_solid()
             || tile.floor_change()

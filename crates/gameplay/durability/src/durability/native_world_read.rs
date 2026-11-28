@@ -494,6 +494,23 @@ pub async fn qualified_creature_source_tile_in_transaction<
     objects: &'owner O,
     position: MovementLocalPosition,
 ) -> Result<QualifiedCombatTileFact<'owner, O>, NativeWorldReadError<O::Error>> {
+    probe_creature_source_tile_in_transaction(tx, authority, room, runtime, objects, position)
+        .await?
+        .ok_or(NativeWorldReadError::MissingTileMetadata)
+}
+
+/// A field footprint may skip known air, while unknown tile facts still fail qualification.
+pub(super) async fn probe_creature_source_tile_in_transaction<
+    'owner,
+    O: NativeWorldObjectRead + ?Sized,
+>(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    authority: &crate::durability::spell_item_transaction::SpellItemScopeAuthority,
+    room: &'owner crate::content::QualifiedNativeEntryRoom,
+    runtime: &'owner ChannelRuntimeV1,
+    objects: &'owner O,
+    position: MovementLocalPosition,
+) -> Result<Option<QualifiedCombatTileFact<'owner, O>>, NativeWorldReadError<O::Error>> {
     crate::durability::spell_item_transaction::check_scope_transaction(tx, authority)
         .await
         .map_err(NativeWorldReadError::Items)?;
@@ -503,20 +520,22 @@ pub async fn qualified_creature_source_tile_in_transaction<
         return Err(NativeWorldReadError::AuthorityMismatch);
     }
     let owner = qualified_static_owner(room, runtime, objects)?;
-    let tile = initialized_tile_in_transaction::<O::Error>(tx, room, runtime, position)
-        .await?
-        .ok_or(NativeWorldReadError::MissingTileMetadata)?;
+    let Some(tile) =
+        initialized_tile_in_transaction::<O::Error>(tx, room, runtime, position).await?
+    else {
+        return Ok(None);
+    };
     // Source/Bundle collision flags are already qualified in the tile.
     // Only Entry can add movement-only blockers without projectile metadata.
     if matches!(&owner, WorldStaticOwnerBorrow::Entry(_)) && owner.blocks_movement(position) {
         return Err(NativeWorldReadError::MissingDynamicProjectileFlags);
     }
-    Ok(QualifiedCombatTileFact {
+    Ok(Some(QualifiedCombatTileFact {
         position,
         tile,
         _runtime: runtime,
         _objects: owner,
-    })
+    }))
 }
 
 fn cell(position: MovementLocalPosition) -> LogicalCell {
