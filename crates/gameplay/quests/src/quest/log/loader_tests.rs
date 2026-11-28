@@ -128,3 +128,28 @@ fn quest_log_content_rejects_corrupt_captured_prose() {
     texts["texts"][0]["text"] = "corrupted".into();
     assert!(parse(QUESTS, &texts.to_string(), &lowered).is_err());
 }
+
+#[test]
+fn battle_axe_lists_only_after_its_claim() -> Result<(), Box<dyn std::error::Error>> {
+    let lowered = super::super::super::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let log = load_embedded_quest_log(&lowered)?;
+    let battle_axe = log
+        .content
+        .active()
+        .quests()
+        .iter()
+        .find(|entry| entry.key == "oteryn:quest.battle_axe_quest")
+        .ok_or("Battle Axe journal entry")?;
+    assert_eq!(
+        battle_axe
+            .start
+            .as_ref()
+            .map(|(track, value)| (track.as_str(), *value)),
+        Some(("oteryn:quest-progress/kv/battleaxe/claimed", 1)),
+    );
+    assert_eq!(battle_axe.kind, QuestLogKind::Storyline);
+    assert!(battle_axe.shown_in_quest_log);
+    assert!(!battle_axe.hide_when_completed);
+    Ok(())
+}

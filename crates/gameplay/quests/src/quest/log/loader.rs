@@ -189,6 +189,18 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
     entries.push(super::super::monk_shrines::journal());
     entries.retain(|entry| entry.key != super::super::kill_objectives::QUEST);
     entries.push(super::super::kill_objectives::journal());
+    // Battle Axe has a single native completion, recorded by its once-only chest.
+    // List the completion without inventing a start event or a mission.
+    let battle_axe_claim = "oteryn:quest-progress/kv/battleaxe/claimed";
+    if lowered.catalogue().track(battle_axe_claim).is_some()
+        && let Some(entry) = entries
+            .iter_mut()
+            .find(|entry| entry.key == "oteryn:quest.battle_axe_quest")
+    {
+        entry.kind = QuestLogKind::Storyline;
+        entry.shown_in_quest_log = true;
+        entry.start = Some((battle_axe_claim.into(), 1));
+    }
     if let Some(journal) = blind_the_enemy_journal(lowered) {
         entries.retain(|entry| entry.key != journal.key);
         entries.push(journal);

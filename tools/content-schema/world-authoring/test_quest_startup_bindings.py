@@ -139,6 +139,11 @@ class QuestStartupBindingsTests(unittest.TestCase):
             (((33152, 32866, 8), 2772, "action", 5633),)
         )
 
+    def test_battle_axe_pick_ground_has_its_source_action(self):
+        self.assert_native_startup_selectors(
+            (((32302, 32257, 8), 355, "action", 101),)
+        )
+
     def test_fibula_doors_have_their_source_actions(self):
         self.assert_native_startup_selectors(
             (

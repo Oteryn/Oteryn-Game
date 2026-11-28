@@ -121,7 +121,10 @@ def capture(source, specs=(*SPECS, *ADDITIONAL_ACTIONS), *, include_tibia_tales=
                 cell = [position[k] for k in "xyz"]
                 if key_door is not None and cell != key_door[0]:
                     continue
-                if table == "TilePickAction" and cell != [32774, 32289, 10]:
+                if table == "TilePickAction" and cell not in (
+                    [32774, 32289, 10],
+                    [32302, 32257, 8],  # Battle Axe Quest
+                ):
                     continue
                 if selector == "Storage.Quest.Key.ID3142":
                     if cell != [32450, 32044, 8] or group["itemId"] is not False:
