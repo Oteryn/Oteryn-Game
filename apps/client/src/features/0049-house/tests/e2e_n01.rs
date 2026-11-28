@@ -169,3 +169,329 @@ fn e2e_n01_house_owner_guest_update_and_stale_refusal() -> Result<(), Box<dyn st
     assert_eq!(panel.model.page.rows[position].acl_revision, capture.acl_revision);
     Ok(())
 }
+
+type WireError = Box<dyn std::error::Error + Send + Sync>;
+
+const WORLD: [u8; 16] = [2, 2, 2, 2, 2, 2, 0x70, 2, 0x80, 2, 2, 2, 2, 2, 2, 2];
+const HOUSE: &str = "oteryn:house.thais.test_row";
+
+async fn serve_admission(
+    peer: &mut tokio::io::DuplexStream,
+    capabilities: &[u32],
+) -> Result<(), WireError> {
+    use oteryn_session::test_support::wire as session_wire;
+    use oteryn_session::{read_frame, write_frame};
+    read_frame(peer).await?;
+    write_frame(
+        peer,
+        &session_wire::encode_server_accepted(&session_wire::ServerAcceptedValue {
+            game_session_id: session_wire::GameSessionId::decode(&WORLD)?,
+            world_id: session_wire::WorldId::decode(&WORLD)?,
+            channel_id: session_wire::ChannelId::decode(&WORLD)?,
+            connection_generation: 1,
+            current_server_sequence: 0,
+            next_command_id: 1,
+            schema_revision: 1,
+            selected_capabilities: capabilities,
+        })?,
+    )
+    .await?;
+    let spatial = session_wire::world_spatial::encode_world_spatial(
+        &session_wire::world_spatial::WorldSpatialObservation {
+            content_generation: [17; 32],
+            actor_position: session_wire::world_spatial::ActorPosition {
+                x: 100,
+                y: 0,
+                floor: 0,
+            },
+        },
+    );
+    let overlay = session_wire::world_object::encode_world_object_overlay_snapshot(&[])
+        .map_err(|error| format!("{error:?}"))?;
+    let domains = [
+        session_wire::DomainSnapshot {
+            domain_id: 1,
+            revision: 1,
+            snapshot_type: 1,
+            payload: &spatial,
+        },
+        session_wire::DomainSnapshot {
+            domain_id: 2,
+            revision: 1,
+            snapshot_type: 1,
+            payload: &overlay,
+        },
+    ];
+    for frame in session_wire::encode_single_chunk_snapshot(1, 1, 0, &domains)? {
+        write_frame(peer, &frame).await?;
+    }
+    Ok(())
+}
+
+type HouseSession = (crate::play::PlayLink, tokio::io::DuplexStream);
+async fn house_session(capabilities: &[u32]) -> Result<HouseSession, WireError> {
+    use oteryn_session::{Admission, Session, test_support::wire::CharacterId};
+    let (client, mut peer) = tokio::io::duplex(256 * 1024);
+    let (session, joined) = tokio::join!(
+        Session::admit(
+            client,
+            Admission {
+                appearance_items: None,
+                schema_revision: 1,
+                character_id: CharacterId::decode(&WORLD)?,
+                admission_material: b"grant",
+                client_build_id: "house-gap-test",
+                supported_capabilities: oteryn_session::CLIENT_SUPPORTED_CAPABILITIES,
+                deadline: std::time::Duration::from_secs(3),
+            }
+        ),
+        serve_admission(&mut peer, capabilities),
+    );
+    joined?;
+    let (link, commands, outbox) = play_channel();
+    tokio::spawn(crate::play::run_session(session?, commands, outbox));
+    while !link.house_panel().model.selected {
+        tokio::task::yield_now().await;
+    }
+    link.house_world(&text(&WORLD));
+    link.house_edit(1, TOWN.into());
+    Ok((link, peer))
+}
+
+fn house_action(link: &crate::play::PlayLink, selection: usize) {
+    #[cfg(bevy_shell)]
+    {
+        let panel = link.house_panel();
+        assert!(link.house_submit(
+            panel.activity_revision,
+            &panel.model,
+            &panel.fields,
+            panel.fields.clone(),
+            selection,
+        ));
+    }
+    #[cfg(not(bevy_shell))]
+    link.house_request(selection);
+    let model = link.house_panel().model;
+    assert!(
+        model.pending.is_some(),
+        "house action {selection}: {}",
+        model.feedback
+    );
+}
+
+async fn house_exchange(
+    link: &crate::play::PlayLink,
+    peer: &mut tokio::io::DuplexStream,
+    sequence: u64,
+    kind: u32,
+    payload: &[u8],
+) -> Result<Vec<u8>, WireError> {
+    use oteryn_session::{read_frame, test_support::wire as session_wire, write_frame};
+    let frame = read_frame(peer).await?;
+    let command = session_wire::decode_wire_envelope(&frame)?.client_command(1)?;
+    assert_eq!(command.command_type, kind);
+    write_frame(
+        peer,
+        &session_wire::encode_command_result(
+            1,
+            sequence,
+            command.command_id,
+            session_wire::CommandStatus::Accepted,
+            payload,
+        )?,
+    )
+    .await?;
+    while link.house_panel().model.pending.is_some() {
+        tokio::task::yield_now().await;
+    }
+    Ok(command.payload.to_vec())
+}
+
+fn house_scenario(
+    future: impl std::future::Future<Output = Result<(), WireError>> + Send + 'static,
+) -> Result<(), WireError> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(async {
+                    tokio::time::timeout(std::time::Duration::from_secs(5), future).await?
+                })
+        })?
+        .join()
+        .map_err(|_| "house scenario thread failed")?
+}
+
+#[test]
+fn house_gap_0515_guild_acl() -> Result<(), WireError> {
+    house_scenario(async {
+        let (link, mut peer) = house_session(&[49, 515]).await?;
+        house_action(&link, 0);
+        let page = wire::encode_house_page(&[summary(HOUSE, 7)], None, false)
+            .map_err(|error| format!("{error:?}"))?;
+        house_exchange(&link, &mut peer, 1, 57, &page).await?;
+        link.house_edit(2, "1".into());
+        link.house_edit(7, "@Silver Blades\nVice Leader@Moon Guard".into());
+        link.house_edit(6, "CONFIRM".into());
+        house_action(&link, 16);
+        let payload = house_exchange(
+            &link,
+            &mut peer,
+            2,
+            6252,
+            &wire::encode_house_result(wire::HouseDisposition::Ok, 8),
+        )
+        .await?;
+        assert_eq!(
+            wire::decode_house_guild_acl(&payload).map_err(|error| format!("{error:?}"))?,
+            wire::HouseIntent {
+                world: WORLD,
+                house: HOUSE.into(),
+                action: wire::HouseAction::GuildAcl {
+                    subowners: false,
+                    revision: 7,
+                    rules: vec!["@Silver Blades".into(), "Vice Leader@Moon Guard".into()]
+                },
+            },
+        );
+        assert_eq!(link.house_panel().model.page.rows[0].acl_revision, 8);
+        link.house_edit(6, "CONFIRM".into());
+        house_action(&link, 17);
+        let payload = house_exchange(
+            &link,
+            &mut peer,
+            3,
+            6252,
+            &wire::encode_house_result(wire::HouseDisposition::Conflict, 9),
+        )
+        .await?;
+        assert!(matches!(
+            wire::decode_house_guild_acl(&payload)
+                .map_err(|error| format!("{error:?}"))?
+                .action,
+            wire::HouseAction::GuildAcl {
+                subowners: true,
+                revision: 8,
+                ..
+            }
+        ));
+        let panel = link.house_panel();
+        assert_eq!(panel.model.page.rows[0].acl_revision, 8);
+        assert!(panel.model.feedback.contains("refresh before retrying"));
+        Ok(())
+    })
+}
+
+#[test]
+fn house_gap_0614_auction_order() -> Result<(), WireError> {
+    house_scenario(async {
+        let (link, mut peer) = house_session(&[49, 614]).await?;
+        let auction = |house: &str, ends| wire::HouseSummary {
+            state: 2,
+            ends_ms: Some(ends),
+            ..summary(house, 7)
+        };
+        let cursor = "200/oteryn:house.a";
+        let page = wire::encode_house_page(
+            &[
+                auction("oteryn:house.z", 100),
+                auction("oteryn:house.a", 200),
+            ],
+            Some(cursor),
+            false,
+        )
+        .map_err(|error| format!("{error:?}"))?;
+        house_action(&link, 15);
+        let first = house_exchange(&link, &mut peer, 1, 6390, &page).await?;
+        assert_eq!(
+            wire::decode_house_query(&first)
+                .map_err(|error| format!("{error:?}"))?
+                .cursor,
+            None
+        );
+        let panel = link.house_panel();
+        assert_eq!(panel.model.page.rows[0].house, "oteryn:house.z");
+        assert_eq!(panel.model.page.cursor.as_deref(), Some(cursor));
+        house_action(&link, 1);
+        let page = wire::encode_house_page(&[auction(HOUSE, 300)], None, false)
+            .map_err(|error| format!("{error:?}"))?;
+        let next = house_exchange(&link, &mut peer, 2, 6390, &page).await?;
+        assert_eq!(
+            wire::decode_house_query(&next)
+                .map_err(|error| format!("{error:?}"))?
+                .cursor
+                .as_deref(),
+            Some(cursor)
+        );
+        let panel = link.house_panel();
+        assert_eq!(panel.model.page.rows[0].house, HOUSE);
+        assert!(panel.model.page.cursor.is_none());
+        Ok(())
+    })
+}
+
+#[test]
+fn house_legacy_bytes_without_0515_or_0614() -> Result<(), WireError> {
+    house_scenario(async {
+        let (link, mut peer) = house_session(&[49]).await?;
+        let no_sort = link.house_panel();
+        assert!(!no_sort.model.auction_order_selected);
+        assert!(!no_sort.model.guild_acl_selected);
+        link.house_request(15);
+        assert!(link.house_panel().model.pending.is_none());
+
+        house_action(&link, 0);
+        let page = wire::encode_house_page(&[summary(HOUSE, 7)], Some(HOUSE), false)
+            .map_err(|error| format!("{error:?}"))?;
+        let query = house_exchange(&link, &mut peer, 1, 57, &page).await?;
+        let legacy_query = [
+            b"\x0a\x10".as_slice(),
+            &WORLD,
+            b"\x12\x1e",
+            TOWN.as_bytes(),
+            b"\x20\x01",
+        ]
+        .concat();
+        assert_eq!(query, legacy_query);
+        house_action(&link, 1);
+        let page = wire::encode_house_page(&[summary("oteryn:house.thais.z", 7)], None, false)
+            .map_err(|error| format!("{error:?}"))?;
+        let next = house_exchange(&link, &mut peer, 2, 57, &page).await?;
+        assert_eq!(
+            next,
+            [legacy_query.as_slice(), b"\x1a\x1b", HOUSE.as_bytes()].concat()
+        );
+
+        link.house_edit(2, "1".into());
+        link.house_edit(6, "CONFIRM".into());
+        link.house_request(16);
+        assert!(link.house_panel().model.pending.is_none());
+        let member = [3, 3, 3, 3, 3, 3, 0x70, 3, 0x80, 3, 3, 3, 3, 3, 3, 3];
+        link.house_edit(4, text(&member));
+        house_action(&link, 3);
+        let payload = house_exchange(
+            &link,
+            &mut peer,
+            3,
+            56,
+            &wire::encode_house_result(wire::HouseDisposition::Ok, 8),
+        )
+        .await?;
+        assert_eq!(
+            payload,
+            [
+                b"\x42\x28\x0a\x10".as_slice(),
+                &WORLD,
+                b"\x12\x14",
+                b"oteryn:house.thais.z",
+                b"\x22\x16\x08\x01\x10\x07\x1a\x10",
+                &member,
+            ]
+            .concat()
+        );
+        Ok(())
+    })
+}

@@ -50,10 +50,12 @@ impl Outbox {
         shared.imbue.details_selected = session.feature_selected(447);
         shared.imbue.success_selected = session
             .feature_selected(oteryn_session::imbuement::CAPABILITY_IMBUEMENT_SUCCESS_CHANCE_V1);
-        shared
-            .properties
-            .house
-            .initialize(session.feature_selected(49));
+        let house = &mut shared.properties.house;
+        house.initialize(session.feature_selected(49));
+        house.model.guild_acl_selected = house.model.selected
+            && session.feature_selected(oteryn_client_runtime::house::CAPABILITY_HOUSE_GUILD_ACL_V1);
+        house.model.auction_order_selected = house.model.selected
+            && session.feature_selected(oteryn_client_runtime::house::CAPABILITY_HOUSE_AUCTION_ORDER_V1);
         shared.properties.staff = super::super::feature_0051_staff::state::Panel {
             selected: session.feature_selected(51),
             tools: session.feature_selected(330),
@@ -159,7 +161,7 @@ impl Outbox {
             return;
         }
         match command.capability {
-            49 => shared.properties.house.apply(command, result),
+            49 | 515 | 614 => shared.properties.house.apply(command, result),
             51 | 330 => super::super::feature_0051_staff::protocol::apply(
                 &mut shared.properties.staff,
                 command,
