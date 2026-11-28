@@ -10335,54 +10335,36 @@
             },
             {
               "grade": 1,
-              "reference_text": "-20s Cooldown, +0.33% Momentum",
+              "reference_text": "-20s Cooldown",
               "numeric_effects": [
                 {
                   "kind": "cooldown_reduction",
                   "value": 20,
                   "unit": "seconds",
-                  "target": "Intense Wound Cleansing"
-                },
-                {
-                  "kind": "momentum_chance",
-                  "value": 0.33,
-                  "unit": "percent_points",
                   "target": "Intense Wound Cleansing"
                 }
               ]
             },
             {
               "grade": 2,
-              "reference_text": "-20s Cooldown, +0.66% Momentum",
+              "reference_text": "-20s Cooldown",
               "numeric_effects": [
                 {
                   "kind": "cooldown_reduction",
                   "value": 20,
                   "unit": "seconds",
-                  "target": "Intense Wound Cleansing"
-                },
-                {
-                  "kind": "momentum_chance",
-                  "value": 0.66,
-                  "unit": "percent_points",
                   "target": "Intense Wound Cleansing"
                 }
               ]
             },
             {
               "grade": 3,
-              "reference_text": "-20s Cooldown, +1% Momentum",
+              "reference_text": "-20s Cooldown",
               "numeric_effects": [
                 {
                   "kind": "cooldown_reduction",
                   "value": 20,
                   "unit": "seconds",
-                  "target": "Intense Wound Cleansing"
-                },
-                {
-                  "kind": "momentum_chance",
-                  "value": 1,
-                  "unit": "percent_points",
                   "target": "Intense Wound Cleansing"
                 }
               ]

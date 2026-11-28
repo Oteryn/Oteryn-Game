@@ -4,6 +4,11 @@ use super::*;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NativeDeathSource {
     Party(Arc<crate::foundation::PartySnapshot>),
+    OrganismsPeer {
+        party: Arc<crate::foundation::PartySnapshot>,
+        /// Only needed when the killer was not running the mission at death.
+        uncredited_killer_value: Option<i64>,
+    },
     /// The carrier supplies this unforgeable key only after a committed lethal.
     InstanceBoss {
         party: Arc<crate::foundation::PartySnapshot>,
@@ -42,6 +47,13 @@ impl NativeQuestDeath {
             && self.observed_revision > 0
             && matches!(request.cause, QuestCause::CreatureDeath(_))
             && match &self.source {
+                NativeDeathSource::OrganismsPeer { uncredited_killer_value, .. } => {
+                    oteryn_gameplay_quests::quest::native_kills::organisms_task(&self.transition)
+                        && uncredited_killer_value.is_none_or(|value| (1..=50).contains(&value))
+                        && self.definition_hash.is_none()
+                        && oteryn_gameplay_quests::quest::native_kills::counter_for(catalogue,&self.transition)
+                            .is_some_and(|counter| counter.creature == self.creature)
+                }
                 NativeDeathSource::InstanceBoss { .. } | NativeDeathSource::Party(_) | NativeDeathSource::PositionedParty { .. } => {
                     let position = match &self.source {
                         NativeDeathSource::PositionedParty { position, .. } => Some(*position),
@@ -111,7 +123,7 @@ impl NativeQuestDeath {
 
     pub(super) fn party(&self) -> Option<&crate::foundation::PartySnapshot> {
         match &self.source {
-            NativeDeathSource::PositionedParty { source, .. } | NativeDeathSource::Party(source)
+            NativeDeathSource::OrganismsPeer { party: source, .. } | NativeDeathSource::PositionedParty { source, .. } | NativeDeathSource::Party(source)
             | NativeDeathSource::InstanceBoss { party: source, .. } => Some(source.as_ref()),
             NativeDeathSource::Source(_) | NativeDeathSource::Encounter(_) | NativeDeathSource::ArbazilothHard { .. } => None,
         }
@@ -120,6 +132,12 @@ impl NativeQuestDeath {
     pub(super) fn bind(&self, binding: &mut [u8; 33]) -> Result<()> {
         match &self.source {
             NativeDeathSource::Party(source) => super::grizzly::bind_party(binding, source)?,
+            NativeDeathSource::OrganismsPeer { party, uncredited_killer_value } => {
+                super::grizzly::bind_party(binding, party)?;
+                let digest = Sha256::new().chain_update(*binding).chain_update(b"organisms-peer-v1")
+                    .chain_update(uncredited_killer_value.unwrap_or(0).to_be_bytes()).finalize();
+                binding[1..].copy_from_slice(&digest);
+            }
             NativeDeathSource::InstanceBoss {
                 party,
                 death,
@@ -230,6 +248,11 @@ impl NativeQuestDeath {
         {
             return Ok(false);
         }
+        if let NativeDeathSource::OrganismsPeer { party, .. } = &self.source
+            && (!party.shared_xp_enabled || party.character == *fence.character_id.as_bytes())
+        {
+            return Ok(false);
+        }
         let character = fence.character_id;
         let counter =
             oteryn_gameplay_quests::quest::native_kills::counter_for(catalogue, &self.transition)
@@ -241,6 +264,15 @@ impl NativeQuestDeath {
         // Character root and the track rows are already locked. A queued death
         // cannot enter a mission started or reset after its captured snapshot.
         let (minimum, maximum) = oteryn_gameplay_quests::quest::native_kills::counter(counter.transition).map_or((counter.gate_value, counter.gate_value), |counter| counter.gate_bounds());
+        // Older Spike runs have only the main counter. Qualify its persisted
+        // revision when there is no newer mission-start flag to fence the run.
+        if oteryn_gameplay_quests::quest::native_kills::spike_task(counter.transition).is_some() {
+            return Ok(sqlx::query_scalar("SELECT COALESCE(
+                (SELECT value = 1 AND committed_character_revision <= $3::text::numeric FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$2),
+                (SELECT value BETWEEN 0 AND 6 AND committed_character_revision <= $3::text::numeric FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$4), false)")
+                .bind(character.as_bytes().as_slice()).bind(counter.gate)
+                .bind(self.observed_revision.to_string()).bind(counter.track).fetch_one(&mut **tx).await?);
+        }
         Ok(sqlx::query_scalar("SELECT COALESCE((SELECT value BETWEEN $4::bigint AND $5::bigint AND committed_character_revision <= $3::text::numeric FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$2), $6::bigint BETWEEN $4::bigint AND $5::bigint)")
             .bind(character.as_bytes().as_slice()).bind(counter.gate)
             .bind(self.observed_revision.to_string()).bind(minimum).bind(maximum).bind(initial_gate).fetch_one(&mut **tx).await?)
