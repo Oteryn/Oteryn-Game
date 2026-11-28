@@ -59,6 +59,16 @@ pub(super) struct CommitStep {
     supersedes_topic: bool,
 }
 
+pub(super) fn awaiting_gnomally_amount(
+    state: &SessionNpc,
+    context: &Context,
+    actor: ExactActorRef,
+    npc: EntityRef,
+) -> bool {
+    matches!(&state.catalogue, Some(Pending::Topic(p))
+        if p.context == *context && p.actor == actor && p.npc == npc && p.topic == 122)
+}
+
 /// The paid decline consumes the same source topic as the original dialogue.
 pub(in crate::gameplay_transport) fn reset_travel_topic(
     conversations: &NpcConversations,

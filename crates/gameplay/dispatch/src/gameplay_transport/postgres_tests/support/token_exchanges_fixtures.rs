@@ -395,6 +395,21 @@ pub(super) async fn exercise(
     assert_eq!(quantity(h, 6526).await?, 1);
     assert_eq!(quantity(h, 20310).await?, 1);
 
+    let talk_outcome = super::qengine_rewards_fixtures::talk_outcome;
+    talk(owner, admitted, ruprecht, 997_970, "hi").await?;
+    let menu = talk_outcome(owner, admitted, ruprecht, 997_971, "offers santa claus").await?;
+    let lines = menu.conversation.ok_or("Ruprecht menu")?.lines;
+    assert_eq!(lines.first().map(String::as_str), Some("I have these offers:"));
+    assert!(lines.last().is_some_and(|line| line.contains("just the wind")));
+    talk(owner, admitted, ruprecht, 997_972, "christmas cookie tray").await?;
+    let purchase = talk_outcome(owner, admitted, ruprecht, 997_973, "yes santa claus").await?;
+    let lines = purchase.conversation.ok_or("Ruprecht confirmation")?.lines;
+    assert_eq!(lines.first(), cookie.reply.first());
+    assert!(lines.last().is_some_and(|line| line.contains("just the wind")));
+    assert_eq!(quantity(h, 6526).await?, 0);
+    assert_eq!(quantity(h, 20310).await?, 2);
+    talk(owner, admitted, ruprecht, 997_974, "bye").await?;
+
     let first = find("vampire-hunter-rank-1")?;
     let words = vec!["hi", "vampire lord token", "yes"];
     mint(owner, admitted, 8192, 100, 900_000).await?;
@@ -646,6 +661,14 @@ pub(super) async fn exercise(
     owner.admit_quest_session(admitted).await;
     mint(owner, admitted, 16128, 2, 998_000).await?;
     let before = quantity(h, 16128).await?;
+    for (i, word) in ["bye", "hi", "relations", "yes"].iter().enumerate() {
+        talk(owner, admitted, gnomally, 997_980 + i as u64, word).await?;
+    }
+    let quote = talk_outcome(owner, admitted, gnomally, 997_984, "2 items").await?;
+    assert_eq!(
+        quote.conversation.ok_or("renown quote")?.lines,
+        ["Do you really want to trade 2 minor tokens for 10 renown?"]
+    );
     for (i, word) in ["bye", "hi", "relations", "yes", "2 tokens", "yes"]
         .iter()
         .enumerate()

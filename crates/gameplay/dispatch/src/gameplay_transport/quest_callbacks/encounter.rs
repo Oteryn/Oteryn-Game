@@ -311,11 +311,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 content,
                 kind,
                 count,
-                |previous| {
-                    self.runtime.try_lock().map_or(true, |runtime| {
-                        runtime.contains_live_creature(previous)
-                            || runtime.corpse_projection_pinned(previous)
-                    })
+                |previous| async move {
+                    let runtime = self.runtime.lock().await;
+                    runtime.contains_live_creature(previous)
+                        || runtime.corpse_projection_pinned(previous)
                 },
             )
             .await;

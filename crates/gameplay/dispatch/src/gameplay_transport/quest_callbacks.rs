@@ -906,6 +906,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Ok(())
     }
 
+    pub(super) fn has_unresolved_quest_use(&self, session: GameSessionId) -> bool {
+        self.has_pending_source_boss(session) || self.has_pending_quest_callback(session)
+    }
+
     pub(super) fn has_pending_quest_callback(&self, session: GameSessionId) -> bool {
         if self.states.grizzly_boss.has_pending(session)
             || self
@@ -2044,28 +2048,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             false
                         }
                     });
-            let (mut runtime, mut states) = self.quest_turn_with(&self.states.spell_states).await;
-            if result != UseDisposition::Committed
-                && !unresolved
-                && runtime.read_actor_position(actor) == Ok(entered)
-            {
-                self.refuse_quest_step(
-                    optional_pvp,
-                    &mut runtime,
-                    &mut states,
-                    actor,
-                    session,
-                    map,
-                    callback,
-                    entered,
-                    origin,
-                );
-            }
-            runtime.read_actor_position(actor).unwrap_or(entered)
+            (result, unresolved, optional_pvp)
         };
         let operation = encounter::STEP_ORIGIN.scope(Some(origin.position()), operation);
         match tokio::time::timeout(std::time::Duration::from_secs(10), operation).await {
-            Ok(snapshot) => snapshot,
+            Ok((result, unresolved, optional_pvp)) => {
+                let (mut runtime, mut states) =
+                    self.quest_turn_with(&self.states.spell_states).await;
+                if result != UseDisposition::Committed
+                    && !unresolved
+                    && runtime.read_actor_position(actor) == Ok(entered)
+                {
+                    self.refuse_quest_step(
+                        optional_pvp,
+                        &mut runtime,
+                        &mut states,
+                        actor,
+                        session,
+                        map,
+                        callback,
+                        entered,
+                        origin,
+                    );
+                }
+                runtime.read_actor_position(actor).unwrap_or(entered)
+            }
             Err(_) if callback.is_read_only() => {
                 // This path cannot have a durable commit to reconcile. A cancelled
                 // read returns to the step origin rather than reserving a write.
