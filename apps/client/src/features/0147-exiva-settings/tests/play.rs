@@ -193,13 +193,30 @@ fn e2e_p17_replays_live_exiva_results() -> Result<(), Error> {
         panel_text(&link.exiva_panel()),
         "Exiva allow list (0/100)\r\n"
     );
-    outbox.exiva_result(&result("allowed", CommandStatus::Accepted, allow)?);
+    let allowed = result("allowed", CommandStatus::Accepted, allow)?;
+    outbox.exiva_result(&allowed);
     assert_eq!(link.exiva_panel().list.as_ref(), Some(&listed));
     assert_eq!(
         panel_text(&link.exiva_panel()),
         format!("Exiva allow list (1/100)\r\n{name}")
     );
     assert_eq!(link.exiva_panel().error, None);
+
+    let authoritative = link.exiva_panel();
+    let truncated = &allowed.payload[..allowed.payload.len() - 1];
+    for (case, payload) in [
+        ("out-of-range mode reply", &[0, 32][..]),
+        ("truncated allow-list reply", truncated),
+    ] {
+        let mut panel = authoritative.clone();
+        assert!(!panel.apply(payload), "{case} must be rejected");
+        assert_eq!(panel.list, authoritative.list, "{case} changed the list");
+        assert_eq!(
+            panel.error,
+            Some("Exiva request refused; refresh the list"),
+            "{case} did not set the decoder error"
+        );
+    }
 
     link.exiva_request(vec![5]);
     assert!(link.exiva_panel().pending);
