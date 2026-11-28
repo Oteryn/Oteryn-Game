@@ -3,7 +3,7 @@
 
 use super::*;
 use oteryn_dev_client::client_ui::cyclopedia_character::{
-    CyclopediaCharacterPanel, Intent, apply_result, panel_text, request,
+    CyclopediaCharacterPanel, Intent, request,
 };
 use oteryn_dev_client::client_runtime::raw_feature::GatedCommandResult;
 use oteryn_protocol_oteryn::cyclopedia_character as wire;
@@ -24,7 +24,7 @@ fn evidence_token(value: &str) -> String {
 async fn combat_page(
     client: &mut oteryn_dev_client::DevClientSession,
     tab: wire::CharacterTab,
-) -> TestResult<(CyclopediaCharacterPanel, GatedCommandResult, wire::combat::CombatStats)> {
+) -> TestResult<(GatedCommandResult, wire::combat::CombatStats)> {
     let mut panel = CyclopediaCharacterPanel {
         selected: true,
         tab,
@@ -43,70 +43,66 @@ async fn combat_page(
     if stats.tab() != tab {
         return Err(format!("C03 server answered {:?} for {tab:?}", stats.tab()).into());
     }
-    let reply = GatedCommandResult {
-        command_id: result.command_id,
-        status: result.status,
-        server_sequence: result.server_sequence,
-        payload: result.payload,
-    };
-    Ok((panel, reply, stats))
+    Ok((result, stats))
 }
 
-fn replay(
-    directory: &std::path::Path,
-    stats: &wire::combat::CombatStats,
-    mut panel: CyclopediaCharacterPanel,
-    mut reply: GatedCommandResult,
+fn capture(
+    directory: &Path,
+    tab: &str,
+    reply: &GatedCommandResult,
 ) -> TestResult {
     use std::io::Write as _;
-    let tab = stats.tab();
-    let path = directory.join(format!("{tab:?}-{}.bin", reply.server_sequence));
     std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
-        .open(&path)?
-        .write_all(&reply.payload)?;
-    let captured = std::fs::read(path)?;
-    if captured != reply.payload {
-        return Err(format!("C03 {tab:?} capture differs from the live reply").into());
+        .open(directory.join(format!("{tab}.json")))?
+        .write_all(&serde_json::to_vec(&serde_json::json!({
+            "command_id": reply.command_id,
+            "status": reply.status as u8,
+            "server_sequence": reply.server_sequence,
+            "payload": reply.payload,
+        }))?)?;
+    Ok(())
+}
+
+async fn named_replay(directory: &Path) -> TestResult {
+    let executable = std::env::var_os("OTERYN_C03_REPLAY_BIN")
+        .ok_or("C03 named replay binary absent")?;
+    let output = tokio::process::Command::new(executable)
+        .env("OTERYN_C03_REPLAY_DIR", directory)
+        .args([
+            "--exact",
+            "--ignored",
+            "--nocapture",
+            "cyclopedia_character::e2e_c03::e2e_c03_replays_combat_pages_with_server_observed_numbers",
+        ])
+        .kill_on_drop(true)
+        .output()
+        .await?;
+    let stdout = String::from_utf8(output.stdout)?;
+    let session = directory.file_name().and_then(|name| name.to_str()).ok_or("C03 session directory")?;
+    let marker = format!("C03_LIVE_REPLAY {session}");
+    if !output.status.success()
+        || !stdout.contains(&marker)
+        || stdout.lines().filter(|line| *line == "running 1 test").count() != 1
+        || stdout.lines().filter(|line| line.starts_with(
+            "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured;"
+        )).count() != 1
+    {
+        return Err(format!("C03 named replay failed: {stdout} {}", String::from_utf8_lossy(&output.stderr)).into());
     }
-    reply.payload = captured;
-    if !apply_result(&mut panel, &reply) {
-        return Err(format!("C03 client rejected captured {tab:?} combat page").into());
-    }
-    let mut expected = format!(
-        "Cyclopedia character — {tab:?}, offset 0, limit 20\r\n{tab:?}\nObserved at: {} ms\nCharacter revision: {}\nEquipment revision: {}",
-        stats.observed_at_unix_ms, stats.character_revision, stats.equipment_revision
-    );
-    use wire::combat::{CombatStat, CombatStatUnit};
-    for key in CombatStat::for_tab(tab) {
-        use std::fmt::Write as _;
-        let shown = match stats.get(*key) {
-            None => "unavailable".to_owned(),
-            Some(value) => match key.unit() {
-                CombatStatUnit::PartsPerMillion => {
-                    let magnitude = value.unsigned_abs();
-                    let sign = if value < 0 { "-" } else { "" };
-                    format!("{sign}{}.{:04}%", magnitude / 10_000, magnitude % 10_000)
-                }
-                CombatStatUnit::Seconds => format!("{value} seconds"),
-                _ => value.to_string(),
-            },
-        };
-        write!(expected, "\n{key:?}: {shown}")?;
-    }
-    if panel_text(&panel) != expected {
-        return Err(format!("C03 client panel did not render the {tab:?} page").into());
-    }
+    evidence("C03_NAMED_REPLAY passed=1");
     Ok(())
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let result: TestResult = verdict::observe(async {
+        let parent = std::env::var_os("E2E_ALL_CAPTURE_DIR")
+            .ok_or("C03 live capture directory absent")?;
         let mut client = connect_world(clients, 0xc3).await?;
-        let (offence_panel, offence, offence_stats) =
+        let (offence, offence_stats) =
             combat_page(&mut client, wire::CharacterTab::Offence).await?;
-        let (defence_panel, defence, defence_stats) =
+        let (defence, defence_stats) =
             combat_page(&mut client, wire::CharacterTab::Defence).await?;
         // Server-owned anchors: Onslaught is always reported on Offence and the Defence skill id
         // is the fixed shielding id, so the numbers the client renders are not placeholders.
@@ -120,16 +116,16 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
             return Err("C03 server Defence page lacks the shielding skill id".into());
         }
         let session = client.join_snapshot().game_session_id;
-        let parent = std::env::var_os("E2E_ALL_CAPTURE_DIR")
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(std::env::temp_dir);
-        let directory = parent.join(format!("c03-{session:?}"));
+        let session_hex: String = session.as_bytes().iter().map(|byte| format!("{byte:02x}")).collect();
+        let directory = Path::new(&parent).canonicalize()?.join(format!("c03-{session_hex}"));
         std::fs::create_dir(&directory)?;
         if defence.server_sequence <= offence.server_sequence {
             return Err("C03 Defence reply sequence did not follow Offence".into());
         }
-        replay(&directory, &offence_stats, offence_panel, offence)?;
-        replay(&directory, &defence_stats, defence_panel, defence)?;
+        capture(&directory, "offence", &offence)?;
+        capture(&directory, "defence", &defence)?;
+        verdict::indexed_timeout(Duration::from_secs(20), named_replay(&directory))
+            .await.map_err(|_| "C03 named replay timed out")??;
         evidence("e2e_all scenario=C03.client status=PASS payload=cyclopedia-combat-pages");
         Ok(())
     })

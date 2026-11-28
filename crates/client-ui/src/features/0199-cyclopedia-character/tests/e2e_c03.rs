@@ -3,9 +3,7 @@
 //! The owning client seam is
 //! `crates/client-ui/src/features/0199-cyclopedia-character/protocol.rs`:
 //! `request` builds command 388 and `apply_result` consumes its raw result payload into the
-//! panel text. The expected numbers come from the server-observed reply (the capture phase
-//! decodes the payload with the wire codec and writes them to `c03-expected.txt`), never from
-//! the client's own rendering of the same payload.
+//! panel text. The replay derives expected numbers from the captured server payload.
 
 use super::{CyclopediaCharacterPanel, Intent, apply_result, panel_text, request};
 use oteryn_client_runtime::{
@@ -108,20 +106,73 @@ fn apply(payload: Vec<u8>, tab: CharacterTab) -> Result<CyclopediaCharacterPanel
 }
 
 #[test]
+#[ignore = "requires fresh C03 live captures"]
 fn e2e_c03_replays_combat_pages_with_server_observed_numbers() -> TestResult {
-    let (offence, defence, expected) =
-        if let Some(directory) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
-            let directory = std::path::Path::new(&directory);
-            (
-                std::fs::read(directory.join("c03-offence.bin"))?,
-                std::fs::read(directory.join("c03-defence.bin"))?,
-                std::fs::read_to_string(directory.join("c03-expected.txt"))?,
-            )
-        } else {
-            let (offence, offence_text) = fixture(CharacterTab::Offence)?;
-            let (defence, defence_text) = fixture(CharacterTab::Defence)?;
-            (offence, defence, format!("{offence_text}{defence_text}"))
+    let directory =
+        std::env::var_os("OTERYN_C03_REPLAY_DIR").ok_or("C03 live capture directory absent")?;
+    let directory = std::path::Path::new(&directory);
+    let session = directory
+        .file_name()
+        .and_then(|name| name.to_str())
+        .and_then(|name| name.strip_prefix("c03-"))
+        .ok_or("C03 capture directory must identify the live session")?;
+    assert!(session.len() == 32 && session.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    let load = |name: &str| -> TestResult<GatedCommandResult> {
+        let value: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(directory.join(name))?)?;
+        assert_eq!(
+            value["status"].as_u64(),
+            Some(CommandStatus::Accepted as u64)
+        );
+        Ok(GatedCommandResult {
+            command_id: value["command_id"].as_u64().ok_or("command id")?,
+            server_sequence: value["server_sequence"].as_u64().ok_or("server sequence")?,
+            status: CommandStatus::Accepted,
+            payload: serde_json::from_value(value["payload"].clone())?,
+        })
+    };
+    let offence = load("offence.json")?;
+    let defence = load("defence.json")?;
+    assert!(offence.command_id > 0 && defence.command_id > offence.command_id);
+    assert!(offence.server_sequence > 0 && defence.server_sequence > offence.server_sequence);
+    for (tab, reply) in [
+        (CharacterTab::Offence, offence),
+        (CharacterTab::Defence, defence),
+    ] {
+        let stats = CombatStats::decode(&reply.payload).map_err(|_| "invalid live combat stats")?;
+        assert_eq!(stats.tab(), tab);
+        let mut expected = format!(
+            "observed={} character={} equipment={}\n",
+            stats.observed_at_unix_ms, stats.character_revision, stats.equipment_revision,
+        );
+        for key in CombatStat::for_tab(tab) {
+            use std::fmt::Write as _;
+            let value = stats
+                .get(*key)
+                .map_or_else(|| "unavailable".to_owned(), |v| v.to_string());
+            writeln!(expected, "{key:?}={value}")?;
+        }
+        let mut panel = CyclopediaCharacterPanel {
+            selected: true,
+            tab,
+            ..Default::default()
         };
+        request(&mut panel, Intent::Tab).ok_or("combat request")?;
+        assert!(apply_result(&mut panel, &reply));
+        assert_eq!(
+            panel_text(&panel),
+            expected_text(tab, &expected.lines().collect::<Vec<_>>())?
+        );
+    }
+    println!("C03_LIVE_REPLAY c03-{session}");
+    Ok(())
+}
+
+#[test]
+fn c03_fixture_checks_exact_numbers_and_cross_tab_refusal() -> TestResult {
+    let (offence, offence_text) = fixture(CharacterTab::Offence)?;
+    let (defence, defence_text) = fixture(CharacterTab::Defence)?;
+    let expected = format!("{offence_text}{defence_text}");
     let lines: Vec<&str> = expected.lines().collect();
     let split = lines
         .iter()
@@ -140,7 +191,7 @@ fn e2e_c03_replays_combat_pages_with_server_observed_numbers() -> TestResult {
         expected_text(CharacterTab::Defence, &lines[split..])?
     );
 
-    if std::env::var_os("E2E_ALL_CAPTURE_DIR").is_none() {
+    {
         // Fixture mode: pin exact literals so the formatter above cannot mirror a client bug.
         let offence_text = panel_text(&offence_panel);
         assert!(offence_text.contains("Observed at: 1234 ms\nCharacter revision: 2\n"));
