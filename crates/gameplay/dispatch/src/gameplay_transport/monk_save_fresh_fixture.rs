@@ -413,6 +413,14 @@ pub mod fresh {
             }
             payload["scope_ownership_generation"] =
                 self.current.scope_ownership_generation.to_string().into();
+            payload["route_revision"] = self.current.route_revision.clone().into();
+            payload["runtime_observation_revision"] =
+                self.current.runtime_observation_revision.clone().into();
+            payload["ruleset_revision"] = self.current.ruleset_revision.clone().into();
+            payload["content_revision"] = self.current.content_revision.clone().into();
+            payload["map_revision"] = self.current.map_revision.clone().into();
+            payload["world_policy_revision"] = self.current.world_policy_revision.clone().into();
+            payload["offer_revision"] = self.current.offer_revision.clone().into();
             payload["account_security_generation"] = self.security_generation.to_string().into();
             payload["iat"] = now.into();
             payload["nbf"] = now.into();

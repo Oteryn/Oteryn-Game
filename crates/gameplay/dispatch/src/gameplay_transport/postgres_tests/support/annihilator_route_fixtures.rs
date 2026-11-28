@@ -48,7 +48,15 @@ pub(super) fn elvenbane_source_exploration() -> TestResult {
     run(Route::ElvenbaneExploration)
 }
 
+pub(super) fn elvenbane_with_relog() -> TestResult {
+    run_route(Route::ElvenbaneComplete, true)
+}
+
 pub(super) fn run(route: Route) -> TestResult {
+    run_route(route, false)
+}
+
+fn run_route(route: Route, relog: bool) -> TestResult {
     let combat = route != Route::Entry;
     let start = if matches!(
         route,
@@ -114,7 +122,7 @@ pub(super) fn run(route: Route) -> TestResult {
                 .await?;
         let mut currents = Vec::new();
         let mut operations = Vec::new();
-        for index in 0..4_u8 {
+        for index in 0..if relog { 1_u8 } else { 4_u8 } {
             let (current, operation) =
                 crate::world_party_runtime_postgres_cases::committed_fresh_player_with_operation(
                     &crate::world_party_runtime_postgres_cases::FreshPlayerOwners {
@@ -278,6 +286,9 @@ pub(super) fn run(route: Route) -> TestResult {
             vec![oteryn_protocol_oteryn::world_object::CAPABILITY_WORLD_INTERACTION_V1];
         if matches!(route, Route::ElvenbaneComplete) {
             pending.push(oteryn_protocol_oteryn::quest_log::CAPABILITY_QUEST_LOG_V1);
+        }
+        if relog {
+            pending.push(oteryn_protocol_oteryn::logout::CAPABILITY_LOGOUT_V1);
         }
         if combat {
             pending.push(oteryn_protocol_oteryn::attack::CAPABILITY_ATTACK_V1);
@@ -489,6 +500,10 @@ pub(super) fn run(route: Route) -> TestResult {
                 0xfe, 0x19, 0x8a, 0xff, 0x7e, 0xdc, 0x76, 0xd8, 0xc4, 0x20, 0x41, 0x55, 0x28,
                 0x22, 0x76, 0xa6, 0x0a, 0xd7, 0xfc,
             ];
+            if relog {
+                owner.admit_quest_session(&admitted[0]).await;
+                super::elvenbane_journey_fixtures::journal(&owner, &admitted[0], 0, 0).await?;
+            }
             let turn = super::elvenbane_combat_fixtures::scenario(
                 &mut owner,
                 &mut admitted[0],
@@ -497,6 +512,14 @@ pub(super) fn run(route: Route) -> TestResult {
                 route == Route::ElvenbaneComplete,
             );
             let result = with_native_ai_seed(SEED, turn).await;
+            let result = match result {
+                Ok(()) if relog => {
+                    super::elvenbane_journey_fixtures::relog_and_verify(
+                        &mut owner, &mut admitted[0], &h.pool,
+                    ).await
+                }
+                result => result,
+            };
             drop(owner);
             drop(authority);
             drop(seal);
@@ -643,7 +666,7 @@ pub(super) async fn use_target(
     oteryn_protocol_oteryn::world_object::decode_use_result(&reply).map_err(debug)
 }
 
-async fn level(
+pub(super) async fn level(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     member: AdmittedSession,
     level: u32,

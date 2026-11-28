@@ -242,6 +242,20 @@ pub(super) async fn relogin_into(
     GameSessionId,
     crate::foundation::fresh_admission_durability::FreshAdmissionCommitRequestV1,
 )> {
+    relogin_character(&h.root, &h.pool, character, account, successor, channel).await
+}
+
+pub(super) async fn relogin_character(
+    root: &crate::durability::DurabilityRoot,
+    pool: &sqlx::PgPool,
+    character: [u8; 16],
+    account: [u8; 16],
+    successor: [u8; 16],
+    channel: Option<crate::foundation::ChannelId>,
+) -> TestResult<(
+    GameSessionId,
+    crate::foundation::fresh_admission_durability::FreshAdmissionCommitRequestV1,
+)> {
     use crate::durability::admission_authority_guards::AdmissionGuardStore;
     use crate::foundation::admission_authority_publication::{
         AdmissionAuthorityGuardKeyV1 as Key, AdmissionAuthorityGuardStateV1 as State,
@@ -249,9 +263,9 @@ pub(super) async fn relogin_into(
     };
     let now: i64 =
         sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
-            .fetch_one(&h.pool)
+            .fetch_one(pool)
             .await?;
-    let guards = AdmissionGuardStore::from_root(h.root.clone());
+    let guards = AdmissionGuardStore::from_root(root.clone());
     let template = super::fresh_fixture::fresh::Source::new(now)?;
     let mut current = crate::foundation::fnd04_verifier::FreshCurrentEvidence {
         account_id: crate::gameplay_transport::canonical_uuid(&account),
@@ -305,17 +319,42 @@ pub(super) async fn relogin_into(
         .into_iter()
         .collect::<Option<Vec<_>>>()
         .ok_or("refreshed current publications")?;
-    source.current.character_lease_generation = 2;
-    // Another Channel's admission is bound to that Channel's current ownership generation.
-    if channel.is_some() {
-        for row in &source.rows {
-            if let State::Runtime {
-                ownership_generation,
+    for row in &source.rows {
+        match &row.state {
+            State::Character {
+                lease_generation,
+                holder: None,
                 ..
-            } = &row.state
-            {
-                source.current.scope_ownership_generation = *ownership_generation;
+            } => {
+                source.current.character_lease_generation = *lease_generation;
             }
+            State::Runtime {
+                ownership_generation,
+                route_revision,
+                runtime_observation_revision,
+                ruleset_revision,
+                content_revision,
+                map_revision,
+                world_policy_revision,
+                offer_revision,
+                ..
+            } => {
+                source.current.scope_ownership_generation = *ownership_generation;
+                source.current.route_revision.clone_from(route_revision);
+                source
+                    .current
+                    .runtime_observation_revision
+                    .clone_from(runtime_observation_revision);
+                source.current.ruleset_revision.clone_from(ruleset_revision);
+                source.current.content_revision.clone_from(content_revision);
+                source.current.map_revision.clone_from(map_revision);
+                source
+                    .current
+                    .world_policy_revision
+                    .clone_from(world_policy_revision);
+                source.current.offer_revision.clone_from(offer_revision);
+            }
+            _ => {}
         }
     }
     let next = if character == id(41) && successor == id(110) && channel.is_none() {
@@ -324,18 +363,20 @@ pub(super) async fn relogin_into(
             now,
         )?
     } else {
-        source.request_with_nonce(
-            GameSessionId::decode(&successor).map_err(debug)?,
-            crate::foundation::AuthenticatedTransportRefV1::decode(&id(112)).map_err(debug)?,
-            Some((
-                &source.current.account_id,
-                &crate::gameplay_transport::canonical_uuid(&character),
-            )),
-            now,
-            Some([91; 32]),
-        )?
+        source
+            .request_with_nonce(
+                GameSessionId::decode(&successor).map_err(debug)?,
+                crate::foundation::AuthenticatedTransportRefV1::decode(&id(112)).map_err(debug)?,
+                Some((
+                    &source.current.account_id,
+                    &crate::gameplay_transport::canonical_uuid(&character),
+                )),
+                now,
+                Some([91; 32]),
+            )
+            .map_err(|error| format!("prepare successor grant: {error}"))?
     };
-    let store = FreshAdmissionStore::from_root(h.root.clone());
+    let store = FreshAdmissionStore::from_root(root.clone());
     assert!(matches!(
         store.commit(&next).await?,
         crate::foundation::fresh_admission_durability::FreshAdmissionDurableOutcomeV1::Committed(_)
@@ -349,7 +390,11 @@ pub(super) async fn relogin_into(
             .await?
             .current_character_lease()
             .generation(),
-        3
+        source
+            .current
+            .character_lease_generation
+            .checked_add(1)
+            .ok_or("successor lease")?
     );
     Ok((next_session, next))
 }
@@ -704,3 +749,207 @@ macro_rules! world_scenario {
 }
 
 pub(super) use world_scenario;
+
+pub(super) async fn journey_quest_line(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &super::AdmittedSession,
+    quest: &str,
+) -> TestResult<(
+    u32,
+    Option<oteryn_gameplay_quests::quest::log::ProjectedLine>,
+)> {
+    use crate::gameplay_transport::quest_log::QuestLogObservation;
+    use oteryn_gameplay_quests::quest::{
+        loader::load_embedded_quest_state, log::loader::load_embedded_quest_log,
+    };
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
+    let QuestLogObservation::Changed(copy) = owner
+        .quest_log_observation(
+            admitted.runtime_actor.ok_or("journey actor")?,
+            admitted.game_session_id,
+            None,
+        )
+        .await
+    else {
+        return Err("journey quest log copy".into());
+    };
+    let state = load_embedded_quest_state("content-1").map_err(debug)?;
+    let journal = load_embedded_quest_log(&state)?.content;
+    let index = u32::try_from(
+        journal
+            .active()
+            .quests()
+            .iter()
+            .position(|entry| entry.key == quest)
+            .ok_or("journey quest log entry")?,
+    )?;
+    Ok((index, journal.line(&*copy.copy, index)))
+}
+
+pub(super) async fn journey_log(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut super::AdmittedSession,
+    query: oteryn_protocol_oteryn::quest_log::QuestLogQuery,
+) -> TestResult<oteryn_protocol_oteryn::quest_log::QuestLogView> {
+    use crate::gameplay_transport::connection::ConnectionEnd;
+    use oteryn_protocol_oteryn::quest_log::{
+        COMMAND_TYPE_QUEST_LOG_QUERY, decode_quest_log, encode_quest_log_query,
+    };
+    use oteryn_protocol_oteryn::{
+        ClientCommandValue, CommandStatus, MessageType, decode_command_result, decode_state_delta,
+        decode_wire_envelope, encode_client_command,
+    };
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
+    let command_id = admitted.continuity.next_command_id;
+    let command = encode_client_command(
+        admitted.continuity.connection_generation,
+        &ClientCommandValue {
+            command_id,
+            command_type: COMMAND_TYPE_QUEST_LOG_QUERY,
+            payload: &encode_quest_log_query(&query).map_err(debug)?,
+        },
+    )
+    .map_err(debug)?;
+    let mut framed = u32::try_from(command.len())?.to_be_bytes().to_vec();
+    framed.extend(command);
+    let (end, output) = super::weather_wire_fixtures::fixture_access::serve_input_session(
+        owner, *admitted, &framed,
+    )
+    .await?;
+    let ConnectionEnd::AdmittedThenDisconnected(next) = end else {
+        return Err(format!("journey LOG transport ended with {end:?}").into());
+    };
+    *admitted = next;
+    let mut output = output.as_slice();
+    let mut accepted = false;
+    let mut view = None;
+    while !output.is_empty() {
+        let frame = crate::gameplay_transport::tcp_tls::read_frame(&mut output).await?;
+        let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+        match envelope.message_type() {
+            MessageType::CommandResult => {
+                let result = decode_command_result(envelope.payload()).map_err(debug)?;
+                assert_eq!(result.command_id, command_id);
+                assert_eq!(result.status, CommandStatus::Accepted);
+                accepted = true;
+            }
+            MessageType::StateDelta => {
+                let delta = decode_state_delta(envelope.payload()).map_err(debug)?;
+                if delta.domain_id == 16 {
+                    view = decode_quest_log(delta.payload).map_err(debug)?.view;
+                }
+            }
+            _ => {}
+        }
+    }
+    assert!(accepted, "LOG command must be accepted");
+    view.ok_or_else(|| "LOG command omitted its quest view".into())
+}
+
+pub(super) async fn reopen_journey_session(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut super::AdmittedSession,
+    pool: &sqlx::PgPool,
+) -> TestResult<crate::durability::character_progression::CurrentCharacterGameplayFence> {
+    use crate::gameplay_transport::connection::{ControllerBinding, SessionContinuity};
+    use crate::gameplay_transport::last_position::AdmissionPosition;
+    use oteryn_protocol_oteryn::logout::{
+        COMMAND_TYPE_LOGOUT_INTENT, LogoutResult, decode_logout_result,
+    };
+
+    let old_session = admitted.game_session_id;
+    let old_actor = admitted.runtime_actor.ok_or("original actor")?;
+    let old = owner
+        .current_quest_fence(old_session)
+        .await
+        .map_err(debug)?
+        .ok_or("original gameplay fence")?;
+    let account_id = admitted.controller.ok_or("original controller")?.account_id;
+    let last = position(owner, old_actor).await?;
+    // This source fixture drives the owner clock. Advance past the in-fight cooldown.
+    owner.clock_origin = owner
+        .clock_origin
+        .checked_sub(std::time::Duration::from_secs(120))
+        .ok_or("owner clock")?;
+    assert!(owner.track_restored(old_session, old_actor, &AdmissionPosition::FirstLogin, old));
+    let command = admitted.continuity.next_command_id;
+    let reply = super::quest_world_callbacks_fixtures::wire(
+        owner,
+        admitted,
+        command,
+        COMMAND_TYPE_LOGOUT_INTENT,
+        Vec::new(),
+    )
+    .await?;
+    assert_eq!(
+        decode_logout_result(&reply).map_err(debug)?,
+        LogoutResult::Accepted
+    );
+    let (session, _) = relogin_character(
+        owner.root,
+        pool,
+        *old.character_id.as_bytes(),
+        account_id,
+        id(110),
+        None,
+    )
+    .await?;
+    assert_ne!(session, old_session);
+    let current = FreshAdmissionStore::from_root(owner.root.clone())
+        .current_session(session)
+        .await?;
+    let fence = owner
+        .current_quest_fence(session)
+        .await
+        .map_err(debug)?
+        .ok_or("successor gameplay fence")?;
+    assert_eq!(fence.character_id, old.character_id);
+    assert_eq!(
+        fence.character_lease_generation,
+        old.character_lease_generation
+            .checked_add(1)
+            .ok_or("successor lease")?,
+    );
+    let saved = owner.read_admission_position(fence).await.map_err(debug)?;
+    assert!(matches!(saved, AdmissionPosition::Stored(_)));
+    let actor = {
+        let mut runtime = owner.runtime.lock().await;
+        let reserved = runtime.reserve_fresh_session(session).map_err(debug)?;
+        let actor = runtime.commit_fresh_session(reserved).map_err(debug)?;
+        runtime
+            .bind_attacker_lease(actor, session, current.current_character_lease())
+            .map_err(debug)?;
+        owner
+            .initialize_admitted_position(&mut runtime, actor, session, &saved)
+            .await
+            .map_err(debug)?;
+        actor
+    };
+    assert_ne!(actor, old_actor);
+    assert!(owner.track_restored(session, actor, &saved, fence));
+    *admitted = super::AdmittedSession {
+        game_session_id: session,
+        runtime_actor: Some(actor),
+        first_entry: FirstEntryOutcome::Positioned,
+        controller: Some(ControllerBinding {
+            transport: current.current_transport().ok_or("successor controller")?,
+            account_id,
+        }),
+        item_fence: Some(fence.item_fence()),
+        continuity: SessionContinuity {
+            connection_generation: current.current_connection_generation().get(),
+            selected_capabilities: admitted.continuity.selected_capabilities,
+            ..SessionContinuity::FRESH
+        },
+        ..*admitted
+    };
+    assert_eq!(position(owner, actor).await?, last);
+    owner.admit_premium(account_id, session);
+    owner.admit_progression_session(admitted).await;
+    owner.admit_quest_session(admitted).await;
+    Ok(fence)
+}
