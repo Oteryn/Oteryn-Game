@@ -224,6 +224,7 @@ async fn verify(
     expected: &str,
     host: &mut crate::bevy_shell::N07dHost,
 ) -> Result<(), Error> {
+    let appearances = pinned_appearances()?;
     let first_id = id(value(expected, "first_session")?)?;
     let second_id = id(value(expected, "second_session")?)?;
     if first_id == second_id {
@@ -305,7 +306,7 @@ async fn verify(
     let (link, commands, outbox) = crate::play::play_channel();
     host.admit(view, link);
     let pixels = host.minimap_pixels()?;
-    let first_colors = assert_projected_ground(host.view()?, &map, None, &walkable, &pixels)?;
+    let first_colors = assert_projected_ground(host.view()?, &map, None, &walkable, &pixels, &appearances)?;
     {
         let minimap = super::lock(&host.view()?.minimap);
         assert_eq!(
@@ -451,7 +452,7 @@ async fn verify(
     assert_eq!(binding(&moved_terrain), pinned_binding);
     let moved_pixels = host.minimap_pixels()?;
     assert_projected_ground(
-        host.view()?, &moved_terrain, Some(&map), &moved_ground, &moved_pixels,
+        host.view()?, &moved_terrain, Some(&map), &moved_ground, &moved_pixels, &appearances,
     )?;
 
     let retained: BTreeSet<_> = walkable
@@ -562,7 +563,7 @@ async fn verify(
     // snapshot alone cannot create them, so they discriminate restoration from rebuild.
     host.admit(reopened, crate::play::play_channel().0);
     let pixels = host.minimap_pixels()?;
-    assert_projected_ground(host.view()?, &relogged_map, None, &moved_ground, &pixels)?;
+    assert_projected_ground(host.view()?, &relogged_map, None, &moved_ground, &pixels, &appearances)?;
     {
         let minimap = super::lock(&host.view()?.minimap);
         assert_eq!(minimap.cells, remembered);
@@ -655,12 +656,28 @@ fn map_ground(map: &WorldMapViewSnapshot) -> BTreeSet<CellPosition> {
 }
 
 #[cfg(bevy_shell)]
+fn pinned_appearances() -> Result<oteryn_client_assets::AppearanceIndex, Error> {
+    use oteryn_client_assets::{AppearanceIndex, AssetStore, Catalog, world};
+    let root = std::path::PathBuf::from(
+        std::env::var_os("OTERYN_ASSET_DIR").ok_or("N07d requires pinned appearance assets")?,
+    );
+    let store = AssetStore::open_pinned(
+        &root.join("content/assets/files"),
+        &root.join(world::MANIFEST_PATH),
+        world::MANIFEST_SHA256,
+    )?;
+    let catalog = Catalog::load(&store)?;
+    Ok(AppearanceIndex::load(&store, &catalog)?)
+}
+
+#[cfg(bevy_shell)]
 fn assert_projected_ground(
     view: &crate::play::PlayView,
     map: &WorldMapViewSnapshot,
     previous: Option<&WorldMapViewSnapshot>,
     expected: &BTreeSet<CellPosition>,
     pixels: &[[u8; 4]],
+    appearances: &oteryn_client_assets::AppearanceIndex,
 ) -> Result<BTreeMap<CellPosition, u8>, Error> {
     let memory = &view.scene.minimap_memory;
     assert!(memory.binding.is_some());
@@ -689,17 +706,6 @@ fn assert_projected_ground(
         projected.difference(&snapshot).next(),
         snapshot.difference(&projected).next()
     );
-    use oteryn_client_assets::{AppearanceIndex, AssetStore, Catalog, world};
-    let root = std::path::PathBuf::from(
-        std::env::var_os("OTERYN_ASSET_DIR").ok_or("N07d requires pinned appearance assets")?,
-    );
-    let store = AssetStore::open_pinned(
-        &root.join("content/assets/files"),
-        &root.join(world::MANIFEST_PATH),
-        world::MANIFEST_SHA256,
-    )?;
-    let catalog = Catalog::load(&store)?;
-    let appearances = AppearanceIndex::load(&store, &catalog)?;
     assert_eq!(
         view.minimap_camera(),
         (
