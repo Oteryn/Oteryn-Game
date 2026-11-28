@@ -329,6 +329,32 @@ async fn credit_saved_dragon_corpse(
     .execute(&mut *seed)
     .await?;
     assert_eq!(installed.rows_affected(), 1);
+    sqlx::query(
+        "INSERT INTO game_character_quest_tracks
+         (character_id,track_key,quest_key,value,committed_character_revision)
+         SELECT character_id,'oteryn:quest-progress/chosen-source/dragon_corpse_quest/s1',
+                quest_key,1,committed_character_revision
+         FROM game_character_quest_states WHERE character_id=encode($1,'hex')::uuid AND quest_key=$2",
+    )
+    .bind(character.as_slice())
+    .bind(&quest.quest)
+    .execute(&mut *seed)
+    .await?;
+    let track_limit = oteryn_gameplay_quests::quest::QUESTSTATE0_RL_01
+        .min(oteryn_gameplay_quests::quest::QUESTSTATE0_RL_08_TRACKS);
+    sqlx::query(
+        "INSERT INTO game_character_quest_tracks
+         (character_id,track_key,quest_key,value,committed_character_revision)
+         SELECT r.character_id,'oteryn:capacity-fixture/' || n,$2,1,r.character_revision
+         FROM game_character_roots r CROSS JOIN LATERAL generate_series(1::bigint,
+             $3 - (SELECT count(*) FROM game_character_quest_tracks WHERE character_id=r.character_id)) n
+         WHERE r.character_id=encode($1,'hex')::uuid",
+    )
+    .bind(character.as_slice())
+    .bind(&quest.quest)
+    .bind(i64::try_from(track_limit)?)
+    .execute(&mut *seed)
+    .await?;
     seed.commit().await?;
 
     for (stage, tool, before, command) in [
@@ -359,6 +385,35 @@ async fn credit_saved_dragon_corpse(
         };
         mutation.bind_quest_credit(&catalogue);
         assert!(mutation.quest_catalogue.is_some());
+        if tool == shovel {
+            let refused = h
+                .root
+                .apply_terrain_tool(
+                    permit,
+                    authority,
+                    &h.node,
+                    f::item_fence()?,
+                    reward_fixture::command(command)?,
+                    command.to_be_bytes().to_vec(),
+                    scope.clone(),
+                    Some(mutation.clone()),
+                )
+                .await
+                .map_err(f::debug)?;
+            assert_eq!(refused, Some(UseDisposition::StaleState));
+            let mut release = h.pool.begin().await?;
+            sqlx::query("SET LOCAL session_replication_role=replica")
+                .execute(&mut *release)
+                .await?;
+            sqlx::query(
+                "DELETE FROM game_character_quest_tracks
+                 WHERE character_id=encode($1,'hex')::uuid AND track_key LIKE 'oteryn:capacity-fixture/%'",
+            )
+            .bind(character.as_slice())
+            .execute(&mut *release)
+            .await?;
+            release.commit().await?;
+        }
         let result = h
             .root
             .apply_terrain_tool(

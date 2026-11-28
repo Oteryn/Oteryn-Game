@@ -343,10 +343,10 @@ pub(super) async fn apply_in_transaction(
     )
     .await?;
     if applied && let Some(catalogue) = &mutation.quest_catalogue {
-        super::quest_state::terrain_use::credit_dragon_corpse(
+        return super::quest_state::terrain_use::credit_dragon_corpse(
             tx, fence, command, catalogue, mutation,
         )
-        .await?;
+        .await;
     }
     Ok(applied)
 }
