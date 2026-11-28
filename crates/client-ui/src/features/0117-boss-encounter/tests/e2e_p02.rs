@@ -5,6 +5,7 @@ use oteryn_client_runtime::raw_feature::{CommandStatus, FeatureCommand, GatedCom
 const BOSS: &str = "oteryn:creature.rotworm_queen";
 const RAT: &str = "oteryn:creature.rat";
 const BELOW_PROWESS: &str = "oteryn:creature.ferumbras";
+const ASSIGN_COOLDOWN_MS: u64 = 490;
 type Error = Box<dyn std::error::Error>;
 
 struct Exchange {
@@ -211,12 +212,11 @@ fn e2e_p02_replays_bosstiary_progress_slots_and_refusal() -> Result<(), Error> {
     let catalogue = catalogue_exchanges(directory, "p02-catalogue", BOSS)?;
     let ready = read_exchange(directory, "p02-ready.bin")?;
     let invested = read_exchange(directory, "p02-equipped.bin")?;
-    let assigned_clock = read_exchange(directory, "p02-assigned-clock.bin")?;
     let mut exchanges = vec![&locked, &cooldowns, &slots, &refused];
     exchanges.extend(&ineligible_catalogue);
     exchanges.push(&ineligible);
     exchanges.extend(&catalogue);
-    exchanges.extend([&ready, &invested, &assigned_clock]);
+    exchanges.extend([&ready, &invested]);
     if cooldowns.session == [0; 16]
         || exchanges.iter().any(|item| {
             item.session != cooldowns.session
@@ -296,39 +296,26 @@ fn e2e_p02_replays_bosstiary_progress_slots_and_refusal() -> Result<(), Error> {
         .and_then(|state| state.details.as_ref())
         .ok_or("P02 assignment starting timestamp missing")?
         .now;
-    panel.fields[0] = BOSS.into();
-    apply_exchange(&mut panel, Intent::SlotEquip, &invested)?;
-    let equipped = panel.slots.clone().ok_or("P02 assigned slot reply")?;
-    assert_slots(&panel, 0, BOSS, equipped.ready_at_ms, 1, 26, 10);
-    apply_exchange(&mut panel, Intent::SlotsDetailed, &assigned_clock)?;
-    let mut confirmed = panel
-        .slots
-        .clone()
-        .ok_or("P02 post-assignment slot reply")?;
-    let details = confirmed
+    panel.fields[0].clear();
+    panel.fields[1].clear();
+    panel.select_slot();
+    assert_eq!(panel.fields[1], "1");
+    panel.select_slot_boss(false);
+    assert_eq!(panel.fields[0], BOSS);
+    apply_exchange(&mut panel, Intent::SlotEquipSelected, &invested)?;
+    let equipped = panel.slots.as_ref().ok_or("P02 assigned slot reply")?;
+    let details = equipped
         .details
-        .take()
-        .ok_or("P02 assignment ending timestamp missing")?;
-    assert_ne!(before, 0);
-    assert!(
-        details
-            .now
-            .checked_sub(before)
-            .is_some_and(|span| span <= 2_000)
-    );
-    assert!(
-        equipped
-            .ready_at_ms
-            .checked_sub(490)
-            .is_some_and(|operation_time| (before..=details.now).contains(&operation_time))
-    );
+        .as_ref()
+        .ok_or("P02 assignment server timestamp missing")?;
+    assert!(details.now >= before);
+    assert!(exact_assignment_cooldown(details.now, equipped.ready_at_ms));
     assert_eq!((details.base_bonus, details.bonuses), (26, [26, 0]));
     assert_eq!(details.boosted, detailed.boosted);
-    assert_eq!(confirmed, equipped);
     assert_slots(&panel, 0, BOSS, equipped.ready_at_ms, 1, 26, 10);
     assert_malformed_preserves_state(&mut panel, &slots, &cooldowns)?;
     println!(
-        "SEAM_EVIDENCE P02_REPLAY progress=exact requests=matched catalogue=verified refusals=rat,below-prowess assignment=exact cooldown_ms=490 clock=bracketed malformed=2"
+        "SEAM_EVIDENCE P02_REPLAY progress=exact requests=matched catalogue=verified refusals=rat,below-prowess assignment=exact cooldown_ms=490 clock=operation malformed=2"
     );
     Ok(())
 }
@@ -363,4 +350,78 @@ fn p02_replay_catches_wrong_slot_and_boss_requests() {
                 .is_err_and(|error| error.to_string().contains("request mismatch"))
         );
     }
+}
+
+fn exact_assignment_cooldown(now: u64, ready: u64) -> bool {
+    now != 0 && now.checked_add(ASSIGN_COOLDOWN_MS) == Some(ready)
+}
+
+#[test]
+fn p02_replay_rejects_a_495_ms_assignment_cooldown() {
+    assert!(exact_assignment_cooldown(1005, 1495));
+    assert!(!exact_assignment_cooldown(1005, 1500));
+}
+
+#[test]
+fn p02_selected_equip_uses_the_detailed_request_and_rejects_invalid_selection() -> Result<(), Error>
+{
+    use oteryn_client_runtime::boss_encounter::{
+        bosstiary_slots::{BossSlotReply, BossSlotRequest, SlotDetails},
+        catalogue::{Entry, Page},
+    };
+    let mut panel = BossEncounterPanel {
+        selected: true,
+        catalogue: Some(Page {
+            next: None,
+            points: 10,
+            entries: vec![Entry {
+                key: BOSS.into(),
+                name: "Rotworm Queen".into(),
+                category: 3,
+                kills: 1,
+                thresholds: [1, 3, 5],
+                points: [10, 20, 30],
+                look: 0,
+                object: false,
+            }],
+        }),
+        slots: Some(BossSlotReply {
+            details: Some(SlotDetails {
+                now: 1005,
+                boosted: "oteryn:creature.ekatrix".into(),
+                base_bonus: 26,
+                bonuses: [0, 0],
+            }),
+            status: 0,
+            unlocked: 1,
+            bonus: 26,
+            points: 10,
+            remove_fee: 0,
+            ready_at_ms: 0,
+            bosses: [String::new(), String::new()],
+        }),
+        ..BossEncounterPanel::default()
+    };
+    panel.select_slot();
+    panel.select_slot_boss(false);
+    let command = request(&mut panel, Intent::SlotEquipSelected).ok_or("selected Equip missing")?;
+    assert_eq!(
+        BossSlotRequest::decode(&command.payload),
+        Some(BossSlotRequest::Detailed(Box::new(
+            BossSlotRequest::Equip {
+                slot: 1,
+                boss: BOSS.into(),
+            }
+        )))
+    );
+    panel.pending = false;
+    panel.fields[1] = "2".into();
+    assert!(request(&mut panel, Intent::SlotEquipSelected).is_none());
+    panel.fields[1] = "1".into();
+    panel.fields[0] = RAT.into();
+    assert!(request(&mut panel, Intent::SlotEquipSelected).is_none());
+    panel.fields[0] = BOSS.into();
+    panel.slots.as_mut().ok_or("slots missing")?.ready_at_ms = 1006;
+    assert!(request(&mut panel, Intent::SlotEquipSelected).is_none());
+    Ok(())
 }

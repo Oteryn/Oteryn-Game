@@ -86,6 +86,10 @@ pub(super) fn assignment_ready_at(before: u64, after: u64, ready: u64) -> bool {
             .is_some_and(|operation_time| (before..=after).contains(&operation_time))
 }
 
+fn exact_assignment_ready_at(now: u64, ready: u64) -> bool {
+    now != 0 && now.checked_add(ASSIGN_COOLDOWN_MS) == Some(ready)
+}
+
 async fn catalogue_entry(
     client: &mut DevClientSession,
     search: &str,
@@ -237,43 +241,41 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     {
         return Err(format!("P02 invalid slot refresh before assignment: {ready:?}").into());
     }
-    let equipped = slots(
+    let mut equipped = slots(
         &mut client,
-        BossSlotRequest::Equip {
+        BossSlotRequest::Detailed(Box::new(BossSlotRequest::Equip {
             slot: 1,
             boss: ORDINARY_BOSS.into(),
-        },
+        })),
         Some("p02-equipped.bin"),
     )
-    .await?;
-    let mut confirmed = slots(
-        &mut client,
-        BossSlotRequest::Detailed(Box::new(BossSlotRequest::Query)),
-        Some("p02-assigned-clock.bin"),
-    )
-    .await?;
-    let after_assign = confirmed
+    .await
+    .map_err(|error| format!("P02 Detailed(Equip) slot=1 boss={ORDINARY_BOSS}: {error}"))?;
+    let assigned = equipped
         .details
         .take()
-        .ok_or("P02 post-assignment timestamp missing")?;
+        .ok_or("P02 assignment server timestamp missing")?;
     let expected = BossSlotReply {
         bosses: [ORDINARY_BOSS.into(), String::new()],
         ready_at_ms: equipped.ready_at_ms,
         details: None,
         ..empty.clone()
     };
-    if !assignment_ready_at(before_assign.now, after_assign.now, equipped.ready_at_ms)
+    if !exact_assignment_ready_at(assigned.now, equipped.ready_at_ms)
+        || assigned.now < before_assign.now
         || equipped != expected
-        || confirmed != equipped
-        || after_assign.base_bonus != 26
-        || after_assign.bonuses != [26, 0]
-        || after_assign.boosted != details.boosted
+        || assigned.base_bonus != 26
+        || assigned.bonuses != [26, 0]
+        || assigned.boosted != details.boosted
     {
-        return Err(format!("P02 exact assignment or cooldown mismatch: {before_assign:?} {equipped:?} {after_assign:?}").into());
+        return Err(format!(
+            "P02 exact assignment or cooldown mismatch: {equipped:?} {assigned:?}"
+        )
+        .into());
     }
     evidence(&format!(
-        "P02_ASSIGN_CLOCK before={} after={} ready_at_ms={}",
-        before_assign.now, after_assign.now, equipped.ready_at_ms
+        "P02_ASSIGN_CLOCK server_ms={} ready_at_ms={}",
+        assigned.now, equipped.ready_at_ms
     ));
     if gold(&mut client).await? != balance {
         return Err(
@@ -355,4 +357,13 @@ fn p02_client_preconditions_reject_the_audited_false_positives() {
     assert!(!assignment_ready_at(1000, 1010, 1000));
     assert!(!assignment_ready_at(1000, 3010, 1490));
     assert!(!assignment_ready_at(1000, 999, 1490));
+}
+
+#[test]
+fn p02_client_assignment_requires_exact_operation_cooldown() {
+    assert!(exact_assignment_ready_at(1005, 1495));
+    assert!(!exact_assignment_ready_at(1005, 1500));
+    assert!(!exact_assignment_ready_at(1005, 1494));
+    assert!(!exact_assignment_ready_at(0, 490));
+    assert!(!exact_assignment_ready_at(u64::MAX, u64::MAX));
 }

@@ -907,6 +907,9 @@ mod tests {
         wrong = state.clone();
         wrong.progress[0].1 = 2;
         assert!(exact_progress(&wrong, &expected, 10).is_err());
+        wrong = state.clone();
+        wrong.progress[1].1 = 6;
+        assert!(exact_progress(&wrong, &expected, 10).is_err());
         wrong = state;
         wrong.points = 20;
         assert!(exact_progress(&wrong, &expected, 10).is_err());
