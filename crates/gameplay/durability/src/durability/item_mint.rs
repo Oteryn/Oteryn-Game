@@ -32,7 +32,7 @@ use super::character_authority::{
     ReconciledCharacterAuthority, SERVER_BUILD_ID, assert_recovery_fence,
 };
 use super::db::{
-    begin_semantic_transaction, begin_type2_transaction, commit_semantic_transaction,
+    IssuedSemanticPass, begin_semantic_transaction, begin_type2_transaction, commit_semantic_transaction,
     lock_admission_relations,
 };
 use super::item_mint_audit::{
@@ -533,7 +533,45 @@ impl FrozenMint {
     }
 }
 
+#[cfg(any(test, feature = "qualification-spawn"))]
+tokio::task_local! {
+    static QUALIFICATION_ITEM_MINT_DEADLINE: tokio::time::Instant;
+}
+
 impl DurabilityRoot {
+    /// Wait for the shared holder during a bounded qualification fixture mint.
+    /// Reservation, work-unit charge, and commit each execute only after checkout.
+    #[cfg(any(test, feature = "qualification-spawn"))]
+    pub async fn with_qualification_item_mint_checkouts<F: std::future::Future>(
+        deadline: tokio::time::Instant,
+        mint: F,
+    ) -> F::Output {
+        QUALIFICATION_ITEM_MINT_DEADLINE.scope(deadline, mint).await
+    }
+
+    #[track_caller]
+    fn issue_item_mint_pass(
+        &self,
+    ) -> impl std::future::Future<Output = std::result::Result<IssuedSemanticPass, DurabilityError>>
+    + Send + '_ {
+        #[cfg(any(test, feature = "qualification-spawn"))]
+        let checkout = match QUALIFICATION_ITEM_MINT_DEADLINE.try_with(|deadline| *deadline) {
+            Ok(deadline) => Err(deadline),
+            Err(_) => Ok(self.try_issue_semantic_pass()),
+        };
+        #[cfg(not(any(test, feature = "qualification-spawn")))]
+        let checkout = self.try_issue_semantic_pass();
+        async move {
+            #[cfg(any(test, feature = "qualification-spawn"))]
+            match checkout {
+                Ok(pass) => pass,
+                Err(deadline) => self.issue_ready_semantic_pass_until(deadline).await,
+            }
+            #[cfg(not(any(test, feature = "qualification-spawn")))]
+            checkout
+        }
+    }
+
     /// Validate every registered bound and reserve the logical MINT
     /// transaction of this cause, or resume its existing reservation. A new
     /// reservation is created only while the death's ownership generation is
@@ -723,7 +761,7 @@ impl DurabilityRoot {
             .map_err(|_| ItemMintError::AuthorityRejected)?;
         let node = node.clone();
         let (request, intent_binding, reservation) = self
-            .try_issue_semantic_pass()?
+            .issue_item_mint_pass().await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_type2_transaction(holder, deadline).await?;
@@ -849,7 +887,7 @@ impl DurabilityRoot {
         let cause = candidate.request.cause.clone();
         let transaction_id = candidate.transaction_id;
         let charged = self
-            .try_issue_semantic_pass()?
+            .issue_item_mint_pass().await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -1310,7 +1348,7 @@ impl DurabilityRoot {
         let node = node.clone();
         let mut context = permit;
 
-        self.try_issue_semantic_pass()?
+        self.issue_item_mint_pass().await?
             .run_with_context(&mut context, move |holder, deadline, permit| {
                 Box::pin(async move {
                     let permit: &SpellLanePermit = permit;
@@ -1600,7 +1638,7 @@ impl DurabilityRoot {
         let node = node.clone();
         let mut context = permit;
 
-        self.try_issue_semantic_pass()?
+        self.issue_item_mint_pass().await?
             .run_with_context(&mut context, move |holder, deadline, permit| {
                 Box::pin(async move {
                     let permit: &SpellLanePermit = permit;

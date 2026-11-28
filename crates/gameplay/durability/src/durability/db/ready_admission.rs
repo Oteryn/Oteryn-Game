@@ -5,6 +5,25 @@ use super::{
 use crate::durability::SqlxFailureClass;
 
 impl DurabilityRoot {
+    /// Bound both a qualification checkout and the work it issues by the caller's deadline.
+    #[cfg(any(test, feature = "qualification-spawn"))]
+    pub(in crate::durability) async fn issue_ready_semantic_pass_until(
+        &self,
+        deadline: tokio::time::Instant,
+    ) -> Result<IssuedSemanticPass, DurabilityError> {
+        if tokio::time::Instant::now() >= deadline {
+            return Err(DurabilityError::RootUnavailable);
+        }
+        let mut pass = tokio::time::timeout_at(deadline, self.issue_ready_semantic_pass())
+            .await
+            .map_err(|_| {
+                self.request_ready();
+                DurabilityError::RootUnavailable
+            })??;
+        pass.deadline = pass.deadline.min(deadline.into_std());
+        Ok(pass)
+    }
+
     /// Retry a foreground step whose typed refusal guarantees that it did no work.
     /// Keep its place across wakeups so later checkouts cannot race it for each return.
     pub async fn retry_foreground_holder<T, E>(

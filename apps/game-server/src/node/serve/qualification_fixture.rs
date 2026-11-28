@@ -820,10 +820,13 @@ async fn prepare_build(
             *current.current_character_lease().character_id().as_bytes(),
         )
         .map_err(qualification_build::debug)?;
-        let record = root
-            .read_current_character(authority, character)
-            .await
-            .map_err(qualification_build::debug)?;
+        let record = qualification_build::retry_provision_holder(
+            root,
+            deadline,
+            qualification_build::authority_busy,
+            async || root.read_current_character(authority, character).await,
+        )
+        .await?;
         if uuid_text(record.account_id.as_bytes()) != "01934f10-7c00-7000-8000-000000000024"
             || current.session_state() != crate::foundation::GameSessionState::Active
             || current.current_transport().is_none()
@@ -846,8 +849,21 @@ async fn prepare_build(
             "i07-loot-full" => i07::Layout::Full,
             _ => i07::Layout::Client,
         };
-        return i07::seed(
-            root, authority, proof, &current, native, &record, spawn, layout,
+        return DurabilityRoot::with_qualification_item_mint_checkouts(
+            deadline,
+            i07::seed(
+                root,
+                authority,
+                proof,
+                &current,
+                native,
+                &record,
+                i07::SeedPlan {
+                    spawn,
+                    layout,
+                    deadline,
+                },
+            ),
         )
         .await;
     }
