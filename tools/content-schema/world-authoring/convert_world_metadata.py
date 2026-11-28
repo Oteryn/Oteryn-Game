@@ -382,10 +382,9 @@ def shard_files(
 
 
 def classic_quest_teleports(
-    root: Path, records: list[dict], summary: dict
+    raw: bytes, records: list[dict], summary: dict, catalogue: dict, items: dict
 ) -> dict[str, bytes]:
     """Reconcile the same Crystal startup destinations as the B3 placement overlay."""
-    raw = (root / CLASSIC_QUEST_CAPTURE).read_bytes()
     capture = json.loads(raw)
 
     def xyz(value):
@@ -403,7 +402,7 @@ def classic_quest_teleports(
             "from": position(x, y, z),
             "identity": {"key": key, "revision": REVISION},
             "kind": "Transition",
-            "object": ref("Item", f"oteryn:item.tibia.i{item}"),
+            "object": object_reference(item, catalogue, items),
             "to": position(*target),
             "transition_kind": "teleport",
         }
@@ -436,13 +435,27 @@ def classic_quest_teleports(
 
 def retained_classic_quest_teleports(root: Path) -> dict[str, bytes]:
     metadata = json.loads((root / "content/world/transitions/index.json").read_bytes())
+    summary = json.loads((root / SUMMARY.relative_to(ROOT)).read_bytes())
+    previous_revision = summary.get("classic_quest_teleports", {}).get("revision")
+    if previous_revision == metadata["source"]["revision"]:
+        raise ConvertError("ambiguous retained portal provenance; rebuild from Crystal")
     records = [
         record
         for shard in metadata["shards"]
         for record in json.loads((root / shard).read_bytes())["records"]
+        if not any(
+            row["identity_namespace"] == MAP_NAMESPACE
+            and row["source_revision"] == previous_revision
+            for row in record["source_bindings"]
+        )
     ]
-    summary = json.loads((root / SUMMARY.relative_to(ROOT)).read_bytes())
-    return classic_quest_teleports(root, records, summary)
+    return classic_quest_teleports(
+        (root / CLASSIC_QUEST_CAPTURE).read_bytes(),
+        records,
+        summary,
+        catalogue_keys(root),
+        item_keys(root),
+    )
 
 
 def read_source(crystal_root: Path) -> dict[str, bytes]:
@@ -469,17 +482,34 @@ def build(
     # a script destination replaces the unset attribute of its tile
     rejected["unset_destination"] -= len(scripted)
     probe = {tp["to"] for tp in candidates + scripted}
-    present = otbm_reader.read(otbm, probe=probe).present
-    tp_records, object_families = teleports(
-        candidates + scripted, present, item_keys(root), rejected, catalogue_keys(root)
-    )
     from quest_chest_bindings import CAPTURES, return_transition_rows, selections
 
+    returns = {}
     if (root / CAPTURES).is_dir():
         selected, _, _ = selections(root)
-        for record in return_transition_rows(selected["teleport"]):
-            tp_records.append(record)
-            object_families[record["declaration"]["object"]["family"]] += 1
+        returns = selected["teleport"]
+    overlay_tiles = set(returns)
+    overlay_tiles.update(row["teleport"] for row in returns.values())
+    capture_path = root / CLASSIC_QUEST_CAPTURE
+    capture = capture_path.read_bytes() if capture_path.is_file() else None
+    if capture is not None:
+        for row in json.loads(capture)["placements"]:
+            target = row.get("attributes", {}).get("teleport")
+            if target is not None:
+                overlay_tiles.update((tuple(row["position"]), tuple(target)))
+    if any(not in_map(facts, *tile) for tile in overlay_tiles):
+        raise ConvertError("startup teleport outside the map")
+    present = otbm_reader.read(otbm, probe=probe | overlay_tiles).present
+    missing = overlay_tiles - present
+    if missing:
+        raise ConvertError(f"startup teleport has no tile at {sorted(missing)}")
+    items, catalogue = item_keys(root), catalogue_keys(root)
+    tp_records, object_families = teleports(
+        candidates + scripted, present, items, rejected, catalogue
+    )
+    for record in return_transition_rows(returns, items, catalogue):
+        tp_records.append(record)
+        object_families[record["declaration"]["object"]["family"]] += 1
     summary = {
         "families": {"Transition.Teleport": len(tp_records)},
         "map": {
@@ -498,8 +528,8 @@ def build(
         "source": source_of(scripts),
         "teleport_object_families": object_families,
     }
-    if (root / CLASSIC_QUEST_CAPTURE).is_file():
-        return classic_quest_teleports(root, tp_records, summary)
+    if capture is not None:
+        return classic_quest_teleports(capture, tp_records, summary, catalogue, items)
     out = shard_files("Transition.Teleport", tp_records, summary["source"])
     out[str(SUMMARY.relative_to(ROOT))] = canonical(summary)
     return out
