@@ -8,6 +8,7 @@ enum ReplayFault {
     MissingUpdate,
     MissingPickup,
     MissingDragStart,
+    StaleRopeSlot,
 }
 
 struct BrowseReplayPeer {
@@ -146,6 +147,10 @@ fn i18b_replay_rejects_missing_delivery_and_dispatch() -> Result<(), ReplayError
                     ReplayFault::MissingPickup,
                     "I18b pickup missing from production session dispatch",
                 ),
+                (
+                    ReplayFault::StaleRopeSlot,
+                    "Bevy browse rope slot did not match after-pickup",
+                ),
             ] {
                 let result = replay_live_browse_field(fault, Duration::from_secs(2)).await;
                 assert_eq!(
@@ -189,10 +194,9 @@ async fn replay_live_browse_field(
         .handle;
     let (link, commands, outbox) = play_channel();
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
-        .init_asset::<Image>()
-        .init_asset::<Font>()
-        .init_resource::<InventoryUi>()
+    app.add_plugins(MinimalPlugins);
+    crate::bevy_shell::ui::window_layout::test_ui_layout(&mut app, UVec2::new(1280, 900));
+    app.init_resource::<InventoryUi>()
         .insert_non_send(host(link)?)
         .add_systems(
             Startup,
@@ -200,13 +204,29 @@ async fn replay_live_browse_field(
         )
         .add_systems(
             Update,
-            (super::super::super::project, view::project).chain(),
+            (
+                crate::bevy_shell::ui::project_toolbar,
+                super::super::super::project,
+                view::project,
+            )
+                .chain(),
         );
     world_drag::install(&mut app);
-    app.init_resource::<bevy::picking::hover::HoverMap>()
-        .init_resource::<bevy::picking::pointer::PointerMap>();
-    app.world_mut()
-        .spawn((Window::default(), bevy::window::PrimaryWindow));
+    app.add_systems(PostStartup, |mut cameras: Query<&mut Camera>| {
+        for mut camera in &mut cameras {
+            camera.computed.target_info = Some(bevy::camera::RenderTargetInfo {
+                physical_size: UVec2::new(1280, 900),
+                scale_factor: 1.,
+            });
+        }
+    });
+    app.world_mut().spawn((
+        Window {
+            resolution: (1280, 900).into(),
+            ..default()
+        },
+        bevy::window::PrimaryWindow,
+    ));
     let (events, incoming) = tokio::sync::mpsc::unbounded_channel();
     let (sent, mut moves) = tokio::sync::mpsc::unbounded_channel();
     let runner = tokio::spawn(crate::play::run_session(
@@ -312,6 +332,26 @@ async fn replay_live_browse_field(
             .map(|entry| entry.count.get())
             .sum();
         assert_eq!(count, expected);
+        if !(phase == "after-pickup" && matches!(fault, ReplayFault::StaleRopeSlot)) {
+            app.update();
+        }
+        let mut slots = app.world_mut().query::<&Slot>();
+        let visible_rope = slots
+            .iter(app.world())
+            .filter(|slot| {
+                slot.location
+                    == Location::Container {
+                        view: field.view_id,
+                        handle: field.container_handle,
+                    }
+                    && slot
+                        .item
+                        .is_some_and(|entry| entry.item_definition_ref.get() == rope)
+            })
+            .count();
+        if visible_rope != expected as usize {
+            return Err(format!("Bevy browse rope slot did not match {phase}").into());
+        }
         if let Some(row) = row {
             let handle = field.entries[row].handle;
             drag_to_backpack(&mut app, field, handle, backpack, fault)?;
@@ -340,14 +380,12 @@ fn drag_to_backpack(
     backpack: oteryn_session::ItemHandle,
     fault: ReplayFault,
 ) -> TestResult {
-    use bevy::picking::{
-        backend::HitData,
-        events::{Pointer, PointerDragDrop, PointerDragStart, PointerPress},
-        pointer::{Location as PointerLocation, PointerButton, PointerId},
+    use bevy::{
+        input::{ButtonState, mouse::MouseButtonInput},
+        picking::{hover::HoverMap, pointer::PointerId},
+        window::{CursorMoved, WindowEvent},
     };
 
-    // The production projection creates the source and destination and installs the observers.
-    app.update();
     let mut slots = app.world_mut().query::<(Entity, &Slot)>();
     let source = slots
         .iter(app.world())
@@ -391,47 +429,51 @@ fn drag_to_backpack(
         .world_mut()
         .query_filtered::<Entity, With<bevy::window::PrimaryWindow>>()
         .single(app.world())?;
-    let window = bevy::window::WindowRef::Entity(window)
-        .normalize(None)
-        .ok_or("Bevy replay window is unbound")?;
-    let location = |position| PointerLocation {
-        target: bevy::camera::NormalizedRenderTarget::Window(window),
-        position,
+    let center = |entity| {
+        let node = app
+            .world()
+            .get::<ComputedNode>(entity)
+            .ok_or("slot layout missing")?;
+        if node.size().min_element() <= 0. {
+            return Err("slot has empty computed layout");
+        }
+        Ok(app
+            .world()
+            .get::<UiGlobalTransform>(entity)
+            .ok_or("slot transform missing")?
+            .translation)
     };
-    let start = Vec2::splat(30.);
-    let end = Vec2::splat(80.);
-    for (entity, center) in [(source, start), (target, end)] {
-        app.world_mut().entity_mut(entity).insert((
-            ComputedNode {
-                size: Vec2::splat(32.),
-                ..default()
-            },
-            UiGlobalTransform::from_translation(center),
-        ));
+    let (start, end) = (center(source)?, center(target)?);
+    let move_cursor = |app: &mut App, position, delta| {
+        app.world_mut()
+            .write_message(WindowEvent::CursorMoved(CursorMoved {
+                window,
+                position,
+                delta: Some(delta),
+            }));
+        app.update();
+    };
+    let button = |app: &mut App, state| {
+        app.world_mut()
+            .write_message(WindowEvent::MouseButtonInput(MouseButtonInput {
+                button: MouseButton::Left,
+                state,
+                window,
+            }));
+        app.update();
+    };
+    move_cursor(app, start, start);
+    let hover = app.world().resource::<HoverMap>();
+    if hover
+        .get(&PointerId::Mouse)
+        .is_none_or(|hits| !hits.contains_key(&source))
+    {
+        return Err(format!("Bevy picking missed browse source at {start:?}: {hover:?}").into());
     }
-    let mouse = app
-        .world_mut()
-        .spawn((
-            PointerId::Mouse,
-            bevy::picking::pointer::PointerLocation::new(location(start)),
-        ))
-        .id();
-    let pointer = |point| Pointer::new(PointerId::Mouse, location(point));
-    app.world_mut().trigger(PointerPress {
-        entity: source,
-        pointer: pointer(start),
-        button: PointerButton::Primary,
-        hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
-        count: 1,
-    });
     if !matches!(fault, ReplayFault::MissingDragStart) {
-        app.world_mut().trigger(PointerDragStart {
-            entity: source,
-            pointer: pointer(start),
-            button: PointerButton::Primary,
-            hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
-        });
+        button(app, ButtonState::Pressed);
     }
+    move_cursor(app, start + Vec2::X, Vec2::X);
     if !matches!(fault, ReplayFault::MissingDragStart) {
         assert_eq!(
             app.world().resource::<InventoryUi>().dragged,
@@ -439,15 +481,14 @@ fn drag_to_backpack(
             "Bevy did not begin the browse drag",
         );
     }
-    app.world_mut()
-        .entity_mut(mouse)
-        .insert(bevy::picking::pointer::PointerLocation::new(location(end)));
-    app.world_mut().trigger(PointerDragDrop {
-        entity: target,
-        pointer: pointer(end),
-        button: PointerButton::Primary,
-        dropped: source,
-        hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
-    });
+    move_cursor(app, end, end - start - Vec2::X);
+    let hover = app.world().resource::<HoverMap>();
+    if hover
+        .get(&PointerId::Mouse)
+        .is_none_or(|hits| !hits.contains_key(&target))
+    {
+        return Err(format!("Bevy picking missed backpack target at {end:?}: {hover:?}").into());
+    }
+    button(app, ButtonState::Released);
     Ok(())
 }
