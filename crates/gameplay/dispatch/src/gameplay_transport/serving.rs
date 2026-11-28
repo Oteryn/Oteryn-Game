@@ -279,8 +279,10 @@ pub async fn serve_gameplay(
         if !respawns_done && let Poll::Ready(exit) = respawns.as_mut().poll(context) {
             respawns_done = true;
             if exit != crate::monster_owner_cycle::respawn_job::RespawnExit::Shutdown {
+                transport_diagnostic(&format!("gameplay_respawn_owner_exit reason={exit:?}"));
                 owner_failed = true;
-                return Poll::Ready(());
+                drain.fail_owner();
+                cycles_stop.cancel();
             }
         }
         if !countdown_done && countdown.as_mut().poll(context).is_ready() {

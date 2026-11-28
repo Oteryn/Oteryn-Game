@@ -1630,7 +1630,7 @@ async fn close_admitted<S: AsyncWrite + Unpin>(
 /// prepared or sent reports `SESSION_JOIN_UNAVAILABLE` once before the transport closes, at
 /// `generation` (0 before the client was told it was admitted). A slow or failed write changes
 /// nothing: the end stays the same.
-async fn send_join_unavailable<S: AsyncWrite + Unpin>(stream: &mut S, generation: u64) {
+pub(super) async fn send_join_unavailable<S: AsyncWrite + Unpin>(stream: &mut S, generation: u64) {
     let _ = tokio::time::timeout(
         ADMISSION_REFUSAL_WRITE_BOUND,
         send_error(

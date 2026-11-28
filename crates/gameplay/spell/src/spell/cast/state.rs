@@ -595,7 +595,35 @@ impl PlayerSpellState {
     /// writes them (§8.2), and its Serene initialization evaluation runs at `now`, the owner step
     /// that makes the respawned actor playable. `None` when the revision is exhausted.
     pub fn respawned(&self, now: SemanticTimeMicros) -> Option<Self> {
+        self.respawned_with_level(now, None)
+    }
+
+    /// Install the committed level's base pools in the same revision as the refill.
+    pub fn respawned_with_level(
+        &self,
+        now: SemanticTimeMicros,
+        level: Option<CharacterCastFacts>,
+    ) -> Option<Self> {
         let mut next = self.clone();
+        if let Some(facts) = level {
+            if facts.vocation != self.facts.vocation {
+                return None;
+            }
+            next.base_speed = crate::movement::speed::player_base_speed(facts.level)?;
+            next.facts.level = facts.level;
+            let wheel_health = self.facts.max_health.saturating_sub(self.base_max_health);
+            let wheel_mana = self.facts.max_mana.saturating_sub(self.base_max_mana);
+            next.base_max_health = facts.max_health;
+            next.base_max_mana = facts.max_mana;
+            next.facts.max_health = facts
+                .max_health
+                .saturating_add(wheel_health)
+                .min(MAX_VITAL_POOL);
+            next.facts.max_mana = facts
+                .max_mana
+                .saturating_add(wheel_mana)
+                .min(MAX_VITAL_POOL);
+        }
         crate::spell::actor_conditions::clear_on_lifecycle(&mut next);
         next.health = next.facts.max_health;
         next.mana = next.facts.max_mana;

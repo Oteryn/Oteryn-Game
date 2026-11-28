@@ -29,6 +29,13 @@ mod enhancements;
 #[path = "character_title/exploration.rs"]
 mod exploration;
 
+/// The selection decision under the current character/session fence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TitleSelection {
+    Selected(u64),
+    Ineligible(CharacterTitle),
+}
+
 struct Sources {
     charm: Option<&'static charm::Source>,
     completion: Option<&'static completion::Source>,
@@ -519,8 +526,13 @@ impl DurabilityRoot {
         fence: CurrentCharacterItemFence,
         title: Option<CharacterTitle>,
     ) -> Result<u64, CharacterAuthorityError> {
-        self.select_character_title_inner(authority, node, fence, title, None)
-            .await
+        match self
+            .select_character_title_inner(authority, node, fence, title, None)
+            .await?
+        {
+            TitleSelection::Selected(revision) => Ok(revision),
+            TitleSelection::Ineligible(_) => Err(CharacterAuthorityError::Rejected),
+        }
     }
 
     /// Client selection must reference an award still alive at the server's observation time
@@ -532,7 +544,7 @@ impl DurabilityRoot {
         fence: CurrentCharacterItemFence,
         title: Option<CharacterTitle>,
         now_unix_ms: i64,
-    ) -> Result<u64, CharacterAuthorityError> {
+    ) -> Result<TitleSelection, CharacterAuthorityError> {
         if now_unix_ms < 0 {
             return Err(CharacterAuthorityError::Rejected);
         }
@@ -547,7 +559,7 @@ impl DurabilityRoot {
         fence: CurrentCharacterItemFence,
         title: Option<CharacterTitle>,
         now_unix_ms: Option<i64>,
-    ) -> Result<u64, CharacterAuthorityError> {
+    ) -> Result<TitleSelection, CharacterAuthorityError> {
         let recovery = authority.record_for(self)?;
         let node = node.clone();
         let character = fence.character_id;
@@ -567,7 +579,9 @@ impl DurabilityRoot {
                         let earned: Option<i16> = sqlx::query_scalar("SELECT title FROM game_character_titles WHERE character_id=encode($1,'hex')::uuid AND title=$2 AND (expires_at_unix_ms IS NULL OR expires_at_unix_ms>$3) FOR UPDATE")
                             .bind(character.as_bytes().as_slice()).bind(i16::from(title.id())).bind(now)
                             .fetch_optional(&mut *tx).await?;
-                        if earned.is_none() { return Ok(Err(CharacterAuthorityError::Rejected)); }
+                        if earned.is_none() {
+                            return Ok(Ok(TitleSelection::Ineligible(title)));
+                        }
                     }
                     let revision: i64 = sqlx::query_scalar(
                         "INSERT INTO game_character_title_selection(character_id,title,revision) \
@@ -584,7 +598,7 @@ impl DurabilityRoot {
                         Ok(revision) => revision,
                         Err(_) => return Ok(Err(CharacterAuthorityError::Rejected)),
                     };
-                    Ok(Ok(revision))
+                    Ok(Ok(TitleSelection::Selected(revision)))
                 })
             })
             .await?
