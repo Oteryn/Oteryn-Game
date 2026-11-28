@@ -835,7 +835,7 @@ async fn observe_positive_delivery(
     let maximum = *delivery_oracle()?.get(&item).map(|(_, maximum)| maximum)
         .ok_or("P04 mixed delivery item has no authored maximum")?;
     request_fixture_control_at("NODE_BOOT_CONTROL_SOCKET", uuid_text(fresh_session.as_bytes()),
-        "--profile", format!("p04-max-item-{item}")).await?;
+        "--profile", format!("p04-max-item-{item_ref}")).await?;
     logout_released(&mut fresh, database).await?;
     drop(fresh);
     let mut mixed = connect_character_once(scope, 0x2b, 0).await?;
