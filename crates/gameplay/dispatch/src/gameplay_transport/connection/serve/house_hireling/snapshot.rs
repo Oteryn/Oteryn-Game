@@ -56,7 +56,7 @@ impl State {
         };
         let mut world_map = selected
             .contains(oteryn_protocol_oteryn::world_map::CAPABILITY_WORLD_MAP_VIEW_V1)
-            .then(|| SessionMapView::starting_after(admitted.continuity.world_map_revision));
+            .then(|| SessionMapView::for_session(admitted.continuity.world_map_revision, selected));
         let mut payloads = Vec::new();
         let mut containers = None;
         if let Some(view) = items.as_mut() {
@@ -179,9 +179,16 @@ impl State {
                 window_revision,
             };
         }
+        let (vitals, cooldowns) = if enabled
+            || selected.contains(oteryn_protocol_oteryn::presentation::CAPABILITY_PRESENTATION_V1)
+        {
+            authority.observe_join_vitals(actor, *admitted, true).await
+        } else {
+            (None, None)
+        };
         if enabled
             && selected.domain_selected(STATE_DOMAIN_ACTOR_VITALS)
-            && let Some((revision, vitals)) = authority.observe_house_vitals(actor, *admitted).await
+            && let Some((revision, vitals)) = vitals
         {
             payloads.push(OwnedDomain {
                 domain_id: STATE_DOMAIN_ACTOR_VITALS,
@@ -202,6 +209,7 @@ impl State {
             .await?;
         Ok((
             Self {
+                cooldowns,
                 spell_catalog,
                 actor,
                 enabled,

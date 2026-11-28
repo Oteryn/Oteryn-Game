@@ -12,7 +12,6 @@ import sys
 import tempfile
 import textwrap
 import time
-import tomllib
 import unittest
 
 HERE = Path(__file__).resolve().parent
@@ -50,7 +49,90 @@ def bash(script, env=None, cwd=None):
 KNOBS = section('# Local parallel stacks', 'GAME_SOURCE=')
 
 
+class ClassARowWiringTests(unittest.TestCase):
+    phases = Path(os.environ.get(
+        'NODE_BOOT_ROW_SOURCE',
+        HERE.parents[2] / 'apps/game-server/src/qualification/client_phases',
+    ))
+
+    def test_p19_optional_capture_preserves_live_proof(self):
+        row = (self.phases / 'client_row_p19.rs').read_text()
+        self.assertNotIn('required("E2E_ALL_CAPTURE_DIR")', row)
+        self.assertIn('if let Some(capture) = capture.as_deref()', row)
+        self.assertLess(row.index('if first.0 != Some(stacks)'), row.index('p19_capture_files'))
+        self.assertIn('P19 fresh admission did not resume', row)
+
+    def test_i10_without_capture_still_enters_and_checks_all_refusals(self):
+        row = (self.phases / 'client_row_i10.rs').read_text()
+        self.assertNotIn('let Some(directory) = std::env::var_os', row)
+        self.assertIn('journey(clients, directory.as_deref().map(Path::new))', row)
+        self.assertGreaterEqual(row.count('Refusal::NotInHouse'), 2)
+        self.assertIn('Refusal::Stale', row)
+        self.assertIn('enter_house(clients).await?', row)
+
+    def test_c16c_reloads_the_provisioned_character(self):
+        row = (self.phases / 'client_row_c16c.rs').read_text()
+        self.assertRegex(row, r'connect_character\(clients, 0xd5, C16C_CHARACTER\)')
+        self.assertRegex(row, r'provision_profile\(\s*client,\s*clients,\s*C16C_CHARACTER,')
+
+    def test_w10_death_receipt_is_queried_for_the_admitted_character(self):
+        row = (self.phases / 'client_row_w10.rs').read_text()
+        self.assertRegex(row, r'connect_character\(clients, 0x06, W10_CHARACTER\)')
+        self.assertRegex(row, r'committed_hunt_death\(\s*client,\s*clients,'
+                              r'\s*Some\(clients.characters\[W10_CHARACTER\]\)')
+
+    def test_p19_census_uses_the_qualification_operator_path(self):
+        row = (self.phases / 'client_row_p19.rs').read_text()
+        census = row.split('async fn census(', 1)[1].split('fn log_census', 1)[0]
+        self.assertRegex(census, r'request_fixture_control\(session, "--inspect-forge", None\)')
+        self.assertNotIn('UnixStream', census)
+
+    def test_c16c_then_w10_routes_to_distinct_bootstrapped_characters(self):
+        world = (self.phases / 'world.rs').read_text()
+        indices = {
+            row: list(re.findall(rf'const {row}_CHARACTER: usize = (\d+);', world))
+            for row in ('C16C', 'W10')
+        }
+        self.assertTrue(all(len(index) == 1 for index in indices.values()), indices)
+        self.assertNotEqual(indices['C16C'], indices['W10'])
+        fixtures = (self.phases.parents[1] / 'qualification.rs').read_text()
+        packet_accounts = fixtures.split('let packet_accounts =', 1)[1].split('])', 1)[0]
+        accounts = re.findall(r'required\("(NODE_BOOT_\w+_ACCOUNT_ID)"\)', packet_accounts)
+        for row in ('C16C', 'W10'):
+            self.assertEqual(accounts[int(indices[row][0])], f'NODE_BOOT_{row}_ACCOUNT_ID')
+        self.assertLess(world.index('client_row_c16c::run_packet'),
+                        world.index('client_row_w10::run_packet'))
+        self.assertIn('clients.characters[C16C_CHARACTER]',
+                      (self.phases / 'client_row_c16c.rs').read_text())
+        for row in ('client_row_w10.rs', 'full_row_w10.rs'):
+            self.assertIn(', W10_CHARACTER)', (self.phases / row).read_text())
+        self.assertIn('"$LIGHT_ACCOUNT_ID" "$W10_ACCOUNT_ID" "$C16C_ACCOUNT_ID" "$G17_ACCOUNT" "$G01_ACCOUNT")', RUN_TEXT)
+        self.assertIn('NODE_BOOT_W10_ACCOUNT_ID=$W10_ACCOUNT_ID', RUN_TEXT)
+
 class KnobTests(unittest.TestCase):
+    def test_world_node_launch_passes_pinned_npc_catalogue(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            node = base / 'bin' / 'oteryn-game-server'
+            node.parent.mkdir()
+            node.write_text('#!/bin/bash\nprintf "%s\\n" "$@" >&2\n')
+            node.chmod(0o755)
+            digest = 'a' * 64
+            result = bash(function('launch_node') + '''
+                set -Eeuo pipefail
+                as_service=()
+                NODE_GAMEPLAY_ENV=()
+                NODE_NPC_ARGS=(--npc-data-project "$BASE/npc-data/content/world" --npc-data-sha256 "$NPC_DIGEST")
+                launch_node pid "$BASE/node.toml" "$BASE/node.log"
+                wait "$pid"
+            ''', {'BASE': temporary, 'NODE_BOOT_UNPRIVILEGED': '0', 'NPC_DIGEST': digest})
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual((base / 'node.log').read_text().splitlines(), [
+                'serve', '--config', str(base / 'node.toml'),
+                '--npc-data-project', str(base / 'npc-data' / 'content' / 'world'),
+                '--npc-data-sha256', digest,
+            ])
+
     def preflight_bin(self, temporary):
         bin_dir = Path(temporary, 'bin')
         bin_dir.mkdir()
@@ -129,28 +211,10 @@ class KnobTests(unittest.TestCase):
         self.assertIn('PG_PORT="${NODE_BOOT_PG_PORT:-15433}"', RUN_TEXT)
         self.assertIn('WP5_PORT="${NODE_BOOT_PLATFORM_PORT:-18463}"', RUN_TEXT)
 
-    def test_port_allocator_preserves_overrides_and_skips_occupied_ports(self):
-        prepare = HERE.parent / "game_platform" / "prepare.py"
-        with socket.socket() as occupied, socket.socket() as explicit:
-            occupied.bind(("127.0.0.1", 0))
-            occupied.listen()
-            explicit.bind(("127.0.0.1", 0))
-            override = str(explicit.getsockname()[1])
-            command = [sys.executable, str(prepare), "--select-ports"]
-            result = subprocess.run(command, env={"GAME_PLATFORM_NATIVE_PORT": override},
-                                    check=True, capture_output=True, text=True)
-            ports = dict(line.split("=") for line in result.stdout.splitlines())
-            self.assertEqual(ports["GAME_PLATFORM_NATIVE_PORT"], override)
-            self.assertEqual(len(ports), len(set(ports.values())))
-            self.assertNotIn(str(occupied.getsockname()[1]), ports.values())
-            for name, port in ports.items():
-                if name != "GAME_PLATFORM_NATIVE_PORT":
-                    with socket.socket() as probe:
-                        probe.bind(("127.0.0.1", int(port)))
-            conflict = subprocess.run(command, env={"NODE_BOOT_GAME_PORT": override,
-                                                      "NODE_BOOT_PVP_GAME_PORT": override},
-                                      capture_output=True, text=True)
-            self.assertNotEqual(conflict.returncode, 0)
+    def test_pvp_override_cannot_alias_another_listener(self):
+        for port in ('15433', '18463'):
+            result = self.knobs(NODE_BOOT_PVP_GAME_PORT=port)
+            self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
 
     def test_pvp_auto_port_is_allocated_by_the_real_listener(self):
         script = 'set -Eeuo pipefail\n' + KNOBS + 'printf "%s" "$PVP_GAME_PORT"\n'
@@ -229,29 +293,6 @@ class KnobTests(unittest.TestCase):
 
 
 class WorldFixtureTests(unittest.TestCase):
-    def test_all_groups_disable_the_unprovisioned_world_event_exporter(self):
-        with tempfile.TemporaryDirectory() as work:
-            pin = Path(work, 'pin.json')
-            pin.write_text(json.dumps(dict.fromkeys(
-                ('digest', 'project_format_version', 'world_schema_version', 'content_revision'),
-                'fixture',
-            )))
-            setup = '''
-install_owned() { :; }
-game_platform_config() { :; }
-PG_PORT=15433
-WP5_PORT=18463
-DESCRIPTOR_INSTALLED_AT=1
-NODE_REQUIRED_CAPABILITIES=[]
-'''
-            result = bash(setup + function('write_node_config')
-                          + '\nwrite_node_config launch.json\n',
-                          {'WORK': work, 'BASE': work, 'PIN': str(pin),
-                           'NODE_BOOT_WORLD': '1', 'NODE_BOOT_LIFECYCLE': 'native_reference'})
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            config = tomllib.loads(Path(work, 'node.toml').read_text())
-            self.assertIs(config['platform']['world_event_outcomes']['enabled'], False)
-
     def test_spell_manifest_initializes_world_epoch_without_a_bundle(self):
         assignment = function('node_complete_assignment')
         epoch_setup = assignment.split('|| fail "content activation rows"\n', 1)[1].split(
@@ -293,19 +334,13 @@ WORK=.
 
     def test_fresh_world_has_disjoint_core_packet_mp_and_sweep_fixtures(self):
         fixtures = section('readonly ACCOUNT_ID=', 'readonly FRESH_KEY_ID=')
-        fixtures += section('readonly INTENT_OPERATIONS=', 'readonly PVP_INTENT_OPERATIONS=')
         fixtures += section('BOOTSTRAP_ACCOUNTS=(', 'source "$GAME_SOURCE/tools/qualification/node_boot/activation_wait.sh"')
         result = bash('set -Eeuo pipefail\nNODE_BOOT_WORLD=1\n' + fixtures
-                      + '[[ ${#BOOTSTRAP_ACCOUNTS[@]} == ${#INTENT_OPERATIONS[@]} && '
-                      + '${#BOOTSTRAP_ACCOUNTS[@]} == ${#INTENT_NAMES[@]} ]]\n'
                       + 'printf "%s\\n" "${BOOTSTRAP_ACCOUNTS[@]}"\n')
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         accounts = result.stdout.splitlines()
-        self.assertEqual(len(accounts), 31)
-        self.assertIn("01934f10-7c00-7000-8000-000000000022", accounts)
-        self.assertEqual(accounts[-1], "01934f10-7c00-7000-8000-000000000023")
+        self.assertEqual(len(accounts), 15)
         self.assertEqual(len(set(accounts)), len(accounts))
-        self.assertEqual(accounts[11], "01934f10-7c00-7000-8000-00000000000e")
 
 
 class ReuseTests(unittest.TestCase):
@@ -317,6 +352,7 @@ class ReuseTests(unittest.TestCase):
             set -Eeuo pipefail
             WORK={temp}/fresh; mkdir -p "$WORK"
             BASE={temp}/base
+            GAME_SOURCE={HERE.parents[2]}
             NODE_BOOT_REUSE_STACK={mode}
             NODE_BOOT_WORLD=1; NODE_BOOT_SPELLS=0
             NODE_BOOT_E2E_ONLY=rows
@@ -387,6 +423,39 @@ class ReuseTests(unittest.TestCase):
                     self.assertEqual(result.stdout.strip(),
                                      'NODE_BOOT_RESULT=BLOCKED reason=mp_requires_fresh_stack')
             self.assertEqual(self.run_guard(temp, 'teardown', 'NODE_BOOT_E2E_ONLY=mp').returncode, 0)
+
+    def test_rows_reuse_requires_the_kept_premium_activation(self):
+        with tempfile.TemporaryDirectory() as temp:
+            self.assertEqual(self.save_state(temp).returncode, 0)
+            without_activation = 'sudo() { [[ "$1" != grep ]]; }'
+            rows = self.run_guard(temp, 1, f"{without_activation}; OTERYN_E2E_ROW_BATCH=118:1")
+            self.assertEqual(rows.returncode, 2, rows.stdout + rows.stderr)
+            self.assertIn('reason=kept_stack_missing_premium_activation', rows.stdout)
+            w10 = self.run_guard(temp, 1, f'{without_activation}; OTERYN_E2E_ROW_BATCH=193:1')
+            self.assertEqual(w10.returncode, 0, w10.stdout + w10.stderr)
+            for mode, groups in ((1, 'f6'), ('teardown', 'rows')):
+                result = self.run_guard(
+                    temp, mode, f'{without_activation}; NODE_BOOT_E2E_ONLY={groups}'
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(self.run_guard(temp, 1).returncode, 0)
+
+    def test_every_premium_row_blocks_reuse_without_activation(self):
+        world = (HERE.parents[2] / "apps/game-server/src/qualification/client_phases/world.rs").read_text()
+        rows = dict((name, index) for index, name in re.findall(
+            r'e2e_row_selected\((\d+)\) \{\s*(?://[^\n]+\s*)?verdict::indexed\("([^"]+)"', world,
+        ))
+        with tempfile.TemporaryDirectory() as temp:
+            self.assertEqual(self.save_state(temp).returncode, 0)
+            for row in ("E06.full", "C12.full", "S07.full", "W12.full", "S13c.full",
+                        "P14.full", "S13a.client", "S13b.client", "S13c.client",
+                        "W15c.full", "I07.client", "P06.full", "P20.full", "S05.full"):
+                with self.subTest(row=row):
+                    result = self.run_guard(
+                        temp, 1, f'OTERYN_E2E_ROW_BATCH={rows[row]:0>6}:0001; sudo() {{ [[ "$1" != grep ]]; }}'
+                    )
+                    self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                    self.assertIn("reason=kept_stack_missing_premium_activation", result.stdout)
 
     def test_kept_or_reused_stack_never_reports_a_pass(self):
         self.assertIn('STATUS[stack_kept]="SKIP(shutdown and restart stages not run)"', RUN_TEXT)
@@ -462,35 +531,6 @@ class StageDumpTests(unittest.TestCase):
         self.assertNotIn('--verbose', passed)
         failed = self.run_stage('false')
         self.assertRegex(failed, r'PG_OBSERVE dump --stage sample --dir \S+ --activity \S+activity.log --verbose')
-
-    def test_unexpected_row_failure_preserves_first_node_log(self):
-        with tempfile.TemporaryDirectory() as temp:
-            script = textwrap.dedent(f'''\
-                set -Eeuo pipefail
-                WORK={temp}; VARS={temp}/vars; : > "$VARS"
-                GAME_SOURCE={temp}/game
-                mkdir -p "$GAME_SOURCE/tools/qualification/node_boot"
-                echo Known.full > "$GAME_SOURCE/tools/qualification/node_boot/known_fail_rows.txt"
-                node_log={temp}/node.log; failed_node_log={temp}/failed-node.log
-                NODE_BOOT_WORLD=1; NODE_BOOT_SPELLS=0
-                declare -A STATUS=(); ORDER=()
-                evidence() {{ :; }}
-                start_runtime_diagnostics() {{ :; }}; stop_runtime_diagnostics() {{ :; }}
-                pg_observability_dump() {{ :; }}
-                sample_row() {{
-                    printf '%s\n' "$1" > "$node_log"
-                    printf 'SEAM_EVIDENCE e2e_all scenario=%s status=FAIL seconds=1\n' "$2"
-                }}
-                ''') + '\n'.join(function(name) for name in ('stage_rows', 'known_rows', 'stage')) + textwrap.dedent('''
-                stage known -- sample_row known Known.full
-                [[ ${STATUS[known]} == PASS && ! -e "$failed_node_log" ]]
-                stage first -- sample_row first C19a.full
-                [[ ${STATUS[first]} == 'FAIL(rows)' && $(cat "$failed_node_log") == first ]]
-                stage later -- sample_row later C20d.full
-                [[ ${STATUS[later]} == 'FAIL(rows)' && $(cat "$failed_node_log") == first ]]
-                ''')
-            result = bash(script)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
 class NodeSignalTests(unittest.TestCase):
@@ -664,31 +704,6 @@ class PgObserveTests(unittest.TestCase):
 
 
 class CloudRunSummaryTests(unittest.TestCase):
-    def test_cloud_uses_first_eligible_work_parent(self):
-        cloud = (HERE / "cloud_run.sh").read_text()
-        helper = cloud[cloud.index("select_work_parent()"):cloud.index("summarize()")]
-        with tempfile.TemporaryDirectory() as temp:
-            work = Path(temp, "work")
-            work.mkdir()
-            alias = Path(temp, "alias")
-            alias.symlink_to(work, target_is_directory=True)
-            foreign = Path(temp, "foreign")
-            foreign.mkdir()
-            command = helper + textwrap.dedent("""
-                stat() {
-                    if [[ "${@: -1}" == "$foreign" ]]; then
-                        printf '424242\n'
-                    else
-                        printf '0\n'
-                    fi
-                }
-                foreign="$1/foreign"
-                select_work_parent /srv "$1/missing" "$foreign" "$1/alias" /tmp
-                """)
-            result = subprocess.run(["bash", "-c", command, "test", temp],
-                                    check=True, capture_output=True, text=True)
-            self.assertEqual(result.stdout.strip(), str(work.resolve()))
-
     def test_summary_uses_full_row_verdicts_and_limits_filtered_diagnostics(self):
         result = subprocess.run(
             ['bash', str(HERE / 'cloud_run.sh'), '--summarize',

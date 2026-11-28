@@ -19,8 +19,6 @@ pub(in crate::qualification) use mp::legacy_d150;
 
 include!("character_core.rs");
 include!("character_release.rs");
-#[path = "character_prep.rs"]
-mod character_prep;
 include!("e2e_row_batch.rs");
 include!("floor_journey.rs");
 include!("full_e2ef7_mount.rs");
@@ -330,6 +328,8 @@ include!("full_e2ef5_mount.rs");
 #[path = "map_journey.rs"]
 mod map_journey;
 include!("native_content.rs");
+#[path = "character_prep.rs"]
+mod character_prep;
 #[path = "full_e2ef1.rs"]
 mod provisioning;
 include!("quest_journal.rs");
@@ -460,51 +460,6 @@ fn tile(position: ActorPosition) -> TestResult<TilePos> {
     })
 }
 
-/// Run map work while continuing to receive and answer server probes. Finish each
-/// liveness call so a cancellation at a frame boundary cannot lose its reply.
-async fn route_work<T: Send + 'static>(
-    client: &mut oteryn_dev_client::DevClientSession,
-    search: impl FnOnce() -> Result<T, String> + Send + 'static,
-) -> TestResult<T> {
-    let worker = tokio::task::spawn_blocking(search);
-    while !worker.is_finished() {
-        client.service_liveness(Duration::from_millis(50)).await?;
-    }
-    Ok(worker.await??)
-}
-
-async fn route_live(
-    client: &mut oteryn_dev_client::DevClientSession,
-    world: &BundleWorld,
-    goal: impl Fn(TilePos) -> bool + Send + 'static,
-) -> TestResult<Option<Vec<StepDirection>>> {
-    let start = tile(client.world_spatial().actor_position)?;
-    let world = world.clone();
-    route_work(client, move || Ok(route(&world, start, goal))).await
-}
-
-async fn npc_approach_path(
-    client: &mut oteryn_dev_client::DevClientSession,
-    world: &BundleWorld,
-    npc: &oteryn_world_bundle::npc::Npc,
-) -> TestResult<Option<Vec<StepDirection>>> {
-    if npc.placements.is_empty() {
-        return Ok(None);
-    }
-    let placements = npc.placements.clone();
-    route_live(client, world, move |at| {
-        placements.iter().any(|placement| {
-            placement.floor == at.floor
-                && at.x.abs_diff(placement.x).max(at.y.abs_diff(placement.y)) <= 3
-        })
-    })
-    .await
-}
-
-pub(super) fn hunt_progress(phase: &'static str) {
-    verdict::Harness::global().progress(phase);
-}
-
 /// Plan from immutable production map facts; only replies to real STEP commands prove travel.
 fn route(
     world: &BundleWorld,
@@ -533,17 +488,14 @@ fn route_with_landings(
 ) -> Option<Vec<StepDirection>> {
     find_route(from, goal, |at, direction| {
         let next = landing(at, direction)?;
-        (next.x.abs_diff(from.x) <= 160
-            && next.y.abs_diff(from.y) <= 160
-            && next.floor.abs_diff(from.floor) <= 2
-            && available(next))
-        .then_some(next)
+        (map_journey::in_town(next, from) && available(next)).then_some(next)
     })
     .ok()
 }
 
 fn route_around_occupant(
     from: TilePos,
+    center: TilePos,
     occupied: TilePos,
     remaining: &VecDeque<StepDirection>,
     available: impl Fn(TilePos) -> bool,
@@ -552,12 +504,16 @@ fn route_around_occupant(
     let goal = remaining
         .iter()
         .try_fold(occupied, |at, &direction| landing(at, direction))?;
-    route_with_landings(
+    find_route(
         from,
         |at| at == goal,
-        |at| at != occupied && available(at),
-        landing,
+        |at, direction| {
+            let next = landing(at, direction)?;
+            (map_journey::in_town(next, center) && next != occupied && available(next))
+                .then_some(next)
+        },
     )
+    .ok()
 }
 
 fn find_route(
@@ -681,6 +637,7 @@ struct HuntDeath {
     stamina: u16,
     reward_occurrence: Option<[u8; 16]>,
     shared: bool,
+    committed_at_ms: i64,
     awards: BTreeMap<[u8; 16], u64>,
 }
 
@@ -707,14 +664,15 @@ async fn committed_hunt_death(
         &clients.scope_generation.to_be_bytes(),
     ]
     .concat();
-    type ReceiptRow = (Vec<u8>, i32, bool, Option<Vec<u8>>);
+    type ReceiptRow = (Vec<u8>, i32, bool, Option<Vec<u8>>, i64);
     tokio::time::timeout_at(deadline, async {
         let mut database = sqlx::PgConnection::connect(clients.url).await?;
         loop {
             // The Channel death key is the exact byte sequence hashed by
             // ExactActorRef::placement_identity after its domain separator.
             let row: Option<ReceiptRow> = sqlx::query_as(
-                "SELECT r.death_key, m.stamina_minutes, r.shared, uuid_send(m.reward_occurrence_id)
+                "SELECT r.death_key, m.stamina_minutes, r.shared, uuid_send(m.reward_occurrence_id),
+                        floor(EXTRACT(EPOCH FROM r.committed_at) * 1000)::bigint
                  FROM game_party_kill_xp_receipts r JOIN game_party_kill_xp_members m
                  ON m.death_key=r.death_key AND m.character_id=r.principal_id
                  WHERE ($1::bytea IS NULL OR r.principal_id=encode($1,'hex')::uuid)
@@ -731,7 +689,7 @@ async fn committed_hunt_death(
             .bind(target.identity.as_slice())
             .fetch_optional(&mut database)
             .await?;
-            if let Some((death_key, stamina, shared, reward_occurrence)) = row {
+            if let Some((death_key, stamina, shared, reward_occurrence, committed_at_ms)) = row {
                 let slot = death_key
                     .get(40..44)
                     .ok_or("missing death actor slot")?
@@ -763,6 +721,7 @@ async fn committed_hunt_death(
                         .map(|id| id.as_slice().try_into())
                         .transpose()?,
                     shared,
+                    committed_at_ms,
                     awards: awards
                         .into_iter()
                         .map(|(id, xp)| {
@@ -779,7 +738,7 @@ async fn committed_hunt_death(
     .map_err(|_| "no committed death receipt for the spawned creature")?
 }
 
-fn parse_spawned_entity(answer: &str) -> TestResult<oteryn_dev_client::EntityRef> {
+pub(crate) fn parse_spawned_entity(answer: &str) -> TestResult<oteryn_dev_client::EntityRef> {
     let fields: Vec<_> = answer.split_ascii_whitespace().collect();
     let ["spawned", identity, generation] = fields.as_slice() else {
         return Err(format!("invalid hunt spawn response: {answer}").into());
@@ -799,34 +758,20 @@ async fn request_spawn(session: String, key: String) -> Result<String, String> {
     request_fixture_control(session, "--spawn", key).await
 }
 
-async fn request_fixture_control(
+pub(crate) async fn request_fixture_control(
     session: String,
     operation: &'static str,
-    argument: String,
+    argument: impl Into<Option<String>>,
 ) -> Result<String, String> {
-    request_fixture_control_at("NODE_BOOT_CONTROL_SOCKET", session, operation, argument).await
-}
-
-async fn request_fixture_control_at(
-    socket_env: &str,
-    session: String,
-    operation: &'static str,
-    argument: String,
-) -> Result<String, String> {
-    let socket = required(socket_env).map_err(|error| error.to_string())?;
+    let argument = argument.into();
+    let socket = required("NODE_BOOT_CONTROL_SOCKET").map_err(|error| error.to_string())?;
     let script = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../tools/qualification/node_boot/provision.py");
     let output = tokio::task::spawn_blocking(move || {
         crate::qualification::provision_python()
             .arg(script)
-            .args([
-                "--socket",
-                &socket,
-                "--session",
-                &session,
-                operation,
-                &argument,
-            ])
+            .args(["--socket", &socket, "--session", &session, operation])
+            .args(argument)
             .output()
     })
     .await
@@ -862,9 +807,8 @@ async fn walk(
     world: &BundleWorld,
     path: &[StepDirection],
 ) -> TestResult {
-    let world = world.clone();
-    walk_with_landings(client, path, move |at, direction| {
-        destination(&world, at, direction)
+    walk_with_landings(client, path, |at, direction| {
+        destination(world, at, direction)
     })
     .await
 }
@@ -872,16 +816,17 @@ async fn walk(
 async fn walk_with_landings(
     client: &mut oteryn_dev_client::DevClientSession,
     path: &[StepDirection],
-    landing: impl Fn(TilePos, StepDirection) -> Option<TilePos> + Clone + Send + Sync + 'static,
+    landing: impl Fn(TilePos, StepDirection) -> Option<TilePos>,
 ) -> TestResult {
-    walk_with_landing_budget(client, path, landing, None).await
+    walk_with_landing_budget(client, path, landing, None, None).await
 }
 
 async fn walk_with_landing_budget(
     client: &mut oteryn_dev_client::DevClientSession,
     path: &[StepDirection],
-    landing: impl Fn(TilePos, StepDirection) -> Option<TilePos> + Clone + Send + Sync + 'static,
+    landing: impl Fn(TilePos, StepDirection) -> Option<TilePos>,
     step_budget: Option<Duration>,
+    detour_center: Option<TilePos>,
 ) -> TestResult {
     let mut path = VecDeque::from(path.to_vec());
     let mut blocked = std::collections::BTreeSet::new();
@@ -937,25 +882,20 @@ async fn walk_with_landing_budget(
                 })
                 .filter_map(|entity| tile(entity.position).ok())
                 .collect();
-            if visible_blockers.contains(&occupied) && blocked.len() < 8 && blocked.insert(occupied)
+            if visible_blockers.contains(&occupied)
+                && blocked.len() < 8
+                && blocked.insert(occupied)
+                && let Some(detour) = route_around_occupant(
+                    from,
+                    detour_center.unwrap_or(from),
+                    occupied,
+                    &path,
+                    |at| !blocked.contains(&at) && !visible_blockers.contains(&at),
+                    &landing,
+                )
             {
-                let blocked = blocked.clone();
-                let remaining = path.clone();
-                let landing = landing.clone();
-                if let Some(detour) = route_work(client, move || {
-                    Ok(route_around_occupant(
-                        from,
-                        occupied,
-                        &remaining,
-                        |at| !blocked.contains(&at) && !visible_blockers.contains(&at),
-                        landing,
-                    ))
-                })
-                .await?
-                {
-                    path = detour.into();
-                    continue;
-                }
+                path = detour.into();
+                continue;
             }
         }
         if outcome.disposition != StepDisposition::Moved || outcome.world_spatial_delta.is_none() {
@@ -1163,6 +1103,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(2) {
+                // Requires current Premium.
                 verdict::indexed("C12.full", async {
                     full_row_c12::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -1352,6 +1293,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(29) {
+                // Requires current Premium.
                 verdict::indexed("S07.full", async {
                     full_row_s07::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -1366,6 +1308,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(31) {
+                // Requires current Premium.
                 verdict::indexed("S05.full", async {
                     full_row_s05::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -1401,6 +1344,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(36) {
+                // Requires current Premium.
                 verdict::indexed("W12.full", async {
                     full_row_w12::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -1436,6 +1380,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(41) {
+                // Requires current Premium.
                 verdict::indexed("S13c.full", async {
                     full_row_s13c::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -1471,6 +1416,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(46) {
+                // Requires current Premium.
                 verdict::indexed("P20.full", async {
                     full_row_p20::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -1499,6 +1445,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(50) {
+                // Requires current Premium.
                 verdict::indexed("P14.full", async {
                     full_row_p14::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -1548,6 +1495,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(57) {
+                // Requires current Premium.
                 verdict::indexed("P06.full", async {
                     full_row_p06::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -1611,6 +1559,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(66) {
+                // Requires current Premium.
                 verdict::indexed("E06.full", async {
                     full_row_e06::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -1984,6 +1933,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(118) {
+                // Requires current Premium.
                 verdict::indexed("I07.client", async {
                     client_row_i07::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -2384,7 +2334,7 @@ pub(super) async fn journeys(
             }
             if e2e_row_selected(175) {
                 verdict::indexed("P19.client", async {
-                    client_row_p19::run_packet(clients).await;
+                    client_row_p19::run_packet(clients, world).await;
                     release_row_characters(clients).await
                 })
                 .await;
@@ -2551,6 +2501,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(199) {
+                // Requires current Premium.
                 verdict::indexed("S13c.client", async {
                     client_row_s13c::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -2558,6 +2509,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(200) {
+                // Requires current Premium.
                 verdict::indexed("S13b.client", async {
                     client_row_s13b::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -2565,6 +2517,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(201) {
+                // Requires current Premium.
                 verdict::indexed("S13a.client", async {
                     client_row_s13a::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -3217,6 +3170,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(298) {
+                // Requires current Premium.
                 verdict::indexed("W15c.full", async {
                     full_row_w15c::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -3271,9 +3225,6 @@ pub(super) async fn journeys(
                     release_row_characters(clients).await
                 })
                 .await;
-            }
-            if e2e_row_selected(306) {
-                full_e2ef20::greet_ten(clients, world, &metadata.npcs).await;
             }
         }
         for index in 0..clients.accounts.len() {
@@ -3333,11 +3284,9 @@ pub(super) async fn journeys(
     evidence(&format!(
         "world_fixture role=core phase=return_to_town from={from:?} to={TOWN:?}"
     ));
-    let back = route_live(&mut client, world, |at| at == TOWN)
-        .await?
-        .ok_or_else(|| {
-            format!("required core has no return route to town: from={from:?} to={TOWN:?}")
-        })?;
+    let back = route(world, from, |at| at == TOWN).ok_or_else(|| {
+        format!("required core has no return route to town: from={from:?} to={TOWN:?}")
+    })?;
     walk(&mut client, world, &back).await?;
     client = character_core(client, clients, world).await?;
     client = include!("full_e2ef3_registration.rs");
@@ -3359,12 +3308,8 @@ pub(super) async fn journeys(
     client_hireling::hireling(&mut client).await?;
     client_browse_field::browse_field(&mut client).await?;
     client_daily_boost::daily_boost(&mut client).await?;
-    let snapshot = world.clone();
-    let path = route_work(&mut client, move || {
-        Ok(route(&snapshot, TOWN, |at| near_locker(&snapshot, at)))
-    })
-    .await?
-    .ok_or("town has no reachable authored depot locker")?;
+    let path = route(world, TOWN, |at| near_locker(world, at))
+        .ok_or("town has no reachable authored depot locker")?;
     walk(&mut client, world, &path).await?;
     client_depot_search::depot_search(&mut client).await?;
     client_stash::stash(&mut client).await?;
@@ -3449,25 +3394,22 @@ async fn profile_journey(
         Err("configured town start is not a bundle PZ".into())
     };
     let outside: TestResult = async {
-        let snapshot = world.clone();
-        let path = route_work(&mut client, move || {
-            Ok(route(&snapshot, TOWN, |at| {
-                snapshot
-                    .base()
-                    .tile(at.x, at.y, at.floor)
-                    .is_some_and(|tile| !tile.protection_zone())
-            }))
+        let path = route(world, TOWN, |at| {
+            world
+                .base()
+                .tile(at.x, at.y, at.floor)
+                .is_some_and(|tile| !tile.protection_zone())
         })
-        .await?
         .ok_or("no reachable outside-PZ comparison tile")?;
         walk(&mut client, world, &path).await?;
         client_spell_journey::protection_zone_probe(&mut client, false).await
     }
     .await;
     let pz = pz.and(outside);
-    let back = route_live(&mut client, world, |at| at == TOWN)
-        .await?
-        .ok_or("PZ comparison has no return route")?;
+    let back = route(world, tile(client.world_spatial().actor_position)?, |at| {
+        at == TOWN
+    })
+    .ok_or("PZ comparison has no return route")?;
     walk(&mut client, world, &back).await?;
     let map = map_journey::run(&mut client, world, &model).await;
     let combat = match travel_to_spawn(&mut client, world, spawns, "oteryn:creature.rat").await {
@@ -3493,9 +3435,10 @@ async fn profile_journey(
     }
     drop(client);
     client = connect_character(clients, 0x6f, 0).await?;
-    let back = route_live(&mut client, world, |at| at == TOWN)
-        .await?
-        .ok_or("profile journey has no return route")?;
+    let back = route(world, tile(client.world_spatial().actor_position)?, |at| {
+        at == TOWN
+    })
+    .ok_or("profile journey has no return route")?;
     walk(&mut client, world, &back).await?;
     let (result, logout, attempts, busy_timed_out) = logout_retrying_busy(&mut client).await?;
     if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
@@ -3506,6 +3449,9 @@ async fn profile_journey(
     spells
 }
 
+const C16C_CHARACTER: usize = 4;
+const W10_CHARACTER: usize = 3;
+
 async fn connect_world(
     clients: &SeamClients<'_>,
     tag: u8,
@@ -3514,49 +3460,11 @@ async fn connect_world(
 }
 
 fn fresh_grant_material(tag: u8) -> TestResult<([u8; 32], [u8; 16])> {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static NEXT_CONNECTION: AtomicU64 = AtomicU64::new(1);
-    let sequence = NEXT_CONNECTION
-        .try_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
-            value.checked_add(1)
-        })
-        .map_err(|_| "qualification connection counter exhausted")?;
-    let mut nonce = [tag; 32];
-    nonce[24..].copy_from_slice(&sequence.to_be_bytes());
-    let mut attempt = v7(tag, 0x05);
-    attempt[8..].copy_from_slice(&sequence.to_be_bytes());
-    // Preserve all 64 counter bits around the UUIDv7 version and RFC variant.
-    attempt[6] |= (sequence >> 62) as u8;
-    attempt[8] = (attempt[8] & 0x3f) | 0x80;
+    let mut nonce = crate::node::operator_files::random_bytes::<32>()?;
+    nonce[0] = tag;
+    let mut attempt = crate::node::operator_files::uuid_v7()?;
+    attempt[7] = tag;
     Ok((nonce, attempt))
-}
-
-pub(super) fn requires_platform_grant(account: &str) -> bool {
-    std::env::var("NODE_BOOT_PLATFORM_GRANT_ACCOUNTS")
-        .is_ok_and(|accounts| accounts.split(',').any(|required| required == account))
-}
-
-async fn platform_row_grant(clients: &SeamClients<'_>, index: usize) -> TestResult<String> {
-    let work = required("NODE_BOOT_PLATFORM_GRANT_DIR")?;
-    let account = clients.accounts[index].clone();
-    let character = uuid_text(&clients.characters[index]);
-    let world = uuid_text(&clients.world);
-    let channel = uuid_text(&clients.channel);
-    let address = clients.address.to_string();
-    let output = tokio::task::spawn_blocking(move || {
-        std::process::Command::new("python3")
-            .arg(
-                Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("../../tools/qualification/node_boot/platform_grant.py"),
-            )
-            .args([work, account, character, world, channel, address])
-            .output()
-    })
-    .await??;
-    if !output.status.success() {
-        return Err("Platform-issued row grant unavailable".into());
-    }
-    Ok(String::from_utf8(output.stdout)?)
 }
 
 pub(super) async fn connect_character(
@@ -3565,25 +3473,21 @@ pub(super) async fn connect_character(
     index: usize,
 ) -> TestResult<oteryn_dev_client::DevClientSession> {
     wait_character_released(clients, index).await?;
-    let token = if requires_platform_grant(&clients.accounts[index]) {
-        platform_row_grant(clients, index).await?
-    } else {
-        let generation = platform_generation(clients.descriptor, &clients.accounts[index]).await?;
-        let (nonce, attempt) = fresh_grant_material(tag)?;
-        let grant = Grant {
-            signing: clients.signing,
-            key_id: clients.key_id,
-            account_id: &clients.accounts[index],
-            character_id: clients.characters[index],
-            world_id: clients.world,
-            channel_id: clients.channel,
-            security_generation: generation,
-            scope_generation: clients.scope_generation,
-            nonce,
-            attempt,
-        };
-        sign_grant(&grant, now_seconds()?)
+    let generation = platform_generation(clients.descriptor, &clients.accounts[index]).await?;
+    let (nonce, attempt) = fresh_grant_material(tag)?;
+    let grant = Grant {
+        signing: clients.signing,
+        key_id: clients.key_id,
+        account_id: &clients.accounts[index],
+        character_id: clients.characters[index],
+        world_id: clients.world,
+        channel_id: clients.channel,
+        security_generation: generation,
+        scope_generation: clients.scope_generation,
+        nonce,
+        attempt,
     };
+    let token = sign_grant(&grant, now_seconds()?);
     let client = oteryn_dev_client::connect_session(oteryn_dev_client::JoinRequest {
         address: clients.address,
         server_name: "localhost",
@@ -3616,21 +3520,16 @@ async fn travel_to_spawn(
                 .get(point.creature as usize)
                 .is_some_and(|entry| entry.key == creature)
         })
-        .map(|(floor, point)| (floor, point.x, point.y))
         .collect();
-    let snapshot = world.clone();
-    let path = route_work(client, move || {
-        Ok(route(&snapshot, from, |at| {
-            !snapshot
-                .base()
-                .tile(at.x, at.y, at.floor)
-                .is_none_or(|tile| tile.protection_zone())
-                && points.iter().any(|&(floor, x, y)| {
-                    at.floor == floor && at.x.abs_diff(x) <= 1 && at.y.abs_diff(y) <= 1
-                })
-        }))
+    let path = route(world, from, |at| {
+        !world
+            .base()
+            .tile(at.x, at.y, at.floor)
+            .is_none_or(|tile| tile.protection_zone())
+            && points.iter().any(|(floor, point)| {
+                at.floor == *floor && at.x.abs_diff(point.x) <= 1 && at.y.abs_diff(point.y) <= 1
+            })
     })
-    .await?
     .ok_or_else(|| format!("no reachable {creature} spawn within town route budget"))?;
     walk(client, world, &path).await?;
     for _ in 0..32 {
@@ -3655,10 +3554,9 @@ async fn travel_to_spawn(
             .copied()
             .ok_or("spawn route has no visible creature")?;
         let target = tile(target.position)?;
-        let path = route_live(client, world, move |at| {
+        let path = route(world, tile(here)?, |at| {
             at.floor == target.floor && at.x.abs_diff(target.x).max(at.y.abs_diff(target.y)) <= 1
         })
-        .await?
         .ok_or("visible creature unreachable")?;
         let Some(direction) = path.first() else {
             return Ok(());
@@ -3764,15 +3662,13 @@ async fn shop_journey(
         );
         return Ok(());
     };
-    let placements = npc.placements.clone();
-    let Some(path) = route_live(client, world, move |at| {
-        placements.iter().any(|placement| {
+    let from = tile(client.world_spatial().actor_position)?;
+    let Some(path) = route(world, from, |at| {
+        npc.placements.iter().any(|placement| {
             placement.floor == at.floor
                 && at.x.abs_diff(placement.x).max(at.y.abs_diff(placement.y)) <= 3
         })
-    })
-    .await?
-    else {
+    }) else {
         evidence(
             "mechanic=npc_shop skipped=no_route_to_authored_shop_within_town_budget content_id=oteryn:npc.sam source=apps/game-server/src/qualification/client_phases/world.rs:126",
         );
@@ -3840,6 +3736,40 @@ fn qualification_nbtown_checks_first_entry_before_mutating_packets() -> TestResu
     Ok(())
 }
 
+#[test]
+fn qualification_fresh_grants_do_not_repeat_in_new_processes() -> TestResult {
+    const CHILD: &str = "OTERYN_TEST_FRESH_GRANT_CHILD";
+    if std::env::var_os(CHILD).is_some() {
+        println!("GRANT_MATERIAL={:?}", fresh_grant_material(0xe0)?);
+        return Ok(());
+    }
+    let material = || -> TestResult<String> {
+        let output = std::process::Command::new(std::env::current_exe()?)
+            .args([
+                "qualification_fresh_grants_do_not_repeat_in_new_processes",
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .output()?;
+        assert!(output.status.success());
+        String::from_utf8(output.stdout)?
+            .lines()
+            .find_map(|line| {
+                line.split_once("GRANT_MATERIAL=")
+                    .map(|(_, material)| material)
+            })
+            .map(str::to_owned)
+            .ok_or_else(|| "child did not issue a grant".into())
+    };
+    let first = material()?;
+    let second = material()?;
+    let first = first.split_once("], [").ok_or("malformed first grant")?;
+    let second = second.split_once("], [").ok_or("malformed second grant")?;
+    assert_ne!(first.0, second.0, "grant nonce reused across processes");
+    assert_ne!(first.1, second.1, "attempt ID reused across processes");
+    Ok(())
+}
+
 #[cfg(test)]
 #[test]
 fn qualification_nbfix_fresh_grants_for_reconnects_and_colliding_tags() -> TestResult {
@@ -3903,9 +3833,10 @@ fn qualification_town_route_detours_around_live_wolf() -> TestResult {
         route_with_landings(from, |at| at == goal, |_| true, landing),
         Some(vec![East, East])
     );
-    let detour = route_around_occupant(from, wolf, &VecDeque::from([East]), |_| true, landing)
-        .ok_or("missing wolf detour")?;
+    let detour =
+        route_around_occupant(from, from, wolf, &VecDeque::from([East]), |_| true, landing)
+            .ok_or("missing wolf detour")?;
     assert_eq!(detour, [North, East, East, South]);
-    assert!(route_around_occupant(from, wolf, &VecDeque::new(), |_| true, landing).is_none());
+    assert!(route_around_occupant(from, from, wolf, &VecDeque::new(), |_| true, landing).is_none());
     Ok(())
 }
