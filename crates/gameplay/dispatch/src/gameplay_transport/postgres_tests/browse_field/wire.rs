@@ -59,6 +59,10 @@ pub(super) async fn exercise(
                 autowalk(&mut client, harness).await?;
                 None
             }
+            Case::StackOrder => {
+                stack_order(&mut client, &inventory).await?;
+                None
+            }
         };
         client.shutdown().await?;
         Ok::<_, Box<dyn std::error::Error>>(replay)
@@ -176,6 +180,38 @@ async fn navigation(client: &mut DuplexStream, inventory: &CharacterInventory, h
     }
     assert!(views(client).await?.views.is_empty());
     assert_eq!(receipts(harness).await?, 1, "navigation creates no durable browse state");
+    Ok(())
+}
+
+async fn stack_order(client: &mut DuplexStream, inventory: &CharacterInventory) -> TestResult {
+    let coin = inventory
+        .entries
+        .iter()
+        .find(|entry| entry.count.get() == 7)
+        .ok_or("carried coin")?
+        .item_definition_ref;
+    let bag = inventory
+        .entries
+        .iter()
+        .find(|entry| entry.count.get() == 1)
+        .ok_or("carried bag")?;
+    // Add the bag above the authored coin before any Browse Field lease exists.
+    let payload = move_payload(bag.handle, ItemMoveDestination::Ground(FIELD))?;
+    move_command(client, 1, &payload, ItemMoveOutcome::Moved).await?;
+    browse(client, 2, BrowseFieldIntent::Open { position: FIELD }).await?;
+    let opened = views(client).await?;
+    let field = opened.views.first().ok_or("opened field")?;
+    assert_eq!(field.browse.ok_or("browse metadata")?.total, 2);
+    let order: Vec<_> = field
+        .entries
+        .iter()
+        .map(|item| item.item_definition_ref)
+        .collect();
+    assert_eq!(
+        order,
+        [coin, bag.item_definition_ref],
+        "fresh Browse Field lists the lowest item first"
+    );
     Ok(())
 }
 

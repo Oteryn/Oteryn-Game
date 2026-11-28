@@ -37,10 +37,14 @@ pub(super) fn scenario(case: Case) -> TestResult {
         let tile = sector.tiles.iter_mut().find(|tile| tile.x == 7).ok_or("field")?;
         let coin = tile.items.get(1).ok_or("coin template")?.clone();
         tile.items.truncate(1);
-        if case == Case::Paging {
-            // Crystal Container::createBrowseField has a thirty-entry page.
-            // Thirty-one authored entries also exceed domain 17's ten-entry cut.
-            tile.items.extend(std::iter::repeat_n(coin, 31));
+        match case {
+            Case::Paging => {
+                // Crystal Container::createBrowseField has a thirty-entry page.
+                // Thirty-one authored entries also exceed domain 17's ten-entry cut.
+                tile.items.extend(std::iter::repeat_n(coin, 31));
+            }
+            Case::StackOrder => tile.items.push(coin),
+            _ => {}
         }
         let mut empty = tile.clone();
         empty.items.truncate(1);

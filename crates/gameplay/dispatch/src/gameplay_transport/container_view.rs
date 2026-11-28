@@ -96,7 +96,7 @@ impl OpenView {
                 ordered.push(current);
             }
         }
-        for entry in self.entries.iter().rev() {
+        for entry in &self.entries {
             if remaining.remove(&entry.key).is_some() {
                 ordered.push(*entry);
             }

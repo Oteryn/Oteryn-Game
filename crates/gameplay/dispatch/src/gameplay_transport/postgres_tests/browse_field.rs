@@ -23,6 +23,7 @@ enum Case {
     Navigation,
     Paging,
     Autowalk,
+    StackOrder,
 }
 
 #[test]
@@ -43,6 +44,15 @@ fn browse_field_postgres_ground_container_up_and_movement_close() -> TestResult 
 #[test]
 fn browse_field_postgres_seek_sees_items_beyond_map_stack_cut() -> TestResult {
     run_case(Case::Paging)
+}
+
+#[test]
+fn browse_field_postgres_fresh_open_lists_physical_stack_lowest_first() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    drop(admin);
+    run_case(Case::StackOrder)
 }
 
 #[test]
