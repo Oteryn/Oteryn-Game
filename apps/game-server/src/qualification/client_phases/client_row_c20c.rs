@@ -183,17 +183,20 @@ async fn journey(core: &SeamClients<'_>) -> TestResult<String> {
         .health;
     relog(&mut victim, clients, 0xc5, 1).await?;
     let (saved, bytes, sequence) = protection(&mut victim).await?;
-    if saved.0.as_ref() != Some(&live)
-        || full_e2ef6::blessings(&mut victim).await? != [SHIELDING]
-        || full_e2ef6::progress(&mut victim).await? != after
-        || victim.world_spatial().actor_position != restored_position
-        || victim
-            .actor_vitals()
-            .is_none_or(|vitals| vitals.health != restored_health)
+    let blessings = full_e2ef6::blessings(&mut victim).await?;
+    let progression = full_e2ef6::progress(&mut victim).await?;
+    let position = victim.world_spatial().actor_position;
+    let health = victim.actor_vitals().map(|vitals| vitals.health);
+    let receipt_matches = saved.0.as_ref() == Some(&live);
+    if !receipt_matches
+        || blessings != [SHIELDING]
+        || progression != after
+        || position != restored_position
+        || health != Some(restored_health)
     {
-        return Err(
-            "C20c relog did not preserve the exact death receipt, blessings, progression and respawn state".into(),
-        );
+        return Err(format!(
+            "C20c relog mismatch: receipt_matches={receipt_matches} blessings={blessings:?} expected_blessing={SHIELDING} progression={progression:?} expected_progression={after:?} position={position:?} expected_position={restored_position:?} health={health:?} expected_health={restored_health}"
+        ).into());
     }
     let session = uuid_text(victim.join_snapshot().game_session_id.as_bytes());
     let binding = format!(
