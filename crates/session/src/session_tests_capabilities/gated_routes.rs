@@ -58,6 +58,8 @@ fn derived_gated_routes_match_previous_table() -> Result<(), &'static str> {
         (140, &[160], &[]),
         (165, &[220], &[]),
         (16, &[22], &[16]),
+        // B06: native quest mission tracking uses command 6318.
+        (577, &[6318], &[]),
         (18, &[], &[17]),
         (19, &[], &[18]),
         (23, &[], &[19, 20]),
