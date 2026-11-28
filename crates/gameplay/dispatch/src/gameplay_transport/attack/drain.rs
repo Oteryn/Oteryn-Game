@@ -1294,6 +1294,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                     continue;
                 };
+                if let Some(applied) = result.committed_health_loss()
+                    && let Some(map) = self.bundle_map()
+                    && let Ok(stamp) = runtime.issue_owner_work()
+                    && let Some(cue) = crate::map::facts::CreatureVisualCue::player_swing_damage(
+                        &runtime,
+                        stamp,
+                        entry.actor,
+                        target,
+                        applied,
+                    )
+                {
+                    map.facts.emit_creature_visual(&runtime, cue);
+                }
                 if result.applied
                     && result.health_after > 0
                     && selected

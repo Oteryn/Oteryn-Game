@@ -11,6 +11,108 @@ fn full_world_chain_survives_relogin_and_replays_move_no_value_on_postgres() -> 
 }
 
 #[test]
+fn c03_auto_attack_sends_exact_attributed_damage_for_a_lethal_hit_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    drop(admin);
+    super::kill_reward_e2e_fixtures::scenario_thread::run("c03-attributed-hit", || {
+        world_scenario!(
+            "c03_attributed_hit",
+            |h, _request, seal, authority, world_id, _native, _world, _cells, _room, pin,
+             deps, actor, session, owner, _fence, admitted| {
+                use crate::gameplay_transport::capabilities::test_command;
+                use crate::gameplay_transport::connection::{IDLE_LIVENESS, serve_admitted};
+                use oteryn_protocol_oteryn::{MessageType, attack, presentation};
+                use tokio::io::AsyncWriteExt as _;
+
+                step_west(&mut owner, actor, session).await?;
+                assert_eq!(step_west(&mut owner, actor, session).await?, TRADE_CELL);
+                let (rat, target) = {
+                    let mut runtime = deps.runtime.lock().await;
+                    runtime.realize_native_qualification_spawn(pin, "oteryn:creature.rat", RAT_CELL)
+                        .map_err(debug)?;
+                    let rat = runtime.visible_entities().creatures.first().copied().ok_or("rat")?;
+                    runtime.set_test_creature_health(rat.actor, 1).map_err(debug)?;
+                    (rat.actor, EntityRef { identity: rat.actor.placement_identity(), generation: rat.generation })
+                };
+                let player = EntityRef {
+                    identity: actor.placement_identity(),
+                    generation: actor.actor_local_generation(),
+                };
+                admitted.continuity.selected_capabilities =
+                    SelectedCapabilities::select(owner.offered_capabilities(), &[6, 17, 23])
+                        .ok_or("attack and presentation capabilities")?;
+                let (mut server, mut client) = tokio::io::duplex(1 << 20);
+                let serving = serve_admitted(&mut server, admitted, &owner, IDLE_LIVENESS);
+                let driving = async {
+                    let mut accepted = false;
+                    loop {
+                        let frame = super::item_look_fixtures::read_frame(&mut client).await?;
+                        let envelope = oteryn_protocol_oteryn::decode_wire_envelope(&frame).map_err(debug)?;
+                        match envelope.message_type() {
+                            MessageType::SnapshotCommit => {
+                                let payload = attack::encode_attack_target_intent(Some(&target)).map_err(debug)?;
+                                let request = test_command(1, attack::COMMAND_TYPE_ATTACK_TARGET_INTENT, &payload);
+                                client.write_u32(u32::try_from(request.len())?).await?;
+                                client.write_all(&request).await?;
+                            }
+                            MessageType::LivenessProbe => {
+                                let probe = oteryn_protocol_oteryn::decode_liveness_probe(envelope.payload()).map_err(debug)?;
+                                let ack = oteryn_protocol_oteryn::encode_liveness_ack(1, probe, 0).map_err(debug)?;
+                                client.write_u32(u32::try_from(ack.len())?).await?;
+                                client.write_all(&ack).await?;
+                            }
+                            MessageType::CommandResult => {
+                                let result = oteryn_protocol_oteryn::decode_command_result(envelope.payload()).map_err(debug)?;
+                                assert_eq!(result.command_id, 1);
+                                assert_eq!(attack::decode_attack_intent_result(result.payload).map_err(debug)?,
+                                    AttackIntentDisposition::Ok);
+                                accepted = true;
+                            }
+                            MessageType::StateDelta => {
+                                let delta = oteryn_protocol_oteryn::decode_state_delta(envelope.payload()).map_err(debug)?;
+                                if delta.domain_id != presentation::STATE_DOMAIN_WORLD_PRESENTATION {
+                                    continue;
+                                }
+                                let events = presentation::decode_presentation_batch(delta.payload).map_err(debug)?;
+                                for event in events {
+                                    if let presentation::PresentationEventKind::ValueText {
+                                        kind: presentation::PresentationValueKind::DamageDealt,
+                                        target: hit_target, attacker, primary, secondary, ..
+                                    } = event.kind {
+                                        assert!(accepted);
+                                        assert_eq!((hit_target, attacker), (target, Some(player)));
+                                        assert_eq!((primary.value, secondary), (1, None),
+                                            "the lethal swing must report only the HP actually removed");
+                                        return Ok::<_, Box<dyn std::error::Error>>(());
+                                    }
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                };
+                let observed = tokio::select! {
+                    result = tokio::time::timeout(Duration::from_secs(15), driving) => match result {
+                        Ok(result) => { result?; true }
+                        Err(_) => false,
+                    },
+                    end = serving => return Err(format!("attack connection ended before hit attribution: {end:?}").into()),
+                };
+                assert!(!deps.runtime.lock().await.contains_live_creature(rat),
+                    "the real attack must kill the fixture Rat");
+                assert!(observed, "the committed swing must send an attributed DamageDealt frame");
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                h.cleanup().await
+            }
+        )
+    })
+}
+
+#[test]
 fn c01_right_hand_club_damages_rat_with_starter_spellbook_postgres() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
