@@ -2,12 +2,6 @@
 use super::SelfTarget;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::{
-    hash::{BuildHasher, RandomState},
-    sync::LazyLock,
-};
-
-static SURVEY_DRAW: LazyLock<RandomState> = LazyLock::new(RandomState::new);
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -28,15 +22,43 @@ impl Survey {
         (1..=16).contains(&self.areas.len()) && self.areas.iter().all(SelfTarget::valid)
     }
 
-    fn uses_world_reset(&self) -> bool {
-        self.selection == Selection::WorldReset
+    /// The report timestamp identifies the commission across reconnects. Each floor
+    /// draws its own coordinates from the detector rectangle. The first
+    /// commission keeps any existing in-bounds target.
+    pub fn presence(&self, character: &[u8; 16], reported_at: i64) -> Option<(i32, i32, i16)> {
+        if self.selection != Selection::Personal {
+            return None;
+        }
+        let floor = self.areas.first()?.minimum.floor;
+        let mut hash = Sha256::new();
+        hash.update(character);
+        hash.update(floor.to_le_bytes());
+        if reported_at == 0 {
+            let digest = hash.clone().finalize();
+            let index = usize::from(u16::from_le_bytes([digest[0], digest[1]])) % self.areas.len();
+            let area = &self.areas[index];
+            let x = (i32::from(area.minimum.x) + i32::from(area.maximum.x)) / 2;
+            let y = (i32::from(area.minimum.y) + i32::from(area.maximum.y)) / 2;
+            if (32171..=32352).contains(&x) && (32512..=32671).contains(&y) {
+                return Some((x, y, -i16::from(floor)));
+            }
+        }
+        hash.update(reported_at.to_le_bytes());
+        let digest = hash.finalize();
+        let x = u32::from_le_bytes(digest[..4].try_into().ok()?);
+        let y = u32::from_le_bytes(digest[4..8].try_into().ok()?);
+        Some((
+            32171 + (x % 182) as i32,
+            32512 + (y % 160) as i32,
+            -i16::from(floor),
+        ))
     }
 
     pub fn clue(
         &self,
         character: &[u8; 16],
-        _reset_epoch: u64,
-        last_report: i64,
+        reported_at: i64,
+        pool_draw: u64,
         x: i32,
         y: i32,
         floor: i16,
@@ -44,66 +66,41 @@ impl Survey {
         if self.areas.is_empty() {
             return Some("No reading.".into());
         }
-        // The process-wide pool and personal commission both survive world resets.
-        let seed = match self.selection {
-            Selection::Personal => {
-                let mut hash = Sha256::new();
-                hash.update(character);
-                hash.update(self.areas[0].minimum.floor.to_le_bytes());
-                // Preserve the target for characters already on their first commission.
-                if last_report != 0 {
-                    hash.update(last_report.to_le_bytes());
-                }
-                let digest = hash.finalize();
-                u64::from(u16::from_le_bytes([digest[0], digest[1]]))
-            }
-            Selection::WorldReset => SURVEY_DRAW.hash_one("hot lava pool"),
+        let Some((tx, ty, depth)) = self.presence(character, reported_at) else {
+            let pool = &self.areas[(pool_draw % self.areas.len() as u64) as usize];
+            return (!pool.contains(x, y, floor)).then(|| "This is not the hot spot!".into());
         };
-        self.clue_for_draw(seed, x, y, floor)
-    }
-
-    pub(super) fn clue_for_draw(&self, seed: u64, x: i32, y: i32, floor: i16) -> Option<String> {
-        let area = &self.areas[(seed % self.areas.len() as u64) as usize];
-        if area.contains(x, y, floor) {
-            return None;
-        }
-        if self.uses_world_reset() {
-            return Some("This is not the hot spot!".into());
-        }
-        let depth = -i16::from(area.minimum.floor);
-        let dx = (i64::from(area.minimum.x) + i64::from(area.maximum.x)) / 2 - i64::from(x);
-        let dy = (i64::from(area.minimum.y) + i64::from(area.maximum.y)) / 2 - i64::from(y);
-        if dx.abs() < 5 && dy.abs() < 5 {
-            let direction = match depth.cmp(&floor) {
-                std::cmp::Ordering::Greater => "below you",
-                std::cmp::Ordering::Less => "above you",
-                std::cmp::Ordering::Equal => "next to you",
+        let dx = f64::from(tx) - f64::from(x);
+        let dy = f64::from(ty) - f64::from(y);
+        if dx.abs() < 5.0 && dy.abs() < 5.0 {
+            return match floor.cmp(&depth) {
+                std::cmp::Ordering::Less => Some("The detector points below you.".into()),
+                std::cmp::Ordering::Greater => Some("The detector points above you.".into()),
+                std::cmp::Ordering::Equal => None,
             };
-            return Some(format!("The detector points {direction}."));
         }
-
-        // Crystal's eight compass sectors use slopes 0.4142 and 2.4142.
-        let bearing = if dy.abs() * 10_000 < dx.abs() * 4_142 {
-            if dx > 0 { "east" } else { "west" }
-        } else if dy.abs() * 10_000 >= dx.abs() * 24_142 {
-            if dy > 0 { "south" } else { "north" }
+        let horizontal = if dx > 0.0 { "east" } else { "west" };
+        let vertical = if dy > 0.0 { "south" } else { "north" };
+        let direction = if dy.abs() < dx.abs() * 0.4142 {
+            horizontal.to_owned()
+        } else if dy.abs() < dx.abs() * 2.4142 {
+            format!("{vertical}-{horizontal}")
         } else {
-            match (dx > 0, dy > 0) {
-                (true, true) => "south-east",
-                (true, false) => "north-east",
-                (false, true) => "south-west",
-                (false, false) => "north-west",
-            }
+            vertical.to_owned()
         };
-        let squared = i128::from(dx).pow(2) + i128::from(dy).pow(2);
-        let distance = match squared {
-            0..10_000 if floor < depth => "on a lower level to the",
-            0..10_000 if floor > depth => "on a higher level to the",
-            0..10_000 => "to the",
-            10_000..75_625 => "far to the",
-            _ => "very far to the",
+        let squared = dx * dx + dy * dy;
+        let distance = if squared >= 75625.0 {
+            "very far to the"
+        } else if squared >= 10000.0 {
+            "far to the"
+        } else if floor < depth {
+            "on a lower level to the"
+        } else if floor > depth {
+            "on a higher level to the"
+        } else {
+            "to the"
         };
-        Some(format!("The detector points {distance} {bearing}."))
+        Some(format!("The detector points {distance} {direction}."))
     }
 }
 

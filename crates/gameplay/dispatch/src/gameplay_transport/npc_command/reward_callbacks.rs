@@ -332,7 +332,27 @@ pub(super) fn prepare(
                     return Some(Choice {
                         transition: Some(callback.key.clone()),
                         next_topic: Some(Topic::from(callback.next_topic)),
-                        reply: callback.reply.clone(),
+                        reply: if callback.npc == "oteryn:npc.gnome_trooper"
+                            && callback
+                                .key
+                                .starts_with("oteryn:quest-reward/l12-spike-parcel-")
+                        {
+                            let phase =
+                                track_value("oteryn:quest-progress/spike/lower/parcel/progress")?;
+                            let lines = [
+                                "It's a pipe! What can be more relaxing for a gnome than to smoke his pipe after a day of duty at the front. At least it's a chance to do something really dangerous after all!",
+                                "Ah, a letter from home! Oh - I had no idea she felt that way! This is most interesting!",
+                                "It's a model of the gnomebase Alpha! For self-assembly! With toothpicks...! Yeeaah...! I guess.",
+                                "A medal of honour! At last they saw my true worth!",
+                            ];
+                            vec![
+                                lines
+                                    .get(usize::try_from(phase.checked_sub(1)?).ok()?)?
+                                    .to_string(),
+                            ]
+                        } else {
+                            callback.reply.clone()
+                        },
                     });
                 }
                 // Crystal storkus.lua:121-141 displays 20 minus the saved counter
@@ -394,8 +414,13 @@ pub(super) fn prepare(
                 if let Some(cooldown) = &offer.cooldown {
                     let reported = track_value(&cooldown.track)?;
                     let now = crate::gameplay_transport::unix_seconds()?;
-                    if now.saturating_sub(reported) < i64::from(cooldown.seconds) {
-                        return refusal(&["It is too soon to take this task again.".into()]);
+                    let remaining =
+                        i64::from(cooldown.seconds).saturating_sub(now.saturating_sub(reported));
+                    if remaining > 0 {
+                        return refusal(&[format!(
+                            "Sorry, you have to wait {} seconds before this task gets available again.",
+                            remaining - 1
+                        )]);
                     }
                 }
                 if let Some(key) = &offer.transition {
@@ -615,7 +640,15 @@ const JORGE: &str = "oteryn:npc.jorge";
 
 fn matches_menu_or_exact_keyword(npc: &str, keywords: &[String], text: &str) -> bool {
     keywords.iter().any(|word| {
-        word == text || (npc == JORGE && word == "souvenir" && message_contains(text, word))
+        word == text
+            || (matches!(
+                (npc, word.as_str()),
+                (
+                    "oteryn:npc.gnomargery",
+                    "deliver" | "delivery" | "temperature" | "report"
+                ) | ("oteryn:npc.gnomilly", "track" | "tracking" | "report")
+            ) && message_contains(text, word))
+            || (npc == JORGE && word == "souvenir" && message_contains(text, word))
     })
 }
 

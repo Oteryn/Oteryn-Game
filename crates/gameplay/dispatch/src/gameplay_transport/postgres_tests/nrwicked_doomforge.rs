@@ -595,7 +595,11 @@ async fn two_player_encounter(
         barrier.1.notify_one();
         using_lever.await
     } else if matches!(case, Scenario::AdmissionAckLost) {
-        super::source_boss_handoff_fixtures::with_unrelated_login(owner, use_lever).await?
+        super::quest_world_callbacks_fixtures::with_moving_bystander(
+            owner, h, "LOCK game_source_boss_admissions IN SHARE MODE",
+            std::time::Duration::from_secs(11),
+            super::source_boss_handoff_fixtures::with_unrelated_login(owner, use_lever),
+        ).await?
     } else {
         use_lever.await
     };

@@ -34,7 +34,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Ok(true);
         };
         let character = command.item_fence.ok_or(())?.character_id;
-        let last_report = self
+        let position = self
+            .runtime
+            .lock()
+            .await
+            .read_actor_position(actor)
+            .map_err(|_| ())?
+            .position();
+        let reported_at = self
             .states
             .quest_sessions
             .lock()
@@ -46,17 +53,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .get("oteryn:quest-progress/spike/tracking/reported_at")
             .copied()
             .unwrap_or(0);
-        let position = self
-            .runtime
-            .lock()
-            .await
-            .read_actor_position(actor)
-            .map_err(|_| ())?
-            .position();
         if let Some(clue) = survey.clue(
             character.as_bytes(),
-            self.reset_epoch,
-            last_report,
+            reported_at,
+            oteryn_gameplay_world_change::daily::draw_for_epoch(
+                self.world_id.as_bytes(),
+                self.reset_epoch,
+                "spike.hottest_pool",
+            ),
             position.x,
             position.y,
             position.floor,
@@ -362,18 +366,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         drop(creature_runtime);
         drop(revision);
+        if matches!(result, QuestTransitionOutcome::Committed(_)) && callback.survey.is_some() {
+            let session = command.game_session_id;
+            for line in &callback.reply {
+                self.states.chat.push_quest_feedback(session, line);
+            }
+            if callback.carried_item.as_deref() == Some("oteryn:item.tibia.i19206") {
+                self.states.chat.push_quest_feedback(session, "Whew! That was that hot, it melted the thermometer! At least you've found the hot spot!");
+                let runtime = self.runtime.lock().await;
+                if let Some(map) = self.bundle_map()
+                    && let Ok(position) = runtime.read_actor_position(actor)
+                    && let Some(tile) = super::quest_callbacks::native(position.position())
+                {
+                    map.facts.emit_movement_effect(tile, 16);
+                }
+            } else if !callback.take.is_empty() {
+                self.states
+                    .chat
+                    .push_quest_feedback(session, "Report the task to Gnomilly.");
+            }
+        }
         drop(permit);
         let disposition = if matches!(
             result,
             QuestTransitionOutcome::Committed(_) | QuestTransitionOutcome::AlreadyCommitted(_)
         ) {
-            if callback.survey.is_some() && matches!(result, QuestTransitionOutcome::Committed(_)) {
-                for line in &callback.reply {
-                    self.states
-                        .chat
-                        .push_quest_feedback(command.game_session_id, line);
-                }
-            }
             self.refresh_quest_session(command.game_session_id, false)
                 .await;
             UseDisposition::Committed
