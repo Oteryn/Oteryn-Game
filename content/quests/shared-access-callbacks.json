@@ -226,9 +226,7 @@
                 "y": 32101,
                 "floor": -11
               },
-              "remove": 1791,
-              "create": null,
-              "passable": null
+              "remove": 1791
             }
           ],
           "close": [
@@ -238,7 +236,6 @@
                 "y": 32101,
                 "floor": -11
               },
-              "remove": null,
               "create": 1791,
               "passable": false
             }

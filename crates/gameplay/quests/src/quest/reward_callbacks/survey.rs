@@ -1,6 +1,7 @@
 //! Native areas selected for a carried detector or thermometer.
 use super::SelfTarget;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::{
     hash::{BuildHasher, RandomState},
     sync::LazyLock,
@@ -34,6 +35,7 @@ impl Survey {
     pub fn clue(
         &self,
         character: &[u8; 16],
+        _reset_epoch: u64,
         last_report: i64,
         x: i32,
         y: i32,
@@ -42,12 +44,25 @@ impl Survey {
         if self.areas.is_empty() {
             return Some("No reading.".into());
         }
+        // The process-wide pool and personal commission both survive world resets.
         let seed = match self.selection {
             Selection::Personal => {
-                SURVEY_DRAW.hash_one((character, last_report, self.areas[0].minimum.floor))
+                let mut hash = Sha256::new();
+                hash.update(character);
+                hash.update(self.areas[0].minimum.floor.to_le_bytes());
+                // Preserve the target for characters already on their first commission.
+                if last_report != 0 {
+                    hash.update(last_report.to_le_bytes());
+                }
+                let digest = hash.finalize();
+                u64::from(u16::from_le_bytes([digest[0], digest[1]]))
             }
             Selection::WorldReset => SURVEY_DRAW.hash_one("hot lava pool"),
         };
+        self.clue_for_draw(seed, x, y, floor)
+    }
+
+    pub(super) fn clue_for_draw(&self, seed: u64, x: i32, y: i32, floor: i16) -> Option<String> {
         let area = &self.areas[(seed % self.areas.len() as u64) as usize];
         if area.contains(x, y, floor) {
             return None;
@@ -112,15 +127,15 @@ mod tests {
             }],
         };
         assert_eq!(
-            survey.clue(&[0; 16], 0, 32197, 32517, 8).as_deref(),
+            survey.clue(&[0; 16], 0, 0, 32197, 32517, 8).as_deref(),
             Some("The detector points to the south.")
         );
         assert_eq!(
-            survey.clue(&[0; 16], 0, 32197, 32517, 7).as_deref(),
+            survey.clue(&[0; 16], 0, 0, 32197, 32517, 7).as_deref(),
             Some("The detector points on a lower level to the south.")
         );
         assert_eq!(
-            survey.clue(&[0; 16], 0, 32497, 32527, 9).as_deref(),
+            survey.clue(&[0; 16], 0, 0, 32497, 32527, 9).as_deref(),
             Some("The detector points very far to the west.")
         );
     }

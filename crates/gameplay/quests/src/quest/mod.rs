@@ -368,7 +368,7 @@ pub struct QuestTransition {
 pub enum QuestRefusal {
     /// A `from` comparison does not hold on the locked value.
     StageMismatch,
-    /// The locked last Tome delivery is still within Cael's reading interval.
+    /// Cael is still reading the last delivered tome.
     TomeDeliveryCooldown,
     /// A source entrance proved absence of its carried offering.
     SourceOfferingMissing,
@@ -821,11 +821,8 @@ impl QuestStateCatalogue {
                 .or_else(|| venore_predecessor::inherited_value(&effect.track, stored))
                 .unwrap_or(track.initial);
             if !effect.from.holds(value, now) {
-                if transition
-                    .key
-                    .starts_with("oteryn:quest-reward/l2-cael-tome-")
-                    && effect.track
-                        == "oteryn:quest-progress/quest/u8_54/the_new_frontier/last_tome_delivery"
+                if effect.track
+                    == "oteryn:quest-progress/quest/u8_54/the_new_frontier/last_tome_delivery"
                     && matches!(effect.from, QuestComparison::ElapsedAtLeast(_))
                 {
                     return Err(QuestRefusal::TomeDeliveryCooldown);

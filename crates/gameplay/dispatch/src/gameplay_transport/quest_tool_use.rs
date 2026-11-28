@@ -55,6 +55,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .position();
         if let Some(clue) = survey.clue(
             character.as_bytes(),
+            self.reset_epoch,
             last_report,
             position.x,
             position.y,

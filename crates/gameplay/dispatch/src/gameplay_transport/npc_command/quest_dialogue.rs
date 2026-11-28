@@ -579,7 +579,7 @@ pub(super) async fn apply(
                     QuestRefusal::TomeDeliveryCooldown
                 ))
             ) {
-                vec!["I am still reading the last tome. Come back later.".into()]
+                vec!["I am still reading your last tome. I can accept another twenty hours after the last delivery.".into()]
             } else {
                 step.failure_reply
             };

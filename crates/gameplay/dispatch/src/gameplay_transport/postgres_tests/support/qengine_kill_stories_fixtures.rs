@@ -287,6 +287,10 @@ pub(super) async fn exercise(
         .strip_prefix("qengine-rewards-l12-")
         .and_then(|s| s.strip_suffix("-story"))
         .ok_or("trial")?;
+    if label == "spike-outpost" {
+        super::qengine_outfit_stories_fixtures::select_outfit_capabilities(owner, admitted)?;
+        return Box::pin(spike_outpost_and_legacy_reports(owner, admitted, h)).await;
+    }
     if label == "demon-wars" {
         return demon_wars_trial(owner, admitted, h).await;
     }
@@ -577,9 +581,16 @@ async fn spike(
     if inherited.is_some() {
         return Ok(());
     }
-    let migration = include_str!(
+    let legacy = include_str!(
         "../../../../../../../apps/game-server/migrations/3339_cave_completionist_backfill.sql"
     );
+    let migration = include_str!(
+        "../../../../../../../apps/game-server/migrations/3365_cave_completionist_reconciliation.sql"
+    );
+    let checksum: String = sqlx::query_scalar(
+        "SELECT encode(checksum, 'hex') FROM _sqlx_migrations WHERE version=3339 AND success",
+    ).fetch_one(&h.pool).await?;
+    assert_eq!(checksum, "f9a7dec9820958ca2182e399c2bc46ac04b17343597a94de4ac81f28f18b23240f0c29b65598123778e56ea95b1c8d7b");
     // Bazaar-locked roots still prove the account grant, with no Character
     // progress row to clear before the next lifecycle case.
     for (lifecycle, previous_progress) in [(2_i16, 1), (3, 0), (4, 1)] {
@@ -653,7 +664,10 @@ async fn spike(
     assert_eq!((purchaser, progress), (true, 0));
     // Reuse the two historical purchases. Move the completing purchase to the
     // seller's retained alt and leave the earlier purchaser on the buyer's account.
-    for (addon, suffix) in [(1, "first"), (2, "second")] {
+    for (addon, suffix, legacy_applied, tied) in [
+        (1, "first", false, false), (2, "second", false, false),
+        (1, "first", true, false), (1, "first", true, true), (1, "first", false, true),
+    ] {
         let mut split = sqlx::Acquire::begin(&mut *sale).await?;
         sqlx::raw_sql("SET LOCAL session_replication_role=replica;
             DELETE FROM game_account_achievements WHERE achievement_key='oteryn:achievement/cave_completionist';
@@ -673,9 +687,50 @@ async fn spike(
                 WHERE unlock_key=$2")
             .bind(alt).bind(format!("oteryn:outfit.cave_explorer/quest-grant/{addon}"))
             .execute(&mut *split).await?;
-        sqlx::raw_sql("SET LOCAL session_replication_role=origin; DROP TABLE cave_completionist_backfill_eligible")
+        if tied {
+            let changed = sqlx::query("UPDATE game_character_quest_receipts SET committed_at=1234
+                WHERE transition_key IN ('oteryn:quest-reward/l12-cave-explorer-first',
+                                         'oteryn:quest-reward/l12-cave-explorer-second')")
+                .execute(&mut *split).await?;
+            assert_eq!(changed.rows_affected(), 2);
+        }
+        if legacy_applied {
+            // Both purchasers still belong to the seller when 3339 credits addon 2.
+            sqlx::query("UPDATE game_character_roots SET account_id=(SELECT account_id FROM game_character_roots WHERE character_id=$1)")
+                .bind(alt).execute(&mut *split).await?;
+        }
+        sqlx::raw_sql("SET LOCAL session_replication_role=origin")
             .execute(&mut *split).await?;
-        sqlx::raw_sql(migration).execute(&mut *split).await?;
+        if legacy_applied {
+            sqlx::raw_sql(legacy).execute(&mut *split).await?;
+            let wrong: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_achievement_progress
+                WHERE character_id<>$1 AND achievement_key='oteryn:achievement/cave_completionist' AND progress=2")
+                .bind(alt).fetch_one(&mut *split).await?;
+            assert_eq!(wrong, 1);
+        }
+        for pass in 0..2 {
+            sqlx::raw_sql("DROP TABLE cave_completionist_reconciliation, cave_completionist_previous")
+                .execute(&mut *split).await?;
+            if legacy_applied && pass == 0 {
+                // Exercise SQLx's applied-checksum gate and forward migration together.
+                sqlx::query("DELETE FROM _sqlx_migrations WHERE version=3365")
+                    .execute(&mut *split).await?;
+                oteryn_gameplay_durability::GAME_MIGRATOR.run(&mut *split).await?;
+            } else {
+                sqlx::raw_sql(migration).execute(&mut *split).await?;
+            }
+            let (facts, counters): (i64, i64) = sqlx::query_as(
+                "SELECT count(*), (SELECT count(*) FROM game_character_achievement_progress
+                    WHERE achievement_key='oteryn:achievement/cave_completionist')
+                 FROM game_account_achievements WHERE achievement_key='oteryn:achievement/cave_completionist'
+                 AND account_id=(SELECT account_id FROM game_character_roots WHERE character_id=$1)",
+            ).bind(alt).fetch_one(&mut *split).await?;
+            assert_eq!((facts, counters), (1, i64::from(!tied)));
+        }
+        if tied {
+            split.rollback().await?;
+            continue;
+        }
         let earned: (sqlx::types::Uuid, i64) = sqlx::query_as(
             "SELECT r.character_id, p.progress FROM game_account_achievement_grant_requests r
              JOIN game_character_achievement_progress p USING (character_id,achievement_key)
@@ -689,7 +744,8 @@ async fn spike(
             DELETE FROM game_character_achievement_progress WHERE achievement_key='oteryn:achievement/cave_completionist';
             UPDATE game_character_quest_receipts SET committed_at=1 WHERE transition_key IN
                 ('oteryn:quest-reward/l12-cave-explorer-first','oteryn:quest-reward/l12-cave-explorer-second');
-            SET LOCAL session_replication_role=origin; DROP TABLE cave_completionist_backfill_eligible")
+            SET LOCAL session_replication_role=origin;
+            DROP TABLE cave_completionist_reconciliation, cave_completionist_previous")
             .execute(&mut *split).await?;
         sqlx::raw_sql(migration).execute(&mut *split).await?;
         let tied: (i64, i64) = sqlx::query_as("SELECT
@@ -729,10 +785,72 @@ async fn spike(
     Box::pin(spike_surveys(owner, admitted, h)).await
 }
 
+async fn spike_outpost_and_legacy_reports(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    use super::{qengine_rewards_fixtures::talk, qengine_voucher_stories_fixtures as items};
+    use crate::foundation::MovementLocalPosition;
+    use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
+
+    const PARCEL: &str = "oteryn:quest-progress/spike/lower/parcel/progress";
+    const NESTS: &str = "oteryn:quest-progress/spike/nests/progress";
+    const FAME: &str = "oteryn:quest-progress/quest/u10_20/spike_task_quest/constants/spike_fame_points";
+    let actor = admitted.runtime_actor.ok_or("actor")?;
+    {
+        let mut runtime = owner.runtime.lock().await;
+        let before = runtime.read_actor_position(actor).map_err(debug)?;
+        let at = MovementLocalPosition { x: 32157, y: 32520, floor: 15 };
+        runtime.relocate_arena_player(actor, admitted.game_session_id, before, at).map_err(debug)?;
+    }
+    let [trooper, bold] = super::classic_quests_fixtures::install_with_offsets(
+        owner, admitted, ["oteryn:npc.gnome_trooper", "oteryn:npc.gnombold"],
+        Some([(0, 1), (1, 0)]),
+    ).await?;
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        h, owner, admitted, &[(PARCEL.into(), 1), (NESTS.into(), 7)], 218,
+    ).await?;
+    items::mint(owner, admitted, 19219, 1, &mut 30_200).await?;
+    owner.refresh_quest_session(admitted.game_session_id, false).await;
+    assert_eq!(talk(owner, admitted, trooper, 400, "hi").await?, NpcIntentDisposition::Ok);
+    let _ = talk(owner, admitted, trooper, 401, "handsomething").await?;
+    assert_eq!(items::quantity(h, 19219).await?, 1);
+    assert_eq!(count(h, PARCEL).await?, 1);
+    assert_eq!(talk(owner, admitted, trooper, 402, "I have something to deliver.").await?, NpcIntentDisposition::Ok);
+    assert_eq!(items::quantity(h, 19219).await?, 0);
+    assert_eq!(count(h, PARCEL).await?, 2);
+    let _ = talk(owner, admitted, trooper, 403, "bye").await?;
+    assert_eq!(talk(owner, admitted, bold, 404, "hi").await?, NpcIntentDisposition::Ok);
+
+    for progress in 7..=9 {
+        arrange_track(h, NESTS, progress).await?;
+        let mut fixture = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *fixture).await?;
+        let restored = sqlx::query("UPDATE game_character_quest_states SET definition_hash=decode($1,'hex') WHERE quest_key='oteryn:quest.spike_task'")
+            .bind("13cd4ab4d17a41fd0cb172ad4603145063f3b649ad0d971cf2215220198cdb02").execute(&mut *fixture).await?;
+        assert_eq!(restored.rows_affected(), 1);
+        fixture.commit().await?;
+        owner.refresh_quest_session(admitted.game_session_id, false).await;
+        let fame = count(h, FAME).await?;
+        let command = 410 + 4 * u64::try_from(progress)?;
+        for (id, word) in [(command, "report"), (command + 1, "nests")] {
+            assert_eq!(talk(owner, admitted, bold, id, word).await?, NpcIntentDisposition::Ok);
+        }
+        assert_eq!(count(h, NESTS).await?, 0);
+        assert_eq!(count(h, FAME).await?, fame + 1);
+        let receipts: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_quest_receipts WHERE transition_key='oteryn:quest-reward/l12-spike-nests-report'")
+            .fetch_one(&h.pool).await?;
+        assert_eq!(receipts, progress - 6);
+    }
+    Ok(())
+}
+
 pub(super) async fn recover_nest(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     h: &Harness,
+    trigger: oteryn_gameplay_quests::quest::world_callbacks::Position,
 ) -> TestResult {
     use super::questpc8_authored_programmes_fixtures::{object_target, use_target};
     use oteryn_protocol_oteryn::world_object::UseDisposition;
@@ -746,22 +864,57 @@ pub(super) async fn recover_nest(
     let session = admitted.game_session_id;
     owner.refresh_quest_session(session, false).await;
     owner.refresh_quest_disguise(session).await;
-    let tile = crate::map::overlay::TilePos { x: 32162, y: 32507, floor: -11 };
+    let (draw, creature) = match trigger.x {
+        32162 => (61, "oteryn:creature.spider"),
+        32221 => (71, "oteryn:creature.larva"),
+        32112 => (81, "oteryn:creature.scarab"),
+        32180 => (91, "oteryn:creature.tarantula"),
+        _ => return Err("unexpected nest".into()),
+    };
+    let tile = crate::map::overlay::TilePos { x: trigger.x, y: trigger.y, floor: trigger.floor };
+    let before = owner.runtime.lock().await.current_live_creature_census().map_err(debug)?;
+    owner.states.quest_callbacks.nest_draw.store(draw, std::sync::atomic::Ordering::Release);
     let target = object_target(owner, tile, 1)?;
-    owner.states.quest_callbacks.nest_draw.store(100, std::sync::atomic::Ordering::Relaxed);
-    let before = owner.runtime.lock().await.current_live_creature_census().map_err(debug)?.len();
     owner.states.quest_callbacks.interrupt_after_commit.store(true, std::sync::atomic::Ordering::Release);
     let command = admitted.continuity.next_command_id;
     assert!(use_target(owner, admitted, command, &target).await.is_err());
     assert_eq!(count(h, PROGRESS).await?, 2);
     assert!(owner.has_pending_quest_callback(session));
     owner.clock_origin = owner.clock_origin.checked_sub(std::time::Duration::from_secs(121)).ok_or("clock")?;
+    if draw == 61 {
+        let mut blockers = Vec::new();
+        {
+            let mut runtime = owner.runtime.lock().await;
+            let at = runtime.read_actor_position(admitted.runtime_actor.ok_or("actor")?).map_err(debug)?.position();
+            loop {
+                match runtime.admit_encounter_actor("oteryn:creature.rat", 1, at) {
+                    Ok(actor) => blockers.push(actor),
+                    Err(crate::domain::carrier_values::CarrierError::CapacityExceeded) => break,
+                    Err(error) => return Err(debug(error).into()),
+                }
+            }
+        }
+        assert!(!owner.reconcile_quest_callbacks(session).await);
+        assert!(owner.has_pending_quest_callback(session));
+        assert_eq!(object_target(owner, tile, 1)?.expected_revision, target.expected_revision);
+        let mut runtime = owner.runtime.lock().await;
+        for actor in blockers {
+            runtime.remove_encounter_actor(actor).map_err(debug)?;
+        }
+    }
+    assert!(owner.reconcile_quest_callbacks(session).await);
     assert!(owner.reconcile_quest_callbacks(session).await);
     assert!(!owner.has_pending_quest_callback(session));
     assert_eq!(use_target(owner, admitted, command, &target).await?, UseDisposition::Committed);
     assert_eq!(count(h, PROGRESS).await?, 2);
     assert!(owner.reconcile_quest_callbacks(session).await);
-    assert_eq!(owner.runtime.lock().await.current_live_creature_census().map_err(debug)?.len(), before + 1);
+    let runtime = owner.runtime.lock().await;
+    assert_eq!(object_target(owner, tile, 1)?.expected_revision, target.expected_revision + 1);
+    let after = runtime.current_live_creature_census().map_err(debug)?;
+    assert_eq!(after.len(), before.len() + 1);
+    let spawned: Vec<_> = after.iter().filter(|a| !before.contains(a)).collect();
+    assert_eq!(spawned.len(), 1);
+    assert_eq!(runtime.current_live_creature_identity(*spawned[0]).map_err(debug)?, creature.as_bytes());
     Ok(())
 }
 
@@ -796,7 +949,7 @@ async fn spike_surveys(
             let p: oteryn_gameplay_quests::quest::world_callbacks::Position =
                 serde_json::from_value(area["minimum"].clone()).ok()?;
             let at = MovementLocalPosition { x: p.x.into(), y: p.y.into(), floor: -i16::from(p.floor) };
-            survey.clue(character.as_bytes(), last_report, at.x, at.y, at.floor)
+            survey.clue(character.as_bytes(), owner.reset_epoch, last_report, at.x, at.y, at.floor)
                 .is_none().then_some(at)
         }).ok_or("selected survey area")?;
         {
@@ -854,7 +1007,7 @@ async fn spike_hunting(
     native.install_companion_policies(&mut *owner.runtime.lock().await).map_err(debug)?;
     death(owner, admitted, DRILLWORM, 20_000).await?;
     assert_eq!(count(h, KILLS).await?, 0);
-    for (id, text) in [(1, "hi"), (2, "kill"), (3, "yes")] {
+    for (id, text) in [(1, "hi"), (2, "tell me about killing"), (3, "yes please")] {
         assert_eq!(
             talk(owner, admitted, argery, id, text).await?,
             NpcIntentDisposition::Ok
@@ -879,7 +1032,7 @@ async fn spike_hunting(
     }
     death(owner, admitted, DRILLWORM, 20_008).await?;
     assert_eq!(count(h, KILLS).await?, 7);
-    for (id, text) in [(6, "report"), (7, "kill")] {
+    for (id, text) in [(6, "I want to report"), (7, "the killing task")] {
         assert_eq!(
             talk(owner, admitted, argery, id, text).await?,
             NpcIntentDisposition::Ok
@@ -888,9 +1041,8 @@ async fn spike_hunting(
     assert_eq!(count(h, FAME).await?, 1);
     assert_eq!(count(h, KILLS).await?, 0);
     assert_eq!(count(h, PHASE).await?, 0);
-    for (id, text) in [(8, "kill"), (9, "yes")] {
-        let _ = talk(owner, admitted, argery, id, text).await?;
-    }
+    assert_eq!(talk(owner, admitted, argery, 8, "kill").await?, NpcIntentDisposition::Rejected);
+    let _ = talk(owner, admitted, argery, 9, "yes").await?;
     assert_eq!(
         count(h, PHASE).await?,
         0,
@@ -1206,5 +1358,194 @@ pub(super) async fn move_actor(
         .commit_quest_platform_ride(from, position, actor, |_, _, _| true, || true)
         .map_err(debug)?;
     assert_eq!(moved.len(), 1);
+    Ok(())
+}
+
+pub(super) fn pad_world(
+    native: &crate::content::native_gameplay::NativeGameplayState,
+    start_y: u16,
+) -> TestResult<crate::map::boot::BundleWorld> {
+    use super::l6_world_pickups_fixtures::{ExpectedTeleport, NativeCrop, native_scene};
+    let crop = |bounds| NativeCrop {
+        bytes: include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../content/world/placements/region-z11-x125-y127.b3"
+        )),
+        region: (11, 125, 127),
+        bounds,
+        start: (32242, start_y),
+        expected: Vec::new(),
+    };
+    // The south pad also carries a native teleport. Keep its destination inside the
+    // extent but without landable ground, so movement settles on the pad for StepIn.
+    native_scene(
+        native,
+        vec![crop((32242, 32609, 32243, 32612)), crop((32241, 32608, 32242, 32609))],
+        &[ExpectedTeleport {
+            position: (32242, 32611, 11),
+            ordinal: 1,
+            destination: (32242, 32608, 11),
+        }],
+    )
+}
+
+pub(super) async fn transform_pad(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    trigger: oteryn_gameplay_quests::quest::world_callbacks::Position,
+) -> TestResult {
+    use super::quest_world_callbacks_fixtures::local;
+    use super::questpc8_authored_programmes_fixtures::step;
+    use crate::domain::condition::{ConditionValues, ConflictKey};
+    use crate::foundation::{ApplicationFacts, ConditionDefinition, ConditionSourceKind};
+    use oteryn_gameplay_entities::{ActorConditionTransition, ConditionSource};
+    use oteryn_protocol_oteryn::world_spatial::StepDirection;
+    const STAMP: &str = "oteryn:quest-progress/spike/nests/transformed_at";
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        h,
+        owner,
+        admitted,
+        &[
+            ("oteryn:quest-progress/spike/nests/progress".into(), 1),
+            (STAMP.into(), 1),
+        ],
+        217,
+    )
+    .await?;
+    let session = admitted.game_session_id;
+    let actor = admitted.runtime_actor.ok_or("actor")?;
+    owner.refresh_quest_session(session, false).await;
+    let origin = owner
+        .runtime
+        .lock()
+        .await
+        .read_actor_position(actor)
+        .map_err(debug)?
+        .position();
+    let native = owner
+        .active_generation
+        .and_then(|g| g.native_gameplay())
+        .ok_or("native")?;
+    let member = native
+        .spell_appearances()
+        .and_then(|a| a.for_look_type(1593))
+        .ok_or("outfit")?;
+    let item = ConditionDefinition::new(
+        "spell.chameleon",
+        0,
+        ConditionValues::ItemOutfit {
+            duration_ms: 60_000,
+        },
+    )
+    .and_then(|d| {
+        d.with_item_appearance(
+            "oteryn:item.tibia.i3031",
+            "definition-r1",
+            native.source_digest(),
+        )
+    })
+    .ok_or("chameleon")?;
+    let ordinary = ConditionDefinition::new(
+        "fixture.outfit",
+        1,
+        ConditionValues::Outfit {
+            duration_ms: 60_000,
+            look_type: member.look_type(),
+        },
+    )
+    .and_then(|d| d.with_appearance(member.selection()))
+    .ok_or("ordinary outfit")?;
+    for (spell, definition) in [(true, item), (false, ordinary)] {
+        let now = owner.owner_now();
+        let root = oteryn_simulation_determinism::GameplayDecisionRoot::from_bytes([7; 32]);
+        let facts = ApplicationFacts {
+            now: now.get(),
+            base_speed: 220,
+            mana_shield_capacity: 0,
+            target_reentry_protected: false,
+            source_reentry_protected: false,
+            target_is_player: true,
+            decision_root: &root,
+            occurrence: oteryn_simulation_determinism::DecisionOccurrenceId::from_bytes([8; 16]),
+        };
+        {
+            let mut runtime = owner.runtime.lock().await;
+            if spell {
+                let mut states = owner.states.spell_states.lock().await;
+                let state = states.get(&runtime, actor, session).ok_or("player")?;
+                let next = state
+                    .stage_owned_test_conditions(std::slice::from_ref(&definition), &facts)
+                    .ok_or("spell conditions")?;
+                assert!(states.commit(&runtime, actor, session, next));
+            } else {
+                let plan = runtime
+                    .prepare_actor_condition(
+                        actor,
+                        Some(session),
+                        ActorConditionTransition::Apply {
+                            definition: &definition,
+                            source: ConditionSource {
+                                actor,
+                                session: Some(session),
+                                kind: ConditionSourceKind::SelfUse,
+                            },
+                            immunities: &[],
+                            facts,
+                        },
+                        now,
+                    )
+                    .map_err(debug)?;
+                assert!(runtime.commit_actor_condition(&plan, now).map_err(debug)?);
+            }
+        }
+        let command = admitted.continuity.next_command_id;
+        step(owner, admitted, command, StepDirection::South).await?;
+        assert_eq!(count(h, STAMP).await?, 1);
+        {
+            let runtime = owner.runtime.lock().await;
+            assert_eq!(
+                runtime
+                    .read_actor_position(actor)
+                    .map_err(debug)?
+                    .position(),
+                origin
+            );
+            let now = owner.owner_now().get();
+            let states = owner.states.spell_states.lock().await;
+            let retained = if spell {
+                states
+                    .get(&runtime, actor, session)
+                    .ok_or("player")?
+                    .owned_conditions()
+                    .active_at(ConflictKey::Outfit, now)
+                    .map(|c| c.definition())
+            } else {
+                runtime
+                    .actor_conditions_at(actor, Some(session), now)
+                    .map_err(debug)?
+                    .active_at(ConflictKey::Outfit, now)
+                    .map(|c| c.definition())
+            };
+            assert_eq!(retained, Some(&definition));
+        }
+        owner.clock_origin = owner
+            .clock_origin
+            .checked_sub(std::time::Duration::from_secs(61))
+            .ok_or("clock")?;
+    }
+    let command = admitted.continuity.next_command_id;
+    step(owner, admitted, command, StepDirection::South).await?;
+    assert_eq!(
+        owner
+            .runtime
+            .lock()
+            .await
+            .read_actor_position(actor)
+            .map_err(debug)?
+            .position(),
+        local(trigger)
+    );
+    assert!(count(h, STAMP).await? > 1);
     Ok(())
 }
