@@ -14,12 +14,12 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
 
 async fn capture(clients: &SeamClients<'_>) -> TestResult {
     let mut client = connect_world(clients, 0xc1).await?;
-    let initial_state = client
+    let snapshot = client
         .session_mut()
-        .combat_state()
-        .ok_or("domain-10 combat snapshot absent")?;
-    let snapshot = attack::encode_actor_combat_state(initial_state)
-        .map_err(|error| format!("combat snapshot encode: {error:?}"))?;
+        .combat_admission_snapshot()
+        .ok_or("domain-10 combat admission snapshot absent")?
+        .payload
+        .clone();
     client.take_events();
     let modes = FightModes {
         fight_mode: FightMode::Offensive,
@@ -30,9 +30,7 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
     if reply.disposition != AttackIntentDisposition::Ok {
         return Err(format!("fight/chase command refused: {reply:?}").into());
     }
-    let state = wait_for_modes(&mut client, modes).await?;
-    let delta_payload = attack::encode_actor_combat_state(&state)
-        .map_err(|error| format!("combat state encode: {error:?}"))?;
+    let (state, delta_payload) = wait_for_modes(&mut client, modes).await?;
     write_capture("c01-snapshot.bin", &snapshot);
     write_capture("c01-modes.bin", &delta_payload);
     write_capture(
@@ -52,20 +50,25 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
 async fn wait_for_modes(
     client: &mut DevClientSession,
     modes: FightModes,
-) -> TestResult<attack::ActorCombatState> {
+) -> TestResult<(attack::ActorCombatState, std::sync::Arc<[u8]>)> {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
-        client.service_liveness(Duration::from_millis(20)).await?;
         for event in client.take_events() {
             if let SessionEvent::ActorCombatState(delta) = event
                 && delta.value.modes == modes
+                && let Some(raw) = client
+                    .session_mut()
+                    .raw_combat_deltas()
+                    .iter()
+                    .find(|raw| raw.server_sequence == delta.server_sequence)
             {
-                return Ok(delta.value);
+                return Ok((delta.value, raw.payload.clone()));
             }
         }
         if tokio::time::Instant::now() >= deadline {
             return Err("fight/chase domain-10 delta absent".into());
         }
+        client.service_liveness(Duration::from_millis(20)).await?;
     }
 }
 

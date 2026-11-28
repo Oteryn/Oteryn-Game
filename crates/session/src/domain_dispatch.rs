@@ -303,6 +303,7 @@ impl<S: SessionStream> Session<S> {
                     .map_err(SessionError::Attack)?;
                 self.combat_state = Some(state);
                 self.combat_revision = new_revision;
+                replay_capture::retain_delta(&mut self.replay.combat_deltas, server_sequence, &delta);
                 Ok(SessionEvent::ActorCombatState(applied(
                     server_sequence,
                     base_revision,

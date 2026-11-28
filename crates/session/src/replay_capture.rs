@@ -1,4 +1,4 @@
-//! Raw world and appearance payloads observed at validated session state boundaries.
+//! Raw domain payloads observed at validated session state boundaries.
 use super::*;
 use oteryn_protocol_oteryn::{
     StateDeltaView, actor_motion, appearance, entity_names, guild_emblem, inventory_capacity,
@@ -27,6 +27,8 @@ pub(super) struct ReplayRetention {
     pub(super) world_deltas: VecDeque<RawReplayDelta>,
     pub(super) appearance_sequence: Option<u64>,
     pub(super) appearance_deltas: VecDeque<RawReplayDelta>,
+    pub(super) combat_admission_snapshot: Option<Arc<GatedSnapshot>>,
+    pub(super) combat_deltas: VecDeque<RawReplayDelta>,
 }
 
 pub(super) fn retain_delta(
@@ -58,6 +60,16 @@ impl<S> Session<S> {
     /// `gated_snapshot(STATE_DOMAIN_APPEARANCE)`.
     pub fn raw_appearance_deltas(&self) -> &VecDeque<RawReplayDelta> {
         &self.replay.appearance_deltas
+    }
+
+    /// Original domain-10 admission payload, with its snapshot type and revision.
+    pub fn combat_admission_snapshot(&self) -> Option<&GatedSnapshot> {
+        self.replay.combat_admission_snapshot.as_deref()
+    }
+
+    /// Most recent applied combat deltas, oldest first, up to [`REPLAY_DELTA_LIMIT`].
+    pub fn raw_combat_deltas(&self) -> &VecDeque<RawReplayDelta> {
+        &self.replay.combat_deltas
     }
 }
 

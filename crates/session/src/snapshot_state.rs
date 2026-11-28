@@ -107,6 +107,15 @@ impl SnapshotState {
                             .map_err(SessionError::Attack)?,
                     );
                     state.combat_revision = domain.revision;
+                    if previous.is_none() {
+                        state.replay.combat_admission_snapshot =
+                            Some(std::sync::Arc::new(GatedSnapshot {
+                                domain_id: domain.domain_id,
+                                snapshot_type: domain.snapshot_type,
+                                revision: domain.revision,
+                                payload: domain.payload.to_vec(),
+                            }));
+                    }
                 }
                 (attack::STATE_DOMAIN_ACTOR_COMBAT_STATE, snapshot_type) if attack_selected => {
                     return Err(SessionError::UnregisteredSnapshotType {
