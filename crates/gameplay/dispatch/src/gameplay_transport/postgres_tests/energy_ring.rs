@@ -11,10 +11,74 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 fn energy_ring_postgres_dispatch_equip_damage_pause_and_expiry() -> TestResult {
     std::thread::Builder::new()
         .stack_size(128 << 20)
-        .spawn(|| scenario().map_err(|error| error.to_string()))?
+        .spawn(|| scenario(false).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "energy ring thread")??;
     Ok(())
+}
+
+#[test]
+fn energy_ring_postgres_equip_inspect_counts_down_before_checkpoint() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    drop(admin);
+    std::thread::Builder::new()
+        .stack_size(128 << 20)
+        .spawn(|| scenario(true).map_err(|error| error.to_string()))?
+        .join()
+        .map_err(|_| "energy ring Inspect thread")??;
+    Ok(())
+}
+
+async fn inspect_ring(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    command: u64,
+) -> TestResult<oteryn_protocol_oteryn::timed_item::TimedItemResult> {
+    use oteryn_protocol_oteryn::timed_item as timed;
+    let intent = timed::encode_timed_item_intent(timed::TimedItemIntent {
+        action: timed::TimedAction::Inspect,
+        target: ItemHandle::new(2).ok_or("ring handle")?,
+        expected_revision: 0,
+        npc: None,
+    }).map_err(debug)?;
+    let replies = exchange_kind(owner, admitted, timed::COMMAND_TYPE_TIMED_ITEM_INTENT, &[(command, intent)]).await?;
+    let result = timed::decode_timed_item_result(replies.first().ok_or("Inspect reply")?)
+        .map_err(debug)?;
+    assert_eq!(result.disposition, timed::TimedDisposition::Ok);
+    Ok(result)
+}
+
+async fn inspect_before_checkpoint(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> TestResult {
+    use std::time::Duration;
+    use super::hotkey_equip_fixtures::PausedPostgresClock;
+    let paused = std::cell::Cell::new(false);
+    let mut clock = PausedPostgresClock::new(&paused).await?;
+    let exercise = async {
+        move_ring(owner, admitted, 1, 2, ItemMoveDestination::Equipment(EquipmentSlot::Ring)).await?;
+        let first = inspect_ring(owner, admitted, 2).await?;
+        assert_eq!(first.remaining_ms, Some(600_000));
+        tokio::time::advance(Duration::from_secs(3)).await;
+        let worn = inspect_ring(owner, admitted, 3).await?;
+        assert_eq!(worn.remaining_ms, Some(597_000), "Inspect must include live equipped time before the checkpoint");
+        assert_eq!(first.revision, worn.revision, "Inspect must not checkpoint the ring");
+        move_ring(owner, admitted, 4, 2, ItemMoveDestination::MainBackpack).await?;
+        tokio::time::advance(Duration::from_secs(5)).await;
+        let carried = inspect_ring(owner, admitted, 5).await?;
+        assert_eq!(carried.remaining_ms, worn.remaining_ms, "carried duration stays paused");
+        Ok(())
+    };
+    tokio::select! {
+        result = exercise => result,
+        result = &mut clock.watchdog => {
+            result?;
+            Err("ring Inspect exceeded its real-time deadline".into())
+        }
+    }
 }
 
 async fn move_ring(
@@ -81,7 +145,7 @@ async fn budget(h: &Harness) -> TestResult<i64> {
         .bind(id(90).as_slice()).fetch_one(&h.pool).await?)
 }
 
-fn scenario() -> TestResult {
+fn scenario(inspection: bool) -> TestResult {
     run(async |admin| {
         let h = Harness::create_with_admission_seed(admin, "energy_ring", true, false).await?;
         eprintln!("POSTGRES_STARTED ENERGY-RING-1");
@@ -176,13 +240,24 @@ fn scenario() -> TestResult {
                 selected_capabilities:
                     crate::gameplay_transport::capabilities::SelectedCapabilities::select(
                         crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
-                        &[4, 6, 12],
+                        if inspection {
+                            &[4, 6, 12, oteryn_protocol_oteryn::timed_item::CAPABILITY_TIMED_ITEM_V1]
+                        } else {
+                            &[4, 6, 12]
+                        },
                     )
                     .ok_or("capabilities")?,
                 ..SessionContinuity::FRESH
             },
             ..deps.admitted
         };
+        if inspection {
+            inspect_before_checkpoint(&owner, admitted).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         assert_eq!(
             hit(&owner, deps.actor, session, 5).await?,
             (995, 101),

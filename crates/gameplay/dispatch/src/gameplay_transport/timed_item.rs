@@ -45,6 +45,12 @@ fn refusal(disposition: TimedDisposition) -> Option<Vec<u8>> {
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(super) fn timed_item_now_ms(&self) -> u64 {
+        let origin = tokio::time::Instant::from_std(self.clock_origin);
+        let elapsed = tokio::time::Instant::now().saturating_duration_since(origin);
+        u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
+    }
+
     pub(super) async fn timed_item_command(
         &self,
         actor: ExactActorRef,
@@ -263,12 +269,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         // The same session clock lock serializes equipment stops, charge use and the owner tick.
         let mut clocks = self.states.timed_items.sessions.lock().await;
-        let now = u64::try_from(self.clock_origin.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let now = self.timed_item_now_ms();
+        let clock = clocks
+            .get(&command.game_session_id)
+            .and_then(|clock| clock.items.get(&item));
+        // Inspect reads the durable checkpoint. Only an equipped, settled lane
+        // can project time since that checkpoint without changing the item.
+        let inspect_elapsed = if matches!(operation, TimedOperation::Inspect)
+            && equipment.as_ref().is_some_and(|items| {
+                items
+                    .items
+                    .iter()
+                    .any(|entry| entry.item_instance_id == item)
+            }) {
+            clock
+                .filter(|clock| clock.pending.is_none())
+                .map_or(0, |clock| now.saturating_sub(clock.at_ms))
+        } else {
+            0
+        };
         let operation = if matches!(operation, TimedOperation::Use { .. }) {
-            let elapsed = match clocks
-                .get(&command.game_session_id)
-                .and_then(|clock| clock.items.get(&item))
-            {
+            let elapsed = match clock {
                 Some(clock) if clock.pending.is_some() => return None,
                 Some(clock) => now.saturating_sub(clock.at_ms),
                 None => 0,
@@ -314,7 +335,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .commit_timed_action(self.character, self.holder, fence, request)
             .await
         {
-            Ok(result) => {
+            Ok(mut result) => {
                 if is_use
                     && let Some(clock) = clocks
                         .get_mut(&command.game_session_id)
@@ -324,6 +345,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         clock.at_ms = now;
                     }
                     clock.pending = None;
+                }
+                if let Some(remaining) = result.remaining_ms {
+                    result.remaining_ms = Some(remaining.saturating_sub(inspect_elapsed));
                 }
                 encode_timed_item_result(result).ok()
             }

@@ -104,7 +104,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
     }
 
     pub(super) async fn tick_timed_items(&self) {
-        let now = u64::try_from(self.clock_origin.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let now = self.timed_item_now_ms();
         use std::sync::atomic::Ordering;
         let next = &self.states.timed_items.next_tick_ms;
         if now < next.load(Ordering::Relaxed) {
@@ -285,7 +285,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             }
             return false;
         }
-        let now = u64::try_from(self.clock_origin.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let now = self.timed_item_now_ms();
         let Some(mut active_mana_shield) =
             super::equipment_move::equipment_effects_owner::equipped_mana_shield(
                 &equipment, native,

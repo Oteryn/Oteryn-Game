@@ -637,7 +637,7 @@ pub(super) fn scenario_options_impl(
             Ok::<(), Box<dyn std::error::Error>>(())
         };
         let mut paused_clock = if coalescing {
-            Some(PausedCoalescingClock::new(&transport_clock_paused).await?)
+            Some(PausedPostgresClock::new(&transport_clock_paused).await?)
         } else {
             None
         };
@@ -887,15 +887,15 @@ pub(super) fn scenario_options_impl(
     })
 }
 
-struct PausedCoalescingClock<'a> {
+pub(super) struct PausedPostgresClock<'a> {
     // Dropping the sender releases the worker on success, error and panic.
     _release: std::sync::mpsc::Sender<()>,
-    watchdog: tokio::task::JoinHandle<()>,
+    pub(super) watchdog: tokio::task::JoinHandle<()>,
     paused: &'a std::cell::Cell<bool>,
 }
 
-impl<'a> PausedCoalescingClock<'a> {
-    async fn new(paused: &'a std::cell::Cell<bool>) -> TestResult<Self> {
+impl<'a> PausedPostgresClock<'a> {
+    pub(super) async fn new(paused: &'a std::cell::Cell<bool>) -> TestResult<Self> {
         let (release, released) = std::sync::mpsc::channel();
         let (ready, started) = tokio::sync::oneshot::channel();
         // Tokio 1.53.1 inhibits paused-clock auto-advance while a blocking task
@@ -915,7 +915,7 @@ impl<'a> PausedCoalescingClock<'a> {
     }
 }
 
-impl Drop for PausedCoalescingClock<'_> {
+impl Drop for PausedPostgresClock<'_> {
     fn drop(&mut self) {
         if self.paused.replace(false) {
             tokio::time::resume();
