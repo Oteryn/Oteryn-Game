@@ -52,6 +52,8 @@ summarize() {
         if ($i ~ /^cause=/) cause = substr($i, 7)
         if ($i ~ /^evidence=/) evidence = substr($i, 10)
       }
+      if (group == "rows" && $3 == "scenario=P17.full" && verdict == "PASS" &&
+          evidence != "live-capture-replayed") next
       reason = (cause != "" ? cause : evidence)
       if (tolower(reason) ~ /password|postgres:\/\/|postgresql:\/\/|secret|token|key=/) reason = ""
       gsub(/\|/, "_", reason)
@@ -71,31 +73,32 @@ summarize() {
 
 selected_exiva_replay() {
   [[ "$1" == rows ]] || return 1
-  local batch=${OTERYN_E2E_ROW_BATCH:-}
+  local batch=${OTERYN_E2E_ROW_BATCH:-} row=${2:-173}
   [[ "$batch" == all ]] && return 0
-  # Only the distance to row 173 matters. A length of 174 or more covers
+  # Only the distance to the requested Exiva row matters. A length of 174 or more covers
   # that distance from any eligible start. Strip leading zeros before arithmetic.
   [[ "$batch" =~ ^\+?0*([0-9]{1,3}):\+?0*([0-9]+)$ ]] || return 1
   local first=$((10#${BASH_REMATCH[1]})) length=${BASH_REMATCH[2]}
-  (( first <= 173 )) || return 1
-  (( ${#length} > 3 || 10#$length > 173 - first ))
+  (( first <= row )) || return 1
+  (( ${#length} > 3 || 10#$length > row - first ))
 }
 
 replay_exiva_capture() {
-  local log=$1 capture_dir=$2 replay_log=$3 started=$SECONDS
+  local log=$1 capture_dir=$2 replay_log=$3 started=$SECONDS row=${4:-client}
   local test=play::tests::feature_0147_exiva_settings::e2e_p17_replays_live_exiva_results
-  if grep -q '^SEAM_EVIDENCE e2e_all scenario=P17\.client status=FAIL ' "$log"; then
+  if grep -q "^SEAM_EVIDENCE e2e_all scenario=P17\.$row status=FAIL " "$log"; then
     return 1
   fi
   local binding
-  binding=$(sed -nE 's/^SEAM_EVIDENCE e2e_capture scenario=P17\.client status=CAPTURED evidence=([0-9a-f-]{36}(:[0-9]+){3}:[0-9a-f-]{36}(:[0-9]+){2})$/\1/p' "$log")
-  if [[ -n "$binding" && "$binding" != *$'\n'* ]] &&
+  binding=$(sed -nE "s/^SEAM_EVIDENCE e2e_capture scenario=P17\.$row status=CAPTURED evidence=([0-9a-f-]{36}(:[0-9]+){3}:[0-9a-f-]{36}(:[0-9]+){2})$/\1/p" "$log")
+  if ! grep -q "^SEAM_EVIDENCE e2e_all scenario=P17\.$row status=PASS " "$log" &&
+    [[ -n "$binding" && "$binding" != *$'\n'* ]] &&
     E2E_ALL_CAPTURE_DIR="$capture_dir" E2E_P17_BINDING="$binding" cargo +1.100.0 test --locked -p oteryn-client --lib "$test" -- --exact >"$replay_log" 2>&1 &&
     grep -Fqx "test $test ... ok" "$replay_log"; then
-    printf 'SEAM_EVIDENCE e2e_all scenario=P17.client status=PASS seconds=%s evidence=live-capture-replayed\n' "$((SECONDS - started))" >>"$log"
+    printf 'SEAM_EVIDENCE e2e_all scenario=P17.%s status=PASS seconds=%s evidence=live-capture-replayed\n' "$row" "$((SECONDS - started))" >>"$log"
     return 0
   fi
-  printf 'SEAM_EVIDENCE e2e_all scenario=P17.client status=FAIL seconds=%s evidence=client-replay-failed\n' "$((SECONDS - started))" >>"$log"
+  printf 'SEAM_EVIDENCE e2e_all scenario=P17.%s status=FAIL seconds=%s evidence=client-replay-failed\n' "$row" "$((SECONDS - started))" >>"$log"
   return 1
 }
 
@@ -178,10 +181,15 @@ for group in "$@"; do
   started=$SECONDS
   status=0
   capture_dir=
+  full_exiva_dir=
   if selected_exiva_replay "$group" || selected_loyalty_replay "$group"; then
     capture_dir=$(mktemp -d "$work_dir/$index-capture.XXXXXX") || blocked work_dir_unavailable
   fi
+  if selected_exiva_replay "$group" 48; then
+    full_exiva_dir=$(mktemp -d "$work_dir/$index-p17-full-capture.XXXXXX") || blocked work_dir_unavailable
+  fi
   (
+    [[ -z "$full_exiva_dir" ]] || export E2E_P17_FULL_CAPTURE_DIR="$full_exiva_dir"
     [[ -z "$capture_dir" ]] || export E2E_ALL_CAPTURE_DIR="$capture_dir"
     export NODE_BOOT_UNPRIVILEGED=1 NODE_BOOT_E2E_ONLY="$group"
     exec bash tools/qualification/node_boot/run.sh
@@ -189,11 +197,16 @@ for group in "$@"; do
   child_pid=$!
   wait "$child_pid" || status=$?
   child_pid=
+  node_status=$status
   if selected_loyalty_replay "$group" && ! replay_loyalty_capture "$log" "$capture_dir" "$work_dir/$index-loyalty.log"; then
     status=1
   fi
   if selected_exiva_replay "$group" && [[ "$status" == 0 ]] &&
     ! replay_exiva_capture "$log" "$capture_dir" "$work_dir/$index-exiva.log"; then
+    status=1
+  fi
+  if [[ -n "$full_exiva_dir" && "$node_status" == 0 ]] &&
+    ! replay_exiva_capture "$log" "$full_exiva_dir" "$work_dir/$index-p17-full-replay.log" full; then
     status=1
   fi
   summarize "$log" "$group" "$((SECONDS - started))" "$status" || failed=1

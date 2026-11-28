@@ -22,6 +22,7 @@
 //!    vitals delta, proving the removal controls the live permission check.
 
 use super::{provisioning::with_peer_liveness, *};
+use oteryn_dev_client::client_runtime::raw_feature::GatedCommandResult;
 use oteryn_dev_client::{ChatDisposition, ChatIntent, ChatLine, ChatSpeechMode, DevClientSession};
 use oteryn_protocol_oteryn::exiva::{
     CAPABILITY_EXIVA_SETTINGS_V1, COMMAND_TYPE_EXIVA_SETTINGS, PlayerList,
@@ -67,7 +68,7 @@ impl Row {
         ));
     }
 
-    fn finish(self, result: TestResult) {
+    fn finish(self, result: TestResult<Option<String>>) {
         for action in ACTIONS {
             if !self.passed.contains(action) {
                 evidence(&format!(
@@ -75,21 +76,30 @@ impl Row {
                 ));
             }
         }
-        if let Err(error) = &result {
+        let complete = !self.invalid && ACTIONS.iter().all(|action| self.passed.contains(action));
+        if complete {
+            match &result {
+                Ok(Some(binding)) => {
+                    evidence(&format!(
+                        "e2e_all scenario=P17.full status=CAPTURED evidence={binding}"
+                    ));
+                    return;
+                }
+                Ok(None) => {
+                    evidence(
+                        "e2e_all scenario=P17.full status=MISSING-CLIENT evidence=replay-required",
+                    );
+                    return;
+                }
+                Err(_) => {}
+            }
+        }
+        if let Err(error) = result {
             evidence(&format!("E2E_P17_GAP step-failed observed={error}"));
         }
-        let passed = result.is_ok()
-            && !self.invalid
-            && ACTIONS.iter().all(|action| self.passed.contains(action));
         evidence(&format!(
-            "e2e_all scenario=P17.full status={} seconds={:.3} evidence={}",
-            if passed { "PASS" } else { "FAIL" },
+            "e2e_all scenario=P17.full status=FAIL seconds={:.3} evidence=runtime-step-failure-see-E2E_P17_GAP",
             self.started.elapsed().as_secs_f64(),
-            if passed {
-                "observed-settings-casts-refusal-and-durable-state"
-            } else {
-                "runtime-step-failure-see-E2E_P17_GAP"
-            }
         ));
     }
 }
@@ -102,15 +112,25 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     row.finish(result);
 }
 
-async fn settings(client: &mut DevClientSession, payload: &[u8]) -> TestResult<Vec<u8>> {
-    let reply = client
+async fn exiva_command(
+    client: &mut DevClientSession,
+    payload: &[u8],
+) -> TestResult<GatedCommandResult> {
+    Ok(client
         .session_mut()
         .gated_command(
             CAPABILITY_EXIVA_SETTINGS_V1,
             COMMAND_TYPE_EXIVA_SETTINGS,
             payload,
         )
-        .await?;
+        .await?)
+}
+
+async fn accepted_settings(
+    client: &mut DevClientSession,
+    payload: &[u8],
+) -> TestResult<GatedCommandResult> {
+    let reply = exiva_command(client, payload).await?;
     if reply.status != CommandStatus::Accepted {
         return Err(format!(
             "settings command payload={payload:?}: status={:?} payload={:?}",
@@ -118,24 +138,28 @@ async fn settings(client: &mut DevClientSession, payload: &[u8]) -> TestResult<V
         )
         .into());
     }
-    Ok(reply.payload)
+    Ok(reply)
+}
+
+async fn settings(client: &mut DevClientSession, payload: &[u8]) -> TestResult<Vec<u8>> {
+    Ok(accepted_settings(client, payload).await?.payload)
+}
+
+async fn captured_list(
+    client: &mut DevClientSession,
+) -> TestResult<(PlayerList, GatedCommandResult)> {
+    let reply = accepted_settings(client, &[5]).await?;
+    let decoded = PlayerList::decode(&reply.payload)
+        .ok_or_else(|| format!("List reply was not a PlayerList: {:?}", reply.payload))?;
+    Ok((decoded, reply))
 }
 
 async fn list(client: &mut DevClientSession) -> TestResult<PlayerList> {
-    let payload = settings(client, &[5]).await?;
-    PlayerList::decode(&payload)
-        .ok_or_else(|| format!("List reply was not a PlayerList: {payload:?}").into())
+    Ok(captured_list(client).await?.0)
 }
 
-async fn malformed_refused(client: &mut DevClientSession) -> TestResult {
-    let reply = client
-        .session_mut()
-        .gated_command(
-            CAPABILITY_EXIVA_SETTINGS_V1,
-            COMMAND_TYPE_EXIVA_SETTINGS,
-            &[0, 32],
-        )
-        .await?;
+async fn malformed_refused(client: &mut DevClientSession) -> TestResult<GatedCommandResult> {
+    let reply = exiva_command(client, &[0, 32]).await?;
     if reply.status != CommandStatus::Rejected || reply.payload != [0] {
         return Err(format!(
             "step 5 malformed SetModes was not refused: status={:?} payload={:?}",
@@ -143,7 +167,63 @@ async fn malformed_refused(client: &mut DevClientSession) -> TestResult {
         )
         .into());
     }
-    Ok(())
+    Ok(reply)
+}
+
+struct ReplayCapture {
+    target_session: String,
+    retained_session: String,
+    denied: GatedCommandResult,
+    allowed: GatedCommandResult,
+    refused: GatedCommandResult,
+    retained: GatedCommandResult,
+    removed: GatedCommandResult,
+}
+
+impl ReplayCapture {
+    fn write(self, player_id: &[u8; 16], player_name: &str) -> TestResult<Option<String>> {
+        use std::io::Write;
+
+        let Some(root) = std::env::var_os("E2E_P17_FULL_CAPTURE_DIR") else {
+            return Ok(None);
+        };
+        let root = Path::new(&root);
+        let [deny, allow, refuse, retain, remove] = [
+            &self.denied,
+            &self.allowed,
+            &self.refused,
+            &self.retained,
+            &self.removed,
+        ]
+        .map(|reply| reply.server_sequence);
+        if self.target_session == self.retained_session
+            || !(0 < deny && deny < allow && allow < refuse && 0 < retain && retain < remove)
+        {
+            return Err("P17 full capture has invalid session or frame ordering".into());
+        }
+        let binding = format!(
+            "{}:{deny}:{allow}:{refuse}:{}:{retain}:{remove}",
+            self.target_session, self.retained_session
+        );
+        let id_hex: String = player_id.iter().map(|byte| format!("{byte:02x}")).collect();
+        let mut expected = format!(
+            "binding={binding}\nplayer={id_hex} {player_name}\nrefused_status={:?}\n",
+            self.refused.status
+        );
+        for (name, reply) in [
+            ("denied", self.denied),
+            ("allowed", self.allowed),
+            ("refused", self.refused),
+            ("retained", self.retained),
+            ("removed", self.removed),
+        ] {
+            std::fs::File::create_new(root.join(format!("p17-{name}.bin")))?
+                .write_all(&reply.payload)?;
+            expected.push_str(&format!("{name}_command={}\n", reply.command_id));
+        }
+        std::fs::File::create_new(root.join("p17-expected.txt"))?.write_all(expected.as_bytes())?;
+        Ok(Some(binding))
+    }
 }
 
 fn own_name(client: &DevClientSession) -> TestResult<String> {
@@ -296,16 +376,23 @@ async fn cast(
     Ok((outcome.result_server_sequence, messages))
 }
 
-async fn logout(client: &mut DevClientSession) -> TestResult {
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
+async fn logout(client: &mut DevClientSession, step: &str) -> TestResult {
+    assert_logout_accepted(client.session_mut().logout().await?, step)
+}
+
+fn assert_logout_accepted(
+    outcome: oteryn_dev_client::native_session::LogoutOutcome,
+    step: &str,
+) -> TestResult {
+    if outcome.status != CommandStatus::Accepted
+        || outcome.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
     {
-        return Err("P17 target logout refused".into());
+        return Err(format!("P17 {step} logout refused: {outcome:?}").into());
     }
     Ok(())
 }
 
-async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
+async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult<Option<String>> {
     let identity = character_prep::dedicated_character(clients, "NODE_BOOT_Q_P17_ACCOUNT").await?;
     let caster_clients = identity.clients(clients);
     character_prep::declare_seeded("P17", "level-8-sorcerer", "Find Person requires level 8");
@@ -317,7 +404,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         "c05-exiva".into(),
     )
     .await?;
-    logout(&mut caster).await?;
+    logout(&mut caster, "prepared caster").await?;
     drop(caster);
     let mut caster = connect_character(&caster_clients, 0xd7, 0).await?;
     let (max_health, max_mana, _) = oteryn_gameplay_characters::vitals::maxima(
@@ -352,7 +439,8 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let target_name = own_name(&target)?;
     let caster_name = own_name(&caster)?;
 
-    with_peer_liveness(&mut caster, async {
+    let target_session = uuid_text(target.join_snapshot().game_session_id.as_bytes());
+    let denied_reply = with_peer_liveness(&mut caster, async {
         let initial = list(&mut target).await?;
         if matches!(initial.modes, 0 | 2) || !initial.players.is_empty() {
             return Err(format!(
@@ -360,18 +448,15 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
             )
             .into());
         }
-        if settings(&mut target, &[0, 0]).await? != [1]
-            || list(&mut target).await?
-                != (PlayerList {
-                    modes: 0,
-                    players: Vec::new(),
-                })
-        {
-            return Err("step 1 SetModes(0) lacked accepted receipt/list state delta".into());
+        if settings(&mut target, &[0, 0]).await? != [1] {
+            return Err("step 1 SetModes(0) lacked accepted receipt".into());
+        }
+        let (denied, reply) = captured_list(&mut target).await?;
+        if denied.modes != 0 || !denied.players.is_empty() {
+            return Err(format!("step 1 deny-all list mismatch: {denied:?}").into());
         }
         row.pass("deny-modes", 0_u8);
-
-        Ok(())
+        Ok(reply)
     })
     .await?;
 
@@ -386,7 +471,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
     row.pass("denied-cast", denied);
 
-    let allowed = with_peer_liveness(&mut caster, async {
+    let (allowed, allowed_reply) = with_peer_liveness(&mut caster, async {
         if settings(&mut target, &[0, 2]).await? != [1]
             || list(&mut target).await?
                 != (PlayerList {
@@ -401,7 +486,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         if settings(&mut target, &add).await? != [1] {
             return Err("step 3 AddName lacked accepted receipt".into());
         }
-        list(&mut target).await
+        captured_list(&mut target).await
     })
     .await?;
     let (caster_id, listed_name) = allowed
@@ -445,20 +530,20 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     row.pass("allowed-cast", located);
     with_peer_liveness(&mut target, drink_mana_potion(&mut caster)).await?;
 
-    let mut target = with_peer_liveness(&mut caster, async {
-        malformed_refused(&mut target).await?;
+    let (mut target, replay) = with_peer_liveness(&mut caster, async {
+        let refused = malformed_refused(&mut target).await?;
         if list(&mut target).await? != allowed {
             return Err("step 5 malformed refusal changed the allow-list".into());
         }
         row.pass("malformed-refusal", CommandStatus::Rejected);
 
         let previous_session = target.join_snapshot().game_session_id;
-        logout(&mut target).await?;
+        logout(&mut target, "named-list target").await?;
         drop(target);
         let mut target = connect_character(clients, 0xd6, 0).await?;
-        if target.join_snapshot().game_session_id == previous_session
-            || list(&mut target).await? != allowed
-        {
+        let retained_session = target.join_snapshot().game_session_id;
+        let (retained_list, retained) = captured_list(&mut target).await?;
+        if retained_session == previous_session || retained_list != allowed {
             return Err("step 6 fresh admission did not retain the durable allow-list".into());
         }
         row.pass(
@@ -471,22 +556,32 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         if settings(&mut target, &remove).await? != [1] {
             return Err("step 7 RemovePlayer lacked accepted receipt".into());
         }
-        let removed = list(&mut target).await?;
+        let (removed, removed_reply) = captured_list(&mut target).await?;
         if removed.modes != 2 || !removed.players.is_empty() {
             return Err(format!("step 7 removal delta mismatch: {removed:?}").into());
         }
         row.pass("remove-player", &removed);
 
         let removal_session = target.join_snapshot().game_session_id;
-        logout(&mut target).await?;
+        logout(&mut target, "removed-list target").await?;
         drop(target);
         let mut target = connect_character(clients, 0xd8, 0).await?;
-        if target.join_snapshot().game_session_id == removal_session
-            || list(&mut target).await? != removed
-        {
+        let fresh_list = list(&mut target).await?;
+        if target.join_snapshot().game_session_id == removal_session || fresh_list != removed {
             return Err("step 8 fresh admission did not retain the removed entry and mode".into());
         }
-        Ok(target)
+        Ok((
+            target,
+            ReplayCapture {
+                target_session,
+                retained_session: uuid_text(retained_session.as_bytes()),
+                denied: denied_reply,
+                allowed: allowed_reply,
+                refused,
+                retained,
+                removed: removed_reply,
+            },
+        ))
     })
     .await?;
     require_full_vitals(&caster)?;
@@ -499,14 +594,51 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         return Err(format!("step 8 denial lacked protected reply: {denied:?}").into());
     }
     row.pass("removed-cast-refusal", denied);
-    with_peer_liveness(&mut caster, logout(&mut target)).await?;
-    logout(&mut caster).await?;
-    release_row_characters(&caster_clients).await
+    with_peer_liveness(&mut caster, logout(&mut target, "final target")).await?;
+    logout(&mut caster, "final caster").await?;
+    release_row_characters(&caster_clients).await?;
+    replay.write(caster_id, &caster_name)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn p17_logout_requires_first_attempt_acceptance() -> TestResult {
+        use oteryn_dev_client::native_session::LogoutOutcome;
+        use oteryn_protocol_oteryn::logout::LogoutResult;
+
+        let accepted = LogoutOutcome {
+            command_id: 8,
+            status: CommandStatus::Accepted,
+            result: Some(LogoutResult::Accepted),
+            result_server_sequence: 13,
+        };
+        assert_logout_accepted(accepted, "named-list target")?;
+        for result in [
+            Some(LogoutResult::Busy),
+            Some(LogoutResult::InFight {
+                retry_after_ms: 100,
+            }),
+            None,
+        ] {
+            let refused = LogoutOutcome {
+                status: CommandStatus::Rejected,
+                result,
+                ..accepted
+            };
+            let Err(error) = assert_logout_accepted(refused, "named-list target") else {
+                return Err("a refused logout must prevent the persistence check".into());
+            };
+            let observed = error.to_string();
+            assert!(observed.contains("named-list target logout refused"));
+            assert!(observed.contains("command_id: 8"));
+            assert!(observed.contains("result_server_sequence: 13"));
+            assert!(observed.contains(&format!("result: {result:?}")));
+        }
+        Ok(())
+    }
 
     #[test]
     fn row_requires_every_lifecycle_action() {

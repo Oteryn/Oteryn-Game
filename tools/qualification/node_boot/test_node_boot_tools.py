@@ -724,6 +724,76 @@ class CloudRunSummaryTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0 if passed else 1)
                 self.assertEqual('scenario=P17.client status=PASS ' in log.read_text(), passed)
 
+    def test_exiva_full_batch_requires_its_own_successful_replay(self):
+        cloud = (HERE / "cloud_run.sh").read_text()
+        wrapper = cloud[cloud.index("summarize()"):cloud.index("if [[ ${1:-} == --summarize ]]")]
+        loop = cloud[cloud.index("failed=0\nindex=0"):]
+
+        node = textwrap.dedent(r'''
+            #!/bin/bash
+            set -eu
+            [[ "$1" == tools/qualification/node_boot/run.sh ]]
+            if [[ -z "${E2E_P17_FULL_CAPTURE_DIR:-}" ]]; then
+              printf 'NODE_BOOT_RESULT=NODE_BOOT_PASS mode=unprivileged\n'
+              printf 'SEAM_EVIDENCE e2e_all scenario=P17.full status=PASS seconds=1 evidence=server-only\n'
+              exit 0
+            fi
+            [[ -d "$E2E_P17_FULL_CAPTURE_DIR" && -z "$(ls -A "$E2E_P17_FULL_CAPTURE_DIR")" ]]
+            echo "$E2E_P17_FULL_CAPTURE_DIR" > "$WORK_PATH/capture"
+            touch "$E2E_P17_FULL_CAPTURE_DIR/live"
+            printf 'NODE_BOOT_RESULT=NODE_BOOT_PASS mode=unprivileged\n'
+            if [[ "$CAPTURE_ROW" == early-pass ]]; then
+              printf 'SEAM_EVIDENCE e2e_all scenario=P17.full status=PASS seconds=1 evidence=server-only\n'
+            elif [[ "$CAPTURE_ROW" != absent ]]; then
+              printf 'SEAM_EVIDENCE e2e_capture scenario=P17.%s status=CAPTURED evidence=%s\n' "$CAPTURE_ROW" "$BINDING"
+            fi
+            ''')
+        stub = textwrap.dedent(r'''
+            cargo() {
+              [[ "$E2E_ALL_CAPTURE_DIR" == "$(cat "$WORK_PATH/capture")" ]] || return 1
+              [[ -f "$E2E_ALL_CAPTURE_DIR/live" && "$E2E_P17_BINDING" == "$BINDING" ]] || return 1
+              echo call >> "$WORK_PATH/replay-count"
+              case "$REPLAY_RESULT" in
+                pass) printf 'test %s ... ok\n' "$7" ;;
+                unmatched) printf 'running 0 tests\n' ;;
+                fail) return 1 ;;
+              esac
+            }
+            work_dir=$WORK_PATH
+            export OTERYN_E2E_ROW_BATCH=48:1
+            ''')
+        for capture_row, replay_result, expected_calls, passed in [
+            ("full", "pass", 1, True),
+            ("full", "unmatched", 1, False),
+            ("full", "fail", 1, False),
+            ("client", "pass", 0, False),
+            ("absent", "pass", 0, False),
+            ("early-pass", "pass", 0, False),
+        ]:
+            with self.subTest(row=capture_row, result=replay_result), tempfile.TemporaryDirectory() as temp:
+                work = Path(temp)
+                fake_bash = work / "bash"
+                fake_bash.write_text(node.lstrip())
+                fake_bash.chmod(0o700)
+                result = subprocess.run(
+                    ["/bin/bash", "-c", wrapper + stub + loop, "test", "rows"],
+                    env={
+                        **os.environ,
+                        "PATH": f"{temp}:{os.environ['PATH']}",
+                        "WORK_PATH": temp,
+                        "CAPTURE_ROW": capture_row,
+                        "REPLAY_RESULT": replay_result,
+                        "BINDING": "01934f10-7c00-7000-8000-000000000020:1:2:3:01934f10-7c00-7000-8000-000000000021:1:2",
+                    },
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(result.returncode, 0 if passed else 1, result.stderr)
+                self.assertEqual("P17|PASS|" in result.stdout, passed)
+                self.assertEqual("result=NODE_BOOT_PASS" in result.stdout, passed)
+                count = work / "replay-count"
+                self.assertEqual(len(count.read_text().splitlines()) if count.exists() else 0, expected_calls)
+
     def test_loyalty_replay_selection_matches_the_registered_row(self):
         cloud = (HERE / "cloud_run.sh").read_text()
         helper = cloud[cloud.index("selected_loyalty_replay()"):cloud.index("replay_loyalty_capture()")]
