@@ -14,20 +14,18 @@ reports min/max/average; `:445` uses the selected item's display binding.
 This is client-structure reference evidence only. The range chart is an original
 presentation of Oteryn's accepted aggregate data, not a claim of time-series parity.
 
+## Catalogue presentation
+
+Capability 0588 enables an exact forge-tier filter on command 6126. An empty
+filter accepts any tier. The server currently lists only tier-zero wares.
+The presenter uses projected object appearance IDs with pinned sprite assets
+when the catalogue digest matches the current world-map content generation.
+
 ## NEEDS-CONTRACT
 
-- Verified artwork: command 6126 `Reply::Catalogue.items` / `Ware` supplies a
-  server definition, name and requirements, but no appearance binding. A missing
-  server-owned `ItemAppearanceBinding { definition, subtype, catalogue_digest,
-  object_appearance_id }` message must bind the item to a verified asset catalogue.
-  A definition must never be cast to a sprite or appearance identifier. No
-  accepted item binding message currently supplies this mapping to this presenter.
 - Graphical price history: command 6126 `Reply::Statistics` / `Reply::Book.statistics`
   only supplies one 30-day aggregate per side. The missing market history message
   would be `MarketPriceHistory { definition, since_us, as_of_us, buckets:
   [{ start_us, end_us, buy: PriceSummary, sell: PriceSummary }] }`, with empty
   buckets explicit. Refreshing a snapshot cannot reconstruct
   historical prices. No time-series points are invented or persisted locally.
-
-The batch implements graphical aggregate statistics and available item details;
-verified artwork and a dated history graph remain contract-blocked.

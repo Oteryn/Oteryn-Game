@@ -87,7 +87,7 @@ impl Outbox {
 #[cfg(all(test, bevy_shell))]
 impl Outbox {
     pub(crate) fn bevy_market_initialize(&self, selected: bool) {
-        self.market_initialize(selected);
+        self.market_initialize(selected, false);
     }
     pub(crate) fn bevy_market_reply(
         &self,

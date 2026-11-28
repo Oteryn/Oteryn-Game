@@ -1,5 +1,6 @@
 //! Named catalogue, offer books and confirmed purchases over the retained MARKET_V1 owner.
 mod actions;
+mod artwork;
 mod offers;
 mod purchase;
 mod refresh;
@@ -95,6 +96,7 @@ struct State {
     character_filter: Option<Action>,
 }
 pub(super) fn install(app: &mut App) {
+    artwork::install(app);
     offers::install(app);
     purchase::install(app);
     app.init_resource::<State>()

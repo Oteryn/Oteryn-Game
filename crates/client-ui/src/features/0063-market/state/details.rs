@@ -2,8 +2,11 @@
 use oteryn_client_runtime::market::CommandStatus;
 pub use oteryn_client_runtime::market::market_details::{Filter, Query, Reply, Statistics, Ware};
 use oteryn_client_runtime::raw_feature::FeatureCommand;
+#[path = "../../0588-market-catalogue-presentation/protocol.rs"]
+mod presentation;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Details {
+    pub presentation_selected: bool,
     pub filter: Filter,
     pub categories: Vec<String>,
     pub items: Vec<Ware>,
@@ -15,7 +18,11 @@ pub struct Details {
     pub feedback: Option<&'static str>,
 }
 pub fn request(panel: &mut super::MarketPanel, query: Query) -> Option<FeatureCommand> {
-    if !panel.selected || panel.details.pending.is_some() {
+    if !panel.selected
+        || panel.details.pending.is_some()
+        || matches!(&query, Query::Catalogue { filter, .. }
+            if filter.forge_tier.is_some() && !panel.details.presentation_selected)
+    {
         return None;
     }
     let payload = oteryn_client_runtime::market::market_details::encode_query(&query).ok()?;
@@ -94,12 +101,16 @@ pub fn apply(
         (
             Query::Catalogue { page: expected, .. },
             Reply::Catalogue {
-                items,
+                mut items,
                 categories,
                 page,
                 has_next,
             },
         ) if page == expected => {
+            presentation::retain_negotiated_artwork(
+                &mut items,
+                panel.details.presentation_selected,
+            );
             panel.details.items = items;
             panel.details.categories = categories;
             panel.details.page = page;

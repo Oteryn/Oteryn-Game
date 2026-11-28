@@ -238,7 +238,7 @@ fn successful_trade_refreshes_the_book_projection() -> Result<(), Error> {
             let runtime = oteryn_client_runtime::ClientRuntime::new()?;
             runtime.block_on(async {
                 let (link, mut incoming, outbox) = play_channel();
-                outbox.market_initialize(true);
+                outbox.market_initialize(true, false);
                 assert!(link.market_query(Query::Book {
                     definition: 42,
                     page: 3

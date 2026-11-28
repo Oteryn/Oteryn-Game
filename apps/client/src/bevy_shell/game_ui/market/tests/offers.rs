@@ -46,6 +46,12 @@ fn row() -> market::MarketRow {
 fn setup() -> Result<Fixture, Box<dyn std::error::Error>> {
     let (mut app, commands, outbox, root) = app()?;
     app.world_mut().non_send_mut::<HostOwner>().phase = crate::bevy_shell::owner::Phase::Playing;
+    install_projection(&mut app);
+    app.world_mut().resource_mut::<State>().seen = None;
+    app.update();
+    Ok((app, commands, outbox, root))
+}
+fn install_projection(app: &mut App) {
     app.init_resource::<InputFocus>()
         .insert_resource(Skins {
             buttons: source::ButtonImages {
@@ -59,11 +65,9 @@ fn setup() -> Result<Fixture, Box<dyn std::error::Error>> {
             font: Handle::default(),
         })
         .add_systems(Update, project);
-    super::super::offers::install(&mut app);
-    app.world_mut().resource_mut::<State>().seen = None;
-    app.update();
-    Ok((app, commands, outbox, root))
+    super::super::offers::install(app);
 }
+mod presentation;
 fn reply(outbox: &Outbox, action: u8, rows: Vec<market::MarketRow>) {
     outbox.bevy_market_response(&MarketResponse {
         status: CommandStatus::Accepted,

@@ -2,15 +2,23 @@
   "mechanic": "0588-market-catalogue-presentation",
   "kind": "handlers",
   "id": "0588-market-catalogue-presentation-negotiation",
-  "status": "unsupported",
+  "status": "supported",
   "commands": [],
-  "direction": "bidirectional",
-  "reason": "The client lane wires this negotiated extension into its existing trade panel.",
+  "direction": "server_to_client",
   "not_applicable": {
-    "state": "The existing trade state remains the owner.",
-    "protocol": "The capability extends the existing trade protocol.",
-    "view": "The existing trade panel owns presentation.",
-    "input": "The existing trade panel owns input.",
+    "state": "The existing Market catalogue owns retained wares.",
+    "view": "The existing Market panel renders qualified artwork and tier.",
+    "input": "The existing Market filters submit the optional tier.",
     "settings": "The extension has no application setting."
-  }
+  },
+  "capability": 588,
+  "shared_commands": [
+    6126
+  ],
+  "entry": "protocol.rs::retain_negotiated_artwork",
+  "push_messages": [
+    "market_details::Reply::Catalogue"
+  ],
+  "reducer": "protocol.rs::retain_negotiated_artwork",
+  "test": "protocol.rs::gap_0588_market_catalogue_presentation_retains_artwork_only_when_selected"
 }

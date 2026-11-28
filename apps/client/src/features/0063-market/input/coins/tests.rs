@@ -5,7 +5,7 @@
     fn coin_market_real_caller_requires_review_and_retries_the_same_confirmation()
     -> Result<(), Box<dyn std::error::Error>> {
         let (link, mut commands, outbox) = play_channel();
-        outbox.market_initialize(true);
+        outbox.market_initialize(true, false);
         let fields = ["25".into(), "100".into(), String::new()];
         link.coin_market_control(2, fields.clone());
         assert!(commands.try_recv().is_err());

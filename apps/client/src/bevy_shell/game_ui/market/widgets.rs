@@ -128,15 +128,7 @@ pub(super) fn render(
         if !panel.matches_hand_filter(ware.definition) {
             continue;
         }
-        button(
-            commands,
-            skin,
-            items,
-            key,
-            Kind::Item(index),
-            &ware.name,
-            140.,
-        );
+        artwork::catalogue_row(commands, skin, items, key, panel, index, ware);
     }
     if panel.hand_filter.is_some() && panel.hand_pending.is_some() {
         label(commands, skin, items, "Checking weapon positions…");
@@ -149,7 +141,15 @@ pub(super) fn render(
     {
         label(commands, skin, items, "No matching weapons on this page");
     } else if panel.details.items.is_empty() {
-        label(commands, skin, items, "No catalogue items loaded");
+        let message = if panel.details.filter.forge_tier.is_some()
+            && panel.details.pending.is_none()
+            && panel.details.feedback.is_none()
+        {
+            "No matching items"
+        } else {
+            "No catalogue items loaded"
+        };
+        label(commands, skin, items, message);
     }
     label(
         commands,
@@ -188,8 +188,13 @@ pub(super) fn render(
         offers::list(commands, skin, right, key, panel);
     }
     if let Some(ware) = selected.filter(|_| panel.view == MarketView::Browse) {
-        // The server definition reference is not an appearance identifier.
-        label(commands, skin, right, "Item artwork unavailable");
+        if panel.details.presentation_selected
+            && let Some(artwork) = &ware.appearance
+        {
+            artwork::spawn(commands, right, artwork);
+        } else {
+            label(commands, skin, right, "Item artwork unavailable");
+        }
         label(
             commands,
             skin,
@@ -563,6 +568,7 @@ pub(super) enum FilterKind {
     Minimum,
     Maximum,
     Forge,
+    Tier,
 }
 #[derive(Component)]
 pub(super) struct FilterEditor {

@@ -206,3 +206,21 @@ fn t124_table_selection_preserves_displayed_identity_after_reorder_and_removal()
     assert!(table_selection(&rows, &shown, 2).is_none());
     Ok(())
 }
+
+#[test]
+fn gap_0588_market_catalogue_presentation_legacy_session_refuses_tier_before_encoding() {
+    let mut panel = MarketPanel {
+        selected: true,
+        ..Default::default()
+    };
+    let baseline = panel.clone();
+    let query = details::Query::Catalogue {
+        filter: details::Filter {
+            forge_tier: Some(0),
+            ..Default::default()
+        },
+        page: 0,
+    };
+    assert!(details::request(&mut panel, query).is_none());
+    assert_eq!(panel, baseline);
+}

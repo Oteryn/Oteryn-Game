@@ -107,7 +107,12 @@ pub(super) fn initialize<T: Stepper>(
     );
     outbox.hireling_initialize(session.hireling_selected());
     outbox.hireling_management_initialize(session.feature_selected(250));
-    outbox.market_initialize(session.market_selected());
+    outbox.market_initialize(
+        session.market_selected(),
+        session.feature_selected(
+            oteryn_session::market_details::CAPABILITY_MARKET_CATALOGUE_PRESENTATION_V1,
+        ),
+    );
     outbox.chat_with_movement_initialize(session);
     outbox.chat_extras_reset();
     outbox.chat_private_publish(session);

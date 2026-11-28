@@ -479,7 +479,7 @@ fn finish_filter(
     else {
         return;
     };
-    if fields.iter().count() != 4
+    if fields.iter().count() != 4 + usize::from(panel.details.presentation_selected)
         || depot.0 != key
         || !guard.allows(depot_id)
         || !guard.allows(search_id)
@@ -529,6 +529,12 @@ fn finish_filter(
                     return;
                 };
                 filter.forge_class = value;
+            }
+            FilterKind::Tier => {
+                let Some(value) = optional_number(&value) else {
+                    return;
+                };
+                filter.forge_tier = value;
             }
         }
     }
