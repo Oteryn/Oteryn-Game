@@ -1,6 +1,6 @@
 //! Live Citizen outfit commit, separate locked-addon refusals and fresh-admission capture.
 use super::*;
-use oteryn_dev_client::{DevClientSession, SessionEvent, native_session::AppearanceUpdate};
+use oteryn_dev_client::{DevClientSession, EntityDetail, SessionEvent, native_session::AppearanceUpdate};
 use oteryn_protocol_oteryn::appearance;
 
 const CITIZEN: &str = "oteryn:content.outfit.citizen_outfits";
@@ -255,49 +255,65 @@ async fn commit_observed(
     Ok(Observed { files, expected })
 }
 
-// The read-only observer's cleanup is the only logout that may retry.
-async fn close_observer(
-    observer: &mut DevClientSession,
-    actor: appearance::EntityRef,
-    expected: &appearance::Look,
-) -> TestResult {
+async fn close_observer(observer: &mut DevClientSession) -> TestResult {
     use oteryn_protocol_oteryn::logout::LogoutResult;
 
-    let session = observer.join_snapshot().game_session_id;
-    let position = observer.world_spatial().actor_position;
-    let own_look = visible_look(observer)?;
-    for attempt in 1..=3 {
-        let reply = observer.session_mut().logout().await?;
-        evidence(&format!(
-            "S06_CLIENT_CHECK step=peer-logout attempt={attempt} reply={reply:?}"
-        ));
-        match (reply.status, reply.result) {
-            (CommandStatus::Accepted, Some(LogoutResult::Accepted)) => return Ok(()),
-            (CommandStatus::Rejected, Some(LogoutResult::Busy)) if attempt < 3 => {
-                observer
-                    .service_liveness(Duration::from_millis(250))
-                    .await?;
-                if observer.join_snapshot().game_session_id != session
-                    || observer.world_spatial().actor_position != position
-                    || visible_look(observer)? != own_look
-                    || peer_look(observer, actor).as_ref() != Some(expected)
-                {
-                    return Err(format!(
-                        "step=peer-logout attempt={attempt} Busy changed observed state"
-                    )
-                    .into());
+    let reply = observer.session_mut().logout().await?;
+    evidence(&format!("S06_CLIENT_CHECK step=peer-logout attempt=1 reply={reply:?}"));
+    if (reply.status, reply.result) != (CommandStatus::Accepted, Some(LogoutResult::Accepted)) {
+        return Err(format!("step=peer-logout attempt=1 observed={reply:?}").into());
+    }
+    Ok(())
+}
+
+fn actor_appearance_ref(detail: EntityDetail) -> Option<u32> {
+    match detail {
+        EntityDetail::Actor { appearance_ref, .. }
+        | EntityDetail::ActorWithIcons { appearance_ref, .. } => Some(appearance_ref),
+        _ => None,
+    }
+}
+
+fn check_peer_refusal_events(
+    events: impl IntoIterator<Item = SessionEvent>,
+    actor: appearance::EntityRef,
+    expected_ref: u32,
+    expected: &appearance::Look,
+) -> TestResult {
+    let matches_binding = |binding: &appearance::Binding| {
+        binding.entity == actor && binding.appearance_ref == expected_ref && &binding.look == expected
+    };
+    for event in events {
+        let changed = match event {
+            SessionEvent::Appearance(delta) => match delta.value {
+                AppearanceUpdate::Mappings(mappings) => {
+                    mappings.forgets.contains(&actor)
+                        || mappings.upserts.iter().any(|binding| {
+                            binding.entity == actor && !matches_binding(binding)
+                        })
                 }
-                evidence(&format!(
-                    "S06_CLIENT_CHECK step=peer-logout substep=Retry after_attempt={attempt} next_attempt={} state=unchanged",
-                    attempt + 1
-                ));
+                AppearanceUpdate::Catalogue(_) => false,
+            },
+            SessionEvent::GatedSnapshotReplaced(delta)
+                if delta.value.domain_id == appearance::STATE_DOMAIN_APPEARANCE =>
+            {
+                let snapshot = appearance::Snapshot::decode(&delta.value.payload)
+                    .map_err(|error| format!("peer appearance replacement decode {error:?}"))?;
+                !snapshot.bindings.iter().any(matches_binding)
             }
-            _ => {
-                return Err(format!("step=peer-logout attempt={attempt} observed={reply:?}").into());
+            SessionEvent::WorldSpatialEntities(delta) => {
+                delta.value.leave.contains(&actor)
+                    || delta.value.enter.iter().chain(&delta.value.update).any(|entity| {
+                        entity.entity == actor && actor_appearance_ref(entity.detail) != Some(expected_ref)
+                    })
             }
+            _ => false,
+        };
+        if changed {
+            return Err("peer appearance changed in a refusal frame".into());
         }
     }
-    Err("step=peer-logout attempt bound exhausted".into())
+    Ok(())
 }
 
 async fn flow(clients: &SeamClients<'_>) -> TestResult<Observed> {
@@ -364,6 +380,11 @@ async fn flow(clients: &SeamClients<'_>) -> TestResult<Observed> {
     first.files.push(("s06-before.bin".into(), before_bytes));
     let files = &mut first.files;
     let mut refusals = String::new();
+    let peer_ref = observer.world_entities()
+        .and_then(|entities| entities.get(&actor))
+        .and_then(|entity| actor_appearance_ref(entity.detail))
+        .ok_or("peer actor appearance reference missing")?;
+    observer.take_events();
     for addon in [1, 2] {
         let mut refusal = control.clone();
         refusal.selection.addons = addon;
@@ -413,7 +434,8 @@ async fn flow(clients: &SeamClients<'_>) -> TestResult<Observed> {
         observer
             .service_liveness(Duration::from_millis(500))
             .await?;
-        observer.take_events();
+        check_peer_refusal_events(observer.take_events(), actor, peer_ref, &expected_look)
+            .map_err(|error| format!("step=refusal addon={addon} {error}"))?;
         if peer_look(&mut observer, actor).as_ref() != Some(&expected_look) {
             return Err(format!("step=refusal addon={addon} changed peer look").into());
         }
@@ -450,7 +472,7 @@ async fn flow(clients: &SeamClients<'_>) -> TestResult<Observed> {
         .revision;
     // The second session has finished observing. Close it before the actor's relog
     // sequence, which needs only the actor's character holder.
-    close_observer(&mut observer, actor, &control_look).await?;
+    close_observer(&mut observer).await?;
     drop(observer);
     wait_character_released(clients, 0).await?;
     let session = client.join_snapshot().game_session_id;
@@ -591,6 +613,51 @@ fn s06_citizen_entitlement_and_visible_look_guards_reject_false_positives() -> T
         appearance::Look::EmptyOutfit,
     ] {
         assert!(require_look(&wrong, &expected).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn s06_refusal_rejects_a_transient_peer_look() -> TestResult {
+    use oteryn_dev_client::AppliedDelta;
+
+    let actor = appearance::EntityRef { identity: [1; 16], generation: 1 };
+    let context = appearance::Context {
+        content_generation: [2; 32],
+        cosmetics_digest: [3; 32],
+    };
+    let look = |addons| appearance::Look::Outfit {
+        look_type: FEMALE_CITIZEN_LOOK,
+        colours: [4, 3, 2, 1],
+        addons,
+    };
+    let mapping = |sequence, addons| SessionEvent::Appearance(AppliedDelta {
+        server_sequence: sequence,
+        base_revision: sequence - 1,
+        new_revision: sequence,
+        value: AppearanceUpdate::Mappings(appearance::Mappings {
+            context,
+            upserts: vec![appearance::Binding {
+                context,
+                appearance_ref: 4,
+                entity: actor,
+                root_revision: 1,
+                condition_revision: 1,
+                owner_time_us: 1,
+                look: look(addons),
+                selection_revision: Some(1),
+                forge_stacks: None,
+            }],
+            forgets: Vec::new(),
+        }),
+    });
+
+    check_peer_refusal_events([mapping(2, 0)], actor, 4, &look(0))?;
+    for addon in [1, 2] {
+        assert!(
+            check_peer_refusal_events([mapping(2, addon), mapping(3, 0)], actor, 4, &look(0))
+                .is_err()
+        );
     }
     Ok(())
 }
