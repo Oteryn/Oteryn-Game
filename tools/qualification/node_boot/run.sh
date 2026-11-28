@@ -607,6 +607,10 @@ echo "CREATE EXTENSION pg_stat_statements" | psql_admin postgres
 ADMIN_URL="postgresql://oteryn_node_boot_admin:$PG_ADMIN_PASSWORD@127.0.0.1:$PG_PORT/oteryn_node_boot"
 
 # Use the merged native producer for every shard; the PHP producer is retired.
+export NODE_BOOT_G25_COIN_SOURCE=0
+if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_LIFECYCLE" == native_reference && "$NODE_BOOT_D150_LEGACY" == 0 ]]; then
+  NODE_BOOT_G25_COIN_SOURCE="$(python3 "$GAME_SOURCE/tools/qualification/node_boot/row_selection.py" G25.full)"
+fi
 game_platform_start
 if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_LIFECYCLE" == native_reference && "$NODE_BOOT_D150_LEGACY" == 0 ]]; then
   seed_mp_accounts
@@ -733,6 +737,9 @@ secret_to "$SERVICE_UID" "$WP5_PKI/client.crt" "$BASE/node/secrets/platform-clie
 secret_to "$SERVICE_UID" "$WP5_PKI/client.key" "$BASE/node/secrets/platform-client.key"
 secret_to "$SERVICE_UID" "$WP5_PKI/gameplay.crt" "$BASE/node/secrets/gameplay.crt"
 secret_to "$SERVICE_UID" "$WP5_PKI/gameplay.key" "$BASE/node/secrets/gameplay.key"
+if [[ "${NODE_BOOT_G25_COIN_SOURCE:-0}" == 1 ]]; then
+  source "$GAME_SOURCE/tools/qualification/node_boot/coin_source.sh"
+fi
 
 cat > "$WORK/ops.toml" <<TOML
 [operator]

@@ -57,6 +57,9 @@ def main():
     custody = work / "portal" / "secrets" / "admission-custody"
     custody_args = shlex.quote(json.dumps({"directory": str(custody), "purpose": "fresh_admission"}))
     launcher = work / "portal-exec"
+    coin_flags = ""
+    if os.environ.get("NODE_BOOT_G25_COIN_SOURCE") == "1":
+        coin_flags = '  export PORTAL_COIN_TRANSFERS_ENABLED=true PORTAL_COIN_MARKET_ENABLED=true\n'
     launcher.write_text("#!/usr/bin/env bash\nset -euo pipefail\nset +x\n"
                         "export OTERYN_ACCOUNT_MFA=true APP_ENV=testing\n"
                         "export OTERYN_NATIVE_REMEMBERED_DEVICES_ENABLED=true\n"
@@ -66,6 +69,7 @@ def main():
                         'export OTERYN_NATIVE_TLS_KEY_FILE="$OTERYN_INTERNAL_TLS_KEY_FILE"\n'
                         f"export PORTAL_OAUTH_CONFIG=\"$(cat {shlex.quote(str(work / 'oauth.json'))})\"\n"
                         'if [[ "${1:-}" == serve ]]; then\n'
+                        f"{coin_flags}"
                         '  export OTERYN_ACCOUNT_LOGIN=true\n'
                         f"  {shlex.quote(str(binary))} seed signing-custody {custody_args} > {shlex.quote(str(work / 'custody-result.json'))}\n"
                         f"  export PORTAL_NATIVE_ADMISSION_KEY_CUSTODY_FILE={shlex.quote(str(custody / 'admission-custody.bin'))}\n"
