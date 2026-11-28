@@ -1970,7 +1970,7 @@ s08_client_selected() {
 
 s08_client_replay() {
   local capture_count binding payload_hash test_log check=e2e_s08_white_skull_after_unjustified_attack_replay started=$SECONDS
-  capture_count=$(grep -Ec '^SEAM_EVIDENCE e2e_all scenario=S08\.client status=CAPTURED evidence=skull_bytes=[1-9][0-9]* payload_sha256=[a-f0-9]{64} session=[a-f0-9-]+ command_id=[1-9][0-9]* server_sequence=[1-9][0-9]* command_status=1$' \
+  capture_count=$(grep -Ec '^SEAM_EVIDENCE e2e_capture scenario=S08\.client status=CAPTURED evidence=skull_bytes=[1-9][0-9]* payload_sha256=[a-f0-9]{64} session=[a-f0-9-]+ command_id=[1-9][0-9]* server_sequence=[1-9][0-9]* command_status=1$' \
     "$WORK/stage-$seam_stage_name.log") || true
   if [[ "$capture_count" != 1 || ! -s "$NODE_BOOT_S08_CAPTURE_DIR/s08-skull.bin" \
     || ! -s "$NODE_BOOT_S08_CAPTURE_DIR/s08-expected.txt" ]]; then
@@ -1979,7 +1979,7 @@ s08_client_replay() {
   fi
   binding=$(sed -n '4,7p' "$NODE_BOOT_S08_CAPTURE_DIR/s08-expected.txt" | paste -sd ' ' -)
   payload_hash=$(sha256sum "$NODE_BOOT_S08_CAPTURE_DIR/s08-skull.bin")
-  if ! grep -Fxq "SEAM_EVIDENCE e2e_all scenario=S08.client status=CAPTURED evidence=skull_bytes=$(stat -c %s "$NODE_BOOT_S08_CAPTURE_DIR/s08-skull.bin") payload_sha256=${payload_hash%% *} $binding" "$WORK/stage-$seam_stage_name.log"; then
+  if ! grep -Fxq "SEAM_EVIDENCE e2e_capture scenario=S08.client status=CAPTURED evidence=skull_bytes=$(stat -c %s "$NODE_BOOT_S08_CAPTURE_DIR/s08-skull.bin") payload_sha256=${payload_hash%% *} $binding" "$WORK/stage-$seam_stage_name.log"; then
     echo 'SEAM_EVIDENCE e2e_all scenario=S08.client status=FAIL seconds=0.000 evidence=capture_binding_mismatch'
     return 1
   fi

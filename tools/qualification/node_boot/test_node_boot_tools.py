@@ -440,7 +440,7 @@ class S08ReplayTests(unittest.TestCase):
             live = 'session=aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa command_id=3 server_sequence=5 command_status=1'
             stale = live.replace('sequence=5', 'sequence=4')
             (folder / 'stage-seam.log').write_text(
-                'SEAM_EVIDENCE e2e_all scenario=S08.client status=CAPTURED evidence=skull_bytes=1 '
+                'SEAM_EVIDENCE e2e_capture scenario=S08.client status=CAPTURED evidence=skull_bytes=1 '
                 f'payload_sha256={hashlib.sha256(b"x").hexdigest()} {live}\n')
             (folder / 's08-skull.bin').write_bytes(b'x')
             (folder / 's08-expected.txt').write_text('identity=x\ngeneration=1\nskull=3\n' +
