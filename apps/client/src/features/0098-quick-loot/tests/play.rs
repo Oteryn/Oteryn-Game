@@ -543,6 +543,7 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
         primary_use_sequence: u64,
         nearby_extra_coins: Vec<[u8; 16]>,
         cap_coins: Vec<[u8; 16]>,
+        nearby_cap_items: Vec<([u8; 16], bool)>,
         opened: ContainerDelta,
         after_click: ContainerDelta,
         coin: [u8; 16],
@@ -1104,6 +1105,25 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
         28,
         (Action::LootAll, &remainder, Some("Looted 2 of 2 items")),
     ));
+    let near_cap_moved = expected
+        .nearby_cap_items
+        .iter()
+        .filter(|(_, accepted)| *accepted)
+        .count();
+    assert!((56..=60).contains(&near_cap_moved) && near_cap_moved % 2 == 0);
+    assert_eq!(expected.nearby_cap_items.len(), 30 + near_cap_moved / 2);
+    let near_cap_notice = format!(
+        "Looted {near_cap_moved} of {} items",
+        expected.nearby_cap_items.len()
+    );
+    probes.push((
+        29,
+        (
+            Action::LootAll,
+            &expected.nearby_cap_items,
+            Some(&near_cap_notice),
+        ),
+    ));
     for (key, (action, expected_items, notice)) in probes {
         let session_index = usize::from(key >= 12);
         let reply: Reply =
@@ -1182,7 +1202,7 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
         if matches!(key, 13 | 20) {
             continue;
         }
-        let dispatched = if key == 6 {
+        let dispatched = if matches!(key, 6 | 29) {
             ui::nearby_hotkey(&mut app)?;
             true
         } else if action == Action::LootAll {
@@ -1417,7 +1437,7 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
             .map(|item| (item.item, item.accepted))
             .collect();
         let mut expected_items = expected_items.to_vec();
-        if key == 6 {
+        if matches!(key, 6 | 29) {
             actual.sort_unstable();
             expected_items.sort_unstable();
         }

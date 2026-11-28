@@ -153,7 +153,7 @@ def read_i07_live_session(log, captures):
         return values
 
     try:
-        for key in [*range(1, 21), 24, 26, 27, 28, *(range(21, 24) if captures.name == "i07-full" else ())]:
+        for key in [*range(1, 21), 24, 26, 27, 28, 29, *(range(21, 24) if captures.name == "i07-full" else ())]:
             envelope = json.loads((captures / f"i07-{key}.json").read_text(),
                                   object_pairs_hook=read_fields)
             if not isinstance(envelope, dict) or envelope["game_session_id"] != (first if key < 12 else relog):

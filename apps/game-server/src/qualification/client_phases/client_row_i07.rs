@@ -1095,7 +1095,7 @@ async fn run_journey(
     let mut pouch_coin = nearby_coins[0].1.clone();
     pouch_coin.quantity = nearby_coins.iter().map(|(_, item)| item.quantity).sum();
     pouch_coin.slot = 1;
-    let mut expected_pouch = [pouch_coin];
+    let mut expected_pouch = vec![pouch_coin];
     let expected_filters = [FILTERS[0], (true, "oteryn:item.tibia.i3031"), FILTERS[1]];
     let original_session = client.join_snapshot().game_session_id;
     let session = uuid_text(original_session.as_bytes());
@@ -1867,6 +1867,108 @@ async fn run_journey(
         .await?;
         evidence("I07_STACK_CAP_REPEAT corpses=1 items=2");
     }
+    budget.begin_fixture();
+    timing.enter("nearby_cap_provisioning");
+    provision_while_serving(&mut fresh, "i07-loot-nearby-cap".into()).await?;
+    budget.begin_gameplay();
+    timing.enter("nearby_cap_verification");
+    let mut nearby_context = *fresh.join_snapshot().game_session_id.as_bytes();
+    nearby_context[15] ^= 0xe4;
+    let west = cell(
+        admitted_position
+            .x
+            .checked_sub(1)
+            .ok_or("I07 west tile overflow")?,
+        admitted_position.y,
+    );
+    let nearby_ids: Vec<Vec<u8>> = sqlx::query_scalar(
+        "SELECT uuid_send(g.item_instance_id) FROM game_item_ground_locations g
+         JOIN game_item_mint_receipts r USING (item_instance_id)
+         WHERE substring(g.corpse_ref from 1 for 16)=$1 AND g.spatial_position=$2
+           AND r.loot_purpose_key='CORPSE_MATERIALIZATION' AND r.draw_ordinal=0
+         ORDER BY g.item_instance_id LIMIT 32",
+    )
+    .bind(nearby_context.as_slice())
+    .bind(&west)
+    .fetch_all(&mut database)
+    .await?;
+    if nearby_ids.len() != 31 {
+        return Err("I07 Nearby cap requires 31 additional corpses on the west tile".into());
+    }
+    let mut nearby_cap = Vec::new();
+    for id in nearby_ids {
+        let entries = placements(&mut database, Storage::Corpse, character, &id).await?;
+        if entries.len() != 2
+            || entries.iter().enumerate().any(|(index, item)| {
+                item.key != "oteryn:item.tibia.i3035"
+                    || item.quantity != 1
+                    || item.slot != index as i64 + 1
+            })
+        {
+            return Err("I07 Nearby cap corpse must contain two separate platinum entries".into());
+        }
+        nearby_cap.push((id, entries));
+    }
+    // The old skipped corpses still have entries and therefore compete for the cap.
+    let mut nearby_candidates: Vec<_> = nearby_cap
+        .iter()
+        .map(|(id, items)| (id.as_slice(), items.as_slice(), true))
+        .chain([
+            (corpse.as_slice(), std::slice::from_ref(spare), false),
+            (
+                listed_corpse.as_slice(),
+                std::slice::from_ref(listed),
+                false,
+            ),
+        ])
+        .collect();
+    nearby_candidates.sort_unstable_by_key(|(id, _, _)| *id);
+    let nearby_batch = &nearby_candidates[..30];
+    let nearby_outcomes: Vec<_> = nearby_batch
+        .iter()
+        .flat_map(|(_, items, accepted)| items.iter().map(|item| (item, *accepted)))
+        .collect();
+    let platinum: Vec<_> = nearby_outcomes
+        .iter()
+        .filter_map(|(item, accepted)| accepted.then_some(*item))
+        .collect();
+    let mut platinum_stack = platinum[0].clone();
+    platinum_stack.quantity = platinum.len() as i64;
+    platinum_stack.slot = expected_pouch[0].slot + 1;
+    capture
+        .probe(
+            &mut fresh,
+            29,
+            request(QuickLootAction::LootAll),
+            &nearby_outcomes,
+        )
+        .await?;
+    expected_pouch.push(platinum_stack);
+    require_placements(
+        &mut database,
+        Storage::InboxPouch,
+        character,
+        &pouch,
+        &expected_pouch,
+    )
+    .await?;
+    for (id, items) in &nearby_cap {
+        let moved = nearby_batch
+            .iter()
+            .any(|(picked, _, _)| *picked == id.as_slice());
+        require_placements(
+            &mut database,
+            Storage::Corpse,
+            character,
+            id,
+            if moved { &[] } else { items },
+        )
+        .await?;
+    }
+    evidence(&format!(
+        "I07_NEARBY_CAP corpses=30 platinum_delta={}",
+        platinum.len()
+    ));
     timing.enter("corpse_logout");
     require_logout(&mut fresh).await?;
     drop(fresh);
@@ -1947,6 +2049,22 @@ async fn run_journey(
             require_retired_donor(&mut database, &item.item).await?;
         }
     }
+    for (id, items) in &nearby_cap {
+        let moved = nearby_batch
+            .iter()
+            .any(|(picked, _, _)| *picked == id.as_slice());
+        require_placements(
+            &mut database,
+            Storage::Corpse,
+            character,
+            id,
+            if moved { &[] } else { items },
+        )
+        .await?;
+    }
+    for donor in platinum.iter().skip(1) {
+        require_retired_donor(&mut database, &donor.item).await?;
+    }
     evidence("I07_MERGE_DONOR lifecycle=retired quantity=0 after_relog=true donors=food,gold");
     capture_restore(&mut readback, capture_dir, "restore").await?;
     let inventory = readback
@@ -2015,6 +2133,7 @@ async fn run_journey(
                 "corpse_definition": provisioning::item_reference(&index, 5973)?.get(),
                 "primary_use_sequence": primary_use_sequence,
                 "nearby_extra_coins": boundary.iter().filter(|(_, _, inside)| *inside).map(|(_, item, _)| &item.item).collect::<Vec<_>>(),
+                "nearby_cap_items": nearby_outcomes.iter().map(|(item, accepted)| (&item.item, accepted)).collect::<Vec<_>>(),
                 "cap_coins": cap_items.iter().flat_map(|(_, items)| items.iter().map(|item| &item.item)).collect::<Vec<_>>(),
                 "opened": captured_container(opened)?, "after_click": captured_container(after_click)?,
                 "coin": coin.item, "diagonal_coin": diagonal_coin.item, "top_food": top_food.item, "bottom_food": bottom_food.item, "armor": armor.item, "filtered": filtered.item, "spare": spare.item, "other": other.item,
