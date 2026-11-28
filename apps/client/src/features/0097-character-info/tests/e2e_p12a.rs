@@ -1,6 +1,8 @@
 //! P12a replay: server CHARACTER_INFO replies (QuerySelf, then the refused Select of an unearned
 //! title) applied by the production `command` and `apply` in `protocol.rs`.
 use super::*;
+use crate::combat_input::PlayCommand;
+use crate::play::{PlayLink, feature_0115_mail::view::form::FeatureForm, mailbox::lock};
 use oteryn_client_runtime::raw_feature::{CommandStatus, GatedCommandResult};
 use oteryn_client_ui::character_info::{OwnTitles, TitleFilter, title_rows};
 
@@ -158,8 +160,36 @@ fn e2e_p12a_replays_titles_and_refused_unearned_select() -> Result<(), Error> {
     apply(&mut panel, &query, &initial);
     assert_eq!(panel.feedback, "Character information updated");
     assert_eq!(panel.own_titles, Some(OwnTitles { earned: owned.clone(), selected: None }));
-    panel.fields[3] = wire::CharacterTitle::Trolltrasher.id().to_string();
-    let select = pend(&mut panel, Intent::Select)?;
+    let (commands, mut receiver) = tokio::sync::mpsc::unbounded_channel();
+    let link = PlayLink {
+        owns_session: false,
+        commands,
+        mailbox: Default::default(),
+    };
+    let form = FeatureForm::all()
+        .iter()
+        .copied()
+        .find(|form| form.title(&link) == "Character titles — Ctrl+Alt+Shift+Y")
+        .ok_or("registered Character titles form missing")?;
+    panel.titles_open = true;
+    lock(&link.mailbox).properties.character_info = panel;
+    let picker = link.feature_form_view(form);
+    let row = picker
+        .text
+        .lines()
+        .find_map(|line| line.strip_suffix(". Trolltrasher — Earned"))
+        .ok_or("Trolltrasher is missing from the visible picker")?;
+    let action = picker.buttons.iter().position(|button| *button == "Use selected")
+        .ok_or("Use selected button missing")?;
+    let mut fields = picker.fields;
+    fields[2] = row.to_owned();
+    link.feature_form_submit(form, action, fields);
+    let PlayCommand::Feature(select) = receiver.try_recv()? else {
+        return Err("Use selected submitted a non-feature command".into());
+    };
+    assert!(receiver.try_recv().is_err(), "Use selected submitted more than one command");
+    let mut panel = link.character_info_panel();
+    assert!(panel.pending);
     assert_eq!(select.payload, [3, 42]);
     apply(&mut panel, &select, &selected);
     assert_eq!(panel.feedback, "Character information updated");
@@ -188,7 +218,7 @@ fn e2e_p12a_replays_titles_and_refused_unearned_select() -> Result<(), Error> {
     assert_eq!(picker.iter().filter(|row| row.selected).map(|row| row.title).collect::<Vec<_>>(),
         own.selected.into_iter().collect::<Vec<_>>());
 
-    // Selecting a title the character has not earned is refused and the summary is untouched.
+    // A raw Select exercises server enforcement. The desktop picker itself blocks locked rows.
     panel.fields[3] = value(e, "refused_title")?.to_owned();
     let select = pend(&mut panel, Intent::Select)?;
     assert_eq!(select.payload, [3, value(e, "refused_title")?.parse()?]);
@@ -215,6 +245,22 @@ fn e2e_p12a_replays_titles_and_refused_unearned_select() -> Result<(), Error> {
     assert!(!panel.pending);
     assert_eq!(panel.summary, confirmed);
     assert_eq!(panel.own_titles, Some(own));
+    panel.titles_open = true;
+    lock(&link.mailbox).properties.character_info = panel.clone();
+    let picker = link.feature_form_view(form);
+    assert_eq!(picker.fields, ["", "1", ""]);
+    let mut expected = String::from("Trolltrasher\nCharacter information updated");
+    let mut titles = wire::CharacterTitle::ALL;
+    titles.sort_by_key(|title| title.name());
+    for (index, title) in titles.into_iter().enumerate() {
+        let state = match title {
+            wire::CharacterTitle::Trolltrasher => "Earned — Selected",
+            wire::CharacterTitle::Cyclopscamper => "Earned",
+            _ => "Locked",
+        };
+        expected.push_str(&format!("\n{}. {} — {state}", index + 1, title.name()));
+    }
+    assert_eq!(picker.text, expected, "default title picker after relog");
 
     // A reply with trailing bytes is rejected and the confirmed summary stays.
     let mut trailing = before;
