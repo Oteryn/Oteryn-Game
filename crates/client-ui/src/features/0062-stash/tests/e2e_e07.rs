@@ -25,7 +25,7 @@ fn reply(outcome: stash::StashOutcome, stowed: u32, quantity: u32) -> Result<Vec
         vec![]
     } else {
         vec![stash::StashRow {
-            handle: [9; 16],
+            handle: [if quantity == 2 { 9 } else { 10 }; 16],
             definition_key: "oteryn:item.tibia.i3277".into(),
             definition_revision: "r1".into(),
             quantity,
@@ -35,7 +35,8 @@ fn reply(outcome: stash::StashOutcome, stowed: u32, quantity: u32) -> Result<Vec
     stash::encode_stash_reply(&stash::StashReply {
         outcome,
         stowed_quantity: stowed,
-        transaction: None,
+        transaction: (outcome == stash::StashOutcome::Committed)
+            .then_some([if stowed == 0 { 2 } else { 1 }; 16]),
         page: 0,
         has_more: false,
         rows,
@@ -209,6 +210,28 @@ fn exact_page(panel: &StashPanel, expected: Option<(&str, &str, u32)>) -> bool {
                 .map(|(key, revision, quantity)| (key, revision, quantity, false)))
 }
 
+fn receipt(response: &StashResponse) -> Result<[u8; 16], Error> {
+    response
+        .reply
+        .transaction
+        .filter(|id| *id != [0; 16])
+        .ok_or_else(|| "E07 mutation receipt missing".into())
+}
+
+fn check_row_version(panel: &StashPanel, expected: [u8; 16]) -> Result<(), Error> {
+    if panel.rows.first().map(|row| row.handle) != Some(expected) {
+        return Err("E07 browse row version differs from mutation reply".into());
+    }
+    Ok(())
+}
+
+fn check_retired_handle(panel: &StashPanel, handle: item_view::ItemHandle) -> Result<(), Error> {
+    if panel.carried.iter().any(|item| item.handle == handle) {
+        return Err("E07 retired stow handle still published".into());
+    }
+    Ok(())
+}
+
 fn check_withdrawal(
     panel: &StashPanel,
     response: &StashResponse,
@@ -300,7 +323,10 @@ fn carried_potions(
 
 #[test]
 fn e07_real_server_payloads_replay_into_stash_panel() -> Result<(), Error> {
-    let data = capture()?;
+    replay(capture()?)
+}
+
+fn replay(data: Capture) -> Result<(), Error> {
     let key = value(&data.expected, "key")?;
     let revision = value(&data.expected, "revision")?;
     let stowed: u32 = value(&data.expected, "stowed")?.parse()?;
@@ -321,7 +347,11 @@ fn e07_real_server_payloads_replay_into_stash_panel() -> Result<(), Error> {
     assert_eq!(intent, Intent::Stow(handle));
     request(&mut panel, intent).ok_or("stow")?;
     assert!(panel.pending);
-    apply_result(&mut panel, &response(&data.stow)?);
+    let stowed_reply = response(&data.stow)?;
+    let stow_receipt = receipt(&stowed_reply)?;
+    assert_eq!(stowed_reply.reply.outcome, stash::StashOutcome::Committed);
+    assert_eq!(stowed_reply.reply.stowed_quantity, stowed);
+    apply_result(&mut panel, &stowed_reply);
     assert!(!panel.pending);
     assert_eq!(
         panel.feedback,
@@ -333,12 +363,14 @@ fn e07_real_server_payloads_replay_into_stash_panel() -> Result<(), Error> {
 
     assert_eq!(stowed, 2);
     assert!(exact_page(&panel, Some((key, revision, 2))));
+    let prior_version = panel.rows[0].handle;
     publish_carried(&mut panel, data.after_stow);
     assert!(carried_potions(&panel, definition, None));
-    assert!(panel.carried.iter().all(|item| item.handle != handle));
+    check_retired_handle(&panel, handle)?;
     request(&mut panel, Intent::Refresh).ok_or("browse")?;
     apply_browse(&mut panel, &data.browse)?;
     assert!(exact_page(&panel, Some((key, revision, 2))));
+    check_row_version(&panel, prior_version)?;
     assert_eq!(row_label(&panel.rows[0]), format!("{key} ({revision}) × 2"));
     let mapped = visible_withdraw(&panel, 0, 1).ok_or("visible withdrawal")?;
     let command = request(&mut panel, mapped).ok_or("withdraw")?;
@@ -353,10 +385,16 @@ fn e07_real_server_payloads_replay_into_stash_panel() -> Result<(), Error> {
         }
     );
     let withdrawn = response(&data.withdraw)?;
+    assert_ne!(receipt(&withdrawn)?, stow_receipt);
     apply_result(&mut panel, &withdrawn);
     assert!(check_withdrawal(&panel, &withdrawn, key, revision));
+    let current_version = panel.rows[0].handle;
+    if prior_version == current_version {
+        return Err("E07 withdrawal retained obsolete row version".into());
+    }
     publish_carried(&mut panel, data.after_withdraw);
     assert!(carried_potions(&panel, definition, Some(1)));
+    check_retired_handle(&panel, handle)?;
     let displayed = panel.carried.clone();
     let returned = displayed
         .iter()
@@ -369,6 +407,7 @@ fn e07_real_server_payloads_replay_into_stash_panel() -> Result<(), Error> {
     request(&mut panel, Intent::Refresh).ok_or("after")?;
     apply_browse(&mut panel, &data.after)?;
     assert!(exact_page(&panel, Some((key, revision, 1))));
+    check_row_version(&panel, current_version)?;
     let shown = panel
         .rows
         .iter()
@@ -431,5 +470,57 @@ fn e07_rejects_reply_substitution_and_stale_carried_projection() -> Result<(), E
     assert!(!carried_potions(&panel, potion, Some(1)));
     publish_carried(&mut panel, data.after_withdraw);
     assert!(carried_potions(&panel, potion, Some(1)));
+    Ok(())
+}
+
+#[test]
+fn e07_replay_rejects_missing_receipts_and_obsolete_handles() -> Result<(), Error> {
+    let encode = |reply: &stash::StashReply| {
+        stash::encode_stash_reply(reply).map_err(|error| format!("{error:?}"))
+    };
+    replay(offline_capture()?)?;
+    for stow in [true, false] {
+        let mut data = offline_capture()?;
+        let bytes = if stow {
+            &mut data.stow
+        } else {
+            &mut data.withdraw
+        };
+        let mut reply = response(bytes)?.reply;
+        reply.transaction = None;
+        *bytes = encode(&reply)?;
+        assert_eq!(
+            replay(data)
+                .err()
+                .ok_or("missing receipt passed")?
+                .to_string(),
+            "E07 mutation receipt missing"
+        );
+    }
+
+    let mut data = offline_capture()?;
+    let retired_version = response(&data.browse)?.reply.rows[0].handle;
+    for bytes in [&mut data.withdraw, &mut data.after] {
+        let mut reply = response(bytes)?.reply;
+        reply.rows[0].handle = retired_version;
+        *bytes = encode(&reply)?;
+    }
+    assert_eq!(
+        replay(data)
+            .err()
+            .ok_or("obsolete row version passed")?
+            .to_string(),
+        "E07 withdrawal retained obsolete row version"
+    );
+
+    let mut data = offline_capture()?;
+    data.after_withdraw.inventory.entries[1].handle = data.items.inventory.entries[1].handle;
+    assert_eq!(
+        replay(data)
+            .err()
+            .ok_or("retired item handle passed")?
+            .to_string(),
+        "E07 retired stow handle still published"
+    );
     Ok(())
 }

@@ -218,6 +218,45 @@ fn publish_inventory(
     Ok((inventory, views))
 }
 
+fn mutation_receipt(reply: &stash::StashReply) -> TestResult<[u8; 16]> {
+    reply
+        .transaction
+        .filter(|id| *id != [0; 16])
+        .ok_or_else(|| "E07 mutation receipt missing".into())
+}
+
+fn changed_version(before: [u8; 16], after: [u8; 16]) -> TestResult {
+    if before == after {
+        return Err("E07 withdrawal retained the obsolete stash row version".into());
+    }
+    Ok(())
+}
+
+fn check_retired_handle(panel: &ui::StashPanel, handle: item_view::ItemHandle) -> TestResult {
+    if panel.carried.iter().any(|item| item.handle == handle) {
+        return Err("E07 retired stow handle still published".into());
+    }
+    Ok(())
+}
+
+fn check_inventory_boundary(
+    events: impl IntoIterator<Item = SessionEvent>,
+    inventory: &item_view::CharacterInventory,
+    expected: &Backpack,
+) -> TestResult {
+    check_inventory_events(events, expected, 0)?;
+    assert_inventory(expected, inventory)
+}
+
+fn check_read_only_inventory(client: &mut DevClientSession, expected: &Backpack) -> TestResult {
+    let events = client.take_events();
+    check_inventory_boundary(
+        events,
+        client.inventory().ok_or("E07 inventory snapshot absent")?,
+        expected,
+    )
+}
+
 fn check_carried_potions(
     panel: &ui::StashPanel,
     potion: std::num::NonZeroU32,
@@ -320,18 +359,24 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     {
         return Err(format!("stow reply {stowed:?}").into());
     }
+    let stow_receipt = mutation_receipt(&stowed)?;
     exact_page(&stowed, Some((&key, &revision, 2)))?;
     await_inventory_update(&mut client, &after_stow, stow_sequence).await?;
     let (stow_inventory, stow_views) = publish_inventory(&mut client, &mut panel)?;
     check_carried_potions(&panel, potion, None)?;
+    check_retired_handle(&panel, item.handle)?;
     let (browsed, browse_bytes, browse_sequence) =
         send(&mut client, &mut panel, ui::Intent::Refresh).await?;
     if browsed.outcome != stash::StashOutcome::Opened {
         return Err(format!("stash browse after stow {:?}", browsed.outcome).into());
     }
     exact_page(&browsed, Some((&key, &revision, 2)))?;
+    check_read_only_inventory(&mut client, &after_stow)?;
+    let prior_version = browsed.rows[0].handle;
+    if prior_version != stowed.rows[0].handle {
+        return Err("E07 read-only browse changed the stowed row version".into());
+    }
     let intent = ui::visible_withdraw(&panel, 0, 1).ok_or("E07 visible withdrawal unavailable")?;
-    client.take_events();
     let (withdrawn, withdraw_bytes, withdraw_sequence) =
         send(&mut client, &mut panel, intent).await?;
     if withdrawn.outcome != stash::StashOutcome::Committed
@@ -345,32 +390,45 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         )
         .into());
     }
+    if mutation_receipt(&withdrawn)? == stow_receipt {
+        return Err("E07 reused the stow receipt for withdrawal".into());
+    }
     exact_page(&withdrawn, Some((&key, &revision, 1)))?;
+    let current_version = withdrawn.rows[0].handle;
+    changed_version(prior_version, current_version)?;
     await_inventory_update(&mut client, &after_withdraw, withdraw_sequence).await?;
     let (withdraw_inventory, withdraw_views) = publish_inventory(&mut client, &mut panel)?;
     check_carried_potions(&panel, potion, Some(1))?;
+    check_retired_handle(&panel, item.handle)?;
     let (after, after_bytes, after_sequence) =
         send(&mut client, &mut panel, ui::Intent::Refresh).await?;
     if after.outcome != stash::StashOutcome::Opened {
         return Err(format!("stash browse after withdrawal {:?}", after.outcome).into());
     }
     exact_page(&after, Some((&key, &revision, 1)))?;
+    if after.rows[0].handle != current_version {
+        return Err("E07 browse did not return the current withdrawal row version".into());
+    }
+    check_read_only_inventory(&mut client, &after_withdraw)?;
     let previous_session = client.join_snapshot().game_session_id;
     let logout = client.session_mut().logout().await?;
     if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("E07 logout refused: {logout:?}").into());
     }
+    check_read_only_inventory(&mut client, &after_withdraw)?;
     let mut fresh = connect_character(clients, 0x3a, 1).await?;
     if fresh.join_snapshot().game_session_id == previous_session {
         return Err("E07 relog reused the old session".into());
     }
+    assert_inventory(
+        &after_withdraw,
+        fresh.inventory().ok_or("E07 relog inventory absent")?,
+    )?;
+    check_read_only_inventory(&mut fresh, &after_withdraw)?;
     let (persisted, _, _) = send(&mut fresh, &mut panel, ui::Intent::Refresh).await?;
-    let relogged = backpack(fresh.inventory().ok_or("E07 relog inventory absent")?);
-    if relogged != after_withdraw || persisted.outcome != stash::StashOutcome::Opened {
-        return Err(format!(
-            "E07 relog backpack expected={after_withdraw:?} observed={relogged:?}"
-        )
-        .into());
+    check_read_only_inventory(&mut fresh, &after_withdraw)?;
+    if persisted.outcome != stash::StashOutcome::Opened {
+        return Err(format!("E07 relog stash browse {:?}", persisted.outcome).into());
     }
     exact_page(&persisted, Some((&key, &revision, 1)))?;
     let session = uuid_text(previous_session.as_bytes());
@@ -456,7 +514,18 @@ mod tests {
             )
             .is_err()
         );
-        assert!(assert_inventory(&expected, &wrong).is_err());
+        // The current snapshot can already be correct when a browse queued a bad update.
+        assert!(
+            check_inventory_boundary(
+                [event(11, wrong.clone()), event(12, correct.clone())],
+                &correct,
+                &expected,
+            )
+            .is_err()
+        );
+        // A bad join snapshot fails before any browse can replace it.
+        assert!(check_inventory_boundary([], &wrong, &expected).is_err());
+        check_inventory_boundary([], &correct, &expected)?;
         assert!(check_inventory_events(
             [event(11, correct.clone())],
             &expected,
