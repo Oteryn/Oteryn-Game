@@ -1867,6 +1867,49 @@ impl DurabilityRoot {
                             .fetch_one(&mut *tx).await?;
                         Some(u8::try_from(draw).map_err(|_| DurabilityError::InvalidStoredState)?)
                     } else { None };
+                    // A pre-flag Spike run was admitted against its persisted main counter.
+                    // Materialize its start flag with this first credited kill and receipt.
+                    let legacy_spike = native.as_ref().and_then(|event| {
+                        let Death(death) = event else { return None; };
+                        use oteryn_gameplay_quests::quest::native_kills;
+                        native_kills::spike_task(&death.transition)?;
+                        let counter = native_kills::counter(&death.transition)?;
+                        (stored.get(counter.gate).copied().unwrap_or(0) == 0).then(|| {
+                            let mut adapted = transition.clone();
+                            let gate = &mut adapted.effects[0];
+                            gate.from = oteryn_gameplay_quests::quest::QuestComparison::Eq(0);
+                            gate.effect = oteryn_gameplay_quests::quest::QuestEffectKind::Set(1);
+                            adapted
+                        })
+                    });
+                    let transition = legacy_spike.as_ref().unwrap_or(transition);
+                    // The principal settles first. Its immutable receipt fixes the value
+                    // shared by this death, even if a peer settles on a later retry.
+                    let shared_organisms = if let Some(Death(death)) = &native
+                        && oteryn_gameplay_quests::quest::native_kills::organisms_task(&death.transition)
+                        && let super::native_kills::NativeDeathSource::OrganismsPeer { party, uncredited_killer_value } = &death.source
+                        && party.character != *character.as_bytes()
+                    {
+                        let counter = oteryn_gameplay_quests::quest::native_kills::counter(&death.transition)
+                            .ok_or(DurabilityError::InvalidStoredState)?;
+                        let (cause, ordinal) = request.cause.key();
+                        let shared: Option<i64> = if let Some(value) = uncredited_killer_value {
+                            Some(*value)
+                        } else {
+                            sqlx::query_scalar("SELECT values_after[array_position(track_keys,$4)] FROM game_character_quest_receipts
+                            WHERE character_id=encode($1,'hex')::uuid AND cause_kind='creature_death' AND cause_id=encode($2,'hex')::uuid
+                            AND cause_ordinal=$5::text::numeric AND transition_key=$3 AND $4=ANY(track_keys)")
+                            .bind(party.character.as_slice()).bind(cause.as_slice()).bind(&death.transition)
+                            .bind(counter.track).bind(ordinal.to_string()).fetch_optional(&mut *tx).await?
+                        };
+                        let Some(after) = shared else { return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch))); };
+                        let mut adapted = transition.clone();
+                        let effect = adapted.effects.iter_mut().find(|effect| effect.track == counter.track).ok_or(DurabilityError::InvalidStoredState)?;
+                        effect.from = oteryn_gameplay_quests::quest::QuestComparison::Any;
+                        effect.effect = oteryn_gameplay_quests::quest::QuestEffectKind::Set(after);
+                        Some(adapted)
+                    } else { None };
+                    let transition = shared_organisms.as_ref().unwrap_or(transition);
                     let mut changes = match refusal
                         .map_or_else(|| grizzly_plan.as_ref().map_or_else(
                             || counter_reset_plan.as_ref().map_or_else(
@@ -1931,7 +1974,10 @@ impl DurabilityRoot {
                     };
 
                     // A native death reads its mission gate; it must not move that mission epoch.
-                    if native.is_some() {changes.retain(|change|change.before!=change.after);}
+                    if native.is_some() {
+                        changes.retain(|change| change.before != change.after || (shared_organisms.is_some()
+                            && change.track == oteryn_gameplay_quests::quest::native_kills::ORGANISMS));
+                    }
                     if !super::rotten_blood_access::validate_access_changes(
                         &request.transition_key,&changes,state.try_get("level")?,
                     )? {

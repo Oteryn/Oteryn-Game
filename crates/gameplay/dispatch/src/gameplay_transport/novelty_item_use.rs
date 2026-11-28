@@ -153,6 +153,43 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(item) = carried else {
             return Ok(None);
         };
+        if item.definition.production_key == crate::durability::consume_transform::CRYSTAL_PACKAGE {
+            if intent.use_with.is_some()
+                || intent.use_with_map_item.is_some()
+                || intent.use_with_position.is_some()
+                || !self
+                    .states
+                    .player_trades
+                    .physical(command.game_session_id, Some(id))
+            {
+                return Ok(Some(outcome(UseDisposition::Rejected)));
+            }
+            {
+                let runtime = self.runtime.lock().await;
+                let states = self.states.spell_states.lock().await;
+                if states.is_dead(actor)
+                    || !states.spell_idle(&runtime, actor, command.game_session_id)
+                {
+                    return Ok(Some(outcome(UseDisposition::Rejected)));
+                }
+            }
+            let receipt = self
+                .root
+                .unpack_crystal(
+                    &permit,
+                    self.character,
+                    self.holder,
+                    fence,
+                    request,
+                    native,
+                    &content,
+                    false,
+                )
+                .await
+                .map_err(|_| ())?
+                .ok_or(())?;
+            return Ok(Some(outcome(receipt.disposition)));
+        }
         // Crystal 201189f8 data/scripts/actions/tools/watch.lua:3-8 and
         // data/libs/functions/functions.lua:42-50. Watches read the same World
         // clock as the connection's CLOCK-1 projection; they never consume an item.

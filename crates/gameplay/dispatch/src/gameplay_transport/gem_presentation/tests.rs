@@ -32,12 +32,16 @@ fn gem_presentation_all_canonical_vocations_fit_and_use_executed_corrections()
                 .iter()
                 .find(|row| row.kind == 1 && row.id == 97)
                 .ok_or("cleansing")?;
-            let momentum = cleansing
-                .effects
+            assert_eq!(cleansing.effects.len(), 1);
+            assert_eq!(cleansing.effects[0].name, "cooldown_reduction");
+            assert_eq!(cleansing.effects[0].values, [20000; 4]);
+        }
+        if vocation == "paladin" {
+            let barrage = rows
                 .iter()
-                .find(|effect| effect.name == "momentum_chance")
-                .ok_or("Momentum")?;
-            assert_eq!(momentum.values, [0, 330, 660, 1000]);
+                .find(|row| row.kind == 1 && row.id == 98)
+                .ok_or("Divine Barrage")?;
+            assert_eq!(barrage.effects[0].values, [5000, 5500, 6000, 7500]);
         }
         if vocation == "monk" {
             let capacity = rows

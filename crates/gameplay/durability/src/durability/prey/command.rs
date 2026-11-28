@@ -292,6 +292,13 @@ impl DurabilityRoot {
                         }
                         Request::BonusReroll {..} => {
                             if slot.state != 2 { return Ok(Err(Error::InvalidInput)); }
+                            if !catalogue.can_offer(&slot.selected) {
+                                reply.status = wire::STATUS_CONTENT_UNAVAILABLE;
+                                mask_locked(&mut reply, &access);
+                                write_receipt(&mut tx, character, &occurrence, &binding, &reply, root.revision, ReceiptChange::default()).await?;
+                                tx.commit(deadline).await?;
+                                return Ok(Ok((reply, permanent, None)));
+                            }
                             storage::record_end(&mut tx, character, &occurrence, slot, m, now, "REPLACED").await?;
                             *m = storage::Metrics::default(); spend = 1;
                             set_bonus(slot, bonus_draw.bonus(bonus(slot))); next_selection(slot)?; slot.hunting_seconds = HUNTING_SECONDS;

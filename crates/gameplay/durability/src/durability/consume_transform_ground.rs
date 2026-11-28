@@ -374,7 +374,12 @@ pub(super) async fn write<C: ItemLoopContent>(
         return write_reward(tx, fence, request, native, content, context, ground_fences).await;
     }
     use crate::durability::consume_transform_cosmetics::{self as cosmetics, Preparation};
-    let plan = if request.target.is_some() {
+    let plan = if source.definition.production_key == CRYSTAL_PACKAGE {
+        let Some(plan) = crystal_plan(native, &source.definition).filter(|_| source.before["quantity"].as_i64() == Some(1)) else {
+            return Ok(ConsumeTransformResult::refused(UseDisposition::NotPossible));
+        };
+        plan
+    } else if request.target.is_some() {
         let Some(plan) = super::planting::prepare_ground(
             tx,
             fence,
