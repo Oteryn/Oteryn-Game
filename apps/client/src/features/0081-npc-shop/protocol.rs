@@ -235,6 +235,13 @@ impl Outbox {
             result: Some(NpcShopResult { disposition: NpcIntentDisposition::Ok, look_text: String::new(), sold_units: 3, total_gold_units: 21 }),
         });
     }
+    pub(crate) fn bevy_npc_sale_rejected(&self) {
+        use oteryn_client_runtime::npc_shop::{CommandStatus, NpcShopResponse, npc_shop::NpcShopResult};
+        self.npc_shop_result(&NpcShopResponse {
+            status: CommandStatus::Accepted,
+            result: Some(NpcShopResult { disposition: NpcIntentDisposition::Rejected, look_text: String::new(), sold_units: 0, total_gold_units: 0 }),
+        });
+    }
     pub(crate) fn bevy_npc_shop_supported(&self) {
         let mut mailbox = lock(&self.0);
         mailbox.npc_shop.selected = true;

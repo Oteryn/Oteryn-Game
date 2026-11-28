@@ -64,15 +64,19 @@ fn prepare(panel: &PartyPanel, intent: Intent) -> Result<PartyCommand, &'static 
     PartyCommand::intent(intent).map_err(|_| tr!("The party request could not be encoded"))
 }
 
+/// Party shield of a player the observer has invited.
+pub const OUTGOING_INVITATION_SHIELD: u8 = 2;
+
 /// Replace the leader's visible outgoing invitations from the Party Icons projection.
 pub fn replace_outgoing_invitations(
     panel: &mut PartyPanel,
     icons: &[oteryn_client_runtime::party_skull::PartyIcon],
 ) {
-    // Shield 1 is the observer's outgoing invitation. Shield 2 is an incoming invitation.
+    // The server (party_skull.rs) sends shield 2 (white-blue) for a player the observer invited
+    // and shield 1 (white-yellow) for a player who invited the observer.
     panel.outgoing_invitations = icons
         .iter()
-        .filter(|icon| icon.shield == 1)
+        .filter(|icon| icon.shield == OUTGOING_INVITATION_SHIELD)
         .map(|icon| icon.entity)
         .collect();
 }

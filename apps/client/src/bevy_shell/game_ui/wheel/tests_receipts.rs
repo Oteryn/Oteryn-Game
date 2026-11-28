@@ -43,7 +43,8 @@ fn gift_status_from_button(activation: bool) -> TestResult {
                     let server = tokio::spawn(async move {
                         peer::admit_peer(&mut server, &server_caps).await?;
                         let mut status = [2; 9];
-                        status[1..].copy_from_slice(&60_u64.to_le_bytes());
+                        // Server unit: milliseconds (59_001 ms is shown as 60 s).
+                        status[1..].copy_from_slice(&59_001_u64.to_le_bytes());
                         peer::exchange(&mut server, 0, 6379, &[], CommandStatus::Accepted, &status)
                             .await?;
                         if activation {

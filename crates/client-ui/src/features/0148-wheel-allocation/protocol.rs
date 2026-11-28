@@ -275,11 +275,13 @@ fn apply_presentation(panel: &mut WheelPanel, pending: &WheelCommand, response: 
         };
     } else {
         if response.status == CommandStatus::Accepted
-            && let Ok(&[stage, seconds @ ..]) =
+            && let Ok(&[stage, millis @ ..]) =
                 <&[u8; wire::GIFT_OF_LIFE_STATUS_BYTES]>::try_from(response.payload.as_slice())
             && stage <= 3
         {
-            panel.gift_status = Some((stage, u64::from_le_bytes(seconds)));
+            // The server sends the remaining cooldown in milliseconds (wheel_presentation.rs).
+            let seconds = u64::from_le_bytes(millis).div_ceil(1000);
+            panel.gift_status = Some((stage, seconds));
         } else {
             panel.feedback = Some("Gift of Life status is unavailable");
         }

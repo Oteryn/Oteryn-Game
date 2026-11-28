@@ -171,7 +171,15 @@ pub(super) fn send_text_cast(
     commands: &tokio::sync::mpsc::UnboundedSender<crate::combat_input::PlayCommand>,
     text: String,
 ) {
+    use oteryn_client_ui::chat::ChannelTab;
+    // Chat sends the text to a selected room, private channel or conversation, where the
+    // server casts nothing (it casts spoken Say only); only local speech becomes command 6380.
+    let local_speech = matches!(
+        mailbox.chat.console.current,
+        None | Some(ChannelTab::Loot | ChannelTab::ServerLog | ChannelTab::Npc)
+    );
     if mailbox.bar_actions.parameters_selected
+        && local_speech
         && let Some((spell, Some(parameter))) =
             super::view::spoken_spell(&text, mailbox.spell_catalog.catalog.entries())
         && let Some(spell) = std::num::NonZeroU32::new(spell.cast_index)

@@ -263,7 +263,7 @@ async fn serve(mut peer: DuplexStream) -> std::result::Result<(), Error> {
                 assert!(request.payload.is_empty());
                 party_skull::encode_party_icons(&[party_skull::PartyIcon {
                     entity: TARGET,
-                    shield: if revoked { 0 } else { 1 },
+                    shield: if revoked { 0 } else { 2 },
                     skull: 0,
                 }])
                 .map_err(|_| "party icons")?

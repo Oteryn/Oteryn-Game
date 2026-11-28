@@ -163,6 +163,10 @@ fn reset_scope<T: Stepper>(
         mailbox.properties.house_transfer.fields[0] = key;
     }
     mailbox.notices.tutorial_selected = session.feature_selected(31);
+    // A legacy House handoff keeps the negotiated selection (house_handoff.rs checks it) and
+    // sends no ActivityScope delta, so restore the structured-spell flag from the selection.
+    mailbox.bar_actions.parameters_selected = session
+        .feature_selected(oteryn_session::actor_spell_v2::CAPABILITY_ACTOR_SPELL_PARAMETERS_V2);
     mailbox.notices.save_selected = session.feature_selected(75);
     mailbox.chat.console.mode = chat_mode;
     #[cfg(bevy_shell)]

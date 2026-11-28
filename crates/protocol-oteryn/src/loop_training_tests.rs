@@ -60,6 +60,11 @@ fn offline_training_skill_choices_use_the_server_indices() {
     for (index, skill) in OfflineTrainingSkill::ALL.into_iter().enumerate() {
         assert_eq!(decode_offline_training_skill(&skill.encode()), Ok(index));
     }
+    // The wire bytes the server reads (Magic=0, Fist=1, Club=2, Sword=3, Axe=4, Distance=5).
+    assert_eq!(
+        OfflineTrainingSkill::ALL.map(|skill| skill.encode()),
+        [[0], [1], [2], [3], [4], [5]]
+    );
     for malformed in [&[][..], &[6], &[3, 0]] {
         assert!(decode_offline_training_skill(malformed).is_err());
     }

@@ -119,7 +119,7 @@ async fn join(peer: &mut tokio::io::DuplexStream, selected: &[u32]) -> Result<()
     Ok(())
 }
 
-fn scenario(negotiated: bool) -> Result<(), Error> {
+fn scenario(negotiated: bool, channel: bool) -> Result<(), Error> {
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || {
@@ -156,6 +156,12 @@ fn scenario(negotiated: bool) -> Result<(), Error> {
                         while link.spell_catalog_panel().catalog.entries().is_empty() {
                             tokio::task::yield_now().await;
                         }
+                        if channel {
+                            crate::play::mailbox::lock(&link.mailbox).chat.console.current =
+                                Some(oteryn_client_ui::chat::ChannelTab::Conversation(
+                                    "Bob".into(),
+                                ));
+                        }
                         assert!(link.assign_bar_action(
                             0,
                             BarAction::Text {
@@ -166,7 +172,9 @@ fn scenario(negotiated: bool) -> Result<(), Error> {
                         link.cast_spell_slot(NonZeroU32::MIN);
                         let bytes = read_frame(&mut peer).await?;
                         let command = wire::decode_wire_envelope(&bytes)?.client_command(1)?;
-                        if negotiated {
+                        if channel {
+                            assert_eq!(command.command_type, wire::chat::COMMAND_TYPE_CHAT_INTENT);
+                        } else if negotiated {
                             assert_eq!(
                                 command.command_type,
                                 COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_PARAMETERS_V2
@@ -233,10 +241,16 @@ fn scenario(negotiated: bool) -> Result<(), Error> {
 
 #[test]
 fn gap_0608_actor_spell_parameters_v2() -> Result<(), Error> {
-    scenario(true)
+    scenario(true, false)
 }
 
 #[test]
 fn gap_0608_legacy_spoken_parameter_bytes() -> Result<(), Error> {
-    scenario(false)
+    scenario(false, false)
+}
+
+/// A Text hotkey into a selected conversation stays a chat message under 608.
+#[test]
+fn gap_0608_text_hotkey_into_a_channel_stays_chat() -> Result<(), Error> {
+    scenario(true, true)
 }

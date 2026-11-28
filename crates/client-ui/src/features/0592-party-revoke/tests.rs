@@ -40,3 +40,34 @@ fn party_revoke_requires_the_exact_outgoing_invitation() -> Result<(), &'static 
     );
     Ok(())
 }
+
+#[test]
+fn party_icons_map_shield_two_to_outgoing_and_shield_one_to_incoming() {
+    use oteryn_client_runtime::party_skull::PartyIcon;
+    let invited = EntityRef {
+        identity: [3; 16],
+        generation: 1,
+    };
+    let inviter = EntityRef {
+        identity: [4; 16],
+        generation: 1,
+    };
+    let mut panel = PartyPanel::default();
+    // Server party_skull.rs: `invited_by_observer` gives shield 2, `invites_observer` shield 1.
+    crate::party::replace_outgoing_invitations(
+        &mut panel,
+        &[
+            PartyIcon {
+                entity: invited,
+                shield: 2,
+                skull: 0,
+            },
+            PartyIcon {
+                entity: inviter,
+                shield: 1,
+                skull: 0,
+            },
+        ],
+    );
+    assert_eq!(panel.outgoing_invitations, vec![invited]);
+}
