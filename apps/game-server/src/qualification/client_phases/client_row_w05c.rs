@@ -56,7 +56,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         elapsed.as_millis(),
     )?);
     let target = super::full_row_w05c::destination_tile(destination);
-    let mut client = connect_world(clients, 0x08).await?;
+    let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_W05C_ACCOUNT").await?;
+    let clients = &dedicated.clients(clients);
+    let mut client = super::full_row_w05c::admit_weekday(clients, world, target, 0x08).await?;
     let actor = super::full_row_w05c::approach(&mut client, world, target).await?;
     let (conversation_sequence, conversation_bytes) = talk(
         &mut client,

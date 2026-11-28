@@ -193,6 +193,77 @@ fn rashid_at(entity: &WorldSpatialEntity, target: TilePos) -> bool {
             .is_some_and(|name| name.as_str() == Ok("Rashid"))
 }
 
+/// Select the staging tile from the authored graph before any live movement.
+fn staging_tile(world: &BundleWorld, target: TilePos) -> TestResult<TilePos> {
+    let path = route(world, target, |at| {
+        at.floor == target.floor && at.x.abs_diff(target.x).max(at.y.abs_diff(target.y)) == 4
+    })
+    .ok_or_else(|| {
+        format!("step=fixture-placement observed=no-connected-staging-tile target={target:?}")
+    })?;
+    let staged = path.into_iter().try_fold(target, |at, direction| {
+        destination(world, at, direction).ok_or("fixture staging route lost its landing")
+    })?;
+    if route(world, staged, |at| rashid_wander_area(at, target)).is_none() {
+        return Err(format!("fixture tile {staged:?} cannot reach {target:?}").into());
+    }
+    Ok(staged)
+}
+
+pub(super) async fn admit_staged(
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    target: TilePos,
+    tag: u8,
+) -> TestResult<DevClientSession> {
+    use sqlx::Connection as _;
+
+    let staged = staging_tile(world, target)?;
+    wait_character_released(clients, 0).await?;
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let result = sqlx::query(
+        "UPDATE game_character_last_positions AS p
+         SET tile_x=$3, tile_y=$4, tile_floor=$5, write_sequence=write_sequence+1
+         WHERE p.character_id=encode($1,'hex')::uuid AND p.world_id=encode($2,'hex')::uuid
+           AND NOT EXISTS (
+               SELECT 1 FROM game_durability_reconnect_sessions AS s
+               WHERE s.character_id=p.character_id AND s.world_id=p.world_id AND s.session_state<>3
+           )",
+    )
+    .bind(clients.characters[0].as_slice())
+    .bind(clients.world.as_slice())
+    .bind(i32::from(staged.x))
+    .bind(i32::from(staged.y))
+    .bind(i16::from(staged.floor).abs())
+    .execute(&mut db)
+    .await?;
+    if result.rows_affected() != 1 {
+        return Err("W05c placement requires one saved offline position".into());
+    }
+    db.close().await?;
+    evidence(&format!(
+        "W05c_FIXTURE account=q_w05c tile={staged:?} target={target:?}"
+    ));
+    let client = connect_character(clients, tag, 0).await?;
+    let observed = tile(client.world_spatial().actor_position)?;
+    if observed != staged {
+        return Err(format!("step=fixture-admission observed={observed:?} need={staged:?}").into());
+    }
+    Ok(client)
+}
+
+pub(super) async fn admit_weekday(
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    target: TilePos,
+    tag: u8,
+) -> TestResult<DevClientSession> {
+    let mut initial = connect_character(clients, tag, 0).await?;
+    logout(&mut initial).await?;
+    drop(initial);
+    admit_staged(clients, world, target, tag).await
+}
+
 pub(super) async fn approach(
     client: &mut DevClientSession,
     world: &BundleWorld,
@@ -317,10 +388,13 @@ async fn refusal(
     world: &BundleWorld,
     actor: EntityRef,
     npc_position: TilePos,
+    admitted_tile: TilePos,
 ) -> TestResult {
     let origin = tile(client.world_spatial().actor_position)?;
-    let path = route(world, origin, |at| outside_rashid_range(at, npc_position))
-        .ok_or("step=leave-range observed=no-route need=walkable-tile-beyond-NPC-range")?;
+    let path = route(world, origin, |at| {
+        at != admitted_tile && outside_rashid_range(at, npc_position)
+    })
+    .ok_or("step=leave-range observed=no-route need=walkable-tile-beyond-NPC-range")?;
     walk(client, world, &path).await?;
     client.take_events();
     let payload = npc::encode_npc_talk_intent(&npc::NpcTalkIntent {
@@ -476,35 +550,17 @@ async fn observe_day_night_transition(
 
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let world = qualification_world(clients)?;
-    let mut client = connect_world(clients, 0xe5).await?;
+    let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_W05C_ACCOUNT").await?;
+    let clients = &dedicated.clients(clients);
     let target = destination_tile(today()?);
-    // A missing weekday destination does not prevent observing the timed NPC.
-    if world
-        .base()
-        .tile(target.x, target.y, target.floor)
-        .is_none()
-    {
-        let weekday = approach(&mut client, world, target).await;
-        let timed = observe_day_night_transition(&mut client, world).await;
-        if timed.is_ok() {
-            row.pass(DAY_NIGHT_ACTION);
-        } else if let Err(error) = timed {
-            evidence(&format!(
-                "W05c_GAP step={DAY_NIGHT_ACTION} observed={error}"
-            ));
-        }
-        if let Err(error) = logout(&mut client).await {
-            evidence(&format!("W05c_GAP step=logout observed={error}"));
-        }
-        return weekday.map(|_| ());
-    }
+    let mut client = admit_weekday(clients, world, target, 0xe5).await?;
     let first_session = client.join_snapshot().game_session_id;
     let admitted_tile = tile(client.world_spatial().actor_position)?;
     let actor = approach(&mut client, world, target).await?;
     row.pass("walk-weekday-destination");
     open_trade(&mut client, actor).await?;
     row.pass("weekday-dialogue-trade");
-    refusal(&mut client, world, actor, target).await?;
+    refusal(&mut client, world, actor, target, admitted_tile).await?;
     row.pass("out-of-range-refusal");
     let saved_tile = tile(client.world_spatial().actor_position)?;
     if saved_tile == admitted_tile {
@@ -513,7 +569,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     logout(&mut client).await?;
     drop(client);
 
-    let mut fresh = connect_world(clients, 0xe6).await?;
+    let mut fresh = connect_character(clients, 0xe6, 0).await?;
     if fresh.join_snapshot().game_session_id == first_session {
         return Err("step=fresh-admission observed=reused-game-session need=new-session".into());
     }
@@ -528,8 +584,11 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let actor = approach(&mut fresh, world, fresh_target).await?;
     open_trade(&mut fresh, actor).await?;
     row.pass("fresh-admission-weekday-trade");
-    let timed = observe_day_night_transition(&mut fresh, world).await;
-    let cleanup = logout(&mut fresh).await;
+    logout(&mut fresh).await?;
+    drop(fresh);
+    let mut timed_client = admit_staged(clients, world, FITZMAURICE, 0xe7).await?;
+    let timed = observe_day_night_transition(&mut timed_client, world).await;
+    let cleanup = logout(&mut timed_client).await;
     timed?;
     row.pass(DAY_NIGHT_ACTION);
     cleanup
