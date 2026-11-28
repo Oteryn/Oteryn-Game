@@ -69,6 +69,7 @@ pub(super) fn replay(root: &Path, run: &str, batch: &str, session: &str) -> Repl
         "turn-west",
         "turn-north",
         "follow",
+        "stop-follow",
     ] {
         let result = read_result(&std::fs::read(root.join(format!("m01-{name}")))?, session)?;
         if result.command_id <= previous_id || result.server_sequence <= previous_sequence {

@@ -137,6 +137,7 @@ async fn step_once(
     direction: StepDirection,
     expected: ActorPosition,
 ) -> TestResult<Duration> {
+    let start = position(client);
     let forecast_index = match direction {
         StepDirection::North => 0,
         StepDirection::East => 1,
@@ -164,6 +165,15 @@ async fn step_once(
         )
         .into());
     }
+    expect_path(
+        client,
+        "STEP",
+        start,
+        outcome.result_server_sequence,
+        &[expected],
+        None,
+    )
+    .await?;
     Ok(Duration::from_millis(u64::from(outcome.step_wait_ms)))
 }
 
@@ -198,16 +208,21 @@ async fn expect_path(
     )>,
 ) -> TestResult {
     use oteryn_dev_client::native_session::SessionEvent;
-    use oteryn_protocol_oteryn::tutorial_notices::TutorialNotice;
     let mut deadline = tokio::time::Instant::now() + LANDING_DEADLINE;
     let mut previous = start;
     let mut remaining = landings;
     let mut peer_seen = peer_landing.is_none();
     loop {
         for event in client.take_events() {
+            if is_no_way(&event) {
+                return Err(format!("M01 {label}: There is no way.").into());
+            }
             let (sequence, at) = match event {
                 SessionEvent::WorldSpatial(delta) => {
-                    (delta.server_sequence, delta.value.actor_position)
+                    if delta.value.actor_position != previous {
+                        return Err(format!("M01 {label} legacy spatial displacement").into());
+                    }
+                    continue;
                 }
                 SessionEvent::WorldSpatialEntities(delta) => {
                     if let Some((identity, expected)) = peer_landing {
@@ -217,10 +232,6 @@ async fn expect_path(
                             });
                     }
                     (delta.server_sequence, delta.value.actor_position)
-                }
-                SessionEvent::TutorialNotice(delta) if matches!(&delta.value, TutorialNotice::StatusText(text) if text == "There is no way.") =>
-                {
-                    return Err(format!("M01 {label}: There is no way.").into());
                 }
                 _ => continue,
             };
@@ -254,9 +265,19 @@ async fn expect_path(
     }
 }
 
+fn is_no_way(event: &oteryn_dev_client::native_session::SessionEvent) -> bool {
+    use oteryn_dev_client::native_session::SessionEvent;
+    use oteryn_protocol_oteryn::tutorial_notices::TutorialNotice;
+    matches!(event, SessionEvent::TutorialNotice(delta)
+        if matches!(&delta.value, TutorialNotice::StatusText(text) if text == "There is no way."))
+}
+
 fn assert_stationary(client: &mut Client, label: &str, expected: ActorPosition) -> TestResult {
     use oteryn_dev_client::native_session::SessionEvent;
     for event in client.take_events() {
+        if is_no_way(&event) {
+            return Err(format!("M01 {label}: There is no way.").into());
+        }
         let at = match event {
             SessionEvent::WorldSpatial(delta) => delta.value.actor_position,
             SessionEvent::WorldSpatialEntities(delta) => delta.value.actor_position,
@@ -287,6 +308,67 @@ fn own_facing(client: &Client) -> Option<StepDirection> {
     }
 }
 
+async fn expect_turn(
+    client: &mut Client,
+    at: ActorPosition,
+    before: StepDirection,
+    expected: StepDirection,
+    boundary: u64,
+) -> TestResult {
+    use oteryn_dev_client::native_session::SessionEvent;
+    use oteryn_protocol_oteryn::world_spatial_entities::EntityDetail;
+    let own = *client
+        .world_entities()
+        .ok_or("M01 own entity view absent")?
+        .own_identity();
+    let deadline = tokio::time::Instant::now() + LANDING_DEADLINE;
+    loop {
+        let mut observed = false;
+        for event in client.take_events() {
+            if is_no_way(&event) {
+                return Err("M01 TURN: There is no way.".into());
+            }
+            match event {
+                SessionEvent::WorldSpatial(delta) if delta.value.actor_position != at => {
+                    return Err("M01 TURN translated in legacy delta".into());
+                }
+                SessionEvent::WorldSpatialEntities(delta) => {
+                    if delta.value.actor_position != at {
+                        return Err("M01 TURN translated".into());
+                    }
+                    for entity in delta
+                        .value
+                        .update
+                        .iter()
+                        .filter(|entity| entity.entity.identity == own)
+                    {
+                        let direction = match entity.detail {
+                            EntityDetail::Actor { direction, .. }
+                            | EntityDetail::ActorWithIcons { direction, .. } => direction,
+                            _ => return Err("M01 TURN own actor detail absent".into()),
+                        };
+                        if !observed && direction == before && delta.server_sequence <= boundary {
+                            continue;
+                        }
+                        if direction != expected || delta.server_sequence <= boundary {
+                            return Err(format!("M01 TURN expected {expected:?} after {boundary}, observed {direction:?} at {}", delta.server_sequence).into());
+                        }
+                        observed = true;
+                    }
+                }
+                _ => {}
+            }
+        }
+        if observed {
+            return Ok(());
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!("M01 TURN {expected:?} entity update absent").into());
+        }
+        client.service_liveness(Duration::from_millis(10)).await?;
+    }
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let mut client = connect_world(clients, 0x6d).await?;
     let capture = Capture::start(&client)?;
@@ -295,7 +377,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
     step_once(&mut client, StepDirection::North, temple(1)).await?;
     evidence("M01_CHECK step PASS landed=32369,32237,7");
-    client.take_events();
     let receipt_sequence = capture
         .command(&mut client, "autowalk", TargetMoveIntent::Walk(temple(6)))
         .await?;
@@ -365,14 +446,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         if before == facing {
             return Err(format!("M01 {name} had no facing transition").into());
         }
-        capture
+        let boundary = capture
             .command(&mut client, name, TargetMoveIntent::Turn(facing))
             .await?;
-        observe(&mut client, name, |client| {
-            own_facing(client) == Some(facing)
-        })
-        .await?;
-        assert_stationary(&mut client, name, stopped)?;
+        expect_turn(&mut client, stopped, before, facing, boundary).await?;
         evidence(&format!(
             "M01_CHECK {name} PASS facing={facing:?} position={stopped:?}"
         ));
@@ -435,6 +512,29 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     .await?;
     evidence("M01_CHECK continued-follow PASS landed=32369,32237,7");
 
+    capture
+        .command(&mut client, "stop-follow", TargetMoveIntent::Stop)
+        .await?;
+    let peer_destination = ActorPosition {
+        y: 32239,
+        ..temple(0)
+    };
+    step_once(&mut peer, StepDirection::South, peer_destination).await?;
+    let deadline = tokio::time::Instant::now() + LANDING_DEADLINE;
+    let mut peer_seen = false;
+    while tokio::time::Instant::now() < deadline {
+        client.service_liveness(Duration::from_millis(10)).await?;
+        assert_stationary(&mut client, "stop FOLLOW", temple(1))?;
+        peer_seen |= client
+            .world_entities()
+            .and_then(|entities| entities.get(&target))
+            .is_some_and(|entity| entity.position == peer_destination);
+    }
+    if !peer_seen {
+        return Err("M01 stopped FOLLOW did not observe peer move".into());
+    }
+    evidence("M01_CHECK stop-follow PASS peer_moved=true follower_stationary=true");
+
     let saved = temple(1);
     if position(&client) != saved {
         return Err(format!(
@@ -467,4 +567,16 @@ fn m01_rejects_early_and_unwitnessed_landings() {
     assert!(!landing_is_causal(10, 10, true));
     assert!(!landing_is_causal(11, 10, false));
     assert!(landing_is_causal(11, 10, true));
+}
+
+#[test]
+fn m01_path_abort_is_a_failure_even_without_translation() {
+    use oteryn_dev_client::native_session::{AppliedDelta, SessionEvent};
+    use oteryn_protocol_oteryn::tutorial_notices::TutorialNotice;
+    assert!(is_no_way(&SessionEvent::TutorialNotice(AppliedDelta {
+        server_sequence: 20,
+        base_revision: 0,
+        new_revision: 1,
+        value: TutorialNotice::StatusText("There is no way.".into()),
+    })));
 }
