@@ -227,7 +227,7 @@ pub(super) async fn buy_from_lubo(
         .session_mut()
         .read_gated_delta(npc::STATE_DOMAIN_NPC_TRADE_WINDOW, 1)
         .await?;
-    let window = npc::decode_npc_trade_window(&delta.payload)
+    let window = decode_purchase_window(client.selected_capabilities(), &delta.payload)
         .map_err(|error| format!("Lubo trade window: {error:?}"))?;
     let (offer_index, offer) = window
         .offers
