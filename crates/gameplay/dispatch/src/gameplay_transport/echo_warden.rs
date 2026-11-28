@@ -16,6 +16,12 @@ use std::num::NonZeroU32;
 const PORTAL_KEY: &str = "oteryn:item.tibia.i54133";
 const PORTAL_MARKER: &[u8] = b"oteryn:echo-portal:v1:";
 
+#[cfg(test)]
+thread_local! {
+    // W06's dedicated current-thread scenario sets this for its own raid only.
+    pub(super) static FORCE_WARDEN_ROLLS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// Server-owned draws use the physical death occurrence and the admitted generation.
 pub(super) fn draw(
     runtime: &ChannelRuntimeV1,
@@ -24,6 +30,10 @@ pub(super) fn draw(
     minimum: u32,
     maximum: u32,
 ) -> Option<u32> {
+    #[cfg(test)]
+    if FORCE_WARDEN_ROLLS.get() && matches!(purpose, "ECHO_WARDEN_OUTCOME" | "ECHO_WARDEN_ADDS") {
+        return Some(minimum);
+    }
     let entropy = deterministic_decision_u64(
         &GameplayDecisionRoot::from_bytes(runtime.content_pin().server_artifact_digest()),
         DecisionOccurrenceId::from_bytes(occurrence),
