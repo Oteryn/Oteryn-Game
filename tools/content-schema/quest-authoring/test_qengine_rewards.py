@@ -178,6 +178,26 @@ class QuestRewards(unittest.TestCase):
                     self.assertEqual(row["minimum_level"], minimum)
                     self.assertEqual(row.get("maximum_level"), maximum)
 
+    def test_spike_report_feedback_precedes_switchable_commission_offers(self):
+        offers = json.loads(self.outputs["content/quests/shared-reward-offers.json"])["offers"]
+        for word, last_active in [
+            ("deliver", 4), ("temperature", 1), ("tracking", 3), ("release", 1), ("nests", 5),
+        ]:
+            with self.subTest(word=word):
+                rows = [
+                    row for row in offers
+                    if word in row["keywords"]
+                    and any("quest-progress/spike/" in gate["track"] for gate in row["storage"])
+                ]
+                unstarted, incomplete, request = rows
+                for row, minimum, maximum in [(unstarted, 0, 0), (incomplete, 1, last_active)]:
+                    self.assertEqual((row["topic"], row["next_topic"]), (1, 0))
+                    gate, = row["storage"]
+                    self.assertEqual((gate["minimum"], gate["maximum"]), (minimum, maximum))
+                    self.assertTrue(row["reply"])
+                self.assertTrue(request["any_topic"])
+                self.assertIn(str(request["minimum_level"]), request["failure_reply"][0])
+
     def test_royal_costume_completes_only_after_crown_exchange(self):
         rows = {row["key"].split("/")[-1]: row for row in self.callbacks["callbacks"]}
         for name, before, after in [("base", -1, 1), ("shield", 1, 2), ("crown", 2, 3)]:

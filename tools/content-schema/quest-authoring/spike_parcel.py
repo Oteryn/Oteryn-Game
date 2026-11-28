@@ -3,6 +3,48 @@
 import json
 
 
+def commission_offers(
+    offers, storage, npc, words, topic, phase, clock, last_active, lo, hi,
+    question, unfinished, report_words=None,
+):
+    common = {"npc": "oteryn:npc." + npc, "crystal_keyword": True}
+    for minimum, maximum, reply in (
+        (0, 0, "You have not started that mission."),
+        (1, last_active, unfinished),
+    ):
+        offers.append(
+            {
+                **common,
+                "keywords": report_words or words,
+                "topic": 1,
+                "next_topic": 0,
+                "storage": [storage(phase, minimum, minimum, maximum, preserve=True)],
+                "reply": [reply],
+            }
+        )
+    # Offers are sorted by topic. The report-menu replies must precede the
+    # any-topic request, which uses the same keyword even at phase zero.
+    offers.append(
+        {
+            **common,
+            "keywords": words,
+            "topic": topic,
+            "any_topic": True,
+            "next_topic": topic,
+            "minimum_level": lo,
+            **({"maximum_level": hi} if hi is not None else {}),
+            "failure_reply": [
+                f"Sorry, you are not on the required minimum level [{lo}]."
+                if hi is None
+                else f"Sorry, you are not on the required range of levels [{lo}-{hi}]."
+            ],
+            "storage": [storage(phase, 0, 0, preserve=True)],
+            "cooldown": {"track": clock, "seconds": 72_001},
+            "reply": [question],
+        }
+    )
+
+
 def append(root, add, storage, callbacks, offers, declare, elapsed, stamp, fame_change):
     quest = "spike_task"
     npc = "gnomargery"
@@ -56,18 +98,10 @@ def append(root, add, storage, callbacks, offers, declare, elapsed, stamp, fame_
             reply=["Thank you for the parcel from the Spike!"],
         )
 
-    offers.append(
-        {
-            "npc": "oteryn:npc." + npc,
-            "crystal_keyword": True,
-            "keywords": ["deliver", "delivery"],
-            "topic": 0,
-            "next_topic": 31,
-            "minimum_level": 80,
-            "storage": [storage(phase, 0, 0, preserve=True)],
-            "cooldown": {"track": reported, "seconds": 72_001},
-            "reply": ["Will you deliver supplies to four different gnome outposts?"],
-        }
+    commission_offers(
+        offers, storage, npc, ["deliver", "delivery"], 31, phase, reported, 4, 80, None,
+        "Will you deliver supplies to four different gnome outposts?",
+        "Gnowful! Deliver the four parcels to some of our far away outposts in the caverns.",
     )
     add(
         "l12-spike-parcel-accept",
@@ -83,7 +117,10 @@ def append(root, add, storage, callbacks, offers, declare, elapsed, stamp, fame_
         minimum_level=80,
         per_occurrence_mint=True,
         state_ops=[elapsed(reported, 72000)],
-        reply=["Here are the four parcels. Give one to each outpost."],
+        reply=[
+            "Here are the four parcels. Give one to each outpost.",
+            "If you lose a parcel, you can buy a replacement from Gnomux.",
+        ],
     )
     add(
         "l12-spike-parcel-report",
@@ -159,22 +196,13 @@ def append_surveys(
         levels = {"minimum_level": lo}
         if hi is not None:
             levels["maximum_level"] = hi
-        offers.append(
-            {
-                "npc": "oteryn:npc." + npc,
-                "crystal_keyword": True,
-                "keywords": words,
-                "topic": 0,
-                "next_topic": topic,
-                **levels,
-                "storage": [storage(phase, 0, 0, preserve=True)],
-                "cooldown": {"track": clock, "seconds": 72_001},
-                "reply": [
-                    "Will you track the malevolent presence?"
-                    if selection == "personal"
-                    else "Will you find the hottest lava pool?"
-                ],
-            }
+        commission_offers(
+            offers, storage, npc, words, topic, phase, clock, len(steps), lo, hi,
+            "Will you track the malevolent presence?" if selection == "personal"
+            else "Will you find the hottest lava pool?",
+            "Gnowful! Take the tracking device in the caves and locate the residual spirit energy."
+            if selection == "personal"
+            else "Gnowful! Use the gnomish temperature measurement device to locate the hottest spot at the lava pools in the cave.",
         )
         name = "l12-spike-" + label + "-"
         add(
@@ -188,7 +216,15 @@ def append_surveys(
             source=source,
         )
         callbacks[-1].update(
-            **levels, per_occurrence_mint=True, state_ops=[elapsed(clock, 72000)]
+            **levels,
+            per_occurrence_mint=True,
+            state_ops=[elapsed(clock, 72000)],
+            reply=[
+                "Take the tracking device into the caves and locate the residual spirit energy."
+                if selection == "personal"
+                else "Take the thermometer and find the hottest spot in the lava pools.",
+                "Gnomux sells replacements if you lose your equipment.",
+            ],
         )
         for step, sites in enumerate(steps, start=1):
             last = step == len(steps)

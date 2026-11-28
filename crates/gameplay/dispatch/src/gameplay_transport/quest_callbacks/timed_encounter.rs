@@ -183,6 +183,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         ) {
             return UseDisposition::Rejected;
         }
+        // A successful mound encounter returns before the ordinary effect publisher.
+        if let Some(magic) = &callback.effects.magic
+            && oteryn_gameplay_quests::quest::world_callbacks::spike_mound::chances(callback)
+                .is_some()
+        {
+            map.facts
+                .emit_movement_effect(tile(magic.position), magic.effect);
+        }
         pending.push(TimedEncounter {
             callback: callback.clone(),
             key,

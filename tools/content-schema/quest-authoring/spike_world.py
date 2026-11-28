@@ -4,6 +4,8 @@ import json
 import sys
 from pathlib import Path
 
+from spike_parcel import commission_offers
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "world-authoring"))
 import world_region_codec as codec
 
@@ -23,21 +25,10 @@ def dialogue(add, storage, callbacks, offers, declare, elapsed, stamp, fame):
     declare(phase, 9, SOURCE)
     declare(clock, 9_223_372_036_854_775_807, SOURCE)
     declare(transformed, 9_223_372_036_854_775_807, SOURCE)
-    offers.append(
-        {
-            "npc": "oteryn:npc.gnombold",
-            "topic": 0,
-            "crystal_keyword": True,
-            "keywords": ["nests"],
-            "next_topic": 31,
-            "minimum_level": 50,
-            "maximum_level": 79,
-            "storage": [storage(phase, 0, 0, preserve=True)],
-            "cooldown": {"track": clock, "seconds": 72_001},
-            "reply": [
-                "Will you use the gnomish transformer and destroy five monster nests?"
-            ],
-        }
+    commission_offers(
+        offers, storage, "gnombold", ["nests"], 31, phase, clock, 5, 50, 79,
+        "Will you use the gnomish transformer and destroy five monster nests?",
+        "Gnowful! Step into the transformer and destroy five monster nests.",
     )
     add(
         "l12-spike-nests-accept",
@@ -56,10 +47,7 @@ def dialogue(add, storage, callbacks, offers, declare, elapsed, stamp, fame):
         "spike_task",
         "gnombold",
         ["nests"],
-        [
-            storage(phase, 6, 0, maximum=9),
-            storage(transformed, 0, 0, maximum=9_223_372_036_854_775_807),
-        ],
+        [storage(phase, 6, 0, maximum=9)],
         topic=1,
         source=SOURCE,
     )
@@ -76,19 +64,11 @@ def dialogue(add, storage, callbacks, offers, declare, elapsed, stamp, fame):
     declare(phase, 2, SOURCE)
     declare(clock, 9_223_372_036_854_775_807, SOURCE)
     declare(digs, 2_147_483_647, SOURCE)
-    offers.append(
-        {
-            "npc": "oteryn:npc.gnomilly",
-            "topic": 0,
-            "crystal_keyword": True,
-            "keywords": ["release"],
-            "next_topic": 31,
-            "minimum_level": 25,
-            "maximum_level": 49,
-            "storage": [storage(phase, 0, 0, preserve=True)],
-            "cooldown": {"track": clock, "seconds": 72_001},
-            "reply": ["Will you release an angry spirit from an ominous mound?"],
-        }
+    commission_offers(
+        offers, storage, "gnomilly", ["release"], 31, phase, clock, 1, 25, 49,
+        "Will you release an angry spirit from an ominous mound?",
+        "Gnowful! Take the spirit shovel and use it on the graves in the cave system.",
+        report_words=["release", "releasing"],
     )
     add(
         "l12-spike-release-accept",
@@ -103,6 +83,10 @@ def dialogue(add, storage, callbacks, offers, declare, elapsed, stamp, fame):
     callbacks[-1].update(
         minimum_level=25,
         maximum_level=49,
+        reply=[
+            "Take this spirit shovel and use it on the graves in the cave system.",
+            "If you lose the shovel, you can buy a replacement from Gnomux.",
+        ],
         per_occurrence_mint=True,
         state_ops=[elapsed(clock, 72000)],
     )
@@ -182,6 +166,7 @@ def mounds(pos, ordinal, shard):
                     "timing": {"spawn_after_ms": 1, "reset_after_ms": 120000},
                 }
             }
+        row["effects"]["magic"] = {"position": pos, "effect": 35}
         yield row
 
 
@@ -261,6 +246,7 @@ def world(root):
                                 ],
                             }
                             if pad:
+                                row["effects"] = {"magic": {"position": pos, "effect": 11}}
                                 pads.add((x, y, depth))
                             else:
                                 row.update(
