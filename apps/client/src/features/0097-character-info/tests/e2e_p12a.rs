@@ -190,6 +190,8 @@ fn e2e_p12a_replays_titles_and_refused_unearned_select() -> Result<(), Error> {
     assert!(receiver.try_recv().is_err(), "Use selected submitted more than one command");
     let mut panel = link.character_info_panel();
     assert!(panel.pending);
+    assert_eq!(select.capability, wire::CAPABILITY_CHARACTER_INFO_V1);
+    assert_eq!(select.kind, wire::COMMAND_TYPE_CHARACTER_INFO);
     assert_eq!(select.payload, [3, 42]);
     apply(&mut panel, &select, &selected);
     assert_eq!(panel.feedback, "Character information updated");
@@ -218,7 +220,30 @@ fn e2e_p12a_replays_titles_and_refused_unearned_select() -> Result<(), Error> {
     assert_eq!(picker.iter().filter(|row| row.selected).map(|row| row.title).collect::<Vec<_>>(),
         own.selected.into_iter().collect::<Vec<_>>());
 
-    // A raw Select exercises server enforcement. The desktop picker itself blocks locked rows.
+    let mut locked_panel = panel.clone();
+    locked_panel.title_filter = TitleFilter::Locked;
+    lock(&link.mailbox).properties.character_info = locked_panel;
+    let picker = link.feature_form_view(form);
+    let row = picker
+        .text
+        .lines()
+        .find_map(|line| line.strip_suffix(". Reigning Drome Champion — Locked"))
+        .ok_or("Reigning Drome Champion is missing from the locked picker")?;
+    let mut fields = picker.fields;
+    fields[2] = row.to_owned();
+    link.feature_form_submit(form, action, fields);
+    assert_eq!(
+        receiver.try_recv().err(),
+        Some(tokio::sync::mpsc::error::TryRecvError::Empty),
+        "Use selected enqueued a command for a locked title"
+    );
+    let blocked = link.character_info_panel();
+    assert_eq!(blocked.feedback, "Locked or ineligible");
+    assert!(!blocked.pending);
+    assert_eq!(blocked.summary, confirmed);
+    assert_eq!(blocked.own_titles, Some(own.clone()));
+
+    // A raw Select separately exercises server enforcement.
     panel.fields[3] = value(e, "refused_title")?.to_owned();
     let select = pend(&mut panel, Intent::Select)?;
     assert_eq!(select.payload, [3, value(e, "refused_title")?.parse()?]);

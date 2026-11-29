@@ -65,12 +65,15 @@ fn summary(bytes: &[u8]) -> TestResult<String> {
 async fn durable_titles(
     database: &mut sqlx::PgConnection,
     character: &[u8; 16],
-) -> TestResult<(Option<i16>, Option<i64>, String)> {
+) -> TestResult<(Option<i16>, Option<i64>, String, Vec<i16>)> {
     Ok(sqlx::query_as(
         "SELECT s.title, s.revision, COALESCE((
             SELECT jsonb_agg(to_jsonb(t) ORDER BY t.title)::text
             FROM game_character_titles t WHERE t.character_id = r.character_id
-         ), '[]')
+         ), '[]'), ARRAY(
+            SELECT t.title FROM game_character_titles t
+            WHERE t.character_id = r.character_id ORDER BY t.title
+         )
          FROM game_character_roots r
          LEFT JOIN game_character_title_selection s USING (character_id)
          WHERE r.character_id = encode($1, 'hex')::uuid",
@@ -131,6 +134,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err(format!("P12a expected exactly Cyclopscamper and Trolltrasher, neither selected: {initial:?}").into());
     }
     let preselect = durable_titles(&mut database, character).await?;
+    let expected_earned = [i16::from(info::CharacterTitle::Cyclopscamper.id()), i16::from(earned_title.id())];
+    if preselect.3 != expected_earned {
+        return Err(format!(
+            "P12a durable earned titles {:?}, expected {expected_earned:?}",
+            preselect.3
+        ).into());
+    }
     if preselect.0.is_some() || initial.payload.last() != Some(&0) {
         return Err("P12a fixture already has a selected title".into());
     }
@@ -145,6 +155,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         || durable.0 != Some(i16::from(earned_title.id()))
         || durable.1 != Some(i64::try_from(revision)?)
         || durable.2 != preselect.2
+        || durable.3 != expected_earned
     {
         return Err(format!("P12a earned Select did not persist the expected title and revision: {select:?}").into());
     }
@@ -192,7 +203,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     {
         return Err(format!("P12a relog query did not preserve titles: {after:?}").into());
     }
-    evidence(&format!("P12A_CLIENT_DURABLE selected={} revision={revision} unchanged_after_refusal_and_relog=true", earned_title.id()));
+    evidence(&format!("P12A_CLIENT_DURABLE earned={expected_earned:?} selected={} revision={revision} unchanged_after_refusal_and_relog=true", earned_title.id()));
     let expected = format!(
         "{before}refused_title={}\nsession={}\nafter_session={}\ninitial_result={}\nselect_result={}\nquery_result={}\nrefused_result={}\nsame_result={}\nafter_result={}\n",
         unearned.id(),
