@@ -272,7 +272,7 @@ pub(super) async fn read_equipment_within(
     use super::connection::AdmissionRefusal::{Rejected, Unavailable};
     use crate::durability::DurabilityError;
     let read = retry
-        .retry_unavailable(async || {
+        .retry_unavailable_at(Some("equipment_readback"), async || {
             admission
                 .root
                 .read_movement_equipment(admission.character, admission.holder, fence, digest)
