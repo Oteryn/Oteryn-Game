@@ -244,29 +244,7 @@ pub(super) async fn cast_from_mana(
     if expected != reply.status {
         return Err(format!("C05 unexpected cast status: {reply:?}").into());
     }
-    // The full row sends one additional spoken cast immediately. Chat maps spell
-    // failures to Rejected, so require the command-correlated typed server gate too.
-    let recast = if expected == CommandStatus::Accepted && full_refusal_window {
-        let recast = client
-            .chat(&ChatIntent::Say {
-                mode: ChatSpeechMode::Say,
-                text: format!("exiva \"{target}\""),
-            })
-            .await?;
-        evidence(&format!(
-            "C05_RECAST session={session} command={} sequence={} status={:?} disposition={:?}",
-            recast.command_id, recast.result_server_sequence, recast.status, recast.disposition
-        ));
-        if recast.status != CommandStatus::Rejected
-            || recast.disposition != ChatDisposition::Rejected
-            || recast.wait_seconds != 0
-        {
-            return Err(format!("C05 early recast expected a cooldown refusal: {recast:?}").into());
-        }
-        Some(recast)
-    } else {
-        None
-    };
+    let mut recast = None;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     let mut messages = Vec::new();
     let mut feedback_sequences = Vec::new();
@@ -334,6 +312,39 @@ pub(super) async fn cast_from_mana(
                 _ => {}
             }
         }
+        // Service the first cast's queued feedback before sending another command.
+        if recast.is_none()
+            && expected == CommandStatus::Accepted
+            && full_refusal_window
+            && !messages.is_empty()
+        {
+            if messages != [format!("{target} is standing next to you.")] {
+                return Err(format!("C05 unexpected first locate feedback: {messages:?}").into());
+            }
+            let attempt = client
+                .chat(&ChatIntent::Say {
+                    mode: ChatSpeechMode::Say,
+                    text: format!("exiva \"{target}\""),
+                })
+                .await?;
+            evidence(&format!(
+                "C05_RECAST session={session} command={} sequence={} status={:?} disposition={:?}",
+                attempt.command_id,
+                attempt.result_server_sequence,
+                attempt.status,
+                attempt.disposition
+            ));
+            if attempt.status != CommandStatus::Rejected
+                || attempt.disposition != ChatDisposition::Rejected
+                || attempt.wait_seconds != 0
+            {
+                return Err(
+                    format!("C05 early recast expected a cooldown refusal: {attempt:?}").into(),
+                );
+            }
+            recast = Some(attempt);
+            continue;
+        }
         // Keep observing after feedback for a delayed debit or collateral frame.
         if (!full_refusal_window && expected == CommandStatus::Rejected && !messages.is_empty())
             || tokio::time::Instant::now() >= deadline
@@ -395,7 +406,8 @@ pub(super) async fn cast_from_mana(
         };
         verify_cast_cooldown_wire(expected_wire_deadline, exiva.cast_index, &cooldown_receipts)
             .map_err(|error| format!("{error} session={session} command={}", reply.command_id))?;
-        if let Some(recast) = recast {
+        if full_refusal_window {
+            let recast = recast.ok_or("C05 missing one-shot recast")?;
             let refused = format!(
                 "SEAM_EVIDENCE parameter_cast_refused spell=candidate:spell/find_person session={session} command={} gate=prepare disposition=CoolingDown now_us=",
                 recast.command_id
