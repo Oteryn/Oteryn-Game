@@ -15,7 +15,7 @@ corpses from the top of that stack down, applying the existing loot filters,
 rights, destination routing and Gold Pouch rules.
 
 Omitting field 2 preserves the existing scan of the actor's tile and eight
-neighbours, with a separate 30-corpse limit on each field. Protocol Oteryn v1
+neighbours, with one 30-corpse limit across the area. Protocol Oteryn v1
 has no separate nearby action.
 
 [Tibia Fandom archive, Quick Looting](https://tibia.fandom.com/wiki/Quick_Looting).

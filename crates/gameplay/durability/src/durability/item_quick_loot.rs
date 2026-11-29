@@ -488,7 +488,7 @@ impl DurabilityRoot {
 const LOOT_ALL_NEARBY: &str = "
     WITH picked AS MATERIALIZED (
         SELECT corpse.*
-        FROM unnest($3::bytea[]) AS cell(position)
+        FROM unnest($3::bytea[]) WITH ORDINALITY AS cell(position, scan_order)
         CROSS JOIN LATERAL (
             SELECT i.item_instance_id, i.state_revision, g.spatial_position,
                    r.materialized_at, r.corpse_top_damage_character_id
@@ -506,6 +506,8 @@ const LOOT_ALL_NEARBY: &str = "
             ORDER BY i.item_instance_id
             LIMIT $5
         ) AS corpse
+        ORDER BY cell.scan_order, corpse.item_instance_id
+        LIMIT $5
     ), locked AS MATERIALIZED (
         SELECT i.item_instance_id, i.state_revision
         FROM game_item_instances i JOIN picked p USING (item_instance_id)

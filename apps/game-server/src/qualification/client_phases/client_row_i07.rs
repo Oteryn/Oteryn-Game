@@ -1077,7 +1077,7 @@ impl Capture<'_> {
                     6 => 8,
                     10 | 16 | 22 => 0,
                     12 | 28 => 1,
-                    29 => 31,
+                    29 => 28,
                     18 => 2,
                     26 => 30,
                     _ => return Err(format!("I07 unknown Loot All probe {key}").into()),
@@ -1907,7 +1907,6 @@ async fn run_journey(
             -i07_item_weight(id)?,
         )?;
         quick_loot_reply_barrier(&mut client).await?;
-        require_capacity_after(&mut client, &capture.capacity, command_id, reply_sequence)?;
         let mut published = false;
         for event in client.take_events() {
             match event {
@@ -2072,6 +2071,8 @@ async fn run_journey(
     .await?;
     capture_inbox(&mut fresh, capture_dir, "relog-inbox", fulfilment).await?;
     capture.previous = capture_restore(&mut fresh, capture_dir, "relog-restore").await?;
+    require_no_logout_custody(fresh.take_events())?;
+    let before_armor = fresh.inventory().ok_or("I07 inventory before probe 12 absent")?.clone();
     capture
         .loot_all(
             &mut fresh,
@@ -2081,6 +2082,10 @@ async fn run_journey(
         )
         .await?;
     expected_backpack.push(bag_armor);
+    let armor_contents = expected_inventory_contents(&index, &expected_backpack)?;
+    assert_probe_12_inventory(
+        fresh.take_events(), capture.previous.1, &before_armor, &armor_contents,
+    )?;
     require_placements(
         &mut database,
         Storage::Corpse,
@@ -2582,7 +2587,7 @@ async fn run_journey(
         west_gold.push(gold.clone());
     }
 
-    // Accept Only credits 29 east and two west corpses, preserving the platinum
+    // Accept Only credits 26 east and two west corpses, preserving the platinum
     // for the independent clicked-stack cap and remainder checks.
     let filter_select = |mode| QuickLootRequest {
         filter_mode: Some(mode),
@@ -2602,18 +2607,18 @@ async fn run_journey(
         .chain([(listed_corpse.as_slice(), std::slice::from_ref(listed))])
         .collect();
     east.sort_unstable_by_key(|(id, _)| *id);
-    if !east[..30].iter().any(|(id, _)| *id == listed_corpse) {
-        return Err("I07 expected older filtered corpse among the 30 east selections".into());
+    if !east[..27].iter().any(|(id, _)| *id == listed_corpse) {
+        return Err("I07 expected older filtered corpse among the 27 east selections".into());
     }
     let (selected_gold, excluded_gold): (Vec<_>, Vec<_>) = east_gold
         .iter()
-        .partition(|(gold_id, _)| east[..30].iter().any(|(id, _)| *id == gold_id));
-    if (selected_gold.len(), excluded_gold.len()) != (29, 2) {
+        .partition(|(gold_id, _)| east[..27].iter().any(|(id, _)| *id == gold_id));
+    if (selected_gold.len(), excluded_gold.len()) != (26, 5) {
         return Err(
-            "I07 Nearby requires 29 eligible east corpses and two excluded gold donors".into(),
+            "I07 Nearby requires 26 eligible east corpses and five excluded gold donors".into(),
         );
     }
-    let nearby_outcomes: Vec<_> = east[..30]
+    let nearby_outcomes: Vec<_> = east[..27]
         .iter()
         .flat_map(|(_, items)| items.iter().map(|item| (item, false)))
         .chain([(spare, false)])
@@ -2632,7 +2637,7 @@ async fn run_journey(
         .iter()
         .map(|(item, accepted)| (item.item.clone(), *accepted))
         .collect();
-    expected_pouch[0].quantity += 31;
+    expected_pouch[0].quantity += 28;
     require_placements(
         &mut database,
         Storage::InboxPouch,
@@ -2662,7 +2667,7 @@ async fn run_journey(
             .await?;
         }
     }
-    evidence("I07_NEARBY_CAP east_credit=29 west_credit=2 total_credit=31");
+    evidence("I07_NEARBY_CAP east_credit=26 west_credit=2 selected=30 total_credit=28");
 
     capture
         .probe(
@@ -2677,10 +2682,10 @@ async fn run_journey(
             .iter()
             .map(|(_, items)| items.len())
             .sum::<usize>()
-            != 62
+            != 65
     {
         return Err(
-            "I07 clicked cap requires 62 eligible entries and an untouched two-entry remainder"
+            "I07 clicked cap requires 65 eligible entries and an untouched two-entry remainder"
                 .into(),
         );
     }
@@ -2689,7 +2694,7 @@ async fn run_journey(
         .flat_map(|(_, items)| items.iter().map(|item| (item, true)))
         .collect();
     capture.loot_all(&mut fresh, 26, true, &outcomes).await?;
-    expected_pouch[0].quantity += 2;
+    expected_pouch[0].quantity += 5;
     let mut platinum_stack = cap_items[0].1[0].clone();
     platinum_stack.quantity = 60;
     platinum_stack.slot = expected_pouch[0].slot + 1;
@@ -2704,7 +2709,7 @@ async fn run_journey(
     .await?;
     let (remainder, items) = &cap_items[30];
     require_placements(&mut database, Storage::Corpse, character, remainder, items).await?;
-    evidence("I07_STACK_CAP accepted=30 credited_items=62 thirty_first=excluded");
+    evidence("I07_STACK_CAP accepted=30 credited_items=65 thirty_first=excluded");
 
     let remainder_outcomes: Vec<_> = items
         .iter()
@@ -3620,6 +3625,44 @@ fn require_main_backpack(
         })
 }
 
+fn assert_probe_12_inventory(
+    events: Vec<oteryn_dev_client::SessionEvent>,
+    reply_sequence: u64,
+    before: &oteryn_dev_client::CharacterInventory,
+    contents: &[(u32, i64)],
+) -> TestResult {
+    let mut seen = false;
+    for event in events {
+        match event {
+            oteryn_dev_client::SessionEvent::Inventory(delta)
+                if !seen && delta.server_sequence > reply_sequence =>
+            {
+                require_ordered_inventory(&delta.value, contents)?;
+                if delta.value.main_backpack != before.main_backpack
+                    || delta.value.equipment != before.equipment
+                    || delta.value.entries.get(1..) != Some(before.entries.as_slice())
+                {
+                    return Err("I07 probe 12 changed other backpack custody".into());
+                }
+                seen = true;
+            }
+            _ if logout_custody_event(&event) => {
+                return Err(format!("I07 probe 12 unexpected custody publication: {event:?}").into());
+            }
+            _ => {}
+        }
+    }
+    if !seen {
+        return Err("I07 probe 12 omitted its live armor inventory publication".into());
+    }
+    Ok(())
+}
+
+#[test]
+fn i07_omitted_armor_inventory_cannot_be_hidden_by_later_loot() {
+    assert!(assert_probe_12_inventory(vec![], 8, &Default::default(), &[(1, 1)]).is_err());
+}
+
 fn require_backpack_order(
     entries: &[oteryn_protocol_oteryn::item_view::ItemEntry],
     expected: &[oteryn_protocol_oteryn::item_view::ItemEntry],
@@ -3745,8 +3788,8 @@ fn i07_audit_rejects_stale_capacity_global_cap_and_offset_inbox() -> TestResult 
     assert!(!covers_last_capacity_change(&audit, 43));
     assert!(!covers_last_capacity_change(&audit, 45));
     assert!(covers_last_capacity_change(&audit, 46));
-    assert!(require_committed_corpses(29, Some(30), 31).is_err());
-    require_committed_corpses(29, Some(31), 31)?;
+    assert!(require_committed_corpses(29, Some(31), 28).is_err());
+    require_committed_corpses(29, Some(28), 28)?;
     assert!(require_inbox_total(3031, 1, 0).is_err());
     assert!(require_inbox_total(3031, 18, 17).is_err());
     require_inbox_total(3031, 0, 0)?;

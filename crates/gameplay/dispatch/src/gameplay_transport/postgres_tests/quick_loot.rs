@@ -111,7 +111,7 @@ fn loot_all_without_source_uses_actor_neighborhood_postgres() -> TestResult {
 }
 
 #[test]
-fn loot_all_without_source_caps_each_field_postgres() -> TestResult {
+fn loot_all_without_source_caps_whole_area_postgres() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
@@ -622,7 +622,7 @@ fn scenario(case: Case) -> impl AsyncFnOnce(String) -> TestResult {
                     let mut east: Vec<_> = east.iter().collect();
                     assert_eq!(east.len(), 31);
                     east.sort_unstable_by_key(|(id, _)| *id);
-                    let mut expected: Vec<_> = east[..30]
+                    let mut expected: Vec<_> = east[..29]
                         .iter()
                         .chain(std::iter::once(&west))
                         .flat_map(|(_, items)| items.iter().copied())
@@ -636,17 +636,17 @@ fn scenario(case: Case) -> impl AsyncFnOnce(String) -> TestResult {
                     let mut observed: Vec<_> = result.items.iter().map(|row| row.item).collect();
                     observed.sort_unstable();
                     assert_eq!(observed, expected);
-                    assert_eq!(observed.len(), 62);
+                    assert_eq!(observed.len(), 60);
                     assert!(result.items.iter().all(|row| row.accepted));
-                    for (corpse, _) in east[..30].iter().copied().chain([west]) {
+                    for (corpse, _) in east[..29].iter().copied().chain([west]) {
                         assert!(corpse_items(&harness.pool, *corpse).await?.is_empty());
                     }
-                    for (corpse, items) in [east[30], outside] {
+                    for (corpse, items) in [east[29], east[30], outside] {
                         assert_eq!(corpse_items(&harness.pool, *corpse).await?, *items);
                     }
                     assert!(corpse_items(&harness.pool, corpse_id).await?.is_empty());
                     println!(
-                        "QUICK_LOOT_NEARBY_FIELD_CAP east=30 west=1 excluded=2 empty_ignored=1 items=62"
+                        "QUICK_LOOT_NEARBY_AREA_CAP east=29 west=1 excluded=3 empty_ignored=1 items=60"
                     );
                 }
                 Case::TileLootAll
