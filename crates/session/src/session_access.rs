@@ -334,58 +334,80 @@ impl<S: SessionStream> Session<S> {
             if discard_events {
                 self.events.clear();
             }
-            let silence_until = self.last_received + SERVER_SILENCE_DEADLINE;
-            if tokio::time::Instant::now() >= silence_until {
-                return Err(SessionError::Timeout("server silence"));
-            }
-            // Tokio may poll a ready read before an expired timeout. A continuously
-            // readable peer must not extend the caller's idle window indefinitely.
-            if tokio::time::Instant::now() >= until {
+            if !self.read_idle_frame_until(until).await? {
                 return Ok(());
             }
-            // Waiting for the first byte is cancel-safe (a plain `read` either returns data or
-            // consumes nothing), so the idle window can end without losing part of a frame; the
-            // rest of a started frame is then read under the ordinary per-frame deadline.
-            let mut first = [0_u8; 1];
-            match tokio::time::timeout_at(until.min(silence_until), self.stream.read(&mut first))
-                .await
-            {
-                Err(_elapsed) if tokio::time::Instant::now() >= silence_until => {
-                    return Err(SessionError::Timeout("server silence"));
-                }
-                Err(_elapsed) => return Ok(()),
-                Ok(Err(error)) => return Err(error.into()),
-                Ok(Ok(0)) => return Err(io::Error::from(io::ErrorKind::UnexpectedEof).into()),
-                Ok(Ok(_)) => {}
+        }
+    }
+
+    /// Applies one idle frame, preserving queued events and answering any probe.
+    /// Returns false when the wait expires before a frame starts.
+    pub async fn service_one_idle_frame(
+        &mut self,
+        duration: Duration,
+    ) -> Result<bool, SessionError> {
+        self.ensure_usable()?;
+        let outcome = self
+            .read_idle_frame_until(tokio::time::Instant::now() + duration)
+            .await;
+        self.poison_on_error(outcome)
+    }
+
+    async fn read_idle_frame_until(
+        &mut self,
+        until: tokio::time::Instant,
+    ) -> Result<bool, SessionError> {
+        let silence_until = self.last_received + SERVER_SILENCE_DEADLINE;
+        if tokio::time::Instant::now() >= silence_until {
+            return Err(SessionError::Timeout("server silence"));
+        }
+        // Tokio may poll a ready read before an expired timeout. A continuously
+        // readable peer must not extend the caller's idle window indefinitely.
+        if tokio::time::Instant::now() >= until {
+            return Ok(false);
+        }
+        // Waiting for the first byte is cancel-safe (a plain `read` either returns data or
+        // consumes nothing), so the idle window can end without losing part of a frame; the
+        // rest of a started frame is then read under the ordinary per-frame deadline.
+        let mut first = [0_u8; 1];
+        match tokio::time::timeout_at(until.min(silence_until), self.stream.read(&mut first)).await
+        {
+            Err(_elapsed) if tokio::time::Instant::now() >= silence_until => {
+                return Err(SessionError::Timeout("server silence"));
             }
-            let frame = bounded(
-                self.deadline,
-                "idle frame",
-                read_frame_after(&mut self.stream, first[0]),
-            )
-            .await?;
-            self.last_received = tokio::time::Instant::now();
-            let envelope = decode_wire_envelope(&frame)?;
-            envelope.validate(Direction::ServerToClient, true)?;
-            self.check_generation(&envelope)?;
-            if let Some(error) = self.terminal_protocol_error(&envelope)? {
-                return Err(error);
+            Err(_elapsed) => return Ok(false),
+            Ok(Err(error)) => return Err(error.into()),
+            Ok(Ok(0)) => return Err(io::Error::from(io::ErrorKind::UnexpectedEof).into()),
+            Ok(Ok(_)) => {}
+        }
+        let frame = bounded(
+            self.deadline,
+            "idle frame",
+            read_frame_after(&mut self.stream, first[0]),
+        )
+        .await?;
+        self.last_received = tokio::time::Instant::now();
+        let envelope = decode_wire_envelope(&frame)?;
+        envelope.validate(Direction::ServerToClient, true)?;
+        self.check_generation(&envelope)?;
+        if let Some(error) = self.terminal_protocol_error(&envelope)? {
+            return Err(error);
+        }
+        match envelope.message_type() {
+            MessageType::LivenessProbe => self.answer_probe(envelope.payload()).await?,
+            MessageType::SnapshotBegin => self.replace_snapshot(envelope.payload()).await?,
+            MessageType::StateDelta => {
+                let server_sequence = self.next_sequence(&envelope)?;
+                let event = self.apply_state_delta(server_sequence, envelope.payload())?;
+                self.queue_event(event)?;
             }
-            match envelope.message_type() {
-                MessageType::LivenessProbe => self.answer_probe(envelope.payload()).await?,
-                MessageType::SnapshotBegin => self.replace_snapshot(envelope.payload()).await?,
-                MessageType::StateDelta => {
-                    let server_sequence = self.next_sequence(&envelope)?;
-                    let event = self.apply_state_delta(server_sequence, envelope.payload())?;
-                    self.queue_event(event)?;
-                }
-                actual => {
-                    return Err(SessionError::UnexpectedMessage {
-                        expected: MessageType::LivenessProbe,
-                        actual,
-                    });
-                }
+            actual => {
+                return Err(SessionError::UnexpectedMessage {
+                    expected: MessageType::LivenessProbe,
+                    actual,
+                });
             }
         }
+        Ok(true)
     }
 }

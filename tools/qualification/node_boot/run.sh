@@ -1674,7 +1674,7 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
     if [[ -n "$c19b_capture" ]]; then
       local -r replay_test=qualification::client_world::client_row_c19b::e2e_c19b_native_starter_replay
       local -r replay_log="$c19b_capture/replay.log"
-      local -a files=("$c19b_capture"/{character,server,commands}.bin)
+      local -a files=("$c19b_capture"/{character,server,commands}.bin "$c19b_capture/open-boundary.txt")
       sha256sum -- "${files[@]}" > "$c19b_capture/capture.sha256"
       if ! env "${NODE_GAMEPLAY_ENV[@]}" NODE_BOOT_C19B_CAPTURE_DIR="$c19b_capture" \
         "${test_command[@]}" "$replay_test" "${test_separator[@]}" --ignored --exact --nocapture \

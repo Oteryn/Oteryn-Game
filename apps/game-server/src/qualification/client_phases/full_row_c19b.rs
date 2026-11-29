@@ -203,12 +203,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             .then(|| reference(3447))
             .transpose()?;
         let baseline = capacity_baseline(&first, kit)?;
-        verify_and_release(&mut first, &expected, arrows, clients.url).await?;
+        let open_boundary = verify_and_release(&mut first, &expected, arrows, clients.url).await?;
         drop(first);
         let capture = capture.into_bytes()?;
         verify_capacity(&capture.0, baseline).await?;
-        if arrows.is_some() {
-            super::client_row_c19b::write_capture(character, capture)?;
+        if let Some(boundary) = open_boundary {
+            super::client_row_c19b::write_capture(character, capture, boundary)?;
         }
         let custody = durable_custody(&mut database, character).await?;
         assert_durable_custody(&custody, &grants)?;
@@ -274,7 +274,7 @@ async fn verify_and_release(
     expected: &starter_inventory::StarterLoadout,
     arrows: Option<std::num::NonZeroU32>,
     url: &str,
-) -> TestResult {
+) -> TestResult<Option<[u64; 2]>> {
     let inventory = client
         .inventory()
         .ok_or("C19b inventory snapshot absent")?
@@ -298,7 +298,36 @@ async fn verify_and_release(
     {
         return Err("C19b starter inventory reused a handle".into());
     }
+    let mut open_boundary = None;
     let expected_views = if let Some(arrows) = arrows {
+        let session = client.session_mut();
+        let snapshot_sequence = session.last_server_sequence();
+        let until = tokio::time::Instant::now() + Duration::from_secs(5);
+        let mut frames = 0;
+        loop {
+            let remaining = until
+                .checked_duration_since(tokio::time::Instant::now())
+                .ok_or("C19b admission stream did not become idle")?;
+            if !session
+                .service_one_idle_frame(remaining.min(Duration::from_millis(100)))
+                .await?
+            {
+                if remaining < Duration::from_millis(100) {
+                    return Err("C19b admission stream did not become idle".into());
+                }
+                break;
+            }
+            frames += 1;
+            check_pre_open_events(session)?;
+        }
+        let applied_sequence = session.last_server_sequence();
+        if applied_sequence <= snapshot_sequence {
+            return Err("C19b admission capacity was not applied before quiver open".into());
+        }
+        evidence(&format!(
+            "C19B_ADMISSION_DRAIN snapshot_sequence={snapshot_sequence} applied_sequence={applied_sequence} frames={frames}"
+        ));
+        open_boundary = Some([frames, applied_sequence]);
         let quiver = inventory
             .equipment
             .iter()
@@ -332,6 +361,15 @@ async fn verify_and_release(
         )
         .into());
     }
+    Ok(open_boundary)
+}
+
+pub(super) fn check_pre_open_events<S: oteryn_dev_client::native_session::SessionStream>(
+    session: &mut oteryn_dev_client::native_session::Session<S>,
+) -> TestResult {
+    if session.take_events().iter().any(custody_change) {
+        return Err("C19b collateral custody publication before quiver open".into());
+    }
     Ok(())
 }
 
@@ -351,11 +389,15 @@ pub(super) async fn assert_quiver<S: oteryn_dev_client::native_session::SessionS
         .open(handle, None)
         .ok_or("C19b quiver control unavailable")?;
     let command_id = session.next_command_id();
+    let reference_sequence = session.last_server_sequence();
+    evidence(&format!(
+        "C19B_QUIVER_OPEN command_id={command_id} reference_sequence={reference_sequence}"
+    ));
     let result = runtime::send(session, intent).await?;
     protocol::apply_result(&mut panel, result);
     if result != Some(ContainerViewOutcome::Opened) {
         return Err(format!(
-            "C19b quiver refused: command_id={command_id} server_sequence={} result={result:?}",
+            "C19b quiver refused: command_id={command_id} reference_sequence={reference_sequence} server_sequence={} result={result:?}",
             session.last_server_sequence()
         )
         .into());

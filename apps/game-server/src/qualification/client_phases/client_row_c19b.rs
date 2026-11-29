@@ -16,7 +16,11 @@ fn capture_directory() -> TestResult<std::path::PathBuf> {
     Ok(directory)
 }
 
-pub(super) fn write_capture(character: &[u8; 16], capture: (Vec<u8>, Vec<u8>)) -> TestResult {
+pub(super) fn write_capture(
+    character: &[u8; 16],
+    capture: (Vec<u8>, Vec<u8>),
+    [frames, sequence]: [u64; 2],
+) -> TestResult {
     let directory = capture_directory()?;
     if directory.read_dir()?.next().is_some() {
         return Err("C19b capture directory was already used".into());
@@ -25,10 +29,12 @@ pub(super) fn write_capture(character: &[u8; 16], capture: (Vec<u8>, Vec<u8>)) -
     if server.is_empty() || commands.is_empty() {
         return Err("C19b missing live wire evidence".into());
     }
+    let boundary = format!("{frames} {sequence}");
     for (name, bytes) in [
         ("character.bin", character.as_slice()),
         ("server.bin", server.as_slice()),
         ("commands.bin", commands.as_slice()),
+        ("open-boundary.txt", boundary.as_bytes()),
     ] {
         std::fs::OpenOptions::new()
             .write(true)
@@ -52,6 +58,12 @@ fn e2e_c19b_native_starter_replay() -> TestResult {
     let server = std::fs::read(directory.join("server.bin"))?;
     let commands = std::fs::read(directory.join("commands.bin"))?;
     let character = CharacterId::decode(&std::fs::read(directory.join("character.bin"))?)?;
+    let boundary = std::fs::read_to_string(directory.join("open-boundary.txt"))?;
+    let (frames, sequence) = boundary
+        .split_once(' ')
+        .ok_or("C19b missing open boundary")?;
+    let frames: u64 = frames.parse()?;
+    let sequence: u64 = sequence.parse()?;
     let index = provisioning::item_index()?;
     let quiver = provisioning::item_reference(&index, 35562)?;
     let arrows = provisioning::item_reference(&index, 3447)?;
@@ -71,6 +83,20 @@ fn e2e_c19b_native_starter_replay() -> TestResult {
                 deadline: Duration::from_secs(5),
             },
             async |session| {
+                let snapshot_sequence = session.last_server_sequence();
+                if frames == 0 || sequence <= snapshot_sequence {
+                    return Err("C19b empty replay admission boundary".into());
+                }
+                for _ in 0..frames {
+                    if !session.service_one_idle_frame(Duration::from_secs(5)).await? {
+                        return Err("C19b replay ended before the quiver open boundary".into());
+                    }
+                    full_row_c19b::check_pre_open_events(session)?;
+                }
+                if session.last_server_sequence() != sequence {
+                    return Err("C19b replay applied a different quiver open sequence".into());
+                }
+                evidence(&format!("C19B_ADMISSION_DRAIN snapshot_sequence={snapshot_sequence} applied_sequence={sequence} frames={frames}"));
                 let slots =
                     equipment::protocol::project(session.inventory(), session.is_selected(12));
                 let slot = slots
