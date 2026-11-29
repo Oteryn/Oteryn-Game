@@ -83,6 +83,86 @@ async fn durable_titles(
     .await?)
 }
 
+// The level-100 sorcerer has 1590 oz capacity and carries the 222.70 oz
+// packet-character loadout. Title commands must never change either value.
+const OPENING_CAPACITY: oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity =
+    oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity {
+        capacity: 159_000,
+        free: 136_730,
+    };
+
+fn validate_opening_capacity(
+    seen: bool,
+    value: oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity,
+) -> TestResult {
+    if seen || value != OPENING_CAPACITY {
+        return Err(format!("P12a unexpected opening capacity: seen={seen} value={value:?} expected={OPENING_CAPACITY:?}").into());
+    }
+    Ok(())
+}
+
+fn selected_capabilities_csv(client: &DevClientSession) -> String {
+    client
+        .selected_capabilities()
+        .iter()
+        .map(u32::to_string)
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+async fn require_opening_capacity(client: &mut DevClientSession) -> TestResult {
+    use oteryn_dev_client::SessionEvent;
+    use oteryn_protocol_oteryn::inventory_capacity::CAPABILITY_INVENTORY_CAPACITY_V1;
+
+    if !client
+        .selected_capabilities()
+        .contains(&CAPABILITY_INVENTORY_CAPACITY_V1)
+    {
+        return Err("P12a inventory capacity capability was not negotiated".into());
+    }
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+    verdict::Harness::global().bounded_wait(deadline, "opening capacity");
+    let mut opening = false;
+    loop {
+        for event in client.take_events() {
+            match event {
+                SessionEvent::InventoryCapacity(delta) => {
+                    validate_opening_capacity(opening, delta.value)?;
+                    opening = true;
+                    evidence(&format!(
+                        "P12A_OPENING_CAPACITY session={} sequence={} capacity={} free={}",
+                        uuid_text(client.join_snapshot().game_session_id.as_bytes()),
+                        delta.server_sequence,
+                        delta.value.capacity,
+                        delta.value.free
+                    ));
+                }
+                SessionEvent::Inventory(_)
+                | SessionEvent::OpenContainer(_)
+                | SessionEvent::ContainerViews(_)
+                | SessionEvent::AchievementEarned(_)
+                | SessionEvent::QuestLog(_)
+                | SessionEvent::NpcConversation(_)
+                | SessionEvent::NpcTradeWindow(_) => {
+                    return Err(format!(
+                        "P12a unexpected delta before titles in domain {}",
+                        event.domain_id()
+                    )
+                    .into());
+                }
+                _ => {}
+            }
+        }
+        if opening {
+            return full_row_p12a::check_queued_frames(client, "opening capacity", &mut 0);
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err("P12a missing opening capacity before title commands".into());
+        }
+        client.service_liveness(Duration::from_millis(250)).await?;
+    }
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let root = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("P12a capture directory absent")?;
     let root = Path::new(&root);
@@ -102,6 +182,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err(format!("P12a persisted level={level}, expected 100").into());
     }
     let inventory = full_row_p12a::carried_inventory(&mut database, character).await?;
+    require_opening_capacity(&mut client).await?;
     let initial = send(&mut client, info::CharacterInfoOperation::QuerySelf(page)).await?;
     let earned_title = info::CharacterTitle::Trolltrasher;
     let unearned = info::CharacterTitle::ReigningDromeChampion;
@@ -200,13 +281,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     {
         return Err(format!("P12a refusal changed same-session title state: {same:?}").into());
     }
-    full_row_p12a::logout_once(&mut client, "durability", &mut 1).await?;
+    full_row_p12a::logout_once(&mut client, "durability", &mut 0).await?;
+    let initial_capabilities = selected_capabilities_csv(&client);
     drop(client);
     let mut fresh = connect_world(clients, 0x31).await?;
     let after_session = *fresh.join_snapshot().game_session_id.as_bytes();
     if after_session == session || durable_titles(&mut database, character).await? != durable {
         return Err("P12a relog did not preserve the original selection and earned rows".into());
     }
+    require_opening_capacity(&mut fresh).await?;
     let after = send(&mut fresh, info::CharacterInfoOperation::QuerySelf(page)).await?;
     if after.status != CommandStatus::Accepted
         || after.payload != query.payload
@@ -218,13 +301,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err("P12a durable carried inventory changed across selection and relog".into());
     }
     fresh.service_liveness(Duration::from_millis(250)).await?;
-    full_row_p12a::check_queued_frames(&mut fresh, "fresh relog", &mut 1)?;
+    full_row_p12a::check_queued_frames(&mut fresh, "fresh relog", &mut 0)?;
     evidence(&format!(
         "P12A_CLIENT_DURABLE earned={expected_earned:?} selected={} revision={revision} unchanged_after_refusal_and_relog=true",
         earned_title.id()
     ));
+    let after_capabilities = selected_capabilities_csv(&fresh);
     let expected = format!(
-        "{before}refused_title={}\nsession={}\nafter_session={}\ninitial_result={}\nselect_result={}\nquery_result={}\nrefused_result={}\nsame_result={}\nafter_result={}\n",
+        "{before}refused_title={}\nsession={}\nafter_session={}\ncapabilities={initial_capabilities}\nafter_capabilities={after_capabilities}\ninitial_result={}\nselect_result={}\nquery_result={}\nrefused_result={}\nsame_result={}\nafter_result={}\n",
         unearned.id(),
         uuid_text(&session),
         uuid_text(&after_session),
@@ -257,4 +341,24 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
         )),
         Err(_) => evidence("e2e_all scenario=P12a.client status=FAIL evidence=timeout"),
     }
+}
+
+#[cfg(test)]
+#[test]
+fn p12a_opening_capacity_rejects_changed_values_and_duplicate_publications() -> TestResult {
+    validate_opening_capacity(false, OPENING_CAPACITY)?;
+    for wrong in [
+        oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity {
+            capacity: OPENING_CAPACITY.capacity + 1,
+            ..OPENING_CAPACITY
+        },
+        oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity {
+            free: OPENING_CAPACITY.free - 1,
+            ..OPENING_CAPACITY
+        },
+    ] {
+        assert!(validate_opening_capacity(false, wrong).is_err());
+    }
+    assert!(validate_opening_capacity(true, OPENING_CAPACITY).is_err());
+    Ok(())
 }

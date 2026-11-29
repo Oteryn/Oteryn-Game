@@ -99,6 +99,62 @@ fn captured_result(metadata: &str, payload: Vec<u8>) -> Result<GatedCommandResul
     })
 }
 
+// Feed the capture's negotiated IDs to the same panel initializer as desktop admission.
+struct CapturedSelection(Vec<u32>);
+
+impl crate::play::Stepper for CapturedSelection {
+    fn feature_selected(&self, capability: u32) -> bool {
+        self.0.contains(&capability)
+    }
+
+    async fn step(
+        &mut self,
+        _: oteryn_session::StepDirection,
+    ) -> Result<oteryn_session::StepOutcome, oteryn_session::SessionError> {
+        unreachable!("selection adapter only serves admission initialization")
+    }
+
+    async fn serve(&mut self, _: std::time::Duration) -> Result<(), oteryn_session::SessionError> {
+        unreachable!("selection adapter only serves admission initialization")
+    }
+
+    fn drain(&mut self) -> Vec<oteryn_session::SessionEvent> {
+        unreachable!("selection adapter only serves admission initialization")
+    }
+
+    async fn combat(
+        &mut self,
+        _: crate::combat_input::CombatCommand,
+    ) -> Result<crate::combat_input::CombatReport, oteryn_session::SessionError> {
+        unreachable!("selection adapter only serves admission initialization")
+    }
+
+    async fn logout(
+        &mut self,
+    ) -> Result<Option<oteryn_session::LogoutResult>, oteryn_session::SessionError> {
+        unreachable!("selection adapter only serves admission initialization")
+    }
+}
+
+fn admit_panel(capabilities: &str) -> Result<Panel, Error> {
+    let capabilities = capabilities
+        .split(',')
+        .map(str::parse)
+        .collect::<Result<_, _>>()?;
+    let outbox = crate::play::Outbox(Default::default());
+    outbox.properties_initialize(&CapturedSelection(capabilities));
+    let panel = lock(&outbox.0).properties.character_info.clone();
+    assert!(
+        panel.selected,
+        "desktop admission did not initialize character info"
+    );
+    assert!(
+        panel.title_refusal_selected,
+        "desktop admission did not initialize typed title refusal"
+    );
+    Ok(panel)
+}
+
 #[test]
 fn e2e_p12a_replays_titles_and_refused_unearned_select() -> Result<(), Error> {
     let started = std::time::Instant::now();
@@ -140,11 +196,7 @@ fn e2e_p12a_replays_titles_and_refused_unearned_select() -> Result<(), Error> {
     assert_eq!(after.command_id, 1);
     assert!(before.server_sequence < refused.server_sequence);
     assert!(after.server_sequence > 0);
-    let mut panel = Panel {
-        selected: true,
-        title_refusal_selected: true,
-        ..Panel::default()
-    };
+    let mut panel = admit_panel(value(e, "capabilities")?)?;
 
     let owned = vec![
         wire::CharacterTitle::Cyclopscamper,
@@ -289,10 +341,7 @@ fn e2e_p12a_replays_titles_and_refused_unearned_select() -> Result<(), Error> {
     assert_eq!(panel.summary, confirmed);
 
     // A new panel must build both the summary and picker from the new session's reply.
-    panel = Panel {
-        selected: true,
-        ..Panel::default()
-    };
+    panel = admit_panel(value(e, "after_capabilities")?)?;
     let query = pend(&mut panel, Intent::Query)?;
     apply(&mut panel, &query, &after);
     assert_eq!(panel.feedback, "Character information updated");
@@ -315,6 +364,17 @@ fn e2e_p12a_replays_titles_and_refused_unearned_select() -> Result<(), Error> {
         expected.push_str(&format!("\n{}. {} — {state}", index + 1, title.name()));
     }
     assert_eq!(picker.text, expected, "default title picker after relog");
+
+    // Negative control: append a trailing byte to the captured valid reply.
+    let mut trailing = before;
+    trailing.payload.push(0);
+    let confirmed_titles = panel.own_titles.clone();
+    let query = pend(&mut panel, Intent::Query)?;
+    apply(&mut panel, &query, &trailing);
+    assert_eq!(panel.feedback, "Invalid character information reply");
+    assert!(!panel.pending);
+    assert_eq!(panel.summary, confirmed);
+    assert_eq!(panel.own_titles, confirmed_titles);
 
     println!(
         "SEAM_EVIDENCE e2e_all scenario=P12a.client status=PASS seconds={:.3} session={session}",
