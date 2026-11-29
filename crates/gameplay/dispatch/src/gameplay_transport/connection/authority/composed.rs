@@ -2229,7 +2229,18 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         target: item_view::ItemKey,
     ) -> Option<item_view::ItemTargetObservation> {
-        item_ref_admission::observe_item_target(self, actor, target).await
+        item_ref_admission::observe_item_target(self, actor, target)
+            .await
+            .ok()
+            .flatten()
+    }
+
+    async fn observe_corpse_use(
+        &self,
+        actor: ExactActorRef,
+        target: item_view::ItemKey,
+    ) -> Result<Option<item_view::ItemTargetObservation>, &'static str> {
+        item_ref_admission::observe_corpse_use(self, actor, target).await
     }
 
     /// MAP-ITEM-REF-1 Part B: command 9's corpse-entry TRANSFER into the main backpack.

@@ -44,14 +44,29 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     {
         let observation = tokio::time::timeout(
             std::time::Duration::from_secs(10),
-            authority.observe_item_target(actor, key),
+            authority.observe_corpse_use(actor, key),
         )
         .await
-        .ok()
-        .flatten();
-        let (decision, delta) = observation
-            .and_then(|observation| view.open(key, observation).ok())
-            .unwrap_or((OpenDecision::StaleState, None));
+        .map_err(|_| "observation_deadline")
+        .and_then(|result| result);
+        let opened = observation.and_then(|observation| match observation {
+            Some(observation) => view.open(key, observation).map_err(|_| "container_view_unavailable"),
+            None => Ok((OpenDecision::StaleState, None)),
+        });
+        let (decision, delta) = match opened {
+            Ok(opened) => opened,
+            Err(reason) => {
+                transport::operator_event(&format!(
+                    "event=corpse_use_refused command_id={} reason={reason}",
+                    command.command_id,
+                ));
+                let payload = oteryn_protocol_oteryn::world_object::encode_use_result(
+                    oteryn_protocol_oteryn::world_object::UseDisposition::TemporarilyUnavailable,
+                )
+                .ok()?;
+                return Some(Dispatch::Reply(crate::foundation::CommandStatus::Accepted, payload));
+            }
+        };
         admitted.continuity.item_view = view.continuity();
         return Some(Dispatch::UseItem(decision, delta));
     }

@@ -1176,6 +1176,15 @@ pub trait FreshAdmissionAuthority {
         async { None }
     }
 
+    /// For a published corpse USE, distinguish unavailable observations from stale targets.
+    fn observe_corpse_use(
+        &self,
+        actor: ExactActorRef,
+        target: ItemKey,
+    ) -> impl Future<Output = Result<Option<ItemTargetObservation>, &'static str>> {
+        async move { Ok(self.observe_item_target(actor, target).await) }
+    }
+
     fn look_item(
         &self,
         _actor: ExactActorRef,

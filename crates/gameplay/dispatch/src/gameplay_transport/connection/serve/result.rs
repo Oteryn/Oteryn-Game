@@ -172,15 +172,24 @@ pub(super) fn encode(
             encode_spell_cast_result(outcome.disposition),
         ),
         Dispatch::UseItem(decision, _) => {
-            let disposition = match decision {
-                OpenDecision::Open => UseDisposition::Committed,
-                OpenDecision::TooFar => UseDisposition::TooFar,
-                OpenDecision::StaleState => UseDisposition::StaleState,
-                OpenDecision::NothingToUse => UseDisposition::NothingToUse,
+            let (disposition, refusal) = match decision {
+                OpenDecision::Open => (UseDisposition::Committed, None),
+                OpenDecision::TooFar => (
+                    UseDisposition::TooFar,
+                    Some(("item_use_refused", "out_of_reach")),
+                ),
+                OpenDecision::StaleState => (
+                    UseDisposition::StaleState,
+                    Some(("item_use_stale", "target_stale")),
+                ),
+                OpenDecision::NothingToUse => (
+                    UseDisposition::NothingToUse,
+                    Some(("item_use_refused", "nothing_to_use")),
+                ),
             };
-            if matches!(decision, OpenDecision::StaleState) {
+            if let Some((event, reason)) = refusal {
                 operator_event(&format!(
-                    "event=item_use_stale source={}:{} command_id={} server_sequence={} disposition=StaleState",
+                    "event={event} source={}:{} command_id={} server_sequence={} disposition={disposition:?} reason={reason}",
                     file!(),
                     line!(),
                     command.command_id,

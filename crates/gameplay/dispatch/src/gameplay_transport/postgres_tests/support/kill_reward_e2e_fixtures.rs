@@ -188,6 +188,7 @@ pub(super) fn scenario_with_logout_block(loot_corpse: bool) -> TestResult {
         (None, None, None),
         false,
         None,
+        false,
     )
 }
 

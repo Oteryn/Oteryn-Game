@@ -505,6 +505,12 @@ where
             COMMAND_TYPE_HOTKEY_EQUIP => {
                 Dispatch::ItemMove(ItemMoveOutcome::Rejected, Vec::new(), None)
             }
+            oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT => {
+                Dispatch::Use(UseOutcome {
+                    disposition: UseDisposition::TemporarilyUnavailable,
+                    ..UseOutcome::rejected()
+                })
+            }
             oteryn_protocol_oteryn::daily_boost::COMMAND_TYPE_DAILY_BOOST_QUERY
             | oteryn_protocol_oteryn::party_skull::COMMAND_TYPE_PARTY_SKULL_QUERY => {
                 Dispatch::Reply(
