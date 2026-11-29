@@ -203,7 +203,7 @@ async fn connect_browse(
     .await??;
     let stream = Arc::new(Mutex::new(stream));
     let observed = Arc::new(Mutex::new(SpatialFrames::default()));
-    let session = Session::admit(
+    let mut session = Session::admit(
         ObservedStream {
             stream: Arc::clone(&stream),
             pending: Vec::new(),
@@ -224,8 +224,32 @@ async fn connect_browse(
         .lock()
         .map_err(|_| "browse observer lock poisoned")?
         .fields = Some(EntityFields::selected(session.selected_capabilities()));
+    // This sidecar is published after admission and may arrive during the first
+    // command if a background durability pass delays its initial read.
+    wait_capacity_baseline(&mut session, &observed).await?;
     verdict::Harness::global().progress("admission");
     Ok((session, observed, stream))
+}
+
+async fn wait_capacity_baseline(
+    client: &mut BrowseSession,
+    observed: &Mutex<SpatialFrames>,
+) -> TestResult {
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            if observed
+                .lock()
+                .map_err(|_| "browse observer lock poisoned")?
+                .capacity
+                .is_some()
+            {
+                return Ok(());
+            }
+            client.service_liveness(Duration::from_millis(100)).await?;
+        }
+    })
+    .await
+    .map_err(|_| "step=admission observed=missing-inventory-capacity-baseline")?
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
@@ -662,8 +686,13 @@ async fn browse_open(
                     sequence,
                     landings.last().map_or(start, |&(_, at)| at),
                 )?;
-                if matches!(event, SessionEvent::InventoryCapacity(delta) if Some(delta.value) != capacity_before) {
-                    return Err("step=browse-open observed=capacity-change-before-reply".into());
+                if let SessionEvent::InventoryCapacity(delta) = event
+                    && Some(delta.value) != capacity_before
+                {
+                    return Err(format!(
+                        "step=browse-open observed=capacity-change-before-reply before={capacity_before:?} after={:?}",
+                        delta.value
+                    ).into());
                 }
             }
             event if invalid_open_event(&event) => {
