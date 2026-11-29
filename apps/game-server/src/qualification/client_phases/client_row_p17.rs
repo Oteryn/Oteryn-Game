@@ -108,6 +108,19 @@ pub(super) fn check_custody_event(
     Ok(())
 }
 
+/// Check events queued before the terminal reply as well as the shared TLS drain.
+pub(super) async fn logout_with_custody(client: &mut DevClientSession, url: &str) -> TestResult {
+    let inventory = client.inventory().cloned();
+    harness_support::asserted_logout(client, url).await?;
+    for event in client.take_events() {
+        check_custody_event(&event, inventory.as_ref())?;
+    }
+    if client.inventory() != inventory.as_ref() {
+        return Err("P17 logout changed inventory".into());
+    }
+    Ok(())
+}
+
 pub(super) async fn settings(
     client: &mut DevClientSession,
     payload: &[u8],
@@ -167,7 +180,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let capture_root = capture_root.as_path();
     let mut caster = connect_character(clients, 0x43, 1).await?;
     let caster_name = own_name(&caster)?;
-    harness_support::asserted_logout(&mut caster, clients.url).await?;
+    logout_with_custody(&mut caster, clients.url).await?;
     drop(caster);
     let mut target = connect_character(clients, 0x42, 0).await?;
     let (_, initial, _, _) = list(&mut target).await?;
@@ -189,8 +202,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
     capture(capture_root, "p17-denied.bin", &denied_bytes)?;
 
-    if accepted(&mut target, &[0, 2]).await?.0 != [1]
-        || list(&mut target).await?.1
+    let mode_receipt = accepted(&mut target, &[0, 2]).await?;
+    let (empty_bytes, empty, empty_seq, empty_id) = list(&mut target).await?;
+    if mode_receipt.0 != [1] || empty
             != (PlayerList {
                 modes: 2,
                 players: Vec::new(),
@@ -200,7 +214,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
     let mut add = vec![6];
     add.extend(caster_name.as_bytes());
-    if accepted(&mut target, &add).await?.0 != [1] {
+    let add_receipt = accepted(&mut target, &add).await?;
+    if add_receipt.0 != [1] {
         return Err("AddName lacked the accepted receipt".into());
     }
     let (allowed_bytes, allowed, allowed_sequence, allowed_command) = list(&mut target).await?;
@@ -229,7 +244,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
 
     let previous_session = target.join_snapshot().game_session_id;
-    harness_support::asserted_logout(&mut target, clients.url).await?;
+    logout_with_custody(&mut target, clients.url).await?;
     drop(target);
     let mut target = connect_character(clients, 0x45, 0).await?;
     let retained_session = target.join_snapshot().game_session_id;
@@ -242,7 +257,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
 
     let mut remove = vec![2];
     remove.extend(caster_id);
-    if accepted(&mut target, &remove).await?.0 != [1] {
+    let (remove_payload, remove_seq, remove_id) = accepted(&mut target, &remove).await?;
+    if remove_payload != [1] {
         return Err("RemovePlayer lacked the accepted receipt".into());
     }
     let (removed_bytes, removed, removed_sequence, removed_command) = list(&mut target).await?;
@@ -251,7 +267,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
     capture(capture_root, "p17-removed.bin", &removed_bytes)?;
     let previous_session = target.join_snapshot().game_session_id;
-    harness_support::asserted_logout(&mut target, clients.url).await?;
+    logout_with_custody(&mut target, clients.url).await?;
     drop(target);
     let mut target = connect_character(clients, 0x44, 0).await?;
     if target.join_snapshot().game_session_id == previous_session
@@ -266,7 +282,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     {
         return Err("restoring the target's initial settings did not take".into());
     }
-    harness_support::asserted_logout(&mut target, clients.url).await?;
+    logout_with_custody(&mut target, clients.url).await?;
     release_row_characters(clients).await?;
     let id_hex: String = caster_id.iter().map(|byte| format!("{byte:02x}")).collect();
     if !(0 < denied_sequence
@@ -281,10 +297,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         "{capture_session}:{denied_sequence}:{allowed_sequence}:{refused_sequence}:{}:{retained_sequence}:{removed_sequence}",
         uuid_text(retained_session.as_bytes())
     );
-    let expected = format!(
-        "binding={binding}\ndenied_modes={}\nallowed_modes={}\nplayer={id_hex} {caster_name}\nremoved_modes={}\nrefused_status={status:?}\ndenied_command={denied_command}\nallowed_command={allowed_command}\nrefused_command={refused_command}\nretained_command={retained_command}\nremoved_command={removed_command}\n",
-        denied.modes, allowed.modes, removed.modes
+    let mut expected = format!(
+        "binding={binding}\ndenied_modes={}\nallowed_modes={}\nplayer={id_hex} {caster_name}\nremoved_modes={}\nrefused_status={status:?}\ndenied_command={denied_command}\nallowed_command={allowed_command}\nrefused_command={refused_command}\nretained_command={retained_command}\nremoved_command={removed_command}\nremove_receipt={remove_id}:{remove_seq}:{}\n",
+        denied.modes, allowed.modes, removed.modes, remove_payload[0]
     );
+    append_edit_frame(&mut expected, "mode_receipt", mode_receipt.2, mode_receipt.1, &mode_receipt.0);
+    append_edit_frame(&mut expected, "empty_list", empty_id, empty_seq, &empty_bytes);
+    append_edit_frame(&mut expected, "add_receipt", add_receipt.2, add_receipt.1, &add_receipt.0);
     capture(capture_root, "p17-expected.txt", expected.as_bytes())?;
     let fingerprint = capture_digest([
         &allowed_bytes,
@@ -309,4 +328,13 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
         )),
         Err(_) => evidence("e2e_all scenario=P17.client status=FAIL evidence=timeout"),
     }
+}
+
+pub(super) fn append_edit_frame(metadata: &mut String, name: &str, command: u64, sequence: u64, payload: &[u8]) {
+    use std::fmt::Write as _;
+    let _ = write!(metadata, "{name}={command}:{sequence}");
+    for byte in payload {
+        let _ = write!(metadata, ":{byte}");
+    }
+    metadata.push('\n');
 }

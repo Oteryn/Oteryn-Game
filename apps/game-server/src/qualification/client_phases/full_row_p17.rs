@@ -167,6 +167,10 @@ struct ReplayCapture {
     refused: GatedCommandResult,
     retained: GatedCommandResult,
     removed: GatedCommandResult,
+    remove_receipt: GatedCommandResult,
+    mode_receipt: GatedCommandResult,
+    empty_list: GatedCommandResult,
+    add_receipt: GatedCommandResult,
 }
 
 impl ReplayCapture {
@@ -206,6 +210,11 @@ impl ReplayCapture {
                 .write_all(&reply.payload)?;
             expected.push_str(&format!("{name}_command={}\n", reply.command_id));
         }
+        expected.push_str(&format!("remove_receipt={}:{}:{}\n",
+            self.remove_receipt.command_id, self.remove_receipt.server_sequence, self.remove_receipt.payload[0]));
+        for (name, reply) in [("mode_receipt", &self.mode_receipt), ("empty_list", &self.empty_list), ("add_receipt", &self.add_receipt)] {
+            client_row_p17::append_edit_frame(&mut expected, name, reply.command_id, reply.server_sequence, &reply.payload);
+        }
         std::fs::File::create_new(root.join("p17-expected.txt"))?.write_all(expected.as_bytes())?;
         let fingerprint = client_row_p17::capture_digest([
             &self.allowed.payload,
@@ -234,10 +243,16 @@ fn own_name(client: &DevClientSession) -> TestResult<String> {
 fn private_messages(
     client: &mut DevClientSession,
     inventory: Option<&oteryn_dev_client::CharacterInventory>,
+    cooldowns: &mut Vec<u64>,
 ) -> TestResult<Vec<String>> {
     let mut messages = Vec::new();
     for event in client.take_events() {
         client_row_p17::check_custody_event(&event, inventory)?;
+        if let oteryn_dev_client::SessionEvent::ActorCooldowns(delta) = &event {
+            cooldowns.extend(delta.value.entries.iter().filter_map(|entry| {
+                entry.expires_at_ms.checked_sub(delta.value.server_now_ms).filter(|remaining| *remaining > 0)
+            }));
+        }
         if let oteryn_dev_client::SessionEvent::ChatLine(delta) = event
             && let ChatLine::Private { speaker_name, text } = delta.value
             && speaker_name == "Game"
@@ -261,35 +276,37 @@ fn require_full_vitals(caster: &DevClientSession) -> TestResult {
     Ok(())
 }
 
-type CarriedItems = BTreeMap<String, (String, i64)>;
+type CarriedItems = BTreeMap<String, (String, i64, String)>;
 
 async fn carried_items(clients: &SeamClients<'_>) -> TestResult<CarriedItems> {
     use sqlx::Connection;
 
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
-    let rows: Vec<(String, String, i64)> = sqlx::query_as(
-        "WITH RECURSIVE carried(id, depth) AS (
-           SELECT item_instance_id, 0 FROM (
-             SELECT item_instance_id FROM game_item_container_slots WHERE character_id=encode($1,'hex')::uuid
+    let rows: Vec<(String, String, i64, String)> = sqlx::query_as(
+        "WITH RECURSIVE carried(id, depth, position) AS (
+           SELECT item_instance_id, 0, position FROM (
+             SELECT item_instance_id, 'backpack' AS position FROM game_item_container_slots WHERE character_id=encode($1,'hex')::uuid
              UNION ALL
-             SELECT item_instance_id FROM game_character_equipment_slots WHERE character_id=encode($1,'hex')::uuid
+             SELECT item_instance_id, concat('equipment:', slot) FROM game_character_equipment_slots WHERE character_id=encode($1,'hex')::uuid
            ) roots
            UNION ALL
-           SELECT child.item_instance_id, carried.depth + 1 FROM carried JOIN (
-             SELECT item_instance_id, parent_item_instance_id FROM game_item_container_entries
+           SELECT child.item_instance_id, carried.depth + 1,
+                  concat(child.parent_item_instance_id, ':', child.placement_ordinal)
+           FROM carried JOIN (
+             SELECT item_instance_id, parent_item_instance_id, placement_ordinal FROM game_item_container_entries
              UNION ALL
-             SELECT item_instance_id, parent_item_instance_id FROM game_item_nested_entries
+             SELECT item_instance_id, parent_item_instance_id, placement_ordinal FROM game_item_nested_entries
            ) child ON child.parent_item_instance_id=carried.id WHERE carried.depth < 8
          )
-         SELECT i.item_instance_id::text, i.definition_production_key, i.quantity
+         SELECT i.item_instance_id::text, i.definition_production_key, i.quantity, carried.position
          FROM carried JOIN game_item_instances i ON i.item_instance_id=carried.id WHERE i.lifecycle=1",
     )
     .bind(clients.characters[0].as_slice())
     .fetch_all(&mut database)
     .await?;
     let mut items = BTreeMap::new();
-    for (id, definition, count) in rows {
-        if items.insert(id, (definition, count)).is_some() {
+    for (id, definition, count, position) in rows {
+        if items.insert(id, (definition, count, position)).is_some() {
             return Err("P17 duplicate durable carried item".into());
         }
     }
@@ -352,19 +369,27 @@ async fn drink_mana_potion(
         return Err("P17 expected no empty potion flasks before use".into());
     }
     let expected_open_container = caster.open_container().cloned();
+    let inventory_before = caster.inventory().cloned();
+    for event in caster.take_events() {
+        client_row_p17::check_custody_event(&event, inventory_before.as_ref())?;
+    }
     let result = caster.use_item(handle).await?;
     if result.status != CommandStatus::Accepted || result.disposition != UseDisposition::Committed {
         return Err(format!("P17 Mana Potion USE refused: {result:?}").into());
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    loop {
-        let inventory = caster.inventory().ok_or("P17 caster inventory absent")?;
+    use oteryn_dev_client::SessionEvent;
+    let mut inventory_seen = false;
+    let mut vitals_seen = false;
+    let mut expected_vitals = before;
+    expected_vitals.mana = before.max_mana;
+    let matches_inventory = |inventory: &oteryn_dev_client::CharacterInventory| {
         let mut flasks = inventory
             .entries
             .iter()
             .filter(|item| item.item_definition_ref == flask_definition);
         let flask = flasks.next();
-        if flask.is_some_and(|item| {
+        flask.is_some_and(|item| {
             item.count.get() == 1 && item.sub_type == 0 && item.handle != handle
         }) && flasks.next().is_none()
             && inventory
@@ -374,18 +399,33 @@ async fn drink_mana_potion(
                 .eq(&expected_inventory.entries)
             && inventory.main_backpack == expected_inventory.main_backpack
             && inventory.equipment == expected_inventory.equipment
-            && caster.open_container() == expected_open_container.as_ref()
-            && caster
-                .actor_vitals()
-                .is_some_and(|vitals| vitals.mana == before.max_mana)
-        {
+    };
+    loop {
+        for event in caster.take_events() {
+            match &event {
+                SessionEvent::Inventory(delta) => {
+                    if inventory_seen || !matches_inventory(&delta.value) {
+                        return Err(format!("P17 unexpected potion inventory publication: {delta:?}").into());
+                    }
+                    inventory_seen = true;
+                }
+                SessionEvent::ActorVitals(delta) => {
+                    if vitals_seen || delta.value != expected_vitals {
+                        return Err(format!("P17 unexpected potion vitals publication: {delta:?}").into());
+                    }
+                    vitals_seen = true;
+                }
+                _ => client_row_p17::check_custody_event(&event, None)?,
+            }
+        }
+        if inventory_seen && vitals_seen {
+            if caster.open_container() != expected_open_container.as_ref() {
+                return Err("P17 potion changed the open container".into());
+            }
             evidence(&format!(
                 "E2E_P17_MANA_POTION count={potions_before}->{potions_after} mana={}->{}",
                 before.mana, before.max_mana
             ));
-            for event in caster.take_events() {
-                client_row_p17::check_custody_event(&event, caster.inventory())?;
-            }
             return Ok(result.command_id);
         }
         if tokio::time::Instant::now() >= deadline {
@@ -461,10 +501,18 @@ async fn cast(
         .into());
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    let mut messages = private_messages(caster, before_inventory.as_ref())?;
-    while messages.is_empty() && tokio::time::Instant::now() < deadline {
+    // TibiaData /v4/spell/findperson lists 2 seconds for both cooldowns.
+    let expected_cooldowns: &[u64] = if expected == ChatDisposition::Ok { &[2000, 2000] } else { &[] };
+    let mut cooldowns = Vec::new();
+    let mut messages = private_messages(caster, before_inventory.as_ref(), &mut cooldowns)?;
+    while (messages.is_empty() || cooldowns.len() < expected_cooldowns.len())
+        && tokio::time::Instant::now() < deadline
+    {
         caster.service_liveness(Duration::from_millis(50)).await?;
-        messages.extend(private_messages(caster, before_inventory.as_ref())?);
+        messages.extend(private_messages(caster, before_inventory.as_ref(), &mut cooldowns)?);
+    }
+    if cooldowns != expected_cooldowns {
+        return Err(format!("Exiva {expected:?} cooldowns: expected {expected_cooldowns:?}, observed {cooldowns:?}").into());
     }
     if messages.is_empty() {
         return Err(format!("Exiva {expected:?} reply had no Game feedback frame").into());
@@ -511,7 +559,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult<String>
     evidence(&format!(
         "FIXTURE P17 profile=c05-exiva level=8 session={preparation_session:?}"
     ));
-    harness_support::asserted_logout(&mut caster, clients.url).await?;
+    client_row_p17::logout_with_custody(&mut caster, clients.url).await?;
     drop(caster);
     let mut caster = connect_character(&caster_clients, 0xd7, 0).await?;
     // Level 8 starts at 185 HP and 90 mana (TibiaWiki, Formulae).
@@ -575,9 +623,10 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult<String>
     }
     row.pass("denied-cast", denied);
 
-    let (allowed, allowed_reply) = with_peer_liveness(&mut caster, async {
-        if settings(&mut target, &[0, 2]).await? != [1]
-            || list(&mut target).await?
+    let (allowed, allowed_reply, mode_receipt, empty_list, add_receipt) = with_peer_liveness(&mut caster, async {
+        let mode_receipt = accepted_settings(&mut target, &[0, 2]).await?;
+        let (empty, empty_list) = captured_list(&mut target).await?;
+        if mode_receipt.payload != [1] || empty
                 != (PlayerList {
                     modes: 2,
                     players: Vec::new(),
@@ -587,10 +636,12 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult<String>
         }
         let mut add = vec![6];
         add.extend(caster_name.as_bytes());
-        if settings(&mut target, &add).await? != [1] {
+        let add_receipt = accepted_settings(&mut target, &add).await?;
+        if add_receipt.payload != [1] {
             return Err("step 3 AddName lacked accepted receipt".into());
         }
-        captured_list(&mut target).await
+        let (allowed, reply) = captured_list(&mut target).await?;
+        Ok((allowed, reply, mode_receipt, empty_list, add_receipt))
     })
     .await?;
     let (caster_id, listed_name) = allowed
@@ -643,7 +694,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult<String>
             "E2E_P17_TARGET_LOGOUT phase=after-malformed-refusal session={}",
             uuid_text(previous_session.as_bytes())
         ));
-        harness_support::asserted_logout(&mut target, clients.url).await?;
+        client_row_p17::logout_with_custody(&mut target, clients.url).await?;
         drop(target);
         let mut target = connect_character(clients, 0xd6, 0).await?;
         let retained_session = target.join_snapshot().game_session_id;
@@ -659,7 +710,8 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult<String>
 
         let mut remove = vec![2];
         remove.extend(caster_id);
-        if settings(&mut target, &remove).await? != [1] {
+        let remove_receipt = accepted_settings(&mut target, &remove).await?;
+        if remove_receipt.payload != [1] {
             return Err("step 7 RemovePlayer lacked accepted receipt".into());
         }
         let (removed, removed_reply) = captured_list(&mut target).await?;
@@ -669,7 +721,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult<String>
         row.pass("remove-player", &removed);
 
         let removal_session = target.join_snapshot().game_session_id;
-        harness_support::asserted_logout(&mut target, clients.url).await?;
+        client_row_p17::logout_with_custody(&mut target, clients.url).await?;
         drop(target);
         let mut target = connect_character(clients, 0xd8, 0).await?;
         let fresh_list = list(&mut target).await?;
@@ -687,6 +739,10 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult<String>
                 refused,
                 retained,
                 removed: removed_reply,
+                remove_receipt,
+                mode_receipt,
+                empty_list,
+                add_receipt,
             },
         ))
     })
@@ -698,8 +754,8 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult<String>
     .await?;
     let mut potions = expected_carried
         .iter_mut()
-        .filter(|(_, (key, _))| key == "oteryn:item.tibia.i268");
-    let (potion_id, (_, quantity)) = potions.next().ok_or("P17 durable potion missing")?;
+        .filter(|(_, (key, _, _))| key == "oteryn:item.tibia.i268");
+    let (potion_id, (_, quantity, _)) = potions.next().ok_or("P17 durable potion missing")?;
     let potion_id = potion_id.clone();
     let quantity_before = *quantity;
     *quantity -= 1;
@@ -727,8 +783,13 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult<String>
         ),
     )
     .await?;
+    let committed = with_peer_liveness(
+        &mut target,
+        with_peer_liveness(&mut caster, carried_items(&caster_clients)),
+    ).await?;
+    let (_, _, flask_position) = committed.get(&flask_id).ok_or("P17 durable flask missing")?;
     if expected_carried
-        .insert(flask_id, (SMALL_EMPTY_FLASK_KEY.to_owned(), 1))
+        .insert(flask_id, (SMALL_EMPTY_FLASK_KEY.to_owned(), 1, flask_position.clone()))
         .is_some()
     {
         return Err("P17 flask receipt reused a carried identity".into());
@@ -751,12 +812,12 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult<String>
             return Err("P17 target privacy settings were not restored".into());
         }
         client_row_p17::assert_persisted(clients, initial.modes, &[], initial_revision + 5).await?;
-        harness_support::asserted_logout(&mut target, clients.url).await?;
+        client_row_p17::logout_with_custody(&mut target, clients.url).await?;
         Ok(())
     })
     .await?;
     let expected_wire = carried_wire(&caster)?;
-    harness_support::asserted_logout(&mut caster, clients.url).await?;
+    client_row_p17::logout_with_custody(&mut caster, clients.url).await?;
     drop(caster);
     let mut caster = connect_character(&caster_clients, 0xd9, 0).await?;
     if caster.join_snapshot().game_session_id == potion_session
@@ -770,7 +831,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult<String>
     evidence(&format!(
         "E2E_P17_POSTGRES consumed_potion={potion_id} inventory=exact"
     ));
-    harness_support::asserted_logout(&mut caster, clients.url).await?;
+    client_row_p17::logout_with_custody(&mut caster, clients.url).await?;
     release_row_characters(&caster_clients).await?;
     replay.write(&capture_root, caster_id, &caster_name)
 }

@@ -89,7 +89,7 @@ replay_exiva_capture() {
   if grep -q "^SEAM_EVIDENCE e2e_all scenario=P17\.$row status=FAIL " "$log"; then
     return 1
   fi
-  local binding
+  local binding reason=client-replay-failed
   binding=$(sed -nE "s/^SEAM_EVIDENCE e2e_capture scenario=P17\.$row status=CAPTURED evidence=([0-9a-f-]{36}(:[0-9]+){3}:[0-9a-f-]{36}(:[0-9]+){2}:[0-9a-f]{64})$/\1/p" "$log")
   if ! grep -q "^SEAM_EVIDENCE e2e_all scenario=P17\.$row status=PASS " "$log" &&
     [[ -n "$binding" && "$binding" != *$'\n'* ]] &&
@@ -100,7 +100,10 @@ replay_exiva_capture() {
     printf 'P17.%s replay PASS capture=%s log=%s\n' "$row" "$capture_dir" "$replay_log" >&2
     return 0
   fi
-  printf 'SEAM_EVIDENCE e2e_all scenario=P17.%s status=FAIL seconds=%s evidence=client-replay-failed\n' "$row" "$((SECONDS - started))" >>"$log"
+  if [[ -z "$binding" ]] && grep -Eq '^NODE_BOOT_RESULT=(NODE_BOOT_FAIL|BLOCKED)( |$)' "$log"; then
+    reason=node-boot-failed-before-capture
+  fi
+  printf 'SEAM_EVIDENCE e2e_all scenario=P17.%s status=FAIL seconds=%s evidence=%s\n' "$row" "$((SECONDS - started))" "$reason" >>"$log"
   return 1
 }
 

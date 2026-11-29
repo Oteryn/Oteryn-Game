@@ -235,6 +235,29 @@ fn e2e_p17_replays_live_exiva_results() -> Result<(), Error> {
     let removed = result("removed", CommandStatus::Accepted, remove)?;
     assert!(denied.command_id < allowed.command_id && allowed.command_id < refused.command_id);
     assert!(retained.command_id < removed.command_id);
+    let edit_frame = |name| -> Result<GatedCommandResult, Error> {
+        let mut parts = field(name)?.split(':');
+        Ok(GatedCommandResult {
+            command_id: parts.next().ok_or("missing edit command")?.parse()?,
+            server_sequence: parts.next().ok_or("missing edit sequence")?.parse()?,
+            status: CommandStatus::Accepted,
+            payload: parts.map(str::parse).collect::<Result<_, _>>()?,
+        })
+    };
+    let mode_receipt = edit_frame("mode_receipt")?;
+    let empty_list = edit_frame("empty_list")?;
+    let add_receipt = edit_frame("add_receipt")?;
+    let remove_receipt = edit_frame("remove_receipt")?;
+    for receipt in [&mode_receipt, &add_receipt, &remove_receipt] {
+        assert_eq!(receipt.payload, [1]);
+    }
+    for chain in [
+        &[&denied, &mode_receipt, &empty_list, &add_receipt, &allowed, &refused][..],
+        &[&retained, &remove_receipt, &removed][..],
+    ] {
+        assert!(chain.windows(2).all(|pair| pair[0].command_id < pair[1].command_id
+            && pair[0].server_sequence < pair[1].server_sequence));
+    }
     let allowed_bytes = allowed.payload.clone();
 
     std::thread::Builder::new()
@@ -251,7 +274,13 @@ fn e2e_p17_replays_live_exiva_results() -> Result<(), Error> {
                 let (link, incoming, outbox) = play_channel();
                 let commands = Arc::new(Mutex::new(Vec::new()));
                 let peer = Peer {
-                    replies: ExivaReplies::Captured([(vec![5], denied), (vec![5], allowed)].into()),
+                    replies: ExivaReplies::Captured([
+                        (vec![5], denied),
+                        (vec![0, 2], mode_receipt),
+                        (vec![5], empty_list),
+                        ([&[6][..], listed.players[0].1.as_bytes()].concat(), add_receipt),
+                        (vec![5], allowed),
+                    ].into()),
                     commands: Arc::clone(&commands),
                 };
                 let task = tokio::spawn(run_session(peer, incoming, outbox));
@@ -281,7 +310,10 @@ fn e2e_p17_replays_live_exiva_results() -> Result<(), Error> {
                     "Exiva allow list (0/100)\r\n"
                 );
 
-                link.feature_form_submit(form, 0, Vec::new());
+                link.feature_form_submit(form, 4, Vec::new());
+                ready(&link, Some(0)).await?;
+                assert_eq!(link.exiva_panel().list, Some(PlayerList { modes: 2, players: vec![] }));
+                link.feature_form_submit(form, 1, vec![listed.players[0].1.clone()]);
                 ready(&link, Some(1)).await?;
                 assert_eq!(link.exiva_panel().list.as_ref(), Some(&listed));
                 assert_eq!(
@@ -317,7 +349,7 @@ fn e2e_p17_replays_live_exiva_results() -> Result<(), Error> {
                 assert_eq!(panel.list.as_ref(), Some(&listed));
                 assert_eq!(
                     *commands.lock().unwrap_or_else(PoisonError::into_inner),
-                    [vec![5], vec![5]]
+                    [vec![5], vec![0, 2], vec![5], [&[6][..], listed.players[0].1.as_bytes()].concat(), vec![5]]
                 );
                 drop(link);
                 task.await?;
@@ -325,7 +357,11 @@ fn e2e_p17_replays_live_exiva_results() -> Result<(), Error> {
                 let (link, incoming, outbox) = play_channel();
                 let peer = Peer {
                     replies: ExivaReplies::Captured(
-                        [(vec![5], retained), (vec![5], removed)].into(),
+                        [
+                            (vec![5], retained),
+                            ([&[2][..], id.as_slice()].concat(), remove_receipt),
+                            (vec![5], removed),
+                        ].into(),
                     ),
                     commands: Arc::new(Mutex::new(Vec::new())),
                 };
@@ -337,7 +373,7 @@ fn e2e_p17_replays_live_exiva_results() -> Result<(), Error> {
                 assert_eq!(link.exiva_panel().error, None);
                 assert_eq!(link.feature_form_view(form).text, listed_text);
 
-                link.feature_form_submit(form, 0, Vec::new());
+                link.feature_form_submit(form, 2, vec![String::new(), "1".into()]);
                 ready(&link, Some(0)).await?;
                 assert_eq!(
                     link.feature_form_view(form).text,
