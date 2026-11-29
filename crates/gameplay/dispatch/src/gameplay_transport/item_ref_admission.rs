@@ -168,49 +168,60 @@ pub(super) fn visible_corpses(
         .collect()
 }
 
-/// MAP-ITEM-REF-1 Part B: `USE` on a domain-1 object (ITEM-MOVE-WIRE-0 §4.3). Only a bound corpse
-/// is an item target; an unbound or vanished one is `Gone`, so no corpse Item id is ever made up.
-/// Its contents are the durable corpse entries, each named by the pinned index; any it does not
-/// name, or a failed read, is `None` (`STALE`).
+/// A bound spatial corpse or a committed World Map corpse and its durable contents.
+/// An absent target or unavailable observation is reflected as a stale USE.
 pub(super) async fn observe_item_target(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
     target: ItemKey,
 ) -> Option<ItemTargetObservation> {
-    let (position, creature_corpse, index) = {
+    let (actor_position, corpse, index) = {
         let mut runtime = admission.runtime.lock().await;
         let index = pinned_index(&runtime, admission.active_generation)?;
-        let position = runtime
-            .borrow_movement_position()
-            .read(actor)
-            .ok()?
-            .position();
+        let snapshot = runtime.borrow_movement_position().read(actor).ok()?;
+        let position = snapshot.position();
         let corpse = match target {
-            ItemKey::Entity(identity) => runtime.bound_corpse(identity),
-            _ => None,
+            ItemKey::Entity(identity) => runtime.bound_corpse(identity).map(|corpse| {
+                (
+                    corpse.item.item_instance_id,
+                    ActorPosition {
+                        x: corpse.position.x,
+                        y: corpse.position.y,
+                        floor: corpse.position.floor,
+                    },
+                )
+            }),
+            ItemKey::Instance(item) => {
+                if snapshot.context() != runtime.pinned_movement_context() {
+                    return None;
+                }
+                let map = admission.bundle_map()?;
+                let ground = admission
+                    .states
+                    .loop_ground
+                    .current_for(&runtime, map.overlay.base())?;
+                ground.corpse_tile(&item).map(|tile| {
+                    (
+                        item,
+                        ActorPosition {
+                            x: i32::from(tile.x),
+                            y: i32::from(tile.y),
+                            floor: admission.runtime_floor(i16::from(tile.floor)),
+                        },
+                    )
+                })
+            }
+            _ => return None,
         };
-        (position, corpse, index)
-    };
-    let actor_position = ActorPosition {
-        x: position.x,
-        y: position.y,
-        floor: position.floor,
-    };
-    let corpse = match target {
-        ItemKey::Entity(_) => creature_corpse.map(|corpse| {
-            (
-                corpse.item.item_instance_id,
-                ActorPosition {
-                    x: corpse.position.x,
-                    y: corpse.position.y,
-                    floor: corpse.position.floor,
-                },
-            )
-        }),
-        ItemKey::Instance(item) => player_corpse_position(admission, actor, item)
-            .await
-            .map(|position| (item, position)),
-        _ => return None,
+        (
+            ActorPosition {
+                x: position.x,
+                y: position.y,
+                floor: position.floor,
+            },
+            corpse,
+            index,
+        )
     };
     let Some((corpse, position)) = corpse else {
         return Some(ItemTargetObservation {
@@ -244,26 +255,6 @@ pub(super) async fn observe_item_target(
     Some(ItemTargetObservation {
         actor: actor_position,
         target: UseItemTarget::Corpse { position, contents },
-    })
-}
-
-async fn player_corpse_position(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
-    actor: ExactActorRef,
-    corpse: [u8; 16],
-) -> Option<ActorPosition> {
-    let (base, index) = {
-        let mut runtime = admission.runtime.lock().await;
-        let index = pinned_index(&runtime, admission.active_generation)?;
-        let at = super::bundle_map_position(&mut runtime, admission.movement_cells(), actor)?;
-        (at.map.overlay.base().clone(), index)
-    };
-    let ground = super::loop_move::loop_ground(admission, &base, Some(index)).await?;
-    let cell = ground.player_corpse_cell(&corpse)?;
-    Some(ActorPosition {
-        x: cell.x,
-        y: cell.y,
-        floor: i16::try_from(cell.z).ok()?,
     })
 }
 
@@ -364,22 +355,10 @@ pub(super) async fn take_corpse_entry(
     {
         return Err(rejected());
     }
-    let player_corpse = match corpse {
-        ItemKey::Instance(item) => {
-            player_corpse_position(admission, actor, item)
-                .await
-                .ok_or_else(rejected)?;
-            Some(item)
-        }
-        _ => None,
-    };
     let (corpse, entry_id, native) = {
         let runtime = admission.runtime.lock().await;
         let dead = admission.states.spell_states.lock().await.is_dead(actor);
-        let (corpse, entry_id) = match (player_corpse, entry) {
-            (Some(corpse), ItemKey::Instance(entry)) if !dead => (corpse, entry),
-            _ => corpse_for_take(&runtime, dead, corpse, entry)?,
-        };
+        let (corpse, entry_id) = corpse_for_take(&runtime, dead, corpse, entry)?;
         pinned_index(&runtime, admission.active_generation).ok_or_else(rejected)?;
         let native = admission
             .active_generation

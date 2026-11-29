@@ -10,14 +10,6 @@ use super::super::{
 use super::Dispatch;
 use oteryn_protocol_oteryn::ClientCommandView;
 
-#[track_caller]
-fn log_unresolved(stage: &str, reason: &str, command_id: u64) {
-    transport::operator_event(&format!(
-        "event=use_command_unresolved stage={stage} reason={reason} command_id={command_id} source={}",
-        std::panic::Location::caller(),
-    ));
-}
-
 pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     authority: &A,
     actor: ExactActorRef,
@@ -37,6 +29,31 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         .map(|id| crate::foundation::CommandRef::new(admitted.game_session_id, id));
     if decoded.is_ok() && let (Some(ledger), Some(reference)) = (ledger, reference) {
         ledger.remember_use_wire(reference, command.payload)?;
+    }
+    // A plain USE on a published corpse is a view operation. Unrelated item
+    // writers can leave an unresolved receipt and end a command without a reply.
+    if let Ok(UseIntent {
+        target: UseTarget::Item(handle),
+        use_with: None,
+        use_with_map_item: None,
+        use_with_position: None,
+    }) = &decoded
+        && let Some(view) = item_view.as_mut()
+        && let Some(key) = view.resolve(*handle)
+        && (view.is_map_corpse(key) || matches!(key, ItemKey::Entity(_)))
+    {
+        let observation = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            authority.observe_item_target(actor, key),
+        )
+        .await
+        .ok()
+        .flatten();
+        let (decision, delta) = observation
+            .and_then(|observation| view.open(key, observation).ok())
+            .unwrap_or((OpenDecision::StaleState, None));
+        admitted.continuity.item_view = view.continuity();
+        return Some(Dispatch::UseItem(decision, delta));
     }
     // A harvest can have sent its durable write before an opaque error or timeout.
     if let Ok(UseIntent {
@@ -108,7 +125,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 }
             }
             Ok(Err(())) | Err(_) => {
-                log_unresolved("drome_cube_receipt", "owner_error_or_deadline", command.command_id);
+                transport::operator_event("drome_cube_use failed: owner_unavailable_or_deadline");
                 // The receipt read may have failed before identifying its owner.
                 return None;
             }
@@ -233,9 +250,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             ),
         )
         .await
-        .inspect_err(|_| log_unresolved("event_item", "deadline", command.command_id))
         .ok()?
-        .inspect_err(|_| log_unresolved("event_item", "owner_error", command.command_id))
         .ok()?
         {
             return Some(Dispatch::Use(outcome));
@@ -268,9 +283,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             ),
         )
         .await
-        .inspect_err(|_| log_unresolved("soul_war_source", "deadline", command.command_id))
         .ok()?
-        .inspect_err(|_| log_unresolved("soul_war_source", "owner_error", command.command_id))
         .ok()?
         {
             return Some(Dispatch::Use(outcome));
@@ -352,35 +365,6 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             Ok(Err(())) | Err(_) => return None,
         }
     }
-    // Direct USE can open a reachable container even with rune USE selected.
-    // Only probe plain handles, leaving targeted actions and their receipts alone.
-    let container = match (&decoded, item_view.as_ref(), container_views.as_ref()) {
-        (
-            Ok(UseIntent {
-                target: UseTarget::Item(handle),
-                use_with: None,
-                use_with_map_item: None,
-                use_with_position: None,
-            }),
-            Some(view),
-            Some(views),
-        ) => match view.resolve(*handle) {
-            Some(key) => authority
-                .observe_container_with_house_capacity(
-                    actor,
-                    admitted.item_fence,
-                    key,
-                    views.house_capacity_v2(),
-                )
-                .await,
-            None => None,
-        },
-        _ => None,
-    };
-    let opens_container = matches!(
-        container,
-        Some(ContainerObservation::Container { .. } | ContainerObservation::TooFar)
-    );
     Some({
         match decoded {
             Ok(intent) if intent.use_with_map_item.is_some() => {
@@ -516,10 +500,9 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                     None => return None,
                 }
             }
-            Ok(intent) if !opens_container
-                && transport::rune_use_bridge::routes(
-                    &intent, &admitted.continuity.selected_capabilities,
-                ) => match transport::rune_use_bridge::dispatch(
+            Ok(intent) if transport::rune_use_bridge::routes(
+                &intent, &admitted.continuity.selected_capabilities,
+            ) => match transport::rune_use_bridge::dispatch(
                 authority, actor,
                 UseCommand {
                     game_session_id: admitted.game_session_id,
@@ -579,8 +562,19 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 use_with_position: None,
             }) => {
                 let key = item_view.as_ref().and_then(|view| view.resolve(handle));
+                // BAGS-WIRE-1: with capability 14 a container in reach opens in a new view,
+                // and one out of reach is TOO_FAR; anything else takes the corpse path.
+                let container = match (key, &*container_views) {
+                    (Some(key), Some(_)) => authority.observe_container_with_house_capacity(actor, admitted.item_fence, key, admitted.continuity.selected_capabilities.contains(oteryn_protocol_oteryn::container_tree::CAPABILITY_HOUSE_CONTAINER_CAPACITY_V2)).await,
+                    _ => None,
+                };
                 let carried_entry = matches!(container, Some(ContainerObservation::NotAContainer));
-                let container = container.filter(|_| opens_container);
+                let container = container.filter(|observation| {
+                    matches!(
+                        observation,
+                        ContainerObservation::Container { .. } | ContainerObservation::TooFar
+                    )
+                });
                 // BAGS-USE-1: a carried entry of an open view can be used under capability
                 // 15. The owner revalidates custody before PREPARE; equipped sources fail closed.
                 let consumable = container.is_none()
@@ -622,7 +616,6 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                         let opened = views.apply(view, PendingOpen::new_view(key), container);
                         admitted.continuity.item_view = view.continuity();
                         let Ok((outcome, delta)) = opened else {
-                            log_unresolved("container_view", "projection_error", command.command_id);
                             return None;
                         };
                         Dispatch::UseItem(
@@ -643,10 +636,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                     (Some(view), Some(key), Some(observation)) => {
                         let opened = view.open(key, observation);
                         admitted.continuity.item_view = view.continuity();
-                        let Ok((decision, delta)) = opened else {
-                            log_unresolved("corpse_open", "projection_error", command.command_id);
-                            return None;
-                        };
+                        let (decision, delta) = opened.unwrap_or((OpenDecision::StaleState, None));
                         Dispatch::UseItem(decision, delta)
                     }
                     _ => Dispatch::UseItem(OpenDecision::StaleState, None),

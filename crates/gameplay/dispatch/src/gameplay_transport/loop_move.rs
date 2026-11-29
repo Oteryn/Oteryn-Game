@@ -295,6 +295,7 @@ pub struct LoopGroundOverlay {
     facts: HashMap<[u8; 16], EntryFacts>,
     ordinals: HashMap<[u8; 16], u64>,
     native_pickup_cells: HashMap<[u8; 16], Vec<u8>>,
+    committed_corpses: HashSet<[u8; 16]>,
     retirement_tracked_corpses: HashSet<[u8; 16]>,
     player_corpses: HashSet<[u8; 16]>,
     field_pin: ([u8; 32], [u8; 32], u64),
@@ -351,6 +352,7 @@ impl LoopGroundOverlay {
         let mut facts = HashMap::new();
         let mut ordinals = HashMap::new();
         let mut native_pickup_cells = HashMap::new();
+        let mut committed_corpses = HashSet::new();
         let mut retirement_tracked_corpses = HashSet::new();
         let mut player_corpses = HashSet::new();
         let player_death_map = field_revision.replacen("sha256:", "map:", 1);
@@ -487,6 +489,9 @@ impl LoopGroundOverlay {
                 overlay.add_ground(item)
             };
             if added.is_ok() {
+                if committed_corpse {
+                    committed_corpses.insert(id);
+                }
                 if entry.source_plain_corpse || dragged_rat {
                     retirement_tracked_corpses.insert(id);
                 }
@@ -505,6 +510,7 @@ impl LoopGroundOverlay {
             facts,
             ordinals,
             native_pickup_cells,
+            committed_corpses,
             retirement_tracked_corpses,
             player_corpses,
             field_pin,
@@ -525,6 +531,13 @@ impl LoopGroundOverlay {
     /// Where a loop Ground item lies.
     pub fn ground_entry(&self, item: &[u8; 16]) -> Option<(TilePos, EntryId)> {
         self.overlay.ground_entry(item)
+    }
+
+    pub(super) fn corpse_tile(&self, item: &[u8; 16]) -> Option<TilePos> {
+        if !self.committed_corpses.contains(item) {
+            return None;
+        }
+        self.ground_entry(item).map(|(tile, _)| tile)
     }
 
     pub(super) fn player_corpse_cell(
