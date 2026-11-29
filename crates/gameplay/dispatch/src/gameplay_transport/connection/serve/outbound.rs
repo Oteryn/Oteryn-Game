@@ -96,6 +96,17 @@ where
             now.as_millis(),
         );
     }
+    #[cfg(feature = "qualification-cast-evidence")]
+    if let Dispatch::Logout(reply) = &dispatch
+        && let Ok(now) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+    {
+        let session_id = u128::from_be_bytes(*session.admitted.game_session_id.as_bytes());
+        eprintln!(
+            "SEAM_EVIDENCE qualified_logout_reply session={session_id:032x} command={} reply={reply:?} server_ts_ms={}",
+            command.command_id,
+            now.as_millis(),
+        );
+    }
     if matches!(dispatch, Dispatch::Depot(_))
         && let Some(view) = &session.item_view
     {

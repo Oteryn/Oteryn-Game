@@ -346,6 +346,12 @@ async fn walk_path(
                     "walk",
                     (expected, &outcome),
                 )?;
+                if sanctuary {
+                    evidence(&format!(
+                        "p22d route-step from={before:?} to={expected:?} direction={direction:?} command={} server_sequence={}",
+                        outcome.command_id, outcome.result_server_sequence
+                    ));
+                }
                 last_offset = Some((offset, outcome.command_id));
                 verdict::Harness::global().progress("p22d-verified-step");
                 client
@@ -417,7 +423,7 @@ async fn walk_path(
                     |at, step| destination(world, at, step),
                 ) {
                     evidence(&format!(
-                        "p22d detour entity={blocker:?} command={} server_sequence={} server_ts_ms={blocked_ts} steps={}",
+                        "p22d detour entity={blocker:?} occupied={expected:?} command={} server_sequence={} server_ts_ms={blocked_ts} steps={}",
                         outcome.command_id,
                         outcome.result_server_sequence,
                         path.len()
@@ -550,7 +556,7 @@ async fn prepare_hunter(
     )
     .await?;
     evidence("FIXTURE row=P22d.full profile=p22d-sorcerer");
-    logout(&mut client).await?;
+    setup_logout(&mut client).await?;
     drop(client);
     place_hunter(clients, world, original).await?;
     let mut fresh = connect_world(clients, 0xd6).await?;
@@ -1383,18 +1389,102 @@ fn expect(ok: bool, step: &str, observed: impl std::fmt::Debug) -> TestResult {
 async fn logout(client: &mut DevClientSession) -> TestResult {
     let log = std::path::PathBuf::from(required("NODE_BOOT_CAST_EVIDENCE_LOG")?);
     let offset = std::fs::metadata(&log)?.len();
-    let session = u128::from_be_bytes(*client.join_snapshot().game_session_id.as_bytes());
     let reply = client.session_mut().logout().await?;
+    verify_logout(client, &log, offset, &reply).await
+}
+
+async fn setup_logout(
+    client: &mut DevClientSession,
+) -> TestResult<Vec<oteryn_dev_client::LogoutOutcome>> {
+    use oteryn_protocol_oteryn::logout::LogoutResult;
+    use std::io::{BufRead, Read, Seek, SeekFrom};
+    const MAX_ATTEMPTS: usize = 3;
+    let log = std::path::PathBuf::from(required("NODE_BOOT_CAST_EVIDENCE_LOG")?);
+    let id = client.join_snapshot().game_session_id;
+    let session = u128::from_be_bytes(*id.as_bytes());
+    let position = client.world_spatial().actor_position;
+    let inventory = comparable_inventory(client)?;
+    let mut attempts = Vec::new();
+
+    for attempt in 1..=MAX_ATTEMPTS {
+        let offset = std::fs::metadata(&log)?.len();
+        let next_command = client.session_mut().next_command_id();
+        let reply = client.session_mut().logout().await?;
+        expect(
+            reply.command_id == next_command
+                && attempts
+                    .last()
+                    .is_none_or(|previous: &oteryn_dev_client::LogoutOutcome| {
+                        previous.command_id < reply.command_id
+                    }),
+            "setup-logout-new-command-id",
+            &reply,
+        )?;
+        attempts.push(reply);
+        if reply.status != CommandStatus::Rejected || reply.result != Some(LogoutResult::Busy) {
+            verify_logout(client, &log, offset, &reply).await?;
+            return Ok(attempts);
+        }
+
+        evidence(&format!(
+            "p22d setup logout refusal session={session:032x} attempt={attempt} reply={reply:?}"
+        ));
+        let mut file = std::fs::File::open(&log)?;
+        file.seek(SeekFrom::Start(offset))?;
+        let prefix = format!(
+            "SEAM_EVIDENCE qualified_logout_reply session={session:032x} command={} reply=Busy server_ts_ms=",
+            reply.command_id
+        );
+        let mut timestamp = None;
+        for line in std::io::BufReader::new(file.take(512 * 1024)).lines() {
+            if let Some(ts) = line?.strip_prefix(&prefix) {
+                expect(
+                    timestamp.replace(ts.parse::<u64>()?).is_none(),
+                    "duplicate-setup-logout-receipt",
+                    &reply,
+                )?;
+            }
+        }
+        let timestamp = timestamp.ok_or("missing setup logout Busy timestamp")?;
+        expect(
+            attempt < MAX_ATTEMPTS,
+            "setup-logout-busy-exhausted",
+            &attempts,
+        )?;
+        expect(
+            client.join_snapshot().game_session_id == id
+                && client.world_spatial().actor_position == position
+                && comparable_inventory(client)? == inventory,
+            "setup-logout-busy-state",
+            &reply,
+        )?;
+        evidence(&format!(
+            "p22d Retry substep=setup-logout command={} server_sequence={} server_ts_ms={timestamp}",
+            reply.command_id, reply.result_server_sequence
+        ));
+        client.service_liveness(Duration::from_millis(250)).await?;
+    }
+    Err("setup logout did not complete".into())
+}
+
+async fn verify_logout(
+    client: &mut DevClientSession,
+    log: &std::path::Path,
+    offset: u64,
+    reply: &oteryn_dev_client::LogoutOutcome,
+) -> TestResult {
+    let session = u128::from_be_bytes(*client.join_snapshot().game_session_id.as_bytes());
     evidence(&format!(
         "p22d logout session={session:032x} reply={reply:?}"
     ));
+
     expect(
         reply.status == CommandStatus::Accepted
             && reply.result == Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted),
         "logout",
         &reply,
     )?;
-    client.session_mut().drain_through_logout(&reply).await?;
+    client.session_mut().drain_through_logout(reply).await?;
     use std::io::{BufRead, Read, Seek, SeekFrom};
     let mut file = std::fs::File::open(log)?;
     file.seek(SeekFrom::Start(offset))?;
