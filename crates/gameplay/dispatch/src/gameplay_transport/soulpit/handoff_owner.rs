@@ -47,7 +47,7 @@ fn read_retry_deadline(now: u64, prior: Option<u64>) -> Option<u64> {
     Some(prior.map_or(retry, |prior| prior.min(retry)))
 }
 
-async fn lock_owner_cycle<'a>(
+pub(super) async fn lock_owner_cycle<'a>(
     transitions: &'a tokio::sync::Mutex<()>,
     lower_bound: u64,
     clock: impl FnOnce() -> u64,
@@ -212,18 +212,30 @@ impl SoulpitOwnerPassFailure {
 pub struct NativeSoulpitHandoff;
 
 impl NativeSoulpitHandoff {
+    #[cfg(test)]
     pub(in crate::gameplay_transport) async fn drive_soulpit(
         &self,
         admission: &ComposedFreshAdmission<'_, '_, '_>,
         now_micros: u64,
         global_tick: bool,
     ) -> Result<SoulpitWake, SoulpitOwnerPassFailure> {
-        let (_cycle, now_micros) = lock_owner_cycle(
+        let (cycle, now_micros) = lock_owner_cycle(
             &admission.activity_runtimes.soulpit_transitions,
             now_micros,
             || admission.owner_now().get(),
         )
         .await;
+        self.drive_soulpit_locked(admission, now_micros, global_tick, cycle)
+            .await
+    }
+
+    pub(super) async fn drive_soulpit_locked(
+        &self,
+        admission: &ComposedFreshAdmission<'_, '_, '_>,
+        now_micros: u64,
+        global_tick: bool,
+        _cycle: tokio::sync::MutexGuard<'_, ()>,
+    ) -> Result<SoulpitWake, SoulpitOwnerPassFailure> {
         let (channel, fence) = {
             let runtime = admission.runtime.lock().await;
             (runtime.binding(), runtime.owner_fence().map(|_| ()))

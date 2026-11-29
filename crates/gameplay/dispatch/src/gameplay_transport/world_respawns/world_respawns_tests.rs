@@ -214,12 +214,13 @@ async fn respawn_job_reacquires_new_generation_on_same_incarnation_with_sessions
     {
         let runtime = runtime.lock().await;
         assert!(runtime.spawn_point_creatures()[0].2.is_some());
-        assert_eq!(
-            runtime
-                .activity_participant_sessions()
-                .expect("live sessions"),
-            sessions
-        );
+        let mut actual = runtime
+            .activity_participant_sessions()
+            .expect("live sessions");
+        let mut expected = sessions;
+        actual.sort_unstable();
+        expected.sort_unstable();
+        assert_eq!(actual, expected);
     }
     stop.cancel();
     assert_eq!(job.await, RespawnExit::Shutdown);

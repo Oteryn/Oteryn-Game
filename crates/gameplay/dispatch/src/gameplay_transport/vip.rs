@@ -153,8 +153,7 @@ pub(super) async fn execute(
                 let pull_error = if refreshed {
                     None
                 } else {
-                    let now = owner.premium_coordinator.and_then(|coordinator| coordinator.read_now());
-                    match owner.premium.refresh_on_demand(account, now).await {
+                    match owner.premium.refresh_on_demand(account).await {
                         Ok(()) => {
                             refreshed = true;
                             continue;

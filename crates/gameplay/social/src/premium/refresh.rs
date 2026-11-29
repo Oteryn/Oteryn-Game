@@ -12,7 +12,7 @@
 //! schedule and drops the in-memory view.
 
 use super::client::{PULL_TIMEOUT, PremiumSnapshotClient, PullFailure, fresh_nonce};
-use super::{IngestOutcome, PremiumConsumer, PullTicket, TrustedNow};
+use super::{IngestOutcome, PremiumConsumer, PullTicket};
 use crate::durability::DurabilityRoot;
 use oteryn_error_codes::{FieldValue, Level, Line, emit};
 use std::collections::HashMap;
@@ -20,6 +20,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
+use tokio::time::Instant;
 
 /// The floor between a successful pull and the next scheduled one (§10.2), so an authenticated
 /// producer cannot drive a request loop.
@@ -32,7 +33,7 @@ pub const RETRY_BASE: Duration = Duration::from_secs(1);
 pub const RETRY_CAP: Duration = Duration::from_secs(60);
 /// Give one pull a second of headroom for scheduling and fencing.
 const DEMAND_TIMEOUT: Duration = PULL_TIMEOUT.saturating_add(Duration::from_secs(1));
-/// A recent snapshot already answers the gate. Suppress repeated pulls from denied invites.
+/// Suppress repeated command-driven pulls within this interval after any attempt.
 const DEMAND_REFRESH_FLOOR: Duration = Duration::from_secs(30);
 
 /// The delay after a successful pull: until [`REFRESH_LEAD`] before `refresh_after`, at least
@@ -68,10 +69,16 @@ enum Next {
     Retry(&'static str, u16, Option<Duration>),
 }
 
+#[derive(Default)]
+struct PullStatus {
+    started_at: Option<Instant>,
+    completed: Option<(PullTicket, Next)>,
+}
+
 struct Schedule {
     wake: Arc<Notify>,
     requested: watch::Sender<Option<PullTicket>>,
-    completed: watch::Receiver<Option<(PullTicket, Next)>>,
+    status: watch::Receiver<PullStatus>,
     task: JoinHandle<()>,
 }
 
@@ -144,7 +151,7 @@ impl PremiumRefresher {
             .profile_b_register_wake(account_id, &wake);
         let task_wake = wake.clone();
         let (requested, demands) = watch::channel(None);
-        let (results, completed) = watch::channel(None);
+        let (results, status) = watch::channel(PullStatus::default());
         let inner = self.inner.clone();
         let task = oteryn_task_supervisor::spawn_supervised_with_heartbeat(
             "premium_refresh",
@@ -156,50 +163,45 @@ impl PremiumRefresher {
             Schedule {
                 wake,
                 requested,
-                completed,
+                status,
                 task,
             },
         );
     }
 
     /// Ask the existing account task for evidence from a pull started after this request.
-    /// The caller holds no transaction while waiting. Skip backoff and recently issued evidence.
-    pub async fn refresh_on_demand(
-        &self,
-        account: [u8; 16],
-        now: Option<TrustedNow>,
-    ) -> Result<(), &'static str> {
+    /// The caller holds no transaction while waiting. Respect backoff and the attempt floor.
+    pub async fn refresh_on_demand(&self, account: [u8; 16]) -> Result<(), &'static str> {
         if self.inner.client.is_none() {
             return Err("not_configured");
         }
-        let (after, mut completed) = {
+        let (after, mut status) = {
             let schedules = self.schedules();
             let schedule = schedules.get(&account).ok_or("not_admitted")?;
-            let consumer = self.consumer();
-            let latest = *schedule.completed.borrow();
-            match latest {
-                Some((_, Next::Retry(..))) => return Err("backoff"),
-                Some((_, Next::Refresh))
-                    if now.is_some()
-                        && consumer.refresh_after_us(account).is_some()
-                        && Duration::from_millis(consumer.snapshot_diagnostics(account, now).1)
-                            < DEMAND_REFRESH_FLOOR =>
-                {
-                    return Err("fresh_floor");
-                }
-                _ => {}
+            let latest = schedule.status.borrow();
+            if matches!(latest.completed, Some((_, Next::Retry(..)))) {
+                return Err("backoff");
             }
-            let after = consumer.ticket();
+            if latest
+                .started_at
+                .is_some_and(|at| at.elapsed() < DEMAND_REFRESH_FLOOR)
+            {
+                return Err("fresh_floor");
+            }
+            // Keep the status borrowed until the request is published. The worker
+            // publishes its start before taking a ticket, so it can serve this demand.
+            let after = self.consumer().ticket();
             schedule.requested.send_replace(Some(after));
-            (after, schedule.completed.clone())
+            (after, schedule.status.clone())
         };
-        let observation = *tokio::time::timeout(
+        let observation = tokio::time::timeout(
             DEMAND_TIMEOUT,
-            completed.wait_for(|result| result.is_some_and(|(ticket, _)| ticket > after)),
+            status.wait_for(|status| status.completed.is_some_and(|(ticket, _)| ticket > after)),
         )
         .await
         .map_err(|_| "refresh_timeout")?
-        .map_err(|_| "schedule_closed")?;
+        .map_err(|_| "schedule_closed")?
+        .completed;
         match observation.ok_or("schedule_closed")?.1 {
             Next::Refresh => Ok(()),
             Next::Retry(failure, ..) => Err(failure),
@@ -228,7 +230,7 @@ async fn run(
     account_id: [u8; 16],
     wake: Arc<Notify>,
     mut demands: watch::Receiver<Option<PullTicket>>,
-    results: watch::Sender<Option<(PullTicket, Next)>>,
+    results: watch::Sender<PullStatus>,
     heartbeat: oteryn_task_supervisor::Heartbeat,
 ) {
     let Some(client) = &inner.client else { return };
@@ -238,6 +240,7 @@ async fn run(
     let mut attempt = 0;
     loop {
         heartbeat.beat();
+        results.send_modify(|status| status.started_at = Some(Instant::now()));
         let ticket = inner.consumer.ticket();
         let next = pull(&inner, client, account_id, ticket).await;
         let delay = match next {
@@ -264,7 +267,7 @@ async fn run(
                 delay
             }
         };
-        results.send_replace(Some((ticket, next)));
+        results.send_modify(|status| status.completed = Some((ticket, next)));
         // Reconnects and hints keep their existing wake path. Pace command wakes on a
         // successful schedule.
         let _idle = heartbeat.expected_idle();

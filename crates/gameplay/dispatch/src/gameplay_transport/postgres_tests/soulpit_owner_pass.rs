@@ -61,6 +61,84 @@ fn soulpit_owner_pass_transient_failure_retries_without_retire() -> TestResult {
 }
 
 #[test]
+fn soulpit_owner_pass_survives_holder_contention_past_retry_window() -> TestResult {
+    contended_cadence(false)
+}
+
+#[test]
+fn soulpit_owner_pass_rechecks_retry_deadline_after_transition_lock() -> TestResult {
+    contended_cadence(true)
+}
+
+fn contended_cadence(block_transition: bool) -> TestResult {
+    use std::future::{Future, poll_fn};
+    use std::task::Poll;
+
+    if crate::bestiary_postgres_harness::configured_admin().is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("soulpit-pass-contention", move || {
+        run(async |admin| {
+            let h = Harness::create_with_admission_seed(admin, "soulpit_pass_busy", true, false)
+                .await?;
+            {
+                let seal = h.recovery.seal_current().map_err(debug)?;
+                let authority = h
+                    .root
+                    .open_character_authority(&seal)
+                    .await
+                    .map_err(debug)?;
+                let deps = Dependencies::new()?;
+                let admission = deps.owner(&h, &authority);
+                let held = h.root.try_issue_semantic_pass()?;
+                let stop = CancellationToken::new();
+                let mut cadence = std::pin::pin!(admission.run_soulpits(&stop));
+                tokio::time::pause();
+                async fn poll_cadence(
+                    mut cadence: std::pin::Pin<&mut impl Future<Output = RespawnExit>>,
+                ) -> Poll<RespawnExit> {
+                    poll_fn(|cx| Poll::Ready(cadence.as_mut().poll(cx))).await
+                }
+                assert_eq!(poll_cadence(cadence.as_mut()).await, Poll::Pending);
+                if block_transition {
+                    let transition = admission.activity_runtimes.soulpit_transitions.lock().await;
+                    tokio::time::advance(Duration::from_millis(20)).await;
+                    assert_eq!(poll_cadence(cadence.as_mut()).await, Poll::Pending);
+                    // A new pass would read this terminal fence. An expired retry must
+                    // reschedule before doing so.
+                    deps.runtime.lock().await.retire_owner_cycle();
+                    tokio::time::advance(Duration::from_millis(500)).await;
+                    drop(transition);
+                    assert_eq!(poll_cadence(cadence.as_mut()).await, Poll::Pending);
+                    tokio::time::advance(Duration::from_millis(20)).await;
+                    assert_eq!(
+                        poll_cadence(cadence.as_mut()).await,
+                        Poll::Ready(RespawnExit::StaleOwner)
+                    );
+                } else {
+                    tokio::time::advance(Duration::from_millis(600)).await;
+                    assert_eq!(poll_cadence(cadence.as_mut()).await, Poll::Pending);
+                    assert!(deps.runtime.lock().await.owner_fence().is_ok());
+                }
+                tokio::time::resume();
+                held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+                if !block_transition {
+                    tokio::select! {
+                        biased;
+                        exit = &mut cadence => return Err(format!("owner exited after holder return: {exit:?}").into()),
+                        returned = tokio::time::timeout(Duration::from_secs(1), h.root.holder_return_notification()) => returned?,
+                    }
+                    stop.cancel();
+                    assert_eq!(cadence.await, RespawnExit::Shutdown);
+                    assert!(deps.runtime.lock().await.owner_fence().is_ok());
+                }
+            }
+            h.cleanup().await
+        })
+    })
+}
+
+#[test]
 fn soulpit_owner_pass_terminal_failure_retires_with_cause() -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());

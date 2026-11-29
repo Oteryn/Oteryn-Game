@@ -48,7 +48,7 @@ fn vip_postgres_invite_observes_post_admission_grant_and_fails_closed() -> TestR
             outcome.map_err(|e| e.to_string())?;
             assert!(logs.iter().any(|line| {
                 line.contains("event=vip_premium_gate_refused")
-                    && line.contains("session=abababababababababababababababab")
+                    && line.contains("session=abababab-abab-abab-abab-abababababab")
                     && line.contains("command_id=1")
                     && line.contains("operation=FriendInvite")
                     && line.contains("premium_state=not_current")
@@ -89,11 +89,17 @@ fn vip_invite_on_demand_refresh_skipped_when_snapshot_fresh() -> TestResult {
     check_refusal(Scenario::Fresh, "fresh_floor")
 }
 
+#[test]
+fn vip_invite_on_demand_refresh_uses_last_pull_not_snapshot_age() -> TestResult {
+    check_refusal(Scenario::OldSnapshot, "fresh_floor")
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Scenario {
     Grant,
     Backoff,
     Fresh,
+    OldSnapshot,
 }
 
 fn check_refusal(case: Scenario, pull_error: &'static str) -> TestResult {
@@ -148,6 +154,12 @@ async fn invite(
     .await?;
     assert_eq!(status, CommandStatus::Accepted);
     Ok(vip::decode_result(&result).map_err(debug)?.code)
+}
+
+async fn advance_pull_floor() {
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(30)).await;
+    tokio::time::resume();
 }
 
 fn scenario() -> TestResult {
@@ -258,6 +270,13 @@ fn scenario_with(case: Scenario) -> TestResult {
                 wait_for_class(PremiumClass::NoEntitlement).await?;
                 let code = invite(&owner, &mut admitted, 1).await?;
                 assert_eq!(producer.requests().len(), 1, "only the admission pull");
+                if case == Scenario::OldSnapshot {
+                    advance_pull_floor().await;
+                    assert_eq!(invite(&owner, &mut admitted, 2).await?, 10);
+                    assert_eq!(producer.requests().len(), 2, "one on-demand pull");
+                    assert_eq!(invite(&owner, &mut admitted, 3).await?, 10);
+                    assert_eq!(producer.requests().len(), 2, "no repeated pull");
+                }
                 code
             };
             assert_eq!(code, 10);
@@ -274,6 +293,7 @@ fn scenario_with(case: Scenario) -> TestResult {
             }
         })
         .await?;
+        advance_pull_floor().await;
         assert_eq!(invite(&owner, &mut admitted, 1).await?, 10);
 
         // Platform grants Premium while the same session still has the admitted Free snapshot.
@@ -293,11 +313,13 @@ fn scenario_with(case: Scenario) -> TestResult {
             consumer.class(account, clock.read_current_window()),
             PremiumClass::NoEntitlement
         );
+        advance_pull_floor().await;
         assert_eq!(invite(&owner, &mut admitted, 2).await?, 1, "post-admission grant");
 
         // Expire the cached proof so the next command must consult the unavailable producer.
         clock.0.store(now + 2_400_000_000, Ordering::Relaxed);
         producer.script(|_| Reply::status(503));
+        advance_pull_floor().await;
         assert_eq!(invite(&owner, &mut admitted, 3).await?, 10);
         owner.release_premium(account, admitted.game_session_id);
         let rows: (i64, i64) = sqlx::query_as(

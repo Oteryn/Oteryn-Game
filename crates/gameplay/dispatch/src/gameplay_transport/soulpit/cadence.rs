@@ -3,13 +3,16 @@ use super::super::{
     ComposedFreshAdmission,
     world_respawns::{log_respawn_owner_exit, stopping_first},
 };
-use super::handoff_owner::{READ_RETRY_MICROS, SoulpitOwnerPassFailure, SoulpitWake};
+use super::handoff_owner::{
+    READ_RETRY_MICROS, SoulpitOwnerPassFailure, SoulpitWake, lock_owner_cycle,
+};
 use crate::monster_owner_cycle::respawn_job::RespawnExit;
 use oteryn_foundation::CancellationToken;
 use std::time::Duration;
 use tokio::time::Instant;
 
 const OWNER_PASS_RETRY_WINDOW: Duration = Duration::from_millis(500);
+const OWNER_PASS_BACKOFF: Duration = Duration::from_micros(READ_RETRY_MICROS);
 
 async fn wait_for_discovery_retry<F: Future<Output = ()>>(
     deadline: Instant,
@@ -67,55 +70,67 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 global_due = now.saturating_add(1_000_000);
             }
             let wake = if let Some(owner) = self.states.boss_activity_handoff.get() {
-                match stopping_first(owner.drive_soulpit(self, now, global_tick), shutdown).await {
-                    None => return RespawnExit::Shutdown,
-                    Some(Ok(wake)) => wake,
-                    Some(Err(mut failure)) => {
-                        let instant = Instant::now();
-                        let deadline =
-                            *retry_deadline.get_or_insert(instant + OWNER_PASS_RETRY_WINDOW);
-                        if stopping_first(failure.observe_assignment(self), shutdown)
-                            .await
-                            .is_none()
-                        {
-                            return RespawnExit::Shutdown;
+                let Some((cycle, locked_at)) = stopping_first(
+                    lock_owner_cycle(&self.activity_runtimes.soulpit_transitions, now, || {
+                        self.owner_now().get()
+                    }),
+                    shutdown,
+                )
+                .await
+                else {
+                    return RespawnExit::Shutdown;
+                };
+                if retry_deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+                    drop(cycle);
+                    retry_deadline = None;
+                    SoulpitWake::Scheduled(Some(locked_at.saturating_add(READ_RETRY_MICROS)))
+                } else {
+                    // The retry deadline gates starting a pass. Once started, await the
+                    // durable result so a commit can finish and be published.
+                    let result = owner
+                        .drive_soulpit_locked(self, locked_at, global_tick, cycle)
+                        .await;
+                    if shutdown.is_cancelled() {
+                        return RespawnExit::Shutdown;
+                    }
+                    match result {
+                        Ok(wake) => {
+                            retry_deadline = None;
+                            global_tick = false;
+                            wake
                         }
-                        let retry_at = Instant::now() + Duration::from_micros(READ_RETRY_MICROS);
-                        if failure.transient() && retry_at < deadline {
-                            // Retry the same global tick. Never cancel in-flight durable work
-                            // at the retry deadline, since a commit could already be dispatched.
+                        Err(mut failure) => {
+                            let deadline = *retry_deadline
+                                .get_or_insert_with(|| Instant::now() + OWNER_PASS_RETRY_WINDOW);
+                            if stopping_first(failure.observe_assignment(self), shutdown)
+                                .await
+                                .is_none()
+                            {
+                                return RespawnExit::Shutdown;
+                            }
+                            if !failure.transient() {
+                                log_owner_pass_failure(&failure);
+                                return self.retire_soulpit_owner("owner_pass_failed").await;
+                            }
+                            if Instant::now() + OWNER_PASS_BACKOFF >= deadline {
+                                retry_deadline = None;
+                            }
                             let now = self.owner_now().get();
-                            let wake = if failure.holder_busy() {
+                            if failure.holder_busy() {
                                 SoulpitWake::DiscoveryBusy {
                                     room_due: None,
                                     refused_at: now,
                                 }
                             } else {
                                 SoulpitWake::Scheduled(Some(now.saturating_add(READ_RETRY_MICROS)))
-                            };
-                            let wait = wait_for_wake(
-                                wake,
-                                now.saturating_add(READ_RETRY_MICROS),
-                                now,
-                                || self.root.background_holder_ready(),
-                                || self.root.holder_return_notification(),
-                            );
-                            if stopping_first(wait, shutdown).await.is_none() {
-                                return RespawnExit::Shutdown;
-                            }
-                            if Instant::now() < deadline {
-                                continue;
                             }
                         }
-                        log_owner_pass_failure(&failure);
-                        return self.retire_soulpit_owner("owner_pass_failed").await;
                     }
                 }
             } else {
+                global_tick = false;
                 SoulpitWake::Scheduled(None)
             };
-            retry_deadline = None;
-            global_tick = false;
             if wake.scheduled_due().is_some_and(|due| due <= now) {
                 return self.retire_soulpit_owner("deadline_not_advancing").await;
             }
