@@ -29,7 +29,7 @@ pub(super) struct Engagements {
     observed_at: Option<Instant>,
     status: Option<Vec<u64>>,
     legacy_unpaired: Vec<(LegacySignal, Instant)>,
-    unpaired_hits: Vec<Placement>,
+    unpaired_hits: Vec<(Placement, Instant)>,
     unpaired_situations: Vec<Placement>,
 }
 
@@ -61,6 +61,12 @@ impl Engagements {
             self.unpaired_hits.clear();
             self.unpaired_situations.clear();
         }
+        let failed_at = panel.status_failed_at;
+        if let Some(failed_at) = failed_at {
+            // A refused observation closes the hit's pairing opportunity without a snapshot.
+            // A retry may observe a different engagement from the same attacker.
+            self.unpaired_hits.retain(|&(_, received)| received > failed_at);
+        }
 
         let mut started = 0;
         let mut hits = hits.peekable();
@@ -72,12 +78,12 @@ impl Engagements {
 
             if enabled {
                 // A single drain can contain hits from both sides of the reply.
-                while let Some((attacker, _)) = hits.next_if(|&(_, received)| received <= at) {
-                    started += self.placed_hit(attacker);
+                while let Some(hit) = hits.next_if(|&(_, received)| received <= at) {
+                    started += self.placed_hit(hit, failed_at);
                 }
             }
 
-            // Each hit is eligible through the first accepted status reply after it.
+            // Only hits still eligible at this reply can pair with its new situations.
             // Statuses that arrive first can pair with later hits until the next reply.
             self.unpaired_situations.clear();
             if let Some(previous) = self.status.replace(current.clone())
@@ -85,7 +91,7 @@ impl Engagements {
             {
                 for (id, attacker) in &panel.incoming_attackers {
                     if !previous.contains(id) {
-                        if let Some(index) = self.unpaired_hits.iter().position(|hit| hit == attacker) {
+                        if let Some(index) = self.unpaired_hits.iter().position(|(hit, _)| hit == attacker) {
                             self.unpaired_hits.remove(index);
                         } else {
                             self.unpaired_situations.push(*attacker);
@@ -97,14 +103,14 @@ impl Engagements {
             self.unpaired_hits.clear();
         }
         if enabled {
-            for (attacker, _) in hits {
-                started += self.placed_hit(attacker);
+            for hit in hits {
+                started += self.placed_hit(hit, failed_at);
             }
         }
         started
     }
 
-    fn placed_hit(&mut self, attacker: Option<EntityRef>) -> usize {
+    fn placed_hit(&mut self, (attacker, received): Hit, failed_at: Option<Instant>) -> usize {
         let Some(placement) = attacker.map(|entity| entity.identity) else {
             return 1;
         };
@@ -112,7 +118,9 @@ impl Engagements {
             self.unpaired_situations.remove(index);
             0
         } else {
-            self.unpaired_hits.push(placement);
+            if failed_at.is_none_or(|failed| received > failed) {
+                self.unpaired_hits.push((placement, received));
+            }
             1
         }
     }

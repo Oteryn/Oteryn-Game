@@ -1,6 +1,6 @@
 use super::{
-    active_link, complete_automatic_capture, deliver_hit, read_status_poll, send_status_reply,
-    start_scenario,
+    TestDir, active_link, complete_automatic_capture, deliver_hit, read_status_poll,
+    send_status_reply, start_scenario,
 };
 use bevy::{prelude::*, time::Real};
 use oteryn_session::test_support::wire::{analyser::*, party_skull::*};
@@ -55,6 +55,25 @@ impl Replay {
     }
 
     async fn status(&mut self, sent_ms: u64, ms: u64, attackers: &[u8]) -> TestResult<()> {
+        let situations = attackers
+            .iter()
+            .enumerate()
+            .map(|(index, &marker)| PvpSituation {
+                incoming: true,
+                remaining_ms: 69000,
+                situation_id: self.identified.then_some(index as u64 + 1),
+                attacker_placement: self.placements.then_some([marker; 16]),
+            })
+            .collect();
+        self.status_snapshot(sent_ms, ms, situations).await
+    }
+
+    async fn status_snapshot(
+        &mut self,
+        sent_ms: u64,
+        ms: u64,
+        situations: Vec<PvpSituation>,
+    ) -> TestResult<()> {
         let command_id = read_status_poll(&mut self.peer).await?;
         if ms > sent_ms {
             // Drive a frame while the command is outstanding, immediately before the reply.
@@ -67,16 +86,7 @@ impl Replay {
             black_limits_milli: [6000; 3],
             skull: 0,
             remaining_ms: 0,
-            situations: attackers
-                .iter()
-                .enumerate()
-                .map(|(index, &marker)| PvpSituation {
-                    incoming: true,
-                    remaining_ms: 69000,
-                    situation_id: self.identified.then_some(index as u64 + 1),
-                    attacker_placement: self.placements.then_some([marker; 16]),
-                })
-                .collect(),
+            situations,
         };
         send_status_reply(
             &self.app,
@@ -90,6 +100,31 @@ impl Replay {
         active_link(&self.app)?
             .set_pvp_status_receipt_for_test(self.start + Duration::from_millis(ms))
             .ok_or("PvP status receipt")?;
+        Ok(())
+    }
+
+    async fn busy_status(&mut self, ms: u64) -> TestResult<()> {
+        use oteryn_session::{test_support::wire, write_frame};
+
+        let command_id = read_status_poll(&mut self.peer).await?;
+        self.sequence += 1;
+        write_frame(
+            &mut self.peer,
+            &wire::encode_command_result(
+                1,
+                self.sequence,
+                command_id,
+                wire::CommandStatus::Rejected,
+                wire::COMMAND_BUSY_REFUSAL,
+            )?,
+        )
+        .await?;
+        let link = active_link(&self.app)?;
+        while link.party_skull_panel().pending {
+            tokio::task::yield_now().await;
+        }
+        link.set_failed_pvp_status_receipt_for_test(self.start + Duration::from_millis(ms))
+            .ok_or("busy PvP status receipt")?;
         Ok(())
     }
 
@@ -109,14 +144,10 @@ impl Replay {
     }
 }
 
-async fn replay(
-    case: &Case,
+async fn start_replay(
+    attributed: bool,
     placements: bool,
-    order: Order,
-    hit_ms: u64,
-    gap_ms: u64,
-) -> TestResult<usize> {
-    let attributed = placements || case.hits.iter().any(Option::is_some);
+) -> TestResult<(Replay, TestDir, tokio::task::JoinHandle<()>)> {
     let mut caps = vec![CAPABILITY_ANALYSER_V1, CAPABILITY_PARTY_SKULL_V1];
     if attributed {
         caps.extend([
@@ -135,7 +166,7 @@ async fn replay(
         .resource::<Time<Real>>()
         .last_update()
         .ok_or("test clock")?;
-    let mut replay = Replay {
+    let replay = Replay {
         app,
         peer,
         start,
@@ -143,6 +174,18 @@ async fn replay(
         identified: attributed,
         placements,
     };
+    Ok((replay, fixture, runner))
+}
+
+async fn replay(
+    case: &Case,
+    placements: bool,
+    order: Order,
+    hit_ms: u64,
+    gap_ms: u64,
+) -> TestResult<usize> {
+    let attributed = placements || case.hits.iter().any(Option::is_some);
+    let (mut replay, fixture, runner) = start_replay(attributed, placements).await?;
     replay.frame(0);
     replay.status(0, 0, &[]).await?;
     replay.frame(0);
@@ -175,6 +218,48 @@ async fn replay(
         }
     }
     replay.finish_captures(last)?;
+    let count = std::fs::read_dir(fixture.path())?.count();
+    drop(replay);
+    runner.await?;
+    Ok(count)
+}
+
+async fn replay_defensive_hit_then_paralysis(first_poll_busy: bool) -> TestResult<usize> {
+    let (mut replay, fixture, runner) = start_replay(true, true).await?;
+    replay.frame(0);
+    replay
+        .status_snapshot(
+            0,
+            0,
+            vec![PvpSituation {
+                incoming: false,
+                remaining_ms: 200,
+                situation_id: Some(2),
+                attacker_placement: None,
+            }],
+        )
+        .await?;
+    replay.frame(0);
+    replay.hits(100, &[Some(17)]).await?;
+    replay.finish_captures(100)?;
+    assert_eq!(std::fs::read_dir(fixture.path())?.count(), 1);
+
+    replay.frame(2000);
+    if first_poll_busy {
+        replay.busy_status(2000).await?;
+        replay.frame(2000);
+    } else {
+        replay.status(2000, 2100, &[]).await?;
+        replay.frame(2100);
+    }
+    replay.frame(4000);
+    replay.busy_status(4000).await?;
+    replay.frame(4000);
+
+    // The same attacker opens a new incoming situation with paralysis and no hit receipt.
+    replay.frame(6000);
+    replay.status(6000, 6100, &[17]).await?;
+    replay.finish_captures(6100)?;
     let count = std::fs::read_dir(fixture.path())?.count();
     drop(replay);
     runner.await?;
@@ -276,6 +361,19 @@ fn pvp_screenshot_pairing_matrix() -> Result<(), crate::play::capture_test_suppo
                                 case.placed_captures,
                             )
                             .await?;
+                        }
+                    }
+                    for (name, first_poll_busy) in
+                        [("two busy polls", true), ("accepted empty control", false)]
+                    {
+                        let count = tokio::time::timeout(
+                            Duration::from_secs(10),
+                            replay_defensive_hit_then_paralysis(first_poll_busy),
+                        )
+                        .await?
+                        .map_err(|error| format!("{name}: {error}"))?;
+                        if count != 2 {
+                            failures.push(format!("{name}: expected 2, got {count}"));
                         }
                     }
                     assert!(failures.is_empty(), "{}", failures.join("\n"));

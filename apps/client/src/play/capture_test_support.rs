@@ -17,6 +17,15 @@ impl super::PlayLink {
         *mailbox.properties.party_skull.status_received_at.as_mut()? = at;
         Some(())
     }
+
+    pub(crate) fn set_failed_pvp_status_receipt_for_test(
+        &self,
+        at: std::time::Instant,
+    ) -> Option<()> {
+        let mut mailbox = super::mailbox::lock(&self.mailbox);
+        *mailbox.properties.party_skull.status_failed_at.as_mut()? = at;
+        Some(())
+    }
 }
 
 pub(crate) struct Capture {

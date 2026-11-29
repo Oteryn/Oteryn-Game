@@ -9,6 +9,7 @@ pub(in crate::play) fn apply(panel: &mut Panel, result: &GatedCommandResult) {
     panel.black_limits_milli = None;
     panel.status_received_at = None;
     if !crate::play::feature_0115_mail::protocol::accepted(result) {
+        panel.status_failed_at = panel.situation_attacker.then(std::time::Instant::now);
         panel.feedback = "The server refused the PvP observation".into();
         return;
     }
@@ -18,6 +19,7 @@ pub(in crate::play) fn apply(panel: &mut Panel, result: &GatedCommandResult) {
                 && s.attacker_placement.is_some() == (panel.situation_attacker && s.incoming)
         })
     }) else {
+        panel.status_failed_at = panel.situation_attacker.then(std::time::Instant::now);
         panel.feedback = "Invalid PvP status reply".into();
         return;
     };

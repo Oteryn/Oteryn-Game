@@ -20,6 +20,8 @@ pub struct Panel {
     pub unjustified: Option<UnjustifiedSnapshot>,
     pub skull_timer: Option<SkullTimer>,
     pub status_received_at: Option<std::time::Instant>,
+    /// The latest failed attributed PvP status reply, retained across successful replies.
+    pub status_failed_at: Option<std::time::Instant>,
     pub black_limits_milli: Option<[u64; 3]>,
     pub icons: Vec<oteryn_client_runtime::party_skull::PartyIcon>,
 }
