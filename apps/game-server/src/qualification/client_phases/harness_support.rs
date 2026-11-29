@@ -6,6 +6,7 @@ use super::TestResult;
 pub(super) use super::logout_once as logout_retrying_busy;
 use oteryn_dev_client::native_session::{SessionError, read_frame};
 use oteryn_protocol_oteryn::container_tree::STATE_DOMAIN_CONTAINER_VIEWS;
+use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
 use oteryn_protocol_oteryn::item_view::{
     STATE_DOMAIN_CHARACTER_INVENTORY, STATE_DOMAIN_OPEN_CONTAINER,
 };
@@ -14,10 +15,14 @@ use oteryn_protocol_oteryn::npc_service::{
     STATE_DOMAIN_NPC_CONVERSATION, STATE_DOMAIN_NPC_TRADE_WINDOW,
 };
 use oteryn_protocol_oteryn::quest_log::STATE_DOMAIN_QUEST_LOG;
-use oteryn_protocol_oteryn::world_spatial_entities::{EntityKind, EntityRef, WorldSpatialEntity};
+use oteryn_protocol_oteryn::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY;
+use oteryn_protocol_oteryn::world_spatial_entities::{
+    DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2, DeltaSidecar, EntityFields, EntityKind, EntityRef,
+    WorldSpatialEntity, decode_world_spatial_entities_delta_with_sidecar,
+};
 use oteryn_protocol_oteryn::{
-    CommandStatus, Direction, MessageType, decode_command_result, decode_state_delta,
-    decode_wire_envelope,
+    CommandStatus, Direction, MessageType, StateDeltaView, decode_command_result,
+    decode_state_delta, decode_wire_envelope,
 };
 use std::time::Duration;
 use tokio::io::AsyncRead;
@@ -76,6 +81,68 @@ pub(in crate::qualification) struct AllowedDelta<'a> {
     pub payload: &'a [u8],
 }
 
+/// Checks capacity sidecars in wire order from admission through logout.
+#[allow(dead_code)] // Row migrations are separate from the shared harness lane.
+pub(in crate::qualification) struct CapacityAssertions {
+    fields: EntityFields,
+    committed_at_admission: InventoryCapacity,
+    last: Option<InventoryCapacity>,
+}
+
+#[allow(dead_code)] // Row migrations are separate from the shared harness lane.
+impl CapacityAssertions {
+    pub(in crate::qualification) fn new(
+        selected_capabilities: &[u32],
+        committed_at_admission: InventoryCapacity,
+    ) -> Self {
+        Self {
+            fields: EntityFields::selected(selected_capabilities),
+            committed_at_admission,
+            last: None,
+        }
+    }
+
+    /// The row supplies the committed result of an asserted command as a
+    /// one-use explanation. It cannot explain the admission publication.
+    pub(in crate::qualification) fn observe_delta(
+        &mut self,
+        delta: StateDeltaView<'_>,
+        expected_change: &mut Option<InventoryCapacity>,
+    ) -> TestResult<()> {
+        if delta.domain_id != STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY
+            || delta.delta_type != DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2
+        {
+            return Ok(());
+        }
+        let (_, _, sidecar) =
+            decode_world_spatial_entities_delta_with_sidecar(delta.payload, self.fields).map_err(
+                |error| format!("invalid spatial delta while checking capacity: {error:?}"),
+            )?;
+        let Some(DeltaSidecar::InventoryCapacity(current)) = sidecar else {
+            return Ok(());
+        };
+        match self.last {
+            None if current != self.committed_at_admission => {
+                return Err(format!(
+                    "first capacity frame {current:?} differs from committed admission capacity {:?}",
+                    self.committed_at_admission
+                ).into());
+            }
+            Some(previous) if current != previous => {
+                if *expected_change != Some(current) {
+                    return Err(
+                        format!("unexplained capacity change {previous:?} -> {current:?}").into(),
+                    );
+                }
+                *expected_change = None;
+            }
+            _ => {}
+        }
+        self.last = Some(current);
+        Ok(())
+    }
+}
+
 /// After the asserted reply and after sending LOGOUT, reads from the raw row
 /// transport through the accepted reply for `logout_command_id`. The returned
 /// frame bodies are in wire order, including unsequenced control frames.
@@ -87,6 +154,8 @@ pub(in crate::qualification) async fn drain_through_logout(
     stream: &mut (impl AsyncRead + Unpin),
     logout_command_id: u64,
     allow: &[AllowedDelta<'_>],
+    capacity: &mut CapacityAssertions,
+    mut expected_capacity_change: Option<InventoryCapacity>,
 ) -> TestResult<Vec<Vec<u8>>> {
     tokio::time::timeout(Duration::from_secs(10), async {
         let mut frames = Vec::new();
@@ -135,6 +204,7 @@ pub(in crate::qualification) async fn drain_through_logout(
                 }
                 MessageType::StateDelta => {
                     let delta = decode_state_delta(envelope.payload())?;
+                    capacity.observe_delta(delta, &mut expected_capacity_change)?;
                     match delta.domain_id {
                         STATE_DOMAIN_NPC_CONVERSATION | STATE_DOMAIN_NPC_TRADE_WINDOW => {
                             return Err(
