@@ -1399,6 +1399,9 @@ fn write_browse_replay(
     open_id: u64,
     pickup_id: u64,
 ) -> TestResult {
+    use sha2::{Digest, Sha256};
+    use std::io::Write;
+
     let (frames, sent) = {
         let mut observed = observed
             .lock()
@@ -1415,25 +1418,31 @@ fn write_browse_replay(
     let directory =
         std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("I18a requires a fresh capture directory")?;
     let path = std::path::Path::new(&directory).join("i18a-browse.bin");
-    use std::io::Write;
+    let mut capture = Vec::new();
+    capture.extend_from_slice(character);
+    for id in [open_id, pickup_id] {
+        capture.extend_from_slice(&id.to_be_bytes());
+    }
+    capture.extend_from_slice(&u16::try_from(selected.len())?.to_be_bytes());
+    for capability in selected {
+        capture.extend_from_slice(&capability.to_be_bytes());
+    }
+    capture.extend_from_slice(&u32::try_from(sent.len())?.to_be_bytes());
+    capture.extend_from_slice(&sent);
+    for frame in frames {
+        capture.extend_from_slice(&u32::try_from(frame.len())?.to_be_bytes());
+        capture.extend_from_slice(&frame);
+    }
     let mut file = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(path)?;
-    file.write_all(character)?;
-    for id in [open_id, pickup_id] {
-        file.write_all(&id.to_be_bytes())?;
-    }
-    file.write_all(&u16::try_from(selected.len())?.to_be_bytes())?;
-    for capability in selected {
-        file.write_all(&capability.to_be_bytes())?;
-    }
-    file.write_all(&u32::try_from(sent.len())?.to_be_bytes())?;
-    file.write_all(&sent)?;
-    for frame in frames {
-        file.write_all(&u32::try_from(frame.len())?.to_be_bytes())?;
-        file.write_all(&frame)?;
-    }
+    file.write_all(&capture)?;
+    let digest = Sha256::digest(&capture)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    evidence(&format!("i18a_capture sha256={digest}"));
     Ok(())
 }
 

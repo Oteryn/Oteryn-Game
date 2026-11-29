@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests for the node boot knobs, stack reuse, PostgreSQL observability, failure summary and timeline."""
 from pathlib import Path
+import hashlib
 import importlib.util
 import json
 import os
@@ -869,24 +870,30 @@ class CloudRunSummaryTests(unittest.TestCase):
             marker = work / 'capture-start'
             marker.touch()
             log = work / 'node.log'
-            log.write_text('SEAM_EVIDENCE e2e_all scenario=I18a.full status=PASS\n')
+            capture = b'capture'
+            digest = hashlib.sha256(capture).hexdigest()
+            log.write_text('SEAM_EVIDENCE e2e_all scenario=I18a.full status=PASS\n'
+                           f'SEAM_EVIDENCE i18a_capture sha256={digest}\n')
             cargo = work / 'cargo'
             env = {**os.environ, 'E2E_ALL_CAPTURE_DIR': str(work),
                    'OTERYN_E2E_ROW_BATCH': '274:1', 'CARGO': str(cargo)}
             command = [sys.executable, str(HERE / 'client_replay.py'),
                        '--started', str(marker), str(log)]
-            for capture, count, wanted in [(False, 1, 'FAIL cause=capture-missing'),
-                                            (True, 0, 'FAIL cause=replay-not-run'),
-                                            (True, 2, 'FAIL cause=replay-failed'),
-                                            (True, 1, 'PASS')]:
-                if capture:
-                    (work / 'i18a-browse.bin').write_bytes(b'capture')
+            for payload, count, wanted in [(None, 1, 'FAIL cause=capture-missing'),
+                                           (b'another live capture', 1, 'FAIL cause=capture-stale'),
+                                           (capture, 0, 'FAIL cause=replay-not-run'),
+                                           (capture, 2, 'FAIL cause=replay-failed'),
+                                           (capture, 1, 'PASS')]:
+                if payload is not None:
+                    (work / 'i18a-browse.bin').write_bytes(payload)
                 cargo.write_text('#!/bin/sh\n'
+                                 f'test "$OTERYN_I18A_CAPTURE_SHA256" = "{digest}" || exit 3\n'
                                  'echo "test play::i18a_replays_live_browse_and_pickup ... ok"\n'
                                  f'echo "test result: ok. {count} passed; 0 failed; 0 ignored"\n')
                 cargo.chmod(0o700)
                 result = subprocess.run(command, env=env, capture_output=True, text=True)
                 self.assertIn(f'i18a_replay status={wanted}', result.stdout)
+                self.assertIn(f'scenario=I18a.client status={wanted.split()[0]}', result.stdout)
                 self.assertEqual(result.returncode, int(wanted != 'PASS'))
 
     def test_excluded_client_server_pass_has_no_replay_verdict(self):

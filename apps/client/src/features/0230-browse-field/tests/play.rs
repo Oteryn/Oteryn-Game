@@ -284,12 +284,21 @@ fn replay_captured_browse() -> Result<(), Box<dyn std::error::Error>> {
         MessageType, browse_field, decode_wire_envelope, item_view, world_spatial,
     };
     use oteryn_session::test_support::replay_production_path;
+    use sha2::{Digest, Sha256};
     use std::{io::Read, time::Duration};
 
     let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") else {
         return Ok(());
     };
     let bytes = std::fs::read(std::path::Path::new(&root).join("i18a-browse.bin"))?;
+    let expected_digest = std::env::var("OTERYN_I18A_CAPTURE_SHA256")?;
+    let digest = Sha256::digest(&bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    if digest != expected_digest {
+        return Err("I18a capture differs from the live row evidence".into());
+    }
     let mut capture = bytes.as_slice();
     fn read<const N: usize>(from: &mut &[u8]) -> std::io::Result<[u8; N]> {
         let mut bytes = [0; N];

@@ -2,6 +2,7 @@
 """Gate node boot's selected client rows on their fresh Rust replays."""
 
 import argparse
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -139,12 +140,20 @@ def replay_cause(row, package, test, names, captures, started_ns, server, log):
     if not package or not server:
         return "replay-not-run"
 
+    env = os.environ.copy()
+    if row == "i18a":
+        digests = re.findall(r"^SEAM_EVIDENCE i18a_capture sha256=([a-f0-9]{64})$",
+                             log.read_text(errors="replace"), re.MULTILINE)
+        if len(digests) != 1 or hashlib.sha256((captures / "i18a-browse.bin").read_bytes()).hexdigest() != digests[0]:
+            return "capture-stale"
+        env["OTERYN_I18A_CAPTURE_SHA256"] = digests[0]
+
     try:
         result = subprocess.run(
             [os.environ.get("CARGO", "cargo"), "test", "--locked", "-p", package,
              "--lib", *(["--features", "bevy-shell"] if row == "i18a" else []),
              test, "--", "--nocapture"],
-            cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
         )
     except OSError:
         return "replay-not-run"
@@ -190,6 +199,10 @@ def main(log, batch, validate=False, started=None):
         test = "i18a_replays_live_browse_and_pickup"
         cause = replay_cause("i18a", "oteryn-client", test, {"i18a-browse.bin"}, captures,
                              started_ns, server_rows.get("I18a.full"), log)
+        verdict = "FAIL" if cause else "PASS"
+        detail = f" cause={cause} root=I18a.client/replay" if cause else ""
+        print(f"SEAM_EVIDENCE e2e_all scenario=I18a.client status={verdict} "
+              f"seconds=0.000 evidence=replay:{test}{detail}")
         if cause:
             print(f"SEAM_EVIDENCE i18a_replay status=FAIL cause={cause}")
             return 1
