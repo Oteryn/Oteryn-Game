@@ -107,6 +107,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         game_session_id: GameSessionId,
     ) -> Option<oteryn_protocol_oteryn::attack::ActorCombatState> {
         let now = self.owner_now();
+        #[cfg(feature = "qualification-cast-evidence")]
+        let sampled_unix_us = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()
+            .and_then(|elapsed| u64::try_from(elapsed.as_micros()).ok())
+            .unwrap_or_default();
+
         // ATTACK-1b lock order: runtime, spell states, attack.
         let runtime = self.runtime.lock().await;
         let states = self.states.spell_states.lock().await;
@@ -119,7 +126,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             let session = u128::from_be_bytes(*game_session_id.as_bytes());
             eprintln!(
-                "SEAM_EVIDENCE qualified_combat session={session:032x} at_us={} in_fight={}",
+                "SEAM_EVIDENCE qualified_combat session={session:032x} at_us={} in_fight={} unix_us={sampled_unix_us}",
                 now.get(),
                 state.in_fight
             );

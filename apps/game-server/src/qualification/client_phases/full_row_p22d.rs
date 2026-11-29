@@ -1146,55 +1146,126 @@ async fn wait_combat_clear(
     let sample_prefix = format!("SEAM_EVIDENCE qualified_combat session={session:032x} at_us=");
     let mut log = std::io::BufReader::new(std::fs::File::open(log)?);
     log.seek(SeekFrom::Start(offset))?;
-    let mut last_aggression = None;
+    let mut lock = None;
     let mut unlocked_at = None;
     let mut line = String::new();
     let mut next_line = offset;
+    let mut last_sample = None;
+    let mut anchored_expiry = None;
+    let mut deadline = tokio::time::Instant::now() + Duration::from_micros(LOCK_US + SAMPLE_US);
 
-    // The local timeout is a transport watchdog. The qualification window below uses server time.
-    tokio::time::timeout(Duration::from_micros(LOCK_US + SAMPLE_US), async {
-        loop {
+    loop {
+        line.clear();
+        while log.read_line(&mut line)? != 0 {
+            if !line.ends_with('\n') {
+                log.seek(SeekFrom::Start(next_line))?;
+                break;
+            }
+            next_line += line.len() as u64;
+            if let Some(fields) = line.trim_end().strip_prefix(&aggression_prefix) {
+                let (at, fields) = fields
+                    .split_once(" duration_us=")
+                    .ok_or("malformed lock application")?;
+                let (duration, expiry) = fields
+                    .split_once(" expiry_us=")
+                    .ok_or("missing server lock expiry")?;
+                let (at, duration, expiry) = (
+                    at.parse::<u64>()?,
+                    duration.parse::<u64>()?,
+                    expiry.parse::<u64>()?,
+                );
+                if lock.is_none_or(|(previous, _)| at > previous) {
+                    evidence(&format!(
+                        "p22d lock session={session:032x} applied_us={at} duration_us={duration} expiry_us={expiry}"
+                    ));
+                    expect(
+                        duration == LOCK_US && at.checked_add(LOCK_US) == Some(expiry),
+                        "combat-lock-server-duration",
+                        (at, duration, expiry),
+                    )?;
+                    lock = Some((at, expiry));
+                    unlocked_at = None;
+                }
+            }
+            if let Some(fields) = line.trim_end().strip_prefix(&sample_prefix) {
+                let (at, fields) = fields
+                    .split_once(" in_fight=")
+                    .ok_or("malformed combat sample")?;
+                let (locked, sampled_unix) = fields
+                    .split_once(" unix_us=")
+                    .ok_or("missing combat wall timestamp")?;
+                let (at, locked, sampled_unix) = (
+                    at.parse::<u64>()?,
+                    locked.parse::<bool>()?,
+                    sampled_unix.parse::<u64>()?,
+                );
+                if at >= cast_at
+                    && let Some((applied, expiry)) = lock
+                    && at >= applied
+                    && unlocked_at.is_none()
+                {
+                    last_sample = Some(at);
+                    let cutoff = expiry
+                        .checked_add(SAMPLE_US)
+                        .ok_or("combat cutoff overflow")?;
+                    evidence(&format!(
+                        "p22d combat server_ts_us={at} last_aggression_us={applied} expiry_us={expiry} cutoff_us={cutoff} in_fight={locked}"
+                    ));
+                    expect(
+                        at <= cutoff,
+                        "combat-lock-deadline",
+                        (at, applied, expiry, locked),
+                    )?;
+                    if !locked {
+                        expect(at >= expiry, "premature-combat-unlock", (at, expiry))?;
+                        unlocked_at = Some(at);
+                    } else {
+                        expect(
+                            at < expiry,
+                            "server-combat-lock-outlived-expiry",
+                            (at, applied, expiry),
+                        )?;
+                    }
+                    if anchored_expiry != Some(expiry) {
+                        let unix_cutoff = sampled_unix
+                            .checked_add(cutoff - at)
+                            .ok_or("combat wall cutoff overflow")?;
+                        let now_unix = u64::try_from(
+                            std::time::SystemTime::now()
+                                .duration_since(std::time::UNIX_EPOCH)?
+                                .as_micros(),
+                        )?;
+                        deadline = tokio::time::Instant::now()
+                            + Duration::from_micros(unix_cutoff.saturating_sub(now_unix));
+                        anchored_expiry = Some(expiry);
+                    }
+                }
+            }
             line.clear();
-            while log.read_line(&mut line)? != 0 {
-                if !line.ends_with('\n') {
-                    log.seek(SeekFrom::Start(next_line))?;
-                    break;
-                }
-                next_line += line.len() as u64;
-                if let Some(at) = line.trim_end().strip_prefix(&aggression_prefix) {
-                    let at = at.parse()?;
-                    if last_aggression.is_none_or(|last| at > last) {
-                        last_aggression = Some(at);
-                        unlocked_at = None;
-                    }
-                }
-                if let Some(fields) = line.trim_end().strip_prefix(&sample_prefix) {
-                    let (at, locked) = fields.split_once(" in_fight=").ok_or("malformed combat sample")?;
-                    let at = at.parse::<u64>()?;
-                    let locked = locked.parse::<bool>()?;
-                    if at >= cast_at
-                        && let Some(last_aggression) = last_aggression
-                        && at >= last_aggression
-                        && unlocked_at.is_none()
-                    {
-                        let elapsed = at - last_aggression;
-                        evidence(&format!("p22d combat server_ts_us={at} last_aggression_us={last_aggression} in_fight={locked}"));
-                        expect(elapsed <= LOCK_US + SAMPLE_US, "combat-lock-deadline", (at, last_aggression, locked))?;
-                        if !locked {
-                            expect(elapsed >= LOCK_US, "premature-combat-unlock", elapsed)?;
-                            unlocked_at = Some(at);
-                        }
-                    }
-                }
-                line.clear();
-            }
-            if unlocked_at.is_some() && client.session_mut().combat_state().is_some_and(|state| !state.in_fight && state.target.is_none()) {
-                return Ok(());
-            }
-            client.service_liveness(Duration::from_micros(SAMPLE_US)).await?;
-            reject_tracker_pushes(client, "tracker-during-combat-lock")?;
         }
-    }).await.map_err(|_| "combat-lock sample transport deadline")?
+        if unlocked_at.is_some()
+            && client
+                .session_mut()
+                .combat_state()
+                .is_some_and(|state| !state.in_fight && state.target.is_none())
+        {
+            return Ok(());
+        }
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            let unix_us = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_micros();
+            evidence(&format!(
+                "p22d combat watchdog fired session={session:032x} unix_us={unix_us} last_server_sample_us={last_sample:?} lock={lock:?}"
+            ));
+            return Err("combat-lock sample transport deadline".into());
+        }
+        client
+            .service_liveness(remaining.min(Duration::from_micros(SAMPLE_US)))
+            .await?;
+        reject_tracker_pushes(client, "tracker-during-combat-lock")?;
+    }
 }
 
 type Verdict = (&'static str, String);

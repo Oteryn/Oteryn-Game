@@ -241,8 +241,10 @@ impl ActorAttack {
         {
             let session = u128::from_be_bytes(*self.session.as_bytes());
             eprintln!(
-                "SEAM_EVIDENCE qualified_aggression session={session:032x} at_us={}",
-                at.get()
+                "SEAM_EVIDENCE qualified_aggression session={session:032x} at_us={} duration_us={} expiry_us={}",
+                at.get(),
+                constants.in_fight_micros(),
+                self.state.in_fight_until().map_or(0, |until| until.get()),
             );
         }
     }
