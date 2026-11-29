@@ -304,6 +304,57 @@ fn antidote(client: &mut DevClientSession) -> TestResult<(NonZeroU32, u32)> {
     ))
 }
 
+fn c08_timing_receipts(client: &DevClientSession, event: &str) -> TestResult<Vec<String>> {
+    use std::io::BufRead;
+
+    let session = format!("session={}", uuid_text(client.join_snapshot().game_session_id.as_bytes()));
+    let event = format!("event={event}");
+    let mut receipts = Vec::new();
+    for line in std::io::BufReader::new(std::fs::File::open(required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?).lines() {
+        let line = line?;
+        let fields = line.split_whitespace();
+        if fields.clone().any(|field| field == event) && fields.clone().any(|field| field == session) {
+            receipts.push(line);
+        }
+    }
+    Ok(receipts)
+}
+
+fn timing_field(line: &str, name: &str) -> TestResult<u64> {
+    let prefix = format!("{name}=");
+    Ok(line.split_whitespace()
+        .find_map(|field| field.strip_prefix(&prefix))
+        .ok_or_else(|| format!("C08 timestamp {name} absent in {line}"))?
+        .parse()?)
+}
+
+fn verify_combat_lock(client: &DevClientSession, retry_after_ms: u32) -> TestResult {
+    // Donor 4432603b, ATTACK0 decision §2, line 102.
+    const PVE_LOCK_US: u64 = 60_000_000;
+    let samples = c08_timing_receipts(client, "qualification_combat_logout")?;
+    let [sample] = samples.as_slice() else {
+        return Err(format!("C08 expected one live logout sample, got {samples:?}").into());
+    };
+    let sampled = timing_field(sample, "sampled_us")?;
+    let until = timing_field(sample, "lock_until_us")?;
+    let mut latest_hit = None;
+    for hit in c08_timing_receipts(client, "qualification_combat_hit")? {
+        let at = timing_field(&hit, "hit_us")?;
+        if at <= sampled && latest_hit.as_ref().is_none_or(|(latest, _)| at >= *latest) {
+            latest_hit = Some((at, hit));
+        }
+    }
+    let (hit_us, hit) = latest_hit.ok_or("C08 missing hit before combat-logout sample")?;
+    if hit_us.checked_add(PVE_LOCK_US) != Some(until)
+        || timing_field(&hit, "lock_until_us")? != until
+        || until.checked_sub(sampled).filter(|left| *left > 0).map(|left| left.div_ceil(1_000)) != Some(u64::from(retry_after_ms))
+    {
+        return Err(format!("C08 combat lock disagreed with server timestamps: {hit}; {sample}; retry_after_ms={retry_after_ms}").into());
+    }
+    evidence(&format!("C08_COMBAT_LOCK {hit}; {sample}; retry_after_ms={retry_after_ms}"));
+    Ok(())
+}
+
 pub(super) async fn cast_c08_cure(
     client: &mut DevClientSession,
     spell: NonZeroU32,
@@ -317,6 +368,21 @@ pub(super) async fn cast_c08_cure(
     {
         return Err(format!("C08 Cure Poison cast refused: {cast:?}, feedback={:?}", feedback.text()).into());
     }
+    // Donor 0697a2ce, instant-cure_poison/spell.json:33 and :37.
+    const CURE_COOLDOWN_US: u64 = 6_000_000;
+    const HEALING_COOLDOWN_US: u64 = 1_000_000;
+    let receipts = c08_timing_receipts(client, "qualification_cure_cooldown")?;
+    let [receipt] = receipts.as_slice() else {
+        return Err(format!("C08 expected one live cure cooldown receipt, got {receipts:?}").into());
+    };
+    let cast_at = timing_field(receipt, "cast_us")?;
+    if timing_field(receipt, "command_id")? != cast.command_id
+        || timing_field(receipt, "spell_ready_us")?.checked_sub(cast_at) != Some(CURE_COOLDOWN_US)
+        || timing_field(receipt, "healing_ready_us")?.checked_sub(cast_at) != Some(HEALING_COOLDOWN_US)
+    {
+        return Err(format!("C08 unexpected cooldown for cast {cast:?}: {receipt}").into());
+    }
+    evidence(&format!("C08_COOLDOWN {receipt}"));
     Ok(cast)
 }
 
@@ -350,7 +416,10 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let position_before_refusal = client.world_spatial().actor_position;
     let session_before_refusal = client.join_snapshot().game_session_id;
     let initial_refusal = client.session_mut().logout().await?;
-    if !matches!(initial_refusal.result, Some(oteryn_protocol_oteryn::logout::LogoutResult::InFight { retry_after_ms }) if retry_after_ms > 0)
+    let Some(oteryn_protocol_oteryn::logout::LogoutResult::InFight { retry_after_ms }) = initial_refusal.result else {
+        return Err(format!("C08 combat logout did not return InFight: {initial_refusal:?}").into());
+    };
+    if initial_refusal.status != CommandStatus::Rejected
         || client.actor_vitals() != Some(&before_refusal)
         || client.world_spatial().actor_position != position_before_refusal
         || client.join_snapshot().game_session_id != session_before_refusal
@@ -361,6 +430,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         )
         .into());
     }
+    verify_combat_lock(&client, retry_after_ms)?;
 
     let (spell, mana_cost) = antidote(&mut client)?;
     let dispel_site = walk_to_c08_isolated_site(&mut client, world, &metadata.spawns, "dispel").await?;

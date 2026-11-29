@@ -138,6 +138,10 @@ pub(super) async fn connect_c08(
     let mut initial = connect_character(&clients, tag, 0).await?;
     let session = initial.join_snapshot().game_session_id;
     request_fixture_control(uuid_text(session.as_bytes()), "--profile", PROFILE.into()).await?;
+    evidence(&format!(
+        "FIXTURE profile={PROFILE} level={LEVEL} session={}",
+        uuid_text(session.as_bytes())
+    ));
     use oteryn_protocol_oteryn::logout::LogoutResult;
     let position = initial.world_spatial().actor_position;
     let vitals = initial

@@ -897,6 +897,15 @@ impl ChannelAttackStates {
         };
         if let Some(entry) = self.entry(runtime, actor, session) {
             entry.state.record_hit(now, constants.in_fight_micros());
+            #[cfg(feature = "qualification-cast-evidence")]
+            if let Some(until) = entry.state.in_fight_until() {
+                super::operator_event(&format!(
+                    "event=qualification_combat_hit session={} hit_us={} lock_until_us={}",
+                    super::format_connection_trace(*session.as_bytes()),
+                    now.get(),
+                    until.get(),
+                ));
+            }
         }
     }
 }

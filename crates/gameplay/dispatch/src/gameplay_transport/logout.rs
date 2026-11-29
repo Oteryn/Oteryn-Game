@@ -289,6 +289,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         in_protection_zone: Option<bool>,
     ) -> Option<u32> {
         let fact = self.combat_lock_fact(actor, session).await;
+        #[cfg(feature = "qualification-cast-evidence")]
+        if in_protection_zone == Some(false)
+            && fact.pvp != super::combat_lock_fact::PvpLockSource::LiveBlocked
+            && let Some(until) = fact.pve_in_fight_until
+        {
+            operator_event(&format!(
+                "event=qualification_combat_logout session={} sampled_us={} lock_until_us={}",
+                super::format_connection_trace(*session.as_bytes()),
+                fact.sampled_at().get(),
+                until.get(),
+            ));
+        }
         in_fight_logout_retry(
             fact.pvp == super::combat_lock_fact::PvpLockSource::LiveBlocked,
             fact.pve_in_fight_until.map(|until| until.get()),

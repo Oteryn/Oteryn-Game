@@ -3126,6 +3126,19 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 (attempt,batch)
             };
             if batch.applied { states.analyser.supplies(actor,session,&attempt.request.operations); }
+            #[cfg(feature = "qualification-cast-evidence")]
+            if batch.applied && spell.key == "candidate:spell/cure_poison"
+                && let Some(at) = attempt.prepared.batch().now_us
+                && let Some(state) = states.get(&runtime, actor, session)
+                && let Some(ready) = state.cooldowns.spell_ready_at(&spell.key)
+                && let Some(healing) = state.cooldowns.group_ready_at("healing")
+            {
+                super::super::operator_event(&format!(
+                    "event=qualification_cure_cooldown session={} command_id={command_id} cast_us={} spell_ready_us={} healing_ready_us={}",
+                    super::super::format_connection_trace(*session.as_bytes()),
+                    at.get(), ready.get(), healing.get(),
+                ));
+            }
             // Only this actual applied receipt can credit a positive attack/heal. The
             // retained original batch supplies event time; a retry never renews it.
             attack.record_committed_shared_experience_batch(&runtime,content,
