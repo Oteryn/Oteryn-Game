@@ -122,6 +122,7 @@ mod journey {
         observe_death(
             &mut client, clients, world, spawns, temple, Some(protected_encounter), effects,
         ).await?;
+        let custody = verify_live_corpse(&mut database, clients, &original_bag, &contents).await?;
         let settled = client
             .inventory()
             .ok_or("C20b respawn inventory missing")?
@@ -137,7 +138,7 @@ mod journey {
                 "C20b relog did not establish a fresh session at the respawn temple".into(),
             );
         }
-        verify_corpse(&mut database, clients, &original_bag, &contents).await?;
+        verify_corpse_after_relog(&mut database, clients, &custody, &original_bag, &contents).await?;
         database.close().await?;
         open_backpack(&mut client, &[]).await?;
         let client_session = client.session_mut();
@@ -787,45 +788,50 @@ mod journey {
         Ok(())
     }
 
-    type BagContent = (String, String, String, String, String, i64);
+    type BagContent = (String, String, String, String, String, i64, i32, bool);
 
     async fn bag_contents(
         database: &mut sqlx::PgConnection,
         bag: &str,
     ) -> TestResult<Vec<BagContent>> {
-        let entries = sqlx::query_as(
-            "WITH direct AS (
-                SELECT item_instance_id, parent_item_instance_id, placement_ordinal
-                FROM game_item_container_entries WHERE parent_item_instance_id = $1::uuid
-             ), contents AS (
-                SELECT * FROM direct
-                UNION ALL
-                SELECT n.item_instance_id, n.parent_item_instance_id, n.placement_ordinal
-                FROM game_item_nested_entries n
-                JOIN direct d ON d.item_instance_id = n.parent_item_instance_id
-             )
-             SELECT i.item_instance_id::text, c.parent_item_instance_id::text,
-                    c.placement_ordinal::text, i.definition_production_key,
-                    i.definition_revision_ref, i.quantity
-             FROM contents c JOIN game_item_instances i USING (item_instance_id)
-             WHERE i.lifecycle = 1
-             ORDER BY c.parent_item_instance_id, c.placement_ordinal LIMIT 257",
+        use crate::durability::item_loop_move::{ITEM_LOOP_DEPTH_MAX, ITEM_LOOP_TREE_ITEMS_MAX};
+
+        let entries: Vec<BagContent> = sqlx::query_as(
+            "SELECT i.item_instance_id::text, t.parent_item_instance_id::text,
+                    t.placement_ordinal::text, i.definition_production_key,
+                    i.definition_revision_ref, i.quantity, t.depth,
+                    t.cyclic OR i.lifecycle <> 1 OR t.world_id IS DISTINCT FROM i.world_id
+             FROM game_item_loop_subtree_edges($1::uuid) t
+             JOIN game_item_instances i USING (item_instance_id)
+             WHERE t.depth > 0
+             ORDER BY t.parent_item_instance_id, t.placement_ordinal, t.item_instance_id",
         )
         .bind(bag)
         .fetch_all(database)
         .await?;
-        if entries.len() == 257 {
-            return Err("C20b backpack custody exceeded the inspection bound".into());
+        let mut instances = std::collections::BTreeSet::new();
+        if entries.len() as i64 > ITEM_LOOP_TREE_ITEMS_MAX
+            || entries.iter().any(|entry| {
+                entry.7 || entry.6 > ITEM_LOOP_DEPTH_MAX || !instances.insert(&entry.0)
+            })
+        {
+            return Err("C20b backpack has an invalid or oversized custody tree".into());
         }
         Ok(entries)
     }
 
-    async fn verify_corpse(
+    #[derive(Debug, PartialEq, Eq)]
+    struct CorpseCustody {
+        corpse: String,
+        replacement: String,
+    }
+
+    async fn verify_live_corpse(
         database: &mut sqlx::PgConnection,
         clients: &SeamClients<'_>,
         bag: &str,
         expected: &[BagContent],
-    ) -> TestResult {
+    ) -> TestResult<CorpseCustody> {
         let records: Vec<(String, String)> = sqlx::query_as(
             "SELECT r.destination_corpse_id::text, r.replacement_bag_id::text
              FROM game_player_death_item_records r
@@ -852,7 +858,7 @@ mod journey {
         .fetch_all(&mut *database)
         .await?;
         let [(corpse, replacement)] = records.as_slice() else {
-            return Err("C20b exact corpse and replacement bag custody missing after relog".into());
+            return Err("C20b exact live corpse and replacement bag custody missing".into());
         };
         let children: Vec<String> = sqlx::query_scalar(
             "SELECT item_instance_id::text FROM game_item_corpse_container_entries
@@ -871,6 +877,68 @@ mod journey {
         evidence(&format!(
             "C20b durable corpse={corpse} original_bag={bag} replacement_bag={replacement} contents={actual:?}"
         ));
+        Ok(CorpseCustody { corpse: corpse.clone(), replacement: replacement.clone() })
+    }
+
+    async fn verify_corpse_after_relog(
+        database: &mut sqlx::PgConnection,
+        clients: &SeamClients<'_>,
+        custody: &CorpseCustody,
+        bag: &str,
+        contents: &[BagContent],
+    ) -> TestResult {
+        let mut db = database.begin().await?;
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            .execute(&mut *db)
+            .await?;
+        let lifecycle: i16 = sqlx::query_scalar(
+            "SELECT i.lifecycle FROM game_player_death_item_records r
+             JOIN game_item_container_slots s ON s.character_id = r.character_id
+                AND s.item_instance_id = r.replacement_bag_id
+             JOIN game_item_instances i ON i.item_instance_id = r.destination_corpse_id
+             WHERE r.character_id = encode($1, 'hex')::uuid AND r.item_instance_id = $2::uuid
+                AND r.destination_corpse_id = $3::uuid AND r.replacement_bag_id = $4::uuid
+                AND r.source_slot = 9 AND r.operation = 1",
+        )
+        .bind(clients.characters[0].as_slice())
+        .bind(bag)
+        .bind(&custody.corpse)
+        .bind(&custody.replacement)
+        .fetch_one(&mut *db)
+        .await?;
+        match lifecycle {
+            1 => {
+                if &verify_live_corpse(&mut db, clients, bag, contents).await? != custody {
+                    return Err("C20b the exact live corpse changed across relog".into());
+                }
+            }
+            2 => {
+                use crate::durability::item_decay_retire::PLAYER_CORPSE_DECAY_AFTER_MS;
+                let retired: Vec<(String, i64)> = sqlx::query_as(
+                    "SELECT r.item_instance_id::text, r.quantity_before
+                     FROM game_item_decay_retire_receipts r
+                     JOIN game_item_mint_receipts m ON m.item_instance_id = r.corpse_item_instance_id
+                     JOIN game_item_instances i ON i.item_instance_id = r.item_instance_id
+                     WHERE r.corpse_item_instance_id = $1::uuid
+                        AND r.deadline = m.materialized_at + $2 AND r.occurred_at >= r.deadline
+                        AND r.cause_kind = 'CORPSE_DECAY' AND i.lifecycle = 2 AND i.quantity = 0
+                     ORDER BY r.item_instance_id",
+                )
+                .bind(&custody.corpse)
+                .bind(PLAYER_CORPSE_DECAY_AFTER_MS)
+                .fetch_all(&mut *db)
+                .await?;
+                let mut expected: Vec<_> = contents.iter().map(|item| (item.0.clone(), item.5)).collect();
+                expected.extend([(bag.to_owned(), 1), (custody.corpse.clone(), 1)]);
+                expected.sort_unstable();
+                if retired != expected {
+                    return Err(format!("C20b expired corpse has incorrect retirement receipts: {retired:?}").into());
+                }
+                evidence(&format!("C20b verified exact corpse decay and {} retired items after relog", retired.len()));
+            }
+            _ => return Err(format!("C20b unexpected corpse lifecycle after relog: {lifecycle}").into()),
+        }
+        db.commit().await?;
         Ok(())
     }
 
