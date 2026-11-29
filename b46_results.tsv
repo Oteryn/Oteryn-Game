@@ -22,7 +22,6 @@ b46-prg-012	-	NOT-ACTIONABLE	no-diff
 b46-prg-016	-	DONE-ALREADY	no-diff
 b46-prg-018	-	NOT-ACTIONABLE	no-diff
 b46-prg-020	-	NOT-ACTIONABLE	no-diff
-b46-prg-024	-	TURN_STATUS_FAILED	
 b46-prg-042	-	NOT-ACTIONABLE	no-diff
 b46-qst-027	-	NOT-ACTIONABLE	no-diff
 b46-qst-031	-	NOT-ACTIONABLE	no-diff
@@ -51,29 +50,278 @@ b46-soc-054	-	NOT-ACTIONABLE	no-diff
 b46-soc-057	-	NOT-ACTIONABLE	no-diff
 b46-soc-058	-	NOT-ACTIONABLE	no-diff
 b46-soc-060	-	NOT-ACTIONABLE	no-diff
-b46-soc-064	-	TURN_STATUS_FAILED	
-b46-soc-067	-	TURN_STATUS_FAILED	
-b46-soc-072	-	TURN_STATUS_FAILED	
-b46-soc-075	-	TURN_STATUS_FAILED	
 b46-soc-080	-	NOT-ACTIONABLE	no-diff
 b46-soc-081	-	NOT-ACTIONABLE	no-diff
 b46-soc-083	-	NOT-ACTIONABLE	no-diff
 b46-soc-084	-	NOT-ACTIONABLE	no-diff
 b46-wld-001	-	NOT-ACTIONABLE	no-diff
 b46-wld-002	-	NOT-ACTIONABLE	no-diff
-b46-wld-004	-	TURN_STATUS_FAILED	
 b46-wld-006	-	NOT-ACTIONABLE	no-diff
-b46-wld-008	-	TURN_STATUS_FAILED	
 b46-wld-010	-	NOT-ACTIONABLE	no-diff
 b46-wld-011	-	DONE-ALREADY	no-diff
 b46-wld-017	-	NOT-ACTIONABLE	no-diff
 b46-wld-027	-	NOT-ACTIONABLE	no-diff
-b46-wld-030	-	TURN_STATUS_FAILED	
 b46-wld-031	-	NOT-ACTIONABLE	no-diff
-b46-wld-033	-	TURN_STATUS_FAILED	
 b46-wld-035	-	NOT-ACTIONABLE	no-diff
 b46-wld-039	-	NOT-ACTIONABLE	no-diff
 b46-wld-041	-	NOT-ACTIONABLE	no-diff
 b46-wld-042	-	NOT-ACTIONABLE	no-diff
 b46-wld-047	-	NOT-ACTIONABLE	no-diff
 b46-wld-053	-	NOT-ACTIONABLE	no-diff
+b46-cmb-001	-	NOT-ACTIONABLE	no-diff
+b46-cmb-007	-	NOT-ACTIONABLE	no-diff
+b46-cmb-016	-	DONE-ALREADY	no-diff
+b46-cmb-019	-	NOT-ACTIONABLE	no-diff
+b46-cmb-025	-	DONE-ALREADY	no-diff
+b46-cmb-026	-	NOT-ACTIONABLE	no-diff
+b46-cmb-039	-	NOT-ACTIONABLE	no-diff
+b46-cmb-043	-	DONE-ALREADY	no-diff
+b46-cmb-049	-	NOT-ACTIONABLE	no-diff
+b46-cmb-058	-	NOT-ACTIONABLE	no-diff
+b46-cmb-062	-	NOT-ACTIONABLE	no-diff
+b46-cmb-067	-	NOT-ACTIONABLE	no-diff
+b46-cmb-072	-	NOT-ACTIONABLE	no-diff
+b46-itm-003	-	NOT-ACTIONABLE	no-diff
+b46-itm-004	-	NOT-ACTIONABLE	no-diff
+b46-itm-022	-	TURN_STATUS_FAILED	
+b46-itm-033	-	NOT-ACTIONABLE	no-diff
+b46-itm-038	-	NOT-ACTIONABLE	no-diff
+b46-itm-042	-	TURN_STATUS_FAILED	
+b46-itm-044	-	TURN_STATUS_FAILED	
+b46-itm-047	-	NOT-ACTIONABLE	no-diff
+b46-itm-048	-	TURN_STATUS_FAILED	
+b46-itm-055	-	NOT-ACTIONABLE	no-diff
+b46-itm-062	-	NOT-ACTIONABLE	no-diff
+b46-prg-002	-	TURN_STATUS_FAILED	
+b46-prg-019	-	NOT-ACTIONABLE	no-diff
+b46-prg-023	-	TURN_STATUS_FAILED	
+b46-prg-027	-	TURN_STATUS_FAILED	
+b46-prg-028	-	NOT-ACTIONABLE	no-diff
+b46-prg-036	-	TURN_STATUS_FAILED	
+b46-prg-044	-	NOT-ACTIONABLE	no-diff
+b46-prg-049	-	NOT-ACTIONABLE	no-diff
+b46-qst-001	-	NOT-ACTIONABLE	no-diff
+b46-qst-004	-	NOT-ACTIONABLE	no-diff
+b46-qst-007	-	TURN_STATUS_FAILED	
+b46-qst-011	-	TURN_STATUS_FAILED	
+b46-qst-012	-	NOT-ACTIONABLE	no-diff
+b46-qst-018	-	TURN_STATUS_FAILED	
+b46-qst-019	-	NOT-ACTIONABLE	no-diff
+b46-qst-024	-	NOT-ACTIONABLE	no-diff
+b46-qst-030	-	NOT-ACTIONABLE	no-diff
+b46-qst-037	-	NOT-ACTIONABLE	no-diff
+b46-qst-041	-	NOT-ACTIONABLE	no-diff
+b46-qst-042	-	NOT-ACTIONABLE	no-diff
+b46-qst-043	-	NOT-ACTIONABLE	no-diff
+b46-qst-044	-	NOT-ACTIONABLE	no-diff
+b46-qst-049	-	TURN_STATUS_FAILED	
+b46-qst-050	-	NOT-ACTIONABLE	no-diff
+b46-soc-005	-	NOT-ACTIONABLE	no-diff
+b46-soc-010	-	NOT-ACTIONABLE	no-diff
+b46-soc-012	-	NOT-ACTIONABLE	no-diff
+b46-soc-014	-	NOT-ACTIONABLE	no-diff
+b46-soc-021	-	NOT-ACTIONABLE	no-diff
+b46-soc-024	-	NOT-ACTIONABLE	no-diff
+b46-soc-029	-	TURN_STATUS_FAILED	
+b46-soc-033	-	NOT-ACTIONABLE	no-diff
+b46-soc-037	-	TURN_STATUS_FAILED	
+b46-soc-040	-	TURN_STATUS_FAILED	
+b46-soc-042	-	NOT-ACTIONABLE	no-diff
+b46-soc-044	-	NOT-ACTIONABLE	no-diff
+b46-soc-046	-	NOT-ACTIONABLE	no-diff
+b46-soc-049	-	NOT-ACTIONABLE	no-diff
+b46-soc-052	-	TURN_STATUS_FAILED	
+b46-soc-055	-	NOT-ACTIONABLE	no-diff
+b46-soc-056	-	TURN_STATUS_FAILED	
+b46-soc-061	-	NOT-ACTIONABLE	no-diff
+b46-soc-065	-	NOT-ACTIONABLE	no-diff
+b46-soc-069	-	TURN_STATUS_FAILED	
+b46-soc-073	-	NOT-ACTIONABLE	no-diff
+b46-wld-012	-	NOT-ACTIONABLE	no-diff
+b46-wld-016	-	NOT-ACTIONABLE	no-diff
+b46-wld-021	-	DONE-ALREADY	no-diff
+b46-wld-029	-	NOT-ACTIONABLE	no-diff
+b46-wld-032	-	TURN_STATUS_FAILED	
+b46-wld-036	-	NOT-ACTIONABLE	no-diff
+b46-wld-038	-	NOT-ACTIONABLE	no-diff
+b46-wld-044	-	NOT-ACTIONABLE	no-diff
+b46-wld-048	-	DONE-ALREADY	no-diff
+b46-wld-049	-	NOT-ACTIONABLE	no-diff
+b46-wld-050	62931f66dd7ce44a0f9102a82ac6daaa752762cd	IMPLEMENT	md5ok files=3
+b46-wld-051	-	NOT-ACTIONABLE	no-diff
+b46-wld-052	-	NOT-ACTIONABLE	no-diff
+b46-cmb-006	6a9333610a626d48821f1c8e73e7d614dcf9cec1	IMPLEMENT	md5ok files=4
+b46-cmb-020	-	NOT-ACTIONABLE	no-diff
+b46-cmb-023	-	DONE-ALREADY	no-diff
+b46-cmb-027	-	NOT-ACTIONABLE	no-diff
+b46-cmb-028	-	NOT-ACTIONABLE	no-diff
+b46-cmb-032	-	NOT-ACTIONABLE	no-diff
+b46-cmb-033	-	NOT-ACTIONABLE	no-diff
+b46-cmb-034	-	NOT-ACTIONABLE	no-diff
+b46-cmb-040	-	NOT-ACTIONABLE	no-diff
+b46-cmb-041	-	NOT-ACTIONABLE	no-diff
+b46-cmb-042	-	DONE-ALREADY	no-diff
+b46-cmb-045	-	NOT-ACTIONABLE	no-diff
+b46-cmb-048	-	NOT-ACTIONABLE	no-diff
+b46-cmb-050	-	NOT-ACTIONABLE	no-diff
+b46-cmb-052	-	NOT-ACTIONABLE	no-diff
+b46-cmb-053	-	NOT-ACTIONABLE	no-diff
+b46-cmb-054	-	NOT-ACTIONABLE	no-diff
+b46-cmb-055	-	NOT-ACTIONABLE	no-diff
+b46-cmb-056	-	NOT-ACTIONABLE	no-diff
+b46-cmb-057	-	NOT-ACTIONABLE	no-diff
+b46-cmb-059	-	NOT-ACTIONABLE	no-diff
+b46-cmb-060	-	NOT-ACTIONABLE	no-diff
+b46-cmb-065	-	NOT-ACTIONABLE	no-diff
+b46-cmb-068	-	NOT-ACTIONABLE	no-diff
+b46-cmb-069	-	NOT-ACTIONABLE	no-diff
+b46-itm-001	-	NOT-ACTIONABLE	no-diff
+b46-itm-002	-	NOT-ACTIONABLE	no-diff
+b46-itm-005	-	NOT-ACTIONABLE	no-diff
+b46-itm-006	-	NOT-ACTIONABLE	no-diff
+b46-itm-007	-	NOT-ACTIONABLE	no-diff
+b46-itm-008	-	NOT-ACTIONABLE	no-diff
+b46-itm-009	-	NOT-ACTIONABLE	no-diff
+b46-itm-010	-	DONE-ALREADY	no-diff
+b46-itm-011	-	NOT-ACTIONABLE	no-diff
+b46-itm-012	-	NOT-ACTIONABLE	no-diff
+b46-itm-013	-	NOT-ACTIONABLE	no-diff
+b46-itm-014	-	NOT-ACTIONABLE	no-diff
+b46-itm-017	-	NOT-ACTIONABLE	no-diff
+b46-itm-019	-	NOT-ACTIONABLE	no-diff
+b46-itm-020	-	NOT-ACTIONABLE	no-diff
+b46-itm-021	-	NOT-ACTIONABLE	no-diff
+b46-itm-024	-	NOT-ACTIONABLE	no-diff
+b46-itm-026	-	NOT-ACTIONABLE	no-diff
+b46-itm-028	-	NOT-ACTIONABLE	no-diff
+b46-itm-029	-	NOT-ACTIONABLE	no-diff
+b46-itm-030	-	NOT-ACTIONABLE	no-diff
+b46-itm-031	-	NOT-ACTIONABLE	no-diff
+b46-itm-032	-	NOT-ACTIONABLE	no-diff
+b46-itm-034	-	NOT-ACTIONABLE	no-diff
+b46-itm-035	-	NOT-ACTIONABLE	no-diff
+b46-itm-036	-	DONE-ALREADY	no-diff
+b46-itm-037	-	DONE-ALREADY	no-diff
+b46-itm-040	-	NOT-ACTIONABLE	no-diff
+b46-itm-041	-	NOT-ACTIONABLE	no-diff
+b46-itm-045	-	NOT-ACTIONABLE	no-diff
+b46-itm-046	-	NOT-ACTIONABLE	no-diff
+b46-itm-050	-	NOT-ACTIONABLE	no-diff
+b46-itm-051	-	NOT-ACTIONABLE	no-diff
+b46-itm-053	-	NOT-ACTIONABLE	no-diff
+b46-itm-054	-	NOT-ACTIONABLE	no-diff
+b46-itm-056	-	DONE-ALREADY	no-diff
+b46-itm-057	-	NOT-ACTIONABLE	no-diff
+b46-itm-058	-	NOT-ACTIONABLE	no-diff
+b46-itm-060	-	NOT-ACTIONABLE	no-diff
+b46-itm-065	-	NOT-ACTIONABLE	no-diff
+b46-itm-066	-	DONE-ALREADY	no-diff
+b46-itm-068	-	NOT-ACTIONABLE	no-diff
+b46-prg-003	-	NOT-ACTIONABLE	no-diff
+b46-prg-004	-	NOT-ACTIONABLE	no-diff
+b46-prg-005	-	NOT-ACTIONABLE	no-diff
+b46-prg-006	-	NOT-ACTIONABLE	no-diff
+b46-prg-007	-	NOT-ACTIONABLE	no-diff
+b46-prg-008	-	NOT-ACTIONABLE	no-diff
+b46-prg-013	-	NOT-ACTIONABLE	no-diff
+b46-prg-015	-	NOT-ACTIONABLE	no-diff
+b46-prg-017	e385dc37099b2a6b93b3d0611887a492eb421dde	IMPLEMENT	md5ok files=4
+b46-prg-021	-	DONE-ALREADY	no-diff
+b46-prg-022	-	NOT-ACTIONABLE	no-diff
+b46-prg-024	-	NOT-ACTIONABLE	no-diff
+b46-prg-025	-	NOT-ACTIONABLE	no-diff
+b46-prg-026	-	DONE-ALREADY	no-diff
+b46-prg-029	-	NOT-ACTIONABLE	no-diff
+b46-prg-030	-	NOT-ACTIONABLE	no-diff
+b46-prg-031	-	NOT-ACTIONABLE	no-diff
+b46-prg-032	-	NOT-ACTIONABLE	no-diff
+b46-prg-033	-	NOT-ACTIONABLE	no-diff
+b46-prg-034	-	NOT-ACTIONABLE	no-diff
+b46-prg-037	-	NOT-ACTIONABLE	no-diff
+b46-prg-039	-	NOT-ACTIONABLE	no-diff
+b46-prg-040	-	NOT-ACTIONABLE	no-diff
+b46-prg-041	-	NOT-ACTIONABLE	no-diff
+b46-prg-043	-	NOT-ACTIONABLE	no-diff
+b46-prg-045	-	NOT-ACTIONABLE	no-diff
+b46-prg-046	-	NOT-ACTIONABLE	no-diff
+b46-prg-047	-	NOT-ACTIONABLE	no-diff
+b46-prg-048	-	NOT-ACTIONABLE	no-diff
+b46-qst-002	-	NOT-ACTIONABLE	no-diff
+b46-qst-003	-	NOT-ACTIONABLE	no-diff
+b46-qst-005	-	IMPLEMENT	HOLD md5mismatch 
+b46-qst-009	-	NOT-ACTIONABLE	no-diff
+b46-qst-010	-	NOT-ACTIONABLE	no-diff
+b46-qst-013	-	NOT-ACTIONABLE	no-diff
+b46-qst-014	-	NOT-ACTIONABLE	no-diff
+b46-qst-015	-	DONE-ALREADY	no-diff
+b46-qst-016	-	NOT-ACTIONABLE	no-diff
+b46-qst-017	9ed2a8099e9cbe103d520d6814a8de63d96f0f1a	IMPLEMENT	md5ok files=5
+b46-qst-021	-	NOT-ACTIONABLE	no-diff
+b46-qst-022	-	NOT-ACTIONABLE	no-diff
+b46-qst-025	-	NOT-ACTIONABLE	no-diff
+b46-qst-026	-	NOT-ACTIONABLE	no-diff
+b46-qst-028	-	NOT-ACTIONABLE	no-diff
+b46-qst-029	e5285f24d83d97db78323bde229817c7a8199c1c	IMPLEMENT	md5ok files=2
+b46-qst-032	-	NOT-ACTIONABLE	no-diff
+b46-qst-033	-	DONE-ALREADY	no-diff
+b46-qst-035	-	NOT-ACTIONABLE	no-diff
+b46-qst-036	-	IMPLEMENT	no-diff
+b46-soc-001	-	NOT-ACTIONABLE	no-diff
+b46-soc-002	-	NOT-ACTIONABLE	no-diff
+b46-soc-003	-	NOT-ACTIONABLE	no-diff
+b46-soc-006	-	NOT-ACTIONABLE	no-diff
+b46-soc-008	-	NOT-ACTIONABLE	no-diff
+b46-soc-009	-	NOT-ACTIONABLE	no-diff
+b46-soc-013	-	NOT-ACTIONABLE	no-diff
+b46-soc-017	-	NOT-ACTIONABLE	no-diff
+b46-soc-018	-	NOT-ACTIONABLE	no-diff
+b46-soc-019	-	NOT-ACTIONABLE	no-diff
+b46-soc-020	-	NOT-ACTIONABLE	no-diff
+b46-soc-022	-	NOT-ACTIONABLE	no-diff
+b46-soc-023	-	NOT-ACTIONABLE	no-diff
+b46-soc-025	-	NOT-ACTIONABLE	no-diff
+b46-soc-026	-	NOT-ACTIONABLE	no-diff
+b46-soc-027	-	NOT-ACTIONABLE	no-diff
+b46-soc-028	-	NOT-ACTIONABLE	no-diff
+b46-soc-035	-	NOT-ACTIONABLE	no-diff
+b46-soc-038	-	NOT-ACTIONABLE	no-diff
+b46-soc-039	-	NOT-ACTIONABLE	no-diff
+b46-soc-051	-	NOT-ACTIONABLE	no-diff
+b46-soc-053	-	NOT-ACTIONABLE	no-diff
+b46-soc-059	-	NOT-ACTIONABLE	no-diff
+b46-soc-062	-	NOT-ACTIONABLE	no-diff
+b46-soc-064	-	NOT-ACTIONABLE	no-diff
+b46-soc-067	-	NOT-ACTIONABLE	no-diff
+b46-soc-068	-	NOT-ACTIONABLE	no-diff
+b46-soc-070	-	NOT-ACTIONABLE	no-diff
+b46-soc-071	-	DONE-ALREADY	no-diff
+b46-soc-072	-	NOT-ACTIONABLE	no-diff
+b46-soc-074	-	NOT-ACTIONABLE	no-diff
+b46-soc-075	-	NOT-ACTIONABLE	no-diff
+b46-soc-077	-	NOT-ACTIONABLE	no-diff
+b46-soc-078	-	NOT-ACTIONABLE	no-diff
+b46-soc-079	-	NOT-ACTIONABLE	no-diff
+b46-soc-082	-	NOT-ACTIONABLE	no-diff
+b46-soc-085	-	NOT-ACTIONABLE	no-diff
+b46-wld-007	-	NOT-ACTIONABLE	no-diff
+b46-wld-008	-	NOT-ACTIONABLE	no-diff
+b46-wld-009	-	NOT-ACTIONABLE	no-diff
+b46-wld-013	-	NOT-ACTIONABLE	no-diff
+b46-wld-014	-	NOT-ACTIONABLE	no-diff
+b46-wld-018	-	DONE-ALREADY	no-diff
+b46-wld-019	-	NOT-ACTIONABLE	no-diff
+b46-wld-020	-	NOT-ACTIONABLE	no-diff
+b46-wld-022	2da9f545528bfebfc5e0edae8e3294e45670f034	IMPLEMENT	md5ok files=2
+b46-wld-024	-	NOT-ACTIONABLE	no-diff
+b46-wld-025	-	DONE-ALREADY	no-diff
+b46-wld-026	d6eb1cfbcb6b70342664a3388bd2e62f568db560	IMPLEMENT	md5ok files=3
+b46-wld-028	-	NOT-ACTIONABLE	no-diff
+b46-wld-030	-	NOT-ACTIONABLE	no-diff
+b46-wld-037	-	NOT-ACTIONABLE	no-diff
+b46-wld-043	-	NOT-ACTIONABLE	no-diff
+b46-wld-045	-	NOT-ACTIONABLE	no-diff
+b46-wld-046	-	NOT-ACTIONABLE	no-diff
+b46-wld-054	-	DONE-ALREADY	no-diff
+b46-qst-031r2	-	NOT-ACTIONABLE	no-diff
+b46-qst-045r2	-	?	no-diff
+b46-qst-048r2	-	IMPLEMENT	no-diff
