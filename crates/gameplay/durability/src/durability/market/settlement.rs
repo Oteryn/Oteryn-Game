@@ -145,7 +145,8 @@ impl DurabilityRoot {
             assert_recovery_fence(&mut tx,&recovery).await?;
             lock_admission_relations(&mut tx).await?;
             assert_market_item_fence(&mut tx,&fence,&node).await?.map_err(|_|invalid())?;
-            advance_jobs(&mut tx, fence.runtime_scope.world_id()).await?;
+            let expiry_owner = matches!(request.action, 3 | 4).then_some(fence.character_id);
+            advance_jobs(&mut tx, fence.runtime_scope.world_id(), expiry_owner).await?;
             let rows = if request.action == 8 {
                 sqlx::query("SELECT offer_id::text,world_id::text,definition_key,definition_revision,side,account_id::text,character_id::text,piece_price::text,amount,remaining,anonymous,created_at_us,expires_at_us,state,ended_as,escrow_gold::text,held_credit_gold::text,matching_pending,NULL::integer AS history_amount FROM game_market_offers WHERE offer_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid LIMIT 1")
                     .bind(request.offer.as_slice()).bind(fence.runtime_scope.world_id().as_bytes().as_slice()).fetch_all(&mut *tx).await?
@@ -158,7 +159,9 @@ impl DurabilityRoot {
                 sqlx::query("WITH visible AS (SELECT o.*,row_number() OVER(PARTITION BY side ORDER BY CASE WHEN side=2 THEN piece_price END ASC,CASE WHEN side=1 THEN piece_price END DESC,created_at_us,offer_id) AS side_row FROM game_market_offers o WHERE world_id=encode($1,'hex')::uuid AND definition_key=$2 AND state=1 AND expires_at_us>floor(extract(epoch FROM clock_timestamp())*1000000)::bigint) SELECT o.offer_id::text,o.world_id::text,o.definition_key,o.definition_revision,o.side,o.account_id::text,o.character_id::text,o.piece_price::text,o.amount,o.remaining,o.anonymous,o.created_at_us,o.expires_at_us,o.state,o.ended_as,o.escrow_gold::text,o.held_credit_gold::text,o.matching_pending,NULL::integer AS history_amount FROM visible o WHERE side_row<=$3 ORDER BY side,CASE WHEN side=2 THEN piece_price END ASC,CASE WHEN side=1 THEN piece_price END DESC,created_at_us,offer_id LIMIT 32 OFFSET $4")
                     .bind(fence.runtime_scope.world_id().as_bytes().as_slice()).bind(definition_key).bind(i64::from(MAX_VISIBLE_OFFERS_PER_ITEM_SIDE)).bind(visible_offset(request.action,request.page).ok_or_else(invalid)?).fetch_all(&mut *tx).await?
             } else if request.action == 3 {
-                sqlx::query("WITH visible AS (SELECT o.*,row_number() OVER(PARTITION BY side ORDER BY created_at_us DESC,offer_id DESC) AS side_row FROM game_market_offers o WHERE world_id=encode($1,'hex')::uuid AND character_id=encode($2,'hex')::uuid AND state=1) SELECT o.offer_id::text,o.world_id::text,o.definition_key,o.definition_revision,o.side,o.account_id::text,o.character_id::text,o.piece_price::text,o.amount,o.remaining,o.anonymous,o.created_at_us,o.expires_at_us,o.state,o.ended_as,o.escrow_gold::text,o.held_credit_gold::text,o.matching_pending,NULL::integer AS history_amount FROM visible o WHERE side_row<=$3 ORDER BY side,created_at_us DESC,offer_id DESC LIMIT 32 OFFSET $4")
+                // A busy book can defer settlement. Overdue rows are already inactive.
+                sqlx::query("WITH visible AS (SELECT o.*,row_number() OVER(PARTITION BY side ORDER BY created_at_us DESC,offer_id DESC) AS side_row FROM game_market_offers o WHERE world_id=encode($1,'hex')::uuid AND character_id=encode($2,'hex')::uuid AND state=1
+                    AND expires_at_us>floor(extract(epoch FROM statement_timestamp())*1000000)::bigint) SELECT o.offer_id::text,o.world_id::text,o.definition_key,o.definition_revision,o.side,o.account_id::text,o.character_id::text,o.piece_price::text,o.amount,o.remaining,o.anonymous,o.created_at_us,o.expires_at_us,o.state,o.ended_as,o.escrow_gold::text,o.held_credit_gold::text,o.matching_pending,NULL::integer AS history_amount FROM visible o WHERE side_row<=$3 ORDER BY side,created_at_us DESC,offer_id DESC LIMIT 32 OFFSET $4")
                     .bind(fence.runtime_scope.world_id().as_bytes().as_slice()).bind(fence.character_id.as_bytes().as_slice()).bind(i64::from(MAX_VISIBLE_OWN_OFFERS_PER_SIDE)).bind(visible_offset(request.action,request.page).ok_or_else(invalid)?).fetch_all(&mut *tx).await?
             } else {
                 Vec::new()
@@ -187,9 +190,23 @@ fn visible_offset(action: u8, page: u32) -> Option<i64> {
 async fn advance_jobs(
     tx: &mut Transaction<'_, Postgres>,
     world: crate::foundation::WorldId,
+    expiry_owner: Option<CharacterId>,
 ) -> Result<bool> {
-    let rows=sqlx::query("SELECT o.offer_id::text,o.state,o.definition_key,o.matching_pending,o.expires_at_us<=floor(extract(epoch FROM clock_timestamp())*1000000)::bigint AS expired FROM game_market_offers o LEFT JOIN game_account_bank_balances b ON b.account_id=o.account_id AND b.world_id=o.world_id WHERE o.world_id=encode($1,'hex')::uuid AND ((o.state=1 AND o.expires_at_us<=floor(extract(epoch FROM clock_timestamp())*1000000)::bigint) OR (o.state=5 AND NOT EXISTS(SELECT 1 FROM game_market_operations attempted WHERE attempted.occurrence=decode('0102','hex')||uuid_send(o.offer_id)||decode('03','hex')||int8send(floor(extract(epoch FROM clock_timestamp())/86400)::bigint)) AND (o.held_credit_gold+coalesce(b.balance,0)<=9000000000000000 OR EXISTS(SELECT 1 FROM game_item_market_escrow_locations e WHERE e.offer_id=o.offer_id))) OR (o.state=1 AND o.matching_pending)) ORDER BY o.expires_at_us,o.offer_id LIMIT 100")
-        .bind(world.as_bytes().as_slice()).fetch_all(&mut **tx).await?;
+    let rows = if let Some(character) = expiry_owner {
+        sqlx::query(
+            "SELECT offer_id::text,definition_key,true AS expired FROM game_market_offers
+             WHERE world_id=encode($1,'hex')::uuid AND character_id=encode($2,'hex')::uuid
+               AND state=1 AND expires_at_us<=floor(extract(epoch FROM statement_timestamp())*1000000)::bigint
+             ORDER BY expires_at_us,offer_id LIMIT 100",
+        )
+        .bind(world.as_bytes().as_slice())
+        .bind(character.as_bytes().as_slice())
+        .fetch_all(&mut **tx)
+        .await?
+    } else {
+        sqlx::query("SELECT o.offer_id::text,o.state,o.definition_key,o.matching_pending,o.expires_at_us<=floor(extract(epoch FROM clock_timestamp())*1000000)::bigint AS expired FROM game_market_offers o LEFT JOIN game_account_bank_balances b ON b.account_id=o.account_id AND b.world_id=o.world_id WHERE o.world_id=encode($1,'hex')::uuid AND ((o.state=1 AND o.expires_at_us<=floor(extract(epoch FROM clock_timestamp())*1000000)::bigint) OR (o.state=5 AND NOT EXISTS(SELECT 1 FROM game_market_operations attempted WHERE attempted.occurrence=decode('0102','hex')||uuid_send(o.offer_id)||decode('03','hex')||int8send(floor(extract(epoch FROM clock_timestamp())/86400)::bigint)) AND (o.held_credit_gold+coalesce(b.balance,0)<=9000000000000000 OR EXISTS(SELECT 1 FROM game_item_market_escrow_locations e WHERE e.offer_id=o.offer_id))) OR (o.state=1 AND o.matching_pending)) ORDER BY o.expires_at_us,o.offer_id LIMIT 100")
+            .bind(world.as_bytes().as_slice()).fetch_all(&mut **tx).await?
+    };
     for row in rows {
         let offer = uuid_text(row.try_get("offer_id")?)?;
         let book=sqlx::query("SELECT 1 FROM game_market_books WHERE world_id=encode($1,'hex')::uuid AND definition_key=$2 FOR UPDATE SKIP LOCKED")
@@ -202,7 +219,9 @@ async fn advance_jobs(
         // since a candidate selected earlier can have become a no-op while waiting.
         let snapshot = "SELECT state,remaining,held_credit_gold::text,matching_pending,(SELECT count(*) FROM game_item_market_escrow_locations e WHERE e.offer_id=o.offer_id) FROM game_market_offers o WHERE offer_id=encode($1,'hex')::uuid";
         let before: (i16, i32, String, bool, i64) = sqlx::query_as(snapshot)
-            .bind(offer.as_slice()).fetch_one(&mut **tx).await?;
+            .bind(offer.as_slice())
+            .fetch_one(&mut **tx)
+            .await?;
         if before.3 && !row.try_get::<bool, _>("expired")? {
             sqlx::query("SELECT game_market_match(encode($1,'hex')::uuid,encode($2,'hex')::uuid)")
                 .bind(world.as_bytes().as_slice())
@@ -223,7 +242,9 @@ async fn advance_jobs(
             continue;
         }
         let after: (i16, i32, String, bool, i64) = sqlx::query_as(snapshot)
-            .bind(offer.as_slice()).fetch_one(&mut **tx).await?;
+            .bind(offer.as_slice())
+            .fetch_one(&mut **tx)
+            .await?;
         if before != after {
             return Ok(true);
         }
@@ -267,7 +288,7 @@ impl DurabilityRoot {
             let current=sqlx::query("SELECT 1 FROM game_runtime_scope_assignments WHERE world_id=encode($1,'hex')::uuid AND scope_kind=1 AND holder_node_id=encode($2,'hex')::uuid AND holder_registration_revision=$3::text::numeric AND state=1 ORDER BY scope_key LIMIT 1 FOR SHARE")
                 .bind(world.as_bytes().as_slice()).bind(fact.node_id().as_bytes().as_slice()).bind(fact.registration_revision().to_string()).fetch_optional(&mut *tx).await?;
             if current.is_none() {return Err(DurabilityError::Unavailable);}
-            let progress=advance_jobs(&mut tx,world).await?;
+            let progress=advance_jobs(&mut tx,world,None).await?;
             commit_semantic_transaction(tx,deadline).await?;
             Ok(progress)
         })).await
@@ -336,11 +357,11 @@ mod tests {
                     tx.commit().await?;
                     let mut tx = h.pool.begin().await?;
                     let world = crate::foundation::WorldId::decode(&id(WORLD))?;
-                    assert!(advance_jobs(&mut tx, world).await?);
+                    assert!(advance_jobs(&mut tx, world, None).await?);
                     let pending: bool = sqlx::query_scalar("SELECT matching_pending FROM game_market_offers WHERE offer_id=encode($1,'hex')::uuid")
                         .bind(id(72).as_slice()).fetch_one(&mut *tx).await?;
                     assert!(!pending, "a receipted held-credit retry starved the later job");
-                    assert!(!advance_jobs(&mut tx, world).await?, "an already receipted retry is not progress");
+                    assert!(!advance_jobs(&mut tx, world, None).await?, "an already receipted retry is not progress");
                     tx.rollback().await?;
                     h.cleanup().await
                 })
