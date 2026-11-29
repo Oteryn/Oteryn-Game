@@ -119,6 +119,7 @@ enum Case {
     CrossCharacter,
     DeliveryContention,
     ClaimContention,
+    BrowseContention,
 }
 
 #[test]
@@ -139,6 +140,100 @@ fn store_claim_keeps_foreground_priority_after_discovery() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("store-claim-contention", || {
         scenario_with_answer(Case::ClaimContention)
     })
+}
+
+#[test]
+fn store_featured_continuation_keeps_foreground_priority_through_popularity() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("store-browse-contention", || {
+        scenario_with_answer(Case::BrowseContention)
+    })
+}
+
+async fn verify_foreground_browse(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: AdmittedSession,
+) -> TestResult {
+    let mut query = wire::browse::Query {
+        category: "featured".into(),
+        search: String::new(),
+        sort: 2,
+        cursor: String::new(),
+    };
+    let first = [(wire::browse::COMMAND_TYPE, query.encode().map_err(debug)?)];
+    let first_reply = serve(owner, &mut admitted, &first).await?;
+    assert_eq!(first_reply[0].0, CommandStatus::Accepted);
+    let first_page = wire::browse::Page::decode(&first_reply[0].1).map_err(debug)?;
+    assert_eq!(first_page.products.len(), 32);
+    assert!(!first_page.next.is_empty());
+    query.cursor = first_page.next;
+    let payload = query.encode().map_err(debug)?;
+
+    // Pause after the continuation's initial session-fence read and before its popularity read.
+    let runtime = owner.runtime.lock().await;
+    let initial_read = owner.root.holder_return_notification();
+    let (finished, release_holder) = oneshot::channel();
+    let continuation = async {
+        let reply = crate::gameplay_transport::connection::with_connection_trace(
+            id(79),
+            crate::gameplay_transport::store::execute(
+                owner,
+                admitted,
+                admitted.continuity.next_command_id,
+                wire::browse::COMMAND_TYPE,
+                &payload,
+            ),
+        )
+        .await;
+        let _ = finished.send(());
+        reply
+    };
+    let contender = async {
+        tokio::time::timeout(Duration::from_secs(5), initial_read).await?;
+        assert!(
+            owner.root.is_ready(),
+            "the initial read must have returned the holder"
+        );
+        let checkout = owner.root.try_issue_background_semantic_pass();
+        drop(runtime);
+        match checkout {
+            Ok(pass) => {
+                pass.run(|_, _| {
+                    Box::pin(async move {
+                        release_holder.await.map_err(|_| DurabilityError::RootTaskFailed)
+                    })
+                })
+                .await?;
+                Ok::<_, Box<dyn std::error::Error>>(true)
+            }
+            Err(DurabilityError::RootUnavailable) => Ok(false),
+            Err(error) => Err(error.into()),
+        }
+    };
+    let ((status, payload), background_acquired) = tokio::join!(continuation, contender);
+    let background_acquired = background_acquired?;
+    assert_eq!(
+        status,
+        CommandStatus::Accepted,
+        "background_acquired={background_acquired} payload={payload:?}"
+    );
+    assert!(
+        !background_acquired,
+        "foreground browse must retain priority through popularity"
+    );
+    let second_page = wire::browse::Page::decode(&payload).map_err(debug)?;
+    assert_eq!(second_page.products.len(), 32);
+    assert_eq!(second_page.total, first_page.total);
+    assert_eq!(second_page.categories, first_page.categories);
+    assert!(
+        second_page
+            .products
+            .iter()
+            .all(|product| !first_page.products.contains(product))
+    );
+    Ok(())
 }
 
 async fn verify_foreground_claim(
@@ -717,6 +812,15 @@ fn scenario_with_answer(case: Case) -> TestResult {
 
         if matches!(case, Case::DeliveryContention) {
             let result = verify_foreground_delivery(&harness, &mut owner, admitted, ledger).await;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            harness.cleanup().await?;
+            return result;
+        }
+
+        if matches!(case, Case::BrowseContention) {
+            let result = verify_foreground_browse(&owner, admitted).await;
             drop(owner);
             drop(authority);
             drop(seal);

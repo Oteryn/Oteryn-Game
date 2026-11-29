@@ -53,7 +53,10 @@ pub(super) async fn execute(
     recent: bool,
 ) -> Result<Page, BrowseError> {
     use BrowseError::Rejected;
-    observe_active_session(owner, admitted)
+    let holder = AdmissionRetryBudget::for_foreground_command(owner.root)
+        .map_err(|error| BrowseError::read_error("before-projection", error))?;
+    holder
+        .retry_command_guard(async || observe_active_session(owner, admitted).await)
         .await
         .map_err(|error| BrowseError::read_error("before-projection", error))?;
     {
@@ -104,17 +107,17 @@ pub(super) async fn execute(
     let ranks = if products.is_empty() {
         BTreeMap::new()
     } else {
-        owner
-            .root
-            .store_popularity(products.iter().map(|p| p.offer.offer_key.clone()).collect())
+        let keys: Vec<_> = products.iter().map(|p| p.offer.offer_key.clone()).collect();
+        holder
+            .retry_command_guard(async || match owner.root.store_popularity(keys.clone()).await {
+                Err(StoreDurabilityError::Unavailable(error)) => Err(error),
+                result => Ok(result),
+            })
             .await
-            .map_err(|error| match error {
-                StoreDurabilityError::Unavailable(error) => {
-                    BrowseError::read_error("popularity", error)
-                }
-                _ => Rejected,
-            })?
+            .map_err(|error| BrowseError::read_error("popularity", error))?
+            .map_err(|_| Rejected)?
     };
+    drop(holder);
     let cursor_domain = if recent {
         b"store-recent-v1\0".as_slice()
     } else {
