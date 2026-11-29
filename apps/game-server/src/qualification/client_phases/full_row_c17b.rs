@@ -121,16 +121,18 @@ fn visible(client: &DevClientSession, target: oteryn_dev_client::EntityRef) -> b
         .world_entities()
         .is_some_and(|entities| entities.iter().any(|e| e.entity == target))
 }
-fn rat_damage(client: &mut DevClientSession, rat: oteryn_dev_client::EntityRef) -> Option<(u64, u32)> {
+fn rat_damage(client: &mut DevClientSession, rat: oteryn_dev_client::EntityRef) -> TestResult<Option<(u64, u32)>> {
     use oteryn_protocol_oteryn::analyser::{AnalyserDamageSource, AnalyserFact};
-    client.take_events().into_iter().find_map(|event| {
+    let events = client.take_events();
+    require_no_inventory_changes(&events)?;
+    Ok(events.into_iter().find_map(|event| {
         let SessionEvent::AnalyserAttributedFacts(delta) = event else { return None };
         delta.value.iter().find_map(|event| match event.fact {
             AnalyserFact::DamageInput { value, source: AnalyserDamageSource::Creature(_), .. }
                 if event.attacker == Some(rat) => Some((delta.server_sequence, value.get())),
             _ => None,
         })
-    })
+    }))
 }
 pub(super) async fn wait_visible(
     client: &mut DevClientSession,
@@ -140,7 +142,9 @@ pub(super) async fn wait_visible(
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     let mut sequence = 0;
     loop {
-        for event in client.take_events() {
+        let events = client.take_events();
+        require_no_inventory_changes(&events)?;
+        for event in events {
             if let SessionEvent::WorldSpatialEntities(delta) = event {
                 let matches = if expected {
                     delta.value.enter.iter().any(|entry| entry.entity == target)
@@ -973,7 +977,7 @@ pub(super) async fn wait_for_rat_hit(
                     .max(at.y.abs_diff(caster_tile.y))
                     == 1
         });
-        if let Some(hit) = rat_damage(caster, rat) {
+        if let Some(hit) = rat_damage(caster, rat)? {
             damage.get_or_insert(hit);
         }
         let health = caster
@@ -1021,7 +1025,7 @@ pub(super) async fn require_rat_stops(
     let no_damage_until = tokio::time::Instant::now() + Duration::from_secs(3);
     while tokio::time::Instant::now() < no_damage_until {
         caster.service_liveness(Duration::from_millis(100)).await?;
-        if rat_damage(caster, rat).is_some()
+        if rat_damage(caster, rat)?.is_some()
             || caster
                 .actor_vitals()
                 .is_none_or(|vitals| vitals.health < hidden_health)
@@ -1150,11 +1154,13 @@ fn verify_regen_credit(
     Ok(())
 }
 
-fn require_continuous_visibility(
+pub(super) fn require_continuous_visibility(
     observer: &mut DevClientSession,
     caster: oteryn_dev_client::EntityRef,
 ) -> TestResult {
-    if observer.take_events().into_iter().any(|event| matches!(event,
+    let events = observer.take_events();
+    require_no_inventory_changes(&events)?;
+    if events.into_iter().any(|event| matches!(event,
         SessionEvent::WorldSpatialEntities(delta)
             if delta.value.leave.iter().any(|entity| entity.identity == caster.identity)))
         || !visible(observer, caster)
@@ -1334,7 +1340,9 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         let mut rat_left = false;
         let mut last_target = None;
         loop {
-            for event in caster.take_events() {
+            let events = caster.take_events();
+            require_no_inventory_changes(&events)?;
+            for event in events {
                 match event {
                     SessionEvent::Presentation(delta) if delta.server_sequence > selected.result_server_sequence => {
                         for event in delta.value {
@@ -1393,7 +1401,9 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
             // Domain 10 follows the command result on the same connection.
             let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
             loop {
-                if caster.take_events().into_iter().any(|event| {
+                let events = caster.take_events();
+                require_no_inventory_changes(&events)?;
+                if events.into_iter().any(|event| {
                     matches!(event, SessionEvent::ActorCombatState(delta)
                         if delta.server_sequence > clear.result_server_sequence && delta.value.target.is_none())
                 }) && caster

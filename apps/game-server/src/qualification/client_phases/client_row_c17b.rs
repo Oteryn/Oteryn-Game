@@ -244,11 +244,7 @@ async fn journey(clients: &SeamClients<'_>, caster_capture: &oteryn_session::tes
     capture
         .observe(observer.service_liveness(Duration::from_millis(100)))
         .await?;
-    if observer.take_events().into_iter().any(|event| matches!(event,
-        SessionEvent::WorldSpatialEntities(delta) if delta.value.leave.iter().any(|entity| entity.identity == caster_ref.identity)))
-        || observer.world_entities().is_none_or(|view| view.get(&caster_ref).is_none()) {
-        return Err("Global parity: Invisible removed the caster from the other player's view".into());
-    }
+    full_row_c17b::require_continuous_visibility(&mut observer, caster_ref)?;
     let position = caster.world_spatial().actor_position;
     capture.observe(full_e2ef5::with_observer_liveness(
         &mut observer,
@@ -263,11 +259,7 @@ async fn journey(clients: &SeamClients<'_>, caster_capture: &oteryn_session::tes
     if before_sequence <= initial_sequence || before >= initial {
         return Err("C17b online condition did not advance".into());
     }
-    if observer.take_events().into_iter().any(|event| matches!(event,
-        SessionEvent::WorldSpatialEntities(delta) if delta.value.leave.iter().any(|entity| entity.identity == caster_ref.identity)))
-        || observer.world_entities().is_none_or(|view| view.get(&caster_ref).is_none()) {
-        return Err("C17b caster left the observer view before logout was sent".into());
-    }
+    full_row_c17b::require_continuous_visibility(&mut observer, caster_ref)?;
     let (durable_vitals, logout_sequence) =
         capture.observe(full_e2ef5::with_observer_liveness(&mut observer, caster_capture.observe(async {
             let vitals = caster.actor_vitals().ok_or("C17b logout vitals absent")?;
