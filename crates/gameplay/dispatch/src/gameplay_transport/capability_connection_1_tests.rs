@@ -696,15 +696,24 @@ fn join_unavailable_frame(frames: &[Vec<u8>], generation: u64) -> Result<(), Box
 
 #[test]
 fn a_join_that_cannot_be_prepared_reports_session_join_unavailable() -> Result<(), Box<dyn Error>> {
-    run(async {
-        let authority = NegotiatingAuthority::new(Some(INJECTED));
-        let (admitted, _) = admit(&authority, &bootstrap(&[])?).await?;
-        let admitted = admitted.map_err(|end| format!("{end:?}"))?;
-        authority.scope_fails.set(true);
-        let (end, frames) = serve(&authority, admitted, &[]).await?;
-        assert!(matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)));
-        join_unavailable_frame(&frames, admitted.continuity.connection_generation)
-    })
+    let mut result = Ok(());
+    let logs = oteryn_error_codes::capture(|| {
+        result = run(async {
+            let authority = NegotiatingAuthority::new(Some(INJECTED));
+            let (admitted, _) = admit(&authority, &bootstrap(&[])?).await?;
+            let admitted = admitted.map_err(|end| format!("{end:?}"))?;
+            authority.scope_fails.set(true);
+            let (end, frames) = serve(&authority, admitted, &[]).await?;
+            assert!(matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)));
+            join_unavailable_frame(&frames, admitted.continuity.connection_generation)
+        });
+    });
+    result?;
+    let reason_code = FoundationProtocolError::SessionJoinUnavailable.code();
+    assert!(logs.iter().any(|line| line.contains(&format!(
+        "event=join_preparation_refused reason_code={reason_code} cause=activity_scope"
+    ))), "{logs:?}");
+    Ok(())
 }
 
 #[test]
