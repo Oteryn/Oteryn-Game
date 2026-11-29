@@ -7,6 +7,9 @@ use crate::foundation::{
     ChannelId, ChannelRuntimeV1, GameSessionId, MovementLocalPosition, NodeId, WorldId,
 };
 use crate::spell::Vocation;
+use oteryn_gameplay_combat_rules::resolution::equipped_offence::{
+    EquippedOffence, leech_amount_for_targets,
+};
 use oteryn_gameplay_content::content::channel_content_pin::ChannelContentPin;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_protocol_oteryn::attack::AttackIntentDisposition;
@@ -163,6 +166,13 @@ fn ranged_scenario(
     (projectile, black): (u32, bool),
 ) -> TestResult {
     let scripted = projectile != 3447;
+    let check_area_leech = matches!(projectile, 3449 | 35901) && !black;
+    const LEECH_START: u32 = 20;
+    let mut area_offence = EquippedOffence::from_sums(0, 0, 1600, 800);
+    if check_area_leech {
+        // Keep both rats in the blast even if the shot's accuracy roll would miss.
+        area_offence.perfect_shot.insert(u16::try_from(distance)?, 1);
+    }
     let starter_element = match weapon {
         21348 => Some(("fire", ProjectV2RangedElement::Fire)),
         21350 => Some(("ice", ProjectV2RangedElement::Ice)),
@@ -556,6 +566,10 @@ fn ranged_scenario(
             let mut states = owner.states.spell_states.lock().await;
             let state = states.get_mut(&runtime, actor, session).ok_or("player")?;
             state.restore_saved_vitals(1000, mana);
+            if check_area_leech {
+                state.restore_saved_vitals(LEECH_START, LEECH_START);
+                state.install_equipped_offence(area_offence.clone());
+            }
             let build = crate::durability::character_build::DurableBuildState::new(
                 vocation,
                 (0, 0),
@@ -780,6 +794,26 @@ fn ranged_scenario(
                     assert!(
                         runtime.companion_snapshot(other).map_err(debug)?.health < initial,
                         "scripted arrow {projectile} damaged its splash target"
+                    );
+                    let targets = [primary, other];
+                    let mut gains = (0, 0);
+                    for target in targets {
+                        let health = runtime.companion_snapshot(target).map_err(debug)?.health;
+                        assert!(health > 0, "fixture rat survives the shot");
+                        let damage = u32::try_from(initial - health)?;
+                        gains.0 += leech_amount_for_targets(
+                            damage, area_offence.life_leech, targets.len(),
+                        );
+                        gains.1 += leech_amount_for_targets(
+                            damage, area_offence.mana_leech, targets.len(),
+                        );
+                    }
+                    let states = owner.states.spell_states.try_lock()?;
+                    let vitals = states.get(&runtime, actor, session).ok_or("player")?.vitals();
+                    assert_eq!(
+                        (vitals.health, vitals.mana),
+                        (LEECH_START + gains.0, LEECH_START + gains.1),
+                        "both creatures in the paid area shot contribute to leech"
                     );
                 }
             }

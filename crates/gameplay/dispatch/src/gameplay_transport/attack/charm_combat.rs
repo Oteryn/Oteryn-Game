@@ -227,18 +227,18 @@ pub(super) fn bonuses(
     }
 }
 
-/// The committed hit's passive contributions. Secondary auto targets receive
-/// no ordinary equipment Leech, but retain the accepted D186 charm exceptions.
+/// The committed hit's passive contributions. Melee cleaves retain only the
+/// D186 leech charm exceptions.
 pub(in crate::gameplay_transport) fn committed_hit_bonuses(
     offence: &mut oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence,
     outcomes: &[CharmOutcome],
-    off_target: bool,
+    cleave: bool,
 ) {
     let ordinary = (offence.life_leech, offence.mana_leech);
     // Eligibility uses the original installed skill. Zeroing it first would
     // also suppress the two D186 secondary-target charm exceptions.
     bonuses(offence, outcomes);
-    if off_target {
+    if cleave {
         offence.life_leech = offence.life_leech.saturating_sub(ordinary.0);
         offence.mana_leech = offence.mana_leech.saturating_sub(ordinary.1);
     }

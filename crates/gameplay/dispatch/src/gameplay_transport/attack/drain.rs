@@ -604,6 +604,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     targets
                 }
             };
+            // Count the creatures admitted to the blast before resolving individual hits.
+            let leech_targets = if has_area {
+                targets
+                    .iter()
+                    .filter(|target| runtime.contains_live_creature(**target))
+                    .count()
+            } else {
+                1
+            };
             let area_damage = if has_area {
                 draw_swing_damage(
                     entry,
@@ -1392,7 +1401,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         ),
                     )
                 };
-                charm_combat::committed_hit_bonuses(&mut offence, &outcomes, extension);
+                charm_combat::committed_hit_bonuses(
+                    &mut offence,
+                    &outcomes,
+                    extension && !has_area,
+                );
                 if !extension {
                     // Canary on_combat_taskboard.lua:24-27 adds the proc to the ordinary
                     // life skill. The owner uses the retained pre-Prey, pre-overkill basis.
@@ -1406,7 +1419,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 ) {
                     equipped_offence::leech_hit(
                         &mut states, &runtime, entry.actor, entry.session, &offence,
-                        leech_damage, &result,
+                        (leech_damage, leech_targets), &result,
                     );
                 }
                 if result.committed_health_loss().is_some()
