@@ -2,6 +2,7 @@
 //! Reveal refusal, applied through the production `request` and `apply_result`; the visible text
 //! comes from `panel_text`.
 use super::*;
+use atelier::v2;
 
 type Error = Box<dyn std::error::Error>;
 
@@ -29,17 +30,23 @@ fn wire<T>(result: Result<T, impl std::fmt::Debug>) -> Result<T, Error> {
     result.map_err(|error| format!("{error:?}").into())
 }
 
-fn atelier_reply(refused: bool, revision: u64) -> atelier::AtelierReply {
-    atelier::AtelierReply {
+fn atelier_reply(refused: bool, revision: u64) -> v2::AtelierReply {
+    v2::AtelierReply {
         refused,
         revision,
+        wheel_revision: 1,
+        in_temple: true,
+        premium: true,
+        vessels: Vec::new(),
+        vessel_nodes: Vec::new(),
+        vessel_node_bonus: 0,
+        resistance_capped: false,
         gems: Vec::new(),
         grades: Vec::new(),
         quality_quotes: (0..3)
-            .map(|quality| atelier::QualityQuote {
+            .map(|quality| v2::QualityQuote {
                 quality,
                 reveal_gold: 50_000 + u64::from(quality),
-                switch_gold: 70_000,
                 fragment_kind: 0,
                 fragment_min: 1,
                 fragment_max: 2,
@@ -51,14 +58,14 @@ fn atelier_reply(refused: bool, revision: u64) -> atelier::AtelierReply {
 
 fn frames(receipt: bool, revision: u64, balances: bool) -> Result<Frames, Error> {
     Ok(Frames {
-        receipt: wire(atelier::encode_reply(&atelier_reply(receipt, revision)))?,
+        receipt: wire(v2::encode_reply(&atelier_reply(receipt, revision)))?,
         wheel: wire(wheel::encode_wheel_reply(&wheel::WheelAllocationReply {
             refused: false,
             revision: 1,
             points: [0; 36],
             vessels: None,
         }))?,
-        atelier: wire(atelier::encode_reply(&atelier_reply(false, revision)))?,
+        atelier: wire(v2::encode_reply(&atelier_reply(false, revision)))?,
         resources: balances.then(|| {
             atelier::resources::encode_reply(&atelier::resources::ResourceBalances {
                 carried_gold: 123_456,
@@ -121,6 +128,7 @@ fn e2e_p07_replays_atelier_state_and_stale_reveal() -> Result<(), Error> {
     let revision: u64 = value(e, "revision")?.parse()?;
     let mut panel = WheelPanel {
         selected: true,
+        atelier_v2: true,
         ..WheelPanel::default()
     };
     request(&mut panel, Intent::Refresh, occurrence(1)).ok_or("refresh")?;
@@ -154,10 +162,13 @@ fn e2e_p07_replays_atelier_state_and_stale_reveal() -> Result<(), Error> {
 
     // Reveal carries the confirmed revision; the server refuses the stale one and nothing moves.
     let reveal = request(&mut panel, Intent::Reveal, occurrence(2)).ok_or("reveal")?;
-    assert_eq!(reveal.kind, 424);
-    let sent = wire(atelier::decode_mutate(&reveal.payload))?;
+    assert_eq!(reveal.kind, v2::COMMAND_TYPE_ATELIER_V2_MUTATE);
+    let sent = wire(v2::decode_mutate(&reveal.payload))?;
     assert_eq!(sent.expected_revision, revision);
-    assert!(apply_result(&mut panel, &response(424, &captured.stale)));
+    assert!(apply_result(
+        &mut panel,
+        &response(v2::COMMAND_TYPE_ATELIER_V2_MUTATE, &captured.stale)
+    ));
     assert_eq!(value(e, "stale_refused")?, "true");
     assert_eq!(
         panel.feedback,
@@ -179,7 +190,10 @@ fn e2e_p07_replays_atelier_state_and_stale_reveal() -> Result<(), Error> {
 
     // A receipt of the wrong command kind is not applied to the confirmed Atelier state.
     request(&mut panel, Intent::Reveal, occurrence(3)).ok_or("reveal")?;
-    assert!(!apply_result(&mut panel, &response(309, &captured.stale)));
+    assert!(!apply_result(
+        &mut panel,
+        &response(v2::COMMAND_TYPE_ATELIER_V2_SET_LOCK, &captured.stale)
+    ));
     assert_eq!(
         panel.feedback,
         Some("The response did not match this request; refresh and retry")

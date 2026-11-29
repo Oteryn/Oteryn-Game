@@ -2,6 +2,7 @@
 //! balances) and a stale-revision Reveal refusal. The consumer is `apply_result` in
 //! `crates/client-ui/src/features/0148-wheel-allocation/protocol.rs`.
 use super::*;
+use atelier::v2;
 use oteryn_dev_client::DevClientSession;
 use oteryn_dev_client::client_runtime::wheel_allocation::{self, WheelCommand, WheelResponse};
 use oteryn_protocol_oteryn::{atelier, wheel};
@@ -11,7 +12,9 @@ fn capture(name: &str, bytes: &[u8]) {
         return;
     };
     if let Err(error) = std::fs::write(Path::new(&root).join(name), bytes) {
-        evidence(&format!("P07_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"));
+        evidence(&format!(
+            "P07_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"
+        ));
     }
 }
 
@@ -20,7 +23,7 @@ async fn send(
     kind: u32,
     payload: Vec<u8>,
     name: &str,
-) -> TestResult<(WheelResponse, atelier::AtelierReply)> {
+) -> TestResult<(WheelResponse, v2::AtelierReply)> {
     let command = WheelCommand::new(kind, payload).ok_or("Wheel runtime rejected the command")?;
     let response = wheel_allocation::send(client.session_mut(), &command).await?;
     if !matches!(
@@ -43,8 +46,8 @@ async fn send(
         .atelier
         .as_deref()
         .ok_or("current Atelier frame absent")?;
-    let current = atelier::decode_reply(current)
-        .map_err(|error| format!("{name} current Atelier: {error:?}"))?;
+    let current =
+        v2::decode_reply(current).map_err(|error| format!("{name} current Atelier: {error:?}"))?;
     Ok((response, current))
 }
 
@@ -52,9 +55,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let mut client = connect_world(clients, 0x29).await?;
     if !client
         .selected_capabilities()
-        .contains(&wheel::CAPABILITY_WHEEL_ALLOCATION_V1)
+        .contains(&v2::CAPABILITY_GEM_ATELIER_V2)
     {
-        return Err("admission omitted Atelier capability 148".into());
+        return Err("admission omitted Gem Atelier v2 capability 483".into());
     }
     let (query, initial) = send(
         &mut client,
@@ -74,21 +77,21 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let mut occurrence = [0x29; 16];
     occurrence[6] = 0x70;
     occurrence[8] = 0x80;
-    let payload = atelier::encode_mutate(&atelier::MutateRequest {
+    let payload = v2::encode_mutate(&v2::MutateRequest {
         occurrence,
         expected_revision: initial.revision + 99,
-        mutation: atelier::Mutation::Reveal { quality: 0 },
+        mutation: v2::Mutation::Reveal { quality: 0 },
     })
     .map_err(|error| format!("reveal encoder: {error:?}"))?;
     let (stale, after) = send(
         &mut client,
-        atelier::COMMAND_TYPE_ATELIER_MUTATE,
+        v2::COMMAND_TYPE_ATELIER_V2_MUTATE,
         payload,
         "stale",
     )
     .await?;
-    let receipt = atelier::decode_reply(&stale.payload)
-        .map_err(|error| format!("stale receipt: {error:?}"))?;
+    let receipt =
+        v2::decode_reply(&stale.payload).map_err(|error| format!("stale receipt: {error:?}"))?;
     if !receipt.refused || after != initial {
         return Err(format!("stale Reveal was not refused unchanged: {receipt:?}").into());
     }
@@ -108,7 +111,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    match verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients))).await {
+    match verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients)))
+        .await
+    {
         Ok(Ok(expected)) => evidence(&format!(
             "e2e_all scenario=P07.client status=CAPTURED evidence={expected}"
         )),
