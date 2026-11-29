@@ -395,3 +395,77 @@ b46-qst-038r2	-	IMPLEMENT	md5-mismatch 1ee2e64fce87f039e7c68ba4a563848f
 b46-qst-049	-	NOT-ACTIONABLE	no-diff
 b46-soc-029	-	NOT-ACTIONABLE	no-diff
 b46-soc-032r2	e5225a14b600f1c1fff0125d1dc3c0bbcadd43ed	IMPLEMENT	md5ok files=8 claude/happy-davinci-ijz3wy-b46-soc-032
+b46-itm-048	ad52159b4d102eb06424b55a3a0638fe68acbedf	IMPLEMENT	md5ok files=16 claude/happy-davinci-ijz3wy-b46-itm-048
+b46-soc-034r2	-	IMPLEMENT	apply-fail error: crates/gameplay/dispatch/src/gameplay_transport/guild_chat/public_channels.rs: does not exist in index error: cra
+b46-soc-036r2	25401f64baf1952c05efc472757b5c3dc485cd94	IMPLEMENT	md5ok files=6 claude/happy-davinci-ijz3wy-b46-soc-036
+b46-soc-037	-	NOT-ACTIONABLE	no-diff
+b46-soc-040	-	NOT-ACTIONABLE	no-diff
+b46-soc-041r2	fc692006f293fef3a7d761d34e9c05ae3011e13e	IMPLEMENT	md5ok files=5 claude/happy-davinci-ijz3wy-b46-soc-041
+b46-soc-043	448143e68f24ad2c4149da581d065aad5bd1d8c1	IMPLEMENT	md5ok files=6 claude/happy-davinci-ijz3wy-b46-soc-043
+b46-soc-052	-	NOT-ACTIONABLE	no-diff
+b46-soc-056	-	NOT-ACTIONABLE	no-diff
+b46-wld-032	e5c9c22909683070ea02392a6f25954e569f1103	IMPLEMENT	md5ok files=3 claude/happy-davinci-ijz3wy-b46-wld-032
+b46-wld-040	2376833961e1420257be6882353b54fd2e761e1c	IMPLEMENT	md5ok files=3 claude/happy-davinci-ijz3wy-b46-wld-040
+b46-itm-008r2	-	NOT-ACTIONABLE	no-diff
+b46-itm-024r2	-	DONE-ALREADY	no-diff
+b46-itm-028r2	-	NOT-ACTIONABLE	no-diff
+b46-itm-045r2	-	DONE-ALREADY	no-diff
+b46-itm-053r2	-	DONE-ALREADY	no-diff
+b46-itm-055r2	-	NOT-ACTIONABLE	no-diff
+b46-itm-056r2	-	NOT-ACTIONABLE	no-diff
+b46-prg-030r2	-	NOT-ACTIONABLE	no-diff
+b46-qst-004r2	-	NOT-ACTIONABLE	no-diff
+b46-qst-013r2	-	NOT-ACTIONABLE	no-diff
+b46-qst-021r2	-	NOT-ACTIONABLE	no-diff
+b46-qst-024r2	-	NOT-ACTIONABLE	no-diff
+b46-qst-030r2	-	NOT-ACTIONABLE	no-diff
+b46-qst-032r2	-	NOT-ACTIONABLE	no-diff
+b46-qst-041r2	-	NOT-ACTIONABLE	no-diff
+b46-qst-043r2	-	NOT-ACTIONABLE	no-diff
+b46-qst-044r2	-	NOT-ACTIONABLE	no-diff
+b46-qst-050r2	-	NOT-ACTIONABLE	no-diff
+b46-soc-067r2	-	NOT-ACTIONABLE	no-diff
+b46-soc-068r2	-	NOT-ACTIONABLE	no-diff
+b46-soc-070r2	-	NOT-ACTIONABLE	no-diff
+b46-wld-007r2	-	NOT-ACTIONABLE	no-diff
+b46-wld-013r2	-	NOT-ACTIONABLE	no-diff
+b46-wld-014r2	-	NOT-ACTIONABLE	no-diff
+b46-wld-016r2	-	NOT-ACTIONABLE	no-diff
+b46-wld-024r2	-	NOT-ACTIONABLE	no-diff
+b46-wld-025r2	-	NOT-ACTIONABLE	no-diff
+b46-wld-029r2	-	NOT-ACTIONABLE	no-diff
+b46-wld-044r2	-	NOT-ACTIONABLE	no-diff
+b46-wld-049r2	5d7bb2e6e3dd86e7e061737470f7e50caeb0c461	IMPLEMENT	md5ok files=1 claude/happy-davinci-ijz3wy-b46-wld-049
+b46-wld-051r2	-	NOT-ACTIONABLE	no-diff
+b46c-forge-tier-procs	-	?	no-diff
+b46c-spell-stances	-	?	no-diff
+b46-soc-062r2	-	NOT-ACTIONABLE	no-diff
+b46c-ipban	-	NOT-ACTIONABLE	no-diff
+b46-cmb-002r2	-	IMPLEMENT	no-b64
+b46-cmb-003r2	-	IMPLEMENT	no-b64
+b46-cmb-039r2	c1dcc64c9efeec7f3f347337dd2ab5a160e4253f	IMPLEMENT	md5ok files=3 claude/happy-davinci-ijz3wy-b46-cmb-039
+b46-cmb-045r2	910ff8b027eb0d8b4dcdaf3ba9ca1f492c209b03	IMPLEMENT	md5ok files=2 claude/happy-davinci-ijz3wy-b46-cmb-045
+b46-soc-054r3	-	IMPLEMENT	no-b64
+b46-soc-057r2	-	IMPLEMENT	no-b64
+b46-soc-066	-	IMPLEMENT	no-b64
+b46-soc-069	4baaf7b053eb7a7a5edbcd58d03ffed751264adc	IMPLEMENT	md5ok files=4 claude/happy-davinci-ijz3wy-b46-soc-069
+b46-wld-017r2	-	IMPLEMENT	no-b64
+b46-wld-031r2	-	IMPLEMENT	no-b64
+b46-wld-035r2	-	IMPLEMENT	no-b64
+b46-wld-041r2	-	IMPLEMENT	no-b64
+b46-cmb-062r2	6e9e39cc3151cd827fbb94084b0bcabd6dc1abee	IMPLEMENT	md5ok files=1 claude/happy-davinci-ijz3wy-b46-cmb-062
+b46-itm-034r2	b4908ee76e296452ef8215ef6154ffbf266aa99e	IMPLEMENT	md5ok files=2 claude/happy-davinci-ijz3wy-b46-itm-034
+b46-itm-038r2	6324fc44120a3e6c52a8a56f81d077323c9104b9	IMPLEMENT	md5ok files=2 claude/happy-davinci-ijz3wy-b46-itm-038
+b46-soc-035r2	-	NOT-ACTIONABLE	no-diff
+b46c-party-shared-xp	-	IMPLEMENT	no-b64
+b46c-prey	e3fdefe700845e37b32fcf2a57fcbca9ec45d1e9	IMPLEMENT	md5ok files=5 claude/happy-davinci-ijz3wy-b46c-prey
+b46-cmb-050r2	252ccdbb143129f7957687c9b596f6774b921a1a	IMPLEMENT	md5ok files=3 claude/happy-davinci-ijz3wy-b46-cmb-050
+b46-cmb-054r2	b2e0dc7474f94399d5539a5568a245328a4d870d	IMPLEMENT	md5ok files=1 claude/happy-davinci-ijz3wy-b46-cmb-054
+b46-cmb-068r2	-	IMPLEMENT	no-b64
+b46-itm-035r2	-	IMPLEMENT	no-b64
+b46-itm-047r2	41f2730ea899b799992a2ecde9c4a0136575e7f0	IMPLEMENT	md5ok files=3 claude/happy-davinci-ijz3wy-b46-itm-047
+b46-prg-047r2	d85ef0be3b1a26aa047fb47e5c6eedf057fc47f7	IMPLEMENT	md5ok files=3 claude/happy-davinci-ijz3wy-b46-prg-047
+b46-qst-001r2	97d0a440ee739fad3a482df4b6a58a5d48b2892e	IMPLEMENT	md5ok files=2 claude/happy-davinci-ijz3wy-b46-qst-001
+b46-qst-009r2	1f65a9af1e960163bc363887c2444bbda469c606	IMPLEMENT	md5ok files=1 claude/happy-davinci-ijz3wy-b46-qst-009
+b46-soc-005r2	b20e83cfafa6329d915781527a43b7551a6c5518	IMPLEMENT	md5ok files=2 claude/happy-davinci-ijz3wy-b46-soc-005
+b46-soc-026r2	439a267ca0c9a2e17d85f304d93ec779efbf190a	IMPLEMENT	md5ok files=2 claude/happy-davinci-ijz3wy-b46-soc-026

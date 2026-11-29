@@ -1,0 +1,5 @@
+**b46-soc-028 verdict: IMPLEMENT.** The supplied code applies the 20-base-XP threshold only to parties with zero or one distinct vocation. The +35% and +70% values remain unverified because source fetching could not start.
+
+**Requested BASE** `daebf3ea4ce0aa3449471d0e22f81192da42fc9f`. The workspace failed to provision during `native_git` with `connector_failed`. A subsequent `git status` attempt returned `No usable execution environment is available.` The base SHA remains unverified.
+
+No branch was created, no files were changed, and nothing was staged, committed, or pushed. The contract amendment, source captures, grep checks, implementation, and red and green test runs are all pending. There is no staged diff, MD5, base64, or diff stat to report. All four acceptance criteria remain unverified. A working checkout is required to continue.
