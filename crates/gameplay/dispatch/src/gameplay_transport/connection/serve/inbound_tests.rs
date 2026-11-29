@@ -1101,13 +1101,10 @@ fn command_disconnect_logs_one_source_per_failure() -> TestResult {
                 .collect::<Vec<_>>();
             assert_eq!(disconnects.len(), 1, "{lines:?}");
             let line = disconnects[0];
-            assert!(
-                line.contains("source=command.execute.result_sequence "),
-                "{line}"
-            );
+            assert!(line.contains("source=result.next_sequence "), "{line}");
             assert!(line.contains("command_id=1 "), "{line}");
             assert!(line.contains(" elapsed_ms="), "{line}");
-            assert!(line.ends_with("error=none"), "{line}");
+            assert!(line.ends_with("error=exhausted"), "{line}");
             Ok(())
         })?
         .join()

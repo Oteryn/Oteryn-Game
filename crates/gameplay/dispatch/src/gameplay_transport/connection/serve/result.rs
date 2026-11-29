@@ -475,5 +475,5 @@ pub(super) fn next_sequence(session: &ServeState) -> Result<u64, ServeEnd> {
     session
         .sequence
         .checked_add(1)
-        .ok_or(ServeEnd::server("sequence_exhausted"))
+        .ok_or_else(|| command::disconnected("result.next_sequence", "exhausted"))
 }

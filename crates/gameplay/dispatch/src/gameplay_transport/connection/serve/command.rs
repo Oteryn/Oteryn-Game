@@ -164,11 +164,6 @@ where
             RejectionStage::Throttled.log(command.command_id);
         }
         let mut dispatch = integrity::refusal(session, command.command_type);
-        session.sequence = session
-            .sequence
-            .checked_add(1)
-            .ok_or_else(|| disconnected("command.execute.throttled_sequence", "none"))?;
-        session.admitted.continuity.server_sequence = session.sequence;
         let result = result::encode(session, command, &mut dispatch)?;
         return outbound::finish(
             stream,
@@ -462,11 +457,6 @@ where
     if matches!(dispatch, Dispatch::Vip(None)) {
         return Err(disconnected("command.execute.vip_none", "none"));
     }
-    let Some(result_sequence) = session.sequence.checked_add(1) else {
-        return Err(disconnected("command.execute.result_sequence", "none"));
-    };
-    session.sequence = result_sequence;
-    session.admitted.continuity.server_sequence = session.sequence;
     outcome.training_logged_out =
         matches!(&dispatch, Dispatch::Training(result) if result.disposition == 3);
     if guard_deferred
