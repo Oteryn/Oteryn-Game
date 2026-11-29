@@ -17,6 +17,22 @@ pub(super) async fn walk_s15b(
         let from = tile(client.world_spatial().actor_position)?;
         let expected = destination(world, from, direction).ok_or("S15b missing step landing")?;
         let outcome = client.step(direction).await?;
+        if outcome.disposition != StepDisposition::Moved {
+            evidence(&format!(
+                "S15B_STEP_REFUSED command_id={} server_sequence={} disposition={:?}",
+                outcome.command_id, outcome.result_server_sequence, outcome.disposition
+            ));
+            if outcome.disposition == StepDisposition::Blocked {
+                let at = tile(client.world_spatial().actor_position)?;
+                let occupants = client.world_entities().into_iter().flat_map(|view| {
+                    view.iter().filter_map(|entry| {
+                        (tile(entry.position).ok() == Some(expected)).then_some(entry.entity)
+                    })
+                });
+                let occupant = harness_support::route_occupant(at == from, occupants)?;
+                evidence(&format!("S15B_STEP_OCCUPANT at={expected:?} entity={occupant:?}"));
+            }
+        }
         if outcome.disposition != StepDisposition::Moved
             || outcome.world_spatial_delta.is_none()
             || tile(client.world_spatial().actor_position)? != expected
@@ -53,15 +69,28 @@ async fn journey(clients: &SeamClients<'_>, capture_dir: &Path) -> TestResult<St
     // initiate combat before its fresh-admission monster protection expires.
     let mut setup = connect_character(clients, 0x63, 1).await?;
     let mut collateral = Collateral::default();
-    let path = route(world, tile(setup.world_spatial().actor_position)?, |at| {
-        world
-            .base()
-            .tile(at.x, at.y, at.floor)
-            .is_some_and(|tile| !tile.protection_zone() && !tile.no_logout())
-    })
-    .ok_or("step=setup need=walkable-unprotected-tile")?;
+    // The full-row Rat remains alive at the north exit. Walk only through the
+    // protection zone until reaching an exit on the opposite side of the temple.
+    let outside_client_arena = |at: TilePos| {
+        at.floor == TOWN.floor && at.y > TOWN.y && logout_enabled(world, at)
+    };
+    let path = route_avoiding(
+        world,
+        tile(setup.world_spatial().actor_position)?,
+        outside_client_arena,
+        |at| {
+            outside_client_arena(at)
+                || world.base().tile(at.x, at.y, at.floor)
+                    .is_some_and(|tile| tile.protection_zone())
+        },
+    )
+    .ok_or("step=setup need=protected-route-to-southern-client-exit")?;
     walk_s15b(&mut collateral, &mut setup, world, &path).await?;
     let starting_position = setup.world_spatial().actor_position;
+    if !outside_client_arena(tile(starting_position)?) {
+        return Err("step=setup client did not reach its separate combat area".into());
+    }
+    evidence(&format!("S15B_CLIENT_ARENA position={starting_position:?}"));
     harness_support::asserted_logout(&mut setup, clients.url).await?;
     collateral.take_checked_events(&mut setup)?;
     drop(setup);
@@ -308,10 +337,7 @@ async fn capture_combat(
             "step=logout-in-protection-zone expected active combat with target cleared".into(),
         );
     }
-    let accepted = client.session_mut().logout().await?;
-    if accepted.result != Some(LogoutResult::Accepted) {
-        return Err(format!("step=logout-in-protection-zone observed {accepted:?}").into());
-    }
+    let accepted = harness_support::asserted_logout_with_outcome(&mut client, clients.url).await?;
     require_active_pz_decision(&session, lock_deadline)?;
     let released = observe_logout_session(&mut durability, session_id.as_bytes()).await?;
     if released != (TERMINAL, false, false) {
@@ -323,10 +349,6 @@ async fn capture_combat(
     if client.inventory() != Some(&inventory) {
         return Err("step=logout changed inventory".into());
     }
-    client
-        .session_mut()
-        .expect_logout_transport_end(Duration::from_secs(3))
-        .await?;
     evidence(&format!(
         "S15B_CLIENT_CHECK protection-zone=accepted-in-fight release=terminal-without-control-loss command_id={} server_sequence={}",
         accepted.command_id, accepted.result_server_sequence
@@ -453,6 +475,7 @@ fn same_inventory(
 
 #[derive(Default)]
 pub(super) struct Collateral {
+    capacity_stream: Option<(String, harness_support::CapacityAssertions)>,
     capacity: Option<oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity>,
 }
 
@@ -465,26 +488,28 @@ impl Collateral {
         for event in &events {
             if let oteryn_dev_client::SessionEvent::InventoryCapacity(delta) = event {
                 let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
-                let committed = format!(
-                    "event=inventory_capacity_read session={session} sequence={} capacity={} free={}",
-                    delta.server_sequence, delta.value.capacity, delta.value.free,
-                );
-                let log = std::fs::read_to_string(required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?;
-                // The structured logger may interleave the connection trace with these fields.
-                if log
-                    .lines()
-                    .filter(|line| {
-                        committed.split_whitespace().all(|expected| {
-                            line.split_whitespace().any(|actual| actual == expected)
-                        })
-                    })
-                    .count()
-                    != 1
-                {
-                    return Err(
-                        format!("missing unique committed capacity evidence: {committed}").into(),
-                    );
+                let log = read_owner_log()?;
+                let reports = || log.lines().filter(|line| {
+                    owner_field(line, "event") == Some("inventory_capacity_read")
+                        && owner_field(line, "session") == Some(session.as_str())
+                });
+                if self.capacity_stream.as_ref().is_none_or(|(id, _)| *id != session) {
+                    let first = reports().next().ok_or("missing committed admission capacity")?;
+                    let committed = oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity {
+                        capacity: owner_number(first, "capacity")?.try_into()?,
+                        free: owner_number(first, "free")?.try_into()?,
+                    };
+                    let carried = committed.capacity.checked_sub(committed.free)
+                        .ok_or("invalid committed admission capacity")?;
+                    self.capacity_stream = Some((session, harness_support::CapacityAssertions::new(
+                        client.selected_capabilities(),
+                        committed,
+                        u64::from(carried),
+                        owner_number(first, "sequence")?,
+                    )?));
                 }
+                self.capacity_stream.as_mut().ok_or("missing capacity stream")?.1
+                    .observe_capacity(delta.value, delta.server_sequence, &mut None)?;
             }
             self.check(event)?;
         }
