@@ -70,6 +70,24 @@ async fn ready(reply: &BossSlotReply) -> TestResult {
         tokio::time::sleep(std::time::Duration::from_millis(reply.ready_at_ms - now)).await;
     }
 }
+
+async fn seed_boss_progress(
+    h: &Harness,
+    boss: &crate::domain::bosstiary::BosstiaryBoss,
+    stage_index: usize,
+) -> TestResult<u32> {
+    let kills = crate::domain::bosstiary::kill_thresholds(&boss.category)
+        .ok_or("category")?[stage_index];
+    let points = crate::domain::bosstiary::progress(&boss.category, kills)
+        .ok_or("progress")?
+        .points;
+    sqlx::query("INSERT INTO game_character_bosstiary_kill_receipts(character_id,occurrence_id,boss_key,category) SELECT encode($1,'hex')::uuid,game_character_uuid_v7(),$2,$3 FROM generate_series(1::bigint,$4::bigint)")
+        .bind(id(41).as_slice()).bind(&boss.key).bind(&boss.category).bind(i64::try_from(kills)?).execute(&h.pool).await?;
+    sqlx::query("INSERT INTO game_character_bosstiary_progress(character_id,boss_key,kill_count,boss_points) VALUES(encode($1,'hex')::uuid,$2,$3,$4)")
+        .bind(id(41).as_slice()).bind(&boss.key).bind(i64::try_from(kills)?).bind(i64::from(points)).execute(&h.pool).await?;
+    Ok(u32::from(points))
+}
+
 #[test]
 fn bosstiary_slots_real_dispatch_persistence_unlock_remove_fee_and_boosted_kills_postgres()
 -> TestResult {
@@ -158,6 +176,13 @@ fn scenario() -> TestResult {
         super::bosstiary_fixtures::settle(&owner, facts, boss).await?;
         let count:i64=sqlx::query_scalar("SELECT kill_count FROM game_character_bosstiary_progress WHERE character_id=encode($1,'hex')::uuid AND boss_key=$2").bind(id(41).as_slice()).bind(&boss.key).fetch_one(&h.pool).await?;
         assert_eq!(count, 3, "boosted credit and exact occurrence replay");
+        let mut candidates = bosses
+            .iter()
+            .filter(|b| b.key != boss.key && matches!(b.category.as_str(), "archfoe" | "nemesis"));
+        // Ferumbras expertise (40), two masteries (200), and three prowess awards (30).
+        for stage_index in [2, 2, 0, 0, 0] {
+            seed_boss_progress(&h, candidates.next().ok_or("another boss")?, stage_index).await?;
+        }
         let equipped = exchange(
             &owner,
             &mut admitted,
@@ -171,6 +196,18 @@ fn scenario() -> TestResult {
         assert_eq!(equipped.bosses[0], boss.key);
         let reload = exchange(&owner, &mut admitted, BossSlotRequest::Query).await?;
         assert_eq!(reload.bosses, equipped.bosses);
+        assert_eq!((reload.points, reload.unlocked), (270, 1));
+        assert_eq!(reload.bonus, 50, "legacy reply at 270 points");
+        assert!(reload.details.is_none());
+        let detailed = exchange(
+            &owner,
+            &mut admitted,
+            BossSlotRequest::Detailed(Box::new(BossSlotRequest::Query)),
+        )
+        .await?;
+        let details = detailed.details.ok_or("detailed slot query")?;
+        assert_eq!(details.base_bonus, 50);
+        assert_eq!(details.bonuses, [50, 0]);
         let bonuses = h
             .root
             .boss_slot_loot_bonuses(
@@ -185,7 +222,7 @@ fn scenario() -> TestResult {
             )
             .await
             .map_err(debug)?;
-        assert!(bonuses[0].1 >= 25);
+        assert_eq!(bonuses, vec![(id(41), 50)]);
         let boosted_bonus = h
             .root
             .boss_slot_loot_bonuses(
@@ -281,25 +318,11 @@ fn scenario() -> TestResult {
         ));
         // Fixture-only earned progress establishes the second slot's point threshold.
         // Production writes below still run under the restricted runtime role.
-        let mut seeded = 0;
+        let mut seeded = reload.points;
         let mut other = None;
-        // Archfoe/nemesis mastery earns 100 points; bane mastery earns only 50.
-        // Crystal src/io/io_bosstiary.hpp:52-55: seed exactly 1500 earned points.
-        for candidate in bosses
-            .iter()
-            .filter(|b| b.key != boss.key && matches!(b.category.as_str(), "archfoe" | "nemesis"))
-            .take(15)
-        {
-            let kills = crate::domain::bosstiary::kill_thresholds(&candidate.category)
-                .ok_or("category")?[2];
-            let points = crate::domain::bosstiary::progress(&candidate.category, kills)
-                .ok_or("progress")?
-                .points;
-            sqlx::query("INSERT INTO game_character_bosstiary_kill_receipts(character_id,occurrence_id,boss_key,category) SELECT encode($1,'hex')::uuid,game_character_uuid_v7(),$2,$3 FROM generate_series(1::bigint,$4::bigint)")
-                .bind(id(41).as_slice()).bind(&candidate.key).bind(&candidate.category).bind(i64::try_from(kills)?).execute(&h.pool).await?;
-            sqlx::query("INSERT INTO game_character_bosstiary_progress(character_id,boss_key,kill_count,boss_points) VALUES(encode($1,'hex')::uuid,$2,$3,$4)")
-                .bind(id(41).as_slice()).bind(&candidate.key).bind(i64::try_from(kills)?).bind(i64::from(points)).execute(&h.pool).await?;
-            seeded += u32::from(points);
+        // Crystal src/io/io_bosstiary.hpp:52-55: slot two requires 1500 points.
+        for candidate in candidates.take(13) {
+            seeded += seed_boss_progress(&h, candidate, 2).await?;
             other = Some(candidate.key.clone());
         }
         assert!(seeded >= 1500);

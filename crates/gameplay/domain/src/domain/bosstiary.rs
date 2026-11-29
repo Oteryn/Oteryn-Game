@@ -90,6 +90,16 @@ mod tests {
 #[cfg(test)]
 mod slot_tests {
     use super::*;
+
+    #[test]
+    fn crystal_forward_loot_bonus_mid_tier_bands() {
+        for (start, bonus) in (240_u32..1250).step_by(20).zip(49..100) {
+            for points in start.max(251)..(start + 20).min(1250) {
+                assert_eq!(loot_bonus_percent(points, false), bonus, "{points} points");
+            }
+        }
+    }
+
     #[test]
     fn crystal_boss_slot_unlock_bonus_remove_and_boosted_credit() {
         assert!(!slot_unlocked(1, 0, false));
@@ -122,8 +132,8 @@ pub fn loot_bonus_percent(points: u32, mastered: bool) -> u16 {
     let base = if points <= 250 {
         25 + points / 10
     } else if points < 1250 {
-        // Invert Crystal's points-required rule (io_bosstiary.cpp:241-244).
-        50 + (points - 250) / 20
+        // Crystal divides the points as integers, then truncates 37.5 + that quotient.
+        37 + points / 20
     } else {
         100 + (((8 * u64::from((points - 1250) / 5) + 81) as f64).sqrt() - 9.0) as u32 / 2
     };
