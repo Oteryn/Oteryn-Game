@@ -211,7 +211,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let character_id =
             CharacterId::from_bytes(*session.commit().character_id().as_bytes()).map_err(|_| ())?;
         let record = budget
-            .retry_holder(
+            .retry_holder_with_future(
                 || {
                     self.root
                         .read_current_character(self.character, character_id)

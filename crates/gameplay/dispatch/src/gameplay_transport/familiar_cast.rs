@@ -871,7 +871,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
         };
         let Ok(Some(progression)) = budget
-            .retry_holder(
+            .retry_holder_with_future(
                 || {
                     self.root
                         .read_character_progression(self.character, fence.character_id)
@@ -883,7 +883,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return FamiliarLogoutSave::Unknown;
         };
         let Ok(loaded) = budget
-            .retry_holder(
+            .retry_holder_with_future(
                 || {
                     self.root
                         .read_character_familiar_state(self.character, fence.character_id)
@@ -895,7 +895,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return FamiliarLogoutSave::Unknown;
         };
         let Ok(unix) = budget
-            .retry_holder(|| self.root.read_familiar_unix_time(self.character), busy)
+            .retry_holder_with_future(|| self.root.read_familiar_unix_time(self.character), busy)
             .await
         else {
             return FamiliarLogoutSave::Unknown;
@@ -1047,7 +1047,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return FamiliarLogoutSave::Unknown;
         }
         let outcome = AdmissionRetryBudget::for_root(&session, self.root)
-            .retry_holder(write, busy)
+            .retry_holder_with_future(write, busy)
             .await;
         #[cfg(test)]
         if matches!(&outcome, Ok(FamiliarStateOutcome::Committed(_)))
@@ -1132,7 +1132,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return None;
         }
         let resolution = AdmissionRetryBudget::for_root(&session, self.root)
-            .retry_holder(
+            .retry_holder_with_future(
                 || {
                     self.root.reconcile_familiar_clean_end(
                         self.character,
@@ -1246,7 +1246,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return FamiliarFenceRead::Unavailable;
         };
         let Ok(root) = budget
-            .retry_holder(|| self.root.read_current_character(self.character, character), |error| {
+            .retry_holder_with_future(|| self.root.read_current_character(self.character, character), |error| {
                 matches!(error, crate::durability::character_authority::CharacterAuthorityError::Unavailable(DurabilityError::RootUnavailable))
             })
             .await

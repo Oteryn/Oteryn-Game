@@ -590,7 +590,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 }
 
 impl AdmissionRetryBudget<'_> {
-    pub(super) async fn retry_holder<T, E, Fut>(
+    pub(super) async fn retry_holder_with_future<T, E, Fut>(
         &self,
         mut step: impl FnMut() -> Fut,
         is_holder_busy: impl Fn(&E) -> bool,
