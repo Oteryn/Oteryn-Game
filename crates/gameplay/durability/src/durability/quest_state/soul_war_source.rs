@@ -113,7 +113,7 @@ impl DurabilityRoot {
                 if !step.matches_context(&context) {
                     return Err(CharacterProgressionError::InvalidInput);
                 }
-                Some((permit, context, None))
+                Some((Some(permit), context, None))
             }
             _ => return Err(CharacterProgressionError::InvalidInput),
         };

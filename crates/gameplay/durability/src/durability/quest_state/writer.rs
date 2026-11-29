@@ -153,7 +153,7 @@ impl DurabilityRoot {
             fence,
             request,
             catalogue,
-            Some((permit, context.into(), Some(admission.native))),
+            Some((Some(permit), context.into(), Some(admission.native))),
             None,
             None,
             None,
@@ -196,7 +196,7 @@ impl DurabilityRoot {
             fence,
             request,
             catalogue,
-            Some((permit, context.into(), None)),
+            Some((Some(permit), context.into(), None)),
             None,
             None,
             None,
@@ -276,7 +276,7 @@ impl DurabilityRoot {
             fence,
             request,
             catalogue,
-            permit,
+            Some(permit),
             context.into(),
             native,
             None,
@@ -306,7 +306,7 @@ impl DurabilityRoot {
             fence,
             request,
             catalogue,
-            permit,
+            Some(permit),
             context.into(),
             Some(admission.native),
             Some(admission),
@@ -392,7 +392,7 @@ impl DurabilityRoot {
             fence,
             request,
             catalogue,
-            permit,
+            Some(permit),
             context.into(),
             native,
             admission,
@@ -412,7 +412,7 @@ impl DurabilityRoot {
         fence: CurrentCharacterGameplayFence,
         request: QuestTransitionRequest,
         catalogue: Arc<QuestStateCatalogue>,
-        permit: &super::super::spell_owner_commit::SpellLanePermit,
+        permit: Option<&super::super::spell_owner_commit::SpellLanePermit>,
         context: super::super::quest_world_callback::QuestWorldToolContext,
         native: Option<&oteryn_gameplay_content::content::native_gameplay::NativeGameplayState>,
         admission: Option<QuestRewardAdmission<'_>>,
@@ -464,7 +464,7 @@ impl DurabilityRoot {
             fence,
             request,
             catalogue,
-            permit,
+            Some(permit),
             context.into(),
             native,
             admission,
@@ -496,7 +496,7 @@ impl DurabilityRoot {
             fence,
             request,
             catalogue,
-            permit,
+            Some(permit),
             context.into(),
             native,
             admission,
@@ -589,7 +589,7 @@ impl DurabilityRoot {
         request: QuestTransitionRequest,
         catalogue: Arc<QuestStateCatalogue>,
         context: Option<(
-            &super::super::spell_owner_commit::SpellLanePermit,
+            Option<&super::super::spell_owner_commit::SpellLanePermit>,
             super::super::quest_world_callback::QuestWorldToolContext,
             Option<&oteryn_gameplay_content::content::native_gameplay::NativeGameplayState>,
         )>,
@@ -654,7 +654,7 @@ impl DurabilityRoot {
         request: QuestTransitionRequest,
         catalogue: Arc<QuestStateCatalogue>,
         context: Option<(
-            &super::super::spell_owner_commit::SpellLanePermit,
+            Option<&super::super::spell_owner_commit::SpellLanePermit>,
             super::super::quest_world_callback::QuestWorldToolContext,
             Option<&oteryn_gameplay_content::content::native_gameplay::NativeGameplayState>,
         )>,
@@ -1025,6 +1025,17 @@ impl DurabilityRoot {
         } else {
             None
         };
+        if context.as_ref().is_some_and(|(permit, _, _)| permit.is_none())
+            && !callback.as_ref().is_some_and(|callback| {
+                oteryn_gameplay_quests::quest::world_callbacks::is_rookie_mission02_use(&callback.key)
+                    && matches!(request.cause, QuestCause::Use(_))
+                    && callback.offerings.is_empty()
+                    && callback.world_requirements.is_empty()
+                    && callback.world_change.is_none()
+            })
+        {
+            return Err(CharacterProgressionError::InvalidInput);
+        }
         let legacy_world_claim = callback
             .as_ref()
             .map(oteryn_gameplay_quests::quest::world_callbacks::legacy_world_claim)
@@ -1377,7 +1388,7 @@ impl DurabilityRoot {
                         transition
                     };
                     if carrot {
-                        let Some((permit,context,_))=context.as_ref() else {return Ok(Err(CharacterProgressionError::InvalidInput));};
+                        let Some((Some(permit),context,_))=context.as_ref() else {return Ok(Err(CharacterProgressionError::InvalidInput));};
                         if let Some(refusal)=super::super::quest_world_callback::carrot::eligibility(
                             &mut tx,permit,fence,context,!entrance_premium_denied).await? {
                             return Ok(Ok(QuestTransitionOutcome::Refused(refusal)));
@@ -1436,8 +1447,8 @@ impl DurabilityRoot {
                     };
                     // Reused from PC3 add7faf92: authoritative locked progression,
                     // after historical receipt lookup and before any fresh write.
-                    if let Some(minimum)=reward_callback.as_ref().and_then(|c|c.minimum_level)
-                        && state.try_get::<i64,_>("level")? < i64::from(minimum) {
+                    if let Some(callback) = &reward_callback
+                        && !callback.admits_level(state.try_get("level")?) {
                         tx.rollback().await?;
                         return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
                     }
@@ -1980,7 +1991,7 @@ impl DurabilityRoot {
                     }
                     if let Some(super::QuestSourceAction::SoulWar(input))=&source_action
                         && let super::soul_war_source::SoulWarSourceAction::Step(step)=input.as_ref() {
-                        let Some((permit, context, _))=&context else {return Err(DurabilityError::InvalidStoredState);};
+                        let Some((Some(permit), context, _))=&context else {return Err(DurabilityError::InvalidStoredState);};
                         if !super::super::quest_world_callback::consume_soul_war_source_step(
                             &mut tx,permit,fence,&request,step,now,context,(&recovery,&node),
                         ).await? {
@@ -1989,10 +2000,10 @@ impl DurabilityRoot {
                         }
                     }
                     if let (Some(callback), Some((permit, context, _))) = (&callback, &context)
-                        && !super::super::quest_world_callback::consume(&mut tx, permit, fence, &request, callback, &changes, context, (&recovery, &node)).await?
+                        && !super::super::quest_world_callback::consume(&mut tx, *permit, fence, &request, callback, &changes, context, (&recovery, &node)).await?
                     { return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch))); }
                     if native_claim {
-                        let Some((permit, world, _)) = &context else { return Err(DurabilityError::InvalidStoredState); };
+                        let Some((Some(permit), world, _)) = &context else { return Err(DurabilityError::InvalidStoredState); };
                         if !super::super::quest_world_callback::context_is_current(&mut tx, permit, fence, world).await? {
                             tx.rollback().await?;
                             return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
@@ -2068,7 +2079,7 @@ impl DurabilityRoot {
                             return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
                         }
                         if !super::super::reward_claim_mint::quest::give_world(&mut tx, tuple, &node, fence,
-                            &request, world, admission).await? {
+                            &request, world, admission, &changes).await? {
                             tx.rollback().await?;
                             return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
                         }

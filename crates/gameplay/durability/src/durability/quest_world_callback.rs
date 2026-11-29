@@ -492,7 +492,7 @@ pub(super) async fn consume_reward_inputs(
 )]
 pub(super) async fn consume(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    permit: &SpellLanePermit,
+    permit: Option<&SpellLanePermit>,
     fence: CurrentCharacterGameplayFence,
     request: &super::quest_state::QuestTransitionRequest,
     callback: &Callback,
@@ -527,7 +527,10 @@ pub(super) async fn consume(
     if exact != context.selected_tool.is_some() {
         return Ok(false);
     }
-    if !context_is_current(tx, permit, fence, context).await? {
+    if let Some(permit) = permit {
+        permit.check_channel(world_id, channel_id)?;
+    }
+    if !context_facts_are_current(tx, fence, context).await? {
         return Ok(false);
     }
     if !completed_quests::require(tx, fence, &callback.required_completed_quests).await? {
@@ -579,15 +582,16 @@ pub(super) async fn consume(
             return Ok(false);
         }
     }
-    if !ground_stack::require(
-        tx,
-        permit,
-        scope_guard,
-        fence,
-        context,
-        &callback.world_requirements,
-    )
-    .await?
+    if let Some(permit) = permit
+        && !ground_stack::require(
+            tx,
+            permit,
+            scope_guard,
+            fence,
+            context,
+            &callback.world_requirements,
+        )
+        .await?
     {
         return Ok(false);
     }
@@ -697,7 +701,7 @@ pub(super) async fn consume(
         return Ok(true);
     }
     let consumed = consume_inputs(
-        tx, permit, fence, request, callback, changes, context, command, world_id, channel_id,
+        tx, fence, request, callback, changes, context, command, world_id, channel_id,
     )
     .await?;
     if consumed
@@ -731,7 +735,7 @@ pub(super) async fn context_is_current(
 }
 
 /// Current persisted map/reset facts, shared by stateful and stateless callbacks.
-/// The caller has checked and retains the live lane permit for this exact scope.
+/// Scope is fenced by the writer. Shared item paths also retain the live lane permit.
 pub(super) async fn context_facts_are_current(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     fence: CurrentCharacterGameplayFence,
@@ -772,7 +776,6 @@ pub(super) async fn context_facts_are_current(
 #[allow(clippy::too_many_arguments)]
 async fn consume_inputs(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    permit: &SpellLanePermit,
     fence: CurrentCharacterGameplayFence,
     request: &super::quest_state::QuestTransitionRequest,
     callback: &Callback,
@@ -1049,7 +1052,7 @@ async fn consume_inputs(
         .bind(&input.replacement)
         .execute(&mut **tx)
         .await?;
-        apply_input(tx, permit, fence, &input, &transaction).await?;
+        apply_locked_input(tx, &input, &transaction).await?;
     }
     Ok(true)
 }
@@ -1179,6 +1182,14 @@ async fn apply_input_in_scope(
     transaction: &str,
 ) -> Result<(), DurabilityError> {
     permit.check_scope(fence.runtime_scope)?;
+    apply_locked_input(tx, input, transaction).await
+}
+
+async fn apply_locked_input(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    input: &Input,
+    transaction: &str,
+) -> Result<(), DurabilityError> {
     let changed = sqlx::query(
         "UPDATE game_item_instances SET \
          quantity=CASE WHEN $4::text IS NULL THEN quantity-$2 ELSE quantity END, \

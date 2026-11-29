@@ -68,6 +68,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         read_only_gate: Option<&ReadOnlyGate>,
         selected_tool: Option<&([u8; 16], Vec<u8>)>,
         scene_publication: Option<&mut Option<super::scene_items::ScenePublication<'map>>>,
+        rookie_publication: Option<&mut Option<super::rookie::Staged>>,
     ) -> UseDisposition {
         // Another user may have obtained the lane after this caller's first
         // receipt check. Only the original batch or its exact receipt can
@@ -1252,6 +1253,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 Vec::new()
             };
+            let rookie = world_callbacks::is_rookie_mission02_use(&callback.key);
+            if rookie
+                && (rookie_publication.is_none()
+                    || !super::rookie::session_is_current(runtime, actor, fence))
+            {
+                return UseDisposition::Rejected;
+            }
             let context = QuestWorldContext {
                 map_revision: crate::map::overlay::map_revision(map.overlay.base()),
                 content_revision: format!(
@@ -1283,6 +1291,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     projection_target: None,
                     selected_tool: None,
                 });
+                if rookie
+                    && (record.cause != cause
+                        || record.callback != callback.key
+                        || record.key != key)
+                {
+                    return UseDisposition::Rejected;
+                }
                 record.projection_target = projection_target;
                 // The tool is bound with the first durable context. A replay keeps
                 // that exact binding instead of the replaying caller's tool.
@@ -1308,6 +1323,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 context.into()
             };
             let context = context.with_paid_arrivals(paid_arrivals);
+            if rookie {
+                let Some(publication) = rookie_publication else {
+                    return UseDisposition::Rejected;
+                };
+                *publication = Some(super::rookie::Staged {
+                    actor,
+                    expected,
+                    key,
+                    revision: expected_revision,
+                    after,
+                    cause,
+                    context,
+                });
+                return UseDisposition::Committed;
+            }
             let reward_weights = self
                 .active_generation
                 .and_then(|g| g.native_gameplay())

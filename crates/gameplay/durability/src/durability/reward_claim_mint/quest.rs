@@ -265,10 +265,10 @@ pub(crate) async fn apply(
             return Ok(false);
         }
     }
-    if let Some(minimum) = callback.minimum_level {
+    if callback.minimum_level.is_some() || callback.maximum_level.is_some() {
         let level:Option<i64>=sqlx::query_scalar("SELECT level::bigint FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid")
             .bind(fence.character_id.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
-        if level.is_none_or(|level| level < i64::from(minimum)) {
+        if level.is_none_or(|level| !callback.admits_level(level)) {
             return Ok(false);
         }
     }
@@ -591,6 +591,7 @@ pub(crate) async fn give_world(
     request: &QuestTransitionRequest,
     callback: &oteryn_gameplay_quests::quest::world_callbacks::Callback,
     admission: QuestRewardAdmission<'_>,
+    changes: &[oteryn_gameplay_quests::quest::QuestTrackChange],
 ) -> std::result::Result<bool, DurabilityError> {
     let (super::super::quest_state::QuestCause::Use(command), Some(reward)) =
         (request.cause, callback.item_reward())
@@ -643,8 +644,27 @@ pub(crate) async fn give_world(
         );
     }
     take.sort_by(|left, right| left.item.cmp(&right.item));
+    let mut storage = callback.storage.clone();
+    if !callback.state_operations.is_empty() {
+        // The SQL clock proof accepts bounded set and preserve rules. Express
+        // the authored floor with the branch selected by the locked receipt.
+        for guard in storage.iter_mut().filter(|guard| guard.at_least) {
+            let before = changes
+                .iter()
+                .find(|change| change.track == guard.track)
+                .ok_or(DurabilityError::InvalidStoredState)?
+                .before;
+            guard.at_least = false;
+            if before < guard.set {
+                guard.maximum = guard.maximum.min(guard.set);
+            } else {
+                guard.minimum = guard.minimum.max(guard.set);
+                guard.preserve = true;
+            }
+        }
+    }
     let mut plan = serde_json::json!({"key": callback.key, "quest": callback.quest,
-        "storage": callback.storage, "take": take, "present": [], "give": reward,
+        "storage": storage, "take": take, "present": [], "give": reward,
         "outfit": null, "completes": callback.completes, "world_callback": callback});
     if !callback.state_operations.is_empty() {
         plan["state_ops"] = serde_json::to_value(&callback.state_operations)

@@ -8,8 +8,7 @@
       "topic": 0,
       "next_topic": 0,
       "keywords": [
-        "yes",
-        "mission"
+        "yes"
       ],
       "storage": [
         {
@@ -57,6 +56,43 @@
         {
           "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/questline",
           "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "maximum_level": 5,
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Take heavy stones from the barn cellar and load two different catapults on the rooftops."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?title=The_Rookie_Guard_Quest&oldid=433575",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua:64-66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua:212-235"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/m09-rookie-mission02-resume",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "npc": "oteryn:npc.vascalir",
+      "topic": 2,
+      "next_topic": 0,
+      "keywords": [
+        "yes"
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission02",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/questline",
+          "minimum": 0,
           "maximum": 1,
           "set": 1
         }
@@ -70,6 +106,7 @@
       ],
       "sources": [
         "https://www.tibiawiki.com.br/index.php?title=The_Rookie_Guard_Quest&oldid=433575",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua:64-66",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua:212-235"
       ]
     },
