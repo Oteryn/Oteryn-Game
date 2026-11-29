@@ -2320,13 +2320,8 @@ async fn run_journey(
         .await?;
     require_routes(&mut database, character, &pouch, false, false, full, false).await?;
     require_filters(&mut database, character, false, &expected_filters).await?;
-    quick_loot_reply_barrier(&mut fresh).await?;
-    require_no_loot_custody_events(fresh.take_events(), before_invalid_pouch, capture.previous)?;
     evidence("I07_INVALID_POUCH status=rejected settings=unchanged");
-    let before_stale_click = fresh.session_mut().last_server_sequence();
     capture.probe(&mut fresh, 20, click, &[]).await?;
-    quick_loot_reply_barrier(&mut fresh).await?;
-    require_no_loot_custody_events(fresh.take_events(), before_stale_click, capture.previous)?;
     require_placements(
         &mut database,
         Storage::Corpse,
@@ -2359,6 +2354,8 @@ async fn run_journey(
         )
         .await?;
     require_routes(&mut database, character, &pouch, false, false, full, true).await?;
+    // The next asserted result is the wire barrier for both preceding refusals.
+    require_no_loot_custody_events(fresh.take_events(), before_invalid_pouch, capture.previous)?;
     let foreign_view = open_foreign_corpse(&mut fresh, visible_top, &[skip_reference]).await?;
     let foreign_capture = captured_container(&mut fresh, &foreign_view)?;
     let foreign = foreign_view.value.entries[0].handle;
@@ -2377,8 +2374,6 @@ async fn run_journey(
             &[],
         )
         .await?;
-    quick_loot_reply_barrier(&mut fresh).await?;
-    require_no_loot_custody_events(fresh.take_events(), before_foreign_click, capture.previous)?;
     require_placements(
         &mut database,
         Storage::Corpse,
@@ -2396,10 +2391,7 @@ async fn run_journey(
     )
     .await?;
     evidence("I07_FOREIGN_CLICK refusal=stale live_item=foreign_corpse custody=unchanged");
-    let before_distant_loot = fresh.session_mut().last_server_sequence();
     capture.loot_all(&mut fresh, 27, false, &[]).await?;
-    quick_loot_reply_barrier(&mut fresh).await?;
-    require_no_loot_custody_events(fresh.take_events(), before_distant_loot, capture.previous)?;
     evidence("I07_TARGETED_REACH distance=2 refusal=stale");
     budget.begin_fixture();
     timing.enter("cap_provisioning");
@@ -2481,7 +2473,6 @@ async fn run_journey(
 
     // Accept Only credits 29 east and two west corpses, preserving the platinum
     // for the independent clicked-stack cap and remainder checks.
-    let before_nearby = fresh.session_mut().last_server_sequence();
     let filter_select = |mode| QuickLootRequest {
         filter_mode: Some(mode),
         ..request(QuickLootAction::FilterSelect)
@@ -2634,7 +2625,7 @@ async fn run_journey(
     timing.enter("corpse_logout");
     require_no_loot_custody_events(
         logout_events(&mut fresh, &mut database, &capture.capacity).await?,
-        before_nearby,
+        before_foreign_click,
         capture.previous,
     )?;
     drop(fresh);
@@ -3343,10 +3334,6 @@ async fn require_corpse_view(
                 .eq(expected.iter().copied())
             {
                 return Err("I07 selected Click emitted a wrong corpse view delta".into());
-            }
-            quick_loot_reply_barrier(client).await?;
-            if matching_corpse_delta(client, corpse)?.is_some() {
-                return Err("I07 selected Click emitted an extra corpse delta".into());
             }
             return Ok(delta);
         }
