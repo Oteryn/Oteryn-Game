@@ -75,6 +75,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         admitted: AdmittedSession,
     ) -> Result<Vec<PartyIcon>, DurabilityError> {
+        self.observe_party_marks(admitted, true).await
+    }
+
+    pub(super) async fn observe_party_shields(
+        &self,
+        admitted: AdmittedSession,
+    ) -> Result<Vec<PartyIcon>, DurabilityError> {
+        self.observe_party_marks(admitted, false).await
+    }
+
+    async fn observe_party_marks(
+        &self,
+        admitted: AdmittedSession,
+        include_skulls: bool,
+    ) -> Result<Vec<PartyIcon>, DurabilityError> {
         use oteryn_protocol_oteryn::party_skull::CAPABILITY_PARTY_SKULL_V1;
         if !admitted
             .continuity
@@ -136,8 +151,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if connection != admitted.continuity.connection_generation.to_string() { return Err(unavailable()); }
                 let sources = world_party::read_world_party_views_for_scope_in_transaction(&mut tx,owner.root,&authority,runtime).await.map_err(|_|unavailable())?;
                 let source = sources.iter().find(|s|s.character == observer).ok_or_else(unavailable)?;
-                let policy = crate::durability::spell_field_policy::read_world_field_policy_in_transaction(&mut tx,owner.root,scope,binding.scope_generation().get()).await.map_err(|_|unavailable())?.ok_or_else(unavailable)?;
-                let open = policy.bind(&tx).mode() == crate::durability::spell_field_policy::FieldWorldType::Pvp;
+                let open = if include_skulls {
+                    let policy = crate::durability::spell_field_policy::read_world_field_policy_in_transaction(&mut tx,owner.root,scope,binding.scope_generation().get()).await.map_err(|_|unavailable())?.ok_or_else(unavailable)?;
+                    policy.bind(&tx).mode() == crate::durability::spell_field_policy::FieldWorldType::Pvp
+                } else {
+                    false
+                };
                 let visible = runtime.visible_entities();
                 let now = owner.owner_now();
                 let mut members = BTreeMap::new();
@@ -145,8 +164,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     let Some(session) = session else { continue };
                     let lease = runtime.bound_attacker_lease(current,session).map_err(|_|unavailable())?;
                     let id = *lease.character_id().as_bytes();
-                    let row = sqlx::query("SELECT COALESCE((SELECT level FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid),$5) AS level, COALESCE((SELECT CASE WHEN skull=2 AND skull_until>clock_timestamp() THEN 5 WHEN skull=1 AND skull_until>clock_timestamp() THEN 4 WHEN white_skull_until>clock_timestamp() THEN 3 ELSE 0 END FROM game_character_pvp_state WHERE character_id=encode($1,'hex')::uuid),0) AS skull, COALESCE((SELECT pz_block_until>clock_timestamp() FROM game_character_pvp_state WHERE character_id=encode($1,'hex')::uuid),false) AS pz, EXISTS(SELECT 1 FROM game_character_pvp_aggression WHERE attacker=encode($1,'hex')::uuid AND target=encode($2,'hex')::uuid AND until_at>clock_timestamp() AND scope_generation=$3::text::numeric AND attacker_placement=$4 AND target_placement=$6) AS aggression, EXISTS(SELECT 1 FROM game_character_revenge_marks WHERE (victim_character_id=encode($2,'hex')::uuid OR encode($1,'hex')::uuid=encode($2,'hex')::uuid) AND killer_character_id=encode($1,'hex')::uuid AND avenged_at IS NULL AND expires_at>clock_timestamp()) AS revenge, EXISTS(SELECT 1 FROM game_party_invitations i JOIN game_parties p USING(party_id) WHERE p.leader_character_id=encode($2,'hex')::uuid AND i.invitee=encode($1,'hex')::uuid AND i.expires_at>clock_timestamp()) AS invited, EXISTS(SELECT 1 FROM game_party_invitations i JOIN game_parties p USING(party_id) WHERE p.leader_character_id=encode($1,'hex')::uuid AND i.invitee=encode($2,'hex')::uuid AND i.expires_at>clock_timestamp()) AS inviting")
-                        .bind(id.as_slice()).bind(observer.as_slice()).bind(binding.scope_generation().get().to_string()).bind(current.placement_identity().as_slice()).bind(i64::from(states.get(runtime,current,session).map_or(1,|s|s.character_facts().level))).bind(actor.placement_identity().as_slice()).fetch_one(&mut *tx).await?;
+                    let row = sqlx::query("SELECT COALESCE((SELECT level FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid),$5) AS level, CASE WHEN $7 THEN COALESCE((SELECT CASE WHEN skull=2 AND skull_until>clock_timestamp() THEN 5 WHEN skull=1 AND skull_until>clock_timestamp() THEN 4 WHEN white_skull_until>clock_timestamp() THEN 3 ELSE 0 END FROM game_character_pvp_state WHERE character_id=encode($1,'hex')::uuid),0) ELSE 0 END AS skull, COALESCE((SELECT pz_block_until>clock_timestamp() FROM game_character_pvp_state WHERE character_id=encode($1,'hex')::uuid),false) AS pz, CASE WHEN $7 THEN EXISTS(SELECT 1 FROM game_character_pvp_aggression WHERE attacker=encode($1,'hex')::uuid AND target=encode($2,'hex')::uuid AND until_at>clock_timestamp() AND scope_generation=$3::text::numeric AND attacker_placement=$4 AND target_placement=$6) ELSE FALSE END AS aggression, CASE WHEN $7 THEN EXISTS(SELECT 1 FROM game_character_revenge_marks WHERE (victim_character_id=encode($2,'hex')::uuid OR encode($1,'hex')::uuid=encode($2,'hex')::uuid) AND killer_character_id=encode($1,'hex')::uuid AND avenged_at IS NULL AND expires_at>clock_timestamp()) ELSE FALSE END AS revenge, EXISTS(SELECT 1 FROM game_party_invitations i JOIN game_parties p USING(party_id) WHERE p.leader_character_id=encode($2,'hex')::uuid AND i.invitee=encode($1,'hex')::uuid AND i.expires_at>clock_timestamp()) AS invited, EXISTS(SELECT 1 FROM game_party_invitations i JOIN game_parties p USING(party_id) WHERE p.leader_character_id=encode($1,'hex')::uuid AND i.invitee=encode($2,'hex')::uuid AND i.expires_at>clock_timestamp()) AS inviting")
+                        .bind(id.as_slice()).bind(observer.as_slice()).bind(binding.scope_generation().get().to_string()).bind(current.placement_identity().as_slice()).bind(i64::from(states.get(runtime,current,session).map_or(1,|s|s.character_facts().level))).bind(actor.placement_identity().as_slice()).bind(open).fetch_one(&mut *tx).await?;
                     let Some(entity) = visible.players.iter().find(|p|p.actor==current) else { continue };
                     let pos = position.position();
                     members.insert(id,Member { entity:EntityRef { identity:current.placement_identity(),generation:entity.generation },level:u32::try_from(row.try_get::<i64,_>("level")?).map_err(|_|unavailable())?,x:pos.x,y:pos.y,active:attack.shared_experience_active(runtime,current,session,now),pz:row.try_get("pz")?,skull:u8::try_from(row.try_get::<i32,_>("skull")?).map_err(|_|unavailable())?,aggression:row.try_get("aggression")?,revenge:row.try_get("revenge")?,invited_by_observer:row.try_get("invited")?,invites_observer:row.try_get("inviting")? });

@@ -271,11 +271,65 @@ pub(super) async fn qualify_first_transform(
     assert_eq!(current_definition(h, item).await?, fresh);
     assert_eq!(transform_count(h, item).await?, 0);
 
+    // The database clock is independent of Tokio. Move only the fixture's
+    // receipt clock, then use a paused executor to elapse the projected wait.
+    use std::sync::atomic::Ordering;
+    let owner_start = owner.owner_now().get() + 2_000_000;
+    owner
+        .states
+        .test_owner_time
+        .store(owner_start + 1, Ordering::Relaxed);
+    set_corpse_age(h, item, schedule.0 - 950).await?;
+    owner_sweep(owner).await?;
+    let next = owner
+        .states
+        .spell_states
+        .lock()
+        .await
+        .next_item_deadline_pass_us;
+    assert!(
+        (owner_start + 1..owner_start + 1_000_000).contains(&next),
+        "the real sweep must schedule the next pass before the fixed one-second poll"
+    );
+    assert_eq!(transform_count(h, item).await?, 0);
     set_corpse_age(h, item, schedule.0).await?;
-    sweep_until(owner, async || {
-        Ok(current_definition(h, item).await? == target)
-    })
-    .await?;
+    let swept = Arc::new(tokio::sync::Notify::new());
+    let stop = oteryn_foundation::CancellationToken::new();
+    {
+        use std::{
+            future::{Future, poll_fn},
+            pin::pin,
+            task::Poll,
+        };
+        let mut cycle = pin!(DurabilityRoot::with_background_holder(
+            SOURCE_OWNER_SWEEP_COMPLETE
+                .scope(Arc::clone(&swept), owner.run_source_owner_cycles(&stop)),
+        ));
+        tokio::time::pause();
+        // Arm the actual owner loop before advancing Tokio's clock.
+        poll_fn(|cx| {
+            assert!(cycle.as_mut().poll(cx).is_pending());
+            Poll::Ready(())
+        })
+        .await;
+        tokio::time::advance(Duration::from_micros(next - owner_start)).await;
+        owner
+            .states
+            .test_owner_time
+            .store(next + 1, Ordering::Relaxed);
+        tokio::time::resume();
+        tokio::time::timeout(
+            Duration::from_secs(15),
+            super::fixture::join_two(cycle, async {
+                swept.notified().await;
+                stop.cancel();
+            }),
+        )
+        .await?;
+    }
+    owner.states.test_owner_time.store(0, Ordering::Relaxed);
+    assert_eq!(current_definition(h, item).await?, target);
+
     for _ in 0..MAX_SWEEPS {
         owner_sweep(owner).await?;
         if owner

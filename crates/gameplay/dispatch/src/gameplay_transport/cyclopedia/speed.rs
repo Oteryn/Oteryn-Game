@@ -3,6 +3,7 @@ use super::*;
 use crate::foundation::{ExactActorRef, GameSessionId};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    /// Installs the local movement contribution and returns the earned reward for the tooltip.
     pub(in crate::gameplay_transport) async fn refresh_cyclopedia_speed(
         &self,
         actor: ExactActorRef,
@@ -52,7 +53,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .map(|(area, _)| area);
             (snapshot, subareas, membership)
         };
-        let bonus = self
+        let (earned, active) = self
             .root
             .read_cyclopedia_speed(self.character, self.holder, fence, &subareas, area)
             .await
@@ -66,9 +67,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return None;
         }
         runtime
-            .set_player_discovery_speed(actor, session, bonus)
+            .set_player_discovery_speed(actor, session, active)
             .ok()?;
-        Some(bonus)
+        Some(earned)
     }
 
     pub(super) async fn cyclopedia_speed_wire(
