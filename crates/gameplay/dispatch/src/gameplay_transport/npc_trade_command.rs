@@ -368,10 +368,16 @@ pub(super) async fn trade(
     if fluid_container && offer.sub_type.is_some_and(|subtype| subtype > 20) {
         return Err(Box::new(NpcTradeStep::rejected()));
     }
-    let full_charges = if !fluid_container {
-        offer.sub_type
-    } else {
+    // The reference catalogue counts the Amulet of Loss's single use as a
+    // charge. The death owner consumes the whole item, so the native instance
+    // has no mutable charge counter for the shop to initialize or match.
+    let death_consumes_item = offer.item_key == "oteryn:item.tibia.i3057"
+        && offer.sub_type == Some(1)
+        && offer.count == 1;
+    let full_charges = if fluid_container || death_consumes_item {
         None
+    } else {
+        offer.sub_type
     };
     if let Some(charges) = full_charges {
         use crate::content::ReferenceItemField::Known;
