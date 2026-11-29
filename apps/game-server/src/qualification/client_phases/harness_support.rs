@@ -62,7 +62,7 @@ pub(super) async fn asserted_logout(
         if !released {
             return Err(format!("release absent at Accepted logout: session={session:?} {outcome:?}").into());
         }
-        client.session_mut().drain_through_logout(outcome).await?;
+        client.session_mut().drain_through_logout(&outcome).await?;
         super::evidence(&format!("ASSERTED_LOGOUT session={session:?} command_id={} server_sequence={} tls=close_notify release=observed", outcome.command_id, outcome.result_server_sequence));
         if let Some(path) = std::env::var_os("NODE_BOOT_ASSERTED_LOGOUT_LOG").filter(|path| !path.is_empty()) {
             use tokio::io::AsyncBufReadExt;

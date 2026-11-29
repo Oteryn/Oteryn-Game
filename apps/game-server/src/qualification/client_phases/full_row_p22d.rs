@@ -279,6 +279,9 @@ async fn walk_path(
     let mut target = None;
     let mut attempts = Vec::new();
     let mut last_offset = None;
+    let route_started = std::time::Instant::now();
+    let mut route_steps = 0;
+    let mut route_wait_ms = 0_u64;
     let mut remaining_steps = VecDeque::from(path);
     let mut detours = std::collections::BTreeSet::new();
     'route: while let Some(direction) = remaining_steps.pop_front() {
@@ -347,9 +350,15 @@ async fn walk_path(
                     (expected, &outcome),
                 )?;
                 if sanctuary {
+                    route_steps += 1;
+                    route_wait_ms += u64::from(outcome.step_wait_ms);
+                    let elapsed = route_started.elapsed().as_secs_f64();
                     evidence(&format!(
-                        "p22d route-step from={before:?} to={expected:?} direction={direction:?} command={} server_sequence={}",
-                        outcome.command_id, outcome.result_server_sequence
+                        "p22d route-step from={before:?} to={expected:?} direction={direction:?} command={} server_sequence={} server_step_wait_ms={} confirmed_steps={route_steps} elapsed_s={elapsed:.3} steps_per_s={:.3} cumulative_server_wait_ms={route_wait_ms}",
+                        outcome.command_id,
+                        outcome.result_server_sequence,
+                        outcome.step_wait_ms,
+                        f64::from(route_steps) / elapsed,
                     ));
                 }
                 last_offset = Some((offset, outcome.command_id));
@@ -361,24 +370,20 @@ async fn walk_path(
                 break;
             }
 
-            expect(
-                outcome.status == CommandStatus::Accepted
-                    && outcome.world_spatial_delta.is_none()
-                    && outcome.world_object_overlay_delta.is_none()
-                    && tile(client.world_spatial().actor_position)? == before,
-                "walk-blocked-without-motion",
-                &outcome,
-            )?;
             let blocker = {
                 let view = client.world_entities().ok_or("missing blocker view")?;
-                let mut occupants = view.iter().filter(|entity| {
-                    entity.kind == EntityKind::Creature
-                        && tile(entity.position).ok() == Some(expected)
+                let mut occupants = view.iter().filter_map(|entity| {
+                    (entity.kind == EntityKind::Creature
+                        && tile(entity.position).ok() == Some(expected))
+                    .then_some(entity.entity)
                 });
-                let blocker = occupants
-                    .next()
-                    .ok_or("blocked without a visible creature")?
-                    .entity;
+                let blocker = harness_support::route_occupant(
+                    outcome.status == CommandStatus::Accepted
+                        && outcome.world_spatial_delta.is_none()
+                        && outcome.world_object_overlay_delta.is_none()
+                        && tile(client.world_spatial().actor_position)? == before,
+                    occupants.by_ref(),
+                )?;
                 expect(
                     occupants.next().is_none(),
                     "ambiguous-step-blocker",
@@ -1059,6 +1064,26 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
             .await?;
     }
     let from = tile(client.world_spatial().actor_position)?;
+    evidence(&format!(
+        "p22d aggression-ended target={:?} idle_tile={from:?} sequence={}",
+        target.entity,
+        client.last_server_sequence(),
+    ));
+    let idle_log_start = std::fs::metadata(&cast_log)?.len();
+    wait_combat_clear(
+        &mut client,
+        &cast_log,
+        aggression_start,
+        idle_log_start,
+        server_ts,
+    )
+    .await?;
+    expect(
+        tile(client.world_spatial().actor_position)? == from,
+        "combat-lock-idle-tile",
+        from,
+    )?;
+
     let path = route(world, from, |at| is_logout_rest_tile(world, at))
         .ok_or("no route from the rat spawn to a protection zone")?;
     evidence(&format!(
@@ -1072,31 +1097,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         "post-combat-protection-zone",
         sanctuary,
     )?;
-    expect(
-        client
-            .session_mut()
-            .combat_state()
-            .is_some_and(|state| state.target.is_none()),
-        "sanctuary-attack-stopped",
-        sanctuary,
-    )?;
-    let sanctuary_sequence = client.last_server_sequence();
-    evidence(&format!(
-        "p22d aggression-ended target={:?} protection_zone={sanctuary:?} sequence={sanctuary_sequence}",
-        target.entity
-    ));
-    let sanctuary_log_end = std::fs::metadata(&cast_log)?.len();
-    wait_combat_clear(
-        &mut client,
-        &cast_log,
-        aggression_start,
-        sanctuary_log_end,
-        server_ts,
-    )
-    .await?;
     reject_tracker_pushes(&mut client, "tracker-before-logout")?;
     let original_session = client.join_snapshot().game_session_id;
-    logout(&mut client).await?;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
     reject_tracker_pushes(&mut client, "tracker-through-logout")?;
 
     let capacity_start = std::fs::metadata(&capacity_log)?.len();
@@ -1161,7 +1164,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         "remove",
         (status, list),
     )?;
-    logout(&mut fresh).await?;
+    harness_support::asserted_logout(&mut fresh, clients.url).await?;
     reject_tracker_pushes(&mut fresh, "tracker-through-fresh-logout")?;
     let before_result = format!("{before_command}:{before_sequence}:{}", add_status as u32);
     let capture = std::path::PathBuf::from(required("P22D_CAPTURE_DIR")?);
@@ -1194,12 +1197,12 @@ async fn wait_combat_clear(
     client: &mut DevClientSession,
     log: &std::path::Path,
     offset: u64,
-    sanctuary_log_end: u64,
+    idle_log_start: u64,
     cast_at: u64,
 ) -> TestResult {
     use std::io::{BufRead, Seek, SeekFrom};
 
-    // Crystal 201189f8 config.lua.dist:40 sets pzLocked = 60 * 1000.
+    // Global Logout Block lasts 60 seconds after the last aggression.
     const LOCK_US: u64 = 60_000_000;
     const SAMPLE_US: u64 = 1_000_000;
     let session = u128::from_be_bytes(*client.join_snapshot().game_session_id.as_bytes());
@@ -1210,7 +1213,7 @@ async fn wait_combat_clear(
     let mut file = std::fs::File::open(log)?;
     file.seek(SeekFrom::Start(offset))?;
     let mut lock = None;
-    let history_len = sanctuary_log_end
+    let history_len = idle_log_start
         .checked_sub(offset)
         .ok_or("invalid aggression history")?;
     for line in std::io::BufReader::new((&mut file).take(history_len)).lines() {
@@ -1238,13 +1241,17 @@ async fn wait_combat_clear(
         }
     }
     let (applied, expiry) =
-        lock.ok_or("missing last qualified aggression before protection zone")?;
+        lock.ok_or("missing last qualified aggression before idle lock wait")?;
     evidence(&format!(
         "p22d last-qualified-aggression session={session:032x} applied_us={applied} expiry_us={expiry}"
     ));
     file.seek(SeekFrom::Start(offset))?;
     let mut log = std::io::BufReader::new(file);
+    let publication_prefix = format!(
+        "SEAM_EVIDENCE qualified_combat_published session={session:032x} in_fight=false server_sequence="
+    );
     let mut unlocked_at = None;
+    let mut published_sequence = None;
     let mut line = String::new();
     let mut next_line = offset;
     let mut last_sample = None;
@@ -1260,9 +1267,9 @@ async fn wait_combat_clear(
             }
             let line_start = next_line;
             next_line += line.len() as u64;
-            if line_start >= sanctuary_log_end && line.starts_with(&aggression_prefix) {
+            if line_start >= idle_log_start && line.starts_with(&aggression_prefix) {
                 return Err(
-                    format!("aggression-after-protection-zone: {}", line.trim_end()).into(),
+                    format!("aggression-during-idle-lock-wait: {}", line.trim_end()).into(),
                 );
             }
             if let Some(fields) = line.trim_end().strip_prefix(&sample_prefix) {
@@ -1292,7 +1299,7 @@ async fn wait_combat_clear(
                     )?;
                     if !locked {
                         expect(at >= expiry, "premature-combat-unlock", (at, expiry))?;
-                        unlocked_at = Some(at);
+                        unlocked_at = Some((at, sampled_unix));
                     } else {
                         expect(
                             at < expiry,
@@ -1317,9 +1324,32 @@ async fn wait_combat_clear(
                     }
                 }
             }
+            if let Some((sample_at, sample_unix)) = unlocked_at
+                && let Some(fields) = line.trim_end().strip_prefix(&publication_prefix)
+            {
+                let (sequence, unix) = fields
+                    .split_once(" unix_us=")
+                    .ok_or("missing combat publication timestamp")?;
+                let unix = unix.parse::<u64>()?;
+                if let Some(delay) = unix.checked_sub(sample_unix) {
+                    let published_at = sample_at
+                        .checked_add(delay)
+                        .ok_or("combat publication time overflow")?;
+                    let sequence = sequence.parse::<u64>()?;
+                    evidence(&format!(
+                        "p22d combat-clear-published session={session:032x} expiry_us={expiry} sample_us={sample_at} publication_us={published_at} server_sequence={sequence}"
+                    ));
+                    expect(
+                        published_at <= expiry + SAMPLE_US,
+                        "combat-clear-publication-deadline",
+                        (expiry, sample_at, published_at, sequence),
+                    )?;
+                    published_sequence = Some(sequence);
+                }
+            }
             line.clear();
         }
-        if unlocked_at.is_some()
+        if published_sequence.is_some_and(|sequence| client.last_server_sequence() >= sequence)
             && client
                 .session_mut()
                 .combat_state()
@@ -1384,13 +1414,6 @@ fn expect(ok: bool, step: &str, observed: impl std::fmt::Debug) -> TestResult {
     } else {
         Err(format!("step={step};observed={observed:?}").into())
     }
-}
-
-async fn logout(client: &mut DevClientSession) -> TestResult {
-    let log = std::path::PathBuf::from(required("NODE_BOOT_CAST_EVIDENCE_LOG")?);
-    let offset = std::fs::metadata(&log)?.len();
-    let reply = client.session_mut().logout().await?;
-    verify_logout(client, &log, offset, &reply).await
 }
 
 async fn setup_logout(
