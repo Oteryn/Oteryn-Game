@@ -55,7 +55,7 @@ impl DailyRewardContent {
             && content.days.iter().enumerate().all(|(index, day)| {
                 day.day == u8::try_from(index + 1).unwrap_or_default()
                     && [&day.free, &day.premium].iter().all(|tier| {
-                        tier.bounty_reroll_tokens == 1
+                        tier.bounty_reroll_tokens == 0
                             && tier.cosmetic_tokens <= 10
                             && tier.prey_wildcards <= 2
                             && tier.temple_teleport_scrolls <= 1

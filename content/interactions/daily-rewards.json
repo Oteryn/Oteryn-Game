@@ -1,6 +1,6 @@
 {
   "schema": "OTERYN_DAILY_REWARDS/v2",
-  "revision": "oteryn:daily-rewards.r3",
+  "revision": "oteryn:daily-rewards.r4",
   "entry_shrine": {
     "placement": "oteryn:placement/daily-reward-shrine",
     "coordinate_frame": "oteryn:entry.frame",
@@ -25,7 +25,7 @@
         "temple_teleport_scrolls": 0,
         "xp_boost_percent": 0,
         "xp_boost_minutes": 0,
-        "bounty_reroll_tokens": 1
+        "bounty_reroll_tokens": 0
       },
       "premium": {
         "cosmetic_tokens": 4,
@@ -33,7 +33,7 @@
         "temple_teleport_scrolls": 0,
         "xp_boost_percent": 0,
         "xp_boost_minutes": 0,
-        "bounty_reroll_tokens": 1
+        "bounty_reroll_tokens": 0
       }
     },
     {
@@ -44,7 +44,7 @@
         "temple_teleport_scrolls": 0,
         "xp_boost_percent": 0,
         "xp_boost_minutes": 0,
-        "bounty_reroll_tokens": 1
+        "bounty_reroll_tokens": 0
       },
       "premium": {
         "cosmetic_tokens": 0,
@@ -52,7 +52,7 @@
         "temple_teleport_scrolls": 0,
         "xp_boost_percent": 0,
         "xp_boost_minutes": 0,
-        "bounty_reroll_tokens": 1
+        "bounty_reroll_tokens": 0
       }
     },
     {
@@ -63,7 +63,7 @@
         "temple_teleport_scrolls": 1,
         "xp_boost_percent": 0,
         "xp_boost_minutes": 0,
-        "bounty_reroll_tokens": 1
+        "bounty_reroll_tokens": 0
       },
       "premium": {
         "cosmetic_tokens": 0,
@@ -71,7 +71,7 @@
         "temple_teleport_scrolls": 1,
         "xp_boost_percent": 0,
         "xp_boost_minutes": 0,
-        "bounty_reroll_tokens": 1
+        "bounty_reroll_tokens": 0
       }
     },
     {
@@ -82,7 +82,7 @@
         "temple_teleport_scrolls": 0,
         "xp_boost_percent": 10,
         "xp_boost_minutes": 30,
-        "bounty_reroll_tokens": 1
+        "bounty_reroll_tokens": 0
       },
       "premium": {
         "cosmetic_tokens": 0,
@@ -90,7 +90,7 @@
         "temple_teleport_scrolls": 0,
         "xp_boost_percent": 25,
         "xp_boost_minutes": 30,
-        "bounty_reroll_tokens": 1
+        "bounty_reroll_tokens": 0
       }
     },
     {
@@ -101,7 +101,7 @@
         "temple_teleport_scrolls": 0,
         "xp_boost_percent": 0,
         "xp_boost_minutes": 0,
-        "bounty_reroll_tokens": 1
+        "bounty_reroll_tokens": 0
       },
       "premium": {
         "cosmetic_tokens": 6,
@@ -109,7 +109,7 @@
         "temple_teleport_scrolls": 0,
         "xp_boost_percent": 0,
         "xp_boost_minutes": 0,
-        "bounty_reroll_tokens": 1
+        "bounty_reroll_tokens": 0
       }
     },
     {
@@ -120,7 +120,7 @@
         "temple_teleport_scrolls": 0,
         "xp_boost_percent": 0,
         "xp_boost_minutes": 0,
-        "bounty_reroll_tokens": 1
+        "bounty_reroll_tokens": 0
       },
       "premium": {
         "cosmetic_tokens": 0,
@@ -128,7 +128,7 @@
         "temple_teleport_scrolls": 0,
         "xp_boost_percent": 0,
         "xp_boost_minutes": 0,
-        "bounty_reroll_tokens": 1
+        "bounty_reroll_tokens": 0
       }
     },
     {
@@ -139,7 +139,7 @@
         "temple_teleport_scrolls": 0,
         "xp_boost_percent": 20,
         "xp_boost_minutes": 30,
-        "bounty_reroll_tokens": 1
+        "bounty_reroll_tokens": 0
       },
       "premium": {
         "cosmetic_tokens": 0,
@@ -147,7 +147,7 @@
         "temple_teleport_scrolls": 0,
         "xp_boost_percent": 50,
         "xp_boost_minutes": 30,
-        "bounty_reroll_tokens": 1
+        "bounty_reroll_tokens": 0
       }
     }
   ]

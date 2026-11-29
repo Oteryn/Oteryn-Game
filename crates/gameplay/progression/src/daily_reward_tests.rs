@@ -169,7 +169,8 @@ fn all_seven_days_have_exact_free_and_premium_rewards() -> Result<(), DailyRewar
                 cosmetics[usize::from(day - 1)],
                 "day {day}, premium {premium}"
             );
-            assert_eq!(reward.bounty_reroll_tokens, 1);
+            // Global moved the daily token back to the Bounty Task Board.
+            assert_eq!(reward.bounty_reroll_tokens, 0);
             assert_eq!(reward.temple_teleport_scrolls, u8::from(day == 3));
             let expected_wildcards = match day {
                 2 | 6 => {

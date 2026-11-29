@@ -16,6 +16,10 @@ restarts the streak and the cycle at day 1. A lane stored before the rework on d
 resumes on the same weekday, `1 + ((lane_day - 1) % 7)`.
 Migration 2763 admits the wrap in `game_daily_reward_projection_guard`: after a day 7
 claim the stored lane day is 1; states written before it (lane day 8 after day 7) still prove.
+The live Winter Update reward lane grants no Bounty Reroll Tokens. Their daily
+claim is on the Bounty Task Board. Migration 3438 validates delivery against
+the frozen bounty amount in each receipt, including receipts created during
+the earlier reward schedule.
 
 ## query
 
