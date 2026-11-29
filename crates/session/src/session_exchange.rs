@@ -190,6 +190,16 @@ impl<S: SessionStream> Session<S> {
         command_type: u32,
         payload: &[u8],
     ) -> Result<ReceivedResult, SessionError> {
+        self.send_and_read_result_observed(command_type, payload, None)
+            .await
+    }
+
+    pub(super) async fn send_and_read_result_observed(
+        &mut self,
+        command_type: u32,
+        payload: &[u8],
+        mut result_frame: Option<&mut Vec<u8>>,
+    ) -> Result<ReceivedResult, SessionError> {
         let command_id = self.next_command_id;
         // Consumed before the write: an attempted (possibly half-written) command's id is never
         // reused.
@@ -209,8 +219,9 @@ impl<S: SessionStream> Session<S> {
         .await?;
 
         loop {
-            let (message_type, server_sequence, result_payload) =
-                self.read_sequenced_push("CommandResult").await?;
+            let (message_type, server_sequence, result_payload) = self
+                .read_sequenced_push("CommandResult", result_frame.as_deref_mut())
+                .await?;
             if message_type == MessageType::StateDelta {
                 // Pushed before the result (the session never predicts the next frame's domain).
                 let event = self

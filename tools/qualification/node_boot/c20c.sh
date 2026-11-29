@@ -19,7 +19,7 @@ c20c_replay() {
     return 1
   fi
   local -a files=(c20c-death-protection.bin c20c-expected.txt c20c-binding.txt)
-  local binding payload_hash expected_hash
+  local binding frame_hash expected_hash
   if [[ ! -s "$capture/${files[0]}" || ! -s "$capture/${files[1]}" ]]; then
     echo 'SEAM_EVIDENCE e2e_all scenario=C20c.client status=FAIL evidence=fresh-capture-missing'
     return 1
@@ -29,25 +29,27 @@ c20c_replay() {
     return 1
   fi
   binding=$(cat "$capture/${files[2]}")
-  payload_hash=$(sha256sum < "$capture/${files[0]}")
+  frame_hash=$(sha256sum < "$capture/${files[0]}")
   expected_hash=$(sha256sum < "$capture/${files[1]}")
-  local binding_format='^session=[0-9a-f-]{36} sequence=[1-9][0-9]* payload_sha256=[0-9a-f]{64} expected_sha256=[0-9a-f]{64}$'
+  local binding_format='^session=[0-9a-f-]{36} sequence=[1-9][0-9]* frame_sha256=[0-9a-f]{64} expected_sha256=[0-9a-f]{64}$'
   if [[ ! "$binding" =~ $binding_format
-        || "$binding" != *" payload_sha256=${payload_hash%% *} expected_sha256=${expected_hash%% *}" ]] ||
+        || "$binding" != *" frame_sha256=${frame_hash%% *} expected_sha256=${expected_hash%% *}" ]] ||
      ! grep -Fxq "SEAM_EVIDENCE C20c_CHECK packet-and-fresh-admission PASS $binding" "$capture/seam.log"; then
     echo 'SEAM_EVIDENCE e2e_all scenario=C20c.client status=FAIL evidence=capture-binding-mismatch'
     return 1
   fi
   local proof
-  if ! proof=$(E2E_ALL_CAPTURE_DIR="$capture" cargo +1.100.0 test --locked -p oteryn-client-ui --lib \
-    death_protection::e2e_c20c::replays_real_death_protection_receipt \
+  local test=play::tests::feature_local_death_respawn::replays_real_death_protection_receipt
+  if ! proof=$(E2E_ALL_CAPTURE_DIR="$capture" cargo +1.100.0 test --locked -p oteryn-client --lib \
+    "$test" \
     -- --exact --ignored); then
     printf '%s\n' "$proof"
     echo 'SEAM_EVIDENCE e2e_all scenario=C20c.client status=FAIL evidence=native-client-replay-failed'
     return 1
   fi
   printf '%s\n' "$proof"
-  if ! grep -q '^test result: ok\. 1 passed; 0 failed; 0 ignored;' <<< "$proof"; then
+  if ! grep -Fxq "test $test ... ok" <<< "$proof" ||
+     ! grep -q '^test result: ok\. 1 passed; 0 failed; 0 ignored;' <<< "$proof"; then
     echo 'SEAM_EVIDENCE e2e_all scenario=C20c.client status=FAIL evidence=native-client-replay-not-executed'
     return 1
   fi

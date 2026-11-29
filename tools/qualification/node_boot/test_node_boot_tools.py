@@ -68,6 +68,7 @@ class C20cReplayTests(unittest.TestCase):
             fake.write_text(
                 "#!/bin/sh\n"
                 "test -s \"$E2E_ALL_CAPTURE_DIR/c20c-death-protection.bin\" || exit 1\n"
+                "printf 'test play::tests::feature_local_death_respawn::replays_real_death_protection_receipt ... ok\\n'\n"
                 "printf 'test result: ok. %s passed; 0 failed; 0 ignored;\\n' \"$REPLAY_COUNT\"\n"
             )
             fake.chmod(0o755)
@@ -93,7 +94,7 @@ class C20cReplayTests(unittest.TestCase):
             self.assertIn("selected-packet-verification-missing", missing.stdout)
             binding = (
                 "session=01934f10-7c04-7024-805b-3b1122334424 sequence=41 "
-                f"payload_sha256={hashlib.sha256(b'wire').hexdigest()} "
+                f"frame_sha256={hashlib.sha256(b'wire').hexdigest()} "
                 f"expected_sha256={hashlib.sha256(b'expected').hexdigest()}"
             )
             (capture / "c20c-binding.txt").write_text(binding)

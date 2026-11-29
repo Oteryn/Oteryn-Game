@@ -196,17 +196,18 @@ async fn journey(core: &SeamClients<'_>) -> TestResult<String> {
             "C20c relog mismatch: receipt_matches={receipt_matches} blessings={blessings:?} expected_blessing={SHIELDING} progression={progression:?} expected_progression={after:?} position={position:?} expected_position={restored_position:?} health={health:?} expected_health={restored_health}"
         ).into());
     }
+    let expected = live.consumed.join("\n");
     let session = uuid_text(victim.join_snapshot().game_session_id.as_bytes());
     let binding = format!(
-        "session={session} sequence={sequence} payload_sha256={} expected_sha256={}",
+        "session={session} sequence={sequence} frame_sha256={} expected_sha256={}",
         client_row_p20::hex(&Sha256::digest(&bytes)),
-        client_row_p20::hex(&Sha256::digest(TWIST.as_bytes())),
+        client_row_p20::hex(&Sha256::digest(expected.as_bytes())),
     );
     logout(&mut victim).await?;
     let capture = required("NODE_BOOT_C20C_CAPTURE")?;
     for (name, payload) in [
         ("c20c-death-protection.bin", bytes.as_slice()),
-        ("c20c-expected.txt", TWIST.as_bytes()),
+        ("c20c-expected.txt", expected.as_bytes()),
         ("c20c-binding.txt", binding.as_bytes()),
     ] {
         std::fs::OpenOptions::new()
@@ -550,9 +551,9 @@ async fn relog(
 async fn protection(
     client: &mut DevClientSession,
 ) -> TestResult<(DeathProtectionReply, Vec<u8>, u64)> {
-    let result = client
+    let (result, frame) = client
         .session_mut()
-        .gated_command(
+        .gated_command_with_frame(
             CAPABILITY_DEATH_PROTECTION_V1,
             COMMAND_TYPE_DEATH_PROTECTION_QUERY,
             &[],
@@ -563,5 +564,5 @@ async fn protection(
     }
     let reply = DeathProtectionReply::decode(&result.payload)
         .ok_or("death-protection server payload was not canonical")?;
-    Ok((reply, result.payload, result.server_sequence))
+    Ok((reply, frame, result.server_sequence))
 }

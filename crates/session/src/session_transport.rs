@@ -10,7 +10,8 @@ impl<S: SessionStream> Session<S> {
         label: &'static str,
         expected: MessageType,
     ) -> Result<(u64, Vec<u8>), SessionError> {
-        let (message_type, server_sequence, payload) = self.read_sequenced_push(label).await?;
+        let (message_type, server_sequence, payload) =
+            self.read_sequenced_push(label, None).await?;
         if message_type != expected {
             return Err(SessionError::UnexpectedMessage {
                 expected,
@@ -25,6 +26,7 @@ impl<S: SessionStream> Session<S> {
     pub(super) async fn read_sequenced_push(
         &mut self,
         label: &'static str,
+        result_frame: Option<&mut Vec<u8>>,
     ) -> Result<(MessageType, u64, Vec<u8>), SessionError> {
         let frame = self.read_post_admission(label).await?;
         let envelope = decode_wire_envelope(&frame)?;
@@ -39,7 +41,13 @@ impl<S: SessionStream> Session<S> {
             });
         }
         let server_sequence = self.next_sequence(&envelope)?;
-        Ok((message_type, server_sequence, envelope.payload().to_vec()))
+        let payload = envelope.payload().to_vec();
+        if message_type == MessageType::CommandResult
+            && let Some(capture) = result_frame
+        {
+            *capture = frame;
+        }
+        Ok((message_type, server_sequence, payload))
     }
 
     /// Requires `envelope`'s `server_sequence` to be exactly the last applied one plus one and
