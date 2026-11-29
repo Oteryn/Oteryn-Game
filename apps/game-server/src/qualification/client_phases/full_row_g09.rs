@@ -63,6 +63,8 @@ pub(super) fn publish_capture(capture: Option<WatchCapture>) -> TestResult {
         .write(true)
         .create_new(true)
         .open(directory.join("g09-watch.json"))?;
+    let wire_sha256: [u8; 32] = Sha256::digest(&capture.wire).into();
+    let command_sha256: [u8; 32] = Sha256::digest(&capture.sent).into();
     serde_json::to_writer(
         &mut metadata,
         &serde_json::json!({
@@ -72,8 +74,8 @@ pub(super) fn publish_capture(capture: Option<WatchCapture>) -> TestResult {
             "utc_ms": capture.utc_ms,
             "watch_definition": capture.watch_definition,
             "handle": capture.handle,
-            "wire_sha256": format!("{:x}", Sha256::digest(&capture.wire)),
-            "command_sha256": format!("{:x}", Sha256::digest(&capture.sent)),
+            "wire_sha256": wire_sha256,
+            "command_sha256": command_sha256,
         }),
     )?;
     evidence(

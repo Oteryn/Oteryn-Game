@@ -16,14 +16,10 @@ fn e2e_g09_live_watch_use_reaches_native_chat() -> Result<(), Error> {
     let sent = std::fs::read(root.join("g09-command.bin"))?;
     let meta: serde_json::Value =
         serde_json::from_slice(&std::fs::read(root.join("g09-watch.json"))?)?;
-    assert_eq!(
-        meta["wire_sha256"].as_str(),
-        Some(format!("{:x}", Sha256::digest(&bytes)).as_str())
-    );
-    assert_eq!(
-        meta["command_sha256"].as_str(),
-        Some(format!("{:x}", Sha256::digest(&sent)).as_str())
-    );
+    let wire_sha256: [u8; 32] = serde_json::from_value(meta["wire_sha256"].clone())?;
+    let command_sha256: [u8; 32] = serde_json::from_value(meta["command_sha256"].clone())?;
+    assert_eq!(wire_sha256, <[u8; 32]>::from(Sha256::digest(&bytes)));
+    assert_eq!(command_sha256, <[u8; 32]>::from(Sha256::digest(&sent)));
     let boundary = usize::try_from(
         meta["before_command"]
             .as_u64()
