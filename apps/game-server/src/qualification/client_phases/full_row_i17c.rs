@@ -1,7 +1,9 @@
 //! I17c: hotkey hand displacement and ammunition transfer into the worn quiver.
 use super::*;
 use oteryn_dev_client::{CharacterInventory, DevClientSession, ItemMoveOutcome, SessionEvent};
-use oteryn_protocol_oteryn::container_tree::{ContainerViewIntent, ContainerViewOutcome, ContainerViews};
+use oteryn_protocol_oteryn::container_tree::{
+    ContainerViewIntent, ContainerViewOutcome, ContainerViews,
+};
 use oteryn_protocol_oteryn::item_view::{EquipmentSlot, ItemHandle};
 use oteryn_protocol_oteryn::logout::LogoutResult;
 use sqlx::Connection;
@@ -18,20 +20,82 @@ const VOCATION: &str = "paladin";
 const TAG: u8 = 0xe3;
 const INPUTS: [(u32, u32); 4] = [(SHIELD, 1), (BOW, 1), (QUIVER, 1), (ARROW, ARROWS)];
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>) {
+const REPLAY_TEST: &str =
+    "qualification::client_world::full_row_i17c::tests::replays_i17c_client_from_live_capture";
+const CAPTURE_ENV: &str = "OTERYN_I17C_CAPTURE";
+
+pub(super) async fn run_packet(clients: &SeamClients<'_>) -> Option<Vec<HotkeyReceipt>> {
     let started = std::time::Instant::now();
     let result =
         verdict::indexed_timeout(Duration::from_secs(600), verdict::observe(journey(clients)))
             .await;
-    let (status, detail) = match result {
-        Ok(Ok(detail)) => ("PASS", token(&detail)),
-        Ok(Err(error)) => ("FAIL", token(&error.to_string())),
-        Err(_) => ("FAIL", "step=journey;observed=timeout".to_owned()),
+    let (status, detail, capture) = match result {
+        Ok(Ok((detail, capture))) => ("PASS", token(&detail), Some(capture)),
+        Ok(Err(error)) => ("FAIL", token(&error.to_string()), None),
+        Err(_) => ("FAIL", "step=journey;observed=timeout".to_owned(), None),
     };
     evidence(&format!(
         "e2e_all scenario=I17c.full status={status} seconds={:.3} evidence={detail}",
         started.elapsed().as_secs_f64()
     ));
+    capture
+}
+
+pub(super) async fn run_client_replay(capture: Option<Vec<HotkeyReceipt>>) -> TestResult {
+    let replay = match capture {
+        Some(capture) => tokio::task::spawn_blocking(move || replay_capture(&capture))
+            .await
+            .map_err(|error| error.to_string())
+            .and_then(|result| result),
+        None => Err("live-capture-incomplete".into()),
+    };
+    match replay {
+        Ok(()) => {
+            evidence(
+                "e2e_all scenario=I17c.client status=PASS evidence=live-hotkey-panel-replay;tests=1",
+            );
+            Ok(())
+        }
+        Err(error) => {
+            evidence(&format!(
+                "e2e_all scenario=I17c.client status=FAIL evidence={}",
+                token(&error)
+            ));
+            Err(error.into())
+        }
+    }
+}
+
+fn replay_capture(capture: &[HotkeyReceipt]) -> Result<(), String> {
+    let id = crate::node::operator_files::uuid_v7().map_err(|error| error.to_string())?;
+    let root = std::env::temp_dir().join(format!("i17c-{}", uuid_text(&id)));
+    std::fs::create_dir(&root).map_err(|error| error.to_string())?;
+    let path = root.join("hotkeys.json");
+    let result = (|| {
+        let encoded = serde_json::to_vec(capture).map_err(|error| error.to_string())?;
+        std::fs::write(&path, encoded).map_err(|error| error.to_string())?;
+        let binary = std::env::current_exe().map_err(|error| error.to_string())?;
+        let output = std::process::Command::new(binary)
+            .args([REPLAY_TEST, "--ignored", "--exact", "--nocapture"])
+            .env(CAPTURE_ENV, &path)
+            .output()
+            .map_err(|error| error.to_string())?;
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        if !output.status.success()
+            || !stdout
+                .lines()
+                .any(|line| line.starts_with("test result: ok. 1 passed; 0 failed; 0 ignored;"))
+        {
+            return Err(format!(
+                "named client replay failed: {stdout} {}",
+                String::from_utf8_lossy(&output.stderr)
+            ));
+        }
+        Ok(())
+    })();
+    let _ = std::fs::remove_file(path);
+    let _ = std::fs::remove_dir(root);
+    result
 }
 
 fn token(value: &str) -> String {
@@ -99,22 +163,68 @@ async fn await_custody(
     Ok(())
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
+pub(super) struct HotkeyReceipt {
+    definition: u32,
+    tiered: bool,
+    request: Vec<u8>,
+    command_id: u64,
+    server_sequence: u64,
+    status: u32,
+    response: Vec<u8>,
+}
+
+fn hotkey_panel(
+    definition: u32,
+    tiered: bool,
+) -> oteryn_dev_client::client_ui::hotkey_equip::HotkeyEquipPanel {
+    oteryn_dev_client::client_ui::hotkey_equip::HotkeyEquipPanel {
+        selected: true,
+        tiered,
+        item_definition: definition,
+        ..Default::default()
+    }
+}
+
 async fn hotkey(
     client: &mut DevClientSession,
     definition: std::num::NonZeroU32,
     expected: ItemMoveOutcome,
+    capture: &mut Vec<HotkeyReceipt>,
 ) -> TestResult<()> {
-    let seen = oteryn_dev_client::client_runtime::hotkey_equip::equip_definition(
-        client.session_mut(),
-        definition,
-    )
-    .await?;
-    if seen != expected {
+    use oteryn_dev_client::client_ui::hotkey_equip;
+    use oteryn_protocol_oteryn::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_UPGRADE_TIER_V1;
+
+    let tiered = client
+        .selected_capabilities()
+        .contains(&CAPABILITY_HOTKEY_EQUIP_UPGRADE_TIER_V1);
+    let mut panel = hotkey_panel(definition.get(), tiered);
+    let command =
+        hotkey_equip::control_request(&mut panel).ok_or("I17c panel produced no command")?;
+    let response = client
+        .session_mut()
+        .gated_command(command.capability, command.command_type, &command.payload)
+        .await?;
+    hotkey_equip::apply_result(&mut panel, &response);
+    if response.status != CommandStatus::Accepted
+        || panel.outcome != Some(expected)
+        || panel.pending
+        || panel.feedback.is_some()
+    {
         return Err(format!(
-            "hotkey definition={definition} observed={seen:?}; expected={expected:?}"
+            "hotkey definition={definition} observed={response:?}/{panel:?}; expected={expected:?}"
         )
         .into());
     }
+    capture.push(HotkeyReceipt {
+        definition: definition.get(),
+        tiered,
+        request: command.payload,
+        command_id: response.command_id,
+        server_sequence: response.server_sequence,
+        status: response.status as u32,
+        response: response.payload,
+    });
     Ok(())
 }
 
@@ -148,17 +258,65 @@ async fn relog(
 async fn assert_build(client: &mut DevClientSession) -> TestResult<()> {
     use oteryn_protocol_oteryn::{actor_spell, cyclopedia_character as general};
     let selected = general_stats::selected(client);
-    let stats = client
-        .session_mut()
-        .gated_command(
-            general::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
-            general::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
-            &[1, 0, 0, 1],
-        )
-        .await?;
-    if stats.status != CommandStatus::Accepted {
-        return Err("I17c GeneralStats refused".into());
-    }
+    let baseline = inventory(client)?;
+    let vitals = client.actor_vitals().cloned();
+    let open = client.open_container().cloned();
+    let views = client.session_mut().container_views().cloned();
+    check_step_frames(client, &baseline, &[], None)?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let stats = tokio::time::timeout_at(deadline, async {
+        for attempt in 1..=4 {
+            use std::io::{Read, Seek, SeekFrom};
+            let mut log = std::fs::File::open(required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?;
+            log.seek(SeekFrom::End(0))?;
+            let response = client.session_mut().gated_command(
+                general::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
+                general::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
+                &[1, 0, 0, 1],
+            ).await?;
+            if response.status == CommandStatus::Accepted {
+                return TestResult::Ok(response);
+            }
+            if response.status != CommandStatus::Rejected
+                || response.payload != oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
+            {
+                return Err(format!("I17c GeneralStats refused: {response:?}").into());
+            }
+            if attempt == 4 {
+                return Err("I17c GeneralStats exhausted typed Busy retry budget".into());
+            }
+            client.service_liveness(Duration::from_millis(50)).await?;
+            if client.actor_vitals() != vitals.as_ref()
+                || client.open_container() != open.as_ref()
+                || client.session_mut().container_views() != views.as_ref()
+            {
+                return Err("I17c GeneralStats Busy changed character state".into());
+            }
+            check_step_frames(client, &baseline, &[], None)?;
+            let mut appended = String::new();
+            log.read_to_string(&mut appended)?;
+            let command_id = format!("command_id={}", response.command_id);
+            let mut matching = appended.lines().filter(|line| {
+                let mut fields = line.split_ascii_whitespace();
+                fields.clone().any(|field| field == "event=command_guard_deferred")
+                    && fields.clone().any(|field| field == "command_type=388")
+                    && fields.any(|field| field == command_id)
+            });
+            let line = matching.next().ok_or("I17c Busy missing matching server event")?;
+            if matching.next().is_some() {
+                return Err("I17c Busy server event is ambiguous".into());
+            }
+            let timestamp = line.split_ascii_whitespace()
+                .find_map(|field| field.strip_prefix("ts="))
+                .ok_or("I17c Busy server timestamp missing")?
+                .parse::<u64>()?;
+            evidence(&format!(
+                "I17C Retry step=GeneralStats attempt={attempt} command_id={} server_ts={timestamp} server_sequence={}",
+                response.command_id, response.server_sequence,
+            ));
+        }
+        Err("I17c GeneralStats retry budget exhausted".into())
+    }).await.map_err(|_| "I17c GeneralStats deadline")??;
     let vocation = general_stats::validate(&stats.payload, selected)?;
     let level = u32::from_le_bytes(stats.payload[9..13].try_into()?);
     let vitals = client.actor_vitals().ok_or("I17c actor vitals absent")?;
@@ -219,12 +377,23 @@ fn check_quiver_view(
     expected: u32,
 ) -> TestResult {
     let view = views
-        .and_then(|views| views.views.iter().find(|view| view.container_handle == handle))
+        .and_then(|views| {
+            views
+                .views
+                .iter()
+                .find(|view| view.container_handle == handle)
+        })
         .ok_or("I17c equipped quiver view absent")?;
+    if view.parent_handle.is_some() || view.browse.is_some() {
+        return Err("I17c view is not the equipped root quiver".into());
+    }
     match view.entries.as_slice() {
         [] if expected == 0 => Ok(()),
         [entry] if entry.item_definition_ref == arrow && entry.count.get() == expected => Ok(()),
-        entries => Err(format!("I17c quiver view entries={entries:?}; expected {expected} of {arrow}").into()),
+        entries => Err(format!(
+            "I17c quiver view entries={entries:?}; expected {expected} of {arrow}"
+        )
+        .into()),
     }
 }
 
@@ -386,7 +555,7 @@ async fn quiver_arrows(clients: &SeamClients<'_>) -> TestResult<i64> {
     Ok(count)
 }
 
-async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
+async fn journey(clients: &SeamClients<'_>) -> TestResult<(String, Vec<HotkeyReceipt>)> {
     use EquipmentSlot::{LeftHand, RightHand};
     use ItemMoveOutcome::{Moved, SlotMismatch};
 
@@ -401,6 +570,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let starter_left = reference(STARTER_LEFT_HAND)?;
     let starter_right = reference(STARTER_RIGHT_HAND)?;
     let mut client = prepared_character(clients).await?;
+    let mut capture = Vec::new();
     let mut baseline = inventory(&client)?;
     check_step_frames(&mut client, &baseline, &[], None)?;
 
@@ -427,12 +597,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
 
     require_custody(&client, starter_left, off_hand)?;
     require_custody(&client, starter_right, weapon_hand)?;
-    hotkey(&mut client, shield, Moved).await?;
+    hotkey(&mut client, shield, Moved, &mut capture).await?;
     await_custody(&mut client, shield, off_hand).await?;
     await_custody(&mut client, starter_left, shield_carried).await?;
     check_step_frames(&mut client, &baseline, &[shield, starter_left], None)?;
     baseline = inventory(&client)?;
-    hotkey(&mut client, bow, Moved).await?;
+    hotkey(&mut client, bow, Moved, &mut capture).await?;
     await_custody(&mut client, bow, weapon_hand).await?;
     await_custody(&mut client, shield, shield_carried).await?;
     await_custody(&mut client, starter_right, shield_carried).await?;
@@ -442,28 +612,38 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .inventory()
         .ok_or("I17c pre-refusal inventory absent")?
         .clone();
-    hotkey(&mut client, arrow, SlotMismatch).await?;
+    hotkey(&mut client, arrow, SlotMismatch, &mut capture).await?;
     if client.inventory() != Some(&before) {
         return Err("I17c ammo refusal changed inventory or equipment".into());
     }
     check_step_frames(&mut client, &before, &[], None)?;
     require_custody(&client, quiver, shield_carried)?;
-    hotkey(&mut client, quiver, Moved).await?;
+    hotkey(&mut client, quiver, Moved, &mut capture).await?;
     await_custody(&mut client, quiver, off_hand).await?;
     require_custody(&client, bow, weapon_hand)?;
     require_custody(&client, arrow, arrows_carried)?;
     let quiver_handle = open_quiver(&mut client, quiver).await?;
     await_quiver_view(&mut client, quiver_handle, arrow, 0).await?;
-    check_step_frames(&mut client, &before, &[quiver], Some((quiver_handle, arrow, &[0])))?;
+    check_step_frames(
+        &mut client,
+        &before,
+        &[quiver],
+        Some((quiver_handle, arrow, &[0])),
+    )?;
     if quiver_arrows(clients).await? != 0 {
         return Err("I17c quiver already contained arrows".into());
     }
 
     baseline = inventory(&client)?;
-    hotkey(&mut client, arrow, Moved).await?;
+    hotkey(&mut client, arrow, Moved, &mut capture).await?;
     await_custody(&mut client, arrow, arrows_nested).await?;
     await_quiver_view(&mut client, quiver_handle, arrow, ARROWS).await?;
-    check_step_frames(&mut client, &baseline, &[arrow], Some((quiver_handle, arrow, &[0, ARROWS])))?;
+    check_step_frames(
+        &mut client,
+        &baseline,
+        &[arrow],
+        Some((quiver_handle, arrow, &[0, ARROWS])),
+    )?;
     let credited = quiver_arrows(clients).await?;
     if credited != i64::from(ARROWS) {
         return Err(format!("I17c quiver credit observed={credited}; expected={ARROWS}").into());
@@ -471,7 +651,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
 
     baseline = inventory(&client)?;
     let mut fresh = relog(&mut client, clients).await?;
-    check_step_frames(&mut client, &baseline, &[], Some((quiver_handle, arrow, &[ARROWS])))?;
+    check_step_frames(
+        &mut client,
+        &baseline,
+        &[],
+        Some((quiver_handle, arrow, &[ARROWS])),
+    )?;
     for (item, expected) in [
         (shield, shield_carried),
         (bow, weapon_hand),
@@ -497,9 +682,17 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         );
     }
     logout(&mut fresh).await?;
-    check_step_frames(&mut fresh, &fresh_inventory, &[], Some((quiver_handle, arrow, &[ARROWS])))?;
-    Ok(format!(
-        "shield-displaced;missing-quiver=SlotMismatch;quiver-wire-arrows={ARROWS};quiver-pg-arrows={reloaded};relog=verified"
+    check_step_frames(
+        &mut fresh,
+        &fresh_inventory,
+        &[],
+        Some((quiver_handle, arrow, &[ARROWS])),
+    )?;
+    Ok((
+        format!(
+            "shield-displaced;missing-quiver=SlotMismatch;quiver-wire-arrows={ARROWS};quiver-pg-arrows={reloaded};relog=verified"
+        ),
+        capture,
     ))
 }
 
@@ -507,10 +700,56 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
 mod tests {
     use super::*;
     use oteryn_dev_client::native_session::LogoutOutcome;
-    use oteryn_protocol_oteryn::{
-        container_tree::ContainerView,
-        item_view::ItemEntry,
-    };
+    use oteryn_protocol_oteryn::{container_tree::ContainerView, item_view::ItemEntry};
+
+    #[test]
+    #[ignore = "requires a fresh live I17c receipt capture"]
+    fn replays_i17c_client_from_live_capture() -> TestResult {
+        use ItemMoveOutcome::{Moved, SlotMismatch};
+        use oteryn_dev_client::{
+            client_runtime::server_mechanic::ServerMechanicResponse, client_ui::hotkey_equip,
+        };
+
+        let path = std::env::var_os(CAPTURE_ENV).ok_or("missing live I17c capture")?;
+        let receipt: Vec<HotkeyReceipt> = serde_json::from_slice(&std::fs::read(path)?)?;
+        let expected = [
+            (SHIELD, Moved),
+            (BOW, Moved),
+            (ARROW, SlotMismatch),
+            (QUIVER, Moved),
+            (ARROW, Moved),
+        ];
+        assert_eq!(receipt.len(), expected.len());
+        let mut previous_command = 0;
+        let mut previous_sequence = 0;
+        for (receipt, (definition, outcome)) in receipt.into_iter().zip(expected) {
+            assert_eq!(receipt.definition, reference(definition)?.get());
+            assert_eq!(receipt.status, CommandStatus::Accepted as u32);
+            assert!(
+                receipt.command_id > previous_command
+                    && receipt.server_sequence > previous_sequence
+            );
+            previous_command = receipt.command_id;
+            previous_sequence = receipt.server_sequence;
+
+            let mut panel = hotkey_panel(receipt.definition, receipt.tiered);
+            let command =
+                hotkey_equip::control_request(&mut panel).ok_or("missing replay panel command")?;
+            assert_eq!(command.payload, receipt.request);
+            hotkey_equip::apply_result(
+                &mut panel,
+                &ServerMechanicResponse {
+                    command_id: receipt.command_id,
+                    status: CommandStatus::Accepted,
+                    server_sequence: receipt.server_sequence,
+                    payload: receipt.response,
+                },
+            );
+            assert_eq!(panel.outcome, Some(outcome));
+            assert!(!panel.pending && panel.feedback.is_none());
+        }
+        Ok(())
+    }
 
     #[tokio::test]
     async fn first_logout_refusal_is_terminal() -> TestResult {

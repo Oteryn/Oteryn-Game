@@ -3001,11 +3001,15 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(272) {
+                let mut capture = None;
                 verdict::indexed("I17c.full", async {
-                    full_row_i17c::run_packet(clients).await;
-                    release_row_characters(clients).await
+                    let live = full_row_i17c::run_packet(clients).await;
+                    release_row_characters(clients).await?;
+                    capture = live;
+                    Ok(())
                 })
                 .await;
+                verdict::indexed("I17c.client", full_row_i17c::run_client_replay(capture)).await;
             }
             if e2e_row_selected(273) {
                 verdict::indexed("I17d.full", async {
