@@ -7,6 +7,12 @@ use crate::charm_wire::{
 use crate::item_view::ItemHandle;
 pub const CAPABILITY_IMBUEMENT_DETAILS_V1: u32 = 447;
 pub const COMMAND_TYPE_IMBUEMENT_DETAILS: u32 = 731;
+/// One-byte rejected response for a decoded details query whose handle has no session binding.
+#[repr(u8)]
+pub enum ImbuementDetailsRefusal {
+    UnknownItemHandle = 1,
+}
+
 pub const MAX_REQUEST_BYTES: usize = 11;
 pub const MAX_REPLY_BYTES: usize = 32768;
 pub const MAX_QUOTES: usize = crate::imbuement::MAX_OFFERS;

@@ -181,6 +181,9 @@ def main(log, batch, validate=False, started=None):
     if validate or failed:
         return failed
 
+    if "G11.full" in selected and "G11.client" not in selected:
+        return batch_failure("required-client-replay-not-selected", "G11.client")
+
     rows = sorted(scenario for scenario in selected if scenario.endswith(".client"))
     if not rows:
         return 0

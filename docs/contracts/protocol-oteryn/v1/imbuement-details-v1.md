@@ -14,6 +14,11 @@ No client recipe, cost, material count or success outcome is accepted.
 
 ## Reply
 
+A valid command 731 query for a handle missing from the session item view
+returns command status `Rejected` with one byte, `1` (`UnknownItemHandle`).
+This refusal has no quote fields. Malformed requests and other rejection
+paths retain their existing encoding.
+
 At most 32,768 bytes. Field 1 echoes the queried item handle; repeated field 2
 contains at most 78 quotes, strictly ordered by `(family, tier)`.
 Each quote has varint fields 1 family (1–26; families above 20 require capability 470), 2 tier (1–3), 3 gold (u32),

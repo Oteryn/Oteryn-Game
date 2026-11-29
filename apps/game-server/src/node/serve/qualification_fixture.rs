@@ -818,6 +818,7 @@ async fn prepare_build(
             native,
             deadline,
             fixture_items,
+            profile == G11_ITEM_PROFILE,
         )
         .await;
     }
@@ -896,7 +897,10 @@ async fn prepare_build(
     } else {
         &[(3276, 1), (3003, 1), (3457, 1)]
     };
-    prepare_items(root, authority, proof, &current, native, deadline, gear).await
+    prepare_items(
+        root, authority, proof, &current, native, deadline, gear, false,
+    )
+    .await
 }
 
 pub(crate) fn fixture_build_spec<'a>(
@@ -948,6 +952,7 @@ async fn prepare_items(
     native: &NativeGameplayState,
     deadline: tokio::time::Instant,
     item_ids: &[(u32, u32)],
+    require_fresh_gear: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     use crate::durability::item_mint::TypedDefinitionRef;
     use crate::durability::item_transfer::CurrentCharacterItemFence;
@@ -984,6 +989,9 @@ async fn prepare_items(
     };
     let mut inventory = read_inventory().await?;
     if inventory.backpack.is_none() {
+        if require_fresh_gear {
+            return Err("G11 requires an existing starter backpack".into());
+        }
         use crate::durability::starter_grant::{StarterGrantOutcome, StarterTemplate};
         let template = StarterTemplate {
             key: fixture_gear_claim(current.current_game_session_id(), "backpack"),
@@ -1030,6 +1038,15 @@ async fn prepare_items(
                 .ok_or("qualification Item absent")?
                 .into(),
         };
+        if require_fresh_gear
+            && inventory
+                .equipment
+                .iter()
+                .chain(bag.entries.iter().map(|entry| &entry.item))
+                .any(|existing| existing.definition.production_key == key)
+        {
+            return Err("G11 requires the crossbow to be absent before minting".into());
+        }
         if inventory
             .equipment
             .iter()
@@ -1094,6 +1111,14 @@ async fn prepare_items(
             .commit_reward_claim_mint_waiting(authority, proof, fence, &mut candidate, deadline)
             .await
             .map_err(|error| format!("qualification Item commit: {error:?}"))?;
+        if require_fresh_gear
+            && !matches!(
+                &outcome,
+                crate::durability::reward_claim_mint::RewardClaimMintOutcome::Committed(_)
+            )
+        {
+            return Err("G11 requires a fresh crossbow mint receipt".into());
+        }
         fixture_item_committed(outcome, quantity)?;
     }
     Ok(())

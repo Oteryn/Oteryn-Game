@@ -77,18 +77,16 @@ fn quotes_ok(quotes: &[wire::Quote]) -> bool {
 
 const WEAPON: u32 = 3349;
 
-fn carried(client: &DevClientSession, definition: u32) -> Vec<(ItemHandle, u32)> {
-    client
-        .inventory()
-        .map(|inventory| {
-            inventory
-                .entries
-                .iter()
-                .filter(|entry| entry.item_definition_ref.get() == definition)
-                .map(|entry| (entry.handle, entry.count.get()))
-                .collect()
-        })
-        .unwrap_or_default()
+fn carried(client: &DevClientSession, definition: u32) -> TestResult<Vec<(ItemHandle, u32)>> {
+    let inventory = client.inventory().ok_or("missing carried inventory")?;
+    Ok(inventory
+        .entries
+        .iter()
+        .chain(inventory.main_backpack.iter())
+        .chain(inventory.equipment.iter().map(|entry| &entry.item))
+        .filter(|entry| entry.item_definition_ref.get() == definition)
+        .map(|entry| (entry.handle, entry.count.get()))
+        .collect())
 }
 
 fn expected_quotes() -> Vec<wire::Quote> {
@@ -147,6 +145,11 @@ async fn verify_unissued_handle(client: &mut DevClientSession) -> TestResult {
     if client.inventory() != Some(&before) {
         return Err("step=unissued-handle observed=inventory-changed".into());
     }
+    if status == CommandStatus::Rejected
+        && payload == [wire::ImbuementDetailsRefusal::UnknownItemHandle as u8]
+    {
+        return Ok(());
+    }
     if status == CommandStatus::Rejected && payload.is_empty() {
         return Err("BLOCKER-SERVER step=unissued-handle observed=empty-Rejected needed=typed-unissued-item-refusal".into());
     }
@@ -161,7 +164,7 @@ async fn quotes_for(
     definition: u32,
 ) -> TestResult<Vec<wire::Quote>> {
     let inventory_before = client.inventory().ok_or("missing query inventory")?.clone();
-    let handles = carried(client, definition);
+    let handles = carried(client, definition)?;
     let [(handle, 1)] = handles.as_slice() else {
         return Err("step=query needed=exactly-one-fixture-weapon".into());
     };
@@ -295,10 +298,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     };
     let definition = provisioning::item_reference(&provisioning::item_index()?, WEAPON)?.get();
     let mut client = connect_character(clients, 0x6f, 0).await?;
-    if !carried(&client, definition).is_empty() {
+    if !carried(&client, definition)?.is_empty() {
         return Err("step=fixture observed=weapon-already-present".into());
     }
-    evidence("G11_CHECK step=prestate fixture_weapon_count=0");
+    if client.inventory().and_then(|view| view.main_backpack.as_ref()).is_none() {
+        return Err("step=fixture observed=missing-starter-backpack".into());
+    }
+    evidence("G11_CHECK step=prestate fixture_weapon_count=0 backpack=present");
     evidence(&format!(
         "FIXTURE row=G11 item={WEAPON} quantity=1 session={:?}",
         client.join_snapshot().game_session_id

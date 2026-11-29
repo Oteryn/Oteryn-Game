@@ -24,6 +24,16 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         };
         return Some(Dispatch::Reply(CommandStatus::Rejected, payload));
     }
+    if command.command_type == wire::COMMAND_TYPE_IMBUEMENT_DETAILS
+        && admitted.continuity.selected_capabilities.contains(wire::CAPABILITY_IMBUEMENT_DETAILS_V1)
+        && let Ok(handle) = wire::decode_query(command.payload)
+        && item_view.as_ref().is_some_and(|views| views.resolve(handle).is_none())
+    {
+        return Some(Dispatch::Reply(
+            CommandStatus::Rejected,
+            vec![wire::ImbuementDetailsRefusal::UnknownItemHandle as u8],
+        ));
+    }
     match transport::imbuement_details::query(authority, admitted, command, item_view.as_ref())
         .await
     {
@@ -151,6 +161,14 @@ mod tests {
                 command_type,
                 payload: &payload,
             };
+            if command_type == wire::COMMAND_TYPE_IMBUEMENT_DETAILS {
+                let view = Some(SessionItemView::resume(Default::default()));
+                let refusal = route(&Owner, &admitted, command, &view).await;
+                assert!(matches!(
+                    refusal,
+                    Some(Dispatch::Reply(CommandStatus::Rejected, bytes)) if bytes == [1]
+                ));
+            }
             let Some(Dispatch::Reply(CommandStatus::Accepted, bytes)) =
                 route(&QueryOwner, &admitted, command, &None).await
             else {
