@@ -141,7 +141,7 @@ async fn step_once(
     client: &mut Client,
     direction: StepDirection,
     expected: ActorPosition,
-) -> TestResult<Duration> {
+) -> TestResult {
     let start = position(client);
     let forecast_index = match direction {
         StepDirection::North => 0,
@@ -153,7 +153,10 @@ async fn step_once(
     let before = own_motion(client).ok_or("M01 STEP forecast absent")?;
     let forecast = before.prewalk_ms[forecast_index];
     let outcome = client.step(direction).await?;
-    if outcome.disposition != StepDisposition::Moved || position(client) != expected {
+    if outcome.status != CommandStatus::Accepted
+        || outcome.disposition != StepDisposition::Moved
+        || position(client) != expected
+    {
         return Err(format!(
             "M01 STEP {direction:?} disposition={:?} expected={expected:?} actual={:?}",
             outcome.disposition,
@@ -182,7 +185,11 @@ async fn step_once(
         None,
     )
     .await?;
-    Ok(Duration::from_millis(u64::from(outcome.step_wait_ms)))
+    evidence(&format!(
+        "M01_CHECK step-motion PASS command_id={} server_sequence={} duration_ms={forecast} translation_revision={}",
+        outcome.command_id, outcome.result_server_sequence, committed.translation_revision
+    ));
+    Ok(())
 }
 
 async fn observe(
@@ -465,6 +472,42 @@ async fn assert_follow_state(
     verify_follow_state(&result, expected)
 }
 
+async fn carried_items(
+    database: &mut sqlx::PgConnection,
+    character: &[u8; 16],
+) -> TestResult<String> {
+    // Carried custody is bounded by the backpack tree and equipment limits.
+    let query = sqlx::query_scalar(
+        "WITH RECURSIVE
+         roots AS (
+             SELECT item_instance_id, world_id, NULL::uuid AS parent, NULL::numeric AS ordinal
+             FROM game_item_container_slots WHERE character_id=encode($1,'hex')::uuid
+             UNION ALL
+             SELECT item_instance_id, world_id, NULL, slot::numeric
+             FROM game_character_equipment_slots WHERE character_id=encode($1,'hex')::uuid
+         ), edges AS (
+             SELECT item_instance_id, world_id, parent_item_instance_id, placement_ordinal
+             FROM game_item_container_entries WHERE character_id=encode($1,'hex')::uuid
+             UNION ALL
+             SELECT item_instance_id, world_id, parent_item_instance_id, placement_ordinal
+             FROM game_item_nested_entries
+         ), carried AS (
+             SELECT * FROM roots
+             UNION
+             SELECT e.* FROM carried c JOIN edges e
+             ON e.world_id=c.world_id AND e.parent_item_instance_id=c.item_instance_id
+         )
+         SELECT COALESCE(jsonb_agg(jsonb_build_array(c.parent,c.ordinal,to_jsonb(i))
+             ORDER BY i.item_instance_id), '[]')::text
+         FROM carried c JOIN game_item_instances i USING (item_instance_id, world_id)",
+    )
+    .bind(character.as_slice())
+    .fetch_one(database);
+    Ok(tokio::time::timeout(LANDING_DEADLINE, query)
+        .await
+        .map_err(|_| "M01 carried custody read deadline")??)
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let mut client = connect_world(clients, 0x6d).await?;
     let capture = Capture::start(&client)?;
@@ -663,6 +706,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         tokio::time::timeout(LANDING_DEADLINE, sqlx::PgConnection::connect(clients.url))
             .await
             .map_err(|_| "M01 logout verification database connect deadline")??;
+    let custody = carried_items(&mut database, &clients.characters[1]).await?;
     let logout = client.session_mut().logout().await?;
     if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!(
@@ -689,6 +733,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
     if relog.inventory() != Some(&inventory) {
         return Err("M01 inventory changed across logout and relog".into());
+    }
+    if carried_items(&mut database, &clients.characters[1]).await? != custody {
+        return Err("M01 carried item custody changed across logout and relog".into());
     }
     evidence(&format!("M01_CHECK relog PASS position={saved:?}"));
     capture.finish()
