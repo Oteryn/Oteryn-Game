@@ -655,13 +655,17 @@ fn e2e_c08_replays_live_poison_and_cure() -> Result<(), Box<dyn std::error::Erro
                 wire: &cast_wire,
             },
             async |session, catalog| {
-                use crate::spell::{SpellFeedback, cast_selected};
                 let entries = wire::actor_spell_catalog::decode_catalog(catalog)
                     .map_err(|error| format!("decode C08 spell catalog: {error:?}"))?;
-                let entry = entries
+                let cures: Vec<_> = entries
                     .iter()
-                    .find(|entry| entry.available && entry.words == "exana pox")
-                    .ok_or("C08 captured spell catalog does not offer Cure Poison")?;
+                    .filter(|entry| entry.available && entry.words == "exana pox")
+                    .collect();
+                let [entry] = cures.as_slice() else {
+                    return Err(
+                        "C08 captured spell catalog must offer exactly one Cure Poison".into(),
+                    );
+                };
                 assert_eq!(entry.mana, 30);
                 assert!(link.spell_bar_bind(&[
                     entry.cast_index.to_string(),
@@ -674,14 +678,16 @@ fn e2e_c08_replays_live_poison_and_cure() -> Result<(), Box<dyn std::error::Erro
                     hud.cast(std::num::NonZeroU32::MIN);
                     hud.tick(&link).map_err(|_| "tick C08 spell bar")?;
                 }
-                let PlayCommand::Combat(CombatCommand::Cast(index)) = commands.try_recv()? else {
+                let command @ PlayCommand::Combat(CombatCommand::Cast(index)) =
+                    commands.try_recv()?
+                else {
                     return Err("C08 spell control emitted another command".into());
                 };
                 assert_eq!(index.get(), entry.cast_index);
-                let mut feedback = SpellFeedback::default();
-                let cast = cast_selected(session, &mut feedback, index, false).await?;
-                assert_eq!(cast.status, wire::CommandStatus::Accepted);
-                assert_eq!(feedback.text(), Some("Spell cast"));
+                outbox.battle_run(session, command).await?;
+                let mut hud = hud.borrow_mut();
+                hud.tick(&link).map_err(|_| "tick C08 cast feedback")?;
+                assert_eq!(hud.combat_line.as_deref(), Some("Spell cast"));
                 Ok(())
             },
             |session, sequence, vitals, _, _| {
@@ -690,6 +696,18 @@ fn e2e_c08_replays_live_poison_and_cure() -> Result<(), Box<dyn std::error::Erro
                     let mut hud = hud.borrow_mut();
                     hud.tick(&link).map_err(|_| "tick C08 HUD")?;
                     assert_eq!(hud.actor_vitals(), Some(&vitals), "sequence {sequence}");
+                    let resources = format!(
+                        "HP {}/{}   MP {}/{}",
+                        vitals.health, vitals.max_health, vitals.mana, vitals.max_mana
+                    );
+                    assert_eq!(
+                        hud.resource_status()
+                            .split("   ")
+                            .take(2)
+                            .collect::<Vec<_>>()
+                            .join("   "),
+                        resources
+                    );
                 }
                 Ok(())
             },

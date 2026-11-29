@@ -4,6 +4,9 @@ use oteryn_protocol_oteryn::actor_spell::{ActorVitals, STATE_DOMAIN_ACTOR_VITALS
 use std::cell::RefCell;
 use std::future::Future;
 use std::io::Cursor;
+use std::pin::Pin;
+use std::task::{Context, Poll};
+use tokio::io::ReadBuf;
 
 const MAX_CAPTURE_BYTES: usize = 64 * 1024 * 1024;
 
@@ -85,7 +88,45 @@ pub(crate) fn record(prefix: &[u8; 4], body: &[u8]) -> io::Result<()> {
 
 /// Re-admit from the recorded join and replay the exact vitals envelopes in sequence.
 type ReplayError = Box<dyn std::error::Error + Send + Sync>;
-pub type CapturedVitalsSession<'a> = Session<tokio::io::Join<Cursor<&'a [u8]>, Vec<u8>>>;
+pub type CapturedVitalsSession<'a> = Session<CapturedVitalsStream<'a>>;
+
+/// Preserve the live command/reply boundary while the shipped handler pumps liveness.
+pub struct CapturedVitalsStream<'a> {
+    inbound: Cursor<&'a [u8]>,
+    outbound: Vec<u8>,
+    release_after: usize,
+}
+
+impl AsyncRead for CapturedVitalsStream<'_> {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        if self.outbound.len() < self.release_after {
+            return Poll::Pending;
+        }
+        Pin::new(&mut self.inbound).poll_read(cx, buf)
+    }
+}
+
+impl AsyncWrite for CapturedVitalsStream<'_> {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        bytes: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        Pin::new(&mut self.outbound).poll_write(cx, bytes)
+    }
+
+    fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Poll::Ready(Ok(()))
+    }
+
+    fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Poll::Ready(Ok(()))
+    }
+}
 
 /// Original command bytes and the last inbound sequence observed before writing them.
 pub struct CapturedCast<'a> {
@@ -211,7 +252,11 @@ async fn replay_vitals_inner(
     let start = start.ok_or("capture missing the matching session admission")?;
     let _ = join_end.ok_or("capture missing the matching session snapshot")?;
     let recording = &bytes[start..];
-    let stream = tokio::io::join(Cursor::new(recording), Vec::new());
+    let stream = CapturedVitalsStream {
+        inbound: Cursor::new(recording),
+        outbound: Vec::new(),
+        release_after: 0,
+    };
     let mut session = Session::admit(stream, admission).await?;
     let mut checkpoints = checkpoints.iter().peekable();
     session.take_events();
@@ -223,11 +268,14 @@ async fn replay_vitals_inner(
         ReplayMode::Vitals | ReplayMode::Relog => None,
     };
     let verify_spatial_state = cast_capture.is_some();
-    while (session.stream.reader().position() as usize) < recording.len() {
+    while (session.stream.inbound.position() as usize) < recording.len() {
         if let Some(captured) = &cast_capture
             && session.last_server_sequence() == captured.after_sequence
         {
-            let original_wire_start = session.stream.writer().len();
+            let original_wire_start = session.stream.outbound.len();
+            session.stream.release_after = original_wire_start
+                .checked_add(captured.wire.len())
+                .ok_or("C08 captured command size overflow")?;
             let catalog = session
                 .gated_snapshot(
                     oteryn_protocol_oteryn::actor_spell_catalog::STATE_DOMAIN_ACTOR_SPELL_CATALOG,
@@ -237,7 +285,7 @@ async fn replay_vitals_inner(
                 .clone();
             cast.take().ok_or("C08 replay attempted a second cast")?(&mut session, &catalog)
                 .await?;
-            if session.stream.writer().get(original_wire_start..) != Some(captured.wire) {
+            if session.stream.outbound.get(original_wire_start..) != Some(captured.wire) {
                 return Err("C08 physical spell control emitted different command bytes".into());
             }
             cast_capture = None;
@@ -274,7 +322,7 @@ async fn replay_vitals_inner(
                 checkpoints.next();
             }
         }
-        let offset = session.stream.reader().position() as usize;
+        let offset = session.stream.inbound.position() as usize;
         let body = read_frame(&mut session.stream).await?;
         let frame = decode_wire_envelope(&body)?;
         if frame.message_type() == MessageType::ServerAccepted && checkpoints.peek().is_none() {
