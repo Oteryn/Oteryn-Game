@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Tests for the node boot knobs, stack reuse, PostgreSQL observability, failure summary and timeline."""
 from pathlib import Path
+import contextlib
+import io
 import importlib.util
 import json
 import os
@@ -750,6 +752,75 @@ class CloudRunSummaryTests(unittest.TestCase):
             DIAG P17 attempt=3
             DIAG CS.rat expected loot from fixture
             '''))
+
+
+    def test_p18_replay_requires_its_live_capture(self):
+        import runpy
+
+        replay = runpy.run_path(str(HERE / "client_replay.py"))
+        self.assertEqual(replay["replay_targets"]()["e2e_p18"], [
+            (
+                "oteryn-client-ui",
+                "e2e_p18_replays_forge_history_and_operation_receipts",
+                {"p18-requests.json", *(f"p18-frame-{index}.json" for index in range(15))},
+            ),
+        ])
+        selected, _ = replay["selected_rows"]("174:1")
+        self.assertEqual(selected, {"P18.client"})
+        selected, registered = replay["selected_rows"]("47:1")
+        self.assertEqual(selected, {"P18.full", "P18.client"})
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(replay["validate_rows"](selected, registered, {
+                "P18.full": [("e2e_all", "SKIPPED")],
+                "P18.client": [("e2e_capture", "CAPTURED")],
+            }), 1)
+        self.assertIn("cause=full-row-failed scenario=P18.full", output.getvalue())
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            log = root / "node.log"
+            log.write_text("SEAM_EVIDENCE e2e_capture scenario=P18.client status=CAPTURED\n")
+            result = subprocess.run(
+                [sys.executable, str(HERE / "client_replay.py"), str(log)],
+                env={**os.environ, "E2E_ALL_CAPTURE_DIR": tmp, "OTERYN_E2E_ROW_BATCH": "174:1"},
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("status=FAIL cause=capture-missing", result.stdout)
+
+    def test_p18_rejects_coherently_replaced_envelopes(self):
+        import hashlib
+        import json
+        import runpy
+
+        check = runpy.run_path(str(HERE / "client_replay.py"))["p18_capture_matches_verdict"]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            log = root / "node.log"
+            session = "01934f10-7c00-7000-8000-000000000020"
+
+            def write_capture(identity, payload):
+                digest = hashlib.sha256()
+                blobs = {"p18-requests.json": json.dumps([identity, []]).encode()}
+                for index in range(15):
+                    blobs[f"p18-frame-{index}.json"] = json.dumps({
+                        "game_session_id": identity, "command_id": index + 1,
+                        "server_sequence": index + 1, "status": 1, "payload": [payload],
+                    }).encode()
+                for name, blob in blobs.items():
+                    (root / name).write_bytes(blob)
+                    digest.update(len(blob).to_bytes(8, "big"))
+                    digest.update(blob)
+                return digest.hexdigest()
+
+            original = write_capture(session, 1)
+            log.write_text(f"SEAM_EVIDENCE e2e_capture scenario=P18.client status=CAPTURED "
+                           f"evidence=live-capture session={session} sha256={original}\n")
+            self.assertTrue(check(root, log))
+            write_capture(session, 2)
+            self.assertFalse(check(root, log))
+            write_capture("01934f10-7c00-7000-8000-000000000021", 1)
+            self.assertFalse(check(root, log))
 
 
 class FailureSummaryTests(unittest.TestCase):

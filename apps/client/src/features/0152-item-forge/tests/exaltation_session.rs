@@ -58,14 +58,14 @@ impl Stepper for Peer {
         }
         items
     }
-    async fn world_context(
+    async fn world_context_response(
         &mut self,
         command: &world::Command,
         _: bool,
-    ) -> Result<world::Reply, SessionError> {
+    ) -> Result<world::Response, SessionError> {
         assert_eq!(command.action, world::Action::Use);
         assert!(matches!(command.target, world::Target::Object(_)));
-        Ok(world::Reply::ForgeOpened)
+        Ok(world::Response::ForgeOpened)
     }
     async fn feature(
         &mut self,

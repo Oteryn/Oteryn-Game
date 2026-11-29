@@ -501,9 +501,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 ReleaseProgress::for_logout(self.root, command_id)
             };
             let step = loop {
-                let step = Box::pin(
-                    self.release_attempt(&admitted, &store, release, &mut hold, &mut progress),
-                )
+                let step = Box::pin(self.release_attempt(
+                    &admitted,
+                    &store,
+                    release,
+                    &mut hold,
+                    &mut progress,
+                ))
                 .await;
                 let Err(stage) = step else {
                     break step;

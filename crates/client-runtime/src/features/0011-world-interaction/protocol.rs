@@ -42,6 +42,7 @@ pub struct Command {
 pub enum Response {
     Feedback(String),
     Imbuement(ImbueResponse),
+    ForgeOpened,
 }
 
 pub fn look_payload(target: &Target) -> Result<Vec<u8>, SessionError> {
@@ -105,6 +106,7 @@ pub async fn send_framed<S: SessionStream>(
         match send_framed_response(session, command, raw_wire).await? {
             Response::Feedback(text) => text,
             Response::Imbuement(_) => "Imbuement shrine opened".into(),
+            Response::ForgeOpened => "Exaltation Forge opened".into(),
         },
     )
 }
@@ -248,6 +250,7 @@ fn decode_response(
         return Response::Feedback(format!("{label}: unknown result"));
     };
     let text = match disposition {
+        UseDisposition::ForgeOpened => return Response::ForgeOpened,
         UseDisposition::Committed => "completed",
         UseDisposition::BedChooseSkill => "choose an offline training skill in the server dialog",
         UseDisposition::BedOccupied => "this bed is occupied",

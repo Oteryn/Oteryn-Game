@@ -220,7 +220,7 @@ impl Stepper for Recorder {
         &mut self,
         command: &WorldCommand,
         raw_wire: bool,
-    ) -> Result<oteryn_client_runtime::world_interaction::Reply, SessionError> {
+    ) -> Result<String, SessionError> {
         self.contexts
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

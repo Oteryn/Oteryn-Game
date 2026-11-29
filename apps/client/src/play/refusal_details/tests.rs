@@ -46,11 +46,7 @@ impl Stepper for Peer {
         })
     }
 
-    async fn world_context(
-        &mut self,
-        command: &Command,
-        _: bool,
-    ) -> Result<oteryn_client_runtime::world_interaction::Reply, SessionError> {
+    async fn world_context(&mut self, command: &Command, _: bool) -> Result<String, SessionError> {
         assert_eq!(command.action, Action::Use);
         self.uses
             .pop_front()

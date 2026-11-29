@@ -1512,6 +1512,21 @@ tokio::task_local! {
     >>;
 }
 
+fn root_holder_busy(error: &crate::durability::DurabilityError) -> bool {
+    matches!(error, crate::durability::DurabilityError::RootUnavailable)
+}
+
+fn progression_holder_busy(
+    error: &crate::durability::character_progression::CharacterProgressionError,
+) -> bool {
+    matches!(
+        error,
+        crate::durability::character_progression::CharacterProgressionError::Unavailable(
+            crate::durability::DurabilityError::RootUnavailable,
+        )
+    )
+}
+
 impl<'r> AdmissionRetryBudget<'r> {
     fn new(game_session_id: &GameSessionId) -> Self {
         Self {
@@ -1596,16 +1611,35 @@ impl<'r> AdmissionRetryBudget<'r> {
     /// (NODEBOOT-1). Any other retry after a return starts no earlier than
     /// [`HOLDER_RETRY_FLOOR`].
     async fn retries_unavailable(&self, refusal: AdmissionRefusal) -> bool {
+        self.retries_unavailable_with(refusal, || {}).await
+    }
+
+    async fn retries_unavailable_with(
+        &self,
+        refusal: AdmissionRefusal,
+        on_retry: impl FnOnce(),
+    ) -> bool {
         let now = tokio::time::Instant::now();
-        if refusal != AdmissionRefusal::Unavailable || now + self.backoff >= self.deadline {
+        if refusal != AdmissionRefusal::Unavailable
+            || now >= self.deadline
+            || (self.root.is_none() && now + self.backoff >= self.deadline)
+        {
             // A given-up owner holds no later owner back.
             if let Some(Some(waiter)) = self.waiter.get() {
                 waiter.stop_waiting();
             }
             return false;
         }
-        self.wait_before_retry(now, now + self.backoff).await;
-        true
+        on_retry();
+        self.wait_before_retry(now, (now + self.backoff).min(self.deadline))
+            .await;
+        if tokio::time::Instant::now() < self.deadline {
+            return true;
+        }
+        if let Some(Some(waiter)) = self.waiter.get() {
+            waiter.stop_waiting();
+        }
+        false
     }
 
     /// Evidence custody has confirmed a pre-SQL holder refusal. Keep its queue
@@ -1640,6 +1674,68 @@ impl<'r> AdmissionRetryBudget<'r> {
             }
             None => tokio::time::sleep_until(latest).await,
         }
+    }
+
+    /// Retries errors that prove the operation could not acquire a holder.
+    async fn retry_holder<T, E>(
+        &self,
+        mut step: impl AsyncFnMut() -> Result<T, E>,
+        busy: impl Fn(&E) -> bool,
+    ) -> Result<T, E> {
+        loop {
+            match step().await {
+                Err(error) if busy(&error) => {
+                    if !self
+                        .retries_unavailable(AdmissionRefusal::Unavailable)
+                        .await
+                    {
+                        return Err(error);
+                    }
+                }
+                result => return result,
+            }
+        }
+    }
+
+    /// Retry a known checkout miss with the identity of the competing holder.
+    async fn retry_logged_holder<T, E>(
+        &self,
+        purpose: &'static str,
+        mut step: impl AsyncFnMut() -> Result<T, E>,
+        busy: impl Fn(&E) -> bool,
+    ) -> Result<T, E> {
+        let mut wait = None;
+        let result = self
+            .retry_holder(
+                async || {
+                    let result = step().await;
+                    if result.as_ref().is_err_and(&busy) && wait.is_none() {
+                        wait = Some((
+                            tokio::time::Instant::now(),
+                            self.root
+                                .and_then(DurabilityRoot::checked_out_semantic_pass),
+                        ));
+                    }
+                    result
+                },
+                &busy,
+            )
+            .await;
+        if let Some((started, observed)) = wait {
+            let (owner, held_ms) = observed.map_or(("none".to_owned(), 0), |(site, held)| {
+                (site.to_string(), held.as_millis())
+            });
+            let waited_ms = started.elapsed().as_millis();
+            let outcome = if result.as_ref().is_err_and(&busy) {
+                "holder_busy"
+            } else {
+                "retry_finished"
+            };
+            operator_event(&format!(
+                "event=session_holder_wait purpose={purpose} owner={owner} held_ms={held_ms} waited_ms={waited_ms} outcome={outcome}"
+            ));
+        }
+        result
     }
 
     /// Runs one durable `step` of the attempt, retrying an unavailable outcome (such as a

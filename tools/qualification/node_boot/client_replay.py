@@ -14,7 +14,7 @@ PHASES = ROOT / "apps/game-server/src/qualification/client_phases"
 SCENARIO = r"[A-Za-z0-9_.-]+\.(?:full|client)"
 ROW_SELECTOR = re.compile(r"\bif\s+e2e_row_selected\s*\(\s*(\d+)\s*\)")
 ROW_REPORTER = re.compile(
-    rf'(?:\s*\|\|\s*e2e_row_selected\(P18_FULL_ROW\))?\s*\{{\s*(?:verdict::indexed\s*\(\s*"({SCENARIO})"\s*,'
+    rf'(?:\s*\|\|\s*e2e_row_selected\(P18_FULL_ROW\))?\s*\{{\s*(?://[^\n]*\n\s*)*(?:verdict::indexed\s*\(\s*"({SCENARIO})"\s*,'
     r'|(\w+::\w+)\s*\(\s*clients\s*[,\)])'
 )
 # These older indexed call sites invoke their reporters directly.
@@ -95,9 +95,11 @@ def batch_failure(cause, scenario=None):
 def validate_rows(selected, registered, verdicts):
     failed = 0
     for scenario in sorted(selected):
-        count = len(verdicts.get(scenario, []))
-        if count != 1:
-            failed = batch_failure("missing-verdict" if count == 0 else "duplicate-verdict", scenario)
+        observed = verdicts.get(scenario, [])
+        if len(observed) != 1:
+            failed = batch_failure("missing-verdict" if not observed else "duplicate-verdict", scenario)
+        elif scenario == "P18.full" and observed != [("e2e_all", "PASS")]:
+            failed = batch_failure("full-row-failed", scenario)
     # A rows-only run has no other journey groups supplying indexed verdicts.
     if os.environ.get("NODE_BOOT_E2E_ONLY", "").strip() == "rows":
         for scenario in sorted((verdicts.keys() & registered) - selected):

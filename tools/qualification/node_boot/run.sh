@@ -24,6 +24,8 @@ readonly G17_ACCOUNT=01934f10-7c00-7000-8000-000000000020
 readonly W11_ACCOUNT_ID=01934f10-7c00-7000-8000-000000000022
 readonly LIGHT_ACCOUNT_ID=01934f10-7c00-7000-8000-00000000000d
 readonly EXTRA_WORLD_ACCOUNTS=(01934f10-7c00-7000-8000-000000000007 01934f10-7c00-7000-8000-000000000008 01934f10-7c00-7000-8000-000000000009 01934f10-7c00-7000-8000-00000000000a 01934f10-7c00-7000-8000-00000000000b 01934f10-7c00-7000-8000-00000000000c)
+readonly Q_P18_ACCOUNT=01934f10-7c00-7000-8000-000000000023
+readonly Q_P18_REPLAY_ACCOUNT=01934f10-7c00-7000-8000-000000000024
 readonly FRESH_KEY_ID=node-boot-fresh-key-1
 readonly RECOVERY_KEY_ID=node-boot-recovery-key-1
 readonly WORLD_ID=01934f10-7c02-7001-805b-3b1122334401
@@ -158,7 +160,7 @@ case "$NODE_BOOT_D150_LEGACY" in
   *) blocked invalid_d150_mode ;;
 esac
 # Give the journey runner the same parsed range used by the fixture and verifier.
-node_boot_row_selection() { # batch|w11|w19a
+node_boot_row_selection() { # batch|w11|w19a|p18
   python3 - "$1" "${OTERYN_E2E_ROW_BATCH-0:15}" "${NODE_BOOT_E2E_ONLY:-}" <<'PY_ROW_SELECTION'
 import os
 import re
@@ -195,7 +197,11 @@ else:
     groups = env_text(raw_groups, "").strip()
     if not groups or "rows" in (group.strip() for group in groups.split(",")):
         # Indices passed to e2e_row_selected in the Rust journeys.
-        rows = ((22, "W11.full"),) if mode == "w11" else ((12, "W19a.full"), (216, "W19a.client"))
+        rows = {
+            "w11": ((22, "W11.full"),),
+            "w19a": ((12, "W19a.full"), (216, "W19a.client")),
+            "p18": ((47, "P18.full"), (174, "P18.client")),
+        }[mode]
         for index, row in rows:
             if index >= start and index - start < length:
                 print(row)
@@ -218,7 +224,14 @@ fi
 if [[ -n "$w11_rows" ]]; then
   WORLD_REGIONS+=";$(<"$GAME_SOURCE/tools/qualification/node_boot/w11-regions.txt")"
 fi
-readonly NODE_BOOT_WORLD_PROFILE WORLD_REGIONS w11_rows
+p18_rows=""
+if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_SPELLS" == 0 ]]; then
+  p18_rows="$(node_boot_row_selection p18)"
+fi
+if [[ -n "$p18_rows" ]]; then
+  WORLD_REGIONS+=";125,126"
+fi
+readonly NODE_BOOT_WORLD_PROFILE WORLD_REGIONS w11_rows p18_rows
 # A kept or reused stack is one topology, so it never runs the separate basic pass.
 # The game_platform lifecycle owns one Platform stack, so it never runs the basic pass either.
 if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_SPELLS" == 0 && "${NODE_BOOT_SKIP_BASIC:-0}" != 1 \
@@ -232,6 +245,7 @@ if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
   # Packet journeys may move, loot or kill their Characters before the required core runs.
   BOOTSTRAP_ACCOUNTS+=("$PACKET_ACCOUNT_ID" "$SECOND_PACKET_ACCOUNT_ID" "${EXTRA_WORLD_ACCOUNTS[@]}" "$LIGHT_ACCOUNT_ID" "$W10_ACCOUNT_ID" "$C16C_ACCOUNT_ID" "$G17_ACCOUNT" "$G01_ACCOUNT")
   [[ -z "$w11_rows" ]] || BOOTSTRAP_ACCOUNTS+=("$W11_ACCOUNT_ID")
+  [[ -z "$p18_rows" ]] || BOOTSTRAP_ACCOUNTS+=("$Q_P18_ACCOUNT" "$Q_P18_REPLAY_ACCOUNT")
 fi
 readonly BOOTSTRAP_ACCOUNTS
 source "$GAME_SOURCE/tools/qualification/node_boot/activation_wait.sh"
@@ -1209,6 +1223,11 @@ stage() { # name prerequisite... -- function
       return 0
     fi
   done
+  local capture_dir="" capture_output="${E2E_ALL_CAPTURE_DIR:-}"
+  if [[ "$name" == seam_stages && -n "$p18_rows" ]]; then
+    capture_dir=$(mktemp -d "$WORK/captures.XXXXXX")
+    local -x E2E_ALL_CAPTURE_DIR="$capture_dir"
+  fi
   ACTIVE_STAGE=$name
   echo "::group::stage $name"
   evidence "stage=$name state=start world_bundle=$NODE_BOOT_WORLD spells=$NODE_BOOT_SPELLS"
@@ -1222,12 +1241,25 @@ stage() { # name prerequisite... -- function
   ( set -Eeuo pipefail; source "$VARS"; "$@" ) 2>&1 | tee "$WORK/stage-$name.log"
   local rc=${PIPESTATUS[0]}
   stop_runtime_diagnostics
+  if [[ -n "$capture_dir" && -n "$capture_output" ]] &&
+    ! cp -R -- "$capture_dir/." "$capture_output/"; then
+    rc=1
+  fi
   pg_observability_dump "$name" "$rc"
   set -e
   evidence "stage=$name state=finish world_bundle=$NODE_BOOT_WORLD exit=$rc"
   echo "::endgroup::"
   if [[ $rc == 0 ]]; then
     STATUS[$name]=PASS
+    if [[ -n "$capture_dir" ]]; then
+      local replay="$GAME_SOURCE/tools/qualification/node_boot/client_replay.py"
+      local stage_log="$WORK/stage-$name.log"
+      if ! python3 "$replay" --validate "$stage_log"; then
+        STATUS[$name]="FAIL(row batch)"
+      elif ! python3 "$replay" "$stage_log"; then
+        STATUS[$name]="FAIL(replay)"
+      fi
+    fi
     # A FAIL row fails its stage even when the stage process exits 0, unless the row is
     # listed in known_fail_rows.txt (debt that every run prints).
     local known_fail="$GAME_SOURCE/tools/qualification/node_boot/known_fail_rows.txt" new_rows known_hit stale_rows
@@ -1505,9 +1537,15 @@ character_bootstrap() { # §4.5 Characters from real Platform intents
   local index=0 account operation name requested_vocation failed=0 vocation="${NODE_BOOT_PROFILE^}"
   [[ "$NODE_BOOT_PROFILE" != explorer ]] || vocation=Knight
   for account in "${BOOTSTRAP_ACCOUNTS[@]}"; do
-    operation="${INTENT_OPERATIONS[$index]}"
-    name="${INTENT_NAMES[$index]}"
-    index=$((index + 1))
+    case "$account" in
+      "$Q_P18_ACCOUNT") operation=01934f10-7c04-7023-805b-3b1122334423; name="Forge Qualification" ;;
+      "$Q_P18_REPLAY_ACCOUNT") operation=01934f10-7c04-7024-805b-3b1122334424; name="Forge Replay" ;;
+      *)
+        operation="${INTENT_OPERATIONS[$index]}"
+        name="${INTENT_NAMES[$index]}"
+        index=$((index + 1))
+        ;;
+    esac
     requested_vocation="$vocation"
     [[ "$account" != "$LIGHT_ACCOUNT_ID" && "$account" != "$C16C_ACCOUNT_ID" ]] || requested_vocation=Sorcerer
     [[ "$account" != "$W10_ACCOUNT_ID" && "$account" != "$W11_ACCOUNT_ID" ]] || requested_vocation=Knight
@@ -1601,6 +1639,7 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
     local extra_accounts row_batch
     row_batch="$(node_boot_row_selection batch)"
     test_env+=("OTERYN_E2E_ROW_BATCH=$row_batch")
+    test_env+=("NODE_BOOT_Q_P18_ACCOUNT=$Q_P18_ACCOUNT" "NODE_BOOT_Q_P18_REPLAY_ACCOUNT=$Q_P18_REPLAY_ACCOUNT")
     extra_accounts="$(IFS=,; echo "${EXTRA_WORLD_ACCOUNTS[*]}")"
     test_env+=("NODE_BOOT_EXTRA_WORLD_ACCOUNTS=$extra_accounts" "NODE_BOOT_G17_ACCOUNT=$G17_ACCOUNT" "NODE_BOOT_G01_ACCOUNT=$G01_ACCOUNT")
     [[ -z "$w11_rows" ]] || test_env+=("NODE_BOOT_W11_ACCOUNT=$W11_ACCOUNT_ID")

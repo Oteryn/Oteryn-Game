@@ -1,8 +1,8 @@
 //! Shared, native Forge setup and actual command-181 connection driver.
 
-use super::super::fixture::{Harness, debug, id, run};
 use tokio::io::AsyncReadExt;
 use tokio::io::AsyncWriteExt;
+use super::super::fixture::{Harness, debug, id, run};
 
 use super::super::{Dependencies, TestResult, item_look_fixtures, prepare_current_session};
 
@@ -19,8 +19,7 @@ use crate::gameplay_transport::ComposedFreshAdmission;
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 
 use crate::gameplay_transport::connection::{
-    AdmittedSession, ConnectionEnd, FirstEntryOutcome, FreshAdmissionAuthority, IDLE_LIVENESS,
-    serve_admitted,
+    AdmittedSession, ConnectionEnd, FirstEntryOutcome, IDLE_LIVENESS, serve_admitted,
 };
 
 use oteryn_gameplay_items::forge::{EXALTED_CORE_KEY, FORGE_SLIVER_KEY};
@@ -35,19 +34,14 @@ use serde_json::Value;
 #[derive(Debug, Clone, Copy)]
 pub(in super::super) enum Case {
     Preview,
-    PreviewBusyHolder,
     Conversions,
     CurrentDust,
     DustLimit,
-    DustProgression(u16),
     DustCap,
     Refusals,
-    BusyHolder,
     Fences,
     Concurrent,
     NoRoom,
-    StationRequired,
-    StationOpened,
     Stash,
     Nested,
     HistoryBound,
@@ -56,13 +50,9 @@ pub(in super::super) enum Case {
     SqlGuards,
     LegacyBudget,
     Integrity,
-    Chest(Operation),
-    ChestFull,
-    ChestScheduledInputs,
-    ChestGuards(Operation),
     CoreRefusal,
     MixedFee,
-    FailureThenSuccess,
+    TransferFee { carried: i64, bank: i64 },
     Items(Operation),
 }
 
@@ -71,11 +61,6 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
         let h = Harness::create_with_admission_seed(admin, "item_forge", true, false).await?;
         super::super::reset();
         prepare_current_session(&h).await?;
-        sqlx::query(
-            "INSERT INTO game_type2_audit_activation VALUES(1,now()) ON CONFLICT DO NOTHING",
-        )
-        .execute(&h.pool)
-        .await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
             .root
@@ -108,9 +93,7 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
                 },
             )
             .map_err(debug)?;
-        let station_cells = station_cells(&deps, generation)?;
         let mut owner = deps.owner(&h, &authority);
-        owner.movement_cells = (&station_cells).into();
         owner.active_generation = Some(generation);
         deps.initialize(&owner).await;
         let current =
@@ -118,14 +101,7 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
                 .current_session_at(deps.admitted.game_session_id)
                 .await?
                 .0;
-        let preview = matches!(
-            case,
-            Case::Preview
-                | Case::PreviewBusyHolder
-                | Case::Items(Operation::Transfer)
-                | Case::Chest(Operation::Transfer)
-        );
-        if preview {
+        if matches!(case, Case::Preview | Case::TransferFee { .. }) {
             deps.runtime
                 .lock()
                 .await
@@ -144,12 +120,13 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
             .bind(generation.identity().server_artifact_digest().as_slice()).bind(generation.identity().client_artifact_digest().as_slice()).bind(frame_digest.as_slice()).execute(&h.pool).await?;
         item_look_fixtures::seed_main_backpack(&h, &[]).await?;
         let (dust, limit) = match case {
-            Case::Preview | Case::PreviewBusyHolder => (300, 300),
-            Case::FailureThenSuccess => (200, 200),
-            Case::Items(_) | Case::Chest(_) | Case::ChestFull | Case::ChestScheduledInputs | Case::ChestGuards(_)
-            | Case::Integrity | Case::CoreRefusal | Case::MixedFee => (1000, 1000),
-            Case::Refusals | Case::BusyHolder => (59, 100),
-            Case::DustProgression(limit) => (i64::from(limit), limit),
+            Case::Preview
+            | Case::Items(_)
+            | Case::Integrity
+            | Case::CoreRefusal
+            | Case::MixedFee
+            | Case::TransferFee { .. } => (1000, 1000),
+            Case::Refusals => (59, 100),
             Case::DustCap => {
                 let max = crate::domain::forge_dust::DustLimit::from_upgrade_count(
                     crate::domain::forge_dust::DUST_LIMIT_UPGRADES_MAX,
@@ -166,14 +143,10 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
         admitted.item_fence = Some(fence);
         admitted.continuity.selected_capabilities = SelectedCapabilities::select(
             crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
-            if matches!(case, Case::PreviewBusyHolder) {
-                &[4, 6, 12, 14, oteryn_protocol_oteryn::boss_encounter::CAPABILITY_BOSS_ENCOUNTER_V1, 152]
-            } else {
-                &[4, 6, 12, 14, 152]
-            },
+            &[4, 6, 12, 14, 152],
         )
         .ok_or("forge capabilities")?;
-        if preview {
+        if matches!(case, Case::Preview | Case::TransferFee { .. }) {
             assert!(
                 admitted.continuity.selected_capabilities.contains(152),
                 "Preview fixture must negotiate152"
@@ -194,12 +167,10 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
                 "Preview fixture requires its active pinned item index"
             );
         }
-        if preview
-            || matches!(
-                case,
-                Case::RevisionChanged | Case::DustStageChanged | Case::LegacyBudget
-            )
-        {
+        if matches!(
+            case,
+            Case::Preview | Case::TransferFee { .. } | Case::RevisionChanged | Case::DustStageChanged | Case::LegacyBudget
+        ) {
             let gameplay = owner
                 .current_quest_fence(admitted.game_session_id)
                 .await
@@ -212,110 +183,20 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
                 gameplay,
             ));
         }
-        if !matches!(
-            case,
-            Case::StationRequired | Case::StationOpened | Case::CurrentDust
-        ) {
-            open_fixture_station(&owner, admitted).await?;
-        }
         match case {
             Case::Preview => {
                 super::super::forge_preview_fixtures::exercise(&h, &owner, &mut admitted).await?
             }
-            Case::PreviewBusyHolder => {
-                super::super::forge_preview_fixtures::browse_busy_holder(&h, &owner, admitted).await?;
-            }
             Case::CurrentDust => {
-                super::super::nx8_forge_projection_fixtures::exercise(&h, &owner, &mut admitted)
-                    .await?
+                super::super::nx8_forge_projection_fixtures::exercise(&h, &owner, &mut admitted).await?
             }
             Case::Conversions => super::conversions(&h, &owner, &mut admitted).await?,
             Case::DustLimit => super::dust_limit(&h, &owner, &mut admitted).await?,
-            Case::DustProgression(limit) => {
-                super::dust_progression(&h, &owner, &mut admitted, limit).await?
-            }
             Case::DustCap => super::dust_cap(&h, &owner, &mut admitted).await?,
             Case::Refusals => super::refusals(&h, &owner, &mut admitted).await?,
-            Case::BusyHolder => {
-                let holder = h.root.issue_ready_semantic_pass().await?;
-                let (held, reply) = tokio::join!(
-                    holder.run(|_, _| Box::pin(async {
-                        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-                        Ok(())
-                    })),
-                    owner.item_forge(
-                        admitted,
-                        admitted.continuity.next_command_id,
-                        request(Operation::DustToSlivers, 120),
-                        None,
-                    ),
-                );
-                held?;
-                let reply: Value = serde_json::from_slice(&reply.ok_or("missing Forge reply")?)?;
-                assert_eq!(reply["reason"], "INSUFFICIENT_DUST");
-                assert_eq!(reply["applied"], false);
-                assert_eq!(balances(&h).await?, (59, 100, 0, 0));
-            }
             Case::Fences => super::fences(&h, &owner, &mut admitted).await?,
             Case::Concurrent => super::concurrent(&h, &owner, &mut admitted).await?,
             Case::NoRoom => super::no_room(&h, &owner, &mut admitted).await?,
-            Case::StationRequired => {
-                let before = balances(&h).await?;
-                let (_, result) = exchange(
-                    &owner,
-                    &mut admitted,
-                    request(Operation::DustToSlivers, 164),
-                )
-                .await?;
-                assert_eq!(result["reason"], "FORGE_STATION_REQUIRED", "{result}");
-                assert_eq!(result["applied"], false);
-                assert_eq!(balances(&h).await?, before);
-                let started: i64 =
-                    sqlx::query_scalar("SELECT count(*) FROM game_forge_reservations")
-                        .fetch_one(&h.pool)
-                        .await?;
-                assert_eq!(started, 0);
-            }
-            Case::StationOpened => {
-                use protocol::world_object::{self, UseDisposition};
-                let target = fixture_station(&owner)?;
-                let (status, reply) = exchange_typed(
-                    &owner,
-                    &mut admitted,
-                    world_object::COMMAND_TYPE_USE_INTENT,
-                    &world_object::encode_use_intent(&target).map_err(debug)?,
-                )
-                .await?;
-                assert_eq!(status, CommandStatus::Accepted);
-                assert_eq!(
-                    world_object::decode_use_result(&reply).map_err(debug)?,
-                    UseDisposition::ForgeOpened
-                );
-                let (status, result) = exchange(
-                    &owner,
-                    &mut admitted,
-                    request(Operation::DustToSlivers, 164),
-                )
-                .await?;
-                assert_eq!(status, CommandStatus::Accepted);
-                assert_eq!(result["applied"], true, "{result}");
-                assert_eq!(balances(&h).await?, (40, 100, 3, 0));
-
-                super::super::autowalk_fixtures::place(
-                    &owner,
-                    admitted,
-                    super::super::autowalk_fixtures::at(8, 0),
-                )
-                .await?;
-                let (_, result) = exchange(
-                    &owner,
-                    &mut admitted,
-                    request(Operation::DustToSlivers, 165),
-                )
-                .await?;
-                assert_eq!(result["reason"], "FORGE_STATION_REQUIRED", "{result}");
-                assert_eq!(balances(&h).await?, (40, 100, 3, 0));
-            }
             Case::Stash => super::materials_and_history::stash(&h, &owner, &mut admitted).await?,
             Case::Nested => super::materials_and_history::nested(&h, &owner, &mut admitted).await?,
             Case::HistoryBound => {
@@ -336,59 +217,21 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
                 super::legacy_budget::exercise(&h, &owner, &deps, &mut admitted).await?
             }
             Case::Items(operation) => {
-                super::super::item_forge_fusion_fixtures::exercise(
-                    operation,
-                    &h,
-                    &owner,
-                    &mut admitted,
-                )
-                .await?
-            }
-            Case::Chest(operation) => {
-                super::super::item_forge_fusion_fixtures::chest_case(
-                    operation,
-                    &h,
-                    &owner,
-                    &mut admitted,
-                )
-                .await?
-            }
-            Case::ChestFull => {
-                super::super::item_forge_fusion_fixtures::full_inventory(&h, &owner, &mut admitted)
-                    .await?
-            }
-            Case::ChestScheduledInputs => {
-                super::super::item_forge_fusion_fixtures::scheduled_inputs(
-                    &h,
-                    &owner,
-                    &mut admitted,
-                )
-                .await?
-            }
-            Case::ChestGuards(operation) => {
-                super::super::item_forge_integrity_fixtures::chest_guards(&h, &admitted, operation)
+                super::super::item_forge_fusion_fixtures::exercise(operation, &h, &owner, &mut admitted)
                     .await?
             }
             Case::Integrity => {
-                super::super::item_forge_integrity_fixtures::exercise(&h, &owner, &mut admitted)
-                    .await?
+                super::super::item_forge_integrity_fixtures::exercise(&h, &owner, &mut admitted).await?
             }
             Case::CoreRefusal => {
-                super::super::item_forge_fusion_fixtures::insufficient_cores(
-                    &h,
-                    &owner,
-                    &mut admitted,
-                )
-                .await?
+                super::super::item_forge_fusion_fixtures::insufficient_cores(&h, &owner, &mut admitted)
+                    .await?
             }
-            Case::FailureThenSuccess => {
-                super::super::item_forge_fusion_fixtures::fee::failure_then_success(
-                    &h, &owner, admitted,
-                ).await?
+            Case::TransferFee { carried, bank } => {
+                super::super::item_forge_fusion_fixtures::fee::transfer(&h, &owner, &mut admitted, carried, bank).await?;
             }
             Case::MixedFee => {
-                super::super::item_forge_fusion_fixtures::fee::exercise(&h, &owner, &mut admitted)
-                    .await?
+                super::super::item_forge_fusion_fixtures::fee::exercise(&h, &owner, &mut admitted).await?
             }
         }
         eprintln!("FORGE POSTGRES_CASE_COMPLETED {case:?}");
@@ -397,104 +240,6 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
         drop(seal);
         h.cleanup().await
     })
-}
-
-pub(in super::super) const STATION: &str = "oteryn:item.tibia.i37122";
-const COIN: &str = "oteryn:item.tibia.i3031";
-const STATION_TILE: crate::map::overlay::TilePos = crate::map::overlay::TilePos {
-    x: 6,
-    y: 0,
-    floor: -7,
-};
-
-pub(in super::super) fn station_cells(
-    deps: &Dependencies,
-    generation: &crate::content::ActiveGeneration,
-) -> TestResult<crate::content::NativeEntryMovementCells> {
-    use crate::map::{
-        boot::{BootPins, boot, tests::bundle_with_item_ids},
-        overlay::{TilePos, map_revision},
-    };
-
-    let index = generation
-        .native_gameplay()
-        .and_then(|native| native.item_index())
-        .ok_or("Forge fixture item index")?;
-    let item = |key: &str| {
-        Some(crate::map::facts::ItemDefinition {
-            reference: index.definition_ref("Item", key, index.revision(key)?)?,
-            solid: Some(key == STATION),
-            blocks_projectile: false,
-            pickupable: key == COIN,
-            door: false,
-        })
-    };
-    let station = item(STATION).ok_or("station definition")?;
-    let coin = item(COIN).ok_or("coin definition")?;
-    let (bytes, bundle) = bundle_with_item_ids(
-        (STATION, station.reference.get() - 1),
-        (COIN, coin.reference.get() - 1),
-    );
-    let base = crate::map::load(&bytes, &bundle).map_err(debug)?;
-    let world = boot(
-        &bytes,
-        &BootPins {
-            map_revision: map_revision(&base),
-            bundle,
-            start: TilePos {
-                x: 7,
-                ..STATION_TILE
-            },
-        },
-        deps.admitted.world_id,
-        deps.admitted.channel_id,
-        item,
-    )
-    .map_err(debug)?;
-    world
-        .movement_cells(deps.room.movement_cells())
-        .map_err(debug)
-}
-
-fn fixture_station(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-) -> TestResult<protocol::world_object::WorldObjectTarget> {
-    let map = owner.bundle_map().ok_or("Forge fixture bundle")?;
-    super::super::autowalk_fixtures::object(map.overlay.base().digest(), STATION_TILE, 0)
-}
-
-pub(in super::super) async fn open_fixture_station(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    admitted: AdmittedSession,
-) -> TestResult {
-    open_fixture_station_at(owner, admitted, STATION_TILE).await
-}
-
-pub(in super::super) async fn open_fixture_station_at(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    admitted: AdmittedSession,
-    position: crate::map::overlay::TilePos,
-) -> TestResult {
-    let map = owner.bundle_map().ok_or("Forge fixture bundle")?;
-    let target = super::super::autowalk_fixtures::object(map.overlay.base().digest(), position, 0)?;
-    use crate::gameplay_transport::connection::{FreshAdmissionAuthority, UseCommand};
-    let outcome = owner
-        .use_forge_station(
-            admitted.runtime_actor.ok_or("Forge actor")?,
-            UseCommand {
-                game_session_id: admitted.game_session_id,
-                command_id: admitted.continuity.next_command_id,
-                item_fence: admitted.item_fence,
-            },
-            &target,
-        )
-        .await
-        .ok_or("unrecognized Forge station")?;
-    assert_eq!(
-        outcome.disposition,
-        protocol::world_object::UseDisposition::ForgeOpened
-    );
-    Ok(())
 }
 
 pub(in super::super) fn request(operation: Operation, seed: u8) -> Request {

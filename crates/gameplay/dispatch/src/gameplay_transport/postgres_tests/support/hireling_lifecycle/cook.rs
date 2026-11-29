@@ -116,7 +116,7 @@ pub(super) async fn bank_only_scenario(h: &Harness, owner: &ComposedFreshAdmissi
     // Bank fallback is deliberately unavailable under the original V1 tuple.
     // This isolated scenario activates V2 through its existing migration-owner
     // boundary; the runtime fee owner still selects and enforces the tuple.
-    sqlx::query("INSERT INTO game_type2_audit_activation VALUES (1, now())")
+    sqlx::query("INSERT INTO game_type2_audit_activation VALUES (1, now()) ON CONFLICT (id) DO NOTHING")
         .execute(&h.pool).await?;
     assert_eq!(count(h,"SELECT count(*) FROM game_type2_audit_activation WHERE id=1").await?,1);
     // Retained historical Bank prefix, matching the native gold-fee PostgreSQL fixtures.

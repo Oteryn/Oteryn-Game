@@ -29,49 +29,57 @@ impl Outbox {
         // are taken to the wire frame, inside the runtime send.
         let raw_wire = lock(&self.0).wire_frame() == crate::play::wire_frame::WireFrame::Raw;
         let result = session.world_context_response(command, raw_wire).await;
-        let mut mailbox = lock(&self.0);
-        mailbox.world_context.pending = false;
-        mailbox.use_with_pending = false;
-        // The ordinary use owns the result; refresh advisory multiaction data afterwards.
-        mailbox.bar_actions.item_cooldowns.clear();
-        match result {
-            Ok(Response::Feedback(text)) => {
-                #[cfg(bevy_shell)]
-                crate::play::feature_local_text_messages::view::record_look(
-                    &mut mailbox,
-                    command.action,
-                    &text,
-                );
-                mailbox
-                    .world_context
-                    .set_feedback(text, std::time::Instant::now());
-                Ok(())
-            }
-            Ok(Response::Imbuement(response)) => {
-                if mailbox.imbue.selected
-                    && !mailbox.imbue_shutdown
-                    && !mailbox.world_input_blocked()
-                {
-                    let panel = &mut mailbox.imbue;
-                    let pending = panel.pending;
-                    panel.item = None;
-                    panel.refresh_required = false;
-                    panel.open = true;
-                    oteryn_client_ui::imbue::apply_result(panel, &response);
-                    // A separately queued item command still owns its pending flag.
-                    panel.pending = pending;
-                    mailbox.world_context.feedback = None;
-                    mailbox.world_context.feedback_at = None;
+        let opened_forge = matches!(result, Ok(Response::ForgeOpened));
+        {
+            let mut mailbox = lock(&self.0);
+            mailbox.world_context.pending = false;
+            mailbox.use_with_pending = false;
+            // The ordinary use owns the result; refresh advisory multiaction data afterwards.
+            mailbox.bar_actions.item_cooldowns.clear();
+            match result {
+                Ok(Response::Feedback(text)) => {
+                    #[cfg(bevy_shell)]
+                    crate::play::feature_local_text_messages::view::record_look(
+                        &mut mailbox,
+                        command.action,
+                        &text,
+                    );
+                    mailbox
+                        .world_context
+                        .set_feedback(text, std::time::Instant::now());
+                    Ok(())
                 }
-                Ok(())
-            }
-            Err(error) => {
-                mailbox
-                    .world_context
-                    .set_feedback(tr!("Session unavailable").into(), std::time::Instant::now());
-                Err(error)
-            }
+                Ok(Response::ForgeOpened) => Ok(()),
+                Ok(Response::Imbuement(response)) => {
+                    if mailbox.imbue.selected
+                        && !mailbox.imbue_shutdown
+                        && !mailbox.world_input_blocked()
+                    {
+                        let panel = &mut mailbox.imbue;
+                        let pending = panel.pending;
+                        panel.item = None;
+                        panel.refresh_required = false;
+                        panel.open = true;
+                        oteryn_client_ui::imbue::apply_result(panel, &response);
+                        // A separately queued item command still owns its pending flag.
+                        panel.pending = pending;
+                        mailbox.world_context.feedback = None;
+                        mailbox.world_context.feedback_at = None;
+                    }
+                    Ok(())
+                }
+                Err(error) => {
+                    mailbox
+                        .world_context
+                        .set_feedback(tr!("Session unavailable").into(), std::time::Instant::now());
+                    Err(error)
+                }
+            }?;
         }
+        if opened_forge {
+            self.open_forge(session).await?;
+        }
+        Ok(())
     }
 }
 

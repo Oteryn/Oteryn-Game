@@ -8,7 +8,7 @@ impl Stepper for LookPeer {
         &mut self,
         _: &Command,
         _: bool,
-    ) -> Result<oteryn_client_runtime::world_interaction::Reply, SessionError> {
+    ) -> Result<String, SessionError> {
         Ok("You see a sword.\nIt weighs 35.00 oz.".into())
     }
     async fn step(

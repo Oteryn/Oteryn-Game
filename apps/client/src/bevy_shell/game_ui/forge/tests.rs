@@ -201,6 +201,55 @@ fn forge_action_guard() -> Result<(), Error> {
     Ok(())
 }
 #[test]
+fn forge_paid_result_refreshes_balances_without_resubmitting() -> Result<(), Error> {
+    use oteryn_client_runtime::server_mechanic::{CommandStatus, ServerMechanicResponse};
+
+    let mut p = panel()?;
+    p.open = true;
+    let (mut app, mut commands, outbox) = fixture(p)?;
+    click(&mut app, Kind::Submit)?;
+    assert!(matches!(
+        commands.try_recv()?,
+        PlayCommand::ServerMechanic(_)
+    ));
+    let payload = serde_json::to_vec(&serde_json::json!({
+        "operation": "fusion",
+        "succeeded": true,
+        "applied": true,
+        "reason": null,
+        "bonus": 0,
+        "result": {
+            "dust": 0, "dust_limit": 100, "first_tier": 2, "second_tier": null,
+            "gold_spent": 100, "cores_spent": 2, "slivers_spent": 0,
+            "slivers_created": 0, "cores_created": 0
+        }
+    }))?;
+    outbox.bevy_forge_test_result(&ServerMechanicResponse {
+        command_id: 1,
+        server_sequence: 1,
+        status: CommandStatus::Accepted,
+        payload,
+    });
+    app.update();
+    let PlayCommand::Feature(command) = commands.try_recv()? else {
+        return Err("current forge balances query".into());
+    };
+    assert_eq!(command.kind, wire::COMMAND_TYPE_FORGE_PREVIEW);
+    assert!(matches!(
+        wire::Request::decode(&command.payload).map(|request| request.selection),
+        Some(wire::Selection::Browse { after: 0 })
+    ));
+    assert!(current(&app)?.retry.is_none());
+    assert!(matches!(
+        current(&app)?.resource_dialog.content,
+        Some(oteryn_client_ui::item_forge::resource_dialog::Content::Exaltation { .. })
+    ));
+    app.update();
+    assert!(commands.try_recv().is_err());
+    Ok(())
+}
+
+#[test]
 fn forge_result_timeout_refresh() -> Result<(), Error> {
     let mut p = panel()?;
     p.open = true;

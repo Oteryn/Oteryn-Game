@@ -254,9 +254,9 @@ async fn walk_to_station(
                 )),
             }),
         };
-        let reply = world_interaction::send_framed_reply(session, &command, true).await?;
-        if !matches!(reply, world_interaction::Reply::ForgeOpened) {
-            return Err(format!("P18 native Forge USE: {}", reply.feedback()).into());
+        let reply = world_interaction::send_framed_response(session, &command, true).await?;
+        if !matches!(reply, world_interaction::Response::ForgeOpened) {
+            return Err(format!("P18 native Forge USE: {reply:?}").into());
         }
         let browse = forge_ui::begin_open(panel).ok_or("P18 native Forge browse did not start")?;
         let response = session

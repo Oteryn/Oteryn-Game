@@ -27,8 +27,34 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     let reference = crate::foundation::CommandId::new(command.command_id)
         .ok()
         .map(|id| crate::foundation::CommandRef::new(admitted.game_session_id, id));
-    if decoded.is_ok() && let (Some(ledger), Some(reference)) = (ledger, reference) {
+    if decoded.is_ok()
+        && let (Some(ledger), Some(reference)) = (ledger, reference)
+    {
         ledger.remember_use_wire(reference, command.payload)?;
+    }
+    if admitted
+        .continuity
+        .selected_capabilities
+        .contains(oteryn_protocol_oteryn::item_forge::CAPABILITY_ITEM_FORGE_V1)
+        && let Ok(UseIntent {
+            target: UseTarget::WorldObject(target),
+            use_with: None,
+            use_with_map_item: None,
+            use_with_position: None,
+        }) = &decoded
+        && let Some(outcome) = authority
+            .use_forge_station(
+                actor,
+                UseCommand {
+                    game_session_id: admitted.game_session_id,
+                    command_id: command.command_id,
+                    item_fence: admitted.item_fence,
+                },
+                target,
+            )
+            .await
+    {
+        return Some(Dispatch::Use(outcome));
     }
     // A harvest can have sent its durable write before an opaque error or timeout.
     if let Ok(UseIntent {
@@ -85,7 +111,10 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         };
         let receipt = ledger.zip(reference);
         if let Some((ledger, reference)) = receipt {
-            ledger.set_use_receipt(reference, Some(transport::session_ingress::UseReceipt::Drome));
+            ledger.set_use_receipt(
+                reference,
+                Some(transport::session_ingress::UseReceipt::Drome),
+            );
         }
         match tokio::time::timeout(
             std::time::Duration::from_secs(10),
@@ -135,19 +164,27 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         && intent.use_with.is_none()
         && intent.use_with_map_item.is_none()
         && intent.use_with_position.is_none()
-        && matches!(intent.target, UseTarget::Item(_) | UseTarget::WorldObject(_))
-        && admitted.continuity.selected_capabilities.contains(
-            oteryn_protocol_oteryn::server_modal::CAPABILITY_SERVER_MODAL_V1,
+        && matches!(
+            intent.target,
+            UseTarget::Item(_) | UseTarget::WorldObject(_)
         )
-        && admitted.continuity.selected_capabilities.contains(
-            oteryn_protocol_oteryn::world_interaction::CAPABILITY_WORLD_INTERACTION_V1,
-        )
+        && admitted
+            .continuity
+            .selected_capabilities
+            .contains(oteryn_protocol_oteryn::server_modal::CAPABILITY_SERVER_MODAL_V1)
+        && admitted
+            .continuity
+            .selected_capabilities
+            .contains(oteryn_protocol_oteryn::world_interaction::CAPABILITY_WORLD_INTERACTION_V1)
     {
         let resolved = match intent.target {
             UseTarget::Item(handle) => item_view.as_ref().and_then(|view| view.resolve(handle)),
             _ => None,
         };
-        if let Some(outcome) = authority.server_modal_offer_bed(*admitted, intent.target.clone(), resolved).await {
+        if let Some(outcome) = authority
+            .server_modal_offer_bed(*admitted, intent.target.clone(), resolved)
+            .await
+        {
             return Some(Dispatch::Use(outcome));
         }
     }
@@ -328,7 +365,9 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             Ok(Err(()))
                 if matches!(
                     intent.use_with_map_item,
-                    Some(oteryn_protocol_oteryn::world_object::MapUseTarget::Object(_))
+                    Some(oteryn_protocol_oteryn::world_object::MapUseTarget::Object(
+                        _
+                    ))
                 ) =>
             {
                 // Base-object USE cannot reach the taming write or the two-carried-item
