@@ -339,7 +339,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     if poison_status(&mut client).await? {
         return Err("C08 first exposure started with pre-existing poison".into());
     }
-    let spider = travel_to_poison_spider(&mut client, world, &metadata.spawns).await?;
+    let spider = travel_to_poison_spider(&mut client, world, &metadata.spawns, None).await?;
     let damage = poison(&mut client, spider, "first-exposure").await?;
     row.pass(damage);
 
@@ -451,7 +451,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     if poison_status(&mut client).await? {
         return Err("C08 second exposure started with pre-existing poison".into());
     }
-    let aggressor = travel_to_poison_spider(&mut client, world, &metadata.spawns).await?;
+    let aggressor = travel_to_poison_spider(&mut client, world, &metadata.spawns, None).await?;
     let second = poison(&mut client, aggressor, "second-exposure").await?;
     // Keep the real condition live through the combat timer and logout by
     // taking a short outdoor retreat, where the logout route is still legal.
@@ -550,16 +550,14 @@ pub(super) async fn wait_for_c08_logout(
     }
 }
 
+pub(super) const C08_PRIMARY_SPAWN: TilePos = TilePos { x: 32463, y: 32226, floor: -7 };
+
 pub(super) async fn travel_to_poison_spider(
     client: &mut DevClientSession,
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
+    observed_spider: Option<oteryn_dev_client::EntityRef>,
 ) -> TestResult<oteryn_dev_client::EntityRef> {
-    const SPAWN: TilePos = TilePos {
-        x: 32463,
-        y: 32226,
-        floor: -7,
-    };
     const APPROACH: TilePos = TilePos {
         x: 32464,
         y: 32225,
@@ -581,14 +579,20 @@ pub(super) async fn travel_to_poison_spider(
         |at| !occupied.contains(&at),
     )
     .ok_or("C08 authored Poison Spider approach is unreachable within town route budget")?;
-    walk_c08(client, world, &path).await?;
+    walk_c08_route(client, world, &path, observed_spider.is_some()).await?;
 
     let here = client.world_spatial().actor_position;
-    let spider = c08_spider_at(client, spawns, SPAWN).await?;
+    let spider = match observed_spider {
+        Some(spider) => spider,
+        None => c08_spider_at(client, spawns, C08_PRIMARY_SPAWN).await?,
+    };
     let visible = client.world_entities().ok_or("C08 visibility absent")?;
     let actor = harness_support::exact_visible_actor(visible.others(), spider, "Poison Spider")?;
     if actor.kind != oteryn_dev_client::EntityKind::Creature {
         return Err("C08 authored actor is not a creature".into());
+    }
+    if observed_spider.is_some() {
+        return Ok(spider);
     }
     // Let this exact aggressive creature close the distance over the wire.
     let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
@@ -677,6 +681,15 @@ pub(super) async fn walk_c08(
     world: &BundleWorld,
     path: &[StepDirection],
 ) -> TestResult {
+    walk_c08_route(client, world, path, false).await
+}
+
+async fn walk_c08_route(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    path: &[StepDirection],
+    retain_events: bool,
+) -> TestResult {
     for &direction in path {
         let from = tile(client.world_spatial().actor_position)?;
         let expected = destination(world, from, direction).ok_or("C08 route landing absent")?;
@@ -689,7 +702,9 @@ pub(super) async fn walk_c08(
             return Err(format!("C08 step refused or mismatched: from={from:?} direction={direction:?} expected={expected:?} actual={actual:?} occupied={} outcome={outcome:?}", c08_visible_occupants(client).contains(&expected)).into());
         }
         verdict::Harness::global().progress("walk");
-        client.take_events();
+        if !retain_events {
+            client.take_events();
+        }
     }
     Ok(())
 }

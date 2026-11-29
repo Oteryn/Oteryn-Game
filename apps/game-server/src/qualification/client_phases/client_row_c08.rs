@@ -1,6 +1,6 @@
 //! Qualify poison and its cure using a live journey and the original inbound Server frames.
 use super::full_row_c08::{
-    c08_spider_at, cast_c08_cure, poison_observation, poison_status, poison_tick_fact, poison_tick_sequence, report_condition_receipt, require_isolated_poison_site, travel_to_poison_spider, wait_for_c08_logout, walk_c08, walk_to_c08_isolated_site,
+    c08_spider_at, cast_c08_cure, poison_observation, poison_status, poison_tick_fact, poison_tick_sequence, report_condition_receipt, require_isolated_poison_site, travel_to_poison_spider, wait_for_c08_logout, walk_c08, walk_to_c08_isolated_site, C08_PRIMARY_SPAWN,
 };
 use super::*;
 use oteryn_dev_client::{DevClientSession, SessionEvent};
@@ -33,7 +33,6 @@ async fn next_damage(
     let mut attributed_damage = 0u32;
     let mut poison_amounts = Vec::new();
     loop {
-        client.service_liveness(Duration::from_millis(50)).await?;
         if client.world_entities().and_then(|entities| entities.get(&spiders[0])).is_none() {
             return Err("C08 authored spider generation left the damage observation".into());
         }
@@ -73,6 +72,7 @@ async fn next_damage(
                 "C08 damage did not reconcile within the observation: starting_health={above} vitals={observed:?} attributed_damage={attributed_damage} poison={poison_amounts:?}"
             ).into());
         }
+        client.service_liveness(Duration::from_millis(50)).await?;
     }
 }
 
@@ -218,8 +218,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Replay> {
     if poison_status(&mut client).await? {
         return Err("C08 initial character already poisoned".into());
     }
-    // Resolve both authored neighbors while the player is still in the safe
+    // Resolve all authored spiders while the player is still in the safe
     // starting area. Once the encounter begins, the client stays on the wire.
+    let spider = c08_spider_at(&mut client, &metadata.spawns, C08_PRIMARY_SPAWN).await?;
     let south = c08_spider_at(
         &mut client,
         &metadata.spawns,
@@ -230,18 +231,18 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Replay> {
         &metadata.spawns,
         TilePos { x: 32468, y: 32223, floor: -7 },
     ).await?;
-    let spider = travel_to_poison_spider(&mut client, world, &metadata.spawns).await?;
+    if poison_status(&mut client).await? {
+        return Err("C08 character was poisoned before approaching the encounter".into());
+    }
+    let before = *client.actor_vitals().ok_or("C08 initial vitals absent")?;
+    let before_sequence = client.last_server_sequence();
+    client.take_events();
+    travel_to_poison_spider(&mut client, world, &metadata.spawns, Some(spider)).await?;
     if south == spider || northeast == spider || south == northeast {
         return Err("C08 authored pack members share a runtime identity".into());
     }
     let spiders = [spider, south, northeast];
     evidence(&format!("C08_CLIENT_PACK spiders={spiders:?}"));
-    if poison_status(&mut client).await? {
-        return Err("C08 exposure started with pre-existing poison".into());
-    }
-    let before = *client.actor_vitals().ok_or("C08 initial vitals absent")?;
-    let before_sequence = client.last_server_sequence();
-    client.take_events();
     let (direct_sequence, direct, _) =
         next_damage(&mut client, before.health, 30, spiders, false).await?;
     let (delayed_sequence, delayed, poison_amounts) =
