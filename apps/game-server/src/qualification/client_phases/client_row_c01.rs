@@ -240,10 +240,8 @@ fn verify_logout_combat(
 ) -> TestResult {
     for event in events {
         verify_no_collateral(&event)?;
-        if let SessionEvent::ActorCombatState(delta) = event
-            && delta.value != expected
-        {
-            return Err(format!("C01 contradictory combat delta before logout: {delta:?}").into());
+        if let SessionEvent::ActorCombatState(delta) = event {
+            return Err(format!("C01 unexpected combat delta before logout: {delta:?}").into());
         }
     }
     if installed != Some(&expected) {
@@ -265,11 +263,12 @@ fn verify_combat_batch(
         if let SessionEvent::ActorCombatState(delta) = event {
             if delta.server_sequence <= result_sequence
                 || delta.value != expected
-                || (first.is_none() && delta.base_revision != admission_revision)
+                || first.is_some()
+                || delta.base_revision != admission_revision
             {
                 return Err(format!("C01 conflicting post-result combat delta: {delta:?}").into());
             }
-            first.get_or_insert(delta.server_sequence);
+            first = Some(delta.server_sequence);
         }
     }
     if first.is_some() && installed != Some(&expected) {
@@ -485,6 +484,26 @@ mod tests {
             .is_err()
         );
         Ok(())
+    }
+
+    #[test]
+    fn rejects_duplicate_combat_publication() {
+        use oteryn_dev_client::native_session::AppliedDelta;
+
+        let expected = idle_baseline();
+        let delta = |server_sequence, base_revision| {
+            SessionEvent::ActorCombatState(AppliedDelta {
+                server_sequence,
+                base_revision,
+                new_revision: base_revision + 1,
+                value: expected,
+            })
+        };
+        assert!(
+            verify_combat_batch([delta(3, 1), delta(4, 2)], Some(&expected), 2, 1, expected,)
+                .is_err()
+        );
+        assert!(verify_logout_combat([delta(4, 2)], Some(&expected), expected).is_err());
     }
 
     #[test]
