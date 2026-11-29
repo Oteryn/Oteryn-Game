@@ -388,6 +388,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if player.floor != pos.floor
             || u32::from(player.x.abs_diff(pos.x).max(player.y.abs_diff(pos.y))) > range
         {
+            #[cfg(feature = "qualification-cast-evidence")]
+            crate::gameplay_transport::operator_event(&format!(
+                "event=exercise_target_refused session={} command_id={} reason=out_of_range",
+                crate::gameplay_transport::format_connection_trace(
+                    *command.game_session_id.as_bytes()
+                ),
+                command.command_id,
+            ));
             return None;
         }
         for (cell, exempt) in crate::spell::world_execution::source_sight_steps(
@@ -466,6 +474,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .flags()
                 .protection_zone
             {
+                #[cfg(feature = "qualification-cast-evidence")]
+                crate::gameplay_transport::operator_event(&format!(
+                    "event=exercise_target_refused session={} command_id={} reason=outside_protection_zone",
+                    crate::gameplay_transport::format_connection_trace(
+                        *command.game_session_id.as_bytes()
+                    ),
+                    command.command_id,
+                ));
                 return None;
             }
         }

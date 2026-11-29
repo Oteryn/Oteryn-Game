@@ -28,6 +28,7 @@ use tokio::io::AsyncRead;
 type MechanicLogoutReport = (Option<LogoutResult>, String, usize, bool);
 
 /// Indexed rows retain this entry point for mechanic assertions. Send one request.
+#[allow(dead_code)] // This lane calls asserted_logout with a PostgreSQL observation.
 pub(super) async fn logout_retrying_busy(
     client: &mut DevClientSession,
 ) -> TestResult<MechanicLogoutReport> {
@@ -195,6 +196,39 @@ pub(super) fn route_occupant(
         .into_iter()
         .next()
         .ok_or_else(|| "Blocked route tile has no visible occupant".into())
+}
+
+/// Take exactly the planned step. A blocked route is evidence, never a detour.
+pub(super) async fn route_step(
+    client: &mut DevClientSession,
+    direction: oteryn_protocol_oteryn::world_spatial::StepDirection,
+    expected: oteryn_protocol_oteryn::world_spatial::ActorPosition,
+) -> TestResult<oteryn_dev_client::StepOutcome> {
+    use oteryn_protocol_oteryn::world_spatial::StepDisposition;
+    let from = client.world_spatial().actor_position;
+    let outcome = client.step(direction).await?;
+    let actual = client.world_spatial().actor_position;
+    if outcome.status == CommandStatus::Accepted
+        && outcome.disposition == StepDisposition::Moved
+        && outcome.world_spatial_delta.is_some()
+        && actual == expected
+    {
+        return Ok(outcome);
+    }
+    super::evidence(&format!(
+        "ROUTE_REFUSAL from={from:?} expected={expected:?} actual={actual:?} {outcome:?}"
+    ));
+    if outcome.disposition == StepDisposition::Blocked {
+        let occupants = client.world_entities().into_iter().flat_map(|entities| {
+            entities
+                .others()
+                .filter(|entry| entry.position == expected)
+                .map(|entry| entry.entity)
+        });
+        let occupant = route_occupant(actual == from, occupants)?;
+        return Err(format!("planned STEP {direction:?} blocked by {occupant:?}").into());
+    }
+    Err(format!("planned STEP {direction:?} to {expected:?} failed: {outcome:?}").into())
 }
 
 /// A publication the row explicitly permits once in the logout tail.
@@ -489,6 +523,7 @@ pub(in crate::qualification) fn exact_visible_actor<'a>(
 }
 
 #[cfg(test)]
+#[path = "harness_support/tests.rs"]
 mod tests;
 
 /// Correlation for one asserted hit in a live capture. EntityRef includes the incarnation.

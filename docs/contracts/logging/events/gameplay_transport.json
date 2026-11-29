@@ -205,6 +205,45 @@
       "note": "PR3106: listener control-loss result reported only when it changes; kind is recorded, resumed_history, terminal, unknown, not_applicable or refused. No player identifiers, payloads or raw errors."
     },
     {
+      "event": "exercise_charge_due",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "session",
+        "weapon",
+        "due_us",
+        "observed_us"
+      ],
+      "codes": [],
+      "note": "Disposable qualification exercise cadence. The scheduled tick and the owner clock at which it was processed."
+    },
+    {
+      "event": "exercise_started",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "session",
+        "weapon",
+        "command_id",
+        "started_us",
+        "due_us"
+      ],
+      "codes": [],
+      "note": "Disposable qualification exercise START and its first scheduled charge timestamp."
+    },
+    {
+      "event": "exercise_target_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "session",
+        "command_id",
+        "reason"
+      ],
+      "codes": [],
+      "note": "Disposable qualification exercise START refusal evidence. The range or protection zone guard matched the issued target."
+    },
+    {
       "event": "fresh_admission_pending",
       "level": "warn",
       "span": false,

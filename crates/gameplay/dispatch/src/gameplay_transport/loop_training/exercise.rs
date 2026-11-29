@@ -220,6 +220,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if now < run.next_tick || run.spent >= run.durable.charges {
                     break;
                 }
+                #[cfg(feature = "qualification-cast-evidence")]
+                crate::gameplay_transport::operator_event(&format!(
+                    "event=exercise_charge_due session={} weapon={} due_us={} observed_us={now}",
+                    crate::gameplay_transport::format_connection_trace(
+                        *run.fence.game_session_id.as_bytes()
+                    ),
+                    crate::gameplay_transport::format_connection_trace(run.weapon),
+                    run.next_tick,
+                ));
                 run.spent += 1;
                 run.next_tick = run.next_tick.checked_add(2_000_000)?;
                 let gain = run.gain_per_charge.checked_mul(u64::from(run.spent))?;
@@ -527,6 +536,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
             state.ready_at_us = now.checked_add(EXERCISE_START_EXHAUST_US)?;
+            let next_tick = now.checked_add(2_000_000)?;
+            #[cfg(feature = "qualification-cast-evidence")]
+            crate::gameplay_transport::operator_event(&format!(
+                "event=exercise_started session={} weapon={} command_id={} started_us={now} due_us={next_tick}",
+                crate::gameplay_transport::format_connection_trace(
+                    *admitted.game_session_id.as_bytes()
+                ),
+                crate::gameplay_transport::format_connection_trace(weapon),
+                command.command_id,
+            ));
             state.exercise = Some(Run {
                 actor,
                 fence: item,
@@ -538,7 +557,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 house_dummy: target.house_dummy,
                 durable,
                 spent: 0,
-                next_tick: now.checked_add(2_000_000)?,
+                next_tick,
                 checkpoint_due: now.checked_add(60_000_000)?,
                 pending: None,
             });

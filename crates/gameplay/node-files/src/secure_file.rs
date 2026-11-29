@@ -202,6 +202,23 @@ fn open_entry(directory: &OwnedFd, name: &str) -> Result<(OwnedFd, rustix::fs::S
 /// others, except a root-owned sticky ancestor. The directory itself must not
 /// be writable by group or others.
 pub fn open_state_directory(path: &Path, invoking: u32) -> Result<OwnedFd, FileError> {
+    open_state_directory_inner(path, invoking, false)
+}
+
+/// Qualification may run with host root unmapped in its user namespace.
+#[cfg(feature = "qualification-unprivileged")]
+pub fn open_qualification_state_directory(
+    path: &Path,
+    invoking: u32,
+) -> Result<OwnedFd, FileError> {
+    open_state_directory_inner(path, invoking, true)
+}
+
+fn open_state_directory_inner(
+    path: &Path,
+    invoking: u32,
+    allow_unmapped_root: bool,
+) -> Result<OwnedFd, FileError> {
     if !path.is_absolute() {
         return Err(FileError::InvalidPath);
     }
@@ -234,7 +251,8 @@ pub fn open_state_directory(path: &Path, invoking: u32) -> Result<OwnedFd, FileE
             _ => return Err(FileError::InvalidPath),
         }
         let stat = rustix::fs::fstat(&current).map_err(|_| FileError::Unavailable)?;
-        if stat.st_uid != 0 && stat.st_uid != invoking {
+        let unmapped_root = allow_unmapped_root && index == 0 && stat.st_uid == 65534;
+        if stat.st_uid != 0 && stat.st_uid != invoking && !unmapped_root {
             return Err(FileError::Owner);
         }
         let sticky_root = stat.st_uid == 0 && stat.st_mode & STICKY != 0;

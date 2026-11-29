@@ -290,13 +290,20 @@ pub(super) async fn walk_to_probe(
     for &direction in path {
         let from = tile(client.world_spatial().actor_position)?;
         let expected = destination(world, from, direction).ok_or("planned STEP has no landing")?;
-        let outcome = client.step(direction).await?;
-        let actual = tile(client.world_spatial().actor_position)?;
-        if outcome.disposition != StepDisposition::Moved
-            || outcome.world_spatial_delta.is_none()
-            || actual != expected
-        {
-            return Err(format!("exercise STEP {direction:?} from={from:?} expected={expected:?} actual={actual:?}: {outcome:?}").into());
+        let step = harness_support::route_step(
+            client,
+            direction,
+            ActorPosition {
+                x: i32::from(expected.x),
+                y: i32::from(expected.y),
+                floor: -i16::from(expected.floor),
+            },
+        )
+        .await?;
+        if step.step_wait_ms != 0 {
+            client
+                .service_liveness(Duration::from_millis(u64::from(step.step_wait_ms)))
+                .await?;
         }
         verdict::Harness::global().progress("walk");
         dummy.observe(client);
@@ -337,8 +344,9 @@ pub(super) async fn exercise_character(
     let setup = connect_character(clients, 0xb4, 0).await?;
     character_prep::grant_item(&setup, EXERCISE_SWORD, 1).await?;
     let setup_session = setup.join_snapshot().game_session_id;
-    // The fixture writes outside the player's inventory stream. End its
-    // transport and let fresh admission wait for the normal terminal release.
+    // Admit only after the fixture session has committed logout.
+    let mut setup = setup;
+    harness_support::asserted_logout(&mut setup, clients.url).await?;
     drop(setup);
 
     let client = connect_character(clients, tag, 0).await?;
@@ -498,11 +506,7 @@ pub(super) async fn verify_charge_after_relog(
 
     let session = client.join_snapshot().game_session_id;
     let before = client.world_spatial().actor_position;
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("logout reply refused; need=accepted durable save".into());
-    }
+    harness_support::asserted_logout(&mut client, clients.url).await?;
     drop(client);
     let mut client = connect_character(clients, tag, 0).await?;
     if client.join_snapshot().game_session_id == session
@@ -540,11 +544,7 @@ pub(super) async fn verify_charge_after_relog(
             format!("fresh-admission STOP={restored:?}; need=settled persisted charges").into(),
         );
     }
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("post-verification logout refused".into());
-    }
+    harness_support::asserted_logout(&mut client, clients.url).await?;
     Ok(restored)
 }
 

@@ -748,13 +748,21 @@ class CloudRunSummaryTests(unittest.TestCase):
         helper = "\n".join(function(name) for name in ("selected_p15_replay", "replay_p15_capture"))
         world = (HERE.parents[2] / "apps/game-server/src/qualification/client_phases/world.rs").read_text()
         index = re.search(r'e2e_row_selected\((\d+)\) \{\s*verdict::indexed\("P15\.client"', world)[1]
-        capture = "SEAM_EVIDENCE e2e_capture scenario=P15.client status=CAPTURED evidence=live\n"
+        capture = "SEAM_EVIDENCE e2e_capture scenario=P15.client status=CAPTURED evidence=live capture_sha256=DIGEST\n"
         command = helper + textwrap.dedent(r'''
             export NODE_BOOT_WORLD=1 NODE_BOOT_D150_LEGACY=0 NODE_BOOT_E2E_ONLY=rows
             OTERYN_E2E_ROW_BATCH="$5:1" selected_p15_replay || exit 3
             OTERYN_E2E_ROW_BATCH="+000$5:+1" selected_p15_replay || exit 3
             OTERYN_E2E_ROW_BATCH=all selected_p15_replay || exit 3
             if OTERYN_E2E_ROW_BATCH="$5:0" selected_p15_replay; then exit 3; fi
+            (
+              cd -- "$2" || exit 4
+              printf 'capture' > live
+              sha256sum live > p15.sha256
+            ) || exit 4
+            digest=$(sha256sum "$2/p15.sha256")
+            sed -i "s/DIGEST/${digest%% *}/g" "$1"
+            if [[ "$REPLAY_RESULT" == edited ]]; then printf 'changed' > "$2/live"; fi
             replay_node_log=$1
             evidence() { printf 'SEAM_EVIDENCE %s\n' "$*" >>"$replay_node_log"; }
             cargo() {
@@ -772,6 +780,7 @@ class CloudRunSummaryTests(unittest.TestCase):
             (capture, 0, "pass", True),
             (capture, 0, "unmatched", False),
             (capture, 0, "wrong_count", False),
+            (capture, 0, "edited", False),
             (capture + capture, 0, "pass", False),
             (capture, 1, "pass", False),
             ("", 0, "pass", False),

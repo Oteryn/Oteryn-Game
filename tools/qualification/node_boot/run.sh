@@ -1176,14 +1176,20 @@ PY_P15
 replay_p15_capture() {
   local log=$1 capture_dir=$2 replay_log=$3 status=$4
   local test=play::feature_0054_training::protocol::e2e_p15::e2e_p15_replays_exercise_training_replies
-  local started=$SECONDS
+  local started=$SECONDS manifest_digest
+  manifest_digest=$(sed -nE 's/^SEAM_EVIDENCE e2e_capture scenario=P15\.client status=CAPTURED .* capture_sha256=([0-9a-f]{64})$/\1/p' "$log")
   if [[ "$status" == 0 ]] &&
     [[ $(grep -c '^SEAM_EVIDENCE e2e_capture scenario=P15\.client status=CAPTURED ' "$log") == 1 ]] &&
     ! grep -q '^SEAM_EVIDENCE e2e_all scenario=P15\.client status=FAIL ' "$log" &&
-    [[ -d "$capture_dir" ]] &&
+    [[ "$manifest_digest" =~ ^[0-9a-f]{64}$ && -d "$capture_dir" ]] &&
+    (cd -- "$capture_dir" && printf '%s  p15.sha256\n' "$manifest_digest" | sha256sum --status -c - &&
+      sha256sum --strict --status -c p15.sha256) &&
     E2E_ALL_CAPTURE_DIR="$capture_dir" cargo +1.100.0 test --locked -p oteryn-client --lib "$test" -- --ignored --exact >"$replay_log" 2>&1 &&
+    (cd -- "$capture_dir" && printf '%s  p15.sha256\n' "$manifest_digest" | sha256sum --status -c - &&
+      sha256sum --strict --status -c p15.sha256) &&
     grep -Fqx "test $test ... ok" "$replay_log" &&
     grep -Eq '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$replay_log"; then
+    grep -E "^(test $test |test result:)" "$replay_log"
     evidence "e2e_all scenario=P15.client status=PASS seconds=$((SECONDS - started)) evidence=live-capture-replayed"
     return 0
   fi
