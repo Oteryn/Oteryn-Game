@@ -2078,9 +2078,27 @@ impl DurabilityRoot {
                             return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
                         }
                     }
-                    if let (Some(callback),Some(admission),Some(tuple))=(&reward_callback,*reward_admission,reward_tuple)
-                        && !super::super::reward_claim_mint::quest::apply(&mut tx,tuple,(&reward_root,&recovery),&node,fence,&request,callback,admission,reward_achievement.as_ref(),&catalogue,stored_state.is_none()).await?
-                    { tx.rollback().await?;return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch))); }
+                    if let (Some(callback), Some(admission), Some(tuple)) = (&reward_callback, *reward_admission, reward_tuple)
+                        && let Err(mut reason) = super::super::reward_claim_mint::quest::apply(
+                            &mut tx, tuple, (&reward_root, &recovery), &node, fence, &request,
+                            callback, admission, reward_achievement.as_ref(), &catalogue, stored_state.is_none(),
+                        ).await?
+                    {
+                        // Gnomally reports a missing payment before a destination problem.
+                        // The attempted mint has not consumed any of the customer's tokens.
+                        if matches!(reason, QuestRefusal::RewardInventoryFull | QuestRefusal::RewardTooHeavy) {
+                            let payment: Vec<_> = callback.take.iter().map(|item| {
+                                oteryn_gameplay_quests::quest::reward_callbacks::CarriedItemRequirement {
+                                    item: item.item.clone(), count: item.count, map_source: None,
+                                }
+                            }).collect();
+                            if !super::owned_items::holds(&mut tx, fence, &payment).await? {
+                                reason = QuestRefusal::StageMismatch;
+                            }
+                        }
+                        tx.rollback().await?;
+                        return Ok(Ok(QuestTransitionOutcome::Refused(reason)));
+                    }
                     if let Some(world) = &callback
                         && world.item_reward.is_none() && world.state_operations.is_empty()
                         && !world.storage.iter().any(|storage| storage.add.is_some())

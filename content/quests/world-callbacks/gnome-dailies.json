@@ -63,7 +63,7 @@
             "y": 31807,
             "floor": -14
           },
-          "effect": 12
+          "effect": 38
         }
       }
     },
@@ -129,7 +129,7 @@
             "y": 31846,
             "floor": -14
           },
-          "effect": 12
+          "effect": 38
         }
       }
     },
@@ -195,7 +195,7 @@
             "y": 31829,
             "floor": -14
           },
-          "effect": 12
+          "effect": 38
         }
       }
     },
@@ -261,7 +261,7 @@
             "y": 31823,
             "floor": -14
           },
-          "effect": 12
+          "effect": 38
         }
       }
     },
@@ -327,7 +327,7 @@
             "y": 31815,
             "floor": -14
           },
-          "effect": 12
+          "effect": 38
         }
       }
     },
@@ -393,7 +393,7 @@
             "y": 31824,
             "floor": -14
           },
-          "effect": 12
+          "effect": 38
         }
       }
     },
@@ -459,7 +459,7 @@
             "y": 31843,
             "floor": -13
           },
-          "effect": 12
+          "effect": 38
         }
       }
     },
@@ -525,7 +525,7 @@
             "y": 31807,
             "floor": -13
           },
-          "effect": 12
+          "effect": 38
         }
       }
     },
@@ -591,7 +591,7 @@
             "y": 31847,
             "floor": -14
           },
-          "effect": 12
+          "effect": 38
         }
       }
     },
@@ -657,7 +657,7 @@
             "y": 31783,
             "floor": -13
           },
-          "effect": 12
+          "effect": 38
         }
       }
     },
@@ -723,7 +723,7 @@
             "y": 31788,
             "floor": -13
           },
-          "effect": 12
+          "effect": 38
         }
       }
     },
@@ -789,7 +789,7 @@
             "y": 31825,
             "floor": -13
           },
-          "effect": 12
+          "effect": 38
         }
       }
     },
@@ -855,7 +855,7 @@
             "y": 31814,
             "floor": -14
           },
-          "effect": 12
+          "effect": 38
         }
       }
     },
@@ -921,7 +921,7 @@
             "y": 31782,
             "floor": -13
           },
-          "effect": 12
+          "effect": 38
         }
       }
     },
@@ -987,7 +987,7 @@
             "y": 31785,
             "floor": -14
           },
-          "effect": 12
+          "effect": 38
         }
       }
     },
@@ -1053,7 +1053,7 @@
             "y": 31827,
             "floor": -13
           },
-          "effect": 12
+          "effect": 38
         }
       }
     },
@@ -1119,7 +1119,7 @@
             "y": 31786,
             "floor": -13
           },
-          "effect": 12
+          "effect": 38
         }
       }
     },
@@ -1185,7 +1185,7 @@
             "y": 31810,
             "floor": -14
           },
-          "effect": 12
+          "effect": 38
         }
       }
     },
@@ -1251,7 +1251,7 @@
             "y": 31852,
             "floor": -13
           },
-          "effect": 12
+          "effect": 38
         }
       }
     },
@@ -1317,7 +1317,7 @@
             "y": 31863,
             "floor": -13
           },
-          "effect": 12
+          "effect": 38
         }
       }
     },
@@ -1383,7 +1383,7 @@
             "y": 31798,
             "floor": -13
           },
-          "effect": 12
+          "effect": 38
         }
       }
     },
@@ -1449,7 +1449,7 @@
             "y": 31788,
             "floor": -13
           },
-          "effect": 12
+          "effect": 38
         }
       }
     },
@@ -1515,7 +1515,7 @@
             "y": 31863,
             "floor": -13
           },
-          "effect": 12
+          "effect": 38
         }
       }
     },
@@ -1581,7 +1581,7 @@
             "y": 31829,
             "floor": -13
           },
-          "effect": 12
+          "effect": 38
         }
       }
     },
@@ -1647,7 +1647,7 @@
             "y": 31852,
             "floor": -13
           },
-          "effect": 12
+          "effect": 38
         }
       }
     },
@@ -1713,7 +1713,7 @@
             "y": 31790,
             "floor": -13
           },
-          "effect": 12
+          "effect": 38
         }
       }
     },
@@ -1779,7 +1779,7 @@
             "y": 31863,
             "floor": -13
           },
-          "effect": 12
+          "effect": 38
         }
       }
     },
@@ -1845,7 +1845,7 @@
             "y": 31833,
             "floor": -13
           },
-          "effect": 12
+          "effect": 38
         }
       }
     },
@@ -1911,7 +1911,7 @@
             "y": 31852,
             "floor": -13
           },
-          "effect": 12
+          "effect": 38
         }
       }
     },
@@ -1977,7 +1977,7 @@
             "y": 31863,
             "floor": -13
           },
-          "effect": 12
+          "effect": 38
         }
       }
     },
@@ -2043,7 +2043,7 @@
             "y": 31836,
             "floor": -13
           },
-          "effect": 12
+          "effect": 38
         }
       }
     },
@@ -2109,7 +2109,7 @@
             "y": 31836,
             "floor": -13
           },
-          "effect": 12
+          "effect": 38
         }
       }
     },
@@ -2175,7 +2175,7 @@
             "y": 31842,
             "floor": -13
           },
-          "effect": 12
+          "effect": 38
         }
       }
     },
@@ -2241,7 +2241,7 @@
             "y": 31850,
             "floor": -13
           },
-          "effect": 12
+          "effect": 38
         }
       }
     },
@@ -3855,7 +3855,7 @@
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "You charge the lodestone.",
+      "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32147,32618,12"
@@ -3926,7 +3926,7 @@
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "You charge the lodestone.",
+      "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32147,32618,12"
@@ -3997,7 +3997,7 @@
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "You charge the lodestone.",
+      "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32147,32618,12"
@@ -4068,7 +4068,7 @@
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "Report the task to Gnombold.",
+      "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32147,32618,12"
@@ -4117,7 +4117,7 @@
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "You charge the lodestone.",
+      "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32158,32568,11"
@@ -4188,7 +4188,7 @@
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "You charge the lodestone.",
+      "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32158,32568,11"
@@ -4259,7 +4259,7 @@
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "You charge the lodestone.",
+      "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32158,32568,11"
@@ -4330,7 +4330,7 @@
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "Report the task to Gnombold.",
+      "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32158,32568,11"
@@ -4379,7 +4379,7 @@
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "You charge the lodestone.",
+      "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32271,32685,11"
@@ -4450,7 +4450,7 @@
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "You charge the lodestone.",
+      "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32271,32685,11"
@@ -4521,7 +4521,7 @@
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "You charge the lodestone.",
+      "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32271,32685,11"
@@ -4592,7 +4592,7 @@
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "Report the task to Gnombold.",
+      "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32271,32685,11"
@@ -4641,7 +4641,7 @@
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "You charge the lodestone.",
+      "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32277,32707,12"
@@ -4712,7 +4712,7 @@
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "You charge the lodestone.",
+      "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32277,32707,12"
@@ -4783,7 +4783,7 @@
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "You charge the lodestone.",
+      "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32277,32707,12"
@@ -4854,7 +4854,7 @@
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "Report the task to Gnombold.",
+      "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32277,32707,12"
@@ -4903,7 +4903,7 @@
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "You charge the lodestone.",
+      "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32280,32520,11"
@@ -4974,7 +4974,7 @@
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "You charge the lodestone.",
+      "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32280,32520,11"
@@ -5045,7 +5045,7 @@
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "You charge the lodestone.",
+      "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32280,32520,11"
@@ -5116,7 +5116,7 @@
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "Report the task to Gnombold.",
+      "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32280,32520,11"
@@ -5165,7 +5165,7 @@
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "You charge the lodestone.",
+      "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32317,32501,12"
@@ -5236,7 +5236,7 @@
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "You charge the lodestone.",
+      "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32317,32501,12"
@@ -5307,7 +5307,7 @@
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "You charge the lodestone.",
+      "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32317,32501,12"
@@ -5378,7 +5378,7 @@
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "Report the task to Gnombold.",
+      "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_lode_stone.lua:8-54",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32317,32501,12"
@@ -5502,7 +5502,7 @@
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "You fertilise the gardener mushroom.",
+      "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_fertilizer.lua:6-35",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32163,32711,11"
@@ -5639,7 +5639,7 @@
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "You fertilise the gardener mushroom.",
+      "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_fertilizer.lua:6-35",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32166,32519,11"
@@ -5776,7 +5776,7 @@
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "You fertilise the gardener mushroom.",
+      "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_fertilizer.lua:6-35",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32167,32683,12"
@@ -5913,7 +5913,7 @@
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "You fertilise the gardener mushroom.",
+      "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_fertilizer.lua:6-35",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32205,32515,12"
@@ -6050,7 +6050,7 @@
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "You fertilise the gardener mushroom.",
+      "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_fertilizer.lua:6-35",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32231,32637,11"
@@ -6187,7 +6187,7 @@
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "You fertilise the gardener mushroom.",
+      "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_fertilizer.lua:6-35",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32244,32536,12"
@@ -6324,7 +6324,7 @@
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "You fertilise the gardener mushroom.",
+      "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_fertilizer.lua:6-35",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32250,32557,11"
@@ -6461,7 +6461,7 @@
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "You fertilise the gardener mushroom.",
+      "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_fertilizer.lua:6-35",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32311,32681,11"
@@ -6598,7 +6598,7 @@
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "You fertilise the gardener mushroom.",
+      "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_fertilizer.lua:6-35",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32334,32506,11"
@@ -6735,7 +6735,7 @@
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "You fertilise the gardener mushroom.",
+      "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_fertilizer.lua:6-35",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32350,32629,12"
@@ -6855,7 +6855,7 @@
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "You charge the ghost pacifier.",
+      "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_tuning_fork.lua:2-25",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32062,32729,10"
@@ -6970,7 +6970,7 @@
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "You charge the ghost pacifier.",
+      "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_tuning_fork.lua:2-25",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32106,32662,10"
@@ -7085,7 +7085,7 @@
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "You charge the ghost pacifier.",
+      "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_tuning_fork.lua:2-25",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32138,32652,9"
@@ -7200,7 +7200,7 @@
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "You charge the ghost pacifier.",
+      "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_tuning_fork.lua:2-25",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32180,32578,8"
@@ -7315,7 +7315,7 @@
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "You charge the ghost pacifier.",
+      "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_tuning_fork.lua:2-25",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32183,32670,8"
@@ -7430,7 +7430,7 @@
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "You charge the ghost pacifier.",
+      "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_tuning_fork.lua:2-25",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32205,32530,10"
@@ -7545,7 +7545,7 @@
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "You charge the ghost pacifier.",
+      "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_tuning_fork.lua:2-25",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32230,32664,8"
@@ -7660,7 +7660,7 @@
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "You charge the ghost pacifier.",
+      "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_tuning_fork.lua:2-25",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32241,32529,8"
@@ -7775,7 +7775,7 @@
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "You charge the ghost pacifier.",
+      "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_tuning_fork.lua:2-25",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32245,32537,9"
@@ -7890,7 +7890,7 @@
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "You charge the ghost pacifier.",
+      "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_tuning_fork.lua:2-25",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32273,32678,9"
@@ -8005,7 +8005,7 @@
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "You charge the ghost pacifier.",
+      "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_tuning_fork.lua:2-25",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32278,32541,10"
@@ -8120,7 +8120,7 @@
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "You charge the ghost pacifier.",
+      "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_tuning_fork.lua:2-25",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32280,32638,8"
@@ -8235,7 +8235,7 @@
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "You charge the ghost pacifier.",
+      "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_tuning_fork.lua:2-25",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32298,32708,10"
@@ -8350,7 +8350,7 @@
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "You charge the ghost pacifier.",
+      "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_tuning_fork.lua:2-25",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32300,32557,8"
@@ -8465,7 +8465,7 @@
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "You charge the ghost pacifier.",
+      "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_tuning_fork.lua:2-25",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32307,32645,9"
@@ -8580,7 +8580,7 @@
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "You charge the ghost pacifier.",
+      "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_tuning_fork.lua:2-25",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32344,32557,9"
@@ -8695,7 +8695,7 @@
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "You charge the ghost pacifier.",
+      "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_tuning_fork.lua:2-25",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32352,32581,10"
@@ -8810,7 +8810,7 @@
       },
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "You charge the ghost pacifier.",
+      "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spike_tasks/actions_tuning_fork.lua:2-25",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:32354,32641,8"

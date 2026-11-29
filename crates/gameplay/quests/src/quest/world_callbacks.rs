@@ -3869,6 +3869,10 @@ mod daily_tests {
             assert!(tool.selected_instance && tool.reusable);
             assert!(matches!(repair.selector.appearance, Some(15712 | 15796)));
             assert_eq!(repair.effects.transform, Some(15800));
+            assert_eq!(
+                repair.effects.magic.as_ref().map(|magic| magic.effect),
+                Some(38)
+            );
             assert_eq!(repair.effects.reset_after_ms, None);
             assert_eq!(repair.effects.random_reset_seconds, Some(source_delay));
             assert!(repair.storage.iter().any(|entry| {
@@ -3920,6 +3924,21 @@ mod spike_daily_tests {
                 assert_eq!(callback.selector.appearance, Some(appearance));
                 let transition = primary_transition(callback)?;
                 assert!(loaded.catalogue().transition(&transition.key).is_some());
+                let report = match task {
+                    "upper-pacifier" if callback.key.ends_with("-final") => {
+                        Some("Report the task to Gnomilly.")
+                    }
+                    "middle-mushroom" if callback.key.ends_with("-final") => {
+                        Some("Report the task to Gnombold.")
+                    }
+                    _ => None,
+                };
+                assert_eq!(
+                    callback.success_message.as_deref(),
+                    report,
+                    "{}",
+                    callback.key
+                );
                 if task == "middle-mushroom" {
                     assert!(callback.storage.iter().any(|entry| {
                         entry.track.contains("/middle_mushroom/")

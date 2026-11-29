@@ -109,6 +109,18 @@ pub(super) async fn exercise(
         "completion cannot bypass the exchange"
     );
 
+    for (menu, name, item) in [
+        (6050, "love elixir", 49272),
+        (6053, "chaos critical dice", 49273),
+    ] {
+        mint(owner, admitted, 20, menu).await?;
+        assert_eq!(talk(owner, admitted, jorge, menu + 1, "souvenir").await?, NpcIntentDisposition::Ok);
+        assert_eq!(talk(owner, admitted, jorge, menu + 2, name).await?, NpcIntentDisposition::Ok);
+        assert_eq!(count(h, 19083).await?, 0);
+        assert_eq!(count(h, item).await?, 1);
+    }
+    assert_eq!(talk(owner, admitted, jorge, 6056, "souvenir").await?, NpcIntentDisposition::Ok);
+
     mint(owner, admitted, 19, 6000).await?;
     assert_eq!(
         talk(owner, admitted, jorge, 6013, "abacus").await?,

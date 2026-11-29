@@ -1269,10 +1269,10 @@
       },
       "fields": [],
       "greet": [
-        "What do you want? I am busy."
+        "What do you want, |PLAYERNAME|? I'm a {busy} man."
       ],
       "farewell": [
-        "Goodbye."
+        "Good bye."
       ],
       "keywords": [
         {
@@ -1281,7 +1281,7 @@
             "busy"
           ],
           "reply": [
-            "I have a job to get back to."
+            "I have a {job}, you know?"
           ]
         },
         {
@@ -1290,7 +1290,7 @@
             "job"
           ],
           "reply": [
-            "I make deliveries by boat."
+            "Well, I'm kind of a delivery man I guess. I take on small {transportation} jobs with my boat."
           ]
         }
       ]
