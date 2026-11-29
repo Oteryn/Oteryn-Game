@@ -1,6 +1,6 @@
+use super::fixture::{debug, id};
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_world::map::view::MapFacts;
-use super::fixture::{debug, id};
 
 use super::{AdmittedSession, ComposedFreshAdmission, Dependencies, FirstEntryOutcome, TestResult};
 
@@ -95,10 +95,11 @@ pub(super) fn run(route: Route) -> TestResult {
             .await?;
         eprintln!("ANNIHILATOR_ROUTE POSTGRES_CASE_OBSERVED server_version_num={version}");
         let mut deps = Dependencies::new()?;
-        let (controller, pin) = super::death_ml_loss_composed_fixtures::production_generation_with_pin(
-            deps.admitted.world_id,
-            "content-1",
-        )?;
+        let (controller, pin) =
+            super::death_ml_loss_composed_fixtures::production_generation_with_pin(
+                deps.admitted.world_id,
+                "content-1",
+            )?;
         let generation = controller.active().ok_or("active generation")?;
         let (world, _) = source_world(
             generation.native_gameplay().ok_or("native gameplay")?,
@@ -276,6 +277,9 @@ pub(super) fn run(route: Route) -> TestResult {
             );
         let mut pending =
             vec![oteryn_protocol_oteryn::world_object::CAPABILITY_WORLD_INTERACTION_V1];
+        if route == Route::Complete {
+            pending.push(oteryn_protocol_oteryn::tutorial_notices::CAPABILITY_TUTORIAL_NOTICES_V1);
+        }
         if matches!(route, Route::ElvenbaneComplete) {
             pending.push(oteryn_protocol_oteryn::quest_log::CAPABILITY_QUEST_LOG_V1);
         }
@@ -485,9 +489,9 @@ pub(super) fn run(route: Route) -> TestResult {
         ) {
             // Replay the Elvenbane native think rolls from before the 1009535a merge.
             const SEED: [u8; 32] = [
-                0xf0, 0xf6, 0x62, 0x2d, 0x18, 0xdc, 0x19, 0x24, 0x99, 0x61, 0x56, 0x21, 0x93,
-                0xfe, 0x19, 0x8a, 0xff, 0x7e, 0xdc, 0x76, 0xd8, 0xc4, 0x20, 0x41, 0x55, 0x28,
-                0x22, 0x76, 0xa6, 0x0a, 0xd7, 0xfc,
+                0xf0, 0xf6, 0x62, 0x2d, 0x18, 0xdc, 0x19, 0x24, 0x99, 0x61, 0x56, 0x21, 0x93, 0xfe,
+                0x19, 0x8a, 0xff, 0x7e, 0xdc, 0x76, 0xd8, 0xc4, 0x20, 0x41, 0x55, 0x28, 0x22, 0x76,
+                0xa6, 0x0a, 0xd7, 0xfc,
             ];
             let turn = super::elvenbane_combat_fixtures::scenario(
                 &mut owner,
@@ -505,7 +509,8 @@ pub(super) fn run(route: Route) -> TestResult {
         }
         if route == Route::ElvenbaneExploration {
             let result =
-                super::elvenbane_route_fixtures::exploration(&mut owner, &mut admitted[0], &h.pool).await;
+                super::elvenbane_route_fixtures::exploration(&mut owner, &mut admitted[0], &h.pool)
+                    .await;
             drop(owner);
             drop(authority);
             drop(seal);
@@ -619,6 +624,15 @@ pub(super) async fn use_target(
     member: &mut AdmittedSession,
     target: &WorldObjectTarget,
 ) -> TestResult<UseDisposition> {
+    use_target_with_achievement_status(owner, member, target, None).await
+}
+
+pub(super) async fn use_target_with_achievement_status(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    member: &mut AdmittedSession,
+    target: &WorldObjectTarget,
+    expected: Option<&'static str>,
+) -> TestResult<UseDisposition> {
     owner.clock_origin = owner
         .clock_origin
         .checked_sub(std::time::Duration::from_secs(2))
@@ -632,12 +646,13 @@ pub(super) async fn use_target(
             .item_fence(),
     );
     let command = member.continuity.next_command_id;
-    let reply = super::quest_world_callbacks_fixtures::wire(
+    let reply = super::quest_world_callbacks_fixtures::wire_with_achievement_status(
         owner,
         member,
         command,
         2,
         oteryn_protocol_oteryn::world_object::encode_use_intent(target).map_err(debug)?,
+        expected,
     )
     .await?;
     oteryn_protocol_oteryn::world_object::decode_use_result(&reply).map_err(debug)
@@ -708,7 +723,10 @@ pub(super) fn source_world(
     native: &crate::content::native_gameplay::NativeGameplayState,
     start: Position,
     elvenbane_combat: bool,
-) -> TestResult<(crate::map::boot::BundleWorld, oteryn_world_bundle::npc::Table)> {
+) -> TestResult<(
+    crate::map::boot::BundleWorld,
+    oteryn_world_bundle::npc::Table,
+)> {
     use oteryn_world_bundle::bundle;
     use oteryn_world_bundle_compiler::{compile, project, source};
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
@@ -799,6 +817,8 @@ pub(super) fn source_world(
             door: profile.is_some_and(|p| matches!(&p.semantics.classification, ReferenceItemField::Known(c) if c.item_type == ReferenceItemField::Known(ReferenceItemType::Door))),
         })
     }).map_err(debug)?;
-    let npcs = bundle::visit(&compiled.bytes, |_, _| Ok(())).map_err(debug)?.npcs;
+    let npcs = bundle::visit(&compiled.bytes, |_, _| Ok(()))
+        .map_err(debug)?
+        .npcs;
     Ok((world, npcs))
 }

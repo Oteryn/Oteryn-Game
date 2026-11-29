@@ -72,10 +72,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return GuildReply::Rejected;
             }
             return match budget
-                .retry_holder(
+                .retry_holder_lending(
                     async || {
-                        self
-                            .root
+                        self.root
                             .query_guild(self.character, self.holder, fence, query)
                             .await
                     },
@@ -152,11 +151,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return GuildReply::Rejected;
                 };
                 match budget
-                    .retry_holder(
+                    .retry_holder_lending(
                         async || {
-                            self
-                                .root
-                                .resolve_guild_invitee(self.character, self.holder, fence, command, name.clone())
+                            self.root
+                                .resolve_guild_invitee(
+                                    self.character,
+                                    self.holder,
+                                    fence,
+                                    command,
+                                    name.clone(),
+                                )
                                 .await
                         },
                         guild_holder_busy,
@@ -206,7 +210,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return GuildReply::Unavailable;
                 };
                 budget
-                    .retry_holder(
+                    .retry_holder_lending(
                         async || {
                             self.root
                                 .commit_guild_found(
@@ -239,10 +243,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return GuildReply::Unavailable;
                 };
                 budget
-                    .retry_holder(
+                    .retry_holder_lending(
                         async || {
                             self.root
-                                .commit_guild_rank(self.character, self.holder, fence, rank.clone(), premium)
+                                .commit_guild_rank(
+                                    self.character,
+                                    self.holder,
+                                    fence,
+                                    rank.clone(),
+                                    premium,
+                                )
                                 .await
                         },
                         guild_holder_busy,
@@ -251,10 +261,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             _ => {
                 budget
-                    .retry_holder(
+                    .retry_holder_lending(
                         async || {
                             self.root
-                                .commit_guild_membership(self.character, self.holder, fence, request.clone())
+                                .commit_guild_membership(
+                                    self.character,
+                                    self.holder,
+                                    fence,
+                                    request.clone(),
+                                )
                                 .await
                         },
                         guild_holder_busy,
@@ -282,9 +297,9 @@ fn failure(error: GuildError) -> GuildReply {
     match error {
         // No semantic pass was issued, so this command cannot have committed.
         GuildError::Unavailable(crate::durability::DurabilityError::RootUnavailable)
-        | GuildError::InvalidInput | GuildError::NotCurrent | GuildError::ConflictingOccurrence => {
-            GuildReply::Rejected
-        }
+        | GuildError::InvalidInput
+        | GuildError::NotCurrent
+        | GuildError::ConflictingOccurrence => GuildReply::Rejected,
         // Never sequence an unknown commit as a rejection. Disconnect; the retained command
         // replays its immutable native receipt after reconnect, including after process restart.
         GuildError::Unavailable(_) => GuildReply::Unavailable,

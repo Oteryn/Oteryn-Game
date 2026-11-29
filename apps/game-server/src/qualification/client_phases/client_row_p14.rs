@@ -25,7 +25,9 @@ fn capture(name: &str, bytes: &[u8]) {
         return;
     };
     if let Err(error) = std::fs::write(Path::new(&root).join(name), bytes) {
-        evidence(&format!("P14_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"));
+        evidence(&format!(
+            "P14_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"
+        ));
     }
 }
 
@@ -33,17 +35,14 @@ fn adjacent(a: TilePos, b: TilePos) -> bool {
     a.floor == b.floor && a.x.abs_diff(b.x).max(a.y.abs_diff(b.y)) <= 1
 }
 
-fn statue_positions(
-    bytes: &[u8],
-    references: &[NonZeroU32],
-) -> TestResult<Vec<TilePos>> {
+fn statue_positions(bytes: &[u8], references: &[NonZeroU32]) -> TestResult<Vec<TilePos>> {
     let mut positions = Vec::new();
     oteryn_world_bundle::bundle::visit(bytes, |manifest, sector| {
         for tile in sector.tiles {
             if tile.items.iter().any(|item| {
-                references
-                    .iter()
-                    .any(|reference| reference.get() == manifest.palette[item.palette as usize].id + 1)
+                references.iter().any(|reference| {
+                    reference.get() == manifest.palette[item.palette as usize].id + 1
+                })
             }) {
                 positions.push(TilePos {
                     x: tile.x,
@@ -95,12 +94,25 @@ async fn offline(
     payload.push(value as u8);
     let reply = client
         .session_mut()
-        .gated_command(CAPABILITY_TRAINING_V1, COMMAND_TYPE_OFFLINE_TRAINING, &payload)
+        .gated_command(
+            CAPABILITY_TRAINING_V1,
+            COMMAND_TYPE_OFFLINE_TRAINING,
+            &payload,
+        )
         .await?;
-    if reply.status != CommandStatus::Accepted {
-        return Err(format!("offline training status={:?}", reply.status).into());
-    }
     let decoded = training_reply(&reply.payload).ok_or("malformed training reply")?;
+    let expected = if decoded == TrainingResult::REFUSED {
+        CommandStatus::Rejected
+    } else {
+        CommandStatus::Accepted
+    };
+    if reply.status != expected {
+        return Err(format!(
+            "offline training status={:?} expected={expected:?}",
+            reply.status
+        )
+        .into());
+    }
     Ok((reply.payload, decoded))
 }
 
@@ -150,7 +162,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    match verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients))).await {
+    match verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients)))
+        .await
+    {
         Ok(Ok(expected)) => evidence(&format!(
             "e2e_all scenario=P14.client status=CAPTURED evidence={expected}"
         )),

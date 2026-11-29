@@ -273,14 +273,19 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     }
     let training_formula = || {
         crate::spell::mana_training::CompiledTrainingFormula::from_profile(
-            include_bytes!("../../../../../tools/content-schema/native-gameplay/build-training.json"),
+            include_bytes!(
+                "../../../../../tools/content-schema/native-gameplay/build-training.json"
+            ),
             &context().content,
         )
         .map_err(debug)
     };
     let sequencer = CharacterRevisionSequencer::new();
     let mut slot = sequencer.acquire(initial.character_id).await;
-    if matches!(case, Case::Advanced | Case::EarnedThenDied | Case::FixtureXpCommitted) {
+    if matches!(
+        case,
+        Case::Advanced | Case::EarnedThenDied | Case::FixtureXpCommitted
+    ) {
         let checkpoint = matches!(case, Case::FixtureXpCommitted);
         slot.commit_experience(
             &h.root,
@@ -288,7 +293,12 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             &h.node,
             initial,
             ExperienceAwardRequest {
-                occurrence: ExperienceRewardOccurrence::from_bytes(id(if checkpoint { 83 } else { 81 })).map_err(debug)?,
+                occurrence: ExperienceRewardOccurrence::from_bytes(id(if checkpoint {
+                    83
+                } else {
+                    81
+                }))
+                .map_err(debug)?,
                 amount: ExactI64::new(if checkpoint { 100 } else { 1 }),
                 context: context(),
                 policy_revision: "policy-1".into(),
@@ -432,7 +442,10 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             .has_character_experience_or_death_receipts(&authority, initial.character_id)
             .await
             .map_err(debug)?,
-        matches!(case, Case::Advanced | Case::Died | Case::EarnedThenDied | Case::FixtureXpCommitted)
+        matches!(
+            case,
+            Case::Advanced | Case::Died | Case::EarnedThenDied | Case::FixtureXpCommitted
+        )
     );
     let before_progression = h
         .root
@@ -457,21 +470,22 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     }
     let prepare = async || {
         prepare_character_with_policy(
-        &h.root,
-        &authority,
-        &h.node,
-        &current,
-        QualificationBuildSpec {
-            vocation: "knight",
-            level: 2,
-            exact_level: false,
-            context: served.context.clone(),
-            xp_occurrence: id(83),
-            build_occurrence: id(84),
-        },
-        served.clone(),
-    )
-    .await
+            &h.root,
+            &authority,
+            &h.node,
+            &current,
+            QualificationBuildSpec {
+                magic_seed: None,
+                vocation: "knight",
+                level: 2,
+                exact_level: false,
+                context: served.context.clone(),
+                xp_occurrence: id(83),
+                build_occurrence: id(84),
+            },
+            served.clone(),
+        )
+        .await
     };
     let result = prepare().await;
     if matches!(case, Case::FixtureXpCommitted | Case::BootstrapVocation) && result.is_ok() {

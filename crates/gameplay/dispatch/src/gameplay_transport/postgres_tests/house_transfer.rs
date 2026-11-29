@@ -1,7 +1,11 @@
 //! HOUSE-TRANSFER-1 exercises the production composition through framed dispatch.
+use super::house_transfer_fixtures::{
+    RecoveryIdentifiers, RecoverySource, TRANSFER_TEST_HOUSE as HOUSE, bytes,
+    initialize_transfer_source, prepare_owned_session, prepare_transfer_scene, resume_same_session,
+    scalar,
+};
 use tokio::io::AsyncReadExt;
 use tokio::io::AsyncWriteExt;
-use super::house_transfer_fixtures::{RecoveryIdentifiers, RecoverySource, TRANSFER_TEST_HOUSE as HOUSE, bytes, prepare_owned_session, prepare_transfer_scene, initialize_transfer_source, resume_same_session, scalar};
 
 use super::*;
 use crate::foundation::{MessageType, MovementLocalPosition, decode_wire_envelope};
@@ -13,7 +17,6 @@ use oteryn_protocol_oteryn::house_transfer as wire;
 use oteryn_protocol_oteryn::{
     ClientCommandValue, CommandStatus, decode_command_result, encode_client_command,
 };
-
 
 #[test]
 fn house_transfer_postgres_real_dispatch_entry_exit_recovery_and_fences() -> TestResult {
@@ -52,7 +55,9 @@ fn scenario(check_imbuements: bool) -> TestResult {
         true,
         false,
     ))?;
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| rt.block_on(case(&h, check_imbuements))));
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        rt.block_on(case(&h, check_imbuements))
+    }));
     let cleanup = rt.block_on(h.cleanup());
     match result {
         Ok(result) => {
@@ -504,7 +509,9 @@ async fn install_reconnect_conditions(
 async fn seed_house_transfer_imbuement(h: &Harness) -> TestResult {
     super::item_look_fixtures::seed_main_backpack(h, &[]).await?;
     let mut tx = h.pool.begin().await?;
-    sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
     sqlx::query("INSERT INTO game_item_imbuements(item_instance_id,slot,category,imbuement_key,imbuement_revision,tier,remaining_ms,applying_occurrence_id,applying_transaction_id) VALUES(encode($1,'hex')::uuid,0,8,'oteryn:imbuement.featherweight','r1',1,72000000,game_character_uuid_v7(),game_character_uuid_v7())")
         .bind(id(70).as_slice()).execute(&mut *tx).await?;
     tx.commit().await?;
@@ -531,7 +538,8 @@ async fn case(h: &Harness, check_imbuements: bool) -> TestResult {
     owner.active_generation = Some(generation);
     owner.movement_cells = (&cells).into();
     owner.evidence = &recovery_source.evidence;
-    let admitted = initialize_transfer_source(h, &owner, &deps, cells.scope().generation_digest).await?;
+    let admitted =
+        initialize_transfer_source(h, &owner, &deps, cells.scope().generation_digest).await?;
     let source = admitted;
     let mut unsupported = source;
     unsupported.continuity.selected_capabilities =
@@ -539,8 +547,11 @@ async fn case(h: &Harness, check_imbuements: bool) -> TestResult {
     let (_, status, payload) = drive(&owner, unsupported, false)
         .await
         .map_err(|error| format!("House unsupported selection: {error}"))?;
-    assert_ne!(status, CommandStatus::Accepted);
-    assert!(payload.is_empty());
+    assert_eq!(status, CommandStatus::Rejected);
+    assert_eq!(
+        wire::decode_house_transfer_refusal(&payload),
+        Some(wire::HouseTransferRefusal::CapabilityRequired)
+    );
     // Each stale value changes just one expected generation and leaves native facts live.
     for field in 0..3 {
         let mut fresh = deps.owner(h, &authority);
@@ -563,7 +574,10 @@ async fn case(h: &Harness, check_imbuements: bool) -> TestResult {
             .await
             .map_err(|error| format!("House stale fence field {field}: {error}"))?;
         assert_eq!(status, CommandStatus::Rejected);
-        assert!(payload.is_empty());
+        assert_eq!(
+            wire::decode_house_transfer_refusal(&payload),
+            Some(wire::HouseTransferRefusal::Unavailable)
+        );
         let count: i64 = sqlx::query_scalar("SELECT count(*) FROM game_house_transfer_receipts")
             .fetch_one(&h.pool)
             .await?;
@@ -575,14 +589,21 @@ async fn case(h: &Harness, check_imbuements: bool) -> TestResult {
     owner.movement_cells = (&cells).into();
     owner.evidence = &recovery_source.evidence;
     if check_imbuements {
-    owner.active_generation = Some(generation);
-    seed_house_transfer_imbuement(h).await?;
-    let source_fence = owner.current_quest_fence(admitted.game_session_id).await
-        .map_err(|()| "source gameplay fence")?.ok_or("source gameplay fence")?;
-    let permit = owner.spell_lane_permit().await.ok_or("source spell lane")?;
-    assert!(owner.checkpoint_imbuement_equipment(deps.actor, admitted.game_session_id, source_fence).await);
-    drop(permit);
-    owner.clock_origin -= std::time::Duration::from_secs(2);
+        owner.active_generation = Some(generation);
+        seed_house_transfer_imbuement(h).await?;
+        let source_fence = owner
+            .current_quest_fence(admitted.game_session_id)
+            .await
+            .map_err(|()| "source gameplay fence")?
+            .ok_or("source gameplay fence")?;
+        let permit = owner.spell_lane_permit().await.ok_or("source spell lane")?;
+        assert!(
+            owner
+                .checkpoint_imbuement_equipment(deps.actor, admitted.game_session_id, source_fence)
+                .await
+        );
+        drop(permit);
+        owner.clock_origin -= std::time::Duration::from_secs(2);
     }
     let (inside, status, ack) = drive(&owner, admitted, false)
         .await
@@ -607,10 +628,21 @@ async fn case(h: &Harness, check_imbuements: bool) -> TestResult {
             .is_err()
     );
     let after_entry = if check_imbuements {
-    let after_entry = house_transfer_imbuement_remaining(h).await?;
-    assert!(after_entry < 72_000_000, "entry must charge a worn imbuement without an ordinary timed item");
-    assert!(owner.states.timed_items.imbuements.lock().await.contains_key(&inside.game_session_id));
-    owner.clock_origin -= std::time::Duration::from_secs(2);
+        let after_entry = house_transfer_imbuement_remaining(h).await?;
+        assert!(
+            after_entry < 72_000_000,
+            "entry must charge a worn imbuement without an ordinary timed item"
+        );
+        assert!(
+            owner
+                .states
+                .timed_items
+                .imbuements
+                .lock()
+                .await
+                .contains_key(&inside.game_session_id)
+        );
+        owner.clock_origin -= std::time::Duration::from_secs(2);
         Some(after_entry)
     } else {
         None
@@ -628,8 +660,19 @@ async fn case(h: &Harness, check_imbuements: bool) -> TestResult {
         4
     );
     if let Some(after_entry) = after_entry {
-    assert!(house_transfer_imbuement_remaining(h).await? < after_entry, "exit must charge time spent in the House");
-    assert!(owner.states.timed_items.imbuements.lock().await.contains_key(&outside.game_session_id));
+        assert!(
+            house_transfer_imbuement_remaining(h).await? < after_entry,
+            "exit must charge time spent in the House"
+        );
+        assert!(
+            owner
+                .states
+                .timed_items
+                .imbuements
+                .lock()
+                .await
+                .contains_key(&outside.game_session_id)
+        );
         return Ok(());
     }
     assert_eq!(outside.channel_id, source.channel_id);
@@ -657,27 +700,77 @@ async fn case(h: &Harness, check_imbuements: bool) -> TestResult {
             .await?;
     assert_eq!(rows, 2);
     // A fresh entry check cannot authorize a controller after a lock wait.
-    let candidate = h.root.house_transfer_recovery(source.game_session_id).await.map_err(debug)?.ok_or("current house-exit recovery")?;
+    let candidate = h
+        .root
+        .house_transfer_recovery(source.game_session_id)
+        .await
+        .map_err(debug)?
+        .ok_or("current house-exit recovery")?;
     assert!(candidate.ack.house.is_none());
     let credential = RecoverySource::token(250)?;
-    let kid = crate::foundation::fnd04_verifier::fresh_grant_signing_key_id(&credential).ok_or("recovery key")?;
-    recovery_source.evidence.refresh_recovery(&h.root,&h.node,&candidate.current.account_id,&kid).await.map_err(debug)?;
-    let subject = crate::durability::recovery_evidence_composition::RecoveryEvidenceSubject::new(&candidate.current.account_id,&kid).map_err(debug)?;
-    let facts=h.root.verify_registered_recovery(&h.node,&subject,&credential,&candidate.current).await.map_err(debug)?.map_err(debug)?;
-    let before: i64=sqlx::query_scalar("SELECT count(*) FROM game_durability_recovery_grant_consumptions").fetch_one(&h.pool).await?;
-    let clock=super::security_revocation_fixtures::RecoveryExpiryClock::install(h,facts.verified_at()).await?;
-    let expired=h.root.recover_house_transfer(&authority,&h.node,candidate.with_security_revocation_freshness(true),facts,
-        crate::foundation::AuthenticatedTransportRefV1::decode(&[250;16]).map_err(debug)?,clock.check.clone()).await;
+    let kid = crate::foundation::fnd04_verifier::fresh_grant_signing_key_id(&credential)
+        .ok_or("recovery key")?;
+    recovery_source
+        .evidence
+        .refresh_recovery(&h.root, &h.node, &candidate.current.account_id, &kid)
+        .await
+        .map_err(debug)?;
+    let subject = crate::durability::recovery_evidence_composition::RecoveryEvidenceSubject::new(
+        &candidate.current.account_id,
+        &kid,
+    )
+    .map_err(debug)?;
+    let facts = h
+        .root
+        .verify_registered_recovery(&h.node, &subject, &credential, &candidate.current)
+        .await
+        .map_err(debug)?
+        .map_err(debug)?;
+    let before: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM game_durability_recovery_grant_consumptions")
+            .fetch_one(&h.pool)
+            .await?;
+    let clock =
+        super::security_revocation_fixtures::RecoveryExpiryClock::install(h, facts.verified_at())
+            .await?;
+    let expired = h
+        .root
+        .recover_house_transfer(
+            &authority,
+            &h.node,
+            candidate.with_security_revocation_freshness(true),
+            facts,
+            crate::foundation::AuthenticatedTransportRefV1::decode(&[250; 16]).map_err(debug)?,
+            clock.check.clone(),
+        )
+        .await;
     clock.finish(h).await?;
-    assert!(matches!(expired,Err(crate::durability::DurabilityError::Unavailable)),"expired house recovery must not issue control");
-    let after: i64=sqlx::query_scalar("SELECT count(*) FROM game_durability_recovery_grant_consumptions").fetch_one(&h.pool).await?;
-    assert_eq!(after,before,"expired recovery must not consume its grant");
+    assert!(
+        matches!(
+            expired,
+            Err(crate::durability::DurabilityError::Unavailable)
+        ),
+        "expired house recovery must not issue control"
+    );
+    let after: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM game_durability_recovery_grant_consumptions")
+            .fetch_one(&h.pool)
+            .await?;
+    assert_eq!(after, before, "expired recovery must not consume its grant");
     let pending = lose_ack(&owner, outside, false).await?;
     assert_ne!(pending.game_session_id, outside.game_session_id);
     let generations: Vec<(Option<String>,bool)>=sqlx::query_as("SELECT admission_security_generation::text,security_revoked FROM game_durability_reconnect_sessions WHERE account_id=encode($1,'hex')::uuid ORDER BY character_lease_generation")
         .bind(super::fixture::id(40).as_slice()).fetch_all(&h.pool).await?;
-    assert!(generations.len()>=4,"real house entry/exit and another entry must all have successors");
-    assert!(generations.iter().all(|(generation,revoked)|generation.as_deref()==Some("1") && !revoked),"every house successor inherits the original admission generation");
+    assert!(
+        generations.len() >= 4,
+        "real house entry/exit and another entry must all have successors"
+    );
+    assert!(
+        generations
+            .iter()
+            .all(|(generation, revoked)| generation.as_deref() == Some("1") && !revoked),
+        "every house successor inherits the original admission generation"
+    );
 
     assert_eq!(
         pending
@@ -1066,7 +1159,6 @@ async fn resume_transfer(
     );
     Ok(admitted)
 }
-
 
 #[test]
 fn c08_conditions_postgres_logout_fresh_login_preserves_poison_haste_regeneration() -> TestResult {

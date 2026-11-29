@@ -288,8 +288,8 @@ fn p11_account_observation_deduplicates_immediate_grants_and_replay() -> Result<
             assert_eq!(
                 texts,
                 [
-                    "Congratulations! You earned the achievement Here, Fishy Fishy!.",
-                    "Congratulations! You earned the achievement Skin-Deep."
+                    "Congratulations! You earned the achievement \"Here, Fishy Fishy!\".",
+                    "Congratulations! You earned the achievement \"Skin-Deep\"."
                 ]
             );
             assert_eq!(
@@ -457,10 +457,21 @@ fn missing_achievement_facts_does_not_disconnect_committed_use() -> Result<(), B
             ..FactsAuthority::new(false)
         };
         let commands = [1, 2].map(|id| {
-            use_command(1, id, u64::from(COMMAND_TYPE_USE_INTENT), b"oteryn:placement/entry-door", 0)
+            use_command(
+                1,
+                id,
+                u64::from(COMMAND_TYPE_USE_INTENT),
+                b"oteryn:placement/entry-door",
+                0,
+            )
         });
-        let (_, frames) = drive_session(&authority, controlled(selected(&[31]))?, &commands).await?;
-        assert_eq!(authority.uses.get(), 2, "missing display facts ended gameplay");
+        let (_, frames) =
+            drive_session(&authority, controlled(selected(&[31]))?, &commands).await?;
+        assert_eq!(
+            authority.uses.get(),
+            2,
+            "missing display facts ended gameplay"
+        );
         assert_eq!(outputs(&frames)?.1.len(), 2, "recovery lost deferred facts");
         Ok(())
     })
@@ -473,21 +484,51 @@ fn unavailable_guild_query_does_not_disconnect_after_committed_use() -> Result<(
         let authority = FactsAuthority::new(false);
         let mut continuity = selected(&[]);
         continuity.selected_capabilities = SelectedCapabilities::select(
-            &[OfferedCapability { id: wire::CAPABILITY_GUILD_V1, requires: &[] }],
+            &[OfferedCapability {
+                id: wire::CAPABILITY_GUILD_V1,
+                requires: &[],
+            }],
             &[wire::CAPABILITY_GUILD_V1],
-        ).ok_or("guild capability")?;
-        let use_frame = |id| use_command(1, id, u64::from(COMMAND_TYPE_USE_INTENT), b"oteryn:placement/entry-door", 0);
+        )
+        .ok_or("guild capability")?;
+        let use_frame = |id| {
+            use_command(
+                1,
+                id,
+                u64::from(COMMAND_TYPE_USE_INTENT),
+                b"oteryn:placement/entry-door",
+                0,
+            )
+        };
         let mut payload = Vec::new();
         scalar(&mut payload, 1, 2);
         scalar(&mut payload, 2, u64::from(wire::COMMAND_TYPE_GUILD_QUERY));
-        bytes(&mut payload, 4, &wire::encode_guild_query(&wire::GuildQuery::Own).map_err(|e| format!("{e:?}"))?);
+        bytes(
+            &mut payload,
+            4,
+            &wire::encode_guild_query(&wire::GuildQuery::Own).map_err(|e| format!("{e:?}"))?,
+        );
         let query = envelope(7, 1, &payload);
-        let (_, frames) = drive_session(&authority, controlled(continuity)?, &[use_frame(1), query, use_frame(3)]).await?;
-        assert_eq!(authority.uses.get(), 2, "unavailable guild read ended gameplay");
-        let results: Vec<_> = frames.iter().filter_map(|frame| {
-            let envelope = decode_wire_envelope(frame).ok()?;
-            (envelope.message_type() == MessageType::CommandResult).then(|| oteryn_protocol_oteryn::decode_command_result(envelope.payload()).ok()).flatten()
-        }).collect();
+        let (_, frames) = drive_session(
+            &authority,
+            controlled(continuity)?,
+            &[use_frame(1), query, use_frame(3)],
+        )
+        .await?;
+        assert_eq!(
+            authority.uses.get(),
+            2,
+            "unavailable guild read ended gameplay"
+        );
+        let results: Vec<_> = frames
+            .iter()
+            .filter_map(|frame| {
+                let envelope = decode_wire_envelope(frame).ok()?;
+                (envelope.message_type() == MessageType::CommandResult)
+                    .then(|| oteryn_protocol_oteryn::decode_command_result(envelope.payload()).ok())
+                    .flatten()
+            })
+            .collect();
         assert_eq!(results.len(), 3);
         assert_eq!(results[1].status, CommandStatus::Rejected);
         Ok(())
@@ -501,13 +542,33 @@ fn unavailable_trade_refresh_does_not_disconnect_committed_use() -> Result<(), B
         let authority = FactsAuthority::new(false);
         let mut continuity = selected(&[]);
         continuity.selected_capabilities = SelectedCapabilities::select(
-            &[OfferedCapability { id: CAPABILITY_PLAYER_TRADE_V1, requires: &[] }],
+            &[OfferedCapability {
+                id: CAPABILITY_PLAYER_TRADE_V1,
+                requires: &[],
+            }],
             &[CAPABILITY_PLAYER_TRADE_V1],
-        ).ok_or("trade capability")?;
-        let commands = [1, 2].map(|id| use_command(1, id, u64::from(COMMAND_TYPE_USE_INTENT), b"oteryn:placement/entry-door", 0));
+        )
+        .ok_or("trade capability")?;
+        let commands = [1, 2].map(|id| {
+            use_command(
+                1,
+                id,
+                u64::from(COMMAND_TYPE_USE_INTENT),
+                b"oteryn:placement/entry-door",
+                0,
+            )
+        });
         drive_session(&authority, controlled(continuity)?, &commands).await?;
-        assert_eq!(authority.uses.get(), 2, "unavailable trade display ended gameplay");
-        assert_eq!(authority.trade_reads.get(), 3, "refresh must retry after recovery");
+        assert_eq!(
+            authority.uses.get(),
+            2,
+            "unavailable trade display ended gameplay"
+        );
+        assert_eq!(
+            authority.trade_reads.get(),
+            3,
+            "refresh must retry after recovery"
+        );
         Ok(())
     })
 }
@@ -518,12 +579,34 @@ fn unavailable_inventory_refresh_does_not_disconnect_committed_use() -> Result<(
         let authority = FactsAuthority::new(false);
         let mut continuity = selected(&[]);
         continuity.selected_capabilities = SelectedCapabilities::select(
-            &[OfferedCapability { id: 4, requires: &[6] }, OfferedCapability { id: 6, requires: &[] }],
+            &[
+                OfferedCapability {
+                    id: 4,
+                    requires: &[6],
+                },
+                OfferedCapability {
+                    id: 6,
+                    requires: &[],
+                },
+            ],
             &[4, 6],
-        ).ok_or("item capabilities")?;
-        let commands = [1, 2].map(|id| use_command(1, id, u64::from(COMMAND_TYPE_USE_INTENT), b"oteryn:placement/entry-door", 0));
+        )
+        .ok_or("item capabilities")?;
+        let commands = [1, 2].map(|id| {
+            use_command(
+                1,
+                id,
+                u64::from(COMMAND_TYPE_USE_INTENT),
+                b"oteryn:placement/entry-door",
+                0,
+            )
+        });
         drive_session(&authority, controlled(continuity)?, &commands).await?;
-        assert_eq!(authority.uses.get(), 2, "unavailable inventory display ended gameplay");
+        assert_eq!(
+            authority.uses.get(),
+            2,
+            "unavailable inventory display ended gameplay"
+        );
         Ok(())
     })
 }

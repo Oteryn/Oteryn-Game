@@ -243,8 +243,16 @@ fn field_runes_postgres_casts_on_the_caster_tile() -> TestResult {
                 (3192, 9, 21465),
             ] {
                 field_scenario(
-                    admin.clone(), rune, count, item, true, false, false, Scenario::CasterTile,
-                ).await?;
+                    admin.clone(),
+                    rune,
+                    count,
+                    item,
+                    true,
+                    false,
+                    false,
+                    Scenario::CasterTile,
+                )
+                .await?;
             }
             Ok(())
         })
@@ -273,8 +281,17 @@ fn field_runes_postgres_secret_agent_tool_removes_wild_growth() -> TestResult {
     large_stack(|| {
         run(async |admin| {
             for tool in [9594, 9596, 9598] {
-                field_scenario(admin.clone(), 3156, 1, 2130, true, false, false,
-                    Scenario::SecretMachete(tool)).await?;
+                field_scenario(
+                    admin.clone(),
+                    3156,
+                    1,
+                    2130,
+                    true,
+                    false,
+                    false,
+                    Scenario::SecretMachete(tool),
+                )
+                .await?;
             }
             Ok(())
         })
@@ -286,7 +303,17 @@ fn field_runes_postgres_secret_agent_jam_preserves_wild_growth() -> TestResult {
     large_stack(|| {
         run(async |admin| {
             for tool in [9594, 9596, 9598] {
-                field_scenario(admin.clone(), 3156, 1, 2130, true, false, false, Scenario::SecretJam(tool)).await?;
+                field_scenario(
+                    admin.clone(),
+                    3156,
+                    1,
+                    2130,
+                    true,
+                    false,
+                    false,
+                    Scenario::SecretJam(tool),
+                )
+                .await?;
             }
             Ok(())
         })
@@ -441,7 +468,10 @@ fn equipped_hit(scenario: Scenario, output: u32, ordinal: u32) -> u32 {
         return damage.saturating_sub(if ordinal == 0 { 3 } else { 0 });
     }
     if !equipped(scenario)
-        || matches!(scenario, Scenario::EquippedWrongSlot | Scenario::EquippedDeadline)
+        || matches!(
+            scenario,
+            Scenario::EquippedWrongSlot | Scenario::EquippedDeadline
+        )
         || scenario == Scenario::EquippedLastCharge && ordinal > 0
     {
         return damage;
@@ -494,7 +524,17 @@ fn field_runes_postgres_equipped_step_tick_charges_and_mantra() -> TestResult {
 fn crystal_equipment_deadline_helmet_allows_field_damage_postgres() -> TestResult {
     large_stack(|| {
         run(async |admin| {
-            field_scenario(admin, 3188, 1, 2118, true, false, false, Scenario::EquippedDeadline).await
+            field_scenario(
+                admin,
+                3188,
+                1,
+                2118,
+                true,
+                false,
+                false,
+                Scenario::EquippedDeadline,
+            )
+            .await
         })
     })
 }
@@ -885,7 +925,8 @@ async fn field_scenario_inner(
     prepare_current_session(&harness).await?;
     if player_field || owner_loss {
         harness.seed_pvp_target().await?;
-        super::appearance_change_postgres_fixtures::observer_visibility_tests::admit(&harness).await?;
+        super::appearance_change_postgres_fixtures::observer_visibility_tests::admit(&harness)
+            .await?;
     }
     let seal = harness.recovery.seal_current().map_err(debug)?;
     let authority = harness
@@ -921,12 +962,17 @@ async fn field_scenario_inner(
             &crate::map::boot::BootPins {
                 bundle: pins,
                 map_revision: crate::map::overlay::map_revision(&base),
-                start: crate::map::overlay::TilePos { x: 32369, y: 32230, floor: -7 },
+                start: crate::map::overlay::TilePos {
+                    x: 32369,
+                    y: 32230,
+                    floor: -7,
+                },
             },
             world,
             crate::foundation::ChannelId::decode(&id(43)).map_err(debug)?,
             |key| crate::map::boot::native_item_definition(Some(native), key),
-        ).map_err(debug)?
+        )
+        .map_err(debug)?
     } else if scenario == Scenario::DestroyBlocked {
         field_world_inner(world, 0, true)?
     } else if matches!(scenario, Scenario::PzTick | Scenario::NoPvpTick) {
@@ -991,19 +1037,32 @@ async fn field_scenario_inner(
     }
     if thais {
         assert_eq!(
-            cells.spell_tiles().lookup(cells.scope(), crate::content::LogicalCell {
-                x: 32367, y: 32257, z: 7,
-            }),
+            cells.spell_tiles().lookup(
+                cells.scope(),
+                crate::content::LogicalCell {
+                    x: 32367,
+                    y: 32257,
+                    z: 7,
+                }
+            ),
             Err(crate::content::SpellTileLookupError::Unknown),
         );
         let mut runtime = dependencies.runtime.lock().await;
-        native.install_companion_policies(&mut runtime).map_err(debug)?;
+        native
+            .install_companion_policies(&mut runtime)
+            .map_err(debug)?;
         let pin = runtime.content_pin().clone();
-        runtime.realize_native_qualification_spawn(
-            pin,
-            "oteryn:creature.snake",
-            MovementLocalPosition { x: 32365, y: 32284, floor: 7 },
-        ).map_err(debug)?;
+        runtime
+            .realize_native_qualification_spawn(
+                pin,
+                "oteryn:creature.snake",
+                MovementLocalPosition {
+                    x: 32365,
+                    y: 32284,
+                    floor: 7,
+                },
+            )
+            .map_err(debug)?;
     }
     let mut owner = dependencies.owner(&harness, &authority);
     // Equipped scenarios explicitly advance residual evaluation to application+11s.
@@ -1023,7 +1082,9 @@ async fn field_scenario_inner(
     // runtime positions above remain physical +z, while Bundle wire uses -z.
     let wire_frame = {
         let runtime = owner.runtime.lock().await;
-        owner.wire_position_frame(&runtime).ok_or("field wire frame")?
+        owner
+            .wire_position_frame(&runtime)
+            .ok_or("field wire frame")?
     };
     let wire_start = wire_frame.project(start).ok_or("project field caster")?;
     owner.required_capabilities = BoundRequiredCapabilities::for_channel_boot(
@@ -1102,11 +1163,12 @@ async fn field_scenario_inner(
     sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)")
         .bind(id(41).as_slice()).execute(&harness.pool).await?;
     let target = if player_field || owner_loss {
-        let target = super::appearance_change_postgres_fixtures::observer_visibility_tests::initialize(
-            &dependencies,
-            &owner,
-        )
-        .await?;
+        let target =
+            super::appearance_change_postgres_fixtures::observer_visibility_tests::initialize(
+                &dependencies,
+                &owner,
+            )
+            .await?;
         let mut runtime = dependencies.runtime.lock().await;
         for x in [start.x + 1, start.x + 2] {
             let before = runtime.read_actor_position(target).map_err(debug)?;
@@ -1156,7 +1218,11 @@ async fn field_scenario_inner(
     };
     if equipped(scenario) {
         let policy = native
-            .item_policy_for_source_id(if scenario == Scenario::EquippedDeadline { 22127 } else { 3081 })
+            .item_policy_for_source_id(if scenario == Scenario::EquippedDeadline {
+                22127
+            } else {
+                3081
+            })
             .ok_or("equipment policy")?;
         let definition = &policy.record().production_definition;
         let mut tx = harness.pool.begin().await?;
@@ -1259,9 +1325,8 @@ async fn field_scenario_inner(
     let crate::gameplay_transport::world_map::MapUpdate::Snapshot(baseline) = baseline else {
         return Err("map baseline snapshot".into());
     };
-    let baseline =
-        oteryn_protocol_oteryn::world_map::decode_world_map_snapshot(&baseline.payload)
-            .map_err(debug)?;
+    let baseline = oteryn_protocol_oteryn::world_map::decode_world_map_snapshot(&baseline.payload)
+        .map_err(debug)?;
     let map_header = baseline.header;
     let inventory_definition = |id| -> TestResult<std::num::NonZeroU32> {
         let key = format!("oteryn:item.tibia.i{id}");
@@ -1496,11 +1561,13 @@ async fn field_scenario_inner(
             let removed = probes.iter().any(|(_, _, accepted)| *accepted);
             for (offset, (dx, floor, accepted)) in probes.into_iter().enumerate() {
                 let command_id = first_command + u64::try_from(offset)?;
-                let wire_target = wire_frame.project(MovementLocalPosition {
-                    x: start.x + dx,
-                    y: start.y,
-                    floor,
-                }).ok_or("project Destroy Field target")?;
+                let wire_target = wire_frame
+                    .project(MovementLocalPosition {
+                        x: start.x + dx,
+                        y: start.y,
+                        floor,
+                    })
+                    .ok_or("project Destroy Field target")?;
                 let destroy_intent = UseIntent {
                     target: UseTarget::Item(destroy.ok_or("Destroy Field handle")?),
                     use_with: None,
@@ -1704,7 +1771,10 @@ async fn field_scenario_inner(
             }
             if matches!(output, 2128 | 2130) {
                 let use_tool = UseIntent {
-                    target: if matches!(scenario, Scenario::SecretMachete(_) | Scenario::SecretJam(_)) {
+                    target: if matches!(
+                        scenario,
+                        Scenario::SecretMachete(_) | Scenario::SecretJam(_)
+                    ) {
                         UseTarget::ItemByDefinition(machete_definition)
                     } else {
                         UseTarget::Item(machete.ok_or("machete handle")?)
@@ -1732,8 +1802,11 @@ async fn field_scenario_inner(
                     let envelope = decode_wire_envelope(&frame).map_err(debug)?;
                     if envelope.message_type() == MessageType::CommandResult {
                         let result = decode_command_result(envelope.payload()).map_err(debug)?;
-                        assert_eq!(decode_use_result(result.payload).map_err(debug)?, UseDisposition::TargetIllegal,
-                            "machete reach is checked before any Item removal");
+                        assert_eq!(
+                            decode_use_result(result.payload).map_err(debug)?,
+                            UseDisposition::TargetIllegal,
+                            "machete reach is checked before any Item removal"
+                        );
                         break;
                     }
                 }
@@ -1773,7 +1846,10 @@ async fn field_scenario_inner(
                 let timers: Vec<(String, i64)> = sqlx::query_as(
                     "SELECT definition_production_key, duration_millis FROM game_spell_item_temporal_schedules WHERE target_production_key=$1",
                 ).bind(format!("oteryn:item.tibia.i{machete_id}")).fetch_all(&harness.pool).await?;
-                assert_eq!(timers, [(format!("oteryn:item.tibia.i{}", machete_id + 1), 60_000)]);
+                assert_eq!(
+                    timers,
+                    [(format!("oteryn:item.tibia.i{}", machete_id + 1), 60_000)]
+                );
                 let field: bool = sqlx::query_scalar(
                     "SELECT EXISTS(SELECT 1 FROM game_item_ground_locations g JOIN game_item_instances i USING (item_instance_id) WHERE i.definition_production_key='oteryn:item.tibia.i2130' AND i.lifecycle=1)",
                 ).fetch_one(&harness.pool).await?;
@@ -2884,16 +2960,15 @@ async fn drive_gift_field_entry(
     let generation = admitted.continuity.connection_generation;
     let offered =
         crate::gameplay_transport::native_cue_offer::offered(owner.offered_capabilities(), true);
-    admitted.continuity.selected_capabilities =
-        SelectedCapabilities::select(
-            &offered,
-            &[
-                6,
-                wire::CAPABILITY_PRESENTATION_V1,
-                wire::CAPABILITY_ACTOR_COOLDOWN_DELTAS_V1,
-            ],
-        )
-        .ok_or("presentation capability")?;
+    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+        &offered,
+        &[
+            6,
+            wire::CAPABILITY_PRESENTATION_V1,
+            wire::CAPABILITY_ACTOR_COOLDOWN_DELTAS_V1,
+        ],
+    )
+    .ok_or("presentation capability")?;
     let book = owner
         .active_generation
         .and_then(|active| active.native_gameplay())
@@ -3398,14 +3473,16 @@ async fn drive_player_field(
             // This driver shares the nonblocking holder with the live server.
             // Reuse the existing bounded read retry; ambiguous/storage outcomes
             // still propagate, and every attempt resolves current source facts.
-            let current = crate::gameplay_transport::AdmissionRetryBudget::for_foreground_command(owner.root)?
-                .retry_durability("field_runes_current_source", async || {
-                    FreshAdmissionStore::from_root(harness.root.clone())
-                        .current_session_at(creator_session)
-                        .await
-                })
-                .await?
-                .0;
+            let current = crate::gameplay_transport::AdmissionRetryBudget::for_foreground_command(
+                owner.root,
+            )?
+            .retry_durability("field_runes_current_source", async || {
+                FreshAdmissionStore::from_root(harness.root.clone())
+                    .current_session_at(creator_session)
+                    .await
+            })
+            .await?
+            .0;
             let controller = crate::gameplay_transport::connection::ControllerBinding {
                 account_id: id(40),
                 transport: current.current_transport().ok_or("creator transport")?,
@@ -3532,115 +3609,7 @@ async fn qualify_field_restart(
     owner: &mut crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     harness: &Harness,
 ) -> TestResult<crate::foundation::ExactActorRef> {
-    use crate::durability::runtime_scope_assignment::{
-        AssignmentCommand, AssignmentOutcome, AssignmentRequest, ControlActor, OperationKey,
-        RuntimeScopeAssignmentWriter,
-    };
-    use crate::foundation::admission_authority_publication::*;
-    let scope = crate::foundation::RuntimeScopeRefV1::channel(owner.world_id, owner.channel_id);
-    let predecessor = owner
-        .root
-        .read_runtime_scope_predecessor(scope)
-        .await
-        .map_err(debug)?
-        .ok_or("scope predecessor")?;
-    sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,2)").bind(owner.world_id.as_bytes().as_slice()).bind(owner.channel_id.as_bytes().as_slice()).execute(&harness.pool).await?;
-    let writer = RuntimeScopeAssignmentWriter::open(owner.root.clone(), "sequencer-writer")
-        .await
-        .map_err(debug)?;
-    let AssignmentOutcome::Committed(replacement) = writer
-        .submit(&AssignmentRequest {
-            operation_key: OperationKey::from_bytes([99; 32]),
-            actor: ControlActor::new("oteryn_test_admin").map_err(debug)?,
-            command: AssignmentCommand::Replace {
-                scope,
-                predecessor,
-                target: harness.node.fact(),
-            },
-        })
-        .await
-        .map_err(debug)?
-    else {
-        return Err("scope replacement refused".into());
-    };
-    let generation = replacement.assignment.ownership_generation;
-    assert_eq!(generation, predecessor.ownership_generation + 1);
-    let publication_revision = replacement
-        .fenced_publication_revision
-        .ok_or("replacement runtime fence")?;
-    let now: i64 =
-        sqlx::query_scalar("SELECT floor(extract(epoch FROM statement_timestamp()))::bigint")
-            .fetch_one(&harness.pool)
-            .await?;
-    let guards = crate::durability::admission_authority_guards::AdmissionGuardStore::from_root(
-        owner.root.clone(),
-    );
-    let mut change = guards
-        .load(&[AdmissionAuthorityGuardKeyV1::Runtime(scope)])
-        .await?
-        .into_iter()
-        .next()
-        .flatten()
-        .ok_or("fenced Runtime guard")?;
-    assert_eq!(change.publication_revision, publication_revision);
-    change.precondition = AdmissionPublicationPreconditionV1::CompareAndSet {
-        expected_publication_revision: publication_revision,
-    };
-    change.publication_revision += 1;
-    change.source.source_revision += 1;
-    change.source.decision_identity = "field-runtime-ready-2".into();
-    change.source.source_observed_at = now;
-    let AdmissionAuthorityGuardStateV1::Runtime {
-        ownership_generation,
-        ready,
-        ..
-    } = &mut change.state
-    else {
-        return Err("Runtime guard shape".into());
-    };
-    assert_eq!(*ownership_generation, generation);
-    *ready = true;
-    let mut publisher = super::fresh_fixture::fresh::Source::new(now)?;
-    publisher.rows = vec![change];
-    let publication = AdmissionAuthorityPublicationV1::prepare(&publisher, now).map_err(debug)?;
-    assert_eq!(
-        owner
-            .root
-            .publish_runtime_readiness(&harness.node, &publication)
-            .await
-            .map_err(debug)?,
-        crate::durability::admission_authority_guards::GuardPublicationDisposition::Applied
-    );
-    let fact = harness.node.fact();
-    let mut runtime = owner.runtime.lock().await;
-    let mut restarted = crate::foundation::ChannelRuntimeV1::from_committed_assignment(
-        owner.world_id,
-        owner.channel_id,
-        fact.node_id(),
-        fact.registration_revision(),
-        generation,
-        replacement.assignment.source_revision,
-        &replacement.assignment.decision_identity,
-        2,
-        runtime.content_pin().clone(),
-    )
-    .map_err(debug)?;
-    let session = crate::foundation::GameSessionId::decode(&id(110)).map_err(debug)?;
-    let reserved = restarted.reserve_fresh_session(session).map_err(debug)?;
-    let peer = restarted.commit_fresh_session(reserved).map_err(debug)?;
-    restarted
-        .initialize_first_entry_position(peer)
-        .map_err(debug)?;
-    *runtime = restarted;
-    drop(runtime);
-    owner.required_capabilities = BoundRequiredCapabilities::for_channel_boot(
-        &[11, 30],
-        scope,
-        generation,
-        "policy-1",
-        BUNDLE_WORLD_OFFERED_CAPABILITIES,
-    )
-    .map_err(debug)?;
+    let peer = super::corpse_decay_fixtures::restart_channel_owner(owner, harness).await?;
     assert_eq!(
         projected_field_count(owner, peer, 2133).await?,
         0,

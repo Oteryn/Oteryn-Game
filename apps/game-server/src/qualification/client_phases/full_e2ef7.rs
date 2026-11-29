@@ -1559,10 +1559,19 @@ struct JourneyRow {
 impl JourneyRow {
     fn new(id: &'static str, required: &'static [&'static str]) -> Self {
         let seeded = match id {
-            "S08" => Some(("knight-and-sorcerer-builds,pvp-eligible-levels", "combat and protection")),
-            "S13a" | "S13b" => Some(("level-32-premium-caster,clean-peer", "party spell gates and cost")),
+            "S08" => Some((
+                "knight-and-sorcerer-builds,pvp-eligible-levels",
+                "combat and protection",
+            )),
+            "S13a" | "S13b" => Some((
+                "level-32-premium-caster,clean-peer",
+                "party spell gates and cost",
+            )),
             "W20b" => Some(("sorcerer-level-26,premium", "light casts, relog and expiry")),
-            "P21" => Some(("protective-charms,strike-capable-target-if-missing,fee-gold-if-needed", "Basic Strike application and persistence")),
+            "P21" => Some((
+                "protective-charms,strike-capable-target-if-missing,fee-gold-if-needed",
+                "Basic Strike application and persistence",
+            )),
             _ => None,
         };
         if let Some((prerequisites, reason)) = seeded {
@@ -1640,13 +1649,20 @@ fn light_premium_is_current(overview: &oteryn_protocol_oteryn::premium_overview:
 
 pub(super) async fn require_current_light_premium(client: &mut DevClientSession) -> TestResult {
     use oteryn_protocol_oteryn::{character_info, premium_overview};
-    let reply = client.session_mut().gated_command(
-        character_info::CAPABILITY_CHARACTER_INFO_V1,
-        character_info::COMMAND_TYPE_CHARACTER_INFO,
-        &[premium_overview::OPERATION],
-    ).await?;
+    let reply = client
+        .session_mut()
+        .gated_command(
+            character_info::CAPABILITY_CHARACTER_INFO_V1,
+            character_info::COMMAND_TYPE_CHARACTER_INFO,
+            &[premium_overview::OPERATION],
+        )
+        .await?;
     if reply.status != CommandStatus::Accepted {
-        return Err(format!("personal-light Premium preflight refused: {:?}", reply.status).into());
+        return Err(format!(
+            "personal-light Premium preflight refused: {:?}",
+            reply.status
+        )
+        .into());
     }
     let overview = premium_overview::Overview::decode(&reply.payload)
         .ok_or("personal-light Premium preflight returned malformed evidence")?;
@@ -1679,9 +1695,12 @@ mod w20b_review_tests {
 
     #[test]
     fn w20b_review_handoff_uses_combat_aware_logout() -> TestResult {
-        let (_, journey) = include_str!("full_e2ef7.rs").split_once(concat!("\nasync fn ", "light_journey("))
+        let (_, journey) = include_str!("full_e2ef7.rs")
+            .split_once(concat!("\nasync fn ", "light_journey("))
             .ok_or("missing journey")?;
-        let (setup, _) = journey.split_once("row.pass(\"admission\")").ok_or("missing admission")?;
+        let (setup, _) = journey
+            .split_once("row.pass(\"admission\")")
+            .ok_or("missing admission")?;
         assert!(setup.contains(concat!("release_when_", "unlocked(")));
         Ok(())
     }
@@ -1690,8 +1709,12 @@ mod w20b_review_tests {
     fn w20b_review_premium_requires_live_authority() {
         use oteryn_protocol_oteryn::premium_overview::{Overview, State};
         let mut overview = Overview {
-            state: State::Active, authority_revision: 1, observed_at_us: 1,
-            expires_at_us: Some(5_000), valid_for_us: 0, features: vec![],
+            state: State::Active,
+            authority_revision: 1,
+            observed_at_us: 1,
+            expires_at_us: Some(5_000),
+            valid_for_us: 0,
+            features: vec![],
         };
         assert!(!light_premium_is_current(&overview));
         overview.valid_for_us = 100;
@@ -1702,23 +1725,29 @@ mod w20b_review_tests {
 
     #[test]
     fn w20b_review_hunt_can_wait_for_respawn_without_extending_budget() -> TestResult {
-        tokio::runtime::Builder::new_current_thread().enable_time().start_paused(true).build()?.block_on(async {
-            let start = tokio::time::Instant::now();
-            let target = wait_for_hunt_target(start + Duration::from_secs(2), async |wait| {
-                tokio::time::sleep(wait).await;
-                Ok((start.elapsed() >= Duration::from_secs(1)).then_some(42))
-            }).await?;
-            assert_eq!(target, 42);
-            let deadline = tokio::time::Instant::now() + Duration::from_millis(1100);
-            let absent = wait_for_hunt_target(deadline, async |wait| {
-                tokio::time::sleep(wait).await;
-                Ok(None::<u32>)
-            }).await;
-            assert!(absent.is_err());
-            let finished = tokio::time::Instant::now();
-            assert!(finished >= deadline && finished - deadline < Duration::from_millis(10));
-            Ok(())
-        })
+        tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .start_paused(true)
+            .build()?
+            .block_on(async {
+                let start = tokio::time::Instant::now();
+                let target = wait_for_hunt_target(start + Duration::from_secs(2), async |wait| {
+                    tokio::time::sleep(wait).await;
+                    Ok((start.elapsed() >= Duration::from_secs(1)).then_some(42))
+                })
+                .await?;
+                assert_eq!(target, 42);
+                let deadline = tokio::time::Instant::now() + Duration::from_millis(1100);
+                let absent = wait_for_hunt_target(deadline, async |wait| {
+                    tokio::time::sleep(wait).await;
+                    Ok(None::<u32>)
+                })
+                .await;
+                assert!(absent.is_err());
+                let finished = tokio::time::Instant::now();
+                assert!(finished >= deadline && finished - deadline < Duration::from_millis(10));
+                Ok(())
+            })
     }
 }
 
@@ -2444,23 +2473,36 @@ async fn light_journey(
         .into_iter()
         .try_fold((0, false), |(highest, premium), words| {
             book.spoken(words)
-                .map(|entry| (highest.max(entry.spell.level), premium || entry.spell.premium))
+                .map(|entry| {
+                    (
+                        highest.max(entry.spell.level),
+                        premium || entry.spell.premium,
+                    )
+                })
                 .ok_or("missing authored personal-light spell")
         })?;
     let mut player = client_row_w20b::connect_player_caster(
-        clients, required_level, premium_required, W20B_LEVEL_BUDGET,
-    ).await?;
+        clients,
+        required_level,
+        premium_required,
+        W20B_LEVEL_BUDGET,
+    )
+    .await?;
     let world = qualification_world(clients)?;
     let from = tile(player.world_spatial().actor_position)?;
     let protected = |at: TilePos| {
-        world.base().tile(at.x, at.y, at.floor).is_some_and(|t| t.protection_zone())
+        world
+            .base()
+            .tile(at.x, at.y, at.floor)
+            .is_some_and(|t| t.protection_zone())
     };
     // Do not wait at a spawn where the replacement rat can restart combat.
     if let Some(path) = route(world, from, protected) {
         walk(&mut player, world, &path).await?;
     }
     verdict::Harness::global().bounded_wait(
-        tokio::time::Instant::now() + W20B_HANDOFF_BUDGET, "personal-light-combat-release",
+        tokio::time::Instant::now() + W20B_HANDOFF_BUDGET,
+        "personal-light-combat-release",
     );
     release_when_unlocked(&mut player, W20B_HANDOFF_BUDGET).await?;
     drop(player);
@@ -2535,7 +2577,9 @@ async fn light_journey(
             if let Some((seen, status, reply)) = client.receive().await?
                 && (seen != retry_id || buffered_retry.replace((status, reply)).is_some())
             {
-                return Err("personal-light command correlation mismatch during observation".into());
+                return Err(
+                    "personal-light command correlation mismatch during observation".into(),
+                );
             }
         }
         row.pass(paid);
@@ -2851,10 +2895,19 @@ async fn party_spell_journey(
     let book = native_spell_book()?;
     let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_S13_ACCOUNT").await?;
     let (accounts, characters) = dedicated.replace_slot(clients, 1)?;
-    let scope = SeamClients { accounts: &accounts, characters: &characters, ..*clients };
-    let peer_identity = character_prep::dedicated_character(&scope, "NODE_BOOT_S13_PEER_ACCOUNT").await?;
+    let scope = SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    let peer_identity =
+        character_prep::dedicated_character(&scope, "NODE_BOOT_S13_PEER_ACCOUNT").await?;
     let (accounts, characters) = peer_identity.replace_slot(&scope, 0)?;
-    let scope = SeamClients { accounts: &accounts, characters: &characters, ..scope };
+    let scope = SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..scope
+    };
     let clients = &scope;
     const PREPARATION: character_prep::Seeded = character_prep::Seeded {
         profile: "s13-party",
@@ -2883,12 +2936,22 @@ async fn party_spell_journey(
         .map_err(|error| format!("S13 achievement catalogue: {error:?}"))?;
     let catalogues = SnapshotCatalogues::activated(std::sync::Arc::new(achievements))
         .map_err(|error| format!("S13 ranking catalogues: {error:?}"))?;
-    let snapshots = root.refresh_highscore_world_within(
-        wire::WorldId::decode(&clients.world)?, catalogues, CutLimits::REGISTERED,
-    ).await.map_err(|error| format!("S13 fresh ranking cut publication: {error:?}"))?;
-    let cut = snapshots.iter().find(|snapshot| snapshot.category == 10)
+    let snapshots = root
+        .refresh_highscore_world_within(
+            wire::WorldId::decode(&clients.world)?,
+            catalogues,
+            CutLimits::REGISTERED,
+        )
+        .await
+        .map_err(|error| format!("S13 fresh ranking cut publication: {error:?}"))?;
+    let cut = snapshots
+        .iter()
+        .find(|snapshot| snapshot.category == 10)
         .ok_or("S13 fresh cut missing achievement category")?;
-    evidence(&format!("S13 fixture-ranking-cut snapshot_id={}", cut.snapshot_id));
+    evidence(&format!(
+        "S13 fixture-ranking-cut snapshot_id={}",
+        cut.snapshot_id
+    ));
     require_current_light_premium(caster).await?;
     let words = "utori mas sio";
     let index = qualification_spell_index(book, words)?;
@@ -2899,10 +2962,21 @@ async fn party_spell_journey(
         .copied()
         .ok_or("party initial vitals absent")?;
     if level != 32 || before.mana < 216 {
-        return Err(format!("S13 requires Sorcerer level 32 with at least 216 mana: level={level}, mana={}", before.mana).into());
+        return Err(format!(
+            "S13 requires Sorcerer level 32 with at least 216 mana: level={level}, mana={}",
+            before.mana
+        )
+        .into());
     }
-    let solo = caster.cast_spell(index, casts::SpellTarget::None, false).await
-        .map_err(|e| format!("party solo cast: {e};served-level={level};required-level={},premium={}", spell.level, spell.premium))?;
+    let solo = caster
+        .cast_spell(index, casts::SpellTarget::None, false)
+        .await
+        .map_err(|e| {
+            format!(
+                "party solo cast: {e};served-level={level};required-level={},premium={}",
+                spell.level, spell.premium
+            )
+        })?;
     verify_party_refusal(&solo, before, caster.actor_vitals().copied().ok_or("party solo lost vitals")?, casts::SpellCastDisposition::Rejected)
         .map_err(|e| format!("party prerequisite-or-gate-blocked: {e};served-level={level};required-level={},premium={}", spell.level, spell.premium))?;
     let crate::spell::Execution::PartyBuff(buff) = &spell.execution else {
@@ -3194,7 +3268,8 @@ mod continuation_tests {
     fn party_roster_compares_members_without_cross_session_handles() {
         let mut a = parties::PartyResult::refused(parties::PartyDisposition::Ok);
         a.members = vec![
-            parties::PartyEntry { channel: None,
+            parties::PartyEntry {
+                channel: None,
                 list: Vec::new(),
                 handle: 1,
                 name: "Caster".into(),
@@ -3202,7 +3277,8 @@ mod continuation_tests {
                 expires_at: 0,
                 party_spell_remaining_ms: None,
             },
-            parties::PartyEntry { channel: None,
+            parties::PartyEntry {
+                channel: None,
                 list: Vec::new(),
                 handle: 2,
                 name: "Peer".into(),
@@ -3783,7 +3859,11 @@ fn hunt_corpse_matches(
     fresh
         && earned_xp
         && last_position.floor == corpse.floor
-        && last_position.x.abs_diff(corpse.x).max(last_position.y.abs_diff(corpse.y)) <= 1
+        && last_position
+            .x
+            .abs_diff(corpse.x)
+            .max(last_position.y.abs_diff(corpse.y))
+            <= 1
 }
 
 // Observe spatial frames in wire order, including frames serviced by commands.
@@ -3953,14 +4033,25 @@ async fn hunt_one_inner(
         }
         let at = client.world_spatial().actor_position;
         Ok(client.world_entities().and_then(|entities| {
-            entities.iter().find(|entity| {
-                entity.kind == oteryn_dev_client::EntityKind::Creature
-                    && entity.display_name.is_some_and(|name| name.as_str() == Ok("Rat"))
-                    && entity.position.floor == at.floor
-                    && entity.position.x.abs_diff(at.x).max(entity.position.y.abs_diff(at.y)) <= 1
-            }).copied()
+            entities
+                .iter()
+                .find(|entity| {
+                    entity.kind == oteryn_dev_client::EntityKind::Creature
+                        && entity
+                            .display_name
+                            .is_some_and(|name| name.as_str() == Ok("Rat"))
+                        && entity.position.floor == at.floor
+                        && entity
+                            .position
+                            .x
+                            .abs_diff(at.x)
+                            .max(entity.position.y.abs_diff(at.y))
+                            <= 1
+                })
+                .copied()
         }))
-    }).await?;
+    })
+    .await?;
     verdict::Harness::global().progress("ordinary-rat-target");
     let modes = attacks::FightModes {
         chase: attacks::ChaseMode::Chase,
@@ -4221,17 +4312,35 @@ async fn pvp_journey(
         let deadline = tokio::time::Instant::now() + budget;
         verdict::Harness::global().bounded_wait(deadline, "S08-eligible-build");
         let player = tokio::time::timeout_at(deadline, async {
-            let mut player = prep.connect_at(clients, 0xf2 + u8::try_from(index)?, index, "NODE_BOOT_PVP_CONTROL_SOCKET").await?;
+            let mut player = prep
+                .connect_at(
+                    clients,
+                    0xf2 + u8::try_from(index)?,
+                    index,
+                    "NODE_BOOT_PVP_CONTROL_SOCKET",
+                )
+                .await?;
             let level = player_level(&mut player).await?;
             if level < oteryn_gameplay_combat_rules::pvp::PVP_MIN_LEVEL {
-                return Err(format!("S08 seeded participant {index} is ineligible at level {level}").into());
+                return Err(format!(
+                    "S08 seeded participant {index} is ineligible at level {level}"
+                )
+                .into());
             }
             Ok::<_, Box<dyn std::error::Error>>(player)
-        }).await.map_err(|_| format!("S08 participant {index} preparation exceeded {budget:?}"))?
-            .map_err(|error| format!("S08 participant {index} {profile} Open PvP preparation: {error}"))?;
+        })
+        .await
+        .map_err(|_| format!("S08 participant {index} preparation exceeded {budget:?}"))?
+        .map_err(|error| {
+            format!("S08 participant {index} {profile} Open PvP preparation: {error}")
+        })?;
         pair[index] = Some(player);
         if index == 0 {
-            release_when_unlocked(pair[0].as_mut().ok_or("first admission")?, Duration::from_secs(70)).await?;
+            release_when_unlocked(
+                pair[0].as_mut().ok_or("first admission")?,
+                Duration::from_secs(70),
+            )
+            .await?;
             pair[0] = None;
         }
     }
@@ -4616,9 +4725,11 @@ async fn acquire_inner(
                 es.iter().find(|e| {
                     e.kind == oteryn_dev_client::EntityKind::Npc
                         && vendor.placements.iter().any(|p| {
-                            let distance = e.position.x.abs_diff(i32::from(p.x)).max(
-                                e.position.y.abs_diff(i32::from(p.y)),
-                            );
+                            let distance = e
+                                .position
+                                .x
+                                .abs_diff(i32::from(p.x))
+                                .max(e.position.y.abs_diff(i32::from(p.y)));
                             e.position.floor == basis.floor(p.floor)
                                 && (distance == 0
                                     || (distance <= 2
@@ -4634,7 +4745,12 @@ async fn acquire_inner(
             .ok_or_else(|| format!("vendor {name} has no served actor at or near its placement"))?;
         let from = tile(client.world_spatial().actor_position)?;
         let vendor_at = tile(vendor_actor.position)?;
-        if from.x.abs_diff(vendor_at.x).max(from.y.abs_diff(vendor_at.y)) > 3 {
+        if from
+            .x
+            .abs_diff(vendor_at.x)
+            .max(from.y.abs_diff(vendor_at.y))
+            > 3
+        {
             let path = route(world, from, |at| {
                 at.floor == vendor_at.floor
                     && at.x.abs_diff(vendor_at.x).max(at.y.abs_diff(vendor_at.y)) <= 2
@@ -4677,8 +4793,9 @@ async fn acquire_inner(
                 }
                 continue;
             }
-            let window = npc::decode_npc_trade_window(&delta.payload)
-                .map_err(|e| format!("trade window:{e:?}"))?;
+            let window =
+                full_e2ef3::decode_purchase_window(client.selected_capabilities(), &delta.payload)
+                    .map_err(|e| format!("trade window:{e:?}"))?;
             let (index, offer) = window
                 .offers
                 .iter()
@@ -4922,23 +5039,34 @@ async fn imbuement_journey(
         }).ok_or("no materializable strike-capable item in pinned native policy")?;
     let key = &candidate.production_definition.production_key;
     let id = character_prep::item_id(key)?;
-    let revision = definitions.revision(key).ok_or("P21 target revision absent")?;
-    let target = definitions.definition_ref("Item", key, revision).ok_or("P21 target definition absent")?;
+    let revision = definitions
+        .revision(key)
+        .ok_or("P21 target revision absent")?;
+    let target = definitions
+        .definition_ref("Item", key, revision)
+        .ok_or("P21 target definition absent")?;
     if carried(client, target).is_err() {
-        character_prep::grant_item(client, id, 1).await.map_err(|error| format!("P21 target item {id}: {error}"))?;
+        character_prep::grant_item(client, id, 1)
+            .await
+            .map_err(|error| format!("P21 target item {id}: {error}"))?;
     }
     let basic = oteryn_gameplay_items::imbuement::imbuement_recipe(1, 1)
         .ok_or("basic Strike recipe absent")?;
     for &(key, count) in basic.materials {
-        character_prep::grant_item(client, character_prep::item_id(key)?, count).await
+        character_prep::grant_item(client, character_prep::item_id(key)?, count)
+            .await
             .map_err(|error| format!("P21 material {key} x{count}: {error}"))?;
     }
     character_prep::reload(client, clients).await?;
     carried(client, target)?;
-    let required = basic.apply_gold.checked_add(15_000).ok_or("P21 fee overflow")?;
+    let required = basic
+        .apply_gold
+        .checked_add(15_000)
+        .ok_or("P21 fee overflow")?;
     let shortfall = required.saturating_sub(player_gold(client).await?);
     if shortfall > 0 {
-        character_prep::grant_item(client, 3043, u32::try_from(shortfall.div_ceil(10_000))?).await?;
+        character_prep::grant_item(client, 3043, u32::try_from(shortfall.div_ceil(10_000))?)
+            .await?;
         character_prep::reload(client, clients).await?;
     }
     if player_gold(client).await? < required {
@@ -6427,7 +6555,9 @@ pub(super) fn forge_next_step(
         .filter(|entity| {
             matches!(
                 entity.kind,
-                spatial::EntityKind::Player | spatial::EntityKind::Creature | spatial::EntityKind::Npc
+                spatial::EntityKind::Player
+                    | spatial::EntityKind::Creature
+                    | spatial::EntityKind::Npc
             )
         })
         .filter_map(|entity| tile(entity.position).ok())
@@ -6475,7 +6605,8 @@ impl ForgeClient {
             }
             let direction = forge_next_step(world, before, &goal, &self.entities, &blocked)
                 .ok_or_else(|| format!("forge route has no available step at {before:?}"))?;
-            let landing = destination(world, before, direction).ok_or("forge route landing absent")?;
+            let landing =
+                destination(world, before, direction).ok_or("forge route landing absent")?;
             let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
             loop {
                 let reply = self.step(direction).await?;
@@ -6499,7 +6630,9 @@ impl ForgeClient {
                     StepDisposition::TooEarly if tokio::time::Instant::now() < deadline => {
                         self.barrier().await?;
                     }
-                    _ => return Err(format!("forge real route step:{reply:?};at={before:?}").into()),
+                    _ => {
+                        return Err(format!("forge real route step:{reply:?};at={before:?}").into());
+                    }
                 }
             }
         }

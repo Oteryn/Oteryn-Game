@@ -85,20 +85,27 @@ pub(super) async fn execute(
         return refused();
     }
     let is_query = request.operation.is_query();
-    let presence_selected = admitted.continuity.selected_capabilities.contains(
-        oteryn_protocol_oteryn::vip_presence::CAPABILITY_VIP_PRESENCE_V1,
-    );
+    let presence_selected = admitted
+        .continuity
+        .selected_capabilities
+        .contains(oteryn_protocol_oteryn::vip_presence::CAPABILITY_VIP_PRESENCE_V1);
     let growth = matches!(
         request.operation,
         Operation::Add | Operation::GroupAdd | Operation::GroupRename
     );
     let budget = super::AdmissionRetryBudget::for_command(owner.root);
     let prepared = match budget
-        .retry_holder(
+        .retry_holder_lending(
             async || {
                 owner
                     .root
-                    .prepare_vip(owner.character, owner.holder, fence, command, request.clone())
+                    .prepare_vip(
+                        owner.character,
+                        owner.holder,
+                        fence,
+                        command,
+                        request.clone(),
+                    )
                     .await
             },
             super::root_holder_busy,
@@ -116,10 +123,17 @@ pub(super) async fn execute(
         VipPrepared::Replayed(result) => result,
         // Immutable replay above remains available while the relay is down. A new write
         // cannot grant visibility until this node can observe the World relay again.
-        VipPrepared::Fresh(write) if !is_query && presence_selected
-            && !owner.states.chat.relay().is_some_and(super::chat_relay::ChatRelay::is_ready) => {
-                write.refuse_unavailable().await.ok()?
-            }
+        VipPrepared::Fresh(write)
+            if !is_query
+                && presence_selected
+                && !owner
+                    .states
+                    .chat
+                    .relay()
+                    .is_some_and(super::chat_relay::ChatRelay::is_ready) =>
+        {
+            write.refuse_unavailable().await.ok()?
+        }
         VipPrepared::Fresh(write) if growth => owner
             .with_premium_gate(write.account, move |status, tx| {
                 Box::pin(async move { write.commit(status, tx).await })

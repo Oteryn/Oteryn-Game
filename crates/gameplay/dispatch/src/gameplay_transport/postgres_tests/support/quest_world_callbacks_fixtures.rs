@@ -1,5 +1,5 @@
-use crate::content::channel_content_pin::ChannelContentPin;
 use super::fixture::{Harness, debug, id, run};
+use crate::content::channel_content_pin::ChannelContentPin;
 
 use super::{Dependencies, TestResult, prepare_current_session};
 
@@ -16,7 +16,8 @@ use std::collections::BTreeMap;
 
 pub(super) fn callback(name: &str) -> TestResult<Callback> {
     // The Stampede entry is an authored binding of the content catalogue.
-    if name == "m01b/asura-palace/s1/entry" || name == super::m01c_stampede_entry_fixtures::CALLBACK {
+    if name == "m01b/asura-palace/s1/entry" || name == super::m01c_stampede_entry_fixtures::CALLBACK
+    {
         let label = if name == super::m01c_stampede_entry_fixtures::CALLBACK {
             "content-1"
         } else {
@@ -29,7 +30,9 @@ pub(super) fn callback(name: &str) -> TestResult<Callback> {
             .find(|callback| callback.key.ends_with(name))
             .ok_or_else(|| "authored Asura callback".into());
     }
-    if name == "engitem-native-seal-paint" || name == super::engitem_seal_paint_lost_ack_fixtures::NAME {
+    if name == "engitem-native-seal-paint"
+        || name == super::engitem_seal_paint_lost_ack_fixtures::NAME
+    {
         return oteryn_gameplay_quests::quest::ice_islands_seals::callbacks::definition(
             super::engitem_seal_paint_fixtures::SEALS[0],
         )
@@ -210,15 +213,17 @@ pub(super) async fn input_item(
         .map_err(|error| format!("input item n={n} at line {}: {error:?}", line!()))?;
     let weights = NativeItemWeights(native);
     let commit = async |transfer: &mut _| {
-        owner.root.commit_item_transfer(
-            &permit,
-            owner.character,
-            owner.holder,
-            fence,
-            transfer,
-            &weights,
-        )
-        .await
+        owner
+            .root
+            .commit_item_transfer(
+                &permit,
+                owner.character,
+                owner.holder,
+                fence,
+                transfer,
+                &weights,
+            )
+            .await
     };
     let transfer_outcome = match commit(&mut transfer).await {
         Err(ItemTransferError::Unavailable(DurabilityError::CommitOutcomeUnknown)) => {
@@ -361,7 +366,10 @@ pub(super) fn world_cells(
         callback.native_rule,
         Some(oteryn_gameplay_quests::quest::native_rules::NativeRule::IceSealPaint { seal: 122 })
     );
-    if callback.key.ends_with(super::serpentine_tower_fixtures::NAME) {
+    if callback
+        .key
+        .ends_with(super::serpentine_tower_fixtures::NAME)
+    {
         // Scene evacuation requires source-aware tile facts at its landings.
         data.manifest.palette[0].key = "oteryn:terrain.tibia.i423".into();
     } else if callback.key == oteryn_gameplay_quests::quest::targuna_ram::KEY {
@@ -731,7 +739,10 @@ pub(super) fn world_cells(
                 cells.entry((-15, x, y)).or_default();
             }
         }
-        for (appearance, position) in super::l6_ancient_tombs_fixtures::INSTRUMENTS.into_iter().skip(1) {
+        for (appearance, position) in super::l6_ancient_tombs_fixtures::INSTRUMENTS
+            .into_iter()
+            .skip(1)
+        {
             let palette = u32::try_from(data.manifest.palette.len())?;
             data.manifest.palette.push(bundle::PaletteEntry {
                 key: format!("oteryn:terrain.tibia.i{appearance}"),
@@ -1159,7 +1170,21 @@ pub(super) async fn wire(
     kind: u32,
     payload: Vec<u8>,
 ) -> TestResult<Vec<u8>> {
+    wire_with_achievement_status(owner, admitted, id, kind, payload, None).await
+}
+
+pub(super) async fn wire_with_achievement_status(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    id: u64,
+    kind: u32,
+    payload: Vec<u8>,
+    expected: Option<&'static str>,
+) -> TestResult<Vec<u8>> {
     use crate::gameplay_transport::connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted};
+    use oteryn_protocol_oteryn::tutorial_notices::{
+        STATE_DOMAIN_TUTORIAL_NOTICES, TutorialNotice, decode_tutorial_notice,
+    };
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let frame = oteryn_protocol_oteryn::encode_client_command(
         admitted.continuity.connection_generation,
@@ -1179,6 +1204,7 @@ pub(super) async fn wire(
     // before the result correctly disconnects a real client before the queued step runs.
     let receiving = async move {
         let mut result = None;
+        let mut status_seen = false;
         loop {
             let mut prefix = [0; 4];
             match client.read_exact(&mut prefix).await {
@@ -1195,8 +1221,27 @@ pub(super) async fn wire(
                 assert_eq!(command.command_id, id);
                 result = Some(command.payload.to_vec());
                 client.shutdown().await?;
+            } else if let Some(expected) = expected
+                && result.is_some()
+                && envelope.message_type() == MessageType::StateDelta
+            {
+                let delta = oteryn_protocol_oteryn::decode_state_delta(envelope.payload())
+                    .map_err(debug)?;
+                if delta.domain_id == STATE_DOMAIN_TUTORIAL_NOTICES
+                    && let TutorialNotice::StatusText(text) =
+                        decode_tutorial_notice(delta.payload).map_err(debug)?
+                    && text.starts_with("Congratulations! You earned the achievement ")
+                {
+                    assert!(!status_seen, "the award emits one status line");
+                    assert_eq!(text, expected);
+                    status_seen = true;
+                }
             }
         }
+        assert!(
+            expected.is_none() || status_seen,
+            "achievement status was not delivered"
+        );
         result.ok_or_else(|| "no command result".into())
     };
     let reader = tokio::spawn(async move {

@@ -64,7 +64,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let budget = super::AdmissionRetryBudget::for_command(self.root);
         match budget
-            .retry_holder(
+            .retry_holder_lending(
                 async || {
                     self.root
                         .commit_guild_war(

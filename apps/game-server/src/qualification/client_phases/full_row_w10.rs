@@ -208,7 +208,7 @@ async fn journey(clients: &SeamClients<'_>) -> StepResult {
     let clients = &dedicated.clients(clients);
     character_prep::declare_seeded("W10", "level=500", "authored Primal admission minimum");
     let seed = character_prep::Seeded {
-        profile: "w10-primal",
+        profile: "w10-primal-full",
         reason: "authored Primal admission minimum",
     };
     let mut admitted = seed

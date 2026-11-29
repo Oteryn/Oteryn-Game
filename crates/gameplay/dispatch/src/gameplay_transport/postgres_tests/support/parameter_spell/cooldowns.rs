@@ -5,6 +5,10 @@ use crate::gameplay_transport::connection::{ConnectionEnd, ControlLossResult, Re
 use oteryn_protocol_oteryn::{decode_snapshot_chunk, decode_state_delta, presentation as wire};
 use oteryn_simulation_determinism::SemanticTimeMicros;
 use std::num::NonZeroU32;
+use std::sync::{
+    Arc,
+    atomic::{AtomicU64, Ordering},
+};
 use tokio::io::DuplexStream;
 
 const LEGACY: [u32; 4] = [4, 6, 7, wire::CAPABILITY_PRESENTATION_V1];
@@ -22,10 +26,8 @@ pub(super) async fn exercise(
     book: &crate::spell::SpellBook,
     case: u8,
 ) -> TestResult {
-    let offered = crate::gameplay_transport::native_cue_offer::offered(
-        owner.offered_capabilities(),
-        true,
-    );
+    let offered =
+        crate::gameplay_transport::native_cue_offer::offered(owner.offered_capabilities(), true);
     // Omit item views in the holder-contention case so the test isolates the join's
     // vitals and cooldown read from independently required inventory snapshots.
     let supported = if matches!(case, 104 | 106) {
@@ -34,7 +36,7 @@ pub(super) async fn exercise(
             wire::CAPABILITY_PRESENTATION_V1,
             wire::CAPABILITY_ACTOR_COOLDOWN_DELTAS_V1,
         ][..]
-    } else if case == 107 {
+    } else if matches!(case, 107 | LATE_COOLDOWN_PUBLICATION_CASE) {
         &LEGACY[..]
     } else {
         &SPARSE[..]
@@ -46,7 +48,10 @@ pub(super) async fn exercise(
     let key = &book.spoken("exura").ok_or("exura")?.spell.key;
     let spell = (1..=u32::try_from(book.source_len())?)
         .filter_map(NonZeroU32::new)
-        .find(|i| book.source_indexed(*i).is_some_and(|(spell, _)| &spell.key == key))
+        .find(|i| {
+            book.source_indexed(*i)
+                .is_some_and(|(spell, _)| &spell.key == key)
+        })
         .ok_or("exura index")?;
     let clock = NativeOwnerClock::new(owner);
     clock.set(1_000_000);
@@ -56,18 +61,26 @@ pub(super) async fn exercise(
             .continuity
             .selected_capabilities
             .contains(wire::CAPABILITY_ACTOR_COOLDOWN_DELTAS_V1),
-        case != 107,
+        !matches!(case, 107 | LATE_COOLDOWN_PUBLICATION_CASE),
     );
-    if matches!(case, 107 | 108) {
-        return two_casts(owner, admitted, book, &clock, case == 108).await;
+    if matches!(case, 107 | 108 | LATE_COOLDOWN_PUBLICATION_CASE) {
+        return two_casts(owner, admitted, book, &clock, case).await;
     }
     if case == 105 {
         // Seed the persistent condition's owner value before admission.
         let runtime = owner.runtime.lock().await;
         let mut states = owner.states.spell_states.lock().await;
-        let state = states.get_mut(&runtime, actor, session).ok_or("caster state")?;
-        state.cooldowns.spells.insert(key.clone(), SemanticTimeMicros::from_micros(u64::MAX));
-        state.cooldowns.groups.insert("healing".into(), SemanticTimeMicros::from_micros(3_000_000));
+        let state = states
+            .get_mut(&runtime, actor, session)
+            .ok_or("caster state")?;
+        state
+            .cooldowns
+            .spells
+            .insert(key.clone(), SemanticTimeMicros::from_micros(u64::MAX));
+        state
+            .cooldowns
+            .groups
+            .insert("healing".into(), SemanticTimeMicros::from_micros(3_000_000));
     }
     if case == 103 {
         return gift(owner, admitted, book, spell).await;
@@ -104,9 +117,11 @@ pub(super) async fn exercise(
                 }
             }
             if case == 101 && envelope.message_type() == MessageType::LivenessProbe {
-                let probe = oteryn_protocol_oteryn::decode_liveness_probe(envelope.payload()).map_err(debug)?;
+                let probe = oteryn_protocol_oteryn::decode_liveness_probe(envelope.payload())
+                    .map_err(debug)?;
                 clock.set(1_250_000);
-                let ack = oteryn_protocol_oteryn::encode_liveness_ack(1, probe, 0).map_err(debug)?;
+                let ack =
+                    oteryn_protocol_oteryn::encode_liveness_ack(1, probe, 0).map_err(debug)?;
                 crate::gameplay_transport::tcp_tls::write_frame(&mut client, &ack).await?;
                 send(&mut client, 1, barrier, 65_535, &[]).await?;
             }
@@ -117,8 +132,10 @@ pub(super) async fn exercise(
                 }
                 assert_eq!(result.command_id, 1);
                 assert_eq!(result.status, CommandStatus::Accepted);
-                assert_eq!(actor_spell::decode_spell_cast_result(result.payload).map_err(debug)?,
-                    actor_spell::SpellCastDisposition::Cast);
+                assert_eq!(
+                    actor_spell::decode_spell_cast_result(result.payload).map_err(debug)?,
+                    actor_spell::SpellCastDisposition::Cast
+                );
                 saw_result = true;
             }
         }
@@ -147,12 +164,16 @@ pub(super) async fn exercise(
         return Ok(());
     }
 
-    assert_eq!(owner.lose_control(retained, Duration::ZERO, None).await, ControlLossResult::Recorded);
+    assert_eq!(
+        owner.lose_control(retained, Duration::ZERO, None).await,
+        ControlLossResult::Recorded
+    );
     let token = super::super::house_transfer_fixtures::RecoverySource::token(2)?;
     let resume = owner.resume(ResumeAttempt {
         game_session_id: session,
         recovery_material: token.as_bytes(),
-        transport: crate::foundation::AuthenticatedTransportRefV1::decode(&[2; 16]).map_err(debug)?,
+        transport: crate::foundation::AuthenticatedTransportRefV1::decode(&[2; 16])
+            .map_err(debug)?,
         last_applied_server_sequence: retained.continuity.server_sequence,
         supported_capabilities: supported,
     });
@@ -275,14 +296,17 @@ async fn assert_cooldown_join_refused(
         .1
 }
 
-
 async fn two_casts(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
     book: &crate::spell::SpellBook,
     clock: &NativeOwnerClock<'_>,
-    sparse: bool,
+    case: u8,
 ) -> TestResult {
+    use crate::gameplay_transport::spell_cooldowns::TEST_PUBLICATION_DELAY_US;
+
+    let sparse = case == 108;
+    let delayed = case == LATE_COOLDOWN_PUBLICATION_CASE;
     let cast_index = |words| -> TestResult<NonZeroU32> {
         let key = &book
             .spoken(words)
@@ -299,12 +323,21 @@ async fn two_casts(
     };
     let shield = cast_index("utamo vita")?;
     let light = cast_index("utevo lux")?;
+    let spells = if delayed {
+        [light, shield]
+    } else {
+        [shield, light]
+    };
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
-    let serving = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS);
+    let publication_delay = Arc::new(AtomicU64::new(0));
+    let serving = TEST_PUBLICATION_DELAY_US.scope(
+        Arc::clone(&publication_delay),
+        serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS),
+    );
     let driving = async {
         let (_, mut view) = join_cooldowns(&mut client).await?;
         assert!(view.entries.is_empty());
-        for (command_id, spell) in [(1, shield), (2, light)] {
+        for (command_id, spell) in [(1, spells[0]), (2, spells[1])] {
             let cast = actor_spell::encode_spell_cast_intent(&actor_spell::SpellCastIntent {
                 spell,
                 target: actor_spell::SpellTarget::None,
@@ -354,24 +387,42 @@ async fn two_casts(
                         && entry.id == spell.get()
                         && entry.expires_at_ms > view.server_now_ms)
             );
+            let support = view
+                .entries
+                .iter()
+                .find(|entry| entry.kind == wire::ActorCooldownKind::Group && entry.id == 3);
+            assert!(
+                support.is_some(),
+                "cast {command_id} omitted its Support cooldown"
+            );
+            let support = support.ok_or("Support cooldown")?;
             if command_id == 1 {
-                let support = view
-                    .entries
-                    .iter()
-                    .find(|entry| entry.kind == wire::ActorCooldownKind::Group)
-                    .ok_or("missing support cooldown")?;
-                clock.set(1_000_000 + (support.expires_at_ms - view.server_now_ms) * 1000);
+                let duration = (support.expires_at_ms - view.server_now_ms) * 1000;
+                assert!(duration > 0);
+                clock.set(1_000_000 + duration);
+                if delayed {
+                    publication_delay.store(duration, Ordering::Relaxed);
+                }
+            } else if delayed {
+                assert_eq!(
+                    support.expires_at_ms, view.server_now_ms,
+                    "a late publication must preserve the original deadline"
+                );
+            } else {
+                assert!(support.expires_at_ms > view.server_now_ms);
             }
         }
-        assert_eq!(
-            view.entries
-                .iter()
-                .any(|entry| entry.kind == wire::ActorCooldownKind::Spell
-                    && entry.id == shield.get()
-                    && (sparse || entry.expires_at_ms > view.server_now_ms)),
-            !sparse,
-            "Magic Shield must stay active in the legacy view and be omitted from the sparse delta",
-        );
+        if !delayed {
+            assert_eq!(
+                view.entries
+                    .iter()
+                    .any(|entry| entry.kind == wire::ActorCooldownKind::Spell
+                        && entry.id == shield.get()
+                        && (sparse || entry.expires_at_ms > view.server_now_ms)),
+                !sparse,
+                "Magic Shield must stay active in the legacy view and be omitted from the sparse delta",
+            );
+        }
         client.shutdown().await?;
         Ok(())
     };
@@ -396,7 +447,9 @@ async fn gift(
         let (health_revision, rescued_health) = {
             let runtime = owner.runtime.lock().await;
             let mut states = owner.states.spell_states.lock().await;
-            let state = states.get_mut(&runtime, actor, session).ok_or("recipient state")?;
+            let state = states
+                .get_mut(&runtime, actor, session)
+                .ok_or("recipient state")?;
             let facts = crate::spell::cast::CharacterCastFacts {
                 vocation: crate::spell::Vocation::EliteKnight,
                 level: oteryn_gameplay_progression::wheel::WHEEL_LEVEL_OFFSET + 1,
@@ -404,20 +457,34 @@ async fn gift(
             };
             let mut before = crate::spell::cast::PlayerSpellState::new(facts, 0, 0)
                 .ok_or("Wheel-eligible recipient")?;
-            before.apply_owner_promotion_transition(true, true, Some(u64::MAX)).map_err(debug)?;
-            let mut effects = oteryn_gameplay_progression::wheel_effects::WheelRuntimeEffects::default();
+            before
+                .apply_owner_promotion_transition(true, true, Some(u64::MAX))
+                .map_err(debug)?;
+            let mut effects =
+                oteryn_gameplay_progression::wheel_effects::WheelRuntimeEffects::default();
             effects.revelation_stages.insert("gift_of_life".into(), 1);
             before.install_wheel_effects(effects);
             assert!(before.restore_wheel_gift(0, 0));
             before.install_wheel_gift_spellbook(book);
             before.restore_saved_vitals(10, 0);
-            before.cooldowns.spells.insert(key.clone(), SemanticTimeMicros::from_micros(91_000_000));
+            before
+                .cooldowns
+                .spells
+                .insert(key.clone(), SemanticTimeMicros::from_micros(91_000_000));
             *state = before;
-            let hit = states.apply_creature_damage_native(
-                &runtime, actor, session, 10, crate::foundation::owner_timer::SemanticTimeMicros::from_micros(1_000_000),
-            ).ok_or("Gift of Life hit")?;
+            let hit = states
+                .apply_creature_damage_native(
+                    &runtime,
+                    actor,
+                    session,
+                    10,
+                    crate::foundation::owner_timer::SemanticTimeMicros::from_micros(1_000_000),
+                )
+                .ok_or("Gift of Life hit")?;
             assert!(hit.damage.health_after > 0);
-            let after = states.get(&runtime, actor, session).ok_or("rescued actor")?;
+            let after = states
+                .get(&runtime, actor, session)
+                .ok_or("rescued actor")?;
             assert_eq!(after.cooldowns.spells[key].get(), 31_000_000);
             (hit.vitals_revision, hit.damage.health_after)
         };
@@ -433,16 +500,21 @@ async fn gift(
                     let delta = decode_state_delta(envelope.payload()).map_err(debug)?;
                     if delta.domain_id == wire::STATE_DOMAIN_ACTOR_COOLDOWNS {
                         assert!(!health_seen, "rescued vitals arrived before their cooldown");
-                        assert_eq!(delta.delta_type, wire::DELTA_TYPE_ACTOR_COOLDOWNS_WITH_VITALS_V1);
+                        assert_eq!(
+                            delta.delta_type,
+                            wire::DELTA_TYPE_ACTOR_COOLDOWNS_WITH_VITALS_V1
+                        );
                         cooldown_sequence = Some(envelope.server_sequence());
                         let update = wire::decode_actor_cooldowns(delta.payload).map_err(debug)?;
                         assert_eq!(update.server_now_ms, 0, "negotiated sparse payload");
                         cooldowns.extend(update.entries);
                     }
                     if delta.domain_id == actor_spell::STATE_DOMAIN_ACTOR_VITALS
-                        && delta.new_revision >= health_revision && !health_seen
+                        && delta.new_revision >= health_revision
+                        && !health_seen
                     {
-                        let value = actor_spell::decode_actor_vitals(delta.payload).map_err(debug)?;
+                        let value =
+                            actor_spell::decode_actor_vitals(delta.payload).map_err(debug)?;
                         assert_eq!(value.health, rescued_health);
                         health_sequence = Some(envelope.server_sequence());
                         health_seen = true;
@@ -454,9 +526,14 @@ async fn gift(
             }
         }
         assert!(health_seen);
-        assert_eq!(cooldowns, vec![wire::ActorCooldown {
-            kind: wire::ActorCooldownKind::Spell, id: spell.get(), expires_at_ms: 30_000,
-        }]);
+        assert_eq!(
+            cooldowns,
+            vec![wire::ActorCooldown {
+                kind: wire::ActorCooldownKind::Spell,
+                id: spell.get(),
+                expires_at_ms: 30_000,
+            }]
+        );
         assert_eq!(
             cooldown_sequence.and_then(|seq| seq.checked_add(1)),
             health_sequence,
@@ -465,7 +542,9 @@ async fn gift(
         client.shutdown().await?;
         Ok(())
     };
-    tokio::time::timeout(Duration::from_secs(20), join_two(serving, driving)).await?.1
+    tokio::time::timeout(Duration::from_secs(20), join_two(serving, driving))
+        .await?
+        .1
 }
 
 fn expected(spell: NonZeroU32, spell_ms: u64, group_ms: u64) -> Vec<wire::ActorCooldown> {
@@ -511,7 +590,12 @@ async fn rejoin(
                 assert_ne!(delta.domain_id, wire::STATE_DOMAIN_ACTOR_COOLDOWNS);
             }
             if envelope.message_type() == MessageType::CommandResult {
-                assert_eq!(decode_command_result(envelope.payload()).map_err(debug)?.command_id, barrier);
+                assert_eq!(
+                    decode_command_result(envelope.payload())
+                        .map_err(debug)?
+                        .command_id,
+                    barrier
+                );
                 break;
             }
         }
@@ -535,18 +619,37 @@ async fn join_cooldowns(client: &mut DuplexStream) -> TestResult<(u64, wire::Act
             MessageType::SnapshotChunk => {
                 for row in decode_snapshot_chunk(envelope.payload()).map_err(debug)?.1 {
                     if row.domain_id == wire::STATE_DOMAIN_ACTOR_COOLDOWNS {
-                        snapshot = Some((row.revision, wire::decode_actor_cooldowns(row.payload).map_err(debug)?));
+                        snapshot = Some((
+                            row.revision,
+                            wire::decode_actor_cooldowns(row.payload).map_err(debug)?,
+                        ));
                     }
                 }
             }
-            MessageType::SnapshotCommit => return snapshot.ok_or_else(|| "no cooldown snapshot".into()),
+            MessageType::SnapshotCommit => {
+                return snapshot.ok_or_else(|| "no cooldown snapshot".into());
+            }
             _ => {}
         }
     }
 }
 
-async fn send(client: &mut DuplexStream, generation: u64, command_id: u64, command_type: u32, payload: &[u8]) -> TestResult {
-    let frame = encode_client_command(generation, &ClientCommandValue { command_id, command_type, payload }).map_err(debug)?;
+async fn send(
+    client: &mut DuplexStream,
+    generation: u64,
+    command_id: u64,
+    command_type: u32,
+    payload: &[u8],
+) -> TestResult {
+    let frame = encode_client_command(
+        generation,
+        &ClientCommandValue {
+            command_id,
+            command_type,
+            payload,
+        },
+    )
+    .map_err(debug)?;
     crate::gameplay_transport::tcp_tls::write_frame(client, &frame).await?;
     Ok(())
 }

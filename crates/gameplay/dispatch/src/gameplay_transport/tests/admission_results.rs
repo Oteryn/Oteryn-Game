@@ -29,7 +29,11 @@ fn fresh_admission_retries_only_transient_noncommits() {
                 .retries_unavailable(AdmissionRefusal::PremiumRequired)
                 .await
         );
-        assert!(budget.retries_unavailable(AdmissionRefusal::Unavailable).await);
+        assert!(
+            budget
+                .retries_unavailable(AdmissionRefusal::Unavailable)
+                .await
+        );
         let low = GameSessionId::decode(&uuid_v7(0x40)).expect("low session");
         let high = GameSessionId::decode(&uuid_v7(0x7f)).expect("high session");
         assert_eq!(fresh_admission_backoff(&low), RECONCILE_BACKOFF);
@@ -124,7 +128,10 @@ fn every_admission_step_retries_a_busy_holder_within_one_window() {
                 })
                 .await;
             assert_eq!(step, Ok(()), "busy for {busy_for:?}");
-            assert!(attempts > 1, "busy for {busy_for:?}: the first miss was retried");
+            assert!(
+                attempts > 1,
+                "busy for {busy_for:?}: the first miss was retried"
+            );
             assert!(tokio::time::Instant::now() >= free_at);
         }
         assert!(start.elapsed() < crate::durability::ROOT_RECOVERY_WINDOW);
@@ -165,13 +172,21 @@ fn stale_rounds_keep_their_round_bound() {
         let session = GameSessionId::decode(&uuid_v7(0x40)).expect("session");
         let mut budget = AdmissionRetryBudget::new(&session);
         for _ in 0..4 {
-            assert!(budget.retries_unavailable(AdmissionRefusal::Unavailable).await);
+            assert!(
+                budget
+                    .retries_unavailable(AdmissionRefusal::Unavailable)
+                    .await
+            );
         }
         for _ in 1..FRESH_ADMISSION_ROUNDS {
             assert!(budget.retries_stale().await);
         }
         assert!(!budget.retries_stale().await);
-        assert!(budget.retries_unavailable(AdmissionRefusal::Unavailable).await);
+        assert!(
+            budget
+                .retries_unavailable(AdmissionRefusal::Unavailable)
+                .await
+        );
     });
 }
 
@@ -184,7 +199,10 @@ fn silent_admission_refusals_name_their_kind_alone() {
         admission_refused_event(AdmissionRefusal::Unavailable),
         Some("event=admission_refused kind=unavailable")
     );
-    for refusal in [AdmissionRefusal::Rejected, AdmissionRefusal::PremiumRequired] {
+    for refusal in [
+        AdmissionRefusal::Rejected,
+        AdmissionRefusal::PremiumRequired,
+    ] {
         assert_eq!(
             admission_refused_event(refusal),
             Some("event=admission_refused kind=rejected")
@@ -235,8 +253,7 @@ fn fresh_grant_refusals_carry_their_n8_code() {
 /// ACH-NOTIFY-1: the earned delta takes its name from the catalogue and its watermark from
 /// the fact keys read in the granting transaction; a key the catalogue lacks sends none.
 #[test]
-fn achievement_earned_names_the_grant_and_sums_the_account_facts() -> Result<(), Box<dyn Error>>
-{
+fn achievement_earned_names_the_grant_and_sums_the_account_facts() -> Result<(), Box<dyn Error>> {
     use crate::achievement_catalogue::AchievementCatalogue;
     use crate::durability::reward_claim_mint::GrantedAchievementNotice;
     use oteryn_protocol_oteryn::achievement_notices::AchievementWatermark;
@@ -259,8 +276,8 @@ fn achievement_earned_names_the_grant_and_sums_the_account_facts() -> Result<(),
             .map(|key| format!("oteryn:achievement/{key}"))
             .collect(),
     };
-    let earned = achievement_earned(&catalogue, &notice("second", &["first", "second"]))
-        .ok_or("earned")?;
+    let earned =
+        achievement_earned(&catalogue, &notice("second", &["first", "second"])).ok_or("earned")?;
     assert_eq!(earned.key, "oteryn:achievement/second");
     assert_eq!(earned.name, "N second");
     assert_eq!(
@@ -310,10 +327,10 @@ fn achievement_earned_names_the_grant_and_sums_the_account_facts() -> Result<(),
 
 /// P11: Crystal's achievement advance text preserves the catalogue display name verbatim.
 #[test]
-fn achievement_notification_uses_the_donor_message_text() {
+fn achievement_notification_uses_the_global_message_text() {
     assert_eq!(
         achievement_notification_text("Allow Cookies?!"),
-        "Congratulations! You earned the achievement Allow Cookies?!."
+        "Congratulations! You earned the achievement \"Allow Cookies?!\"."
     );
 }
 
@@ -372,8 +389,7 @@ fn account_achievements_reply_encodes_or_fails_closed() -> Result<(), Box<dyn Er
             });
         (reply, events)
     };
-    let (AccountAchievementsReply::Page(payload), events) = reply(&catalogue, &["fits"], 0)
-    else {
+    let (AccountAchievementsReply::Page(payload), events) = reply(&catalogue, &["fits"], 0) else {
         return Err("a valid page encodes".into());
     };
     let page =
@@ -440,7 +456,6 @@ fn account_achievements_reply_encodes_or_fails_closed() -> Result<(), Box<dyn Er
 // use_object_reachable unit coverage (a genuine TOO_FAR case cannot be reached through real
 // movement in the qualified native entry room; see `use_object_reachable`'s own doc comment).
 
-
 #[test]
 fn review_admission_post_entry_has_retry_time_after_familiar_login() {
     run_paused(async {
@@ -453,7 +468,9 @@ fn review_admission_post_entry_has_retry_time_after_familiar_login() {
             .retry_unavailable(async || {
                 attempts += 1;
                 if attempts == 1 {
-                    Err(post_entry_checkout_refusal(crate::durability::DurabilityError::RootUnavailable))
+                    Err(post_entry_checkout_refusal(
+                        crate::durability::DurabilityError::RootUnavailable,
+                    ))
                 } else {
                     Ok(())
                 }
@@ -472,10 +489,14 @@ fn review_admission_post_entry_definitive_refusal_does_not_retry() {
         let budget = AdmissionRetryBudget::new(&session).for_post_entry();
         let now = tokio::time::Instant::now();
         let mut attempts = 0;
-        let result = budget.retry_unavailable(async || {
-            attempts += 1;
-            Err::<(), _>(post_entry_progression_refusal(CharacterProgressionError::AuthorityRejected))
-        }).await;
+        let result = budget
+            .retry_unavailable(async || {
+                attempts += 1;
+                Err::<(), _>(post_entry_progression_refusal(
+                    CharacterProgressionError::AuthorityRejected,
+                ))
+            })
+            .await;
         assert!(matches!(result, Err(AdmissionRefusal::Rejected)));
         assert_eq!(attempts, 1);
         assert_eq!(tokio::time::Instant::now(), now);

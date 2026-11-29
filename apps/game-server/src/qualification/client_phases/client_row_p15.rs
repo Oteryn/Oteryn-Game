@@ -10,7 +10,9 @@ fn capture(name: &str, bytes: &[u8]) {
         return;
     };
     if let Err(error) = std::fs::write(Path::new(&root).join(name), bytes) {
-        evidence(&format!("P15_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"));
+        evidence(&format!(
+            "P15_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"
+        ));
     }
 }
 
@@ -118,14 +120,18 @@ fn visible_dummy(client: &mut DevClientSession) -> TestResult<ItemHandle> {
     let refs: std::collections::BTreeSet<_> = (28558..=28565)
         .map(|id| provisioning::item_reference(&index, id))
         .collect::<TestResult<_>>()?;
-    let snapshot = client
+    let at = tile(client.world_spatial().actor_position)?;
+    let map = client
         .session_mut()
-        .gated_snapshot(oteryn_protocol_oteryn::world_map::STATE_DOMAIN_WORLD_MAP_VIEW)
+        .world_map_snapshot()
         .ok_or("world-map snapshot missing")?;
-    let map = oteryn_protocol_oteryn::world_map::decode_world_map_snapshot(&snapshot.payload)
-        .map_err(|error| format!("world-map snapshot: {error:?}"))?;
     map.tiles
         .iter()
+        .filter(|entry| {
+            tile(entry.position).is_ok_and(|pos| {
+                pos.floor == at.floor && pos.x.abs_diff(at.x).max(pos.y.abs_diff(at.y)) <= 1
+            })
+        })
         .flat_map(|tile| &tile.items)
         .find_map(|item| match (item.definition, item.origin) {
             (
@@ -224,7 +230,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    match verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients))).await {
+    match verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients)))
+        .await
+    {
         Ok(Ok(expected)) => evidence(&format!(
             "e2e_all scenario=P15.client status=CAPTURED evidence={expected}"
         )),

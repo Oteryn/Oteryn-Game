@@ -302,6 +302,13 @@ pub trait FreshAdmissionAuthority {
         async { Some(InputPermit::ungated()) }
     }
 
+    fn enter_logout_input(
+        &self,
+        session: GameSessionId,
+    ) -> impl Future<Output = Option<InputPermit<'_>>> {
+        self.enter_input(session)
+    }
+
     /// The capabilities this server offers at fresh admission (CAP-NEG-1). Production offers
     /// the registry's offered set; tests inject theirs.
     fn offered_capabilities(&self) -> &'static [OfferedCapability] {
@@ -604,6 +611,11 @@ pub trait FreshAdmissionAuthority {
 
     fn server_messages_changed(&self, _admitted: AdmittedSession) -> impl Future<Output = ()> {
         std::future::pending()
+    }
+
+    /// Channel-local revision for deadline changes that may affect inventory.
+    fn item_deadline_epoch(&self) -> u64 {
+        0
     }
 
     /// A durable Newhaven kit changed carried items; consume its bounded display notification.

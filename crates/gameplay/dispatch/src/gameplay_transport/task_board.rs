@@ -130,14 +130,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let results_query = kind == wire::full::COMMAND_WEEKLY_RESULTS;
         let elite_command = kind == wire::full::COMMAND_ELITE_BOUNTY;
         let daily_command = kind == wire::full::COMMAND_CLAIM_DAILY_BOUNTY_TOKEN;
-        let daily_capability = admitted.continuity.selected_capabilities
+        let daily_capability = admitted
+            .continuity
+            .selected_capabilities
             .contains(wire::full::CAPABILITY_TASK_BOARD_DAILY_BOUNTY_V1);
         if daily_command != (action == TaskBoardAction::ClaimDailyBountyToken)
             || (daily_command && !daily_capability)
         {
             return TaskBoardReply::Rejected;
         }
-        if (kind != wire::COMMAND_TYPE_TASK_BOARD && !results_query && !elite_command && !daily_command)
+        if (kind != wire::COMMAND_TYPE_TASK_BOARD
+            && !results_query
+            && !elite_command
+            && !daily_command)
             || (results_query
                 && (legacy
                     || action != TaskBoardAction::Query
@@ -202,10 +207,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return TaskBoardReply::Rejected;
         };
         let budget = super::AdmissionRetryBudget::for_command(self.root);
-        let Ok(Some(fence)) = budget.retry_holder(
-            async || self.current_quest_fence_durable(admitted.game_session_id).await,
-            super::root_holder_busy,
-        ).await else {
+        let Ok(Some(fence)) = budget
+            .retry_holder_lending(
+                async || {
+                    self.current_quest_fence_durable(admitted.game_session_id)
+                        .await
+                },
+                super::root_holder_busy,
+            )
+            .await
+        else {
             return TaskBoardReply::Rejected;
         };
         if fence.character_id.as_bytes() != item_fence.character_id.as_bytes()
@@ -253,10 +264,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             action,
             payload_binding: payload.to_vec(),
         };
-        let result = match budget.retry_holder(
-            async || self.commit_task_board(fence, request.clone(), Some(&permit)).await,
-            super::progression_holder_busy,
-        ).await {
+        let result = match budget
+            .retry_holder_lending(
+                async || {
+                    self.commit_task_board(fence, request.clone(), Some(&permit))
+                        .await
+                },
+                super::progression_holder_busy,
+            )
+            .await
+        {
             Ok(result) => result,
             Err(
                 crate::durability::character_progression::CharacterProgressionError::Unavailable(

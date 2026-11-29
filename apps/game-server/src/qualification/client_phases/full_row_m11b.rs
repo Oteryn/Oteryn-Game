@@ -26,7 +26,9 @@ const ROPE_TOPS: &[u32] = &[12935];
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(180), verdict::observe(journey(clients))).await;
+    let result =
+        verdict::indexed_timeout(Duration::from_secs(180), verdict::observe(journey(clients)))
+            .await;
     let (status, evidence_text) = match result {
         Ok(Ok(())) => ("PASS", None),
         Ok(Err(error)) => {
@@ -62,23 +64,64 @@ async fn say(client: &mut DevClientSession) -> TestResult<ChatOutcome> {
         .await?)
 }
 
+pub(super) async fn connect_rope_caster(
+    clients: &SeamClients<'_>,
+    tag: u8,
+) -> TestResult<DevClientSession> {
+    let mut client = connect_character(clients, tag, 1).await?;
+    if rope_available(&mut client)? {
+        return Ok(client);
+    }
+    let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
+    request_fixture_control(session, "--profile", "magic-rope".to_owned()).await?;
+    let (result, logout, _, _) = logout_retrying_busy(&mut client).await?;
+    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("Magic Rope fixture logout refused: {logout}").into());
+    }
+    drop(client);
+    let mut client = connect_character(clients, tag, 1).await?;
+    if !rope_available(&mut client)? {
+        return Err("Magic Rope is unavailable after the level-9 fixture admission".into());
+    }
+    Ok(client)
+}
+
+fn rope_available(client: &mut DevClientSession) -> TestResult<bool> {
+    use oteryn_protocol_oteryn::actor_spell_catalog as catalog;
+    let snapshot = client
+        .session_mut()
+        .gated_snapshot(catalog::STATE_DOMAIN_ACTOR_SPELL_CATALOG)
+        .ok_or("Magic Rope spell catalogue missing")?;
+    let spells = catalog::decode_catalog(&snapshot.payload)
+        .map_err(|error| format!("Magic Rope spell catalogue: {error:?}"))?;
+    let spell = spells
+        .iter()
+        .find(|spell| spell.words == WORDS)
+        .ok_or("Magic Rope missing from the spell catalogue")?;
+    Ok(spell.available)
+}
+
 fn rope_spots(bytes: &[u8]) -> TestResult<Vec<TilePos>> {
     let mut spots = Vec::new();
     oteryn_world_bundle::bundle::visit(bytes, |manifest, sector| {
         for tile in sector.tiles {
-            let rope = tile.items.iter().filter(|item| item.depth == 0).any(|item| {
-                crate::map::palette_appearance(&manifest.palette[item.palette as usize].key)
-                    .is_some_and(|id| {
-                        let id = u32::from(id);
-                        let ground = manifest.palette[item.palette as usize].terrain.is_some_and(
-                            |terrain| {
-                                terrain.kind == oteryn_world_bundle::bundle::TerrainKind::Ground
-                            },
-                        );
-                        (ground && ROPE_GROUNDS.contains(&id))
-                            || (!ground && ROPE_TOPS.contains(&id))
-                    })
-            });
+            let rope = tile
+                .items
+                .iter()
+                .filter(|item| item.depth == 0)
+                .any(|item| {
+                    crate::map::palette_appearance(&manifest.palette[item.palette as usize].key)
+                        .is_some_and(|id| {
+                            let id = u32::from(id);
+                            let ground = manifest.palette[item.palette as usize]
+                                .terrain
+                                .is_some_and(|terrain| {
+                                    terrain.kind == oteryn_world_bundle::bundle::TerrainKind::Ground
+                                });
+                            (ground && ROPE_GROUNDS.contains(&id))
+                                || (!ground && ROPE_TOPS.contains(&id))
+                        })
+                });
             if rope {
                 spots.push(TilePos {
                     x: tile.x,
@@ -111,7 +154,8 @@ fn has_static_landing(rope: TilePos, walkable: impl Fn(TilePos) -> bool) -> bool
             if (dx, dy) == (0, 0) {
                 return false;
             }
-            let (Some(x), Some(y)) = (rope.x.checked_add_signed(dx), rope.y.checked_add_signed(dy)) else {
+            let (Some(x), Some(y)) = (rope.x.checked_add_signed(dx), rope.y.checked_add_signed(dy))
+            else {
                 return false;
             };
             walkable(TilePos { x, y, floor })
@@ -129,7 +173,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         ChannelId::decode(&clients.channel)?,
     )?;
     let spots = rope_spots(&bytes)?;
-    let mut client = connect_character(clients, 0xb1, 1).await?;
+    let mut client = connect_rope_caster(clients, 0xb1).await?;
     let start = tile(client.world_spatial().actor_position)?;
     let path = route(world, start, |at| {
         spots.binary_search(&at).is_ok()
@@ -222,9 +266,18 @@ mod tests {
     use super::*;
     #[test]
     fn rope_planner_requires_an_upstairs_neighbour() {
-        let rope = TilePos { x: 5, y: 6, floor: -8 };
+        let rope = TilePos {
+            x: 5,
+            y: 6,
+            floor: -8,
+        };
         assert!(!has_static_landing(rope, |at| at == TilePos { floor: -7, ..rope }));
-        assert!(has_static_landing(rope, |at| at == TilePos { x: 6, y: 7, floor: -7 }));
+        assert!(has_static_landing(rope, |at| at
+            == TilePos {
+                x: 6,
+                y: 7,
+                floor: -7
+            }));
         assert!(!has_static_landing(TilePos { floor: 0, ..rope }, |_| true));
     }
 

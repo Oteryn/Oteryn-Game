@@ -63,11 +63,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let budget = super::AdmissionRetryBudget::for_command(self.root);
         match budget
-            .retry_holder(
+            .retry_holder_lending(
                 async || {
-                    self
-                        .root
-                        .commit_guild_resign(self.character, self.holder, fence, request.clone(), premium)
+                    self.root
+                        .commit_guild_resign(
+                            self.character,
+                            self.holder,
+                            fence,
+                            request.clone(),
+                            premium,
+                        )
                         .await
                 },
                 super::guild_intent::guild_holder_busy,
@@ -85,7 +90,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 })
                 .map_or(GuildReply::Unavailable, GuildReply::Payload)
             }
-            Err(GuildError::Unavailable(crate::durability::DurabilityError::RootUnavailable)) => GuildReply::Rejected,
+            Err(GuildError::Unavailable(crate::durability::DurabilityError::RootUnavailable)) => {
+                GuildReply::Rejected
+            }
             Err(GuildError::Unavailable(_)) => GuildReply::Unavailable,
             Err(_) => GuildReply::Rejected,
         }

@@ -61,7 +61,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             return reply(
                 budget
-                    .retry_holder(
+                    .retry_holder_lending(
                         async || {
                             self.root
                                 .query_guild_bank(
@@ -100,7 +100,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if let GuildBankAction::Disband(confirmation) = &intent.action {
             // Current native fence also precedes historical start receipt reads on this path.
             if let Err(e) = budget
-                .retry_holder(
+                .retry_holder_lending(
                     async || {
                         self.root
                             .query_guild_bank(
@@ -141,7 +141,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return GuildReply::Rejected;
             };
             let result = budget
-                .retry_holder(
+                .retry_holder_lending(
                     async || {
                         self.root
                             .commit_guild_disband(
@@ -162,7 +162,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let code = if receipt.result == GuildResult::Ok {
                 // One bounded World step pays out. Existing guild_scheduler resumes cleanup/restart.
                 if let Err(e) = budget
-                    .retry_holder(
+                    .retry_holder_lending(
                         async || {
                             self.root
                                 .advance_guild_disband(
@@ -200,7 +200,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         reply(
             budget
-                .retry_holder(
+                .retry_holder_lending(
                     async || {
                         self.root
                             .commit_guild_bank(
