@@ -145,19 +145,51 @@ async fn history(
     offer: [u8; 16],
     definition: u32,
     side: u8,
+    capture_role: Option<&str>,
 ) -> TestResult {
-    let history = market(client, market_request(4, 0, [0; 16], 0, 0)).await?;
-    if history.rows.len() != 1
-        || !history.rows.iter().any(|row| {
-            row.offer == offer
-                && row.definition == definition
-                && row.amount == 1
-                && row.price == PRICE
-                && row.side == side
-                && row.state == 2
-        })
+    use oteryn_protocol_oteryn::market;
+    use sha2::Digest;
+
+    let request = market::encode_request(market_request(4, 0, [0; 16], 0, 0))
+        .map_err(|error| format!("step=history encode={error:?}"))?;
+    let response = command(client, market::COMMAND_TYPE_MARKET, &request).await?;
+    let history = market::decode_reply(&response.payload)
+        .map_err(|error| format!("step=history decode={error:?}"))?;
+    if history.action != 4
+        || history.code != 1
+        || !matches!(history.rows.as_slice(), [row]
+            if row.offer == offer && row.definition == definition && row.amount == 1
+                && row.price == PRICE && row.side == side && row.state == 2 && !row.anonymous)
     {
-        return Err(format!("step=history side={side} observed={history:?}").into());
+        return Err(format!(
+            "step=history side={side} command_id={} server_sequence={} observed={history:?}",
+            response.command_id, response.server_sequence
+        )
+        .into());
+    }
+    if let Some(role) = capture_role {
+        let directory =
+            std::env::var_os("G24_CAPTURE_DIR").ok_or("G24 capture directory missing")?;
+        let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
+        let bytes = serde_json::to_vec(&serde_json::json!({
+            "role": role,
+            "session": session,
+            "command_id": response.command_id,
+            "server_sequence": response.server_sequence,
+            "status": response.status as u32,
+            "request": request,
+            "payload": response.payload,
+            "offer": offer,
+            "definition": definition,
+        }))?;
+        let path = std::path::Path::new(&directory).join(format!("{role}.json"));
+        let mut file = std::fs::File::create_new(path)?;
+        std::io::Write::write_all(&mut file, &bytes)?;
+        let digest: String = sha2::Sha256::digest(&bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        evidence(&format!("G24_CAPTURE role={role} sha256={digest}"));
     }
     Ok(())
 }
@@ -350,7 +382,9 @@ async fn settle(
 
     let mut seller = connect_character(seller_scope, 0x8b, 0).await?;
     character_prep::grant_item(&seller, id, 1).await?;
-    evidence(&format!("FIXTURE row=G24.full role=seller item={id} quantity=1"));
+    evidence(&format!(
+        "FIXTURE row=G24.full role=seller item={id} quantity=1"
+    ));
     finish(&mut seller).await?;
     drop(seller);
     let mut seller = connect_character(seller_scope, 0x8b, 0).await?;
@@ -403,7 +437,7 @@ async fn settle(
         return Err("step=deposit observed=wrong-backpack-or-depot-count".into());
     }
     market(&mut seller, market_request(8, 0, offer, 1, 0)).await?;
-    history(&mut seller, offer, definition, 1).await?;
+    history(&mut seller, offer, definition, 2, None).await?;
     if bank_balance(seller_scope, 0).await? != seller_paid
         || !exact_custody(&depot_search(&mut seller, id).await?, id, 0, 0)
         || !market(&mut seller, book_request).await?.rows.is_empty()
@@ -419,7 +453,7 @@ async fn settle(
         return Err("step=relog observed=seller-session-reused".into());
     }
     at_depot(&mut fresh_seller, world).await?;
-    history(&mut fresh_seller, offer, definition, 1).await?;
+    history(&mut fresh_seller, offer, definition, 2, Some("seller")).await?;
     if bank_balance(seller_scope, 0).await? != seller_paid
         || !exact_custody(&depot_search(&mut fresh_seller, id).await?, id, 0, 0)
     {
@@ -433,7 +467,7 @@ async fn settle(
         return Err("step=relog observed=buyer-session-reused".into());
     }
     at_depot(&mut fresh_buyer, world).await?;
-    history(&mut fresh_buyer, offer, definition, 1).await?;
+    history(&mut fresh_buyer, offer, definition, 1, Some("buyer")).await?;
     if !exact_custody(&depot_search(&mut fresh_buyer, id).await?, id, 0, 1)
         || bank_balance(buyer_scope, 0).await? != escrow_balance
     {

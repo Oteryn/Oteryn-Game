@@ -110,6 +110,41 @@ interrupt_run() {
 trap 'interrupt_run 130' INT
 trap 'interrupt_run 143' TERM
 
+g24_selected() {
+  [[ "$1" == rows ]] || return 1
+  python3 - "${OTERYN_E2E_ROW_BATCH-0:15}" <<'PYTHON'
+import re
+import sys
+
+selector = sys.argv[1]
+if selector == "all":
+    sys.exit(0)
+if not re.fullmatch(r"[0-9]+:[0-9]+", selector):
+    sys.exit(1)
+start, count = map(int, selector.split(":"))
+sys.exit(not (start <= 256 < start + count))
+PYTHON
+}
+
+g24_replay() {
+  local capture_dir=$1 node_log=$2 replay_log=$3 buyer seller
+  buyer=$(awk '$1 == "SEAM_EVIDENCE" && $2 == "G24_CAPTURE" && $3 == "role=buyer" {
+    sub(/^sha256=/, "", $4); print $4
+  }' "$node_log")
+  seller=$(awk '$1 == "SEAM_EVIDENCE" && $2 == "G24_CAPTURE" && $3 == "role=seller" {
+    sub(/^sha256=/, "", $4); print $4
+  }' "$node_log")
+  [[ "$buyer" =~ ^[a-f0-9]{64}$ && "$seller" =~ ^[a-f0-9]{64}$ ]] || return 1
+  [[ -s "$capture_dir/buyer.json" && -s "$capture_dir/seller.json" ]] || return 1
+  local test_name=play::tests::feature_0063_market::g24_replays_live_buyer_and_seller_history
+  G24_CAPTURE_DIR="$capture_dir" G24_BUYER_SHA256="$buyer" G24_SELLER_SHA256="$seller" \
+    cargo test --locked -p oteryn-client --lib "$test_name" \
+      -- --exact --ignored --nocapture > "$replay_log" 2>&1 || return 1
+  [[ $(grep -c '^running 1 test$' "$replay_log") == 1 ]] &&
+    [[ $(grep -Fxc "test $test_name ... ok" "$replay_log") == 1 ]] &&
+    [[ $(grep -c '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$replay_log") == 1 ]]
+}
+
 failed=0
 index=0
 for group in "$@"; do
@@ -117,12 +152,25 @@ for group in "$@"; do
   log="$work_dir/$index-$group.log"
   started=$SECONDS
   status=0
-  NODE_BOOT_UNPRIVILEGED=1 NODE_BOOT_E2E_ONLY="$group" \
+  capture_dir=
+  if g24_selected "$group"; then
+    capture_dir=$(mktemp -d "$work_dir/g24-capture.XXXXXX") || blocked work_dir_unavailable
+  fi
+  G24_CAPTURE_DIR="$capture_dir" NODE_BOOT_UNPRIVILEGED=1 NODE_BOOT_E2E_ONLY="$group" \
     bash tools/qualification/node_boot/run.sh > "$log" 2>&1 &
   child_pid=$!
   wait "$child_pid" || status=$?
   child_pid=
   summarize "$log" "$group" "$((SECONDS - started))" "$status" || failed=1
   [[ "$status" == 0 ]] || failed=1
+  if [[ -n "$capture_dir" ]]; then
+    replay_log="$work_dir/$index-g24-replay.log"
+    if [[ "$status" == 0 ]] && g24_replay "$capture_dir" "$log" "$replay_log"; then
+      printf 'G24.client|PASS|capture=%s replay=%s\n' "$capture_dir" "$replay_log"
+    else
+      printf 'G24.client|FAIL|capture=%s replay=%s\n' "$capture_dir" "$replay_log"
+      failed=1
+    fi
+  fi
 done
 exit "$failed"

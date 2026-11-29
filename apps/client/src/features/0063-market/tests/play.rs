@@ -216,3 +216,135 @@ fn market_side_filter_preserves_server_offer_identity() -> Result<(), Error> {
 
 #[path = "../native.rs"]
 mod native_form;
+
+struct G24HistoryPeer {
+    request: Vec<u8>,
+    payload: Option<Vec<u8>>,
+}
+
+impl Stepper for G24HistoryPeer {
+    fn market_selected(&self) -> bool {
+        true
+    }
+
+    async fn market(&mut self, request: &MarketCommand) -> Result<MarketResponse, SessionError> {
+        let encoded =
+            market::encode_request(request.0).map_err(|_| SessionError::SessionUnusable)?;
+        if encoded != self.request {
+            return Err(SessionError::SessionUnusable);
+        }
+        let payload = self.payload.take().ok_or(SessionError::SessionUnusable)?;
+        let reply = market::decode_reply(&payload).map_err(|_| SessionError::SessionUnusable)?;
+        Ok(MarketResponse {
+            status: CommandStatus::Accepted,
+            reply: Some(reply),
+        })
+    }
+
+    async fn serve(&mut self, duration: Duration) -> Result<(), SessionError> {
+        tokio::time::sleep(duration).await;
+        Ok(())
+    }
+
+    fn drain(&mut self) -> Vec<SessionEvent> {
+        vec![]
+    }
+
+    async fn step(&mut self, _: StepDirection) -> Result<StepOutcome, SessionError> {
+        Err(SessionError::SessionUnusable)
+    }
+
+    async fn combat(&mut self, _: CombatCommand) -> Result<CombatReport, SessionError> {
+        Err(SessionError::SessionUnusable)
+    }
+
+    async fn logout(&mut self) -> Result<Option<LogoutResult>, SessionError> {
+        Ok(None)
+    }
+}
+
+#[test]
+#[ignore = "requires the fresh node-boot G24 market capture"]
+fn g24_replays_live_buyer_and_seller_history() -> Result<(), Error> {
+    use sha2::Digest;
+
+    let directory =
+        std::path::PathBuf::from(std::env::var_os("G24_CAPTURE_DIR").ok_or("capture directory")?);
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || {
+            let runtime = oteryn_client_runtime::ClientRuntime::new()?;
+            runtime.block_on(async {
+                tokio::time::timeout(Duration::from_secs(10), async {
+                    let mut previous = None;
+                    for (role, side, direction, digest_key) in [
+                        ("buyer", 1, "buy", "G24_BUYER_SHA256"),
+                        ("seller", 2, "sell", "G24_SELLER_SHA256"),
+                    ] {
+                        let bytes = std::fs::read(directory.join(format!("{role}.json")))?;
+                        let digest: String = sha2::Sha256::digest(&bytes)
+                            .iter()
+                            .map(|byte| format!("{byte:02x}"))
+                            .collect();
+                        assert_eq!(digest, std::env::var(digest_key)?);
+                        let mut capture: serde_json::Value = serde_json::from_slice(&bytes)?;
+                        assert_eq!(capture["role"], role);
+                        assert_eq!(capture["status"], CommandStatus::Accepted as u32);
+                        let session = capture["session"].as_str().ok_or("session")?.to_owned();
+                        let command_id = capture["command_id"].as_u64().ok_or("command id")?;
+                        let sequence = capture["server_sequence"]
+                            .as_u64()
+                            .ok_or("server sequence")?;
+                        assert!(session.len() == 36 && command_id > 0 && sequence >= command_id);
+                        let offer: [u8; 16] = serde_json::from_value(capture["offer"].take())?;
+                        assert_ne!(offer, [0; 16]);
+                        let definition: u32 = serde_json::from_value(capture["definition"].take())?;
+                        if let Some((buyer_session, buyer_offer, buyer_definition)) =
+                            previous.take()
+                        {
+                            assert_ne!(session, buyer_session);
+                            assert_eq!((offer, definition), (buyer_offer, buyer_definition));
+                        } else {
+                            previous = Some((session, offer, definition));
+                        }
+
+                        let peer = G24HistoryPeer {
+                            request: serde_json::from_value(capture["request"].take())?,
+                            payload: Some(serde_json::from_value(capture["payload"].take())?),
+                        };
+                        let (link, incoming, outbox) = play_channel();
+                        let task = tokio::spawn(run_session(peer, incoming, outbox));
+                        while !link.market_panel().selected {
+                            tokio::task::yield_now().await;
+                        }
+                        assert!(link.market_panel().rows.is_empty());
+                        link.market_request(Intent::History);
+                        ready(&link).await?;
+                        let panel = link.market_panel();
+                        assert_eq!(panel.view, oteryn_client_ui::market::MarketView::History);
+                        let [row] = panel.rows.as_slice() else {
+                            return Err("expected exactly one history row".into());
+                        };
+                        assert_eq!(
+                            (row.offer, row.definition, row.state),
+                            (offer, definition, 2)
+                        );
+                        assert_eq!((row.side, row.amount, row.price), (side, 1, 1));
+                        assert!(!row.anonymous);
+                        assert_eq!(
+                            row_text(row),
+                            format!(
+                                "Item {definition} · {direction} · amount 1 · price 1 · total 1"
+                            )
+                        );
+                        drop(link);
+                        task.await?;
+                    }
+                    Ok::<(), Error>(())
+                })
+                .await?
+            })
+        })?
+        .join()
+        .map_err(|_| "G24 replay thread panicked")??
+}
