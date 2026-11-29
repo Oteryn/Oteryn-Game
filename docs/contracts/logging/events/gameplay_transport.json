@@ -242,6 +242,21 @@
       "note": "PR3106: post-commit admission continuation awaiting spell repair; phase is spell_facts or automatic_spells. No player identifiers, payloads or raw errors."
     },
     {
+      "event": "holder_checkout_retry",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "command_id",
+        "stage",
+        "attempt",
+        "waited_ms",
+        "bound_ms",
+        "owner"
+      ],
+      "codes": [],
+      "note": "A wire logout checkout failed and the existing budget permits another attempt."
+    },
+    {
       "event": "hotkey_equip_rejected",
       "level": "info",
       "span": false,
@@ -352,6 +367,38 @@
       ],
       "codes": [],
       "note": "Actor-end checkpoint that deferred the logout release. Elapsed time is measured from the first release attempt. Holder and held_ms describe the competing semantic pass when available. No player identifiers or command payload."
+    },
+    {
+      "event": "logout_fence_exhausted",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "session_gen",
+        "command_id",
+        "stage",
+        "waited_ms",
+        "attempts",
+        "bound_ms",
+        "dominant_owner"
+      ],
+      "codes": [],
+      "note": "A wire logout stage could not retry within its remaining holder budget."
+    },
+    {
+      "event": "logout_fence_recovered",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "session_gen",
+        "command_id",
+        "stage",
+        "waited_ms",
+        "attempts",
+        "bound_ms",
+        "dominant_owner"
+      ],
+      "codes": [],
+      "note": "A wire logout stage succeeded after a bounded holder retry."
     },
     {
       "event": "logout_unknown",
