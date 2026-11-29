@@ -11,21 +11,24 @@ pub(super) async fn connect_p12c(
     index: usize,
 ) -> TestResult<DevClientSession> {
     use oteryn_protocol_oteryn::{
-        attack, container_tree, cyclopedia_character, entity_names, item_view, logout,
-        npc_service, pvp_expert, trade_details, vip, world_map, world_spatial,
-        world_spatial_entities,
+        attack, capability_tables, container_tree, cyclopedia_character, entity_names,
+        item_view, logout, npc_service, pvp_expert, trade_details, vip, world_interaction,
+        world_map, world_object, world_spatial, world_spatial_entities,
     };
 
     let supported = [
         npc_service::CAPABILITY_NPC_SERVICE_V1,
         item_view::CAPABILITY_ITEM_VIEW_MOVE_V1,
         world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
+        world_interaction::CAPABILITY_WORLD_INTERACTION_V1,
         item_view::CAPABILITY_ITEM_EQUIP_DROP_V1,
         world_spatial::CAPABILITY_PACED_MOVEMENT_V1,
         container_tree::CAPABILITY_CONTAINER_TREE_V1,
+        world_object::CAPABILITY_ITEM_USE_V1,
         attack::CAPABILITY_ATTACK_V1,
         world_map::CAPABILITY_WORLD_MAP_VIEW_V1,
         logout::CAPABILITY_LOGOUT_V1,
+        capability_tables::CAPABILITY_WORLD_SPATIAL_FIELDS,
         vip::CAPABILITY_VIP_V1,
         item_view::CAPABILITY_ITEM_STACK_COUNT_V1,
         pvp_expert::CAPABILITY_PVP_EXPERT_V1,
