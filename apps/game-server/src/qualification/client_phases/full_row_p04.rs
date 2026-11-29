@@ -108,17 +108,33 @@ async fn await_weekly_reset(
     client: &mut oteryn_dev_client::DevClientSession,
     before: &Reply,
 ) -> TestResult<Reply> {
+    // Global Weekly Task Rewards: one Soulseal per completed task, 75 points
+    // per delivery and 25 per Beginner kill, with a completion-count multiplier.
+    // https://tibia.fandom.com/wiki/Task_Board (2026-05-26 revision).
+    let deliveries = before.weekly.deliveries.iter().filter(|task| task.delivered).count() as u64;
+    let kills = before.weekly.kills.iter().filter(|task| task.current >= task.required).count() as u64;
+    let completed = deliveries + kills;
+    let multiplier = match completed {
+        0..=3 => 1,
+        4..=7 => 2,
+        8..=11 => 3,
+        12..=15 => 5,
+        _ => 8,
+    };
+    let points = (75 * deliveries + 25 * kills) * multiplier;
+    if completed == 0
+        || u64::from(before.weekly.pending_points) != points
+        || u64::from(before.weekly.pending_soulseals) != completed
+    {
+        return Err(format!("P04 pending weekly rewards differ from Global: completed={completed} points={points} before={before:?}").into());
+    }
     let until = tokio::time::Instant::now() + Duration::from_secs(25);
     loop {
         let current = query(client).await?;
         if current.period > before.period {
-            if before.points.checked_add(before.weekly.pending_points) != Some(current.points)
-                || before
-                    .soulseals
-                    .checked_add(before.weekly.pending_soulseals)
-                    != Some(current.soulseals)
-                || before.weekly.pending_points == 0
-                || before.weekly.pending_soulseals == 0
+            if before.period.checked_add(7) != Some(current.period)
+                || before.points.checked_add(points) != Some(current.points)
+                || before.soulseals.checked_add(completed) != Some(current.soulseals)
             {
                 return Err(format!(
                     "step=weekly-reset award mismatch before={before:?} after={current:?}"
@@ -176,17 +192,21 @@ async fn run(
     let underlevel =
         character_prep::dedicated_character(clients, "NODE_BOOT_Q_P04_399_ACCOUNT").await?;
     let underlevel_clients = underlevel.clients(clients);
-    let client = connect_character(&underlevel_clients, 0x9a, 0).await?;
+    let client = connect_character_once(&underlevel_clients, 0x9a, 0).await?;
     let mut client = seed_build(&underlevel_clients, client, "p04-master-399", ("sorcerer", 399), "Master refusal").await?;
     let initial = query(&mut client).await?;
-    journey.check(1, initial.refusal == 0 && !initial.shop.is_empty(), &initial);
+    journey.check(
+        1,
+        initial.refusal == 0 && initial.shop == client_row_p04::expected_shop(),
+        &initial,
+    );
     let refused = send(&mut client, 5, 3).await?;
     let mut unchanged = refused.clone();
     unchanged.refusal = 0;
     let refused_session = client.join_snapshot().game_session_id;
-    logout_once(&mut client).await?;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
     drop(client);
-    let mut client = connect_character(&underlevel_clients, 0x9a, 0).await?;
+    let mut client = connect_character_once(&underlevel_clients, 0x9a, 0).await?;
     let after_refusal = query(&mut client).await?;
     journey.check(
         2,
@@ -194,12 +214,12 @@ async fn run(
             && client.join_snapshot().game_session_id != refused_session,
         (&refused.refusal, &refused.weekly),
     );
-    logout_once(&mut client).await?;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
 
     let identity = character_prep::dedicated_character(clients, "NODE_BOOT_Q_P04_ACCOUNT").await?;
     let scoped_clients = identity.clients(clients);
     let clients = &scoped_clients;
-    let client = connect_character(clients, 0x9a, 0).await?;
+    let client = connect_character_once(clients, 0x9a, 0).await?;
     let mut client = seed_build(clients, client, "p04-task-board", ("knight", 650), "authored maximum delivery capacity").await?;
     let capacity_board = query(&mut client).await?;
     if capacity_board.refusal != 0 || capacity_board.weekly.started || capacity_board.shop.is_empty() {
@@ -220,8 +240,8 @@ async fn run(
         3,
         started.refusal == 0
             && started.weekly.started
-            && !started.weekly.kills.is_empty()
-            && !started.weekly.deliveries.is_empty(),
+            && started.weekly.kills.len() == 6
+            && started.weekly.deliveries.len() == 6,
         (&started.refusal, &started.weekly),
     );
 
@@ -240,11 +260,12 @@ async fn run(
     let inventory_before = u32::from(task.current);
     let (key, _) = item_index.definition_at(reference).ok_or("P04 definition absent")?;
     let legacy_id: u16 = key.strip_prefix("oteryn:item.tibia.i").ok_or("P04 legacy ID absent")?.parse()?;
-    let maximum = *oteryn_gameplay_quests::quest::task_board::full::DELIVERY_ITEMS
-        .iter()
-        .find(|item| item.item_id == legacy_id)
-        .ok_or("P04 authored range absent")?
-        .quantity.end();
+    let &(minimum, maximum) = client_row_p04::delivery_oracle()?
+        .get(&u32::from(legacy_id))
+        .ok_or("P04 Global delivery range absent")?;
+    if !(minimum..=maximum).contains(&required) {
+        return Err(format!("P04 delivery {legacy_id} amount {required} outside {minimum}..={maximum}").into());
+    }
     client = fund_delivery(clients, client, reference).await?;
     let inventory_funded = inventory_before + maximum;
     let containers = delivery_inventory(&client)?
@@ -278,18 +299,12 @@ async fn run(
                 .is_some_and(|task| task.delivered),
         (&delivered.refusal, delivered.weekly.deliveries.get(index)),
     );
-    if delivered.refusal == 0 {
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-        loop {
-            let consumed = carried_delivery_count(&mut client, reference, bag).await?;
-            if consumed == inventory_funded - required {
-                break;
-            }
-            if tokio::time::Instant::now() >= deadline {
-                return Err(format!("weekly-delivery left {consumed} carried items").into());
-            }
-            client.service_liveness(Duration::from_millis(50)).await?;
-        }
+    if delivered.refusal != 0 {
+        return Err(format!("P04 funded delivery refused: {delivered:?}").into());
+    }
+    let consumed = carried_delivery_count(&mut client, reference, bag).await?;
+    if consumed != inventory_funded - required {
+        return Err(format!("weekly-delivery first custody read left {consumed} carried items").into());
     }
 
     let opened = send(&mut client, 7, 0).await?;
@@ -359,12 +374,13 @@ async fn run(
 
     let before_reset = query(&mut client).await?;
     let reset = await_weekly_reset(&mut client, &before_reset).await?;
-    let offer = reset
-        .shop
-        .iter()
-        .filter(|offer| !offer.bought && offer.price > 0)
-        .min_by_key(|offer| offer.price)
-        .ok_or("step=shop need=unbought-authored-offer")?;
+    let offer = client_row_p04::expected_shop()
+        .into_iter()
+        .find(|offer| offer.index == 23 && offer.price == 100)
+        .ok_or("P04 Global first promotion point price absent")?;
+    if !reset.shop.iter().any(|actual| *actual == offer) {
+        return Err("P04 first promotion point offer differs from Global".into());
+    }
     let bought = send(&mut client, 16, offer.index).await?;
     journey.check(
         6,
@@ -380,15 +396,15 @@ async fn run(
     );
     let reset = query(&mut client).await?;
     let prior_session = client.join_snapshot().game_session_id;
-    logout_once(&mut client).await?;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
     drop(client);
-    let mut fresh = connect_character(clients, 0x9b, 0).await?;
+    let mut fresh = connect_character_once(clients, 0x9b, 0).await?;
     if fresh.join_snapshot().game_session_id == prior_session {
         return Err("Task Board relog reused its original session".into());
     }
     let persisted = query(&mut fresh).await?;
     journey.check(8, persisted == reset, (&reset, &persisted));
-    logout_once(&mut fresh).await?;
+    harness_support::asserted_logout(&mut fresh, clients.url).await?;
     Ok(())
 }
 
@@ -505,9 +521,9 @@ async fn seed_build(
         profile.into(),
     )
     .await?;
-    logout_once(&mut client).await?;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
     drop(client);
-    let mut client = connect_character(clients, 0x9a, 0).await?;
+    let mut client = connect_character_once(clients, 0x9a, 0).await?;
     let (max_health, max_mana, _) = oteryn_gameplay_characters::vitals::maxima(
         vocation,
         level,
@@ -541,22 +557,15 @@ async fn fund_delivery(
         "--profile",
         format!("p04-max-item-{reference}"),
     ).await?;
-    logout_once(&mut client).await?;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
     drop(client);
-    let fresh = connect_character(clients, 0x9a, 0).await?;
+    let fresh = connect_character_once(clients, 0x9a, 0).await?;
     if fresh.join_snapshot().game_session_id == prior {
         return Err("delivery fixture reused its original admission".into());
     }
     Ok(fresh)
 }
 
-async fn logout_once(client: &mut oteryn_dev_client::DevClientSession) -> TestResult {
-    let result = client.session_mut().logout().await?.result;
-    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("Task Board logout refused: {result:?}").into());
-    }
-    Ok(())
-}
 
 #[cfg(test)]
 mod tests {

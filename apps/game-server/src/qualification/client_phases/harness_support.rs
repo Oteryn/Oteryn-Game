@@ -25,6 +25,9 @@ use oteryn_protocol_oteryn::{
 use std::time::Duration;
 use tokio::io::AsyncRead;
 
+// Wire marker from the typed busy guard, introduced upstream in 0027acd9b.
+const COMMAND_BUSY_REFUSAL: &[u8] = b"busy";
+
 type MechanicLogoutReport = (Option<LogoutResult>, String, usize, bool);
 
 /// Indexed rows retain this entry point for mechanic assertions. Send one request.
@@ -38,45 +41,43 @@ pub(super) async fn logout_retrying_busy(
 pub(super) async fn asserted_logout(
     client: &mut DevClientSession,
     url: &str,
-) -> TestResult<MechanicLogoutReport> {
+) -> TestResult<LogoutOutcome> {
     use sqlx::Connection;
     let mut database = sqlx::PgConnection::connect(url).await?;
     let session = client.join_snapshot().game_session_id;
-    mechanic_logout_once(async || {
-        let outcome = client.session_mut().logout().await?;
-        let duplicates = client.session_mut().take_duplicate_outcomes();
-        if !duplicates.is_empty() {
-            return Err(format!("duplicate outcomes through logout: {duplicates:?}").into());
-        }
-        if outcome.status != CommandStatus::Accepted || outcome.result != Some(LogoutResult::Accepted) {
-            return Err(format!("asserted logout refused: {outcome:?}").into());
-        }
-        let released: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM game_durability_reconnect_sessions
-             WHERE game_session_id=encode($1,'hex')::uuid AND session_state=3
-               AND current_transport_ref IS NULL)",
-        )
-        .bind(session.as_bytes().as_slice())
-        .fetch_one(&mut database)
-        .await?;
-        if !released {
-            return Err(format!("release absent at Accepted logout: session={session:?} {outcome:?}").into());
-        }
-        client.session_mut().drain_through_logout(outcome).await?;
-        super::evidence(&format!("ASSERTED_LOGOUT session={session:?} command_id={} server_sequence={} tls=close_notify release=observed", outcome.command_id, outcome.result_server_sequence));
-        if let Some(path) = std::env::var_os("NODE_BOOT_ASSERTED_LOGOUT_LOG").filter(|path| !path.is_empty()) {
-            use tokio::io::AsyncBufReadExt;
-            let mut lines = tokio::io::BufReader::new(tokio::fs::File::open(path).await?).lines();
-            let session = super::uuid_text(session.as_bytes());
-            while let Some(line) = lines.next_line().await? {
-                if let Some(trace) = logout_recovery_trace(&line, &session) {
-                    super::evidence(&format!("ASSERTED_LOGOUT_RECOVERY event=logout_fence_recovered session={session} trace={trace}"));
-                    break;
-                }
+    let outcome = client.session_mut().logout().await?;
+    let duplicates = client.session_mut().take_duplicate_outcomes();
+    if !duplicates.is_empty() {
+        return Err(format!("duplicate outcomes through logout: {duplicates:?}").into());
+    }
+    if outcome.status != CommandStatus::Accepted || outcome.result != Some(LogoutResult::Accepted) {
+        return Err(format!("asserted logout refused: {outcome:?}").into());
+    }
+    let released: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM game_durability_reconnect_sessions
+         WHERE game_session_id=encode($1,'hex')::uuid AND session_state=3
+           AND current_transport_ref IS NULL)",
+    )
+    .bind(session.as_bytes().as_slice())
+    .fetch_one(&mut database)
+    .await?;
+    if !released {
+        return Err(format!("release absent at Accepted logout: session={session:?} {outcome:?}").into());
+    }
+    client.session_mut().drain_through_logout(outcome).await?;
+    super::evidence(&format!("ASSERTED_LOGOUT session={session:?} command_id={} server_sequence={} tls=close_notify release=observed", outcome.command_id, outcome.result_server_sequence));
+    if let Some(path) = std::env::var_os("NODE_BOOT_ASSERTED_LOGOUT_LOG").filter(|path| !path.is_empty()) {
+        use tokio::io::AsyncBufReadExt;
+        let mut lines = tokio::io::BufReader::new(tokio::fs::File::open(path).await?).lines();
+        let session = super::uuid_text(session.as_bytes());
+        while let Some(line) = lines.next_line().await? {
+            if let Some(trace) = logout_recovery_trace(&line, &session) {
+                super::evidence(&format!("ASSERTED_LOGOUT_RECOVERY event=logout_fence_recovered session={session} trace={trace}"));
+                break;
             }
         }
-        Ok(outcome)
-    }).await
+    }
+    Ok(outcome)
 }
 
 fn logout_recovery_trace<'a>(line: &'a str, session: &str) -> Option<&'a str> {
@@ -171,7 +172,7 @@ async fn retry_busy_observed(
         }
         let retry = command_type != oteryn_protocol_oteryn::logout::COMMAND_TYPE_LOGOUT_INTENT
             && result.status == CommandStatus::Rejected
-            && result.payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
+            && result.payload == COMMAND_BUSY_REFUSAL
             && attempt.state_unchanged;
         attempts.push(attempt);
         if !retry || attempts.len() == MAX_ATTEMPTS {
@@ -181,6 +182,25 @@ async fn retry_busy_observed(
             .checked_add(1)
             .ok_or("busy retry command ID exhausted")?;
     }
+}
+
+/// Send one asserted movement command and require its exact landing.
+pub(super) async fn route_step(
+    client: &mut DevClientSession,
+    direction: oteryn_dev_client::native_session::StepDirection,
+    expected: super::TilePos,
+) -> TestResult {
+    let before = client.world_spatial().actor_position;
+    let outcome = client.step(direction).await?;
+    let actual = super::tile(client.world_spatial().actor_position)?;
+    if outcome.disposition != oteryn_dev_client::native_session::StepDisposition::Moved
+        || actual != expected
+    {
+        return Err(format!(
+            "asserted route step direction={direction:?} from={before:?} expected={expected:?} actual={actual:?} outcome={outcome:?}",
+        ).into());
+    }
+    Ok(())
 }
 
 /// A stationary Blocked step can detour only around an identified live occupant.
@@ -489,6 +509,7 @@ pub(in crate::qualification) fn exact_visible_actor<'a>(
 }
 
 #[cfg(test)]
+#[path = "harness_support/tests.rs"]
 mod tests;
 
 /// Correlation for one asserted hit in a live capture. EntityRef includes the incarnation.

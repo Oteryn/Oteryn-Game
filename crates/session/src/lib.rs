@@ -461,3 +461,32 @@ pub use oteryn_protocol_oteryn::gem_presentation;
 pub use oteryn_protocol_oteryn::wheel_presentation;
 
 pub use oteryn_protocol_oteryn::personal_map_marks;
+
+
+/// Decode a captured native result using the same wire codecs as the live session.
+pub fn decode_result_frame(
+    frame: &[u8],
+    command_id: u64,
+    server_sequence: u64,
+) -> Result<GatedCommandResult, oteryn_protocol_oteryn::FoundationProtocolError> {
+    use oteryn_protocol_oteryn::{
+        Direction, FoundationProtocolError, MessageType, decode_command_result, decode_wire_envelope,
+    };
+    let envelope = decode_wire_envelope(frame)?;
+    envelope.validate(Direction::ServerToClient, true)?;
+    if envelope.message_type() != MessageType::CommandResult
+        || envelope.server_sequence() != server_sequence
+    {
+        return Err(FoundationProtocolError::MalformedEnvelope);
+    }
+    let result = decode_command_result(envelope.payload())?;
+    if result.command_id != command_id {
+        return Err(FoundationProtocolError::MalformedEnvelope);
+    }
+    Ok(GatedCommandResult {
+        command_id,
+        status: result.status,
+        server_sequence,
+        payload: result.payload.to_vec(),
+    })
+}

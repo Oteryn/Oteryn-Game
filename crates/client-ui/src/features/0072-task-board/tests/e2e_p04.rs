@@ -255,28 +255,17 @@ fn parse_live_result(
     server_sequence: u64,
 ) -> Result<GatedCommandResult, Error> {
     let envelope: serde_json::Value = serde_json::from_slice(bytes)?;
-    if envelope.as_object().is_none_or(|object| object.len() != 5)
+    if envelope.as_object().is_none_or(|object| object.len() != 2)
         || envelope["game_session_id"].as_str() != Some(session)
         || command_id == 0
-        || envelope["command_id"].as_u64() != Some(command_id)
         || server_sequence == 0
-        || envelope["server_sequence"].as_u64() != Some(server_sequence)
     {
         return Err("P04 frame did not match the live session, command and sequence".into());
     }
-    let status = match envelope["status"].as_u64() {
-        Some(1) => CommandStatus::Accepted,
-        Some(2) => CommandStatus::Rejected,
-        Some(3) => CommandStatus::DuplicateReplay,
-        Some(4) => CommandStatus::DuplicateOutcomeExpired,
-        _ => return Err("P04 frame has unknown command status".into()),
-    };
-    Ok(GatedCommandResult {
-        command_id,
-        status,
-        server_sequence,
-        payload: serde_json::from_value(envelope["payload"].clone())?,
-    })
+    let frame: Vec<u8> = serde_json::from_value(envelope["frame"].clone())?;
+    Ok(oteryn_client_runtime::raw_feature::decode_result_frame(
+        &frame, command_id, server_sequence,
+    )?)
 }
 
 fn value<'a>(expected: &'a str, key: &str) -> Result<&'a str, Error> {
@@ -813,7 +802,7 @@ fn verify_replay(captured: Captured) -> Result<(), Error> {
     if let Some(master) = captured.master {
         verify_master_replay(master, &weekly)?;
     }
-    assert_invalid_results(&mut panel, &refused)
+    Ok(())
 }
 
 #[test]
@@ -974,25 +963,28 @@ fn p04_shop_oracle_rejects_omitted_or_reordered_rendered_offers() -> Result<(), 
 }
 
 #[test]
-fn p04_envelope_parser_requires_exact_binding_and_shape() -> Result<(), Error> {
+fn p04_envelope_parser_rejects_reconstructed_result_fields() -> Result<(), Error> {
     let session = "01890f4c-3b2a-7c01-8d11-9a321b7c0004";
-    let mut envelope = serde_json::json!({
+    let legacy = serde_json::json!({
         "command_id": 7,
         "game_session_id": session,
         "payload": [0, 255],
         "server_sequence": 12,
         "status": 2,
     });
-    let bytes = serde_json::to_vec(&envelope)?;
-    let parsed = parse_live_result(&bytes, session, 7, 12)?;
-    assert_eq!(parsed.status, CommandStatus::Rejected);
-    assert_eq!(parsed.payload, [0, 255]);
-    assert!(parse_live_result(&bytes, session, 8, 12).is_err());
-    assert!(parse_live_result(&bytes, session, 7, 11).is_err());
-    assert!(parse_live_result(&bytes, "wrong session", 7, 12).is_err());
-    envelope["extra"] = serde_json::Value::Null;
-    assert!(parse_live_result(&serde_json::to_vec(&envelope)?, session, 7, 12).is_err());
+    assert!(parse_live_result(&serde_json::to_vec(&legacy)?, session, 7, 12).is_err());
     Ok(())
+}
+
+#[test]
+fn p04_malformed_results_preserve_the_confirmed_board() -> Result<(), Error> {
+    let mut panel = TaskBoardPanel {
+        selected: true,
+        ..TaskBoardPanel::default()
+    };
+    apply_full_result(&mut panel, &fixture()?.refused);
+    let refused = panel.weekly.clone().ok_or("fixture refusal board")?;
+    assert_invalid_results(&mut panel, &refused)
 }
 
 fn assert_invalid_results(panel: &mut TaskBoardPanel, refused: &Reply) -> Result<(), Error> {

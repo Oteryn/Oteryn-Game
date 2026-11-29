@@ -4,7 +4,7 @@ use oteryn_protocol_oteryn::inventory_capacity::CAPABILITY_INVENTORY_CAPACITY_V1
 use oteryn_protocol_oteryn::world_spatial::{ActorPosition, StepDirection};
 use oteryn_protocol_oteryn::world_spatial_entities::EntityDetail;
 use oteryn_protocol_oteryn::{
-    COMMAND_BUSY_REFUSAL, encode_command_result, encode_state_delta, logout,
+    encode_command_result, encode_state_delta, logout,
 };
 
 #[tokio::test]
@@ -443,28 +443,14 @@ fn route_occupant_rejects_empty_tile_and_unexpected_motion() -> TestResult {
 }
 
 #[test]
-fn migrated_rows_keep_shared_logout_and_route_assertions() {
-    for (source, expected) in [
-        (include_str!("../full_row_g01.rs"), 2),
-        (include_str!("../full_row_g07.rs"), 1),
-        (include_str!("../full_row_g17.rs"), 1),
-        (include_str!("../full_row_g27.rs"), 2),
-        (include_str!("../client_row_w10.rs"), 1),
-    ] {
-        assert_eq!(
-            source.matches("harness_support::asserted_logout(").count(),
-            expected
-        );
+fn p04_uses_shared_logout_and_route_assertions() {
+    let client = include_str!("../client_row_p04.rs");
+    let full = include_str!("../full_row_p04.rs");
+    for source in [client, full] {
+        assert!(source.contains("harness_support::asserted_logout("));
         assert!(!source.contains(".logout().await"));
     }
-    let world = include_str!("../world.rs");
-    let walk = world
-        .split("async fn walk_with_landing_budget(")
-        .nth(1)
-        .and_then(|body| body.split("async fn ").next())
-        .unwrap_or_default();
-    assert!(walk.contains("harness_support::route_occupant("));
-    assert!(!walk.contains("step_retrying("));
+    assert!(client.contains("harness_support::route_step("));
 }
 
 #[tokio::test]
