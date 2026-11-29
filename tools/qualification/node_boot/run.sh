@@ -94,6 +94,11 @@ for node_boot_port in NODE_BOOT_PG_PORT NODE_BOOT_PLATFORM_PORT NODE_BOOT_GAME_P
 done
 # Port zero lets the real PvP listener bind atomically and report its assigned port.
 PVP_GAME_PORT="${NODE_BOOT_PVP_GAME_PORT:-0}"
+if [[ -n "${NODE_BOOT_PVP_GAME_PORT+x}" ]] && (( PVP_GAME_PORT == ${NODE_BOOT_GAME_PORT:-17181}
+  || PVP_GAME_PORT == ${NODE_BOOT_PG_PORT:-15433}
+  || PVP_GAME_PORT == ${NODE_BOOT_PLATFORM_PORT:-18463} )); then
+  blocked invalid_port_node_boot_pvp_game_port
+fi
 # NODE_BOOT_KEEP_STACK=1 leaves the stack up after the seam stage; NODE_BOOT_REUSE_STACK=1
 # reruns only the seam stage against it, =teardown removes it. Local development only.
 NODE_BOOT_KEEP_STACK="${NODE_BOOT_KEEP_STACK:-0}"
@@ -215,11 +220,7 @@ NODE_BOOT_WORLD_PROFILE="${NODE_BOOT_WORLD_PROFILE:-town}"
 case "$NODE_BOOT_WORLD_PROFILE" in
   # Real Thais/town outskirts and the default-start and seller regions.
   town)
-    WORLD_REGIONS="$(<"$GAME_SOURCE/tools/qualification/node_boot/town-regions.txt");125,124"
-    selected_groups="${NODE_BOOT_E2E_ONLY:-}"
-    case ",${selected_groups//[[:space:]]/}," in
-      ,,|*,rows,*) WORLD_REGIONS+=";131,122" ;;
-    esac
+    WORLD_REGIONS="$(<"$GAME_SOURCE/tools/qualification/node_boot/town-regions.txt");125,124;131,122"
     ;;
   quests) WORLD_REGIONS='125,121;126,124;126,125;126,126;126,127;127,123;127,125;127,126;127,127;128,122;128,125;128,126;128,128;129,123;129,124;129,126;129,127;130,126;132,125;133,123;133,124' ;;
   *) blocked invalid_world_profile ;;
