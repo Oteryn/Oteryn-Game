@@ -801,7 +801,12 @@ fn generate_bounty(
         let index = usize::try_from(random(draw, 0, max)?)
             .map_err(|_| TaskBoardRefusal::InvalidRandomDraw)?;
         let creature = candidates.swap_remove(index);
-        let required = required_kills(board.difficulty, draw)?;
+        let required = if board.difficulty == 2 {
+            // Archived TibiaWiki Task Board: Expert bounties require 200–400 kills.
+            random(draw, 200, 400)?
+        } else {
+            required_kills(board.difficulty, draw)?
+        };
         let (min, max, points) = match board.difficulty {
             0 => (30, 50, 3_u32),
             1 => (70, 100, 7),
