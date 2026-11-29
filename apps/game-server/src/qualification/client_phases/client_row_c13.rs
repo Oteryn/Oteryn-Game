@@ -21,7 +21,7 @@ const FIELD_CAPABILITIES: &[u32] = &[
     CAPABILITY_APPEARANCE_V1,
     CAPABILITY_FORGE_CREATURE_V1,
 ];
-// Global Rat species data: https://tibia.fandom.com/wiki/Rat (summon = 200).
+// CipSoft Rat entry: https://web.archive.org/web/20260105073058/https://www.tibia.com/library/?subtopic=creatures&race=rat
 const RAT_SUMMON_MANA: u32 = 200;
 // The Global Rat article omits its outfit ID. Crystal 201189f8,
 // data-global/monster/mammals/rat.lua:7, records the regular Rat outfit.
@@ -53,7 +53,49 @@ fn is_rat(entity: &oteryn_dev_client::WorldSpatialEntity) -> bool {
             .is_some_and(|name| name.as_str() == Ok("Rat"))
 }
 
+fn check_fresh_entity(
+    entity: &oteryn_dev_client::WorldSpatialEntity,
+    rat_identity: [u8; 16],
+) -> TestResult {
+    if entity.entity.identity == rat_identity
+        || is_rat(entity)
+        || (entity.kind == EntityKind::Creature && entity.display_name.is_none())
+        || matches!(entity.kind, EntityKind::Corpse | EntityKind::GroundItem)
+    {
+        return Err(format!("C13 unexpected entity after relog: {entity:?}").into());
+    }
+    Ok(())
+}
+
+fn check_fresh_appearances(
+    appearances: &[oteryn_dev_client::native_session::VisibleAppearance],
+) -> TestResult {
+    if appearances.iter().any(|entry| {
+        entry.entity.kind == EntityKind::Creature && entry.look.as_ref() == Some(&RAT_LOOK)
+    }) {
+        return Err("C13 relog restored a creature with the Rat outfit".into());
+    }
+    Ok(())
+}
+
+// CipSoft spring patch notes: https://web.archive.org/web/20120405152738/http://www.tibia.com:80/news/?subtopic=newsarchive&id=2019
 fn reject_collateral(event: &SessionEvent) -> TestResult {
+    match event {
+        SessionEvent::GatedSnapshotReplaced(snapshot) if snapshot.value.domain_id == 1 => {
+            return Err("C13 unexpected world replacement snapshot".into());
+        }
+        SessionEvent::WorldSpatialEntities(delta) => {
+            for entry in delta.value.enter.iter().chain(&delta.value.update) {
+                if matches!(entry.kind, EntityKind::Corpse | EntityKind::GroundItem) {
+                    return Err(format!("C13 unexpected ground object: {entry:?}").into());
+                }
+            }
+        }
+        SessionEvent::WorldObjectOverlay(_) | SessionEvent::WorldObjectOverlaySnapshot(_) => {
+            return Err(format!("C13 unexpected object overlay publication: {event:?}").into());
+        }
+        _ => {}
+    }
     if matches!(
         event,
         SessionEvent::Inventory(_)
@@ -63,6 +105,21 @@ fn reject_collateral(event: &SessionEvent) -> TestResult {
             | SessionEvent::InventoryCapacity(_)
     ) {
         return Err(format!("C13.client unexpected collateral event: {event:?}").into());
+    }
+    Ok(())
+}
+
+fn check_fresh_events(events: Vec<SessionEvent>, rat_identity: [u8; 16]) -> TestResult {
+    for event in events {
+        if !matches!(event, SessionEvent::InventoryCapacity(_)) {
+            reject_collateral(&event)?;
+        }
+        if let SessionEvent::WorldSpatialEntities(delta) = event {
+            validate_observer_delta(&delta.value, Transition::Stable)?;
+            for entity in &delta.value.update {
+                check_fresh_entity(entity, rat_identity)?;
+            }
+        }
     }
     Ok(())
 }
@@ -81,11 +138,6 @@ fn validate_observer_delta(
     delta: &WorldSpatialEntitiesDelta,
     transition: Transition,
 ) -> TestResult<bool> {
-    for entry in delta.enter.iter().chain(&delta.update) {
-        if matches!(entry.kind, EntityKind::Corpse | EntityKind::GroundItem) {
-            return Err(format!("C13 observer unexpected ground object: {entry:?}").into());
-        }
-    }
     if delta.enter.is_empty() && delta.leave.is_empty() {
         return Ok(false);
     }
@@ -147,9 +199,6 @@ fn observer_events(
                     }
                     matched = Some(delta);
                 }
-            }
-            SessionEvent::WorldObjectOverlay(_) | SessionEvent::WorldObjectOverlaySnapshot(_) => {
-                return Err(format!("C13 unexpected object overlay publication: {event:?}").into());
             }
             _ => {}
         }
@@ -657,7 +706,8 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         return Err("C13.client observer did not remove the exact caster and Rat".into());
     }
     let fresh_capture = oteryn_dev_client::WireCaptureHandle::default();
-    let fresh = connect_character_captured(&owner_clients, 0x2d, 0, Some(&fresh_capture)).await?;
+    let mut fresh =
+        connect_character_captured(&owner_clients, 0x2d, 0, Some(&fresh_capture)).await?;
     let (fresh_capacity, fresh_custody) = committed_baseline(
         &mut db,
         &owner_clients.characters[0],
@@ -671,12 +721,20 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
     if fresh.inventory() != Some(&inventory_before)
         || fresh.join_snapshot().game_session_id == owner_session
         || fresh.actor_vitals() != Some(&expected_vitals)
-        || fresh
-            .world_entities()
-            .is_none_or(|entities| entities.iter().any(is_rat))
     {
-        return Err("C13.client relog restored the summon or lost the mana debit".into());
+        return Err(
+            "C13.client relog changed inventory, reused the session, or lost the mana debit".into(),
+        );
     }
+    for entity in fresh
+        .world_entities()
+        .ok_or("C13 fresh entity store absent")?
+        .iter()
+    {
+        check_fresh_entity(entity, rat.identity)?;
+    }
+
+    check_fresh_appearances(&fresh.session_mut().visible_appearances())?;
 
     if (receipt.2, receipt.3) != (i64::from(mana_before), i64::from(expected_mana)) {
         return Err("C13.client durable cast receipt disagrees with the exact mana debit".into());
@@ -693,17 +751,9 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         })
         .ok_or("C13 fresh caster absent from its own entity store")?
         .entity;
-    let mut fresh = fresh;
     let fresh_logout_marker = fresh.session_mut().frame_marker();
     harness_support::asserted_logout(&mut fresh, clients.url).await?;
-    for event in fresh.take_events() {
-        if !matches!(event, SessionEvent::InventoryCapacity(_)) {
-            reject_collateral(&event)?;
-        }
-        if let SessionEvent::WorldSpatialEntities(delta) = event {
-            validate_observer_delta(&delta.value, Transition::Stable)?;
-        }
-    }
+    check_fresh_events(fresh.take_events(), rat.identity)?;
     let observer_logout_marker = observer.session_mut().frame_marker();
     harness_support::asserted_logout(&mut observer, clients.url).await?;
     observer_events(
@@ -788,6 +838,7 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
             server: fresh_wire.server,
             commands: fresh_wire.client_commands,
             expected_mana,
+            rat_identity: rat.identity,
             logout_marker: fresh_logout_marker,
         };
         run_named_replay(&dir, (owner, observer, fresh)).map_err(|error| error.to_string())
@@ -818,6 +869,7 @@ struct FreshReplay {
     server: Vec<u8>,
     commands: Vec<u8>,
     expected_mana: u32,
+    rat_identity: [u8; 16],
     logout_marker: (u64, u64),
 }
 
@@ -919,13 +971,19 @@ async fn c13_client_replays_original_wire() -> TestResult {
             if session
                 .actor_vitals()
                 .is_none_or(|vitals| vitals.mana != fresh.expected_mana)
-                || session
-                    .world_entities()
-                    .is_none_or(|entities| entities.iter().any(is_rat))
             {
-                return Err("C13 replay fresh caster has the wrong mana or a visible Rat".into());
+                return Err("C13 replay fresh caster has the wrong mana".into());
             }
-            harness_support::replay_asserted_logout(session, fresh.logout_marker).await
+            for entity in session
+                .world_entities()
+                .ok_or("C13 replay fresh entity store absent")?
+                .iter()
+            {
+                check_fresh_entity(entity, fresh.rat_identity)?;
+            }
+            check_fresh_appearances(&session.visible_appearances())?;
+            harness_support::replay_asserted_logout(session, fresh.logout_marker).await?;
+            check_fresh_events(session.take_events(), fresh.rat_identity)
         },
     )
     .await?;
@@ -988,6 +1046,7 @@ async fn replay_owner(record: OwnerReplay) -> TestResult {
             }
             replay_route(session, record.path).await?;
             session.service_through_marker(record.cast_marker).await?;
+            session.take_events(); // Setup precedes the checked cast interval.
             let before = session
                 .actor_vitals()
                 .ok_or("C13 replay vitals missing")?
@@ -1009,7 +1068,13 @@ async fn replay_owner(record: OwnerReplay) -> TestResult {
             {
                 return Err("C13 replay summon did not debit exactly 200 mana".into());
             }
-            harness_support::replay_asserted_logout(session, record.logout_marker).await
+            harness_support::replay_asserted_logout(session, record.logout_marker).await?;
+            for event in session.take_events() {
+                if !matches!(event, SessionEvent::InventoryCapacity(_)) {
+                    reject_collateral(&event)?;
+                }
+            }
+            Ok(())
         },
     )
     .await
@@ -1080,7 +1145,8 @@ async fn replay_observer(record: ObserverReplay) -> TestResult {
         identity: caster.0,
         generation: caster.1,
     };
-    use oteryn_dev_client::client_ui::battle::{BattlePanel, view::row_name};
+    use oteryn_client::play::{PlayEvent, play_channel, publish};
+    use oteryn_dev_client::client_ui::battle::view::row_name;
 
     if observer_cast_marker.0 >= entered
         || entered > look_marker.0
@@ -1097,7 +1163,14 @@ async fn replay_observer(record: ObserverReplay) -> TestResult {
             replay_route(session, path).await?;
             session.service_through_marker(observer_cast_marker).await?;
             session.take_events(); // The walk and baseline precede the asserted cast interval.
-            let mut panel = BattlePanel::default();
+            let (link, _requests, outbox) = play_channel();
+            let mut published = Vec::new();
+            if publish(session, &outbox, &mut published)
+                || link.filtered_battle_rows(0).iter().any(|row| row.entity == rat)
+            {
+                return Err("C13 Battle panel had the Rat before the cast".into());
+            }
+            while link.poll().is_some() {} // Consume the pre-cast publication.
             for (sequence, present) in [(entered, true), (ended, false)] {
                 if !present {
                     session.service_through_marker(look_marker).await?;
@@ -1120,26 +1193,34 @@ async fn replay_observer(record: ObserverReplay) -> TestResult {
                 {
                     return Err("C13 replay missing exact lifecycle delta".into());
                 }
-                let world = session.world_entities().ok_or("C13 replay world absent")?;
-                let entities = world.iter().copied().collect::<Vec<_>>();
-                panel.replace_entities(
-                    &entities,
-                    Some(session.world_spatial().actor_position.floor),
-                );
-                let row = panel.rows.iter().find(|row| row.entity == rat);
+                if publish(session, &outbox, &mut published) {
+                    return Err("C13 Battle publication reset the active scope".into());
+                }
+                let mut published_appearances = None;
+                while let Some(event) = link.poll() {
+                    if let PlayEvent::Pushed(pushed) = event
+                        && let Some(appearances) = pushed.appearances
+                    {
+                        if published_appearances.replace(appearances).is_some() {
+                            return Err("C13 repeated shell appearance publication".into());
+                        }
+                    }
+                }
+                let appearances = published_appearances.ok_or("C13 shell appearance publication absent")?;
+                let look = appearances.iter().find(|entry| entry.entity.entity == rat);
+                let rows = link.filtered_battle_rows(0);
+                let rat_rows = rows.iter().filter(|row| row.entity == rat).collect::<Vec<_>>();
+                let caster_count = rows.iter().filter(|row| row.entity == caster).count();
                 if present {
-                    if row.is_none_or(|row| {
-                        row.kind != EntityKind::Creature || row_name(row) != "Rat"
-                    }) || !panel.rows.iter().any(|row| row.entity == caster)
+                    if !matches!(rat_rows.as_slice(), [row] if row.kind == EntityKind::Creature && row_name(row) == "Rat")
+                        || caster_count != 1
                     {
                         return Err("C13 replay Battle panel omitted the Rat or caster".into());
                     }
-                    let appearances = session.visible_appearances();
-                    let look = appearances.iter().find(|entry| entry.entity.entity == rat);
                     if look.and_then(|entry| entry.look.as_ref()) != Some(&RAT_LOOK) {
                         return Err(format!("C13 replay Rat appearance mismatch: {look:?}").into());
                     }
-                } else if row.is_some() || panel.rows.iter().any(|row| row.entity == caster) {
+                } else if !rat_rows.is_empty() || caster_count != 0 || look.is_some() {
                     return Err("C13 replay Battle panel retained the Rat or caster".into());
                 }
             }
@@ -1229,6 +1310,55 @@ mod observer_transition_tests {
     }
 
     #[test]
+    fn rejects_world_replacement_even_before_a_followup_delta() {
+        let event = SessionEvent::GatedSnapshotReplaced(AppliedDelta {
+            server_sequence: 1,
+            base_revision: 1,
+            new_revision: 2,
+            value: oteryn_dev_client::native_session::GatedSnapshot {
+                domain_id: 1,
+                snapshot_type: 1,
+                revision: 2,
+                payload: Vec::new(),
+            },
+        });
+        assert!(observer_events(vec![event], Transition::Stable).is_err());
+    }
+
+    #[test]
+    fn fresh_check_rejects_unnamed_and_renamed_original_creature() {
+        let mut creature = WorldSpatialEntity {
+            motion: None,
+            display_name: None,
+            kind: EntityKind::Creature,
+            entity: RAT,
+            position: POSITION,
+            detail: EntityDetail::Actor {
+                direction: oteryn_protocol_oteryn::world_spatial::StepDirection::North,
+                appearance_ref: 1,
+                health_percent: 100,
+            },
+        };
+        assert!(check_fresh_entity(&creature, RAT.identity).is_err());
+        creature.entity = OTHER;
+        assert!(check_fresh_entity(&creature, RAT.identity).is_err());
+        creature.display_name =
+            Some(oteryn_dev_client::native_session::EntityDisplayName::new("Other").unwrap());
+        assert!(check_fresh_entity(&creature, RAT.identity).is_ok());
+        assert!(
+            check_fresh_appearances(&[oteryn_dev_client::native_session::VisibleAppearance {
+                entity: creature,
+                forge_stacks: None,
+                light: None,
+                look: Some(RAT_LOOK),
+            }])
+            .is_err()
+        );
+        creature.entity = RAT;
+        assert!(check_fresh_entity(&creature, RAT.identity).is_err());
+    }
+
+    #[test]
     fn rejects_a_separately_published_corpse_after_the_expected_removal() {
         let corpse = WorldSpatialEntity {
             motion: None,
@@ -1245,6 +1375,7 @@ mod observer_transition_tests {
                 item_handle: None,
             },
         };
+        assert!(reject_collateral(&event(2, vec![corpse], vec![])).is_err());
         assert!(
             observer_events(
                 vec![

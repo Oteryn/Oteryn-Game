@@ -161,6 +161,7 @@ pub use feature_0148_wheel_allocation::input::shared::WheelControl;
 pub use feature_0450_server_modal::protocol::ServerModalPanel;
 pub use mailbox::{Outbox, PlayEvent, PlayLink, Pushed, play_channel};
 pub use session_loop::Stepper;
+pub use session_stepper::publish;
 
 #[cfg(test)]
 mod tests;
