@@ -1,5 +1,8 @@
 //! Soulpit uses the existing world owner, independently of connected player loops.
-use super::super::{ComposedFreshAdmission, world_respawns::stopping_first};
+use super::super::{
+    ComposedFreshAdmission,
+    world_respawns::{log_respawn_owner_exit, stopping_first},
+};
 use super::handoff_owner::{READ_RETRY_MICROS, SoulpitWake};
 use crate::monster_owner_cycle::respawn_job::RespawnExit;
 use oteryn_foundation::CancellationToken;
@@ -64,16 +67,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     None => return RespawnExit::Shutdown,
                     Some(Ok(wake)) => wake,
                     Some(Err(())) => {
-                        self.runtime.lock().await.retire_owner_cycle();
-                        return RespawnExit::StaleOwner;
+                        return self.retire_soulpit_owner("owner_pass_failed").await;
                     }
                 }
             } else {
                 SoulpitWake::Scheduled(None)
             };
             if wake.scheduled_due().is_some_and(|due| due <= now) {
-                self.runtime.lock().await.retire_owner_cycle();
-                return RespawnExit::StaleOwner;
+                return self.retire_soulpit_owner("deadline_not_advancing").await;
             }
             // Crystal 201189f data/scripts/globalevents/encounters.lua:12. The activity
             // owner also wakes exactly for the separate four-second spawn and ten-minute
@@ -89,6 +90,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return RespawnExit::Shutdown;
             }
         }
+    }
+
+    async fn retire_soulpit_owner(&self, cause: &str) -> RespawnExit {
+        let mut runtime = self.runtime.lock().await;
+        let binding = runtime.binding();
+        runtime.retire_owner_cycle();
+        drop(runtime);
+        log_respawn_owner_exit(
+            "soulpits",
+            RespawnExit::StaleOwner,
+            binding.runtime_scope(),
+            Some(binding),
+            None,
+            Some(cause),
+        );
+        RespawnExit::StaleOwner
     }
 }
 

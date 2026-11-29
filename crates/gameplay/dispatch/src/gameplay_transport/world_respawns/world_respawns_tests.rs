@@ -151,9 +151,21 @@ async fn poll_respawns(
     std::future::poll_fn(|cx| std::task::Poll::Ready(job.as_mut().poll(cx))).await
 }
 
+async fn poll_respawns_with_logs(
+    mut job: std::pin::Pin<&mut impl Future<Output = RespawnExit>>,
+) -> (std::task::Poll<RespawnExit>, Vec<String>) {
+    std::future::poll_fn(|cx| {
+        let mut result = std::task::Poll::Pending;
+        let logs = oteryn_error_codes::capture(|| result = job.as_mut().poll(cx));
+        std::task::Poll::Ready((result, logs))
+    })
+    .await
+}
+
 #[tokio::test]
 async fn respawn_job_reacquires_new_generation_on_same_incarnation_with_sessions() {
     let mut original = runtime();
+    let binding = original.binding();
     let next = replacement(&original, original.binding().node_id(), 2);
     let (mut next, due) = waiting_respawn_in(next);
     let sessions = [1, 2].map(|id| {
@@ -190,10 +202,15 @@ async fn respawn_job_reacquires_new_generation_on_same_incarnation_with_sessions
     *runtime.lock().await = next;
     wake.now.store(next_due, Ordering::SeqCst);
     wake.next.notify_one();
-    assert!(
-        poll_respawns(job.as_mut()).await.is_pending(),
-        "the serve loop must receive no exit"
-    );
+    let (result, logs) = poll_respawns_with_logs(job.as_mut()).await;
+    assert!(result.is_pending(), "the serve loop must receive no exit");
+    let world = sqlx::types::Uuid::from_bytes(*binding.world_id().as_bytes());
+    let channel = sqlx::types::Uuid::from_bytes(*binding.channel_id().expect("channel").as_bytes());
+    let node = sqlx::types::Uuid::from_bytes(*binding.node_id().as_bytes());
+    let generation = binding.scope_generation().get();
+    assert!(logs.iter().any(|line| line.contains(&format!(
+        "event=gameplay_respawn_owner_reacquired owner=ordinary reason=same_node_successor scope=channel:{world}/{channel} expected_generation={generation} actual_generation=2 expected_node={node} actual_node={node}"
+    ))), "{logs:?}");
     {
         let runtime = runtime.lock().await;
         assert!(runtime.spawn_point_creatures()[0].2.is_some());
@@ -215,6 +232,7 @@ async fn respawn_job_exits_when_a_different_node_holds_the_scope() {
     // A newer assignment and an invalid same-generation replacement must both be refused.
     for generation in [2, 1] {
         let original = runtime();
+        let binding = original.binding();
         let next = replacement(&original, other, generation);
         let runtime = tokio::sync::Mutex::new(original);
         let wake = ControlledWake {
@@ -227,10 +245,17 @@ async fn respawn_job_exits_when_a_different_node_holds_the_scope() {
 
         *runtime.lock().await = next;
         wake.next.notify_one();
-        assert_eq!(
-            poll_respawns(job.as_mut()).await,
-            std::task::Poll::Ready(RespawnExit::StaleOwner)
-        );
+        let (result, logs) = poll_respawns_with_logs(job.as_mut()).await;
+        assert_eq!(result, std::task::Poll::Ready(RespawnExit::StaleOwner));
+        let world = sqlx::types::Uuid::from_bytes(*binding.world_id().as_bytes());
+        let channel =
+            sqlx::types::Uuid::from_bytes(*binding.channel_id().expect("channel").as_bytes());
+        let expected_node = sqlx::types::Uuid::from_bytes(*binding.node_id().as_bytes());
+        let actual_node = sqlx::types::Uuid::from_bytes(*other.as_bytes());
+        let expected_generation = binding.scope_generation().get();
+        assert!(logs.iter().any(|line| line.contains(&format!(
+            "event=gameplay_respawn_owner_exit owner=ordinary reason=StaleOwner scope=channel:{world}/{channel} expected_generation={expected_generation} actual_generation={generation} expected_node={expected_node} actual_node={actual_node}"
+        ))), "{logs:?}");
     }
 }
 struct AfterFirstPass {
