@@ -88,22 +88,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }) else {
             return false;
         };
+        use crate::gameplay_transport::logout::LogoutFenceWait;
+        let mut wait = LogoutFenceWait::for_save("wheel_gift_save");
         for attempt in 0..RECONCILE_ATTEMPTS {
             if attempt > 0 {
-                tokio::time::sleep(RECONCILE_BACKOFF).await;
+                LogoutFenceWait::sleep_save_backoff(&mut wait).await;
             }
-            match self
-                .root
-                .save_character_wheel_gift(
-                    self.character,
-                    self.holder,
-                    fence.item_fence(),
-                    occurrence,
-                    remaining,
-                )
-                .await
-            {
+            let save = self.root.save_character_wheel_gift(
+                self.character,
+                self.holder,
+                fence.item_fence(),
+                occurrence,
+                remaining,
+            );
+            match LogoutFenceWait::attempt(&mut wait, save).await {
                 Ok(()) => {
+                    LogoutFenceWait::save_recovered(wait);
                     let runtime = self.runtime.lock().await;
                     if let Some(state) = self
                         .states
@@ -116,11 +116,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                     return true;
                 }
-                Err(Error::AuthorityRejected) => return true,
+                Err(Error::AuthorityRejected) => {
+                    LogoutFenceWait::save_recovered(wait);
+                    return true;
+                }
                 Err(Error::Unavailable(_)) => {}
                 Err(_) => return false,
             }
         }
+        LogoutFenceWait::save_exhausted(wait);
         false
     }
 
