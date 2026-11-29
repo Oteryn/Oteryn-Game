@@ -202,6 +202,29 @@ fn open_entry(directory: &OwnedFd, name: &str) -> Result<(OwnedFd, rustix::fs::S
 /// others, except a root-owned sticky ancestor. The directory itself must not
 /// be writable by group or others.
 pub fn open_state_directory(path: &Path, invoking: u32) -> Result<OwnedFd, FileError> {
+    open_state_directory_inner(path, invoking, false)
+}
+
+/// Open a disposable qualification state directory under a single-ID user namespace.
+/// Only the actual filesystem root can be unmapped; every descendant uses the regular checks.
+#[cfg(feature = "qualification-unprivileged")]
+pub fn open_qualification_state_directory(
+    path: &Path,
+    invoking: u32,
+) -> Result<OwnedFd, FileError> {
+    let uid = invoking.to_string();
+    let mapped = std::fs::read_to_string("/proc/self/uid_map").is_ok_and(|map| {
+        map.lines()
+            .any(|line| line.split_whitespace().eq([uid.as_str(), "0", "1"]))
+    });
+    open_state_directory_inner(path, invoking, mapped)
+}
+
+fn open_state_directory_inner(
+    path: &Path,
+    invoking: u32,
+    allow_mapped_root: bool,
+) -> Result<OwnedFd, FileError> {
     if !path.is_absolute() {
         return Err(FileError::InvalidPath);
     }
@@ -234,7 +257,13 @@ pub fn open_state_directory(path: &Path, invoking: u32) -> Result<OwnedFd, FileE
             _ => return Err(FileError::InvalidPath),
         }
         let stat = rustix::fs::fstat(&current).map_err(|_| FileError::Unavailable)?;
-        if stat.st_uid != 0 && stat.st_uid != invoking {
+        let mapped_root = allow_mapped_root
+            && index == 0
+            && index != last
+            && component == &Component::RootDir
+            && stat.st_uid == 65534
+            && stat.st_mode & GROUP_OTHER_WRITE == 0;
+        if stat.st_uid != 0 && stat.st_uid != invoking && !mapped_root {
             return Err(FileError::Owner);
         }
         let sticky_root = stat.st_uid == 0 && stat.st_mode & STICKY != 0;
@@ -505,6 +534,29 @@ mod tests {
         assert_eq!(
             read_in_owned_by_any(&handle, "request", FileClass::Secret, &[me], 64),
             Err(FileError::Missing)
+        );
+        std::fs::remove_dir_all(&directory).expect("cleanup");
+    }
+
+    #[cfg(feature = "qualification-unprivileged")]
+    #[test]
+    fn qualification_state_directory_still_checks_every_descendant() {
+        let me = effective_uid();
+        let directory = scratch("qualification-state");
+        let state = directory.join("state");
+        std::fs::create_dir(&state).expect("state");
+        std::fs::set_permissions(&state, std::fs::Permissions::from_mode(0o700)).expect("mode");
+        assert!(open_qualification_state_directory(&state, me).is_ok());
+        std::fs::set_permissions(&state, std::fs::Permissions::from_mode(0o770)).expect("mode");
+        assert_eq!(
+            open_qualification_state_directory(&state, me).err(),
+            Some(FileError::Mode)
+        );
+        let link = directory.join("link");
+        symlink(&state, &link).expect("symlink");
+        assert_eq!(
+            open_qualification_state_directory(&link, me).err(),
+            Some(FileError::SymbolicLink)
         );
         std::fs::remove_dir_all(&directory).expect("cleanup");
     }

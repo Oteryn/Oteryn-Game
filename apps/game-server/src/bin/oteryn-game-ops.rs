@@ -1721,7 +1721,15 @@ async fn dispatch(
     if arguments.words.first().map(String::as_str) == Some("public-projection") {
         return public_projection(&config, arguments, connect).await;
     }
-    let state = secure_file::open_state_directory(&config.operator.state_directory, invoking)
+    let open_state_directory = secure_file::open_state_directory;
+    #[cfg(feature = "qualification-unprivileged")]
+    let open_state_directory =
+        if oteryn_game_server::node::qualification_operator_uid() == Some(invoking) {
+            secure_file::open_qualification_state_directory
+        } else {
+            open_state_directory
+        };
+    let state = open_state_directory(&config.operator.state_directory, invoking)
         .map_err(|error| Failure::Input(format!("operator.state_directory: {error:?}")))?;
     let root = connect(&config.database).await?;
     let operator = Operator {
