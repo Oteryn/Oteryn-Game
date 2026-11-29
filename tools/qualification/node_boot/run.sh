@@ -1288,14 +1288,20 @@ stage() { # name prerequisite... -- function
       echo "NODE_BOOT_STAGE_FAILED $name rows=$new_rows"
     fi
     if [[ "$name" == seam_stages ]]; then
-      if [[ "$NODE_BOOT_WORLD" == 1 && "${NODE_BOOT_D150_LEGACY:-0}" == 0 &&
-            "$(node_boot_row_selection g17_full)" == G17.full ]]; then
-        local g17_verdicts
-        g17_verdicts="$(grep -cE '(^| )e2e_all scenario=G17[.]full status=PASS( |$)' "$WORK/stage-$name.log" || true)"
-        if [[ "$g17_verdicts" != 1 ]]; then
-          STATUS[$name]="FAIL(rows)"
-          echo "NODE_BOOT_STAGE_FAILED $name row=G17.full required_status=exactly_one_PASS"
+      if [[ -n "$g17_capture_dir" ]]; then
+        local g17_row g17_verdicts
+        local -a g17_rows=(G17.client)
+        if [[ "$(node_boot_row_selection g17_full)" == G17.full ]]; then
+          g17_rows+=(G17.full)
         fi
+        for g17_row in "${g17_rows[@]}"; do
+          g17_verdicts="$(grep -cE "(^| )e2e_all scenario=${g17_row/./[.]} status=PASS( |$)" "$WORK/stage-$name.log" || true)"
+          if [[ "$g17_verdicts" != 1 ]] ||
+            grep -qF "e2e_all scenario=$g17_row status=FAIL" "$WORK/stage-$name.log"; then
+            STATUS[$name]="FAIL(rows)"
+            echo "NODE_BOOT_STAGE_FAILED $name row=$g17_row required_status=exactly_one_PASS"
+          fi
+        done
       fi
       local row expected w19a
       w19a="$(w19a_rows)"

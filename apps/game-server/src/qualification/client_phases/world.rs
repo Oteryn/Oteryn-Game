@@ -330,6 +330,8 @@ mod map_journey;
 include!("native_content.rs");
 #[path = "character_prep.rs"]
 mod character_prep;
+
+pub(super) mod harness_support;
 #[path = "full_e2ef1.rs"]
 mod provisioning;
 include!("quest_journal.rs");

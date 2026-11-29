@@ -911,4 +911,5 @@ fn has_summary(app: &mut App, value: &str) -> bool {
         .any(|text| text.0.contains(value))
 }
 
+#[path = "tests/g17_replay.rs"]
 mod g17_replay;

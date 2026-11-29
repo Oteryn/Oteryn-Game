@@ -133,10 +133,13 @@ async fn inbox_page(client: &mut DevClientSession, delivered: bool) -> TestResul
         client,
         cyclopedia_character::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
         cyclopedia_character::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
-        &query.encode()?,
+        &query
+            .encode()
+            .map_err(|error| format!("encode Inbox query: {error:?}"))?,
     )
     .await?;
-    let page = items::filtered::Page::decode(&payload)?;
+    let page = items::filtered::Page::decode(&payload)
+        .map_err(|error| format!("decode Inbox page: {error:?}"))?;
     let holdings = &page.holdings;
     let exact = match (delivered, holdings.rows.as_slice()) {
         (false, []) => holdings.total == 0,
