@@ -1,0 +1,181 @@
+use super::fixture::{Harness, debug, id, run};
+use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session};
+use super::{Dependencies, TestResult};
+use crate::durability::fresh_admission::FreshAdmissionStore;
+use crate::foundation::{
+    AuthenticatedTransportRefV1, CharacterId, GameSessionId, GameSessionState,
+};
+use crate::gameplay_transport::composed_admission::{FRESH_ENTRY_BARRIER, FreshEntryBarrier};
+use crate::gameplay_transport::connection::{
+    ConnectionIdentifiers, LivenessPolicy, admit_frame, serve_admitted,
+};
+use crate::gameplay_transport::tcp_tls::read_frame;
+use oteryn_protocol_oteryn::{
+    ClientBootstrapValue, MessageType, decode_protocol_error, decode_wire_envelope,
+    encode_client_bootstrap,
+};
+use std::sync::Arc;
+use std::time::Duration;
+
+struct FreshIds;
+
+impl ConnectionIdentifiers for FreshIds {
+    fn game_session_id(&self) -> Option<GameSessionId> {
+        GameSessionId::decode(&id(91)).ok()
+    }
+
+    fn transport_ref(&self) -> Option<AuthenticatedTransportRefV1> {
+        AuthenticatedTransportRefV1::decode(&[91; 16]).ok()
+    }
+}
+
+#[test]
+fn p11_first_entry_after_release_reaches_live_start_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("p11-first-entry", || {
+        let mut result = Ok(());
+        let lines = oteryn_error_codes::capture(|| {
+            result = run(async |admin| {
+                let harness =
+                    Harness::create_with_admission_seed(admin, "p11_first_entry", true, false)
+                        .await?;
+                let result = scenario(&harness).await;
+                let cleanup = harness.cleanup().await;
+                result.and(cleanup)
+            });
+        });
+        result.map_err(|error| {
+            let entry_trace: Vec<_> = lines
+                .iter()
+                .filter(|line| {
+                    line.contains("event=admission_entry_decision")
+                        || line.contains("event=join_progress")
+                })
+                .collect();
+            format!("{error}; entry trace: {entry_trace:?}")
+        })?;
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.contains("event=connection_live_started")),
+            "first entry did not reach live start"
+        );
+        Ok::<(), Box<dyn std::error::Error>>(())
+    })
+}
+
+async fn scenario(harness: &Harness) -> TestResult {
+    let recovery = RecoverySource::start(harness).await?;
+    prepare_owned_session(harness).await?;
+    let previous = Dependencies::new()?.admitted.game_session_id;
+    let store = FreshAdmissionStore::from_root(harness.root.clone());
+    let controller = AuthenticatedTransportRefV1::decode(&[9; 16]).map_err(debug)?;
+    store
+        .release_logout_session(
+            previous,
+            &crate::gameplay_transport::canonical_uuid(&id(40)),
+            controller,
+        )
+        .await?;
+    assert_eq!(
+        store.current_session_at(previous).await?.0.session_state(),
+        GameSessionState::Terminal
+    );
+
+    let seal = harness.recovery.seal_current().map_err(debug)?;
+    let authority = harness
+        .root
+        .open_character_authority(&seal)
+        .await
+        .map_err(debug)?;
+    let dependencies = Dependencies::new()?;
+    let mut owner = dependencies.owner(harness, &authority);
+    owner.evidence = &recovery.evidence;
+    let token = RecoverySource::fresh_token(91)?;
+    let frame = encode_client_bootstrap(&ClientBootstrapValue {
+        schema_revision: 1,
+        character_id: CharacterId::decode(&id(41)).map_err(debug)?,
+        admission_material: token.as_bytes(),
+        client_build_id: "p11-first-entry",
+        supported_capabilities: &[],
+    })?;
+
+    let barrier = Arc::new(FreshEntryBarrier::default());
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let mut writer = harness.pool.begin().await?;
+    let admission = async {
+        let result = FRESH_ENTRY_BARRIER
+            .scope(
+                barrier.clone(),
+                admit_frame(&mut server, &frame, &owner, &FreshIds),
+            )
+            .await;
+        barrier.finished_resolving.notify_one();
+        admit_result(result)
+    };
+    let block_writer = async {
+        barrier.resolving.notified().await;
+        sqlx::query("LOCK TABLE game_durability_reconnect_attempts IN ROW EXCLUSIVE MODE")
+            .execute(&mut *writer)
+            .await?;
+        barrier.writer_locked.notify_one();
+        barrier.finished_resolving.notified().await;
+        writer.rollback().await?;
+        barrier.writer_released.notify_one();
+        Ok::<(), Box<dyn std::error::Error>>(())
+    };
+    let (admitted, ()) = tokio::time::timeout(Duration::from_secs(35), async {
+        tokio::try_join!(admission, block_writer)
+    })
+    .await??;
+    assert_ne!(admitted.game_session_id, previous);
+
+    let serving = async {
+        let end = serve_admitted(
+            &mut server,
+            admitted,
+            &owner,
+            LivenessPolicy {
+                interval: Duration::from_millis(100),
+                missed_limit: 3,
+            },
+        )
+        .await;
+        drop(server);
+        end
+    };
+    let entering = async move {
+        loop {
+            let frame = read_frame(&mut client).await?;
+            let envelope = decode_wire_envelope(&frame)?;
+            match envelope.message_type() {
+                MessageType::SnapshotCommit => return Ok::<(), Box<dyn std::error::Error>>(()),
+                MessageType::ProtocolError => {
+                    let error = decode_protocol_error(envelope.payload())?;
+                    return Err(format!(
+                        "first entry refused: {:?}: E{}",
+                        admitted.first_entry, error.error_code
+                    )
+                    .into());
+                }
+                _ => {}
+            }
+        }
+    };
+    let (_, entry) = tokio::time::timeout(Duration::from_secs(10), async {
+        tokio::join!(serving, entering)
+    })
+    .await?;
+    entry
+}
+
+fn admit_result(
+    result: Result<
+        crate::gameplay_transport::connection::AdmittedSession,
+        crate::gameplay_transport::connection::ConnectionEnd,
+    >,
+) -> TestResult<crate::gameplay_transport::connection::AdmittedSession> {
+    result.map_err(|error| format!("fresh admission did not commit: {error:?}").into())
+}
