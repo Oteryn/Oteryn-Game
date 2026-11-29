@@ -173,11 +173,25 @@ impl CapturedSession {
         self.session.world_entities()
     }
 
-    pub(super) fn initialize(&mut self, outbox: &crate::play::Outbox) -> Result<()> {
+    pub(super) fn initialize(&mut self, outbox: &crate::play::Outbox) {
+        use crate::play::session_loop::Stepper;
         let _runtime = self.runtime.enter();
-        crate::play::session_initialize::initialize(&self.session, outbox)?;
+        // Mount the row's panels and map through their normal admission handlers.
+        // Other panels would add background requests absent from this row's capture.
+        outbox.map_initialize(
+            self.session.feature_snapshot(17),
+            self.session.world_position(),
+        );
+        outbox.discovery_initialize(&self.session);
+        outbox.store_initialize(
+            self.session.server_mechanic_selected(154),
+            self.session.feature_selected(450),
+        );
+        outbox.inventory_initialize(
+            Stepper::inventory(&self.session),
+            self.session.item_count_selected(),
+        );
         crate::play::session_stepper::publish(&mut self.session, outbox, &mut self.visible);
-        Ok(())
     }
 
     pub(super) fn setup_before(

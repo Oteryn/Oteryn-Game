@@ -725,7 +725,7 @@ fn require_next_capacity(command: u64, reply_sequence: u64, observed_sequence: u
 async fn await_final_capacity(
     client: &mut oteryn_dev_client::DevClientSession,
     audit: &CapacityAudit,
-) -> TestResult<u64> {
+) -> TestResult {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(6);
     loop {
         if let Some((_, sequence, free)) = first_capacity_frame(client, audit)?
@@ -734,7 +734,7 @@ async fn await_final_capacity(
             evidence(&format!(
                 "I07_FINAL_CAPACITY sequence={sequence} free={free}"
             ));
-            return Ok(sequence);
+            return Ok(());
         }
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
         if remaining.is_zero() {
@@ -2685,8 +2685,10 @@ async fn run_journey(
     capture
         .loot_all(&mut fresh, 28, true, &remainder_outcomes)
         .await?;
-    let capacity_sequence = await_final_capacity(&mut fresh, &capture.capacity).await?;
     let (command, reply_sequence) = capture.previous;
+    quick_loot_reply_barrier(&mut fresh).await?;
+    let (_, capacity_sequence, _) = first_capacity_frame(&mut fresh, &capture.capacity)?
+        .ok_or("I07 missing capacity before the post-loot barrier")?;
     require_next_capacity(command, reply_sequence, capacity_sequence)?;
     expected_pouch[1].quantity += 2;
     require_placements(&mut database, Storage::Corpse, character, remainder, &[]).await?;
@@ -2718,7 +2720,7 @@ async fn run_journey(
     write_capture(&capture_dir.join("i07-relog-character.bin"), character)?;
     timing.enter("readback_admission");
     // Asserted logout has already observed durable release and TLS close.
-    // Bound the fresh join and its initial capacity separately from loot commands.
+    // The fresh join and durable readback have their own bounded phase.
     budget.begin_setup();
     let readback_wire = oteryn_dev_client::WireCapture::default();
     let mut readback =
@@ -2727,7 +2729,6 @@ async fn run_journey(
     let readback_capacity =
         CapacityAudit::at_admission(&mut database, character, maximum_capacity).await?;
     await_maximum_capacity(&mut readback, &readback_capacity).await?;
-    budget.begin_gameplay();
     timing.enter("final_readback");
     let readback_session = readback.join_snapshot().game_session_id;
     if readback_session == original_session

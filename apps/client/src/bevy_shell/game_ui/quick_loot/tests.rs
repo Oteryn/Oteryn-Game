@@ -72,6 +72,7 @@ pub(crate) fn click_corpse_tile(
     actor: oteryn_renderer::TileCoord,
     tile: oteryn_renderer::TileCoord,
     floor: i16,
+    seed_view: bool,
 ) -> TestResult {
     use oteryn_input_actions::{
         ButtonState, Modifiers, MouseButton, NormalizedInputEvent, PointerCoordinate, PointerDelta,
@@ -81,8 +82,10 @@ pub(crate) fn click_corpse_tile(
     owner.settings.preferences.gameplay.loot_click = 1;
     let preferences = owner.settings.preferences.clone();
     let play = owner.play.as_mut().ok_or("play")?;
-    play.view = PlayView::new(actor, floor, &[])?;
-    play.view.use_shared_frontend();
+    if seed_view {
+        play.view = PlayView::new(actor, floor, &[])?;
+        play.view.use_shared_frontend();
+    }
     play.view.set_preferences(preferences)?;
     play.view
         .tick(&play.link)

@@ -732,7 +732,6 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
     initial.sort_unstable();
     let sibling = sibling.handle;
     let (menu_link, mut menu_commands, menu_outbox) = crate::play::play_channel();
-    menu_outbox.bevy_quick_loot_selected(true);
     assert_eq!(expected.corpse_wire.game_session_id, relog.game_session_id);
     assert!(expected.corpse_wire.through >= opened.server_sequence);
     assert!(expected.corpse_wire.through < moved.server_sequence);
@@ -753,6 +752,7 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
     ));
     let mut corpse_wire = corpse_wire::CapturedSession::open(&directory, "relog")?;
     corpse_wire.require_session(&relog.game_session_id)?;
+    corpse_wire.initialize(&menu_outbox);
     corpse_wire.advance_to(opened.server_sequence, &menu_outbox)?;
     use crate::bevy_shell::corpse_menu_replay as menu;
     let mut menu_app = menu::corpse_menu_app(menu_link)?;
@@ -972,18 +972,19 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
         ),
         (click, &[], None),
     ];
-    let (mut app, mut commands, outbox) = ui::fixture(true)?;
-    app.add_plugins(bevy::ui_widgets::ButtonPlugin);
-    let link = ui::link(&app)?;
-    crate::play::mailbox::lock(&link.mailbox)
-        .local_preferences
-        .game_window
-        .loot_messages = true;
+    let new_view = || {
+        let (mut app, commands, outbox) = ui::fixture(false)?;
+        app.add_plugins(bevy::ui_widgets::ButtonPlugin);
+        crate::play::mailbox::lock(&ui::link(&app)?.mailbox)
+            .local_preferences.game_window.loot_messages = true;
+        Ok::<_, Box<dyn std::error::Error>>((app, commands, outbox))
+    };
+    let (mut app, mut commands, mut outbox) = new_view()?;
     let mut loot_wire = corpse_wire::CapturedSession::open(&directory, "loot")?;
     let mut relog_wire = corpse_wire::CapturedSession::open(&directory, "relog")?;
     loot_wire.require_session(&first.game_session_id)?;
     relog_wire.require_session(&relog.game_session_id)?;
-    loot_wire.initialize(&outbox)?;
+    loot_wire.initialize(&outbox);
     #[derive(serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     struct PickerInventory {
@@ -1010,17 +1011,18 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
          commands: &mut tokio::sync::mpsc::UnboundedReceiver<crate::combat_input::PlayCommand>,
          label,
          session: &str,
-         tape: &mut corpse_wire::CapturedSession|
+         tape: &mut corpse_wire::CapturedSession,
+         outbox: &crate::play::Outbox|
          -> Result<(u64, u64), Box<dyn std::error::Error>> {
             use oteryn_client_runtime::cui3::store as store_wire;
-            outbox.bevy_store_initialize();
             assert_eq!(
                 ui::link(app)?.quick_loot_inbox().0,
                 None,
                 "I07 stale Inbox after admission"
             );
             app.update();
-            ui::click_inbox_refresh(app)?;
+            ui::click_inbox_refresh(app)
+                .map_err(|error| format!("I07 {label} refresh control: {error}"))?;
             let crate::combat_input::PlayCommand::ServerMechanic(inbox_command) = commands
                 .try_recv()
                 .map_err(|error| format!("I07 {label} refresh did not dispatch: {error}"))?
@@ -1053,7 +1055,7 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
             Ok((inbox.command_id, inbox.server_sequence))
         };
     let first_inbox = replay_inbox(
-        &mut app, &mut commands, "inbox", &first.game_session_id, &mut loot_wire,
+        &mut app, &mut commands, "inbox", &first.game_session_id, &mut loot_wire, &outbox,
     )?;
     let mut sessions = [String::new(), String::new()];
     let mut previous = first_inbox;
@@ -1159,6 +1161,7 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
             Some("Looted 2 of 3 items from 1 corpse"),
         ),
     ));
+    let mut seeded_view = [false; 2];
     for (key, (action, expected_items, notice)) in probes {
         let session_index = usize::from(key >= 12);
         let reply: Reply =
@@ -1172,13 +1175,24 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
             assert_eq!(restore.game_session_id, reply.game_session_id);
             assert_ne!(restore.game_session_id, sessions[0]);
             assert_eq!(restore.status, CommandStatus::Accepted as u32);
-            relog_wire.initialize(&outbox)?;
+            (app, commands, outbox) = new_view()?;
+            relog_wire.initialize(&outbox);
+            let empty_panel = ui::link(&app)?.quick_loot_panel();
+            assert!(
+                empty_panel.destinations.is_empty()
+                    && empty_panel.filter_mode.is_none()
+                    && empty_panel.accepted.is_empty()
+                    && empty_panel.skipped.is_empty(),
+                "I07 fresh admission retained prior loot settings"
+            );
+            ui::open(&mut app)?;
             let inbox = replay_inbox(
                 &mut app,
                 &mut commands,
                 "relog-inbox",
                 &reply.game_session_id,
                 &mut relog_wire,
+                &outbox,
             )?;
             assert!(inbox.0 < restore.command_id && inbox.1 < restore.server_sequence);
             previous = (restore.command_id, restore.server_sequence);
@@ -1203,7 +1217,6 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
                     armor_route(expected.pouch, true),
                 ]
             );
-            ui::open(&mut app)?;
         }
         let status = if matches!(key, 19 | 20 | 27) {
             CommandStatus::Rejected
@@ -1323,7 +1336,11 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
             }
             let origin = oteryn_renderer::TileCoord::new(actor.x, actor.y);
             let click = oteryn_renderer::TileCoord::new(tile.x, actor.y);
-            ui::click_corpse_tile(&mut app, origin, click, actor.floor)?;
+            let native_floor = crate::play::mailbox::lock(&ui::link(&app)?.mailbox)
+                .wire_frame()
+                .floor_to_native(actor.floor);
+            let seed_view = !std::mem::replace(&mut seeded_view[session_index], true);
+            ui::click_corpse_tile(&mut app, origin, click, native_floor, seed_view)?;
             true
         } else if matches!(&action, Action::Select(_) | Action::Destination { .. }) {
             let control = format!("{action:?}");
@@ -1346,11 +1363,11 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
             }
         };
         assert!(dispatched, "I07 probe {key}");
-        let crate::combat_input::PlayCommand::ServerMechanic(command) = commands
+        let dispatched = commands
             .try_recv()
-            .map_err(|error| format!("I07 probe {key} did not dispatch: {error}"))?
-        else {
-            return Err("I07 client queued the wrong command".into());
+            .map_err(|error| format!("I07 probe {key} did not dispatch: {error}"))?;
+        let crate::combat_input::PlayCommand::ServerMechanic(command) = dispatched else {
+            return Err(format!("I07 probe {key} queued {dispatched:?}").into());
         };
         let captured = std::fs::read(directory.join(format!("i07-{key}-request.bin")))?;
         let wire = decode_quick_loot_request(&captured)
@@ -1446,7 +1463,7 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
     assert_eq!(restored.status, CommandStatus::Accepted as u32);
     let mut readback = corpse_wire::CapturedSession::open(&directory, "readback")?;
     readback.require_session(&restored.game_session_id)?;
-    readback.initialize(&outbox)?;
+    readback.initialize(&outbox);
     readback.restore(restored.command_id, restored.server_sequence, &outbox)?;
     let panel = ui::link(&app)?.quick_loot_panel();
     assert_eq!(panel.filter_mode, Some(skip));
