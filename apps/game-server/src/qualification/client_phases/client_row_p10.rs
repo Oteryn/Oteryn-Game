@@ -1,4 +1,4 @@
-//! P10 claims each daily reward over the live session and replays the resting-status replies.
+//! P10 checks that Premium resting bonuses are independent of a live daily claim.
 use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_dev_client::client_runtime::daily_reward::{
@@ -19,7 +19,7 @@ async fn wall(client: &mut DevClientSession) -> TestResult<daily_reward::DailyRe
         )
         .await?;
     if reply.status != CommandStatus::Accepted {
-        return Err(format!("P10 wall refused: {:?}", reply.status).into());
+        return Err(format!("P10 wall refused: {reply:?}").into());
     }
     match decode_reply(DailyRewardCommand::Query, &reply.payload)? {
         DailyRewardReply::Wall(wall) => Ok(wall),
@@ -62,33 +62,6 @@ fn shrine_route(world: &BundleWorld, start: TilePos) -> TestResult<Vec<StepDirec
     .ok_or_else(|| format!("P10 no resting approach to shrine {shrine:?}").into())
 }
 
-async fn advance_save(database: &mut sqlx::PgConnection, world_id: &str, epoch: i64) -> TestResult {
-    // As in the Dispatch daily reward PG fixture, provide only the World owner's
-    // calendar input. The character's claim ledger and streak are written by wire claims.
-    let committed: i64 = sqlx::query_scalar(
-        "INSERT INTO game_world_reset_history
-         (world_id, reset_epoch, reset_day, reset_at_unix_ms, committed_at_unix_ms)
-         SELECT world_id, reset_epoch + 1, reset_day + 1, next_save,
-                greatest(next_save, committed_at_unix_ms)
-           FROM game_world_reset_history
-          CROSS JOIN LATERAL (
-             SELECT (extract(epoch FROM (((DATE '1970-01-01' + (reset_day + 1)::integer)
-                      + TIME '06:00') AT TIME ZONE 'Europe/Berlin')) * 1000)::bigint AS next_save
-          ) save
-          WHERE world_id = $1::uuid AND reset_epoch = $2::bigint
-          RETURNING reset_epoch::bigint",
-    )
-    .bind(world_id)
-    .bind(epoch - 1)
-    .fetch_one(database)
-    .await?;
-    if committed != epoch {
-        return Err(format!("P10 expected committed epoch {epoch}, got {committed}").into());
-    }
-    evidence(&format!("P10_WORLD_FIXTURE committed_epoch={committed}"));
-    Ok(())
-}
-
 async fn capture_status(
     client: &mut DevClientSession,
     root: &Path,
@@ -115,34 +88,35 @@ async fn capture_status(
         .create_new(true)
         .open(&path)?
         .write_all(&reply.payload)?;
+    evidence(&format!(
+        "P10_CAPTURE session={} command_id={} server_sequence={} file={}",
+        uuid_text(session.as_bytes()),
+        reply.command_id,
+        reply.server_sequence,
+        path.display()
+    ));
     Ok(path)
 }
 
-fn replay(captures: &[(u32, std::path::PathBuf)]) -> TestResult {
+fn replay(captures: &[std::path::PathBuf; 3]) -> TestResult {
     let mut panel = RestStatusPanel {
         selected: true,
         ..Default::default()
     };
-    for (streak, path) in captures {
+    for (streak, path) in [0, 1, 1].into_iter().zip(captures) {
         if !panel.finish(true, &std::fs::read(path)?) {
             return Err(format!("P10 client reducer rejected streak {streak}").into());
         }
+        // Global's Winter Update 2026 ties bonuses to account type.
+        // https://www.tibiawiki.com.br/wiki/Daily_Reward_System#Áreas_de_Descanso
         let expected = rest_status::RestStatus {
             inside_resting_area: true,
-            streak: *streak,
+            streak,
             food_remaining_ms: 0,
-            health_multiplier: if *streak >= 5 {
-                2
-            } else {
-                u8::from(*streak >= 2)
-            },
-            mana_multiplier: if *streak >= 6 {
-                2
-            } else {
-                u8::from(*streak >= 3)
-            },
-            stamina: *streak >= 4,
-            soul: *streak >= 7,
+            health_multiplier: 2,
+            mana_multiplier: 2,
+            stamina: true,
+            soul: true,
         };
         if panel.snapshot != Some(expected) {
             return Err(
@@ -168,45 +142,35 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<S
     let path = shrine_route(world, start)?;
     walk(&mut client, world, &path).await?;
     let resting_tile = tile(client.world_spatial().actor_position)?;
-    let mut captures = vec![(0, capture_status(&mut client, root).await?)];
-    for streak in 1..=7_u32 {
-        if streak > 1 {
-            advance_save(&mut database, &world_id, i64::from(streak)).await?;
-        }
-        let before = wall(&mut client).await?;
-        if before.claimed || before.streak != streak - 1 {
-            return Err(format!("P10 epoch {streak} unexpected pre-claim wall: {before:?}").into());
-        }
-        let opened = client
-            .session_mut()
-            .use_object(b"oteryn:placement/daily-reward-shrine", 0)
-            .await?;
-        let ready = wall(&mut client).await?;
-        if opened.disposition != UseDisposition::Committed
-            || !ready.claim_enabled
-            || ready.claimed
-            || ready.streak != before.streak
-            || ready.lane_day != before.lane_day
-        {
-            return Err(format!(
-                "P10 epoch {streak} shrine {resting_tile:?}: {opened:?}, {ready:?}"
-            )
-            .into());
-        }
-        let reply = send(client.session_mut(), &DailyRewardCommand::Claim).await?;
-        let capture = capture_status(&mut client, root).await?;
-        let claimed = wall(&mut client).await?;
-        if reply.status != CommandStatus::Accepted
-            || !matches!(reply.reply, Some(DailyRewardReply::Result(r)) if r.disposition == 1 && r.transaction_id.is_some())
-            || !claimed.claimed
-            || claimed.claim_enabled
-            || claimed.streak != streak
-        {
-            return Err(format!("P10 epoch {streak} claim: {reply:?}, {claimed:?}").into());
-        }
-        captures.push((streak, capture));
+    let before_claim = capture_status(&mut client, root).await?;
+    let before = wall(&mut client).await?;
+    if before.claimed || before.streak != 0 {
+        return Err(format!("P10 unexpected pre-claim wall: {before:?}").into());
     }
+    let opened = client
+        .session_mut()
+        .use_object(b"oteryn:placement/daily-reward-shrine", 0)
+        .await?;
+    let ready = wall(&mut client).await?;
+    if opened.disposition != UseDisposition::Committed
+        || !ready.claim_enabled
+        || ready.claimed
+        || ready.streak != 0
+        || ready.lane_day != before.lane_day
+    {
+        return Err(format!("P10 shrine {resting_tile:?}: {opened:?}, {ready:?}").into());
+    }
+    let reply = send(client.session_mut(), &DailyRewardCommand::Claim).await?;
+    let after_claim = capture_status(&mut client, root).await?;
     let persisted = wall(&mut client).await?;
+    if reply.status != CommandStatus::Accepted
+        || !matches!(reply.reply, Some(DailyRewardReply::Result(r)) if r.disposition == 1 && r.transaction_id.is_some())
+        || !persisted.claimed
+        || persisted.claim_enabled
+        || persisted.streak != 1
+    {
+        return Err(format!("P10 first claim: {reply:?}, {persisted:?}").into());
+    }
     let previous = client.join_snapshot().game_session_id;
     let logout = client.session_mut().logout().await?;
     if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
@@ -219,7 +183,7 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<S
     {
         return Err("P10 streak or resting position did not survive relog".into());
     }
-    captures.push((7, capture_status(&mut client, root).await?));
+    let after_relog = capture_status(&mut client, root).await?;
     if wall(&mut client).await? != persisted {
         return Err("P10 daily wall did not survive relog".into());
     }
@@ -227,21 +191,18 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<S
         "SELECT reset_epoch::bigint, streak_after, premium
            FROM game_character_daily_reward_claims
           WHERE world_id=$1::uuid AND character_id=encode($2,'hex')::uuid
-          ORDER BY reset_epoch LIMIT 8",
+          ORDER BY reset_epoch LIMIT 2",
     )
     .bind(&world_id)
     .bind(clients.characters[0].as_slice())
     .fetch_all(&mut database)
     .await?;
-    let expected: Vec<_> = (1..=7)
-        .map(|streak| (i64::from(streak), streak, true))
-        .collect();
-    if claims != expected {
+    if claims != [(1, 1, true)] {
         return Err(format!("P10 durable claim epochs/streak/Premium: {claims:?}").into());
     }
-    replay(&captures)?;
+    replay(&[before_claim, after_claim, after_relog])?;
     Ok(
-        "seven_wire_claims;streak=7;hp=2;mana=2;stamina=true;soul=true;relog=true;client_replay=9"
+        "one_wire_claim;streak=0,1,1;hp=2;mana=2;stamina=true;soul=true;relog=true;client_replay=3"
             .into(),
     )
 }
