@@ -211,6 +211,7 @@ impl DurabilityRoot {
                                 && cost > 0
                                 && balance - spend >= cost
                                 && !catalogue.unsupported_loot.contains(&slot.selected)
+                                && catalogue.creatures.iter().any(|c| c.0 == slot.selected)
                             {
                                 spend += cost;
                                 if slot.option == 1 { set_bonus(slot, bonus_draw.bonus(bonus(slot))); }
