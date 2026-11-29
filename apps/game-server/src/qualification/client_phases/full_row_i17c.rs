@@ -9,7 +9,7 @@ use oteryn_protocol_oteryn::logout::LogoutResult;
 use sqlx::Connection;
 
 const SHIELD: u32 = 3412;
-const ESPADA: u32 = 3265;
+const HALBERD: u32 = 3269;
 const BOW: u32 = 3350;
 const QUIVER: u32 = 35848;
 const ARROW: u32 = 3447;
@@ -29,7 +29,7 @@ const VOCATION: &str = "paladin";
 const TAG: u8 = 0xe3;
 const INPUTS: [(u32, u32); 5] = [
     (SHIELD, 1),
-    (ESPADA, 1),
+    (HALBERD, 1),
     (BOW, 1),
     (QUIVER, 1),
     (ARROW, ARROWS),
@@ -374,7 +374,7 @@ async fn assert_build(client: &mut DevClientSession) -> TestResult<()> {
 async fn prepared_character(clients: &SeamClients<'_>) -> TestResult<DevClientSession> {
     character_prep::declare_seeded(
         "I17c.full",
-        "Paladin build, wooden shield, two-handed Espada, two-handed bow, blue quiver, ten arrows",
+        "Paladin build, wooden shield, two-handed Halberd, two-handed bow, blue quiver, ten arrows",
         "the worn quiver requires an eligible vocation and the row verifies equipment moves",
     );
     let mut client = connect_character(clients, TAG, 0).await?;
@@ -883,9 +883,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<(String, Vec<HotkeyRec
 
     let identity = character_prep::dedicated_character(clients, "NODE_BOOT_I17C_ACCOUNT").await?;
     let clients = &identity.clients(clients);
-    let [shield, espada, bow, quiver, arrow] = [
+    let [shield, halberd, bow, quiver, arrow] = [
         reference(SHIELD)?,
-        reference(ESPADA)?,
+        reference(HALBERD)?,
         reference(BOW)?,
         reference(QUIVER)?,
         reference(ARROW)?,
@@ -932,9 +932,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<(String, Vec<HotkeyRec
     baseline = inventory(&client)?;
     require_custody(&client, starter_right, weapon_hand)?;
     if baseline.entries.len() != BACKPACK_CAPACITY {
-        return Err("I17c needs an exactly full backpack for Espada refusal".into());
+        return Err("I17c needs an exactly full backpack for Halberd refusal".into());
     }
-    hotkey(&mut client, espada, ItemMoveOutcome::NoRoom, &mut capture).await?;
+    hotkey(&mut client, halberd, ItemMoveOutcome::NoRoom, &mut capture).await?;
     client.service_liveness(Duration::from_millis(50)).await?;
     check_step_frames(&mut client, &baseline, &[], None)?;
     let filler = reference(BACKPACK_FILLER)?;
@@ -963,15 +963,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<(String, Vec<HotkeyRec
     .await?;
     check_step_frames(&mut client, &after_drop, &[], None)?;
     baseline = after_drop;
-    hotkey(&mut client, espada, Moved, &mut capture).await?;
-    await_custody(&mut client, espada, weapon_hand).await?;
+    hotkey(&mut client, halberd, Moved, &mut capture).await?;
+    await_custody(&mut client, halberd, weapon_hand).await?;
     await_custody(&mut client, shield, shield_carried).await?;
     await_custody(&mut client, starter_right, shield_carried).await?;
     check_step_frames(
         &mut client,
         &baseline,
         &[
-            (espada, Hand(RightHand)),
+            (halberd, Hand(RightHand)),
             (shield, Backpack),
             (starter_right, Backpack),
         ],
@@ -981,11 +981,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<(String, Vec<HotkeyRec
     baseline = inventory(&client)?;
     hotkey(&mut client, shield, Moved, &mut capture).await?;
     await_custody(&mut client, shield, off_hand).await?;
-    await_custody(&mut client, espada, shield_carried).await?;
+    await_custody(&mut client, halberd, shield_carried).await?;
     check_step_frames(
         &mut client,
         &baseline,
-        &[(shield, Hand(LeftHand)), (espada, Backpack)],
+        &[(shield, Hand(LeftHand)), (halberd, Backpack)],
         None,
     )?;
 
@@ -1087,7 +1087,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<(String, Vec<HotkeyRec
     )?;
     for (item, expected) in [
         (shield, shield_carried),
-        (espada, shield_carried),
+        (halberd, shield_carried),
         (bow, weapon_hand),
         (quiver, off_hand),
         (arrow, arrows_nested),
@@ -1119,8 +1119,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<(String, Vec<HotkeyRec
     )?;
     let expected = [
         (shield, Moved),
-        (espada, ItemMoveOutcome::NoRoom),
-        (espada, Moved),
+        (halberd, ItemMoveOutcome::NoRoom),
+        (halberd, Moved),
         (shield, Moved),
         (bow, Moved),
         (arrow, SlotMismatch),
@@ -1141,7 +1141,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<(String, Vec<HotkeyRec
     }
     Ok((
         format!(
-            "espada-displaced-shield-and-weapon;shield-displaced-espada;bow-retained-quiver;backpack-and-quiver=NoRoom;missing-quiver=SlotMismatch;quiver-wire-arrows={ARROWS};quiver-pg-arrows={reloaded};relog=verified"
+            "halberd-displaced-shield-and-weapon;shield-displaced-halberd;bow-retained-quiver;backpack-and-quiver=NoRoom;missing-quiver=SlotMismatch;quiver-wire-arrows={ARROWS};quiver-pg-arrows={reloaded};relog=verified"
         ),
         capture,
     ))
@@ -1167,14 +1167,14 @@ mod tests {
                 sub_type: 0,
             })
         };
-        let [shield, starter, espada, bow] = [
+        let [shield, starter, halberd, bow] = [
             item(SHIELD)?,
             item(STARTER_RIGHT_HAND)?,
-            item(ESPADA)?,
+            item(HALBERD)?,
             item(BOW)?,
         ];
         let before = CharacterInventory {
-            entries: vec![espada, bow],
+            entries: vec![halberd, bow],
             equipment: vec![
                 EquippedItem {
                     slot: LeftHand,
@@ -1189,7 +1189,7 @@ mod tests {
         };
 
         let melee = [
-            (espada.item_definition_ref, Hand(RightHand)),
+            (halberd.item_definition_ref, Hand(RightHand)),
             (shield.item_definition_ref, Backpack),
             (starter.item_definition_ref, Backpack),
         ];
@@ -1198,7 +1198,7 @@ mod tests {
 
         let distance = [
             (bow.item_definition_ref, Hand(RightHand)),
-            (espada.item_definition_ref, Backpack),
+            (halberd.item_definition_ref, Backpack),
         ];
         let after_distance = expected_inventory(&after_melee, &distance)?;
         let bow_still_carried = expected_inventory(&after_melee, &[distance[1]])?;
