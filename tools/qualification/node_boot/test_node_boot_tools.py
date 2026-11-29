@@ -105,10 +105,11 @@ class ClassARowWiringTests(unittest.TestCase):
                         world.index('client_row_w10::run_packet'))
         self.assertIn('clients.characters[C16C_CHARACTER]',
                       (self.phases / 'client_row_c16c.rs').read_text())
-        for row in ('client_row_w10.rs', 'full_row_w10.rs'):
-            self.assertIn(', W10_CHARACTER)', (self.phases / row).read_text())
-        self.assertIn('"$LIGHT_ACCOUNT_ID" "$W10_ACCOUNT_ID" "$C16C_ACCOUNT_ID" "$G17_ACCOUNT" "$G01_ACCOUNT")', RUN_TEXT)
-        self.assertIn('NODE_BOOT_W10_ACCOUNT_ID=$W10_ACCOUNT_ID', RUN_TEXT)
+        self.assertIn(', W10_CHARACTER)', (self.phases / 'client_row_w10.rs').read_text())
+        self.assertIn('dedicated_character(clients, "NODE_BOOT_W10_ACCOUNT")',
+                      (self.phases / 'full_row_w10.rs').read_text())
+        self.assertIn('"$W10_ACCOUNT" "$W09_ACCOUNT" "$W12_ACCOUNT" "$C16C_ACCOUNT_ID")', RUN_TEXT)
+        self.assertIn('NODE_BOOT_W10_ACCOUNT_ID=$W10_ACCOUNT', RUN_TEXT)
 
 class KnobTests(unittest.TestCase):
     def test_world_node_launch_passes_pinned_npc_catalogue(self):
@@ -805,26 +806,6 @@ class PgObserveTests(unittest.TestCase):
 class ClientReplayTests(unittest.TestCase):
     def test_scoped_replay_requires_a_unique_live_capture_and_one_passing_test(self):
         capture = 'SEAM_EVIDENCE e2e_capture scenario=W04.client status=CAPTURED evidence=fresh'
-    def test_w12_replay_rejects_redirected_capture_root(self):
-        replay = load("client_replay")
-        with tempfile.TemporaryDirectory() as tmp:
-            work = Path(tmp)
-            captures = work / "captures"
-            directory = work / "actual" / "w12"
-            directory.mkdir(parents=True)
-            captures.symlink_to(directory.parent, target_is_directory=True)
-            capture = directory / "w12-query.bin"
-            capture.write_bytes(b"observed")
-            log = work / "node.log"
-            log.write_text("")
-            self.assertEqual(
-                replay.replay_cause(
-                    "W12", "oteryn-client", "unused", {capture.name}, captures,
-                    capture.stat().st_mtime_ns - 1, [("e2e_capture", "CAPTURED")], log,
-                ),
-                "capture-stale",
-            )
-
         failure = 'SEAM_EVIDENCE e2e_all scenario=W04.client status=FAIL seconds=0.000'
         cases = [
             ('190:1', capture, 1, 0, 'status=PASS', True),
@@ -860,6 +841,27 @@ class ClientReplayTests(unittest.TestCase):
                     self.assertIn(verdict, result.stdout)
                 else:
                     self.assertEqual(result.stdout, '')
+
+
+    def test_w12_replay_rejects_redirected_capture_root(self):
+        replay = load("client_replay")
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            captures = work / "captures"
+            directory = work / "actual" / "w12"
+            directory.mkdir(parents=True)
+            captures.symlink_to(directory.parent, target_is_directory=True)
+            capture = directory / "w12-query.bin"
+            capture.write_bytes(b"observed")
+            log = work / "node.log"
+            log.write_text("")
+            self.assertEqual(
+                replay.replay_cause(
+                    "W12", "oteryn-client", "unused", {capture.name}, captures,
+                    capture.stat().st_mtime_ns - 1, [("e2e_capture", "CAPTURED")], log,
+                ),
+                "capture-stale",
+            )
 
 
 class CloudRunSummaryTests(unittest.TestCase):
