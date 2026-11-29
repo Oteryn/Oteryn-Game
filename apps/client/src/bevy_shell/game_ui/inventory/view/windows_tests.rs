@@ -368,6 +368,148 @@ fn gap_0606_container_pages() -> Result<(), Error> {
 }
 
 #[test]
+fn review_3557_bulk_action_stays_visible_across_container_pages() -> Result<(), Error> {
+    scenario(|| async {
+        let mut views = ContainerViews {
+            views: vec![ContainerView {
+                view_id: 4,
+                container_handle: 100.try_into()?,
+                parent_handle: None,
+                capacity: 20,
+                entries: (101..114).map(item).collect::<Result<_, _>>()?,
+                browse: None,
+            }],
+        };
+        let tail = views.views[0].entries[12];
+        let (mut app, mut peer, task) = fixture(&[606], &Default::default(), &views).await?;
+        assert!(
+            page_button(&mut app, "inventory.bulk.open").is_some(),
+            "first page"
+        );
+        let next = page_button(&mut app, "inventory.container.page.next").ok_or("Next page")?;
+        app.world_mut().trigger(Activate { entity: next });
+        command(&mut peer, 6375, &[4, 12, 0, 12]).await?;
+        let page = ContainerPage {
+            offset: 12,
+            total: 13,
+            page_size: 12,
+        };
+        write_frame(
+            &mut peer,
+            &wire::encode_command_result(1, 1, 1, wire::CommandStatus::Accepted, &page.encode())?,
+        )
+        .await?;
+        views.views[0].entries = vec![tail];
+        write_frame(
+            &mut peer,
+            &wire::encode_state_delta(1, 2, 14, 1, 2, 1, &tree_bytes(&views)?)?,
+        )
+        .await?;
+        until(&mut app, |app| slot(app, tail).is_some()).await?;
+        assert!(
+            page_button(&mut app, "inventory.bulk.open").is_some(),
+            "second page"
+        );
+        task.abort();
+        Ok(())
+    })
+}
+
+#[test]
+fn review_3557_removing_an_unseen_stack_refreshes_container_page_bounds() -> Result<(), Error> {
+    scenario(|| async {
+        let mut views = ContainerViews {
+            views: vec![ContainerView {
+                view_id: 4,
+                container_handle: 100.try_into()?,
+                parent_handle: None,
+                capacity: 20,
+                entries: (101..114).map(item).collect::<Result<_, _>>()?,
+                browse: None,
+            }],
+        };
+        let tail = views.views[0].entries[12];
+        let (mut app, mut peer, task) = fixture(&[606], &Default::default(), &views).await?;
+        let next = page_button(&mut app, "inventory.container.page.next").ok_or("Next page")?;
+        app.world_mut().trigger(Activate { entity: next });
+        command(&mut peer, 6375, &[4, 12, 0, 12]).await?;
+        let page = ContainerPage {
+            offset: 12,
+            total: 13,
+            page_size: 12,
+        };
+        write_frame(
+            &mut peer,
+            &wire::encode_command_result(1, 1, 1, wire::CommandStatus::Accepted, &page.encode())?,
+        )
+        .await?;
+        let first = std::mem::replace(&mut views.views[0].entries, vec![tail]);
+        write_frame(
+            &mut peer,
+            &wire::encode_state_delta(1, 2, 14, 1, 2, 1, &tree_bytes(&views)?)?,
+        )
+        .await?;
+        until(&mut app, |app| slot(app, tail).is_some()).await?;
+        let previous =
+            page_button(&mut app, "inventory.container.page.previous").ok_or("Previous page")?;
+        app.world_mut().trigger(Activate { entity: previous });
+        command(&mut peer, 6375, &[4, 0, 0, 12]).await?;
+        let page = ContainerPage { offset: 0, ..page };
+        write_frame(
+            &mut peer,
+            &wire::encode_command_result(1, 3, 2, wire::CommandStatus::Accepted, &page.encode())?,
+        )
+        .await?;
+        views.views[0].entries = first[..12].to_vec();
+        let bytes = tree_bytes(&views)?;
+        write_frame(
+            &mut peer,
+            &wire::encode_state_delta(1, 4, 14, 2, 3, 1, &bytes)?,
+        )
+        .await?;
+        until(&mut app, |app| {
+            page_button(app, "inventory.container.page.next").is_some()
+        })
+        .await?;
+
+        // The server removed the only stack on page two. Page one's rows are byte-identical.
+        write_frame(
+            &mut peer,
+            &wire::encode_state_delta(1, 5, 14, 3, 4, 1, &bytes)?,
+        )
+        .await?;
+        until(&mut app, |app| {
+            page_button(app, "inventory.container.page.next").is_none()
+        })
+        .await
+        .map_err(|_| "Next still points at the removed page")?;
+        command(&mut peer, 6375, &[4, 0, 0, 12]).await?;
+        let page = ContainerPage { total: 12, ..page };
+        write_frame(
+            &mut peer,
+            &wire::encode_command_result(1, 6, 3, wire::CommandStatus::Accepted, &page.encode())?,
+        )
+        .await?;
+        write_frame(
+            &mut peer,
+            &wire::encode_state_delta(1, 7, 14, 4, 5, 1, &bytes)?,
+        )
+        .await?;
+        until(&mut app, |app| {
+            let owner = app.world().non_send::<HostOwner>();
+            owner.play.as_ref().is_some_and(|play| {
+                let panel = play.link.container_panel();
+                panel.current().and_then(|view| panel.page(view)) == Some(page)
+            })
+        })
+        .await?;
+        assert!(page_button(&mut app, "inventory.container.page.next").is_none());
+        task.abort();
+        Ok(())
+    })
+}
+
+#[test]
 fn container_tree_legacy_close_uses_original_bytes() -> Result<(), Error> {
     scenario(|| async {
         let tail = item(113)?;

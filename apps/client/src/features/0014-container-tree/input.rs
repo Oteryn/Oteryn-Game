@@ -121,6 +121,27 @@ impl PlayLink {
         let Some(seek) = mailbox.containers.request_page(view_id, handle, current, action) else {
             return false;
         };
+        self.enqueue_page_seek(&mut mailbox, seek)
+    }
+    #[cfg(bevy_shell)]
+    pub(crate) fn container_refresh_pages(&self) {
+        let mut mailbox = lock(&self.mailbox);
+        if !mailbox.world_input_blocked()
+            && !mailbox.inventory_shutdown
+            && !mailbox.item_movement.pending
+            && mailbox.item_movement.dragged.is_none()
+            && mailbox.item_movement.prompt.is_none()
+            && let Some(seek) = mailbox.containers.request_page_refresh()
+        {
+            self.enqueue_page_seek(&mut mailbox, seek);
+        }
+    }
+    #[cfg(bevy_shell)]
+    fn enqueue_page_seek(
+        &self,
+        mailbox: &mut crate::play::mailbox::Mailbox,
+        seek: oteryn_session::container_tree::ContainerSeek,
+    ) -> bool {
         if let Some(command) = oteryn_client_ui::container_tree::pages::seek_command(seek)
             && self.commands.send(PlayCommand::Feature(command)).is_ok()
         {

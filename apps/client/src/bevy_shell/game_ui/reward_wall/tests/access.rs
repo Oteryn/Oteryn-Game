@@ -91,8 +91,8 @@ async fn exchange(
         app.update();
         let text = texts(app);
         assert!(text.contains("Instant Reward Access tokens: 2"), "{text}");
-        assert!(text.contains("Reward resets in about 20 min"), "{text}");
-        assert!(!text.contains("Reward resets in about 3 min"), "{text}");
+        assert!(text.contains("Reward resets in about 3 min"), "{text}");
+        assert!(!text.contains("Reward resets in about 20 min"), "{text}");
         click(app, Kind::Collect).map_err(|err| err.to_string())?;
         click_caption(app, "Collect remotely (1 token)").map_err(|err| err.to_string())?;
     } else {

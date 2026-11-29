@@ -13,6 +13,7 @@ pub(super) struct PageMetadata {
     handle: ItemHandle,
     page: ContainerPage,
     needs_refresh: bool,
+    refresh_offset: Option<u16>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,6 +21,7 @@ pub(super) struct PageRequest {
     pub(super) seek: ContainerSeek,
     pub(super) handle: ItemHandle,
     pub(super) result: Option<(u64, ContainerPage)>,
+    restore_offset: Option<u16>,
 }
 
 impl ContainerPanel {
@@ -30,7 +32,7 @@ impl ContainerPanel {
     pub fn page_needs_refresh(&self, view_id: u8) -> bool {
         self.pages
             .get(&view_id)
-            .is_some_and(|page| page.needs_refresh)
+            .is_some_and(|page| page.needs_refresh || page.refresh_offset.is_some())
     }
 
     pub(super) fn invalidate_changed_pages(&mut self, views: Option<&ContainerViews>) {
@@ -110,9 +112,42 @@ impl ContainerPanel {
             seek,
             handle,
             result: None,
+            restore_offset: None,
         });
         self.pending = true;
         self.feedback = None;
+        Some(seek)
+    }
+
+    pub fn request_page_refresh(&mut self) -> Option<ContainerSeek> {
+        if !self.pages_selected || self.ended || self.pending || self.bulk.pending {
+            return None;
+        }
+        let (&view_id, metadata) = self
+            .pages
+            .iter_mut()
+            .find(|(_, metadata)| metadata.refresh_offset.is_some())?;
+        let view = self
+            .views
+            .as_ref()?
+            .views
+            .iter()
+            .find(|view| view.view_id == view_id && view.container_handle == metadata.handle)?;
+        let target = metadata.refresh_offset.take()?;
+        let seek = ContainerSeek {
+            view_id: view.view_id,
+            offset: if metadata.needs_refresh { 0 } else { target },
+            page_size: metadata.page.page_size.min(view.capacity),
+        };
+        // Keep navigation disabled until the matching metadata and rows arrive together.
+        metadata.needs_refresh = true;
+        self.page_request = Some(PageRequest {
+            seek,
+            handle: view.container_handle,
+            result: None,
+            restore_offset: (seek.offset == 0).then_some(target),
+        });
+        self.pending = true;
         Some(seek)
     }
 
@@ -163,11 +198,14 @@ impl ContainerPanel {
             seek,
             handle,
             result: Some((result_sequence, page)),
+            restore_offset,
         }) = self.page_request
         else {
+            self.refresh_after_view_change();
             return;
         };
         if sequence <= result_sequence {
+            self.refresh_after_view_change();
             return;
         }
         let rows = usize::from(
@@ -185,16 +223,32 @@ impl ContainerPanel {
                 })
             });
         if matches {
+            let width = u16::from(page.page_size);
+            let last = page.total.saturating_sub(1) / width * width;
+            let refresh_offset = restore_offset
+                .map(|offset| (offset / width * width).min(last))
+                .filter(|offset| *offset != page.offset);
             self.pages.insert(
                 seek.view_id,
                 PageMetadata {
                     handle,
                     page,
                     needs_refresh: false,
+                    refresh_offset,
                 },
             );
+        } else {
+            self.refresh_after_view_change();
         }
         self.page_request = None;
         self.finish((!matches).then(|| crate::localization::tr("Container page unavailable")));
+    }
+
+    fn refresh_after_view_change(&mut self) {
+        // The visible rows can be identical when a stack on another page was removed.
+        for metadata in self.pages.values_mut() {
+            metadata.needs_refresh = true;
+            metadata.refresh_offset.get_or_insert(metadata.page.offset);
+        }
     }
 }

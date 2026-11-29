@@ -26,9 +26,7 @@ pub enum FullIntent {
 pub fn full_request(panel: &mut TaskBoardPanel, intent: FullIntent) -> Option<FeatureCommand> {
     let elite = matches!(intent, FullIntent::Elite(_));
     let daily = matches!(intent, FullIntent::ClaimDailyBountyToken);
-    if (elite && !panel.weekly_results_selected)
-        || (daily && (!panel.open || !panel.daily_bounty_claim_available()))
-    {
+    if (elite && !panel.weekly_results_selected) || (daily && !panel.daily_bounty_selected) {
         return None;
     }
     let (action, selection, race) = match intent {

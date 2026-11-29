@@ -2,14 +2,10 @@ use crate::play::{PlayLink, mailbox::lock};
 use oteryn_client_ui::daily_reward::DailyRewardPanel;
 impl PlayLink {
     #[cfg(bevy_shell)]
-    pub(crate) fn reward_reset_deadline(&self) -> Option<std::time::Instant> {
+    pub(crate) fn reward_reset_countdown(&self) -> Option<(u64, std::time::Instant)> {
         let mailbox = lock(&self.mailbox);
         let details = mailbox.daily_reward.details.as_ref()?;
-        if mailbox.daily_reward.access_selected {
-            return mailbox.daily_reward.reset_deadline;
-        }
-        let (epoch, deadline) = mailbox.reward_reset?;
-        (details.epoch == epoch).then_some(deadline)
+        mailbox.reward_reset.filter(|(epoch, _)| *epoch == details.epoch)
     }
     #[must_use]
     pub fn daily_reward_panel(&self) -> DailyRewardPanel {

@@ -178,6 +178,64 @@ fn container_tree_pages_match_the_command_and_view_identity() -> Result<(), &'st
 }
 
 #[test]
+fn container_page_refresh_clamps_to_the_last_remaining_page() -> Result<(), &'static str> {
+    use super::pages::PageAction;
+    use oteryn_client_runtime::container_tree::ContainerPage;
+
+    let mut panel = ContainerPanel::default();
+    panel.pages_selected = true;
+    let items: Vec<_> = (1..=25).collect();
+    let project = |panel: &mut ContainerPanel, range, sequence| {
+        let mut container = view(4, 100, &items[range]);
+        container.capacity = 25;
+        panel.apply(Some(ContainerViews {
+            views: vec![container],
+        }));
+        panel.apply_page_projection(sequence);
+    };
+    project(&mut panel, 0..25, 1);
+    for (offset, end, sequence) in [(12, 24, 2), (24, 25, 4)] {
+        let current = panel
+            .current()
+            .and_then(|view| panel.page(view))
+            .ok_or("page")?;
+        let seek = panel
+            .request_page(4, handle(100), current, PageAction::Next)
+            .ok_or("next")?;
+        assert_eq!(seek.offset, offset);
+        panel.apply_page_result(seek, Some((sequence, ContainerPage { offset, ..current })));
+        project(&mut panel, usize::from(offset)..end, sequence + 1);
+    }
+
+    project(&mut panel, 12..24, 6);
+    let probe = panel.request_page_refresh().ok_or("probe page zero")?;
+    assert_eq!(probe.offset, 0);
+    let first = ContainerPage {
+        offset: 0,
+        total: 24,
+        page_size: probe.page_size,
+    };
+    panel.apply_page_result(probe, Some((7, first)));
+    project(&mut panel, 0..12, 8);
+    let restore = panel
+        .request_page_refresh()
+        .ok_or("restore last remaining page")?;
+    assert_eq!(restore.offset, 12);
+    let last = ContainerPage {
+        offset: 12,
+        ..first
+    };
+    panel.apply_page_result(restore, Some((9, last)));
+    project(&mut panel, 12..24, 10);
+    assert_eq!(
+        panel.current().and_then(|view| panel.page(view)),
+        Some(last)
+    );
+    assert!(panel.request_page_refresh().is_none());
+    Ok(())
+}
+
+#[test]
 fn container_tree_corpse_dismiss_does_not_close_a_tree_view() {
     use oteryn_client_runtime::container_tree::OpenContainer;
 

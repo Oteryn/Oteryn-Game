@@ -229,6 +229,6 @@ fn task_board_daily_bounty_gap_0578_refusal_refreshes_cap() -> Result<(), Error>
         Some("The server refused: progression or claim limit reached")
     );
     assert!(!panel.pending);
-    assert!(full_request(&mut panel, FullIntent::ClaimDailyBountyToken).is_none());
+    assert!(full_request(&mut panel, FullIntent::ClaimDailyBountyToken).is_some());
     Ok(())
 }

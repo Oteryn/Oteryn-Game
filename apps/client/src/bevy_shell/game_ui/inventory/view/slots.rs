@@ -386,6 +386,7 @@ pub(super) fn container(
         commands.entity(sort).add_child(caption);
         commands.entity(row).add_child(sort);
     }
+    super::super::bulk::header(commands, skins, row, snapshot.generation, view);
     if let Some(page) = page {
         page_controls(
             commands,
@@ -396,8 +397,6 @@ pub(super) fn container(
             page,
             needs_refresh,
         );
-    } else {
-        super::super::bulk::header(commands, skins, row, snapshot.generation, view);
     }
     let body = presentation::body(
         commands,

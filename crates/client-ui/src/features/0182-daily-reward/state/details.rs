@@ -1,7 +1,6 @@
 //! Read-only catalogue/history request; it cannot issue a claim or alter reward choices.
 use super::*;
 use oteryn_client_runtime::raw_feature::{FeatureCommand, GatedCommandResult};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 pub fn request_details(panel: &mut DailyRewardPanel) -> Option<FeatureCommand> {
     if !panel.selected || panel.pending {
         return None;
@@ -42,7 +41,6 @@ pub fn apply_details(panel: &mut DailyRewardPanel, result: &GatedCommandResult) 
     }
     match daily_reward::details::Details::decode(&result.payload) {
         Ok(details) if details.next_reset_at.is_some() == panel.access_selected => {
-            panel.reset_deadline = details.next_reset_at.and_then(reset_deadline);
             panel.details = Some(details);
             panel.feedback = None;
             true
@@ -52,13 +50,6 @@ pub fn apply_details(panel: &mut DailyRewardPanel, result: &GatedCommandResult) 
             false
         }
     }
-}
-fn reset_deadline(unix_ms: i64) -> Option<Instant> {
-    let boundary = UNIX_EPOCH.checked_add(Duration::from_millis(u64::try_from(unix_ms).ok()?))?;
-    let remaining = boundary
-        .duration_since(SystemTime::now())
-        .unwrap_or_default();
-    Instant::now().checked_add(remaining)
 }
 pub fn details_text(panel: &DailyRewardPanel) -> String {
     let Some(details) = &panel.details else {

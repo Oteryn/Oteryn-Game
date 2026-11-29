@@ -4,15 +4,20 @@ type DailyClaimError = Box<dyn std::error::Error + Send + Sync>;
 
 #[test]
 fn task_board_daily_bounty_gap_0578() -> Result<(), DailyClaimError> {
-    daily_bounty_scenario(true)
+    daily_bounty_scenario(true, false)
 }
 
 #[test]
 fn task_board_daily_bounty_gap_0578_legacy_bytes() -> Result<(), DailyClaimError> {
-    daily_bounty_scenario(false)
+    daily_bounty_scenario(false, false)
 }
 
-fn daily_bounty_scenario(negotiated: bool) -> Result<(), DailyClaimError> {
+#[test]
+fn review_3557_task_board_sends_claim_and_shows_server_refusal() -> Result<(), DailyClaimError> {
+    daily_bounty_scenario(true, true)
+}
+
+fn daily_bounty_scenario(negotiated: bool, refused: bool) -> Result<(), DailyClaimError> {
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || {
@@ -25,7 +30,7 @@ fn daily_bounty_scenario(negotiated: bool) -> Result<(), DailyClaimError> {
                 .block_on(async {
                     tokio::time::timeout(
                         std::time::Duration::from_secs(5),
-                        daily_bounty_session(negotiated, &mut app, commands, outbox),
+                        daily_bounty_session(negotiated, refused, &mut app, commands, outbox),
                     )
                     .await?
                 })
@@ -36,6 +41,7 @@ fn daily_bounty_scenario(negotiated: bool) -> Result<(), DailyClaimError> {
 
 async fn daily_bounty_session(
     negotiated: bool,
+    refused: bool,
     app: &mut App,
     commands: tokio::sync::mpsc::UnboundedReceiver<crate::combat_input::PlayCommand>,
     outbox: crate::play::Outbox,
@@ -57,7 +63,11 @@ async fn daily_bounty_session(
     reply.bounty.offers.clear();
     reply.bounty.current = 0;
     reply.bounty.selected = 0;
-    reply.bounty.daily_reroll_at = u64::from(negotiated);
+    reply.bounty.daily_reroll_at = if refused {
+        4_102_444_800
+    } else {
+        u64::from(negotiated)
+    };
     let server = tokio::spawn(async move {
         use oteryn_session::{read_frame, write_frame};
         let bootstrap = read_frame(&mut peer).await?;
@@ -128,7 +138,9 @@ async fn daily_bounty_session(
             let command = wire::decode_wire_envelope(&frame)?.client_command(1)?;
             assert_eq!((command.command_type, command.payload), (kind, payload));
             assert_eq!(command.command_id, i as u64 + 1);
-            if kind == COMMAND_CLAIM_DAILY_BOUNTY_TOKEN {
+            if kind == COMMAND_CLAIM_DAILY_BOUNTY_TOKEN && refused {
+                reply.refusal = 6;
+            } else if kind == COMMAND_CLAIM_DAILY_BOUNTY_TOKEN {
                 reply.bounty.rerolls += 1;
                 reply.bounty.daily_reroll_at = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)?
@@ -219,13 +231,22 @@ async fn daily_bounty_session(
             tokio::task::yield_now().await;
         }
         app.update();
-        assert!(
-            app.world_mut()
-                .query::<&Text>()
-                .iter(app.world())
-                .any(|text| text.0 == "Reroll Tokens: 3 / 10")
-        );
-        assert!(claim_button(app).is_none());
+        if refused {
+            let owner = app.world().non_send::<HostOwner>();
+            let link = &owner.play.as_ref().ok_or("active Task Board session")?.link;
+            assert_eq!(
+                link.task_board_panel().feedback,
+                Some("The server refused: progression or claim limit reached")
+            );
+        } else {
+            assert!(
+                app.world_mut()
+                    .query::<&Text>()
+                    .iter(app.world())
+                    .any(|text| text.0 == "Reroll Tokens: 3 / 10")
+            );
+        }
+        assert!(claim_button(app).is_some());
     } else {
         assert!(claim_button(app).is_none());
         assert!(

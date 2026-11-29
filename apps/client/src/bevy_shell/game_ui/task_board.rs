@@ -158,7 +158,6 @@ struct State {
     shop_selection: Option<u16>,
     extra: Option<extras::Action>,
     seen: Option<TaskBoardPanel>,
-    daily_bounty_ready: bool,
     generation: u64,
     revision: u64,
     dirty: bool,
@@ -180,15 +179,7 @@ fn project(
         .as_ref()
         .map(|p| p.link.task_board_panel())
         .filter(|p| p.open);
-    let daily_bounty_ready = state.tab == Tab::Bounty
-        && panel
-            .as_ref()
-            .is_some_and(TaskBoardPanel::daily_bounty_claim_available);
-    if state.seen == panel
-        && state.generation == owner.generation()
-        && state.daily_bounty_ready == daily_bounty_ready
-        && !state.dirty
-    {
+    if state.seen == panel && state.generation == owner.generation() && !state.dirty {
         return;
     }
     let draft = edits
@@ -225,7 +216,6 @@ fn project(
     state.revision = state.revision.wrapping_add(1);
     state.dirty = false;
     state.seen = panel;
-    state.daily_bounty_ready = daily_bounty_ready;
     let Some(panel) = &state.seen else {
         return;
     };

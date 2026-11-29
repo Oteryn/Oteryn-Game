@@ -15,7 +15,6 @@ impl Outbox {
             panel.access = None;
             panel.wall = None;
             panel.details = None;
-            panel.reset_deadline = None;
             panel.pending = false;
             panel.details_pending = false;
             panel.details_attempted = false;

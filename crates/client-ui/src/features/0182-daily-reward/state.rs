@@ -5,7 +5,6 @@ pub struct DailyRewardPanel {
     pub returner_pending: Option<u32>,
     pub returner_notified: Option<[u8; 16]>,
     pub returner_open: bool,
-    pub reset_deadline: Option<std::time::Instant>,
     pub details: Option<daily_reward::details::Details>,
     pub details_pending: bool,
     /// Set once the reward catalogue was requested, so the window loads it a single time.

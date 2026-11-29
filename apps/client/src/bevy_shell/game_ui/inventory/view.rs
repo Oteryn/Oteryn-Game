@@ -92,6 +92,7 @@ pub(super) fn project(
     if previous.0.as_ref().map(|snapshot| snapshot.generation) != Some(generation) {
         ui.windows.clear();
     }
+    play.link.container_refresh_pages();
     let containers = play.link.container_panel();
     presentation::retain(&mut ui, &owner, containers.views.as_ref());
     let snapshot = Snapshot {
