@@ -774,7 +774,8 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     .await?;
     let after = b
         .actor_vitals()
-        .ok_or("step 3 final victim vitals absent")?;
+        .ok_or("step 3 final victim vitals absent")?
+        .health;
     if i64::from(before.health) - i64::from(after) != damage || damage <= 0 {
         return Err(format!(
             "step 3 harm receipt damage={damage} before={} after={}",
