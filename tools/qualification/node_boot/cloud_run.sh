@@ -51,10 +51,10 @@ summarize() {
       }
       count[row]++
       status[row] = substr($5, 8)
-      client_reason[row] = ($6 ~ /^cause=/ ? substr($6, 7) : "")
+      client_reason[row] = ($6 ~ /^cause=(capture-missing|capture-stale|replay-not-run|replay-failed|server-failed)$/ ? substr($6, 7) : "")
       next
     }
-    $1 == "SEAM_EVIDENCE" && $3 == "scenario=I07.full" {
+    $1 == "SEAM_EVIDENCE" && $3 ~ /^scenario=I07\.(client|full)$/ {
       row = substr($3, 10)
       if (!(row in seen)) {
         seen[row] = 1
@@ -83,6 +83,16 @@ summarize() {
       $5 ~ /^status=(PASS|FAIL)$/ {
       reason = ($6 ~ /^cause=(capture-missing|replay-not-run|replay-failed|server-failed)$/ ? substr($6, 7) : "")
       printf "%s|%s|%s\n", substr($3, 10), substr($5, 8), reason
+    }
+    END {
+      for (i = 1; i <= total; i++) {
+        row = order[i]
+        if (count[row] == 1) {
+          printf "%s|%s|%s\n", row, status[row], client_reason[row]
+        } else {
+          printf "%s|FAIL|replay-verdict-count\n", row
+        }
+      }
     }' < "$log") || return 1
 
   if [[ "$result" == NODE_BOOT_PASS ]] && grep -qE '^([^|]+\.client|I07\.full)\|FAIL\|' <<< "$rows"; then

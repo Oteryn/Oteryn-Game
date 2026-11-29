@@ -1050,6 +1050,30 @@ class CloudRunSummaryTests(unittest.TestCase):
                 'ROWS-BEGIN', 'S18.client|FAIL|replay-not-run', 'N07d.client|PASS|', 'ROWS-END',
             ])
 
+    def test_summary_prints_i07_replays_and_fails_on_a_rejected_replay(self):
+        for row in ("I07.client", "I07.full"):
+            for verdict, reason, node in (
+                ("PASS", "", "NODE_BOOT_PASS"),
+                ("FAIL", "capture-missing", "NODE_BOOT_FAIL"),
+            ):
+                with self.subTest(row=row, verdict=verdict), tempfile.TemporaryDirectory() as tmp:
+                    log = Path(tmp) / "node.log"
+                    suffix = f" cause={reason}" if reason else ""
+                    log.write_text(
+                        f"SEAM_EVIDENCE e2e_capture scenario={row} status=CAPTURED\n"
+                        f"SEAM_EVIDENCE e2e_all scenario={row} "
+                        f"replay=e2e_i07_real_replies_replay_through_play_outbox status={verdict}{suffix}\n"
+                        "NODE_BOOT_RESULT=NODE_BOOT_PASS\n"
+                    )
+                    result = subprocess.run(
+                        ["bash", str(HERE / "cloud_run.sh"), "--summarize", str(log), "rows"],
+                        capture_output=True, text=True, check=True,
+                    )
+                    self.assertEqual(result.stdout.splitlines(), [
+                        f"CLOUD_RUN group=rows result={node} seconds=0",
+                        "ROWS-BEGIN", f"{row}|{verdict}|{reason}", "ROWS-END",
+                    ])
+
     def test_summary_uses_full_row_verdicts_and_limits_filtered_diagnostics(self):
         result = subprocess.run(
             ['bash', str(HERE / 'cloud_run.sh'), '--summarize',
