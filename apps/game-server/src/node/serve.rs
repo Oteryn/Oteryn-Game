@@ -13,7 +13,7 @@ mod channel_boot;
 mod public_house_catalogue;
 mod qualification_fixture;
 #[cfg(test)]
-pub(crate) use qualification_fixture::fixture_build_spec;
+pub(crate) use qualification_fixture::{W11_BOSS_LEVEL, W11_BOSS_PROFILE, fixture_build_spec};
 #[cfg(test)]
 #[path = "serve/postgres_tests/readiness.rs"]
 mod readiness_postgres_tests;
@@ -2853,7 +2853,6 @@ fn readiness_publication_retryable(error: &AssignmentError) -> bool {
 }
 
 /// The closed control-socket result (D2).
-#[cfg_attr(feature = "qualification-spawn", allow(clippy::too_many_arguments))]
 async fn bootstrap_one(
     root: &DurabilityRoot,
     authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -2862,7 +2861,6 @@ async fn bootstrap_one(
     intents: &ProducerDescriptor,
     capacity: &TransientCapacity,
     operation_id: [u8; 16],
-    #[cfg(feature = "qualification-spawn")] fixture: bool,
 ) -> &'static str {
     let budget = tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
     // A committed result is answered without any external read.
@@ -2900,12 +2898,6 @@ async fn bootstrap_one(
         }
     };
     let account = uuid_text(intent.account_id().as_bytes());
-    #[cfg(feature = "qualification-spawn")]
-    let intent = if fixture && account == qualification_fixture::UNASSIGNED_ACCOUNT {
-        intent.into_qualification_unassigned()
-    } else {
-        intent
-    };
     // Current account security is fetched into S2 through the D4 lane; an
     // authenticated denial is accepted there and then rejects the bootstrap.
     // The refresh failure renders as fixed step/cause tokens only.
@@ -3093,9 +3085,7 @@ async fn control_loop(
     config: &NodeConfig,
     native: Option<&crate::content::native_gameplay::NativeGameplayState>,
     spawn: Option<qualification_fixture::SpawnOwners<'_>>,
-    #[cfg(feature = "qualification-spawn")] premium: Option<
-        &crate::gameplay_transport::spell_premium_coordinator::SpellPremiumCoordinator,
-    >,
+    premium: Option<&crate::gameplay_transport::spell_premium_coordinator::SpellPremiumCoordinator>,
     stop: &CancellationToken,
 ) {
     let capacity = TransientCapacity::new();
@@ -3125,14 +3115,7 @@ async fn control_loop(
                 ),
                 Some(request) if request.starts_with(b"qualify ") => (
                     Box::pin(qualification_fixture::prepare(
-                        root,
-                        authority,
-                        proof,
-                        config,
-                        native,
-                        #[cfg(feature = "qualification-spawn")]
-                        premium,
-                        &request,
+                        root, authority, proof, config, native, premium, &request,
                     ))
                     .await
                     .to_owned(),
@@ -3146,16 +3129,6 @@ async fn control_loop(
                     .await
                     .unwrap_or_else(|| "rejected reason=damage_unavailable".to_owned()),
                     "qualification_damage",
-                ),
-                #[cfg(feature = "qualification-spawn")]
-                Some(request) if request.starts_with(b"qualify-taming-draw ") => (
-                    Box::pin(qualification_fixture::arm_taming_draw(
-                        root, authority, config, &request,
-                    ))
-                    .await
-                    .unwrap_or("rejected")
-                    .to_owned(),
-                    "qualification_taming",
                 ),
                 #[cfg(any(test, feature = "qualification-spawn"))]
                 Some(request) if request.starts_with(b"inspect-forge ") => (
@@ -3177,15 +3150,7 @@ async fn control_loop(
                     };
                     (
                         bootstrap_one(
-                            root,
-                            authority,
-                            proof,
-                            evidence,
-                            intents,
-                            &capacity,
-                            operation,
-                            #[cfg(feature = "qualification-spawn")]
-                            config.qualification_fixture,
+                            root, authority, proof, evidence, intents, &capacity, operation,
                         )
                         .await
                         .to_owned(),
@@ -3196,7 +3161,7 @@ async fn control_loop(
             };
             match event_name {
                 "ops_health" => event_traced("event=ops_health result=served", connection),
-                "qualification_damage" | "qualification_taming" => {}
+                "qualification_damage" => {}
                 "qualification_forge" => {
                     event_traced(
                         &format!("event=qualification_forge DIAGNOSTIC marked={answer}"),

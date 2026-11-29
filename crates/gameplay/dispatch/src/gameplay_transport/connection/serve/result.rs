@@ -234,8 +234,9 @@ pub(super) fn encode(
             if command.command_type == oteryn_protocol_oteryn::market::COMMAND_TYPE_MARKET
                 || command.command_type
                     == oteryn_protocol_oteryn::depot_search::COMMAND_TYPE_DEPOT_SEARCH
-                || routing::quick_loot::selected_moved(command.command_type, payload)
-                || routing::store::is_committed_claim(command.command_type, *status, payload) =>
+                || routing::store::is_committed_claim(command.command_type, *status, payload)
+                || (*status == CommandStatus::Accepted
+                    && routing::arena_match::is_committed_entry(command, payload)) =>
         {
             (*status, payload.clone())
         }
@@ -308,13 +309,6 @@ pub(super) fn encode(
         Dispatch::Guild(payload) | Dispatch::Highscores(HighscoresReply::Result(payload)) => {
             (CommandStatus::Accepted, std::mem::take(payload))
         }
-        // An unavailable input permit can refuse a core cast before it reaches the spell owner.
-        Dispatch::Unregistered
-            if command.command_type
-                == oteryn_protocol_oteryn::actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT =>
-        {
-            (CommandStatus::Rejected, encode_spell_cast_result(SpellCastDisposition::Rejected))
-        }
         // An unavailable input permit can refuse a core STEP before it reaches movement.
         Dispatch::Unregistered if command.command_type == COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT => (
             CommandStatus::Rejected,
@@ -324,18 +318,6 @@ pub(super) fn encode(
                 0,
             ),
         ),
-        // USE can be refused before it reaches its owner when input is unavailable.
-        Dispatch::Unregistered
-            if command.command_type
-                == oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT =>
-        {
-            let disposition = UseDisposition::Rejected;
-            let payload = encode_use_result(disposition).map_err(|_| ServeEnd::Disconnected)?;
-            (
-                CommandStatus::Rejected,
-                detailed(session, payload, RefusalDetail::of_use(disposition)),
-            )
-        }
         Dispatch::Unregistered
             if command.command_type
                 == oteryn_protocol_oteryn::appearance::COMMAND_TYPE_APPEARANCE_CHANGE

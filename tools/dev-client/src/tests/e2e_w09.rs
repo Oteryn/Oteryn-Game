@@ -23,11 +23,63 @@ fn e2e_w09_replays_aid_clearance() -> Result<(), Box<dyn Error>> {
     );
     // Keep one replay instant so a zero timer proves clearance, not elapsed local time.
     let now = std::time::Instant::now();
-    let mut bar = oteryn_client_runtime::spell::ActionBar::default();
-    for file in ["w09-conjure-server.bin", "w09-stance-server.bin"] {
+    use oteryn_client_ui::spell_action_bar::{ActionBarPanel, cooldown_icons_at};
+    let mut panel = ActionBarPanel::default();
+    let catalog = oteryn_client_runtime::spell_catalog::CatalogState::default();
+    let mut stance_result = None;
+    let aid_session = std::fs::read(root.join("w09-aid-session.bin"))?;
+    let conjure_session = std::fs::read(root.join("w09-conjure-session.bin"))?;
+    wire::GameSessionId::decode(&aid_session)?;
+    wire::GameSessionId::decode(&conjure_session)?;
+    for (file, command_file, session, spell) in [
+        (
+            "w09-conjure-server.bin",
+            "w09-conjure-client.bin",
+            &conjure_session,
+            36,
+        ),
+        (
+            "w09-stance-server.bin",
+            "w09-stance-client.bin",
+            &aid_session,
+            144,
+        ),
+    ] {
+        let commands = std::fs::read(root.join(command_file))?;
+        let commands = frames(&commands)?;
+        let mut requests = commands
+            .iter()
+            .filter(|frame| frame.message_type() == MessageType::ClientCommand);
+        let request = requests.next().ok_or("missing captured cast")?;
+        assert!(requests.next().is_none());
+        let generation = request.connection_generation();
+        if let Some(wire_session) = request.client_command_session_id()? {
+            assert_eq!(wire_session, session.as_slice());
+        }
+        let command = request.client_command(generation)?;
+        assert_eq!(
+            command.command_type,
+            wire::actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT
+        );
+        assert_eq!(
+            wire::actor_spell::decode_spell_cast_intent(command.payload)
+                .map_err(|error| format!("{error:?}"))?
+                .spell
+                .get(),
+            spell
+        );
+        let mut result = None;
+
         let bytes = std::fs::read(root.join(file)).map_err(|error| format!("{file}: {error}"))?;
         let mut updates = 0;
         for frame in frames(&bytes)? {
+            assert_eq!(frame.connection_generation(), generation);
+            if frame.message_type() == MessageType::CommandResult {
+                let reply = wire::decode_command_result(frame.payload())?;
+                assert_eq!(reply.command_id, command.command_id);
+                assert_eq!(reply.status, CommandStatus::Accepted);
+                assert!(result.replace(frame.server_sequence()).is_none());
+            }
             if frame.message_type() != MessageType::StateDelta {
                 continue;
             }
@@ -41,7 +93,7 @@ fn e2e_w09_replays_aid_clearance() -> Result<(), Box<dyn Error>> {
             );
             let value = presentation::decode_actor_cooldowns(delta.payload)
                 .map_err(|error| format!("{error:?}"))?;
-            bar.apply_cooldowns(&oteryn_client_runtime::spell::ActorCooldownUpdate {
+            panel.apply_cooldowns(&oteryn_client_runtime::spell::ActorCooldownUpdate {
                 value,
                 received_at: now,
                 snapshot: false,
@@ -49,6 +101,10 @@ fn e2e_w09_replays_aid_clearance() -> Result<(), Box<dyn Error>> {
             updates += 1;
         }
         assert_eq!(updates, 1);
+        let result = result.ok_or("missing live cast result")?;
+        if spell == 144 {
+            stance_result = Some((generation, command.command_id, result));
+        }
     }
     let receipt = std::fs::read_to_string(root.join("w09-aid-receipt.txt"))?;
     let times = receipt
@@ -73,8 +129,7 @@ fn e2e_w09_replays_aid_clearance() -> Result<(), Box<dyn Error>> {
     assert!(publication_us >= commit_us);
     let inbound = std::fs::read(root.join("w09-aid-server.bin"))?;
     let outbound = std::fs::read(root.join("w09-aid-client.bin"))?;
-    let session = std::fs::read(root.join("w09-aid-session.bin"))?;
-    wire::GameSessionId::decode(&session)?;
+    let session = aid_session;
     let mut outgoing = frames(&outbound)?
         .into_iter()
         .filter(|frame| frame.message_type() == MessageType::ClientCommand);
@@ -85,6 +140,10 @@ fn e2e_w09_replays_aid_clearance() -> Result<(), Box<dyn Error>> {
     );
     let generation = request.connection_generation();
     assert_eq!(generation, *traced_generation);
+    let (stance_generation, stance_command, stance_sequence) =
+        stance_result.ok_or("missing stance result provenance")?;
+    assert_eq!(generation, stance_generation);
+    assert!(stance_command < *traced_command);
     // V1 can omit the redundant session field. Capture metadata binds the transport.
     if let Some(wire_session) = request.client_command_session_id()? {
         assert_eq!(wire_session, session.as_slice());
@@ -96,7 +155,10 @@ fn e2e_w09_replays_aid_clearance() -> Result<(), Box<dyn Error>> {
     let mut result_sequence = None;
     let mut clear = false;
     let mut notice = false;
+    let mut previous_sequence = stance_sequence;
     for frame in frames(&inbound)? {
+        assert!(frame.server_sequence() > previous_sequence);
+        previous_sequence = frame.server_sequence();
         assert_eq!(frame.connection_generation(), generation);
         match frame.message_type() {
             MessageType::CommandResult => {
@@ -132,17 +194,42 @@ fn e2e_w09_replays_aid_clearance() -> Result<(), Box<dyn Error>> {
                                 && entry.id == 3)
                     );
                     let keys = [(false, 36), (false, 144), (true, 3), (true, 9)];
+                    let active_icons = cooldown_icons_at(&panel, &catalog, now);
+                    assert_eq!(active_icons.len(), keys.len());
                     for (group, id) in keys {
-                        assert!(bar.cooldown_at(group, id, now).0 > 0);
+                        assert_eq!(
+                            active_icons
+                                .iter()
+                                .filter(|icon| icon.group == group
+                                    && icon.id == id
+                                    && icon.remaining_ms > 0
+                                    && icon.overlay_per_mille > 0)
+                                .count(),
+                            1
+                        );
                     }
-                    bar.apply_cooldowns(&oteryn_client_runtime::spell::ActorCooldownUpdate {
+                    panel.apply_cooldowns(&oteryn_client_runtime::spell::ActorCooldownUpdate {
                         value: update,
                         received_at: now,
                         snapshot: false,
                     });
                     for (group, id) in keys {
-                        assert_eq!(bar.cooldown_at(group, id, now), (0, 0));
+                        assert_eq!(panel.bar.cooldown_at(group, id, now), (0, 0));
                     }
+                    let icons = cooldown_icons_at(&panel, &catalog, now);
+                    assert_eq!(icons.iter().filter(|icon| !icon.group).count(), 0);
+                    assert!(
+                        icons
+                            .iter()
+                            .all(|icon| icon.remaining_ms == 0 && icon.overlay_per_mille == 0)
+                    );
+                    assert_eq!(
+                        icons
+                            .iter()
+                            .filter(|icon| icon.group && icon.id == 3 && icon.label == "Support")
+                            .count(),
+                        1
+                    );
                     assert!(!clear);
                     clear = true;
                 } else if delta.domain_id == tutorial_notices::STATE_DOMAIN_TUTORIAL_NOTICES

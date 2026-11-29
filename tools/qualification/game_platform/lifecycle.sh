@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Sourced only by node_boot's fixed-path lifecycle hook. No Platform boot copy.
 set +x
-readonly GAME_PLATFORM_SHA=6d04b52a16145723eedb0c56640ad052dbd26e94
+readonly GAME_PLATFORM_SHA=90681496a9bfcb11bb735a629a16267b20abc528
 GP_HARNESS_PID=''
 GP_PG_CONTAINER=''
 game_platform_retain_test_logs() {
@@ -158,6 +158,19 @@ game_platform_config() {
   python3 "$GAME_SOURCE/tools/qualification/game_platform/composition.py" configure \
     "$WORK" "$1" "$BASE" "$SERVICE_UID" "${mode[@]}"
 }
+game_platform_wait_for_login_window() {
+  local database
+  database="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["database"])' "$WORK/portal-report.json")" \
+    || return 1
+  # The earlier identity journeys share Platform's 20-per-minute login/OAuth
+  # source budget with device replay. Let that window expire on Platform's clock.
+  timeout --kill-after=1s 65s docker exec -i "$GP_PG_CONTAINER" \
+    psql -X -v ON_ERROR_STOP=1 -qAt -U game_platform_admin -d "$database" >/dev/null <<'SQL'
+SELECT pg_sleep_until(max(window_start) + interval '1 minute')
+FROM web_rate_limits
+WHERE limiter_name = 'identity-login-source';
+SQL
+}
 game_platform_identity() {
   result=NODE_BOOT_IDENTITY_ONLY
   ACTIVE_STAGE=web_identity
@@ -184,7 +197,10 @@ game_platform_identity() {
   for target in native_ticket_and_gateway_fail_closed native_device_rotation_replay; do
     ACTIVE_STAGE="$target"
     budget=60
-    [[ "$target" != native_device_rotation_replay ]] || budget=120
+    if [[ "$target" == native_device_rotation_replay ]]; then
+      game_platform_wait_for_login_window || game_platform_fail "$target" login_rate_window_wait_failed
+      budget=120
+    fi
     GAME_PLATFORM_INPUT="$WORK/identity.json" GAME_PLATFORM_REPORT="$WORK/portal-report.json" \
       GAME_PLATFORM_GAME_DATABASE_URL="$ADMIN_URL" LOCALAPPDATA="$WORK/native-client" \
       XDG_CONFIG_HOME="$WORK/native-client" \

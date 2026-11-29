@@ -12,7 +12,6 @@ mod full_e2ef3;
 mod general_stats;
 
 pub(super) mod harness_support;
-use harness_support::logout_retrying_busy;
 
 #[path = "creature_sweep.rs"]
 mod creature_sweep;
@@ -3278,6 +3277,7 @@ pub(super) async fn journeys(
                 })
                 .await;
             }
+            // Requires current Premium.
             if e2e_row_selected(297) {
                 verdict::indexed("W09.full", async {
                     full_row_w09::run_packet(clients).await;

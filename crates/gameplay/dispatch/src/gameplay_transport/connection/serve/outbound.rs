@@ -292,7 +292,12 @@ where
         Dispatch::Reply(status, payload)
             if routing::store::is_committed_claim(command.command_type, *status, payload)
     );
-    if committed_store_claim {
+    let committed_arena_entry = matches!(
+        &dispatch,
+        Dispatch::Reply(CommandStatus::Accepted, payload)
+            if routing::arena_match::is_committed_entry(command, payload)
+    );
+    if committed_store_claim || committed_arena_entry {
         session.inventory_capacity_refresh_at = None;
     }
     match dispatch {
@@ -459,7 +464,8 @@ where
                     == u32::from(oteryn_protocol_oteryn::mail::COMMAND_TYPE_MAIL)
                     && payload.as_slice()
                         == [oteryn_protocol_oteryn::mail::MailOutcome::TextWritten as u8])
-                || (committed_store_claim && session.item_view.is_some()) =>
+                || ((committed_store_claim || committed_arena_entry)
+                    && session.item_view.is_some()) =>
         {
             if command.command_type
                 == oteryn_protocol_oteryn::depot_search::COMMAND_TYPE_DEPOT_SEARCH
@@ -482,29 +488,6 @@ where
             .is_none()
             {
                 return Err(ServeEnd::Disconnected);
-            }
-        }
-        Dispatch::Reply(CommandStatus::Accepted, payload)
-            if routing::quick_loot::selected_moved(command.command_type, &payload) =>
-        {
-            if let Some(view) = session.item_view.as_mut() {
-                let item_move::ItemMoveStep::Result(_, deltas) = item_move::moved(
-                    authority,
-                    session.actor,
-                    UseCommand {
-                        game_session_id: session.admitted.game_session_id,
-                        command_id: command.command_id,
-                        item_fence: session.admitted.item_fence,
-                    },
-                    view,
-                )
-                .await
-                else {
-                    return Err(ServeEnd::Disconnected);
-                };
-                session.admitted.continuity.item_view = view.continuity();
-                effects::item_move(stream, authority, session, ItemMoveOutcome::Moved, deltas)
-                    .await?;
             }
         }
         Dispatch::Reply(CommandStatus::Accepted, _)

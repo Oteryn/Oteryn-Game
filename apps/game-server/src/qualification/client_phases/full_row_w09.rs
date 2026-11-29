@@ -474,6 +474,8 @@ async fn use_item(
         use_with_position: None,
     })
     .map_err(|error| format!("W09 USE encode: {error:?}"))?;
+    let command_id = client.next_command_id();
+    let last_sequence = client.last_server_sequence();
     let reply = client
         .session_mut()
         .world_context_use(&payload)
@@ -488,7 +490,17 @@ async fn use_item(
         .map_err(|error| format!("W09 USE refusal detail: {error:?}"))?;
     let (disposition, gate, _) = wire::decode_use_reward_result(body)
         .map_err(|error| format!("W09 USE decode: {error:?}"))?;
-    if (reply.status, disposition) != expected || gate.is_some() {
+    if reply.status != CommandStatus::Accepted || disposition != wire::UseDisposition::Committed {
+        evidence(&format!(
+            "W09 USE refusal reference={reference} command_id={} server_sequence={} status={:?} disposition={disposition:?}",
+            reply.command_id, reply.server_sequence, reply.status,
+        ));
+    }
+    if reply.command_id != command_id
+        || reply.server_sequence <= last_sequence
+        || (reply.status, disposition) != expected
+        || gate.is_some()
+    {
         return Err(format!(
             "W09 USE reference={reference} expected={expected:?} observed={:?}/{disposition:?}",
             reply.status
@@ -598,6 +610,12 @@ async fn cast_once(
     let command = client.next_command_id();
     let sequence = client.last_server_sequence();
     let result = client.cast_spell(spell, SpellTarget::None, false).await?;
+    if result.status != CommandStatus::Accepted || result.disposition != SpellCastDisposition::Cast {
+        evidence(&format!(
+            "W09 cast refusal spell={spell} command_id={} server_sequence={} status={:?} disposition={:?}",
+            result.command_id, result.result_server_sequence, result.status, result.disposition,
+        ));
+    }
     if result.command_id != command || result.result_server_sequence <= sequence {
         return Err(
             format!("W09 cast outcome does not match command {command}: {result:?}").into(),
@@ -970,6 +988,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         "w09-aid-audit".to_owned(),
     )
     .await?;
+    evidence("FIXTURE row=W09.full input=character-level vocation=sorcerer level=300");
     use_item(
         &mut client,
         aid,
@@ -979,9 +998,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if quantities(&client)? != expected {
         return Err("W09 missing Aid refusal changed inventory".into());
     }
-    character_prep::grant_item(&client, cube_id, 4).await?;
-    character_prep::grant_item(&client, aid_id, 2).await?;
-    character_prep::grant_item(&client, 3043, 2).await?;
+    request_fixture_control(
+        uuid_text(preparation_session.as_bytes()),
+        "--profile",
+        "w09-inputs".to_owned(),
+    )
+    .await?;
+    evidence(&format!(
+        "FIXTURE row=W09.full input=items cube_id={cube_id} cubes=4 aid_id={aid_id} aids=2 crystal_coins=2"
+    ));
     harness_support::asserted_logout(&mut client, scope.url).await?;
     let mut client = connect_w09_character(&scope).await?;
     if client.join_snapshot().game_session_id == preparation_session {
@@ -995,7 +1020,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             "W09 fresh admission did not preserve the exact promotion funds and items".into(),
         );
     }
-    evidence("FIXTURE row=W09.full input=platform-premium");
     let (initial_entitlement, initial_revision) =
         platform_premium_evidence(&scope, &mut client, None).await?;
     let level = full_e2ef7::player_level(&mut client).await?;
@@ -1205,6 +1229,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
     let capture_dir = std::path::PathBuf::from(required("E2E_ALL_CAPTURE_DIR")?);
     client.take_events();
+    let conjure_session = client.join_snapshot().game_session_id;
     let (cast, conjure_capture) = oteryn_dev_client::capture_qualification_exchange(async {
         let events = cast_paid(&mut client, spell, 250).await?;
         assert_cast_cooldowns(&mut client, spell, 1_800_000, false, events).await
@@ -1352,6 +1377,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     for (file, bytes) in [
         ("w09-conjure-server.bin", conjure_capture.inbound.as_slice()),
         ("w09-stance-server.bin", stance_capture.inbound.as_slice()),
+        ("w09-conjure-client.bin", conjure_capture.outbound.as_slice()),
+        ("w09-conjure-session.bin", conjure_session.as_bytes().as_slice()),
+        ("w09-stance-client.bin", stance_capture.outbound.as_slice()),
         ("w09-aid-receipt.txt", receipt.as_bytes()),
         ("w09-aid-server.bin", capture.inbound.as_slice()),
         ("w09-aid-client.bin", capture.outbound.as_slice()),
@@ -1582,6 +1610,25 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     platform_premium_evidence(&scope, &mut verified, Some((&entitlement, revision))).await?;
     assert_cooling_down(&mut verified, spell, &settled).await?;
     logout_with_custody(&mut verified, &scope, &collateral_before).await?;
+    use sha2::{Digest, Sha256};
+    for entry in std::fs::read_dir(&capture_dir)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let name = name.to_str().ok_or("W09 capture filename is not UTF-8")?;
+        if name.starts_with("w09-") {
+            let bytes = std::fs::read(entry.path())?;
+            if bytes.is_empty() {
+                return Err(format!("W09 empty capture {name}").into());
+            }
+            use std::fmt::Write as _;
+            let mut digest = String::with_capacity(64);
+            for byte in Sha256::digest(bytes) {
+                write!(digest, "{byte:02x}")?;
+            }
+            evidence(&format!("W09_CAPTURE file={name} sha256={digest}"));
+        }
+    }
+
     evidence(
         "W09_CHECK spell-reset=paid-recast durable-inventory=verified cooldown-refusal=observed",
     );

@@ -9,82 +9,34 @@ use crate::qualification_spell_character as qualification_build;
 use crate::qualification_wild_spawn as wild_spawn;
 #[cfg(feature = "qualification-spawn")]
 use oteryn_gameplay_domain::domain::forge_creature::ForgeCreature;
+use oteryn_gameplay_quests::quest::{rotten_blood, soul_war};
 
-#[cfg(feature = "qualification-spawn")]
-fn named_item(profile: &str) -> Option<(u32, u32)> {
-    let (id, count) = profile.strip_prefix("item-")?.split_once('-')?;
-    if id.starts_with('0')
-        || id.len() > 10
-        || !id.bytes().all(|byte| byte.is_ascii_digit())
-        || count.starts_with('0')
-        || !count.bytes().all(|byte| byte.is_ascii_digit())
-    {
-        return None;
+pub(crate) const W11_BOSS_PROFILE: &str = "w11-boss-chains";
+pub(crate) const W11_BOSS_LEVEL: u32 = if soul_war::MINIMUM_LEVEL > rotten_blood::REQUIRED_LEVEL {
+    soul_war::MINIMUM_LEVEL
+} else {
+    rotten_blood::REQUIRED_LEVEL
+};
+
+fn request(bytes: &[u8]) -> Option<([u8; 16], &str)> {
+    let text = std::str::from_utf8(bytes).ok()?.trim_end_matches('\n');
+    let (session, profile) = text.strip_prefix("qualify ")?.split_once(' ')?;
+    let session = parse_operation_id(session.as_bytes())?;
+    if !matches!(profile, "i12" | "premium" | W09_INPUTS) {
+        spell_build(profile)?;
     }
-    let id: u32 = id.parse().ok()?;
-    let count: u32 = count.parse().ok()?;
-    (id != 0 && (1..=20).contains(&count)).then_some((id, count))
+    Some((session, profile))
 }
 
-#[cfg(feature = "qualification-spawn")]
-pub(super) const UNASSIGNED_ACCOUNT: &str = "01934f10-7c00-7000-8000-000000000014";
-#[cfg(feature = "qualification-spawn")]
-const KNIGHT_ACCOUNT: &str = "01934f10-7c00-7000-8000-000000000015";
-#[cfg(feature = "qualification-spawn")]
-const MONK_ACCOUNT: &str = "01934f10-7c00-7000-8000-000000000016";
-
-#[cfg(feature = "qualification-spawn")]
-const PVP_KNIGHT_ACCOUNT: &str = "01934f10-7c00-7000-8000-000000000005";
-
-#[cfg(feature = "qualification-spawn")]
-const PVP_SORCERER_ACCOUNT: &str = "01934f10-7c00-7000-8000-000000000006";
-
-#[cfg(feature = "qualification-spawn")]
-const LIGHT_ACCOUNT: &str = "01934f10-7c00-7000-8000-00000000000d";
-
-#[cfg(feature = "qualification-spawn")]
-const HASTE_ACCOUNT: &str = "01934f10-7c00-7000-8000-00000000000f";
-
-#[cfg(feature = "qualification-spawn")]
-const CHALLENGE_ACCOUNT: &str = "01934f10-7c00-7000-8000-000000000013";
-
-#[cfg(feature = "qualification-spawn")]
-const PARTY_CASTER_ACCOUNT: &str = "01934f10-7c00-7000-8000-000000000017";
-
-#[cfg(feature = "qualification-spawn")]
-const C06_CASTER_ACCOUNT: &str = "01934f10-7c00-7000-8000-00000000001c";
-
-#[cfg(feature = "qualification-spawn")]
-fn dedicated_spell_build(profile: &str) -> Option<(&'static str, u32)> {
-    match profile {
-        "s08-knight" => Some(("knight", 8)),
-        "s08-sorcerer" => Some(("sorcerer", 8)),
-        "s13-party" => Some(("sorcerer", 32)),
-        "w09-aid-audit" => Some(("sorcerer", 300)),
-        "w09-kooldown" => Some(("sorcerer", 41)),
-        "w10-primal" => Some(("knight", 1000)),
-        "w20b-light" => Some(("sorcerer", 26)),
-        "c05-exiva" => Some(("sorcerer", 8)),
-        "c11-unassigned" => Some((crate::durability::character_build::NO_VOCATION, 8)),
-        "c11-knight" => Some(("knight", 625)),
-        "c12-monk" => Some(("monk", 20)),
-        "c06-sorcerer" => Some(("sorcerer", 15)),
-        "f5-c17a" => Some(("sorcerer", 20)),
-        "f5-c17c" => Some(("sorcerer", 23)),
-        "f5-c13" => Some(("sorcerer", 200)),
-        "f5-c18a" => Some(("sorcerer", 1)),
-        "f5-c17d" => Some(("knight", 20)),
-        _ => None,
-    }
-}
+const W09_PROFILE: &str = "w09-aid-audit";
+const W09_INPUTS: &str = "w09-inputs";
 
 fn spell_build(profile: &str) -> Option<(&str, u32, bool)> {
-    #[cfg(feature = "qualification-spawn")]
-    if let Some((vocation, level)) = dedicated_spell_build(profile) {
-        return Some((vocation, level, false));
-    }
     match profile {
         "c16c-sorcerer" => Some(("sorcerer", 100, false)),
+        W09_PROFILE => Some(("sorcerer", 300, false)),
+        "w10-primal" => Some(("knight", 1000, false)),
+        W11_BOSS_PROFILE => Some(("knight", W11_BOSS_LEVEL, false)),
         "explorer" => Some(("knight", 100, false)),
         "knight-underlevel" => Some(("knight", 66, false)),
         "levitate" => Some(("sorcerer", 12, true)),
@@ -94,21 +46,6 @@ fn spell_build(profile: &str) -> Option<(&str, u32, bool)> {
         }
         _ => None,
     }
-}
-
-fn request(bytes: &[u8]) -> Option<([u8; 16], &str)> {
-    let text = std::str::from_utf8(bytes).ok()?.trim_end_matches('\n');
-    let (session, profile) = text.strip_prefix("qualify ")?.split_once(' ')?;
-    let session = parse_operation_id(session.as_bytes())?;
-    let allowed = spell_build(profile).is_some()
-        || profile == "i12"
-        || matches!(
-            profile,
-            "explorer" | "knight" | "paladin" | "sorcerer" | "druid" | "monk" | "knight-underlevel"
-        );
-    #[cfg(feature = "qualification-spawn")]
-    let allowed = allowed || named_item(profile).is_some() || profile == "premium";
-    allowed.then_some((session, profile))
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -149,9 +86,7 @@ pub(super) async fn prepare(
     proof: &NodeIncarnationProof,
     config: &NodeConfig,
     native: Option<&NativeGameplayState>,
-    #[cfg(feature = "qualification-spawn")] premium: Option<
-        &crate::gameplay_transport::spell_premium_coordinator::SpellPremiumCoordinator,
-    >,
+    premium: Option<&crate::gameplay_transport::spell_premium_coordinator::SpellPremiumCoordinator>,
     bytes: &[u8],
 ) -> &'static str {
     let (native, session, profile) =
@@ -162,90 +97,17 @@ pub(super) async fn prepare(
                 return "rejected";
             }
         };
-    // The supervisor polls other owners in the same task as the control loop.
-    match Box::pin(DurabilityRoot::with_holder_owner(prepare_build(
-        root,
-        authority,
-        proof,
-        config,
-        native,
-        session,
-        profile,
-        #[cfg(feature = "qualification-spawn")]
-        premium,
-    )))
+    match Box::pin(prepare_build(
+        root, authority, proof, config, native, session, profile, premium,
+    ))
     .await
     {
         Ok(()) => "qualified",
         Err(error) => {
             emit(PROCESS, &refusal_warning(&session, profile, error.as_ref()));
-            if error.is::<qualification_build::HolderBusy>() {
-                "rejected reason=holder_busy"
-            } else {
-                "rejected"
-            }
+            "rejected"
         }
     }
-}
-
-#[cfg(feature = "qualification-spawn")]
-pub(super) async fn arm_taming_draw(
-    root: &DurabilityRoot,
-    authority: &ReconciledCharacterAuthority<'_, '_>,
-    config: &NodeConfig,
-    request: &[u8],
-) -> Option<&'static str> {
-    use crate::foundation::{CommandId, CommandRef, GameSessionId};
-
-    if !config.qualification_fixture {
-        return None;
-    }
-    let account = super::super::uuid_bytes(config.qualification_taming_account.as_deref()?)?;
-    let (session, command) = std::str::from_utf8(request)
-        .ok()?
-        .strip_prefix("qualify-taming-draw ")?
-        .strip_suffix('\n')?
-        .split_once(' ')?;
-    let session = GameSessionId::decode(&parse_operation_id(session.as_bytes())?).ok()?;
-    let command = CommandId::new(command.parse().ok()?).ok()?;
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    let fence = qualification_build::retry_holder(
-        Some(root),
-        deadline,
-        qualification_build::authority_busy,
-        async || {
-            root.observe_current_gameplay_fence(authority, session, false)
-                .await
-        },
-    )
-    .await
-    .ok()??;
-    let scope = fence.runtime_scope;
-    if Some(*scope.world_id().as_bytes()) != super::super::uuid_bytes(&config.scope.world_id)
-        || scope.channel_id().map(|id| *id.as_bytes())
-            != super::super::uuid_bytes(&config.scope.channel_id)
-    {
-        return None;
-    }
-    let character = qualification_build::retry_holder(
-        Some(root),
-        deadline,
-        qualification_build::authority_busy,
-        async || {
-            root.read_current_character(authority, fence.character_id)
-                .await
-        },
-    )
-    .await
-    .ok()?;
-    if *character.account_id.as_bytes() != account {
-        return None;
-    }
-    crate::gameplay_transport::arm_qualification_taming_draw(
-        fence.item_fence(),
-        CommandRef::new(session, command),
-    )
-    .then_some("armed")
 }
 
 /// The live Channel owner and the room the `spawn` command places creatures in.
@@ -914,7 +776,6 @@ fn refusal_warning(
 }
 
 #[allow(clippy::too_many_arguments)] // Fixture inputs plus the live Premium owner.
-#[allow(clippy::too_many_arguments)] // The operator command borrows the node-owned services.
 async fn prepare_build(
     root: &DurabilityRoot,
     authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -923,22 +784,21 @@ async fn prepare_build(
     native: &NativeGameplayState,
     session: [u8; 16],
     profile: &str,
-    #[cfg(feature = "qualification-spawn")] premium: Option<
-        &crate::gameplay_transport::spell_premium_coordinator::SpellPremiumCoordinator,
-    >,
+    premium: Option<&crate::gameplay_transport::spell_premium_coordinator::SpellPremiumCoordinator>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
     let session = crate::foundation::GameSessionId::decode(&session)?;
     // Independently resolve current admission, never synthesize a fence from
     // fixture SQL or expose the node proof to the client process.
     let store = crate::durability::fresh_admission::FreshAdmissionStore::from_root(root.clone());
-    let current = qualification_build::retry_provision_holder(
-        root,
+    let current = qualification_build::retry_holder(
+        Some(root),
         deadline,
         |error| matches!(error, DurabilityError::RootUnavailable),
         async || store.current_session(session).await,
     )
-    .await?;
+    .await
+    .map_err(|error| format!("qualification admission: {error:?}"))?;
     let scope = current.current_runtime_scope();
     if Some(*scope.world_id().as_bytes()) != super::super::uuid_bytes(&config.scope.world_id)
         || scope.channel_id().map(|id| *id.as_bytes())
@@ -959,90 +819,74 @@ async fn prepare_build(
         )
         .await;
     }
-    #[cfg(feature = "qualification-spawn")]
-    if let Some(item) = named_item(profile) {
-        return prepare_items(
-            root,
-            authority,
-            proof,
-            &current,
-            native,
-            deadline,
-            &[item],
-            true,
-        )
-        .await;
-    }
     let character = crate::domain::CharacterId::from_bytes(
         *current.current_character_lease().character_id().as_bytes(),
     )
     .map_err(|error| format!("qualification character: {error:?}"))?;
-    #[cfg(feature = "qualification-spawn")]
-    if matches!(
-        profile,
-        "premium"
-            | "c11-unassigned"
-            | "c11-knight"
-            | "c12-monk"
-            | "c06-sorcerer"
-            | "s13-party"
-            | "w09-aid-audit"
-            | "w09-kooldown"
-            | "w10-primal"
-            | "w20b-light"
-            | "s08-knight"
-            | "s08-sorcerer"
-    ) {
+    if matches!(profile, W09_PROFILE | W09_INPUTS) {
         if current.session_state() != crate::foundation::GameSessionState::Active
             || current.current_transport().is_none()
         {
-            return Err("dedicated preparation requires an active admission".into());
+            return Err("W09 level fixture requires an active admission".into());
         }
-        let record = qualification_build::retry_provision_holder(
-            root,
+        let record = qualification_build::retry_holder(
+            Some(root),
             deadline,
             qualification_build::authority_busy,
             async || root.read_current_character(authority, character).await,
         )
-        .await?;
-        let account = uuid_text(record.account_id.as_bytes());
-        match (profile, account.as_str()) {
-            (
-                "premium",
-                KNIGHT_ACCOUNT
-                | MONK_ACCOUNT
-                | HASTE_ACCOUNT
-                | CHALLENGE_ACCOUNT
-                | LIGHT_ACCOUNT
-                | PARTY_CASTER_ACCOUNT
-                | "01934f10-7c00-7000-8000-000000000021"
-                | "01934f10-7c00-7000-8000-000000000004",
-            ) => {
-                if !config
-                    .premium_activation
-                    .as_ref()
-                    .is_some_and(|record| record.activation_id == "node-boot-fixture-premium")
-                {
-                    return Err("qualification Premium activation absent".into());
-                }
-                return grant_premium(root, premium, *record.account_id.as_bytes(), deadline).await;
-            }
-            ("c11-unassigned", UNASSIGNED_ACCOUNT)
-            | ("c11-knight", KNIGHT_ACCOUNT)
-            | ("c12-monk", MONK_ACCOUNT)
-            | ("c06-sorcerer", C06_CASTER_ACCOUNT)
-            | ("s13-party", PARTY_CASTER_ACCOUNT)
-            | ("w09-aid-audit", "01934f10-7c00-7000-8000-000000000021")
-            | ("w09-kooldown", "01934f10-7c00-7000-8000-000000000021")
-            | ("w10-primal", "01934f10-7c00-7000-8000-000000000020")
-            | ("w20b-light", LIGHT_ACCOUNT)
-            | ("s08-knight", PVP_KNIGHT_ACCOUNT)
-            | ("s08-sorcerer", PVP_SORCERER_ACCOUNT) => {}
-            _ => return Err("preparation profile does not match dedicated account".into()),
+        .await
+        .map_err(qualification_build::debug)?;
+        if uuid_text(record.account_id.as_bytes()) != "01934f10-7c00-7000-8000-000000000021" {
+            return Err("W09 fixture requires the dedicated account".into());
+        }
+        if profile == W09_INPUTS {
+            return prepare_items(
+                root,
+                authority,
+                proof,
+                &current,
+                native,
+                deadline,
+                &[(36827, 4), (36723, 2), (3043, 2)],
+                true,
+            )
+            .await;
         }
     }
-    let interpretation = qualification_build::retry_provision_holder(
-        root,
+    if profile == "premium" {
+        #[cfg(feature = "qualification-spawn")]
+        {
+            if current.session_state() != crate::foundation::GameSessionState::Active {
+                return Err("qualification Premium requires an active session".into());
+            }
+            if !config
+                .premium_activation
+                .as_ref()
+                .is_some_and(|record| record.activation_id == "node-boot-fixture-premium")
+            {
+                return Err("qualification Premium activation absent".into());
+            }
+            let record = qualification_build::retry_holder(
+                Some(root),
+                deadline,
+                qualification_build::authority_busy,
+                async || root.read_current_character(authority, character).await,
+            )
+            .await
+            .map_err(qualification_build::debug)?;
+            if uuid_text(record.account_id.as_bytes()) != "01934f10-7c00-7000-8000-000000000004" {
+                return Err("qualification Premium requires the I07 packet account".into());
+            }
+            return grant_premium(root, premium, *record.account_id.as_bytes(), deadline).await;
+        }
+        #[cfg(not(feature = "qualification-spawn"))]
+        return Err("qualification Premium support absent".into());
+    }
+    #[cfg(not(feature = "qualification-spawn"))]
+    let _ = premium;
+    let interpretation = qualification_build::retry_holder(
+        Some(root),
         deadline,
         qualification_build::authority_busy,
         async || {
@@ -1050,7 +894,8 @@ async fn prepare_build(
                 .await
         },
     )
-    .await?
+    .await
+    .map_err(|error| format!("qualification interpretation: {error:?}"))?
     .ok_or("qualification interpretation unavailable")?;
     let [profile_revision, ruleset_revision, content_revision, _] = interpretation.revisions();
     let progression = native
@@ -1063,8 +908,7 @@ async fn prepare_build(
         root, authority, proof, &current, spec, policy, deadline,
     )
     .await?;
-    #[cfg(feature = "qualification-spawn")]
-    if profile != "w10-primal" && dedicated_spell_build(profile).is_some() {
+    if profile == W09_PROFILE {
         return Ok(());
     }
     let gear: &[(u32, u32)] = if profile == "w10-primal" {
@@ -1107,6 +951,266 @@ pub(crate) fn fixture_build_spec<'a>(
         xp_occurrence: fixture_occurrence(character, occurrence_profile, b"xp"),
         build_occurrence: fixture_occurrence(character, occurrence_profile, b"vocation"),
     })
+}
+
+// Stable, domain-separated occurrence IDs give retries an exact retained receipt.
+fn fixture_occurrence(character: &[u8; 16], vocation: &str, phase: &[u8]) -> [u8; 16] {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::new()
+        .chain_update(b"oteryn:node-boot-fixture:v1:")
+        .chain_update(character)
+        .chain_update(vocation.as_bytes())
+        .chain_update(b":")
+        .chain_update(phase)
+        .finalize();
+    let mut result = [0; 16];
+    result.copy_from_slice(&digest[..16]);
+    result[6] = (result[6] & 0x0f) | 0x70;
+    result[8] = (result[8] & 0x3f) | 0x80;
+    result
+}
+
+// Fixture claims use the ordinary fenced/audited reward owner, never SQL item
+// inserts. They are setup evidence only, not proof of player chest interaction.
+#[allow(clippy::too_many_arguments)] // The selected fixture gear uses the existing fenced claim.
+async fn prepare_items(
+    root: &DurabilityRoot,
+    authority: &ReconciledCharacterAuthority<'_, '_>,
+    proof: &NodeIncarnationProof,
+    current: &crate::foundation::GameSessionAuthoritySnapshot<
+        crate::foundation::AuthenticatedTransportRefV1,
+    >,
+    native: &NativeGameplayState,
+    deadline: tokio::time::Instant,
+    item_ids: &[(u32, u32)],
+    w09_inputs: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use crate::durability::item_mint::TypedDefinitionRef;
+    use crate::durability::item_transfer::CurrentCharacterItemFence;
+    use crate::durability::reward_claim_mint::{RewardClaimMintContent, RewardClaimMintRequest};
+    use oteryn_gameplay_items::item_ref_admission::generation_item_facts;
+
+    let fence = CurrentCharacterItemFence {
+        character_id: crate::domain::CharacterId::from_bytes(
+            *current.current_character_lease().character_id().as_bytes(),
+        )
+        .map_err(|error| format!("qualification character: {error:?}"))?,
+        game_session_id: current.current_game_session_id(),
+        connection_generation: current.current_connection_generation(),
+        character_lease_generation: current.current_character_lease().generation(),
+        runtime_scope: current.current_runtime_scope(),
+        scope_ownership_generation: current.current_scope_generation(),
+    };
+    let read_inventory = async || {
+        qualification_build::retry_holder(
+            Some(root),
+            deadline,
+            |error| {
+                matches!(
+                    error,
+                    crate::durability::item_use::ItemUseError::Unavailable(
+                        DurabilityError::RootUnavailable
+                    )
+                )
+            },
+            async || root.read_item_use_inventory(authority, proof, fence).await,
+        )
+        .await
+        .map_err(|error| format!("qualification inventory: {error:?}"))
+    };
+    let mut inventory = read_inventory().await?;
+    if inventory.backpack.is_none() && !w09_inputs {
+        use crate::durability::starter_grant::{StarterGrantOutcome, StarterTemplate};
+        let template = StarterTemplate {
+            key: fixture_gear_claim(current.current_game_session_id(), "backpack"),
+            ..StarterTemplate::main()
+        };
+        let outcome = qualification_build::retry_holder(
+            Some(root),
+            deadline,
+            |error| matches!(error, DurabilityError::RootUnavailable),
+            async || {
+                root.grant_starter_items(
+                    authority,
+                    proof,
+                    &fence,
+                    &FixtureItemContent(native),
+                    &template,
+                )
+                .await
+            },
+        )
+        .await
+        .map_err(|error| format!("qualification backpack recovery: {error:?}"))?;
+        if outcome == StarterGrantOutcome::NotAdmitted {
+            return Err("qualification backpack recovery was not admitted".into());
+        }
+        inventory = read_inventory().await?;
+    }
+    let bag = inventory
+        .backpack
+        .as_ref()
+        .ok_or("qualification backpack missing after recovery")?;
+    let backpack = generation_item_facts(native, &bag.backpack.definition)
+        .map_err(|error| format!("qualification backpack: {error:?}"))?;
+    let index = native
+        .item_index()
+        .ok_or("qualification Item index missing")?;
+    for (ordinal, &(id, quantity)) in item_ids.iter().enumerate() {
+        let key = format!("oteryn:item.tibia.i{id}");
+        let definition = TypedDefinitionRef {
+            family: "Item".into(),
+            production_key: key.clone(),
+            revision_ref: index
+                .revision(&key)
+                .ok_or("qualification Item absent")?
+                .into(),
+        };
+        if inventory
+            .equipment
+            .iter()
+            .chain(bag.entries.iter().map(|entry| &entry.item))
+            .any(|existing| existing.definition == definition && existing.quantity >= quantity)
+        {
+            if w09_inputs {
+                return Err(format!("W09 input {id} already present").into());
+            }
+            continue;
+        }
+        let item = generation_item_facts(native, &definition)
+            .map_err(|error| format!("qualification Item {key}: {error:?}"))?;
+        let (quantity, additional_items) = if w09_inputs
+            && item.stack == crate::domain::item_definition::ItemStackClass::NonStackable
+        {
+            let additional_items = (1..quantity)
+                .map(|_| RewardClaimMintContent {
+                    item: item.clone(),
+                    quantity: 1,
+                    key_number: None,
+                    text: None,
+                    fluid_subtype: None,
+                    charges_remaining: None,
+                })
+                .collect();
+            (1, additional_items)
+        } else {
+            (quantity, Vec::new())
+        };
+        let request = RewardClaimMintRequest {
+            backpack_outputs: false,
+            additional_items,
+            // Reserved fixture ids cannot collide with the client's low command ids.
+            command: crate::foundation::CommandRef::new(
+                current.current_game_session_id(),
+                crate::foundation::CommandId::new(u64::MAX - ordinal as u64)?,
+            ),
+            claim: TypedDefinitionRef {
+                family: "RewardClaim".into(),
+                production_key: fixture_gear_claim(
+                    current.current_game_session_id(),
+                    &format!("i{id}"),
+                ),
+                revision_ref: "qualification-v1".into(),
+            },
+            source_placement: "oteryn:qualification.node-boot".into(),
+            item,
+            quantity,
+            contents: Vec::new(),
+            root_text: None,
+            root_fluid_subtype: None,
+            root_charges_remaining: None,
+            backpack: backpack.clone(),
+            content_revision: inventory.content_revision.clone(),
+            ruleset_revision: inventory.ruleset_revision.clone(),
+            sim_revision: "qualification-v1".into(),
+            achievement: None,
+            quest_transition: None,
+            key_number: None,
+        };
+        // Reservation replay retains the same CommandRef and frozen semantic intent.
+        let mut candidate = qualification_build::retry_holder(
+            Some(root),
+            deadline,
+            |error| {
+                matches!(
+                    error,
+                    crate::durability::reward_claim_mint::RewardClaimMintError::Unavailable(
+                        DurabilityError::RootUnavailable
+                    )
+                )
+            },
+            async || {
+                root.freeze_reward_claim_mint(authority, proof, fence, request.clone())
+                    .await
+            },
+        )
+        .await
+        .map_err(|error| format!("qualification Item reserve: {error:?}"))?;
+        let outcome = root
+            .commit_reward_claim_mint_waiting(authority, proof, fence, &mut candidate, deadline)
+            .await
+            .map_err(|error| format!("qualification Item commit: {error:?}"))?;
+        fixture_item_committed(outcome, quantity)?;
+    }
+    Ok(())
+}
+
+// A successful setup reloads through a new admission. Inventory determines
+// what needs replacement; within one admission, retries use the same receipt.
+fn fixture_gear_claim(session: crate::foundation::GameSessionId, item: &str) -> String {
+    let session = u128::from_be_bytes(*session.as_bytes());
+    format!("oteryn:qualification.gear.{item}:{session:032x}")
+}
+
+struct FixtureItemContent<'a>(&'a NativeGameplayState);
+
+impl crate::durability::item_transfer::ItemWeightLookup for FixtureItemContent<'_> {
+    fn generation_digest(&self) -> [u8; 32] {
+        self.0.source_digest()
+    }
+
+    fn weight_of(
+        &self,
+        definition: &crate::durability::item_mint::TypedDefinitionRef,
+    ) -> Result<u32, crate::durability::item_transfer::ItemWeightRefused> {
+        use crate::durability::item_transfer::ItemWeightRefused;
+        oteryn_gameplay_items::item_ref_admission::generation_item_facts(self.0, definition)
+            .map_err(|_| ItemWeightRefused::DefinitionMismatch)?
+            .weight
+            .ok_or(ItemWeightRefused::Unknown)
+    }
+}
+
+impl crate::durability::item_loop_move::ItemLoopContent for FixtureItemContent<'_> {
+    fn loop_content_digest(&self) -> [u8; 32] {
+        self.0.source_digest()
+    }
+
+    fn loop_facts(
+        &self,
+        definition: &crate::durability::item_mint::TypedDefinitionRef,
+    ) -> Option<crate::durability::item_transfer::ItemDefinitionFacts> {
+        oteryn_gameplay_items::item_ref_admission::generation_item_facts(self.0, definition).ok()
+    }
+}
+
+fn fixture_item_committed(
+    outcome: crate::durability::reward_claim_mint::RewardClaimMintOutcome,
+    quantity: u32,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use crate::durability::reward_claim_mint::RewardClaimMintOutcome;
+    let receipt = match outcome {
+        RewardClaimMintOutcome::Committed(receipt)
+        | RewardClaimMintOutcome::AlreadyCommitted(receipt) => receipt,
+    };
+    if receipt.quantity != quantity {
+        return Err(format!(
+            "qualification Item receipt has quantity {}, expected {quantity}",
+            receipt.quantity
+        )
+        .into());
+    }
+    Ok(())
 }
 
 #[cfg(feature = "qualification-spawn")]
@@ -1173,294 +1277,6 @@ async fn grant_premium(
         .await
         .require()
         .map_err(|_| "qualification Premium gate remained closed".into())
-}
-
-// Stable, domain-separated occurrence IDs give retries an exact retained receipt.
-fn fixture_occurrence(character: &[u8; 16], vocation: &str, phase: &[u8]) -> [u8; 16] {
-    use sha2::{Digest, Sha256};
-    let digest = Sha256::new()
-        .chain_update(b"oteryn:node-boot-fixture:v1:")
-        .chain_update(character)
-        .chain_update(vocation.as_bytes())
-        .chain_update(b":")
-        .chain_update(phase)
-        .finalize();
-    let mut result = [0; 16];
-    result.copy_from_slice(&digest[..16]);
-    result[6] = (result[6] & 0x0f) | 0x70;
-    result[8] = (result[8] & 0x3f) | 0x80;
-    result
-}
-
-// Fixture claims use the ordinary fenced/audited reward owner, never SQL item
-// inserts. They are setup evidence only, not proof of player chest interaction.
-#[allow(clippy::too_many_arguments)] // The selected fixture gear uses the existing fenced claim.
-async fn prepare_items(
-    root: &DurabilityRoot,
-    authority: &ReconciledCharacterAuthority<'_, '_>,
-    proof: &NodeIncarnationProof,
-    current: &crate::foundation::GameSessionAuthoritySnapshot<
-        crate::foundation::AuthenticatedTransportRefV1,
-    >,
-    native: &NativeGameplayState,
-    deadline: tokio::time::Instant,
-    item_ids: &[(u32, u32)],
-    named: bool,
-) -> Result<(), Box<dyn std::error::Error>> {
-    #[cfg(feature = "qualification-spawn")]
-    use crate::domain::item_definition::ItemStackClass;
-    use crate::durability::item_mint::TypedDefinitionRef;
-    use crate::durability::item_transfer::CurrentCharacterItemFence;
-    #[cfg(feature = "qualification-spawn")]
-    use crate::durability::reward_claim_mint::RewardClaimMintContent;
-    use crate::durability::reward_claim_mint::RewardClaimMintRequest;
-    use oteryn_gameplay_items::item_ref_admission::generation_item_facts;
-
-    let fence = CurrentCharacterItemFence {
-        character_id: crate::domain::CharacterId::from_bytes(
-            *current.current_character_lease().character_id().as_bytes(),
-        )
-        .map_err(|error| format!("qualification character: {error:?}"))?,
-        game_session_id: current.current_game_session_id(),
-        connection_generation: current.current_connection_generation(),
-        character_lease_generation: current.current_character_lease().generation(),
-        runtime_scope: current.current_runtime_scope(),
-        scope_ownership_generation: current.current_scope_generation(),
-    };
-    let read_inventory = async || {
-        qualification_build::retry_provision_holder(
-            root,
-            deadline,
-            |error| {
-                matches!(
-                    error,
-                    crate::durability::item_use::ItemUseError::Unavailable(
-                        DurabilityError::RootUnavailable
-                    )
-                )
-            },
-            async || root.read_item_use_inventory(authority, proof, fence).await,
-        )
-        .await
-    };
-    let mut inventory = read_inventory().await?;
-    if inventory.backpack.is_none() && !named {
-        use crate::durability::starter_grant::{StarterGrantOutcome, StarterTemplate};
-        let template = StarterTemplate {
-            key: fixture_gear_claim(current.current_game_session_id(), "backpack"),
-            ..StarterTemplate::main()
-        };
-        let outcome = qualification_build::retry_provision_holder(
-            root,
-            deadline,
-            |error| matches!(error, DurabilityError::RootUnavailable),
-            async || {
-                root.grant_starter_items(
-                    authority,
-                    proof,
-                    &fence,
-                    &FixtureItemContent(native),
-                    &template,
-                )
-                .await
-            },
-        )
-        .await?;
-        if outcome == StarterGrantOutcome::NotAdmitted {
-            return Err("qualification backpack recovery was not admitted".into());
-        }
-        inventory = read_inventory().await?;
-    }
-    let bag = inventory
-        .backpack
-        .as_ref()
-        .ok_or("qualification backpack missing after recovery")?;
-    let backpack = generation_item_facts(native, &bag.backpack.definition)
-        .map_err(|error| format!("qualification backpack: {error:?}"))?;
-    let index = native
-        .item_index()
-        .ok_or("qualification Item index missing")?;
-    for (ordinal, &(id, count)) in item_ids.iter().enumerate() {
-        let key = format!("oteryn:item.tibia.i{id}");
-        let definition = TypedDefinitionRef {
-            family: "Item".into(),
-            production_key: key.clone(),
-            revision_ref: index
-                .revision(&key)
-                .ok_or("qualification Item absent")?
-                .into(),
-        };
-        if !named
-            && inventory
-                .equipment
-                .iter()
-                .chain(bag.entries.iter().map(|entry| &entry.item))
-                .any(|existing| existing.definition == definition && existing.quantity >= count)
-        {
-            continue;
-        }
-        let item = generation_item_facts(native, &definition)
-            .map_err(|error| format!("qualification Item {key}: {error:?}"))?;
-        #[cfg(feature = "qualification-spawn")]
-        let (quantity, additional_items) = {
-            let maximum = match item.stack {
-                ItemStackClass::NonStackable => 1,
-                ItemStackClass::Stackable { proven_maximum } => proven_maximum.unwrap_or(100),
-                ItemStackClass::Unknown => {
-                    return Err("qualification Item stack class unknown".into());
-                }
-            };
-            if maximum == 0 {
-                return Err("qualification Item stack maximum is zero".into());
-            }
-            let quantity = count.min(maximum);
-            let mut additional_items = Vec::new();
-            let mut remaining = count - quantity;
-            while remaining != 0 {
-                let quantity = remaining.min(maximum);
-                additional_items.push(RewardClaimMintContent {
-                    item: item.clone(),
-                    quantity,
-                    key_number: None,
-                    text: None,
-                    fluid_subtype: None,
-                    charges_remaining: None,
-                });
-                remaining -= quantity;
-            }
-            (quantity, additional_items)
-        };
-        #[cfg(not(feature = "qualification-spawn"))]
-        let (quantity, additional_items) = (count, Vec::new());
-        let offset = if named {
-            (u64::from(id) << 5) | u64::from(count)
-        } else {
-            ordinal as u64
-        };
-        let claim_key = if named {
-            format!("named-i{id}-{count}")
-        } else {
-            format!("i{id}")
-        };
-        let request = RewardClaimMintRequest {
-            backpack_outputs: false,
-            additional_items,
-            // Reserved fixture ids cannot collide with the client's low command ids.
-            command: crate::foundation::CommandRef::new(
-                current.current_game_session_id(),
-                crate::foundation::CommandId::new(u64::MAX - offset)?,
-            ),
-            claim: TypedDefinitionRef {
-                family: "RewardClaim".into(),
-                production_key: fixture_gear_claim(current.current_game_session_id(), &claim_key),
-                revision_ref: "qualification-v1".into(),
-            },
-            source_placement: "oteryn:qualification.node-boot".into(),
-            item,
-            quantity,
-            contents: Vec::new(),
-            root_text: None,
-            root_fluid_subtype: None,
-            root_charges_remaining: None,
-            backpack: backpack.clone(),
-            content_revision: inventory.content_revision.clone(),
-            ruleset_revision: inventory.ruleset_revision.clone(),
-            sim_revision: "qualification-v1".into(),
-            achievement: None,
-            quest_transition: None,
-            key_number: None,
-        };
-        // Reservation replay retains the same CommandRef and frozen semantic intent.
-        let mut candidate = qualification_build::retry_provision_holder(
-            root,
-            deadline,
-            |error| {
-                matches!(
-                    error,
-                    crate::durability::reward_claim_mint::RewardClaimMintError::Unavailable(
-                        DurabilityError::RootUnavailable
-                    )
-                )
-            },
-            async || {
-                root.freeze_reward_claim_mint(authority, proof, fence, request.clone())
-                    .await
-            },
-        )
-        .await?;
-        let outcome = root
-            .commit_reward_claim_mint_waiting(authority, proof, fence, &mut candidate, deadline)
-            .await
-            .map_err(|error| {
-                let busy = matches!(
-                    &error,
-                    crate::durability::reward_claim_mint::RewardClaimMintError::Unavailable(
-                        DurabilityError::RootUnavailable
-                    )
-                );
-                qualification_build::fixture_error(error, busy)
-            })?;
-        fixture_item_committed(outcome, quantity)?;
-    }
-    Ok(())
-}
-
-// A successful setup reloads through a new admission. Inventory determines
-// what needs replacement; within one admission, retries use the same receipt.
-fn fixture_gear_claim(session: crate::foundation::GameSessionId, item: &str) -> String {
-    let session = u128::from_be_bytes(*session.as_bytes());
-    format!("oteryn:qualification.gear.{item}:{session:032x}")
-}
-
-struct FixtureItemContent<'a>(&'a NativeGameplayState);
-
-impl crate::durability::item_transfer::ItemWeightLookup for FixtureItemContent<'_> {
-    fn generation_digest(&self) -> [u8; 32] {
-        self.0.source_digest()
-    }
-
-    fn weight_of(
-        &self,
-        definition: &crate::durability::item_mint::TypedDefinitionRef,
-    ) -> Result<u32, crate::durability::item_transfer::ItemWeightRefused> {
-        use crate::durability::item_transfer::ItemWeightRefused;
-        oteryn_gameplay_items::item_ref_admission::generation_item_facts(self.0, definition)
-            .map_err(|_| ItemWeightRefused::DefinitionMismatch)?
-            .weight
-            .ok_or(ItemWeightRefused::Unknown)
-    }
-}
-
-impl crate::durability::item_loop_move::ItemLoopContent for FixtureItemContent<'_> {
-    fn loop_content_digest(&self) -> [u8; 32] {
-        self.0.source_digest()
-    }
-
-    fn loop_facts(
-        &self,
-        definition: &crate::durability::item_mint::TypedDefinitionRef,
-    ) -> Option<crate::durability::item_transfer::ItemDefinitionFacts> {
-        oteryn_gameplay_items::item_ref_admission::generation_item_facts(self.0, definition).ok()
-    }
-}
-
-fn fixture_item_committed(
-    outcome: crate::durability::reward_claim_mint::RewardClaimMintOutcome,
-    quantity: u32,
-) -> Result<(), Box<dyn std::error::Error>> {
-    use crate::durability::reward_claim_mint::RewardClaimMintOutcome;
-    let receipt = match outcome {
-        RewardClaimMintOutcome::Committed(receipt)
-        | RewardClaimMintOutcome::AlreadyCommitted(receipt) => receipt,
-    };
-    if receipt.quantity != quantity {
-        return Err(format!(
-            "qualification Item receipt has quantity {}, expected {quantity}",
-            receipt.quantity
-        )
-        .into());
-    }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -1963,15 +1779,7 @@ mod tests {
                 .is_ok()
         );
         assert!(
-            fixture_item_committed(RewardClaimMintOutcome::AlreadyCommitted(receipt.clone()), 1)
-                .is_err()
-        );
-        let stack = CommittedRewardClaimMint {
-            quantity: 20,
-            ..receipt
-        };
-        assert!(
-            fixture_item_committed(RewardClaimMintOutcome::AlreadyCommitted(stack), 20).is_ok()
+            fixture_item_committed(RewardClaimMintOutcome::AlreadyCommitted(receipt), 1).is_err()
         );
     }
 
@@ -1987,13 +1795,8 @@ mod tests {
 
     #[test]
     fn fixture_disabled_has_a_classified_warning() {
-        for request in [
-            b"qualify 01890f4c-3b2a-7c01-8d11-9a321b7c0004 c05-exiva".as_slice(),
-            b"qualify 01890f4c-3b2a-7c01-8d11-9a321b7c0004 item-6506-2",
-        ] {
-            let refused = prepare_request(false, Some(()), request).err();
-            assert_eq!(refused, Some(EarlyRefusal::FixtureDisabled));
-        }
+        let refused = prepare_request(false, Some(()), b"untrusted request").err();
+        assert_eq!(refused, Some(EarlyRefusal::FixtureDisabled));
         assert_early_warning(EarlyRefusal::FixtureDisabled, "fixture_disabled");
     }
 
@@ -2041,8 +1844,6 @@ mod tests {
                                 "monk",
                                 "levitate",
                                 "magic-rope",
-                                "c05-exiva",
-                                "item-6506-2",
                             ] {
                                 let script = Path::new(env!("CARGO_MANIFEST_DIR"))
                                     .join("../../tools/qualification/node_boot/provision.py");
@@ -2065,24 +1866,17 @@ mod tests {
                                     format!("qualify {} {profile}\n", uuid_text(&session))
                                         .as_bytes()
                                 );
-                                let allowed = cfg!(feature = "qualification-spawn")
-                                    || !matches!(profile, "c05-exiva" | "item-6506-2");
-                                let request = prepare_request(true, Some(()), &bytes);
-                                if allowed {
-                                    let (_, actual_session, actual_profile) = request
+                                let (_, actual_session, actual_profile) =
+                                    prepare_request(true, Some(()), &bytes)
                                         .map_err(|_| "Python request refused by node parser")?;
-                                    assert_eq!(actual_session, session);
-                                    assert_eq!(actual_profile, profile);
-                                    stream.write_all(b"qualified\n").await?;
-                                } else {
-                                    assert_eq!(request, Err(EarlyRefusal::MalformedRequest));
-                                    stream.write_all(b"rejected\n").await?;
-                                }
+                                assert_eq!(actual_session, session);
+                                assert_eq!(actual_profile, profile);
+                                stream.write_all(b"qualified\n").await?;
                                 stream.shutdown().await?;
                                 let output = child.await??;
-                                if output.status.success() != allowed {
+                                if !output.status.success() {
                                     return Err(format!(
-                                        "Python client disagreed with node parser: {:?}",
+                                        "Python client rejected the parsed exchange: {:?}",
                                         output.status
                                     )
                                     .into());
@@ -2164,7 +1958,7 @@ mod tests {
             crate::content::qualify_native_entry_room_from_gameplay_manifest(world, &manifest)?;
         let native = crate::content::qualified_native_gameplay_test_state(room.compiled())?;
         let index = native.item_index().ok_or("Item index")?;
-        for id in [3276, 3003, 3457, 39546, 43895, 6506, 11444, 3264] {
+        for id in [3276, 3003, 3457] {
             let key = format!("oteryn:item.tibia.i{id}");
             let definition = crate::durability::item_mint::TypedDefinitionRef {
                 family: "Item".into(),
@@ -2260,42 +2054,27 @@ mod tests {
     }
 
     #[test]
+    fn w11_boss_fixture_profile_meets_both_lever_level_gates() -> Result<(), &'static str> {
+        let id = "01890f4c-3b2a-7c01-8d11-9a321b7c0004";
+        let bytes = format!("qualify {id} w11-boss-chains\n");
+        let (_, profile) = request(bytes.as_bytes()).ok_or("W11 qualification request")?;
+        let (vocation, level, _) = spell_build(profile).ok_or("W11 qualification build")?;
+        assert_eq!(vocation, "knight");
+        assert!(level >= soul_war::MINIMUM_LEVEL);
+        assert!(level >= rotten_blood::REQUIRED_LEVEL);
+        Ok(())
+    }
+
+    #[test]
     fn qualification_request_accepts_only_named_profiles_and_v7_sessions() {
         let id = "01890f4c-3b2a-7c01-8d11-9a321b7c0004";
         for profile in ["explorer", "knight", "paladin", "sorcerer", "druid", "monk"] {
             assert!(request(format!("qualify {id} {profile}\n").as_bytes()).is_some());
         }
-        for profile in [
-            "c05-exiva",
-            "f5-c17a",
-            "f5-c17c",
-            "f5-c13",
-            "f5-c18a",
-            "f5-c17d",
-            "c11-unassigned",
-            "c11-knight",
-            "c12-monk",
-            "c06-sorcerer",
-            "premium",
-            "item-43895-1",
-            "item-6506-2",
-        ] {
-            assert_eq!(
-                request(format!("qualify {id} {profile}\n").as_bytes()).is_some(),
-                cfg!(feature = "qualification-spawn")
-            );
-        }
         for text in [
             format!("qualify {id} master_sorcerer"),
             format!("qualify {id} levitate 13"),
             format!("qualify {id} magic-rope 10"),
-            format!("qualify {id} c11-oressa-entry"),
-            format!("qualify {id} c11-town-return"),
-            format!("qualify {id} item-0-1"),
-            format!("qualify {id} item-43895-0"),
-            format!("qualify {id} item-43895-21"),
-            format!("qualify {id} item-4294967296-1"),
-            format!("qualify {id} item-43895-1-extra"),
             format!("qualify {id} knight extra"),
             format!("qualify {id} knight\nqualify {id} druid"),
             "qualify 01890f4c-3b2a-4c01-8d11-9a321b7c0004 knight".into(),

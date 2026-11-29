@@ -1,36 +1,23 @@
 //! QUICKLOOT: production router, item owner, replay and real PostgreSQL custody.
-use super::autowalk_fixtures::{command_reply, read, send};
-use super::fixture::{Harness, debug, id, join_two};
-use super::kill_reward_e2e_fixtures::scenario_thread;
+use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::durability::item_mint::*;
 use crate::foundation::{CommandStatus, MovementLocalPosition};
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{
-    AdmittedSession, ConnectionEnd, FirstEntryOutcome, FreshAdmissionAuthority, IDLE_LIVENESS,
-    UseCommand, serve_admitted,
+    FirstEntryOutcome, FreshAdmissionAuthority, UseCommand,
 };
-use oteryn_protocol_oteryn::item_view::{self, ItemHandle, OpenContainer};
 use oteryn_protocol_oteryn::quick_loot::*;
-use oteryn_protocol_oteryn::world_spatial_entities::{
-    EntityDetail, decode_world_spatial_entities_snapshot_with_item_handles,
-};
-use oteryn_protocol_oteryn::{
-    MessageType, decode_snapshot_chunk, decode_state_delta, decode_wire_envelope,
-};
-use tokio::io::{AsyncWriteExt, DuplexStream};
 
 #[test]
 fn quick_loot_postgres_dispatch_assignment_transfer_replay_and_fences() -> TestResult {
-    scenario_thread::run_async(scenario(Case::Bulk))
+    super::kill_reward_e2e_fixtures::scenario_thread::run("quick-loot", scenario)
 }
 
 fn request(action: QuickLootAction) -> QuickLootRequest {
     QuickLootRequest {
         action,
         corpse: None,
-        selected_item: None,
-        review_filters: false,
         category: None,
         recipient: None,
         recipient_id: None,
@@ -42,72 +29,42 @@ fn request(action: QuickLootAction) -> QuickLootRequest {
 
 #[test]
 fn quick_loot_pouch_postgres_dispatch_unlimited_slots_coin_only_and_weight() -> TestResult {
-    scenario_thread::run_async(scenario(Case::GoldPouch))
-}
-
-#[test]
-fn quick_loot_pouch_relog_releases_on_one_logout_postgres() -> TestResult {
-    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
-        return Ok(());
-    };
-    run_routed_case(admin, Case::PouchLogout)
-}
-
-#[test]
-fn quick_loot_selected_item_accepts_and_refuses_postgres() -> TestResult {
-    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
-        return Ok(());
-    };
-    run_routed_case(admin, Case::SelectedItem)
-}
-
-#[test]
-fn quick_loot_stale_or_foreign_handle_refuses_postgres() -> TestResult {
-    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
-        return Ok(());
-    };
-    run_routed_case(admin, Case::StaleHandle)
-}
-
-#[test]
-fn quick_loot_admission_restores_filter_and_lists_postgres() -> TestResult {
-    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
-        return Ok(());
-    };
-    run_routed_case(admin, Case::FilterReview)
-}
-
-#[test]
-fn gold_pouch_first_assignment_from_fulfilment_id_postgres() -> TestResult {
-    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
-        return Ok(());
-    };
-    run_routed_case(admin, Case::PouchFulfilment)
-}
-
-fn run_routed_case(admin: String, case: Case) -> TestResult {
-    scenario_thread::run("quick-loot", move || {
-        tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()?
-            .block_on(scenario(case)(admin))
+    super::kill_reward_e2e_fixtures::scenario_thread::run("quick-pouch", || {
+        scenario_with_loot(LootScenario::Pouch)
     })
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Case {
-    Bulk,
-    GoldPouch,
-    SelectedItem,
-    StaleHandle,
-    FilterReview,
-    PouchFulfilment,
-    PouchLogout,
+fn scenario() -> TestResult {
+    scenario_with_loot(LootScenario::Ordinary)
 }
 
-fn scenario(case: Case) -> impl AsyncFnOnce(String) -> TestResult {
-    async move |admin| {
-        let pouch = matches!(case, Case::GoldPouch | Case::PouchFulfilment | Case::PouchLogout);
+#[test]
+fn quick_loot_postgres_dispatch_nested_corpse_items_keep_rights_order_and_custody() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("quick-loot-nested", || {
+        scenario_with_loot(LootScenario::Nested)
+    })
+}
+
+#[test]
+fn quick_loot_postgres_clock_retires_skipped_nested_corpse_contents() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("quick-loot-nested-decay", || {
+        scenario_with_loot(LootScenario::NestedDecay)
+    })
+}
+
+#[derive(Clone, Copy)]
+enum LootScenario {
+    Ordinary,
+    Pouch,
+    Nested,
+    NestedDecay,
+}
+
+fn scenario_with_loot(scenario: LootScenario) -> TestResult {
+    let pouch = matches!(scenario, LootScenario::Pouch);
+    let nested = matches!(scenario, LootScenario::Nested | LootScenario::NestedDecay);
+    let decay = matches!(scenario, LootScenario::NestedDecay);
+    run(async |admin| {
         let harness = Harness::create_with_admission_seed(admin, "quick_loot", true, false).await?;
         prepare_current_session(&harness).await?;
         let seal = harness.recovery.seal_current().map_err(debug)?;
@@ -230,18 +187,24 @@ fn scenario(case: Case) -> impl AsyncFnOnce(String) -> TestResult {
             production_key: key.into(),
             revision_ref: "definition-r1".into(),
         };
+        let corpse_key = "oteryn:item.tibia.i5973";
         let cause = |purpose: &str, ordinal: u32| {
+            let source = if decay && purpose == CORPSE_MATERIALIZATION_PURPOSE_KEY {
+                typed(corpse_key)
+            } else {
+                TypedDefinitionRef {
+                    family: "LootTable".into(),
+                    production_key: "fixture:loot.quick".into(),
+                    revision_ref: "definition-r1".into(),
+                }
+            };
             ItemMintCause::for_test(
                 world,
                 deps.admitted.channel_id,
                 fence.scope_ownership_generation,
                 99,
                 1,
-                TypedDefinitionRef {
-                    family: "LootTable".into(),
-                    production_key: "fixture:loot.quick".into(),
-                    revision_ref: "definition-r1".into(),
-                },
+                source,
                 purpose.into(),
                 ordinal,
             )
@@ -253,7 +216,7 @@ fn scenario(case: Case) -> impl AsyncFnOnce(String) -> TestResult {
                 &harness.node,
                 ItemMintRequest {
                     cause: cause(CORPSE_MATERIALIZATION_PURPOSE_KEY, 0),
-                    item: typed("oteryn:item.tibia.i5973"),
+                    item: typed(corpse_key),
                     quantity: 1,
                     ground: GroundPlacement {
                         spatial_position:
@@ -273,52 +236,117 @@ fn scenario(case: Case) -> impl AsyncFnOnce(String) -> TestResult {
             .await
             .map_err(debug)?;
         let permit = owner.spell_lane_permit().await.ok_or("permit")?;
-        let corpse_id = match harness
-            .root
-            .commit_corpse_mint(&permit, &authority, &harness.node, &mut corpse, id(41))
-            .await
-            .map_err(debug)?
-        {
-            ItemMintOutcome::Committed(value) => value.item_instance_id,
-            other => return Err(debug(other)),
-        };
-        let mut items = Vec::new();
-        for ordinal in 1..=if pouch { 3 } else { 2 } {
-            let mut entry = harness
+        let corpse_id = *corpse.item_instance_id();
+        let items: Vec<[u8; 16]> = if nested {
+            let specs = [
+                (None, 1, "oteryn:item.tibia.i3031", 60),
+                (None, 2, "oteryn:item.tibia.i2854", 1),
+                (Some(1), 1, "oteryn:item.tibia.i2854", 1),
+                (Some(2), 1, "oteryn:item.tibia.i3031", 60),
+            ];
+            let mut children: Vec<ItemMintCandidate> = Vec::with_capacity(specs.len());
+            for (index, (parent, ordinal, key, quantity)) in specs.into_iter().enumerate() {
+                let parent = parent.map_or(corpse_id, |index: usize| {
+                    *children[index].item_instance_id()
+                });
+                let entry = harness
+                    .root
+                    .freeze_kill_loot_entry(
+                        &authority,
+                        &harness.node,
+                        CorpseLootMintRequest {
+                            cause: cause("fixture:purpose.quick", u32::try_from(index + 1)?),
+                            item: typed(key),
+                            quantity,
+                            placement: CorpseContainerPlacement {
+                                corpse_item_instance_id: parent,
+                                placement_ordinal: ordinal,
+                                fluid_subtype: None,
+                            },
+                            content_revision: "content-1".into(),
+                            ruleset_revision: "ruleset-1".into(),
+                            sim_revision: "sim-1".into(),
+                        },
+                    )
+                    .await
+                    .map_err(debug)?;
+                children.push(entry);
+            }
+            let outcomes = harness
                 .root
-                .freeze_corpse_loot_mint(
+                .commit_kill_loot_mints(
+                    &permit,
                     &authority,
                     &harness.node,
-                    CorpseLootMintRequest {
-                        cause: cause("fixture:purpose.quick", ordinal),
-                        item: typed(if ordinal == 3 {
-                            "oteryn:item.tibia.i3577"
-                        } else {
-                            "oteryn:item.tibia.i3031"
-                        }),
-                        quantity: if ordinal == 3 { 1 } else { 60 },
-                        placement: CorpseContainerPlacement {
-                            corpse_item_instance_id: corpse_id,
-                            placement_ordinal: ordinal,
-                            fluid_subtype: None,
-                        },
-                        content_revision: "content-1".into(),
-                        ruleset_revision: "ruleset-1".into(),
-                        sim_revision: "sim-1".into(),
-                    },
+                    &mut corpse,
+                    &mut children,
+                    id(41),
+                    None,
+                    None,
+                    None,
+                    None,
                 )
                 .await
                 .map_err(debug)?;
-            match harness
+            assert_eq!(outcomes.len(), children.len() + 1);
+            assert!(
+                outcomes
+                    .iter()
+                    .all(|outcome| matches!(outcome, ItemMintOutcome::Committed(_)))
+            );
+            children
+                .iter()
+                .map(|entry| *entry.item_instance_id())
+                .collect()
+        } else {
+            let corpse_id = match harness
                 .root
-                .commit_corpse_loot_mint(&permit, &authority, &harness.node, &mut entry)
+                .commit_corpse_mint(&permit, &authority, &harness.node, &mut corpse, id(41))
                 .await
                 .map_err(debug)?
             {
-                ItemMintOutcome::Committed(value) => items.push(value.item_instance_id),
+                ItemMintOutcome::Committed(value) => value.item_instance_id,
                 other => return Err(debug(other)),
+            };
+            let mut items = Vec::new();
+            for ordinal in 1..=if pouch { 3 } else { 2 } {
+                let mut entry = harness
+                    .root
+                    .freeze_corpse_loot_mint(
+                        &authority,
+                        &harness.node,
+                        CorpseLootMintRequest {
+                            cause: cause("fixture:purpose.quick", ordinal),
+                            item: typed(if ordinal == 3 {
+                                "oteryn:item.tibia.i3577"
+                            } else {
+                                "oteryn:item.tibia.i3031"
+                            }),
+                            quantity: if ordinal == 3 { 1 } else { 60 },
+                            placement: CorpseContainerPlacement {
+                                corpse_item_instance_id: corpse_id,
+                                placement_ordinal: ordinal,
+                                fluid_subtype: None,
+                            },
+                            content_revision: "content-1".into(),
+                            ruleset_revision: "ruleset-1".into(),
+                            sim_revision: "sim-1".into(),
+                        },
+                    )
+                    .await
+                    .map_err(debug)?;
+                match harness
+                    .root
+                    .commit_corpse_loot_mint(&permit, &authority, &harness.node, &mut entry)
+                    .await
+                    .map_err(debug)?
+                {
+                    ItemMintOutcome::Committed(value) => items.push(value.item_instance_id),
+                    other => return Err(debug(other)),
+                }
             }
-        }
+            items
+        };
         drop(permit);
         let assign = QuickLootRequest {
             recipient: Some(if pouch {
@@ -347,6 +375,22 @@ fn scenario(case: Case) -> impl AsyncFnOnce(String) -> TestResult {
             .is_some(),
             "pinned move content"
         );
+        if nested {
+            quick_loot_nested(
+                &owner,
+                &mut admitted,
+                &harness.pool,
+                corpse_id,
+                &items,
+                assign,
+                decay,
+            )
+            .await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
         let mut plain = admitted;
         plain.continuity.selected_capabilities =
             SelectedCapabilities::select(owner.offered_capabilities(), &[6])
@@ -391,49 +435,6 @@ fn scenario(case: Case) -> impl AsyncFnOnce(String) -> TestResult {
             crate::durability::map_item_mint_audit::map_item_spatial_position(9, 0, 7)
                 .try_into()
                 .map_err(|_| "far cell")?;
-        if !matches!(case, Case::Bulk | Case::GoldPouch | Case::PouchLogout) {
-            match case {
-                Case::SelectedItem | Case::StaleHandle => {
-                    selected_item_cases(
-                        &owner,
-                        admitted,
-                        &harness.pool,
-                        corpse_id,
-                        &items,
-                        [near, far],
-                        case,
-                    )
-                    .await?
-                }
-                Case::FilterReview => {
-                    let index = generation
-                        .native_gameplay()
-                        .and_then(|n| n.item_index())
-                        .ok_or("item index")?;
-                    let reference = |key| {
-                        index
-                            .definition_ref("Item", key, "definition-r1")
-                            .map(std::num::NonZeroU32::get)
-                            .ok_or("filter item ref")
-                    };
-                    filter_review_cases(
-                        &owner,
-                        &mut admitted,
-                        reference("oteryn:item.tibia.i3031")?,
-                        reference("oteryn:item.tibia.i3577")?,
-                    )
-                    .await?;
-                }
-                Case::PouchFulfilment => {
-                    pouch_fulfilment_cases(&owner, &mut admitted, &harness.pool).await?
-                }
-                Case::Bulk | Case::GoldPouch | Case::PouchLogout => return Err("unexpected dedicated case".into()),
-            }
-            drop(owner);
-            drop(authority);
-            drop(seal);
-            return harness.cleanup().await;
-        }
         fixture_corpse(&harness.pool, corpse_id, far, id(41), 0).await?;
         assert_eq!(
             wire_requests(&owner, &mut admitted, &[(3, click)]).await?[0],
@@ -707,482 +708,321 @@ fn scenario(case: Case) -> impl AsyncFnOnce(String) -> TestResult {
             quick_loot_destination_management(&owner, &mut admitted, &harness.pool).await?;
             equip_quiver_via_wire(&owner, admitted, &harness.pool).await?;
         }
-        if case == Case::PouchLogout {
-            pouch_relog_logout(&owner, &harness, admitted).await?;
-        }
         drop(owner);
         drop(authority);
         drop(seal);
         harness.cleanup().await
-    }
+    })
 }
 
-async fn pouch_relog_logout(
+async fn quick_loot_nested(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
-    harness: &Harness,
-    previous: AdmittedSession,
-) -> TestResult {
-    use crate::durability::fresh_admission::FreshAdmissionStore;
-    use crate::foundation::GameSessionState;
-    use crate::gameplay_transport::composed_admission::{
-        CONDITION_RELEASE_PROBE, HolderCheckoutProbe,
-    };
-    use crate::gameplay_transport::connection::{ControllerBinding, SessionContinuity};
-    use crate::gameplay_transport::logout::LogoutReply;
-    use oteryn_protocol_oteryn::logout::{
-        CAPABILITY_LOGOUT_V1, COMMAND_TYPE_LOGOUT_INTENT, LogoutResult, decode_logout_result,
-    };
-    use std::{cell::Cell, sync::Arc, time::Duration};
-
-    assert_eq!(
-        owner.logout_session(previous).await,
-        LogoutReply::Result(LogoutResult::Accepted)
-    );
-    let (session, request) = super::full_world_support::relogin_request(harness).await?;
-    let store = FreshAdmissionStore::from_root(harness.root.clone());
-    let transport = store
-        .current_session(session)
-        .await?
-        .current_transport()
-        .ok_or("relog transport")?;
-    let actor = {
-        let mut runtime = owner.runtime.lock().await;
-        let reserved = runtime.reserve_fresh_session(session).map_err(debug)?;
-        runtime.commit_fresh_session(reserved).map_err(debug)?
-    };
-    let (first_entry, item_fence, _) =
-        Box::pin(owner.initialize_first_entry(&request, session, transport, actor)).await;
-    assert!(
-        matches!(
-            first_entry,
-            FirstEntryOutcome::Positioned | FirstEntryOutcome::Reconciled
-        ),
-        "{first_entry:?}"
-    );
-    let mut supported = previous.continuity.selected_capabilities.as_slice().to_vec();
-    supported.push(CAPABILITY_LOGOUT_V1);
-    let selected_capabilities = SelectedCapabilities::select(owner.offered_capabilities(), &supported)
-        .ok_or("pouch relog logout capabilities")?;
-    assert!(selected_capabilities.contains(CAPABILITY_LOGOUT_V1));
-    let admitted = AdmittedSession {
-        game_session_id: session,
-        runtime_actor: Some(actor),
-        controller: Some(ControllerBinding {
-            transport,
-            account_id: id(40),
-        }),
-        continuity: SessionContinuity {
-            selected_capabilities,
-            ..SessionContinuity::FRESH
-        },
-        first_entry,
-        item_fence,
-        ..previous
-    };
-
-    let probe = Arc::new(HolderCheckoutProbe::default());
-    let (mut server, mut client) = tokio::io::duplex(1 << 20);
-    let drive = async {
-        loop {
-            let frame = read(&mut client).await?;
-            if decode_wire_envelope(&frame)?.message_type() == MessageType::SnapshotCommit {
-                break;
-            }
-        }
-        let id = admitted.continuity.next_command_id;
-        send(&mut client, id, COMMAND_TYPE_LOGOUT_INTENT, &[]).await?;
-        probe.contend(&harness.root).await?;
-        let (_, payload) = command_reply(&mut client, id).await?;
-        client.shutdown().await?;
-        let outcome = decode_logout_result(&payload).map_err(debug)?;
-        assert_eq!(outcome, LogoutResult::Accepted);
-        Ok::<_, Box<dyn std::error::Error>>(())
-    };
-    let (end, result) = tokio::time::timeout(
-        Duration::from_secs(30),
-        join_two(
-            CONDITION_RELEASE_PROBE.scope(
-                Cell::new(Some(Arc::clone(&probe))),
-                serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS),
-            ),
-            drive,
-        ),
-    )
-    .await?;
-    result?;
-    assert!(matches!(end, ConnectionEnd::AdmittedThenLoggedOut(_)));
-    assert_eq!(
-        store.current_session(session).await?.session_state(),
-        GameSessionState::Terminal
-    );
-    assert!(
-        owner
-            .runtime
-            .lock()
-            .await
-            .player_control_facts(actor, session)
-            .is_err()
-    );
-    Ok(())
-}
-
-async fn selected_item_cases(
-    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
-    admitted: AdmittedSession,
+    admitted: &mut crate::gameplay_transport::connection::AdmittedSession,
     pool: &sqlx::PgPool,
     corpse: [u8; 16],
     items: &[[u8; 16]],
-    [near, far]: [[u8; 10]; 2],
-    case: Case,
+    assign: QuickLootRequest,
+    decay: bool,
 ) -> TestResult {
-    let [untouched, selected] = items else {
-        return Err("selected-item fixture expected two loot entries".into());
+    let [direct, outer, inner, nested] = items else {
+        return Err("expected four loot mints".into());
     };
+    let assigned = wire_requests(owner, admitted, &[(1, assign)]).await?;
+    assert_eq!(assigned[0].0, CommandStatus::Accepted);
+    sqlx::query("INSERT INTO game_character_quick_loot_filters(character_id,accepted,item_production_key) VALUES(encode($1,'hex')::uuid,false,'oteryn:item.tibia.i2854')")
+        .bind(id(41).as_slice()).execute(pool).await?;
+
+    if !decay {
+        sqlx::raw_sql(include_str!(
+            "../../../../../../apps/game-server/migrations/3355_quick_loot_corpse_descendants.sql"
+        ))
+        .execute(pool)
+        .await?;
+        quick_loot_postorder_bounds(pool, corpse).await?;
+    }
+    let near = crate::durability::map_item_mint_audit::map_item_spatial_position(7, 0, 7)
+        .try_into()
+        .map_err(|_| "near cell")?;
+    let loot = request(QuickLootAction::LootAll);
+    fixture_corpse(pool, corpse, near, id(99), 0).await?;
+    let denied = wire_requests(owner, admitted, &[(2, loot)]).await?;
+    assert_eq!(denied[0].0, CommandStatus::Accepted);
+    assert!(denied[0].1.items.iter().all(|item| !item.accepted));
+    assert!(
+        denied[0].1.items.iter().any(|item| item.item == *nested),
+        "a nested coin is reported as refused while the corpse is exclusive"
+    );
+    let parent: Vec<u8> = sqlx::query_scalar("SELECT uuid_send(parent_item_instance_id) FROM game_item_nested_entries WHERE item_instance_id=encode($1,'hex')::uuid")
+        .bind(nested.as_slice()).fetch_one(pool).await?;
+    assert_eq!(parent.as_slice(), inner);
+
     fixture_corpse(pool, corpse, near, id(41), 0).await?;
-    let corpse_identity = {
-        let mut runtime = owner.runtime.lock().await;
-        let creature = runtime
-            .admit_pinned_test_creature(MovementLocalPosition {
-                x: 7,
-                y: 0,
-                floor: 7,
-            })
-            .map_err(debug)?;
-        runtime
-            .commit_monster_lab_damage(creature, b"quick-loot-corpse", 20)
-            .map_err(debug)?;
-        let mut death = runtime.borrow_combat_death();
-        let receipt = death.committed_lethal_receipt(creature).map_err(debug)?;
-        death.project_committed_lethal(receipt).map_err(debug)?;
-        runtime
-            .bind_corpse_item(
-                creature,
-                corpse,
-                "Item",
-                "oteryn:item.tibia.i5973",
-                "definition-r1",
-            )
-            .map_err(debug)?;
-        creature.corpse_identity()
-    };
-    let (mut server, mut client) = tokio::io::duplex(1 << 20);
-    let drive = async {
-        let result: TestResult = async {
-            let corpse_handle = snapshot_corpse_handle(&mut client, corpse_identity).await?;
-            let mut command_id = admitted.continuity.next_command_id;
-            use oteryn_protocol_oteryn::world_object::{
-                COMMAND_TYPE_USE_INTENT, UseDisposition, decode_use_result, encode_use_item_intent,
-            };
-            send(
-                &mut client,
-                command_id,
-                COMMAND_TYPE_USE_INTENT,
-                &encode_use_item_intent(corpse_handle),
-            )
+    let fence = admitted.item_fence.ok_or("item fence")?;
+    let schedule = owner
+        .root
+        .read_scoped_corpse_decay_schedule(owner.character, fence.runtime_scope)
+        .await?;
+    assert!(
+        schedule
+            .corpses
+            .iter()
+            .any(|entry| entry.corpse_item_instance_id == corpse)
+    );
+
+    sqlx::query("UPDATE game_character_quick_loot_filters SET item_production_key='oteryn:item.tibia.i3031' WHERE character_id=encode($1,'hex')::uuid AND NOT accepted")
+        .bind(id(41).as_slice()).execute(pool).await?;
+    let skipped = wire_requests(owner, admitted, &[(3, loot)]).await?;
+    assert_eq!(skipped[0].0, CommandStatus::Accepted);
+    assert!(
+        skipped[0].1.items.iter().all(|item| !item.accepted),
+        "moving a bag must not bypass its contents' filter"
+    );
+
+    if decay {
+        let lifetime: i64 = sqlx::query_scalar(
+            "SELECT game_corpse_retirement_deadline(item_instance_id) - materialized_at
+             FROM game_item_mint_receipts WHERE item_instance_id=encode($1,'hex')::uuid",
+        )
+        .bind(corpse.as_slice())
+        .fetch_one(pool)
+        .await?;
+        fixture_corpse(pool, corpse, near, id(41), lifetime + 1).await?;
+        owner.states.spell_states.lock().await.next_item_deadline_pass_us = 0;
+        owner.drain_source_item_deadlines().await;
+        let terminal_ready: bool =
+            sqlx::query_scalar("SELECT game_corpse_terminal_stage_ready(encode($1,'hex')::uuid)")
+                .bind(corpse.as_slice())
+                .fetch_one(pool)
+                .await?;
+        assert!(terminal_ready, "the Item clock must commit the terminal corpse stage");
+        owner.drain_corpse_deadlines().await;
+        let remaining = owner
+            .root
+            .read_scoped_corpse_decay_schedule(owner.character, fence.runtime_scope)
             .await?;
-            let (status, payload) = command_reply(&mut client, command_id).await?;
-            assert_eq!(status, CommandStatus::Accepted);
+        assert!(
+            remaining
+                .corpses
+                .iter()
+                .all(|entry| entry.corpse_item_instance_id != corpse),
+            "the production decay clock must remove a corpse with skipped nested loot"
+        );
+        let receipts: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM game_item_decay_retire_receipts
+             WHERE corpse_item_instance_id=encode($1,'hex')::uuid AND cause_kind='CORPSE_DECAY'",
+        )
+        .bind(corpse.as_slice())
+        .fetch_one(pool)
+        .await?;
+        assert_eq!(receipts, i64::try_from(items.len() + 1)?);
+        for (item, parent) in [(nested, inner), (inner, outer)] {
+            let envelope: Vec<u8> = sqlx::query_scalar(
+                "SELECT a.envelope FROM game_item_decay_retire_receipts r
+                 JOIN game_item_audit_outbox a USING(event_id,transaction_id)
+                 WHERE r.item_instance_id=encode($1,'hex')::uuid AND r.cause_kind='CORPSE_DECAY'",
+            )
+            .bind(item.as_slice())
+            .fetch_one(pool)
+            .await?;
+            let (_, retirement) =
+                crate::durability::item_decay_retire_audit::decode_decay_retire_envelope(&envelope)
+                    .map_err(debug)?;
+            let edge = retirement
+                .ground_container_entry
+                .ok_or("nested retirement audit edge")?;
+            assert_eq!(edge.parent_item_instance_id.as_slice(), parent);
             assert_eq!(
-                decode_use_result(&payload).map_err(debug)?,
-                UseDisposition::Committed
+                edge.tree_root_item_instance_id.as_deref(),
+                Some(corpse.as_slice())
             );
-            let opened = corpse_delta(&mut client).await?;
-            assert_eq!(opened.container_handle, Some(corpse_handle));
-            let [keep, take] = opened.entries.as_slice() else {
-                return Err("open corpse should show both entries".into());
-            };
-            if case == Case::StaleHandle {
-                for handle in [corpse_handle, ItemHandle::MAX] {
-                    command_id += 1;
-                    send_click(&mut client, command_id, handle).await?;
-                    assert_eq!(
-                        command_reply(&mut client, command_id).await?,
-                        (CommandStatus::Rejected, vec![16, 2])
-                    );
-                }
-                assert_eq!(corpse_items(pool, corpse).await?, items);
-            } else {
-                for (cell, top, reason) in [
-                    (far, id(41), "corpse out of range"),
-                    (near, id(99), "corpse loot rights"),
-                ] {
-                    fixture_corpse(pool, corpse, cell, top, 0).await?;
-                    command_id += 1;
-                    send_click(&mut client, command_id, take.handle).await?;
-                    assert_eq!(
-                        command_reply(&mut client, command_id).await?.0,
-                        CommandStatus::Rejected,
-                        "{reason}"
-                    );
-                    assert_eq!(corpse_items(pool, corpse).await?, items, "{reason}");
-                }
-                fixture_corpse(pool, corpse, near, id(41), 0).await?;
-                command_id += 1;
-                send_click(&mut client, command_id, take.handle).await?;
-                assert_eq!(
-                    command_reply(&mut client, command_id).await?,
-                    (CommandStatus::Accepted, vec![16, 1])
-                );
-                assert_eq!(
-                    corpse_delta(&mut client).await?,
-                    OpenContainer {
-                        container_handle: Some(corpse_handle),
-                        entries: vec![*keep],
-                    }
-                );
-                command_id += 1;
-                send_click(&mut client, command_id, take.handle).await?;
-                assert_eq!(
-                    command_reply(&mut client, command_id).await?,
-                    (CommandStatus::Rejected, vec![16, 2])
-                );
-            }
-            Ok(())
         }
-        .await;
-        client.shutdown().await?;
-        result
-    };
-    let (end, result) = join_two(
-        serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS),
-        drive,
-    )
-    .await;
-    result?;
-    assert!(matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)));
-    if case == Case::StaleHandle {
         return Ok(());
     }
-    assert_eq!(corpse_items(pool, corpse).await?, [*untouched]);
-    let backpack: Vec<u8> = sqlx::query_scalar(
-        "SELECT uuid_send(parent_item_instance_id) FROM game_item_container_entries
-         WHERE item_instance_id=encode($1,'hex')::uuid",
+
+    sqlx::query("UPDATE game_character_quick_loot_filters SET item_production_key='oteryn:item.tibia.i2854' WHERE character_id=encode($1,'hex')::uuid AND NOT accepted")
+        .bind(id(41).as_slice()).execute(pool).await?;
+    let p = sqlx::raw_sql(
+        "CREATE FUNCTION fixture_fail_nested_quick_loot() RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN
+           IF NEW.command_id=21 AND EXISTS(
+             SELECT 1 FROM game_item_loop_move_receipts r JOIN game_item_loop_move_lines l USING(transaction_id)
+             WHERE r.game_session_id=NEW.game_session_id AND r.command_id=NEW.command_id
+               AND r.quick_loot_ordinal=2 AND l.from_kind=5
+           ) THEN
+             RAISE EXCEPTION 'fixture abort after the nested item write';
+           END IF;
+           RETURN NEW;
+         END $$;
+         CREATE TRIGGER fixture_fail_nested_quick_loot BEFORE INSERT ON game_quick_loot_receipts
+         FOR EACH ROW EXECUTE FUNCTION fixture_fail_nested_quick_loot()",
+    );
+    p.execute(pool).await?;
+    let failed = UseCommand {
+        game_session_id: admitted.game_session_id,
+        command_id: 21,
+        item_fence: Some(fence),
+    };
+    assert_eq!(owner.quick_loot(*admitted, failed, loot).await, None);
+    let rolled_back: Vec<u8> = sqlx::query_scalar(
+        "SELECT uuid_send(parent_item_instance_id) FROM game_item_nested_entries WHERE item_instance_id=encode($1,'hex')::uuid",
+    ).bind(nested.as_slice()).fetch_one(pool).await?;
+    assert_eq!(rolled_back.as_slice(), inner);
+    let move_count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM game_item_loop_move_receipts WHERE command_id=21")
+            .fetch_one(pool)
+            .await?;
+    assert_eq!(move_count, 0);
+
+    let replies = wire_requests(owner, admitted, &[(4, loot)]).await?;
+    assert_eq!(replies[0].0, CommandStatus::Accepted);
+    assert_eq!(
+        replies[0].1.items,
+        [
+            (*direct, true),
+            (*nested, true),
+            (*inner, false),
+            (*outer, false)
+        ]
+        .map(|(item, accepted)| QuickLootItemResult { item, accepted }),
+        "Loot All takes both coins and leaves the skipped bags in the corpse",
+    );
+    let command = UseCommand {
+        game_session_id: admitted.game_session_id,
+        command_id: 4,
+        item_fence: Some(fence),
+    };
+    assert_eq!(
+        owner.quick_loot(*admitted, command, loot).await,
+        Some(replies[0].clone())
+    );
+    let corpse_items = owner
+        .root
+        .read_corpse_contents(owner.character, corpse)
+        .await?
+        .ok_or("corpse contents")?;
+    assert_eq!(
+        corpse_items
+            .iter()
+            .map(|entry| entry.item.item_instance_id)
+            .collect::<Vec<_>>(),
+        [*outer]
+    );
+    assert!(
+        owner
+            .root
+            .read_item_source_location(owner.character, *direct)
+            .await?
+            .is_none()
+    );
+    let after = owner
+        .root
+        .read_scoped_corpse_decay_schedule(owner.character, fence.runtime_scope)
+        .await?;
+    assert_eq!(after.corpses, schedule.corpses);
+    let target = owner
+        .root
+        .read_item_loop_container(owner.character, fence.character_id, id(71))
+        .await?
+        .ok_or("loot destination")?;
+    assert_eq!(target.parent, Some(id(70)));
+    let mut quantities: Vec<_> = target
+        .entries
+        .iter()
+        .map(|entry| entry.item.quantity)
+        .collect();
+    quantities.sort_unstable();
+    assert_eq!(quantities, [20, 100]);
+    assert!(
+        target
+            .entries
+            .iter()
+            .any(|entry| entry.item.item_instance_id == *nested)
+    );
+    let proofs: Vec<(i16, i16)> = sqlx::query_as(
+        "SELECT r.quick_loot_ordinal,l.from_kind
+           FROM game_item_loop_move_receipts r
+           JOIN game_item_loop_move_lines l USING (transaction_id)
+          WHERE r.command_id=$1::text::numeric AND l.from_kind=5 ORDER BY r.quick_loot_ordinal",
     )
-    .bind(selected.as_slice())
-    .fetch_one(pool)
-    .await?;
-    assert_eq!(backpack, id(70));
-    Ok(())
-}
-
-// Pin the new wire shape independently of the codec so the same scenario runs on the base.
-async fn send_click(client: &mut DuplexStream, command_id: u64, handle: ItemHandle) -> TestResult {
-    let payload = [&[8, 1, 74, 8][..], &handle.get().to_le_bytes()].concat();
-    send(client, command_id, COMMAND_TYPE_QUICK_LOOT, &payload).await
-}
-
-async fn snapshot_corpse_handle(
-    client: &mut DuplexStream,
-    corpse: [u8; 16],
-) -> TestResult<ItemHandle> {
-    let mut handle = None;
-    loop {
-        let frame = read(client).await?;
-        let envelope = decode_wire_envelope(&frame)?;
-        match envelope.message_type() {
-            MessageType::SnapshotChunk => {
-                for domain in decode_snapshot_chunk(envelope.payload())?.1 {
-                    if domain.domain_id == 1 {
-                        let snapshot = decode_world_spatial_entities_snapshot_with_item_handles(
-                            domain.payload,
-                        )
-                        .map_err(debug)?;
-                        handle = snapshot
-                            .entities
-                            .iter()
-                            .find_map(|entry| match entry.detail {
-                                EntityDetail::Object { item_handle, .. }
-                                | EntityDetail::ObjectWithAppearance { item_handle, .. }
-                                    if entry.entity.identity == corpse =>
-                                {
-                                    item_handle
-                                }
-                                _ => None,
-                            });
-                    }
-                }
-            }
-            MessageType::SnapshotCommit => {
-                return handle.ok_or_else(|| "missing corpse handle".into());
-            }
-            _ => {}
-        }
-    }
-}
-
-async fn corpse_delta(client: &mut DuplexStream) -> TestResult<OpenContainer> {
-    loop {
-        let frame = read(client).await?;
-        let envelope = decode_wire_envelope(&frame)?;
-        if envelope.message_type() == MessageType::StateDelta {
-            let delta = decode_state_delta(envelope.payload())?;
-            if delta.domain_id == item_view::STATE_DOMAIN_OPEN_CONTAINER {
-                return item_view::decode_open_container(delta.payload).map_err(debug);
-            }
-        }
-    }
-}
-
-async fn corpse_items(pool: &sqlx::PgPool, corpse: [u8; 16]) -> TestResult<Vec<[u8; 16]>> {
-    let rows: Vec<Vec<u8>> = sqlx::query_scalar(
-        "SELECT uuid_send(item_instance_id) FROM game_item_corpse_container_entries
-         WHERE parent_item_instance_id=encode($1,'hex')::uuid ORDER BY placement_ordinal",
-    )
-    .bind(corpse.as_slice())
+    .bind(command.command_id.to_string())
     .fetch_all(pool)
     .await?;
-    rows.into_iter()
-        .map(|row| row.try_into().map_err(|_| "corpse entry UUID".into()))
-        .collect()
-}
-
-async fn filter_review_cases(
-    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
-    admitted: &mut crate::gameplay_transport::connection::AdmittedSession,
-    skip: u32,
-    accept: u32,
-) -> TestResult {
-    let first_id = admitted.continuity.next_command_id;
-    let add = |mode, definition| QuickLootRequest {
-        filter_mode: Some(mode),
-        filter_definition_ref: Some(definition),
-        ..request(QuickLootAction::FilterAdd)
-    };
-    let edits = wire_requests(
-        owner,
-        admitted,
-        &[
-            (first_id, add(QuickLootFilterMode::Skip, skip)),
-            (first_id + 1, add(QuickLootFilterMode::Accept, accept)),
-        ],
-    )
-    .await?;
-    assert_eq!(edits.len(), 2);
-    assert!(edits.iter().all(|reply| reply.0 == CommandStatus::Accepted));
-
-    // A separate serve_admitted call restores the settings from PostgreSQL.
-    admitted.continuity.selected_capabilities =
-        SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 98, 607])
-            .ok_or("quick loot destination capability")?;
-    let legacy = request(QuickLootAction::ReviewDestinations);
-    let extended = quick_loot_filter_review_request();
-    let queries = [
-        (
-            COMMAND_TYPE_QUICK_LOOT_DESTINATIONS,
-            encode_quick_loot_request(&legacy).map_err(debug)?,
-        ),
-        (
-            COMMAND_TYPE_QUICK_LOOT_DESTINATIONS,
-            encode_quick_loot_request(&extended).map_err(debug)?,
-        ),
-    ];
-    let (replies, _) =
-        super::parameter_spell_fixtures::exchange(owner, admitted, &queries, false, false).await?;
-    let [
-        (CommandStatus::Accepted, legacy),
-        (CommandStatus::Accepted, extended),
-    ] = replies.as_slice()
-    else {
-        return Err(debug(replies));
-    };
-    let legacy = decode_quick_loot_destinations(legacy).map_err(debug)?;
-    assert_eq!(legacy.filters, None);
     assert_eq!(
-        decode_quick_loot_destinations(extended).map_err(debug)?,
-        QuickLootDestinations {
-            filters: Some(QuickLootFilters {
-                mode: QuickLootFilterMode::Accept,
-                skipped: vec![skip],
-                accepted: vec![accept]
-            }),
-            ..legacy
-        }
+        proofs,
+        [(1, 5), (2, 5)],
+        "both moves have one corpse-source proof after replay"
+    );
+
+    let parent: Vec<u8> = sqlx::query_scalar("SELECT uuid_send(parent_item_instance_id) FROM game_item_nested_entries WHERE item_instance_id=encode($1,'hex')::uuid")
+        .bind(inner.as_slice()).fetch_one(pool).await?;
+    assert_eq!(parent.as_slice(), outer);
+    sqlx::query(
+        "DELETE FROM game_character_quick_loot_filters WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(id(41).as_slice())
+    .execute(pool)
+    .await?;
+    let emptied = wire_requests(owner, admitted, &[(5, loot)]).await?;
+    assert_eq!(emptied[0].0, CommandStatus::Accepted);
+    assert_eq!(
+        emptied[0].1.items,
+        [*inner, *outer].map(|item| QuickLootItemResult {
+            item,
+            accepted: true
+        }),
+        "each bag moves after its last child",
     );
     Ok(())
 }
 
-async fn pouch_fulfilment_cases(
-    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
-    admitted: &mut crate::gameplay_transport::connection::AdmittedSession,
-    pool: &sqlx::PgPool,
-) -> TestResult {
-    let uuid = |seed| sqlx::types::Uuid::from_bytes(id(seed));
-    let pouch = uuid(71);
-    let fulfilment = uuid(240);
+// The extra rows are only a stress fixture for the query used by the command.
+async fn quick_loot_postorder_bounds(pool: &sqlx::PgPool, corpse: [u8; 16]) -> TestResult {
     let mut tx = pool.begin().await?;
-    sqlx::query("SET LOCAL session_replication_role=replica")
-        .execute(&mut *tx)
-        .await?;
-    // The row shape matches the Store Inbox projection, with a distinct item and fulfilment ID.
-    sqlx::query(
-        "INSERT INTO store_delivery_receipts
-           (operation_id, account_id, character_id, world_id, fulfilment_unit_id,
-            result, recovery_generation, decided_at, item_instance_id, receipt)
-         SELECT $1, $2, character_id, world_id, $3, 'COMMITTED', 1, 1, $4, decode('01','hex')
-         FROM game_character_roots WHERE character_id=$5",
+    sqlx::raw_sql(
+        "SET LOCAL session_replication_role=replica;
+         CREATE TEMP TABLE fixture_loot_tree ON COMMIT DROP AS
+         SELECT n, game_character_uuid_v7() AS id, game_character_uuid_v7() AS mint_transaction
+         FROM generate_series(1,1309) n;",
     )
-    .bind(uuid(242))
-    .bind(uuid(98))
-    .bind(fulfilment.to_string())
-    .bind(pouch)
-    .bind(uuid(41))
     .execute(&mut *tx)
     .await?;
-    tx.commit().await?;
-
-    let assign = |id| QuickLootRequest {
-        recipient: Some(QuickLootRecipient::GoldPouch),
-        recipient_id: Some(id),
-        ..request(QuickLootAction::Assign)
-    };
-    let command = admitted.continuity.next_command_id;
-    assert_eq!(
-        wire_requests(
-            owner,
-            admitted,
-            &[(command, assign(*fulfilment.as_bytes()))]
-        )
-        .await?[0]
-            .0,
-        CommandStatus::Rejected
-    );
-    // Switch only receipt provenance before exercising the first successful assignment.
-    let mut tx = pool.begin().await?;
-    sqlx::query("SET LOCAL session_replication_role=replica")
-        .execute(&mut *tx)
-        .await?;
     sqlx::query(
-        "UPDATE store_delivery_receipts r SET account_id=c.account_id
-         FROM game_character_roots c WHERE r.operation_id=$1 AND c.character_id=r.character_id",
-    )
-    .bind(uuid(242))
-    .execute(&mut *tx)
-    .await?;
-    tx.commit().await?;
-    let command = admitted.continuity.next_command_id;
-    assert_eq!(
-        wire_requests(
-            owner,
-            admitted,
-            &[(command, assign(*fulfilment.as_bytes()))]
-        )
-        .await?[0]
-            .0,
-        CommandStatus::Accepted
-    );
-    let saved: (sqlx::types::Uuid, bool) = sqlx::query_as(
-        "SELECT unassigned_container_id, unassigned_gold_pouch
-         FROM game_character_quick_loot_settings WHERE character_id=$1",
-    )
-    .bind(uuid(41))
-    .fetch_one(pool)
-    .await?;
-    assert_eq!(saved, (pouch, true));
-    let command = admitted.continuity.next_command_id;
-    assert_eq!(
-        wire_requests(owner, admitted, &[(command, assign(*pouch.as_bytes()))]).await?[0].0,
-        CommandStatus::Accepted
-    );
+        "INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id)
+         SELECT id,encode($1,'hex')::uuid,'Item','oteryn:item.tibia.i2854','definition-r1',1,1,mint_transaction FROM fixture_loot_tree",
+    ).bind(id(42).as_slice()).execute(&mut *tx).await?;
+    sqlx::query(
+        "INSERT INTO game_item_corpse_container_entries(item_instance_id,world_id,parent_item_instance_id,placement_ordinal,placed_transaction_id)
+         SELECT id,encode($1,'hex')::uuid,encode($2,'hex')::uuid,CASE WHEN n=1301 THEN 11 ELSE n+2 END,mint_transaction
+         FROM fixture_loot_tree WHERE n<=8 OR n=1301",
+    ).bind(id(42).as_slice()).bind(corpse.as_slice()).execute(&mut *tx).await?;
+    sqlx::query(
+        "INSERT INTO game_item_nested_entries(item_instance_id,world_id,parent_item_instance_id,placement_ordinal,placed_transaction_id)
+         SELECT child.id,encode($1,'hex')::uuid,parent.id,CASE WHEN child.n>1301 THEN 1 ELSE (child.n-1)%8+1 END,child.mint_transaction
+         FROM fixture_loot_tree child JOIN fixture_loot_tree parent
+           ON parent.n=CASE WHEN child.n>1301 THEN child.n-1 ELSE (child.n-1)/8 END
+         WHERE child.n<>1301",
+    ).bind(id(42).as_slice()).execute(&mut *tx).await?;
+    let traverse = "SELECT item FROM game_corpse_loot_postorder(encode($1,'hex')::uuid,$2) ORDER BY visit_ordinal";
+    let limit = oteryn_gameplay_items::quick_loot::MAX_TRANSFERS_PER_COMMAND;
+    let limited: Vec<sqlx::types::Uuid> = sqlx::query_scalar(traverse)
+        .bind(corpse.as_slice())
+        .bind(i32::try_from(limit)?)
+        .fetch_all(&mut *tx)
+        .await?;
+    let full: Vec<sqlx::types::Uuid> = sqlx::query_scalar(traverse)
+        .bind(corpse.as_slice())
+        .bind(4097_i32)
+        .fetch_all(&mut *tx)
+        .await?;
+    let depth_edges: Vec<sqlx::types::Uuid> =
+        sqlx::query_scalar("SELECT id FROM fixture_loot_tree WHERE n>=1308 ORDER BY n")
+            .fetch_all(&mut *tx)
+            .await?;
+    assert!(full.contains(&depth_edges[0]));
+    assert!(!full.contains(&depth_edges[1]));
+    assert_eq!(limited.len(), limit);
+    assert_eq!(limited, full[..limit]);
+    tx.rollback().await?;
     Ok(())
 }
 
@@ -1260,7 +1100,11 @@ async fn quick_loot_destination_management(
         super::parameter_spell_fixtures::exchange(owner, admitted, &commands, false, false).await?;
     assert_eq!(replies.len(), commands.len());
     for ((kind, _), (status, _)) in commands.iter().zip(&replies) {
-        assert_eq!(*status, CommandStatus::Accepted, "quick-loot command {kind}");
+        assert_eq!(
+            *status,
+            CommandStatus::Accepted,
+            "quick-loot command {kind}"
+        );
     }
     let first = decode_quick_loot_destinations(&replies[1].1).map_err(debug)?;
     assert_eq!(first.loot.len(), QuickLootCategory::ALL.len() + 1);
@@ -1293,7 +1137,10 @@ async fn quick_loot_destination_management(
         distribution_id,
     )
     .await?;
-    assert_eq!(retry, [(CommandStatus::DuplicateReplay, replies[5].1.clone())]);
+    assert_eq!(
+        retry,
+        [(CommandStatus::DuplicateReplay, replies[5].1.clone())]
+    );
 
     // A cold ingress must recover the same durable result even if the new item view cannot
     // resolve the original handle. An unresolved handle on its own cannot authorize a move.
@@ -1368,7 +1215,27 @@ async fn fixture_corpse(
         .execute(&mut *tx)
         .await?;
     sqlx::query("UPDATE game_item_ground_locations SET spatial_position=$2 WHERE item_instance_id=encode($1,'hex')::uuid").bind(corpse.as_slice()).bind(cell.as_slice()).execute(&mut *tx).await?;
-    sqlx::query("UPDATE game_item_mint_receipts SET corpse_top_damage_character_id=encode($2,'hex')::uuid,materialized_at=floor(extract(epoch FROM clock_timestamp())*1000)::bigint-$3 WHERE item_instance_id=encode($1,'hex')::uuid").bind(corpse.as_slice()).bind(top.as_slice()).bind(age).execute(&mut *tx).await?;
+    // Move the mint clock and its source stages together, keeping their original offsets.
+    sqlx::query(
+        "WITH original AS (
+             SELECT item_instance_id, materialized_at FROM game_item_mint_receipts
+             WHERE item_instance_id=encode($1,'hex')::uuid
+         ), shifted AS (
+             UPDATE game_item_mint_receipts r
+             SET corpse_top_damage_character_id=encode($2,'hex')::uuid,
+                 materialized_at=floor(extract(epoch FROM clock_timestamp())*1000)::bigint-$3
+             FROM original WHERE r.item_instance_id=original.item_instance_id
+             RETURNING r.item_instance_id, r.materialized_at-original.materialized_at AS delta
+         )
+         UPDATE game_spell_field_temporal_schedules s
+         SET expires_at_unix_ms=s.expires_at_unix_ms+shifted.delta
+         FROM shifted WHERE s.item_instance_id=shifted.item_instance_id AND s.source_ordinal=0",
+    )
+    .bind(corpse.as_slice())
+    .bind(top.as_slice())
+    .bind(age)
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await?;
     Ok(())
 }

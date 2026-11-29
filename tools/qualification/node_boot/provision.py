@@ -9,37 +9,11 @@ import uuid
 
 
 PROFILES = (
-    "c05-exiva",
-    "c11-knight",
-    "c11-unassigned",
-    "c12-monk",
-    "c16c-sorcerer",
-    "druid",
-    "explorer",
-    "f5-c13",
-    "f5-c17a",
-    "f5-c17c",
-    "f5-c17d",
-    "f5-c18a",
-    "i12",
-    "knight",
-    "knight-underlevel",
-    "levitate",
-    "magic-rope",
-    "monk",
-    "paladin",
-    "premium",
-    "s08-knight",
-    "s08-sorcerer",
-    "s13-party",
-    "sorcerer",
-    "w09-aid-audit",
-    "w09-kooldown",
-    "w10-primal",
-    "w20b-light",
+    "c16c-sorcerer", "druid", "explorer", "i12", "knight", "knight-underlevel",
+    "levitate", "magic-rope", "monk", "paladin", "premium", "sorcerer",
+    "w09-aid-audit", "w09-inputs", "w10-primal", "w11-boss-chains",
 )
 CREATURE_KEY = re.compile(r"[A-Za-z0-9:._/-]{1,128}")
-NAMED_ITEM = re.compile(r"item-([1-9][0-9]{0,9})-(?:[1-9]|1[0-9]|20)")
 SPAWNED = re.compile(rb"spawned [0-9a-f]{32} [0-9]+\n")
 FORGE_SPAWN = re.compile(
     r"[A-Za-z0-9:._/-]{1,128} -?[0-9]{1,10} -?[0-9]{1,10} -?[0-9]{1,5}"
@@ -67,19 +41,11 @@ def _request(socket_path, line, limit):
         return answer
 
 
-class ProvisioningBusy(RuntimeError):
-    """All earlier fixture actions can be reconciled using the same request."""
-
-
 def provision(socket_path, session, profile):
     identifier = uuid.UUID(session)
-    item = NAMED_ITEM.fullmatch(profile)
-    valid_profile = profile in PROFILES or (item is not None and int(item[1]) <= 0xFFFFFFFF)
-    if identifier.version != 7 or str(identifier) != session or not valid_profile:
+    if identifier.version != 7 or str(identifier) != session or profile not in PROFILES:
         raise ValueError("invalid qualification request")
     answer = _request(socket_path, f"qualify {session} {profile}\n", 64)
-    if answer == b"rejected reason=holder_busy\n":
-        raise ProvisioningBusy("qualification durability holder busy")
     if answer != b"qualified\n":
         # repr escapes control/non-ASCII bytes; the 65th byte only detects overflow.
         raise RuntimeError(
@@ -155,25 +121,14 @@ def inspect_forge(socket_path, session):
     return census
 
 
-def arm_taming_draw(socket_path, session, command):
-    identifier = uuid.UUID(session)
-    if identifier.version != 7 or str(identifier) != session or not 0 < command < 2**64:
-        raise ValueError("invalid qualification taming draw request")
-    answer = bytes(_request(socket_path, f"qualify-taming-draw {session} {command}\n", 64))
-    if answer != b"armed\n":
-        raise RuntimeError(f"node refused qualification taming draw: {answer[:64]!r}")
-    return "armed"
-
-
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--socket", required=True)
     parser.add_argument("--session", required=True)
     group = parser.add_mutually_exclusive_group(required=True)
-    group.add_argument("--profile")
+    group.add_argument("--profile", choices=PROFILES)
     group.add_argument("--spawn", metavar="CREATURE_KEY")
     group.add_argument("--spawn-forge", metavar='"KEY X Y FLOOR {influenced STACKS|fiendish}"')
-    group.add_argument("--taming-draw", type=int, metavar="COMMAND_ID")
     group.add_argument("--inspect-damage", metavar="TARGET")
     group.add_argument("--inspect-forge", action="store_true")
     args = parser.parse_args()
@@ -181,8 +136,6 @@ if __name__ == "__main__":
         print(spawn(args.socket, args.session, args.spawn))
     elif args.spawn_forge is not None:
         print(spawn_forge(args.socket, args.session, args.spawn_forge))
-    elif args.taming_draw is not None:
-        print(arm_taming_draw(args.socket, args.session, args.taming_draw))
     elif args.inspect_damage is not None:
         print(inspect_damage(args.socket, args.session, args.inspect_damage))
     elif args.inspect_forge:

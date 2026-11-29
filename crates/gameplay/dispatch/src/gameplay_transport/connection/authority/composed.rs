@@ -875,7 +875,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         intent: oteryn_protocol_oteryn::depot::DepotIntent,
         item: Option<item_view::ItemKey>,
     ) -> Option<connection::DepotObservation> {
-        depot::execute(self, actor, command, intent, None, item).await
+        self.depot_at(actor, command, intent, None, item).await
     }
 
     async fn depot_at(
@@ -886,7 +886,23 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         slot: Option<u32>,
         item: Option<item_view::ItemKey>,
     ) -> Option<connection::DepotObservation> {
-        depot::execute(self, actor, command, intent, slot, item).await
+        self.depot_request(
+            actor,
+            command,
+            oteryn_protocol_oteryn::depot::DepotRequest::local(intent, slot),
+            item,
+        )
+        .await
+    }
+
+    async fn depot_request(
+        &self,
+        actor: ExactActorRef,
+        command: connection::UseCommand,
+        request: oteryn_protocol_oteryn::depot::DepotRequest,
+        item: Option<item_view::ItemKey>,
+    ) -> Option<connection::DepotObservation> {
+        depot::execute(self, actor, command, request, item).await
     }
 
     async fn committed_loop_move(
@@ -1351,6 +1367,13 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     }
 
     async fn item_use_pending(&self, actor: ExactActorRef, session: GameSessionId) -> bool {
+        if self
+            .states
+            .command_ingress
+            .promotion_scroll_use_pending(session)
+        {
+            return true;
+        }
         let states = self.states.spell_states.lock().await;
         states
             .pending_gourmet
@@ -1701,52 +1724,6 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
 
     fn cooldown_clock_us(&self) -> u64 {
         self.owner_now().get()
-    }
-
-    async fn observe_actor_cooldowns(
-        &self,
-        actor: ExactActorRef,
-        session: GameSessionId,
-    ) -> Option<oteryn_protocol_oteryn::presentation::ActorCooldowns> {
-        use oteryn_protocol_oteryn::presentation::ActorCooldowns;
-        let house_fence = if matches!(
-            actor.runtime_scope(),
-            crate::foundation::RuntimeScopeRefV1::Instance { .. }
-        ) && self
-            .runtime
-            .lock()
-            .await
-            .house_actor_state(actor, session)
-            .is_ok()
-        {
-            Some(
-                self.root
-                    .observe_current_gameplay_fence(self.character, session, true)
-                    .await
-                    .ok()??
-                    .item_fence(),
-            )
-        } else {
-            None
-        };
-        let runtime = self.runtime.lock().await;
-        let states = self.states.spell_states.lock().await;
-        let state = match house_fence {
-            Some(fence) => states.house_spell_state(&runtime, actor, session, fence),
-            None => states.get(&runtime, actor, session),
-        }?;
-        let now = self.owner_now().get();
-        #[cfg(feature = "qualification-cast-evidence")]
-        crate::gameplay_transport::operator_event(&format!(
-            "event=actor_cooldown_snapshot_clock session={} clock_us={now}",
-            crate::gameplay_transport::format_connection_trace(*session.as_bytes()),
-        ));
-        let entries = spell_catalog::active_cooldowns(self.spells, &state.cooldowns, now);
-        Some(ActorCooldowns {
-            server_now_ms: now / 1000,
-            rtt_ms: None,
-            entries,
-        })
     }
 
     async fn observe_house_vitals(

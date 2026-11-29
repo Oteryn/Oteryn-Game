@@ -618,7 +618,7 @@ pub trait FreshAdmissionAuthority {
         0
     }
 
-    /// A durable Newhaven kit changed carried items; consume its bounded display notification.
+    /// Consume the bounded display notification for a background inventory change.
     fn take_newhaven_inventory_changed(&self, _session: GameSessionId) -> bool {
         false
     }
@@ -1112,6 +1112,23 @@ pub trait FreshAdmissionAuthority {
                 return None;
             }
             self.depot(actor, command, intent, item).await
+        }
+    }
+
+    /// Selects the regular depot address or a capability-627 town compartment.
+    fn depot_request(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        request: oteryn_protocol_oteryn::depot::DepotRequest,
+        item: Option<ItemKey>,
+    ) -> impl Future<Output = Option<DepotObservation>> {
+        async move {
+            if request.cross_town {
+                return None;
+            }
+            self.depot_at(actor, command, request.intent, request.slot, item)
+                .await
         }
     }
 
@@ -1654,15 +1671,6 @@ pub trait FreshAdmissionAuthority {
 
     fn cooldown_clock_us(&self) -> u64 {
         0
-    }
-
-    /// Committed cooldowns of the exact actor on the Channel owner's monotonic clock.
-    fn observe_actor_cooldowns(
-        &self,
-        _actor: ExactActorRef,
-        _session: GameSessionId,
-    ) -> impl Future<Output = Option<oteryn_protocol_oteryn::presentation::ActorCooldowns>> {
-        async { None }
     }
 
     fn observe_house_vitals(

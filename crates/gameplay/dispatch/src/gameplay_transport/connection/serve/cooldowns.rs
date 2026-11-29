@@ -27,8 +27,14 @@ pub(super) fn snapshot<A: FreshAdmissionAuthority>(
         .find(|row| row.domain_id == wire::STATE_DOMAIN_ACTOR_COOLDOWNS)
         .ok_or(ServeEnd::Disconnected)?;
     row.revision = admitted.continuity.cooldown_revision;
-    row.payload = owner::payload(&deadlines, authority.cooldown_clock_us(), true, None)
-        .map_err(|_| ServeEnd::Disconnected)?;
+    let clock_us = authority.cooldown_clock_us();
+    row.payload =
+        owner::payload(&deadlines, clock_us, true, None).map_err(|_| ServeEnd::Disconnected)?;
+    #[cfg(feature = "qualification-cast-evidence")]
+    crate::gameplay_transport::operator_event(&format!(
+        "event=actor_cooldown_snapshot_clock session={} clock_us={clock_us}",
+        format_connection_trace(*admitted.game_session_id.as_bytes())
+    ));
     Ok(())
 }
 

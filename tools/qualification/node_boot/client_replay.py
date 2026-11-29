@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Gate node boot's selected client rows on their fresh Rust replays."""
 
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -133,20 +134,35 @@ def replay_cause(row, package, test, names, captures, server, log):
     # individual reads themselves, but still need at least one row-owned file.
     files = {path.name for path in captures.glob(f"{row.lower()}[-_.]*")
              if path.is_file() and path.stat().st_size}
+    if len(server or []) != 1 or server[0] not in {("e2e_all", "PASS"), ("e2e_capture", "CAPTURED")}:
+        return "server-failed"
     if not files or not names <= files:
         return "capture-missing"
     if not package or not server:
         return "replay-not-run"
 
+    if row == "W09":
+        sealed = re.findall(r"^SEAM_EVIDENCE W09_CAPTURE file=(w09-[\w.-]+) sha256=([0-9a-f]{64})$",
+                            log.read_text(), re.MULTILINE)
+        if len(sealed) != len(files) or {name for name, _ in sealed} != files:
+            return "capture-missing"
+        if any(hashlib.sha256((captures / name).read_bytes()).hexdigest() != digest
+               for name, digest in sealed):
+            return "replay-failed"
+
+    test_filter = f"e2e_w09::{test}" if row == "W09" else test
+    test_args = ["--exact", "--nocapture"] if row == "W09" else ["--nocapture"]
     try:
         result = subprocess.run(
             [os.environ.get("CARGO", "cargo"), "test", "--locked", "-p", package,
-             "--lib", test, "--", "--nocapture"],
+             "--lib", test_filter, "--", *test_args],
             cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
         )
     except OSError:
         return "replay-not-run"
-    log.with_name(f"{log.stem}-{row}.replay.log").write_text(result.stdout)
+    replay_log = log.with_name(f"{log.stem}-{row}.replay.log")
+    replay_log.write_text(result.stdout)
+    print(f"NODE_BOOT_REPLAY row={row} capture={captures} log={replay_log} test={test}")
     if result.returncode:
         if re.search(r"^test result: FAILED\.", result.stdout, re.MULTILINE) and (
             "kind: NotFound" in result.stdout or "No such file or directory (os error 2)" in result.stdout
@@ -161,16 +177,16 @@ def replay_cause(row, package, test, names, captures, server, log):
     passed_test = re.search(rf"^test (?:\w+::)*{test} \.\.\. ok$", result.stdout, re.MULTILINE)
     if counts != [("1", "0")] or not passed_test:
         return "replay-failed"
-    if len(server) != 1 or server[0] not in {("e2e_all", "PASS"), ("e2e_capture", "CAPTURED")}:
-        return "server-failed"
     return None
 
 
-def main(log, batch, validate=False):
+def main(log, batch, validate=False, w09=False):
     try:
         selected, registered = selected_rows(batch)
     except ValueError:
         return batch_failure("malformed-batch")
+    if w09:
+        selected &= {"W09.full"}
     if not selected:
         return batch_failure("empty-batch")
     server_rows = read_verdicts(log)
@@ -198,4 +214,4 @@ def main(log, batch, validate=False):
 if __name__ == "__main__":
     args = sys.argv[1:]
     validate = args[0] == "--validate"
-    sys.exit(main(Path(args[-1]), os.environ.get("OTERYN_E2E_ROW_BATCH"), validate))
+    sys.exit(main(Path(args[-1]), os.environ.get("OTERYN_E2E_ROW_BATCH"), validate, args[0] == "--w09"))

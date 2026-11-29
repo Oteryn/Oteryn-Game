@@ -624,32 +624,40 @@ pub(super) async fn route_step(
     let command_id = client.next_command_id();
     let reply = client.step(direction).await?;
     let after = client.world_spatial().actor_position;
-    if reply.disposition == super::StepDisposition::Blocked {
+    if reply.command_id != command_id
+        || reply.status != CommandStatus::Accepted
+        || reply.disposition != super::StepDisposition::Moved
+        || reply.world_spatial_delta.is_none()
+        || super::tile(after)? != expected
+    {
+        let (dx, dy) = direction.delta();
+        let attempted = u16::try_from(i32::from(from.x) + dx)
+            .ok()
+            .zip(u16::try_from(i32::from(from.y) + dy).ok())
+            .map(|(x, y)| super::TilePos {
+                x,
+                y,
+                floor: from.floor,
+            });
         let mut occupants = Vec::new();
-        if let Some(visible) = client.world_entities() {
+        if reply.disposition == super::StepDisposition::Blocked
+            && let Some(visible) = client.world_entities()
+        {
             for entry in visible.iter() {
                 if matches!(
                     entry.kind,
                     EntityKind::Npc | EntityKind::Creature | EntityKind::Player
-                ) && super::tile(entry.position)? == expected
+                ) && Some(super::tile(entry.position)?) == attempted
                 {
                     occupants.push(entry.entity);
                 }
             }
         }
-        let occupant = route_occupant(after == before, occupants);
+        let occupant = (reply.disposition == super::StepDisposition::Blocked)
+            .then(|| route_occupant(after == before, occupants));
         let detail = format!(
-            "route step refused command_id={command_id} from={from:?} expected={expected:?} occupant={occupant:?} reply={reply:?}"
-        );
-        super::evidence(&detail);
-        return Err(detail.into());
-    }
-    if reply.disposition != super::StepDisposition::Moved
-        || reply.world_spatial_delta.is_none()
-        || super::tile(after)? != expected
-    {
-        let detail = format!(
-            "route step failed command_id={command_id} from={from:?} expected={expected:?} reply={reply:?} actual={after:?}"
+            "route step failed command_id={command_id} server_sequence={} status={:?} disposition={:?} gate_message_id={:?} from={from:?} attempted={attempted:?} expected={expected:?} occupant={occupant:?} actual={after:?}",
+            reply.result_server_sequence, reply.status, reply.disposition, reply.gate_message_id,
         );
         super::evidence(&detail);
         return Err(detail.into());
