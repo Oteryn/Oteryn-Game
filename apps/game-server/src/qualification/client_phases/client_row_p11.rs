@@ -573,7 +573,7 @@ pub(super) async fn capture_relog(
         deadline: Duration::from_secs(20),
     };
     let tcp = tokio::net::TcpStream::connect(clients.address).await?;
-    let stream = connector(clients.certificate, &EXACT)?
+    let mut stream = connector(clients.certificate, &EXACT)?
         .connect(
             tokio_rustls::rustls::pki_types::ServerName::try_from("localhost")?,
             tcp,
@@ -582,7 +582,7 @@ pub(super) async fn capture_relog(
     let bytes = Mutex::new(Vec::new());
     let mut client = Session::admit(
         Recording {
-            stream,
+            stream: &mut stream,
             bytes: &bytes,
         },
         admission,
@@ -596,6 +596,12 @@ pub(super) async fn capture_relog(
         return Err("P11 new session did not load the exact earned achievement".into());
     }
     drop(client);
+    use tokio::io::AsyncReadExt as _;
+    let mut trailing = [0];
+    if tokio::time::timeout(Duration::from_secs(10), stream.read(&mut trailing)).await?? != 0 {
+        return Err("P11 relog transport sent data after accepted logout".into());
+    }
+    full_row_p11::assert_released_now(clients, &live.session).await?;
     full_row_p11::probe_relog_claim(clients, &proof).await?;
     let directory = std::env::var_os("E2E_ALL_CAPTURE_DIR")
         .ok_or("P11 requires the wrapper's fresh capture directory")?;

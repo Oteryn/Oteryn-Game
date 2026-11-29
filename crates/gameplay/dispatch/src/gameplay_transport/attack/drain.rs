@@ -1328,6 +1328,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             .max(0),
                     )
                     .unwrap_or(0);
+                    #[cfg(feature = "qualification-cast-evidence")]
+                    if race_key.ends_with("angry_demon") {
+                        super::super::operator_event(&format!(
+                            "event=qualification_angry_demon_hit session={} command_id={} target={} target_generation={} ordinal={} damage={} server_us={}",
+                            hex(swing.lineage.game_session_id().as_bytes()),
+                            swing.lineage.command_id().get(),
+                            hex(&target.placement_identity()),
+                            target.actor_local_generation(),
+                            ordinal,
+                            value,
+                            now.get(),
+                        ));
+                    }
                     let primary =
                         super::super::item_spell_augments::leech_projection::owner_damage_amount(
                             &runtime,

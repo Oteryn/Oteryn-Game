@@ -298,6 +298,30 @@ impl<S: SessionStream> Session<S> {
         self.poison_on_error(outcome)
     }
 
+    /// Expect the peer to close immediately after the accepted logout reply.
+    /// On a TLS transport, a missing close_notify is an I/O error.
+    pub async fn logout_with_clean_close(&mut self) -> Result<LogoutOutcome, SessionError> {
+        let outcome = self.logout().await?;
+        if outcome.result == Some(LogoutResult::Accepted) {
+            use tokio::io::AsyncReadExt as _;
+            let mut trailing = [0; 1];
+            let read = tokio::time::timeout(
+                std::time::Duration::from_secs(10),
+                self.stream.read(&mut trailing),
+            )
+            .await
+            .map_err(|error| SessionError::Io(std::io::Error::new(std::io::ErrorKind::TimedOut, error)))?
+            .map_err(SessionError::Io)?;
+            if read != 0 {
+                return Err(SessionError::Io(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "trailing data after accepted logout",
+                )));
+            }
+        }
+        Ok(outcome)
+    }
+
     pub(super) async fn exchange_logout(&mut self) -> Result<LogoutOutcome, SessionError> {
         let result = self
             .send_and_read_result(
