@@ -266,6 +266,10 @@ impl SettingsState {
                             &link.commands,
                             oteryn_client_ui::party_skull::Intent::PvpStatus,
                         );
+                        let panel = &mut mailbox.properties.party_skull;
+                        if panel.pending && panel.situation_attacker {
+                            panel.pending_requested_at = Some(now);
+                        }
                         runtime.last_pvp_query = Some(now);
                     }
                 } else {

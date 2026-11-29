@@ -9,6 +9,7 @@ pub struct Panel {
     pub open: bool,
     pub pending: bool,
     pub pending_kind: u32,
+    pub pending_requested_at: Option<std::time::Instant>,
     pub fields: [String; 0],
     pub feedback: String,
     pub summary: String,
@@ -21,6 +22,8 @@ pub struct Panel {
     pub unjustified: Option<UnjustifiedSnapshot>,
     pub skull_timer: Option<SkullTimer>,
     pub status_received_at: Option<std::time::Instant>,
+    /// When the request for the current attributed PvP snapshot was sent.
+    pub status_requested_at: Option<std::time::Instant>,
     /// The latest failed attributed PvP status reply, retained across successful replies.
     pub status_failed_at: Option<std::time::Instant>,
     pub status_non_busy_failed_at: Option<std::time::Instant>,
@@ -39,11 +42,13 @@ impl Panel {
         }
         self.pending = true;
         self.pending_kind = kind;
+        self.pending_requested_at = self.situation_attacker.then(std::time::Instant::now);
         self.feedback.clear();
         true
     }
     pub fn failed(&mut self, message: &str) {
         self.pending = false;
+        self.pending_requested_at = None;
         self.feedback = message.into();
     }
 }

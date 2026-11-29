@@ -1,6 +1,9 @@
 use oteryn_client_ui::party_skull::Panel;
 use oteryn_session::EntityRef;
-use std::time::{Duration, Instant};
+use std::{
+    collections::HashSet,
+    time::{Duration, Instant},
+};
 
 pub(super) const POLL_INTERVAL: Duration = Duration::from_secs(2);
 const DELIVERY_GRACE: Duration = Duration::from_secs(2);
@@ -9,6 +12,7 @@ const AGGRESSION_LIFETIME: Duration = Duration::from_secs(70);
 
 type Placement = [u8; 16];
 type Hit = (Option<EntityRef>, Instant);
+type SituationKey = (u64, Placement);
 
 struct CapturedHit {
     placement: Placement,
@@ -36,6 +40,7 @@ impl LegacySignal {
 pub(super) struct Engagements {
     observed_at: Option<Instant>,
     status: Option<Vec<u64>>,
+    placed_status: Option<HashSet<SituationKey>>,
     legacy_unpaired: Vec<(LegacySignal, Instant)>,
     captured_hits: Vec<CapturedHit>,
     unpaired_situations: Vec<Placement>,
@@ -85,7 +90,7 @@ impl Engagements {
         let mut hits = hits.peekable();
         if let Some(at) = panel.status_received_at
             && Some(at) != self.observed_at
-            && let Some(current) = &panel.incoming_ids
+            && panel.incoming_ids.is_some()
         {
             self.observed_at = Some(at);
 
@@ -98,19 +103,21 @@ impl Engagements {
 
             // Statuses that arrive first can pair with later hits until the next reply.
             self.unpaired_situations.clear();
-            if let Some(previous) = self.status.replace(current.clone())
+            let current = panel.incoming_attackers.iter().map(|&(id, attacker, _)| (id, attacker)).collect();
+            if let Some(mut previous) = self.placed_status.replace(current)
                 && enabled
             {
+                let requested_at = panel.status_requested_at.unwrap_or(at);
                 for (id, attacker, remaining_ms) in &panel.incoming_attackers {
-                    if !previous.contains(id) {
-                        let age = AGGRESSION_LIFETIME.checked_sub(Duration::from_millis(*remaining_ms));
+                    if previous.insert((*id, *attacker)) {
+                        // The request time avoids adding reply transit time to the inferred start.
+                        let started_at = AGGRESSION_LIFETIME
+                            .checked_sub(Duration::from_millis(*remaining_ms))
+                            .and_then(|age| requested_at.checked_sub(age));
                         if let Some(index) = self.captured_hits.iter().position(|hit| {
                             hit.placement == *attacker
-                                && hit.first_failed_at.is_none_or(|failed| {
-                                    // The snapshot was taken before receipt, so this is
-                                    // the minimum age required to predate the first refusal.
-                                    age.is_some_and(|age| age >= at.saturating_duration_since(failed))
-                                })
+                                && (hit.first_failed_at.is_none()
+                                    || started_at.is_some_and(|start| start <= hit.received))
                         }) {
                             self.captured_hits.remove(index);
                         } else {

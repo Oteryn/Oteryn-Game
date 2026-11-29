@@ -226,6 +226,8 @@ async fn replay(
 
 async fn replay_defensive_hit_then_paralysis(
     first_poll_busy: bool,
+    hit_ms: u64,
+    outgoing_remaining_ms: u64,
     remaining_ms: u64,
 ) -> TestResult<usize> {
     let (mut replay, fixture, runner) = start_replay(true, true).await?;
@@ -236,16 +238,18 @@ async fn replay_defensive_hit_then_paralysis(
             0,
             vec![PvpSituation {
                 incoming: false,
-                remaining_ms: 200,
+                remaining_ms: outgoing_remaining_ms,
                 situation_id: Some(2),
                 attacker_placement: None,
             }],
         )
         .await?;
     replay.frame(0);
-    replay.hits(100, &[Some(17)]).await?;
-    replay.finish_captures(100)?;
-    assert_eq!(std::fs::read_dir(fixture.path())?.count(), 1);
+    if hit_ms < 2000 {
+        replay.hits(hit_ms, &[Some(17)]).await?;
+        replay.finish_captures(hit_ms)?;
+        assert_eq!(std::fs::read_dir(fixture.path())?.count(), 1);
+    }
 
     replay.frame(2000);
     if first_poll_busy {
@@ -254,6 +258,11 @@ async fn replay_defensive_hit_then_paralysis(
     } else {
         replay.status(2000, 2100, &[]).await?;
         replay.frame(2100);
+    }
+    if hit_ms > 2000 {
+        replay.hits(hit_ms, &[Some(17)]).await?;
+        replay.finish_captures(hit_ms)?;
+        assert_eq!(std::fs::read_dir(fixture.path())?.count(), 1);
     }
     replay.frame(4000);
     replay.busy_status(4000).await?;
@@ -280,7 +289,10 @@ async fn replay_defensive_hit_then_paralysis(
     Ok(count)
 }
 
-async fn replay_offensive_hit_then_busy_retry() -> TestResult<usize> {
+async fn replay_offensive_hit_then_busy_retry(
+    reply_ms: u64,
+    remaining_ms: u64,
+) -> TestResult<usize> {
     let (mut replay, fixture, runner) = start_replay(true, true).await?;
     replay.frame(0);
     replay.status(0, 0, &[]).await?;
@@ -297,17 +309,17 @@ async fn replay_offensive_hit_then_busy_retry() -> TestResult<usize> {
     replay
         .status_snapshot(
             4000,
-            4100,
+            reply_ms,
             vec![PvpSituation {
                 incoming: true,
                 // This is the same 70-second situation opened by the hit at 0.1s.
-                remaining_ms: 66000,
+                remaining_ms,
                 situation_id: Some(1),
                 attacker_placement: Some([17; 16]),
             }],
         )
         .await?;
-    replay.finish_captures(4100)?;
+    replay.finish_captures(reply_ms)?;
     let count = std::fs::read_dir(fixture.path())?.count();
     drop(replay);
     runner.await?;
@@ -411,14 +423,26 @@ fn pvp_screenshot_pairing_matrix() -> Result<(), crate::play::capture_test_suppo
                             .await?;
                         }
                     }
-                    for (name, first_poll_busy, remaining_ms) in [
-                        ("two busy polls", true, 69000),
-                        ("accepted empty control", false, 69000),
-                        ("paralysis between busy polls", true, 66900),
+                    for (name, first_poll_busy, hit_ms, outgoing_ms, remaining_ms) in [
+                        ("two busy polls", true, 100, 200, 69000),
+                        ("accepted empty control", false, 100, 200, 69000),
+                        ("paralysis between busy polls", true, 100, 200, 66900),
+                        (
+                            "defensive hit and fresh paralysis between busy polls",
+                            true,
+                            2100,
+                            2300,
+                            66500,
+                        ),
                     ] {
                         let count = tokio::time::timeout(
                             Duration::from_secs(10),
-                            replay_defensive_hit_then_paralysis(first_poll_busy, remaining_ms),
+                            replay_defensive_hit_then_paralysis(
+                                first_poll_busy,
+                                hit_ms,
+                                outgoing_ms,
+                                remaining_ms,
+                            ),
                         )
                         .await?
                         .map_err(|error| format!("{name}: {error}"))?;
@@ -426,16 +450,19 @@ fn pvp_screenshot_pairing_matrix() -> Result<(), crate::play::capture_test_suppo
                             failures.push(format!("{name}: expected 2, got {count}"));
                         }
                     }
-                    let count = tokio::time::timeout(
-                        Duration::from_secs(10),
-                        replay_offensive_hit_then_busy_retry(),
-                    )
-                    .await?
-                    .map_err(|error| format!("offensive hit before busy retry: {error}"))?;
-                    if count != 1 {
-                        failures.push(format!(
-                            "offensive hit before busy retry: expected 1, got {count}"
-                        ));
+                    for (name, reply_ms, remaining_ms) in [
+                        ("offensive hit before busy retry", 4100, 66000),
+                        ("offensive hit before late busy retry", 6100, 66100),
+                    ] {
+                        let count = tokio::time::timeout(
+                            Duration::from_secs(10),
+                            replay_offensive_hit_then_busy_retry(reply_ms, remaining_ms),
+                        )
+                        .await?
+                        .map_err(|error| format!("{name}: {error}"))?;
+                        if count != 1 {
+                            failures.push(format!("{name}: expected 1, got {count}"));
+                        }
                     }
                     assert!(failures.is_empty(), "{}", failures.join("\n"));
                     Ok(())
