@@ -704,7 +704,9 @@ where
             &mut session.sequence,
         )
         .await
-        .ok_or(ServeEnd::Disconnected)?;
+        .ok_or_else(|| {
+            command::disconnected("refresh.visibility_inner.container_refresh", "none")
+        })?;
         // The refresh retains its pending flag if the inventory projection is unavailable.
         view.item_deadline_epoch = item_deadline_epoch;
     }
