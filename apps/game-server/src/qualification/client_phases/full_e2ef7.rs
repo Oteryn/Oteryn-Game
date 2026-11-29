@@ -1602,8 +1602,8 @@ const PARTY_GATE_ACTIONS: &[&str] = &[
     "invite-accept",
     "near-cast",
     "cooldown-refusal",
-    "range-36-cast",
-    "range-37-refusal",
+    "range-inside-cast",
+    "range-outside-refusal",
     "return-cast",
     "leave-refusal",
     "fresh-admission-mana",
@@ -1614,8 +1614,8 @@ const PARTY_COST_ACTIONS: &[&str] = &[
     "solo-zero-charge",
     "two-member-scaled-charge",
     "cooldown-zero-charge",
-    "range-36-same-charge",
-    "range-37-zero-charge",
+    "range-inside-same-charge",
+    "range-outside-zero-charge",
     "return-same-charge",
     "leave-zero-charge",
     "fresh-admission-mana",
@@ -1799,7 +1799,7 @@ async fn additional_rows(clients: &SeamClients<'_>) {
                         at == start
                     })
                     .ok_or("party cleanup original-position route unavailable")?;
-                    walk(client, world, &path).await?;
+                    party_walk(client, None, world, &path).await?;
                 }
                 Ok(())
             }
@@ -2659,31 +2659,22 @@ async fn party_request(
         ),
         None => (parties::COMMAND_TYPE_PARTY_QUERY, Vec::new()),
     };
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
-    loop {
-        let reply = client
-            .session_mut()
-            .gated_command(parties::CAPABILITY_PARTY_V1, kind, &payload)
-            .await?;
-        if reply.status != CommandStatus::Accepted {
-            return Err(format!("party command refused: {:?}", reply.status).into());
-        }
-        let state = parties::decode_party_result(&reply.payload)
-            .map_err(|e| format!("party result: {e:?}"))?;
-        if state.disposition == parties::PartyDisposition::Ok {
-            return Ok(state);
-        }
-        // Retry only the read, never a mutating invitation or acceptance.
-        if intent.is_some()
-            || state.disposition != parties::PartyDisposition::Unavailable
-            || tokio::time::Instant::now() >= deadline
-        {
-            return Err(format!("party operation refused: {:?}", state.disposition).into());
-        }
-        client.service_liveness(Duration::from_millis(50)).await?;
-        client.take_events();
+    let reply = client
+        .session_mut()
+        .gated_command(parties::CAPABILITY_PARTY_V1, kind, &payload)
+        .await?;
+    let result = parties::decode_party_result(&reply.payload);
+    if reply.status != CommandStatus::Accepted
+        || !result.as_ref().is_ok_and(|state| state.disposition == parties::PartyDisposition::Ok)
+    {
+        return Err(format!(
+            "party operation refused on first request: command_id={} server_sequence={} status={:?} result={result:?}",
+            reply.command_id, reply.server_sequence, reply.status,
+        ).into());
     }
+    Ok(result.map_err(|error| format!("party result: {error:?}"))?)
 }
+
 fn same_two_member_roster(a: &parties::PartyResult, b: &parties::PartyResult) -> bool {
     let members = |view: &parties::PartyResult| {
         view.members
@@ -2726,21 +2717,36 @@ async fn party_logout_once(client: &mut DevClientSession) -> TestResult {
 
 async fn party_walk(
     caster: &mut DevClientSession,
-    peer: &mut DevClientSession,
+    mut peer: Option<&mut DevClientSession>,
     world: &BundleWorld,
     path: &[StepDirection],
 ) -> TestResult {
     for direction in path {
-        // Both sockets remain serviced on every real movement step.
-        let (moved, serviced) = join(
-            walk(caster, world, &[*direction]),
-            peer.service_liveness(Duration::from_millis(10)),
-        )
+        let from = tile(caster.world_spatial().actor_position)?;
+        let expected = destination(world, from, *direction).ok_or("party route has no landing")?;
+        let (outcome, serviced) = join(caster.step(*direction), async {
+            if let Some(peer) = peer.as_deref_mut() {
+                peer.service_liveness(Duration::from_millis(10)).await?;
+            }
+            TestResult::Ok(())
+        })
         .await;
-        moved?;
+        let outcome = outcome?;
+        let actual = tile(caster.world_spatial().actor_position)?;
+        if outcome.status != CommandStatus::Accepted
+            || outcome.disposition != StepDisposition::Moved
+            || actual != expected
+        {
+            let occupants: Vec<_> = caster.world_entities().into_iter().flat_map(|view| view.iter())
+                .filter(|entity| tile(entity.position).ok() == Some(expected))
+                .map(|entity| entity.entity)
+                .collect();
+            return Err(format!(
+                "party route first step failed: from={from:?} direction={direction:?} expected={expected:?} actual={actual:?} occupants={occupants:?} outcome={outcome:?}",
+            ).into());
+        }
         serviced?;
-        caster.take_events();
-        peer.take_events();
+        tokio::time::sleep(Duration::from_millis(outcome.step_wait_ms.into())).await;
     }
     Ok(())
 }
@@ -2830,6 +2836,12 @@ async fn party_free_refusal(
     let outcome = caster
         .cast_spell(index, casts::SpellTarget::None, false)
         .await?;
+    verify_party_refusal(
+        &outcome,
+        before,
+        caster.actor_vitals().copied().ok_or("party refusal lost vitals")?,
+        expected,
+    )?;
     // Drain the refused cast's preceding server work before asserting that
     // no late vitals charge arrived. This is a real query, never a sleep.
     party_request(caster, None).await?;
@@ -2925,7 +2937,7 @@ async fn party_spell_journey(
             && at.x.abs_diff(peer_start.x).max(at.y.abs_diff(peer_start.y)) <= 1
     })
     .ok_or("party real-player adjacent route unavailable")?;
-    party_walk(caster, peer, world, &path).await?;
+    party_walk(caster, Some(peer), world, &path).await?;
     // Drain interest updates before presenting the peer's actual runtime handle.
     caster.service_liveness(Duration::from_millis(100)).await?;
     peer.service_liveness(Duration::from_millis(100)).await?;
@@ -2970,31 +2982,27 @@ async fn party_spell_journey(
     cost.pass("cooldown-zero-charge");
     party_cooldown(caster, peer).await?;
     let origin = tile(peer.world_spatial().actor_position)?;
-    // Range admission is 3D Chebyshev <=36, independent of the rendered area.
-    // Use the player's actual path and demand the endpoint frame exactly.
-    for (distance, action, fee_action) in [
-        (36, "range-36-cast", "range-36-same-charge"),
-        (37, "range-37-refusal", "range-37-zero-charge"),
+    // TibiaWiki Enchant Party describes a 37-square area. The reference mask
+    // in the native spell behaviour decision includes (3, 1) and excludes (3, 2).
+    for (minor, action, fee_action) in [
+        (1, "range-inside-cast", "range-inside-same-charge"),
+        (2, "range-outside-refusal", "range-outside-zero-charge"),
     ] {
+        let at_offset = |at: TilePos| {
+            let dx = at.x.abs_diff(origin.x);
+            let dy = at.y.abs_diff(origin.y);
+            at.floor == origin.floor && (dx.max(dy), dx.min(dy)) == (3, minor)
+        };
         let from = tile(caster.world_spatial().actor_position)?;
-        let path = route(world, from, |at| {
-            at != origin
-                && at.floor == origin.floor
-                && at.x.abs_diff(origin.x).max(at.y.abs_diff(origin.y)) == distance
-        })
-        .ok_or_else(|| {
-            format!(
-                "party range-{distance} real walkable endpoint unavailable within town route budget"
-            )
-        })?;
-        party_walk(caster, peer, world, &path).await?;
-        let at = tile(caster.world_spatial().actor_position)?;
-        if at.floor != origin.floor
-            || at.x.abs_diff(origin.x).max(at.y.abs_diff(origin.y)) != distance
+        let path = route(world, from, at_offset)
+            .ok_or_else(|| format!("party range offset (3,{minor}) has no walkable route"))?;
+        party_walk(caster, Some(peer), world, &path).await?;
+        if !at_offset(tile(caster.world_spatial().actor_position)?)
+            || tile(peer.world_spatial().actor_position)? != origin
         {
-            return Err("party range endpoint frame mismatch".into());
+            return Err("party range endpoint or peer position mismatch".into());
         }
-        if distance == 36 {
+        if minor == 1 {
             party_paid_cast(caster, index, charge).await?;
         } else {
             party_free_refusal(caster, index, casts::SpellCastDisposition::Rejected).await?;
@@ -3009,7 +3017,7 @@ async fn party_spell_journey(
             && at.x.abs_diff(origin.x).max(at.y.abs_diff(origin.y)) <= 1
     })
     .ok_or("party return to member unavailable")?;
-    party_walk(caster, peer, world, &path).await?;
+    party_walk(caster, Some(peer), world, &path).await?;
     party_paid_cast(caster, index, charge).await?;
     gate.pass("return-cast");
     cost.pass("return-same-charge");
@@ -3039,7 +3047,7 @@ async fn party_spell_journey(
         at == caster_start
     })
     .ok_or("party origin restoration unavailable")?;
-    walk(caster, world, &path).await?;
+    party_walk(caster, None, world, &path).await?;
     let saved = [
         caster
             .actor_vitals()

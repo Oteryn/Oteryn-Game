@@ -701,7 +701,7 @@ class KnownFailRowsTests(unittest.TestCase):
         known = SOURCE.with_name("known_fail_rows.txt").read_text()
         self.assertEqual(self.rows(log, "FAIL", known), ("W19a.client,W19a.full", ""))
 
-    def test_w19a_shards_require_the_expected_live_verdict(self):
+    def test_selected_rows_require_the_expected_live_verdict(self):
         helpers = "\n".join(
             re.search(rf"(?m)^{name}\(\).*$", TEXT).group(0)
             for name in ("stage_rows", "known_rows")
@@ -710,7 +710,8 @@ class KnownFailRowsTests(unittest.TestCase):
             (
                 "set -Eeuo pipefail",
                 "WORK=$1; VARS=/dev/null; GAME_SOURCE=$2",
-                "OTERYN_E2E_ROW_BATCH=$3; NODE_BOOT_E2E_ONLY=rows",
+                'node_log="$WORK/node.log"; failed_node_log="$WORK/failed-node.log"',
+                "OTERYN_E2E_ROW_BATCH=$3; NODE_BOOT_E2E_ONLY=$5",
                 "NODE_BOOT_WORLD=1; NODE_BOOT_SPELLS=0",
                 "declare -A STATUS=(); ORDER=()",
                 "evidence() { :; }; start_runtime_diagnostics() { :; }",
@@ -741,19 +742,30 @@ class KnownFailRowsTests(unittest.TestCase):
             ("all", full, "FAIL(rows)"),
             ("13:1", "", "PASS"),
         )
+        s13a_pass = "e2e_all scenario=S13a.full status=PASS"
+        s13a_fail = "e2e_all scenario=S13a.full status=FAIL"
+        cases = tuple((batch, log, verdict, "rows") for batch, log, verdict in cases) + (
+            ("13:1", "", "FAIL(rows)", "f7add"),
+            ("13:1", s13a_fail, "FAIL(rows)", "f7add"),
+            ("13:1", s13a_pass, "PASS", "f7add"),
+            ("13:1", "e2e_all scenario=S13a.client status=CAPTURED", "FAIL(rows)", "f7add"),
+            ("13:1", "", "FAIL(rows)", ""),
+            ("13:1", "", "PASS", "f7cont"),
+        )
         with tempfile.TemporaryDirectory() as work:
-            for batch, log, verdict in cases:
-                with self.subTest(batch=batch, log=log):
+            for batch, log, verdict, groups in cases:
+                with self.subTest(batch=batch, log=log, groups=groups):
                     result = subprocess.run(
                         [
                             "bash",
                             "-c",
                             script,
-                            "w19a",
+                            "stage-verdict",
                             work,
                             Path(__file__).resolve().parents[3],
                             batch,
                             log,
+                            groups,
                         ],
                         capture_output=True,
                         text=True,

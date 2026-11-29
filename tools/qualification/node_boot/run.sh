@@ -1254,6 +1254,17 @@ stage() { # name prerequisite... -- function
     fi
     if [[ "$name" == seam_stages ]]; then
       local row expected w19a
+      local groups="${NODE_BOOT_E2E_ONLY:-}"
+      if [[ "${NODE_BOOT_WORLD:-0}" == 1 && "${NODE_BOOT_D150_LEGACY:-0}" == 0 ]]; then
+        case ",${groups//[[:space:]]/}," in
+          ,,|*,f7add,*)
+            if ! stage_rows "$WORK/stage-$name.log" PASS | grep -Fx S13a.full >/dev/null; then
+              STATUS[$name]="FAIL(rows)"
+              echo "NODE_BOOT_STAGE_FAILED $name row=S13a.full required_status=PASS"
+            fi
+            ;;
+        esac
+      fi
       w19a="$(w19a_rows)"
       for row in $w19a; do
         case "$row" in W19a.full) expected=PASS ;; W19a.client) expected=CAPTURED ;; esac
