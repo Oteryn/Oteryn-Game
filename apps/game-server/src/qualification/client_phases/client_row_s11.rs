@@ -14,6 +14,22 @@ use oteryn_protocol_oteryn::{
     inventory_capacity::InventoryCapacity,
 };
 
+/// This admission negotiates Highscores, its Catalogue and Loyalty extensions,
+/// the World's required capabilities, and the client inventory/capacity views.
+const S11_CAPABILITIES: &[u32] = &[4, 6, 9, 11, 12, 14, 15, 18, 21, 30, 498, 507, 508];
+
+async fn connect_s11(clients: &SeamClients<'_>, tag: u8) -> TestResult<DevClientSession> {
+    let client = connect_character_with_capabilities(clients, tag, 1, S11_CAPABILITIES).await?;
+    if client.selected_capabilities() != S11_CAPABILITIES {
+        return Err(format!(
+            "S11 negotiated an unexpected profile: {:?}",
+            client.selected_capabilities()
+        )
+        .into());
+    }
+    Ok(client)
+}
+
 fn capture(name: &str, bytes: &[u8]) -> TestResult {
     use sha2::{Digest, Sha256};
     use std::io::Write;
@@ -222,13 +238,22 @@ async fn capacity_baseline(
     .fetch_one(database)
     .await?;
     // Global Capacity: a Sorcerer gains 10 oz/level. The Newhaven profile
-    // starts at 600 oz. This row requires the standard Sorcerer fixture.
-    if vocation != "sorcerer" || level < 1 {
-        return Err(
-            format!("S11 expected Sorcerer fixture, got {vocation} at level {level}").into(),
-        );
-    }
-    let total = 60_000 + (u64::try_from(level)? - 1) * 1_000;
+    // starts at 600 oz for a vocational character.
+    let per_level = match vocation.as_str() {
+        "sorcerer" | "druid" => 1_000,
+        "paladin" => 2_000,
+        "knight" | "monk" => 2_500,
+        _ => {
+            return Err(format!(
+                "S11 expected a vocational fixture, got {vocation} at level {level}"
+            )
+            .into());
+        }
+    };
+    let gains = u64::try_from(level)?
+        .checked_sub(1)
+        .ok_or("S11 invalid fixture level")?;
+    let total = 60_000 + gains * per_level;
     let manifest = std::path::PathBuf::from(required("NODE_BOOT_SPELL_MANIFEST")?);
     let root = manifest.parent().ok_or("S11 manifest lacks a parent")?;
     let manifest: serde_json::Value = serde_json::from_slice(&std::fs::read(&manifest)?)?;
@@ -438,10 +463,21 @@ async fn await_loyalty_projection(
 /// Observe the node's production scheduler via committed heads. The row never
 /// takes the projection-role writer or nudges the scheduler's clock.
 async fn await_publication(clients: &SeamClients<'_>, prior: i64) -> TestResult<(u64, i64, u64)> {
+    use tokio::io::{AsyncBufReadExt, AsyncSeekExt, BufReader, SeekFrom};
+    let mut node_log = tokio::fs::File::open(required("NODE_BOOT_ASSERTED_LOGOUT_LOG")?).await?;
+    node_log.seek(SeekFrom::End(0)).await?;
+    let mut events = BufReader::new(node_log).lines();
+    let world = wire::WorldId::decode(&clients.world)?;
+    let failed = format!("event=highscore_snapshot state=failed world={world:?} ");
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
     let mut next_read = tokio::time::interval(Duration::from_secs(1));
     loop {
         next_read.tick().await;
+        while let Some(line) = events.next_line().await? {
+            if line.starts_with(&failed) {
+                return Err(format!("S11 first scheduled publication failed: {line}").into());
+            }
+        }
         verdict::Harness::global().progress("awaiting-scheduled-highscore-cut");
         let publication = sqlx::query_as::<_, (i64, i64, i64)>(
             "SELECT xp.current_snapshot_id, cut.computed_at_ms, loyalty.current_snapshot_id
@@ -466,7 +502,7 @@ async fn await_publication(clients: &SeamClients<'_>, prior: i64) -> TestResult<
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
-    let mut client = connect_world(clients, 0x40).await?;
+    let mut client = connect_s11(clients, 0x40).await?;
     let query = wire::HighscoresQuery {
         world: None,
         details: true,
@@ -539,7 +575,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let (published, computed_at, loyalty_snapshot) =
         await_publication(clients, i64::try_from(prior_snapshot)?).await?;
     drop(client);
-    let mut client = connect_world(clients, 0x42).await?;
+    let mut client = connect_s11(clients, 0x42).await?;
     let mut capacity = capacity_baseline(clients, &mut connection, &client, &durable_items).await?;
     capture_catalogue(
         &mut client,
@@ -637,12 +673,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         uuid_text(session.as_bytes()),
         uuid_text(&clients.world),
         expected_own_page,
-        page.category,
-        page.page,
-        page.snapshot_id,
+        query.category,
+        query.page,
+        published,
         computed_at,
-        u8::from(page.has_more),
-        page.rows.len()
+        u8::from(expected_has_more),
+        expected_rows.len()
     );
     expected.push_str(&format!(
         "before_session={}\nprior_snapshot={prior_snapshot}\nprior_time={prior_time}\n",
@@ -669,7 +705,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     asserted_logout(&mut client, clients.url).await?;
     check_collateral(&mut client, &mut capacity, "logout")?;
     drop(client);
-    let mut rejoined = connect_world(clients, 0x41).await?;
+    let mut rejoined = connect_s11(clients, 0x41).await?;
     let relog_session = rejoined.session_mut().join_snapshot().game_session_id;
     if relog_session == session {
         return Err("S11 relog reused the original session".into());
