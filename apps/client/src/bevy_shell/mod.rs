@@ -31,6 +31,37 @@ mod window_drag;
 
 use bevy::{asset::AssetPlugin, image::ImagePlugin, prelude::*, window::PrimaryWindow};
 use owner::HostOwner;
+
+#[cfg(test)]
+pub(crate) struct I17cReplayShell(HostOwner);
+
+#[cfg(test)]
+impl I17cReplayShell {
+    pub(crate) fn new(link: crate::play::PlayLink) -> Result<Self, Box<dyn std::error::Error>> {
+        let mut owner = HostOwner::new(None)?;
+        let mut view =
+            crate::play::PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?;
+        view.use_shared_frontend();
+        link.use_shared_frontend();
+        owner.play = Some(owner::ActivePlay { view, link });
+        owner.phase = owner::Phase::Playing;
+        Ok(Self(owner))
+    }
+
+    pub(crate) fn route_input(&mut self, event: &oteryn_input_actions::NormalizedInputEvent) {
+        self.0.route_input(std::slice::from_ref(event), false);
+    }
+
+    pub(crate) fn link(&self) -> &crate::play::PlayLink {
+        &self
+            .0
+            .play
+            .as_ref()
+            .expect("replay shell left gameplay")
+            .link
+    }
+}
+
 use render_settings::project_window;
 use std::{ffi::OsString, path::PathBuf};
 

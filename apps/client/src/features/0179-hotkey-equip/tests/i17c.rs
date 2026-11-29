@@ -1,3 +1,5 @@
+#![cfg(bevy_shell)]
+
 use crate::play::{Stepper, play_channel, run_session};
 use oteryn_input_actions::{ButtonState, KeyCode, Modifiers, NormalizedInputEvent};
 use oteryn_protocol_oteryn::{
@@ -20,15 +22,15 @@ use std::{
 };
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
-#[derive(serde::Deserialize)]
+#[derive(Clone, serde::Deserialize)]
 struct Receipt {
     definition: u32,
     session: String,
     wire: Vec<(bool, Vec<u8>)>,
     equipment: Vec<(u32, u32, u32)>,
     full_quiver: Option<Vec<(u32, u32)>>,
-    displayed_ammo: Option<(u32, u32, u32)>,
-    displayed_equipment: Option<Vec<(u32, u32, u32)>>,
+    displayed_inventory: Vec<u8>,
+    displayed_containers: Option<Vec<u8>>,
     command_id: u64,
     server_sequence: u64,
     status: u32,
@@ -41,6 +43,7 @@ struct Transcript {
     write_buffer: Vec<u8>,
     commands: Arc<AtomicUsize>,
     at_command: Arc<AtomicBool>,
+    drained: Arc<AtomicBool>,
 }
 
 impl AsyncRead for Transcript {
@@ -58,6 +61,8 @@ impl AsyncRead for Transcript {
         out.put_slice(&frame[self.read_offset..self.read_offset + count]);
         if self.read_offset + count == frame.len() {
             self.frames.pop_front();
+            self.drained
+                .store(self.frames.is_empty(), Ordering::Release);
             self.at_command.store(
                 self.frames.front().is_some_and(|(client, _)| *client),
                 Ordering::Release,
@@ -129,6 +134,7 @@ async fn read_to_command(
 async fn load_session(
     receipt: &Receipt,
     commands: Arc<AtomicUsize>,
+    drained: Arc<AtomicBool>,
 ) -> Result<(Session<Transcript>, usize), Box<dyn std::error::Error>> {
     let mut outgoing = receipt
         .wire
@@ -149,6 +155,7 @@ async fn load_session(
         write_buffer: Vec::new(),
         commands,
         at_command: Arc::clone(&at_command),
+        drained,
     };
     // The local bootstrap write is ignored. All server admission messages and
     // gameplay frames come from the live transcript, including the response.
@@ -202,7 +209,16 @@ async fn load_session(
             container_tree::COMMAND_TYPE_CONTAINER_VIEW_INTENT => {
                 let intent = container_tree::decode_container_view_intent(command.payload)
                     .map_err(oteryn_session::SessionError::ItemView)?;
-                session.container_view(intent).await?;
+                let outcome = session.container_view(intent).await?;
+                if !matches!(intent, container_tree::ContainerViewIntent::Open { .. })
+                    || outcome != Some(container_tree::ContainerViewOutcome::Opened)
+                {
+                    return Err(format!(
+                        "I17c setup container command {}: expected Opened, got {outcome:?}",
+                        command.command_id
+                    )
+                    .into());
+                }
             }
             _ => {
                 let capability = GATED
@@ -330,6 +346,56 @@ fn require_full_quiver(
     Ok(())
 }
 
+fn replace_setup_open_with_stale(receipt: &mut Receipt) -> Result<u64, Box<dyn std::error::Error>> {
+    use container_tree::{ContainerViewOutcome, encode_container_view_result};
+    use oteryn_protocol_oteryn::{decode_command_result, encode_command_result};
+
+    let mut open_id = None;
+    for (outgoing, frame) in &mut receipt.wire {
+        if *outgoing {
+            let envelope = decode_wire_envelope(frame)?;
+            let command = envelope.client_command(envelope.connection_generation())?;
+            if command.command_type == container_tree::COMMAND_TYPE_CONTAINER_VIEW_INTENT {
+                open_id = Some(command.command_id);
+            }
+            continue;
+        }
+        let Some(id) = open_id else { continue };
+        let envelope = decode_wire_envelope(&frame[4..])?;
+        if envelope.message_type() != MessageType::CommandResult {
+            continue;
+        }
+        let result = decode_command_result(envelope.payload())?;
+        if result.command_id != id {
+            continue;
+        }
+        assert_eq!(
+            container_tree::decode_container_view_result(result.payload)
+                .map_err(oteryn_session::SessionError::ItemView)?,
+            ContainerViewOutcome::Opened
+        );
+        let body = encode_command_result(
+            envelope.connection_generation(),
+            envelope.server_sequence(),
+            id,
+            result.status,
+            &encode_container_view_result(ContainerViewOutcome::Stale),
+        )?;
+        *frame = [u32::try_from(body.len())?.to_be_bytes().as_slice(), &body].concat();
+        return Ok(id);
+    }
+    Err("no setup quiver open to mutate".into())
+}
+
+fn panel_custody_matches(
+    link: &crate::play::PlayLink,
+    inventory: &item_view::CharacterInventory,
+    containers: Option<&container_tree::ContainerViews>,
+) -> bool {
+    link.inventory_panel().inventory.as_ref() == Some(inventory)
+        && link.container_panel().views.as_ref() == containers
+}
+
 #[test]
 #[ignore = "requires a fresh live I17c receipt capture"]
 fn replays_i17c_native_hotkeys_from_live_capture() -> Result<(), Box<dyn std::error::Error>> {
@@ -367,8 +433,12 @@ fn replays_i17c_native_hotkeys_from_live_capture() -> Result<(), Box<dyn std::er
         };
         let definition = receipt.definition;
         let dispatched = Arc::new(AtomicUsize::new(0));
-        let (native, setup_commands) =
-            runtime.block_on(load_session(&receipt, Arc::clone(&dispatched)))??;
+        let drained = Arc::new(AtomicBool::new(false));
+        let (native, setup_commands) = runtime.block_on(load_session(
+            &receipt,
+            Arc::clone(&dispatched),
+            Arc::clone(&drained),
+        ))??;
         let inventory = Stepper::inventory(&native)
             .ok_or("I17c Session inventory accessor returned no inventory")?;
         let observed: Vec<_> = inventory
@@ -384,6 +454,23 @@ fn replays_i17c_native_hotkeys_from_live_capture() -> Result<(), Box<dyn std::er
             .collect();
         if observed != receipt.equipment {
             return Err(format!("I17c Session equipment accessor mismatch at step {index}: expected={:?}, observed={observed:?}", receipt.equipment).into());
+        }
+        if index == 7 {
+            // Preserve every subsequent frame while changing only the open reply.
+            let mut refused = receipt.clone();
+            let id = replace_setup_open_with_stale(&mut refused)?;
+            let refused = runtime.block_on(load_session(
+                &refused,
+                Arc::new(AtomicUsize::new(0)),
+                Arc::new(AtomicBool::new(false)),
+            ))?;
+            match refused {
+                Err(error) => assert_eq!(
+                    error.to_string(),
+                    format!("I17c setup container command {id}: expected Opened, got Some(Stale)")
+                ),
+                Ok(_) => return Err("replay accepted a refused setup quiver open".into()),
+            }
         }
         if index == 9 {
             let views = native
@@ -433,94 +520,55 @@ fn replays_i17c_native_hotkeys_from_live_capture() -> Result<(), Box<dyn std::er
             "production tier selection differs from wire"
         );
         assert!(link.hotkey_equip_assign(0, definition));
-        assert!(!crate::play::route_feature_forms(
-            &link,
-            std::slice::from_ref(&wrong_key)
-        ));
-        assert!(!link.hotkey_equip_panel().pending);
-        let displayed_equipment = || {
-            link.inventory_panel().inventory.map(|inventory| {
-                let mut slots: Vec<_> = inventory
-                    .equipment
-                    .iter()
-                    .map(|entry| {
-                        (
-                            entry.slot as u32,
-                            entry.item.item_definition_ref.get(),
-                            entry.item.count.get(),
-                        )
-                    })
-                    .collect();
-                slots.sort_unstable();
-                slots
+        let expected_inventory = item_view::decode_character_inventory_with_appearances(
+            &receipt.displayed_inventory,
+            true,
+            true,
+        )
+        .map_err(oteryn_session::SessionError::ItemView)?;
+        let expected_containers = receipt
+            .displayed_containers
+            .as_deref()
+            .map(|bytes| {
+                container_tree::decode_container_views_with_appearances(bytes, true, true, true)
             })
-        };
-        assert_eq!(receipt.displayed_ammo.is_some(), index == 8);
-        let ammo_visible = || {
-            receipt.displayed_ammo.is_none_or(|(quiver, arrow, count)| {
-                let Some(inventory) = link.inventory_panel().inventory else {
-                    return false;
-                };
-                let Some(worn) = inventory.equipment.iter().find(|entry| {
-                    entry.slot == item_view::EquipmentSlot::LeftHand
-                        && entry.item.item_definition_ref.get() == quiver
-                }) else {
-                    return false;
-                };
-                if inventory
-                    .entries
-                    .iter()
-                    .any(|item| item.item_definition_ref.get() == arrow)
-                {
-                    return false;
-                }
-                link.container_panel().views.is_some_and(|views| {
-                    let [view] = views.views.as_slice() else {
-                        return false;
-                    };
-                    let [stack] = view.entries.as_slice() else {
-                        return false;
-                    };
-                    view.container_handle == worn.item.handle
-                        && stack.item_definition_ref.get() == arrow
-                        && stack.count.get() == count
-                })
-            })
-        };
-        if receipt.displayed_ammo.is_some() {
-            assert!(
-                !ammo_visible(),
-                "stale quiver and inventory must fail the ammo oracle"
-            );
-        }
-        let mut expected_display = receipt.displayed_equipment;
-        assert_eq!(expected_display.is_some(), index == 2);
-        if let Some(expected) = expected_display.as_mut() {
-            expected.sort_unstable();
-            let mut before = receipt.equipment.clone();
-            before.sort_unstable();
-            assert_eq!(displayed_equipment().as_ref(), Some(&before));
-            assert_ne!(
-                &before, expected,
-                "stale equipment must fail the display oracle"
-            );
-        }
-        assert!(crate::play::route_feature_forms(
-            &link,
-            std::slice::from_ref(&event)
-        ));
+            .transpose()
+            .map_err(oteryn_session::SessionError::ItemView)?;
+        assert_eq!(link.inventory_panel().inventory.as_ref(), Some(&inventory));
+        assert_eq!(
+            inventory == expected_inventory,
+            expected != ItemMoveOutcome::Moved,
+            "step {index}: the live hotkey must change custody exactly when it moves an item"
+        );
+        let mut shell = crate::bevy_shell::I17cReplayShell::new(link)?;
+        shell.route_input(&wrong_key);
+        assert!(!shell.link().hotkey_equip_panel().pending);
+        assert_eq!(dispatched.load(Ordering::Acquire), setup_commands);
+        shell.route_input(&event);
+        let link = shell.link();
         let deadline = std::time::Instant::now() + Duration::from_secs(3);
         loop {
             let panel = link.hotkey_equip_panel();
             if !panel.pending
                 && dispatched.load(Ordering::Acquire) == setup_commands + 1
-                && ammo_visible()
-                && expected_display
-                    .as_ref()
-                    .is_none_or(|expected| displayed_equipment().as_ref() == Some(expected))
+                && drained.load(Ordering::Acquire)
+                && panel_custody_matches(link, &expected_inventory, expected_containers.as_ref())
             {
                 assert_eq!(panel.outcome, Some(expected));
                 assert!(panel.feedback.is_none());
+                if index == 8 {
+                    let mut forged = expected_containers.clone().ok_or("missing arrow view")?;
+                    let stack = &mut forged.views[0].entries[0];
+                    stack.handle = if stack.handle == item_view::ItemHandle::MIN {
+                        item_view::ItemHandle::MAX
+                    } else {
+                        item_view::ItemHandle::MIN
+                    };
+                    assert!(
+                        !panel_custody_matches(link, &expected_inventory, Some(&forged)),
+                        "a different arrow handle must fail the native panel oracle"
+                    );
+                }
                 break;
             }
             if std::time::Instant::now() >= deadline {

@@ -105,6 +105,8 @@ fn replay_capture(capture: &[HotkeyReceipt]) -> Result<(), String> {
             .arg(manifest)
             .args([
                 "--lib",
+                "--features",
+                "bevy-shell",
                 REPLAY_TEST,
                 "--",
                 "--ignored",
@@ -204,8 +206,8 @@ pub(super) struct HotkeyReceipt {
     wire: Vec<(bool, Vec<u8>)>,
     equipment: Vec<(u32, u32, u32)>,
     full_quiver: Option<Vec<(u32, u32)>>,
-    displayed_ammo: Option<(u32, u32, u32)>,
-    displayed_equipment: Option<Vec<(u32, u32, u32)>>,
+    displayed_inventory: Vec<u8>,
+    displayed_containers: Option<Vec<u8>>,
     command_id: u64,
     server_sequence: u64,
     status: u32,
@@ -272,8 +274,8 @@ async fn hotkey(
             .try_with(|trace| trace.borrow().clone())?,
         equipment,
         full_quiver: None,
-        displayed_equipment: None,
-        displayed_ammo: None,
+        displayed_inventory: Vec::new(),
+        displayed_containers: None,
         command_id: response.command_id,
         server_sequence: response.server_sequence,
         status: response.status as u32,
@@ -1088,6 +1090,7 @@ async fn verify_full_quiver_refusal(
     );
     client.service_liveness(Duration::from_millis(50)).await?;
     check_step_frames(client, &before, &[], Some(QuiverFrames::Unchanged(&views)))?;
+    capture_displayed_custody(client, capture)?;
 
     for definition in fillers {
         move_quiver_filler(client, handle, definition, false).await?;
@@ -1197,6 +1200,33 @@ async fn move_quiver_filler(
     )
 }
 
+fn capture_displayed_custody(
+    client: &mut DevClientSession,
+    capture: &mut [HotkeyReceipt],
+) -> TestResult {
+    let receipt = capture.last_mut().ok_or("missing hotkey receipt")?;
+    receipt.displayed_inventory =
+        oteryn_protocol_oteryn::item_view::encode_character_inventory_with_appearances(
+            &inventory(client)?,
+            true,
+            true,
+        )
+        .map_err(oteryn_dev_client::SessionError::ItemView)?;
+    receipt.displayed_containers = client
+        .session_mut()
+        .container_views()
+        .map(|views| {
+            oteryn_protocol_oteryn::container_tree::encode_container_views_with_appearances(
+                views, true, true, true,
+            )
+        })
+        .transpose()
+        .map_err(oteryn_dev_client::SessionError::ItemView)?;
+    receipt.wire = oteryn_dev_client::native_session::QUALIFICATION_WIRE
+        .try_with(|trace| trace.borrow().clone())?;
+    Ok(())
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult<(String, Vec<HotkeyReceipt>)> {
     use Destination::{Backpack, Hand, Quiver};
     use EquipmentSlot::{LeftHand, RightHand};
@@ -1250,6 +1280,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<(String, Vec<HotkeyRec
         &[(shield, Hand(LeftHand)), (starter_left, Backpack)],
         None,
     )?;
+    capture_displayed_custody(&mut client, &mut capture)?;
     baseline = inventory(&client)?;
     require_custody(&client, starter_right, weapon_hand)?;
     if baseline.entries.len() != BACKPACK_CAPACITY {
@@ -1258,6 +1289,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<(String, Vec<HotkeyRec
     hotkey(&mut client, halberd, ItemMoveOutcome::NoRoom, &mut capture).await?;
     client.service_liveness(Duration::from_millis(50)).await?;
     check_step_frames(&mut client, &baseline, &[], None)?;
+    capture_displayed_custody(&mut client, &mut capture)?;
     let filler = reference(BACKPACK_FILLER)?;
     let filler_handle = baseline
         .entries
@@ -1355,23 +1387,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<(String, Vec<HotkeyRec
         (starter_right, Backpack),
     ];
     check_step_frames(&mut client, &baseline, &halberd_moves, None)?;
-    let predicted = expected_inventory(&baseline, &halberd_moves)?;
-    let receipt = capture.last_mut().ok_or("missing Halberd receipt")?;
-    receipt.displayed_equipment = Some(
-        predicted
-            .equipment
-            .iter()
-            .map(|entry| {
-                (
-                    entry.slot as u32,
-                    entry.item.item_definition_ref.get(),
-                    entry.item.count.get(),
-                )
-            })
-            .collect(),
-    );
-    receipt.wire = oteryn_dev_client::native_session::QUALIFICATION_WIRE
-        .try_with(|trace| trace.borrow().clone())?;
+    capture_displayed_custody(&mut client, &mut capture)?;
 
     baseline = inventory(&client)?;
     let armed = relog(&mut client, clients).await?;
@@ -1395,17 +1411,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<(String, Vec<HotkeyRec
         &[(shield, Hand(LeftHand)), (halberd, Backpack)],
         None,
     )?;
+    capture_displayed_custody(&mut client, &mut capture)?;
 
     baseline = inventory(&client)?;
     hotkey(&mut client, bow, Moved, &mut capture).await?;
     await_custody(&mut client, bow, weapon_hand).await?;
     await_custody(&mut client, shield, shield_carried).await?;
-    check_step_frames(
-        &mut client,
-        &baseline,
-        &[(bow, Hand(RightHand)), (shield, Backpack)],
-        None,
-    )?;
+    let bow_moves = [(bow, Hand(RightHand)), (shield, Backpack)];
+    check_step_frames(&mut client, &baseline, &bow_moves, None)?;
+    capture_displayed_custody(&mut client, &mut capture)?;
 
     let before = client
         .inventory()
@@ -1416,11 +1430,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<(String, Vec<HotkeyRec
         return Err("I17c ammo refusal changed inventory or equipment".into());
     }
     check_step_frames(&mut client, &before, &[], None)?;
+    capture_displayed_custody(&mut client, &mut capture)?;
     require_custody(&client, quiver, shield_carried)?;
     hotkey(&mut client, quiver, Moved, &mut capture).await?;
     await_custody(&mut client, quiver, off_hand).await?;
     require_custody(&client, bow, weapon_hand)?;
     require_custody(&client, arrow, arrows_carried)?;
+    check_step_frames(&mut client, &before, &[(quiver, Hand(LeftHand))], None)?;
+    capture_displayed_custody(&mut client, &mut capture)?;
     let quiver_handle = open_quiver(&mut client, quiver).await?;
     await_quiver_view(&mut client, quiver_handle, arrow, 0).await?;
     check_step_frames(
@@ -1461,12 +1478,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<(String, Vec<HotkeyRec
     baseline = inventory(&client)?;
     hotkey(&mut client, bow, Moved, &mut capture).await?;
     await_custody(&mut client, bow, weapon_hand).await?;
+    let bow_moves = [(bow, Hand(RightHand))];
     check_step_frames(
         &mut client,
         &baseline,
-        &[(bow, Hand(RightHand))],
+        &bow_moves,
         Some(QuiverFrames::Unchanged(&views)),
     )?;
+    capture_displayed_custody(&mut client, &mut capture)?;
 
     baseline = inventory(&client)?;
     hotkey(&mut client, arrow, Moved, &mut capture).await?;
@@ -1478,10 +1497,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<(String, Vec<HotkeyRec
         &[(arrow, Quiver)],
         Some(QuiverFrames::Arrow(quiver_handle, arrow, &[0, ARROWS])),
     )?;
-    let receipt = capture.last_mut().ok_or("missing arrow receipt")?;
-    receipt.displayed_ammo = Some((quiver.get(), arrow.get(), ARROWS));
-    receipt.wire = oteryn_dev_client::native_session::QUALIFICATION_WIRE
-        .try_with(|trace| trace.borrow().clone())?;
+    // The captured arrow handle is the source of the next live move on this session.
+    capture_displayed_custody(&mut client, &mut capture)?;
     move_quiver_filler(&mut client, quiver_handle, arrow, false).await?;
     if quiver_arrows(clients).await? != 0 {
         return Err("I17c pre-relog arrow handle did not remove the durable stack".into());
