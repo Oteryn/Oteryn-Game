@@ -424,6 +424,9 @@ fn selected_personal_program(quest: &str) -> Option<&'static Program> {
                 (
                     "fire_from_the_earth",
                     "oteryn:quest.authored.fire_from_the_earth_mini_world_change"
+                ) | (
+                    "lumberjack",
+                    "oteryn:quest.authored.lumberjack_mini_world_change"
                 ) | ("hive_born", "oteryn:quest.authored.hive_born_world_change")
                     | (
                         "hive_outpost",
@@ -431,6 +434,24 @@ fn selected_personal_program(quest: &str) -> Option<&'static Program> {
                     )
             )
     })
+}
+
+/// Only the two authored NPC callbacks may write this otherwise unavailable donor mission.
+pub fn lumberjack_dialogue(callback: &super::reward_callbacks::RewardCallback) -> bool {
+    callback.quest == "oteryn:quest.authored.lumberjack_mini_world_change"
+        && matches!(
+            callback.key.as_str(),
+            "oteryn:quest-reward/worldchg-m31/lumberjack/chip"
+                | "oteryn:quest-reward/worldchg-m31/lumberjack/report"
+        )
+        && document().is_ok_and(|document| {
+            document
+                .programs
+                .iter()
+                .filter(|p| p.runtime_enabled && p.key == "lumberjack")
+                .flat_map(|p| &p.npc_callbacks)
+                .any(|row| serde_json::to_value(callback).as_ref().ok() == Some(row))
+        })
 }
 
 /// These selected personal recipes are independent of the unavailable donor missions.

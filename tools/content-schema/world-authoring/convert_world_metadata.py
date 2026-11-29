@@ -464,16 +464,20 @@ def retained_portal_tiles(root, positions):
 
 
 def retained_classic_quest_teleports(root: Path) -> dict[str, bytes]:
+    from crystal_traversal import donor_transitions
+
     metadata = json.loads((root / "content/world/transitions/index.json").read_bytes())
     summary = json.loads((root / SUMMARY.relative_to(ROOT)).read_bytes())
     previous_revision = summary.get("classic_quest_teleports", {}).get("revision")
     if previous_revision == metadata["source"]["revision"]:
         raise ConvertError("ambiguous retained portal provenance; rebuild from Crystal")
+    traversal = donor_transitions()
     records = [
         record
         for shard in metadata["shards"]
         for record in json.loads((root / shard).read_bytes())["records"]
-        if not any(
+        if record == traversal.get(record["declaration"]["identity"]["key"])
+        or not any(
             row["identity_namespace"] == MAP_NAMESPACE
             and row["source_revision"] == previous_revision
             for row in record["source_bindings"]
@@ -565,6 +569,11 @@ def build(
         "source": source_of(scripts),
         "teleport_object_families": object_families,
     }
+    if hashlib.sha256(otbm).hexdigest() == SOURCE["files"][0]["sha256"]:
+        import crystal_traversal
+
+        tp_records = crystal_traversal.patch_transitions(tp_records)
+        crystal_traversal.transition_capture(summary, tp_records)
     if capture is not None:
         return classic_quest_teleports(capture, tp_records, summary, catalogue, items)
     out = shard_files("Transition.Teleport", tp_records, summary["source"])

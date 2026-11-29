@@ -22,7 +22,9 @@ use std::sync::{Arc, Mutex, OnceLock};
 use oteryn_protocol_oteryn::chat::{
     ChatDisposition, ChatIntent, ChatIntentResult, ChatLine, ChatRoom, ChatSpeaker, ChatSpeechMode,
 };
-use oteryn_protocol_oteryn::npc_service::{MAX_OPEN_CONVERSATIONS_PER_NPC, TALK_RANGE_TILES};
+use oteryn_protocol_oteryn::npc_service::{
+    MAX_OPEN_CONVERSATIONS_PER_NPC, NpcIntentDisposition, TALK_RANGE_TILES,
+};
 use oteryn_simulation_determinism::SemanticTimeMicros;
 
 use super::ComposedFreshAdmission;
@@ -54,6 +56,7 @@ const fn result(disposition: ChatDisposition) -> ChatIntentResult {
 mod mount_voices;
 
 struct ChatSession {
+    pending_greeting: Option<PendingLocalGreeting>,
     last_mount_voice: Option<u64>,
     mount_sounds: bool,
     name: String,
@@ -195,6 +198,7 @@ impl ChatRuntime {
         self.private_world.forget(session);
         if let Ok(mut sessions) = self.sessions.lock() {
             let entry = sessions.entry(session).or_insert_with(|| ChatSession {
+                pending_greeting: None,
                 last_mount_voice: None,
                 mount_sounds: false,
                 name: name.to_owned(),
@@ -350,6 +354,26 @@ impl ChatRuntime {
     }
 
     /// A reconnect of a known session: drops undelivered lines, keeps the name and limiter.
+    pub(super) fn retain_local_greeting(
+        &self,
+        session: GameSessionId,
+        command: u64,
+        lines: Vec<String>,
+    ) {
+        if let Ok(mut sessions) = self.sessions.lock()
+            && let Some(entry) = sessions.get_mut(&session)
+            && let Some(pending) = &mut entry.pending_greeting
+            && pending.command == command
+        {
+            pending.committed = lines
+                .into_iter()
+                .map(|line| {
+                    oteryn_gameplay_npc::quest_greetings::render_player_name(&line, &entry.name)
+                })
+                .collect();
+        }
+    }
+
     pub fn refresh(&self, session: GameSessionId) {
         self.guild.forget(session);
         self.party.forget(session);
@@ -363,6 +387,16 @@ impl ChatRuntime {
             entry.engaged = None;
             entry.walked_away.clear();
             entry.npc_service = false;
+            if let Some(pending) = entry.pending_greeting.take() {
+                deliver_npc_lines(
+                    &mut sessions,
+                    pending.speaker,
+                    &pending.npc_name,
+                    pending.position,
+                    &[(session, pending.position)],
+                    pending.committed,
+                );
+            }
         }
     }
 
@@ -810,6 +844,8 @@ pub fn chat_in_premium_channel(
         intent,
         now,
         None,
+        None,
+        |_| None,
     )
 }
 
@@ -819,15 +855,17 @@ pub fn chat_in_premium_channel(
     clippy::too_many_arguments,
     reason = "the existing chat context and its read-only quest snapshot"
 )]
-fn chat_with_quest_greetings(
+fn chat_with_quest_greetings<R: std::ops::Deref<Target = ChannelRuntimeV1>>(
     chat: &ChatRuntime,
-    runtime: &ChannelRuntimeV1,
+    mut runtime: R,
     states: &ChannelSpellStates,
     (actor, session): (ExactActorRef, GameSessionId),
     premium: PremiumGate,
     intent: &ChatIntent,
     now: SemanticTimeMicros,
     quest_tracks: Option<&BTreeMap<String, i64>>,
+    iriana: Option<&mut Option<IrianaGreeting>>,
+    jimmy_greeting: impl FnOnce(&mut R) -> Option<Result<&'static str, NpcIntentDisposition>>,
 ) -> ChatIntentResult {
     let ChatIntent::Say { mode, text } = intent else {
         // Private and room lines never take the Channel path (`ComposedFreshAdmission::chat_relay`).
@@ -867,7 +905,7 @@ fn chat_with_quest_greetings(
     // An actor without cast facts has the level read at its chat admission.
     let gate = YellGate {
         level: states
-            .get(runtime, actor, session)
+            .get(&runtime, actor, session)
             .map_or(speaking.level, |state| state.character_facts().level),
         premium_current: premium.premium_current(),
     };
@@ -875,21 +913,7 @@ fn chat_with_quest_greetings(
         return refusal(why);
     }
     let speaker_name = speaking.name.clone();
-    let listeners: Vec<(GameSessionId, ChatPosition)> = sessions
-        .keys()
-        .filter_map(|listener| {
-            let (_, snapshot) = runtime.positioned_player_for_session(*listener).ok()??;
-            let position = snapshot.position();
-            Some((
-                *listener,
-                ChatPosition {
-                    x: position.x,
-                    y: position.y,
-                    floor: u8::try_from(position.floor).ok()?,
-                },
-            ))
-        })
-        .collect();
+    let listeners = positioned_listeners(&runtime, &sessions);
     for (listener, heard) in local_listeners(mode, at, listeners.iter().copied()) {
         if let Some(entry) = sessions.get_mut(&listener) {
             entry.egress.push(local_line(
@@ -908,13 +932,15 @@ fn chat_with_quest_greetings(
         npc_answer(
             book,
             &chat.joins,
-            runtime,
+            &mut runtime,
             &mut sessions,
             session,
             at,
             &text,
             &listeners,
             quest_tracks,
+            iriana,
+            jimmy_greeting,
         );
     }
     result(ChatDisposition::Ok)
@@ -965,16 +991,18 @@ fn npc_chat_chunks(mut remaining: &str) -> impl Iterator<Item = &str> {
     clippy::too_many_arguments,
     reason = "the answer's whole context under the chat lock"
 )]
-fn npc_answer(
+fn npc_answer<R: std::ops::Deref<Target = ChannelRuntimeV1>>(
     book: &NpcTalkBook,
     joins: &AtomicU64,
-    runtime: &ChannelRuntimeV1,
+    runtime: &mut R,
     sessions: &mut HashMap<GameSessionId, ChatSession>,
     session: GameSessionId,
     at: ChatPosition,
     text: &ChatText,
     listeners: &[(GameSessionId, ChatPosition)],
     quest_tracks: Option<&BTreeMap<String, i64>>,
+    iriana: Option<&mut Option<IrianaGreeting>>,
+    jimmy_greeting: impl FnOnce(&mut R) -> Option<Result<&'static str, NpcIntentDisposition>>,
 ) {
     let visible = runtime.visible_entities();
     let mut spots = Vec::new();
@@ -1059,6 +1087,16 @@ fn npc_answer(
         && let Some(speaking) = sessions.get_mut(&session)
         && speaking.engaged == Some(reply.id)
     {
+        if runtime.npc_key(reply.id) == Some("oteryn:npc.jimmy")
+            && let Some(result) = jimmy_greeting(runtime)
+        {
+            let Ok(line) = result else {
+                speaking.engaged = prior;
+                return;
+            };
+            reply.text = line.into();
+            reply.continuation.clear();
+        }
         speaking.joined = joins.fetch_add(1, Ordering::Relaxed) + 1;
     }
     let Some((actor, generation, position, entry)) =
@@ -1070,22 +1108,105 @@ fn npc_answer(
         identity: actor.placement_identity(),
         generation: *generation,
     };
-    for raw in reply.into_lines() {
-        let rendered = oteryn_gameplay_npc::quest_greetings::render_player_name(&raw, &name);
+    if let Some(iriana) = iriana
+        && prior != Some(reply.id)
+        && let Some(speaking) = sessions.get(&session)
+        && speaking.engaged == Some(reply.id)
+        && runtime.npc_key(reply.id) == Some("oteryn:npc.iriana")
+    {
+        *iriana = Some(IrianaGreeting {
+            joined: speaking.joined,
+            intent: oteryn_protocol_oteryn::npc_service::NpcTalkIntent {
+                npc_actor: oteryn_protocol_oteryn::world_spatial_entities::EntityRef {
+                    identity: npc_speaker.identity,
+                    generation: generation.get(),
+                },
+                text: text.as_str().into(),
+            },
+            speaker: npc_speaker,
+            npc_name: entry.name.clone(),
+            position: *position,
+            ordinary: reply
+                .into_lines()
+                .map(|line| oteryn_gameplay_npc::quest_greetings::render_player_name(&line, &name))
+                .collect(),
+        });
+        return;
+    }
+    let lines = reply
+        .into_lines()
+        .map(|raw| oteryn_gameplay_npc::quest_greetings::render_player_name(&raw, &name));
+    deliver_npc_lines(
+        sessions,
+        npc_speaker,
+        &entry.name,
+        *position,
+        listeners,
+        lines,
+    );
+}
+
+struct PendingLocalGreeting {
+    command: u64,
+    speaker: ChatSpeaker,
+    npc_name: String,
+    position: ChatPosition,
+    committed: Vec<String>,
+}
+
+struct IrianaGreeting {
+    joined: u64,
+    intent: oteryn_protocol_oteryn::npc_service::NpcTalkIntent,
+    speaker: ChatSpeaker,
+    npc_name: String,
+    position: ChatPosition,
+    ordinary: Vec<String>,
+}
+
+fn positioned_listeners(
+    runtime: &ChannelRuntimeV1,
+    sessions: &HashMap<GameSessionId, ChatSession>,
+) -> Vec<(GameSessionId, ChatPosition)> {
+    sessions
+        .keys()
+        .filter_map(|listener| {
+            let (_, snapshot) = runtime.positioned_player_for_session(*listener).ok()??;
+            let position = snapshot.position();
+            Some((
+                *listener,
+                ChatPosition {
+                    x: position.x,
+                    y: position.y,
+                    floor: u8::try_from(position.floor).ok()?,
+                },
+            ))
+        })
+        .collect()
+}
+
+fn deliver_npc_lines(
+    sessions: &mut HashMap<GameSessionId, ChatSession>,
+    npc_speaker: ChatSpeaker,
+    npc_name: &str,
+    position: ChatPosition,
+    listeners: &[(GameSessionId, ChatPosition)],
+    lines: impl IntoIterator<Item = String>,
+) {
+    for rendered in lines {
         for chunk in npc_chat_chunks(&rendered) {
             let Ok(line) = ChatText::parse(chunk) else {
                 continue;
             };
             for (listener, heard) in
-                local_listeners(SpeechMode::Say, *position, listeners.iter().copied())
+                local_listeners(SpeechMode::Say, position, listeners.iter().copied())
             {
                 if let Some(entry_of) = sessions.get_mut(&listener) {
                     entry_of.egress.push(local_line(
                         npc_speaker,
-                        &entry.name,
+                        npc_name,
                         SpeechMode::Say,
                         &line,
-                        *position,
+                        position,
                         heard,
                     ));
                 }
@@ -1227,11 +1348,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } => self.session_premium_gate(session).await,
             _ => PremiumGate::CLOSED,
         };
-        let runtime = self.runtime.lock().await;
-        let states = self.states.spell_states.lock().await;
+        let (mut runtime, states) =
+            super::lock_runtime_and_spell_states(&self.runtime, &self.states.spell_states).await;
+        let mut jimmy_remaining = None;
         use oteryn_gameplay_quests::quest::reward_callbacks::PARCEL_TRACK_PREFIX;
         let quest_tracks = self.states.quest_sessions.lock().ok().and_then(|sessions| {
             let copy = sessions.get(&session)?.copy.as_ref()?;
+            jimmy_remaining = super::npc_command::jimmy::remaining(copy.tracks());
             Some(
                 oteryn_gameplay_npc::quest_greetings::CONDITIONAL_QUEST_TRACKS
                     .into_iter()
@@ -1245,16 +1368,82 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .collect::<BTreeMap<_, _>>(),
             )
         });
-        chat_with_quest_greetings(
+        let mut iriana = None;
+        let outcome = chat_with_quest_greetings(
             &self.states.chat,
-            &runtime,
+            &mut *runtime,
             &states,
             (actor, session),
             premium,
             intent,
             now,
             quest_tracks.as_ref(),
+            Some(&mut iriana),
+            |runtime| {
+                jimmy_remaining.map(|remaining| {
+                    if states.is_dead(actor) {
+                        Err(NpcIntentDisposition::Rejected)
+                    } else {
+                        super::npc_command::jimmy::greet(self, runtime, remaining)
+                    }
+                })
+            },
+        );
+        let Some(greeting) = iriana else {
+            return outcome;
+        };
+        if let Ok(mut sessions) = self.states.chat.sessions.lock()
+            && let Some(entry) = sessions.get_mut(&session)
+        {
+            entry.pending_greeting = Some(PendingLocalGreeting {
+                command: command_id,
+                speaker: greeting.speaker,
+                npc_name: greeting.npc_name.clone(),
+                position: greeting.position,
+                committed: Vec::new(),
+            });
+        }
+        drop(states);
+        drop(runtime);
+        let lines = match super::npc_command::reward_callbacks::local_iriana_greeting(
+            self,
+            actor,
+            session,
+            command_id,
+            greeting.joined,
+            greeting.intent,
         )
+        .await
+        {
+            Ok(Some(lines)) => lines,
+            Ok(None) => greeting.ordinary,
+            Err(()) => {
+                if let Ok(mut sessions) = self.states.chat.sessions.lock()
+                    && let Some(speaking) = sessions.get_mut(&session)
+                    && speaking.joined == greeting.joined
+                {
+                    speaking.engaged = None;
+                }
+                return result(ChatDisposition::ChatUnavailable);
+            }
+        };
+        let runtime = self.runtime.lock().await;
+        let Ok(mut sessions) = self.states.chat.sessions.lock() else {
+            return result(ChatDisposition::ChatUnavailable);
+        };
+        let listeners = positioned_listeners(&runtime, &sessions);
+        deliver_npc_lines(
+            &mut sessions,
+            greeting.speaker,
+            &greeting.npc_name,
+            greeting.position,
+            &listeners,
+            lines,
+        );
+        if let Some(entry) = sessions.get_mut(&session) {
+            entry.pending_greeting = None;
+        }
+        outcome
     }
 
     /// A private or room line that passed the gate: the sender's level (and vocation, for
@@ -2201,6 +2390,8 @@ mod tests {
                 &say("hi"),
                 BASE,
                 tracks.as_ref(),
+                None,
+                |_| None,
             );
             assert_eq!(outcome, result(ChatDisposition::Ok));
             let heard = texts(chat.drain(first.1));

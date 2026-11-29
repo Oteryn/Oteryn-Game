@@ -202,7 +202,10 @@ pub fn load_embedded_quest_state(
     let bindings = super::authored_bindings::embedded::load().map_err(QuestLoadError::Json)?;
     let mut lowered = admit_native_bindings(lowered, bindings.as_ref())?;
     super::published_quest_pins::retain_authored_predecessors(&mut lowered.catalogue);
+    super::reward_callbacks::retain_cyclops_predecessor(&mut lowered.catalogue)
+        .map_err(QuestLoadError::Json)?;
     super::reward_callbacks::retain_qc_reward_predecessors(&mut lowered.catalogue);
+    super::top_of_the_city::retain_predecessor(&mut lowered.catalogue);
     super::published_quest_pins::retain_source_route_predecessors(&mut lowered.catalogue);
     Ok(lowered)
 }
@@ -1238,6 +1241,7 @@ mod tests {
             crate::quest::world_callbacks::EMBEDDED,
             // QMECH source cohorts retain their separate registration owners.
             include_str!("../../../../../content/quests/world-callbacks/children-grease.json"),
+            include_str!("../../../../../content/quests/world-callbacks/cwdoor-world-routes.json"),
             include_str!("../../../../../content/quests/world-callbacks/crystal-wand.json"),
             include_str!("../../../../../content/quests/world-callbacks/cursed-crystal.json"),
             include_str!("../../../../../content/quests/world-callbacks/dream-courts.json"),
@@ -1264,6 +1268,7 @@ mod tests {
             include_str!("../../../../../content/quests/world-callbacks/postman.json"),
             include_str!("../../../../../content/quests/world-callbacks/qc-chests.json"),
             include_str!("../../../../../content/quests/world-callbacks/qc-lizard-sanctuary.json"),
+            include_str!("../../../../../content/quests/world-callbacks/qc-twenty-miles.json"),
             include_str!("../../../../../content/quests/world-callbacks/qm48-mammoth.json"),
             include_str!("../../../../../content/quests/world-callbacks/qready1-clocks.json"),
             include_str!("../../../../../content/quests/world-callbacks/qready1-crafts.json"),
@@ -1376,6 +1381,13 @@ mod tests {
             "engitem-ice-seal-2-2",
             "goblin-merchant-elevator-lower",
             "goblin-merchant-elevator-upper",
+            "koshei-amulet",
+            "koshei-statue-33276-32444",
+            "koshei-statue-33278-32450",
+            "koshei-statue-33281-32442",
+            "koshei-statue-33284-32450",
+            "koshei-statue-33286-32444",
+            "koshei-sundial",
             "last-creep-native-blightwalker",
             "last-creep-native-carniphila",
             "last-creep-native-exit",
@@ -1441,10 +1453,11 @@ mod tests {
             "worldchg-m31/hive_outpost/survey",
             "worldchg-m31/insectoid_invasion/incursion",
             "worldchg-m31/kingsday/royal-visit",
+            "worldchg-m31/lumberjack/clearing",
         ] {
             assert!(expected.insert(format!("oteryn:quest-callback/{suffix}")));
         }
-        assert_eq!(expected.len() - before_qmech_native, 81);
+        assert_eq!(expected.len() - before_qmech_native, 81 + 8);
         let before_ape_city_and_beginning = expected.len();
         for suffix in [
             "ape-city-amphora-40092",

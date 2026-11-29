@@ -242,6 +242,25 @@ class ConvertPlacementsTest(unittest.TestCase):
             self.assertEqual(actual[key]['cell'], cell)
             self.assertTrue(any(p['origin'] == 'crystal' for p in actual[key]['provenance']))
 
+    def test_travora_captains_keep_their_source_cells(self):
+        expected = {
+            "oteryn:npc.captain_breezelda": (32341, 31109, 6),
+            "oteryn:npc.captain_greyhound": (32387, 31822, 6),
+            "oteryn:npc.captain_seahorse": (33175, 31763, 6),
+            "oteryn:npc.captain_sinbeard": (33091, 32883, 6),
+            "oteryn:npc.sharon": (32056, 32368, 6),
+            "oteryn:npc.captain_tiberius": (32057, 32368, 6),
+            "oteryn:npc.karith": (32818, 31278, 5),
+            "oteryn:npc.petros": (33290, 32481, 6),
+        }
+        rows = [r["declaration"] for r in self.records if r["declaration"]["npc"] in expected]
+        self.assertEqual(len(rows), len(expected))
+        self.assertEqual(
+            {r["npc"]: tuple(r["cell"][axis] for axis in ("x", "y", "floor")) for r in rows},
+            expected,
+        )
+        self.assertTrue(all(r["provenance"] for r in rows))
+
     def test_viola_uses_the_newhaven_magic_shop_source_cell(self):
         viola = next(r['declaration'] for r in self.records
                      if r['declaration']['npc'] == 'oteryn:npc.viola')
@@ -275,6 +294,17 @@ class ConvertPlacementsTest(unittest.TestCase):
     def test_no_cell_is_shared(self):
         cells = [(r["declaration"]["cell"]["x"], r["declaration"]["cell"]["y"], r["declaration"]["cell"]["floor"]) for r in self.records]
         self.assertEqual(len(cells), len(set(cells)))
+
+    def test_summer_wayland_uses_global_venore_cell(self):
+        wayland = [
+            r["declaration"] for r in self.records
+            if r["declaration"]["npc"] == "oteryn:npc.wayland_smythers"
+        ]
+        venore = next(row for row in wayland if row["cell"]["x"] < 33000)
+        self.assertEqual(venore["cell"], {"x": 32960, "y": 32075, "floor": 6})
+        self.assertEqual(
+            venore["provenance"][0]["url"], "https://tibia.fandom.com/wiki/Wayland_Smythers"
+        )
 
     def test_summer_mayor_uses_his_admitted_cell_and_actual_source_revision(self):
         mayor = next(r["declaration"] for r in self.records

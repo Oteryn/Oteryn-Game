@@ -104,7 +104,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             observed.push((member, member_session, fence));
         }
-        let (mut runtime_guard, mut states_guard) = self.callback_guards().await;
+        let (mut runtime_guard, mut states_guard) = self.lock_callback_guards().await;
         let (runtime, states) = (&mut *runtime_guard, &mut *states_guard);
         if staging(runtime).ok().as_ref() != Some(&census) {
             return UseDisposition::StaleState;
@@ -244,7 +244,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             paid
         };
-        let (mut runtime, mut states) = self.callback_guards().await;
+        let (mut runtime, mut states) = self.lock_callback_guards().await;
         match paid {
             Ok(true) => {
                 #[cfg(test)]

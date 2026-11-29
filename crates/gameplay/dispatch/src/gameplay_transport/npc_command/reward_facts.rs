@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) struct RewardFacts {
     pub quantities: BTreeMap<String, u64>,
+    pub first_fish: Option<([u8; 16], BTreeMap<String, u64>)>,
     pub level: u32,
     pub cave_explorer_addons: Option<u8>,
 }
@@ -21,6 +22,7 @@ pub(super) async fn read(
         .ok()?;
     let mut seen = BTreeSet::new();
     let mut quantities = BTreeMap::<String, u64>::new();
+    let mut first_fish = None;
     for item in inventory
         .equipment
         .iter()
@@ -34,6 +36,18 @@ pub(super) async fn read(
         .chain(inventory.nested.iter().map(|(_, entry)| &entry.item))
     {
         if seen.insert(item.item_instance_id) && item.definition.family == "Item" {
+            if oteryn_gameplay_quests::quest::reward_callbacks::is_sinatuki_fish(
+                &item.definition.production_key,
+            ) && first_fish.is_none()
+            {
+                first_fish = Some((
+                    item.item_instance_id,
+                    BTreeMap::from([(
+                        item.definition.production_key.clone(),
+                        u64::from(item.quantity),
+                    )]),
+                ));
+            }
             let quantity = quantities
                 .entry(item.definition.production_key.clone())
                 .or_default();
@@ -83,6 +97,7 @@ pub(super) async fn read(
     Some(RewardFacts {
         cave_explorer_addons,
         quantities,
+        first_fish,
         level: progression.level,
     })
 }

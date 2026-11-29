@@ -48,7 +48,7 @@
     },
     "Item": {
       "index": "content/items/index.json",
-      "records": 34130
+      "records": 34132
     },
     "Loot": {
       "index": "content/loot/index.json",
@@ -616,7 +616,7 @@
       "path": "content/items/definitions/items-33500-33999.json"
     },
     {
-      "path": "content/items/definitions/items-34000-34129.json"
+      "path": "content/items/definitions/items-34000-34131.json"
     },
     {
       "path": "content/items/definitions/spell-native-profiles.json"
@@ -910,6 +910,9 @@
       "path": "tools/content-schema/native-gameplay/questpc7-smith-item-profile.json"
     },
     {
+      "path": "tools/content-schema/native-gameplay/s06-golden-box-profile.json"
+    },
+    {
       "path": "tools/content-schema/native-gameplay/source-gate-item-profiles.json"
     }
   ],
@@ -996,7 +999,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#CreatureProfilesDocument"
           },
-          "sha256": "4b3f550ff72975c5d17e6b9fcd7b39a491e36ec9d01788cadebcd229d27786f7"
+          "sha256": "8b5c2b83080856dde20ddba0372add6c9b552f8aca375edca2541a822c161d53"
         },
         {
           "creates_canonical_identities": false,
@@ -1067,7 +1070,7 @@
         {
           "creates_canonical_identities": false,
           "path": "content/items/definitions/spell-native-profiles.json",
-          "record_count": 8374,
+          "record_count": 8404,
           "representation": "native_profile_overlay",
           "runtime_activation": false,
           "schema": "OTERYN_NATIVE_ITEM_PROFILES/v1",
@@ -1075,7 +1078,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#ItemProfilesDocument"
           },
-          "sha256": "ca8329edc43a1295a9dcd55b6116162be7917ac0614d15456d630087e8836c99"
+          "sha256": "07a53564166000b3df786f743729775091eacd488191e45a47fc33092feb3c33"
         },
         {
           "creates_canonical_identities": false,
@@ -1108,7 +1111,7 @@
         {
           "creates_canonical_identities": false,
           "path": "content/presentations/bindings/spell-appearances.json",
-          "record_count": 337,
+          "record_count": 338,
           "representation": "native_profile_overlay",
           "runtime_activation": false,
           "schema": "OTERYN_NATIVE_SPELL_APPEARANCES/v1",
@@ -1116,7 +1119,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_spell_appearances.rs#SpellAppearancesDocument"
           },
-          "sha256": "02902db09a4d9e0f4a999df9367f747ddf624234b9edafc5f271a21c03b5f8ad"
+          "sha256": "dc70abe472d3788b96f89a46840019c0fe6fc841d27f515855005caa6c5176ec"
         },
         {
           "creates_canonical_identities": false,

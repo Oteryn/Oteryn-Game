@@ -25,7 +25,7 @@
     "Encounter": 108,
     "Encounter.Raid": 240,
     "Formula": 6295,
-    "Item": 34130,
+    "Item": 34132,
     "Loot": 1303,
     "Mount": 252,
     "NPC": 1282,
@@ -47,7 +47,7 @@
     "taxonomy": 12250
   },
   "legacy_blobs": {
-    "declarations": "ed622184c7a41120b386b671bfc625c65d3a1f43",
+    "declarations": "c4dae053f40d7bb43bf0dac273ed0d7942bd2cc3",
     "editor": "ec0ee6cb9195cb6db3f12b1f226fbbf0cac536e7",
     "imports": "01edb33a30faf9b29e40ba0a177933b1163e2e7c",
     "reference": "f88b010ee4e9aad16bbf88bb5c25234193b33d73",
@@ -163,7 +163,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#CreatureProfilesDocument"
           },
-          "sha256": "4b3f550ff72975c5d17e6b9fcd7b39a491e36ec9d01788cadebcd229d27786f7"
+          "sha256": "8b5c2b83080856dde20ddba0372add6c9b552f8aca375edca2541a822c161d53"
         },
         {
           "creates_canonical_identities": false,
@@ -234,7 +234,7 @@
         {
           "creates_canonical_identities": false,
           "path": "content/items/definitions/spell-native-profiles.json",
-          "record_count": 8374,
+          "record_count": 8404,
           "representation": "native_profile_overlay",
           "runtime_activation": false,
           "schema": "OTERYN_NATIVE_ITEM_PROFILES/v1",
@@ -242,7 +242,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#ItemProfilesDocument"
           },
-          "sha256": "ca8329edc43a1295a9dcd55b6116162be7917ac0614d15456d630087e8836c99"
+          "sha256": "07a53564166000b3df786f743729775091eacd488191e45a47fc33092feb3c33"
         },
         {
           "creates_canonical_identities": false,
@@ -275,7 +275,7 @@
         {
           "creates_canonical_identities": false,
           "path": "content/presentations/bindings/spell-appearances.json",
-          "record_count": 337,
+          "record_count": 338,
           "representation": "native_profile_overlay",
           "runtime_activation": false,
           "schema": "OTERYN_NATIVE_SPELL_APPEARANCES/v1",
@@ -283,7 +283,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_spell_appearances.rs#SpellAppearancesDocument"
           },
-          "sha256": "02902db09a4d9e0f4a999df9367f747ddf624234b9edafc5f271a21c03b5f8ad"
+          "sha256": "dc70abe472d3788b96f89a46840019c0fe6fc841d27f515855005caa6c5176ec"
         },
         {
           "creates_canonical_identities": false,
