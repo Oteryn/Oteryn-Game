@@ -1873,6 +1873,35 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
+        let (physical_raw, secondary_raw, converted_element) = hit.components;
+        let has_damage = if hit.weapon.ranged.is_some() {
+            ranged_damage.is_some()
+        } else {
+            physical_raw > 0 || secondary_raw > 0
+        };
+        if has_damage
+            && states.get(runtime, hit.actor, hit.session).is_some()
+            && states
+                .get(runtime, hit.target, target_session)
+                .is_some_and(|target| {
+                    target.vitals().health > 0
+                        && target.equipped_offence().dodges_with_ruse(
+                            root,
+                            swing_occurrence(
+                                hit.actor,
+                                hit.lineage,
+                                hit.ordinal,
+                                &hit.target.placement_identity(),
+                            ),
+                        )
+                })
+        {
+            if !hit.extension {
+                publish_hit_sound(states, runtime, content, hit.actor, &hit.weapon);
+            }
+            train_pvp_swing(states, runtime, content, &hit, 0, now, trained);
+            return;
+        }
         let mut vitals = PlayerBiteVitals {
             quest_sessions: Some(&self.states.quest_sessions),
             charm: None,
@@ -1882,7 +1911,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             formula: content.training_formula(),
             trained: &mut *trained,
         };
-        let (physical_raw, secondary_raw, converted_element) = hit.components;
         // The physical primary spends an available block even on a pure elemental swing.
         let defence = if hit.weapon.ranged.is_some() {
             None

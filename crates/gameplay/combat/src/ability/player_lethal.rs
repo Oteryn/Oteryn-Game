@@ -279,7 +279,8 @@ pub trait PlayerLethalVitals {
     /// Read-only defensive selection after independent source/target admission.
     /// The source owner retains its cancellation in the occurrence receipt before
     /// returning; no synthetic zero-damage HP/MP receipt is manufactured.
-    /// A successful Dodge cancels the whole attack, including attached conditions.
+    /// A successful dodge cancels the whole attack, including attached conditions.
+    /// Damage-only defences may use `has_damage` to exclude condition-only casts.
     fn dodge_source_attack(
         &self,
         _runtime: &ChannelRuntimeV1,
@@ -287,6 +288,7 @@ pub trait PlayerLethalVitals {
         _target: ExactActorRef,
         _session: GameSessionId,
         _occurrence: &str,
+        _has_damage: bool,
     ) -> bool {
         false
     }

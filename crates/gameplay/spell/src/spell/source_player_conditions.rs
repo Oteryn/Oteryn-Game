@@ -491,7 +491,7 @@ impl PlayerSpellState {
             &Self,
             u32,
             values::DotElement,
-            u64,
+            &native::ConditionTick<String>,
         ) -> Option<(Self, crate::ability::creature_bite::FlooredDamage)>,
     ) -> Option<(Self, u32)> {
         self.stage_field_contact(
@@ -516,7 +516,7 @@ impl PlayerSpellState {
             &Self,
             u32,
             values::DotElement,
-            u64,
+            &native::ConditionTick<String>,
         ) -> Option<(Self, crate::ability::creature_bite::FlooredDamage)>,
     ) -> Option<(Self, u32)> {
         self.stage_field_contact(
@@ -540,7 +540,7 @@ impl PlayerSpellState {
             &Self,
             u32,
             values::DotElement,
-            u64,
+            &native::ConditionTick<String>,
         )
             -> Option<(Self, crate::ability::creature_bite::FlooredDamage)>,
     ) -> Option<(Self, u32)> {
@@ -589,7 +589,7 @@ impl PlayerSpellState {
                     element,
                     amount,
                     refused: false,
-                } => stage_hit(&next, amount, element, facts.now)?,
+                } => stage_hit(&next, amount, element, &tick)?,
                 native::TickKind::Agony {
                     amount,
                     refused: false,
@@ -677,9 +677,10 @@ mod creature_field_initial_tests {
                 &definition,
                 &facts,
                 recipe.element().unwrap(),
-                |before, amount, element, now| {
+                |before, amount, element, tick| {
                     assert_eq!(element, values::DotElement::Energy);
-                    super::super::actor_conditions::stage_creature_hit(before, amount, now).ok()
+                    super::super::actor_conditions::stage_creature_hit(before, amount, tick.due)
+                        .ok()
                 },
             )
             .expect("source energy field must accept an environmental cause");
@@ -955,9 +956,10 @@ mod creature_field_initial_tests {
                     &definition,
                     &facts,
                     element,
-                    |state, amount, hit_element, now| {
+                    |state, amount, hit_element, tick| {
                         assert_eq!(hit_element, element);
-                        super::super::actor_conditions::stage_creature_hit(state, amount, now).ok()
+                        super::super::actor_conditions::stage_creature_hit(state, amount, tick.due)
+                            .ok()
                     },
                 )
                 .unwrap();
@@ -1189,7 +1191,8 @@ mod creature_field_initial_tests {
                 &fresh,
                 &facts,
                 values::DotElement::Fire,
-                |state, amount, element, now| {
+                |state, amount, element, tick| {
+                    let now = tick.due;
                     assert_eq!(element, values::DotElement::Fire);
                     // This pure fixture has no Battle Instinct or world actors.
                     // Keep the issued element in the ordinary block/final owners.

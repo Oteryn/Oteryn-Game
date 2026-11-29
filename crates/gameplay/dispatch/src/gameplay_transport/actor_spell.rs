@@ -90,6 +90,7 @@ pub use owner_commit::{
     stage_player_batch_with_magnitude,
 };
 
+use oteryn_gameplay_foundation::foundation::condition::ConditionTick;
 use oteryn_simulation_determinism::{
     DecisionOccurrenceId, GameplayDecisionRoot, SemanticTimeMicros, deterministic_decision_u64,
 };
@@ -101,6 +102,31 @@ use crate::durability::character_death::PlayerDeathOccurrence;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
 use crate::spell::SpellBook;
 use crate::spell::cast::{CastContext, CharacterCastFacts, PlayerSpellState, cast};
+
+/// The store-issued sequence and due time stay fixed across retries of a damage tick.
+fn damage_tick_occurrence(
+    target: ExactActorRef,
+    tick: &ConditionTick<String>,
+) -> DecisionOccurrenceId {
+    let digest = Sha256::new()
+        .chain_update(b"oteryn:incoming-damage-tick:v1")
+        .chain_update(target.placement_identity())
+        .chain_update(tick.sequence.to_be_bytes())
+        .chain_update(tick.due.to_be_bytes())
+        .chain_update(tick.provenance.definition_key.as_bytes())
+        .chain_update([0])
+        .chain_update(
+            tick.provenance
+                .source
+                .as_deref()
+                .unwrap_or_default()
+                .as_bytes(),
+        )
+        .finalize();
+    let mut identity = [0; 16];
+    identity.copy_from_slice(&digest[..16]);
+    DecisionOccurrenceId::from_bytes(identity)
+}
 
 /// Spell cast §4 (SPELL-D2): the Channel owner's vitals and cooldowns of its present player
 /// actors, runtime-actor-local and never durable. Like the door runtime it sits beside the
@@ -2087,6 +2113,39 @@ impl ChannelSpellStates {
     }
 }
 impl crate::player_lethal::PlayerLethalVitals for ChannelSpellStates {
+    fn dodge_source_attack(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        _source: ExactActorRef,
+        target: ExactActorRef,
+        session: GameSessionId,
+        occurrence: &str,
+        has_damage: bool,
+    ) -> bool {
+        if !has_damage
+            || self
+                .source_player_health(runtime, target, session)
+                .is_none()
+            || self.has_pending_spell_commit(target, session)
+            || runtime.assert_actor_spell_unreserved(target).is_err()
+        {
+            return false;
+        }
+        let digest = Sha256::new()
+            .chain_update(b"oteryn:incoming-source-hit:v1")
+            .chain_update(target.placement_identity())
+            .chain_update(occurrence.as_bytes())
+            .finalize();
+        let mut identity = [0; 16];
+        identity.copy_from_slice(&digest[..16]);
+        let root = GameplayDecisionRoot::from_bytes(runtime.content_pin().server_artifact_digest());
+        self.get(runtime, target, session).is_some_and(|state| {
+            state
+                .equipped_offence()
+                .dodges_with_ruse(&root, DecisionOccurrenceId::from_bytes(identity))
+        })
+    }
+
     fn reflect_equipment_damage_at_occurrence(
         &mut self,
         runtime: &mut ChannelRuntimeV1,
@@ -2783,6 +2842,13 @@ impl ChannelSpellStates {
                         &tick.provenance,
                         amount,
                     );
+                    if amount > 0
+                        && next
+                            .equipped_offence()
+                            .dodges_with_ruse(&root, damage_tick_occurrence(target, tick))
+                    {
+                        continue;
+                    }
                     let source = catalogue.and_then(|_| {
                         let label = tick.provenance.source.as_deref()?;
                         let field = crate::durability::spell_items_abi::DurableCreatureFieldOrigin::from_condition_source(label);
@@ -3329,18 +3395,29 @@ impl ChannelSpellStates {
                 runtime, cells, actor, session, expected, direction, blocking,
             )?
         };
-        let stage_hit = |state: &PlayerSpellState, amount, element, now| {
-            crate::spell::actor_conditions::stage_typed_hit_at_position(
-                runtime,
-                actor,
-                destination,
-                state,
-                amount,
-                crate::player_lethal::PlayerHitKind::from_dot(element),
-                now,
-            )
-            .ok()
-        };
+        let stage_hit =
+            |state: &PlayerSpellState, amount, element, tick: &ConditionTick<String>| {
+                if amount > 0
+                    && state
+                        .equipped_offence()
+                        .dodges_with_ruse(&root, damage_tick_occurrence(actor, tick))
+                {
+                    return Some((
+                        before.clone(),
+                        crate::ability::creature_bite::creature_damage(before.vitals().health, 0),
+                    ));
+                }
+                crate::spell::actor_conditions::stage_typed_hit_at_position(
+                    runtime,
+                    actor,
+                    destination,
+                    state,
+                    amount,
+                    crate::player_lethal::PlayerHitKind::from_dot(element),
+                    now_us,
+                )
+                .ok()
+            };
         let staged = match contact.origin {
             NonPlayerFieldOrigin::Creature => before.stage_creature_field_contact(
                 contact.source,

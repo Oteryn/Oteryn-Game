@@ -1885,6 +1885,120 @@ fn summer_phosphorus_curse_qualification_preserves_final_stats_and_rejects_drift
 }
 
 #[test]
+fn ruse_cancels_a_radiant_acolyte_cast_and_replays_the_dodge() -> Result<(), String> {
+    use oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence;
+    use sha2::{Digest, Sha256};
+
+    let (mut runtime, mut states, source, mut proposal, mut world, _, _) =
+        setup_named("radiant_acolyte", 2);
+    qualify_hazard_monster(
+        &mut runtime,
+        proposal.issuer,
+        "oteryn:creature.radiant_acolyte",
+    );
+    let target = proposal.target;
+    let session = world.facts.attack.session;
+    let character = crate::foundation::CharacterId::decode(session.as_bytes())
+        .map_err(|error| format!("{error:?}"))?;
+    let lease = crate::foundation::CharacterLease::new(character, 1)
+        .map_err(|error| format!("{error:?}"))?;
+    runtime
+        .bind_attacker_lease(target, session, lease)
+        .map_err(|error| format!("{error:?}"))?;
+    let offence = EquippedOffence {
+        armor_tier: 6,
+        ..Default::default()
+    };
+    let root = GameplayDecisionRoot::from_bytes(runtime.content_pin().server_artifact_digest());
+    let issuer = hex(&proposal.issuer.placement_identity());
+    let recipient = hex(&target.placement_identity());
+    let cast = (1..1_000)
+        .map(|sequence| format!("ai-profile:{issuer}:{sequence}:attack:2"))
+        .find(|cast| {
+            let digest = Sha256::new()
+                .chain_update(b"oteryn:incoming-source-hit:v1")
+                .chain_update(target.placement_identity())
+                .chain_update(format!("{cast}:target:{recipient}"))
+                .finalize();
+            let mut bytes = [0; 16];
+            bytes.copy_from_slice(&digest[..16]);
+            offence.dodges_with_ruse(&root, DecisionOccurrenceId::from_bytes(bytes))
+        })
+        .ok_or("Ruse occurrence")?;
+    proposal.occurrence =
+        crate::ability::AbilityOccurrence::new(&cast, proposal.occurrence.revisions().clone())
+            .map_err(|error| format!("{error:?}"))?;
+    let mut before = states
+        .read_owned_player_state_test_snapshot(&runtime, target, session)
+        .ok_or("player state")?
+        .clone();
+    before.install_equipped_offence(offence);
+    assert!(states.replace_owned_player_state_test_fixture(
+        &runtime,
+        target,
+        session,
+        before.clone(),
+    ));
+    let stamp = runtime.issue_owner_work().map_err(|error| format!("{error:?}"))?;
+    let mut owner = DamageSpellOwner::default();
+    let first = states
+        .with_source_charm_test(
+            &mut runtime,
+            proposal.issuer,
+            target,
+            session,
+            "void_inversion",
+            |runtime, vitals| {
+                owner.execute_current(
+                    runtime,
+                    stamp,
+                    vitals,
+                    &source,
+                    &proposal,
+                    &mut world,
+                    SemanticTimeMicros::from_micros(2_000_000),
+                )
+            },
+        )
+        .map_err(|error| format!("{error:?}"))?;
+    assert!(
+        matches!(
+            first.targets.as_slice(),
+            [(actor, Ok(hit))] if *actor == target && hit.damage.is_none() && !hit.condition_only_applied
+        ),
+        "{first:?}"
+    );
+    assert_eq!(
+        states.read_owned_player_state_test_snapshot(&runtime, target, session),
+        Some(&before)
+    );
+    before.install_equipped_offence(EquippedOffence::default());
+    assert!(states.replace_owned_player_state_test_fixture(
+        &runtime,
+        target,
+        session,
+        before.clone(),
+    ));
+    let replay = owner
+        .execute_current(
+            &mut runtime,
+            stamp,
+            &mut states,
+            &source,
+            &proposal,
+            &mut world,
+            SemanticTimeMicros::from_micros(9_000_000),
+        )
+        .map_err(|error| format!("{error:?}"))?;
+    assert_eq!(replay, first);
+    assert_eq!(
+        states.read_owned_player_state_test_snapshot(&runtime, target, session),
+        Some(&before)
+    );
+    Ok(())
+}
+
+#[test]
 fn summer_current_physical_spell_uses_runtime_fence_and_replays_without_damage() {
     qualify_current_spell_replay("radiant_acolyte", 2);
 }

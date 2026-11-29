@@ -371,7 +371,14 @@ impl PlayerLethalVitals for CharmSourceVitals<'_> {
         target: ExactActorRef,
         session: GameSessionId,
         occurrence: &str,
+        has_damage: bool,
     ) -> bool {
+        if self
+            .states
+            .dodge_source_attack(runtime, source, target, session, occurrence, has_damage)
+        {
+            return true;
+        }
         if self
             .states
             .source_player_health(runtime, target, session)

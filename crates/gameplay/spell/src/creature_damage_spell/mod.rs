@@ -2416,6 +2416,7 @@ impl DamageSpellOwner {
                         *actor,
                         *session,
                         &occurrence,
+                        false,
                     ) {
                         if cancelled.len() >= 64 {
                             return Err(AttackError::LedgerFull);
@@ -2958,7 +2959,14 @@ impl DamageSpellOwner {
             // mutation, reflection and attached effect. The source owner retains
             // this actual no-effect outcome, so retry cannot select a new result.
             if dodge.unwrap_or_else(|| {
-                vitals.dodge_source_attack(runtime, proposal.issuer, target, session, &occurrence)
+                vitals.dodge_source_attack(
+                    runtime,
+                    proposal.issuer,
+                    target,
+                    session,
+                    &occurrence,
+                    base_damage > 0 && source.element.as_deref() != Some("mana_drain"),
+                )
             }) {
                 result.targets.push((
                     target,

@@ -1037,8 +1037,17 @@ impl ComposedOwner {
                 proposal.occurrence.id().as_str(),
                 hex(&target.placement_identity())
             );
-            let dodge =
-                vitals.dodge_source_attack(r, proposal.issuer, *target, *session, &occurrence);
+            let has_damage = incoming
+                .iter()
+                .any(|(actor, owner, base, ..)| actor == target && owner == session && *base > 0);
+            let dodge = vitals.dodge_source_attack(
+                r,
+                proposal.issuer,
+                *target,
+                *session,
+                &occurrence,
+                has_damage,
+            );
             if let Some(prepared) = &mut prepared {
                 for prepared in &mut prepared.targets {
                     if prepared.target == *target && prepared.session == *session {

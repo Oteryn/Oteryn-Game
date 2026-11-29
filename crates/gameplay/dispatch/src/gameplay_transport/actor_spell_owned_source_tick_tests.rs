@@ -256,7 +256,8 @@ fn creature_field_entry_uses_the_issued_element_and_preserves_state_if_hit_is_re
                 &definition,
                 &facts,
                 element,
-                |state, amount, hit_element, now| {
+                |state, amount, hit_element, tick| {
+                    let now = tick.due;
                     observed.push((hit_element, amount, now));
                     crate::spell::actor_conditions::stage_typed_hit_in_world(
                         &runtime,
@@ -439,7 +440,8 @@ fn actual_malformed_creature_field_origin_refuses_without_hp_or_cursor_write() {
         &poison(10),
         &facts,
         DotElement::Poison,
-        |state, amount, element, now| {
+        |state, amount, element, tick| {
+            let now = tick.due;
             crate::spell::actor_conditions::stage_typed_hit_in_world(
                 &runtime,
                 actor,
@@ -684,6 +686,76 @@ fn monster_poison_in_protection_zone_lowers_player_health_and_exhausts_ticks() {
             .map(|s| s.vitals().health),
         Some(155)
     );
+}
+
+#[test]
+fn ruse_consumes_a_damage_tick_without_spending_health() -> Result<(), String> {
+    let (mut runtime, mut states, actor, session) = ready(0xbc);
+    states
+        .get_mut(&runtime, actor, session)
+        .ok_or("player state")?
+        .install_equipped_offence(
+            oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence {
+                armor_tier: 6,
+                ..Default::default()
+            },
+        );
+    let definition = ConditionDefinition::new_damage_schedule(
+        "test.source.poison",
+        1,
+        DotElement::Poison,
+        DamageSchedule::Fixed {
+            delayed: true,
+            segments: vec![DamageSegment {
+                count: 128,
+                interval_ms: 1000,
+                amount: 1,
+            }],
+        },
+    )
+    .ok_or("damage schedule")?;
+    install(&mut states, &runtime, actor, session, &[definition]);
+    let facts = TickFacts {
+        in_protection_zone: false,
+        standing_on_field: None,
+    };
+    let mut dodged = 0;
+    let mut landed = 0;
+    for second in 1..=128 {
+        let health_before = states
+            .get(&runtime, actor, session)
+            .ok_or("player state")?
+            .vitals()
+            .health;
+        let receipt = pass(
+            &mut states,
+            &mut runtime,
+            actor,
+            session,
+            second * 1_000_000,
+            facts,
+        )
+        .ok_or("damage tick")?;
+        assert_eq!(receipt.ticks.len(), 1);
+        match receipt.damage {
+            0 => {
+                let health_after = states
+                    .get(&runtime, actor, session)
+                    .ok_or("player state")?
+                    .vitals()
+                    .health;
+                assert!(health_after >= health_before);
+                dodged += 1;
+            }
+
+            1 => landed += 1,
+            _ => return Err("unexpected damage".into()),
+        }
+    }
+    let state = states.get(&runtime, actor, session).ok_or("player state")?;
+    assert!(state.owned_conditions().instances().is_empty());
+    assert!(dodged > 0 && landed > 0, "dodged {dodged}, landed {landed}");
+    Ok(())
 }
 
 #[test]

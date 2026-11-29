@@ -605,6 +605,36 @@ fn lower(
             }
         }
     }
+    let stream =
+        oteryn_simulation_determinism::GameplayDecisionRoot::from_bytes(content.source_digest());
+    let dodged = pvp_targets
+        .iter()
+        .filter_map(|(actor, _)| {
+            if healing != Some(false)
+                || !hits
+                    .iter()
+                    .any(|hit| hit.target == u64::from(actor.actor_local_id()))
+            {
+                return None;
+            }
+            let (_, session, _) = states
+                .actors
+                .iter()
+                .find(|(target, _, _)| target == actor)?;
+            let state = states.get(runtime, *actor, *session)?;
+            let recipient = oteryn_simulation_determinism::DecisionOccurrenceId::from_bytes(nonce(
+                b"oteryn:ordinary-incoming-hit:v1",
+                owned.binding().actor,
+                command.game_session_id(),
+                command.command_id().get(),
+                &actor.placement_identity(),
+            ));
+            state
+                .equipped_offence()
+                .dodges_with_ruse(&stream, recipient)
+                .then_some(*actor)
+        })
+        .collect::<Vec<_>>();
     let block_armor = rules::block_armor(spell).map_err(|_| SpellCastDisposition::Rejected)?
         && !uses_elemental_bond(spell);
     let source_delays = hits
@@ -709,6 +739,9 @@ fn lower(
             bindings,
             ordinal,
             &mut |p, hit, target| {
+                if dodged.contains(&target.actor) {
+                    return Ok((0, 0));
+                }
                 magnitude
                     .as_mut()
                     .ok_or(Error::InvalidBatch)?
@@ -778,8 +811,6 @@ fn lower(
         command.command_id().get(),
         &[],
     ));
-    let stream =
-        oteryn_simulation_determinism::GameplayDecisionRoot::from_bytes(content.source_digest());
     let application_targets = applications
         .iter()
         .map(|(id, _, _)| *id)
@@ -791,6 +822,9 @@ fn lower(
             .iter()
             .find(|b| b.source_id == id)
             .ok_or(SpellCastDisposition::Rejected)?;
+        if dodged.contains(&target.actor) {
+            continue;
+        }
         let mut change = None;
         if runtime.contains_live_creature(target.actor) {
             let expected = runtime
