@@ -6,9 +6,8 @@
 //! handles, disband, then check the logout and durable inventory on fresh admission.
 
 use super::*;
-use oteryn_dev_client::DevClientSession;
-use oteryn_dev_client::EntityRef;
 use oteryn_dev_client::client_runtime::party::party::{PartyDisposition, PartyIntent};
+use oteryn_dev_client::{DevClientSession, EntityKind, EntityRef};
 use oteryn_protocol_oteryn::CommandStatus;
 use oteryn_protocol_oteryn::item_view::{CharacterInventory, ItemEntry};
 use oteryn_protocol_oteryn::{analyser_catalogue as items, analyser_party as hunt};
@@ -564,6 +563,64 @@ async fn consume_supply(
     }
 }
 
+async fn approach_hunt_tile(a: &mut DevClientSession, clients: &SeamClients<'_>) -> TestResult {
+    let world = full_e2ef7::qualification_world(clients)?;
+    let from = tile(a.world_spatial().actor_position)?;
+    let own = own(a)?;
+    let mut occupied = std::collections::BTreeSet::new();
+    for entry in a
+        .world_entities()
+        .ok_or("hunt approach has no entity view")?
+        .iter()
+    {
+        if entry.entity != own
+            && matches!(
+                entry.kind,
+                EntityKind::Player | EntityKind::Creature | EntityKind::Npc
+            )
+        {
+            occupied.insert(tile(entry.position)?);
+        }
+    }
+    let legal = |at: TilePos| {
+        !occupied.contains(&at)
+            && world.enterable(at)
+            && world
+                .base()
+                .tile(at.x, at.y, at.floor)
+                .is_some_and(|ground| ground.walkable() && !ground.protection_zone())
+    };
+    let eligible = |at: TilePos| {
+        legal(at)
+            && [
+                StepDirection::North,
+                StepDirection::East,
+                StepDirection::South,
+                StepDirection::West,
+            ]
+            .into_iter()
+            .filter_map(|direction| destination(world, at, direction))
+            .any(|candidate| {
+                candidate.floor == at.floor
+                    && u32::from(candidate.x.abs_diff(at.x)) + u32::from(candidate.y.abs_diff(at.y))
+                        == 1
+                    && legal(candidate)
+            })
+    };
+    let path = route_avoiding(world, from, eligible, |at| !occupied.contains(&at))
+        .ok_or("no planned route to a hunting tile with a free adjacent spawn cell")?;
+    for direction in path {
+        harness_support::route_step(a, world, direction).await?;
+        check_quiet_events(a)?;
+    }
+    let at = tile(a.world_spatial().actor_position)?;
+    if !eligible(at) {
+        return Err(format!("hunt approach did not reach an eligible tile: {at:?}").into());
+    }
+    evidence(&format!("G15 hunt placement planned actor_tile={at:?}"));
+    Ok(())
+}
+
 // Tibia Fandom Cockroach: 1 HP, 0 XP, always one Cockroach Leg.
 async fn earn_loot(
     a: &mut DevClientSession,
@@ -820,6 +877,7 @@ async fn body(
     let flask = provisioning::item_reference(&index, 285)?;
     let remaining = consume_supply(a, potion, flask).await?;
     let leg = provisioning::item_reference(&index, 7882)?;
+    approach_hunt_tile(a, clients).await?;
     earn_loot(a, clients, leg).await?;
     for (who, client) in [("leader", &mut *a), ("member", &mut *b)] {
         let (disposition, view) = party(client, None).await?;
