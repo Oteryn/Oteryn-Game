@@ -31,7 +31,9 @@ pub const BLANK_IMBUEMENT_SCROLL_ITEM_ID: u32 = 51_442;
 pub const BLANK_IMBUEMENT_SCROLL_GOLD: u64 = 25_000;
 pub const BLANK_IMBUEMENT_SCROLL_TOMES: u32 = 5;
 
-/// The recipe carried by a filled scroll. Basic imbuements have no scroll on Global.
+mod basic_scrolls;
+
+/// The recipe carried by a filled scroll.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ImbuementScroll {
     pub item_id: u32,
@@ -39,8 +41,8 @@ pub struct ImbuementScroll {
     pub tier: u8,
 }
 
-/// All 24 Powerful and 24 Intricate scrolls; ids from pinned Canary items.xml.
-/// Ordered by (family, tier), as required by the shrine wire window.
+/// The 24 Powerful and 24 Intricate scrolls offered for inscription at a shrine.
+/// IDs come from pinned Canary items.xml, ordered by (family, tier) for the wire window.
 pub const IMBUEMENT_SCROLLS: [ImbuementScroll; 48] = [
     ImbuementScroll {
         item_id: 51742,
@@ -289,6 +291,7 @@ pub fn imbuement_scroll(item_id: u32) -> Option<ImbuementScroll> {
         .iter()
         .copied()
         .find(|scroll| scroll.item_id == item_id)
+        .or_else(|| basic_scrolls::lookup(item_id))
 }
 
 pub fn scroll_for_imbuement(family: u8, tier: u8) -> Option<ImbuementScroll> {

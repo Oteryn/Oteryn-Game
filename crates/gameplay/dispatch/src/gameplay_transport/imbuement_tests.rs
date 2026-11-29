@@ -331,6 +331,23 @@ fn etcher_clears_every_occupied_slot_once_and_is_not_extraction() {
 }
 
 #[test]
+fn basic_scroll_uses_the_first_free_compatible_slot() {
+    let allowance = two_slots();
+    assert_eq!(
+        decide_imbuement_item_use(53_769, Some(&allowance), &[row(0, 10)]),
+        ImbuementItemDecision::ApplyScroll {
+            slot: 1,
+            family: 1,
+            tier: 1,
+        }
+    );
+    assert_eq!(
+        decide_imbuement_item_use(53_769, Some(&allowance), &[row(0, 0)]),
+        ImbuementItemDecision::Refused(ImbuementResult::NotAllowed)
+    );
+}
+
+#[test]
 fn blank_scroll_window_contains_only_intricate_and_powerful_scroll_recipes() {
     let allowance = blank_scroll_allowance();
     assert_eq!(allowance.slot_count, 1);

@@ -32,6 +32,7 @@ const CRYSTAL: &str = "oteryn:item.tibia.i3043";
 const CHARM: &str = "oteryn:item.tibia.i11444";
 
 const ETCHER: &str = "oteryn:item.tibia.i51443";
+const BASIC_STRIKE: &str = "oteryn:item.tibia.i53769";
 
 #[path = "imbuement/catalogue.rs"]
 mod catalogue;
@@ -222,7 +223,13 @@ pub(super) fn scenario(shrine: bool, elapsed: bool, details: bool, catalogue: bo
         } else if shrine {
             super::item_look_fixtures::seed_main_backpack(
                 &harness,
-                &[(SWORD, 1), (CHARM, 25), (CRYSTAL, 3), (ETCHER, 1)],
+                &[
+                    (SWORD, 1),
+                    (CHARM, 25),
+                    (CRYSTAL, 3),
+                    (ETCHER, 1),
+                    (BASIC_STRIKE, 2),
+                ],
             )
             .await?;
         } else {
@@ -253,7 +260,10 @@ pub(super) fn scenario(shrine: bool, elapsed: bool, details: bool, catalogue: bo
         } else if elapsed {
             elapsed::exercise(&harness, &mut owner, sword_ref, admitted, deps.actor).await?;
         } else if shrine {
-            at_the_shrine(&harness, &owner, sword_ref, etcher_ref, admitted).await?;
+            let basic_strike_ref = reference(BASIC_STRIKE).ok_or("basic strike scroll")?;
+            let admitted =
+                at_the_shrine(&harness, &owner, sword_ref, etcher_ref, admitted).await?;
+            apply_basic_scroll(&harness, &owner, sword_ref, basic_strike_ref, admitted).await?;
         } else {
             out_of_reach(&harness, &owner, sword_ref, admitted).await?;
         }
@@ -343,7 +353,7 @@ async fn at_the_shrine(
     sword_ref: NonZeroU32,
     etcher_ref: NonZeroU32,
     admitted: AdmittedSession,
-) -> TestResult {
+) -> TestResult<AdmittedSession> {
     let mut next = admitted;
     let apply = |slot, imbuement| ImbuementAction::Apply { slot, imbuement };
     let initial = snapshot(harness).await?;
@@ -501,7 +511,7 @@ async fn at_the_shrine(
     // The production USE-with router resolves both inventory handles. The receipt trigger
     // consumes the one etcher and clears every remaining row as one transaction.
     let session = next.game_session_id;
-    let (_end, status, disposition) =
+    let (end, status, disposition) =
         exchange_item_use(owner, sword_ref, etcher_ref, next, 9).await?;
     assert_eq!(status, CommandStatus::Accepted);
     assert_eq!(
@@ -538,6 +548,38 @@ async fn at_the_shrine(
             .await
             .map_err(debug)?,
         Some(ImbuementResult::Ok)
+    );
+    Ok(end)
+}
+
+async fn apply_basic_scroll(
+    harness: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    sword_ref: NonZeroU32,
+    scroll_ref: NonZeroU32,
+    admitted: AdmittedSession,
+) -> TestResult {
+    let (_, status, disposition) =
+        exchange_item_use(owner, sword_ref, scroll_ref, admitted, 10).await?;
+    assert_eq!(status, CommandStatus::Accepted);
+    assert_eq!(
+        disposition,
+        oteryn_protocol_oteryn::world_object::UseDisposition::Committed
+    );
+    let (slot, tier, key, remaining_scrolls): (i16, i16, String, i64) = sqlx::query_as(
+        "SELECT i.slot, i.tier, i.imbuement_key, s.quantity
+         FROM game_item_imbuement_item_records r
+         JOIN game_item_imbuements i ON i.item_instance_id = r.target_item_instance_id
+           AND i.applying_transaction_id = r.transaction_id
+         JOIN game_item_instances s ON s.item_instance_id = r.source_item_instance_id
+         WHERE r.command_id = 10 AND s.definition_production_key = $1",
+    )
+    .bind(BASIC_STRIKE)
+    .fetch_one(&harness.pool)
+    .await?;
+    assert_eq!(
+        (slot, tier, key.as_str(), remaining_scrolls),
+        (0, 1, "oteryn:imbuement.strike", 1)
     );
     Ok(())
 }
