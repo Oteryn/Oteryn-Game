@@ -122,22 +122,10 @@ async fn walk(
         let before = tile(client.world_spatial().actor_position)?;
         let expected = walking_landing(world, before, direction)
             .ok_or("step=walk missing ordinary landing")?;
-        let reply = client.step(direction).await?;
-        let delta = reply
-            .world_spatial_delta
-            .ok_or("step=walk missing spatial delta")?;
-        if reply.disposition != StepDisposition::Moved
-            || delta.server_sequence <= reply.result_server_sequence
-            || tile(delta.value.actor_position)? != expected
-            || tile(client.world_spatial().actor_position)? != expected
-        {
-            return Err(
-                format!("step=walk invalid first reply from={before:?} to={expected:?}").into(),
-            );
-        }
+        let sequence = harness_support::route_step(client, direction, expected).await?;
         route.push(direction_letter(direction)?);
         if crossing && index + 1 == length {
-            crossing_sequence = Some(delta.server_sequence);
+            crossing_sequence = Some(sequence);
         } else if ambient_batch(client, minute)?.is_some() {
             return Err("step=boundary unexpected ambient before crossing".into());
         }
@@ -171,40 +159,90 @@ async fn capture_logout(
     capture: ((u32, u64), &str),
 ) -> TestResult {
     let position = client.world_spatial().actor_position;
-    let logout = client.session_mut().logout().await?;
-    if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("step={name} logout refused result={:?}", logout.result).into());
-    }
+    let session = client.join_snapshot().game_session_id;
+    harness_support::asserted_logout(client, clients.url).await?;
     if client.world_spatial().actor_position != position || ambient_batch(client, minute)?.is_some()
     {
         return Err(format!("step={name} unexpected state during logout").into());
     }
-    let session = client.join_snapshot().game_session_id;
-    let released = tokio::time::timeout(Duration::from_secs(4), async {
-        let mut database = sqlx::PgConnection::connect(clients.url).await?;
-        sqlx::query_scalar::<_, bool>(
-            "SELECT EXISTS(SELECT 1 FROM game_durability_reconnect_sessions
-              WHERE game_session_id=encode($1,'hex')::uuid AND session_state=3
-                AND current_transport_ref IS NULL AND control_loss_epoch IS NULL)",
-        )
-        .bind(session.as_bytes().as_slice())
-        .fetch_one(&mut database)
-        .await
-    })
-    .await??;
-    if !released {
-        return Err(format!("step={name} accepted logout did not commit terminal release").into());
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let stored: (i32, i32, i16) = sqlx::query_as(
+        "SELECT tile_x,tile_y,tile_floor FROM game_character_last_positions
+         WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid",
+    )
+    .bind(clients.characters[1].as_slice())
+    .bind(clients.world.as_slice())
+    .fetch_one(&mut database)
+    .await?;
+    if stored != (position.x, position.y, i16::try_from(position.floor)?) {
+        return Err(
+            format!("step={name} saved position {stored:?} differs from {position:?}").into(),
+        );
     }
-    client.session_mut().wait_for_logout_eof().await?;
     let ((cue, sequence), actions) = capture;
-    std::fs::write(
-        root.join(format!("{name}.bin")),
-        take_qualification_frames(),
-    )?;
+    let frames = take_qualification_frames();
+    assert_no_collateral_publications(&frames)?;
+    std::fs::write(root.join(format!("{name}.bin")), frames)?;
     std::fs::write(
         root.join(format!("{name}.txt")),
         format!("{session:?}\n{cue} {sequence}\n{actions}"),
     )?;
+    Ok(())
+}
+
+fn assert_no_collateral_publications(mut frames: &[u8]) -> TestResult {
+    use oteryn_protocol_oteryn::{
+        MessageType,
+        container_tree::STATE_DOMAIN_CONTAINER_VIEWS,
+        cyclopedia_tracker::STATE_DOMAIN_CYCLOPEDIA_TRACKER,
+        decode_command_result, decode_framed_envelope, decode_state_delta,
+        item_view::{STATE_DOMAIN_CHARACTER_INVENTORY, STATE_DOMAIN_OPEN_CONTAINER},
+        quest_log::STATE_DOMAIN_QUEST_LOG,
+    };
+    let mut commands = std::collections::BTreeSet::new();
+    while !frames.is_empty() {
+        let prefix: [u8; 4] = frames
+            .get(..4)
+            .ok_or("truncated frame prefix")?
+            .try_into()?;
+        let (frame, remaining) = frames
+            .split_at_checked(u32::from_be_bytes(prefix) as usize + prefix.len())
+            .ok_or("truncated frame")?;
+        frames = remaining;
+        let envelope = decode_framed_envelope(frame)?;
+        match envelope.message_type() {
+            MessageType::CommandResult => {
+                let reply = decode_command_result(envelope.payload())?;
+                if !commands.insert(reply.command_id) {
+                    return Err(format!(
+                        "duplicate command reply {} at {}",
+                        reply.command_id,
+                        envelope.server_sequence()
+                    )
+                    .into());
+                }
+            }
+            MessageType::StateDelta => {
+                let delta = decode_state_delta(envelope.payload())?;
+                if matches!(
+                    delta.domain_id,
+                    STATE_DOMAIN_CHARACTER_INVENTORY
+                        | STATE_DOMAIN_OPEN_CONTAINER
+                        | STATE_DOMAIN_CONTAINER_VIEWS
+                        | STATE_DOMAIN_CYCLOPEDIA_TRACKER
+                        | STATE_DOMAIN_QUEST_LOG
+                ) {
+                    return Err(format!(
+                        "collateral domain {} at {}",
+                        delta.domain_id,
+                        envelope.server_sequence()
+                    )
+                    .into());
+                }
+            }
+            _ => {}
+        }
+    }
     Ok(())
 }
 
@@ -237,8 +275,14 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld, full: bool) -> 
     }
     let mut minute = clock_snapshot(&mut client)?;
     let from = tile(client.world_spatial().actor_position)?;
-    let intended_city = zone(world, from)
-        .ok_or("step=starting-city must start inside a supported city to prove exit")?;
+    let intended_city = "thais";
+    if zone(world, from) != Some(intended_city) {
+        return Err(format!("step=starting-city expected Thais at {from:?}").into());
+    }
+    evidence(&format!(
+        "FIXTURE_PLACEMENT W24 character={} start={from:?} city=thais",
+        super::uuid_text(&clients.characters[1])
+    ));
     let boundary = {
         let city = intended_city;
         let (event, observed_minute, initial_sequence) = wait_for_ambient(&mut client, &mut minute)
@@ -275,7 +319,7 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld, full: bool) -> 
         )
         .await?;
         drop(client);
-        client = connect_character(clients, 0x9d, 1).await?;
+        client = super::connect_released_character(clients, 0x9d, 1).await?;
         minute = clock_snapshot(&mut client)?;
         if client.join_snapshot().game_session_id == session
             || client.world_spatial().actor_position != outside
@@ -327,7 +371,7 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld, full: bool) -> 
     .await?;
     drop(client);
 
-    let mut fresh = connect_character(clients, 0x9d, 1).await?;
+    let mut fresh = super::connect_released_character(clients, 0x9d, 1).await?;
     if fresh.join_snapshot().game_session_id == session
         || fresh.world_spatial().actor_position != expected_position
     {
@@ -413,7 +457,9 @@ async fn verify_city_ambience(
         return Err("step=blocked-refusal wrong approach tile".into());
     }
     let reply = client.step(direction).await?;
-    if reply.disposition != StepDisposition::Blocked
+    evidence(&format!("W24_BLOCKED reply={reply:?} planned={planned:?}"));
+    if reply.status != CommandStatus::Accepted
+        || reply.disposition != StepDisposition::Blocked
         || reply.world_spatial_delta.is_some()
         || client.world_spatial().actor_position != before
         || ambient_batch(client, minute)?.is_some()
@@ -454,9 +500,12 @@ async fn verify_city_ambience(
     }
     let cue = city_cue(city, event, observed_minute)?;
     actions.push_str(&format!("\n{route} {cue} {sequence}"));
-    let (replacement, sequence) =
-        observe_city_period_change(client, minute, city, (cue, sequence)).await?;
-    actions.push_str(&format!("\nT {replacement} {sequence} {minute}"));
+    let mut previous = (cue, sequence);
+    for _ in 0..2 {
+        previous = observe_city_period_change(client, minute, city, previous).await?;
+        let (replacement, sequence) = previous;
+        actions.push_str(&format!("\nT {replacement} {sequence} {minute}"));
+    }
     Ok(())
 }
 
@@ -483,7 +532,12 @@ async fn observe_city_period_change(
     if std::env::var_os("OTERYN_QUALIFICATION_CLOCK_FILE").is_none() {
         return Err("step=city-period qualification clock is required".into());
     }
-    super::full_e2ef7::advance_qualification_time(period_advance(*minute))?;
+    let advance = period_advance(*minute);
+    evidence(&format!(
+        "FIXTURE W24 world_clock minute={minute} advance_ms={}",
+        advance.as_millis()
+    ));
+    super::full_e2ef7::advance_qualification_time(advance)?;
     let position = client.world_spatial().actor_position;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(4);
     let mut replacement = None;

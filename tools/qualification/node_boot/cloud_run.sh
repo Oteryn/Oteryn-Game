@@ -92,13 +92,23 @@ PY
 
 w24_playback() {
   local capture_dir=$1 mode=$2 playback_log=$1.$2.playback.log
+  if [[ -z ${OTERYN_SOUND_DIR:-} || -z ${OTERYN_SOUND_MANIFEST:-} || -z ${OTERYN_SOUND_MANIFEST_SHA256:-} ]]; then
+    printf '%s\n' 'W24 production sound catalogue is unconfigured' > "$playback_log"
+    return 1
+  fi
+  local test=play::feature_0023_presentation::state::output::tests::w24_ambient_capture_reaches_native_mixer
   E2E_ALL_W24_MODE="$mode" E2E_ALL_W24_PLAYBACK_DIR="$capture_dir" cargo +1.100.0 test --locked -p oteryn-client \
-    --features native-audio --lib w24_ambient_capture_reaches_native_mixer \
-    -- --nocapture > "$playback_log" 2>&1 || return 1
+    --features native-audio --lib "$test" \
+    -- --exact --nocapture > "$playback_log" 2>&1 || return 1
   grep -Fxq 'W24_PRODUCTION_AUDIO_PLAYBACK_VERIFIED' "$playback_log" &&
     grep -Eq '^test .*::w24_ambient_capture_reaches_native_mixer \.\.\. ok$' "$playback_log" &&
     grep -q '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$playback_log"
 }
+
+w24_capture_digest() (
+  cd -- "$1/$2" || exit 1
+  sha256sum -- w24-{exit,entry,relog}.{bin,txt}
+)
 
 w24_client_replay() {
   local capture_dir=$1 log=$2 mode=${3:-client} replay_log=$1.replay.log
@@ -178,8 +188,10 @@ for group in "$@"; do
   child_pid=
   if [[ -n $capture_dir && $status == 0 ]]; then
     for w24_mode in "${w24_modes[@]}"; do
-      if w24_client_replay "$capture_dir" "$log" "$w24_mode" &&
-        w24_playback "$capture_dir" "$w24_mode"; then
+      if w24_capture_digest "$capture_dir" "$w24_mode" > "$capture_dir.$w24_mode.sha256" &&
+        w24_client_replay "$capture_dir" "$log" "$w24_mode" &&
+        w24_playback "$capture_dir" "$w24_mode" &&
+        w24_capture_digest "$capture_dir" "$w24_mode" | cmp -s "$capture_dir.$w24_mode.sha256" -; then
         printf 'SEAM_EVIDENCE e2e_all scenario=W24.%s status=PASS evidence=live-capture-replayed\n' "$w24_mode" >> "$log"
       else
         status=1

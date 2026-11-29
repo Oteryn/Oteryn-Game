@@ -44,6 +44,7 @@ pub(super) fn zone(world: &BundleWorld, at: TilePos) -> Option<&str> {
     .then_some(city)
 }
 
+// Cue IDs and period selection follow the pinned Crystal fallback in docs/reference/NX-1.md.
 pub(super) fn city_replacement(city: &str, cues: &[TimedCue]) -> bool {
     let (day, night) = match city {
         "venore" => (23, 28),

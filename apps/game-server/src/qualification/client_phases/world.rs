@@ -163,6 +163,8 @@ include!("client_row_w20b_mount.rs");
 include!("client_row_w22a_mount.rs");
 include!("client_row_w22b_mount.rs");
 include!("client_row_w23_mount.rs");
+#[path = "harness_support.rs"]
+mod harness_support;
 include!("client_row_w24_mount.rs");
 include!("client_row_n07a_mount.rs");
 include!("client_row_n07b_mount.rs");
@@ -3502,6 +3504,14 @@ pub(super) async fn connect_character(
     index: usize,
 ) -> TestResult<oteryn_dev_client::DevClientSession> {
     wait_character_released(clients, index).await?;
+    connect_released_character(clients, tag, index).await
+}
+
+async fn connect_released_character(
+    clients: &SeamClients<'_>,
+    tag: u8,
+    index: usize,
+) -> TestResult<oteryn_dev_client::DevClientSession> {
     let token = if requires_platform_grant(&clients.accounts[index]) {
         platform_row_grant(clients, index).await?
     } else {

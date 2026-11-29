@@ -197,6 +197,28 @@ pub(super) fn route_occupant(
         .ok_or_else(|| "Blocked route tile has no visible occupant".into())
 }
 
+/// Assert a single ordinary step and its associated spatial publication.
+pub(super) async fn route_step(
+    client: &mut DevClientSession,
+    direction: super::StepDirection,
+    landing: super::TilePos,
+) -> TestResult<u64> {
+    let reply = client.step(direction).await?;
+    if reply.status == CommandStatus::Accepted
+        && reply.disposition == super::StepDisposition::Moved
+        && let Some(delta) = &reply.world_spatial_delta
+        && delta.server_sequence > reply.result_server_sequence
+        && super::tile(delta.value.actor_position)? == landing
+        && super::tile(client.world_spatial().actor_position)? == landing
+    {
+        return Ok(delta.server_sequence);
+    }
+    super::evidence(&format!(
+        "ROUTE_FAILURE expected={landing:?} reply={reply:?}"
+    ));
+    Err(format!("invalid first route reply to {landing:?}: {reply:?}").into())
+}
+
 /// A publication the row explicitly permits once in the logout tail.
 // Row migrations are separate from the shared harness lane.
 #[allow(dead_code)]
@@ -489,6 +511,7 @@ pub(in crate::qualification) fn exact_visible_actor<'a>(
 }
 
 #[cfg(test)]
+#[path = "harness_support/tests.rs"]
 mod tests;
 
 /// Correlation for one asserted hit in a live capture. EntityRef includes the incarnation.

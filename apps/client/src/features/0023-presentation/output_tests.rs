@@ -101,10 +101,14 @@ impl desktop_driver::Output for ObservedOutput {
 #[test]
 fn w24_ambient_capture_reaches_native_mixer() -> Result<(), Box<dyn std::error::Error>> {
     use crate::play::{PlayView, Pushed, feature_0023_presentation::protocol::presentation};
+    use oteryn_protocol_oteryn::logout::{LogoutResult, decode_logout_result};
     use oteryn_protocol_oteryn::presentation::{
         STATE_DOMAIN_AMBIENT_SOUND, decode_presentation_batch,
     };
-    use oteryn_protocol_oteryn::{MessageType, decode_framed_envelope, decode_state_delta};
+    use oteryn_protocol_oteryn::{
+        CommandStatus, MessageType, decode_command_result, decode_framed_envelope,
+        decode_state_delta,
+    };
     use oteryn_session::{AppliedDelta, PresentationEventKind};
 
     let Some(root) = std::env::var_os("E2E_ALL_W24_PLAYBACK_DIR") else {
@@ -131,7 +135,7 @@ fn w24_ambient_capture_reaches_native_mixer() -> Result<(), Box<dyn std::error::
     let (mixer, mut samples) = rodio::mixer::mixer(1, 48_000);
     let mut player = desktop_driver::Player::<ObservedOutput>::default();
     let active = std::rc::Rc::new(std::cell::Cell::new(None));
-    let mut total = 0;
+    let mut final_city_cue = None;
     for (generation, name) in ["w24-exit.bin", "w24-entry.bin", "w24-relog.bin"]
         .into_iter()
         .enumerate()
@@ -139,7 +143,8 @@ fn w24_ambient_capture_reaches_native_mixer() -> Result<(), Box<dyn std::error::
         let mut view = PlayView::new(oteryn_renderer::TileCoord::new(0, 0), 0, &[])?;
         let bytes = std::fs::read(root.join(name))?;
         let mut frames = bytes.as_slice();
-        let mut last = None;
+        let mut cues = Vec::new();
+        let mut logout_seen = false;
         while !frames.is_empty() {
             let length =
                 u32::from_be_bytes(frames.get(..4).ok_or("missing frame length")?.try_into()?)
@@ -149,6 +154,21 @@ fn w24_ambient_capture_reaches_native_mixer() -> Result<(), Box<dyn std::error::
                 .ok_or("truncated frame")?;
             frames = remaining;
             let envelope = decode_framed_envelope(frame)?;
+            if frames.is_empty() {
+                assert_eq!(envelope.message_type(), MessageType::CommandResult);
+                let reply = decode_command_result(envelope.payload())?;
+                assert_eq!(reply.status, CommandStatus::Accepted);
+                assert_eq!(
+                    decode_logout_result(reply.payload),
+                    Ok(LogoutResult::Accepted)
+                );
+                assert_eq!(active.get(), cues.last().copied().filter(|cue| *cue != 0));
+                player.poll(None, true, |_| Err("logout attempted to open audio".into()));
+                assert_eq!(active.get(), None);
+                assert_mixer_audio(&mut samples, false);
+                logout_seen = true;
+                continue;
+            }
             if envelope.message_type() != MessageType::StateDelta {
                 continue;
             }
@@ -192,15 +212,26 @@ fn w24_ambient_capture_reaches_native_mixer() -> Result<(), Box<dyn std::error::
             assert_eq!(player.status(), None);
             assert_eq!(active.get(), (cue_id != 0).then_some(cue_id));
             assert_mixer_audio(&mut samples, cue_id != 0);
-            last = Some(cue_id);
-            total += 1;
+            cues.push(cue_id);
         }
-        assert!(last.is_some(), "capture has no ambience");
-        player.poll(None, true, |_| Err("logout attempted to open audio".into()));
-        assert_eq!(active.get(), None);
-        assert_mixer_audio(&mut samples, false);
+        assert!(logout_seen, "{name} has no final logout reply");
+        match (name, cues.as_slice()) {
+            ("w24-exit.bin", [25 | 28, 0]) => {}
+            ("w24-entry.bin", [0, 25 | 28, 0, first @ (25 | 28), second @ (25 | 28), last]) => {
+                assert_ne!(
+                    first, second,
+                    "stationary period must replace the active loop"
+                );
+                assert_eq!(
+                    first, last,
+                    "second stationary transition must restore the loop"
+                );
+                final_city_cue = Some(*last);
+            }
+            ("w24-relog.bin", [cue @ (25 | 28)]) => assert_eq!(Some(*cue), final_city_cue),
+            _ => return Err(format!("unexpected {name} mixer cues {cues:?}").into()),
+        }
     }
-    assert_eq!(total, 8, "replay must exercise every captured cue");
     println!("W24_PRODUCTION_AUDIO_PLAYBACK_VERIFIED");
     Ok(())
 }

@@ -346,6 +346,7 @@ async fn replay_connection(
                 assert_ne!(expected.0, previous_cue.0);
                 assert!(expected.1 > previous_cue.1);
                 read_period(&mut session, expected, minute.parse()?).await?;
+                previous_cue = expected;
             }
             Action::Approach => {
                 if let Some(path) = lines.peek().and_then(|line| line.strip_prefix("W ")) {
@@ -394,14 +395,11 @@ async fn replay_connection(
     }
     assert!(lines.next().is_none(), "unexpected replay action");
     let after = session.world_spatial().actor_position;
-    assert_eq!(
-        session.logout().await?.result,
-        Some(logout::LogoutResult::Accepted)
-    );
+    let logout = session.logout().await?;
+    assert_eq!(logout.result, Some(logout::LogoutResult::Accepted));
     assert_eq!(session.world_spatial().actor_position, after);
     require_no_cues(&drain_cues(&mut session)?, "logout")?;
-    session.wait_for_logout_eof().await?;
-    assert_invalid_ambient_unchanged(&mut session)?;
+    session.drain_through_logout(logout).await?;
     Ok((id.to_owned(), before, after))
 }
 
@@ -420,6 +418,7 @@ async fn replay_live(path: &std::path::Path) -> Result<(), BoxError> {
         Action::Blocked,
         exit,
         entry,
+        Action::Period,
         Action::Period,
     ];
     let (exit_id, _, exit_position) = replay_connection(path, "w24-exit", false, &[exit]).await?;
