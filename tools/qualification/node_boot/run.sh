@@ -1171,6 +1171,12 @@ replay_p22a() {
     (cd "$capture" && sha256sum --check --status p22a.sha256); then
     printf 'SEAM_EVIDENCE e2e_all scenario=P22a.client status=PASS seconds=%s evidence=capture-replayed\n' "$((SECONDS - started))"
     if (( full_capture == 1 )); then
+      local manifest_digest
+      manifest_digest=$(sha256sum "$capture/p22a.sha256") || return 1
+      if ! grep -Eq "^SEAM_EVIDENCE e2e_capture scenario=P22a\.full status=CAPTURED .*;manifest-sha256=${manifest_digest%% *}$" "$log"; then
+        printf '%s\n' 'SEAM_EVIDENCE e2e_all scenario=P22a.full status=FAIL seconds=0 evidence=capture-manifest-does-not-match-live-journey'
+        return 1
+      fi
       printf 'SEAM_EVIDENCE e2e_all scenario=P22a.full status=PASS seconds=%s evidence=capture-replayed\n' "$((SECONDS - started))"
     fi
     return 0

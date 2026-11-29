@@ -477,7 +477,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         "admission-capacity",
         capacity_failures,
     )?;
-    Ok(("CAPTURED", "exact-trackers-and-committed-relogs".to_owned()))
+    let manifest_digest: String = Sha256::digest(std::fs::read(directory.join("p22a.sha256"))?)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    Ok((
+        "CAPTURED",
+        format!("exact-trackers-and-committed-relogs;manifest-sha256={manifest_digest}"),
+    ))
 }
 
 type Verdict = (&'static str, String);
