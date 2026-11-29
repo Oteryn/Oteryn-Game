@@ -202,6 +202,7 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     // Party join and leave notices on domain 57 (576, requires 42 and 92).
     party::CAPABILITY_PARTY_MEMBERSHIP_NOTICES_V1,
     quest_log::CAPABILITY_QUEST_MISSION_TRACKING_V1,
+    task_board::full::CAPABILITY_TASK_BOARD_DAILY_BOUNTY_V1,
     oteryn_protocol_oteryn::npc_shop::CAPABILITY_NPC_SHOP_OPTIONS_V1,
     player_trade::CAPABILITY_PLAYER_TRADE_ARTWORK_V1,
     party::CAPABILITY_PARTY_REVOKE_V1,
@@ -340,6 +341,7 @@ const CLIENT_GATED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::channel_switch::CAPABILITY_CHANNEL_SWITCH_V1,
     // chsw Channel on Party, VIP and Guild rows (513).
     oteryn_protocol_oteryn::channel_switch::CAPABILITY_SOCIAL_CHANNEL_V1,
+    task_board::full::CAPABILITY_TASK_BOARD_DAILY_BOUNTY_V1,
     oteryn_protocol_oteryn::house::CAPABILITY_HOUSE_GUILD_ACL_V1,
     oteryn_protocol_oteryn::house::CAPABILITY_HOUSE_AUCTION_ORDER_V1,
     oteryn_protocol_oteryn::container_tree::CAPABILITY_CONTAINER_PAGES_V1,
