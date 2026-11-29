@@ -1143,6 +1143,25 @@ stage_rows() { grep -oE "e2e_all scenario=[^ ]+ status=$2( |$)" "$1" | sed -E 's
 # Row ids listed in the known-failure file (first field, comments skipped); a missing file lists none.
 known_rows() { [[ -f $1 ]] && grep -vE '^[[:space:]]*(#|$)' "$1" | awk '{print $1}' || true; }
 
+row_capture_directory() {
+  local requested=$1
+  if [[ -z "$requested" ]]; then
+    mktemp -d "$WORK/row-captures.XXXXXX"
+    return
+  fi
+  local entry
+  if [[ ! -d "$requested" || -L "$requested" ]]; then
+    fail "row capture destination must be an empty directory" >&2
+    return 1
+  fi
+  entry="$(find "$requested" -mindepth 1 -maxdepth 1 -print -quit)" || return 1
+  if [[ -n "$entry" ]]; then
+    fail "row capture destination was already used" >&2
+    return 1
+  fi
+  printf '%s\n' "$requested"
+}
+
 stage() { # name prerequisite... -- function
   local name=$1; shift
   local prerequisites=()
@@ -1165,8 +1184,14 @@ stage() { # name prerequisite... -- function
   if [[ "$name" == seam_stages && ${STATUS[pvp_world_ready]:-} == PASS ]]; then
     start_runtime_diagnostics "${name}_pvp" "$WORK/pvp-node.log"
   fi
+  local row_capture_dir="" groups=",${NODE_BOOT_E2E_ONLY:-},"
+  groups=${groups//[[:space:]]/}
+  if [[ "$name" == seam_stages && "$NODE_BOOT_WORLD" == 1 ]] &&
+    [[ "$groups" == *,rows,* || "$groups" == ,, ]]; then
+    row_capture_dir="$(row_capture_directory "${E2E_ALL_CAPTURE_DIR:-}")" || return 1
+  fi
   set +e
-  ( set -Eeuo pipefail; source "$VARS"; "$@" ) 2>&1 | tee "$WORK/stage-$name.log"
+  ( set -Eeuo pipefail; source "$VARS"; if [[ -n $row_capture_dir ]]; then export E2E_ALL_CAPTURE_DIR="$row_capture_dir"; fi; "$@" ) 2>&1 | tee "$WORK/stage-$name.log"
   local rc=${PIPESTATUS[0]}
   stop_runtime_diagnostics
   pg_observability_dump "$name" "$rc"
@@ -1598,6 +1623,8 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
   (
     cd "$test_dir"
     env "${NODE_GAMEPLAY_ENV[@]}" "${test_env[@]}" \
+      NODE_BOOT_ASSERTED_LOGOUT_LOG="${node_log:-}" \
+      NODE_BOOT_PVP_LOG="$WORK/pvp-node.log" \
       NODE_BOOT_SPELL_MANIFEST="$staged_manifest" \
       NODE_BOOT_CONTROL_SOCKET="$BASE/run/control.sock" \
       NODE_BOOT_ADDRESS="127.0.0.1:${NODE_BOOT_GAME_PORT:-17181}" \
