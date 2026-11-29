@@ -164,9 +164,27 @@ pub(super) fn dwarf_letter_scenario(creature: &str) -> TestResult {
 
 #[derive(Clone, Copy)]
 enum CorpseDecayCheck {
+    LogoutBlock { loot_corpse: bool },
     RatTransform { drag: bool, successor: bool },
     Retirement(bool),
 }
+
+pub(super) fn scenario_with_logout_block(loot_corpse: bool) -> TestResult {
+    scenario_with_creature_observed(
+        Some(CorpseDecayCheck::LogoutBlock { loot_corpse }),
+        false,
+        None,
+        false,
+        false,
+        false,
+        (None, None, None),
+        false,
+        None,
+    )
+}
+
+#[path = "kill_reward_e2e/logout_block.rs"]
+mod logout_block;
 
 pub(super) fn scenario_with_rat_transform() -> TestResult {
     scenario_with_rat_decay(false, false)
@@ -736,7 +754,7 @@ fn scenario_with_creature_observed(
                             // Level 50 overcomes the rat's defence and armor. A high-level
                             // attacker kills the real Radiant in bounded swings;
                             // its native HP, defence, loot and corpse facts stay unchanged.
-                            level: if settle_radiant || letter_creature.is_some() {
+                            level: if settle_radiant || letter_creature.is_some() || check_logout_block {
                                 1_000_000
                             } else if charm.is_some() {
                                 30
@@ -1213,7 +1231,7 @@ fn scenario_with_creature_observed(
         // ARCH-PROGRESSION-SOURCE-0 §1.5: the session's progression binding, formed by the
         // production admission step from the Character root's stored revisions.
         owner.admit_progression_session(&mut admitted).await;
-        if letter_creature.is_some() || matches!(decay_check, Some(CorpseDecayCheck::RatTransform { successor: true, .. })) {
+        if matches!(decay_check, Some(CorpseDecayCheck::LogoutBlock { loot_corpse: true } | CorpseDecayCheck::RatTransform { successor: true, .. })) || letter_creature.is_some() {
             super::item_look_fixtures::seed_main_backpack(&harness, &[]).await?;
         }
         if matches!(decay_check, Some(CorpseDecayCheck::LogoutBlock { loot_corpse: true })) {
@@ -1817,6 +1835,9 @@ fn scenario_with_creature_observed(
             children
         };
         let decay = match decay_check.filter(|_| !settle_radiant) {
+            Some(CorpseDecayCheck::LogoutBlock { loot_corpse }) => {
+                logout_block::qualify(&owner, admitted, lethal_swing_at.get(), loot_corpse).await
+            }
             Some(CorpseDecayCheck::RatTransform { drag, successor }) => {
                 let (current, _) = crate::durability::fresh_admission::FreshAdmissionStore::from_root(
                     harness.root.clone(),
