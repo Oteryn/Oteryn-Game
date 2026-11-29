@@ -98,7 +98,8 @@ async fn journey(core: &SeamClients<'_>) -> TestResult<String> {
     let world = &loaded.bundle;
 
     let socket = "NODE_BOOT_PVP_CONTROL_SOCKET";
-    let mut victim = prepare_build(clients, 0xc2, 1, "c20c-sorcerer").await?;
+    let mut victim = prepare_level(clients, 0xc2, 1, "c20c-sorcerer").await?;
+    relog(&mut victim, clients, 0xc2, 1).await?;
     assert_build(&mut victim, 21, 250, 480).await?;
     let (before, _, _) = protection(&mut victim).await?;
     if before.0.is_some() || !full_e2ef6::blessings(&mut victim).await?.is_empty() {
@@ -242,7 +243,7 @@ async fn journey(core: &SeamClients<'_>) -> TestResult<String> {
 
     let mut attacker = full_e2ef6::while_keeping_alive(
         &mut victim,
-        prepare_build(clients, 0xc4, 0, "c20c-knight"),
+        prepare_level(clients, 0xc4, 0, "c20c-knight"),
     )
     .await?;
     let attacker_start = tile(attacker.world_spatial().actor_position)?;
@@ -431,7 +432,7 @@ async fn assert_gold(
     }
 }
 
-async fn prepare_build(
+async fn prepare_level(
     clients: &SeamClients<'_>,
     tag: u8,
     index: usize,
@@ -449,7 +450,6 @@ async fn prepare_build(
         profile.to_owned(),
     )
     .await?;
-    relog(&mut client, clients, tag, index).await?;
     Ok(client)
 }
 
