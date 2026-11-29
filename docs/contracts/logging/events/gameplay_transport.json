@@ -354,6 +354,38 @@
       "note": "A wire logout stage succeeded after a bounded holder retry."
     },
     {
+      "event": "logout_fence_exhausted",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "session_gen",
+        "command_id",
+        "stage",
+        "waited_ms",
+        "attempts",
+        "bound_ms",
+        "dominant_owner"
+      ],
+      "codes": [],
+      "note": "A wire logout stage could not retry within its remaining holder budget."
+    },
+    {
+      "event": "logout_fence_recovered",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "session_gen",
+        "command_id",
+        "stage",
+        "waited_ms",
+        "attempts",
+        "bound_ms",
+        "dominant_owner"
+      ],
+      "codes": [],
+      "note": "A wire logout stage succeeded after a bounded holder retry."
+    },
+    {
       "event": "logout_unknown",
       "level": "info",
       "span": false,
