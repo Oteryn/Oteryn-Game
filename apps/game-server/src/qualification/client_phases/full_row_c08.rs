@@ -201,13 +201,7 @@ async fn poison(
         let (sequence, remaining) = poison_observation(client).await?;
         for event in client.take_events() {
             if let SessionEvent::AnalyserAttributedFacts(delta) = event
-                && delta.value.iter().any(|fact| {
-                    fact.attacker == Some(spider)
-                        && matches!(
-                            fact.fact,
-                            oteryn_protocol_oteryn::analyser::AnalyserFact::DamageInput { .. }
-                        )
-                })
+                && delta.value.iter().any(|fact| authored_spider_melee(fact, spider))
             {
                 direct_damage_sequence.get_or_insert(delta.server_sequence);
             }
@@ -247,7 +241,8 @@ fn require_poison_attribution(client: &DevClientSession) -> TestResult {
     Ok(())
 }
 
-pub(super) fn poison_tick_sequence(events: Vec<SessionEvent>, after: u64) -> Option<u64> {
+#[cfg(test)]
+fn poison_tick_sequence(events: Vec<SessionEvent>, after: u64) -> Option<u64> {
     events.into_iter().find_map(|event| match event {
         SessionEvent::AnalyserAttributedFacts(delta)
             if delta.server_sequence > after && delta.value.iter().any(poison_tick_fact) =>
@@ -265,64 +260,124 @@ pub(super) fn damage_after(events: Vec<SessionEvent>, after: u64) -> bool {
                 matches!(fact.fact, oteryn_protocol_oteryn::analyser::AnalyserFact::DamageInput { .. }))))
 }
 
-async fn wait_poison_tick(client: &mut DevClientSession, stage: &str, spider: oteryn_dev_client::EntityRef) -> TestResult<(u64, u64)> {
+// Crystal 201189f8 data-global/monster/vermins/poison_spider.lua:81.
+const SPIDER_PERIOD_US: u64 = 4_000_000;
+
+fn authored_spider_melee(
+    fact: &oteryn_protocol_oteryn::analyser::AttributedFact,
+    spider: oteryn_dev_client::EntityRef,
+) -> bool {
+    use oteryn_protocol_oteryn::{
+        analyser::{AnalyserDamageSource, AnalyserFact},
+        damage_element::DamageElement,
+    };
+    fact.attacker == Some(spider)
+        && matches!(fact.fact, AnalyserFact::DamageInput {
+            value, element: DamageElement::Physical, source: AnalyserDamageSource::Creature(_),
+        } if value.get() <= 20)
+}
+
+fn reconcile_poison_batch(
+    session: oteryn_protocol_oteryn::GameSessionId,
+    source: &str,
+    receipts: &[String],
+    wire: &[(u64, u32)],
+) -> TestResult<bool> {
+    use harness_support::{DamageKey, DamageValue, ServerDamageEvidence};
+
+    if wire.len() > receipts.len() {
+        return Err("C08 observed a poison fact without an owner receipt".into());
+    }
+    let Some(first) = receipts.first() else {
+        return Ok(false);
+    };
+    let first_due = timing_field(first, "due_us")?;
+    let mut records = Vec::with_capacity(receipts.len());
+    for (index, receipt) in receipts.iter().enumerate() {
+        if !receipt.split_whitespace().any(|field| field == source) {
+            return Err(format!("C08 poison came from a different creature: {receipt}").into());
+        }
+        let due_us = timing_field(receipt, "due_us")?;
+        let deadline = u64::try_from(index)?.checked_mul(SPIDER_PERIOD_US)
+            .and_then(|offset| first_due.checked_add(offset));
+        if deadline != Some(due_us) {
+            return Err(format!("C08 poison tick disagreed with the exact cadence: {receipt}").into());
+        }
+        records.push(ServerDamageEvidence {
+            key: DamageKey::ConditionTick { session, due_us },
+            value: DamageValue::Hit(timing_field(receipt, "amount")?),
+        });
+    }
+    for ((_, amount), recorded) in wire.iter().zip(&records) {
+        harness_support::server_damage_oracle(
+            recorded.key, DamageValue::Hit(u64::from(*amount)), &records,
+        )?;
+    }
+    Ok(wire.len() >= 2 && wire.len() == records.len())
+}
+
+async fn wait_poison_tick(
+    client: &mut DevClientSession,
+    stage: &str,
+    spider: oteryn_dev_client::EntityRef,
+) -> TestResult<(u64, u64)> {
     use oteryn_protocol_oteryn::analyser::AnalyserFact;
 
     let after = client.last_server_sequence();
-    let before_hp = client.actor_vitals().map(|vitals| vitals.health);
+    let before_hp = client.actor_vitals().ok_or("C08 poison baseline vitals absent")?.health;
     let started = tokio::time::Instant::now();
     let until = started + Duration::from_secs(15);
     let mut sampled_expected_tick = false;
-    let mut observed = Vec::new();
+    let mut wire = Vec::new();
+    let mut damage = 0_u64;
     let spider_id = spider.identity.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
     let source = format!("source=creature:{spider_id}");
     let prior = c08_timing_receipts(client, "qualification_poison_tick")?.len();
+    let prior_heals = c08_timing_receipts(client, "qualification_health_regeneration")?.len();
+    let session = client.join_snapshot().game_session_id;
     loop {
-        let events = client.take_events();
-        for event in &events {
-            if let SessionEvent::AnalyserAttributedFacts(delta) = event
-                && delta.server_sequence > after
-            {
-                observed.extend(
-                    delta
-                        .value
-                        .iter()
-                        .filter(|fact| matches!(fact.fact, AnalyserFact::DamageInput { .. }))
-                        .take(8usize.saturating_sub(observed.len()))
-                        .cloned(),
-                );
+        for event in client.take_events() {
+            let SessionEvent::AnalyserAttributedFacts(delta) = event else {
+                continue;
+            };
+            if delta.server_sequence <= after {
+                continue;
+            }
+            for fact in &delta.value {
+                let AnalyserFact::DamageInput { value, .. } = fact.fact else {
+                    continue;
+                };
+                let amount = value.get();
+                if poison_tick_fact(fact) {
+                    wire.push((delta.server_sequence, amount));
+                } else if !authored_spider_melee(fact, spider) {
+                    return Err(format!("C08 unexpected damage at {stage}: {fact:?}").into());
+                }
+                damage = damage.checked_add(u64::from(amount)).ok_or("C08 damage overflow")?;
             }
         }
-        if let Some(sequence) = poison_tick_sequence(events, after) {
+        if let Some(&(sequence, _)) = wire.last() {
             let receipts = c08_timing_receipts(client, "qualification_poison_tick")?;
-            let [receipt] = &receipts[prior..] else {
-                return Err(format!("C08 expected one owner poison receipt: {:?}", &receipts[prior..]).into());
-            };
-            if !receipt.split_whitespace().any(|field| field == source) {
-                return Err(format!("C08 periodic poison was not credited to the expected spider {spider:?}: {receipt}").into());
-            }
-            let mut amounts = observed.iter().filter_map(|fact| {
-                if poison_tick_fact(fact)
-                    && let AnalyserFact::DamageInput { value, .. } = fact.fact
+            let receipts = &receipts[prior..];
+            if reconcile_poison_batch(session, &source, receipts, &wire)? {
+                let heals = c08_timing_receipts(client, "qualification_health_regeneration")?;
+                let recovered = heals[prior_heals..].iter()
+                    .try_fold(0_u64, |total, line| -> TestResult<u64> {
+                        let before = timing_field(line, "before")?;
+                        let after = timing_field(line, "after")?;
+                        total.checked_add(after.checked_sub(before).ok_or("C08 reversed regeneration receipt")?)
+                            .ok_or_else(|| "C08 regeneration overflow".into())
+                    })?;
+                let after_hp = client.actor_vitals().ok_or("C08 poison vitals absent")?.health;
+                if u64::from(before_hp).checked_add(recovered).and_then(|health| health.checked_sub(damage))
+                    == Some(u64::from(after_hp))
                 {
-                    return Some(value.get());
+                    for receipt in receipts {
+                        evidence(&format!("C08_POISON_TICK stage={stage} condition_server_sequence={after} wire={wire:?} hp={before_hp}->{after_hp} {receipt}"));
+                    }
+                    return Ok((after, sequence));
                 }
-                None
-            });
-            let amount = amounts.next().ok_or("C08 periodic poison lacked a wire amount")?;
-            if amounts.next().is_some() {
-                return Err("C08 observed ambiguous poison damage before its owner receipt".into());
             }
-            use harness_support::{DamageKey, DamageValue, ServerDamageEvidence};
-            let session = client.join_snapshot().game_session_id;
-            let key = DamageKey::ConditionTick { session, due_us: timing_field(receipt, "due_us")? };
-            harness_support::server_damage_oracle(
-                key,
-                DamageValue::Hit(u64::from(amount)),
-                &[ServerDamageEvidence { key, value: DamageValue::Hit(timing_field(receipt, "amount")?) }],
-            )?;
-            evidence(&format!("C08_POISON_TICK stage={stage} session={session:?} condition_server_sequence={after} tick_server_sequence={sequence} {receipt}"));
-            return Ok((after, sequence));
         }
         if tokio::time::Instant::now() >= until {
             let after_hp = client.actor_vitals().map(|vitals| vitals.health);
@@ -330,15 +385,14 @@ async fn wait_poison_tick(client: &mut DevClientSession, stage: &str, spider: ot
             let (sequence, remaining) = poison_observation(client).await?;
             report_condition_receipt(client, sequence)?;
             return Err(format!(
-                "step={stage} observed=active-icon-without-attributed-tick position={position:?} condition_server_sequence={after} final_condition_server_sequence={sequence} hp={before_hp:?}->{after_hp:?} remaining_ms={remaining:?} damage_facts={observed:?} need=creature-sourced-periodic-earth-damage"
+                "step={stage} observed=unreconciled-poison position={position:?} condition_server_sequence={after} final_condition_server_sequence={sequence} hp={before_hp}->{after_hp:?} remaining_ms={remaining:?} damage={damage} poison_wire={wire:?}"
             ).into());
         }
         if !sampled_expected_tick && started.elapsed() >= Duration::from_secs(4) {
             let (sequence, remaining) = poison_observation(client).await?;
             report_condition_receipt(client, sequence)?;
             evidence(&format!(
-                "C08_EXPECTED_TICK_SAMPLE stage={stage} session={:?} server_sequence={sequence} poison_remaining_ms={remaining:?}",
-                client.join_snapshot().game_session_id
+                "C08_EXPECTED_TICK_SAMPLE stage={stage} session={session:?} server_sequence={sequence} poison_remaining_ms={remaining:?}"
             ));
             sampled_expected_tick = true;
         }
@@ -1125,6 +1179,23 @@ fn poison_survived_window(remaining: i64, elapsed: Duration) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn c08_reconciles_batched_poison_without_allowing_extra_or_substituted_damage() -> TestResult {
+        let session = oteryn_protocol_oteryn::GameSessionId::decode(&[
+            1, 0, 0, 0, 0, 0, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 1,
+        ])?;
+        let receipts = [
+            "source=creature:one due_us=1000000 amount=2".to_owned(),
+            "source=creature:one due_us=5000000 amount=1".to_owned(),
+        ];
+        assert!(!reconcile_poison_batch(session, "source=creature:one", &receipts, &[(12, 2)])?);
+        assert!(reconcile_poison_batch(session, "source=creature:one", &receipts, &[(12, 2), (12, 1)])?);
+        assert!(reconcile_poison_batch(session, "source=creature:one", &receipts, &[(12, 2), (12, 2)]).is_err());
+        assert!(reconcile_poison_batch(session, "source=creature:two", &receipts, &[(12, 2), (12, 1)]).is_err());
+        assert!(reconcile_poison_batch(session, "source=creature:one", &receipts, &[(12, 2), (12, 1), (13, 1)]).is_err());
+        Ok(())
+    }
 
     #[test]
     fn rejects_unattributed_or_off_cadence_regeneration() -> TestResult {
