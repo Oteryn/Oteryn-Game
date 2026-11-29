@@ -1,5 +1,5 @@
 //! S15b client replay capture: the in-fight logout refusal after a real rat fight. Character one
-//! walks out of town protection, hits an exact Rat placed by the qualification spawn fixture,
+//! walks out of town protection, attacks an exact Rat placed by the qualification spawn fixture,
 //! and sends the native LOGOUT while in
 //! fight; the server refuses it (`InFight`), and logout on a protection tile
 //! is accepted. The capture preserves the full admission-to-logout wire exchange.
@@ -78,6 +78,13 @@ async fn journey(clients: &SeamClients<'_>, capture_dir: &Path) -> TestResult<St
     .await
 }
 
+fn logout_enabled(world: &BundleWorld, at: TilePos) -> bool {
+    world
+        .base()
+        .tile(at.x, at.y, at.floor)
+        .is_some_and(|tile| !tile.protection_zone() && !tile.no_logout())
+}
+
 async fn capture_combat(
     clients: &SeamClients<'_>,
     capture_dir: &Path,
@@ -132,42 +139,31 @@ async fn capture_combat(
         "mechanic=S15b.client fixture=FIXTURE_PLACEMENT creature=oteryn:creature.rat entity={rat_ref:?} position={:?}",
         target.position
     ));
-    let here = client.world_spatial().actor_position;
+    let here = tile(client.world_spatial().actor_position)?;
     let rat = tile(target.position)?;
-    let approach = route_avoiding(
+    let staging = route_avoiding(
         world,
-        tile(here)?,
-        |at| {
-            at.floor == rat.floor
-                && u32::from(at.x.abs_diff(rat.x)) + u32::from(at.y.abs_diff(rat.y)) == 1
-                && world
-                    .base()
-                    .tile(at.x, at.y, at.floor)
-                    .is_some_and(|tile| !tile.protection_zone())
-        },
-        |at| at != rat,
+        here,
+        |at| at.floor == rat.floor && at.x.abs_diff(rat.x).max(at.y.abs_diff(rat.y)) == 2,
+        |at| logout_enabled(world, at) && at != rat,
     )
-    .ok_or("step=attack no cardinal, unprotected approach to the Rat")?;
-    walk_s15b(&mut collateral, &mut client, world, &approach).await?;
-    let current = client
-        .world_entities()
-        .and_then(|view| view.get(&target.entity))
-        .ok_or("step=attack target Rat left the entity view")?;
-    let here = client.world_spatial().actor_position;
-    if current.position.floor != here.floor
-        || u64::from(current.position.x.abs_diff(here.x))
-            + u64::from(current.position.y.abs_diff(here.y))
-            != 1
+    .ok_or("step=attack no unprotected tile outside Rat melee range")?;
+    walk_s15b(&mut collateral, &mut client, world, &staging).await?;
+    let current = tile(
+        client
+            .world_entities()
+            .and_then(|view| view.get(&rat_ref))
+            .ok_or("step=attack exact Rat left view before selection")?
+            .position,
+    )?;
+    let here = tile(client.world_spatial().actor_position)?;
+    if current.floor != here.floor
+        || current.x.abs_diff(here.x).max(current.y.abs_diff(here.y)) <= 1
     {
-        return Err(format!(
-            "step=attack Rat moved away from cardinal adjacency: actor={here:?} rat={:?}",
-            current.position
-        )
-        .into());
+        return Err("step=attack expected exact Rat outside melee range before selection".into());
     }
     evidence(&format!(
-        "S15B_CLIENT_TARGET actor={here:?} rat={:?}",
-        current.position
+        "S15B_CLIENT_TARGET before_selection actor={here:?} rat={current:?} id={rat_ref:?}"
     ));
     if !client
         .session_mut()
@@ -196,29 +192,36 @@ async fn capture_combat(
         .into());
     }
     full_row_s15b::wait_combat_state(&mut client, Some(rat_ref), &modes, "step=attack").await?;
+    let rat = tile(
+        client
+            .world_entities()
+            .and_then(|view| view.get(&rat_ref))
+            .ok_or("step=attack exact Rat left view after selection")?
+            .position,
+    )?;
+    let approach = route_avoiding(
+        world,
+        tile(client.world_spatial().actor_position)?,
+        |at| at.floor == rat.floor && at.x.abs_diff(rat.x).max(at.y.abs_diff(rat.y)) == 1,
+        |at| logout_enabled(world, at) && at != rat,
+    )
+    .ok_or("step=attack no unprotected approach after target selection")?;
+    walk_s15b(&mut collateral, &mut client, world, &approach).await?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
     loop {
-        let events = collateral.take_checked_events(&mut client)?;
-        if events
-            .iter()
-            .any(|event| full_row_s15b::incoming_damage(event, None) > 0)
-        {
-            return Err(
-                "step=attack creature hit the player before the player established the lock".into(),
-            );
-        }
+        collateral.take_checked_events(&mut client)?;
         if client
             .session_mut()
             .combat_state()
             .is_some_and(|state| state.in_fight)
-            && owner_rat_hit(&read_owner_log()?, &session, rat_ref)?.is_some()
+            && owner_rat_aggression(&read_owner_log()?, &session, rat_ref)?.is_some()
         {
             break;
         }
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
         if remaining.is_zero() {
             return Err(
-                "step=attack missing committed damage to the exact Rat and active combat lock"
+                "step=attack missing player aggression against the exact Rat and active combat lock"
                     .into(),
             );
         }
@@ -580,25 +583,36 @@ pub(super) fn require_exact_logout_lock(
         .ok_or("step=logout-refusal owner lock had already expired")?;
     if let Some(rat) = fresh_rat {
         let session = uuid_text(session_id);
-        let hit = owner_rat_hit(&log, &session, rat)?
-            .ok_or("step=logout-refusal missing committed player hit of exact Rat")?;
-        if log.lines().any(|line| {
-            owner_field(line, "event") == Some("monster_melee_swing")
-                && owner_field(line, "session") == Some(session.as_str())
-                && owner_field(line, "outcome") != Some("rejected")
-                && owner_field(line, "owner_us")
-                    .and_then(|at| at.parse::<u64>().ok())
-                    .is_some_and(|at| at <= owner_us)
-        }) {
-            return Err(
-                "step=logout-refusal creature retaliation preceded the owner decision".into(),
-            );
+        let aggression = owner_rat_aggression(&log, &session, rat)?
+            .ok_or("step=logout-refusal missing player aggression against exact Rat")?;
+        if aggression > owner_us {
+            return Err("step=logout-refusal aggression arrived after owner decision".into());
         }
-        if !fresh_pve_lock(hit, owner_us, until_us, retry_after_ms) {
+        let attacker = uuid_text(&rat.identity);
+        let generation = rat.generation.to_string();
+        let incoming = log
+            .lines()
+            .filter(|line| {
+                owner_field(line, "event") == Some("monster_melee_swing")
+                    && owner_field(line, "session") == Some(session.as_str())
+                    && owner_field(line, "attacker") == Some(attacker.as_str())
+                    && owner_field(line, "generation") == Some(generation.as_str())
+                    && matches!(
+                        owner_field(line, "outcome"),
+                        Some("hit" | "blocked_or_miss" | "zero_roll")
+                    )
+            })
+            .map(|line| owner_number(line, "owner_us"))
+            .collect::<TestResult<Vec<_>>>()?;
+        let incoming = incoming.into_iter().filter(|at| *at <= owner_us).max();
+        let latest = aggression.max(incoming.unwrap_or(0));
+        evidence(&format!(
+            "S15B_LOCK_SOURCE player_us={aggression} rat_us={incoming:?} effective_us={latest}"
+        ));
+        if !fresh_pve_lock(latest, owner_us, until_us, retry_after_ms) {
             return Err(format!(
-                "step=logout-refusal expected a fresh 60s lock from player hit at {hit}: {line}"
-            )
-            .into());
+                "step=logout-refusal expected a fresh 60s lock from latest aggression at {latest}: {line}"
+            ).into());
         }
     }
     if decisions.next().is_some()
@@ -634,7 +648,7 @@ fn read_owner_log() -> TestResult<String> {
     )?)?)
 }
 
-fn owner_rat_hit(
+fn owner_rat_aggression(
     log: &str,
     session: &str,
     rat: oteryn_dev_client::EntityRef,
@@ -642,16 +656,13 @@ fn owner_rat_hit(
     let identity = uuid_text(&rat.identity);
     let generation = rat.generation.to_string();
     let Some(line) = log.lines().rev().find(|line| {
-        owner_field(line, "event") == Some("player_rat_hit")
+        owner_field(line, "event") == Some("player_rat_aggression")
             && owner_field(line, "session") == Some(session)
             && owner_field(line, "target") == Some(identity.as_str())
             && owner_field(line, "generation") == Some(generation.as_str())
     }) else {
         return Ok(None);
     };
-    if owner_number(line, "damage")? == 0 {
-        return Err(format!("step=attack nonpositive committed Rat damage: {line}").into());
-    }
     Ok(Some(owner_number(line, "owner_us")?))
 }
 
@@ -698,22 +709,21 @@ fn require_unchanged_refusal_vitals(
 }
 
 #[test]
-fn attack_selection_and_hits_on_another_rat_do_not_supply_player_damage() {
+fn attack_selection_and_other_rat_incarnations_do_not_prove_aggression() {
     let rat = oteryn_dev_client::EntityRef {
         identity: [0; 16],
         generation: 2,
     };
-    let hit = "event=player_rat_hit session=s target=00000000-0000-0000-0000-000000000000 generation=2 owner_us=100 damage=1";
+    let hit = "event=player_rat_aggression session=s target=00000000-0000-0000-0000-000000000000 generation=2 owner_us=100";
     assert_eq!(
-        owner_rat_hit("event=attack_target session=s", "s", rat).unwrap(),
+        owner_rat_aggression("event=attack_target session=s", "s", rat).unwrap(),
         None
     );
     assert_eq!(
-        owner_rat_hit(&hit.replace("generation=2", "generation=1"), "s", rat).unwrap(),
+        owner_rat_aggression(&hit.replace("generation=2", "generation=1"), "s", rat).unwrap(),
         None
     );
-    assert!(owner_rat_hit(&hit.replace("damage=1", "damage=0"), "s", rat).is_err());
-    assert_eq!(owner_rat_hit(hit, "s", rat).unwrap(), Some(100));
+    assert_eq!(owner_rat_aggression(hit, "s", rat).unwrap(), Some(100));
 }
 
 #[test]

@@ -315,11 +315,16 @@ impl<S: SessionStream> Session<S> {
             )
             .into());
         }
+        let until = tokio::time::Instant::now() + deadline;
         let mut first = [0_u8; 1];
-        let result = tokio::time::timeout(deadline, self.stream.read(&mut first))
+        let result = tokio::time::timeout_at(until, self.stream.read(&mut first))
             .await
             .map_err(|_| SessionError::Timeout("logout transport close"))?;
-        verify_logout_close(result)
+        verify_logout_close(result)?;
+        tokio::time::timeout_at(until, self.stream.shutdown())
+            .await
+            .map_err(|_| SessionError::Timeout("logout close notification"))??;
+        Ok(())
     }
 
     /// Keeps an otherwise idle session alive: for up to `duration`, reads frames, answers each

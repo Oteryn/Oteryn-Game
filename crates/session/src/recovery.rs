@@ -48,6 +48,17 @@ impl<S: SessionStream> Session<S> {
         }
     }
 
+    /// Close the write side, sending TLS close_notify when the session uses TLS.
+    pub async fn disconnect_gracefully(
+        mut self,
+        deadline: Duration,
+    ) -> Result<RecoveryState, SessionError> {
+        tokio::time::timeout(deadline, self.stream.shutdown())
+            .await
+            .map_err(|_| SessionError::Timeout("disconnect close notification"))??;
+        Ok(self.disconnect())
+    }
+
     /// Write a real step and close without reading its outcome. Recovery's next-command
     /// lower bound remains this unacknowledged id; the server snapshot decides whether it ran.
     pub async fn disconnect_after_step(

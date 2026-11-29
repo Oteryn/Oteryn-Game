@@ -45,8 +45,9 @@ async fn recover_inner(
             state
         }
         Disconnect::Idle => {
-            evidence("mechanic=disconnect_resume phase=idle_transport_dropped");
-            client.disconnect()
+            let state = client.disconnect_gracefully(Duration::from_secs(3)).await?;
+            evidence("mechanic=disconnect_resume phase=idle_transport_closed");
+            state
         }
     };
     let deadline = tokio::time::Instant::now() + Duration::from_secs(60);

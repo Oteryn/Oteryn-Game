@@ -297,6 +297,14 @@ impl DevClientSession {
         self.session.disconnect()
     }
 
+    /// Send TLS close_notify and retain continuity for a later recovery attempt.
+    pub async fn disconnect_gracefully(
+        self,
+        deadline: Duration,
+    ) -> Result<RecoveryState, SessionError> {
+        self.session.disconnect_gracefully(deadline).await
+    }
+
     /// Close after flushing a step, leaving its outcome unread for recovery qualification.
     pub async fn disconnect_after_step(
         self,
