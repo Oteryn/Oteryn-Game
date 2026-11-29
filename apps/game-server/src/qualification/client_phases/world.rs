@@ -338,6 +338,7 @@ mod spatial_basis;
 #[path = "starter_inventory.rs"]
 mod starter_inventory;
 #[path = "verdict.rs"]
+mod harness_support;
 pub(crate) mod verdict;
 
 pub(crate) const TOWN: TilePos = TilePos {
