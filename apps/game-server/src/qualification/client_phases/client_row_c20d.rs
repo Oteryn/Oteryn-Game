@@ -208,9 +208,11 @@ async fn journey(
                 break;
             }
             if tokio::time::Instant::now() >= deadline {
-                return Err(
-                    "C20d capture did not observe attributed lethal damage followed by temple respawn".into(),
-                );
+                return Err(format!(
+                    "C20d lethal respawn observation expired: last_hit={last_hit:?} position={:?} vitals={:?} respawn_seq={respawn_sequence:?} restore_seq={restored_sequence:?}",
+                    client.world_spatial().actor_position,
+                    client.actor_vitals(),
+                ).into());
             }
         }
         if full && !refused {

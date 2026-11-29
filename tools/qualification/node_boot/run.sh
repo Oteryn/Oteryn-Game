@@ -166,15 +166,27 @@ case "$NODE_BOOT_D150_LEGACY" in
     ;;
   *) blocked invalid_d150_mode ;;
 esac
+# Dedicated C20d invocations need Thais and the Newhaven default temple.
+# Keep unrelated spawn regions and the separate PvP node out of this fixture.
+C20D_ONLY=0
+if [[ "${NODE_BOOT_E2E_ONLY:-}" == temple ||
+      ( "${NODE_BOOT_E2E_ONLY:-}" == rows && "${OTERYN_E2E_ROW_BATCH:-}" == 229:1 ) ]]; then
+  C20D_ONLY=1
+fi
+readonly C20D_ONLY
 NODE_BOOT_WORLD_PROFILE="${NODE_BOOT_WORLD_PROFILE:-town}"
 case "$NODE_BOOT_WORLD_PROFILE" in
   # Real Thais/town outskirts and the default-start and seller regions.
   town)
     WORLD_REGIONS="$(<"$GAME_SOURCE/tools/qualification/node_boot/town-regions.txt");125,124"
-    selected_groups="${NODE_BOOT_E2E_ONLY:-}"
-    case ",${selected_groups//[[:space:]]/}," in
-      ,,|*,rows,*|*,temple,*) WORLD_REGIONS+=";131,122" ;;
-    esac
+    if [[ "$C20D_ONLY" == 1 ]]; then
+      WORLD_REGIONS='126,125;127,127'
+    else
+      selected_groups="${NODE_BOOT_E2E_ONLY:-}"
+      case ",${selected_groups//[[:space:]]/}," in
+        ,,|*,rows,*) WORLD_REGIONS+=";131,122" ;;
+      esac
+    fi
     ;;
   quests) WORLD_REGIONS='125,121;126,124;126,125;126,126;126,127;127,123;127,125;127,126;127,127;128,122;128,125;128,126;128,128;129,123;129,124;129,126;129,127;130,126;132,125;133,123;133,124' ;;
   *) blocked invalid_world_profile ;;
@@ -1844,7 +1856,7 @@ if [[ "$NODE_BOOT_D150_LEGACY" == 1 ]]; then
   stage "$seam_stage_name" legacy_d150_register_starter -- seam_stages
 else
   stage character_bootstrap node_assigned_ready -- character_bootstrap
-  if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
+  if [[ "$NODE_BOOT_WORLD" == 1 && "$C20D_ONLY" == 0 ]]; then
     # MP01's PvP rows report this World's absence themselves, so the seam stage does not need it.
     stage pvp_world_ready node_assigned_ready -- pvp_world_ready
     stage pvp_character_bootstrap pvp_world_ready -- pvp_character_bootstrap
@@ -1853,7 +1865,7 @@ else
 fi
 fi
 if [[ "$NODE_BOOT_KEEP_STACK$NODE_BOOT_REUSE_STACK" == 00 ]]; then
-if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_D150_LEGACY" == 0 ]]; then
+if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_D150_LEGACY" == 0 && "$C20D_ONLY" == 0 ]]; then
   stage pvp_world_shutdown pvp_world_ready -- pvp_world_shutdown
 fi
 stage graceful_shutdown node_assigned_ready -- graceful_shutdown
