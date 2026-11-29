@@ -529,6 +529,14 @@ async fn journey(scope: &SeamClients<'_>) -> TestResult<Verdict> {
             .await?;
     // Set an upcoming start time so the advertisement is live throughout this journey.
     let want = leader_listing(u32::try_from(server_now + 600)?);
+    evidence(&format!(
+        "FIXTURE scenario=S14b.full account={} premium=active purpose=leader-publication",
+        accounts[0],
+    ));
+    character_prep::grant_premium(&lead.wire).await?;
+    let (capability, command, payload) = replay::PUBLISHER_PREMIUM;
+    let proof = lead.record(capability, command, payload.to_vec()).await?;
+    replay::assert_publisher_premium(&proof)?;
     upsert(&mut lead, want).await?;
     lead.expect_notice(UPDATED).await?;
     let leader_session = lead.wire.join_snapshot().game_session_id;

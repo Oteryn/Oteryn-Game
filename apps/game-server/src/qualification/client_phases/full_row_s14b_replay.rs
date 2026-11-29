@@ -7,6 +7,28 @@ use oteryn_dev_client::{
     client_ui::{team_finder as members, team_finder_leader as leader},
 };
 use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
+use oteryn_protocol_oteryn::{character_info, premium_overview};
+
+pub(super) const PUBLISHER_PREMIUM: (u32, u32, &[u8]) = (
+    character_info::CAPABILITY_CHARACTER_INFO_V1,
+    character_info::COMMAND_TYPE_CHARACTER_INFO,
+    &[premium_overview::OPERATION],
+);
+
+pub(super) fn assert_publisher_premium(reply: &ServerMechanicResponse) -> TestResult {
+    expect(
+        reply.status == super::CommandStatus::Accepted,
+        "publisher-premium-status",
+        reply,
+    )?;
+    let overview = premium_overview::Overview::decode(&reply.payload)
+        .ok_or("malformed S14b publisher Premium overview")?;
+    expect(
+        overview.state == premium_overview::State::Active && overview.valid_for_us > 0,
+        "publisher-premium-current",
+        overview,
+    )
+}
 use oteryn_protocol_oteryn::zones_nologout::ServerMessage;
 use sha2::{Digest, Sha256};
 use std::time::Duration;
@@ -272,7 +294,12 @@ async fn drive(
                 )?;
                 members::apply_selected(&mut members_panel, matches!(step, Step::Cancel))
             }
-            Step::Publish => leader::protocol::request(&mut leader_panel, Some(listing)),
+            Step::Publish => {
+                let (capability, command, payload) = PUBLISHER_PREMIUM;
+                let proof = session.gated_command(capability, command, payload).await?;
+                assert_publisher_premium(&proof)?;
+                leader::protocol::request(&mut leader_panel, Some(listing))
+            }
             Step::Remove => leader::protocol::request(&mut leader_panel, None),
         }
         .ok_or("production Team Finder panel did not dispatch")?;
@@ -510,4 +537,37 @@ fn replay_s14b_team_finder() -> TestResult {
             }
             Ok(())
         })
+}
+
+#[test]
+fn publisher_requires_current_premium_proof() -> TestResult {
+    use premium_overview::State;
+    for (state, expires_at_us, valid_for_us, eligible) in [
+        (State::None, None, 0, false),
+        (State::Active, Some(100), 0, false),
+        (State::Active, Some(100), 10, true),
+    ] {
+        let payload = premium_overview::Overview {
+            state,
+            authority_revision: 1,
+            observed_at_us: 5,
+            expires_at_us,
+            valid_for_us,
+            features: vec![],
+        }
+        .encode()
+        .ok_or("invalid Premium test case")?;
+        let reply = ServerMechanicResponse {
+            command_id: 1,
+            status: super::CommandStatus::Accepted,
+            server_sequence: 2,
+            payload,
+        };
+        expect(
+            assert_publisher_premium(&reply).is_ok() == eligible,
+            "publisher-premium-regression",
+            state,
+        )?;
+    }
+    Ok(())
 }
