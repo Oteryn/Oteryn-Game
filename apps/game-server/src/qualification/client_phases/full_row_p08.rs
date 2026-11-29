@@ -6,13 +6,10 @@
 //! 2. Walk to a compiled-world rat, select it with the ordinary attack command and finish the
 //!    fight; expect the server to credit weapon proficiency XP only for an equipped bound weapon.
 //! 3. Select an unlocked perk; expect an accepted selection reply and a matching browse delta.
-//! 4. Exercise modify, rank-up, orb-rank, reshape-offer, reshape-choose and clear with the
-//!    committed revision; expect typed replies and the corresponding slot transitions/costs.
-//! 5. Send a stale-revision modification as the refusal path; expect `StaleRevision` and no
-//!    change to the track page.
-//! 6. Log out and obtain a fresh admission; expect XP, selections and shaped slots/catalyst
-//!    consumption to remain durable. A server/content refusal is reported with the exact step
-//!    and observed typed reply, but only after all mechanic commands have actually been sent.
+//! 4. Send RankUp with the pre-selection revision. Require the typed stale refusal
+//!    and unchanged track, shaping slots, inventory and dust.
+//! 5. Log out and obtain a fresh admission. Reconcile the live state with PostgreSQL.
+//! The verdict still requires a successful shaping lifecycle, including catalyst consumption.
 
 use super::*;
 use oteryn_dev_client::DevClientSession;
@@ -61,6 +58,7 @@ async fn catalogue(
     client: &mut DevClientSession,
 ) -> TestResult<Vec<wire::ProficiencyCatalogueEntry>> {
     let mut entries = Vec::new();
+    let mut expected_total = None;
     loop {
         let offset = u32::try_from(entries.len())?;
         let reply = command(
@@ -74,7 +72,13 @@ async fn catalogue(
         }
         let page = wire::ProficiencyCataloguePage::decode(&reply.payload)
             .ok_or("step=catalogue malformed page")?;
-        if page.offset != offset {
+        let total = usize::try_from(page.total)?;
+        if total == 0
+            || *expected_total.get_or_insert(total) != total
+            || page.offset != offset
+            || page.entries.len()
+                != (total - entries.len()).min(wire::PROFICIENCY_CATALOGUE_PAGE_SIZE)
+        {
             return Err(format!(
                 "step=catalogue requested offset={offset} returned={}",
                 page.offset
@@ -83,7 +87,7 @@ async fn catalogue(
         }
         let empty = page.entries.is_empty();
         entries.extend(page.entries);
-        if entries.len() >= usize::try_from(page.total)? {
+        if entries.len() == total {
             return Ok(entries);
         }
         if empty {
@@ -171,19 +175,7 @@ async fn acquire_weapon(
     definitions: &[wire::ProficiencyCatalogueEntry],
 ) -> TestResult<NonZeroU32> {
     use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
-    let (definition, request, count) =
-        weapon_quote(client, world, &metadata.npcs, definitions).await?;
-    let reply = buy_quoted_weapon(client, definition, &request, count).await?;
-    if reply == NpcIntentDisposition::Ok {
-        return Ok(definition);
-    }
-    if reply != NpcIntentDisposition::Rejected {
-        return Err(format!(
-            "step=weapon-shop buy definition={definition} price={} reply={reply:?}",
-            request.expected_unit_price
-        )
-        .into());
-    }
+    let (_, request, _) = weapon_quote(client, world, &metadata.npcs, definitions).await?;
     let needed = u64::from(request.expected_unit_price);
     let items = provisioning::item_index()?;
     let coins = [
@@ -205,7 +197,6 @@ async fn acquire_weapon(
             })
             .sum())
     };
-    let before = carried(client)?;
     for _ in 0..12 {
         if carried(client)? >= needed {
             break;
@@ -213,8 +204,8 @@ async fn acquire_weapon(
         full_row_p05::hunt_for_race(client, world, &metadata.spawns, "oteryn:creature.rat").await?;
     }
     let funded = carried(client)?;
-    if funded < needed || funded == before {
-        return Err(format!("step=weapon-shop buy definition={definition} price={needed} reply={reply:?} carried-gold={before}->{funded}").into());
+    if funded < needed {
+        return Err(format!("step=weapon-shop price={needed} carried-gold={funded}").into());
     }
     let (definition, request, count) =
         weapon_quote(client, world, &metadata.npcs, definitions).await?;
@@ -347,7 +338,10 @@ async fn weapon_quote(
     ))
 }
 
-async fn equip_weapon(client: &mut DevClientSession, definition: NonZeroU32) -> TestResult {
+pub(super) async fn equip_weapon(
+    client: &mut DevClientSession,
+    definition: NonZeroU32,
+) -> TestResult {
     use oteryn_protocol_oteryn::item_view::{EquipmentSlot, ItemMoveOutcome};
     let equipped = |client: &DevClientSession| {
         client.inventory().is_some_and(|inventory| {
@@ -382,6 +376,29 @@ async fn equip_weapon(client: &mut DevClientSession, definition: NonZeroU32) -> 
         return Err(format!("step=weapon-equip definition={definition} reply={moved:?}").into());
     }
     full_row_p05::wait_for_inventory(client, "weapon-equip", equipped).await
+}
+
+pub(super) async fn enter_protection_zone(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+) -> TestResult {
+    let protection_zone = |at: TilePos| {
+        world
+            .base()
+            .tile(at.x, at.y, at.floor)
+            .is_some_and(|tile| tile.protection_zone())
+    };
+    let path = route(
+        world,
+        tile(client.world_spatial().actor_position)?,
+        protection_zone,
+    )
+    .ok_or("step=modification no route to a protection zone")?;
+    walk(client, world, &path).await?;
+    if !protection_zone(tile(client.world_spatial().actor_position)?) {
+        return Err("step=modification protection-zone arrival not observed".into());
+    }
+    Ok(())
 }
 
 async fn journey(clients: &SeamClients<'_>, observed: &mut Observations) -> TestResult {
@@ -453,14 +470,16 @@ async fn journey(clients: &SeamClients<'_>, observed: &mut Observations) -> Test
     observed.require(
         "2-xp-delta",
         after_kill.rows.iter().any(|after| {
-            after.definition == definition && after.experience > browse_row.experience
+            after.definition == definition
+                && after.experience.checked_sub(browse_row.experience)
+                    == Some(client_row_p08::RAT_PROFICIENCY_XP)
         }),
         (&before.rows, &after_kill.rows),
     );
 
     // The first selection is only legal after the equipped track earns level one.
     let first_threshold = catalogue_entry.thresholds[0];
-    for _ in 0..16 {
+    for _ in 0..first_threshold.div_ceil(client_row_p08::RAT_PROFICIENCY_XP) {
         let xp = after_kill
             .rows
             .iter()
@@ -473,11 +492,10 @@ async fn journey(clients: &SeamClients<'_>, observed: &mut Observations) -> Test
         full_row_p05::hunt_for_race(&mut client, world, &metadata.spawns, "oteryn:creature.rat")
             .await?;
         after_kill = browse(&mut client, browse_offset).await?;
-        if !after_kill
-            .rows
-            .iter()
-            .any(|row| row.definition == definition && row.experience > xp)
-        {
+        if !after_kill.rows.iter().any(|row| {
+            row.definition == definition
+                && row.experience.checked_sub(xp) == Some(client_row_p08::RAT_PROFICIENCY_XP)
+        }) {
             return Err(format!(
                 "step=perk-unlock definition={definition} stalled-xp={xp} need={first_threshold}"
             )
@@ -492,6 +510,8 @@ async fn journey(clients: &SeamClients<'_>, observed: &mut Observations) -> Test
         return Err(format!("step=perk-unlock need={first_threshold} player-earned proficiency XP on definition={definition}").into());
     }
 
+    enter_protection_zone(&mut client, world).await?;
+    let prior = client_row_p08::shaping_state(&mut client, definition, None).await?;
     let selected = select(&mut client, definition).await?;
     observed.require(
         "select",
@@ -517,47 +537,42 @@ async fn journey(clients: &SeamClients<'_>, observed: &mut Observations) -> Test
             }),
         (&after_kill, &selected, &after_select),
     );
-    let protection_zone = |at: TilePos| {
-        world
-            .base()
-            .tile(at.x, at.y, at.floor)
-            .is_some_and(|tile| tile.protection_zone())
-    };
-    let path = route(
-        world,
-        tile(client.world_spatial().actor_position)?,
-        protection_zone,
-    )
-    .ok_or("step=modification no route to a protection zone")?;
-    walk(&mut client, world, &path).await?;
-    if !protection_zone(tile(client.world_spatial().actor_position)?) {
-        return Err("step=modification protection-zone arrival not observed".into());
-    }
     let stable = browse(&mut client, browse_offset).await?;
+    let committed = client_row_p08::shaping_state(&mut client, definition, None).await?;
+    if committed.revision <= prior.revision || committed.slots != prior.slots {
+        return Err(
+            "P08 selection did not advance its committed revision with slots unchanged".into(),
+        );
+    }
+    let durable = client_row_p08::durable(clients).await?;
+    let dust = client_row_p08::dust(clients).await?;
+    let visible_dust = client_row_p08::visible_dust(&mut client).await?;
+    client.take_events();
     let refused = modify(
         &mut client,
         definition,
         wire::ModificationOperation::RankUp,
-        u64::MAX,
+        prior.revision,
     )
     .await?;
     observed.require(
         "stale-refusal",
-        refused.result == wire::ModificationResult::StaleRevision,
+        refused.result == wire::ModificationResult::StaleRevision && refused.slot.is_none(),
         refused,
     );
     observed.require(
         "refusal-no-delta",
-        browse(&mut client, browse_offset).await? == stable,
+        browse(&mut client, browse_offset).await? == stable
+            && client_row_p08::shaping_state(&mut client, definition, None).await? == committed
+            && client_row_p08::durable(clients).await? == durable
+            && client_row_p08::dust(clients).await? == dust
+            && client_row_p08::visible_dust(&mut client).await? == visible_dust,
         &stable,
     );
-    observed.require(
-        "committed-track-revision-unavailable",
-        false,
-        "browse, catalogue and selection replies omit the committed track revision required by Modify; source=crates/protocol-oteryn/src/weapon_proficiency.rs:163",
-    );
+    client_row_p08::assert_no_inventory_publications(&mut client)?;
 
-    full_row_p05::logout_after_combat(&mut client).await?;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
+    client_row_p08::assert_no_inventory_publications(&mut client)?;
     drop(client);
     let mut fresh = connect_world(clients, 0xa3).await?;
     observed.require(
@@ -567,15 +582,19 @@ async fn journey(clients: &SeamClients<'_>, observed: &mut Observations) -> Test
     );
     observed.require(
         "durable-state",
-        browse(&mut fresh, browse_offset).await? == stable,
+        browse(&mut fresh, browse_offset).await? == stable
+            && client_row_p08::shaping_state(&mut fresh, definition, None).await? == committed
+            && client_row_p08::durable(clients).await? == durable
+            && client_row_p08::dust(clients).await? == dust
+            && client_row_p08::visible_dust(&mut fresh).await? == visible_dust,
         &stable,
     );
     observed.require(
         "6-shaped-slot-catalyst-durability",
         false,
-        "fresh browse matches XP/selections, but exposes neither shaped slots nor catalyst inventory consumption",
+        "the successful Modify, RankUp, OrbRank, Reshape and Clear lifecycle has not been exercised",
     );
-    full_row_p05::logout_after_combat(&mut fresh).await?;
+    harness_support::asserted_logout(&mut fresh, clients.url).await?;
     Ok(())
 }
 
@@ -583,7 +602,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
     let mut observed = Observations::default();
     let result = verdict::indexed_timeout(
-        Duration::from_secs(240),
+        Duration::from_secs(420),
         verdict::observe(journey(clients, &mut observed)),
     )
     .await;
@@ -653,7 +672,7 @@ fn review_p08_guards_the_journey() {
     assert!(
         include_str!("full_row_p08.rs")
             .split_once("#[cfg(test)]")
-            .is_some_and(|(body, _)| body.contains("committed-track-revision-unavailable"))
+            .is_some_and(|(body, _)| body.contains("prior.revision"))
     );
 }
 

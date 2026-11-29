@@ -41,7 +41,7 @@ summarize() {
 
   rows=$(awk '
     $1 == "SEAM_EVIDENCE" && $2 == "e2e_all" &&
-      $3 ~ /^scenario=[[:alnum:]_.-]+\.full$/ && $4 ~ /^status=(PASS|FAIL)$/ {
+      $3 ~ /^scenario=([[:alnum:]_.-]+\.full|P08\.client)$/ && $4 ~ /^status=(PASS|FAIL)$/ {
       row = $3
       sub(/^scenario=/, "", row)
       sub(/\.full$/, "", row)
@@ -112,30 +112,56 @@ trap 'interrupt_run 143' TERM
 
 p08_selected() {
   [[ "$1" == rows ]] || return 1
-  python3 - "${OTERYN_E2E_ROW_BATCH:-0:15}" <<'PY_P08_BATCH'
+  NODE_BOOT_E2E_ONLY=rows python3 - <<'PY_P08_BATCH'
 import sys
 
-batch = sys.argv[1]
-if batch == "all":
-    raise SystemExit(0)
-start, separator, count = batch.partition(":")
-raise SystemExit(not (
-    separator and start.isascii() and start.isdecimal()
-    and count.isascii() and count.isdecimal()
-    and int(start) <= 163 < int(start) + int(count)
-))
+sys.path.insert(0, "tools/qualification/node_boot")
+from row_selection import selected_rows
+
+rows = selected_rows()
+if not rows:
+    raise SystemExit(2)
+raise SystemExit("P08.client" not in rows)
 PY_P08_BATCH
 }
 
 p08_replay() {
-  local capture_dir=$1 log=$2 replay_log=$3 session
+  local capture_dir=$1 log=$2 replay_log=$3 marker session digest
   local test=weapon_proficiency::e2e_p08::e2e_p08_replays_catalogue_browse_select_and_stale_refusal
-  session=$(sed -nE 's/^SEAM_EVIDENCE e2e_capture scenario=P08\.client status=CAPTURED evidence=session=([0-9a-f-]{36});.*/\1/p' "$log")
-  [[ "$session" =~ ^[0-9a-f-]{36}$ ]] || return 1
-  E2E_ALL_CAPTURE_DIR="$capture_dir" P08_CAPTURE_SESSION="$session" \
+  marker=$(sed -nE 's/^SEAM_EVIDENCE e2e_capture scenario=P08\.client status=CAPTURED evidence=session=([0-9a-f-]{36});sha256=([0-9a-f]{64})$/\1 \2/p' "$log")
+  [[ "$marker" =~ ^([0-9a-f-]{36})\ ([0-9a-f]{64})$ ]] || return 1
+  session=${BASH_REMATCH[1]} digest=${BASH_REMATCH[2]}
+  E2E_ALL_CAPTURE_DIR="$capture_dir" P08_CAPTURE_SESSION="$session" P08_CAPTURE_SHA256="$digest" \
     cargo +1.100.0 test --locked -p oteryn-client-ui --lib "$test" -- --ignored --exact > "$replay_log" 2>&1 \
-    && grep -Fxq "test $test ... ok" "$replay_log"
+    && [[ $(grep -Fxc "test $test ... ok" "$replay_log") == 1 ]] \
+    && [[ $(grep -Ec '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$replay_log") == 1 ]]
 }
+
+# Use separate nodes so the full journey cannot supply the client's pre-state.
+# The paired invocation is the qualification entry point for P08.full.
+if [[ $# == 1 && "$1" == p08 ]]; then
+  P08_PAIRED_FULL=1 OTERYN_E2E_ROW_BATCH=56:1 bash "${BASH_SOURCE[0]}" rows > "$work_dir/p08-full.log" 2>&1 &
+  full_pid=$!
+  OTERYN_E2E_ROW_BATCH=163:1 bash "${BASH_SOURCE[0]}" rows > "$work_dir/p08-client.log" 2>&1 &
+  client_pid=$!
+  trap 'kill -TERM "$full_pid" "$client_pid" 2>/dev/null; wait; exit 130' INT
+  trap 'kill -TERM "$full_pid" "$client_pid" 2>/dev/null; wait; exit 143' TERM
+  full_status=0 client_status=0
+  wait "$full_pid" || full_status=$?
+  wait "$client_pid" || client_status=$?
+
+  full_log="$work_dir/p08-full.log"
+  client_log="$work_dir/p08-client.log"
+  if [[ "$client_status" != 0 ]] || [[ $(grep -c '^P08\.client|PASS|' "$client_log") != 1 ]]; then
+    sed -e 's/^P08|PASS|.*/P08|FAIL|required_client_replay_failed/' -e 's/^P08|/P08.full|/' "$full_log"
+    cat "$client_log"
+    exit 1
+  fi
+  sed 's/^P08|/P08.full|/' "$full_log"
+  cat "$client_log"
+  [[ "$full_status" == 0 && $(grep -c '^P08|PASS|' "$full_log") == 1 ]]
+  exit $?
+fi
 
 failed=0
 index=0
@@ -149,20 +175,29 @@ for group in "$@"; do
   if p08_selected "$group"; then
     capture_dir=$(mktemp -d "$work_dir/p08-capture.XXXXXX") || blocked p08_capture_dir_unavailable
     capture_env=("E2E_ALL_CAPTURE_DIR=$capture_dir")
+  elif [[ $? != 1 ]]; then
+    blocked invalid_row_batch
   fi
   env "${capture_env[@]}" NODE_BOOT_UNPRIVILEGED=1 NODE_BOOT_E2E_ONLY="$group" \
     bash tools/qualification/node_boot/run.sh > "$log" 2>&1 &
   child_pid=$!
   wait "$child_pid" || status=$?
   child_pid=
-  if [[ -n "$capture_dir" && "$status" == 0 ]]; then
-    if p08_replay "$capture_dir" "$log" "$work_dir/$index-p08-replay.log"; then
-      line="SEAM_EVIDENCE e2e_all scenario=P08.client status=PASS evidence=live_capture_replayed"
+  p08_replayed=0
+  if [[ -n "$capture_dir" ]] || grep -aEq '^SEAM_EVIDENCE (e2e_all|e2e_capture) scenario=P08\.client ' "$log"; then
+    if [[ -n "$capture_dir" && "$status" == 0 ]] && p08_replay "$capture_dir" "$log" "$work_dir/$index-p08-replay.log"; then
+      p08_replayed=1
+      line="SEAM_EVIDENCE e2e_all scenario=P08.client status=PASS evidence=live_capture_replayed capture=$capture_dir replay=$work_dir/$index-p08-replay.log"
     else
       line="SEAM_EVIDENCE e2e_all scenario=P08.client status=FAIL evidence=live_capture_or_replay_failed"
       status=1
     fi
     printf '%s\n' "$line" | tee -a "$log"
+  fi
+  if [[ "$p08_replayed" == 0 && "${P08_PAIRED_FULL:-}" != 1 ]] \
+    && grep -aEq '^SEAM_EVIDENCE e2e_all scenario=P08\.full status=PASS([[:space:]]|$)' "$log"; then
+    sed -i -E 's/^(SEAM_EVIDENCE e2e_all scenario=P08\.full) status=PASS.*/\1 status=FAIL evidence=required_client_replay_failed/' "$log"
+    status=1
   fi
   summarize "$log" "$group" "$((SECONDS - started))" "$status" || failed=1
   [[ "$status" == 0 ]] || failed=1

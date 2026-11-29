@@ -10,7 +10,8 @@ use oteryn_client_runtime::{
         PROFICIENCY_CATALOGUE_PAGE_SIZE, ProficiencyCataloguePage, ProficiencyPage,
     },
 };
-use std::path::Path;
+use sha2::{Digest, Sha256};
+use std::{collections::BTreeMap, path::Path};
 
 type Error = Box<dyn std::error::Error>;
 
@@ -21,6 +22,7 @@ struct Captured {
     select: GatedCommandResult,
     stale: GatedCommandResult,
     expected: String,
+    requests: BTreeMap<String, Vec<u8>>,
 }
 
 fn captured() -> Result<Captured, Error> {
@@ -28,18 +30,48 @@ fn captured() -> Result<Captured, Error> {
         std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("P08 live capture directory required")?;
     let session =
         std::env::var_os("P08_CAPTURE_SESSION").ok_or("P08 live capture session required")?;
-    read_capture(Path::new(&path), &session)
+    let digest = std::env::var("P08_CAPTURE_SHA256")?;
+    let mut files = BTreeMap::new();
+    for file in std::fs::read_dir(Path::new(&path))? {
+        let file = file?;
+        let name = file
+            .file_name()
+            .into_string()
+            .map_err(|_| "P08 invalid capture filename")?;
+        if name.starts_with("p08-") {
+            files.insert(name, std::fs::read(file.path())?);
+        }
+    }
+    let mut actual = Sha256::new();
+    for (name, bytes) in &files {
+        actual.update((name.len() as u64).to_be_bytes());
+        actual.update(name.as_bytes());
+        actual.update((bytes.len() as u64).to_be_bytes());
+        actual.update(bytes);
+    }
+    let actual: String = actual
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    assert_eq!(actual, digest, "P08 capture changed");
+    read_capture(&files, &session)
 }
 
-fn read_capture(path: &Path, session: &std::ffi::OsStr) -> Result<Captured, Error> {
-    let expected = std::fs::read_to_string(path.join("p08-expected.txt"))?;
+fn read_capture(
+    files: &BTreeMap<String, Vec<u8>>,
+    session: &std::ffi::OsStr,
+) -> Result<Captured, Error> {
+    let bytes = |name: &str| files.get(name).ok_or_else(|| format!("P08 missing {name}"));
+    let expected = String::from_utf8(bytes("p08-expected.txt")?.clone())?;
     let captured_session = value(&expected, "session")?;
     if session != captured_session {
         return Err("P08 capture session does not match the live verdict".into());
     }
     let mut previous = (0, 0);
+    let mut requests = BTreeMap::new();
     let mut read = |name: &str| -> Result<GatedCommandResult, Error> {
-        let metadata = std::fs::read_to_string(path.join(format!("p08-{name}.meta")))?;
+        let metadata = std::str::from_utf8(bytes(&format!("p08-{name}.meta"))?)?;
         let mut fields = metadata.split_ascii_whitespace();
         let session = fields.next().ok_or("P08 missing frame session")?;
         let command_id = fields.next().ok_or("P08 missing command id")?.parse()?;
@@ -57,11 +89,15 @@ fn read_capture(path: &Path, session: &std::ffi::OsStr) -> Result<Captured, Erro
             return Err(format!("P08 invalid frame metadata for {name}").into());
         }
         previous = (command_id, server_sequence);
+        requests.insert(
+            name.to_owned(),
+            bytes(&format!("p08-{name}.request"))?.clone(),
+        );
         Ok(GatedCommandResult {
             command_id,
             server_sequence,
             status: CommandStatus::Accepted,
-            payload: std::fs::read(path.join(format!("p08-{name}.bin")))?,
+            payload: bytes(&format!("p08-{name}.bin"))?.clone(),
         })
     };
     let offset = value(&expected, "wand_offset")?.parse::<usize>()?;
@@ -69,7 +105,7 @@ fn read_capture(path: &Path, session: &std::ffi::OsStr) -> Result<Captured, Erro
     if offset >= total || offset % PROFICIENCY_CATALOGUE_PAGE_SIZE != 0 {
         return Err("P08 invalid Wand page offset".into());
     }
-    let catalogue = (0..=offset)
+    let catalogue = (0..total)
         .step_by(PROFICIENCY_CATALOGUE_PAGE_SIZE)
         .map(|offset| read(&format!("catalogue-{offset}")))
         .collect::<Result<Vec<_>, _>>()?;
@@ -80,6 +116,7 @@ fn read_capture(path: &Path, session: &std::ffi::OsStr) -> Result<Captured, Erro
         select: read("select")?,
         stale: read("stale")?,
         expected,
+        requests,
     })
 }
 
@@ -104,6 +141,21 @@ fn result(status: CommandStatus, payload: &[u8]) -> GatedCommandResult {
 fn e2e_p08_replays_catalogue_browse_select_and_stale_refusal() -> Result<(), Error> {
     let captured = captured()?;
     let e = captured.expected.as_str();
+    let assert_request =
+        |name: &str, command: &oteryn_client_runtime::raw_feature::FeatureCommand| {
+            assert_eq!(
+                captured.requests.get(name),
+                Some(
+                    &[
+                        command.capability.to_be_bytes().as_slice(),
+                        command.kind.to_be_bytes().as_slice(),
+                        command.payload.as_slice()
+                    ]
+                    .concat()
+                ),
+                "native {name} command differs from the live command"
+            );
+        };
     let mut p = WeaponProficiencyPanel {
         selected: true,
         state_selected: true,
@@ -115,11 +167,13 @@ fn e2e_p08_replays_catalogue_browse_select_and_stale_refusal() -> Result<(), Err
         (catalogue.kind, catalogue.payload.as_slice()),
         (660, &[0, 0, 0, 0][..])
     );
+    assert_request("catalogue-0", &catalogue);
     assert!(apply_result(&mut p, &captured.catalogue[0]));
     for (index, reply) in captured.catalogue.iter().enumerate().skip(1) {
         let command =
             tick(&mut p, std::time::Instant::now()).ok_or("P08 next catalogue request")?;
         let offset = u32::try_from(index * PROFICIENCY_CATALOGUE_PAGE_SIZE)?;
+        assert_request(&format!("catalogue-{offset}"), &command);
         assert_eq!(
             (command.kind, command.payload),
             (660, offset.to_be_bytes().to_vec())
@@ -143,45 +197,60 @@ fn e2e_p08_replays_catalogue_browse_select_and_stale_refusal() -> Result<(), Err
             .entries,
         expected_entries
     );
-    let [definition, name, experience]: [&str; 3] = value(e, "catalogue_first")?
-        .splitn(3, '|')
-        .collect::<Vec<_>>()
-        .try_into()
-        .map_err(|_| "catalogue_first fields")?;
+    let catalogue = p.catalogue.as_ref().ok_or("P08 client catalogue missing")?;
+    assert_eq!(catalogue.total.to_string(), value(e, "catalogue_total")?);
     let text = panel_text(&p);
-    let entry = p
-        .catalogue
-        .as_ref()
-        .and_then(|page| page.entries.first())
-        .ok_or("catalogue entry")?;
-    assert_eq!(entry.definition, definition.parse::<u32>()?);
-    let weapon = format!("{name}: {experience} XP");
-    assert!(text.lines().any(|line| line == weapon));
-    assert_eq!(
-        p.catalogue.as_ref().map(|c| c.total.to_string()).as_deref(),
-        Some(value(e, "catalogue_total")?)
-    );
+    let header = format!("Weapons 1-{} of {}", catalogue.total, catalogue.total);
+    let (_, rendered) = text
+        .split_once(&format!("\n{header}\n"))
+        .ok_or("catalogue heading")?;
+    let mut expected = Vec::new();
+    for entry in &expected_entries {
+        expected.push(format!("{}: {} XP", entry.name, entry.experience));
+        expected.push(format!("Level thresholds: {:?}", entry.thresholds));
+        for (index, level) in entry.levels.iter().enumerate() {
+            expected.push(format!("  Level {}", index + 1));
+            for perk in &level.perks {
+                expected.push(format!("    ☐ {perk}"));
+            }
+        }
+    }
+    assert_eq!(rendered.lines().collect::<Vec<_>>(), expected);
 
     let browse = request(&mut p, Intent::Browse).ok_or("browse request")?;
     assert_eq!(
         (browse.kind, browse.payload.as_slice()),
         (641, &[0, 0, 0, 0][..])
     );
+    assert_request("browse", &browse);
     assert!(apply_result(&mut p, &captured.browse));
     let rows: u32 = value(e, "browse_rows")?.parse()?;
     let total = value(e, "browse_total")?;
     let header = format!("Weapons {}–{rows} / {total}", u32::from(rows > 0));
-    assert!(panel_text(&p).lines().any(|line| line == header));
     assert_eq!(p.page, ProficiencyPage::decode(&captured.browse.payload));
     let confirmed = p.page.clone();
     let text = panel_text(&p);
-    for row in &confirmed.as_ref().ok_or("P08 client Browse missing")?.rows {
-        let line = format!("{}: {} XP, level {}", row.name, row.experience, row.level);
-        assert!(
-            text.lines().any(|visible| visible == line),
-            "missing Browse row {line}"
-        );
-    }
+    let expected = std::iter::once(header)
+        .chain(
+            confirmed
+                .as_ref()
+                .ok_or("P08 client Browse missing")?
+                .rows
+                .iter()
+                .map(|row| format!("{}: {} XP, level {}", row.name, row.experience, row.level)),
+        )
+        .collect::<Vec<_>>();
+    assert_eq!(
+        text.lines()
+            .skip(1)
+            .take(expected.len())
+            .collect::<Vec<_>>(),
+        expected
+    );
+    assert_eq!(
+        text.lines().nth(expected.len() + 1),
+        Some("No server result yet")
+    );
 
     // SelectPerk sends the exact weapon/level/perk bytes and shows the server's typed reply.
     let mutation_definition: u32 = value(e, "mutation_definition")?.parse()?;
@@ -197,6 +266,10 @@ fn e2e_p08_replays_catalogue_browse_select_and_stale_refusal() -> Result<(), Err
         .ok_or("P08 Wand missing from client catalogue")?;
     assert!(p.select_weapon(row));
     assert_eq!(
+        p.weapon_entry().ok_or("P08 selected Wand missing")?.name,
+        "Wand of Vortex"
+    );
+    assert_eq!(
         p.weapon_entry().ok_or("P08 no selected Wand")?.levels[0].selected,
         None
     );
@@ -205,6 +278,7 @@ fn e2e_p08_replays_catalogue_browse_select_and_stale_refusal() -> Result<(), Err
         "RankUp must require committed shaping state"
     );
     let state = request(&mut p, Intent::State).ok_or("P08 shaping refresh")?;
+    assert_request("state", &state);
     assert_eq!(
         (state.capability, state.kind, state.payload),
         (448, 732, mutation_definition.to_be_bytes().to_vec())
@@ -217,22 +291,13 @@ fn e2e_p08_replays_catalogue_browse_select_and_stale_refusal() -> Result<(), Err
         .revision;
     assert_ne!(revision, 0);
     let mut rank_panel = p.clone();
-    p.level = 0;
-    p.perk = 0;
+    assert!(p.choose_level(0));
     let select = request(&mut p, Intent::SelectPerk).ok_or("select request")?;
     let mut expected_payload = mutation_definition.to_be_bytes().to_vec();
     expected_payload.extend([0, 0]);
+    assert_request("select", &select);
     assert_eq!((select.kind, select.payload), (378, expected_payload));
     assert!(apply_result(&mut p, &captured.select));
-    assert_eq!(
-        p.result,
-        Some(format!(
-            "Selection: {}; levels: {}",
-            value(e, "select_result")?,
-            value(e, "select_levels")?
-        ))
-    );
-
     assert_eq!(
         p.weapon_entry()
             .ok_or("P08 selected Wand disappeared")?
@@ -241,10 +306,26 @@ fn e2e_p08_replays_catalogue_browse_select_and_stale_refusal() -> Result<(), Err
         Some(0)
     );
 
+    let selected_text = panel_text(&p);
+    assert_eq!(
+        selected_text
+            .lines()
+            .filter(|line| *line == "Selection: Accepted; levels: [Some(0), None, None]")
+            .count(),
+        1
+    );
+    assert_eq!(
+        selected_text
+            .lines()
+            .filter(|line| *line == "  └ ☑ auto attack critical hit chance (value: 1/50)")
+            .count(),
+        1
+    );
+
     // The prior panel snapshot loses the race to the committed selection.
     let p = &mut rank_panel;
-    p.slot = 1;
     let stale = request(p, Intent::RankUp).ok_or("rank-up request")?;
+    assert_request("stale", &stale);
     assert_eq!(stale.kind, ModificationOperation::RankUp.command_type());
     let mut expected_payload = mutation_definition.to_be_bytes().to_vec();
     expected_payload.push(1);
@@ -258,14 +339,17 @@ fn e2e_p08_replays_catalogue_browse_select_and_stale_refusal() -> Result<(), Err
         })
     );
     assert!(apply_result(p, &captured.stale));
-    assert_eq!(
-        p.result,
-        Some(format!(
-            "Modification: {}; slot: None",
-            value(e, "stale_result")?
-        ))
-    );
     assert_eq!(p.page, confirmed);
+    assert!(p.shaping.is_none());
+    let refused = panel_text(p);
+    assert_eq!(
+        refused
+            .lines()
+            .filter(|line| *line == "Modification: StaleRevision; slot: None")
+            .count(),
+        1
+    );
+    assert!(!refused.contains("Shaping costs:"));
 
     Ok(())
 }

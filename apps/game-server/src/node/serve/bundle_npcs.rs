@@ -19,6 +19,7 @@ use crate::foundation::{
     NpcPlacements,
 };
 use crate::gameplay_transport::NpcTalkBook;
+use oteryn_gameplay_world_change::daily::DailyWorldChanges;
 use oteryn_world_bundle::{bundle, npc};
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -513,6 +514,7 @@ pub(super) fn talk_book(boot: Option<&NpcBoot>) -> Option<Arc<NpcTalkBook>> {
 pub(super) fn place(
     runtime: &mut ChannelRuntimeV1,
     boot: Option<&NpcBoot>,
+    daily: Option<&DailyWorldChanges>,
 ) -> Result<usize, BootError> {
     if let Some(catalogue_sha256) = catalogue_sha256(boot) {
         event(&format!(
@@ -538,10 +540,23 @@ pub(super) fn place(
             ..
         }) => {
             let mut table = table.clone();
-            let unix_ms = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .ok()
-                .and_then(|elapsed| i64::try_from(elapsed.as_millis()).ok())
+            // The Christmas calendar owns when the compiled Messenger cells become actors.
+            table
+                .npcs
+                .retain(|npc| npc.key != seasonal::MESSENGER || !admitted.contains(&npc.key));
+            if let Some(daily) = daily {
+                table.npcs.retain_mut(|npc| {
+                    !admitted.contains(&npc.key)
+                        || super::daily_world_changes::retain_bundle_npc(daily, npc)
+                });
+            }
+            table.npcs.retain(|npc| {
+                !admitted.contains(&npc.key)
+                    || !(conditional::seasonal_merchant(&npc.key)
+                        || event_contacts::owns_presence(&npc.key))
+            });
+            let unix_ms = crate::world_clock::now_utc_ms()
+                .and_then(|now| i64::try_from(now).ok())
                 .unwrap_or(0);
             oteryn_gameplay_entities::rashid_schedule::rotate_placements(&mut table, unix_ms);
             let outcome = runtime
@@ -734,7 +749,7 @@ pub(crate) mod tests {
         let boot = bind(frame, Some(&loaded(&[SMITH, TRADER], &catalogue)), true).expect("bind");
         assert_eq!(catalogue_sha256(Some(&boot)), Some(catalogue.as_str()));
         let mut runtime = channel_runtime();
-        assert_eq!(place(&mut runtime, Some(&boot)).expect("placed"), 2);
+        assert_eq!(place(&mut runtime, Some(&boot), None).expect("placed"), 2);
         assert_eq!(catalogue_sha256(Some(&boot)), Some(catalogue.as_str()));
         let binding = runtime.binding();
         // W02: the scoped binding now returns Option; this fixture still requires Channel.
@@ -764,14 +779,13 @@ pub(crate) mod tests {
         assert!(visible.creatures.is_empty());
         // Placement runs once, at Channel start.
         assert!(matches!(
-            place(&mut runtime, Some(&boot)),
+            place(&mut runtime, Some(&boot), None),
             Err(BootError::Readiness("NPC actor placement"))
         ));
         Ok(())
     }
 
-    #[test]
-    fn rottin_wood_boots_from_repository_npc_placement() -> Result<(), Box<dyn std::error::Error>> {
+    fn repository_npc_boot(x: u16, y: u16) -> Result<Option<NpcBoot>, Box<dyn std::error::Error>> {
         use crate::content::{
             NpcDataCatalogue, capture_world_project, npc_catalogue_preproduction_limits,
         };
@@ -779,8 +793,6 @@ pub(crate) mod tests {
         use std::ffi::OsStr;
 
         let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
-        let key = "oteryn:npc.rottin_wood";
-        let (x, y) = (32_652, 32_201);
         let project = source::project_regions(root, &[(x / 256, y / 256)])?;
         let (registry, palette) = source::registry(root, &project)?;
         let identity = serde_json::from_slice(&source::read(
@@ -803,14 +815,60 @@ pub(crate) mod tests {
         let snapshot = capture_world_project(&content, OsStr::new("world"), limits)?;
         let catalogue = NpcDataCatalogue::from_project(snapshot, limits.project)?;
         let frame = read(&compiled.bytes).map_err(|error| error.to_string())?;
-        let boot = prepare(
+        Ok(prepare(
             Some(frame),
             Some((&catalogue, &content.join("world"))),
             false,
         )
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| error.to_string())?)
+    }
+
+    #[test]
+    fn chip_is_absent_at_bundle_boot_when_lumberjack_is_inactive()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let chip = "oteryn:npc.chip";
+        let boot = repository_npc_boot(32418, 31702)?;
+        let Some(NpcBoot::Place { table, .. }) = boot.as_ref() else {
+            return Err("repository NPC bundle did not bind".into());
+        };
+        assert!(table.npcs.iter().any(|npc| {
+            npc.key == chip
+                && npc
+                    .placements
+                    .iter()
+                    .any(|p| (p.x, p.y, p.floor) == (32418, 31702, -7))
+        }));
         let mut runtime = channel_runtime_with(128);
-        place(&mut runtime, boot.as_ref()).map_err(|error| error.to_string())?;
+        let mut contacts = event_contacts::EventContacts::admit(boot.as_ref(), |_| true);
+        assert!(
+            !contacts.is_empty(),
+            "Chip's event contact must be admitted"
+        );
+        place(&mut runtime, boot.as_ref(), None).map_err(|error| error.to_string())?;
+        contacts
+            .tick(&mut runtime)
+            .map_err(|error| format!("{error:?}"))?;
+        assert!(!timed_keys(&runtime).contains(&chip));
+        Ok(())
+    }
+
+    #[test]
+    fn rottin_wood_boots_from_repository_npc_placement() -> Result<(), Box<dyn std::error::Error>> {
+        assert_repository_npc_boots("oteryn:npc.rottin_wood", (32_652, 32_201, 7))
+    }
+
+    #[test]
+    fn dorian_boots_on_global_floor_eight() -> Result<(), Box<dyn std::error::Error>> {
+        assert_repository_npc_boots("oteryn:npc.dorian", (32_318, 32_209, 8))
+    }
+
+    fn assert_repository_npc_boots(
+        key: &str,
+        (x, y, floor): (u16, u16, i16),
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let boot = repository_npc_boot(x, y)?;
+        let mut runtime = channel_runtime_with(128);
+        place(&mut runtime, boot.as_ref(), None).map_err(|error| error.to_string())?;
         let visible = runtime.visible_entities();
         let positions: Vec<_> = visible
             .npcs
@@ -818,8 +876,61 @@ pub(crate) mod tests {
             .filter(|entry| runtime.npc_key(entry.actor) == Some(key))
             .map(|entry| (entry.position.x, entry.position.y, entry.position.floor))
             .collect();
-        assert_eq!(positions, [(i32::from(x), i32::from(y), 7)]);
+        assert_eq!(positions, [(i32::from(x), i32::from(y), floor)]);
         Ok(())
+    }
+
+    pub(crate) fn place_rashid_for_clock_test(
+        mut placements: Vec<NpcPlacement>,
+    ) -> Result<crate::foundation::MovementLocalPosition, String> {
+        use oteryn_gameplay_entities::rashid_schedule::RASHID_NPC_KEY;
+        placements.sort_unstable_by_key(|at| (at.floor, at.y, at.x));
+        let mut boot = timed_boot(&[RASHID_NPC_KEY]);
+        let NpcBoot::Place { table, .. } = &mut boot else {
+            return Err("Rashid boot fixture has no placements".into());
+        };
+        table.npcs.push(NpcPlacements {
+            key: RASHID_NPC_KEY.into(),
+            placements,
+        });
+        let mut runtime = channel_runtime();
+        assert_eq!(
+            place(&mut runtime, Some(&boot), None).map_err(|err| err.to_string())?,
+            1
+        );
+        let visible = runtime.visible_entities();
+        let npc = visible.npcs.first().ok_or("placed Rashid")?;
+        assert_eq!(runtime.npc_key(npc.actor), Some(RASHID_NPC_KEY));
+        Ok(npc.position)
+    }
+
+    #[test]
+    fn conditional_rows_still_require_catalogue_admission() {
+        for key in [
+            "oteryn:npc.stan",
+            "oteryn:npc.valentina",
+            "oteryn:npc.chip",
+            "oteryn:npc.rascalio",
+        ] {
+            let mut boot = timed_boot(&[]);
+            if let NpcBoot::Place { table, .. } = &mut boot {
+                table.npcs.push(NpcPlacements {
+                    key: key.into(),
+                    placements: vec![NpcPlacement {
+                        x: 1,
+                        y: 1,
+                        floor: -7,
+                        direction: MovementFacing::North,
+                    }],
+                });
+            }
+            assert!(matches!(
+                place(&mut channel_runtime(), Some(&boot), None),
+                Err(BootError::ContentActivation(
+                    "NPC not admitted by the NPC catalogue"
+                ))
+            ));
+        }
     }
 
     #[test]
@@ -907,7 +1018,7 @@ pub(crate) mod tests {
         })();
         std::fs::remove_dir_all(work)?;
         let mut runtime = channel_runtime_with(4096);
-        place(&mut runtime, prepared?.as_ref()).map_err(|error| format!("{error:?}"))?;
+        place(&mut runtime, prepared?.as_ref(), None).map_err(|error| format!("{error:?}"))?;
         let visible = runtime.visible_entities();
         for (key, expected) in [
             ("oteryn:npc.king_tibianus", (32311, 32172, 6)),
@@ -931,6 +1042,148 @@ pub(crate) mod tests {
             admitted: keys.iter().map(|key| (*key).to_owned()).collect(),
             production: true,
             talk: Arc::new(NpcTalkBook::default()),
+        }
+    }
+
+    #[test]
+    fn christmas_messengers_share_the_season_with_santa_on_distinct_cells() {
+        let messenger = "oteryn:npc.messenger_of_santa";
+        let santa = "oteryn:npc.santa_claus";
+        let mut boot = timed_boot(&[messenger, santa]);
+        let NpcBoot::Place { table, .. } = &mut boot else {
+            unreachable!("timed boot has a placement table");
+        };
+        table.npcs.push(NpcPlacements {
+            key: messenger.into(),
+            placements: [
+                (32654, 31665, -8),
+                (32308, 31837, -8),
+                (32641, 31892, -9),
+                (32356, 32210, -7),
+                (32916, 32070, -9),
+            ]
+            .into_iter()
+            .map(|(x, y, floor)| NpcPlacement {
+                x,
+                y,
+                floor,
+                direction: MovementFacing::South,
+            })
+            .collect(),
+        });
+        let mut runtime = channel_runtime_with(32);
+        assert_eq!(
+            place(&mut runtime, Some(&boot), None).expect("static boot"),
+            0
+        );
+
+        let mut closed = seasonal::SeasonalNpcSpawns::admit(Some(&boot), &[], |_| true);
+        closed.tick(&mut runtime).expect("out of season");
+        assert!(runtime.visible_entities().npcs.is_empty());
+
+        let christmas = ["christmas".into()];
+        let mut active = seasonal::SeasonalNpcSpawns::admit(Some(&boot), &christmas, |at| {
+            (at.x, at.y, at.floor) != (32654, 31665, -8)
+        });
+        active.tick(&mut runtime).expect("seasonal placements");
+        active.tick(&mut runtime).expect("idempotent retry");
+        let positions: BTreeSet<_> = runtime
+            .visible_entities()
+            .npcs
+            .into_iter()
+            .filter(|npc| runtime.npc_key(npc.actor) == Some(messenger))
+            .map(|npc| (npc.position.x, npc.position.y, npc.position.floor))
+            .collect();
+        assert_eq!(
+            positions,
+            BTreeSet::from([
+                (32308, 31837, 8),
+                (32641, 31892, 9),
+                (32356, 32210, 7),
+                (32916, 32070, 9),
+            ])
+        );
+        assert_eq!(runtime.visible_entities().npcs.len(), 19);
+    }
+
+    #[test]
+    fn lumberjack_contact_requires_the_admitted_chip_and_source_tile() {
+        let boot = timed_boot(&["oteryn:npc.chip"]);
+        let checked = std::cell::Cell::new(None);
+        let contacts = event_contacts::EventContacts::admit(Some(&boot), |tile| {
+            checked.set(Some(tile));
+            true
+        });
+        assert!(!contacts.is_empty());
+        assert_eq!(
+            checked.get(),
+            Some(crate::map::overlay::TilePos {
+                x: 32418,
+                y: 31702,
+                floor: -7
+            })
+        );
+        assert!(event_contacts::EventContacts::admit(Some(&boot), |_| false).is_empty());
+        assert!(event_contacts::EventContacts::admit(None, |_| true).is_empty());
+    }
+
+    #[test]
+    fn seasonal_shops_use_the_reset_calendar_and_donor_anchors() {
+        let stan = "oteryn:npc.stan";
+        let valentina = "oteryn:npc.valentina";
+        let mut boot = timed_boot(&[stan, valentina]);
+        if let NpcBoot::Place { table, .. } = &mut boot {
+            table.npcs = vec![NpcPlacements {
+                key: stan.into(),
+                placements: vec![NpcPlacement {
+                    x: 32944,
+                    y: 32110,
+                    floor: -6,
+                    direction: MovementFacing::South,
+                }],
+            }];
+        }
+        for (month, day, expected) in [
+            (1, 31, &[][..]),
+            (2, 1, &[(stan, 32944, 32110, 6)][..]),
+            (
+                2,
+                14,
+                &[(stan, 32944, 32110, 6), (valentina, 32271, 32052, 7)][..],
+            ),
+            (2, 15, &[(stan, 32944, 32110, 6)][..]),
+            (3, 1, &[][..]),
+        ] {
+            let mut runtime = channel_runtime_with(8);
+            place(&mut runtime, Some(&boot), None).expect("load bundle placements");
+            assert!(runtime.visible_entities().npcs.is_empty());
+            let mut timed = TimedNpcSpawns::from_boot(Some(&boot))
+                .with_seasonal(Some(&boot), &[], |_| true)
+                .with_calendar(Some((month, day)));
+            timed.reconcile(&mut runtime, 720).expect("first placement");
+            timed.reconcile(&mut runtime, 0).expect("idempotent retry");
+            let mut actual = runtime
+                .visible_entities()
+                .npcs
+                .into_iter()
+                .map(|npc| {
+                    assert_eq!(
+                        runtime
+                            .read_movement_actor_position(npc.actor)
+                            .expect("seasonal NPC")
+                            .facing(),
+                        Some(MovementFacing::North)
+                    );
+                    (
+                        runtime.npc_key(npc.actor).expect("source actor"),
+                        npc.position.x,
+                        npc.position.y,
+                        npc.position.floor,
+                    )
+                })
+                .collect::<Vec<_>>();
+            actual.sort_unstable();
+            assert_eq!(actual, expected, "calendar date {month}/{day}");
         }
     }
 
@@ -1238,7 +1491,7 @@ pub(crate) mod tests {
         let boot = bind(read(&bytes).expect("frame"), Some(&only_smith), true).expect("bind");
         let mut runtime = channel_runtime();
         assert!(matches!(
-            place(&mut runtime, Some(&boot)),
+            place(&mut runtime, Some(&boot), None),
             Err(BootError::ContentActivation(
                 "NPC not admitted by the NPC catalogue"
             ))
@@ -1249,7 +1502,7 @@ pub(crate) mod tests {
 
         let boot = bind(read(&bytes).expect("frame"), Some(&only_smith), false).expect("bind");
         let mut runtime = channel_runtime();
-        assert_eq!(place(&mut runtime, Some(&boot)).expect("placed"), 1);
+        assert_eq!(place(&mut runtime, Some(&boot), None).expect("placed"), 1);
         let visible = runtime.visible_entities();
         assert_eq!(visible.npcs.len(), 1);
         assert_eq!(runtime.npc_key(visible.npcs[0].actor), Some(SMITH));
@@ -1278,7 +1531,7 @@ pub(crate) mod tests {
                 }
             ));
             let mut runtime = channel_runtime();
-            assert_eq!(place(&mut runtime, Some(&boot)).expect("skipped"), 0);
+            assert_eq!(place(&mut runtime, Some(&boot), None).expect("skipped"), 0);
             assert!(runtime.visible_entities().npcs.is_empty());
         }
         // A bundle without NPCs needs no catalogue, in production too.

@@ -192,12 +192,13 @@ pub(super) async fn earn_gold(
     Ok(())
 }
 
-async fn buy(
+pub(super) async fn buy(
     client: &mut DevClientSession,
     world: &BundleWorld,
     npcs: &oteryn_world_bundle::npc::Table,
     id: u32,
     quantity: u32,
+    expected_price: Option<u32>,
 ) -> TestResult<u64> {
     use oteryn_dev_client::client_runtime::npc_shop;
     let key = reference(id)?;
@@ -296,6 +297,13 @@ async fn buy(
         .enumerate()
         .find(|(_, o)| o.side == npc::NpcTradeSide::Buy && o.item_definition_ref == key.get())
         .ok_or("live-offer-absent")?;
+    if let Some(price) = expected_price
+        && (offer.unit_price != price || offer.count != 1)
+    {
+        return Err(
+            format!("trade quote for item {id} must be one item for {price}: {offer:?}").into(),
+        );
+    }
     let before = count(client, key)?;
     let reply = npc_shop::buy(
         client.session_mut(),
@@ -584,7 +592,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let mut purchase_sequences = Vec::new();
     for (id, n) in [(BOW, 1), (ARROW, 10), (WAND, 1)] {
         purchase_sequences.push(
-            buy(&mut client, world, &metadata.npcs, id, n)
+            buy(&mut client, world, &metadata.npcs, id, n, None)
                 .await
                 .map_err(|error| format!("purchase-item-{id}: {error}"))?,
         );
@@ -675,7 +683,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let mut client = connect_character(clients, 0xc4, 0).await?;
     require_eligible_druid(&mut client).await?;
     earn_gold(&mut client, world, &metadata.spawns, 500).await?;
-    buy(&mut client, world, &metadata.npcs, ROD, 1).await?;
+    buy(&mut client, world, &metadata.npcs, ROD, 1, None).await?;
     equip(&mut client, rod, EquipmentSlot::RightHand)
         .await
         .map_err(|error| {
