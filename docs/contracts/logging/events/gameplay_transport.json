@@ -77,6 +77,19 @@
       "note": "Merged quest mechanics owner refusal; pending obligations are retained."
     },
     {
+      "event": "charm_guard_recovered",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "session",
+        "stage",
+        "error",
+        "attempts"
+      ],
+      "codes": [],
+      "note": "Bestiary or Charm command input guard recovered within its existing budget. Session is the connection trace. Stage is house_transfer_input or activity_transfer_input. Error is the first transient durability error kind and attempts counts all attempts through recovery."
+    },
+    {
       "event": "command_guard_deferred",
       "level": "info",
       "span": false,

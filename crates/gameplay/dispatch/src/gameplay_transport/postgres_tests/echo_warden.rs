@@ -21,6 +21,7 @@ mod echo_warden_current;
 mod echo_warden_expiry;
 
 const CREATURE: &str = "oteryn:creature.rat";
+const RECORD_AT_MS: u64 = 400_000;
 const POSITION: MovementLocalPosition = MovementLocalPosition {
     x: 2,
     y: 11,
@@ -28,7 +29,7 @@ const POSITION: MovementLocalPosition = MovementLocalPosition {
 };
 
 #[test]
-fn echo_portal_qualification_overrides_only_the_kill_reward_draw() -> TestResult {
+fn echo_portal_qualification_forces_only_one_raid() -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(|| echo_portal_kill_reward_draws().map_err(debug))?
@@ -40,7 +41,7 @@ fn echo_portal_qualification_overrides_only_the_kill_reward_draw() -> TestResult
 fn echo_portal_kill_reward_draws() -> TestResult {
     use crate::gameplay_transport::{echo_warden, kill_reward::KillSettlementQueue};
     use oteryn_gameplay_domain::domain::echo_warden::{
-        PORTAL_DELAY_MS, SPAWN_CHANCE_DEN, SPAWN_CHANCE_NUM,
+        PORTAL_DELAY_MS, SPAWN_CHANCE_DEN, SPAWN_CHANCE_NUM, WARDEN_ADDS_MIN,
     };
 
     let world = WorldId::decode(&id(WORLD)).map_err(debug)?;
@@ -97,7 +98,6 @@ fn echo_portal_kill_reward_draws() -> TestResult {
 
     let production = KillSettlementQueue::default();
     let qualification = KillSettlementQueue::default();
-    qualification.enable_qualification_echo_portal();
     let mut production_misses = 0;
     let mut qualification_misses = 0;
     for round in 1..=8 {
@@ -107,7 +107,8 @@ fn echo_portal_kill_reward_draws() -> TestResult {
         runtime
             .install_creature_policy(target, CREATURE)
             .map_err(debug)?;
-        damage(&mut runtime, target, (actor, session), 20, round, 400_000)?;
+        let now_ms = 400_000 * round;
+        damage(&mut runtime, target, (actor, session), 20, round, now_ms)?;
         let occurrence = {
             let mut owner = runtime.borrow_combat_death();
             crate::combat::project_fixed_one_creature_death(&mut owner, target).map_err(debug)?;
@@ -125,6 +126,10 @@ fn echo_portal_kill_reward_draws() -> TestResult {
         )
         .ok_or("production draw")?;
         let qualifies = round > 4;
+        let forced = qualifies && qualification_misses == 0 && draw > SPAWN_CHANCE_NUM;
+        if forced {
+            qualification.enable_qualification_echo_portal();
+        }
         if draw > SPAWN_CHANCE_NUM {
             if qualifies {
                 qualification_misses += 1;
@@ -137,28 +142,61 @@ fn echo_portal_kill_reward_draws() -> TestResult {
         } else {
             &production
         };
-        record(
+        crate::gameplay_transport::kill_reward::record_creature_kill(
             &mut runtime,
-            queue,
-            native.reward_table(),
+            KillSink {
+                prey: None,
+                activity: &[],
+                queue,
+                rewards: native.reward_table(),
+                charms: None,
+            },
             target,
             principal,
+            now_ms,
+            Some(oteryn_simulation_determinism::SemanticTimeMicros::from_micros(now_ms * 1_000)),
         );
-        let visible_at = 400_000 + PORTAL_DELAY_MS;
+        let visible_at = now_ms + PORTAL_DELAY_MS;
         runtime
             .drive_echo_wardens(visible_at, |_| true)
             .map_err(debug)?;
         let seen = runtime
             .echo_portals(visible_at)
             .any(|portal| portal.occurrence == occurrence);
-        assert_eq!(seen, qualifies || draw <= SPAWN_CHANCE_NUM);
+        assert_eq!(seen, forced || draw <= SPAWN_CHANCE_NUM);
+        if forced {
+            assert!(
+                runtime
+                    .activate_echo_portal(actor, session, visible_at, WARDEN_ADDS_MIN)
+                    .map_err(debug)?
+            );
+            runtime
+                .drive_echo_wardens(visible_at, |_| true)
+                .map_err(debug)?;
+            assert!(
+                runtime
+                    .visible_entities()
+                    .creatures
+                    .iter()
+                    .any(|entry| runtime.echo_variant(entry.actor) == Some(EchoVariant::Warden))
+            );
+        }
     }
-    assert!(production_misses > 0 && qualification_misses > 0);
+    assert!(production_misses > 0 && qualification_misses > 1);
     Ok(())
 }
 
 #[test]
 fn echo_warden_all_damagers_first_species_replay_and_real_scroll_custody_postgres() -> TestResult {
+    run_postgres("echo_warden_dispatch", false)
+}
+
+#[test]
+fn echo_portal_qualification_forces_formation_on_entry_only_once_postgres() -> TestResult {
+    run_postgres("echo_warden_qualification", true)
+}
+
+fn run_postgres(case: &'static str, qualification_only: bool) -> TestResult {
     let started = std::time::Instant::now();
     if fixture::configured_admin().is_none() {
         eprintln!("ECHO_WARDEN POSTGRES_CASE_NOT_RUN: no configured PostgreSQL route");
@@ -167,12 +205,12 @@ fn echo_warden_all_damagers_first_species_replay_and_real_scroll_custody_postgre
     let result = std::thread::Builder::new()
         .name("echo-warden-dispatch".into())
         .stack_size(64 << 20)
-        .spawn(|| {
+        .spawn(move || {
             let runtime = fixture::runtime().map_err(|error| error.to_string())?;
             let result: TestResult = runtime.block_on(async {
                 let admin = fixture::configured_admin().ok_or("PostgreSQL route required")?;
-                let harness = Harness::create(admin, "echo_warden_dispatch", false).await?;
-                let result = scenario(&harness).await;
+                let harness = Harness::create(admin, case, false).await?;
+                let result = scenario(&harness, qualification_only).await;
                 harness.cleanup().await?;
                 result
             });
@@ -188,7 +226,7 @@ fn echo_warden_all_damagers_first_species_replay_and_real_scroll_custody_postgre
     result
 }
 
-async fn scenario(h: &Harness) -> TestResult {
+async fn scenario(h: &Harness, qualification_only: bool) -> TestResult {
     let now: i64 =
         sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
             .fetch_one(&h.pool)
@@ -322,6 +360,9 @@ async fn scenario(h: &Harness) -> TestResult {
     owner.clock_origin = std::time::Instant::now()
         .checked_sub(Duration::from_secs(400))
         .ok_or("clock")?;
+    if qualification_only {
+        return qualification_raid_formations(&owner, players[0], native.reward_table()).await;
+    }
     let queue = owner.states.attack.lock().await.kills().clone();
     let stars = native
         .reward_table()
@@ -343,14 +384,26 @@ async fn scenario(h: &Harness) -> TestResult {
     };
     let mut first_occurrence = None;
     for round in 0_u64..2 {
-        let target = {
+        let warden = {
             let mut runtime = owner.runtime.lock().await;
-            let warden = raid(
+            raid(
                 &mut runtime,
                 players[0],
                 100_000 + round * 100_000,
                 round * 10 + 1,
-            )?;
+            )?
+        };
+        if round == 0 {
+            for (_, session) in &players {
+                owner
+                    .states
+                    .chat
+                    .admit(*session, "Echo observer", owner.owner_now());
+            }
+            echo_warden_publishes_its_own_display_name(&owner, players[0].0, warden).await?;
+        }
+        let target = {
+            let mut runtime = owner.runtime.lock().await;
             let health = runtime.companion_snapshot(warden).map_err(debug)?.health;
             assert_eq!(health, 80);
             // One damage is far below the ordinary Bestiary threshold. Echo still credits it.
@@ -531,6 +584,179 @@ async fn scenario(h: &Harness) -> TestResult {
     eprintln!(
         "ECHO_WARDEN POSTGRES_CASE_COMPLETED: two damagers, bystander exclusion, first-species replay, exact scroll custody, stale fence, minion exclusion, cross-species ledger rejection and spendable major Charm Points"
     );
+    Ok(())
+}
+
+async fn qualification_raid_formations(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    player: (ExactActorRef, GameSessionId),
+    rewards: &crate::content::creature_reward::CreatureRewardTable,
+) -> TestResult {
+    use crate::gameplay_transport::echo_warden::{draw, step_in};
+    use oteryn_gameplay_domain::domain::echo_warden::{
+        CHILD_TTL_MS, EchoOutcome, EchoRaidPlan, PORTAL_DELAY_MS, SPAWN_CHANCE_DEN, SPAWN_CHANCE_NUM,
+        WARDEN_ADDS_MIN,
+    };
+
+    let queue = owner.states.attack.lock().await.kills().clone();
+    queue.enable_qualification_echo_portal();
+    for forced in [true, false] {
+        let now_ms = if forced { RECORD_AT_MS } else { 2_000_000 };
+        let visible_at = now_ms + PORTAL_DELAY_MS;
+        let (occurrence, plan) = {
+            let mut runtime = owner.runtime.lock().await;
+            let lease = runtime
+                .bound_attacker_lease(player.0, player.1)
+                .map_err(debug)?;
+            let principal = crate::combat::CapturedRewardPrincipal {
+                actor: player.0,
+                session: player.1,
+                character: lease.character_id(),
+                lease_generation: lease.generation(),
+            };
+            let mut selected = None;
+            for attempt in 1..=32 {
+                let target = runtime
+                    .admit_encounter_actor(CREATURE, 20, POSITION)
+                    .map_err(debug)?;
+                runtime
+                    .install_creature_policy(target, CREATURE)
+                    .map_err(debug)?;
+                damage(&mut runtime, target, player, 20, now_ms + attempt, now_ms)?;
+                let (death, occurrence) = {
+                    let mut combat = runtime.borrow_combat_death();
+                    crate::combat::project_fixed_one_creature_death(&mut combat, target)
+                        .map_err(debug)?;
+                    (
+                        combat.projected_death(target).map_err(debug)?.0,
+                        combat
+                            .reward_occurrence(target, *principal.character.as_bytes())
+                            .map_err(debug)?
+                            .0,
+                    )
+                };
+                let portal = draw(&runtime, occurrence, "ECHO_WARDEN_PORTAL", 1, SPAWN_CHANCE_DEN)
+                    .ok_or("portal draw")?;
+                let outcome = draw(&runtime, occurrence, "ECHO_WARDEN_OUTCOME", 1, 100)
+                    .ok_or("outcome draw")?;
+                let family = draw(&runtime, occurrence, "ECHO_RAID_FAMILY", 0, 1)
+                    .ok_or("family draw")?;
+                // Pick a roll that misses the Warden even with the completed Bestiary bonus.
+                let ordinary = EchoRaidPlan::select(
+                    u8::try_from(outcome)?,
+                    true,
+                    family == 1,
+                    WARDEN_ADDS_MIN,
+                )?;
+                if portal > SPAWN_CHANCE_NUM && ordinary.outcome() != EchoOutcome::Warden {
+                    selected = Some((target, death, occurrence, ordinary));
+                    break;
+                }
+                runtime.remove_encounter_actor(target).map_err(debug)?;
+            }
+            let (target, death, occurrence, ordinary) = selected.ok_or("ordinary non-Warden draw")?;
+            let plan = if forced {
+                record(&mut runtime, &queue, rewards, target, principal);
+                EchoRaidPlan::new(WARDEN_ADDS_MIN)?
+            } else {
+                // Supply a winning portal roll only. The entry callback draws the formation.
+                assert_eq!(
+                    runtime
+                        .record_echo_death(EchoDeathInput {
+                            death,
+                            occurrence,
+                            bestiary_stars: Some(1),
+                            has_boss_race: false,
+                            draw: 1,
+                            now_ms,
+                        })
+                        .map_err(debug)?,
+                    EchoDeathEffect::SchedulePortal,
+                );
+                ordinary
+            };
+            runtime
+                .drive_echo_wardens(visible_at, |_| true)
+                .map_err(debug)?;
+            assert!(runtime.echo_portals(visible_at).any(|portal| portal.occurrence == occurrence));
+            (occurrence, plan)
+        };
+
+        owner.states.test_owner_time.store(
+            visible_at * 1_000 + 1,
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        step_in(owner, player.0, player.1, visible_at).await;
+        let mut runtime = owner.runtime.lock().await;
+        assert!(!runtime.echo_portals(visible_at).any(|portal| portal.occurrence == occurrence));
+        let last_spawn = visible_at
+            + plan
+                .spawn_delay_ms(plan.spawn_count() - 1)
+                .ok_or("last raid spawn")?;
+        while let Some(due) = runtime.next_echo_due_ms().filter(|due| *due <= last_spawn) {
+            runtime.drive_echo_wardens(due, |_| true).map_err(debug)?;
+        }
+        let children = runtime.visible_entities().creatures;
+        for (variant, forced_count) in
+            [(EchoVariant::Warden, 1), (EchoVariant::Minion, WARDEN_ADDS_MIN)]
+        {
+            let actual = children
+                .iter()
+                .filter(|child| runtime.echo_variant(child.actor) == Some(variant))
+                .count();
+            assert_eq!(
+                actual,
+                usize::from(forced_count) * usize::from(forced),
+                "{variant:?} count with qualification override {forced}",
+            );
+        }
+        assert_eq!(children.len(), usize::from(plan.spawn_count()));
+        runtime
+            .drive_echo_wardens(last_spawn + CHILD_TTL_MS, |_| true)
+            .map_err(debug)?;
+        assert!(runtime.visible_entities().creatures.is_empty());
+    }
+    Ok(())
+}
+
+async fn echo_warden_publishes_its_own_display_name(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    observer: ExactActorRef,
+    warden: ExactActorRef,
+) -> TestResult {
+    use crate::gameplay_transport::world_spatial::{
+        CAPABILITY_WORLD_SPATIAL_ENTITIES, EntityFields, SessionVisibility,
+        decode_world_spatial_entities_snapshot_with_fields, encode_visibility_snapshot,
+    };
+    use oteryn_protocol_oteryn::entity_names::CAPABILITY_WORLD_SPATIAL_ENTITIES_V2;
+
+    let channel = owner
+        .named_channel_entities(observer, false)
+        .await
+        .map_err(debug)?;
+    let snapshot = SessionVisibility::default()
+        .snapshot(&channel, &mut |_| Ok(()))
+        .map_err(debug)?;
+    let capabilities = [
+        CAPABILITY_WORLD_SPATIAL_ENTITIES,
+        CAPABILITY_WORLD_SPATIAL_ENTITIES_V2,
+    ];
+    let (_, payload) = encode_visibility_snapshot(&capabilities, &snapshot).map_err(debug)?;
+    let (published, _) = decode_world_spatial_entities_snapshot_with_fields(
+        &payload,
+        EntityFields::selected(&capabilities),
+    )
+    .map_err(debug)?;
+    let entity = published
+        .entities
+        .iter()
+        .find(|entity| {
+            entity.entity.identity == warden.placement_identity()
+                && entity.entity.generation == warden.actor_local_generation()
+        })
+        .ok_or("Warden in spatial snapshot")?;
+    let name = entity.display_name.ok_or("Warden display name")?;
+    assert_eq!(name.as_str().map_err(debug)?, "Echo Warden");
     Ok(())
 }
 
@@ -911,8 +1137,8 @@ fn record(
         },
         target,
         principal,
-        400_000,
-        Some(oteryn_simulation_determinism::SemanticTimeMicros::from_micros(400_000_000)),
+        RECORD_AT_MS,
+        Some(oteryn_simulation_determinism::SemanticTimeMicros::from_micros(RECORD_AT_MS * 1_000)),
     );
 }
 

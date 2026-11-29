@@ -184,7 +184,6 @@ async fn journey(h: &Harness, check_busy_charm_read: bool) -> TestResult {
         .await
         .kills()
         .enable_qualification_echo_portal();
-    crate::gameplay_transport::echo_warden::FORCE_WARDEN_ROLLS.set(true);
     let initial = admit(&owner, first_session, deps.actor, &request).await?;
     if check_busy_charm_read {
         return charm_query_with_busy_gameplay_fence(&owner, initial).await;

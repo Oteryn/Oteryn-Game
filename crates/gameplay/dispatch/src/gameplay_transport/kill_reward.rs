@@ -444,6 +444,8 @@ struct RefusedSourceDrop {
 
 #[derive(Debug, Default)]
 struct KillQueueState {
+    #[cfg(any(test, feature = "qualification-clock"))]
+    qualification_echo_portal: QualificationEchoPortal,
     /// Advisory deduplication follows the already bounded, exact corpse projections.
     analyser: Vec<(ExactActorRef, Arc<Mutex<super::analyser::DeathReceipts>>)>,
     boss_contributions: boss_reward_contribution::BossContributions,
@@ -591,13 +593,26 @@ pub enum TakeOutcome {
 /// The Channel's kill queue, stored behind the `attack` mutex.
 #[derive(Debug, Default, Clone)]
 pub struct KillSettlementQueue(
-    Arc<Mutex<KillQueueState>>,
+    Arc<KillQueueCore>,
     pub(super) Arc<Mutex<super::grizzly_kills::GrizzlyCaptureCache>>,
     Arc<super::public_kill_statistics::CaptureQueue>,
     pub(super) Arc<Mutex<super::quest_kill_objectives::ObjectiveCaptureCache>>,
-    Arc<std::sync::OnceLock<std::sync::Weak<super::raid_notices::ServerMessageHub>>>,
-    #[cfg(any(test, feature = "qualification-clock"))] Arc<OnceLock<()>>,
 );
+
+#[derive(Debug, Default)]
+struct KillQueueCore {
+    state: Mutex<KillQueueState>,
+    kill_notices: OnceLock<std::sync::Weak<super::raid_notices::ServerMessageHub>>,
+}
+
+#[cfg(any(test, feature = "qualification-clock"))]
+#[derive(Debug, Default, PartialEq, Eq)]
+enum QualificationEchoPortal {
+    #[default]
+    Disabled,
+    Armed,
+    Scheduled([u8; 16]),
+}
 
 #[derive(Debug, Clone)]
 struct FrozenProficiencyContributor {
@@ -616,18 +631,27 @@ struct FrozenProficiencyDeath {
 }
 
 impl KillSettlementQueue {
-    #[cfg(any(test, feature = "qualification-clock"))]
-    pub(super) fn enable_qualification_echo_portal(&self) {
-        let _ = self.5.set(());
+    fn core(&self) -> &KillQueueCore {
+        &self.0
     }
 
-    #[cfg(feature = "qualification-clock")]
-    pub(super) fn qualification_echo_portal_enabled(&self) -> bool {
-        self.5.get().is_some()
+    #[cfg(any(test, feature = "qualification-clock"))]
+    pub(super) fn enable_qualification_echo_portal(&self) {
+        self.state().qualification_echo_portal = QualificationEchoPortal::Armed;
+    }
+
+    #[cfg(any(test, feature = "qualification-clock"))]
+    pub(super) fn qualification_echo_raid(&self, occurrence: [u8; 16]) -> bool {
+        self.state().qualification_echo_portal == QualificationEchoPortal::Scheduled(occurrence)
+    }
+
+    #[cfg(any(test, feature = "qualification-clock"))]
+    pub(super) fn consume_qualification_echo_portal(&self) {
+        self.state().qualification_echo_portal = QualificationEchoPortal::Disabled;
     }
 
     pub(super) fn bind_kill_notices(&self, hub: &Arc<super::raid_notices::ServerMessageHub>) {
-        self.4.get_or_init(|| Arc::downgrade(hub));
+        self.core().kill_notices.get_or_init(|| Arc::downgrade(hub));
     }
 
     fn publish_boss_defeat(
@@ -637,7 +661,12 @@ impl KillSettlementQueue {
         lethal: CapturedRewardPrincipal,
         creature: String,
     ) {
-        let Some(hub) = self.4.get().and_then(std::sync::Weak::upgrade) else {
+        let Some(hub) = self
+            .core()
+            .kill_notices
+            .get()
+            .and_then(std::sync::Weak::upgrade)
+        else {
             return;
         };
         if !runtime
@@ -1208,7 +1237,8 @@ impl KillSettlementQueue {
         });
     }
     fn state(&self) -> MutexGuard<'_, KillQueueState> {
-        self.0
+        self.core()
+            .state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
@@ -2273,15 +2303,10 @@ pub fn record_creature_kill(
     let portal_draw =
         || super::echo_warden::draw(runtime, facts.occurrence, "ECHO_WARDEN_PORTAL", 1, 200_000);
     #[cfg(any(test, feature = "qualification-clock"))]
-    let portal_draw = || {
-        // Inject the winning roll only. The exact death occurrence still owns portal identity.
-        if sink.queue.5.get().is_some() {
-            Some(1)
-        } else {
-            portal_draw()
-        }
-    };
-    let echo_effect = portal_draw().and_then(|draw| {
+    let forced = sink.queue.state().qualification_echo_portal == QualificationEchoPortal::Armed;
+    #[cfg(not(any(test, feature = "qualification-clock")))]
+    let forced = false;
+    let echo_effect = (if forced { Some(1) } else { portal_draw() }).and_then(|draw| {
         runtime
             .record_echo_death(
                 oteryn_gameplay_entities::carrier::echo_warden::EchoDeathInput {
@@ -2295,6 +2320,11 @@ pub fn record_creature_kill(
             )
             .ok()
     });
+    #[cfg(any(test, feature = "qualification-clock"))]
+    if forced && echo_effect == Some(crate::domain::echo_warden::EchoDeathEffect::SchedulePortal) {
+        sink.queue.state().qualification_echo_portal =
+            QualificationEchoPortal::Scheduled(facts.occurrence);
+    }
     let echo = (echo_effect
         == Some(crate::domain::echo_warden::EchoDeathEffect::FirstSpeciesReward))
     .then(|| {

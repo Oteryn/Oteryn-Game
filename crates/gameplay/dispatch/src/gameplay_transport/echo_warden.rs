@@ -6,7 +6,9 @@ use crate::map::overlay::{AddedItem, ChannelOverlay, TilePos, VolatileItem};
 use crate::map::view::{EntryFacts, appearance_id};
 use crate::monster_owner_cycle::respawn_job::RespawnExit;
 use oteryn_foundation::CancellationToken;
-use oteryn_gameplay_domain::domain::echo_warden::{EchoRaidPlan, PORTAL_ITEM_ID, SPAWN_STEP_MS};
+use oteryn_gameplay_domain::domain::echo_warden::{
+    EchoRaidPlan, PORTAL_ITEM_ID, SPAWN_STEP_MS, WARDEN_ADDS_MAX, WARDEN_ADDS_MIN,
+};
 use oteryn_protocol_oteryn::world_map::MapDefinition;
 use oteryn_simulation_determinism::{
     DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
@@ -16,12 +18,6 @@ use std::num::NonZeroU32;
 const PORTAL_KEY: &str = "oteryn:item.tibia.i54133";
 const PORTAL_MARKER: &[u8] = b"oteryn:echo-portal:v1:";
 
-#[cfg(test)]
-thread_local! {
-    // W06's dedicated current-thread scenario sets this for its own raid only.
-    pub(super) static FORCE_WARDEN_ROLLS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
 /// Server-owned draws use the physical death occurrence and the admitted generation.
 pub(super) fn draw(
     runtime: &ChannelRuntimeV1,
@@ -30,10 +26,6 @@ pub(super) fn draw(
     minimum: u32,
     maximum: u32,
 ) -> Option<u32> {
-    #[cfg(test)]
-    if FORCE_WARDEN_ROLLS.get() && matches!(purpose, "ECHO_WARDEN_OUTCOME" | "ECHO_WARDEN_ADDS") {
-        return Some(minimum);
-    }
     let entropy = deterministic_decision_u64(
         &GameplayDecisionRoot::from_bytes(runtime.content_pin().server_artifact_digest()),
         DecisionOccurrenceId::from_bytes(occurrence),
@@ -137,50 +129,53 @@ pub(super) async fn step_in(
     } else {
         false
     };
-    #[cfg(feature = "qualification-clock")]
-    let force_raid = admission
-        .states
-        .attack
-        .lock()
-        .await
-        .kills()
-        .qualification_echo_portal_enabled();
+    #[cfg(any(test, feature = "qualification-clock"))]
+    let queue = admission.states.attack.lock().await.kills().clone();
     let mut runtime = admission.runtime.lock().await;
     let now_ms = now_ms.max(admission.owner_now().get() / 1000);
-    let Some(minions) = draw(&runtime, occurrence, "ECHO_WARDEN_ADDS", 7, 12)
-        .and_then(|count| u8::try_from(count).ok())
-    else {
-        return;
-    };
-    let Some(warden_roll) = draw(&runtime, occurrence, "ECHO_WARDEN_OUTCOME", 1, 100)
-        .and_then(|roll| u8::try_from(roll).ok())
-    else {
-        return;
-    };
-    // Equal non-Warden family weights are an explicit SV16 assumption: the wiki
-    // documents both families and their counts, but does not publish their split.
-    let Some(family) = draw(&runtime, occurrence, "ECHO_RAID_FAMILY", 0, 1) else {
-        return;
-    };
-    #[cfg(feature = "qualification-clock")]
-    let (warden_roll, minions) = if force_raid {
-        (
-            1,
-            oteryn_gameplay_domain::domain::echo_warden::WARDEN_ADDS_MIN,
-        )
+    #[cfg(any(test, feature = "qualification-clock"))]
+    let forced = queue.qualification_echo_raid(occurrence);
+    #[cfg(not(any(test, feature = "qualification-clock")))]
+    let forced = false;
+    let Some(plan) = (if forced {
+        EchoRaidPlan::new(WARDEN_ADDS_MIN).ok()
     } else {
-        (warden_roll, minions)
-    };
-    let Ok(plan) = EchoRaidPlan::select(warden_roll, completed, family == 1, minions) else {
+        ordinary_raid_plan(&runtime, occurrence, completed)
+    }) else {
         return;
     };
     if runtime.activate_echo_portal_with_plan(actor, session, occurrence, now_ms, plan) == Ok(true)
     {
+        #[cfg(any(test, feature = "qualification-clock"))]
+        if forced {
+            queue.consume_qualification_echo_portal();
+        }
         admission.states.loop_ground.invalidate();
         if let Err(error) = runtime.drive_echo_wardens(now_ms, |at| has_ground(admission, at)) {
             operator_event(&format!("echo_warden_step_failed reason={error:?}"));
         }
     }
+}
+
+fn ordinary_raid_plan(
+    runtime: &ChannelRuntimeV1,
+    occurrence: [u8; 16],
+    completed: bool,
+) -> Option<EchoRaidPlan> {
+    let minions = draw(
+        runtime,
+        occurrence,
+        "ECHO_WARDEN_ADDS",
+        u32::from(WARDEN_ADDS_MIN),
+        u32::from(WARDEN_ADDS_MAX),
+    )
+    .and_then(|count| u8::try_from(count).ok())?;
+    let warden_roll = draw(runtime, occurrence, "ECHO_WARDEN_OUTCOME", 1, 100)
+        .and_then(|roll| u8::try_from(roll).ok())?;
+    // Equal non-Warden family weights are an explicit SV16 assumption: the wiki
+    // documents both families and their counts, but does not publish their split.
+    let family = draw(runtime, occurrence, "ECHO_RAID_FAMILY", 0, 1)?;
+    EchoRaidPlan::select(warden_roll, completed, family == 1, minions).ok()
 }
 
 /// Portals are volatile encounter objects. They never create a carried Item or custody row.
