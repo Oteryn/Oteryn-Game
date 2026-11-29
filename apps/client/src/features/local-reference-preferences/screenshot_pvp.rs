@@ -3,20 +3,22 @@ use oteryn_session::EntityRef;
 use std::time::{Duration, Instant};
 
 pub(super) const POLL_INTERVAL: Duration = Duration::from_secs(2);
-const RETENTION: Duration = Duration::from_secs(4);
+const DELIVERY_GRACE: Duration = Duration::from_secs(2);
 
-#[derive(Clone, Copy)]
-enum Signal {
-    Hit(Option<[u8; 16]>),
-    Status(Option<[u8; 16]>),
+type Placement = [u8; 16];
+type Hit = (Option<EntityRef>, Instant);
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LegacySignal {
+    Hit(Option<Placement>),
+    Status { multiple: bool },
 }
 
-impl Signal {
+impl LegacySignal {
     fn pairs_with(self, other: Self) -> bool {
         match (self, other) {
-            (Self::Hit(hit), Self::Status(status)) | (Self::Status(status), Self::Hit(hit)) => {
-                hit == status
-            }
+            (Self::Hit(hit), Self::Status { multiple })
+            | (Self::Status { multiple }, Self::Hit(hit)) => !multiple || hit.is_none(),
             _ => false,
         }
     }
@@ -26,7 +28,9 @@ impl Signal {
 pub(super) struct Engagements {
     observed_at: Option<Instant>,
     status: Option<Vec<u64>>,
-    unpaired: Vec<(Signal, Instant)>,
+    legacy_unpaired: Vec<(LegacySignal, Instant)>,
+    unpaired_hits: Vec<Placement>,
+    unpaired_situations: Vec<Placement>,
 }
 
 impl Engagements {
@@ -36,19 +40,90 @@ impl Engagements {
 
     pub(super) fn observe(
         &mut self,
-        now: Instant,
         panel: &Panel,
-        hits: impl Iterator<Item = (Option<EntityRef>, Instant)>,
+        hits: impl ExactSizeIterator<Item = Hit>,
+        enabled: bool,
+    ) -> usize {
+        if panel.situation_attacker {
+            self.observe_placed(panel, hits, enabled)
+        } else {
+            self.observe_legacy(panel, hits, enabled)
+        }
+    }
+
+    fn observe_placed(
+        &mut self,
+        panel: &Panel,
+        hits: impl Iterator<Item = Hit>,
+        enabled: bool,
+    ) -> usize {
+        if !enabled {
+            self.unpaired_hits.clear();
+            self.unpaired_situations.clear();
+        }
+
+        let mut started = 0;
+        let mut hits = hits.peekable();
+        if let Some(at) = panel.status_received_at
+            && Some(at) != self.observed_at
+            && let Some(current) = &panel.incoming_ids
+        {
+            self.observed_at = Some(at);
+
+            if enabled {
+                // A single drain can contain hits from both sides of the reply.
+                while let Some((attacker, _)) = hits.next_if(|&(_, received)| received <= at) {
+                    started += self.placed_hit(attacker);
+                }
+            }
+
+            // Each hit is eligible through the first accepted status reply after it.
+            // Statuses that arrive first can pair with later hits until the next reply.
+            self.unpaired_situations.clear();
+            if let Some(previous) = self.status.replace(current.clone())
+                && enabled
+            {
+                for (id, attacker) in &panel.incoming_attackers {
+                    if !previous.contains(id) {
+                        if let Some(index) = self.unpaired_hits.iter().position(|hit| hit == attacker) {
+                            self.unpaired_hits.remove(index);
+                        } else {
+                            self.unpaired_situations.push(*attacker);
+                            started += 1;
+                        }
+                    }
+                }
+            }
+            self.unpaired_hits.clear();
+        }
+        if enabled {
+            for (attacker, _) in hits {
+                started += self.placed_hit(attacker);
+            }
+        }
+        started
+    }
+
+    fn placed_hit(&mut self, attacker: Option<EntityRef>) -> usize {
+        let Some(placement) = attacker.map(|entity| entity.identity) else {
+            return 1;
+        };
+        if let Some(index) = self.unpaired_situations.iter().position(|attacker| *attacker == placement) {
+            self.unpaired_situations.remove(index);
+            0
+        } else {
+            self.unpaired_hits.push(placement);
+            1
+        }
+    }
+
+    fn observe_legacy(
+        &mut self,
+        panel: &Panel,
+        hits: impl ExactSizeIterator<Item = Hit>,
         enabled: bool,
     ) -> usize {
         let mut started = 0;
-        if enabled {
-            for (attacker, at) in hits {
-                started += self.account(Signal::Hit(attacker.map(|entity| entity.identity)), at);
-            }
-        } else {
-            self.unpaired.clear();
-        }
         if let Some(at) = panel.status_received_at
             && Some(at) != self.observed_at
             && let Some(current) = panel
@@ -60,48 +135,78 @@ impl Engagements {
             if let Some(previous) = self.status.replace(current.clone())
                 && enabled
             {
-                if panel.incoming_ids.is_some() {
-                    for id in current.iter().filter(|id| !previous.contains(id)) {
-                        let attacker = panel
-                            .incoming_attackers
-                            .iter()
-                            .find_map(|(situation, attacker)| (id == situation).then_some(*attacker));
-                        started += self.account(Signal::Status(attacker), at);
-                    }
+                let (added, replaced) = if panel.incoming_ids.is_some() {
+                    (
+                        current.iter().filter(|id| !previous.contains(id)).count(),
+                        previous.iter().any(|id| !current.contains(id)),
+                    )
                 } else {
                     // Both lists are ordered youngest first. A younger timer cannot be a
                     // continuation, so it does not consume the next previous timer.
                     let mut old = previous.iter().copied().peekable();
-                    for &ms in current {
-                        if old.next_if(|&previous_ms| ms <= previous_ms).is_none() {
-                            started += self.account(Signal::Status(None), at);
-                        }
+                    let added = current
+                        .iter()
+                        .filter(|&&ms| old.next_if(|&previous_ms| ms <= previous_ms).is_none())
+                        .count();
+                    (added, current.len() < previous.len())
+                };
+                if added != 0 {
+                    started += added;
+                    let recent_hits = self
+                        .legacy_unpaired
+                        .iter()
+                        .filter(|&&(signal, hit_at)| {
+                            matches!(signal, LegacySignal::Hit(_)) && within_delivery_grace(hit_at, at)
+                        })
+                        .count();
+                    if !replaced && hits.len() + recent_hits <= 1 {
+                        // The analyser coalesces anonymous hits. One such receipt can
+                        // account for one capture in a batch of new legacy situations.
+                        let signal = LegacySignal::Status { multiple: added > 1 };
+                        started -= usize::from(!self.start_legacy(signal, at));
                     }
                 }
             }
         }
-        self.unpaired
-            .retain(|&(_, at)| now.saturating_duration_since(at) <= RETENTION);
+        if enabled {
+            let single_hit = hits.len() == 1;
+            for (attacker, at) in hits {
+                let hit = LegacySignal::Hit(attacker.map(|entity| entity.identity));
+                started += usize::from(!single_hit || self.start_legacy(hit, at));
+            }
+        } else {
+            self.legacy_unpaired.clear();
+        }
+        let now = Instant::now();
+        self.legacy_unpaired
+            .retain(|&(_, at)| now.saturating_duration_since(at) <= DELIVERY_GRACE);
         started
     }
 
-    // The first signal requests a capture. One opposite signal can close that pair.
-    fn account(&mut self, signal: Signal, at: Instant) -> usize {
-        let candidate = self
-            .unpaired
+    fn start_legacy(&mut self, signal: LegacySignal, at: Instant) -> bool {
+        let mut candidates = self
+            .legacy_unpaired
             .iter()
             .enumerate()
             .filter(|&(_, &(other, received_at))| {
-                signal.pairs_with(other)
-                    && at.max(received_at).duration_since(at.min(received_at)) <= RETENTION
-            })
-            .min_by_key(|&(_, &(_, received_at))| received_at);
-        if let Some((index, _)) = candidate {
-            self.unpaired.remove(index);
-            0
+                signal.pairs_with(other) && within_delivery_grace(at, received_at)
+            });
+        if let Some((index, _)) = candidates.next() {
+            if candidates.next().is_none() {
+                self.legacy_unpaired.remove(index);
+                return false;
+            }
         } else {
-            self.unpaired.push((signal, at));
-            1
+            // Keep separate legacy observations so a late hit still needs a unique match.
+            if !matches!(signal, LegacySignal::Status { .. }) {
+                self.legacy_unpaired.retain(|&(other, _)| signal != other);
+            }
+            self.legacy_unpaired.push((signal, at));
         }
+        true
     }
+}
+
+fn within_delivery_grace(a: Instant, b: Instant) -> bool {
+    a.max(b).duration_since(a.min(b)) <= DELIVERY_GRACE
 }

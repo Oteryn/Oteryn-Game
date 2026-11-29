@@ -1,4 +1,7 @@
-use super::{active_link, complete_automatic_capture, deliver_hit, reply_status, start_scenario};
+use super::{
+    active_link, complete_automatic_capture, deliver_hit, read_status_poll, send_status_reply,
+    start_scenario,
+};
 use bevy::{prelude::*, time::Real};
 use oteryn_session::test_support::wire::{analyser::*, party_skull::*};
 use std::time::{Duration, Instant};
@@ -14,7 +17,7 @@ struct Case {
     name: &'static str,
     hits: &'static [Option<u8>],
     situations: &'static [u8],
-    legacy_captures: usize,
+    legacy_captures: [(usize, usize); 3],
     placed_captures: usize,
 }
 
@@ -30,28 +33,33 @@ struct Replay {
 }
 
 impl Replay {
-    fn frame(&mut self, seconds: u64) {
+    fn frame(&mut self, ms: u64) {
         self.app
             .world_mut()
             .resource_mut::<Time<Real>>()
-            .update_with_instant(self.start + Duration::from_secs(seconds));
+            .update_with_instant(self.start + Duration::from_millis(ms));
         self.app.update();
     }
 
-    async fn hits(&mut self, seconds: u64, attackers: &[Option<u8>]) -> TestResult<()> {
+    async fn hits(&mut self, ms: u64, attackers: &[Option<u8>]) -> TestResult<()> {
         for &attacker in attackers {
             self.sequence += 1;
             deliver_hit(&self.app, &mut self.peer, self.sequence, attacker)
                 .await
-                .map_err(|error| format!("hit at {seconds}s for {attacker:?}: {error}"))?;
+                .map_err(|error| format!("hit at {ms}ms for {attacker:?}: {error}"))?;
             // The analyser can coalesce an anonymous hit into an already delivered receipt.
             active_link(&self.app)?
-                .set_pvp_hit_receipt_for_test(self.start + Duration::from_secs(seconds));
+                .set_pvp_hit_receipt_for_test(self.start + Duration::from_millis(ms));
         }
         Ok(())
     }
 
-    async fn status(&mut self, seconds: u64, attackers: &[u8]) -> TestResult<()> {
+    async fn status(&mut self, sent_ms: u64, ms: u64, attackers: &[u8]) -> TestResult<()> {
+        let command_id = read_status_poll(&mut self.peer).await?;
+        if ms > sent_ms {
+            // Drive a frame while the command is outstanding, immediately before the reply.
+            self.frame(ms - 1);
+        }
         self.sequence += 1;
         let status = PvpStatus {
             points_milli: [0; 3],
@@ -70,17 +78,23 @@ impl Replay {
                 })
                 .collect(),
         };
-        reply_status(&self.app, &mut self.peer, self.sequence, &status)
-            .await
-            .map_err(|error| format!("status at {seconds}s: {error}"))?;
+        send_status_reply(
+            &self.app,
+            &mut self.peer,
+            self.sequence,
+            command_id,
+            &status,
+        )
+        .await
+        .map_err(|error| format!("status at {ms}ms: {error}"))?;
         active_link(&self.app)?
-            .set_pvp_status_receipt_for_test(self.start + Duration::from_secs(seconds))
+            .set_pvp_status_receipt_for_test(self.start + Duration::from_millis(ms))
             .ok_or("PvP status receipt")?;
         Ok(())
     }
 
-    fn finish_captures(&mut self, seconds: u64) -> TestResult<()> {
-        self.frame(seconds);
+    fn finish_captures(&mut self, ms: u64) -> TestResult<()> {
+        self.frame(ms);
         while self
             .app
             .world_mut()
@@ -95,7 +109,13 @@ impl Replay {
     }
 }
 
-async fn replay(case: &Case, placements: bool, order: Order, gap: u64) -> TestResult<usize> {
+async fn replay(
+    case: &Case,
+    placements: bool,
+    order: Order,
+    hit_ms: u64,
+    gap_ms: u64,
+) -> TestResult<usize> {
     let attributed = placements || case.hits.iter().any(Option::is_some);
     let mut caps = vec![CAPABILITY_ANALYSER_V1, CAPABILITY_PARTY_SKULL_V1];
     if attributed {
@@ -124,20 +144,21 @@ async fn replay(case: &Case, placements: bool, order: Order, gap: u64) -> TestRe
         placements,
     };
     replay.frame(0);
-    replay.status(0, &[]).await?;
+    replay.status(0, 0, &[]).await?;
     replay.frame(0);
 
-    let first = 2;
-    let last = first + gap;
+    let first = 2000;
+    let last = first + gap_ms;
     match order {
         Order::HitFirst => {
-            replay.hits(first, case.hits).await?;
-            replay.finish_captures(first)?;
-            replay.status(last, case.situations).await?;
+            replay.hits(hit_ms, case.hits).await?;
+            replay.finish_captures(hit_ms)?;
+            replay.frame(first);
+            replay.status(first, last, case.situations).await?;
         }
         Order::StatusFirst => {
             replay.frame(first);
-            replay.status(first, case.situations).await?;
+            replay.status(first, first, case.situations).await?;
             replay.finish_captures(first)?;
             replay.hits(last, case.hits).await?;
         }
@@ -149,7 +170,7 @@ async fn replay(case: &Case, placements: bool, order: Order, gap: u64) -> TestRe
             } else {
                 replay.frame(first);
             }
-            replay.status(first, case.situations).await?;
+            replay.status(first, first, case.situations).await?;
             replay.hits(last, after).await?;
         }
     }
@@ -167,37 +188,43 @@ fn pvp_screenshot_pairing_matrix() -> Result<(), crate::play::capture_test_suppo
             name: "one attributed",
             hits: &[Some(17)],
             situations: &[17],
-            // The legacy situation has no identity and cannot consume the hit.
-            legacy_captures: 2,
+            legacy_captures: [(1, 2); 3],
             placed_captures: 1,
         },
         Case {
             name: "two attributed",
             hits: &[Some(17), Some(18)],
             situations: &[17, 18],
-            legacy_captures: 4,
+            legacy_captures: [(4, 4); 3],
             placed_captures: 2,
         },
         Case {
             name: "defensive hit and unrelated paralysis",
             hits: &[Some(17)],
             situations: &[18],
-            legacy_captures: 2,
+            legacy_captures: [(1, 2); 3],
             placed_captures: 2,
         },
         Case {
             name: "one anonymous",
             hits: &[None],
             situations: &[17],
-            legacy_captures: 1,
+            legacy_captures: [(1, 2); 3],
             // With 674 the situation carries an identity even when the hit does not.
+            placed_captures: 2,
+        },
+        Case {
+            name: "anonymous defensive hit and unrelated paralysis",
+            hits: &[None],
+            situations: &[18],
+            legacy_captures: [(1, 2); 3],
             placed_captures: 2,
         },
         Case {
             name: "two anonymous",
             hits: &[None, None],
             situations: &[17, 18],
-            legacy_captures: 2,
+            legacy_captures: [(2, 3), (2, 3), (2, 2)],
             // The two hits coalesce into one anonymous receipt upstream.
             placed_captures: 3,
         },
@@ -211,28 +238,44 @@ fn pvp_screenshot_pairing_matrix() -> Result<(), crate::play::capture_test_suppo
                 .block_on(async {
                     let mut failures = Vec::new();
                     for case in &cases {
-                        for (placements, expected) in
-                            [(false, case.legacy_captures), (true, case.placed_captures)]
+                        for (order, (near, far)) in
+                            [Order::HitFirst, Order::StatusFirst, Order::Interleaved]
+                                .into_iter()
+                                .zip(case.legacy_captures)
                         {
-                            for order in [Order::HitFirst, Order::StatusFirst, Order::Interleaved] {
-                                for gap in [0, 2, 3, 4] {
-                                    let context = format!(
-                                        "{} with placements={placements}, {order:?}, gap={gap}s",
-                                        case.name
-                                    );
-                                    let count = tokio::time::timeout(
-                                        Duration::from_secs(10),
-                                        replay(case, placements, order, gap),
+                            for gap_ms in [0, 2000, 3000, 4000, 6000, 10000] {
+                                let legacy = if gap_ms <= 2000 { near } else { far };
+                                for (placements, expected) in
+                                    [(false, legacy), (true, case.placed_captures)]
+                                {
+                                    check(
+                                        &mut failures,
+                                        case,
+                                        placements,
+                                        order,
+                                        2000,
+                                        gap_ms,
+                                        expected,
                                     )
-                                    .await?
-                                    .map_err(|error| format!("{context}: {error}"))?;
-                                    if count != expected {
-                                        failures.push(format!(
-                                            "{context}: expected {expected}, got {count}"
-                                        ));
-                                    }
+                                    .await?;
                                 }
                             }
+                        }
+                    }
+                    // The hit precedes the 2s poll. Delay its real reply across the
+                    // old 4s cutoff, and all the way to 10s after the command was sent.
+                    for case in &cases[..3] {
+                        for gap_ms in [2000, 2200, 10000] {
+                            check(
+                                &mut failures,
+                                case,
+                                true,
+                                Order::HitFirst,
+                                100,
+                                gap_ms,
+                                case.placed_captures,
+                            )
+                            .await?;
                         }
                     }
                     assert!(failures.is_empty(), "{}", failures.join("\n"));
@@ -241,4 +284,29 @@ fn pvp_screenshot_pairing_matrix() -> Result<(), crate::play::capture_test_suppo
         })?
         .join()
         .map_err(|_| "PvP screenshot matrix panicked")?
+}
+
+async fn check(
+    failures: &mut Vec<String>,
+    case: &Case,
+    placements: bool,
+    order: Order,
+    hit_ms: u64,
+    gap_ms: u64,
+    expected: usize,
+) -> Result<(), crate::play::capture_test_support::Error> {
+    let context = format!(
+        "{} with placements={placements}, {order:?}, hit={hit_ms}ms, gap={gap_ms}ms",
+        case.name
+    );
+    let count = tokio::time::timeout(
+        Duration::from_secs(10),
+        replay(case, placements, order, hit_ms, gap_ms),
+    )
+    .await?
+    .map_err(|error| format!("{context}: {error}"))?;
+    if count != expected {
+        failures.push(format!("{context}: expected {expected}, got {count}"));
+    }
+    Ok(())
 }
