@@ -256,8 +256,12 @@ fn badge_set_acknowledged(
     use oteryn_protocol_oteryn::cyclopedia_character::badge_visibility::Reply;
     reply.status == CommandStatus::Accepted
         && Reply::decode(&reply.payload).is_ok_and(|state| {
-            state.earned.iter().any(|earned| earned.id() == badge)
-                && state.hidden.iter().any(|hidden| hidden.id() == badge) != public
+            state.earned.iter().map(|earned| earned.id()).eq([badge])
+                && state
+                    .hidden
+                    .iter()
+                    .map(|hidden| hidden.id())
+                    .eq((!public).then_some(badge))
         })
 }
 
@@ -301,6 +305,13 @@ mod badge_ack_tests {
         .encode()
         .map_err(|_| "badge acknowledgment test encoding failed")?;
         assert!(badge_set_acknowledged(&reply, badge.id(), true));
+        reply.payload = Reply {
+            earned: vec![badge, Badge::VeteranHero],
+            hidden: vec![],
+        }
+        .encode()
+        .map_err(|_| "badge acknowledgment test encoding failed")?;
+        assert!(!badge_set_acknowledged(&reply, badge.id(), true));
         Ok(())
     }
 }
@@ -467,7 +478,7 @@ async fn expect_badges(
         || !panel
             .badges
             .as_ref()
-            .is_some_and(|earned| earned.contains(&badge))
+            .is_some_and(|earned| earned.as_slice() == [badge])
         || !panel
             .server_hidden_badges
             .iter()
@@ -569,11 +580,15 @@ async fn expect_peer_profile_badge(
     }
     let view = profile::Profile::decode(&reply.payload)
         .map_err(|error| format!("step=peer-badge-profile observed=decode:{error:?}"))?;
-    let visible = view.badges.iter().any(|earned| earned.id() == badge);
-    if view.character != target || view.name != name || visible != public {
+    let exact_badges = view
+        .badges
+        .iter()
+        .map(|earned| earned.id())
+        .eq(public.then_some(badge));
+    if view.character != target || view.name != name || !exact_badges {
         return Err(format!(
-            "step=peer-badge-profile observed=name:{},badge-{badge}-public:{visible};needed=name:{name},badge-{badge}-public:{public}",
-            view.name
+            "step=peer-badge-profile observed=name:{},badges:{:?};needed=name:{name},badge-{badge}-public:{public}",
+            view.name, view.badges
         ).into());
     }
     Ok(())
@@ -601,23 +616,18 @@ async fn expect_badge_preference(clients: &SeamClients<'_>, badge: u8, public: b
     Ok(())
 }
 
-fn complete_vip_view_excludes(view: &serde_json::Value, target: &str) -> bool {
+fn fresh_vip_view_is_empty(view: &serde_json::Value) -> bool {
     view["next_entry"].as_u64() == Some(0)
         && view["consents"].as_array().is_some_and(Vec::is_empty)
-        && view["entries"].as_array().is_some_and(|entries| {
-            entries
-                .iter()
-                .all(|entry| entry["name"].as_str().is_some_and(|name| name != target))
-        })
+        && view["entries"].as_array().is_some_and(Vec::is_empty)
 }
 
 #[cfg(test)]
 #[test]
 fn vip_exclusion_rejects_truncated_or_malformed_views() {
     use serde_json::json;
-    assert!(complete_vip_view_excludes(
-        &json!({"next_entry": 0, "entries": [{"name": "Other"}], "consents": []}),
-        "Owner"
+    assert!(fresh_vip_view_is_empty(
+        &json!({"next_entry": 0, "entries": [], "consents": []})
     ));
     for view in [
         json!({"next_entry": 25, "entries": [{"name": "Other"}], "consents": []}),
@@ -625,11 +635,12 @@ fn vip_exclusion_rejects_truncated_or_malformed_views() {
         json!({"next_entry": "0", "entries": [], "consents": []}),
         json!({"next_entry": 0, "entries": [{"name": "Owner"}], "consents": []}),
         json!({"next_entry": 0, "entries": [{}], "consents": []}),
+        json!({"next_entry": 0, "entries": [{"name": "Other"}], "consents": []}),
         json!({"next_entry": 0, "entries": []}),
         json!({"next_entry": 0, "entries": [], "consents": [{"inviter": "Owner", "accepted": true}]}),
         json!({"next_entry": 0, "entries": [], "consents": {}}),
     ] {
-        assert!(!complete_vip_view_excludes(&view, "Owner"));
+        assert!(!fresh_vip_view_is_empty(&view));
     }
 }
 
@@ -745,7 +756,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     // Verify the peer cannot fall through to character VIP authorization.
     let (query, view) =
         friends(&mut b, vip::Operation::Query, 0, "", Some("vip-exclusion")).await?;
-    if query != 1 || !complete_vip_view_excludes(&view, &name_a) {
+    if query != 1 || !fresh_vip_view_is_empty(&view) {
         return Err(format!(
             "step=friend-profile-without-vip observed=code:{query},next-entry:{},entries:{},consents:{}",
             view["next_entry"], view["entries"], view["consents"]

@@ -472,14 +472,10 @@ async fn replay() -> TestResult {
                 Some(0),
                 "{step}: unexpected VIP consents"
             );
-            assert!(
-                view["entries"]
-                    .as_array()
-                    .ok_or("missing VIP entries")?
-                    .iter()
-                    .all(|entry| entry["name"]
-                        .as_str()
-                        .is_some_and(|name| Some(name) != inviter.as_deref()))
+            assert_eq!(
+                view["entries"].as_array().map(Vec::len),
+                Some(0),
+                "{step}: unexpected VIP contacts"
             );
         }
     }
@@ -546,7 +542,7 @@ async fn replay() -> TestResult {
             owner
                 .badges
                 .as_ref()
-                .is_some_and(|badges| badges.contains(&badge)),
+                .is_some_and(|badges| badges.as_slice() == [badge]),
             "{step}"
         );
         assert_eq!(
@@ -594,8 +590,12 @@ async fn replay() -> TestResult {
                 assert_eq!(profile.character, target, "{step}");
                 assert_eq!(Some(profile.name.as_str()), inviter.as_deref(), "{step}");
                 assert_eq!(
-                    profile.badges.iter().any(|badge_id| badge_id.id() == badge),
-                    public,
+                    profile
+                        .badges
+                        .iter()
+                        .map(|badge_id| badge_id.id())
+                        .collect::<Vec<_>>(),
+                    public.then_some(badge).into_iter().collect::<Vec<_>>(),
                     "{step}"
                 );
             }

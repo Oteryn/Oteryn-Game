@@ -419,6 +419,14 @@ pub(super) async fn observe_character_inventory(
             let current = FreshAdmissionStore::from_root(admission.root.clone())
                 .current_session_at(game_session_id)
                 .await
+                .inspect_err(|error| {
+                    if super::connection::diagnostic_connection_trace().is_some() {
+                        super::operator_event(&format!(
+                            "event=inventory_snapshot_read_failed phase=backpack_session error={error:?} source={}:{}",
+                            file!(), line!(),
+                        ));
+                    }
+                })
                 .map_err(|error| match error {
                     DurabilityError::RootUnavailable => Unavailable,
                     _ => Rejected,
@@ -450,6 +458,14 @@ pub(super) async fn observe_character_inventory(
                     )
                     .await
                     .map(crate::durability::item_use::ItemUseInventory::into_backpack)
+                    .inspect_err(|error| {
+                        if super::connection::diagnostic_connection_trace().is_some() {
+                            super::operator_event(&format!(
+                                "event=inventory_snapshot_read_failed phase=house_backpack error={error:?} source={}:{}",
+                                file!(), line!(),
+                            ));
+                        }
+                    })
                     .map_err(|error| match error {
                         DurabilityError::RootUnavailable => Unavailable,
                         _ => Rejected,
@@ -462,6 +478,14 @@ pub(super) async fn observe_character_inventory(
                     .read_item_use_inventory(admission.character, admission.holder, fence)
                     .await
                     .map(crate::durability::item_use::ItemUseInventory::into_backpack)
+                    .inspect_err(|error| {
+                        if super::connection::diagnostic_connection_trace().is_some() {
+                            super::operator_event(&format!(
+                                "event=inventory_snapshot_read_failed phase=backpack error={error:?} source={}:{}",
+                                file!(), line!(),
+                            ));
+                        }
+                    })
                     .map_err(|error| match error {
                         ItemUseError::Unavailable(DurabilityError::RootUnavailable) => Unavailable,
                         _ => Rejected,

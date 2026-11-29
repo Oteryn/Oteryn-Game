@@ -220,6 +220,14 @@ pub(super) async fn read_current_equipment(
             store
                 .current_session_at(game_session_id)
                 .await
+                .inspect_err(|error| {
+                    if super::connection::diagnostic_connection_trace().is_some() {
+                        super::operator_event(&format!(
+                            "event=inventory_snapshot_read_failed phase=equipment_session error={error:?} source={}:{}",
+                            file!(), line!(),
+                        ));
+                    }
+                })
                 .map_err(|error| match error {
                     DurabilityError::RootUnavailable => Unavailable,
                     _ => Rejected,
@@ -269,6 +277,14 @@ pub(super) async fn read_equipment_within(
                 .root
                 .read_movement_equipment(admission.character, admission.holder, fence, digest)
                 .await
+                .inspect_err(|error| {
+                    if super::connection::diagnostic_connection_trace().is_some() {
+                        super::operator_event(&format!(
+                            "event=inventory_snapshot_read_failed phase=equipment error={error:?} source={}:{}",
+                            file!(), line!(),
+                        ));
+                    }
+                })
                 .map_err(|error| match error {
                     character_equipment::EquipmentError::Durability(
                         DurabilityError::RootUnavailable,
