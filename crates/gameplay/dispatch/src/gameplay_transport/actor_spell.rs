@@ -1266,6 +1266,27 @@ pub(super) fn qualified_protection_zone(
     cells: &crate::content::NativeEntryMovementCells,
     actor: ExactActorRef,
 ) -> Option<bool> {
+    let position = runtime.borrow_movement_position().read(actor).ok()?;
+    if position.context() != runtime.pinned_movement_context() {
+        return None;
+    }
+    let position = position.position();
+    qualified_protection_zone_at(
+        runtime,
+        cells,
+        crate::content::LogicalCell {
+            x: position.x,
+            y: position.y,
+            z: i32::from(position.floor),
+        },
+    )
+}
+
+fn qualified_protection_zone_at(
+    runtime: &ChannelRuntimeV1,
+    cells: &crate::content::NativeEntryMovementCells,
+    cell: crate::content::LogicalCell,
+) -> Option<bool> {
     let scope = cells.scope();
     if scope.world_id != runtime.binding().world_id()
         || scope.world_id != runtime.content_pin().world_id()
@@ -1273,16 +1294,6 @@ pub(super) fn qualified_protection_zone(
     {
         return None;
     }
-    let position = runtime.borrow_movement_position().read(actor).ok()?;
-    if position.context() != runtime.pinned_movement_context() {
-        return None;
-    }
-    let position = position.position();
-    let cell = crate::content::LogicalCell {
-        x: position.x,
-        y: position.y,
-        z: i32::from(position.floor),
-    };
     if let crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) =
         cells.index()
     {

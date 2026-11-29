@@ -4,12 +4,13 @@ use super::{Dependencies, TestResult, prepare_current_session};
 use crate::content::qualify_native_entry_room;
 use crate::foundation::MovementLocalPosition;
 use crate::gameplay_transport::connection::FreshAdmissionAuthority;
-use crate::map::boot::tests::{floor_bundle, floor_items, floor_pins};
+use crate::map::boot::tests::{floor_bundle, floor_items, floor_pins, teleport_bundle};
 use oteryn_gameplay_content::content::channel_content_pin::ChannelContentPin;
-use oteryn_gameplay_spell_rules::cast::STAIRHOP_COOLDOWN_KEY;
+use oteryn_gameplay_spell_rules::cast::{STAIRHOP_COOLDOWN_KEY, STAIRHOP_MICROS};
 use oteryn_protocol_oteryn::actor_spell::{SpellCastDisposition, SpellCastIntent, SpellTarget};
 use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
 use std::num::NonZeroU32;
+use std::sync::atomic::Ordering;
 
 /// The composed session scenario outgrows the default test thread stack.
 const SCENARIO_STACK_BYTES: usize = 64 << 20;
@@ -19,14 +20,19 @@ fn floor_exhaust_postgres_real_session_step_then_aggressive_cast() -> TestResult
     std::thread::Builder::new()
         .name("floor-exhaust-postgres".into())
         .stack_size(SCENARIO_STACK_BYTES)
-        .spawn(|| scenario().map_err(|error| error.to_string()))?
+        .spawn(|| scenario(false).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "floor exhaust scenario thread panicked")?
         .map_err(Into::into)
 }
 
-fn scenario() -> TestResult {
-    run(async |admin| {
+#[test]
+fn floor_exhaust_postgres_same_floor_teleport_uses_commit_time() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(true))
+}
+
+fn scenario(teleport: bool) -> TestResult {
+    run(async move |admin| {
         let h = Harness::create_with_admission_seed(admin, "floor_exhaust", true, false).await?;
         eprintln!("POSTGRES_STARTED FLOOR-EXHAUST-1");
         prepare_current_session(&h).await?;
@@ -40,7 +46,7 @@ fn scenario() -> TestResult {
         let world = initial.admitted.world_id;
         let channel = initial.admitted.channel_id;
         let room = qualify_native_entry_room(world).map_err(debug)?;
-        let (bytes, load) = floor_bundle();
+        let (bytes, load) = if teleport { teleport_bundle() } else { floor_bundle() };
         let bundle = crate::map::boot::boot(&bytes, &floor_pins(load), world, channel, floor_items)
             .map_err(debug)?;
         let cells = bundle
@@ -67,6 +73,7 @@ fn scenario() -> TestResult {
         )?;
         let mut owner = deps.owner(&h, &authority);
         owner.movement_cells = (&cells).into();
+        owner.states.test_owner_time.store(1, Ordering::Relaxed);
         {
             let mut runtime = deps.runtime.lock().await;
             runtime
@@ -102,9 +109,14 @@ fn scenario() -> TestResult {
             .ok_or("baseline cast completion")?;
         assert_eq!(baseline.disposition, SpellCastDisposition::Rejected);
         let before = owner.observe_vitals(deps.actor, session).await;
-        let (step, _) = owner
-            .paced_step(deps.actor, session, StepDirection::East)
-            .await;
+        let commit_at = 300_000;
+        owner.states.test_step_commit_time.store(commit_at + 1, Ordering::Relaxed);
+        let (direction, destination) = if teleport {
+            (StepDirection::South, MovementLocalPosition { x: 5, y: 1, floor: 8 })
+        } else {
+            (StepDirection::East, MovementLocalPosition { x: 2, y: 0, floor: 7 })
+        };
+        let (step, _) = owner.paced_step(deps.actor, session, direction).await;
         assert_eq!(step.disposition, StepDisposition::Moved);
         assert_eq!(
             deps.runtime
@@ -113,12 +125,11 @@ fn scenario() -> TestResult {
                 .read_actor_position(deps.actor)
                 .map_err(debug)?
                 .position(),
-            MovementLocalPosition {
-                x: 2,
-                y: 0,
-                floor: 7
-            }
+            destination
         );
+        let deadline = commit_at + STAIRHOP_MICROS;
+        // The clock override stores owner time plus one.
+        owner.states.test_owner_time.store(deadline, Ordering::Relaxed);
         assert_eq!(
             owner
                 .cast_spell_completion(deps.actor, session, 2, intent)
@@ -132,12 +143,7 @@ fn scenario() -> TestResult {
             before,
             "refusal spends nothing"
         );
-        // Advance the actual owner's monotonic origin, without wall-clock sleeping or editing
-        // the cooldown. The same production dispatch now returns its ordinary fixture refusal.
-        owner.clock_origin = owner
-            .clock_origin
-            .checked_sub(std::time::Duration::from_secs(2))
-            .ok_or("clock")?;
+        owner.states.test_owner_time.store(deadline + 1, Ordering::Relaxed);
         assert_eq!(
             owner
                 .cast_spell_completion(deps.actor, session, 3, intent)

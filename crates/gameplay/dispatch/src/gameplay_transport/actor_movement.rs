@@ -4,7 +4,7 @@
     dead_code,
     reason = "spell import candidate; awaits its production owner caller"
 )]
-use super::{ChannelSpellStates, qualified_protection_zone};
+use super::{ChannelSpellStates, qualified_protection_zone_at};
 use crate::content::{LogicalCell, NativeEntryMovementCells};
 use crate::foundation::{
     ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition, MovementPositionSnapshot,
@@ -15,6 +15,7 @@ use crate::movement::{
     MovementTurnOutcome,
 };
 use crate::spell::actor_conditions;
+use oteryn_gameplay_spell_rules::cast::{STAIRHOP_COOLDOWN_KEY, STAIRHOP_MICROS};
 use oteryn_simulation_determinism::SemanticTimeMicros;
 use std::time::Duration;
 
@@ -387,7 +388,6 @@ pub fn step_in_channel_with_source_step(
     prepared_source_step: Option<crate::movement::source_floor_change::SourceStepProof<'_>>,
     commit_now: &dyn Fn() -> u64,
 ) -> StepInChannel {
-    use oteryn_gameplay_spell_rules::cast::{STAIRHOP_COOLDOWN_KEY, STAIRHOP_MICROS};
     let direction = if runtime.forced_player_step_current(actor, session) {
         direction
     } else {
@@ -396,44 +396,6 @@ pub fn step_in_channel_with_source_step(
     let expected = runtime
         .read_actor_position(actor)
         .map_err(MovementError::Actor)?;
-    let starts_stairhop = if crate::map::floor::table_of(cells).is_some() {
-        crate::map::floor::prepare_bundle_step(
-            runtime, cells, actor, session, expected, direction, false, blocking,
-        )?
-        .starts_stairhop()
-    } else if let Some(proof) = prepared_source_step.as_ref() {
-        proof.destination().floor != expected.position().floor
-    } else if crate::movement::source_floor_change::is_source_profile(cells) {
-        crate::movement::source_floor_change::prepare_source_step(
-            runtime, cells, actor, session, expected, direction,
-        )?
-        .destination()
-        .floor
-            != expected.position().floor
-    } else {
-        false
-    };
-    // Stage the existing cooldown map before moving. A rejected step publishes neither
-    // position nor exhaust. Actors without cast state cannot swing or cast yet.
-    let cooldowns = if starts_stairhop {
-        states
-            .get(runtime, actor, session)
-            .map(|state| {
-                let until = now_us
-                    .checked_add(STAIRHOP_MICROS)
-                    .ok_or(MovementError::NotQualified)?;
-                let mut next = state.cooldowns.clone();
-                next.groups.insert(
-                    STAIRHOP_COOLDOWN_KEY.into(),
-                    SemanticTimeMicros::from_micros(until),
-                );
-                Ok(next)
-            })
-            .transpose()?
-    } else {
-        None
-    };
-    let from_protection_zone = qualified_protection_zone(runtime, cells, actor) == Some(true);
     let result = step_in_channel_inner(
         runtime,
         states,
@@ -445,23 +407,8 @@ pub fn step_in_channel_with_source_step(
         blocking,
         equipment_delta,
         prepared_source_step,
+        commit_now,
     )?;
-    if let Some(cooldowns) = cooldowns
-        && let Some(state) = states.get_mut(runtime, actor, session)
-    {
-        state.cooldowns = cooldowns;
-    }
-    if from_protection_zone
-        && qualified_protection_zone(runtime, cells, actor) == Some(false)
-        && let Some(state) = states.get_mut(runtime, actor, session)
-    {
-        // Start exhaust at the committed exit. The movement cooldown pauses aggression
-        // while still allowing the player to select a target.
-        state.cooldowns.groups.insert(
-            STAIRHOP_COOLDOWN_KEY.into(),
-            SemanticTimeMicros::from_micros(commit_now().saturating_add(STAIRHOP_MICROS)),
-        );
-    }
     let (dx, dy) = direction.delta();
     let from = expected.position();
     let to = result.0.position();
@@ -473,6 +420,29 @@ pub fn step_in_channel_with_source_step(
         runtime.record_walk(actor, result.0, result.1);
     }
     Ok(result)
+}
+
+fn movement_exhaust_deadline(
+    runtime: &ChannelRuntimeV1,
+    cells: &NativeEntryMovementCells,
+    from: MovementLocalPosition,
+    to: MovementLocalPosition,
+    starts_stairhop: bool,
+    commit_now: &dyn Fn() -> u64,
+) -> Result<Option<SemanticTimeMicros>, MovementError> {
+    let exits_protection_zone = qualified_protection_zone_at(runtime, cells, cell(from))
+        == Some(true)
+        && qualified_protection_zone_at(runtime, cells, cell(to)) == Some(false);
+    // Stage the deadline before moving and install it only after a successful commit.
+    // The movement cooldown pauses aggression while leaving target selection available.
+    (starts_stairhop || exits_protection_zone)
+        .then(|| {
+            commit_now()
+                .checked_add(STAIRHOP_MICROS)
+                .map(SemanticTimeMicros::from_micros)
+                .ok_or(MovementError::NotQualified)
+        })
+        .transpose()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -487,6 +457,7 @@ fn step_in_channel_inner(
     blocking: &dyn crate::map::floor::CellBlocker,
     equipment_delta: Option<i32>,
     prepared_source_step: Option<crate::movement::source_floor_change::SourceStepProof<'_>>,
+    commit_now: &dyn Fn() -> u64,
 ) -> StepInChannel {
     let failure = Err;
     if prepared_source_step
@@ -540,9 +511,27 @@ fn step_in_channel_inner(
             equipment_delta,
             false,
         );
-        return bundle_step(
+        let (proof, duration) = prepare_paced_bundle_step(
             runtime, cells, actor, session, direction, blocking, speed, expected,
-        );
+        )?;
+        let deadline = movement_exhaust_deadline(
+            runtime,
+            cells,
+            expected.position(),
+            proof.destination(),
+            proof.starts_stairhop(),
+            commit_now,
+        )?;
+        let snapshot = runtime
+            .commit_source_step(proof)
+            .map_err(MovementError::Actor)?;
+        if let Some(until) = deadline {
+            state
+                .cooldowns
+                .groups
+                .insert(STAIRHOP_COOLDOWN_KEY.into(), until);
+        }
+        return Ok((snapshot, duration));
     }
     let source_step = if let Some(proof) = prepared_source_step {
         if proof.expected() != expected || proof.validate_current(runtime).is_err() {
@@ -598,6 +587,14 @@ fn step_in_channel_inner(
         owner_context: runtime.pinned_movement_context(),
         content_scope: scope,
     };
+    let deadline = movement_exhaust_deadline(
+        runtime,
+        cells,
+        pos,
+        actual_destination,
+        actual_destination.floor != pos.floor,
+        commit_now,
+    )?;
     let result = if let Some(proof) = source_step {
         runtime
             .commit_source_step(proof)
@@ -613,29 +610,37 @@ fn step_in_channel_inner(
         )
     };
     match result {
-        Ok(MovementTurnOutcome::Applied(snapshot)) => Ok((snapshot, duration)),
+        Ok(MovementTurnOutcome::Applied(snapshot)) => {
+            if let Some(until) = deadline {
+                state
+                    .cooldowns
+                    .groups
+                    .insert(STAIRHOP_COOLDOWN_KEY.into(), until);
+            }
+            Ok((snapshot, duration))
+        }
         Ok(MovementTurnOutcome::Deferred) => failure(MovementError::NotQualified),
         Err(error) => failure(error),
     }
 }
 
 /// MAP-FLOOR-1: one step of a bundle World, which may change floors. The destination is proven
-/// against the bundle collision and floor table and committed by the owner turn like a source
-/// step; the pacing is the Engineering 150 source onto the destination.
+/// against the bundle collision and floor table before the owner turn commits it.
+/// The pacing is the Engineering 150 source onto the destination.
 #[allow(
     clippy::too_many_arguments,
     reason = "the owner turn binds every independently resolved fact explicitly"
 )]
-fn bundle_step(
-    runtime: &mut ChannelRuntimeV1,
-    cells: &NativeEntryMovementCells,
+fn prepare_paced_bundle_step<'a>(
+    runtime: &ChannelRuntimeV1,
+    cells: &'a NativeEntryMovementCells,
     actor: ExactActorRef,
     session: GameSessionId,
     direction: CardinalStep,
-    blocking: &dyn crate::map::floor::CellBlocker,
+    blocking: &'a dyn crate::map::floor::CellBlocker,
     speed: Option<u16>,
     expected: MovementPositionSnapshot,
-) -> StepInChannel {
+) -> Result<(crate::map::floor::BundleStepProof<'a>, Duration), MovementError> {
     // WORLD-INTERACTION-0 §6.6: a teleport landing reads the actor's PZ block (PARTY-PVP-0
     // §8.1). PVP-RT-1 owns that block (conformance case PVP-CC-03); no runtime path sets one
     // yet, so no actor is under a PZ block here. The floor resolver already refuses a
@@ -649,10 +654,7 @@ fn bundle_step(
         return Err(MovementError::Blocked);
     }
     let duration = duration_onto(&EngineeringGroundSpeed, onto, speed, direction)?;
-    runtime
-        .commit_source_step(proof)
-        .map(|snapshot| (snapshot, duration))
-        .map_err(MovementError::Actor)
+    Ok((proof, duration))
 }
 
 fn baseline_step(
@@ -677,9 +679,13 @@ fn baseline_step(
         return Err(MovementError::ScopeMismatch);
     }
     if crate::map::floor::table_of(cells).is_some() {
-        return bundle_step(
+        let (proof, duration) = prepare_paced_bundle_step(
             runtime, cells, actor, session, direction, blocking, speed, expected,
-        );
+        )?;
+        return runtime
+            .commit_source_step(proof)
+            .map(|snapshot| (snapshot, duration))
+            .map_err(MovementError::Actor);
     }
     if crate::movement::source_floor_change::is_source_profile(cells) {
         let proof = crate::movement::source_floor_change::prepare_source_step(
