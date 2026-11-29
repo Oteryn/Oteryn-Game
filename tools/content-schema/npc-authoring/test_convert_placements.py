@@ -256,6 +256,17 @@ class ConvertPlacementsTest(unittest.TestCase):
         cells = [(r["declaration"]["cell"]["x"], r["declaration"]["cell"]["y"], r["declaration"]["cell"]["floor"]) for r in self.records]
         self.assertEqual(len(cells), len(set(cells)))
 
+    def test_summer_wayland_uses_global_venore_cell(self):
+        wayland = [
+            r["declaration"] for r in self.records
+            if r["declaration"]["npc"] == "oteryn:npc.wayland_smythers"
+        ]
+        venore = next(row for row in wayland if row["cell"]["x"] < 33000)
+        self.assertEqual(venore["cell"], {"x": 32960, "y": 32075, "floor": 6})
+        self.assertEqual(
+            venore["provenance"][0]["url"], "https://tibia.fandom.com/wiki/Wayland_Smythers"
+        )
+
     def test_summer_mayor_uses_his_admitted_cell_and_actual_source_revision(self):
         mayor = next(r["declaration"] for r in self.records
                      if r["declaration"]["npc"] == "oteryn:npc.mayor_pocaro")

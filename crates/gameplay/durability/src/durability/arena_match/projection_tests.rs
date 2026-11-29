@@ -82,6 +82,7 @@ fn m51_commit_clock_refuses_late_victory_and_portal_progress()
         run: h::id(230),
         ..MatchState::default()
     };
+    let last_valid_ms = before.deadline_ms - 1;
     let mut ready = before.clone();
     ready.phase = 2;
     let status =
@@ -94,7 +95,7 @@ fn m51_commit_clock_refuses_late_victory_and_portal_progress()
         &status,
         fence,
         command,
-        99_999
+        last_valid_ms
     ));
     for now in [100_000, 100_001] {
         assert!(
@@ -125,7 +126,7 @@ fn m51_commit_clock_refuses_late_victory_and_portal_progress()
         } else {
             after.pit += 1;
             after.phase = 1;
-            after.deadline_ms = 500_000;
+            after.deadline_ms = last_valid_ms + i64::from(donor::PIT_SECONDS) * 1000;
         }
         assert!(valid_transition(
             &before,
@@ -135,7 +136,7 @@ fn m51_commit_clock_refuses_late_victory_and_portal_progress()
             &advance,
             fence,
             command,
-            99_999
+            last_valid_ms
         ));
         for now in [100_000, 100_001] {
             assert!(

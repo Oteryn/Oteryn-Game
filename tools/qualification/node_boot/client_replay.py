@@ -172,6 +172,32 @@ def replay_cause(row, package, test, names, captures, started_ns, server, log):
     return None
 
 
+def c20c_replay_cause(captures, started_ns, server):
+    if server != [("e2e_all", "PASS")]:
+        return "server-failed"
+    if started_ns is None:
+        return "replay-not-run"
+    names = ("c20c-death-protection.bin", "c20c-expected.txt",
+             "c20c-binding.txt", "c20c-replay.log")
+    for name in names:
+        path = captures / name
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            return "capture-missing"
+        if not info.st_size:
+            return "capture-missing"
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_mtime_ns <= started_ns:
+            return "capture-stale"
+    output = (captures / names[-1]).read_text(errors="replace")
+    counts = re.findall(r"^test result: ok\. (\d+) passed; 0 failed; (\d+) ignored\b",
+                        output, re.MULTILINE)
+    test = "play::tests::feature_local_death_respawn::replays_real_death_protection_receipt"
+    if counts != [("1", "0")] or output.splitlines().count(f"test {test} ... ok") != 1:
+        return "replay-not-run"
+    return None
+
+
 def main(log, batch, validate=False, started=None):
     try:
         selected, registered = selected_rows(batch)
@@ -196,14 +222,14 @@ def main(log, batch, validate=False, started=None):
         # C20c's stage verifies the binding and executes the exact replay before
         # reporting PASS. Publish that result in the format the Cloud summary consumes.
         if scenario == "C20c.client":
-            passed = server_rows[scenario] == [("e2e_all", "PASS")]
-            verdict = "PASS" if passed else "FAIL"
-            detail = "" if passed else f" cause=replay-not-run root={scenario}/replay"
+            cause = c20c_replay_cause(captures, started_ns, server_rows[scenario])
+            verdict = "FAIL" if cause else "PASS"
+            detail = f" cause={cause} root={scenario}/replay" if cause else ""
             print(
                 f"SEAM_EVIDENCE e2e_all scenario={scenario} status={verdict} "
                 f"seconds=0.000 evidence=replay:replays_real_death_protection_receipt{detail}"
             )
-            failed |= not passed
+            failed |= cause is not None
             continue
         row = scenario.removesuffix(".client")
         module = f"e2e_{row.lower()}"

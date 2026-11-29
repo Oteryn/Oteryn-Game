@@ -15,8 +15,11 @@ use std::num::NonZeroU32;
 
 const ROW: &str = "C20c.client";
 const SHIELDING: &str = "oteryn:blessing.the_spiritual_shielding";
+// Global prices through level 30: https://www.tibiawiki.com.br/wiki/Blessings
+// The same entry price applies to https://www.tibiawiki.com.br/wiki/Twist_of_Fate.
 const BLESSING_PRICE: u64 = 2_000;
 const CRYSTAL_GOLD: u64 = 10_000;
+// Gorn sells Basket for 6 gp and Rope for 50 gp: https://www.tibiawiki.com.br/wiki/Gorn
 const BASKET_PRICE: u64 = 6;
 const ROPE_PRICE: u64 = 50;
 const STARTER_SWORD: u32 = 3272;
@@ -176,7 +179,7 @@ async fn journey(core: &SeamClients<'_>) -> TestResult<String> {
     let mut victim = prepare_level(clients, 0xc2, 1, "c20c-sorcerer").await?;
     relog(&mut victim, clients, 0xc2, 1).await?;
     assert_build(&mut victim, 21, 250, 480).await?;
-    let (before, _, _) = protection(&mut victim).await?;
+    let (before, _, _, _) = protection(&mut victim).await?;
     if before.0.is_some() || !full_e2ef6::blessings(&mut victim).await?.is_empty() {
         return Err("C20c dedicated character already has a death or blessings".into());
     }
@@ -368,7 +371,7 @@ async fn journey(core: &SeamClients<'_>) -> TestResult<String> {
         )
         .into());
     }
-    let (live, _, _) = protection(&mut victim).await?;
+    let (live, _, _, _) = protection(&mut victim).await?;
     let live = live
         .0
         .ok_or("death-protection server returned no latest death")?;
@@ -389,9 +392,10 @@ async fn journey(core: &SeamClients<'_>) -> TestResult<String> {
     if inventory_contents(&victim)? != inventory_after_death {
         return Err("C20c inventory changed between the death and fresh admission".into());
     }
-    let (saved, bytes, sequence) = protection(&mut victim).await?;
+    let (saved, bytes, command, sequence) = protection(&mut victim).await?;
     let blessings = full_e2ef6::blessings(&mut victim).await?;
     let progression = full_e2ef6::progress(&mut victim).await?;
+    full_e2ef6::assert_durable_blessing_readback(clients, 1, &[SHIELDING.to_owned()], after).await?;
     let position = victim.world_spatial().actor_position;
     let health = victim.actor_vitals().map(|vitals| vitals.health);
     let receipt_matches = saved.0.as_ref() == Some(&live);
@@ -436,7 +440,7 @@ async fn journey(core: &SeamClients<'_>) -> TestResult<String> {
     let expected = TWIST;
     let session = uuid_text(victim.join_snapshot().game_session_id.as_bytes());
     let binding = format!(
-        "session={session} sequence={sequence} frame_sha256={} expected_sha256={}",
+        "session={session} command={command} sequence={sequence} frame_sha256={} expected_sha256={}",
         client_row_p20::hex(&Sha256::digest(&bytes)),
         client_row_p20::hex(&Sha256::digest(expected.as_bytes())),
     );
@@ -500,7 +504,7 @@ pub(super) async fn recent_deaths(client: &mut DevClientSession) -> TestResult<V
             if detail.killer != "Arena One" || detail.most_damage != "Arena One" {
                 return Err(format!("C20c RecentDeaths attribution differs: {detail:?}").into());
             }
-            let expected = wire::death_cause(u64::from(detail.level), &[detail.killer]);
+            let expected = format!("Died at Level {} by Arena One", detail.level);
             if row.description != expected {
                 return Err(format!("C20c RecentDeaths cause differs: {}", row.description).into());
             }
@@ -1175,7 +1179,7 @@ async fn relog(
 
 async fn protection(
     client: &mut DevClientSession,
-) -> TestResult<(DeathProtectionReply, Vec<u8>, u64)> {
+) -> TestResult<(DeathProtectionReply, Vec<u8>, u64, u64)> {
     let (result, frame) = client
         .session_mut()
         .gated_command_with_frame(
@@ -1189,5 +1193,5 @@ async fn protection(
     }
     let reply = DeathProtectionReply::decode(&result.payload)
         .ok_or("death-protection server payload was not canonical")?;
-    Ok((reply, frame, result.server_sequence))
+    Ok((reply, frame, result.command_id, result.server_sequence))
 }

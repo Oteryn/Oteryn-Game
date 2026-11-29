@@ -35,16 +35,16 @@ c20c_replay() {
   binding=$(cat "$capture/${files[2]}")
   frame_hash=$(sha256sum < "$capture/${files[0]}")
   expected_hash=$(sha256sum < "$capture/${files[1]}")
-  local binding_format='^session=[0-9a-f-]{36} sequence=[1-9][0-9]* frame_sha256=[0-9a-f]{64} expected_sha256=[0-9a-f]{64}$'
+  local binding_format='^session=[0-9a-f-]{36} command=[1-9][0-9]* sequence=[1-9][0-9]* frame_sha256=[0-9a-f]{64} expected_sha256=[0-9a-f]{64}$'
   if [[ ! "$binding" =~ $binding_format
         || "$binding" != *" frame_sha256=${frame_hash%% *} expected_sha256=${expected_hash%% *}" ]] ||
-     ! grep -Fxq "SEAM_EVIDENCE C20c_CHECK packet-and-fresh-admission PASS $binding" "$capture/seam.log"; then
+     [[ $(grep -Fxc "SEAM_EVIDENCE C20c_CHECK packet-and-fresh-admission PASS $binding" "$capture/seam.log") != 1 ]]; then
     echo 'SEAM_EVIDENCE e2e_all scenario=C20c.client status=FAIL evidence=capture-binding-mismatch'
     return 1
   fi
   local proof replay_log=c20c-replay.log
   local test=play::tests::feature_local_death_respawn::replays_real_death_protection_receipt
-  if ! proof=$(E2E_ALL_CAPTURE_DIR="$capture" cargo +1.100.0 test --locked -p oteryn-client --lib \
+  if ! proof=$(E2E_ALL_CAPTURE_DIR="$capture" C20C_LIVE_BINDING="$binding" cargo +1.100.0 test --locked -p oteryn-client --lib \
     "$test" \
     -- --exact --ignored 2>&1); then
     printf '%s\n' "$proof"
@@ -54,7 +54,8 @@ c20c_replay() {
   fi
   printf '%s\n' "$proof"
   (set -o noclobber; printf '%s\n' "$proof" > "$capture/$replay_log") || return 1
-  if ! grep -Fxq "test $test ... ok" <<< "$proof" ||
+  if [[ $(grep -Fxc "test $test ... ok" <<< "$proof") != 1 ||
+        $(grep -c '^test result:' <<< "$proof") != 1 ]] ||
      ! grep -q '^test result: ok\. 1 passed; 0 failed; 0 ignored;' <<< "$proof"; then
     echo 'SEAM_EVIDENCE e2e_all scenario=C20c.client status=FAIL evidence=native-client-replay-not-executed'
     return 1

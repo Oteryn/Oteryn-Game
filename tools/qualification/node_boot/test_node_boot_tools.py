@@ -93,7 +93,7 @@ class C20cReplayTests(unittest.TestCase):
             self.assertEqual(missing.returncode, 1)
             self.assertIn("selected-packet-verification-missing", missing.stdout)
             binding = (
-                "session=01934f10-7c04-7024-805b-3b1122334424 sequence=41 "
+                "session=01934f10-7c04-7024-805b-3b1122334424 command=7 sequence=41 "
                 f"frame_sha256={hashlib.sha256(b'wire').hexdigest()} "
                 f"expected_sha256={hashlib.sha256(b'expected').hexdigest()}"
             )
@@ -120,9 +120,30 @@ class C20cReplayTests(unittest.TestCase):
                     self.assertIn("scenario=C20c.client status=PASS", passed.stdout)
                     self.assertIn("1 passed", (capture / "c20c-replay.log").read_text())
 
+    def c20c_artifacts(self, temp):
+        capture = Path(temp, "capture")
+        capture.mkdir()
+        marker = Path(temp, "start")
+        marker.touch()
+        marker_ns = marker.stat().st_mtime_ns
+        for name, content in {
+            "c20c-death-protection.bin": "test wire probe",
+            "c20c-expected.txt": "test expected probe",
+            "c20c-binding.txt": "test binding probe",
+            "c20c-replay.log": (
+                "test play::tests::feature_local_death_respawn::replays_real_death_protection_receipt ... ok\n"
+                "test result: ok. 1 passed; 0 failed; 0 ignored;\n"
+            ),
+        }.items():
+            path = capture / name
+            path.write_text(content)
+            os.utime(path, ns=(marker_ns + 1, marker_ns + 1))
+        return capture, marker
+
     def test_c20c_full_requires_the_full_result_and_its_client_replay(self):
         with tempfile.TemporaryDirectory() as temp:
             log = Path(temp, "stage.log")
+            capture, marker = self.c20c_artifacts(temp)
             for full, client, status in [("PASS", "PASS", 0), ("FAIL", "PASS", 1),
                                          ("PASS", "CAPTURED", 1)]:
                 with self.subTest(full=full, client=client):
@@ -131,8 +152,9 @@ class C20cReplayTests(unittest.TestCase):
                         f"SEAM_EVIDENCE e2e_all scenario=C20c.client status={client}\n"
                     )
                     result = subprocess.run(
-                        [sys.executable, str(HERE / "client_replay.py"), str(log)],
-                        env={**os.environ, "OTERYN_E2E_ROW_BATCH": "306:1"},
+                        [sys.executable, str(HERE / "client_replay.py"), "--started", str(marker), str(log)],
+                        env={**os.environ, "OTERYN_E2E_ROW_BATCH": "306:1",
+                             "E2E_ALL_CAPTURE_DIR": str(capture)},
                         capture_output=True, text=True, check=False,
                     )
                     self.assertEqual(result.returncode, status, result.stdout + result.stderr)
@@ -141,8 +163,9 @@ class C20cReplayTests(unittest.TestCase):
     def test_c20c_cloud_verdict_requires_the_verified_stage_result(self):
         with tempfile.TemporaryDirectory() as temp:
             log = Path(temp, "stage.log")
+            capture, marker = self.c20c_artifacts(temp)
             for stage_status, outcome, suffix in [
-                ("CAPTURED", 1, "cause=replay-not-run"),
+                ("CAPTURED", 1, "cause=server-failed"),
                 ("PASS", 0, "evidence=replay:replays_real_death_protection_receipt"),
             ]:
                 with self.subTest(stage_status=stage_status):
@@ -150,14 +173,35 @@ class C20cReplayTests(unittest.TestCase):
                         f"SEAM_EVIDENCE e2e_all scenario=C20c.client status={stage_status}\n"
                     )
                     result = subprocess.run(
-                        [sys.executable, str(HERE / "client_replay.py"), str(log)],
-                        env={**os.environ, "OTERYN_E2E_ROW_BATCH": "111:1"},
+                        [sys.executable, str(HERE / "client_replay.py"), "--started", str(marker), str(log)],
+                        env={**os.environ, "OTERYN_E2E_ROW_BATCH": "111:1",
+                             "E2E_ALL_CAPTURE_DIR": str(capture)},
                         text=True,
                         capture_output=True,
                         check=False,
                     )
                     self.assertEqual(result.returncode, outcome, result.stderr)
                     self.assertIn(suffix, result.stdout)
+
+    def test_c20c_full_summary_requires_paired_client_verdict(self):
+        with tempfile.TemporaryDirectory() as temp:
+            log = Path(temp, "stage.log")
+            for client in ("", "PASS", "FAIL"):
+                with self.subTest(client=client):
+                    replay = ("SEAM_EVIDENCE e2e_all scenario=C20c.client "
+                              f"status={client} seconds=0.000 "
+                              "evidence=replay:replays_real_death_protection_receipt\n") if client else ""
+                    log.write_text(
+                        "SEAM_EVIDENCE e2e_all scenario=C20c.full status=PASS\n"
+                        + replay + "NODE_BOOT_RESULT=NODE_BOOT_PASS\n"
+                    )
+                    result = subprocess.run(
+                        ["bash", str(HERE / "cloud_run.sh"), "--summarize", str(log), "rows"],
+                        capture_output=True, text=True, check=True,
+                    )
+                    verdict = ("C20c.full|PASS|" if client == "PASS" else
+                               "C20c.full|FAIL|paired-client-replay-failed")
+                    self.assertIn(verdict, result.stdout.splitlines())
 
 
 class ClassARowWiringTests(unittest.TestCase):
@@ -495,8 +539,8 @@ WORK=.
         fixtures += section("readonly INTENT_OPERATIONS=", "readonly INTERPRETATION=")
         fixtures += section('BOOTSTRAP_ACCOUNTS=(', 'source "$GAME_SOURCE/tools/qualification/node_boot/activation_wait.sh"')
         result = bash('set -Eeuo pipefail\nNODE_BOOT_WORLD=1\n' + fixtures
-                      + '[[ ${#BOOTSTRAP_ACCOUNTS[@]} == "${#INTENT_OPERATIONS[@]}" ]]\n'
-                      + '[[ ${#BOOTSTRAP_ACCOUNTS[@]} == "${#INTENT_NAMES[@]}" ]]\n'
+                      + '[[ $(("${#BOOTSTRAP_ACCOUNTS[@]}" + 1)) == "${#INTENT_OPERATIONS[@]}" ]]\n'
+                      + '[[ $(("${#BOOTSTRAP_ACCOUNTS[@]}" + 1)) == "${#INTENT_NAMES[@]}" ]]\n'
                       + 'printf "%s\\n" "${BOOTSTRAP_ACCOUNTS[@]}"\n')
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         accounts = result.stdout.splitlines()
@@ -507,6 +551,7 @@ WORK=.
 
 class ReuseTests(unittest.TestCase):
     GUARD = re.search(r'(?ms)^if \[\[ "\$NODE_BOOT_REUSE_STACK" != 0 \]\]; then.*?^fi\n', RUN_TEXT)
+    WORLD_SELECTION = section('node_boot_row_selection() {', 'if [[ "$NODE_BOOT_SPELLS" == 1 ]]; then NODE_BOOT_WORLD=0; fi')
 
     def run_guard(self, temp, mode, extra=''):
         guard = self.GUARD.group(0) if self.GUARD else 'echo GUARD_MISSING; exit 99\n'
@@ -524,15 +569,19 @@ class ReuseTests(unittest.TestCase):
             REUSE_STATE={temp}/state.env
             docker() {{ echo true; }}
             sudo() {{ return 0; }}
+            blocked() {{ echo "NODE_BOOT_RESULT=BLOCKED reason=$1"; exit 2; }}
             {extra}
-            ''') + guard + 'printf "kept=%s work=%s pid=%s fresh=%s\\n" "$STACK_KEPT" "$WORK" "$NODE_PID" "$([[ -e ' + f'{temp}/fresh' + ' ]] && echo yes || echo no)"\n'
+            ''') + self.WORLD_SELECTION + guard + 'printf "kept=%s work=%s pid=%s fresh=%s\\n" "$STACK_KEPT" "$WORK" "$NODE_PID" "$([[ -e ' + f'{temp}/fresh' + ' ]] && echo yes || echo no)"\n'
         return bash(script)
 
-    def save_state(self, temp):
+    def save_state(self, temp, batch='0:15', groups='rows'):
         script = textwrap.dedent(f'''\
             set -Eeuo pipefail
             REUSE_STATE={temp}/state.env
             NODE_BOOT_WORLD=1; NODE_BOOT_SPELLS=0; STACK_KEPT=0
+            NODE_BOOT_E2E_ONLY={groups}; OTERYN_E2E_ROW_BATCH={batch}
+            GAME_SOURCE={HERE.parents[2]}
+            blocked() {{ echo "NODE_BOOT_RESULT=BLOCKED reason=$1"; exit 2; }}
             PVP_GAME_PORT=17182
             WORK={temp}/kept; node_log="$WORK/node.log"; failed_node_log="$WORK/failed-node.log"
             WP5_PKI="$WORK/pki"; WP5_SCRATCH="$WORK/scratch"; WP5_PORT=18463
@@ -544,7 +593,7 @@ class ReuseTests(unittest.TestCase):
             NODE_SPAWN_FEATURES=(--features qualification-spawn)
             NODE_GAMEPLAY_ENV=("OTERYN_NATIVE_GAMEPLAY_MANIFEST=/srv/a b/m.json")
             PG_OBS="$WORK/postgres"
-            ''') + function('save_reuse_state') + '\nsave_reuse_state\necho "kept=$STACK_KEPT"\n'
+            ''') + self.WORLD_SELECTION + function('save_reuse_state') + '\nsave_reuse_state\necho "kept=$STACK_KEPT"\n'
         return bash(script)
 
     def test_saved_state_is_owner_only_and_restores_the_seam_inputs(self):
@@ -586,6 +635,23 @@ class ReuseTests(unittest.TestCase):
                                      'NODE_BOOT_RESULT=BLOCKED reason=mp_requires_fresh_stack')
             self.assertEqual(self.run_guard(temp, 'teardown', 'NODE_BOOT_E2E_ONLY=mp').returncode, 0)
 
+    def test_w11_reruns_require_the_same_compiled_world_regions(self):
+        with tempfile.TemporaryDirectory() as temp:
+            self.assertEqual(self.save_state(temp).returncode, 0)
+            w11 = self.run_guard(temp, 1, 'OTERYN_E2E_ROW_BATCH=22:1')
+            self.assertEqual(w11.returncode, 2, w11.stdout + w11.stderr)
+            self.assertIn('reason=kept_stack_world_regions_mismatch', w11.stdout)
+
+            self.assertEqual(self.save_state(temp, batch='22:1').returncode, 0)
+            same_regions = self.run_guard(temp, 1, 'OTERYN_E2E_ROW_BATCH=22:2')
+            self.assertEqual(same_regions.returncode, 0, same_regions.stdout + same_regions.stderr)
+            other_profile = self.run_guard(
+                temp, 1, 'OTERYN_E2E_ROW_BATCH=22:1; NODE_BOOT_WORLD_PROFILE=quests'
+            )
+            self.assertEqual(other_profile.returncode, 2, other_profile.stdout + other_profile.stderr)
+            self.assertIn('reason=kept_stack_world_regions_mismatch', other_profile.stdout)
+            self.assertEqual(self.run_guard(temp, 'teardown').returncode, 0)
+
     def test_rows_reuse_requires_the_kept_premium_activation(self):
         with tempfile.TemporaryDirectory() as temp:
             self.assertEqual(self.save_state(temp).returncode, 0)
@@ -595,12 +661,11 @@ class ReuseTests(unittest.TestCase):
             self.assertIn('reason=kept_stack_missing_premium_activation', rows.stdout)
             w10 = self.run_guard(temp, 1, f'{without_activation}; OTERYN_E2E_ROW_BATCH=193:1')
             self.assertEqual(w10.returncode, 0, w10.stdout + w10.stderr)
-            for mode, groups in ((1, 'f6'), ('teardown', 'rows')):
-                result = self.run_guard(
-                    temp, mode, f'{without_activation}; NODE_BOOT_E2E_ONLY={groups}'
-                )
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(self.run_guard(temp, 'teardown', without_activation).returncode, 0)
             self.assertEqual(self.run_guard(temp, 1).returncode, 0)
+            self.assertEqual(self.save_state(temp, groups='f6').returncode, 0)
+            result = self.run_guard(temp, 1, f'{without_activation}; NODE_BOOT_E2E_ONLY=f6')
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_every_premium_row_blocks_reuse_without_activation(self):
         world = (HERE.parents[2] / "apps/game-server/src/qualification/client_phases/world.rs").read_text()

@@ -1743,11 +1743,12 @@ async fn service_talk(
 async fn purchase_service(
     client: &mut DevClientSession,
     npc: oteryn_dev_client::EntityRef,
+    greeting: &str,
     request: &str,
     quote: &str,
     success: &str,
 ) -> TestResult {
-    service_talk(client, npc, "hi").await?;
+    service_talk(client, npc, greeting).await?;
     let lines = service_talk(client, npc, request).await?;
     if lines != [quote] {
         return Err(
@@ -1913,7 +1914,7 @@ async fn experience_loss(
                 earn_death_prerequisites(&mut client, world, spawns, 20, 20_000).await?;
                 let npc = approach_service(&mut client, world, npcs, "oteryn:npc.eremo").await?;
                 let quote = "Do you want to buy The Wisdom of Solitude at the price for your current level?";
-                purchase_service(&mut client, npc, "The Wisdom of Solitude", quote, "You have received the blessing.").await?;
+                purchase_service(&mut client, npc, "hi", "The Wisdom of Solitude", quote, "You have received the blessing.").await?;
                 let held = blessings(&mut client).await?;
                 if held != ["oteryn:blessing.the_wisdom_of_solitude"] { return Err(format!("blessing purchase did not change native ownership: {held:?}").into()); }
                 row.pass("blessing-purchased", &held);
@@ -1927,7 +1928,7 @@ async fn experience_loss(
             if promoted {
                 earn_death_prerequisites(&mut client, world, spawns, 20, 20_000).await?;
                 let npc = approach_service(&mut client, world, npcs, "oteryn:npc.king_tibianus").await?;
-                purchase_service(&mut client, npc, "promotion", "Do you want to be promoted for 20000 gold coins?", "You are now promoted.").await?;
+                purchase_service(&mut client, npc, "Hail King!", "promotion", "Do you want to be promoted for 20000 gold coins?", "You are now promoted.").await?;
                 row.pass("promotion-purchased", self_look(&mut client).await?);
             }
             let (_, before, after) = observed_death(&mut client, world, spawns).await?;
@@ -2241,6 +2242,8 @@ const PILGRIMAGE: &[(&str, &str, &str)] = &[
     ),
 ];
 
+// https://www.tibiawiki.com.br/wiki/Blessings
+// https://www.tibiawiki.com.br/wiki/Twist_of_Fate
 fn blessing_price(level: u32, key: &str) -> u64 {
     let level = u64::from(level);
     if key == TWIST.2 {
@@ -2391,6 +2394,31 @@ async fn duplicate_blessing(
     Ok(())
 }
 
+pub(super) async fn assert_durable_blessing_readback(
+    clients: &SeamClients<'_>,
+    index: usize,
+    expected: &[String],
+    build: (u64, u32),
+) -> TestResult {
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let (experience, level, held): (i64, i64, Vec<String>) = sqlx::query_as(
+        "SELECT total_experience, level,
+                ARRAY(SELECT blessing_key FROM game_character_blessings
+                      WHERE character_id=p.character_id ORDER BY blessing_key LIMIT 10)
+           FROM game_character_progression_state p
+          WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(clients.characters[index].as_slice())
+    .fetch_one(&mut database)
+    .await?;
+    if (u64::try_from(experience)?, u32::try_from(level)?) != build || held != expected {
+        return Err(format!(
+            "durable blessing readback differs: expected={expected:?}/{build:?} held={held:?} experience={experience} level={level}"
+        ).into());
+    }
+    Ok(())
+}
+
 async fn saved_blessings(
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
@@ -2405,10 +2433,11 @@ async fn saved_blessings(
             .ok_or("fresh blessing admission inventory absent")?,
     );
     let previous = client.join_snapshot().game_session_id;
-    logout(client).await?;
+    harness_support::asserted_logout(client, clients.url).await?;
     *client = connect_character(clients, tag, index).await?;
     let observed = blessings(client).await?;
     let saved = progress(client).await?;
+    assert_durable_blessing_readback(clients, index, expected, build).await?;
     if client.join_snapshot().game_session_id == previous || observed != expected || saved != build
     {
         return Err(format!("fresh admission blessing/build mismatch: expected={expected:?}/{build:?} observed={observed:?}/{saved:?}").into());
@@ -2445,7 +2474,9 @@ pub(super) async fn walk_once(
     for &direction in path {
         let wait = harness_support::route_step(client, world, direction).await?;
         verdict::Harness::global().progress("walk");
-        client.service_liveness(Duration::from_millis(u64::from(wait))).await?;
+        client
+            .service_liveness(Duration::from_millis(u64::from(wait)))
+            .await?;
         client.take_events();
     }
     Ok(())
@@ -2707,10 +2738,9 @@ pub(super) async fn drive_pvp_death(
     {
         return Err("C20c attacker must start without a combat target".into());
     }
-    let mut attack = attacker.session_mut().attack_target(Some(&target)).await?;
-    if require_first_attack
-        && (attack.status != CommandStatus::Accepted
-            || attack.disposition != attack::AttackIntentDisposition::Ok)
+    let attack = attacker.session_mut().attack_target(Some(&target)).await?;
+    if attack.status != CommandStatus::Accepted
+        || attack.disposition != attack::AttackIntentDisposition::Ok
     {
         return Err(format!("first PvP attack refused: {attack:?}").into());
     }
@@ -2816,9 +2846,6 @@ pub(super) async fn drive_pvp_death(
         {
             return Err(format!("PvP player prerequisite/encounter blocked: required both level>=8, Open policy, legal damage and lethal hit; incoming_damage={damaged} matching_player_damage_frame={player_hit} hp_loss={first_hp_loss:?} damage_value={first_damage_value:?} last={attack:?} victim_build={before:?}").into());
         }
-        if !require_first_attack {
-            attack = attacker.session_mut().attack_target(Some(&target)).await?;
-        }
     }
     if !require_first_attack {
         attacker.session_mut().attack_target(None).await?;
@@ -2829,17 +2856,17 @@ pub(super) async fn drive_pvp_death(
         death_frame(&tab(victim, 2).await?)?
     };
     let expected_cause = if require_first_attack {
-        oteryn_protocol_oteryn::cyclopedia_character::death_cause(
-            u64::from(before.1),
-            &["Arena One".into()],
-        )
+        format!("Died at Level {} by Arena One", before.1)
     } else {
         format!("Died at Level {}", before.1)
     };
+    // The RecentDeaths request uses a 50-entry first page.
+    let history_tail = &history[..history.len().min(49)];
     if latest.first() == history.first()
         || latest
             .first()
             .is_none_or(|(_, cause)| cause != &expected_cause)
+        || latest.get(1..) != Some(history_tail)
     {
         return Err(format!(
             "PvP respawn lacks new matching native history: before={history:?} after={latest:?}"
@@ -3025,7 +3052,7 @@ async fn blessing_services(
         let npc = approach_service(&mut client, world, npcs, "oteryn:npc.henricus").await?;
         // No quest flag is fabricated. The actual server refusal names the exact
         // player prerequisite if this ordinary character has not earned completion.
-        purchase_service(&mut client, npc, "blessings",
+        purchase_service(&mut client, npc, "hi", "blessings",
             "Do you want all five regular blessings at your current level price plus 10%? You must have completed The Inquisition Quest and hold none of these blessings.",
             "You have received the blessings of the Inquisition.").await
             .map_err(|error| format!("Henricus player prerequisite/purchase blocked: requires real Inquisition questline=25; {error}"))?;
