@@ -3,7 +3,7 @@
 //! Concrete player scenario derived from the C01 audit/matrix row and the
 //! ATTACK owner (`gameplay_transport/attack.rs`):
 //! 1. Admit the dedicated node-boot character, walk to Sam, and equip a
-//!    fixture-supplied club and chain armor through the wire.
+//!    club and chain armor bought from Sam through the wire.
 //! 2. For offensive, balanced, and defensive mode, send SET_FIGHT_MODES with
 //!    STAND and then CHASE; after every accepted reply require the exact combat
 //!    state delta, send ATTACK_TARGET, and observe a lower target-HP delta.
@@ -12,8 +12,8 @@
 //!    record the armor/block gap unless the server identifies a mitigated hit.
 //! 4. Send ATTACK_TARGET naming the character itself; require the server's
 //!    TargetNotACreature refusal and unchanged combat target/vitals.
-//! 5. Kill a rat by native melee, require XP to increase, open its corpse, and
-//!    move real rolled loot into the backpack (retrying only an empty loot roll).
+//! 5. Kill one rat by native melee, require exact XP, open its corpse, and
+//!    move real rolled loot into the backpack.
 //! 6. Clear the target (monster-target/follow disengage), logout, freshly admit
 //!    with a different game session, and re-check the earned XP and exact loot
 //!    inventory as durable state.
@@ -111,26 +111,50 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
 
 fn target(client: &DevClientSession) -> TestResult<oteryn_dev_client::EntityRef> {
     let here = client.world_spatial().actor_position;
-    client
-        .world_entities()
-        .and_then(|entities| {
-            entities.iter().find(|entry| {
-                entry.kind == EntityKind::Creature
-                    && entry.display_name.is_some_and(|name| {
-                        name.as_str()
-                            .is_ok_and(|name| name.eq_ignore_ascii_case("rat"))
-                    })
-                    && entry.position.floor == here.floor
-                    && entry
-                        .position
-                        .x
-                        .abs_diff(here.x)
-                        .max(entry.position.y.abs_diff(here.y))
-                        <= 1
-            })
+    let entities = client.world_entities().ok_or("C01 rat view missing")?;
+    let mut adjacent = entities.iter().filter(|entry| {
+        entry.kind == EntityKind::Creature
+            && entry.display_name.is_some_and(|name| name.as_str().is_ok_and(|name| name == "Rat"))
+            && entry.position.floor == here.floor
+            && entry.position.x.abs_diff(here.x).max(entry.position.y.abs_diff(here.y)) <= 1
+    });
+    let rat = adjacent.next().ok_or("step=target observed=no-adjacent-rat")?.entity;
+    if adjacent.next().is_some() {
+        return Err("step=target observed=ambiguous-adjacent-rats".into());
+    }
+    Ok(rat)
+}
+
+async fn walk_exact(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    path: &[StepDirection],
+) -> TestResult {
+    let mut at = tile(client.world_spatial().actor_position)?;
+    for &direction in path {
+        at = destination(world, at, direction).ok_or("C01 route crosses an invalid landing")?;
+        harness_support::route_step(client, direction, at).await?;
+    }
+    Ok(())
+}
+
+async fn walk_to_rat_spawn(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    spawns: &oteryn_world_bundle::spawn::Table,
+) -> TestResult {
+    let points: Vec<_> = spawns.sources.iter().flat_map(|source| {
+        source.points.iter().filter_map(|point| {
+            spawns.creatures.get(point.creature as usize)
+                .filter(|creature| creature.key == "oteryn:creature.rat")
+                .map(|_| (source.floor, point.x, point.y))
         })
-        .map(|entry| entry.entity)
-        .ok_or("step=target observed=no-adjacent-rat".into())
+    }).collect();
+    let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
+        world.base().tile(at.x, at.y, at.floor).is_some_and(|tile| !tile.protection_zone())
+            && points.iter().any(|&(floor, x, y)| at.floor == floor && x.abs_diff(at.x).max(y.abs_diff(at.y)) == 1)
+    }).ok_or("C01 no planned route to an authored rat spawn")?;
+    walk_exact(client, world, &path).await
 }
 
 fn own(client: &DevClientSession) -> TestResult<oteryn_dev_client::EntityRef> {
@@ -330,7 +354,7 @@ async fn chase_or_stand(
     let target = at(client)?;
     let away = route(world, here, |tile| gap(tile, target) >= 3)
         .ok_or("step=chase observed=no-route-away-from-target")?;
-    walk(client, world, &away).await.map_err(|error| {
+    walk_exact(client, world, &away).await.map_err(|error| {
         verdict::record_error(verdict::IndexedError::as_error(&error));
         verdict::context(format!("step=chase observed=step-away:{error}"), error)
     })?;
@@ -371,6 +395,69 @@ fn inventory_signature(client: &DevClientSession) -> TestResult<Vec<(u32, u32)>>
     Ok(values)
 }
 
+async fn buy_melee_kit(
+    client: &mut DevClientSession,
+    actor: oteryn_dev_client::EntityRef,
+    definitions: &crate::content::item_ref::ItemDefinitionIndex,
+    prices: [u32; 2],
+) -> TestResult {
+    use oteryn_dev_client::client_runtime::npc_shop;
+    use oteryn_protocol_oteryn::npc_service as wire;
+
+    for text in ["hi", "trade"] {
+        let reply = npc_shop::talk(
+            client.session_mut(),
+            &wire::NpcTalkIntent { npc_actor: actor, text: text.into() },
+        ).await?;
+        if reply != wire::NpcIntentDisposition::Ok {
+            return Err(format!("C01 Sam actor={actor:?} text={text:?} refusal={reply:?} sequence={}", client.last_server_sequence()).into());
+        }
+    }
+    let delta = client.session_mut().read_gated_delta(wire::STATE_DOMAIN_NPC_TRADE_WINDOW, 1).await?;
+    let window = wire::decode_npc_trade_window(&delta.payload)
+        .map_err(|error| format!("C01 Sam trade window: {error:?}"))?;
+    let (opened_actor, catalogue_revision) = window.open.ok_or("C01 Sam trade window closed")?;
+    if opened_actor != actor {
+        return Err(format!("C01 Sam trade window bound to {opened_actor:?}, expected {actor:?}").into());
+    }
+    for ((id, _), price) in MELEE_KIT.into_iter().zip(prices) {
+        let reference = provisioning::item_reference(definitions, id)?;
+        let mut matching = window.offers.iter().enumerate().filter(|(_, offer)| {
+            offer.item_definition_ref == reference.get() && offer.side == wire::NpcTradeSide::Buy
+        });
+        let (index, offer) = matching.next().ok_or("C01 Sam buy offer absent")?;
+        if matching.next().is_some() || offer.count != 1 || offer.unit_price != price {
+            return Err(format!("C01 Sam offer item={id} differs from Global: {offer:?}").into());
+        }
+        let before_gold = full_e2ef7::player_gold(client).await?;
+        let before = inventory_signature(client)?.into_iter().filter(|(item, _)| *item == reference.get()).count();
+        if before != 0 {
+            return Err(format!("C01 already carries item {id} before the purchase").into());
+        }
+        let reply = npc_shop::buy(
+            client.session_mut(),
+            &wire::NpcTradeIntent {
+                npc_actor: actor,
+                catalogue_revision,
+                offer_index: u32::try_from(index)?,
+                side: wire::NpcTradeSide::Buy,
+                quantity: 1,
+                expected_unit_price: price,
+            },
+        ).await?;
+        if reply != wire::NpcIntentDisposition::Ok {
+            return Err(format!("C01 Sam buy item={id} refusal={reply:?} sequence={}", client.last_server_sequence()).into());
+        }
+        let after_gold = full_e2ef7::player_gold(client).await?;
+        let entries: Vec<_> = inventory_signature(client)?.into_iter().filter(|(item, _)| *item == reference.get()).collect();
+        if entries != [(reference.get(), 1)] || before_gold.checked_sub(after_gold) != Some(u64::from(price)) {
+            return Err(format!("C01 Sam item={id} delivery={entries:?} gold={before_gold}->{after_gold} expected_debit={price}").into());
+        }
+        evidence(&format!("C01_PURCHASE actor={actor:?} item={id} quantity=1 debit={price}"));
+    }
+    Ok(())
+}
+
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
@@ -391,6 +478,10 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let mut client = connect_world(clients, 0xc1)
         .await
         .map_err(|error| admission_error("initial-admission", error))?;
+    // Sam's Global sell prices: https://www.tibiawiki.com.br/wiki/Club
+    // and https://www.tibiawiki.com.br/wiki/Chain_Armor.
+    const PRICES: [u32; 2] = [5, 200];
+    full_e2ef7::earn_gold(&mut client, world, u64::from(PRICES.iter().sum::<u32>())).await?;
     let sam = metadata
         .npcs
         .npcs
@@ -403,7 +494,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         })
     })
     .ok_or("step=equipment observed=no-playable-route-to-Sam")?;
-    walk(&mut client, world, &path).await?;
+    walk_exact(&mut client, world, &path).await?;
     let here = tile(client.world_spatial().actor_position)?;
     let mut actors = client
         .world_entities()
@@ -430,29 +521,9 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     drop(actors);
     evidence(&format!("C01_SAM actor={actor:?} landing={here:?}"));
     let definitions = provisioning::item_index()?;
-    for (id, _) in MELEE_KIT {
-        character_prep::grant_item(&client, id, 1).await?;
-        evidence(&format!("FIXTURE C01 melee_kit item={id} count=1"));
-    }
-    let kit_session = client.join_snapshot().game_session_id;
-    harness_support::asserted_logout(&mut client, clients.url).await?;
-    drop(client);
-    let mut client = connect_world(clients, 0xc3)
-        .await
-        .map_err(|error| admission_error("equipment-fixture-relog", error))?;
-    if client.join_snapshot().game_session_id == kit_session {
-        return Err("step=equipment-fixture-relog observed=reused-session".into());
-    }
+    buy_melee_kit(&mut client, actor, &definitions, PRICES).await?;
     for (id, slot) in MELEE_KIT {
         let reference = provisioning::item_reference(&definitions, id)?;
-        if client.inventory().is_some_and(|inventory| {
-            inventory
-                .equipment
-                .iter()
-                .any(|entry| entry.slot == slot && entry.item.item_definition_ref == reference)
-        }) {
-            continue;
-        }
         if client.inventory().is_none_or(|inventory| {
             !inventory
                 .entries
@@ -497,7 +568,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         ("defensive", FightMode::Defensive),
     ] {
         for (suffix, chase) in [("stand", ChaseMode::Stand), ("chase", ChaseMode::Chase)] {
-            travel_to_spawn(&mut client, world, &metadata.spawns, "oteryn:creature.rat")
+            walk_to_rat_spawn(&mut client, world, &metadata.spawns)
                 .await
                 .map_err(|error| {
                     verdict::record_error(verdict::IndexedError::as_error(&error));
@@ -553,20 +624,28 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
     let before_xp = progress(&mut client).await?;
     let before_loot = inventory_signature(&client)?;
-    let mut after_loot = before_loot.clone();
-    for _ in 0..4 {
-        travel_to_spawn(&mut client, world, &metadata.spawns, "oteryn:creature.rat").await?;
-        client_hunt::hunt(&mut client).await?;
-        after_loot = inventory_signature(&client)?;
-        if after_loot != before_loot {
-            break;
-        }
-    }
+    walk_to_rat_spawn(&mut client, world, &metadata.spawns).await?;
+    let rat = target(&client)?;
+    let rat_session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
+    let identity = rat.identity.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+    let bound = request_fixture_control(
+        rat_session,
+        "--inspect-damage",
+        format!("{identity} {}", rat.generation),
+    ).await?;
+    let fields: Vec<_> = bound.split_ascii_whitespace().collect();
+    let ["damage", _, corpse] = fields.as_slice() else {
+        return Err("C01 exact rat inspection was malformed".into());
+    };
+    let corpse = crate::node::operator_files::hex_bytes::<16>(corpse)
+        .map_err(|_| "C01 rat corpse identity malformed")?;
+    client_hunt::hunt_exact(&mut client, rat, corpse).await?;
+    let after_loot = inventory_signature(&client)?;
     let after_xp = progress(&mut client).await?;
-    if after_xp.0 <= before_xp.0 {
-        return Err(
-            format!("step=kill-xp observed={before_xp:?}->{after_xp:?} need=increased-xp").into(),
-        );
+    // Global Rat bestiary: https://www.tibiawiki.com.br/wiki/Rat
+    const RAT_XP: u64 = 5;
+    if before_xp.0.checked_add(RAT_XP) != Some(after_xp.0) {
+        return Err(format!("step=kill-xp observed={before_xp:?}->{after_xp:?} expected_delta={RAT_XP}").into());
     }
     row.pass(
         "kill-xp",
@@ -574,7 +653,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     );
     if after_loot == before_loot {
         return Err(
-            "step=corpse-loot observed=four-empty-rolls need=rolled-loot-inventory-delta".into(),
+            "step=corpse-loot observed=no-loot need=one-rolled-loot-inventory-delta".into(),
         );
     }
     row.pass("corpse-loot", "corpse-use-and-item-move-inventory-delta");
@@ -598,7 +677,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
             .is_some_and(|tile| tile.protection_zone())
     })
     .ok_or("step=relog observed=no-reachable-protection-zone need=safe-combat-logout")?;
-    walk(&mut client, world, &safe).await?;
+    walk_exact(&mut client, world, &safe).await?;
     tokio::time::timeout(Duration::from_secs(65), async {
         loop {
             let state = client
@@ -631,8 +710,18 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         .map_err(|error| admission_error("fresh-admission", error))?;
     let durable_xp = progress(&mut fresh).await?;
     let durable_loot = inventory_signature(&fresh)?;
+    use sqlx::Connection;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let (stored_xp, stored_level): (i64, i64) = sqlx::query_as(
+        "SELECT total_experience, level FROM game_character_progression_state
+         WHERE character_id = encode($1, 'hex')::uuid",
+    )
+    .bind(clients.characters[1].as_slice())
+    .fetch_one(&mut database)
+    .await?;
     if fresh.join_snapshot().game_session_id == old_session
         || durable_xp != after_xp
+        || (u64::try_from(stored_xp)?, u32::try_from(stored_level)?) != after_xp
         || durable_loot != after_loot
     {
         return Err(format!("step=relog observed=session/xp/loot-mismatch xp={after_xp:?}->{durable_xp:?} need=durable-state").into());

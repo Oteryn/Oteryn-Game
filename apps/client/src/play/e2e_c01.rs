@@ -37,7 +37,16 @@ async fn replay_c01_native_combat() -> Result<(), Error> {
         let root =
             std::path::PathBuf::from(std::env::var("E2E_ALL_CAPTURE_DIR")?).canonicalize()?;
         let manifest = std::fs::read_to_string(root.join("c01.capture"))?;
-        let [path, character, command_offset, logout_offset, digest] = manifest
+        let [
+            path,
+            character,
+            live_session,
+            command_offset,
+            logout_offset,
+            command_ids,
+            sequences,
+            digest,
+        ] = manifest
             .lines()
             .collect::<Vec<_>>()
             .try_into()
@@ -45,6 +54,8 @@ async fn replay_c01_native_combat() -> Result<(), Error> {
         let path = std::path::Path::new(path).canonicalize()?;
         assert!(path.starts_with(&root));
         let character = super::capture_test_support::hex(&serde_json::Value::from(character))?;
+        let live_session =
+            super::capture_test_support::hex(&serde_json::Value::from(live_session))?;
         let raw = std::fs::read(path)?;
         let digest = super::capture_test_support::hex(&serde_json::Value::from(digest))?;
         assert_eq!(&Sha256::digest(&raw)[..], digest.as_slice());
@@ -73,7 +84,46 @@ async fn replay_c01_native_combat() -> Result<(), Error> {
             },
         )
         .await?;
+        assert_eq!(
+            session.join_snapshot().game_session_id.as_bytes(),
+            live_session.as_slice()
+        );
         let id = session.next_command_id();
+        let ids = command_ids
+            .split_whitespace()
+            .map(str::parse::<u64>)
+            .collect::<Result<Vec<_>, _>>()?;
+        assert_eq!(
+            ids,
+            [id, id.checked_add(1).ok_or("C01 command id exhausted")?]
+        );
+        let mut observed = Vec::new();
+        let mut frames = &raw[command_offset..];
+        while !frames.is_empty() {
+            let raw = oteryn_session::read_frame(&mut frames).await?;
+            let frame = wire::decode_wire_envelope(&raw)?;
+            match frame.message_type() {
+                wire::MessageType::CommandResult => {
+                    let reply = wire::decode_command_result(frame.payload())?;
+                    let expected_id = if observed.is_empty() { ids[0] } else { ids[1] };
+                    assert_eq!(reply.command_id, expected_id);
+                    observed.push(frame.server_sequence());
+                }
+                wire::MessageType::StateDelta
+                    if wire::decode_state_delta(frame.payload())?.domain_id
+                        == wire::attack::STATE_DOMAIN_ACTOR_COMBAT_STATE =>
+                {
+                    observed.push(frame.server_sequence());
+                }
+                _ => {}
+            }
+        }
+        let expected_sequences = sequences
+            .split_whitespace()
+            .map(str::parse::<u64>)
+            .collect::<Result<Vec<_>, _>>()?;
+        assert_eq!(expected_sequences.len(), 3);
+        assert_eq!(observed, expected_sequences);
         let baseline = ActorCombatState {
             target: None,
             modes: FightModes {
@@ -144,7 +194,7 @@ async fn replay_c01_native_combat() -> Result<(), Error> {
             command(
                 &mut peer,
                 generation,
-                id + 1,
+                ids[1],
                 wire::logout::COMMAND_TYPE_LOGOUT_INTENT,
                 &wire::logout::encode_logout_intent(),
             )

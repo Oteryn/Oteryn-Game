@@ -19,13 +19,11 @@ use oteryn_protocol_oteryn::world_spatial_entities::{
     WorldSpatialEntity, decode_world_spatial_entities_delta_with_sidecar,
 };
 use oteryn_protocol_oteryn::{
-    CommandStatus, Direction, MessageType, StateDeltaView, decode_command_result,
-    decode_state_delta, decode_wire_envelope,
+    COMMAND_BUSY_REFUSAL, CommandStatus, Direction, MessageType, StateDeltaView,
+    decode_command_result, decode_state_delta, decode_wire_envelope,
 };
 use std::time::Duration;
 use tokio::io::AsyncRead;
-
-const COMMAND_BUSY_REFUSAL: &[u8] = b"busy";
 
 type MechanicLogoutReport = (Option<LogoutResult>, String, usize, bool);
 
@@ -46,7 +44,9 @@ pub(super) async fn asserted_logout(
 
 /// Assert durable release for any live Session transport, including recording streams.
 pub(super) async fn asserted_session_logout(
-    client: &mut oteryn_dev_client::native_session::Session<impl oteryn_dev_client::native_session::SessionStream>,
+    client: &mut oteryn_dev_client::native_session::Session<
+        impl oteryn_dev_client::native_session::SessionStream,
+    >,
     url: &str,
 ) -> TestResult<LogoutOutcome> {
     use sqlx::Connection;
@@ -69,17 +69,26 @@ pub(super) async fn asserted_session_logout(
     .fetch_one(&mut database)
     .await?;
     if !released {
-        return Err(format!("release absent at Accepted logout: session={session:?} {outcome:?}").into());
+        return Err(
+            format!("release absent at Accepted logout: session={session:?} {outcome:?}").into(),
+        );
     }
     client.drain_through_logout(outcome).await?;
-    super::evidence(&format!("ASSERTED_LOGOUT session={session:?} command_id={} server_sequence={} tls=close_notify release=observed", outcome.command_id, outcome.result_server_sequence));
-    if let Some(path) = std::env::var_os("NODE_BOOT_ASSERTED_LOGOUT_LOG").filter(|path| !path.is_empty()) {
+    super::evidence(&format!(
+        "ASSERTED_LOGOUT session={session:?} command_id={} server_sequence={} tls=close_notify release=observed",
+        outcome.command_id, outcome.result_server_sequence
+    ));
+    if let Some(path) =
+        std::env::var_os("NODE_BOOT_ASSERTED_LOGOUT_LOG").filter(|path| !path.is_empty())
+    {
         use tokio::io::AsyncBufReadExt;
         let mut lines = tokio::io::BufReader::new(tokio::fs::File::open(path).await?).lines();
         let session = super::uuid_text(session.as_bytes());
         while let Some(line) = lines.next_line().await? {
             if let Some(trace) = logout_recovery_trace(&line, &session) {
-                super::evidence(&format!("ASSERTED_LOGOUT_RECOVERY event=logout_fence_recovered session={session} trace={trace}"));
+                super::evidence(&format!(
+                    "ASSERTED_LOGOUT_RECOVERY event=logout_fence_recovered session={session} trace={trace}"
+                ));
                 break;
             }
         }
@@ -203,6 +212,47 @@ pub(super) fn route_occupant(
         .into_iter()
         .next()
         .ok_or_else(|| "Blocked route tile has no visible occupant".into())
+}
+
+/// Send one movement request and require the planned landing.
+pub(super) async fn route_step(
+    client: &mut DevClientSession,
+    direction: super::StepDirection,
+    expected: super::TilePos,
+) -> TestResult {
+    let before = client.world_spatial().actor_position;
+    let result = client.session_mut().step(direction).await?;
+    let after = client.world_spatial().actor_position;
+    if result.status == CommandStatus::Accepted
+        && result.disposition == super::StepDisposition::Moved
+        && result.world_spatial_delta.is_some()
+        && super::tile(after)? == expected
+    {
+        if result.step_wait_ms > 0 {
+            tokio::time::sleep(Duration::from_millis(u64::from(result.step_wait_ms))).await;
+        }
+        return Ok(());
+    }
+    super::evidence(&format!(
+        "ROUTE_REFUSAL command_id={} server_sequence={} direction={direction:?} status={:?} disposition={:?} expected={expected:?} actual={after:?}",
+        result.command_id, result.result_server_sequence, result.status, result.disposition
+    ));
+    if result.disposition == super::StepDisposition::Blocked {
+        let visible = client
+            .world_entities()
+            .ok_or("Blocked route missing world entities")?;
+        let occupants = visible.iter().filter(|actor| {
+            &actor.entity.identity != visible.own_identity()
+                && matches!(
+                    actor.kind,
+                    EntityKind::Creature | EntityKind::Npc | EntityKind::Player
+                )
+                && super::tile(actor.position).is_ok_and(|at| at == expected)
+        });
+        let occupant = route_occupant(before == after, occupants.map(|actor| actor.entity))?;
+        return Err(format!("planned route blocked by {occupant:?} at {expected:?}").into());
+    }
+    Err(format!("planned route did not land at {expected:?}: {result:?}").into())
 }
 
 /// A publication the row explicitly permits once in the logout tail.

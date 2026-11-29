@@ -24,12 +24,9 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     }
 }
 
-// Allocate atomically with owner-only permissions, including under the bare node-boot wrapper.
-fn fresh_capture_directory(parent: Option<&Path>) -> TestResult<PathBuf> {
-    let parent = match parent {
-        Some(parent) => parent.canonicalize()?,
-        None => std::env::temp_dir(),
-    };
+// Allocate atomically with owner-only permissions beneath this invocation's evidence root.
+fn fresh_capture_directory(parent: &Path) -> TestResult<PathBuf> {
+    let parent = parent.canonicalize()?;
     let output = std::process::Command::new("mktemp")
         .arg("-d")
         .arg(parent.join("q-c01-wire.XXXXXX"))
@@ -209,8 +206,8 @@ async fn capture_wire(
     clients: &SeamClients<'_>,
     index: usize,
 ) -> TestResult<(Observation, (u64, u64))> {
-    let parent = std::env::var_os("E2E_ALL_CAPTURE_DIR").map(PathBuf::from);
-    let directory = fresh_capture_directory(parent.as_deref())?;
+    let parent = PathBuf::from(required("E2E_ALL_CAPTURE_DIR")?);
+    let directory = fresh_capture_directory(&parent)?;
     let path = directory.join("c01-server-stream.bin");
     evidence(&format!("C01_CAPTURE directory={}", directory.display()));
     let token = if requires_platform_grant(&clients.accounts[index]) {
@@ -288,23 +285,25 @@ async fn capture_wire(
         "C01_REPLAY test=replay_live_combat_stream session={:?} result_sequence={} delta_sequence={} logout_sequence={}",
         live.session, live.result_sequence, live.delta_sequence, live.logout_sequence
     ));
-    if let Some(parent) = parent {
-        let mut manifest = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(parent.join("c01.capture"))?;
-        writeln!(manifest, "{}", path.display())?;
-        for byte in clients.characters[index] {
-            write!(manifest, "{byte:02x}")?;
-        }
-        writeln!(manifest)?;
-        writeln!(manifest, "{}", live.command_offset)?;
-        writeln!(manifest, "{}", live.logout_offset)?;
-        for byte in Sha256::digest(&captured) {
+    let mut manifest = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(parent.join("c01.capture"))?;
+    writeln!(manifest, "{}", path.display())?;
+    for bytes in [clients.characters[index].as_slice(), live.session.as_bytes().as_slice()] {
+        for byte in bytes {
             write!(manifest, "{byte:02x}")?;
         }
         writeln!(manifest)?;
     }
+    writeln!(manifest, "{}", live.command_offset)?;
+    writeln!(manifest, "{}", live.logout_offset)?;
+    writeln!(manifest, "{} {}", live.command_id, live.logout_id)?;
+    writeln!(manifest, "{} {} {}", live.result_sequence, live.delta_sequence, live.logout_sequence)?;
+    for byte in Sha256::digest(&captured) {
+        write!(manifest, "{byte:02x}")?;
+    }
+    writeln!(manifest)?;
     Ok((live, (capacity, carried)))
 }
 
@@ -312,6 +311,8 @@ async fn capture_wire(
 struct Observation {
     session: oteryn_protocol_oteryn::GameSessionId,
     snapshot: Vec<u8>,
+    command_id: u64,
+    logout_id: u64,
     result_sequence: u64,
     delta_sequence: u64,
     logout_sequence: u64,
@@ -402,6 +403,8 @@ async fn observe<S: SessionStream>(
     Ok(Observation {
         session: session.join_snapshot().game_session_id,
         snapshot,
+        command_id: reply.command_id,
+        logout_id: logout.command_id,
         result_sequence: reply.result_server_sequence,
         delta_sequence,
         logout_sequence,
@@ -601,9 +604,10 @@ mod tests {
     use oteryn_protocol_oteryn::attack::FightMode;
 
     #[test]
-    fn missing_capture_parent_creates_two_independent_directories() -> TestResult {
-        let first = fresh_capture_directory(None)?;
-        let second = fresh_capture_directory(None)?;
+    fn creates_two_independent_directories() -> TestResult {
+        let parent = std::env::temp_dir();
+        let first = fresh_capture_directory(&parent)?;
+        let second = fresh_capture_directory(&parent)?;
         assert_ne!(first, second);
         std::fs::write(first.join("c01-server-stream.bin"), b"prior capture")?;
         assert!(!second.join("c01-server-stream.bin").exists());

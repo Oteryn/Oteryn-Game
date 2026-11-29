@@ -1,11 +1,29 @@
 //! Hunt through network attack, visibility, corpse USE and item-move replies.
 use super::*;
 pub(super) async fn hunt(client: &mut oteryn_dev_client::DevClientSession) -> TestResult<()> {
+    hunt_bound(client, None).await
+}
+
+pub(super) async fn hunt_exact(
+    client: &mut oteryn_dev_client::DevClientSession,
+    target: oteryn_dev_client::EntityRef,
+    corpse: [u8; 16],
+) -> TestResult<()> {
+    hunt_bound(client, Some((target, corpse))).await
+}
+
+async fn hunt_bound(
+    client: &mut oteryn_dev_client::DevClientSession,
+    bound: Option<(oteryn_dev_client::EntityRef, [u8; 16])>,
+) -> TestResult<()> {
     use oteryn_dev_client::{EntityDetail, EntityKind};
     if !client
         .selected_capabilities()
         .contains(&oteryn_protocol_oteryn::world_map::CAPABILITY_WORLD_MAP_VIEW_V1)
     {
+        if bound.is_some() {
+            return Err("bound hunt requires the live map and loot capability".into());
+        }
         evidence("mechanic=hunt skipped=entry_room_has_no_native_combat_and_loot_content");
         return Ok(());
     }
@@ -15,6 +33,7 @@ pub(super) async fn hunt(client: &mut oteryn_dev_client::DevClientSession) -> Te
         .and_then(|entities| {
             entities.iter().find(|entry| {
                 entry.kind == EntityKind::Creature
+                    && bound.is_none_or(|(exact, _)| entry.entity == exact)
                     && entry.position.floor == position.floor
                     && entry
                         .position
@@ -30,7 +49,9 @@ pub(super) async fn hunt(client: &mut oteryn_dev_client::DevClientSession) -> Te
         .session_mut()
         .attack_target(Some(&target.entity))
         .await?;
-    if attack.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok {
+    if attack.status != CommandStatus::Accepted
+        || attack.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok
+    {
         return Err(format!("hunt attack: {attack:?}").into());
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
@@ -55,7 +76,9 @@ pub(super) async fn hunt(client: &mut oteryn_dev_client::DevClientSession) -> Te
             .world_entities()
             .and_then(|entities| {
                 entities.iter().find(|entry| {
-                    entry.kind == EntityKind::Corpse && entry.position == last_position
+                    entry.kind == EntityKind::Corpse
+                        && entry.position == last_position
+                        && bound.is_none_or(|(_, corpse)| entry.entity.identity == corpse)
                 })
             })
             .copied()

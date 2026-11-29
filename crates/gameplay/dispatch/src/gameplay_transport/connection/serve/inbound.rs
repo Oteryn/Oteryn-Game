@@ -217,6 +217,7 @@ where
         }
         Next::Frame(Ok(frame)) => (frame, false, tokio::time::Instant::now()),
         Next::Frame(Err(error)) => {
+            operator_event(&frame_read_error_event(&session.frames, &error));
             return Err(command::disconnected(
                 "inbound.receive_inner.read_frame",
                 format_args!("{:?}", error.kind()),
