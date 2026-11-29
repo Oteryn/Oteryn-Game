@@ -985,13 +985,7 @@ async fn run_journey(
         );
     }
     timing.enter("inbox_baseline_travel");
-    walk_for_inbox_search(&mut client, &inbox_world, |at| {
-        near_locker(&inbox_world, at)
-            && at.x.checked_sub(1).is_some_and(|x| {
-                inbox_world.enterable(TilePos { x, ..at })
-            })
-    })
-    .await?;
+    walk_for_inbox_search(&mut client, &inbox_world, |at| near_locker(&inbox_world, at)).await?;
     let admitted_position = client.world_spatial().actor_position;
     let gold_before = inbox(&depot_search(&mut client, 3031).await?);
     let platinum_before = inbox(&depot_search(&mut client, 3035).await?);
@@ -1415,10 +1409,7 @@ async fn run_journey(
     capture.probe(&mut client, 9, accept, &[]).await?;
     // Remove the three temporary picker inputs before the capacity-sensitive transfer.
     let discard = oteryn_protocol_oteryn::item_view::WorldTilePosition {
-        x: admitted_position
-            .x
-            .checked_sub(1)
-            .ok_or("I07 fixture discard tile overflow")?,
+        x: admitted_position.x,
         y: admitted_position.y,
         floor: admitted_position.floor,
     };
