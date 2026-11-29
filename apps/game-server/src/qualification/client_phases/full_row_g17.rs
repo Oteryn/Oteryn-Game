@@ -57,6 +57,12 @@ async fn send(
         .session_mut()
         .gated_command(capability, command, payload)
         .await?;
+    if reply.status != CommandStatus::Accepted {
+        evidence(&format!(
+            "G17_REFUSAL command={command} command_id={} server_sequence={} status={:?} payload={:?}",
+            reply.command_id, reply.server_sequence, reply.status, reply.payload
+        ));
+    }
     client.service_liveness(Duration::from_millis(50)).await?;
     Ok((reply.status, reply.payload))
 }
@@ -101,6 +107,7 @@ struct ClaimedReward {
     offer: [u8; 16],
     item_instance: String,
     inbox: Vec<InboxItem>,
+    possession: Vec<(String, String)>,
 }
 
 /// Read the unique claim and verify the exact item and its recipient's inbox location.
@@ -136,11 +143,35 @@ async fn claimed_item(clients: &SeamClients<'_>, offer: &[u8; 16]) -> TestResult
     }
 }
 
+// Use the journal's complete traversal, including equipment, depot, inbox and
+// both nested-container representations, with a stable per-instance comparison.
+async fn possession(clients: &SeamClients<'_>) -> TestResult<Vec<(String, String)>> {
+    const SNAPSHOT: &str = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../crates/gameplay/durability/src/durability/journal/snapshot.sql"
+    ));
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let sql = format!(
+        "SELECT item_instance_id, row_to_json(snapshot)::text FROM ({SNAPSHOT}) snapshot
+         ORDER BY item_instance_id"
+    );
+    let rows: Vec<(String, String)> = sqlx::query_as(&sql)
+        .bind(uuid_text(&clients.characters[0]))
+        .bind(uuid_text(&clients.world))
+        .fetch_all(&mut database)
+        .await?;
+    if rows.len() >= 524_289 || rows.windows(2).any(|pair| pair[0].0 == pair[1].0) {
+        return Err("step=possession observed=incomplete-or-duplicate-traversal".into());
+    }
+    Ok(rows)
+}
+
 async fn body(
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
 ) -> TestResult<ClaimedReward> {
     let before = inbox(clients).await?;
+    let before_possession = possession(clients).await?;
     let initial = state(client).await?;
     let inventory = client.inventory().cloned();
     match (initial.state, initial.id) {
@@ -153,7 +184,10 @@ async fn body(
             .bind(id.as_slice())
             .fetch_optional(&mut database)
             .await?;
-            validate_offer_source(source.as_deref(), client.join_snapshot().game_session_id.as_bytes())?;
+            validate_offer_source(
+                source.as_deref(),
+                client.join_snapshot().game_session_id.as_bytes(),
+            )?;
             if claimed_item(clients, &id).await?.is_some() {
                 return Err("step=pre-claim observed=existing-claim".into());
             }
@@ -166,6 +200,7 @@ async fn body(
                 || claimed_item(clients, &id).await?.is_some()
                 || client.inventory().cloned() != inventory
                 || inbox(clients).await? != before
+                || possession(clients).await? != before_possession
             {
                 return Err("step=bogus-claim observed=entitlement-or-inventory-changed".into());
             }
@@ -191,18 +226,32 @@ async fn body(
             if !added_only_reward(&before, &delivered, &item_instance) {
                 return Err("step=claim observed=unexpected-inbox-delta".into());
             }
+            let after_possession = possession(clients).await?;
+            if !after_possession
+                .iter()
+                .filter(|item| item.0 != item_instance)
+                .eq(&before_possession)
+                || after_possession.len() != before_possession.len() + 1
+                || client.inventory().cloned() != inventory
+            {
+                return Err("step=claim observed=collateral-possession-change".into());
+            }
             let replay = accepted(client, CAPABILITY, returner::CLAIM, &id).await?;
             if !claim_reply_matches(&replay, 2, None) {
                 return Err(format!("step=claim-replay observed=reply:{replay:?}").into());
             }
             if claimed_item(clients, &id).await?.as_ref() != Some(&item_instance)
-                || inbox(clients).await? != delivered {
+                || inbox(clients).await? != delivered
+                || possession(clients).await? != after_possession
+                || client.inventory().cloned() != inventory
+            {
                 return Err("step=claim-replay observed=inbox-reward-changed".into());
             }
             Ok(ClaimedReward {
                 offer: id,
                 item_instance,
                 inbox: delivered,
+                possession: after_possession,
             })
         }
         (0, _) => {
@@ -214,6 +263,7 @@ async fn body(
                 || after.id.is_some()
                 || client.inventory().cloned() != inventory
                 || inbox(clients).await? != before
+                || possession(clients).await? != before_possession
             {
                 return Err(format!(
                     "step=bogus-claim observed=status:{status:?}-state:{} needed=refusal-without-change",
@@ -240,16 +290,15 @@ async fn verify(
         return Err("step=relog observed=unexpected-returner-state".into());
     }
     if claimed_item(clients, &data.offer).await?.as_ref() != Some(&data.item_instance)
-        || inbox(clients).await? != data.inbox {
+        || inbox(clients).await? != data.inbox
+        || possession(clients).await? != data.possession
+    {
         return Err("step=relog observed=inbox-reward-changed".into());
     }
     Ok(())
 }
 
-pub(crate) fn validate_offer_source(
-    source: Option<&[u8]>,
-    session: &[u8; 16],
-) -> TestResult {
+pub(crate) fn validate_offer_source(source: Option<&[u8]>, session: &[u8; 16]) -> TestResult {
     if source != Some(session.as_slice()) {
         return Err("step=query observed=offer-not-issued-for-this-admission".into());
     }
@@ -309,14 +358,39 @@ mod tests {
 
     #[test]
     fn inbox_delta_rejects_extra_and_replaced_items() {
-        let item = |id: &str| (id.to_owned(), "Item".into(), "i266".into(), "r1".into(), 1, id.into());
+        let item = |id: &str| {
+            (
+                id.to_owned(),
+                "Item".into(),
+                "i266".into(),
+                "r1".into(),
+                1,
+                id.into(),
+            )
+        };
         let existing = item("existing");
         let reward = item("reward");
         let extra = item("extra");
-        assert!(added_only_reward(std::slice::from_ref(&existing), &[existing.clone(), reward.clone()], "reward"));
-        assert!(!added_only_reward(std::slice::from_ref(&existing), &[existing.clone(), reward.clone(), extra.clone()], "reward"));
-        assert!(!added_only_reward(std::slice::from_ref(&existing), &[extra, reward], "reward"));
-        assert!(!added_only_reward(std::slice::from_ref(&existing), std::slice::from_ref(&existing), "reward"));
+        assert!(added_only_reward(
+            std::slice::from_ref(&existing),
+            &[existing.clone(), reward.clone()],
+            "reward"
+        ));
+        assert!(!added_only_reward(
+            std::slice::from_ref(&existing),
+            &[existing.clone(), reward.clone(), extra.clone()],
+            "reward"
+        ));
+        assert!(!added_only_reward(
+            std::slice::from_ref(&existing),
+            &[extra, reward],
+            "reward"
+        ));
+        assert!(!added_only_reward(
+            std::slice::from_ref(&existing),
+            std::slice::from_ref(&existing),
+            "reward"
+        ));
     }
 
     #[test]

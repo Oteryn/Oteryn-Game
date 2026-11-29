@@ -54,8 +54,8 @@ SELECT p.game_session_id, p.character_id, f.ended_at_us
 FROM predecessor p JOIN g17_history_input f USING (character_id);
 ALTER TABLE game_durability_reconnect_sessions ENABLE TRIGGER game_training_session_clock;
 
-SELECT format('g17_history account=%s admitted_at_us=%s ended_at_us=%s',
-              account_id, admitted_at_us, ended_at_us) AS evidence
+SELECT format('FIXTURE g17_history account=%s character=%s world=%s channel=%s predecessor=01934f10-7c00-7000-8000-000000000249 admitted_at_us=%s ended_at_us=%s',
+              account_id, character_id, world_id, channel_id, admitted_at_us, ended_at_us) AS evidence
 FROM g17_history_input \gset
 COMMIT;
 \echo :evidence
