@@ -93,16 +93,12 @@ mod slot_tests {
 
     #[test]
     fn tibiawiki_loot_bonus_mid_tier_bands() {
-        // TibiaWiki Cyclopedia#Bosstiary: 51% at 270 points, 52% at 290 points.
-        for (points, bonus) in [
-            (251, 50),
-            (269, 50),
-            (270, 51),
-            (289, 51),
-            (290, 52),
-            (1249, 99),
-        ] {
-            assert_eq!(loot_bonus_percent(points, false), bonus, "{points} points");
+        // TibiaWiki Cyclopedia#Bosstiary: 51% at 270 points, 52% at 290 points;
+        // every point in 251..1250 falls in a 20-point band starting at 250.
+        for (start, bonus) in (250_u32..1250).step_by(20).zip(50..100) {
+            for points in start.max(251)..(start + 20).min(1250) {
+                assert_eq!(loot_bonus_percent(points, false), bonus, "{points} points");
+            }
         }
     }
 
