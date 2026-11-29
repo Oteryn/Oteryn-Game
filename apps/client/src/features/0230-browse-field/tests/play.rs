@@ -374,7 +374,7 @@ fn replay_captured_browse() -> Result<(), Box<dyn std::error::Error>> {
                 return Err("expected two live dropped stacks".into());
             };
             let mut app = rendered_inventory(link)?;
-            rendered_browse_pickup(&mut app, entry.handle)?;
+            rendered_browse_pickup(&mut app, field, *entry)?;
             let PlayCommand::MoveItem(request) = receiver.try_recv().map_err(|error| format!("rendered pickup command: {error}"))? else {
                 return Err("rendered drag did not submit item pickup".into());
             };

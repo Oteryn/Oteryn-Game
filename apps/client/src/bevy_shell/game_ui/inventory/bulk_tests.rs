@@ -75,15 +75,23 @@ pub(crate) fn rendered_inventory(link: PlayLink) -> Result<App> {
     Ok(app)
 }
 
-pub(crate) fn rendered_browse_pickup(app: &mut App, handle: oteryn_session::ItemHandle) -> Result {
+pub(crate) fn rendered_browse_pickup(
+    app: &mut App,
+    field: &ContainerView,
+    entry: ItemEntry,
+) -> Result {
     assert!(has_text(app, "Browse Field (2/2)"));
     let world = app.world_mut();
     let mut slots = world.query::<(Entity, &Slot)>();
     let source = slots
         .iter(world)
         .find(|(_, slot)| {
-            matches!(slot.location, Location::Container { .. })
-                && slot.item.is_some_and(|item| item.handle == handle)
+            slot.location
+                == Location::Container {
+                    view: field.view_id,
+                    handle: field.container_handle,
+                }
+                && slot.item == Some(entry)
         })
         .map(|(entity, _)| entity)
         .ok_or("missing rendered Browse item")?;
@@ -100,19 +108,18 @@ pub(crate) fn rendered_browse_pickup(app: &mut App, handle: oteryn_session::Item
 
 pub(crate) fn verify_rendered_browse_refresh(app: &mut App, view: &ContainerView) -> Result {
     let world = app.world_mut();
-    let items: Vec<_> = world
-        .query::<&Slot>()
-        .iter(world)
-        .filter_map(|slot| {
-            (slot.location
-                == Location::Container {
-                    view: view.view_id,
-                    handle: view.container_handle,
-                })
-            .then_some(slot.item)
-            .flatten()
-        })
-        .collect();
+    let mut slots = world.query::<&Slot>();
+    let mut items = Vec::new();
+    for slot in slots.iter(world) {
+        if let Location::Container { view: id, handle } = slot.location
+            && id == view.view_id
+        {
+            if handle != view.container_handle {
+                return Err("rendered Browse retained a stale container binding".into());
+            }
+            items.extend(slot.item);
+        }
+    }
     if items != view.entries
         || !has_text(app, "Browse Field (1/1)")
         || has_text(app, "Browse Field (2/2)")
@@ -555,7 +562,7 @@ fn ground_container_up_opens_its_browse_field_and_shows_the_server_view() -> Res
         index: 0,
         total: 2,
     });
-    replace_views(&outbox, field);
+    replace_views(&outbox, field.clone());
     app.update();
     assert!(has_text(&mut app, "Browse Field (2/2)"));
     assert!(ground_up(&mut app, 0).is_none(), "a browse field has no Up");
@@ -566,12 +573,8 @@ fn ground_container_up_opens_its_browse_field_and_shows_the_server_view() -> Res
         panel.feedback.as_deref(),
         Some("Field contents updated by the server")
     );
-    let mut refresh = views()?;
-    refresh.views.truncate(1);
-    refresh.views[0].browse = panel.views.views[0].browse.map(|mut page| {
-        page.total = 1;
-        page
-    });
+    let mut refresh = field;
+    refresh.views[0].browse.as_mut().ok_or("Browse page")?.total = 1;
     refresh.views[0].entries.remove(0);
     replace_views(&outbox, refresh.clone());
     app.update();
