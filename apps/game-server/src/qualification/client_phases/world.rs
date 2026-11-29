@@ -1096,8 +1096,9 @@ pub(super) async fn journeys(
         )
         .into());
     }
+    const W20B_CLIENT_ROW: usize = 218;
     let (result, logout, attempts, busy_timed_out) =
-        if e2e_row_selected(218) && groups.runs("rows") {
+        if e2e_row_selected(W20B_CLIENT_ROW) && groups.runs("rows") {
             harness_support::asserted_logout(&mut client, clients.url).await?
         } else {
             logout_retrying_busy(&mut client).await?

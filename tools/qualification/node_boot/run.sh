@@ -1614,7 +1614,7 @@ PY_W20B_SELECTION
   fi
   (
     cd "$test_dir"
-    local live_log=$WORK/seam-client.log
+    local live_log=/dev/null
     [[ -z "$w20b_capture" ]] || live_log=$w20b_capture/live.log
     env "${NODE_GAMEPLAY_ENV[@]}" "${test_env[@]}" \
       NODE_BOOT_SPELL_MANIFEST="$staged_manifest" \

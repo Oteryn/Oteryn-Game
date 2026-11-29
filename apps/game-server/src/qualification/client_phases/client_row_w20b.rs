@@ -167,44 +167,153 @@ where
     Ok(())
 }
 
+// Newhaven first-entry custody comes from the donor Newhaven starter transcript.
+// Physical weights are in centi-oz (Crystal 201189f8, data/items/items.xml).
+// Global Gold Coin weighs 0.01 oz: https://www.tibiawiki.com.br/wiki/Gold_Coin
+const STARTER: &[(i16, u32, u32, u64)] = &[
+    (0, 266, 2, 270),    // Health Potion
+    (0, 268, 10, 270),   // Mana Potion
+    (0, 3003, 1, 1800),  // Rope
+    (0, 3031, 50, 1),    // Gold Coin
+    (0, 3457, 1, 3500),  // Shovel
+    (0, 3578, 1, 520),   // Fish
+    (0, 21351, 1, 210),  // Light Stone Shower Rune
+    (1, 3355, 1, 2200),  // Leather Helmet
+    (2, 3561, 1, 2400),  // Jacket
+    (3, 3559, 1, 1800),  // Leather Legs
+    (4, 3552, 1, 900),   // Leather Boots
+    (5, 21348, 1, 1500), // Scorcher
+    (6, 21400, 1, 1400), // Spellbook of the Novice
+    (9, 2854, 1, 1800),  // Backpack
+    (10, 34017, 1, 500), // Lit Torch
+];
+
 async fn capacity_baseline(
     db: &mut sqlx::PgConnection,
     character: &[u8; 16],
-) -> TestResult<InventoryCapacity> {
-    let row: (i64, String, bool) = sqlx::query_as(
-        "SELECT p.level,b.vocation,
-           NOT EXISTS(SELECT 1 FROM game_item_container_slots s WHERE s.character_id=p.character_id)
-           AND NOT EXISTS(SELECT 1 FROM game_character_equipment_slots s WHERE s.character_id=p.character_id)
+) -> TestResult<(InventoryCapacity, u64)> {
+    let build: (i64, String) = sqlx::query_as(
+        "SELECT p.level,b.vocation
          FROM game_character_progression_state p JOIN game_character_build_state b USING(character_id)
          WHERE p.character_id=encode($1,'hex')::uuid",
-    ).bind(character.as_slice()).fetch_one(db).await?;
-    if row != (26, "sorcerer".into(), true) {
-        return Err(format!("W20b committed capacity inputs differ: {row:?}").into());
+    ).bind(character.as_slice()).fetch_one(&mut *db).await?;
+    if build != (26, "sorcerer".into()) {
+        return Err(format!("W20b committed character build differs: {build:?}").into());
     }
+    let mut items: Vec<(i16, String, i64)> = sqlx::query_as(
+        "WITH RECURSIVE custody(slot,item_instance_id,world_id) AS (
+           (SELECT slot,item_instance_id,world_id FROM game_character_equipment_slots
+              WHERE character_id=encode($1,'hex')::uuid
+            UNION ALL SELECT 9::smallint,item_instance_id,world_id FROM game_item_container_slots
+              WHERE character_id=encode($1,'hex')::uuid
+            UNION ALL SELECT 0::smallint,item_instance_id,world_id FROM game_item_container_entries
+              WHERE character_id=encode($1,'hex')::uuid)
+           UNION SELECT (-1)::smallint,n.item_instance_id,n.world_id
+              FROM game_item_nested_entries n JOIN custody c
+              ON c.item_instance_id=n.parent_item_instance_id AND c.world_id=n.world_id
+         )
+         SELECT slot,definition_production_key,quantity FROM custody
+         JOIN game_item_instances USING(item_instance_id,world_id) WHERE lifecycle=1",
+    )
+    .bind(character.as_slice())
+    .fetch_all(db)
+    .await?;
+    items.sort_unstable();
+    let mut expected = STARTER
+        .iter()
+        .map(|&(slot, id, quantity, _)| {
+            (
+                slot,
+                format!("oteryn:item.tibia.i{id}"),
+                i64::from(quantity),
+            )
+        })
+        .collect::<Vec<_>>();
+    expected.sort_unstable();
+    if items != expected {
+        return Err(format!("W20b committed loadout differs: {items:?}").into());
+    }
+
     // TibiaWiki Formulae: Sorcerer capacity is 10 × (level + 39) oz.
-    Ok(InventoryCapacity {
-        capacity: 65_000,
-        free: 65_000,
-    })
+    let carried = STARTER
+        .iter()
+        .map(|&(_, _, count, weight)| u64::from(count) * weight)
+        .sum();
+    let capacity =
+        InventoryCapacity::from_carried(65_000, carried).ok_or("W20b invalid capacity baseline")?;
+    evidence(&format!(
+        "W20B_CAPACITY_COMMITTED value={capacity:?} carried_centi_oz={carried}"
+    ));
+    Ok((capacity, carried))
 }
 
 fn assert_inventory_frames(
     client: &mut oteryn_dev_client::DevClientSession,
-    expected: InventoryCapacity,
+    (expected, carried): (InventoryCapacity, u64),
     admission_sequence: u64,
 ) -> TestResult {
-    if client.inventory() != Some(&oteryn_dev_client::CharacterInventory::default()) {
-        return Err(format!("W20b unexpected inventory: {:?}", client.inventory()).into());
+    let index = provisioning::item_index()?;
+    let mut expected_items = STARTER
+        .iter()
+        .map(|&(slot, id, count, _)| Ok((slot, provisioning::item_reference(&index, id)?, count)))
+        .collect::<TestResult<Vec<_>>>()?;
+    expected_items.sort_unstable();
+    let inventory = client.inventory().ok_or("W20b inventory absent")?;
+    let mut seen = std::collections::BTreeSet::new();
+    let mut items = Vec::new();
+    let mut record = |slot, item: &oteryn_dev_client::ItemEntry| -> TestResult {
+        if !seen.insert(item.handle) {
+            return Err(format!("W20b duplicate inventory handle: {:?}", item.handle).into());
+        }
+        items.push((slot, item.item_definition_ref, item.count.get()));
+        Ok(())
+    };
+    record(
+        9,
+        inventory
+            .main_backpack
+            .as_ref()
+            .ok_or("W20b backpack absent")?,
+    )?;
+    for item in &inventory.entries {
+        record(0, item)?;
+    }
+    use oteryn_protocol_oteryn::item_view::EquipmentSlot;
+    for entry in &inventory.equipment {
+        let slot = match entry.slot {
+            EquipmentSlot::Head => 1,
+            EquipmentSlot::Armor => 2,
+            EquipmentSlot::Legs => 3,
+            EquipmentSlot::Feet => 4,
+            EquipmentSlot::RightHand => 5,
+            EquipmentSlot::LeftHand => 6,
+            EquipmentSlot::Ring => 7,
+            EquipmentSlot::Necklace => 8,
+            EquipmentSlot::Ammo => 10,
+        };
+        record(slot, &entry.item)?;
+    }
+    items.sort_unstable();
+    if items != expected_items {
+        return Err(
+            format!("W20b client inventory differs from committed loadout: {inventory:?}").into(),
+        );
     }
     let mut capacity = harness_support::CapacityAssertions::new(
         client.selected_capabilities(),
         expected,
-        0,
+        carried,
         admission_sequence,
     )?;
     for event in client.take_events() {
         match event {
             SessionEvent::InventoryCapacity(delta) => {
+                evidence(&format!(
+                    "W20B_CAPACITY session={:?} server_sequence={} expected={expected:?} observed={:?}",
+                    client.join_snapshot().game_session_id,
+                    delta.server_sequence,
+                    delta.value
+                ));
                 capacity.observe_capacity(delta.value, delta.server_sequence, &mut None)?;
             }
             SessionEvent::Inventory(_)
