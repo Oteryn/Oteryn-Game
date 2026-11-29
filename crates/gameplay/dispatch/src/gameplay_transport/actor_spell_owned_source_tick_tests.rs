@@ -380,6 +380,50 @@ fn actual_creature_field_periodic_routes_to_death_owner_and_failed_mint_keeps_cu
     assert_eq!(states.player_death(&runtime, actor, session), retained);
 }
 #[test]
+fn creature_condition_ruse_consumes_poison_ticks() -> Result<(), &'static str> {
+    let (mut runtime, mut states, actor, session) = ready(0xb8);
+    install(&mut states, &runtime, actor, session, &[poison(10)]);
+    let state = states.get_mut(&runtime, actor, session).ok_or("player")?;
+    let health = state.vitals().health;
+    state.install_equipped_offence(
+        oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence {
+            ruse_basis_points: 10_000,
+            ..Default::default()
+        },
+    );
+    let now = SemanticTimeMicros::from_micros(1_000_000);
+    let (_, vitals) = states
+        .tick_current_creature_field_damage(
+            &mut runtime,
+            actor,
+            session,
+            now,
+            TickFacts::default(),
+            None,
+        )
+        .flatten()
+        .ok_or("dodged tick")?;
+    assert_eq!(vitals.health, health);
+    states
+        .get_mut(&runtime, actor, session)
+        .ok_or("player")?
+        .install_equipped_offence(Default::default());
+    assert_eq!(
+        states.tick_current_creature_field_damage(
+            &mut runtime,
+            actor,
+            session,
+            now,
+            TickFacts::default(),
+            None,
+        ),
+        None,
+        "the dodged tick is no longer due"
+    );
+    Ok(())
+}
+
+#[test]
 fn actual_lethal_creature_agony_routes_to_the_death_owner() {
     let (mut runtime, mut states, actor, session) = ready(0xbb);
     let Some(agony) = ConditionDefinition::new(
@@ -396,6 +440,14 @@ fn actual_lethal_creature_agony_routes_to_the_death_owner() {
         panic!("agony fixture")
     };
     install(&mut states, &runtime, actor, session, &[agony]);
+    if let Some(state) = states.get_mut(&runtime, actor, session) {
+        state.install_equipped_offence(
+            oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence {
+                ruse_basis_points: 10_000,
+                ..Default::default()
+            },
+        );
+    }
     let now = oteryn_simulation_determinism::SemanticTimeMicros::from_micros(1_000_000);
     let result = states.tick_current_creature_field_damage(
         &mut runtime,

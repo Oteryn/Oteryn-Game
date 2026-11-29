@@ -283,12 +283,24 @@ pub trait PlayerLethalVitals {
     /// Worn armor Ruse applies to health damage.
     fn dodge_source_attack(
         &self,
-        _runtime: &ChannelRuntimeV1,
+        runtime: &ChannelRuntimeV1,
         _source: ExactActorRef,
+        target: ExactActorRef,
+        session: GameSessionId,
+        occurrence: &str,
+        health_damage: bool,
+    ) -> bool {
+        health_damage && self.dodge_source_ruse(runtime, target, session, occurrence)
+    }
+
+    /// Worn armor Ruse can cancel a primary health hit while a separate raw
+    /// health callback still runs.
+    fn dodge_source_ruse(
+        &self,
+        _runtime: &ChannelRuntimeV1,
         _target: ExactActorRef,
         _session: GameSessionId,
         _occurrence: &str,
-        _health_damage: bool,
     ) -> bool {
         false
     }

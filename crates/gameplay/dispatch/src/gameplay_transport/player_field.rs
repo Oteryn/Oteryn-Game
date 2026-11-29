@@ -7,10 +7,12 @@ use crate::durability::spell_items_abi::{DurableFieldOrigin, SpellGroundTarget};
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::durability::{DurabilityError, spell_item_transaction as storage};
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition};
+use crate::gameplay_transport::attack::ruse;
 use crate::spell::cast::PlayerSpellState;
 use oteryn_gameplay_foundation::foundation::condition::{
     ConditionDefinition, ConditionLineage, ConditionTick, TickKind,
 };
+use oteryn_simulation_determinism::GameplayDecisionRoot;
 use sha2::{Digest, Sha256};
 
 #[derive(Debug)]
@@ -197,6 +199,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             .chain_update(now_us.to_be_bytes())
             .finalize()
             .into();
+        let root = GameplayDecisionRoot::from_bytes(runtime.content_pin().server_artifact_digest());
         let condition_next = next.clone();
         for tick in &ticks {
             let (amount, refused, agony) = match tick.kind {
@@ -209,6 +212,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             if refused {
                 continue;
             }
+            let dodges = || ruse::dodges_condition(&before, &root, actor, tick);
             let hit_kind = match tick.kind {
                 TickKind::Damage { element, .. } => {
                     crate::player_lethal::PlayerHitKind::from_dot(element)
@@ -221,6 +225,9 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                     &tick.provenance,
                 )
             {
+                if dodges() {
+                    continue;
+                }
                 next = crate::spell::actor_conditions::stage_typed_hit_in_world(
                     runtime, actor, &next, amount, hit_kind, now_us,
                 )
@@ -249,6 +256,9 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                     if !origin.matches_current_content(runtime, content) {
                         return Err(DurabilityError::Unavailable);
                     }
+                }
+                if dodges() {
+                    continue;
                 }
                 let amount = if let TickKind::Damage { element, .. } = tick.kind
                     && source.starts_with("creature:field:")
@@ -376,6 +386,9 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                         return Err(DurabilityError::Unavailable);
                     };
                     qualified = true;
+                    if dodges() {
+                        continue;
+                    }
                     let magnitude = self
                         .equipped_field_damage(tx, read, element, amount, initial, cycle)
                         .await?;
@@ -442,6 +455,10 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                     .await
                     .map_err(|_| DurabilityError::Unavailable)?;
                     if !tile.protection_zone() && tile.no_pvp_zone() == Some(false) {
+                        qualified = true;
+                        if dodges() {
+                            continue;
+                        }
                         let black:bool=sqlx::query_scalar("SELECT COALESCE((SELECT skull=2 AND skull_until>clock_timestamp() FROM game_character_pvp_state WHERE character_id=encode($1,'hex')::uuid),false)").bind(fence.character_id.as_bytes().as_slice()).fetch_one(&mut ***tx).await?;
                         let magnitude = if attributed {
                             oteryn_gameplay_combat_rules::pvp::pvp_damage(amount, black)
@@ -451,7 +468,6 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                         let TickKind::Damage { element, .. } = tick.kind else {
                             return Err(DurabilityError::Unavailable);
                         };
-                        qualified = true;
                         let magnitude = self
                             .equipped_field_damage(tx, read, element, magnitude, initial, cycle)
                             .await?;
@@ -476,6 +492,9 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             .await;
             let Ok(facts) = facts else { continue };
             qualified = true;
+            if dodges() {
+                continue;
+            }
             let TickKind::Damage { element, .. } = tick.kind else {
                 return Err(DurabilityError::Unavailable);
             };

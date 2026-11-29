@@ -364,6 +364,27 @@ impl PlayerLethalVitals for CharmSourceVitals<'_> {
         Some(receipt)
     }
 
+    fn dodge_source_ruse(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        target: ExactActorRef,
+        session: GameSessionId,
+        occurrence: &str,
+    ) -> bool {
+        self.states
+            .source_player_health(runtime, target, session)
+            .is_some()
+            && !self.states.has_pending_spell_commit(target, session)
+            && runtime.assert_actor_spell_unreserved(target).is_ok()
+            && self
+                .states
+                .get(runtime, target, session)
+                .is_some_and(|state| {
+                    let id = super::super::ruse::occurrence(occurrence, target);
+                    super::super::ruse::dodges(state, &self.root, id, 0)
+                })
+    }
+
     fn dodge_source_attack(
         &self,
         runtime: &ChannelRuntimeV1,
@@ -382,15 +403,7 @@ impl PlayerLethalVitals for CharmSourceVitals<'_> {
         {
             return false;
         }
-        if health_damage
-            && self
-                .states
-                .get(runtime, target, session)
-                .is_some_and(|state| {
-                    let id = super::super::ruse::occurrence(occurrence, target);
-                    super::super::ruse::dodges(state, &self.root, id, 0)
-                })
-        {
+        if health_damage && self.dodge_source_ruse(runtime, target, session, occurrence) {
             return true;
         }
         let Ok(creature) = runtime.companion_snapshot(source) else {

@@ -1362,6 +1362,101 @@ fn incoming_order_composed_dodge_cancels_primary_and_player_callback_and_replays
 }
 
 #[test]
+fn composed_ruse_preserves_the_raw_player_health_callback() -> Result<(), &'static str> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            let (mut runtime, mut states, source, catalog, proposal, mut world, fence, stamp, _) =
+                setup_at(
+                    "the_source_of_corruption",
+                    1,
+                    "the_souldespoiler",
+                    10_000,
+                    None,
+                    10_000,
+                );
+            qualify_hazard_monster(
+                &mut runtime,
+                proposal.issuer,
+                "oteryn:creature.the_source_of_corruption",
+            );
+            let target = proposal.target;
+            let session = world.session;
+            let character = crate::foundation::CharacterId::decode(session.as_bytes())
+                .map_err(|_| "character")?;
+            runtime
+                .bind_attacker_lease(
+                    target,
+                    session,
+                    crate::foundation::CharacterLease::new(character, 1).map_err(|_| "lease")?,
+                )
+                .map_err(|_| "attacker lease")?;
+            let mut state = states
+                .read_owned_player_state_test_snapshot(&runtime, target, session)
+                .ok_or("player")?
+                .clone();
+            let health = state.vitals().health;
+            state.install_equipped_offence(
+                oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence {
+                    ruse_basis_points: 10_000,
+                    ..Default::default()
+                },
+            );
+            assert!(
+                states.replace_owned_player_state_test_fixture(&runtime, target, session, state)
+            );
+            let result = states
+                .with_source_charm_test(
+                    &mut runtime,
+                    proposal.issuer,
+                    target,
+                    session,
+                    "wound",
+                    |runtime, vitals| {
+                        ComposedOwner::default().execute(
+                            runtime,
+                            &fence,
+                            stamp,
+                            vitals,
+                            &catalog,
+                            &source,
+                            &proposal,
+                            &mut world,
+                            SemanticTimeMicros::from_micros(1),
+                        )
+                    },
+                )
+                .map_err(|_| "composed cast")?;
+            assert!(result.primary.ok_or("primary receipt")?.targets.iter().any(
+                |(actor, outcome)| {
+                    *actor == target && outcome.as_ref().is_ok_and(|hit| hit.damage.is_none())
+                }
+            ));
+            let callback_damage = result
+                .branches
+                .iter()
+                .find_map(|(_, actor, receipt)| match receipt {
+                    Ok(BranchReceipt::PlayerDamage(hit)) if *actor == target => Some(hit.applied),
+                    _ => None,
+                })
+                .ok_or("raw player callback receipt")?;
+            assert!(callback_damage > 0);
+            assert_eq!(
+                states
+                    .read_owned_player_state_test_snapshot(&runtime, target, session)
+                    .ok_or("player after cast")?
+                    .vitals()
+                    .health,
+                health - callback_damage,
+            );
+            Ok(())
+        })
+        .map_err(|_| "create scenario thread")?
+        .join()
+        .map_err(|_| "scenario thread panicked")?
+}
+
+#[test]
 fn incoming_order_composed_callback_uses_whole_occurrence_and_source_armor_once() {
     std::thread::Builder::new()
         .name("incoming-composed-parry".into())

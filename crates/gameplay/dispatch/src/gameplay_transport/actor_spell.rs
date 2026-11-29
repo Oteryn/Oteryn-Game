@@ -2776,6 +2776,9 @@ impl ChannelSpellStates {
                     {
                         return None;
                     }
+                    if super::attack::ruse::dodges_condition(before, &root, target, tick) {
+                        continue;
+                    }
                     let amount = self.elite_condition_damage(
                         runtime,
                         target,
@@ -3329,7 +3332,20 @@ impl ChannelSpellStates {
                 runtime, cells, actor, session, expected, direction, blocking,
             )?
         };
+        let ruse_occurrence = super::attack::ruse::occurrence(
+            &format!("field-entry:{}:{now_us}", contact.source),
+            actor,
+        );
+        let mut hit_index = 0;
         let stage_hit = |state: &PlayerSpellState, amount, element, now| {
+            let index = hit_index;
+            hit_index += 1;
+            if amount > 0 && super::attack::ruse::dodges(state, &root, ruse_occurrence, index) {
+                return Some((
+                    state.clone(),
+                    crate::ability::creature_bite::creature_damage(state.vitals().health, 0),
+                ));
+            }
             crate::spell::actor_conditions::stage_typed_hit_at_position(
                 runtime,
                 actor,

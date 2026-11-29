@@ -668,9 +668,18 @@ impl ComposedOwner {
         hazard_critical_targets
             .try_reserve(64)
             .map_err(|_| AttackError::LedgerFull)?;
-        if let Some(primary) = &prepared {
-            for target in &primary.targets {
-                if target.hazard_critical {
+        if let (Some(source), Some(primary)) = (&source.primary, &mut prepared) {
+            for target in &mut primary.targets {
+                let dodged = source.element.as_deref() != Some("mana_drain")
+                    && target.base_damage > 0
+                    && vitals.dodge_source_ruse(
+                        r,
+                        target.target,
+                        target.session,
+                        &target.occurrence,
+                    );
+                target.dodge = Some(dodged);
+                if target.hazard_critical && !dodged {
                     hazard_critical_targets.push((target.target, target.session));
                 }
             }
@@ -960,7 +969,10 @@ impl ComposedOwner {
                 .primary
                 .as_ref()
                 .is_some_and(|source| source.element.as_deref() != Some("mana_drain"));
-            let mut base_damage = if primary_health {
+            let primary_dodged = primary
+                .as_ref()
+                .is_some_and(|primary| primary.dodge == Some(true));
+            let mut base_damage = if primary_health && !primary_dodged {
                 primary.as_ref().map_or(0, |primary| primary.base_damage)
             } else {
                 0
@@ -982,7 +994,8 @@ impl ComposedOwner {
             }
             let handled = if let Some(primary) = primary.filter(|_| primary_health) {
                 primary.base_damage = base_damage;
-                !primary.blocked
+                !primary_dodged
+                    && !primary.blocked
                     && vitals
                         .source_hit_gate(
                             r,
@@ -1020,8 +1033,7 @@ impl ComposedOwner {
                 DecisionOccurrenceId::from_bytes(identity),
             ));
         }
-        // One target selection cancels every Player branch of this source occurrence,
-        // including callback-only spells. Freeze it before any primary or callback writes.
+        // Charm Dodge still cancels the whole occurrence, including callbacks.
         let mut cancelled = Vec::new();
         cancelled
             .try_reserve(players.len())
@@ -1037,27 +1049,22 @@ impl ComposedOwner {
                 proposal.occurrence.id().as_str(),
                 hex(&target.placement_identity())
             );
-            let health_damage = incoming
-                .iter()
-                .any(|(actor, target_session, amount, _, _)| {
-                    actor == target && target_session == session && *amount > 0
-                });
-            let dodge = vitals.dodge_source_attack(
+            let charm_dodge = vitals.dodge_source_attack(
                 r,
                 proposal.issuer,
                 *target,
                 *session,
                 &occurrence,
-                health_damage,
+                false,
             );
             if let Some(prepared) = &mut prepared {
                 for prepared in &mut prepared.targets {
                     if prepared.target == *target && prepared.session == *session {
-                        prepared.dodge = Some(dodge);
+                        prepared.dodge = Some(charm_dodge || prepared.dodge.unwrap_or(false));
                     }
                 }
             }
-            if dodge {
+            if charm_dodge {
                 cancelled.push((*target, *session));
             }
         }

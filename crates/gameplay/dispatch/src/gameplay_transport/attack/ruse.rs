@@ -1,5 +1,6 @@
 use crate::foundation::ExactActorRef;
 use crate::spell::cast::PlayerSpellState;
+use oteryn_gameplay_foundation::foundation::condition::{ConditionTick, TickKind};
 use oteryn_simulation_determinism::{
     DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
 };
@@ -50,4 +51,27 @@ pub(in crate::gameplay_transport) fn dodges(
     chance > 0
         && deterministic_decision_u64(root, occurrence, "tier_ruse", index)
             .is_ok_and(|roll| roll % BASIS_POINTS < chance)
+}
+
+pub(in crate::gameplay_transport) fn dodges_condition(
+    state: &PlayerSpellState,
+    root: &GameplayDecisionRoot,
+    target: ExactActorRef,
+    tick: &ConditionTick<String>,
+) -> bool {
+    if state.equipped_ruse_basis_points() == 0
+        || !matches!(
+            tick.kind,
+            TickKind::Damage {
+                amount: 1..,
+                refused: false,
+                ..
+            }
+        )
+    {
+        return false;
+    }
+    // The store's sequence and due time survive retries and batch boundaries.
+    let id = occurrence(&format!("condition:{}:{}", tick.sequence, tick.due), target);
+    dodges(state, root, id, 0)
 }

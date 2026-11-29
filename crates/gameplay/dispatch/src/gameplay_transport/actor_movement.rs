@@ -1968,6 +1968,58 @@ mod creature_field_step_tests {
         assert_eq!(runtime.read_actor_position(actor).unwrap().position().x, 1);
     }
     #[test]
+    fn field_entry_ruse_preserves_movement_and_condition() -> Result<(), &'static str> {
+        use super::super::NonPlayerFieldOrigin;
+        for origin in [
+            NonPlayerFieldOrigin::Creature,
+            NonPlayerFieldOrigin::Environment,
+        ] {
+            let (mut runtime, mut states, room, actor, session) = ready();
+            let mut field = contact(&runtime);
+            if matches!(origin, NonPlayerFieldOrigin::Environment) {
+                field.source = "environment:field:owner-component-fixture".into();
+            }
+            field.origin = origin;
+            let state = states.get_mut(&runtime, actor, session).ok_or("player")?;
+            let health = state.vitals().health;
+            state.install_equipped_offence(
+                oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence {
+                    ruse_basis_points: 10_000,
+                    ..Default::default()
+                },
+            );
+            states
+                .step_with_non_player_field_contact(
+                    &mut runtime,
+                    room.movement_cells(),
+                    actor,
+                    session,
+                    0,
+                    CardinalStep::East,
+                    &std::collections::BTreeSet::new(),
+                    None,
+                    None,
+                    Some(field),
+                )
+                .map_err(|_| "field step")?;
+            let next = states
+                .get(&runtime, actor, session)
+                .ok_or("player after step")?;
+            assert_eq!(next.vitals().health, health);
+            assert_eq!(next.owned_conditions().instances().len(), 1);
+            assert_eq!(
+                runtime
+                    .read_actor_position(actor)
+                    .map_err(|_| "position")?
+                    .position()
+                    .x,
+                1
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn creature_field_lethal_step_retains_creature_final_blow() {
         let (mut runtime, mut states, room, actor, session) = ready();
         let field = contact(&runtime);

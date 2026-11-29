@@ -395,6 +395,25 @@ pub(super) async fn drive(
         owner.tick_spell_periodic_at(victim, target_session, due).await
             .ok_or("first PvP poison tick")?;
         assert_eq!(health(owner, victim).await?, after - 3);
+        for (offset, chance, expected_health) in
+            [(4_000_000, 10_000, after - 3), (8_000_000, 0, after - 6)]
+        {
+            let runtime = owner.runtime.lock().await;
+            owner.states.spell_states.lock().await
+                .get_mut(&runtime, victim, target_session)
+                .ok_or("victim")?
+                .install_equipped_offence(
+                    oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence {
+                        ruse_basis_points: chance,
+                        ..Default::default()
+                    },
+                );
+            drop(runtime);
+            let due = oteryn_simulation_determinism::SemanticTimeMicros::from_micros(first_tick + offset);
+            owner.tick_spell_periodic_at(victim, target_session, due).await
+                .ok_or("next PvP poison tick")?;
+            assert_eq!(health(owner, victim).await?, expected_health);
+        }
         return Ok(());
     }
     // Malformed command is refused by dispatch without modifying authoritative modes.
