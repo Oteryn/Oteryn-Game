@@ -247,6 +247,22 @@ fn tab_text(
     text
 }
 
+/// Display text and keyword ranges in that text, shared by the NPC transcript and its plain view.
+pub fn npc_line(line: &str) -> (String, Vec<std::ops::Range<usize>>) {
+    let mut text = String::with_capacity(line.len());
+    let mut keywords = Vec::new();
+    let mut offset = 0;
+    for (source, word) in crate::npc_dialogue::keyword_spans(line) {
+        text.push_str(&line[offset..source.start]);
+        let start = text.len();
+        text.push_str(word);
+        keywords.push(start..text.len());
+        offset = source.end;
+    }
+    text.push_str(&line[offset..]);
+    (text, keywords)
+}
+
 /// The Loot, Server Log and NPC tabs are client-local views over messages the client already
 /// received: loot results, server notices and the latest NPC conversation.
 fn local_tab_text(panel: &ChatPanel, tab: &super::ChannelTab) -> String {
@@ -270,7 +286,7 @@ fn local_tab_text(panel: &ChatPanel, tab: &super::ChannelTab) -> String {
             .npc_lines
             .iter()
             .fold(String::new(), |mut text, line| {
-                let _ = writeln!(text, "{line}");
+                let _ = writeln!(text, "{}", npc_line(line).0);
                 text
             }),
     };

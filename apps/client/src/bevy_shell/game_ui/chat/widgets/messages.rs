@@ -1,5 +1,13 @@
 //! Chat message rows and their context menu.
 use super::*;
+use bevy::{
+    picking::{
+        events::{PointerDragStart, PointerPress},
+        pointer::PointerButton,
+    },
+    text::{ComputedTextBlock, LineHeight, TextLayoutInfo},
+    ui::{ComputedUiRenderTargetInfo, UiGlobalTransform},
+};
 
 #[derive(Component, Clone)]
 pub(super) struct MessageRow {
@@ -13,7 +21,22 @@ pub(in crate::bevy_shell::game_ui::chat) fn message_row(
     generation: u64,
     row: &RenderedRow,
 ) -> Entity {
-    commands
+    let font_size = f32::from(row.font_px);
+    let font = bevy::text::TextFont {
+        font_size: bevy::text::FontSize::Px(font_size),
+        ..source::font(skins.font.clone(), false)
+    };
+    let line_height = LineHeight::RelativeToFont(1.2);
+    let text = if row.npc.is_some() {
+        row.text.strip_suffix('\n').unwrap_or(&row.text)
+    } else {
+        &row.text
+    };
+    let mut editor = EditableText::new(text);
+    if row.npc.is_some() {
+        editor.visible_lines = None;
+    }
+    let entity = commands
         .spawn((
             Transcript,
             MessageRow {
@@ -22,16 +45,10 @@ pub(in crate::bevy_shell::game_ui::chat) fn message_row(
             },
             TextInput,
             bevy::input_focus::tab_navigation::TabIndex(-1),
-            EditableText::new(&row.text),
+            editor,
             bevy::text::TextReadWriteMode::ReadOnly,
             TextCursorStyle::default(),
-            source::text(
-                &row.text,
-                bevy::text::TextFont {
-                    font_size: bevy::text::FontSize::Px(f32::from(row.font_px)),
-                    ..source::font(skins.font.clone(), false)
-                },
-            ),
+            source::text(text, font.clone()),
             Node {
                 width: percent(100.),
                 flex_shrink: 0.,
@@ -40,13 +57,150 @@ pub(in crate::bevy_shell::game_ui::chat) fn message_row(
             },
         ))
         .insert((
-            chat_font(f32::from(row.font_px)),
+            chat_font(font_size),
             Pickable::default(),
             TextColor(speech_color(row.line.as_ref())),
-            bevy::text::LineHeight::RelativeToFont(1.2),
+            line_height,
         ))
         .observe(message_menu)
-        .id()
+        .id();
+    if let Some(npc) = &row.npc {
+        // Keep the read-only editor for mouse selection and copying. Its glyphs are drawn
+        // by the rich text child because Bevy's plain editor cannot color individual spans.
+        commands
+            .entity(entity)
+            .remove::<Text>()
+            .insert((
+                TextColor(Color::NONE),
+                TextLayout::default(),
+                KeywordDrag::default(),
+            ))
+            .observe(keyword_press)
+            .observe(keyword_drag)
+            .observe(keyword_click);
+        let rich = commands
+            .spawn((
+                source::text("", font.clone()),
+                chat_font(font_size),
+                Node {
+                    width: percent(100.),
+                    ..default()
+                },
+            ))
+            .insert((TextLayout::default(), line_height))
+            .id();
+        let mut offset = 0;
+        let mut span = |label: &str, keyword| {
+            if label.is_empty() {
+                return;
+            }
+            // TibiaWiki's NPCs Channel article documents the highlight as #1F9FFE.
+            let color = if keyword {
+                Color::srgb_u8(0x1f, 0x9f, 0xfe)
+            } else {
+                source::TEXT_COLOR
+            };
+            let mut span = commands.spawn((
+                TextSpan::new(label),
+                font.clone(),
+                chat_font(font_size),
+                line_height,
+                TextColor(color),
+                ChildOf(rich),
+            ));
+            if keyword {
+                span.insert(Keyword);
+            }
+        };
+        for range in &npc.spans {
+            span(&text[offset..range.start], false);
+            span(&text[range.clone()], true);
+            offset = range.end;
+        }
+        span(&text[offset..], false);
+        commands.entity(entity).add_child(rich);
+    }
+    entity
+}
+
+#[derive(Component)]
+struct Keyword;
+
+#[derive(Component, Default)]
+struct KeywordDrag(bool);
+
+fn keyword_press(event: On<PointerPress>, mut rows: Query<&mut KeywordDrag>) {
+    if event.button == PointerButton::Primary
+        && let Ok(mut drag) = rows.get_mut(event.entity)
+    {
+        drag.0 = false;
+    }
+}
+
+fn keyword_drag(event: On<PointerDragStart>, mut rows: Query<&mut KeywordDrag>) {
+    if event.button == PointerButton::Primary
+        && let Ok(mut drag) = rows.get_mut(event.entity)
+    {
+        drag.0 = true;
+    }
+}
+
+fn keyword_click(
+    event: On<PointerClick>,
+    owner: NonSend<HostOwner>,
+    guard: ModalGuard,
+    (state, scale): (Res<ChatState>, Res<UiScale>),
+    rows: Query<(&MessageRow, &Children, &KeywordDrag)>,
+    blocks: Query<(
+        &ComputedNode,
+        &UiGlobalTransform,
+        &ComputedUiRenderTargetInfo,
+        &ComputedTextBlock,
+        &TextLayoutInfo,
+    )>,
+    keywords: Query<&TextSpan, With<Keyword>>,
+) {
+    if event.button != PointerButton::Primary || owner.modal_active() || !guard.allows(event.entity)
+    {
+        return;
+    }
+    let Ok((row, children, drag)) = rows.get(event.entity) else {
+        return;
+    };
+    if drag.0 || row.generation != owner.generation() || !state.row_entities.contains(&event.entity)
+    {
+        return;
+    }
+    let (Some(play), Some(actor), Some((scope, _, _)), Some(npc)) =
+        (&owner.play, state.npc_target, &state.source, &row.row.npc)
+    else {
+        return;
+    };
+    let Some(&rich) = children.first() else {
+        return;
+    };
+    let Ok((node, transform, target, block, layout)) = blocks.get(rich) else {
+        return;
+    };
+    let Some(inverse) = transform.try_inverse() else {
+        return;
+    };
+    // Same pointer coordinates as Bevy's text editor, with the rich layout's origin.
+    let point = inverse.transform_point2(event.pointer.position * target.scale_factor() / scale.0);
+    if !node.content_box().contains(point) {
+        return;
+    }
+    let point = point - node.content_box().min;
+    if let Some(keyword) = layout
+        .run_geometry
+        .iter()
+        .filter(|run| run.bounds.contains(point))
+        .filter_map(|run| block.entities().get(run.section_index as usize))
+        .find_map(|section| keywords.get(section.entity).ok())
+    {
+        play.link
+            .npc_chat_keyword(*scope, actor, &npc.source, keyword.as_str());
+    }
 }
 
 pub(super) fn speech_color(line: Option<&oteryn_session::ChatLine>) -> Color {
@@ -276,6 +430,7 @@ pub(super) fn message_action(
                     text,
                     line: None,
                     recipient: None,
+                    npc: None,
                     font_px: control.message.row.font_px,
                 };
                 commands.entity(parent).despawn_children();

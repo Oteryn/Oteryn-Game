@@ -261,3 +261,155 @@ fn chat_at_150_percent_scales_tabs_input_and_fonts() -> TestResult {
     assert!(checked > 0);
     Ok(())
 }
+
+#[test]
+fn npc_tab_styles_and_sends_only_live_keyword_spans() -> TestResult {
+    use crate::combat_input::PlayCommand;
+    use bevy::{
+        picking::{
+            backend::HitData,
+            events::{Pointer, PointerClick},
+            pointer::{Location, PointerButton, PointerId},
+        },
+        text::{ComputedTextBlock, TextLayoutInfo},
+    };
+    use oteryn_session::{AppliedDelta, EntityRef, SessionEvent, npc_service};
+
+    let mut app = app(Vec2::new(360., 200.), 1.)?;
+    let (link, mut commands, outbox) = crate::play::play_channel();
+    outbox.bevy_npc_dialogue_supported();
+    let actor = EntityRef {
+        identity: [9; 16],
+        generation: 2,
+    };
+    let reply = |open, lines, revision| {
+        outbox.push(vec![SessionEvent::NpcConversation(AppliedDelta {
+            server_sequence: revision,
+            base_revision: revision - 1,
+            new_revision: revision,
+            value: npc_service::NpcConversation { open, lines },
+        })]);
+    };
+    // Aurelia's greeting from the live NPC dialogue catalogue.
+    reply(
+        Some((actor, npc_service::NpcConversationState::Open)),
+        vec!["Welcome to my {shop}! Are you looking for a {trade}?".into()],
+        1,
+    );
+    let mut owner = HostOwner::new(None)?;
+    owner.play = Some(crate::bevy_shell::owner::ActivePlay {
+        view: crate::play::PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?,
+        link,
+    });
+    app.insert_non_send(owner).init_resource::<ChatState>();
+    app.add_systems(Update, project);
+    app.update();
+    {
+        let play = app
+            .world()
+            .non_send::<HostOwner>()
+            .play
+            .as_ref()
+            .ok_or("play")?;
+        let link = &play.link;
+        link.chat_channel_dialog_open();
+        link.chat_channel_dialog_select(link.chat_dialog_entries().len() - 1);
+        assert!(link.chat_channel_dialog_confirm());
+        assert_eq!(
+            link.chat_panel().console.current,
+            Some(oteryn_client_ui::chat::ChannelTab::Npc)
+        );
+    }
+    app.update();
+    app.update();
+
+    let world = app.world_mut();
+    let (span, parent, color) = world
+        .query::<(Entity, &TextSpan, &ChildOf, &TextColor)>()
+        .iter(world)
+        .find_map(|(entity, text, parent, color)| {
+            (text.0 == "trade").then_some((entity, parent.parent(), color.0))
+        })
+        .ok_or("inline trade keyword missing from rendered NPC reply")?;
+    assert_eq!(color, Color::srgb_u8(0x1f, 0x9f, 0xfe));
+    let row = world.get::<ChildOf>(parent).ok_or("keyword row")?.parent();
+    assert_eq!(
+        world
+            .get::<EditableText>(row)
+            .ok_or("selectable row")?
+            .value(),
+        "Welcome to my shop! Are you looking for a trade?"
+    );
+    let block = world.get::<ComputedTextBlock>(parent).ok_or("text block")?;
+    let layout = world.get::<TextLayoutInfo>(parent).ok_or("text layout")?;
+    let node = world.get::<ComputedNode>(parent).ok_or("text node")?;
+    let transform = world
+        .get::<UiGlobalTransform>(parent)
+        .ok_or("text transform")?;
+    let position = |is_keyword| -> Result<Vec2, Box<dyn std::error::Error>> {
+        let run = layout
+            .run_geometry
+            .iter()
+            .find(|run| {
+                block
+                    .entities()
+                    .get(run.section_index as usize)
+                    .is_some_and(|section| {
+                        let label = world.get::<TextSpan>(section.entity);
+                        if is_keyword {
+                            section.entity == span
+                        } else {
+                            label.is_some_and(|label| label.0 == "Welcome to my ")
+                        }
+                    })
+            })
+            .ok_or("text run missing from layout")?;
+        Ok(transform.transform_point2(node.content_box().min + run.bounds.center()))
+    };
+    let prose = position(false)?;
+    let keyword = position(true)?;
+    let click = |app: &mut App, position| {
+        app.world_mut().trigger(PointerClick {
+            entity: row,
+            pointer: Pointer::new(
+                PointerId::Mouse,
+                Location {
+                    target: bevy::camera::NormalizedRenderTarget::None {
+                        width: 1280,
+                        height: 720,
+                    },
+                    position,
+                },
+            ),
+            button: PointerButton::Primary,
+            hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
+            duration: std::time::Duration::ZERO,
+            count: 1,
+        });
+    };
+    let play = app
+        .world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?;
+    assert_eq!(
+        oteryn_client_ui::chat::panel_text(&play.link.chat_panel()),
+        "Welcome to my shop! Are you looking for a trade?\n"
+    );
+    click(&mut app, prose);
+    assert!(commands.try_recv().is_err());
+    click(&mut app, keyword);
+    let PlayCommand::NpcTalk(intent) = commands.try_recv()? else {
+        return Err("click did not send NPC talk".into());
+    };
+    assert_eq!(intent.npc_actor, actor);
+    assert_eq!(intent.text, "trade");
+
+    reply(None, Vec::new(), 2);
+    click(&mut app, keyword);
+    assert!(commands.try_recv().is_err());
+    app.update();
+    assert!(app.world().get::<TextSpan>(span).is_some());
+    Ok(())
+}

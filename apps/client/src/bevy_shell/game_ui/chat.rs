@@ -38,6 +38,7 @@ struct ChatState {
     row_entities: Vec<Entity>,
     selection: Option<Entity>,
     source: Option<(u64, ConsoleTab, Option<oteryn_client_ui::chat::ChannelTab>)>,
+    npc_target: Option<oteryn_session::EntityRef>,
     menu: Option<Entity>,
 }
 impl Default for ChatState {
@@ -56,6 +57,7 @@ impl Default for ChatState {
             row_entities: Vec::new(),
             selection: None,
             source: None,
+            npc_target: None,
             menu: None,
         }
     }
@@ -405,7 +407,8 @@ fn project(
             owner.settings.preferences.console.local_channels,
         );
     }
-    let panel = play.link.chat_panel();
+    let (panel, npc_target) = play.link.chat_transcript();
+    state.npc_target = npc_target;
     let mut changed = false;
     // Cache only the last projection; all edits and commands still belong to PlayLink.
     let selection_ended = state.selection.is_some()
