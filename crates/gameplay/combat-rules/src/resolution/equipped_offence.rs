@@ -1,6 +1,8 @@
 //! PARITY-EQUIP-MODIFIERS-1: the critical hit and leech of the worn equipment, in Canary's
 //! hundredths of a percent (10000 = 100%).
 
+mod ruse;
+
 /// The roll range of a critical hit draw (`combat.cpp` `uniform_random(1, 10000)`).
 pub const CRITICAL_ROLL_MIN: u64 = 1;
 pub const CRITICAL_ROLL_MAX: u64 = 10_000;
@@ -20,8 +22,9 @@ pub struct EquippedOffence {
     pub paralysis_deflection_percent: u8,
     /// EQMOD2: hundredths of a percent, before defence; extension hits never crit/leech.
     pub cleave: u64,
-    /// Canary item.cpp:571-583,607-619: installed weapon and boots tiers.
+    /// Validated forge tiers from the current equipment projection.
     pub weapon_tier: u8,
+    pub armor_tier: u8,
     pub boots_tier: u8,
     pub reflect_percent: u64,
     /// Physical reflection points; other elements receive only reflectpercentall.
@@ -107,19 +110,22 @@ impl EquippedOffence {
             return damage;
         }
         let weapon = u64::from(self.weapon_tier.min(10));
-        let boots = u64::from(self.boots_tier.min(10));
         let base = 5 * weapon * weapon + 40 * weapon + 5;
-        let amplification = if boots == 0 {
-            0
-        } else {
-            40 * boots * boots + 170 * boots + 40
-        };
-        if roll.saturating_mul(10_000) >= base * (10_000 + amplification) {
+        if roll.saturating_mul(10_000) >= base * (10_000 + self.boot_amplification()) {
             return damage;
         }
         // The signed source uses round; magnitude is positive here.
         damage
             .saturating_add(u32::try_from((u64::from(damage) * 60 + 50) / 100).unwrap_or(u32::MAX))
+    }
+
+    fn boot_amplification(&self) -> u64 {
+        let boots = u64::from(self.boots_tier.min(10));
+        if boots == 0 {
+            0
+        } else {
+            40 * boots * boots + 170 * boots + 40
+        }
     }
 
     /// Canary game.cpp:7962-7966: floor the percent of positive damage (ceil of

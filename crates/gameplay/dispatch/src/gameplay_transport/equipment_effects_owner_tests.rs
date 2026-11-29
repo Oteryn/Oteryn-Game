@@ -539,3 +539,125 @@ fn crystal_equipment_shrine_offers_declared_families() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn ruse_dodges_a_live_bite_using_equipped_armor_and_boots() -> TestResult {
+    use crate::ability::creature_bite::{
+        CreatureBiteDefinition, CreatureBiteLedger, ReentryProtection, commit_ai_bite,
+    };
+    use crate::ability::{AiAbilityAdapter, RevisionSet};
+    use crate::foundation::{MovementLocalPosition, owner_timer::SemanticTimeMicros};
+    use crate::gameplay_transport::actor_spell::{ChannelSpellStates, tests as fixture};
+    use crate::gameplay_transport::attack::{
+        ChannelAttackStates,
+        player_block::{IncomingCharm, PlayerBiteVitals},
+    };
+    use oteryn_simulation_determinism::{
+        DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
+    };
+
+    let content = native(&input()?)?;
+    let mut equipment = snapshot(&content, "oteryn:item.tibia.i3394", 2);
+    let mut boots = snapshot(&content, "oteryn:item.tibia.i3246", 4)
+        .items
+        .remove(0);
+    boots.item_instance_id = [3; 16];
+    equipment.items.push(boots);
+
+    let catalogue = crate::content::charm_source::CanonicalCharmCatalogue::embedded()?;
+    let root = GameplayDecisionRoot::from_bytes(content.source_digest());
+    // Crystal player.cpp:12185: truncate after applying the boots multiplier.
+    for (armor, boots, roll, dodges) in [
+        (6, 3, 411, true),
+        (6, 3, 412, false),
+        (6, 0, 376, true),
+        (6, 0, 377, false),
+        (0, 3, 0, false),
+    ] {
+        equipment.items[0].tier = armor;
+        equipment.items[1].tier = boots;
+        let (sequence, occurrence) = (1_u64..200_000)
+            .map(|sequence| {
+                let occurrence =
+                    DecisionOccurrenceId::from_bytes(u128::from(sequence).to_be_bytes());
+                (sequence, occurrence)
+            })
+            .find(|(_, occurrence)| {
+                deterministic_decision_u64(&root, *occurrence, "tier_ruse", 0)
+                    .is_ok_and(|draw| draw % 10_001 == roll)
+            })
+            .ok_or("Ruse boundary roll")?;
+
+        let (mut runtime, player, session) = fixture::runtime_with_player(179);
+        let position = |x| MovementLocalPosition { x, y: 10, floor: 7 };
+        runtime
+            .initialize_movement_test_position(player, position(10))
+            .map_err(debug)?;
+        let creature = runtime.admit_test_creature(position(11)).map_err(debug)?;
+        let now = SemanticTimeMicros::from_micros(1);
+        let mut states = ChannelSpellStates::default();
+        states
+            .initialize(
+                &runtime,
+                player,
+                session,
+                fixture::FACTS,
+                (0, 0),
+                oteryn_simulation_determinism::SemanticTimeMicros::from_micros(now.get()),
+            )
+            .ok_or("actor initialization")?;
+        states
+            .get_mut(&runtime, player, session)
+            .ok_or("player state")?
+            .install_equipped_offence(
+                equipped_offence(&equipment, &content).ok_or("equipment modifiers")?,
+            );
+        let mut vitals = PlayerBiteVitals {
+            quest_sessions: None,
+            charm: Some(IncomingCharm {
+                source: creature,
+                catalogue: &catalogue,
+                root: root.clone(),
+                occurrence,
+                sequence,
+                race: "oteryn:creature.rat",
+                base_damage: 0,
+            }),
+            conditions: None,
+            states: &mut states,
+            attack: &mut ChannelAttackStates::default(),
+            formula: None,
+            trained: &mut Vec::new(),
+        };
+        let hit = commit_ai_bite(
+            &mut CreatureBiteLedger::default(),
+            &mut runtime,
+            &mut vitals,
+            AiAbilityAdapter::bite(creature, sequence, player, session, 0, 0),
+            CreatureBiteDefinition::new(2_000_000, 50).ok_or("bite definition")?,
+            RevisionSet::new(
+                "ruleset:ai-v1",
+                "content:1",
+                "world:ai-v1",
+                "formula:bite-v1",
+                "simulation:v1",
+            )
+            .map_err(debug)?,
+            ReentryProtection {
+                protected_until: None,
+            },
+            now,
+        )
+        .map_err(debug)?;
+        let expected = if dodges { 0 } else { 50 };
+        assert_eq!(
+            hit.damage.applied, expected,
+            "armor {armor}, boots {boots}, roll {roll}"
+        );
+        assert_eq!(
+            hit.damage.health_after,
+            fixture::FACTS.max_health - expected
+        );
+    }
+    Ok(())
+}

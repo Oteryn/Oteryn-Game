@@ -131,6 +131,18 @@ impl CreatureBiteVitals for PlayerBiteVitals<'_> {
             return false;
         };
         charm.base_damage = base_damage;
+        if base_damage > 0
+            && self
+                .states
+                .get(runtime, target, session)
+                .is_some_and(|state| {
+                    state
+                        .equipped_offence()
+                        .dodges_with_ruse(&charm.root, charm.occurrence)
+                })
+        {
+            return true;
+        }
         charm_combat::evaluate(
             self.states,
             runtime,

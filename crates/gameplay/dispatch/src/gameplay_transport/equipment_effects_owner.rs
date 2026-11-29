@@ -522,6 +522,7 @@ fn equipped_offence_inner(
         return None;
     }
     let mut tiers = (0, 0);
+    let mut armor_tier = 0;
     let mut conversion = None;
     let mut vibrancy = 0;
     let mut sums = [0_i64; 7];
@@ -550,6 +551,9 @@ fn equipped_offence_inner(
             .ok()?;
         }
 
+        if slot == EquipmentSlot::Armor && in_own_slot(semantics, semantic_slot) {
+            armor_tier = item.tier;
+        }
         if item.slot == 4 && in_own_slot(semantics, semantic_slot) {
             tiers.1 = item.tier;
         }
@@ -621,6 +625,7 @@ fn equipped_offence_inner(
     offence.reflect_flat = u32::try_from(sums[6].clamp(0, i64::from(u32::MAX))).ok()?;
     offence.perfect_shot = shots;
     offence.weapon_tier = tiers.0;
+    offence.armor_tier = armor_tier;
     offence.boots_tier = tiers.1;
     Some(offence)
 }
