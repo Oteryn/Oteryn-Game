@@ -137,12 +137,15 @@ def p12c_inline_replay(captures, started_ns, log):
         return "capture-missing"
     try:
         capture, replay = directory / "p12c-capture.json", directory / "p12c-replay.log"
-        for path in (capture, replay):
+        proof = directory / "p12c-replay.sha256"
+        for path in (capture, replay, proof):
             info = path.lstat()
             if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_mtime_ns <= started_ns:
                 return "capture-stale"
         if hashlib.sha256(capture.read_bytes()).hexdigest() != digest:
             return "capture-edited"
+        if proof.read_bytes() != (digest + "\n").encode("ascii"):
+            return "replay-failed"
         output = replay.read_text()
     except OSError:
         return "capture-missing"

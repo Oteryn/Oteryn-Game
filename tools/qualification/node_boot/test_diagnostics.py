@@ -789,6 +789,10 @@ RECOVERY_KEY_ID=r; RECOVERY_SEED_HEX=t
 NODE_GAMEPLAY_ENV=(); NODE_CLOCK_FEATURES=(); NODE_SPAWN_FEATURES=()
 declare -A STATUS=()
 sleep() { :; }
+cargo() {
+  [[ "$*" == "test --locked -p oteryn-client --lib --no-run" ]] || return 1
+  echo "p12c-prebuilt"
+}
 """
         account_declarations = re.findall(
             r"^readonly [A-Z0-9_]*ACCOUNT[A-Z0-9_]*=.*$", TEXT, re.MULTILINE
@@ -806,9 +810,10 @@ sleep() { :; }
                 '  *) echo "batch=${OTERYN_E2E_ROW_BATCH-unset}" ;;\nesac\n'
             )
             executable.chmod(0o700)
-            for batch, expected in (
-                ("+12:+1", "12:1"),
-                ("0:18446744073709551615", "0:18446744073709551615"),
+            for batch, expected, prebuild in (
+                ("+12:+1", "12:1", False),
+                ("168:1", "168:1", True),
+                ("0:18446744073709551615", "0:18446744073709551615", True),
             ):
                 with self.subTest(batch=batch):
                     result = subprocess.run(
@@ -818,6 +823,7 @@ sleep() { :; }
                         text=True,
                         check=True,
                     )
+                    self.assertEqual("p12c-prebuilt" in result.stdout.splitlines()[:-1], prebuild)
                     self.assertEqual(
                         result.stdout.splitlines()[-1], f"batch={expected}"
                     )

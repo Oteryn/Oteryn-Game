@@ -956,6 +956,38 @@ class CloudRunSummaryTests(unittest.TestCase):
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertIn(f'STAGE_STATUS={status}', result.stdout)
 
+    def test_p12c_rejects_substitute_stdout_without_current_capture_proof(self):
+        import hashlib
+
+        gate = load("client_replay")
+        session = "00000000-0000-7000-8000-000000000001"
+        test = (
+            "play::feature_0097_character_info::protocol::e2e_p12c::"
+            "e2e_p12c_replays_paged_summary_and_refused_visible_query"
+        )
+        with tempfile.TemporaryDirectory() as temp:
+            captures = Path(temp)
+            directory = captures / f"p12c-live-{session}"
+            directory.mkdir()
+            started = time.time_ns() - 1_000_000_000
+            capture = b'{"fixture":"gate unit test"}'
+            digest = hashlib.sha256(capture).hexdigest()
+            (directory / "p12c-capture.json").write_bytes(capture)
+            (directory / "p12c-replay.log").write_text(
+                f"test {test} ... ok\n"
+                "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured\n"
+            )
+            log = captures / "stage.log"
+            log.write_text(
+                f"SEAM_EVIDENCE P12C_CLIENT_CAPTURE session={session} sha256={digest} last_command=5\n"
+            )
+            self.assertEqual(gate.p12c_inline_replay(captures, started, log), "capture-missing")
+            proof = directory / "p12c-replay.sha256"
+            proof.write_text("0" * 64 + "\n")
+            self.assertEqual(gate.p12c_inline_replay(captures, started, log), "replay-failed")
+            proof.write_text(digest + "\n")
+            self.assertIsNone(gate.p12c_inline_replay(captures, started, log))
+
     def test_client_replay_verdicts(self):
         cases = [
             (False, 0, 1, 'PASS', 'FAIL cause=capture-missing', False),

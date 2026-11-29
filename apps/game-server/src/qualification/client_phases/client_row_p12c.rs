@@ -207,7 +207,7 @@ pub(super) async fn send(
 
 /// The summary values, deaths and PvP kills of a QuerySelf reply.
 fn summary(bytes: &[u8]) -> TestResult<String> {
-    if bytes.first() != Some(&0) || bytes.len() < 71 {
+    if bytes.first() != Some(&0) || bytes.len() != 71 || bytes[69..] != [0, 0] {
         return Err(format!("malformed character-info reply len={}", bytes.len()).into());
     }
     let mut values = Vec::new();
@@ -440,6 +440,30 @@ async fn prepare_encounter(clients: &SeamClients<'_>) -> TestResult<Encounter> {
     })
 }
 
+async fn place_released_viewer(clients: &SeamClients<'_>) -> TestResult {
+    let at = full_row_p12c::ENCOUNTER_CLEARING;
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let update = sqlx::query(
+        "UPDATE game_character_last_positions
+         SET tile_x=$1, tile_y=$2, tile_floor=$3, write_sequence=write_sequence+1
+         WHERE character_id=encode($4,'hex')::uuid AND world_id=encode($5,'hex')::uuid",
+    )
+    .bind(i32::from(at.x))
+    .bind(i32::from(at.y))
+    .bind(-i16::from(at.floor))
+    .bind(clients.characters[0].as_slice())
+    .bind(clients.world.as_slice())
+    .execute(&mut db)
+    .await?;
+    if update.rows_affected() != 1 {
+        return Err("P12c released viewer has no saved position".into());
+    }
+    evidence(&format!(
+        "FIXTURE_PLACEMENT row=P12c.client purpose=next-live-death tile={at:?}"
+    ));
+    Ok(())
+}
+
 async fn finish_journey(clients: &SeamClients<'_>, encounter: Encounter) -> TestResult<String> {
     let Encounter {
         mut client,
@@ -448,13 +472,32 @@ async fn finish_journey(clients: &SeamClients<'_>, encounter: Encounter) -> Test
         creature,
     } = encounter;
     let target = clients.characters[1];
+    let mut prior_death = None;
+    for encounter_index in 0..3 {
+        if encounter_index != 0 {
+            let previous_session = client.join_snapshot().game_session_id;
+            full_row_p12c::logout(&mut client, clients.url).await?;
+            place_released_viewer(clients).await?;
+            client = connect_p12c(clients, 0x34 + encounter_index, 0).await?;
+            if client.join_snapshot().game_session_id == previous_session
+                || tile(client.world_spatial().actor_position)? != full_row_p12c::ENCOUNTER_CLEARING
+            {
+                return Err("P12c next encounter did not freshly admit at its fixture tile".into());
+            }
+        }
+        full_row_p12c::observe_temple_respawn(&mut client, temple, creature, None).await?;
+        let at = full_row_p12c::death_timestamp(clients, clients.characters[0]).await?;
+        if prior_death.is_some_and(|previous| at <= previous) {
+            return Err("P12c encounter did not commit a distinct new death".into());
+        }
+        full_row_p12c::verify_encounter_death(&mut client, at, 1).await?;
+        prior_death = Some(at);
+    }
+    let death_at = prior_death.ok_or("P12c encounters produced no death")?;
     let session_id = client.join_snapshot().game_session_id;
     let session = uuid_text(session_id.as_bytes());
     let self_query =
         info::CharacterInfoOperation::QuerySelf(info::PageRequest::new(0, 50).ok_or("full page")?);
-    full_row_p12c::observe_temple_respawn(&mut client, temple, creature, None).await?;
-    let death_at = full_row_p12c::death_timestamp(clients, clients.characters[0]).await?;
-    full_row_p12c::verify_encounter_death(&mut client, death_at, 1).await?;
 
     let (_, _, inventory_before_relog) =
         committed_inventory(clients.url, clients.characters[0]).await?;
@@ -463,8 +506,8 @@ async fn finish_journey(clients: &SeamClients<'_>, encounter: Encounter) -> Test
     if self_values != "values=1,0,0,0,15,0,0,0" {
         return Err(format!("P12c self fixture summary changed: {self_values}").into());
     }
-    let full = format!("{self_values}|deaths=1|kills=0");
-    let paged = format!("{self_values}|deaths=0|kills=0");
+    let full = format!("{self_values}|deaths=3|kills=0");
+    let paged = format!("{self_values}|deaths=1|kills=0");
     let query = send(&mut client, self_query).await?;
     let query_frame = frame(&mut client, &query)?;
     confirm_summary(&query, &full, "full self after death")?;
@@ -473,6 +516,17 @@ async fn finish_journey(clients: &SeamClients<'_>, encounter: Encounter) -> Test
     let page = send(&mut client, page_query).await?;
     let page_frame = frame(&mut client, &page)?;
     confirm_summary(&page, &paged, "offset one after death")?;
+
+    let exhausted = format!("{self_values}|deaths=0|kills=0");
+    let exhausted_reply = send(
+        &mut client,
+        info::CharacterInfoOperation::QuerySelf(
+            info::PageRequest::new(3, 1).ok_or("exhausted page")?,
+        ),
+    )
+    .await?;
+    let exhausted_frame = frame(&mut client, &exhausted_reply)?;
+    confirm_summary(&exhausted_reply, &exhausted, "offset past the last death")?;
 
     let foreign = info::CharacterInfoOperation::QueryVisible {
         character: target,
@@ -536,11 +590,12 @@ async fn finish_journey(clients: &SeamClients<'_>, encounter: Encounter) -> Test
 
     let target: String = target.iter().map(|byte| format!("{byte:02x}")).collect();
     let expected = format!(
-        "query={full}\npaged={paged}\nvisible_target={target}\nrefused_status=Rejected\nvisible={target_summary}\n",
+        "query={full}\npaged={paged}\nexhausted={exhausted}\nvisible_target={target}\nrefused_status=Rejected\nvisible={target_summary}\n",
     );
     let frames = [
         query_frame,
         page_frame,
+        exhausted_frame,
         refused_frame,
         visible_frame,
         durable_frame,
@@ -580,29 +635,8 @@ async fn finish_journey(clients: &SeamClients<'_>, encounter: Encounter) -> Test
         "play::feature_0097_character_info::protocol::e2e_p12c::",
         "e2e_p12c_replays_paged_summary_and_refused_visible_query",
     );
-    let binary = std::env::var_os("E2E_P12C_REPLAY_BIN");
     let output = tokio::task::spawn_blocking(move || {
-        let mut command = if let Some(binary) = binary {
-            let mut command = std::process::Command::new(binary);
-            command.arg(REPLAY);
-            command
-        } else {
-            let mut cargo = std::process::Command::new("cargo");
-            cargo
-                .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
-                .args([
-                    "test",
-                    "--locked",
-                    "-p",
-                    "oteryn-client",
-                    "--lib",
-                    REPLAY,
-                    "--",
-                ]);
-            cargo
-        };
-        command
-            .args(["--ignored", "--exact", "--nocapture"])
+        replay_command(REPLAY)
             .env("E2E_ALL_CAPTURE_DIR", root)
             .env("E2E_P12C_CAPTURE_SESSION", session)
             .output()
@@ -629,12 +663,56 @@ async fn finish_journey(clients: &SeamClients<'_>, encounter: Encounter) -> Test
         )
         .into());
     }
+    if std::fs::read_to_string(replay_dir.join("p12c-replay.sha256"))? != format!("{digest}\n") {
+        return Err("P12c workspace replay did not attest the current capture".into());
+    }
     evidence(&format!(
         "P12C_CLIENT_REPLAY {}",
         result.ok_or("P12c replay result absent")?
     ));
 
     Ok(expected.replace('\n', ";"))
+}
+
+fn replay_command(test: &str) -> std::process::Command {
+    let mut cargo = std::process::Command::new("cargo");
+    cargo
+        .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .args([
+            "test",
+            "--locked",
+            "-p",
+            "oteryn-client",
+            "--lib",
+            test,
+            "--",
+            "--ignored",
+            "--exact",
+            "--nocapture",
+        ]);
+    cargo
+}
+
+#[cfg(test)]
+#[test]
+fn p12c_replay_launcher_is_the_workspace_cargo_target() {
+    let command = replay_command("p12c-test");
+    assert_eq!(command.get_program(), "cargo");
+    assert_eq!(
+        command.get_args().collect::<Vec<_>>(),
+        [
+            "test",
+            "--locked",
+            "-p",
+            "oteryn-client",
+            "--lib",
+            "p12c-test",
+            "--",
+            "--ignored",
+            "--exact",
+            "--nocapture",
+        ]
+    );
 }
 
 pub(super) async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
@@ -656,4 +734,20 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
             "e2e_all scenario=P12c.client status=FAIL evidence={error}"
         )),
     }
+}
+
+#[cfg(test)]
+#[test]
+fn p12c_summary_rejects_malformed_title_suffix_and_trailing_data() {
+    let mut valid = vec![0; 71];
+    valid[1] = 1;
+    assert!(summary(&valid).is_ok());
+    for (index, value) in [(69, 1), (70, 1)] {
+        let mut malformed = valid.clone();
+        malformed[index] = value;
+        assert!(summary(&malformed).is_err());
+    }
+    let mut trailing = valid;
+    trailing.push(0);
+    assert!(summary(&trailing).is_err());
 }

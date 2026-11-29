@@ -1176,7 +1176,7 @@ stage_rows() { grep -oE "e2e_all scenario=[^ ]+ status=$2( |$)" "$1" | sed -E 's
 known_rows() { [[ -f $1 ]] && grep -vE '^[[:space:]]*(#|$)' "$1" | awk '{print $1}' || true; }
 
 # Give the journey runner the same parsed range used by the fixture and verifier.
-node_boot_row_selection() { # batch|w19a
+node_boot_row_selection() { # batch|w19a|p12c
   python3 - "$1" "${OTERYN_E2E_ROW_BATCH-0:15}" "${NODE_BOOT_E2E_ONLY:-}" <<'PY_ROW_SELECTION'
 import os
 import re
@@ -1213,7 +1213,9 @@ else:
     groups = env_text(raw_groups, "").strip()
     if not groups or "rows" in (group.strip() for group in groups.split(",")):
         # Indices passed to e2e_row_selected in the Rust journeys.
-        for index, row in ((12, "W19a.full"), (216, "W19a.client")):
+        selectors = ((52, "P12c.full"), (168, "P12c.client")) if mode == "p12c" else (
+            (12, "W19a.full"), (216, "W19a.client"))
+        for index, row in selectors:
             if index >= start and index - start < length:
                 print(row)
 PY_ROW_SELECTION
@@ -1724,6 +1726,10 @@ seam_with_relay() {
 }
 
 seam_stages() { # §4.6 every #823 stage against the node's own port
+  if [[ "$NODE_BOOT_WORLD" == 1 && -n "$(node_boot_row_selection p12c)" ]]; then
+    # Finish compilation before the Rust row starts its bounded live watchdog.
+    cargo test --locked -p oteryn-client --lib --no-run || return
+  fi
   if [[ "${NODE_BOOT_D150_LEGACY:-0}" == 0 ]] &&
     [[ -z "${NODE_BOOT_LIBTEST:-}" || "${NODE_BOOT_LIFECYCLE:-}" == native_reference ]]; then
     local spawn_proof spawn_test=node::serve::qualification_fixture::tests::qualification_spawn_transaction_returns_pool_and_bounds_backend

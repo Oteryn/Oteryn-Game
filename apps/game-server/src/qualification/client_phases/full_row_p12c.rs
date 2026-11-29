@@ -1382,16 +1382,18 @@ fn validate_kill_pages(first: Page, offset_one: Page) -> TestResult {
 const ENCOUNTER_CREATURE_KEY: &str = "oteryn:creature.cyclops";
 const ENCOUNTER_CREATURE_NAME: &str = "Cyclops";
 
+pub(super) const ENCOUNTER_CLEARING: TilePos = TilePos {
+    x: 32369,
+    y: 32230,
+    floor: -7,
+};
+
 pub(super) async fn place_encounter_creature(
     client: &mut DevClientSession,
     world: &BundleWorld,
     socket_env: &str,
 ) -> TestResult<oteryn_dev_client::EntityRef> {
-    let clearing = TilePos {
-        x: 32369,
-        y: 32230,
-        floor: -7,
-    };
+    let clearing = ENCOUNTER_CLEARING;
     if world
         .base()
         .tile(clearing.x, clearing.y, clearing.floor)

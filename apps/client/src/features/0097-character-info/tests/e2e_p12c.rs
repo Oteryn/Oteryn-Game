@@ -14,6 +14,7 @@ const AUTHORIZATION_DENIED: [u8; 1] =
 struct Captured {
     query: GatedCommandResult,
     paged: GatedCommandResult,
+    exhausted: GatedCommandResult,
     refused: GatedCommandResult,
     allowed: GatedCommandResult,
     durable: GatedCommandResult,
@@ -34,12 +35,13 @@ fn reply(values: [i64; 8], deaths: u16, kills: u16) -> Vec<u8> {
 
 fn fixture() -> Captured {
     Captured {
-        query: result(CommandStatus::Accepted, &reply([37, 120_500, 4, 6, 12, 3, 1, 0], 1, 0)),
-        paged: result(CommandStatus::Accepted, &reply([37, 120_500, 4, 6, 12, 3, 1, 0], 0, 0)),
+        query: result(CommandStatus::Accepted, &reply([37, 120_500, 4, 6, 12, 3, 1, 0], 3, 0)),
+        paged: result(CommandStatus::Accepted, &reply([37, 120_500, 4, 6, 12, 3, 1, 0], 1, 0)),
+        exhausted: result(CommandStatus::Accepted, &reply([37, 120_500, 4, 6, 12, 3, 1, 0], 0, 0)),
         refused: result(CommandStatus::Rejected, &AUTHORIZATION_DENIED),
         allowed: result(CommandStatus::Accepted, &reply([1, 0, 0, 0, 15, 0, 0, 0], 0, 0)),
-        durable: result(CommandStatus::Accepted, &reply([37, 120_500, 4, 6, 12, 3, 1, 0], 1, 0)),
-        expected: "query=values=37,120500,4,6,12,3,1,0|deaths=1|kills=0\npaged=values=37,120500,4,6,12,3,1,0|deaths=0|kills=0\nvisible_target=0123456789abcdef0123456789abcdef\nrefused_status=Rejected\nvisible=values=1,0,0,0,15,0,0,0|deaths=0|kills=0\n".into(),
+        durable: result(CommandStatus::Accepted, &reply([37, 120_500, 4, 6, 12, 3, 1, 0], 3, 0)),
+        expected: "query=values=37,120500,4,6,12,3,1,0|deaths=3|kills=0\npaged=values=37,120500,4,6,12,3,1,0|deaths=1|kills=0\nexhausted=values=37,120500,4,6,12,3,1,0|deaths=0|kills=0\nvisible_target=0123456789abcdef0123456789abcdef\nrefused_status=Rejected\nvisible=values=1,0,0,0,15,0,0,0|deaths=0|kills=0\n".into(),
     }
 }
 
@@ -47,7 +49,7 @@ fn fixture() -> Captured {
 struct LiveCapture {
     session: String,
     relog_session: String,
-    frames: [LiveFrame; 5],
+    frames: [LiveFrame; 6],
     expected: String,
 }
 
@@ -65,14 +67,20 @@ impl LiveFrame {
     fn into_result(self, status: CommandStatus) -> Result<GatedCommandResult, Error> {
         if !self.wire.is_empty() {
             use oteryn_protocol_oteryn::{
-                MessageType, decode_command_result, decode_wire_envelope,
+                Direction, MessageType, decode_command_result, decode_wire_envelope,
             };
             let envelope = decode_wire_envelope(&self.wire)
                 .map_err(|error| format!("invalid captured Character Info envelope: {error:?}"))?;
+            envelope
+                .validate(Direction::ServerToClient, true)
+                .map_err(|error| {
+                    format!("invalid captured Character Info envelope fields: {error:?}")
+                })?;
             let result = decode_command_result(envelope.payload())
                 .map_err(|error| format!("invalid captured Character Info result: {error:?}"))?;
             if envelope.message_type() != MessageType::CommandResult
                 || envelope.server_sequence() != self.server_sequence
+                || result.error_code != 0
                 || result.command_id != self.command_id
                 || result.payload != self.payload
                 || format!("{:?}", result.status) != self.status
@@ -93,16 +101,12 @@ impl LiveFrame {
     }
 }
 
-fn captured() -> Result<Captured, Error> {
-    let path = std::env::var_os("E2E_ALL_CAPTURE_DIR")
-        .ok_or("P12c live replay requires a capture directory")?;
-    let session = std::env::var("E2E_P12C_CAPTURE_SESSION")?;
-    let input = std::fs::File::open(std::path::Path::new(&path).join("p12c-capture.json"))?;
-    let capture: LiveCapture = serde_json::from_reader(input)?;
+fn captured(bytes: &[u8], session: &str) -> Result<Captured, Error> {
+    let capture: LiveCapture = serde_json::from_slice(bytes)?;
     if capture.frames.iter().any(|frame| frame.wire.is_empty()) {
         return Err("P12c live replay requires the original wire envelopes".into());
     }
-    validated_capture(capture, &session)
+    validated_capture(capture, session)
 }
 
 fn validated_capture(capture: LiveCapture, session: &str) -> Result<Captured, Error> {
@@ -113,12 +117,14 @@ fn validated_capture(capture: LiveCapture, session: &str) -> Result<Captured, Er
     {
         return Err("P12c capture session mismatch".into());
     }
-    let [query, paged, refused, allowed, durable] = capture.frames;
+    let [query, paged, exhausted, refused, allowed, durable] = capture.frames;
     if query.command_id.checked_add(1) != Some(paged.command_id)
-        || paged.command_id.checked_add(1) != Some(refused.command_id)
+        || paged.command_id.checked_add(1) != Some(exhausted.command_id)
+        || exhausted.command_id.checked_add(1) != Some(refused.command_id)
         || refused.command_id.checked_add(2) != Some(allowed.command_id)
         || !(query.server_sequence < paged.server_sequence
-            && paged.server_sequence < refused.server_sequence
+            && paged.server_sequence < exhausted.server_sequence
+            && exhausted.server_sequence < refused.server_sequence
             && refused.server_sequence < allowed.server_sequence)
         || refused.payload != AUTHORIZATION_DENIED
     {
@@ -127,6 +133,7 @@ fn validated_capture(capture: LiveCapture, session: &str) -> Result<Captured, Er
     Ok(Captured {
         query: query.into_result(CommandStatus::Accepted)?,
         paged: paged.into_result(CommandStatus::Accepted)?,
+        exhausted: exhausted.into_result(CommandStatus::Accepted)?,
         refused: refused.into_result(CommandStatus::Rejected)?,
         allowed: allowed.into_result(CommandStatus::Accepted)?,
         durable: durable.into_result(CommandStatus::Accepted)?,
@@ -197,7 +204,25 @@ fn result(status: CommandStatus, payload: &[u8]) -> GatedCommandResult {
 #[test]
 #[ignore = "requires a fresh wire capture from the live P12c row"]
 fn e2e_p12c_replays_paged_summary_and_refused_visible_query() -> Result<(), Error> {
-    replay(captured()?)
+    use sha2::{Digest, Sha256};
+    use std::io::Write as _;
+
+    let path = std::env::var_os("E2E_ALL_CAPTURE_DIR")
+        .ok_or("P12c live replay requires a capture directory")?;
+    let path = std::path::Path::new(&path);
+    let session = std::env::var("E2E_P12C_CAPTURE_SESSION")?;
+    let bytes = std::fs::read(path.join("p12c-capture.json"))?;
+    replay(captured(&bytes, &session)?)?;
+    let mut proof = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path.join("p12c-replay.sha256"))?;
+    for byte in Sha256::digest(&bytes) {
+        write!(proof, "{byte:02x}")?;
+    }
+    writeln!(proof)?;
+    proof.sync_all()?;
+    Ok(())
 }
 
 #[test]
@@ -211,7 +236,7 @@ fn p12c_replay_rejects_a_capture_from_another_session() {
         wire: Vec::new(),
         command_id,
         server_sequence: command_id,
-        status: if command_id == 3 {
+        status: if command_id == 4 {
             "Rejected"
         } else {
             "Accepted"
@@ -222,7 +247,7 @@ fn p12c_replay_rejects_a_capture_from_another_session() {
     let capture = LiveCapture {
         session: "old-session".into(),
         relog_session: "later-session".into(),
-        frames: [frame(1), frame(2), frame(3), frame(5), frame(1)],
+        frames: [frame(1), frame(2), frame(3), frame(4), frame(6), frame(1)],
         expected: fixture().expected,
     };
     assert!(validated_capture(capture, "current-session").is_err());
@@ -245,8 +270,9 @@ fn p12c_replay_rejects_missing_or_wrong_refusal_code() {
             frames: [
                 frame(1, "Accepted", vec![]),
                 frame(2, "Accepted", vec![]),
-                frame(3, "Rejected", payload),
-                frame(5, "Accepted", vec![]),
+                frame(3, "Accepted", vec![]),
+                frame(4, "Rejected", payload),
+                frame(6, "Accepted", vec![]),
                 frame(1, "Accepted", vec![]),
             ],
             expected: fixture().expected,
@@ -300,6 +326,15 @@ fn replay(captured: Captured) -> Result<(), Error> {
     assert_ne!(confirmed, full);
     assert_eq!(panel.summary, confirmed);
 
+    edit(&mut panel, 0, "3".into());
+    let exhausted_query = pend(&mut panel, Intent::Query)?;
+    assert_eq!(exhausted_query.payload, [0, 3, 0, 1]);
+    deliver(&mut panel, &exhausted_query, &captured.exhausted);
+    let exhausted = visible(value(e, "exhausted")?)?;
+    assert_eq!(panel.feedback, "Character information updated");
+    assert_ne!(exhausted, confirmed);
+    assert_eq!(panel.summary, exhausted);
+
     // Another character's summary is refused without consent: typed denial, summary unchanged.
     edit(&mut panel, 0, "0".into());
     edit(&mut panel, 2, value(e, "visible_target")?.to_owned());
@@ -317,7 +352,7 @@ fn replay(captured: Captured) -> Result<(), Error> {
     assert_eq!(captured.refused.payload, AUTHORIZATION_DENIED);
     deliver(&mut panel, &visible_query, &captured.refused);
     assert_eq!(panel.feedback, "The server refused the request");
-    assert_eq!(panel.summary, confirmed);
+    assert_eq!(panel.summary, exhausted);
 
     let consented = pend(&mut panel, Intent::Visible)?;
     assert_eq!(consented.payload, visible_query.payload);
@@ -341,6 +376,13 @@ fn replay(captured: Captured) -> Result<(), Error> {
 }
 
 #[test]
+fn p12c_replay_rejects_ignored_offset() {
+    let mut capture = fixture();
+    capture.exhausted = capture.paged.clone();
+    assert!(std::panic::catch_unwind(|| replay(capture)).is_err());
+}
+
+#[test]
 fn p12c_reducer_rejects_history_over_the_requested_limit() -> Result<(), Error> {
     let captured = fixture();
     let mut panel = Panel {
@@ -359,5 +401,38 @@ fn p12c_reducer_rejects_history_over_the_requested_limit() -> Result<(), Error> 
     deliver(&mut panel, &paged, &over_limit);
     assert_eq!(panel.feedback, "Invalid character information reply");
     assert_eq!(panel.summary, previous);
+    Ok(())
+}
+
+#[test]
+fn p12c_live_envelope_rejects_zero_generation_with_matching_metadata() -> Result<(), Error> {
+    use oteryn_protocol_oteryn::{encode_command_result, read_varint};
+
+    let payload = fixture().paged.payload;
+    let wire = encode_command_result(1, 2, 2, CommandStatus::Accepted, &payload)
+        .map_err(|err| format!("{err:?}"))?;
+    let frame = |wire| LiveFrame {
+        wire,
+        command_id: 2,
+        server_sequence: 2,
+        status: "Accepted".into(),
+        payload: payload.clone(),
+    };
+    assert!(
+        frame(wire.clone())
+            .into_result(CommandStatus::Accepted)
+            .is_ok()
+    );
+    let mut generation_key = 0;
+    let _ = read_varint(&wire, &mut generation_key).map_err(|err| format!("{err:?}"))?;
+    let _ = read_varint(&wire, &mut generation_key).map_err(|err| format!("{err:?}"))?;
+    assert_eq!(&wire[generation_key..generation_key + 2], &[0x10, 1]);
+    let mut malformed = wire;
+    malformed[generation_key + 1] = 0;
+    assert!(
+        frame(malformed)
+            .into_result(CommandStatus::Accepted)
+            .is_err()
+    );
     Ok(())
 }
