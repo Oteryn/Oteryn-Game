@@ -9,7 +9,6 @@ use super::*;
 use oteryn_dev_client::client_runtime::inventory::MoveRequest;
 use oteryn_dev_client::native_session as native;
 use oteryn_protocol_oteryn::item_view as items;
-use sqlx::Connection as _;
 use std::num::NonZeroU32;
 
 const ENERGY_RING: u32 = 3051;
@@ -579,11 +578,14 @@ pub(super) async fn replay_equip(
     captured.extend_from_slice(&outgoing);
     captured.extend_from_slice(&bytes);
     capture.write_all(&captured)?;
+    let digest = Sha256::digest(&captured)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
     evidence(&format!(
-        "I05_CAPTURE row={row} frames={} session={} digest={:x} path={}",
+        "I05_CAPTURE row={row} frames={} session={} digest={digest} path={}",
         frames.len(),
         uuid_text(id.as_bytes()),
-        Sha256::digest(&captured),
         path.display(),
     ));
     Ok(())
