@@ -507,6 +507,10 @@ fn i07_replay_rejects_a_contradictory_loot_notice() {
 }
 
 #[cfg(bevy_shell)]
+mod corpse_wire {
+    include!("corpse_wire.rs");
+}
+
 #[test]
 #[ignore = "requires this run's I07 node-boot capture"]
 fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::error::Error>> {
@@ -747,8 +751,8 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
             | EntityDetail::ObjectWithAppearance { item_handle: Some(handle), .. }
             if handle == container
     ));
-    menu_outbox.entities(entities.others().copied().collect());
-    menu_outbox.push(vec![oteryn_session::SessionEvent::OpenContainer(opened)]);
+    let mut corpse_wire = corpse_wire::CorpseWire::open(&directory)?;
+    corpse_wire.advance_to(opened.server_sequence, &menu_outbox)?;
     use crate::bevy_shell::corpse_menu_replay as menu;
     let mut menu_app = menu::corpse_menu_app(menu_link)?;
     assert_eq!(menu::rendered_corpse_items(&mut menu_app), initial);
@@ -762,25 +766,17 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
         command.payload,
         std::fs::read(directory.join("i07-13-request.bin"))?
     );
-    crate::play::session_loop::route_server_mechanic_reply(
-        &menu_outbox,
-        &command,
-        &GatedCommandResult {
-            command_id: moved.command_id,
-            server_sequence: moved.server_sequence,
-            status: CommandStatus::Accepted,
-            payload: moved.payload,
-        },
-    );
+    let delivered = corpse_wire.click(&command, &menu_outbox, moved.server_sequence)?;
+    assert_eq!(delivered.command_id, moved.command_id);
+    assert_eq!(delivered.status, CommandStatus::Accepted);
+    assert_eq!(delivered.payload, moved.payload);
     assert_eq!(
         menu::corpse_menu_link(&menu_app)?
             .corpse_loot_view()
             .feedback,
         Some("Item moved")
     );
-    menu_outbox.push(vec![oteryn_session::SessionEvent::OpenContainer(
-        after_click,
-    )]);
+    corpse_wire.advance_to(after_click.server_sequence, &menu_outbox)?;
     menu_app.update();
     assert!(!menu::corpse_menu_link(&menu_app)?.quick_loot_corpse_item(
         container,
@@ -802,16 +798,10 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
         command.payload,
         std::fs::read(directory.join("i07-20-request.bin"))?
     );
-    crate::play::session_loop::route_server_mechanic_reply(
-        &menu_outbox,
-        &command,
-        &GatedCommandResult {
-            command_id: stale.command_id,
-            server_sequence: stale.server_sequence,
-            status: CommandStatus::Rejected,
-            payload: stale.payload,
-        },
-    );
+    let delivered = corpse_wire.click(&command, &menu_outbox, stale.server_sequence)?;
+    assert_eq!(delivered.command_id, stale.command_id);
+    assert_eq!(delivered.status, CommandStatus::Rejected);
+    assert_eq!(delivered.payload, stale.payload);
     assert_eq!(
         menu::corpse_menu_link(&menu_app)?
             .corpse_loot_view()
@@ -838,9 +828,7 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
     );
     let foreign_handle = foreign_item.handle;
     assert_eq!(foreign_item.item_definition_ref.get(), expected.skip);
-    menu_outbox.push(vec![oteryn_session::SessionEvent::OpenContainer(
-        foreign_view,
-    )]);
+    corpse_wire.advance_to(foreign_view.server_sequence, &menu_outbox)?;
     menu_app.update();
     assert_eq!(
         menu::rendered_corpse_items(&mut menu_app),
@@ -863,16 +851,10 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
         command.payload,
         std::fs::read(directory.join("i07-25-request.bin"))?
     );
-    crate::play::session_loop::route_server_mechanic_reply(
-        &menu_outbox,
-        &command,
-        &GatedCommandResult {
-            command_id: foreign.command_id,
-            server_sequence: foreign.server_sequence,
-            status: CommandStatus::Rejected,
-            payload: foreign.payload,
-        },
-    );
+    let delivered = corpse_wire.click(&command, &menu_outbox, foreign.server_sequence)?;
+    assert_eq!(delivered.command_id, foreign.command_id);
+    assert_eq!(delivered.status, CommandStatus::Rejected);
+    assert_eq!(delivered.payload, foreign.payload);
     // The refusal is keyed to the requested corpse. It must not leak into the
     // foreign corpse pane now on screen.
     let menu_link = menu::corpse_menu_link(&menu_app)?;

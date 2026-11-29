@@ -21,7 +21,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
 }
 
 // The cap must be staged after the Nearby proof: both use the same east tile.
-// Charge both gameplay phases against one budget and bound each fixture phase separately.
+// Charge both gameplay phases against one budget and bound each fixture and admission phase separately.
 struct GameplayBudget {
     remaining: Duration,
     entered: Option<tokio::time::Instant>,
@@ -35,7 +35,7 @@ impl GameplayBudget {
         self.deadline.send_replace(now + self.remaining);
     }
 
-    fn begin_fixture(&mut self) {
+    fn begin_setup(&mut self) {
         let now = tokio::time::Instant::now();
         if let Some(started) = self.entered.take() {
             self.remaining = self.remaining.saturating_sub(now - started);
@@ -702,10 +702,19 @@ fn covers_last_capacity_change(audit: &CapacityAudit, sequence: u64) -> bool {
         .is_some_and(|change| sequence > change.0)
 }
 
+fn require_next_capacity(command: u64, reply_sequence: u64, observed_sequence: u64) -> TestResult {
+    if reply_sequence.checked_add(1) != Some(observed_sequence) {
+        return Err(format!(
+            "I07 command {command} reply at {reply_sequence} did not publish capacity next (observed at {observed_sequence})"
+        ).into());
+    }
+    Ok(())
+}
+
 async fn await_final_capacity(
     client: &mut oteryn_dev_client::DevClientSession,
     audit: &CapacityAudit,
-) -> TestResult {
+) -> TestResult<u64> {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(6);
     loop {
         if let Some((_, sequence, free)) = first_capacity_frame(client, audit)?
@@ -714,7 +723,7 @@ async fn await_final_capacity(
             evidence(&format!(
                 "I07_FINAL_CAPACITY sequence={sequence} free={free}"
             ));
-            return Ok(());
+            return Ok(sequence);
         }
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
         if remaining.is_zero() {
@@ -724,6 +733,14 @@ async fn await_final_capacity(
             .service_liveness(remaining.min(Duration::from_millis(100)))
             .await?;
     }
+}
+
+#[test]
+fn i07_late_capacity_cannot_satisfy_command_publication() -> TestResult {
+    require_next_capacity(25, 43, 44)?;
+    assert!(require_next_capacity(25, 43, 45).is_err());
+    assert!(require_next_capacity(25, 43, 43).is_err());
+    Ok(())
 }
 
 #[test]
@@ -1952,7 +1969,8 @@ async fn run_journey(
     require_logout(&mut client, &mut database, &capture.capacity).await?;
     drop(client);
     timing.enter("relog_admission");
-    let mut fresh = connect_world(clients, 0x07).await?;
+    let relog_wire = oteryn_dev_client::WireCapture::default();
+    let mut fresh = connect_character_with_capture(clients, 0x07, 1, Some(&relog_wire)).await?;
     if !fresh
         .selected_capabilities()
         .contains(&CAPABILITY_QUICK_LOOT_CORPSE_COUNT_V1)
@@ -2444,7 +2462,7 @@ async fn run_journey(
     evidence("I07_FOREIGN_CLICK refusal=stale live_item=foreign_corpse custody=unchanged");
     capture.loot_all(&mut fresh, 27, false, &[]).await?;
     evidence("I07_TARGETED_REACH distance=2 refusal=stale");
-    budget.begin_fixture();
+    budget.begin_setup();
     timing.enter("cap_provisioning");
     for profile in ["i07-loot-cap", "i07-loot-nearby"] {
         provision_while_serving(&mut fresh, profile.into()).await?;
@@ -2654,6 +2672,9 @@ async fn run_journey(
     capture
         .loot_all(&mut fresh, 28, true, &remainder_outcomes)
         .await?;
+    let capacity_sequence = await_final_capacity(&mut fresh, &capture.capacity).await?;
+    let (command, reply_sequence) = capture.previous;
+    require_next_capacity(command, reply_sequence, capacity_sequence)?;
     expected_pouch[1].quantity += 2;
     require_placements(&mut database, Storage::Corpse, character, remainder, &[]).await?;
     require_placements(
@@ -2680,12 +2701,20 @@ async fn run_journey(
         capture.previous,
     )?;
     drop(fresh);
+    let (server_wire, client_wire) = relog_wire.finish()?;
+    write_capture(&capture_dir.join("i07-relog-server.wire"), &server_wire)?;
+    write_capture(&capture_dir.join("i07-relog-client.wire"), &client_wire)?;
+    write_capture(&capture_dir.join("i07-relog-character.bin"), character)?;
     timing.enter("readback_admission");
+    // Asserted logout has already observed durable release and TLS close.
+    // Bound the fresh join and its initial capacity separately from loot commands.
+    budget.begin_setup();
     let mut readback = connect_world(clients, 0x07).await?;
     readback.session_mut().enable_extended_world_entity_replay();
     let readback_capacity =
         CapacityAudit::at_admission(&mut database, character, maximum_capacity).await?;
     await_maximum_capacity(&mut readback, &readback_capacity).await?;
+    budget.begin_gameplay();
     timing.enter("final_readback");
     let readback_session = readback.join_snapshot().game_session_id;
     if readback_session == original_session

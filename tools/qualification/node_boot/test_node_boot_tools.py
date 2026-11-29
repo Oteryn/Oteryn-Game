@@ -1027,6 +1027,8 @@ class CloudRunSummaryTests(unittest.TestCase):
             restore = root / "i07-restore.json"
             restore.write_text(envelopes[12].replace(relog, final))
             (root / "i07-restore-request.bin").write_bytes(b"restore")
+            for name in ("i07-relog-server.wire", "i07-relog-client.wire", "i07-relog-character.bin"):
+                (root / name).write_bytes(b"capture")
             self.assertEqual(replay.read_i07_live_session(log, root), f"{first} relog={relog} final={final}")
             restore.write_text(envelopes[12])
             (root / "i07-expected.txt").write_text(json.dumps({"final_session": relog}))

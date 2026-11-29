@@ -397,3 +397,21 @@ pub(super) fn terminal_protocol_error(
         connection_trace: error.connection_trace,
     }))
 }
+
+#[cfg(feature = "test-support")]
+impl<S: SessionStream> Session<S> {
+    /// Advance a recorded setup command through the normal frame exchange.
+    pub async fn replay_recorded_setup_command(
+        &mut self,
+        command_type: u32,
+        payload: &[u8],
+    ) -> Result<GatedCommandResult, SessionError> {
+        let result = self.send_and_read_result(command_type, payload).await?;
+        Ok(GatedCommandResult {
+            command_id: result.command_id,
+            status: result.status,
+            server_sequence: result.server_sequence,
+            payload: result.payload,
+        })
+    }
+}
