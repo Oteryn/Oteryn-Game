@@ -2,6 +2,7 @@
 use super::*;
 
 tokio::task_local! {
+    static COMMAND_CAPTURE: std::cell::RefCell<Option<Vec<u8>>>;
     static SERVER_CAPTURE: std::cell::RefCell<Option<Vec<u8>>>;
 }
 
@@ -12,6 +13,22 @@ pub async fn capture_server_frames<F: Future>(operation: F) -> (F::Output, Optio
         .scope(std::cell::RefCell::new(Some(Vec::new())), async {
             let result = operation.await;
             (result, SERVER_CAPTURE.with(|capture| capture.take()))
+        })
+        .await
+}
+
+/// Record inbound frames and outbound post-admission frames for exact wire replay.
+pub async fn capture_gameplay_exchange<F: Future>(
+    operation: F,
+) -> (F::Output, Option<Vec<u8>>, Option<Vec<u8>>) {
+    COMMAND_CAPTURE
+        .scope(std::cell::RefCell::new(Some(Vec::new())), async {
+            let (result, server) = capture_server_frames(operation).await;
+            (
+                result,
+                server,
+                COMMAND_CAPTURE.with(|capture| capture.take()),
+            )
         })
         .await
 }
@@ -128,6 +145,25 @@ pub async fn write_frame<S: AsyncWrite + Unpin>(
     stream.write_all(&length.to_prefix()).await?;
     stream.write_all(body).await?;
     stream.flush().await?;
+    let _ = COMMAND_CAPTURE.try_with(|capture| {
+        // Bootstrap frames contain admission credentials and must never be retained.
+        if decode_wire_envelope(body).is_ok_and(|envelope| {
+            matches!(
+                envelope.message_type(),
+                MessageType::ClientCommand | MessageType::LivenessAck | MessageType::ResyncRequest
+            )
+        }) {
+            let mut capture = capture.borrow_mut();
+            if let Some(bytes) = capture.as_mut() {
+                if bytes.len() + 4 + body.len() > 8 * 1024 * 1024 {
+                    *capture = None;
+                } else {
+                    bytes.extend_from_slice(&length.to_prefix());
+                    bytes.extend_from_slice(body);
+                }
+            }
+        }
+    });
     Ok(())
 }
 

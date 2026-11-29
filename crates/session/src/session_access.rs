@@ -321,7 +321,17 @@ impl<S: SessionStream> Session<S> {
     ) -> Result<(), SessionError> {
         self.ensure_usable()?;
         let until = tokio::time::Instant::now() + duration;
-        let outcome = self.serve_liveness_until(until, discard_events).await;
+        let outcome = self
+            .serve_liveness_until(until, discard_events, false)
+            .await;
+        self.poison_on_error(outcome)
+    }
+
+    /// Service at most one frame, preserving the normal sequence and domain checks.
+    pub async fn service_liveness_frame(&mut self, duration: Duration) -> Result<(), SessionError> {
+        self.ensure_usable()?;
+        let until = tokio::time::Instant::now() + duration;
+        let outcome = self.serve_liveness_until(until, false, true).await;
         self.poison_on_error(outcome)
     }
 
@@ -329,6 +339,7 @@ impl<S: SessionStream> Session<S> {
         &mut self,
         until: tokio::time::Instant,
         discard_events: bool,
+        one_frame: bool,
     ) -> Result<(), SessionError> {
         loop {
             if discard_events {
@@ -385,6 +396,9 @@ impl<S: SessionStream> Session<S> {
                         actual,
                     });
                 }
+            }
+            if one_frame {
+                return Ok(());
             }
         }
     }

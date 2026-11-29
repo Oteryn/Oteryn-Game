@@ -1545,6 +1545,21 @@ SQL
   evidence "d150_starter_history=registered historical=nb-starter-1 current=${INTERPRETATION[3]}"
 }
 
+c17c_capture_digests() {
+  python3 - "$1" <<'PY_C17C_DIGESTS'
+import hashlib
+import pathlib
+import sys
+
+directory = pathlib.Path(sys.argv[1])
+files = (("server", "server.wire"), ("commands", "commands.wire"), ("observed", "observed.json"))
+print(" ".join(
+    f"{label}={hashlib.sha256((directory / ('c17c-' + name)).read_bytes()).hexdigest()}"
+    for label, name in files
+))
+PY_C17C_DIGESTS
+}
+
 seam_stages() { # §4.6 every #823 stage against the node's own port
   if [[ "${NODE_BOOT_D150_LEGACY:-0}" == 0 ]] &&
     [[ -z "${NODE_BOOT_LIBTEST:-}" || "${NODE_BOOT_LIFECYCLE:-}" == native_reference ]]; then
@@ -1608,6 +1623,27 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
   for knob in NODE_BOOT_E2E_ONLY NODE_BOOT_NO_FAILFAST NODE_BOOT_NO_PROGRESS_S; do
     [[ -z "${!knob+x}" ]] || test_env+=("$knob=${!knob}")
   done
+  local groups=",${NODE_BOOT_E2E_ONLY:-}," capture_dir="" c17c_selected=0
+  groups=${groups//[[:space:]]/}
+  if [[ "$NODE_BOOT_WORLD" == 1 && ( "$groups" == ,, || "$groups" == *,rows,* ) ]]; then
+    capture_dir="$(row_capture_directory "${E2E_ALL_CAPTURE_DIR:-}")" || return 1
+    test_env+=("E2E_ALL_CAPTURE_DIR=$capture_dir")
+    c17c_selected="$(python3 - "${OTERYN_E2E_ROW_BATCH-0:15}" <<'PY_C17C_SELECTED'
+import re
+import struct
+import sys
+
+batch = sys.argv[1]
+match = re.fullmatch(r"\+?([0-9]+):\+?([0-9]+)", batch)
+limit = (1 << (8 * struct.calcsize("P"))) - 1
+if match and all(len(part.lstrip("0")) <= len(str(limit)) for part in match.groups()):
+    start, count = (int(part.lstrip("0") or "0") for part in match.groups())
+    print(int(max(start, count) <= limit and 0 <= 145 - start < count))
+else:
+    print(int(batch == "all"))
+PY_C17C_SELECTED
+)" || return 1
+  fi
   local staged_manifest="${NODE_GAMEPLAY_ENV[0]:-}"
   staged_manifest="${staged_manifest#OTERYN_NATIVE_GAMEPLAY_MANIFEST=}"
   local test_dir="$PWD"
@@ -1618,6 +1654,8 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
     test_dir="$GAME_SOURCE/apps/game-server"
     test_command=("$NODE_BOOT_LIBTEST" "qualification::$qualification" --ignored --exact --nocapture)
   fi
+  local live_log=/dev/null
+  [[ "$c17c_selected" == 0 ]] || live_log="$capture_dir/c17c-live.log"
   (
     cd "$test_dir"
     env "${NODE_GAMEPLAY_ENV[@]}" "${test_env[@]}" \
@@ -1636,7 +1674,33 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
       WP5_S3B_FRESH_KEY_ID="$FRESH_KEY_ID" WP5_S3B_FRESH_KEY_SEED="$FRESH_SEED_HEX" \
       WP5_S3B_RECOVERY_KEY_ID="$RECOVERY_KEY_ID" WP5_S3B_RECOVERY_KEY_SEED="$RECOVERY_SEED_HEX" \
       "${test_command[@]}"
-  )
+  ) 2>&1 | tee "$live_log" || return 1
+  if [[ "$c17c_selected" == 1 ]]; then
+    local replay=qualification::client_world::client_row_c17c::creature_illusion_client_replay
+    local replay_log="$capture_dir/c17c-replay.log"
+    local -a replay_command
+    if [[ -n "${NODE_BOOT_LIBTEST:-}" ]]; then
+      replay_command=("$NODE_BOOT_LIBTEST" "$replay" --ignored --exact --nocapture)
+    else
+      replay_command=(cargo +1.100.0 test --locked -p oteryn-game-server --lib
+        "${NODE_CLOCK_FEATURES[@]}" "${NODE_SPAWN_FEATURES[@]}"
+        "$replay" -- --ignored --exact --nocapture)
+    fi
+    local expected observed
+    expected=$(sed -n 's/^SEAM_EVIDENCE C17C_CAPTURE //p' "$live_log")
+    if ! observed=$(c17c_capture_digests "$capture_dir") ||
+      [[ -z "$expected" || "$observed" != "$expected" ]] ||
+      [[ $(grep -c '^SEAM_EVIDENCE C17C_LIVE status=PASS ' "$live_log") != 1 ]] ||
+      ! E2E_ALL_CAPTURE_DIR="$capture_dir" "${replay_command[@]}" 2>&1 | tee "$replay_log" ||
+      [[ $(grep -c '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$replay_log") != 1 ]] ||
+      ! grep -Fq "test $replay ... ok" "$replay_log" ||
+      [[ $(c17c_capture_digests "$capture_dir") != "$expected" ]]; then
+      echo "SEAM_EVIDENCE e2e_all scenario=C17c.client status=FAIL evidence=mandatory_replay_failed"
+      return 1
+    fi
+    echo "C17C_NAMED_REPLAY status=PASS test=$replay capture_dir=$capture_dir log=$replay_log"
+    echo "SEAM_EVIDENCE e2e_all scenario=C17c.client status=PASS evidence=verified_live_capture_and_named_replay"
+  fi
 }
 
 graceful_shutdown() { # ready=false first, socket removed
