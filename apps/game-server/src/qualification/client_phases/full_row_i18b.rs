@@ -820,7 +820,10 @@ async fn durable_items(
            FROM carried JOIN game_item_instances USING (item_instance_id)
          UNION ALL
          SELECT item_instance_id::text, item.definition_production_key, item.definition_revision_ref,
-                item.quantity, 'ground:' || ground.world_id || ':' || ground.channel_id || ':' || encode(ground.spatial_position, 'hex')
+                item.quantity, CASE WHEN ground.world_id = encode($2, 'hex')::uuid
+                  AND ground.channel_id = encode($3, 'hex')::uuid AND ground.spatial_position = $4
+                 THEN 'target-ground'
+                 ELSE 'ground:' || ground.world_id || ':' || ground.channel_id || ':' || encode(ground.spatial_position, 'hex') END
            FROM game_item_ground_locations ground JOIN game_item_instances item USING (item_instance_id)
           WHERE (ground.world_id = encode($2, 'hex')::uuid
              AND ground.channel_id = encode($3, 'hex')::uuid
@@ -860,7 +863,7 @@ fn verify_durable_items(
     }
     for (before, after) in baseline.iter().zip(actual) {
         let location_matches = if before.id == rope {
-            if rope_location.starts_with("ground:") {
+            if rope_location == "target-ground" {
                 after.location == rope_location
             } else {
                 restore_to_same_backpack(&before.location, &after.location)
@@ -876,7 +879,7 @@ fn verify_durable_items(
             || before.revision != after.revision
             || before.count != after.count
         {
-            return Err(format!("unexpected durable item change: {before:?} -> {after:?}").into());
+            return Err(format!("unexpected durable item change (rope expected at {rope_location}): {before:?} -> {after:?}").into());
         }
     }
     Ok(())
@@ -1005,7 +1008,7 @@ async fn assert_captured_capacity(
 // pre-15.12 Gold Coin weight, documented in the Gold Coin article's history.
 fn carried_kit_weight(items: &[DurableItem]) -> TestResult<u64> {
     items.iter().try_fold(0, |sum, item| {
-        if item.location.starts_with("ground:") {
+        if item.location == "target-ground" || item.location.starts_with("ground:") {
             return Ok(sum);
         }
         let unit = match item.definition.strip_prefix("oteryn:item.tibia.i") {
@@ -1137,21 +1140,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let mut client = connect_character_with_capture(clients, 0xf2, 1, Some(wire.clone())).await?;
     let admission_sequence = client.last_server_sequence() + 1;
     let ground_session = client.join_snapshot().game_session_id;
-    // Ground custody encodes signed x, y and floor as 4 + 4 + 2 big-endian bytes.
-    let ground_location = format!(
-        "ground:{}:{}:{:08x}{:08x}{:04x}",
-        uuid_text(&clients.world),
-        uuid_text(&clients.channel),
-        at.x,
-        at.y,
-        at.floor
-    );
     verify_durable_items(
         &durable_before,
         &durable_items(&mut database, clients, at, &moved_items).await?,
         &durable_rope,
         &durable_shovel,
-        &ground_location,
+        "target-ground",
     )?;
     verify_relog_inventory(
         &inventory_before,
@@ -1162,7 +1156,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err("step=ground-relog observed=unexpected-session-or-carried-rope".into());
     }
     evidence(&format!(
-        "I18B_DURABLE_CUSTODY phase=ground rope={durable_rope} location={ground_location}"
+        "I18B_DURABLE_CUSTODY phase=ground rope={durable_rope} tile={at:?}"
     ));
     let (field, _) = browse_open(&mut client, at).await?;
     let persisted = rope_on_tile(&field, at, rope, 1)?.ok_or("ground rope lost after relog")?;
