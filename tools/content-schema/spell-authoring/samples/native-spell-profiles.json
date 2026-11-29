@@ -2569,7 +2569,7 @@
                 "selection_rule": "S5/S21"
               },
               "immediate_strike": false,
-              "value_timing": "at_expiry",
+              "value_timing": "raw_at_cast_modifiers_at_expiry",
               "suppress_charms": false,
               "ignore_caster_floor": false,
               "identity_gate": "player_id_source_baseline",
@@ -2586,10 +2586,11 @@
                 60,
                 100
               ],
-              "expiry_inputs": [
-                "level",
+              "snapshot_inputs": [
                 "magic_level",
-                "wheel_stage",
+                "flat_damage"
+              ],
+              "expiry_inputs": [
                 "critical_chance",
                 "extra_critical_damage",
                 "divine_empowerment",
@@ -2710,7 +2711,7 @@
               "selection_rule": "S5/S21"
             },
             "immediate_strike": false,
-            "value_timing": "at_expiry",
+            "value_timing": "raw_at_cast_modifiers_at_expiry",
             "suppress_charms": false,
             "ignore_caster_floor": false,
             "identity_gate": "player_id_source_baseline",
@@ -2727,10 +2728,11 @@
               60,
               100
             ],
-            "expiry_inputs": [
-              "level",
+            "snapshot_inputs": [
               "magic_level",
-              "wheel_stage",
+              "flat_damage"
+            ],
+            "expiry_inputs": [
               "critical_chance",
               "extra_critical_damage",
               "divine_empowerment",

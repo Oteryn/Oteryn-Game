@@ -2418,7 +2418,7 @@ fn delayed_snapshot_selection_keeps_current_gems_and_focus_exactly_once() {
         combat.hits[0].bonus_percent = 0;
         combat.hits[0].side_percent = None;
         let hit = combat.hits[0].clone();
-        for (focus, expected) in [(true, 163), (false, 130)] {
+        for (focus, echo_damage, grenade_damage) in [(true, 163, 206), (false, 130, 173)] {
             if !focus {
                 f.state
                     .complete_wheel_focus_cast(false, 100_000)
@@ -2437,11 +2437,11 @@ fn delayed_snapshot_selection_keeps_current_gems_and_focus_exactly_once() {
                 owner.finish(&p, &hit, &f.bindings[1], &mut |_, _| panic!(
                     "no critical roll"
                 )),
-                Ok(expected)
+                Ok(if echo { echo_damage } else { grenade_damage })
             );
             // 100 minus source creature mitigation5%; then retained10% plus
             // current gem20% and current Focus35% (or zero after consumption),
-            // then the current flat7 rather than the cast-time flat50.
+            // then current flat 7 for Echo and planted flat 50 for Grenade.
             owner
                 .validate_current(&f.runtime, &f.state, &f.attributes, &[])
                 .expect("fresh owner binding remains intact");
@@ -2484,8 +2484,8 @@ fn delayed_snapshot_selection_keeps_current_gems_and_focus_exactly_once() {
                 assert_eq!((low, high), (1, 10_000));
                 low
             }),
-            Ok(147),
-            "current gem critical14.2%, target mitigation5%, source30%, current flat7"
+            Ok(if echo { 147 } else { 190 }),
+            "current gem critical14.2%, target mitigation5%, source30%, spell-specific flat damage"
         );
     }
 }

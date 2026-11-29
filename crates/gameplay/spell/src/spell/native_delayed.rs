@@ -112,6 +112,7 @@ pub struct NativeDelayedFacts {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ValueTiming {
+    RawAtCast,
     RecomputeAtOccurrence,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -449,13 +450,9 @@ fn strike(
             if delayed { 0.5 } else { 1.0 },
         ),
         "divine grenade" => {
-            let multiplier = if actor.stage == 0 {
-                1.0
-            } else {
-                let bonus = stage_number(p, "base_damage_bonus_percent_by_stage", actor.stage)?;
-                (100.0 + bonus as f64) / 100.0
-            };
-            (Element::Holy, formula_bounds(p, actor)?, multiplier)
+            let bonus = stage_number(p, "base_damage_bonus_percent_by_stage", f.cast.stage)?;
+            let multiplier = (100.0 + bonus as f64) / 100.0;
+            (Element::Holy, formula_bounds(p, &f.cast)?, multiplier)
         }
         "spiritual outburst" => {
             let percent = if delayed {
@@ -596,7 +593,11 @@ pub fn plan(
                             expected_caster: f.cast.identity.clone(),
                             position: f.cast_position,
                             explicit_target: f.explicit_target,
-                            value_timing: ValueTiming::RecomputeAtOccurrence,
+                            value_timing: if name == "divine grenade" {
+                                ValueTiming::RawAtCast
+                            } else {
+                                ValueTiming::RecomputeAtOccurrence
+                            },
                             modifier_timing: match name {
                                 "death echo" => ModifierTiming::CastStanceSnapshot,
                                 "divine grenade" => ModifierTiming::CastBuffsAndOccurrenceModifiers,
@@ -1059,7 +1060,7 @@ mod tests {
                     },
                 ) => {
                     assert_eq!(schedule.due_ms, 3100);
-                    assert_eq!(schedule.value_timing, ValueTiming::RecomputeAtOccurrence);
+                    assert_eq!(schedule.value_timing, ValueTiming::RawAtCast);
                     assert_eq!(marker.remove_at_ms, 3100);
                 }
                 (
@@ -1139,38 +1140,44 @@ mod tests {
     }
 
     #[test]
-    fn grenade_detonation_uses_current_magic_level_and_wheel_grade() {
+    fn grenade_detonation_uses_planted_magic_level_and_wheel_grade() {
         use super::super::native::{Facts, Plan};
         let compiled = grenade_profile();
-        let mut f = facts();
-        let Plan::Delayed(cast) = compiled
-            .plan(Facts::Delayed(&f), &mut |_, _| panic!("no cast damage"))
-            .unwrap()
-        else {
-            panic!("expected delayed cast")
-        };
-        let NativeDelayedPlan::Cast {
-            scheduled: Some(schedule),
-            ..
-        } = *cast
-        else {
-            panic!("expected scheduled grenade")
-        };
-        f.event = Event::DelayedOccurrence;
-        f.now_ms = schedule.due_ms;
-        let current = f.current.as_mut().unwrap();
-        current.inputs.magic_level = 200;
-        // At level 1200, Crystal's flat 214 plus 4x/6x magic level
-        // gives 1014..1414 before applying the current grade multiplier.
+        // At level 1200, Crystal's level term of 214 plus 4x/6x the planted
+        // magic level of 100 gives 614..814 before the planted grade multiplier.
         let mut bounds_by_grade = Vec::new();
-        for stage in 0..=3 {
-            f.current.as_mut().unwrap().stage = stage;
+        for stage in 1..=3 {
+            let mut f = facts();
+            f.cast.stage = stage;
+            let Plan::Delayed(cast) = compiled
+                .plan(Facts::Delayed(&f), &mut |_, _| panic!("no cast damage"))
+                .unwrap_or_else(|e| panic!("grenade cast: {e:?}"))
+            else {
+                panic!("expected delayed cast")
+            };
+            let NativeDelayedPlan::Cast {
+                scheduled: Some(schedule),
+                ..
+            } = *cast
+            else {
+                panic!("expected scheduled grenade")
+            };
+            f.event = Event::DelayedOccurrence;
+            f.now_ms = schedule.due_ms;
+            f.current = Some(CasterSnapshot {
+                inputs: FormulaInputs {
+                    magic_level: 200,
+                    ..f.cast.inputs
+                },
+                stage: 0,
+                ..f.cast.clone()
+            });
             let Plan::Delayed(result) = compiled
                 .plan(Facts::Delayed(&f), &mut |low, high| {
                     bounds_by_grade.push((low, high));
                     low
                 })
-                .unwrap()
+                .unwrap_or_else(|e| panic!("grenade occurrence: {e:?}"))
             else {
                 panic!("expected delayed occurrence")
             };
@@ -1183,10 +1190,7 @@ mod tests {
                 }
             ));
         }
-        assert_eq!(
-            bounds_by_grade,
-            [(1014, 1414), (1318, 1838), (1622, 2262), (2028, 2828)]
-        );
+        assert_eq!(bounds_by_grade, [(798, 1058), (982, 1302), (1228, 1628)]);
     }
 
     #[test]
@@ -1210,7 +1214,7 @@ mod tests {
     }
 
     #[test]
-    fn grenade_recomputes_bounds_and_marker_cleanup_survives_logout() {
+    fn grenade_preserves_bounds_and_marker_cleanup_survives_logout() {
         let mut f = facts();
         let p = strike_parameters("divine grenade");
         let NativeDelayedPlan::Cast {
@@ -1226,7 +1230,7 @@ mod tests {
         else {
             panic!("grenade")
         };
-        assert_eq!(schedule.value_timing, ValueTiming::RecomputeAtOccurrence);
+        assert_eq!(schedule.value_timing, ValueTiming::RawAtCast);
         assert_eq!(marker.remove_at_ms, 3100);
         f.event = Event::DelayedOccurrence;
         f.now_ms = 3100;
@@ -1237,7 +1241,7 @@ mod tests {
         else {
             panic!("explosion")
         };
-        assert_eq!(hit.hits[0].magnitude, 1940);
+        assert_eq!(hit.hits[0].magnitude, 502);
         f.current = None;
         assert_eq!(
             plan("delayed_strike", &p, &f, &mut |_, _| panic!("offline draw")).unwrap(),

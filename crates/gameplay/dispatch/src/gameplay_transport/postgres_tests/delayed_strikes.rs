@@ -1423,8 +1423,8 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
         }
         if plan.case == Case::Grenade {
             assert!(
-                hit - echo >= 4000,
-                "fresh 1000 magic levels contribute 8000 minimum raw damage before mitigation, got {} HP loss",
+                hit - echo < 4000,
+                "1000 magic levels gained after planting must not affect grenade damage, got {} HP loss",
                 hit - echo
             );
         }
