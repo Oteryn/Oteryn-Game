@@ -27,6 +27,7 @@ type BrowseTls = Arc<Mutex<tokio_rustls::client::TlsStream<TcpStream>>>;
 
 #[derive(Default)]
 struct SpatialFrames {
+    logout_wire: Option<Vec<u8>>,
     fields: Option<EntityFields>,
     positions: std::collections::BTreeMap<u64, ActorPosition>,
 }
@@ -87,10 +88,15 @@ impl AsyncRead for ObservedStream {
             if self.pending.len() < length {
                 break;
             }
-            self.observed
-                .lock()
-                .map_err(|_| io::Error::other("browse observer lock poisoned"))?
-                .observe(&self.pending[4..length]);
+            {
+                let mut observed = self.observed
+                    .lock()
+                    .map_err(|_| io::Error::other("browse observer lock poisoned"))?;
+                if let Some(wire) = &mut observed.logout_wire {
+                    wire.extend_from_slice(&self.pending[..length]);
+                }
+                observed.observe(&self.pending[4..length]);
+            }
             self.pending.drain(..length);
         }
         Poll::Ready(Ok(()))
@@ -283,9 +289,22 @@ async fn wait_inventory(
     }
 }
 
-async fn logout(client: &mut BrowseSession, stream: &BrowseTls, phase: &str) -> TestResult {
+async fn logout(
+    client: &mut BrowseSession,
+    observed: &Mutex<SpatialFrames>,
+    stream: &BrowseTls,
+    phase: &str,
+) -> TestResult {
     let before = inventory(client)?.clone();
-    require_logout(phase, client.logout().await?)?;
+    observed.lock().map_err(|_| "browse observer lock poisoned")?.logout_wire = Some(Vec::new());
+    let outcome = client.logout().await?;
+    let command_id = outcome.command_id;
+    require_logout(phase, outcome)?;
+    let wire = observed.lock().map_err(|_| "browse observer lock poisoned")?
+        .logout_wire.take().ok_or("logout wire capture missing")?;
+    harness_support::drain_through_logout(&mut wire.as_slice(), command_id, &[])
+        .await
+        .map_err(|error| format!("step=logout phase={phase} {error}"))?;
     if !client.take_duplicate_outcomes().is_empty()
         || client.take_events().iter().any(|event| match event {
             SessionEvent::Inventory(delta) => delta.value != before,
@@ -846,7 +865,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err("step=drop observed=ambiguous-pickup-stack".into());
     }
     drop_first(&mut client, dropped, &after_drop).await?;
-    logout(&mut client, &stream, "drop-relog").await?;
+    logout(&mut client, &observed, &stream, "drop-relog").await?;
     let (mut client, observed, stream) = connect_browse(clients).await?;
     if persisted_inventory(inventory(&client)?) != persisted_inventory(&after_drop) {
         return Err("step=drop-relog observed=wrong-backpack-or-equipment".into());
@@ -955,7 +974,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if persisted_inventory(inventory(&client)?) != persisted_inventory(&initial) {
         return Err("step=restore observed=wrong-backpack-or-equipment".into());
     }
-    logout(&mut client, &stream, "pickup-relog").await?;
+    logout(&mut client, &observed, &stream, "pickup-relog").await?;
     let (mut relogged, observed, stream) = connect_browse(clients).await?;
     if persisted_inventory(inventory(&relogged)?) != persisted_inventory(&initial) {
         return Err("step=pickup-relog observed=wrong-backpack-or-equipment".into());
@@ -964,7 +983,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err("step=relog observed=walk-to-position-not-restored".into());
     }
     assert_empty_field(&browse_open(&mut relogged, &observed, world, at, t0, false).await?)?;
-    logout(&mut relogged, &stream, "final").await?;
+    logout(&mut relogged, &observed, &stream, "final").await?;
     Ok(format!(
         "drop-relog=exact-inventory;wrong-floor-unchanged;walk-frames-before-open;field-empty-after-pickup-and-relog;pickup-relog=exact-inventory;position-relog={},{},{};item-entries={}",
         arrived.x,
