@@ -2889,7 +2889,7 @@ async fn party_spell_journey(
         profile: "s13-party",
         reason: "Party spell refusal, range and payment need an eligible caster and an ungrouped peer",
     };
-    pair[0] = Some(PREPARATION.connect(clients, 0xe2, 1).await?);
+    pair[0] = Some(PREPARATION.connect_asserting_logout(clients, 0xe2, 1).await?);
     character_prep::grant_premium(pair[0].as_ref().ok_or("party caster missing")?).await?;
     pair[1] = Some(connect_character(clients, 0xe3, 0).await?);
     let (caster, peer) = pair_mut(pair)?;

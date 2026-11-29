@@ -31,6 +31,28 @@ impl Seeded {
         index: usize,
         socket_env: &str,
     ) -> TestResult<oteryn_dev_client::DevClientSession> {
+        self.connect_with_logout(clients, tag, index, socket_env, false)
+            .await
+    }
+
+    pub(super) async fn connect_asserting_logout(
+        &self,
+        clients: &SeamClients<'_>,
+        tag: u8,
+        index: usize,
+    ) -> TestResult<oteryn_dev_client::DevClientSession> {
+        self.connect_with_logout(clients, tag, index, "NODE_BOOT_CONTROL_SOCKET", true)
+            .await
+    }
+
+    async fn connect_with_logout(
+        &self,
+        clients: &SeamClients<'_>,
+        tag: u8,
+        index: usize,
+        socket_env: &str,
+        assert_logout: bool,
+    ) -> TestResult<oteryn_dev_client::DevClientSession> {
         evidence(&format!(
             "character_preparation mode=Seeded profile={} reason={:?}",
             self.profile, self.reason
@@ -80,9 +102,13 @@ impl Seeded {
                 ));
             }
         }
-        let (result, detail, _, _) = logout_retrying_busy(&mut client).await?;
-        if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-            return Err(format!("character preparation logout refused: {detail}").into());
+        if assert_logout {
+            super::client_row_s13c::logout_once(&mut client).await?;
+        } else {
+            let (result, detail, _, _) = logout_retrying_busy(&mut client).await?;
+            if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+                return Err(format!("character preparation logout refused: {detail}").into());
+            }
         }
         drop(client);
         let fresh = connect_character(clients, tag, index).await?;

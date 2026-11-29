@@ -37,8 +37,6 @@ S01.full assertion at S01/join; source:apps/game-server/src/qualification/client
 S08.full assertion at S08/earned-levels
 S09.full assertion at S09/fight-refusal; source:apps/game-server/src/qualification/client_phases/full_e2ef4.rs:1
 S11.full no-progress at S11/categories; then S11/lifecycle; session_durability_failed-kind=holder_busy-failure_stage=training_session
-S13a.full assertion at S13a/solo-refusal
-S13b.full assertion at S13b/solo-zero-charge
 S16a.full assertion at S16a/oressa-reachable
 S18.full assertion at S18/yell; source:apps/game-server/src/qualification/client_phases/full_e2ef4.rs:1
 W01b.full assertion at W01b.full/admission

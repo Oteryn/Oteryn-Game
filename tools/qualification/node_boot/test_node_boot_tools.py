@@ -465,7 +465,8 @@ class StageDumpTests(unittest.TestCase):
                 WORK={temp}; VARS={temp}/vars; : > "$VARS"
                 GAME_SOURCE={temp}/game
                 mkdir -p "$GAME_SOURCE/tools/qualification/node_boot"
-                echo Known.full > "$GAME_SOURCE/tools/qualification/node_boot/known_fail_rows.txt"
+                cp "{HERE / 'known_fail_rows.txt'}" "$GAME_SOURCE/tools/qualification/node_boot/known_fail_rows.txt"
+                echo Known.full >> "$GAME_SOURCE/tools/qualification/node_boot/known_fail_rows.txt"
                 node_log={temp}/node.log; failed_node_log={temp}/failed-node.log
                 NODE_BOOT_WORLD=1; NODE_BOOT_SPELLS=0
                 declare -A STATUS=(); ORDER=()
@@ -479,9 +480,9 @@ class StageDumpTests(unittest.TestCase):
                 ''') + '\n'.join(function(name) for name in ('stage_rows', 'known_rows', 'stage')) + textwrap.dedent('''
                 stage known -- sample_row known Known.full
                 [[ ${STATUS[known]} == PASS && ! -e "$failed_node_log" ]]
-                stage first -- sample_row first C19a.full
+                stage first -- sample_row first S13b.full
                 [[ ${STATUS[first]} == 'FAIL(rows)' && $(cat "$failed_node_log") == first ]]
-                stage later -- sample_row later C20d.full
+                stage later -- sample_row later S13a.full
                 [[ ${STATUS[later]} == 'FAIL(rows)' && $(cat "$failed_node_log") == first ]]
                 ''')
             result = bash(script)
