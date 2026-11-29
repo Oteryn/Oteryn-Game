@@ -186,11 +186,12 @@ pub async fn require_logout_eof<S: SessionStream>(
 mod tests {
     use super::*;
 
-    #[tokio::test]
-    async fn rereading_a_logout_tail_does_not_add_frames_to_the_live_capture()
-    -> Result<(), SessionError> {
+    #[test]
+    fn rereading_a_logout_tail_does_not_add_frames_to_the_live_capture() -> Result<(), SessionError>
+    {
         let frame = [0, 0, 0, 1, 42];
-        let (result, recording) = capture_inbound(async {
+        let runtime = tokio::runtime::Builder::new_current_thread().build()?;
+        let (result, recording) = runtime.block_on(capture_inbound(async {
             let (reply, tail) = capture_inbound(read_frame(&mut Cursor::new(frame))).await;
             assert_eq!(reply?, [42]);
             assert_eq!(
@@ -198,8 +199,7 @@ mod tests {
                 [42]
             );
             Ok::<(), SessionError>(())
-        })
-        .await;
+        }));
         result?;
         assert_eq!(recording, frame);
         Ok(())
