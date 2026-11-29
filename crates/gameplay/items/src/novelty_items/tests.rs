@@ -103,6 +103,16 @@ fn trumpet_keeps_four_second_decay_and_hat_requires_the_head_slot() {
         })
     );
     assert_eq!(trumpet.effects.speech.as_deref(), Some("TOOOOOOT!"));
+    // Global TibiaWiki documents the Green Notes Effect, source effect id 19.
+    assert_eq!(
+        trumpet
+            .effects
+            .cues
+            .iter()
+            .map(|cue| cue.effect_id)
+            .collect::<Vec<_>>(),
+        [19]
+    );
     let hat = select(rule(6578), 6578, |_, _| panic!("certain source effect")).unwrap();
     assert!(!hat.consume_source);
     assert!(hat.effects.require_head);

@@ -1560,6 +1560,33 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
     test_env+=("NODE_BOOT_C11_UNASSIGNED_ACCOUNT=$C11_UNASSIGNED_ACCOUNT" "NODE_BOOT_C11_KNIGHT_ACCOUNT=$C11_KNIGHT_ACCOUNT" "NODE_BOOT_C12_MONK_ACCOUNT=$C12_MONK_ACCOUNT" "NODE_BOOT_S13_ACCOUNT=$S13_ACCOUNT")
     test_env+=("NODE_BOOT_W19A_ACCOUNT=$W19A_ACCOUNT")
     test_env+=("NODE_BOOT_W19C_ACCOUNT=$W19C_ACCOUNT")
+    # Build the mandatory W19c replay before entering the indexed row watchdog.
+    if python3 - "${OTERYN_E2E_ROW_BATCH:-0:15}" <<'PY_W19C_SELECTED'
+import sys
+batch = sys.argv[1]
+if batch == "all":
+    raise SystemExit(0)
+try:
+    start, length = map(int, batch.split(":"))
+except ValueError:
+    raise SystemExit(1) from None
+raise SystemExit(0 if 0 <= start <= 300 < start + length else 1)
+PY_W19C_SELECTED
+    then
+      local w19c_replay
+      w19c_replay="$(
+        cargo +1.100.0 test --locked -p oteryn-client --lib --no-run --message-format=json |
+          python3 -c 'import json, sys
+paths = [entry["executable"] for entry in map(json.loads, sys.stdin)
+         if entry.get("reason") == "compiler-artifact" and entry.get("executable")
+         and entry["profile"]["test"] and entry["target"]["name"] == "oteryn_client"]
+if len(paths) != 1:
+    raise SystemExit("W19c requires exactly one native client replay executable")
+print(paths[0])'
+      )" || return 1
+      [[ -x "$w19c_replay" ]] || { fail "W19c native replay executable missing"; return 1; }
+      test_env+=("OTERYN_W19C_REPLAY_EXECUTABLE=$w19c_replay")
+    fi
     test_env+=("NODE_BOOT_C05_TARGET_ACCOUNT=$C05_TARGET_ACCOUNT")
     test_env+=("NODE_BOOT_S13_PEER_ACCOUNT=$S13_PEER_ACCOUNT")
     test_env+=("NODE_BOOT_C06_CASTER_ACCOUNT=$C06_CASTER_ACCOUNT")

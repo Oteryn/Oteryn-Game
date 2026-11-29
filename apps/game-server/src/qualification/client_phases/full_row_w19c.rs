@@ -26,23 +26,124 @@ const DECAY_MS: i64 = 4_000;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result =
-        verdict::indexed_timeout(Duration::from_secs(180), verdict::observe(journey(clients)))
-            .await;
+    let mut capture = ReplayCapture::default();
+    let result = verdict::indexed_timeout(
+        Duration::from_secs(180),
+        verdict::observe(journey(clients, &mut capture)),
+    )
+    .await;
+    let result = match result {
+        Ok(Ok(note)) => Ok(match capture.replay().await {
+            Ok(()) => Ok(note),
+            Err(error) => Err(error),
+        }),
+        other => other,
+    };
     let (status, detail) = match result {
-        // The server journey is useful evidence under HOLD, but a native replay
-        // has not been registered for this mechanic.
-        Ok(Ok(note)) => (
-            "FAIL",
-            format!("missing-mandatory-W19c.client-replay-{}", compact(&note)),
-        ),
+        Ok(Ok(note)) => ("PASS", compact(&note)),
         Ok(Err(error)) => ("FAIL", compact(&error.to_string())),
         Err(_) => ("FAIL", "step=journey-observed=timeout".to_owned()),
     };
     evidence(&format!(
+        "e2e_all scenario=W19c.client status={status} evidence={detail}"
+    ));
+    evidence(&format!(
         "e2e_all scenario=W19c.full status={status} seconds={:.3} evidence={detail}",
         started.elapsed().as_secs_f64()
     ));
+}
+
+#[derive(Default)]
+struct ReplayCapture {
+    wire: oteryn_dev_client::QualificationWire,
+    character: [u8; 16],
+    session: [u8; 16],
+    items: [u32; 2],
+    coins: [u32; 3],
+    boundaries: Vec<usize>,
+}
+
+impl ReplayCapture {
+    fn mark(&mut self) {
+        self.boundaries.push(self.wire.incoming_len());
+    }
+
+    async fn replay(self) -> TestResult {
+        use sha2::{Digest, Sha256};
+        use std::io::Write;
+        let (incoming, outgoing) = self.wire.finish()?;
+        let executable = std::env::var_os("OTERYN_W19C_REPLAY_EXECUTABLE")
+            .ok_or("mandatory W19c native replay executable was not built")?;
+        let parent = std::env::temp_dir();
+        let directory = parent.join(format!(
+            "w19c-{}-{:x}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_nanos()
+        ));
+        let mut private = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            private.mode(0o700);
+        }
+        private.create(&directory)?;
+        let path = directory.join("wire.json");
+        let bytes = serde_json::to_vec(&serde_json::json!({
+            "incoming": incoming, "outgoing": outgoing, "boundaries": self.boundaries,
+            "character": self.character, "session": self.session,
+            "items": self.items, "coins": self.coins,
+        }))?;
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)?;
+        file.write_all(&bytes)?;
+        drop(file);
+        let digest = Sha256::digest(&bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+        let session = super::uuid_text(&self.session);
+        evidence(&format!(
+            "W19C_CAPTURE path={} session={session} sha256={digest}",
+            path.display()
+        ));
+        let mut command = std::process::Command::new("timeout");
+        command
+            .arg("20s")
+            .arg(executable)
+            .args([
+                "play::w19c_replay::w19c_live_native_replay",
+                "--exact",
+                "--ignored",
+                "--nocapture",
+            ])
+            .env("OTERYN_W19C_CAPTURE", &path)
+            .env("OTERYN_W19C_CAPTURE_SHA256", digest);
+        let output = tokio::task::spawn_blocking(move || command.output()).await??;
+        let log = directory.join("replay.log");
+        let mut file = std::fs::File::create(&log)?;
+        file.write_all(&output.stdout)?;
+        file.write_all(&output.stderr)?;
+        evidence(&format!(
+            "W19C_REPLAY_LOG path={} session={session}",
+            log.display()
+        ));
+        let stdout = std::str::from_utf8(&output.stdout)?;
+        if !output.status.success()
+            || stdout
+                .lines()
+                .filter(|line| line.starts_with("test result: ok. 1 passed; 0 failed; 0 ignored;"))
+                .count()
+                != 1
+            || !stdout.contains("test play::w19c_replay::w19c_live_native_replay ... ok")
+        {
+            return Err(format!("mandatory native replay failed: {}", log.display()).into());
+        }
+        Ok(())
+    }
 }
 
 fn compact(value: &str) -> String {
@@ -171,7 +272,11 @@ async fn assert_npc_ok(
     Ok(reply.server_sequence)
 }
 
-async fn acquire(client: &mut DevClientSession, world: &BundleWorld) -> TestResult<(u64, u64)> {
+async fn acquire(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    capture: &mut ReplayCapture,
+) -> TestResult<(u64, u64)> {
     use oteryn_protocol_oteryn::npc_service as wire;
     let index = provisioning::item_index()?;
     let reference = provisioning::item_reference(&index, TRUMPET)?;
@@ -297,6 +402,7 @@ async fn acquire(client: &mut DevClientSession, world: &BundleWorld) -> TestResu
         .checked_sub(TRUMPET_PRICE)
         .ok_or("insufficient carried gold for the trumpet fixture")?;
     check_no_item_publications(&client.take_events())?;
+    capture.mark();
     let payload = wire::encode_npc_trade_intent(&wire::NpcTradeIntent {
         npc_actor: actor,
         catalogue_revision,
@@ -345,6 +451,12 @@ async fn acquire(client: &mut DevClientSession, world: &BundleWorld) -> TestResu
         )
         .into());
     }
+    if client.selected_capabilities().contains(&272) {
+        oteryn_dev_client::client_runtime::npc_shop::balances(client.session_mut())
+            .await?
+            .ok_or("shop balance query had no reply")?;
+    }
+    capture.mark();
     Ok((delta.server_sequence, expected_gold))
 }
 
@@ -396,7 +508,10 @@ const START: TilePos = TilePos {
     floor: -6,
 };
 
-async fn prepare_buyer(clients: &SeamClients<'_>) -> TestResult<DevClientSession> {
+async fn prepare_buyer(
+    clients: &SeamClients<'_>,
+    wire: oteryn_dev_client::QualificationWire,
+) -> TestResult<DevClientSession> {
     let mut client = connect_character(clients, 0xe6, 0).await?;
     character_prep::grant_item(&client, 3035, 1).await?;
     evidence("FIXTURE row=W19c.full character=Trumpet_Player item=3035 quantity=1");
@@ -429,7 +544,7 @@ async fn prepare_buyer(clients: &SeamClients<'_>) -> TestResult<DevClientSession
         return Err("W19c fixture has no persisted position from preparation logout".into());
     }
     evidence("FIXTURE_PLACEMENT row=W19c.full character=Trumpet_Player tile=(32948,32110,-6)");
-    let client = connect_character(clients, 0xe6, 0).await?;
+    let client = connect_character_with_wire(clients, 0xe6, 0, Some(wire)).await?;
     if tile(client.world_spatial().actor_position)? != START {
         return Err("W19c fixture did not admit at the verified Venore staging tile".into());
     }
@@ -541,7 +656,7 @@ async fn assert_durable_backpack(
     Ok(())
 }
 
-async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
+async fn journey(clients: &SeamClients<'_>, capture: &mut ReplayCapture) -> TestResult<String> {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
@@ -555,14 +670,21 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let played = provisioning::item_reference(&index, PLAYED_TRUMPET)?;
     let buyer = character_prep::dedicated_character(clients, "NODE_BOOT_W19C_ACCOUNT").await?;
     let clients = &buyer.clients(clients);
-    let mut client = prepare_buyer(clients).await?;
+    let mut client = prepare_buyer(clients, capture.wire.clone()).await?;
+    capture.character = clients.characters[0];
+    capture.session = *client.join_snapshot().game_session_id.as_bytes();
+    capture.items = [trumpet.get(), played.get()];
+    let index = provisioning::item_index()?;
+    for (slot, id) in capture.coins.iter_mut().zip([3031, 3035, 3043]) {
+        *slot = provisioning::item_reference(&index, id)?.get();
+    }
     let trumpet_base = quantity(&client, trumpet)?;
     let played_base = quantity(&client, played)?;
     if trumpet_base != 0 || played_base != 0 {
         return Err("buyer already carries a trumpet before the live purchase".into());
     }
     let nested = nested_custody(clients).await?;
-    let (bought, expected_gold) = acquire(&mut client, world).await?;
+    let (bought, expected_gold) = acquire(&mut client, world, capture).await?;
     let bought_inventory = inventory(&client)?.clone();
     let handle = purchased_handle(&bought_inventory, trumpet)?;
     let reply = client.use_item(handle).await?;
@@ -575,7 +697,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err("played trumpet did not follow the USE reply".into());
     }
     assert_transform(&bought_inventory, &active.value, trumpet, played)?;
+    capture.mark();
     let decayed = next_inventory(&mut client, &mut effects).await?;
+    capture.mark();
     let expected_effect = PresentationEventKind::MagicEffect {
         position: client.world_spatial().actor_position,
         effect_id: GREEN_NOTES,
@@ -606,6 +730,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let session = client.join_snapshot().game_session_id;
     harness_support::asserted_logout(&mut client, clients.url).await?;
     check_no_item_publications(&client.take_events())?;
+    capture.mark();
     let mut client = connect_character(clients, 0xe6, 0).await?;
     if client.join_snapshot().game_session_id == session
         || !inventory(&client)?

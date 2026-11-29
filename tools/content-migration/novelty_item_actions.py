@@ -104,9 +104,10 @@ def capture(crystal):
                                   'damage': 10,
                                   'secondary_achievement_progress': {'key': 'oteryn:achievement/rocket_in_pocket', 'target': 3},
                                   'achievement_progress': {'key': 'oteryn:achievement/fireworks_in_the_sky', 'target': 250}}),
+        # Global Party Trumpet publishes Green Notes Effect (TibiaWiki effect 19).
         ('party_trumpet.lua', {'item_ids': [6572], 'kind': 'transform', 'cue_origin': 'wire_source', 'output': 6573,
                                'duration_ms': trumpet_duration, 'decay_to': trumpet_decay,
-                               'cues': ['appearance:effect/sound_blue'], 'speech': 'TOOOOOOT!'}),
+                               'cues': ['appearance:effect/sound_green'], 'speech': 'TOOOOOOT!'}),
         ('party_hat.lua', {'item_ids': [6578], 'kind': 'equipped_effect',
                            'cues': ['appearance:effect/gift_wraps'],
                            'achievement_progress': {'key': 'oteryn:achievement/party_animal', 'target': 200}}),

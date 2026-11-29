@@ -36,7 +36,7 @@ pub use oteryn_session::{
     SessionEvent, StepOutcome, UseOutcome, WorldEntities, WorldSpatialEntitiesDelta,
     WorldSpatialEntity,
 };
-use oteryn_session_tcp::{TcpAdapterError, TcpConnect, TcpTlsStream};
+use oteryn_session_tcp::{TcpAdapterError, TcpConnect};
 use rustls::pki_types::CertificateDer;
 use std::error::Error as StdError;
 use std::fmt;
@@ -235,6 +235,13 @@ pub async fn connect_and_join(request: JoinRequest<'_>) -> Result<JoinSnapshot, 
 /// `connect_and_join`'s full join, but keeps the admitted connection: see
 /// `oteryn_session::Session` for the sequence, revision and liveness discipline it carries.
 pub async fn connect_session(request: JoinRequest<'_>) -> Result<DevClientSession, DevClientError> {
+    connect_qualification_session(request, None).await
+}
+
+pub async fn connect_qualification_session(
+    request: JoinRequest<'_>,
+    wire: Option<QualificationWire>,
+) -> Result<DevClientSession, DevClientError> {
     let started = Instant::now();
     let stream = oteryn_session_tcp::connect(TcpConnect {
         address: request.address,
@@ -245,7 +252,7 @@ pub async fn connect_session(request: JoinRequest<'_>) -> Result<DevClientSessio
     .await
     .map_err(|error| contextualize_transport(error, started))?;
     let session = Session::admit(
-        stream,
+        QualificationStream(stream, wire.clone()),
         Admission {
             appearance_items: None,
             schema_revision: request.schema_revision,
@@ -261,6 +268,9 @@ pub async fn connect_session(request: JoinRequest<'_>) -> Result<DevClientSessio
         let last_frame = join_last_frame(&error);
         contextualize_session(error, "join_snapshot", started, last_frame)
     })?;
+    if let Some(wire) = wire {
+        wire.admitted();
+    }
     Ok(DevClientSession { session, started })
 }
 
@@ -274,7 +284,7 @@ pub async fn resume_session(
     let stream = oteryn_session_tcp::connect(transport)
         .await
         .map_err(|error| contextualize_transport(error, started))?;
-    let session = Session::resume(stream, previous, recovery)
+    let session = Session::resume(QualificationStream(stream, None), previous, recovery)
         .await
         .map_err(|error| contextualize_session(error, "resume", started, "unknown"))?;
     Ok(DevClientSession { session, started })
@@ -287,7 +297,7 @@ pub use oteryn_session_tcp::TcpConnect as RecoveryTransport;
 /// dev client's error type. Dropping it closes the connection.
 #[derive(Debug)]
 pub struct DevClientSession {
-    session: Session<TcpTlsStream>,
+    session: Session<QualificationStream>,
     started: Instant,
 }
 
@@ -319,7 +329,7 @@ impl DevClientSession {
 
     /// The session used by the native feature adapters. Qualification code deliberately uses
     /// this instead of manufacturing command frames or decoding replies itself.
-    pub fn session_mut(&mut self) -> &mut Session<TcpTlsStream> {
+    pub fn session_mut(&mut self) -> &mut Session<QualificationStream> {
         &mut self.session
     }
 
@@ -522,3 +532,6 @@ mod e2e_c18a;
 #[cfg(test)]
 #[path = "tests/e2e_s05.rs"]
 mod e2e_s05;
+
+mod qualification_wire;
+pub use qualification_wire::{QualificationStream, QualificationWire};

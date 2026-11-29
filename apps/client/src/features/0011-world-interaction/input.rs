@@ -109,6 +109,18 @@ impl PlayView {
         }
         (!menu.entries.is_empty()).then_some(menu)
     }
+    #[cfg(any(bevy_shell, test))]
+    pub(crate) fn inventory_context_choose(
+        &self,
+        link: &PlayLink,
+        handle: oteryn_session::ItemHandle,
+        action: Action,
+    ) -> bool {
+        use oteryn_client_runtime::world_interaction::Target;
+        let menu = Menu::new(Target::Item(handle), true, false).with_targeting(true);
+        self.world_context_choose(link, &menu, action)
+    }
+
     pub fn world_context_choose(&self, link: &PlayLink, menu: &Menu, action: Action) -> bool {
         let prefer_item = matches!(action, Action::Use | Action::UseWith | Action::UseRune);
         if !menu.entries.iter().any(|(_, entry)| *entry == action)

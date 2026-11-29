@@ -173,3 +173,6 @@ mod screenshots_live_tests;
 pub(crate) fn audit_step_reply(outbox: &Outbox, outcome: oteryn_session::StepOutcome) {
     outbox.stepped(outcome);
 }
+
+#[cfg(test)]
+mod w19c_replay;

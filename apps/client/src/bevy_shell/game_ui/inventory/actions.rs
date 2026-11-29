@@ -245,10 +245,8 @@ pub(super) fn choose(control: Control, owner: &HostOwner, ui: &mut InventoryUi) 
             if let Some(item) = slot.current_item(owner)
                 && let Some(play) = &owner.play
             {
-                use oteryn_client_ui::world_interaction::menu::{Menu, Target};
-                let menu = Menu::new(Target::Item(item.handle), true, false).with_targeting(true);
-                // The retained view revalidates every action against negotiated capabilities.
-                play.view.world_context_choose(&play.link, &menu, action);
+                play.view
+                    .inventory_context_choose(&play.link, item.handle, action);
                 ui.menu = None;
             }
         }

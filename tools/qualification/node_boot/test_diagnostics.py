@@ -456,6 +456,10 @@ W10_ACCOUNT_ID=w10; C16C_ACCOUNT_ID=c16c; G17_ACCOUNT=g17; G01_ACCOUNT=g01
 EXTRA_WORLD_ACCOUNTS=(e); NODE_GAMEPLAY_ENV=(); NODE_CLOCK_FEATURES=(); NODE_SPAWN_FEATURES=()
 declare -A STATUS=()
 sleep() { :; }
+cargo() {
+    [[ "$*" == "+1.100.0 test --locked -p oteryn-client --lib --no-run --message-format=json" ]]
+    printf '{"reason":"compiler-artifact","executable":"%s","profile":{"test":true},"target":{"name":"oteryn_client"}}\n' "$NODE_BOOT_LIBTEST"
+}
 """
         with tempfile.TemporaryDirectory() as work:
             Path(work, "apps", "game-server").mkdir(parents=True)
@@ -463,7 +467,7 @@ sleep() { :; }
             executable.write_text(
                 '#!/bin/bash\ncase "$1" in\n'
                 '  *qualification_spawn_transaction*) echo "test result: ok. 1 passed; 0 failed; 0 ignored;" ;;\n'
-                '  *) echo "batch=${OTERYN_E2E_ROW_BATCH-unset}" ;;\nesac\n'
+                '  *) [[ "$OTERYN_W19C_REPLAY_EXECUTABLE" == "$0" ]] && echo "batch=${OTERYN_E2E_ROW_BATCH-unset}" ;;\nesac\n'
             )
             executable.chmod(0o700)
             result = subprocess.run(
