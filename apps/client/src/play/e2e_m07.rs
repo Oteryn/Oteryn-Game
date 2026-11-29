@@ -143,6 +143,10 @@ async fn replay() -> TestResult {
     view.tick(&link)
         .map_err(|error| format!("M07 inventory render: {error:?}"))?;
     let panel_before = link.inventory_panel();
+    let capacity = panel_before
+        .capacity
+        .ok_or("native inventory capacity missing")?;
+    assert_eq!(capacity.capacity, 60_000);
     let rows_before = panel_before.rows();
     let mut ropes = rows_before.iter().filter(|row| row.appearance_id == 3003);
     let rope = ropes.next().ok_or("native inventory is missing the rope")?;
@@ -178,8 +182,8 @@ async fn replay() -> TestResult {
         Some("Use with: completed")
     );
     let panel_after = link.inventory_panel();
-    assert_eq!(panel_after.rows(), rows_before);
-    assert_eq!(panel_after.capacity, panel_before.capacity);
+    assert_eq!(panel_after.inventory, panel_before.inventory);
+    assert_eq!(panel_after.capacity, Some(capacity));
     release
         .send(())
         .map_err(|_| "M07 replay peer closed early")?;

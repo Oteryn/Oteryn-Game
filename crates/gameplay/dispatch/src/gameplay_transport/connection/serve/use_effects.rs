@@ -16,10 +16,7 @@ where
     if command.command_type == COMMAND_TYPE_BED_SLEEP_INTENT
         && outcome.disposition == UseDisposition::OfflineTraining
     {
-        return Err(command::disconnected(
-            "use_effects.use_effects.training_handoff",
-            "unavailable",
-        ));
+        return Err(ServeEnd::Disconnected);
     }
     // ITEM-VIEW-1b: a committed `USE` (the chest MINT) may have changed the
     // backpack or open bags; their deltas follow the durable commit when changed.
@@ -38,21 +35,22 @@ where
         .await
         .is_none()
     {
-        return Err(command::disconnected(
-            "use_effects.use_effects.inventory_refresh",
-            "none",
-        ));
+        return Err(ServeEnd::Disconnected);
     }
     // ITEM-USE-1c: a committed food or potion changed the owner's vitals revision
     // (fed time or health/mana); its ACTOR_VITALS delta follows at once, as a spell's.
-    if outcome.disposition == UseDisposition::Committed
+    let current = if outcome.disposition == UseDisposition::Committed
         && session.admitted.continuity.vitals_revision != 0
-        && let Some((to, value)) = authority
+    {
+        authority
             .observe_vitals(session.actor, session.admitted.game_session_id)
             .await
-            .filter(|(observed_revision, _)| {
-                *observed_revision > session.admitted.continuity.vitals_revision
-            })
+    } else {
+        None
+    };
+    cooldowns::refresh(stream, authority, session).await?;
+    if let Some((to, value)) =
+        current.filter(|(revision, _)| *revision > session.admitted.continuity.vitals_revision)
     {
         let Some((delta_sequence, delta)) = vitals_delta(
             session.generation,
@@ -61,18 +59,12 @@ where
             to,
             &value,
         ) else {
-            return Err(command::disconnected(
-                "use_effects.use_effects.vitals_delta",
-                "none",
-            ));
+            return Err(ServeEnd::Disconnected);
         };
         session.sequence = delta_sequence;
         session.admitted.continuity.server_sequence = session.sequence;
-        if let Err(error) = write_frame(stream, &delta).await {
-            return Err(command::disconnected(
-                "use_effects.use_effects.write_vitals",
-                format_args!("{:?}", error.kind()),
-            ));
+        if write_frame(stream, &delta).await.is_err() {
+            return Err(ServeEnd::Disconnected);
         }
         session.admitted.continuity.vitals_revision = to;
     }
@@ -86,26 +78,17 @@ where
         // that selected capability 18 has no domain 17 form: fail closed, never send
         // domain 2 or drop the state.
         if !session.overlay_served {
-            return Err(command::disconnected(
-                "use_effects.use_effects.overlay_domain",
-                "unselected",
-            ));
+            return Err(ServeEnd::Disconnected);
         }
         let (Some(delta_sequence), Some(prior_revision)) = (
             session.sequence.checked_add(1),
             entry.revision.checked_sub(1),
         ) else {
-            return Err(command::disconnected(
-                "use_effects.use_effects.overlay_sequence_or_revision",
-                "none",
-            ));
+            return Err(ServeEnd::Disconnected);
         };
-        let payload = encode_world_object_overlay_delta(&entry).map_err(|error| {
-            command::disconnected(
-                "use_effects.use_effects.encode_overlay",
-                format_args!("{error:?}"),
-            )
-        })?;
+        let Ok(payload) = encode_world_object_overlay_delta(&entry) else {
+            return Err(ServeEnd::Disconnected);
+        };
         let Ok(delta) = encode_state_delta(
             session.generation,
             delta_sequence,
@@ -115,18 +98,12 @@ where
             DELTA_TYPE_WORLD_OBJECT_OVERLAY_V1,
             &payload,
         ) else {
-            return Err(command::disconnected(
-                "use_effects.use_effects.overlay_delta",
-                "none",
-            ));
+            return Err(ServeEnd::Disconnected);
         };
         session.sequence = delta_sequence;
         session.admitted.continuity.server_sequence = session.sequence;
-        if let Err(error) = write_frame(stream, &delta).await {
-            return Err(command::disconnected(
-                "use_effects.use_effects.write_overlay",
-                format_args!("{:?}", error.kind()),
-            ));
+        if write_frame(stream, &delta).await.is_err() {
+            return Err(ServeEnd::Disconnected);
         }
         // r4122508665: only record the new overlay revision once the delta that
         // carries it has actually been transmitted.
@@ -142,6 +119,6 @@ where
         &mut session.sequence,
     )
     .await
-    .ok_or_else(|| command::disconnected("use_effects.use_effects.tutorial_notice", "none"))?;
+    .ok_or(ServeEnd::Disconnected)?;
     Ok(())
 }

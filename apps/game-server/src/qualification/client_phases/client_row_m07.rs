@@ -256,6 +256,18 @@ fn audit_ascent_events(
                     _ => return Err(format!("M07 unexpected movement: {delta:?}").into()),
                 }
             }
+            SessionEvent::WorldMapSnapshot(snapshot) if movement.is_some() => {
+                let origin = snapshot.value.header.origin;
+                if origin.x != expected.x
+                    || origin.y != expected.y
+                    || origin.floor != expected.floor
+                {
+                    return Err(format!(
+                        "M07 map publication did not show the landing: sequence={} origin={origin:?}",
+                        snapshot.server_sequence
+                    ).into());
+                }
+            }
             SessionEvent::Inventory(_)
             | SessionEvent::ContainerViews(_)
             | SessionEvent::OpenContainer(_)
@@ -396,14 +408,16 @@ async fn verify_ascent(clients: &SeamClients<'_>) -> TestResult {
         }
         Ok(())
     })?;
-    let identity =
-        character_prep::dedicated_character(clients, "NODE_BOOT_M07_CLIENT_ACCOUNT").await?;
+    let identity = character_prep::dedicated_character(
+        clients,
+        "NODE_BOOT_M07_CLIENT_ACCOUNT",
+        "Rope Capture Tester",
+    )
+    .await?;
     let clients = &identity.clients(clients);
-    evidence("FIXTURE row=M07 account=q_m07 creation_vocation=knight");
     let character = clients.characters.first().ok_or("M07 character missing")?;
     let recording = oteryn_dev_client::WireCapture::default();
-    let mut client =
-        connect_character_with_capture(clients, 0xa7, 0, Some(recording.clone())).await?;
+    let mut client = connect_character_with_capture(clients, 0xa7, 0, recording.clone()).await?;
     use sqlx::Connection as _;
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
     let level: i64 = sqlx::query_scalar(
@@ -435,6 +449,9 @@ async fn verify_ascent(clients: &SeamClients<'_>) -> TestResult {
         })
         .collect();
     let from = tile(client.world_spatial().actor_position)?;
+    if from != TOWN {
+        return Err(format!("M07 fresh fixture must start at {TOWN:?}, got {from:?}").into());
+    }
     let [(spot, ordinal)] = spots.as_slice() else {
         return Err("M07 fixed authored rope spot missing or ambiguous".into());
     };
@@ -449,9 +466,8 @@ async fn verify_ascent(clients: &SeamClients<'_>) -> TestResult {
         .ok_or_else(|| "M07 fixed authored rope spot is unreachable".to_owned())
     })
     .await?;
-    // https://tibia.fandom.com/wiki/Rope_Spot describes ascent through the ceiling.
-    // Crystal 201189f8
-    // supplies this authored spot's south landing in the pinned map.
+    // https://www.tibiawiki.com.br/wiki/Rope describes using a rope to climb out of a hole.
+    // Crystal 201189f8 supplies this authored spot's south landing.
     let expected = ActorPosition {
         x: 32496,
         y: 32084,

@@ -102,7 +102,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // Keep the population sweep outside any operation. Multi-pass
             // units such as equipment checkpoints scope their own grants.
             {
-                let runtime = self.runtime.lock().await;
+                let mut runtime = self.runtime.lock().await;
+                self.states
+                    .quest_callbacks
+                    .finish_cancelled_ground_uses(&mut runtime);
+                for participants in self
+                    .states
+                    .quest_participant_cleanup
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .drain(..)
+                {
+                    participants.release_if_current(&mut runtime);
+                }
                 if runtime.owner_fence().is_err() {
                     return;
                 }
@@ -416,7 +428,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // pass. Immutable SQL deadlines reconcile them without another cause.
         states.next_item_deadline_pass_us = now.saturating_add(1_000_000);
         let scope = runtime.binding().runtime_scope();
-        let mut ground_change = super::loop_move::GroundChange(Some(&self.states.loop_ground));
+        let mut change = DeadlineChange {
+            ground: super::loop_move::GroundChange(Some(&self.states.loop_ground)),
+            inventory: Some(&self.states.item_deadline_epoch),
+        };
         let result = self
             .root
             .drain_spell_item_deadlines(
@@ -428,7 +443,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .await;
         if matches!(result, Ok(0)) {
-            ground_change.0 = None;
+            change.ground.0 = None;
+            change.inventory = None;
+        }
+    }
+}
+
+// Cancelled passes and lost acknowledgements may still commit. Invalidate the
+// display projections before releasing the lane so readers re-observe custody.
+struct DeadlineChange<'a> {
+    ground: super::loop_move::GroundChange<'a>,
+    inventory: Option<&'a std::sync::atomic::AtomicU64>,
+}
+
+impl Drop for DeadlineChange<'_> {
+    fn drop(&mut self) {
+        if let Some(epoch) = self.inventory {
+            epoch.fetch_add(1, std::sync::atomic::Ordering::Release);
         }
     }
 }
