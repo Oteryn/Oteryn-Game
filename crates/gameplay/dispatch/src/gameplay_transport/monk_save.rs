@@ -13,8 +13,7 @@ use std::collections::HashSet;
 use oteryn_simulation_determinism::SemanticTimeMicros;
 
 use super::connection::AdmittedSession;
-use super::logout::LogoutFenceWait;
-use super::{ComposedFreshAdmission, RECONCILE_ATTEMPTS, SecureIdentifiers};
+use super::{ComposedFreshAdmission, RECONCILE_ATTEMPTS, RECONCILE_BACKOFF, SecureIdentifiers};
 use crate::domain::CharacterId;
 use crate::durability::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence,
@@ -119,21 +118,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     async fn save_monk_state_of(&self, session: GameSessionId, actor: ExactActorRef) -> MonkSave {
         #[cfg(test)]
         postgres_tests::record_save_attempt();
-        let mut wait = LogoutFenceWait::for_save("monk_save");
         for attempt in 0..RECONCILE_ATTEMPTS {
             if attempt > 0 {
-                LogoutFenceWait::sleep_save_backoff(&mut wait).await;
+                tokio::time::sleep(RECONCILE_BACKOFF).await;
             }
-            let fence =
-                match LogoutFenceWait::attempt(&mut wait, self.current_monk_fence(session)).await {
-                    Ok(Some(fence)) => fence,
-                    // The session no longer owns the actor: any write would be fenced out.
-                    Ok(None) => {
-                        LogoutFenceWait::save_recovered(wait);
-                        return MonkSave::FencedOut;
-                    }
-                    Err(()) => continue,
-                };
+            let fence = match self.current_monk_fence(session).await {
+                Ok(Some(fence)) => fence,
+                // The session no longer owns the actor: any write would be fenced out.
+                Ok(None) => return MonkSave::FencedOut,
+                Err(()) => continue,
+            };
             let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
             let values = {
                 let runtime = self.runtime.lock().await;
@@ -145,7 +139,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 )
             };
             let Some((harmony, micros)) = values else {
-                LogoutFenceWait::save_recovered(wait);
                 return MonkSave::NotApplicable;
             };
             let Ok(state) = DurableMonkState::new(harmony, micros) else {
@@ -159,27 +152,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 continue;
             };
             let request = MonkStateSaveRequest { occurrence, state };
-            match LogoutFenceWait::observe(
-                &mut wait,
-                slot.commit_monk_state_save(self.root, self.character, self.holder, fence, request),
-            )
-            .await
+            match slot
+                .commit_monk_state_save(self.root, self.character, self.holder, fence, request)
+                .await
             {
                 Ok(
                     MonkStateSaveOutcome::Committed(_)
                     | MonkStateSaveOutcome::AlreadyCommitted(_)
                     | MonkStateSaveOutcome::Unchanged,
-                ) => {
-                    LogoutFenceWait::save_recovered(wait);
-                    return MonkSave::Saved;
-                }
+                ) => return MonkSave::Saved,
                 Err(
                     CharacterProgressionError::AuthorityRejected
                     | CharacterProgressionError::RespawnPending,
-                ) => {
-                    LogoutFenceWait::save_recovered(wait);
-                    return MonkSave::FencedOut;
-                }
+                ) => return MonkSave::FencedOut,
                 // Under the slot only a writer that bypassed the sequencer moves the revision:
                 // the save's binding includes it, so it fails closed (the slot reports the
                 // defect) and is not retried at another revision.
@@ -187,18 +172,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return MonkSave::Unknown;
                 }
                 Err(CharacterProgressionError::Unavailable(_)) => {
-                    let reconcile = self
+                    if let Ok(Some(_)) = self
                         .root
-                        .reconcile_character_monk_state_save(self.character, occurrence);
-                    if let Ok(Some(_)) = LogoutFenceWait::observe(&mut wait, reconcile).await {
-                        LogoutFenceWait::save_recovered(wait);
+                        .reconcile_character_monk_state_save(self.character, occurrence)
+                        .await
+                    {
                         return MonkSave::Saved;
                     }
                 }
                 Err(_) => return MonkSave::Unknown,
             }
         }
-        LogoutFenceWait::save_exhausted(wait);
         MonkSave::Unknown
     }
 

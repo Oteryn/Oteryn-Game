@@ -880,7 +880,11 @@ fn e2e_i03_replays_original_look_results() -> TestResult {
         let payload: Vec<u8> = serde_json::from_value(capture["payload"].clone())?;
         outbox.deliver_world_context(
             oteryn_client_runtime::world_interaction::Action::Look,
-            Ok(oteryn_client_runtime::world_interaction::project_look_result(&payload)),
+            Ok(
+                oteryn_client_runtime::world_interaction::Response::Feedback(
+                    oteryn_client_runtime::world_interaction::project_look_result(&payload),
+                ),
+            ),
         )?;
         let message = link
             .look_message()

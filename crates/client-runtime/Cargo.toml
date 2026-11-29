@@ -18,7 +18,6 @@ oteryn-session = { version = "=0.1.0", path = "../session" }
 tokio.workspace = true
 
 [dev-dependencies]
-serde_json.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 
 [lints]

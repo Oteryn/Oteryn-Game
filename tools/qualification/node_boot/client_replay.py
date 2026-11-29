@@ -13,7 +13,7 @@ PHASES = ROOT / "apps/game-server/src/qualification/client_phases"
 SCENARIO = r"[A-Za-z0-9_.-]+\.(?:full|client)"
 ROW_SELECTOR = re.compile(r"\be2e_row_selected\s*\(\s*(\d+)\s*\)")
 ROW_REPORTER = re.compile(
-    rf'\s*\{{\s*(?:verdict::indexed\s*\(\s*"({SCENARIO})"\s*,'
+    rf'\s*\{{(?:\s|//[^\n]*\n)*(?:verdict::indexed\s*\(\s*"({SCENARIO})"\s*,'
     r'|(\w+::\w+)\s*\(\s*clients\s*[,\)])'
 )
 # These older indexed call sites invoke their reporters directly.
@@ -201,8 +201,9 @@ def main(log, batch, validate=False):
     if not selected:
         return batch_failure("empty-batch")
     server_rows = read_verdicts(log)
-    if validate:
-        return validate_rows(selected, registered, server_rows)
+    batch_result = validate_rows(selected, registered, server_rows)
+    if validate or batch_result:
+        return batch_result
 
     rows = sorted(scenario for scenario in selected if scenario.endswith(".client"))
     if not rows:

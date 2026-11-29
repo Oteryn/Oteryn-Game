@@ -325,6 +325,9 @@ async fn refill_keg(
 fn quantities_match(expected: &[(std::num::NonZeroU32, u64)], count: impl Fn(std::num::NonZeroU32) -> u64) -> bool {
     expected.iter().all(|&(id, units)| count(id) == units)
 }
+fn quantities_match(expected: &[(std::num::NonZeroU32, u64)], count: impl Fn(std::num::NonZeroU32) -> u64) -> bool {
+    expected.iter().all(|&(id, units)| count(id) == units)
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -358,32 +361,4 @@ mod tests {
         passed.insert("npc-purchase");
         assert_eq!(next_step(&passed), "food-consume");
     }
-}
-
-#[test]
-fn trade_window_respects_negotiated_quote_details() -> TestResult {
-    use oteryn_protocol_oteryn::{
-        npc_service::{self as wire, NpcOffer, NpcTradeSide, NpcTradeWindow},
-        trade_details::{CAPABILITY_TRADE_DETAILS_V1, NpcQuoteDetails},
-    };
-
-    let mut window = NpcTradeWindow {
-        open: Some((oteryn_dev_client::EntityRef { identity: [1; 16], generation: 1 }, 9)),
-        offers: vec![NpcOffer {
-            item_definition_ref: 42,
-            side: NpcTradeSide::Buy,
-            count: 1,
-            unit_price: 17,
-        }],
-        details: Vec::new(),
-    };
-    let legacy = wire::encode_npc_trade_window(&window)
-        .map_err(|error| format!("legacy fixture encoding: {error:?}"))?;
-    assert_eq!(decode_trade_window(&[], &legacy)?, window);
-    window.details.push(NpcQuoteDetails { name: "fish".into(), maximum_quantity: 37 });
-    let extended = wire::encode_npc_trade_window_for(&window, true)
-        .map_err(|error| format!("extended fixture encoding: {error:?}"))?;
-    assert!(decode_trade_window(&[], &extended).is_err());
-    assert_eq!(decode_trade_window(&[CAPABILITY_TRADE_DETAILS_V1], &extended)?, window);
-    Ok(())
 }

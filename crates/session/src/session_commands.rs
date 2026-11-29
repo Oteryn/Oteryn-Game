@@ -34,13 +34,7 @@ impl<S: SessionStream> Session<S> {
             "LivenessAck write",
             write_frame(&mut self.stream, &ack),
         )
-        .await?;
-        crate::framing::trace_client_frame(
-            &ack,
-            self.connection_generation,
-            &self.selected_capabilities,
-        );
-        Ok(())
+        .await
     }
 
     /// Sends the FND-02 `ClientCommand` type 1 `WORLD_ACTOR_STEP_INTENT` for `direction` and
@@ -304,8 +298,6 @@ impl<S: SessionStream> Session<S> {
         self.poison_on_error(outcome)
     }
 
-    /// After an accepted logout, require EOF with no intervening application bytes.
-    /// On a rustls transport, an unclean TCP EOF is returned as an I/O error.
     pub async fn drain_through_logout(
         &mut self,
         outcome: LogoutOutcome,

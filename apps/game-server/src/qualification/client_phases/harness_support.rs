@@ -1,38 +1,20 @@
 //! Shared assertions for indexed qualification rows.
 
 use super::TestResult;
-use oteryn_dev_client::DevClientSession;
-use oteryn_dev_client::native_session::{LogoutOutcome, SessionError, read_frame};
-use oteryn_protocol_oteryn::container_tree::STATE_DOMAIN_CONTAINER_VIEWS;
-use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
-use oteryn_protocol_oteryn::item_view::{
-    STATE_DOMAIN_CHARACTER_INVENTORY, STATE_DOMAIN_OPEN_CONTAINER,
-};
-use oteryn_protocol_oteryn::logout::{LogoutResult, decode_logout_result};
-use oteryn_protocol_oteryn::npc_service::{
-    STATE_DOMAIN_NPC_CONVERSATION, STATE_DOMAIN_NPC_TRADE_WINDOW,
-};
-use oteryn_protocol_oteryn::quest_log::STATE_DOMAIN_QUEST_LOG;
-use oteryn_protocol_oteryn::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY;
-use oteryn_protocol_oteryn::world_spatial_entities::{
-    DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2, DeltaSidecar, EntityFields, EntityKind, EntityRef,
-    WorldSpatialEntity, decode_world_spatial_entities_delta_with_sidecar,
-};
+use oteryn_dev_client::{DevClientSession, native_session::LogoutOutcome};
 use oteryn_protocol_oteryn::{
-    CommandStatus, Direction, MessageType, StateDeltaView, decode_command_result,
-    decode_state_delta, decode_wire_envelope,
+    CommandStatus, StateDeltaView,
+    inventory_capacity::InventoryCapacity,
+    logout::LogoutResult,
+    world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
+    world_spatial_entities::{
+        DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2, DeltaSidecar, EntityFields, EntityRef,
+        decode_world_spatial_entities_delta_with_sidecar,
+    },
 };
 use std::time::Duration;
-use tokio::io::AsyncRead;
 
 type MechanicLogoutReport = (Option<LogoutResult>, String, usize, bool);
-
-/// Indexed rows retain this entry point for mechanic assertions. Send one request.
-pub(super) async fn logout_retrying_busy(
-    client: &mut DevClientSession,
-) -> TestResult<MechanicLogoutReport> {
-    mechanic_logout_once(async || Ok(client.session_mut().logout().await?)).await
-}
 
 /// Assert the first logout, read the release once, and finish the TLS exchange.
 pub(super) async fn asserted_logout(
@@ -111,78 +93,6 @@ async fn mechanic_logout_once(
     Ok((outcome.result, detail, 1, false))
 }
 
-/// A raw command result and the row's independent observation of collateral state.
-#[allow(dead_code)] // Row migrations are separate from the shared harness lane.
-pub(in crate::qualification) struct RetryAttempt {
-    pub frame: Vec<u8>,
-    pub state_unchanged: bool,
-    pub server_ts: u64,
-}
-
-/// The sender must use the supplied command ID. The returned attempts are in wire order.
-#[allow(dead_code)] // Row migrations are separate from the shared harness lane.
-pub(in crate::qualification) async fn retry_busy(
-    step: &str,
-    command_type: u32,
-    first_command_id: u64,
-    send: impl AsyncFnMut(u64) -> TestResult<RetryAttempt>,
-) -> TestResult<Vec<RetryAttempt>> {
-    retry_busy_observed(step, command_type, first_command_id, send, |line| {
-        println!("{line}")
-    })
-    .await
-}
-
-async fn retry_busy_observed(
-    step: &str,
-    command_type: u32,
-    first_command_id: u64,
-    mut send: impl AsyncFnMut(u64) -> TestResult<RetryAttempt>,
-    mut log: impl FnMut(&str),
-) -> TestResult<Vec<RetryAttempt>> {
-    const MAX_ATTEMPTS: usize = 5;
-    let mut attempts = Vec::with_capacity(MAX_ATTEMPTS);
-    let mut command_id = first_command_id;
-    if command_id == 0 {
-        return Err("busy retry requires a nonzero command ID".into());
-    }
-    loop {
-        let attempt = send(command_id).await?;
-        let envelope = decode_wire_envelope(&attempt.frame)?;
-        envelope.validate(Direction::ServerToClient, true)?;
-        if envelope.message_type() != MessageType::CommandResult {
-            return Err("busy retry expected a command result frame".into());
-        }
-        let result = decode_command_result(envelope.payload())?;
-        if result.command_id != command_id {
-            return Err(format!(
-                "busy retry expected command {command_id}, got {}",
-                result.command_id
-            )
-            .into());
-        }
-        if result.status != CommandStatus::Accepted {
-            log(&format!(
-                "RETRY step={step} attempt={} command_id={command_id} server_sequence={} server_ts={} refusal={result:?}",
-                attempts.len() + 1,
-                envelope.server_sequence(),
-                attempt.server_ts,
-            ));
-        }
-        let retry = command_type != oteryn_protocol_oteryn::logout::COMMAND_TYPE_LOGOUT_INTENT
-            && result.status == CommandStatus::Rejected
-            && result.payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
-            && attempt.state_unchanged;
-        attempts.push(attempt);
-        if !retry || attempts.len() == MAX_ATTEMPTS {
-            return Ok(attempts);
-        }
-        command_id = command_id
-            .checked_add(1)
-            .ok_or("busy retry command ID exhausted")?;
-    }
-}
-
 /// Send one asserted route step and require the planned destination.
 pub(super) async fn route_step(
     client: &mut DevClientSession,
@@ -197,9 +107,13 @@ pub(super) async fn route_step(
     if reply.disposition == StepDisposition::Blocked {
         let occupant = route_occupant(
             before == after,
-            client.world_entities().into_iter().flat_map(|view| view.iter()).filter_map(|entity| {
-                (super::tile(entity.position).ok() == Some(expected)).then_some(entity.entity)
-            }),
+            client
+                .world_entities()
+                .into_iter()
+                .flat_map(|view| view.iter())
+                .filter_map(|entity| {
+                    (super::tile(entity.position).ok() == Some(expected)).then_some(entity.entity)
+                }),
         );
         return Err(format!("route blocked at {expected:?}: {occupant:?}; reply={reply:?}").into());
     }
@@ -209,7 +123,10 @@ pub(super) async fn route_step(
         || after != expected
         || after == before
     {
-        return Err(format!("route {direction:?}: expected={expected:?} observed={after:?} reply={reply:?}").into());
+        return Err(format!(
+            "route {direction:?}: expected={expected:?} observed={after:?} reply={reply:?}"
+        )
+        .into());
     }
     super::verdict::Harness::global().progress("verified-route-landing");
     super::evidence(&format!(
@@ -217,7 +134,9 @@ pub(super) async fn route_step(
         reply.command_id, reply.result_server_sequence, reply.step_wait_ms
     ));
     if reply.step_wait_ms != 0 {
-        client.service_liveness(Duration::from_millis(u64::from(reply.step_wait_ms))).await?;
+        client
+            .service_liveness(Duration::from_millis(u64::from(reply.step_wait_ms)))
+            .await?;
     }
     Ok(())
 }
@@ -236,15 +155,6 @@ pub(super) fn route_occupant(
         .ok_or_else(|| "Blocked route tile has no visible occupant".into())
 }
 
-/// A publication the row explicitly permits once in the logout tail.
-// Row migrations are separate from the shared harness lane.
-#[allow(dead_code)]
-pub(in crate::qualification) struct AllowedDelta<'a> {
-    pub domain: u32,
-    pub delta_type: u32,
-    pub payload: &'a [u8],
-}
-
 /// A committed weight change with a wire sequence barrier.
 #[allow(dead_code)] // Row migrations are separate from the shared harness lane.
 pub(in crate::qualification) struct CapacityChange {
@@ -254,50 +164,6 @@ pub(in crate::qualification) struct CapacityChange {
 }
 
 #[allow(dead_code)] // Row migrations are separate from the shared harness lane.
-impl CapacityChange {
-    pub(in crate::qualification) fn from_command(
-        frame: &[u8],
-        command_id: u64,
-        weight_delta: i64,
-    ) -> TestResult<Self> {
-        let envelope = decode_wire_envelope(frame)?;
-        envelope.validate(Direction::ServerToClient, true)?;
-        if envelope.message_type() != MessageType::CommandResult {
-            return Err("capacity effect requires a command result".into());
-        }
-        let result = decode_command_result(envelope.payload())?;
-        if result.status != CommandStatus::Accepted || result.command_id != command_id {
-            return Err(format!(
-                "capacity effect requires the accepted command {command_id}: {result:?}"
-            )
-            .into());
-        }
-        Ok(Self {
-            after_sequence: envelope.server_sequence(),
-            weight_delta,
-            command_id: Some(command_id),
-        })
-    }
-
-    pub(in crate::qualification) fn from_fixture(
-        name: &str,
-        after_sequence: u64,
-        weight_delta: i64,
-    ) -> TestResult<Self> {
-        if name.trim().is_empty() {
-            return Err("capacity fixture requires an evidence label".into());
-        }
-        super::evidence(&format!(
-            "FIXTURE capacity name={name:?} after_sequence={after_sequence} weight_delta={weight_delta}"
-        ));
-        Ok(Self {
-            after_sequence,
-            weight_delta,
-            command_id: None,
-        })
-    }
-}
-
 /// Checks capacity sidecars in wire order from admission through logout.
 #[allow(dead_code)] // Row migrations are separate from the shared harness lane.
 pub(in crate::qualification) struct CapacityAssertions {
@@ -407,237 +273,4 @@ impl CapacityAssertions {
         }
         Ok(())
     }
-
-}
-
-/// After the asserted reply and after sending LOGOUT, reads from the raw row
-/// transport through the accepted reply for `logout_command_id`. The returned
-/// frame bodies are in wire order, including unsequenced control frames.
-/// Quest publications are carried by the quest-log domain. A late command
-/// result, including an NPC or quest command's receipt, fails correlation.
-// Row migrations are separate from the shared harness lane.
-#[allow(dead_code)]
-pub(in crate::qualification) async fn drain_through_logout(
-    stream: &mut (impl AsyncRead + Unpin),
-    logout_command_id: u64,
-    allow: &[AllowedDelta<'_>],
-    capacity: &mut CapacityAssertions,
-    mut expected_capacity_change: Option<CapacityChange>,
-) -> TestResult<Vec<Vec<u8>>> {
-    tokio::time::timeout(Duration::from_secs(10), async {
-        let mut frames = Vec::new();
-        let mut used = vec![false; allow.len()];
-        let mut generation = None;
-        let mut last_sequence = None;
-        loop {
-            let frame = match read_frame(stream).await {
-                Err(SessionError::Io(error))
-                    if error.kind() == std::io::ErrorKind::UnexpectedEof =>
-                {
-                    return Err("logout reply was not received before EOF".into());
-                }
-                result => result?,
-            };
-            let envelope = decode_wire_envelope(&frame)?;
-            envelope.validate(Direction::ServerToClient, true)?;
-            let current_generation = envelope.connection_generation();
-            if *generation.get_or_insert(current_generation) != current_generation {
-                return Err("connection generation changed before logout reply".into());
-            }
-            let sequence = envelope.server_sequence();
-            if sequence != 0 {
-                if last_sequence.is_some_and(|last| sequence - 1 != last) {
-                    return Err(format!(
-                        "nonconsecutive server sequence {sequence} while draining logout"
-                    )
-                    .into());
-                }
-                last_sequence = Some(sequence);
-            }
-
-            match envelope.message_type() {
-                MessageType::CommandResult => {
-                    let result = decode_command_result(envelope.payload())?;
-                    if result.command_id != logout_command_id {
-                        return Err(format!("late command reply for {}", result.command_id).into());
-                    }
-                    if result.status != CommandStatus::Accepted
-                        || decode_logout_result(result.payload) != Ok(LogoutResult::Accepted)
-                    {
-                        return Err("logout was not accepted".into());
-                    }
-                    if capacity.fields.inventory_capacity && capacity.last.is_none() {
-                        return Err("missing admission capacity frame before logout".into());
-                    }
-                    frames.push(frame);
-                    return Ok(frames);
-                }
-                MessageType::StateDelta => {
-                    let delta = decode_state_delta(envelope.payload())?;
-                    capacity.observe_delta(delta, sequence, &mut expected_capacity_change)?;
-                    match delta.domain_id {
-                        STATE_DOMAIN_NPC_CONVERSATION | STATE_DOMAIN_NPC_TRADE_WINDOW => {
-                            return Err(
-                                format!("late NPC reply in domain {}", delta.domain_id).into()
-                            );
-                        }
-                        STATE_DOMAIN_CHARACTER_INVENTORY
-                        | STATE_DOMAIN_CONTAINER_VIEWS
-                        | STATE_DOMAIN_OPEN_CONTAINER
-                        | STATE_DOMAIN_QUEST_LOG => {
-                            let Some(index) = allow.iter().position(|expected| {
-                                expected.domain == delta.domain_id
-                                    && expected.delta_type == delta.delta_type
-                                    && expected.payload == delta.payload
-                            }) else {
-                                return Err(format!(
-                                    "unexpected delta in domain {}",
-                                    delta.domain_id
-                                )
-                                .into());
-                            };
-                            if std::mem::replace(&mut used[index], true) {
-                                return Err(format!(
-                                    "duplicate delta in domain {}",
-                                    delta.domain_id
-                                )
-                                .into());
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-                MessageType::LivenessProbe => {}
-                other => return Err(format!("unexpected {other:?} before logout reply").into()),
-            }
-            frames.push(frame);
-        }
-    })
-    .await
-    .map_err(|_| "logout reply was not received before the drain deadline")?
-}
-
-/// Looks up an NPC or creature in the current visibility store or in the
-/// entries from a specific snapshot or visibility delta.
-// Row migrations are separate from the shared harness lane.
-#[allow(dead_code)]
-pub(in crate::qualification) fn exact_visible_actor<'a>(
-    entries: impl IntoIterator<Item = &'a WorldSpatialEntity>,
-    id: EntityRef,
-    name: &str,
-) -> TestResult<&'a WorldSpatialEntity> {
-    let mut matches = entries.into_iter().filter(|entry| {
-        entry.entity == id
-            && matches!(entry.kind, EntityKind::Npc | EntityKind::Creature)
-            && entry
-                .display_name
-                .as_ref()
-                .and_then(|display| display.as_str().ok())
-                == Some(name)
-    });
-    let entry = matches
-        .next()
-        .ok_or_else(|| format!("actor {id:?} named {name:?} is absent"))?;
-    if matches.next().is_some() {
-        return Err(format!("actor {id:?} named {name:?} appears more than once").into());
-    }
-    Ok(entry)
-}
-
-#[cfg(test)]
-mod tests;
-
-/// Correlation for one asserted hit in a live capture. EntityRef includes the incarnation.
-#[allow(dead_code)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::qualification) struct DamageKey {
-    pub target: EntityRef,
-    pub command_id: u64,
-    pub server_sequence: u64,
-}
-
-/// Exact integer HP values as reported by the authoritative source.
-#[allow(dead_code)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::qualification) enum DamageValue {
-    Hit(u64),
-    Hp { before: u64, after: u64 },
-}
-
-/// One record decoded from the server hit/HP log or committed readback by the caller.
-#[allow(dead_code)]
-#[derive(Clone, Copy, Debug)]
-pub(in crate::qualification) struct ServerDamageEvidence {
-    pub key: DamageKey,
-    pub value: DamageValue,
-}
-
-/// Require exactly one matching authoritative record. Pass the assertion's correlation
-/// separately from evidence decoded from the server source.
-#[allow(dead_code)]
-pub(in crate::qualification) fn server_damage_oracle(
-    key: DamageKey,
-    asserted: DamageValue,
-    evidence: &[ServerDamageEvidence],
-) -> TestResult<()> {
-    if key.command_id == 0 || key.server_sequence == 0 {
-        return Err("damage evidence requires a nonzero command ID and sequence".into());
-    }
-    let mut matching = evidence.iter().filter(|record| record.key == key);
-    let record = matching
-        .next()
-        .ok_or_else(|| format!("missing authoritative damage evidence for {key:?}"))?;
-    if matching.next().is_some() {
-        return Err(format!("ambiguous authoritative damage evidence for {key:?}").into());
-    }
-    if record.value != asserted {
-        return Err(format!(
-            "damage evidence mismatch for {key:?}: asserted {asserted:?}, server {:?}",
-            record.value
-        )
-        .into());
-    }
-    Ok(())
-}
-
-#[allow(dead_code)]
-pub(in crate::qualification) type ReplaySession<'a, 'wire> =
-    oteryn_dev_client::native_session::Session<
-        tokio::io::Join<&'a mut &'wire [u8], &'a mut Vec<u8>>,
-    >;
-
-/// Admit over the captured wire bytes using the production decoder and Session. The row
-/// supplies the shipped UI driver and its rendered result. Use original capture admission
-/// parameters and exclude the sensitive ClientBootstrap bytes from `expected_commands`.
-#[allow(dead_code)]
-pub(in crate::qualification) async fn replay_production_path<R>(
-    server_wire: &[u8],
-    expected_commands: &[u8],
-    admission: oteryn_dev_client::native_session::Admission<'_>,
-    drive_ui: impl AsyncFnOnce(&mut ReplaySession<'_, '_>) -> TestResult<R>,
-) -> TestResult<R> {
-    if server_wire.is_empty() || expected_commands.is_empty() {
-        return Err("production replay requires captured server frames and client commands".into());
-    }
-    let mut unread = server_wire;
-    let mut outgoing = Vec::new();
-    let rendered = {
-        let transport = tokio::io::join(&mut unread, &mut outgoing);
-        let mut session =
-            oteryn_dev_client::native_session::Session::admit(transport, admission).await?;
-        drive_ui(&mut session).await?
-    };
-    if !unread.is_empty() {
-        return Err(format!(
-            "production replay left {} unread server bytes",
-            unread.len()
-        )
-        .into());
-    }
-    let mut sent = outgoing.as_slice();
-    read_frame(&mut sent).await?; // Session's ClientBootstrap.
-    if sent != expected_commands {
-        return Err("production replay client commands differ from the capture".into());
-    }
-    Ok(rendered)
 }

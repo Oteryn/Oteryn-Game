@@ -6,7 +6,7 @@
 //! through `Session::gated_command`, and projects the raw command result through
 //! `item_look::decode_item_look_result_for` into the popup string. A scripted peer admits a real
 //! `Session` (with the captured entity view), checks the exact intent bytes it receives, and
-//! answers with unit-test LOOK fixtures.
+//! answers with the captured server LOOK payloads.
 
 use super::*;
 use oteryn_session::{
@@ -38,6 +38,15 @@ struct Replies {
 }
 
 fn replies() -> Result<Replies, BoxError> {
+    if let Some(directory) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
+        let directory = std::path::Path::new(&directory);
+        return Ok(Replies {
+            own: std::fs::read(directory.join("i03-self.bin"))?,
+            item: std::fs::read(directory.join("i03-item.bin"))?,
+            refusal: std::fs::read(directory.join("i03-refusal.bin"))?,
+            expected: std::fs::read_to_string(directory.join("i03-expected.txt"))?,
+        });
+    }
     let selection = item_look::ItemLookSelection { extended: true };
     let encode = |result| {
         item_look::encode_item_look_result_for(&result, selection)
@@ -65,7 +74,7 @@ fn look_command() -> Command {
 }
 
 #[test]
-fn scripted_look_checks_wire_shape_and_selection() -> Result<(), BoxError> {
+fn e2e_i03_replays_server_look_results_through_world_interaction_send() -> Result<(), BoxError> {
     std::thread::Builder::new()
         .name("i03-look-session".into())
         .stack_size(64 << 20)

@@ -20,10 +20,7 @@ pub(super) async fn refresh<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmission
     };
     let base = session.admitted.continuity.player_trade_revision;
     if revision < base {
-        return Err(command::disconnected(
-            "player_trade.refresh.revision_regression",
-            "stale",
-        ));
+        return Err(ServeEnd::Disconnected);
     }
     if revision > base {
         let payload = wire::encode_state_negotiated(
@@ -35,16 +32,11 @@ pub(super) async fn refresh<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmission
                 .selected_capabilities
                 .contains(wire::CAPABILITY_PLAYER_TRADE_ARTWORK_V1),
         )
-        .map_err(|error| {
-            command::disconnected(
-                "player_trade.refresh.encode_payload",
-                format_args!("{error:?}"),
-            )
-        })?;
+        .map_err(|_| ServeEnd::Disconnected)?;
         let sequence = session
             .sequence
             .checked_add(1)
-            .ok_or_else(|| command::disconnected("player_trade.refresh.sequence", "none"))?;
+            .ok_or(ServeEnd::Disconnected)?;
         let frame = oteryn_protocol_oteryn::encode_state_delta(
             session.generation,
             sequence,
@@ -54,28 +46,17 @@ pub(super) async fn refresh<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmission
             1,
             &payload,
         )
-        .map_err(|error| {
-            command::disconnected(
-                "player_trade.refresh.encode_delta",
-                format_args!("{error:?}"),
-            )
-        })?;
-        write_frame(stream, &frame).await.map_err(|error| {
-            command::disconnected(
-                "player_trade.refresh.write_delta",
-                format_args!("{:?}", error.kind()),
-            )
-        })?;
+        .map_err(|_| ServeEnd::Disconnected)?;
+        write_frame(stream, &frame)
+            .await
+            .map_err(|_| ServeEnd::Disconnected)?;
         session.sequence = sequence;
         session.admitted.continuity.server_sequence = sequence;
         session.admitted.continuity.player_trade_revision = revision;
     }
     if inventory {
         session.inventory_capacity_refresh_at = None;
-        let view = session
-            .item_view
-            .as_mut()
-            .ok_or_else(|| command::disconnected("player_trade.refresh.item_view", "none"))?;
+        let view = session.item_view.as_mut().ok_or(ServeEnd::Disconnected)?;
         let Some(deltas) = authority
             .player_trade_inventory(session.admitted, view, session.container_views.as_mut())
             .await
@@ -86,15 +67,10 @@ pub(super) async fn refresh<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmission
         session.admitted.continuity.item_view = view.continuity();
         for delta in deltas {
             let (sequence, frame) = item_view_delta(session.generation, session.sequence, &delta)
-                .ok_or_else(|| {
-                command::disconnected("player_trade.refresh.item_delta", "none")
-            })?;
-            write_frame(stream, &frame).await.map_err(|error| {
-                command::disconnected(
-                    "player_trade.refresh.write_item_delta",
-                    format_args!("{:?}", error.kind()),
-                )
-            })?;
+                .ok_or(ServeEnd::Disconnected)?;
+            write_frame(stream, &frame)
+                .await
+                .map_err(|_| ServeEnd::Disconnected)?;
             session.sequence = sequence;
             session.admitted.continuity.server_sequence = sequence;
         }

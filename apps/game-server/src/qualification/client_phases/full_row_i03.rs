@@ -73,16 +73,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         "fund the live spellbook purchase and prepare document writing",
     );
     let mut setup = connect_character(clients, 0xb3, 0).await?;
+    require_gold(&setup, gold, 50)?;
     let setup_session = setup.join_snapshot().game_session_id;
-    for profile in ["item-3031-100", "item-3031-20"] {
-        evidence(&format!("FIXTURE row=I03.full profile={profile}"));
-        request_fixture_control(
-            uuid_text(setup_session.as_bytes()),
-            "--profile",
-            profile.into(),
-        )
-        .await?;
-    }
+    evidence("FIXTURE row=I03.full profile=i03-gold quantities=100,20");
+    request_fixture_control(
+        uuid_text(setup_session.as_bytes()),
+        "--profile",
+        "i03-gold".to_owned(),
+    )
+    .await?;
     harness_support::asserted_logout(&mut setup, clients.url).await?;
     drop(setup);
     let mut client = connect_character(clients, 0xb3, 0).await?;

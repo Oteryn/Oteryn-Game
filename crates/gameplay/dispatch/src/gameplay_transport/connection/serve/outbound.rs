@@ -65,13 +65,14 @@ pub(super) async fn finish<S, A>(
     session: &mut ServeState,
     command: oteryn_protocol_oteryn::ClientCommandView<'_>,
     dispatch: Dispatch,
-    result: Vec<u8>,
+    batch: (Vec<Vec<u8>>, Vec<u8>),
     outcome: CommandOutcome,
 ) -> Result<(), ServeEnd>
 where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
+    let (cooldown_frames, result) = batch;
     if session
         .commands
         .terminalize_with(command.command_id, &result, || {
@@ -80,7 +81,7 @@ where
         })
         .is_none()
     {
-        return Err(command::disconnected("outbound.finish.terminalize", "none"));
+        return Err(ServeEnd::Disconnected);
     }
     session.admitted.continuity.next_command_id = session.commands.next_command_id();
     if matches!(dispatch, Dispatch::Depot(_))
@@ -100,7 +101,9 @@ where
         // the transport closes cleanly; a failed write is no control loss either. A second
         // logout read before this result is still the `LOGOUT-RL-01` protocol error, but the
         // committed release keeps this a logout end.
-        if write_frame(stream, &result).await.is_ok()
+        if cooldowns::write_batch(stream, &cooldown_frames, Some(&result))
+            .await
+            .is_ok()
             && (!outcome.second_logout
                 || send_error(
                     stream,
@@ -118,9 +121,7 @@ where
         }
         return Err(ServeEnd::LoggedOut);
     }
-    if write_frame(stream, &result).await.is_err() {
-        return Err(ServeEnd::Disconnected);
-    }
+    cooldowns::write_batch(stream, &cooldown_frames, Some(&result)).await?;
     // Native movement can commit an activity return and retire this actor.
     // Send its command result first; the serve loop then crosses the existing
     // scope barrier before observing any destination-owned state.
@@ -141,10 +142,7 @@ where
             .await);
         }
         if outcome.lost_while_logging_out {
-            return Err(command::disconnected(
-                "outbound.finish.logout_peer",
-                "peer_lost",
-            ));
+            return Err(ServeEnd::Disconnected);
         }
     }
     emit(
@@ -190,7 +188,12 @@ where
         Dispatch::Reply(status, payload)
             if routing::store::is_committed_claim(command.command_type, *status, payload)
     );
-    if committed_store_claim {
+    let committed_arena_entry = matches!(
+        &dispatch,
+        Dispatch::Reply(CommandStatus::Accepted, payload)
+            if routing::arena_match::is_committed_entry(command, payload)
+    );
+    if committed_store_claim || committed_arena_entry {
         session.inventory_capacity_refresh_at = None;
     }
     match dispatch {
@@ -208,7 +211,7 @@ where
                 text,
             )
             .await
-            .ok_or_else(|| command::disconnected("outbound.emit.logout_notice", "none"))?;
+            .ok_or(ServeEnd::Disconnected)?;
         }
         Dispatch::Step(outcome, _) => {
             effects::step(stream, authority, session, outcome).await?;
@@ -224,18 +227,12 @@ where
                 let Some((delta_sequence, frame)) =
                     item_view_delta(session.generation, session.sequence, &delta)
                 else {
-                    return Err(command::disconnected(
-                        "outbound.emit.batch_item_delta",
-                        "none",
-                    ));
+                    return Err(ServeEnd::Disconnected);
                 };
                 session.sequence = delta_sequence;
                 session.admitted.continuity.server_sequence = session.sequence;
-                if let Err(error) = write_frame(stream, &frame).await {
-                    return Err(command::disconnected(
-                        "outbound.emit.write_batch_item_delta",
-                        format_args!("{:?}", error.kind()),
-                    ));
+                if write_frame(stream, &frame).await.is_err() {
+                    return Err(ServeEnd::Disconnected);
                 }
             }
         }
@@ -245,15 +242,12 @@ where
             let Some((delta_sequence, frame)) =
                 item_view_delta(session.generation, session.sequence, &delta)
             else {
-                return Err(command::disconnected("outbound.emit.item_delta", "none"));
+                return Err(ServeEnd::Disconnected);
             };
             session.sequence = delta_sequence;
             session.admitted.continuity.server_sequence = session.sequence;
-            if let Err(error) = write_frame(stream, &frame).await {
-                return Err(command::disconnected(
-                    "outbound.emit.write_item_delta",
-                    format_args!("{:?}", error.kind()),
-                ));
+            if write_frame(stream, &frame).await.is_err() {
+                return Err(ServeEnd::Disconnected);
             }
         }
         Dispatch::Stash(reply) => {
@@ -261,26 +255,18 @@ where
                 .selected_capabilities
                 .contains(oteryn_protocol_oteryn::stash::CAPABILITY_STASH_V1)
             {
-                return Err(command::disconnected(
-                    "outbound.emit.stash_capability",
-                    "unselected",
-                ));
+                return Err(ServeEnd::Disconnected);
             }
             let revision = session
                 .stash_revision
                 .checked_add(1)
-                .ok_or_else(|| command::disconnected("outbound.emit.stash_revision", "none"))?;
+                .ok_or(ServeEnd::Disconnected)?;
             let sequence = session
                 .sequence
                 .checked_add(1)
-                .ok_or_else(|| command::disconnected("outbound.emit.stash_sequence", "none"))?;
-            let payload =
-                oteryn_protocol_oteryn::stash::encode_stash_reply(&reply).map_err(|error| {
-                    command::disconnected(
-                        "outbound.emit.encode_stash_reply",
-                        format_args!("{error:?}"),
-                    )
-                })?;
+                .ok_or(ServeEnd::Disconnected)?;
+            let payload = oteryn_protocol_oteryn::stash::encode_stash_reply(&reply)
+                .map_err(|_| ServeEnd::Disconnected)?;
             let frame = oteryn_protocol_oteryn::encode_state_delta(
                 session.generation,
                 sequence,
@@ -290,27 +276,16 @@ where
                 1,
                 &payload,
             )
-            .map_err(|error| {
-                command::disconnected(
-                    "outbound.emit.encode_stash_delta",
-                    format_args!("{error:?}"),
-                )
-            })?;
-            write_frame(stream, &frame).await.map_err(|error| {
-                command::disconnected(
-                    "outbound.emit.write_stash_delta",
-                    format_args!("{:?}", error.kind()),
-                )
-            })?;
+            .map_err(|_| ServeEnd::Disconnected)?;
+            write_frame(stream, &frame)
+                .await
+                .map_err(|_| ServeEnd::Disconnected)?;
             session.stash_revision = revision;
             session.sequence = sequence;
             session.admitted.continuity.server_sequence = sequence;
             if reply.outcome == oteryn_protocol_oteryn::stash::StashOutcome::Committed {
                 let Some(view) = session.item_view.as_mut() else {
-                    return Err(command::disconnected(
-                        "outbound.emit.stash_item_view",
-                        "none",
-                    ));
+                    return Err(ServeEnd::Disconnected);
                 };
                 if item_use_view_refresh::refresh(
                     stream,
@@ -324,7 +299,7 @@ where
                 .await
                 .is_none()
                 {
-                    return Err(command::disconnected("outbound.emit.stash_refresh", "none"));
+                    return Err(ServeEnd::Disconnected);
                 }
             }
         }
@@ -334,10 +309,7 @@ where
                 oteryn_protocol_oteryn::container_batch::Reply::Committed(_)
             ) {
                 let Some(view) = session.item_view.as_mut() else {
-                    return Err(command::disconnected(
-                        "outbound.emit.carried_batch_item_view",
-                        "none",
-                    ));
+                    return Err(ServeEnd::Disconnected);
                 };
                 if item_use_view_refresh::refresh(
                     stream,
@@ -351,20 +323,14 @@ where
                 .await
                 .is_none()
                 {
-                    return Err(command::disconnected(
-                        "outbound.emit.carried_batch_refresh",
-                        "none",
-                    ));
+                    return Err(ServeEnd::Disconnected);
                 }
             }
         }
         Dispatch::Depot(reply) => {
             if reply.outcome == oteryn_protocol_oteryn::depot::DepotOutcome::Moved {
                 let Some(view) = session.item_view.as_mut() else {
-                    return Err(command::disconnected(
-                        "outbound.emit.depot_item_view",
-                        "none",
-                    ));
+                    return Err(ServeEnd::Disconnected);
                 };
                 if item_use_view_refresh::refresh(
                     stream,
@@ -378,7 +344,7 @@ where
                 .await
                 .is_none()
                 {
-                    return Err(command::disconnected("outbound.emit.depot_refresh", "none"));
+                    return Err(ServeEnd::Disconnected);
                 }
             }
         }
@@ -394,7 +360,8 @@ where
                     == u32::from(oteryn_protocol_oteryn::mail::COMMAND_TYPE_MAIL)
                     && payload.as_slice()
                         == [oteryn_protocol_oteryn::mail::MailOutcome::TextWritten as u8])
-                || (committed_store_claim && session.item_view.is_some()) =>
+                || ((committed_store_claim || committed_arena_entry)
+                    && session.item_view.is_some()) =>
         {
             if command.command_type
                 == oteryn_protocol_oteryn::depot_search::COMMAND_TYPE_DEPOT_SEARCH
@@ -402,10 +369,7 @@ where
                 session.inventory_capacity_refresh_at = None;
             }
             let Some(view) = session.item_view.as_mut() else {
-                return Err(command::disconnected(
-                    "outbound.emit.reply_item_view",
-                    "none",
-                ));
+                return Err(ServeEnd::Disconnected);
             };
             if item_use_view_refresh::refresh(
                 stream,
@@ -419,7 +383,7 @@ where
             .await
             .is_none()
             {
-                return Err(command::disconnected("outbound.emit.reply_refresh", "none"));
+                return Err(ServeEnd::Disconnected);
             }
         }
         Dispatch::Reply(CommandStatus::Accepted, _)
@@ -442,11 +406,11 @@ where
             let next = session
                 .market_revision
                 .checked_add(1)
-                .ok_or_else(|| command::disconnected("outbound.emit.market_revision", "none"))?;
+                .ok_or(ServeEnd::Disconnected)?;
             let sequence = session
                 .sequence
                 .checked_add(1)
-                .ok_or_else(|| command::disconnected("outbound.emit.market_sequence", "none"))?;
+                .ok_or(ServeEnd::Disconnected)?;
             let frame = encode_state_delta(
                 session.generation,
                 sequence,
@@ -456,38 +420,24 @@ where
                 1,
                 &payload,
             )
-            .map_err(|error| {
-                command::disconnected(
-                    "outbound.emit.encode_market_delta",
-                    format_args!("{error:?}"),
-                )
-            })?;
+            .map_err(|_| ServeEnd::Disconnected)?;
             session.market_revision = next;
             session.sequence = sequence;
             session.admitted.continuity.server_sequence = sequence;
-            write_frame(stream, &frame).await.map_err(|error| {
-                command::disconnected(
-                    "outbound.emit.write_market_delta",
-                    format_args!("{:?}", error.kind()),
-                )
-            })?;
+            write_frame(stream, &frame)
+                .await
+                .map_err(|_| ServeEnd::Disconnected)?;
         }
         Dispatch::QuestLog(domain) => {
             let Some((delta_sequence, frame)) =
                 quest_log_delta(session.generation, session.sequence, &domain)
             else {
-                return Err(command::disconnected(
-                    "outbound.emit.quest_log_delta",
-                    "none",
-                ));
+                return Err(ServeEnd::Disconnected);
             };
             session.sequence = delta_sequence;
             session.admitted.continuity.server_sequence = session.sequence;
-            if let Err(error) = write_frame(stream, &frame).await {
-                return Err(command::disconnected(
-                    "outbound.emit.write_quest_log",
-                    format_args!("{:?}", error.kind()),
-                ));
+            if write_frame(stream, &frame).await.is_err() {
+                return Err(ServeEnd::Disconnected);
             }
         }
         // CHAT-WIRE-1: the lines reach the hearers' domain 12 on their own ticks. CHAT-2B: an
@@ -504,19 +454,13 @@ where
                     DELTA_TYPE_CHAT_ROOMS_V1,
                     &encode_chat_rooms(rooms),
                 ) else {
-                    return Err(command::disconnected(
-                        "outbound.emit.chat_rooms_delta",
-                        "none",
-                    ));
+                    return Err(ServeEnd::Disconnected);
                 };
                 session.sequence = delta_sequence;
                 session.admitted.continuity.server_sequence = session.sequence;
                 session.admitted.continuity.chat_revision = chat_revision;
-                if let Err(error) = write_frame(stream, &frame).await {
-                    return Err(command::disconnected(
-                        "outbound.emit.write_chat_rooms",
-                        format_args!("{:?}", error.kind()),
-                    ));
+                if write_frame(stream, &frame).await.is_err() {
+                    return Err(ServeEnd::Disconnected);
                 }
             }
             refresh::channel_list(stream, authority, session).await?;
@@ -524,10 +468,18 @@ where
         // NPC-CMD-1a: the whole domain 7 payload, then the domain 8 window (NPC-CMD-1b-read),
         // follow the result, to the speaker alone.
         Dispatch::NpcTrade(_, update, deltas) | Dispatch::NpcShop(_, _, update, deltas) => {
-            effects::npc_trade(authority, stream, session, update, deltas).await?;
+            effects::npc_trade(
+                authority,
+                stream,
+                session,
+                command.command_id,
+                update,
+                deltas,
+            )
+            .await?;
         }
         Dispatch::Npc(_, update, _) => {
-            effects::npc(authority, stream, session, update).await?;
+            effects::npc(authority, stream, session, command.command_id, update).await?;
         }
         Dispatch::Attack(_) => {
             pvp_expert::refresh(stream, authority, session).await?;
@@ -543,16 +495,13 @@ where
                 session.sequence,
                 state,
             ) else {
-                return Err(command::disconnected("outbound.emit.combat_delta", "none"));
+                return Err(ServeEnd::Disconnected);
             };
             if let Some((delta_sequence, frame)) = change {
                 session.sequence = delta_sequence;
                 session.admitted.continuity.server_sequence = session.sequence;
-                if let Err(error) = write_frame(stream, &frame).await {
-                    return Err(command::disconnected(
-                        "outbound.emit.write_combat_delta",
-                        format_args!("{:?}", error.kind()),
-                    ));
+                if write_frame(stream, &frame).await.is_err() {
+                    return Err(ServeEnd::Disconnected);
                 }
             }
         }
@@ -570,10 +519,7 @@ where
                 .await
                 .is_none()
             {
-                return Err(command::disconnected(
-                    "outbound.emit.guild_inventory_refresh",
-                    "none",
-                ));
+                return Err(ServeEnd::Disconnected);
             }
         }
         Dispatch::UseItem(_, None)
@@ -617,7 +563,7 @@ where
     .await
     .is_none()
     {
-        return Err(command::disconnected("outbound.emit.relocation", "none"));
+        return Err(ServeEnd::Disconnected);
     }
     if observe_achievements {
         achievement_notices::refresh(stream, authority, session).await?;

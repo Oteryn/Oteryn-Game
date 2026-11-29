@@ -116,6 +116,19 @@ fn examine_qualified_item(
     .unwrap_or(ItemLookOutcome::Unavailable)
 }
 
+#[cfg(test)]
+#[path = "item_look_tests.rs"]
+mod tests;
+
+/// CP D1143 / ITEMLOOK1-RL-01, per GameSession, including resume and transfer.
+pub const ITEM_LOOK_COMMANDS_PER_SECOND: usize = 10;
+
+/// Crystal spellbook.lua:54.
+const SPELLBOOK_ITEM_IDS: [u16; 19] = [
+    3059, 6120, 8072, 8073, 8074, 8075, 8076, 8090, 11691, 14769, 16107, 20088, 21400, 22755,
+    25699, 29431, 20089, 20090, 34153,
+];
+
 fn is_readable_document(
     generation: Option<&ActiveGeneration>,
     definition: &TypedDefinitionRef,
@@ -132,19 +145,6 @@ fn is_readable_document(
                 )
             })
 }
-
-#[cfg(test)]
-#[path = "item_look_tests.rs"]
-mod tests;
-
-/// CP D1143 / ITEMLOOK1-RL-01, per GameSession, including resume and transfer.
-pub const ITEM_LOOK_COMMANDS_PER_SECOND: usize = 10;
-
-/// Crystal spellbook.lua:54.
-const SPELLBOOK_ITEM_IDS: [u16; 19] = [
-    3059, 6120, 8072, 8073, 8074, 8075, 8076, 8090, 11691, 14769, 16107, 20088, 21400, 22755,
-    25699, 29431, 20089, 20090, 34153,
-];
 
 pub(super) fn is_spellbook(production_key: &str) -> bool {
     production_key
@@ -477,29 +477,39 @@ async fn observe_look_item(
         ItemLookOutcome::Text(text) => ItemLookResult::Text(text),
         ItemLookOutcome::Unavailable => return Err(unavailable),
     };
-    // Prove the same scope owner and actor before a durable text read and before replying.
-    let owner_is_current = |runtime: &ChannelRuntimeV1, fence: CurrentCharacterItemFence| {
+    // Prove the same scope owner and actor before the durable read and before replying.
+    let owner_is_current = |runtime: &ChannelRuntimeV1, item_fence: CurrentCharacterItemFence| {
         let binding = runtime.binding();
-        fence.game_session_id == session
-            && fence.runtime_scope == binding.runtime_scope()
-            && fence.scope_ownership_generation == binding.scope_generation()
+        item_fence.game_session_id == session
+            && item_fence.runtime_scope == binding.runtime_scope()
+            && item_fence.scope_ownership_generation == binding.scope_generation()
             && runtime.owner_fence().is_ok()
             && runtime
                 .player_control_facts(actor, session)
                 .is_ok_and(|facts| facts.control_loss.is_none())
     };
     // Crystal svargrond_arena.lua:175-190 and item.cpp:3265-3269.
+    let arena_difficulty = match definition.production_key.as_str() {
+        "oteryn:item.tibia.i5805" => Some("warlord"),
+        "oteryn:item.tibia.i5806" => Some("scrapper"),
+        "oteryn:item.tibia.i5807" => Some("greenhorn"),
+        _ => None,
+    };
     if let ItemKey::Instance(instance) = key
-        && let Some(difficulty) = match definition.production_key.as_str() {
-            "oteryn:item.tibia.i5805" => Some("warlord"),
-            "oteryn:item.tibia.i5806" => Some("scrapper"),
-            "oteryn:item.tibia.i5807" => Some("greenhorn"),
-            _ => None,
-        }
+        && (arena_difficulty.is_some()
+            || matches!(
+                definition.production_key.as_str(),
+                "oteryn:item.tibia.i10427"
+                    | "oteryn:item.tibia.i10428"
+                    | "oteryn:item.tibia.i10429"
+            ))
     {
         let item_fence = fence
-            .filter(|fence| owner_is_current(&runtime, *fence))
+            .filter(|fence| fence.game_session_id == session)
             .ok_or(unavailable)?;
+        if !owner_is_current(&runtime, item_fence) {
+            return Err(unavailable);
+        }
         let pin = content_generation(&runtime);
         drop(runtime);
         let inscription = admission
@@ -523,9 +533,10 @@ async fn observe_look_item(
         }
         return Ok(match (ordinary, inscription) {
             (ItemLookResult::Text(text), Some(inscription)) => {
-                let description = if let Some(name) = inscription
-                    .strip_prefix("Awarded to ")
-                    .and_then(|name| name.strip_suffix('.'))
+                let description = if let Some(difficulty) = arena_difficulty
+                    && let Some(name) = inscription
+                        .strip_prefix("Awarded to ")
+                        .and_then(|name| name.strip_suffix('.'))
                 {
                     let period = if difficulty == "greenhorn" { "" } else { "." };
                     format!(
@@ -578,8 +589,8 @@ async fn observe_look_item(
             state.character_facts().vocation,
             state.learned_spells(),
         )
-            .map(ItemLookResult::Text)
-            .ok_or(unavailable);
+        .map(ItemLookResult::Text)
+        .ok_or(unavailable);
     }
     // Only equipped items and the carried tree get a negative LOOK distance.
     if distance < 0
