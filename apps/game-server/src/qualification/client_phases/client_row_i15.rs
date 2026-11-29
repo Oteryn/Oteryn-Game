@@ -18,19 +18,26 @@ const APPROACH: TilePos = TilePos {
 const FIELD_DAMAGE: u32 = 100;
 const RING_COST: u32 = 2 * FIELD_DAMAGE;
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    let result =
-        verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients)))
-            .await;
-    match result {
-        Ok(Ok(())) => evidence(
-            "e2e_all scenario=I15.client status=PASS evidence=durable-shielded-hit-and-original-frame-replay",
+pub(super) async fn run_packet(clients: &SeamClients<'_>) -> TestResult {
+    let result = verdict::indexed_timeout(Duration::from_secs(120), async {
+        journey(clients).await?;
+        release_row_characters(clients).await
+    })
+    .await;
+    let (status, detail) = match &result {
+        Ok(Ok(())) => (
+            "PASS",
+            "durable-shielded-hit-and-original-frame-replay".to_owned(),
         ),
-        Ok(Err(error)) => evidence(&format!(
-            "e2e_all scenario=I15.client status=FAIL evidence={error}"
-        )),
-        Err(_) => evidence("e2e_all scenario=I15.client status=FAIL evidence=damage-delta-timeout"),
+        Ok(Err(error)) => ("FAIL", error.to_string()),
+        Err(_) => ("FAIL", "damage-delta-timeout".to_owned()),
+    };
+    for row in ["I15.client", "I15.full"] {
+        evidence(&format!(
+            "e2e_all scenario={row} status={status} evidence={detail}"
+        ));
     }
+    result?
 }
 
 async fn logout(client: &mut DevClientSession) -> TestResult {
@@ -77,10 +84,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     request_fixture_control(
         uuid_text(seed_session.as_bytes()),
         "--profile",
-        "explorer".into(),
+        "i15-build".into(),
     )
     .await?;
-    evidence("FIXTURE row=I15.client profile=explorer level=100");
+    evidence("FIXTURE row=I15.client profile=i15-build vocation=knight level=100");
     character_prep::grant_item(&client, 3051, 1).await?;
     evidence("FIXTURE row=I15.client grant=3051 count=1");
     logout(&mut client).await?;
@@ -131,22 +138,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     drop(client);
 
     let mut client = connect_character(&clients, 0xb2, 0).await?;
-    let inventory = client.inventory().ok_or("I15 relog inventory absent")?;
-    let equipped: Vec<_> = inventory
-        .equipment
-        .iter()
-        .filter(|entry| entry.slot == items::EquipmentSlot::Ring)
-        .collect();
-    if session == client.join_snapshot().game_session_id
-        || !matches!(equipped.as_slice(), [entry]
-            if entry.item.item_definition_ref == active && entry.item.count.get() == 1)
-        || inventory
-            .entries
-            .iter()
-            .any(|entry| entry.item_definition_ref == base || entry.item_definition_ref == active)
-    {
-        return Err("I15 active Energy Ring 3088 absent on fresh admission".into());
+    if session == client.join_snapshot().game_session_id {
+        return Err("I15 equipment read reused the equip session".into());
     }
+    assert_active_ring(client.inventory(), base, active)?;
 
     let start = tile(client.world_spatial().actor_position)?;
     let navigation_world = world.clone();
@@ -233,6 +228,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     drop(client);
 
     let mut client = connect_character(&clients, 0xb2, 0).await?;
+    assert_active_ring(client.inventory(), base, active)?;
     let durable_position = tile(client.world_spatial().actor_position)?;
     let durable_vitals = client
         .actor_vitals()
@@ -312,6 +308,31 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     Ok(())
 }
 
+fn assert_active_ring(
+    inventory: Option<&items::CharacterInventory>,
+    base: std::num::NonZeroU32,
+    active: std::num::NonZeroU32,
+) -> TestResult {
+    let inventory = inventory.ok_or("I15 relog inventory absent")?;
+    let equipped: Vec<_> = inventory
+        .equipment
+        .iter()
+        .filter(|entry| entry.slot == items::EquipmentSlot::Ring)
+        .collect();
+    if !matches!(equipped.as_slice(), [entry]
+        if entry.item.item_definition_ref == active
+            && entry.item.appearance_id == 3088
+            && entry.item.count.get() == 1)
+        || inventory
+            .entries
+            .iter()
+            .any(|entry| entry.item_definition_ref == base || entry.item_definition_ref == active)
+    {
+        return Err("I15 expected exactly one active Energy Ring 3088 on fresh admission".into());
+    }
+    Ok(())
+}
+
 fn reject_item_changes(events: impl IntoIterator<Item = SessionEvent>) -> TestResult {
     for event in events {
         if matches!(
@@ -349,4 +370,32 @@ async fn step(
         .service_liveness(Duration::from_millis(u64::from(outcome.step_wait_ms)))
         .await?;
     Ok(outcome.result_server_sequence)
+}
+
+#[test]
+fn i15_durable_ring_rejects_missing_inactive_and_duplicate_equipment() -> TestResult {
+    let base = 3051u32.try_into()?;
+    let active = 3088u32.try_into()?;
+    let mut inventory = items::CharacterInventory::default();
+    assert!(assert_active_ring(Some(&inventory), base, active).is_err());
+    inventory.equipment.push(items::EquippedItem {
+        slot: items::EquipmentSlot::Ring,
+        item: items::ItemEntry {
+            appearance_id: 3051,
+            handle: 1u64.try_into()?,
+            item_definition_ref: base,
+            count: 1u32.try_into()?,
+            sub_type: 0,
+        },
+    });
+    assert!(assert_active_ring(Some(&inventory), base, active).is_err());
+    inventory.equipment[0].item.item_definition_ref = active;
+    inventory.equipment[0].item.appearance_id = 3088;
+    assert_active_ring(Some(&inventory), base, active)?;
+    inventory.entries.push(inventory.equipment[0].item);
+    assert!(assert_active_ring(Some(&inventory), base, active).is_err());
+    inventory.entries.clear();
+    inventory.equipment.push(inventory.equipment[0]);
+    assert!(assert_active_ring(Some(&inventory), base, active).is_err());
+    Ok(())
 }

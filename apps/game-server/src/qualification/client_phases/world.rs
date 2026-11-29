@@ -1143,9 +1143,9 @@ pub(super) async fn journeys(
         )
         .into());
     }
-    let (result, logout, attempts, busy_timed_out) = logout_retrying_busy(&mut client).await?;
-    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("first town entry logout refused: {logout}; attempts={attempts}; busy_timed_out={busy_timed_out}").into());
+    let logout = client.session_mut().logout().await?;
+    if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("first town entry logout refused: {logout:?}").into());
     }
     drop(client);
     {
@@ -2040,11 +2040,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(126) {
-                verdict::indexed("I15.client", async {
-                    client_row_i15::run_packet(clients).await;
-                    release_row_characters(clients).await
-                })
-                .await;
+                verdict::indexed("I15.full", client_row_i15::run_packet(clients)).await;
             }
             if e2e_row_selected(127) {
                 verdict::indexed("I16.client", async {

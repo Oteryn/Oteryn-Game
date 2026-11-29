@@ -60,6 +60,7 @@ summarize() {
   printf 'CLOUD_RUN group=%s result=%s seconds=%s\nROWS-BEGIN\n' "$group" "$result" "$seconds"
   [[ -z "$rows" ]] || printf '%s\n' "$rows"
   printf 'ROWS-END\n'
+  grep -aE '^SEAM_EVIDENCE i15_replay session=[0-9a-f-]+ sequence=[0-9]+ status=PASS$' "$log" || true
 
   while IFS= read -r row; do
     local -a names=(-e "$row")
@@ -118,8 +119,14 @@ for group in "$@"; do
   log="$work_dir/$index-$group.log"
   started=$SECONDS
   status=0
-  NODE_BOOT_UNPRIVILEGED=1 NODE_BOOT_E2E_ONLY="$group" \
-    bash tools/qualification/node_boot/run.sh > "$log" 2>&1 &
+  (
+    if [[ "$group" == rows && "${OTERYN_E2E_ROW_BATCH:-}" == 126:1 ]]; then
+      E2E_ALL_CAPTURE_DIR="$(mktemp -d "$work_dir/i15-captures.XXXXXX")" || blocked work_dir_unavailable
+      export E2E_ALL_CAPTURE_DIR
+    fi
+    export NODE_BOOT_UNPRIVILEGED=1 NODE_BOOT_E2E_ONLY="$group"
+    exec bash tools/qualification/node_boot/run.sh
+  ) > "$log" 2>&1 &
   child_pid=$!
   wait "$child_pid" || status=$?
   child_pid=

@@ -721,6 +721,23 @@ class CloudRunSummaryTests(unittest.TestCase):
             '''))
 
 
+    def test_summary_keeps_i15_replay_and_both_verdicts(self):
+        replay = ("SEAM_EVIDENCE i15_replay session=01934f10-7c00-7000-8000-000000000024 "
+                  "sequence=12 status=PASS")
+        with tempfile.TemporaryDirectory() as temp:
+            log = Path(temp, "stage.log")
+            log.write_text(replay + "\n"
+                           "SEAM_EVIDENCE e2e_all scenario=I15.client status=PASS\n"
+                           "SEAM_EVIDENCE e2e_all scenario=I15.full status=PASS\n"
+                           "NODE_BOOT_RESULT=NODE_BOOT_PASS\n")
+            result = subprocess.run(
+                ["bash", str(HERE / "cloud_run.sh"), "--summarize", str(log), "rows"],
+                capture_output=True, text=True, check=True,
+            )
+        self.assertIn("I15.client|PASS|\nI15.full|PASS|\n", result.stdout)
+        self.assertIn(replay + "\n", result.stdout)
+
+
 class FailureSummaryTests(unittest.TestCase):
     summary = load('failure_summary')
 
