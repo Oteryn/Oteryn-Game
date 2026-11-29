@@ -461,6 +461,11 @@
       {"key": "sail", "triggers": ["sail"], "reply": ["Where are we at the moment? Is this Svargrond? Ahh yes!*HICKS* Where do you want to go?"]}
     ]
   },
+  "oteryn:npc.captain_bluebear": {
+    "greet": [
+      "Welcome on board, |PLAYERNAME|. Where can I {sail} you today?"
+    ]
+  },
   "oteryn:npc.captain_jack": {
     "greet": [
       "Greetings, |PLAYERNAME|."

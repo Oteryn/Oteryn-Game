@@ -35,8 +35,9 @@ pub(super) const RASHID_TRADE_REPLY: &str = "Take all the time you need to decid
 // Clyde's tavern, Port Hope. Keep the oracle independent of the server scheduler.
 const WEDNESDAY_RASHID: (u16, u16, i8) = (32577, 32753, -7);
 const PORT_HOPE_QUOTE: &str = "Do you seek a passage to Port Hope for 160 gold?";
-// The admitted travel dialogue publishes this exact greeting. Global text is unverified.
-const BLUEBEAR_GREETING: &str = "Greetings, I am Captain Bluebear.";
+// Crystal 201189f8 data-global/npc/captain_bluebear.lua supplies the greeting.
+const BLUEBEAR_GREETING: &str =
+    "Welcome on board, Rashid Qualification. Where can I {sail} you today?";
 const GLOBAL_RASHID_GREETING: &str = "Ah, a customer! Be greeted, Rashid Qualification!";
 const GLOBAL_RASHID_TRADE: &str = "Of course, old friend. You can also browse only armor, legs, shields, helmets, boots, weapons, enchanted weapons, jewelry or miscellaneous stuff.";
 const GLOBAL_RASHID_REFUSAL: &str = "Sorry, but you do not belong to my exclusive customers. I have to make sure that I can trust in the quality of your wares.";
