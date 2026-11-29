@@ -138,7 +138,6 @@ fn validate_receipt(track: &str, receipts: &[ReceiptRow]) -> TestResult<Option<S
 async fn bound_receipt(
     clients: &SeamClients<'_>,
     track: &str,
-    before: i64,
     session: &[u8; 16],
     command: u64,
 ) -> TestResult<Option<String>> {
@@ -161,7 +160,8 @@ async fn bound_receipt(
     .bind(clients.characters[1].as_slice())
     .bind(track)
     .bind(1_i64)
-    .bind(before)
+    // The quest-start receipt encodes the unstarted state as zero.
+    .bind(0_i64)
     .bind(session.as_slice())
     .bind(command.to_string())
     .bind(QUEST)
@@ -369,6 +369,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     std::fs::create_dir(&captures)?;
     let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_G34_ACCOUNT").await?;
     let (accounts, characters) = dedicated.replace_slot(clients, 1)?;
+    evidence(&format!(
+        "FIXTURE row=G34.full source=node-bootstrap account={} character={:02x?}",
+        accounts[1], characters[1]
+    ));
     participants.push(characters[1]);
     let clients = &SeamClients {
         accounts: &accounts,
@@ -393,14 +397,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if path.is_empty() {
         return Err("step=select;observed=already-at-approach".into());
     }
-    let mut before = Vec::new();
     for track in TRACKS {
         let value = track_value(clients, track).await?;
-        if value.unwrap_or(0) != 0 {
-            let _ = logout(&mut client, clients.url).await;
+        if value.is_some() {
+            logout(&mut client, clients.url).await?;
             return Err(format!("step=initial;track={track};observed=already:{value:?}").into());
         }
-        before.push(value);
     }
     require_hat_ungranted(clients).await?;
     let mut wait_ms = 0;
@@ -500,8 +502,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     require_hat_ungranted(clients).await?;
     let prompt_command = talk(&mut client, &mut initial_inputs, actor, "addon", PROMPT).await?;
     require_planned_position(planned_from, tile(client.world_spatial().actor_position)?)?;
-    for (track, prior) in TRACKS.into_iter().zip(&before) {
-        if track_value(clients, track).await? != *prior {
+    for track in TRACKS {
+        if track_value(clients, track).await?.is_some() {
             return Err(
                 format!("step=pre-confirmation;track={track};observed=premature-write").into(),
             );
@@ -520,35 +522,22 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
     require_receipt_count(clients, 1).await?;
     let mut committed_receipts = Vec::new();
-    for (track, prior) in TRACKS.into_iter().zip(&before) {
+    for track in TRACKS {
         let value = track_value(clients, track).await?;
         if value != Some(1) {
             return Err(format!("step=receipt;track={track};observed={value:?};expected=1").into());
         }
         committed_receipts.push(
-            bound_receipt(
-                clients,
-                track,
-                prior.unwrap_or(0),
-                &initial_session,
-                confirmation,
-            )
-            .await?
-            .ok_or("step=receipt;observed=missing-confirmation-receipt")?,
+            bound_receipt(clients, track, &initial_session, confirmation)
+                .await?
+                .ok_or("step=receipt;observed=missing-confirmation-receipt")?,
         );
     }
     if committed_receipts.windows(2).any(|pair| pair[0] != pair[1]) {
         return Err("step=receipt;observed=tracks-committed-by-different-commands".into());
     }
     // The prompt must never commit a quest transition, even under another key.
-    let wrong_command = bound_receipt(
-        clients,
-        TRACKS[0],
-        before[0].unwrap_or(0),
-        &initial_session,
-        prompt_command,
-    )
-    .await?;
+    let wrong_command = bound_receipt(clients, TRACKS[0], &initial_session, prompt_command).await?;
     if wrong_command.is_some() {
         return Err("step=receipt;prompt-committed-receipt".into());
     }
@@ -582,7 +571,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err("G34 committed custody changed on relog".into());
     }
     let mut fresh_inputs = Vec::new();
-    if fresh.join_snapshot().game_session_id.as_bytes() == &initial_session
+    let fresh_session = *fresh.join_snapshot().game_session_id.as_bytes();
+    if fresh_session == initial_session
         || tile(fresh.world_spatial().actor_position)? != planned_from
     {
         return Err("step=fresh;expected=new-session-at-saved-approach".into());
@@ -590,7 +580,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if bound_receipt(
         clients,
         TRACKS[0],
-        before[0].unwrap_or(0),
         fresh.join_snapshot().game_session_id.as_bytes(),
         confirmation,
     )
@@ -616,16 +605,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     talk(&mut fresh, &mut fresh_inputs, actor, "hat", RETURN_PROMPT).await?;
     require_planned_position(planned_from, tile(fresh.world_spatial().actor_position)?)?;
     require_hat_ungranted(clients).await?;
-    for ((track, prior), committed) in TRACKS.into_iter().zip(before).zip(committed_receipts) {
+    for (track, committed) in TRACKS.into_iter().zip(committed_receipts) {
         let value = track_value(clients, track).await?;
-        let receipt = bound_receipt(
-            clients,
-            track,
-            prior.unwrap_or(0),
-            &initial_session,
-            confirmation,
-        )
-        .await?;
+        let receipt = bound_receipt(clients, track, &initial_session, confirmation).await?;
         if value != Some(1) || receipt.as_ref() != Some(&committed) {
             return Err(format!(
                 "step=fresh;track={track};observed={value:?};expected=1;same-commit={}",
@@ -658,8 +640,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let record = ReplayRecord {
         character: clients.characters[1],
         sessions: [
-            ReplaySession::from_wire(initial_wire, initial_inputs, initial_logout),
-            ReplaySession::from_wire(fresh_wire, fresh_inputs, fresh_logout),
+            ReplaySession::from_wire(
+                initial_session,
+                initial_wire,
+                initial_inputs,
+                initial_logout,
+            ),
+            ReplaySession::from_wire(fresh_session, fresh_wire, fresh_inputs, fresh_logout),
         ],
     };
     tokio::task::spawn_blocking(move || {
@@ -871,6 +858,7 @@ struct ReplayRecord {
 
 #[derive(serde::Serialize, serde::Deserialize)]
 struct ReplaySession {
+    session_id: [u8; 16],
     server: Vec<u8>,
     commands: Vec<u8>,
     inputs: Vec<ReplayInput>,
@@ -879,11 +867,13 @@ struct ReplaySession {
 
 impl ReplaySession {
     fn from_wire(
+        session_id: [u8; 16],
         wire: oteryn_dev_client::WireCapture,
         inputs: Vec<ReplayInput>,
         logout: Marker,
     ) -> Self {
         Self {
+            session_id,
             server: wire.server,
             commands: wire.client_commands,
             inputs,
@@ -939,6 +929,9 @@ async fn replay_dialogue(record: ReplayRecord) -> TestResult {
             &captured.commands,
             admission,
             async |session| {
+                if session.join_snapshot().game_session_id.as_bytes() != &captured.session_id {
+                    return Err("G34 replay session differs from its live capture".into());
+                }
                 let mut panel = npc_dialogue::DialoguePanel {
                     selected: true,
                     ..Default::default()
