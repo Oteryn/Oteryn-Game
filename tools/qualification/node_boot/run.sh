@@ -1638,6 +1638,9 @@ character_bootstrap() { # §4.5 Characters from real Platform intents
       continue
     fi
     ops character bootstrap --socket "$BASE/run/control.sock" --operation-id "$operation" || { failed=1; continue; }
+    if [[ "$account" == "$W12_ACCOUNT" ]]; then
+      evidence "FIXTURE row=W12 character=Cyclopedia_Explorer operation_id=$operation"
+    fi
     # An exact retry of the same operation id is idempotent.
     ops character bootstrap --socket "$BASE/run/control.sock" --operation-id "$operation" || failed=1
   done
@@ -1646,12 +1649,14 @@ character_bootstrap() { # §4.5 Characters from real Platform intents
     # Each W12 row needs an independent, undiscovered character even in an all-rows run.
     local w12_operation=01934f10-7c04-7029-805b-3b1122334429
     python3 "$GAME_SOURCE/tools/qualification/game_platform/composition.py" bootstrap \
-      "$WORK" "$W12_ACCOUNT" "$WORLD_ID" "$w12_operation" "${INTERPRETATION[@]}" "Cyclopedia Surveyor" Knight
-    ops character bootstrap --socket "$BASE/run/control.sock" --operation-id "$w12_operation"
+      "$WORK" "$W12_ACCOUNT" "$WORLD_ID" "$w12_operation" "${INTERPRETATION[@]}" "Cyclopedia Surveyor" Knight || return 1
+    ops character bootstrap --socket "$BASE/run/control.sock" --operation-id "$w12_operation" || return 1
+    evidence "FIXTURE row=W12 character=Cyclopedia_Surveyor operation_id=$w12_operation"
     local w12_speed_operation=01934f10-7c04-702b-805b-3b112233442b
     python3 "$GAME_SOURCE/tools/qualification/game_platform/composition.py" bootstrap \
-      "$WORK" "$W12_ACCOUNT" "$WORLD_ID" "$w12_speed_operation" "${INTERPRETATION[@]}" "Cyclopedia Runner" Knight
-    ops character bootstrap --socket "$BASE/run/control.sock" --operation-id "$w12_speed_operation"
+      "$WORK" "$W12_ACCOUNT" "$WORLD_ID" "$w12_speed_operation" "${INTERPRETATION[@]}" "Cyclopedia Runner" Knight || return 1
+    ops character bootstrap --socket "$BASE/run/control.sock" --operation-id "$w12_speed_operation" || return 1
+    evidence "FIXTURE row=W12 character=Cyclopedia_Runner operation_id=$w12_speed_operation"
     # A separate character uses the existing disposable tag-3 birth gate for this account.
     local s16_operation=01934f10-7c04-7018-805b-3b1122334418
     python3 "$GAME_SOURCE/tools/qualification/game_platform/composition.py" bootstrap \
