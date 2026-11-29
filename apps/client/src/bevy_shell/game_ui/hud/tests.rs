@@ -56,6 +56,14 @@ fn app_with_vitals(vitals: Option<ActorVitals>) -> AppResult {
     app_with(true, vitals)
 }
 fn app_with(overlay: bool, vitals: Option<ActorVitals>) -> AppResult {
+    app_with_fixture(overlay, Some(vitals))
+}
+
+pub(super) fn replay_app() -> AppResult {
+    app_with_fixture(true, None)
+}
+
+fn app_with_fixture(overlay: bool, fixture: Option<Option<ActorVitals>>) -> AppResult {
     let mut app = App::new();
     app.insert_resource(DevOverlay(overlay));
     app.add_plugins((MinimalPlugins, AssetPlugin::default()))
@@ -63,7 +71,9 @@ fn app_with(overlay: bool, vitals: Option<ActorVitals>) -> AppResult {
         .init_asset::<Font>();
     let mut host = HostOwner::new(None)?;
     let (link, commands, outbox) = play_channel();
-    outbox.bevy_hud_fixture(&[row(7)], vitals);
+    if let Some(vitals) = fixture {
+        outbox.bevy_hud_fixture(&[row(7)], vitals);
+    }
     host.phase = Phase::Playing;
     host.play = Some(ActivePlay {
         view: PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?,

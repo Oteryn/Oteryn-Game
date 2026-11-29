@@ -14,7 +14,7 @@ use std::io::Write;
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     if let Err(error) = verdict::observe(capture(clients)).await {
         evidence(&format!(
-            "SEAM_EVIDENCE e2e_all scenario=C11.client status=FAIL evidence={error}"
+            "e2e_all scenario=C11.client status=FAIL evidence={error}"
         ));
     }
 }
@@ -85,7 +85,7 @@ async fn relog(
     let old = client.join_snapshot().game_session_id;
     harness_support::asserted_logout(client, clients.url).await?;
     if stage {
-        stage_position(clients, from, target).await?;
+        stage_position(clients, &clients.characters[1], from, target).await?;
         evidence(&format!(
             "FIXTURE_PLACEMENT row=C11.client placement={label} from={from:?} to={target:?}"
         ));
@@ -168,7 +168,12 @@ async fn assert_admission_premium(client: &mut DevClientSession, label: &str) ->
 
 // Operates only on the isolated node-boot database after terminal release. Keep all
 // digests, vitals and lease fields from the real logout; advance its write order.
-async fn stage_position(clients: &SeamClients<'_>, from: TilePos, to: TilePos) -> TestResult {
+pub(super) async fn stage_position(
+    clients: &SeamClients<'_>,
+    character: &[u8; 16],
+    from: TilePos,
+    to: TilePos,
+) -> TestResult {
     use sqlx::Connection as _;
     let mut db = sqlx::PgConnection::connect(clients.url).await?;
     let result = sqlx::query(
@@ -184,7 +189,7 @@ async fn stage_position(clients: &SeamClients<'_>, from: TilePos, to: TilePos) -
                            WHERE s.character_id=p.character_id AND s.session_state<>3)",
     )
     .bind(clients.world.as_slice())
-    .bind(clients.characters[1].as_slice())
+    .bind(character.as_slice())
     .bind(i32::from(from.x))
     .bind(i32::from(from.y))
     .bind(i16::from(from.floor))
@@ -432,7 +437,7 @@ async fn spawn_adjacent(
     Ok(())
 }
 
-async fn capture(clients: &SeamClients<'_>) -> TestResult {
+pub(super) async fn capture(clients: &SeamClients<'_>) -> TestResult {
     let dir =
         std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("C11 fresh capture directory missing")?;
     let run = required("C11_CAPTURE_RUN")?;
@@ -461,7 +466,7 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
     request_fixture_control(
         uuid_text(client.join_snapshot().game_session_id.as_bytes()),
         "--profile",
-        "c11-knight".into(),
+        "c11-knight".to_owned(),
     )
     .await?;
     evidence("FIXTURE row=C11.client profile=c11-knight level=625 vocation=knight");

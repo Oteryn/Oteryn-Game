@@ -118,6 +118,7 @@ for group in "$@"; do
   started=$SECONDS
   status=0
   capture_env=()
+  c11_row=
   if [[ "$group" == rows ]]; then
     batch=${OTERYN_E2E_ROW_BATCH-0:15}
     if [[ "$batch" == all ]] || python3 - "$batch" <<'PY_C11_BATCH'
@@ -128,17 +129,21 @@ match = re.fullmatch(r"\+?([0-9]+):\+?([0-9]+)", sys.argv[1])
 if match is None:
     sys.exit(1)
 start, length = map(int, match.groups())
-sys.exit(0 if start <= 96 < start + length else 1)
+sys.exit(0 if any(start <= row < start + length for row in (11, 96)) else 1)
 PY_C11_BATCH
     then
-      if [[ "$batch" != 96:1 ]]; then
-        printf '%s\n' 'SEAM_EVIDENCE e2e_all scenario=C11.client status=FAIL evidence=requires-exact-selector-96:1'
-        failed=1
-        continue
-      fi
+      case "$batch" in
+        11:1) c11_row=C11.full ;;
+        96:1) c11_row=C11.client ;;
+        *)
+          printf '%s\n' 'CLOUD_RUN C11 status=FAIL evidence=requires-exact-selector-11:1-or-96:1'
+          failed=1
+          continue
+          ;;
+      esac
     fi
   fi
-  if [[ "$group" == rows && ${OTERYN_E2E_ROW_BATCH:-} == 96:1 ]]; then
+  if [[ -n "$c11_row" ]]; then
     capture_dir="$(mktemp -d "$work_dir/c11.XXXXXX")" || exit 1
     capture_run="${capture_dir##*/}"
     capture_env=("E2E_ALL_CAPTURE_DIR=$capture_dir" "C11_CAPTURE_RUN=$capture_run" CARGO_BUILD_JOBS=2)
@@ -150,8 +155,14 @@ PY_C11_BATCH
   child_pid=
   if (( ${#capture_env[@]} )); then
     mapfile -t captures < <(sed -n 's/^SEAM_EVIDENCE C11_CAPTURED //p' "$log")
+    required_live_verdict=0
+    if [[ "$c11_row" == C11.full ]]; then
+      required_live_verdict=1
+    fi
+    mapfile -t c11_verdicts < <(grep -aE "^SEAM_EVIDENCE e2e_(all|capture) scenario=${c11_row/./[.]} status=" "$log")
     if [[ "$status" == 0 && ${#captures[@]} == 1 && "${captures[0]}" == "run=$capture_run "* ]] &&
-        ! grep -q '^SEAM_EVIDENCE e2e_all scenario=C11.client status=' "$log" &&
+        [[ ${#c11_verdicts[@]} == "$required_live_verdict" &&
+           ( "$required_live_verdict" == 0 || "${c11_verdicts[0]}" == *" status=CAPTURED "* ) ]] &&
         env "${capture_env[@]}" "C11_CAPTURE_EVIDENCE=${captures[0]}" \
           cargo test --locked -p oteryn-client --features bevy-shell --lib \
           bevy_shell::game_ui::hud::status_icons::tests::c11_replay::c11_live_native_replay \
@@ -160,15 +171,15 @@ PY_C11_BATCH
         grep -q '^test result: ok\. 1 passed; 0 failed;' "$capture_dir/replay.log"; then
       printf 'C11_REPLAY run=%s capture=%s log=%s status=PASS\n' \
         "$capture_run" "$capture_dir/c11-capture.json" "$capture_dir/replay.log" | tee -a "$log"
-      printf '%s\n' 'SEAM_EVIDENCE e2e_all scenario=C11.client status=PASS evidence=wheel-relog-four-five-native-hud-live-replay' >> "$log"
+      printf 'SEAM_EVIDENCE e2e_all scenario=%s status=PASS evidence=wheel-relog-four-five-native-hud-live-replay\n' "$c11_row" >> "$log"
     else
-      if ! grep -q '^SEAM_EVIDENCE e2e_all scenario=C11.client status=FAIL ' "$log"; then
-        printf '%s\n' 'SEAM_EVIDENCE e2e_all scenario=C11.client status=FAIL evidence=missing-live-capture-or-native-replay-failed' >> "$log"
+      if ! grep -Fq "SEAM_EVIDENCE e2e_all scenario=$c11_row status=FAIL " "$log"; then
+        printf 'SEAM_EVIDENCE e2e_all scenario=%s status=FAIL evidence=missing-live-capture-or-native-replay-failed\n' "$c11_row" >> "$log"
       fi
       printf '%s\n' 'NODE_BOOT_RESULT=NODE_BOOT_FAIL mode=unprivileged' >> "$log"
       status=1
     fi
-    grep -a '^SEAM_EVIDENCE e2e_all scenario=C11.client status=' "$log"
+    grep -aF "SEAM_EVIDENCE e2e_all scenario=$c11_row status=" "$log"
     grep -a '^NODE_BOOT_RESULT=' "$log" | tail -1
   fi
   summarize "$log" "$group" "$((SECONDS - started))" "$status" || failed=1

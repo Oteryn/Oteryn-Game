@@ -42,58 +42,45 @@ where
     Ok(())
 }
 
-pub(super) fn reread_immediately_after_command(
+/// Promotion fees and Wheel commits change capacity on the requesting connection.
+pub(super) fn refresh_after_committed_progression(
     command: oteryn_protocol_oteryn::ClientCommandView<'_>,
     dispatch: &Dispatch,
 ) -> bool {
-    use oteryn_protocol_oteryn::{atelier::v2, wheel};
-    // NPC talk can commit a fee burn (including promotion). Detect the change
-    // before the command is converted to a trade reply with optional item deltas.
+    use oteryn_protocol_oteryn::wheel;
     if matches!(dispatch, Dispatch::Npc(NpcIntentDisposition::Ok, _, true)) {
         return true;
+    }
+    if command.command_type != wheel::COMMAND_TYPE_WHEEL_ALLOCATION {
+        return false;
     }
     let Dispatch::Reply(CommandStatus::Accepted, payload) = dispatch else {
         return false;
     };
-    match command.command_type {
-        wheel::COMMAND_TYPE_WHEEL_ALLOCATION => {
-            wheel::decode_wheel_request(command.payload).is_ok_and(|request| request.action != 0)
-                && wheel::decode_wheel_reply(payload).is_ok_and(|reply| !reply.refused)
-        }
-        v2::COMMAND_TYPE_ATELIER_V2_REPLACE_VESSEL => {
-            v2::decode_reply(payload).is_ok_and(|reply| !reply.refused)
-        }
-        _ => false,
-    }
+    wheel::decode_wheel_request(command.payload).is_ok_and(|request| request.action != 0)
+        && wheel::decode_wheel_reply(payload).is_ok_and(|reply| !reply.refused)
 }
 
 /// INVCAP-1: a command of this connection that committed an item change (a move, a pickup or
-/// drop, a use, an NPC trade) invalidates the prior capacity publication.
+/// drop, a use, an NPC trade) makes the next visibility tick reread the capacity.
 pub(super) fn reread_after_command(
     session: &mut ServeState,
-    command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+    command_type: u32,
     dispatch: &Dispatch,
-) -> bool {
-    use oteryn_protocol_oteryn::{mail, player_trade, wheel};
-    let command_type = command.command_type;
+) {
+    use oteryn_protocol_oteryn::{mail, player_trade};
     let committed_transfer = match dispatch {
         Dispatch::Reply(CommandStatus::Accepted, payload) => {
             (command_type == u32::from(mail::COMMAND_TYPE_MAIL)
                 && payload.as_slice() == [mail::MailOutcome::Posted as u8])
-                || (command_type == wheel::COMMAND_TYPE_WHEEL_ALLOCATION
-                    && wheel::decode_wheel_request(command.payload)
-                        .is_ok_and(|request| request.action != 0)
-                    && wheel::decode_wheel_reply(payload).is_ok_and(|reply| !reply.refused))
                 || (command_type == player_trade::COMMAND_TYPE_PLAYER_TRADE_INTENT
                     && payload.as_slice() == [8, player_trade::ResultCode::Completed as u8])
         }
         _ => false,
     };
-    let refresh = committed_transfer || changes_carried_weight(dispatch);
-    if refresh {
+    if committed_transfer || changes_carried_weight(dispatch) {
         session.inventory_capacity_refresh_at = None;
     }
-    refresh
 }
 
 pub(super) fn changes_carried_weight(dispatch: &Dispatch) -> bool {

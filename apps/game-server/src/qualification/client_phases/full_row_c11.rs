@@ -7,9 +7,8 @@
 //! 3. Send five `exori infir pug` builder casts, requiring accepted spell replies, exact mana
 //!    deltas, and Harmony deltas 1 through 5.
 //! 4. Send `exori infir nia`; require an accepted spender reply, its exact mana delta, and the
-//!    Harmony delta back to zero. Send it once more at zero as the refusal/zero-charge path and
-//!    require the server reply and unchanged Harmony/mana (the current owner deliberately accepts
-//!    this recorded Global-unverified path, so either disposition is recorded rather than faked).
+//!    Harmony delta back to zero. Send it once more at zero and require a successful cast
+//!    with the exact mana cost and unchanged Harmony.
 //! 5. On a separate promoted Premium Knight, commit a Wheel allocation and verify that
 //!    Battle Instinct activates. Check malformed refusal on that same admission.
 //! 6. Logout, freshly admit the same character, and re-check the durable Monk vocation by casting
@@ -21,13 +20,10 @@ use oteryn_dev_client::DevClientSession;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 use std::collections::BTreeSet;
 
-const ORESSA_PREPARATION: character_prep::Seeded = character_prep::Seeded {
-    profile: "c11-unassigned",
-    reason: "C11 tests Manop’s vocation transfer and Harmony after reaching level 8.",
-};
-const KNIGHT_PREPARATION: character_prep::Seeded = character_prep::Seeded {
-    profile: "c11-knight",
-    reason: "C11 tests Battle Instinct activation after committing a Knight Wheel allocation.",
+const DAWNPORT_ENTRY: TilePos = TilePos {
+    x: 32063,
+    y: 31892,
+    floor: -6,
 };
 
 const ACTIONS: &[&str] = &[
@@ -82,7 +78,7 @@ impl Row {
         let pass = self.failures.is_empty() && ACTIONS.iter().all(|a| self.passed.contains(a));
         evidence(&format!(
             "e2e_all scenario=C11.full status={} seconds={:.3} evidence={}",
-            if pass { "PASS" } else { "FAIL" },
+            if pass { "CAPTURED" } else { "FAIL" },
             self.started.elapsed().as_secs_f64(),
             if pass {
                 "observed-complete-harmony-serene-battle-instinct-lifecycle".into()
@@ -103,9 +99,15 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let terminal = match verdict::indexed_timeout(
         Duration::from_secs(300),
         verdict::observe(async {
-            if let Err(error) = knight_journey(&mut row, clients).await {
-                verdict::record_error(error.as_ref());
-                row.fail("battle-instinct-snapshot", error);
+            match super::client_row_c11::capture(clients).await {
+                Ok(()) => {
+                    row.pass("battle-instinct-snapshot", "live four/five actor snapshots");
+                    row.pass("malformed-refusal", "typed malformed query and recovery");
+                }
+                Err(error) => {
+                    verdict::record_error(error.as_ref());
+                    row.fail("battle-instinct-snapshot", error);
+                }
             }
             journey(&mut row, clients).await
         }),
@@ -143,8 +145,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     )
     .await?;
     let clients = &dedicated.clients(clients);
-    let mut client = ORESSA_PREPARATION
-        .connect(clients, 0xcb, 0)
+    let mut client = prepare_monk_candidate(clients, world)
         .await
         .map_err(|error| admission_error("initial-admission", error))?;
     let (vocation, level) = admitted_vocation(&mut client).await?;
@@ -157,7 +158,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
             verdict::context(format!("step=player-monk-choice observed={error}"), error)
         })?;
     let (chosen, chosen_level) = admitted_vocation(&mut client).await?;
-    if monk_path(chosen, chosen_level) != Some(true) || chosen_level < level {
+    if monk_path(chosen, chosen_level) != Some(true) || chosen_level != level {
         return Err(format!(
             "Manop confirmation did not install Monk: vocation={chosen} level={chosen_level}"
         )
@@ -172,55 +173,44 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
 
     let book = spell_book()?;
-    let mut builders_ok = true;
     for expected in 1..=5 {
-        let attempt = async {
-            select_melee_target(&mut client, world, &metadata.spawns).await?;
-            cast(&mut client, &book, "exori infir pug", Some(expected)).await
-        }.await;
-        if let Err(error) = attempt {
-            verdict::record_error(error.as_ref());
-            row.fail("builders-to-five", format!("builder={expected} {error}"));
-            builders_ok = false;
-        }
-        wait_spell(&mut client, &book, "exori infir pug").await?;
-    }
-    if builders_ok {
-        row.pass("builders-to-five", client.actor_vitals());
-    }
-    let spender = async {
         select_melee_target(&mut client, world, &metadata.spawns).await?;
-        require_spender_harmony(&client, 5)?;
-        cast(&mut client, &book, "exori infir nia", Some(0)).await
-    }.await;
-    match spender {
-        Ok(reply) => row.pass("spender-to-zero", reply),
-        Err(error) => { verdict::record_error(verdict::IndexedError::as_error(&error)); row.fail("spender-to-zero", error) },
+        cast(&mut client, &book, "exori infir pug", Some(expected)).await?;
+        wait_spell(&mut client, "exori infir pug").await?;
     }
-    wait_spell(&mut client, &book, "exori infir nia").await?;
-    // The native rules permit a zero-Harmony spender at normal mana cost.
-    // Require an actual successful cast with no Harmony change.
-    let zero_spender = async {
-        select_melee_target(&mut client, world, &metadata.spawns).await?;
-        require_spender_harmony(&client, 0)?;
-        cast(&mut client, &book, "exori infir nia", Some(0)).await
-    }.await;
-    match zero_spender {
-        Ok(outcome) => row.pass("zero-spender-path", outcome),
-        Err(error) => {
-            verdict::record_error(error.as_ref());
-            row.fail("zero-spender-path", error);
-        }
-    }
+    row.pass("builders-to-five", client.actor_vitals());
+
+    select_melee_target(&mut client, world, &metadata.spawns).await?;
+    require_spender_harmony(&client, 5)?;
+    let spender = cast(&mut client, &book, "exori infir nia", Some(0)).await?;
+    row.pass("spender-to-zero", spender);
+    wait_spell(&mut client, "exori infir nia").await?;
+
+    select_melee_target(&mut client, world, &metadata.spawns).await?;
+    require_spender_harmony(&client, 0)?;
+    let zero_spender = cast(&mut client, &book, "exori infir nia", Some(0)).await?;
+    row.pass("zero-spender-path", zero_spender);
 
     let prior = client.join_snapshot().game_session_id;
-    logout(&mut client, world).await?;
+    release_monk(&mut client, world, clients.url).await?;
     drop(client);
     let mut fresh = connect_character(clients, 0xcc, 0)
         .await
         .map_err(|error| admission_error("fresh-admission-monk", error))?;
     if fresh.join_snapshot().game_session_id == prior {
         return Err("fresh Monk admission reused the prior game session".into());
+    }
+    use sqlx::Connection;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let vocation: String = sqlx::query_scalar(
+        "SELECT vocation FROM game_character_build_state WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(clients.characters[0].as_slice())
+    .fetch_one(&mut database)
+    .await?;
+    let fresh_build = admitted_vocation(&mut fresh).await?;
+    if vocation != "monk" || fresh_build != (chosen, chosen_level) {
+        return Err(format!("C11 Monk relog changed vocation or level: stored={vocation:?} visible={fresh_build:?}").into());
     }
     let fresh_builder = async {
         select_melee_target(&mut fresh, world, &metadata.spawns).await?;
@@ -236,7 +226,31 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         ),
         Err(error) => { verdict::record_error(verdict::IndexedError::as_error(&error)); row.fail("fresh-admission-monk", error) },
     }
-    logout(&mut fresh, world).await
+    release_monk(&mut fresh, world, clients.url).await
+}
+
+async fn prepare_monk_candidate(
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+) -> TestResult<DevClientSession> {
+    if !world.enterable(DAWNPORT_ENTRY) {
+        return Err(format!("C11 Dawnport fixture destination is blocked: {DAWNPORT_ENTRY:?}").into());
+    }
+    let mut client = connect_character(clients, 0xca, 0).await?;
+    let session = client.join_snapshot().game_session_id;
+    request_fixture_control(uuid_text(session.as_bytes()), "--profile", "c11-unassigned".to_owned()).await?;
+    evidence("FIXTURE row=C11.full profile=c11-unassigned level=8");
+    let from = tile(client.world_spatial().actor_position)?;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
+    super::client_row_c11::stage_position(clients, &clients.characters[0], from, DAWNPORT_ENTRY).await?;
+    evidence(&format!("FIXTURE_PLACEMENT row=C11.full from={from:?} to={DAWNPORT_ENTRY:?}"));
+    let fresh = connect_character(clients, 0xcb, 0).await?;
+    if fresh.join_snapshot().game_session_id == session
+        || tile(fresh.world_spatial().actor_position)? != DAWNPORT_ENTRY
+    {
+        return Err("C11 Dawnport fixture readback failed".into());
+    }
+    Ok(fresh)
 }
 
 fn spell_book() -> TestResult<crate::spell::SpellBook> {
@@ -273,7 +287,11 @@ async fn select_melee_target(
             && entry.position.x.abs_diff(here.x).max(entry.position.y.abs_diff(here.y)) <= 1
     })).map(|entry| entry.entity).ok_or("no adjacent living creature for targeted Monk spell")?;
     let attack = client.session_mut().attack_target(Some(&target)).await?;
-    if attack.disposition != AttackIntentDisposition::Ok {
+    evidence(&format!("C11_TARGET rat={target:?} outcome={attack:?}"));
+    if attack.status != CommandStatus::Accepted
+        || attack.disposition != AttackIntentDisposition::Ok
+        || client.session_mut().combat_state().is_none_or(|state| state.target != Some(target))
+    {
         return Err(format!("targeted Monk spell could not select attack target: {attack:?}").into());
     }
     Ok(())
@@ -303,11 +321,9 @@ async fn cast(
         .copied()
         .ok_or("C11 pre-cast vitals absent")?;
     let outcome = send_cast(client, book, words).await?;
-    client.session_mut().attack_target(None).await?;
-    let spell = book.spoken(words).ok_or("C11 spell absent")?.spell;
-    let crate::spell::ManaCost::Fixed(cost) = spell.mana else {
-        return Err("C11 non-fixed mana".into());
-    };
+    evidence(&format!("C11_CAST words={words:?} outcome={outcome:?}"));
+    let (cost, _) = spell_reference(words)?;
+
     if outcome.status != CommandStatus::Accepted
         || outcome.disposition != oteryn_protocol_oteryn::actor_spell::SpellCastDisposition::Cast
     {
@@ -326,105 +342,34 @@ async fn cast(
         )
         .into());
     }
+    let cleared = client.session_mut().attack_target(None).await?;
+    evidence(&format!("C11_CLEAR_TARGET outcome={cleared:?}"));
+    if cleared.status != CommandStatus::Accepted
+        || cleared.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok
+    {
+        return Err(format!("C11 could not clear its cast target: {cleared:?}").into());
+    }
+    super::client_row_c11::require_no_item_events(client)?;
     Ok(outcome)
 }
-async fn wait_spell(
-    client: &mut DevClientSession,
-    book: &crate::spell::SpellBook,
-    words: &str,
-) -> TestResult {
-    let spell = book.spoken(words).ok_or("C11 spell absent")?.spell;
-    let micros = spell
-        .groups
-        .iter()
-        .map(|g| g.cooldown_micros)
-        .max()
-        .unwrap_or(0)
-        .max(spell.cooldown_micros)
-        + 200_000;
-    let until = tokio::time::Instant::now() + Duration::from_micros(micros);
+
+// docs/reference/parity/damage.md (Swift Jab and Tiger Clash Crystal 201189f8 rows).
+fn spell_reference(words: &str) -> TestResult<(u32, u64)> {
+    match words {
+        "exori infir pug" => Ok((3, 2_000)),
+        "exori infir nia" => Ok((18, 8_000)),
+        _ => Err(format!("C11 has no independent spell reference for {words:?}").into()),
+    }
+}
+
+async fn wait_spell(client: &mut DevClientSession, words: &str) -> TestResult {
+    let (_, cooldown_ms) = spell_reference(words)?;
+    let until = tokio::time::Instant::now() + Duration::from_millis(cooldown_ms);
     while tokio::time::Instant::now() < until {
         client.service_liveness(Duration::from_millis(25)).await?;
-        client.take_events();
+        super::client_row_c11::require_no_item_events(client)?;
     }
     Ok(())
-}
-
-async fn knight_journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
-    use oteryn_protocol_oteryn::{battle_instinct_status as wire, wheel};
-    let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
-    let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
-    let world = load_world(bytes, &pin, WorldId::decode(&clients.world)?, ChannelId::decode(&clients.channel)?)?;
-    let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_C11_KNIGHT_ACCOUNT").await?;
-    let (accounts, characters) = dedicated.replace_slot(clients, 1)?;
-    let clients = &SeamClients { accounts: &accounts, characters: &characters, ..*clients };
-    let mut client = KNIGHT_PREPARATION.connect(clients, 0xca, 1).await?;
-    character_prep::grant_item(&client, 3043, 2).await?;
-    character_prep::reload(&mut client, clients).await?;
-    character_prep::grant_premium(&client).await?;
-    let king = approach_npc(&mut client, world, &metadata.npcs, "oteryn:npc.king_tibianus").await?;
-    if talk(&mut client, king, "hi").await?.is_empty()
-        || talk(&mut client, king, "promotion").await? != ["Do you want to be promoted for 20000 gold coins?"]
-        || talk(&mut client, king, "yes").await? != ["You are now promoted."]
-    {
-        return Err("Knight’s real promotion dialogue did not confirm purchase".into());
-    }
-
-    let before = battle_status(&mut client).await?;
-    if before.active || before.melee != 0 || before.shielding != 0 {
-        return Err(format!("Battle Instinct active before allocation: {before:?}").into());
-    }
-    let request = wheel::WheelAllocationRequest {
-        action: 0, occurrence: [0; 16], expected_revision: 0, points: [0; 36], vessels: None,
-    };
-    let initial = wheel_command(&mut client, &request).await?;
-    if initial.refused || initial.points != [0; 36] {
-        return Err(format!("expected clean Knight Wheel: {initial:?}").into());
-    }
-    // Pinned Knight route from core state slot 15 to Battle Instinct in state slot 1.
-    let mut points = [0; 36];
-    for (slot, capacity) in [(15, 50), (9, 75), (8, 100), (7, 150), (1, 200)] {
-        points[slot - 1] = capacity;
-    }
-    let saved = wheel_command(&mut client, &wheel::WheelAllocationRequest {
-        action: 1, occurrence: v7(0xcb, 1), expected_revision: initial.revision, points, vessels: None,
-    }).await?;
-    if saved.refused || Some(saved.revision) != initial.revision.checked_add(1) || saved.points != points
-        || wheel_command(&mut client, &request).await? != saved
-    {
-        return Err(format!("Knight Wheel allocation did not commit: {saved:?}").into());
-    }
-    let active = battle_status(&mut client).await?;
-    if !active.active || active.melee != 0 || active.shielding != 0 {
-        return Err(format!("Battle Instinct did not activate in the empty temple: {active:?}").into());
-    }
-    row.pass("battle-instinct-snapshot", (saved, before, active));
-    match client
-        .session_mut()
-        .gated_command(
-            wire::CAPABILITY_BATTLE_INSTINCT_STATUS_V1,
-            wire::COMMAND_TYPE_BATTLE_INSTINCT_STATUS_QUERY,
-            &[0],
-        )
-        .await
-    {
-        Ok(reply) if reply.status == CommandStatus::Rejected && reply.payload == wire::MALFORMED_QUERY => {
-            row.pass("malformed-refusal", reply.status)
-        }
-        Ok(reply) => row.fail("malformed-refusal", format!("reply={reply:?}")),
-        Err(error) => { verdict::record_error(verdict::IndexedError::as_error(&error)); row.fail("malformed-refusal", error) },
-    }
-    logout(&mut client, world).await
-}
-
-async fn battle_status(client: &mut DevClientSession) -> TestResult<oteryn_protocol_oteryn::battle_instinct_status::BattleInstinctStatus> {
-    use oteryn_protocol_oteryn::battle_instinct_status as wire;
-    let reply = client.session_mut().gated_command(wire::CAPABILITY_BATTLE_INSTINCT_STATUS_V1, wire::COMMAND_TYPE_BATTLE_INSTINCT_STATUS_QUERY, &[]).await?;
-    if reply.status != CommandStatus::Accepted {
-        return Err(format!("Battle Instinct query refused: {reply:?}").into());
-    }
-    wire::BattleInstinctStatus::decode(&reply.payload).ok_or_else(|| "invalid Battle Instinct payload".into())
 }
 
 pub(super) async fn wheel_command(client: &mut DevClientSession, request: &oteryn_protocol_oteryn::wheel::WheelAllocationRequest) -> TestResult<oteryn_protocol_oteryn::wheel::WheelAllocationReply> {
@@ -505,25 +450,27 @@ pub(super) async fn approach_npc(
     .await?;
     let basis = spatial_basis::current(client)?;
     let at = tile(client.world_spatial().actor_position)?;
-    client
-        .world_entities()
-        .and_then(|entities| {
-            entities.iter().find(|entry| {
-                entry.kind == oteryn_dev_client::EntityKind::Npc
-                    && npc.placements.iter().any(|p| {
-                        p.floor == at.floor
-                            && at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)) <= 3
-                            && entry.position
-                                == basis.position(TilePos {
-                                    x: p.x,
-                                    y: p.y,
-                                    floor: p.floor,
-                                })
-                    })
+    let expected_name = match key {
+        "oteryn:npc.oressa" => "Oressa",
+        "oteryn:npc.ambassador_manop" => "Ambassador Manop",
+        _ => return Err(format!("C11 has no reference identity for {key}").into()),
+    };
+    let entities = client.world_entities().ok_or("C11 missing NPC view")?;
+    let mut matching = entities.iter().filter(|entry| {
+        entry.kind == oteryn_dev_client::EntityKind::Npc
+            && entry.display_name.as_ref().and_then(|name| name.as_str().ok()) == Some(expected_name)
+            && npc.placements.iter().any(|p| {
+                p.floor == at.floor
+                    && at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)) <= 3
+                    && entry.position == basis.position(TilePos { x: p.x, y: p.y, floor: p.floor })
             })
-        })
-        .map(|entry| entry.entity)
-        .ok_or_else(|| format!("{key} was not visible at its served placement").into())
+    });
+    let actor = matching.next().ok_or_else(|| format!("{key} was not visible at its served placement"))?.entity;
+    if matching.next().is_some() {
+        return Err(format!("C11 found multiple visible {expected_name} actors").into());
+    }
+    evidence(&format!("C11_NPC_ACTOR key={key} actor={actor:?}"));
+    Ok(actor)
 }
 
 pub(super) async fn talk(
@@ -650,9 +597,11 @@ async fn choose_monk(
     let manop = approach_npc(client, world, npcs, MANOP).await?;
     talk(client, manop, "hi").await?;
     let offer = talk(client, manop, "seeker").await?;
-    if !offer.iter().any(|line| {
-        line == "If you accept, I will send you to our temple in the Blue Valley as a MONK."
-    }) {
+    if offer != [
+        "Like an orphan, fate has put your soul gently on the doorstep of a new world. You will view this reality with different eyes.",
+        "You will change your ways to adapt as you follow the Three-Fold Path. It has guided the most powerful warriors across countless planes of existence to a higher state of consciousness.",
+        "If you accept, I will send you to our temple in the Blue Valley as a MONK.",
+    ] {
         return Err(format!("BLOCKED-SERVER crates/gameplay/dispatch/src/gameplay_transport/npc_command/monk.rs:23 Manop transfer offer={offer:?}").into());
     }
     let confirmation = talk(client, manop, "yes").await?;
@@ -677,24 +626,21 @@ async fn choose_monk(
     }
     Ok(())
 }
-async fn logout(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
-    use oteryn_protocol_oteryn::logout::LogoutResult;
-    let safe = route(world, tile(client.world_spatial().actor_position)?, |at| {
+async fn release_monk(client: &mut DevClientSession, world: &BundleWorld, url: &str) -> TestResult {
+    walk_to(client, world, "Monk logout protection zone", |at| {
         world.base().tile(at.x, at.y, at.floor).is_some_and(|tile| tile.protection_zone())
-    }).ok_or("step=fresh-admission-monk observed=no-reachable-protection-zone need=safe-combat-logout")?;
-    walk(client, world, &safe).await?;
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(70);
-    loop {
-        let reply = logout_retrying_busy(client).await?.0;
-        match reply {
-            Some(LogoutResult::Accepted) => return Ok(()),
-            Some(LogoutResult::InFight { .. }) if tokio::time::Instant::now() < deadline => {
-                client.service_liveness(Duration::from_millis(250)).await?;
-                client.take_events();
-            }
-            _ => return Err(format!("C11 logout refused: {reply:?}").into()),
+    }).await?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(65);
+    while !client.session_mut().combat_state().is_some_and(|state| !state.in_fight) {
+        super::client_row_c11::require_no_item_events(client)?;
+        if tokio::time::Instant::now() >= deadline {
+            return Err("C11 Monk combat lock did not release before logout".into());
         }
+        client.service_liveness(Duration::from_millis(100)).await?;
     }
+    super::client_row_c11::require_no_item_events(client)?;
+    harness_support::asserted_logout(client, url).await?;
+    super::client_row_c11::require_no_item_events(client)
 }
 
 fn gap(action: &str, failures: &[String]) -> String {

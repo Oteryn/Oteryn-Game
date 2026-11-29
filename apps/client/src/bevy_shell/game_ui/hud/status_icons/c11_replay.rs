@@ -187,7 +187,7 @@ fn c11_live_native_replay() -> Result<(), Error> {
             let runtime = oteryn_client_runtime::ClientRuntime::new()?;
             runtime.block_on(async move {
                 let (mut app, commands, outbox) =
-                    super::super::super::tests::app().map_err(|error| error.to_string())?;
+                    super::super::super::tests::replay_app().map_err(|error| error.to_string())?;
                 let delivered = Arc::new(AtomicUsize::new(0));
                 let peer = CapturedPeer {
                     replies: capture,
@@ -226,6 +226,10 @@ fn c11_live_native_replay() -> Result<(), Error> {
                 app.world_mut()
                     .non_send_mut::<HostOwner>()
                     .route_input(std::slice::from_ref(&input), false);
+                use bevy::prelude::{Display, Node, Text, With};
+                let mut panels = app.world_mut().query_filtered::<
+                    (&Text, &Node), With<super::super::BattleInstinctPanel>,
+                >();
                 // The first HUD projection queues its normal refresh, which consumes the five-actor reply.
                 for (melee, shielding, label, state) in
                     [(0, 0, "Instinct ready", "Eligible"), (1, 6, "Instinct", "Active")]
@@ -247,10 +251,6 @@ fn c11_live_native_replay() -> Result<(), Error> {
                     })
                     .await?;
                     app.update();
-                    use bevy::prelude::{Display, Node, Text, With};
-                    let mut panels = app.world_mut().query_filtered::<
-                        (&Text, &Node), With<super::super::BattleInstinctPanel>,
-                    >();
                     let (text, node) = panels.single(app.world())?;
                     assert_eq!(node.display, Display::Flex);
                     assert_eq!(
@@ -264,11 +264,14 @@ fn c11_live_native_replay() -> Result<(), Error> {
                             .any(|key| key == "Battle Instinct")
                     );
                     let mut rows = app.world_mut().query::<&super::super::StatusRow>();
-                    assert!(rows.iter(app.world()).any(|row| {
-                        row.0
-                            .iter()
-                            .any(|icon| icon.key == "Battle Instinct" && icon.label == label)
-                    }));
+                    let mut rendered_rows = 0;
+                    for row in rows.iter(app.world()).filter(|row| !row.0.is_empty()) {
+                        let mut icons = row.0.iter().filter(|icon| icon.key == "Battle Instinct");
+                        assert_eq!(icons.next().map(|icon| icon.label.as_str()), Some(label));
+                        assert!(icons.next().is_none());
+                        rendered_rows += 1;
+                    }
+                    assert!(rendered_rows > 0);
                 }
                 app.world_mut()
                     .non_send_mut::<HostOwner>()
@@ -276,7 +279,7 @@ fn c11_live_native_replay() -> Result<(), Error> {
                 tokio::time::timeout(Duration::from_secs(3), async {
                     while delivered.load(Ordering::Relaxed) != 3
                         || !link(&app).is_some_and(|panel| {
-                            !panel.pending && panel.error.is_none()
+                            panel.open && !panel.pending && panel.error.is_none()
                                 && panel.snapshot == Some(wire::BattleInstinctStatus {
                                     active: true, melee: 1, shielding: 6,
                                 })
@@ -286,6 +289,10 @@ fn c11_live_native_replay() -> Result<(), Error> {
                     }
                 })
                 .await?;
+                app.update();
+                let (text, node) = panels.single(app.world())?;
+                assert_eq!(node.display, Display::Flex);
+                assert_eq!(text.0, "Battle Instinct: Active\r\nMelee: +1\r\nShielding: +6\r\n");
                 drop(app);
                 task.await?;
                 Ok(())

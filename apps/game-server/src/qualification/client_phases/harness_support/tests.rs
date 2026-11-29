@@ -448,11 +448,12 @@ fn c11_uses_shared_logout_capacity_and_route_assertions() {
     assert_eq!(row.matches("harness_support::asserted_logout(").count(), 2);
     assert!(row.contains("harness_support::capacity_baseline("));
     assert!(!row.contains(".logout().await"));
-    let world = include_str!("../world.rs");
-    assert!(world.contains("harness_support::asserted_logout(&mut client, clients.url)"));
-    let route = include_str!("../full_row_c11.rs");
-    assert!(route.contains("harness_support::route_step("));
-    assert!(!route.contains("step_retrying("));
+    let full = include_str!("../full_row_c11.rs");
+    assert!(full.contains("harness_support::asserted_logout("));
+    assert!(full.contains("harness_support::route_step("));
+    assert!(full.contains("super::client_row_c11::capture("));
+    assert!(!full.contains("logout_retrying_busy("));
+    assert!(!full.contains("step_retrying("));
 }
 
 #[tokio::test]
