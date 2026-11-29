@@ -63,6 +63,18 @@ fn matches_short_offline_pool(seconds: u32, fresh_minutes: u16) -> bool {
     fresh_minutes != 0 && u32::from(fresh_minutes) == seconds / 60
 }
 
+fn verify_initial_pool(durable_seconds: i32, displayed_minutes: u16) -> TestResult {
+    let expected = oteryn_gameplay_progression::loop_training::POOL_SECONDS;
+    if u32::try_from(durable_seconds)? != expected
+        || !matches_short_offline_pool(expected, displayed_minutes)
+    {
+        return Err(format!(
+            "P14 initial training pool expected {expected}s, observed {durable_seconds}s durable and {displayed_minutes}min displayed"
+        ).into());
+    }
+    Ok(())
+}
+
 fn server_closed_transport(error: &DevClientError) -> bool {
     match error {
         DevClientError::Context { source, .. } => server_closed_transport(source),
@@ -98,6 +110,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let character = &scope.characters[0];
     let before_training = durable_training_state(clients.url, character).await?;
     require_unarmed_training(before_training.1)?;
+    verify_initial_pool(before_training.0, before_pool)?;
     let before_position = client.world_spatial().actor_position;
     let inventory = client
         .session_mut()
@@ -195,7 +208,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     ));
     let mut relog_collateral = TrainingCollateral::default();
     relog_collateral.require_baseline(&mut fresh).await?;
-    probe_training_book(&mut fresh, world, &bytes, &index, &mut relog_collateral).await?;
+    let (book_reference, book_handle) =
+        probe_training_book(&mut fresh, world, &bytes, &index, &mut relog_collateral).await?;
     require_unchanged_build(
         "training book exchange",
         &settled_build,
@@ -204,7 +218,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     evidence(
         "P14_CHECK step=5 status=PASS observed=book-training-instructions,durable-build-unchanged",
     );
-    verify_cleanup_logout(&mut fresh, &mut relog_collateral).await
+    verify_cleanup_logout(&mut fresh, &mut relog_collateral).await?;
+    require_retained_book(book_handle, pinned_book_handle(&mut fresh, book_reference))
 }
 
 async fn durable_build_snapshot(database_url: &str, character: &[u8; 16]) -> TestResult<String> {
@@ -481,7 +496,7 @@ async fn probe_training_book(
     bytes: &[u8],
     index: &crate::content::item_ref::ItemDefinitionIndex,
     collateral: &mut TrainingCollateral,
-) -> TestResult {
+) -> TestResult<(NonZeroU32, ItemHandle)> {
     let reference = index.definition_ref("Item", BOOK, "definition-r1")
         .ok_or("step=offline-training-book observed=unindexed-i11441; source:content/items/definitions/items-01000-01499.json:1")?;
     verify_book_placement(bytes, reference)?;
@@ -518,7 +533,8 @@ async fn probe_training_book(
         .into());
     }
     verify_no_training_collateral(client, position)?;
-    Ok(())
+    require_retained_book(handle, pinned_book_handle(client, reference))?;
+    Ok((reference, handle))
 }
 
 fn adjacent(a: TilePos, b: TilePos) -> bool {
@@ -561,6 +577,16 @@ fn pinned_book_handle(client: &mut DevClientSession, reference: NonZeroU32) -> O
         return None;
     }
     book_handle_at(&snapshot.tiles, reference)
+}
+
+fn require_retained_book(expected: ItemHandle, observed: Option<ItemHandle>) -> TestResult {
+    if observed != Some(expected) {
+        return Err(format!(
+            "P14 pinned book handle changed after use: expected {expected}, observed {observed:?}"
+        )
+        .into());
+    }
+    Ok(())
 }
 
 fn book_handle_at(
@@ -904,6 +930,14 @@ fn instructional_dialog(reply: &oteryn_protocol_oteryn::server_modal::Reply) -> 
 #[cfg(test)]
 mod tests {
     #[test]
+    fn initial_pool_rejects_an_incorrect_display_even_with_full_durable_pool() -> TestResult {
+        verify_initial_pool(43_200, 720)?;
+        assert!(verify_initial_pool(43_200, 719).is_err());
+        assert!(verify_initial_pool(43_199, 719).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn rejects_durable_mutations_from_refusal_and_book() -> super::TestResult {
         let refused = r#"{"offline_pool_s":43200,"offline_skill":-1,"sword_tries":0}"#;
         require_unchanged_build("invalid-handle refusal", refused, refused)?;
@@ -1014,7 +1048,13 @@ mod tests {
         };
         assert!(book_handle_at(std::slice::from_ref(&entry), reference).is_none());
         entry.position.x -= 1;
-        assert_eq!(book_handle_at(&[entry], reference), Some(handle));
+        require_retained_book(
+            handle,
+            book_handle_at(std::slice::from_ref(&entry), reference),
+        )?;
+        entry.items.clear();
+        assert!(require_retained_book(handle, book_handle_at(&[entry], reference)).is_err());
+        assert!(require_retained_book(handle, Some(NonZeroU64::MAX)).is_err());
         Ok(())
     }
 
