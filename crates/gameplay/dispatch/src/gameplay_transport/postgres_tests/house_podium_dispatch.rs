@@ -168,7 +168,11 @@ fn postgres_case(name: &'static str, case: Case) -> TestResult {
         .spawn(move || {
             run(async |admin| {
                 let started = std::time::Instant::now();
-                let h = Harness::create_with_admission_seed(admin, name, true, false).await?;
+                let h = if matches!(case, Case::StoreOutfit) {
+                    Harness::create_appearance(admin, name).await?
+                } else {
+                    Harness::create_with_admission_seed(admin, name, true, false).await?
+                };
                 let result = scenario(&h, case).await;
                 h.cleanup().await?;
                 result?;

@@ -263,14 +263,18 @@ impl NpcTalkEntry {
         self.bank
     }
 
-    /// A pending route's matching decline. Crystal keyword children match
-    /// substrings, and a fallback child gives the confirmation keyword priority.
+    /// A pending route's matching decline. An exact destination such as Venore
+    /// can replace a quote even when it contains the Crystal decline substring.
     pub fn travel_decline(&self, route: &str, lowercase: &str) -> Option<&TravelDecline> {
         self.travel_declines.get(route).filter(|decline| {
             if decline.fallback {
                 !lowercase.contains("yes")
             } else {
                 lowercase.contains("no")
+                    && !self
+                        .travel_routes
+                        .iter()
+                        .any(|route| route.matches_keyword(lowercase))
             }
         })
     }

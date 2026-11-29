@@ -218,7 +218,16 @@ async fn journey(admin: String, chain: &[(Room, &str)], soul_war: bool) -> TestR
         };
         defeat(&view, &admitted, lethal_key).await?;
         drop(view);
-        wait_for_return(&h, instance_id).await?;
+        let exit_deadline: i64 = sqlx::query_scalar(
+            "SELECT exit_deadline FROM game_boss_room_activities
+             WHERE instance_id=encode($1,'hex')::uuid AND state=2",
+        )
+        .bind(instance_id.as_slice())
+        .fetch_one(&h.pool)
+        .await?;
+        // Only the return samples the virtual clock. The next fight still
+        // admits and captures its native death in real database time.
+        let return_clock = h.root.scoped_test_quest_clock((exit_deadline + 999) / 1000)?;
         let (_, reply, barrier) = super::boss_activity_fixtures::exchange_command(
             &owner,
             &mut admitted,
@@ -227,6 +236,7 @@ async fn journey(admin: String, chain: &[(Room, &str)], soul_war: bool) -> TestR
             wire::COMMAND_TYPE_BOSS_DEFEATED,
         )
         .await?;
+        drop(return_clock);
         assert!(matches!(reply, wire::BossActivityReply::Accepted { .. }));
         assert!(barrier.is_some(), "{key}: return snapshot");
         assert_eq!(
@@ -387,7 +397,7 @@ async fn open_megalomania(view: &ComposedFreshAdmission<'_, '_, '_>) -> TestResu
                 .project_committed_lethal(receipt)
                 .map_err(debug)?;
         }
-        super::srx3_native_source_cast_fixtures::drain_source_death(view, actor, now).await?;
+        drain_death(view, actor, now).await?;
     }
     Ok(())
 }
@@ -455,7 +465,7 @@ async fn defeat(
             "{key}: actual lethal reward entry"
         );
     }
-    super::srx3_native_source_cast_fixtures::drain_source_death(view, boss, now).await?;
+    drain_death(view, boss, now).await?;
     view.root.await_ready().await?;
     assert_eq!(
         view.drain_kill_rewards(session).await,
@@ -465,15 +475,32 @@ async fn defeat(
     Ok(())
 }
 
-async fn wait_for_return(h: &Harness, instance_id: [u8; 16]) -> TestResult {
-    let remaining: i64 = sqlx::query_scalar(
-        "SELECT greatest(0, exit_deadline - ceil(extract(epoch FROM clock_timestamp()) * 1000)::bigint)
-         FROM game_boss_room_activities WHERE instance_id=encode($1,'hex')::uuid AND state=2",
-    ).bind(instance_id.as_slice()).fetch_one(&h.pool).await?;
-    // Follow the published deadline. Advancing the shared quest clock would
-    // put the next admission ahead of its real native damage timestamp.
-    tokio::time::sleep(Duration::from_millis(u64::try_from(remaining)? + 1)).await;
-    Ok(())
+async fn drain_death(
+    view: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    now: oteryn_simulation_determinism::SemanticTimeMicros,
+) -> TestResult {
+    use super::srx3_native_source_cast_fixtures::{NATIVE_TURN_TIMEOUT, drain_ready_monster_melee_at};
+
+    // A live boss room can have older source work ahead of the copied death
+    // events. Drain those turns at the same instant and wait for the corpse ACK.
+    tokio::time::timeout(NATIVE_TURN_TIMEOUT, async {
+        loop {
+            {
+                let runtime = view.runtime.lock().await;
+                let states = view.states.spell_states.lock().await;
+                if let Some(head) = runtime.next_source_creature_death().map_err(debug)? {
+                    assert_eq!(head.actor(), actor, "only the exact retained death may be drained");
+                } else if states.source_death_corpse.is_none() {
+                    return Ok(());
+                }
+            }
+            drain_ready_monster_melee_at(view, now.get()).await?;
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .map_err(|_| "copied source death and corpse ACK did not settle at the lethal instant")?
 }
 
 async fn check_taints(

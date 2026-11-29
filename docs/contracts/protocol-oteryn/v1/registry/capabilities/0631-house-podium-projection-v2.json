@@ -7,5 +7,5 @@
   "command_types": [],
   "state_domains": [],
   "offered": false,
-  "offer_gate": "Bundle World with HOUSE_PODIUM_FLAGS_V1. Extends Renown SET and query/projection on commands 174 through 176."
+  "offer_gate": "Gated by BUNDLE_WORLD_OFFERED_CAPABILITIES. Requires HOUSE_PODIUM_FLAGS_V1. Extends Renown SET and query/projection on commands 174 through 176."
 }
