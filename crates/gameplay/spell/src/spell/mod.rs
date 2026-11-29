@@ -502,9 +502,13 @@ fn resolve_with_wheel(
     if let Some(primary) = groups.next() {
         check_group(cooldowns, &primary.key, now)?;
     }
-    if let Some(ready_at) = cooldowns
-        .spell_ready_at(&spell.key)
-        .filter(|ready_at| *ready_at > now)
+    // Rune use only exhausts the cast groups, with a separate deadline for Paralyse.
+    let has_individual_cooldown = matches!(spell.carrier, Carrier::Instant { .. })
+        || spell.key == "candidate:spell/rune/paralyze_rune";
+    if has_individual_cooldown
+        && let Some(ready_at) = cooldowns
+            .spell_ready_at(&spell.key)
+            .filter(|ready_at| *ready_at > now)
     {
         return Err(CastRejection::SpellCooling { ready_at });
     }
@@ -728,9 +732,13 @@ fn resolve_with_wheel(
         now.checked_add(delay)
             .map_err(|_| CastRejection::TimeOverflow)
     };
-    after
-        .spells
-        .insert(spell.key.clone(), ready(spell.cooldown_micros)?);
+    if has_individual_cooldown {
+        after
+            .spells
+            .insert(spell.key.clone(), ready(spell.cooldown_micros)?);
+    } else {
+        after.spells.remove(&spell.key);
+    }
     for group in &spell.groups {
         after
             .groups

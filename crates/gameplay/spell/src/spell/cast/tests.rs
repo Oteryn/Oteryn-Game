@@ -439,6 +439,104 @@ fn a_cast_heals_and_pays_mana_and_cooldowns_in_one_successor_state() {
 }
 
 #[test]
+fn rune_exhaust_commits_group_deadlines_and_only_paralyse_has_an_individual_deadline() {
+    let catalog: Value = serde_json::from_str(include_str!(
+        "../../../../../../content/abilities/definitions/player-spells.json"
+    ))
+    .expect("registered spell catalogue");
+    let state = PlayerSpellState::new(
+        CharacterCastFacts {
+            magic_level: 50,
+            max_mana: 5000,
+            ..druid(100)
+        },
+        0,
+        0,
+    )
+    .expect("caster");
+    let position = TilePosition {
+        x: 0,
+        y: 0,
+        floor: 7,
+    };
+    let operational = OperationalCastFacts {
+        caster_position: position,
+        target_position: Some(TilePosition { x: 1, ..position }),
+        target: Some(crate::spell::CastTarget {
+            caster: 1,
+            creature: 2,
+            actor: "test:target".into(),
+            master: None,
+        }),
+        line_of_sight_clear: Some(true),
+        direction_available: true,
+        wheel_unlocked: None,
+        in_protection_zone: false,
+        target_tile_solid: Some(false),
+        target_tile_creature: Some(true),
+    };
+    for (key, expected_individual) in [
+        ("candidate:spell/rune/sudden_death_rune", None),
+        ("candidate:spell/rune/paralyze_rune", Some(at(6000))),
+    ] {
+        let entry = catalog["bundles"]
+            .as_array()
+            .expect("bundles")
+            .iter()
+            .find(|entry| entry["bundle"]["spell"]["identity"]["key"] == key)
+            .expect(key);
+        let spell = spell_from_bundle(&entry["bundle"], &entry["dependencies"]).expect(key);
+        let book = SpellBook::canonical(vec![spell.clone()]).expect("source book");
+        let prepare = |state: &PlayerSpellState, now| {
+            prepare_ordinary_owner_cast_with_caster(
+                &book,
+                state,
+                &spell,
+                &operational,
+                now,
+                &state.caster(crate::spell::harmony::HarmonyMultiplier::ONE),
+                None,
+                None,
+                &mut |minimum, _| minimum,
+            )
+        };
+        let paid = prepare(&state, at(0)).expect(key);
+        let group = &spell.groups[0].key;
+        assert_eq!(
+            paid.next.cooldowns.group_ready_at(group),
+            Some(at(2000)),
+            "{key}"
+        );
+        assert_eq!(
+            paid.next.cooldowns.spell_ready_at(key),
+            expected_individual,
+            "{key}"
+        );
+        assert_eq!(
+            paid.anchor.cooldown_deadlines,
+            paid.next.cooldowns.canonical_deadlines()
+        );
+        assert_eq!(
+            prepare(&paid.next, at(1999)).err(),
+            Some(SpellCastDisposition::CoolingDown),
+            "{key}"
+        );
+        if let Some(ready) = expected_individual {
+            assert_eq!(
+                prepare(&paid.next, at(2000)).err(),
+                Some(SpellCastDisposition::CoolingDown)
+            );
+            assert!(prepare(&paid.next, ready).is_ok(), "{key}");
+        } else {
+            let mut previous = paid.next;
+            previous.cooldowns.spells.insert(key.into(), at(6000));
+            let replayed = prepare(&previous, at(2000)).expect("group deadline is sufficient");
+            assert_eq!(replayed.next.cooldowns.spell_ready_at(key), None);
+        }
+    }
+}
+
+#[test]
 fn a_heal_never_rises_above_the_maximum_and_a_full_caster_still_pays() {
     let book = v1_spell_book().expect("V1 book");
     let state = wounded(druid(8), 184);
