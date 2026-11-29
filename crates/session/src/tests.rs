@@ -4,6 +4,10 @@ mod account_achievements_tests;
 mod activity_handoff_tests;
 #[path = "tests/activity_scope.rs"]
 mod activity_scope_tests;
+#[path = "tests/actor_cooldowns.rs"]
+mod actor_cooldowns_tests;
+#[path = "tests/admission_snapshot_tests.rs"]
+mod admission_snapshot_tests;
 #[path = "tests/analyser.rs"]
 mod analyser_tests;
 mod appearance_session_tests;
@@ -56,7 +60,7 @@ mod e2e_e03;
 mod e2e_i06;
 #[path = "tests/e2e_i08.rs"]
 mod e2e_i08;
-#[path = "tests/e2e_i09.rs"]
+#[path = "tests/e2e_i09_tests.rs"]
 mod e2e_i09;
 #[path = "tests/e2e_i12.rs"]
 mod e2e_i12;
@@ -145,6 +149,8 @@ mod item_movement_tests;
 mod item_replay_i05_tests;
 #[path = "tests/npc_conversation_replay.rs"]
 mod npc_conversation_replay;
+#[path = "tests/npc_purchase_attribution.rs"]
+mod npc_purchase_attribution_tests;
 #[path = "tests/property_services.rs"]
 mod property_services_tests;
 #[path = "tests/pvp_expert.rs"]

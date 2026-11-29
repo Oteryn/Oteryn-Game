@@ -127,7 +127,7 @@ fn verify_tick_receipts(
     spider: oteryn_dev_client::EntityRef,
     amounts: &[u32],
 ) -> TestResult {
-    use super::full_row_c08::{c08_timing_receipts, timing_field};
+    use super::full_row_c08::c08_timing_receipts;
     let session = client.join_snapshot().game_session_id;
     let session_field = format!("session={}", uuid_text(session.as_bytes()));
     let identity = spider
@@ -136,22 +136,7 @@ fn verify_tick_receipts(
         .map(|byte| format!("{byte:02x}"))
         .collect::<String>();
     let source = format!("source=creature:{identity}");
-    let applications = c08_timing_receipts(client, "qualification_poison_applied")?;
-    let [application] = applications.as_slice() else {
-        return Err(
-            format!("C08 requires one authoritative poison application: {applications:?}").into(),
-        );
-    };
-    if !application.split_whitespace().any(|field| field == source)
-        || timing_field(application, "generation")? != spider.generation
-    {
-        return Err(format!(
-            "C08 melee and poison application have different owners: {application}"
-        )
-        .into());
-    }
-    evidence(&format!("C08_CLIENT_APPLICATION {application}"));
-    let applied_us = timing_field(application, "applied_us")?;
+    let applied_us = super::full_row_c08::spider_poison_application(client, spider, &source)?;
     let mut ticks = Vec::new();
     for line in c08_timing_receipts(client, "qualification_poison_tick")? {
         if let Some(receipt) = read_tick_receipt(&line, &session_field, &source)? {

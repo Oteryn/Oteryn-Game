@@ -659,9 +659,33 @@ fn authored_spider_melee(
         } if value.get() <= 20)
 }
 
+pub(super) fn spider_poison_application(
+    client: &DevClientSession,
+    spider: oteryn_dev_client::EntityRef,
+    source: &str,
+) -> TestResult<u64> {
+    let applications = c08_timing_receipts(client, "qualification_poison_applied")?;
+    let [application] = applications.as_slice() else {
+        return Err(
+            format!("C08 requires one authoritative poison application: {applications:?}").into(),
+        );
+    };
+    if !application.split_whitespace().any(|field| field == source)
+        || timing_field(application, "generation")? != spider.generation
+    {
+        return Err(format!(
+            "C08 melee and poison application have different owners: {application}"
+        )
+        .into());
+    }
+    evidence(&format!("C08_POISON_APPLICATION {application}"));
+    timing_field(application, "applied_us")
+}
+
 fn reconcile_poison_batch(
     session: oteryn_protocol_oteryn::GameSessionId,
     source: &str,
+    applied_us: u64,
     receipts: &[String],
     wire: &[(u64, u32)],
 ) -> TestResult<bool> {
@@ -670,19 +694,16 @@ fn reconcile_poison_batch(
     if wire.len() > receipts.len() {
         return Err("C08 observed a poison fact without an owner receipt".into());
     }
-    let Some(first) = receipts.first() else {
-        return Ok(false);
-    };
-    let first_due = timing_field(first, "due_us")?;
     let mut records = Vec::with_capacity(receipts.len());
     for (index, receipt) in receipts.iter().enumerate() {
         if !receipt.split_whitespace().any(|field| field == source) {
             return Err(format!("C08 poison came from a different creature: {receipt}").into());
         }
         let due_us = timing_field(receipt, "due_us")?;
-        let deadline = u64::try_from(index)?.checked_mul(SPIDER_PERIOD_US)
-            .and_then(|offset| first_due.checked_add(offset));
-        if deadline != Some(due_us) {
+        let deadline = u64::try_from(index)?.checked_add(1)
+            .and_then(|tick| tick.checked_mul(SPIDER_PERIOD_US))
+            .and_then(|offset| applied_us.checked_add(offset));
+        if deadline != Some(due_us) || timing_field(receipt, "processed_us")? != due_us {
             return Err(format!("C08 poison tick disagreed with the exact cadence: {receipt}").into());
         }
         records.push(ServerDamageEvidence {
@@ -714,7 +735,7 @@ async fn wait_poison_tick(
     let mut damage = 0_u64;
     let spider_id = spider.identity.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
     let source = format!("source=creature:{spider_id}");
-    let prior = c08_timing_receipts(client, "qualification_poison_tick")?.len();
+    let applied_us = spider_poison_application(client, spider, &source)?;
     let prior_heals = c08_timing_receipts(client, "qualification_health_regeneration")?.len();
     let session = client.join_snapshot().game_session_id;
     loop {
@@ -740,8 +761,7 @@ async fn wait_poison_tick(
         }
         if let Some(&(sequence, _)) = wire.last() {
             let receipts = c08_timing_receipts(client, "qualification_poison_tick")?;
-            let receipts = &receipts[prior..];
-            if reconcile_poison_batch(session, &source, receipts, &wire)? {
+            if reconcile_poison_batch(session, &source, applied_us, &receipts, &wire)? {
                 let heals = c08_timing_receipts(client, "qualification_health_regeneration")?;
                 let recovered = heals[prior_heals..].iter()
                     .try_fold(0_u64, |total, line| -> TestResult<u64> {
@@ -754,7 +774,7 @@ async fn wait_poison_tick(
                 if u64::from(before_hp).checked_add(recovered).and_then(|health| health.checked_sub(damage))
                     == Some(u64::from(after_hp))
                 {
-                    for receipt in receipts {
+                    for receipt in &receipts {
                         evidence(&format!("C08_POISON_TICK stage={stage} condition_server_sequence={after} wire={wire:?} hp={before_hp}->{after_hp} {receipt}"));
                     }
                     return Ok((after, sequence));
@@ -1595,14 +1615,15 @@ mod tests {
             1, 0, 0, 0, 0, 0, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 1,
         ])?;
         let receipts = [
-            "source=creature:one due_us=1000000 amount=2".to_owned(),
-            "source=creature:one due_us=5000000 amount=1".to_owned(),
+            "source=creature:one due_us=5000000 processed_us=5000000 amount=2".to_owned(),
+            "source=creature:one due_us=9000000 processed_us=9000000 amount=1".to_owned(),
         ];
-        assert!(!reconcile_poison_batch(session, "source=creature:one", &receipts, &[(12, 2)])?);
-        assert!(reconcile_poison_batch(session, "source=creature:one", &receipts, &[(12, 2), (12, 1)])?);
-        assert!(reconcile_poison_batch(session, "source=creature:one", &receipts, &[(12, 2), (12, 2)]).is_err());
-        assert!(reconcile_poison_batch(session, "source=creature:two", &receipts, &[(12, 2), (12, 1)]).is_err());
-        assert!(reconcile_poison_batch(session, "source=creature:one", &receipts, &[(12, 2), (12, 1), (13, 1)]).is_err());
+        assert!(!reconcile_poison_batch(session, "source=creature:one", 1_000_000, &receipts, &[(12, 2)])?);
+        assert!(reconcile_poison_batch(session, "source=creature:one", 1_000_000, &receipts, &[(12, 2), (12, 1)])?);
+        assert!(reconcile_poison_batch(session, "source=creature:one", 999_999, &receipts, &[(12, 2), (12, 1)]).is_err());
+        assert!(reconcile_poison_batch(session, "source=creature:one", 1_000_000, &receipts, &[(12, 2), (12, 2)]).is_err());
+        assert!(reconcile_poison_batch(session, "source=creature:two", 1_000_000, &receipts, &[(12, 2), (12, 1)]).is_err());
+        assert!(reconcile_poison_batch(session, "source=creature:one", 1_000_000, &receipts, &[(12, 2), (12, 1), (13, 1)]).is_err());
         Ok(())
     }
 
