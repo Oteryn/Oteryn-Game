@@ -151,7 +151,15 @@ pub(super) fn analyser_scenario() -> TestResult {
 
 pub(super) fn scenario_with_logout_block(loot_corpse: bool) -> TestResult {
     scenario_with_creature_observed(
-        None, false, None, false, false, false, (None, None, None), false, false,
+        None,
+        false,
+        None,
+        false,
+        false,
+        false,
+        (None, None, None),
+        false,
+        false,
         Some(loot_corpse),
     )
 }
@@ -161,7 +169,16 @@ mod logout_block;
 
 pub(super) fn scenario_with_blocked_bounty_read() -> TestResult {
     scenario_with_creature_observed(
-        None, false, None, false, false, false, (None, None, None), false, true, None,
+        None,
+        false,
+        None,
+        false,
+        false,
+        false,
+        (None, None, None),
+        false,
+        true,
+        None,
     )
 }
 

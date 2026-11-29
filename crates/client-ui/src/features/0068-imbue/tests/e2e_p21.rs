@@ -15,55 +15,14 @@ fn value<'a>(text: &'a str, key: &str) -> Result<&'a str, Error> {
         .ok_or_else(|| format!("expected line {key} absent").into())
 }
 
-/// (window reply, refused reply when the server sent a payload, expected text).
-type Capture = (Vec<u8>, Option<Vec<u8>>, String);
-
-fn load() -> Result<Capture, Error> {
-    if let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
-        let root = std::path::Path::new(&root);
-        let expected = std::fs::read_to_string(root.join("p21-expected.txt"))?;
-        let refused = if value(&expected, "refused_status")? == "Accepted" {
-            Some(std::fs::read(root.join("p21-refused.bin"))?)
-        } else {
-            None
-        };
-        return Ok((
-            std::fs::read(root.join("p21-window.bin"))?,
-            refused,
-            expected,
-        ));
-    }
-    let encode = |reply| imbuement::encode_imbuement_reply(&reply).map_err(|e| format!("{e:?}"));
-    let window = imbuement::ImbuementReply {
-        result: imbuement::ImbuementResult::Ok,
-        window: Some(imbuement::ImbuementWindow {
-            slot_count: 2,
-            applied: vec![],
-            offers: vec![
-                imbuement::ImbuementOffer {
-                    family: 1,
-                    tier: 1,
-                    gold: 5_000,
-                    requires_premium: false,
-                },
-                imbuement::ImbuementOffer {
-                    family: 4,
-                    tier: 2,
-                    gold: 25_000,
-                    requires_premium: true,
-                },
-            ],
-            clear_gold: 15_000,
-        }),
-    };
-    let refused = imbuement::ImbuementReply {
-        result: imbuement::ImbuementResult::NotAllowed,
-        window: None,
-    };
+fn load() -> Result<(Vec<u8>, Vec<u8>, String), Error> {
+    let root =
+        std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("P21 live capture directory missing")?;
+    let root = std::path::Path::new(&root);
     Ok((
-        encode(window)?,
-        Some(encode(refused)?),
-        "success_selected=false\nslot_count=2\nclear_gold=15000\napplied=0\noffers=2\noffer_0=1,1,5000,false\noffer_1=4,2,25000,true\nrefused_status=Accepted\nrefused_result=NotAllowed\n".into(),
+        std::fs::read(root.join("p21-window.bin"))?,
+        std::fs::read(root.join("p21-refused.bin"))?,
+        std::fs::read_to_string(root.join("p21-expected.txt"))?,
     ))
 }
 
@@ -95,11 +54,10 @@ fn response(
     })
 }
 
-// Global names for Sword eligibility, plus the local codec fixture's Snake Skin.
+// Global imbuement names: https://tibia.fandom.com/wiki/Imbuing
 fn expected_offer_label(family: u8) -> Result<&'static str, Error> {
     Ok(match family {
         1 => "Strike",
-        4 => "Snake Skin",
         11 => "Vampirism",
         12 => "Void",
         20 => "Slash",
@@ -129,20 +87,20 @@ fn p21_rejects_wrong_display_name() -> Result<(), Error> {
 }
 
 #[test]
+#[ignore = "requires fresh P21 live capture"]
 fn e2e_p21_replays_imbuement_window_and_refusal() -> Result<(), Error> {
     let (window, refused, expected) = load()?;
-    let success_selected: bool = value(&expected, "success_selected")?.parse()?;
+    assert_eq!(value(&expected, "success_selected")?, "true");
+    assert_eq!(value(&expected, "refused_status")?, "Accepted");
+    assert_eq!(value(&expected, "refused_result")?, "NotAllowed");
+    let success_selected = true;
     let mut panel = ImbuePanel {
         success_selected,
         selected: true,
         ..ImbuePanel::default()
     };
     assert!(panel.item.is_none() && panel.window.is_none());
-    let item = if std::env::var_os("E2E_ALL_CAPTURE_DIR").is_some() {
-        value(&expected, "item_handle")?.parse()?
-    } else {
-        NonZeroU64::new(7).ok_or("local test item")?
-    };
+    let item: NonZeroU64 = value(&expected, "item_handle")?.parse()?;
     panel.select_item(item);
     let command = request(&mut panel, Intent::Refresh).ok_or("refresh request")?;
     assert_eq!(command.0.action, imbuement::ImbuementAction::Query);
@@ -199,23 +157,17 @@ fn e2e_p21_replays_imbuement_window_and_refusal() -> Result<(), Error> {
     // The refusal for an item that is not carried leaves the loaded window untouched.
     let before = panel.window.clone();
     panel.pending = true;
-    let refusal = match &refused {
-        Some(bytes) => response(CommandStatus::Accepted, bytes, success_selected)?,
-        None => response(CommandStatus::Rejected, &[], success_selected)?,
-    };
+    let refusal = response(CommandStatus::Accepted, &refused, true)?;
+    assert_eq!(
+        refusal.reply,
+        Some(imbuement::ImbuementReply {
+            result: imbuement::ImbuementResult::NotAllowed,
+            window: None,
+        })
+    );
     apply_result(&mut panel, &refusal);
     assert_eq!(panel.window, before);
-    let feedback = match value(&expected, "refused_result")? {
-        "RequirementNotMet" => "Requirements are not met",
-        "MaterialsMissing" => "Required materials are missing",
-        "InsufficientFunds" => "Insufficient funds",
-        "SlotOccupied" => "That slot is occupied",
-        "NotAllowed" => "This imbuement is not allowed",
-        "RevisionChanged" => "The item changed; refresh it",
-        "None" => "The server refused the imbuement request",
-        other => return Err(format!("unexpected refusal result {other}").into()),
-    };
-    assert_eq!(panel.feedback, Some(feedback));
+    assert_eq!(panel.feedback, Some("This imbuement is not allowed"));
 
     // A truncated payload is not a reply: the transport never reaches `apply_result`.
     assert!(

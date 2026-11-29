@@ -183,6 +183,28 @@ async fn retry_busy_observed(
     }
 }
 
+/// Send one asserted movement command and check the exact landing.
+pub(super) async fn route_step(
+    client: &mut DevClientSession,
+    direction: super::StepDirection,
+    landing: super::TilePos,
+) -> TestResult {
+    let outcome = client.step(direction).await?;
+    let actual = super::tile(client.world_spatial().actor_position)?;
+    if outcome.status != CommandStatus::Accepted
+        || outcome.disposition != super::StepDisposition::Moved
+        || outcome.world_spatial_delta.is_none()
+        || actual != landing
+    {
+        return Err(format!(
+            "route step {direction:?} expected {landing:?}, got {actual:?}: {outcome:?}"
+        )
+        .into());
+    }
+    tokio::time::sleep(Duration::from_millis(u64::from(outcome.step_wait_ms))).await;
+    Ok(())
+}
+
 /// A stationary Blocked step can detour only around an identified live occupant.
 pub(super) fn route_occupant(
     stationary: bool,

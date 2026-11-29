@@ -3,7 +3,7 @@
 //! consumer is `apply_result` and `panel_text` in `crates/client-ui/src/features/0068-imbue`.
 use super::*;
 use crate::map::view::MapFacts;
-use oteryn_dev_client::DevClientSession;
+use oteryn_dev_client::{DevClientSession, SessionEvent};
 use oteryn_protocol_oteryn::imbuement::{
     CAPABILITY_IMBUE_V1, CAPABILITY_IMBUEMENT_SCROLL_CATALOGUE_V1,
     CAPABILITY_IMBUEMENT_SUCCESS_CHANCE_V1, COMMAND_TYPE_IMBUEMENT, ImbuementAction,
@@ -21,20 +21,17 @@ const SWORD: u32 = 3264;
 
 fn capture(name: &str, bytes: &[u8]) -> TestResult {
     let root = required("E2E_ALL_CAPTURE_DIR")?;
-    std::fs::write(Path::new(&root).join(name), bytes)?;
+    use std::io::Write;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(Path::new(&root).join(name))?
+        .write_all(bytes)?;
     Ok(())
 }
 
-async fn logout(client: &mut DevClientSession) -> TestResult {
-    let outcome = client.session_mut().logout().await?;
-    if outcome.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("P21 logout refused: {:?}", outcome.result).into());
-    }
-    Ok(())
-}
-
-// Sword eligibility: rulesets/items/imbuements/equipment.json (wiki_swords, item 3264).
-// Global fees: https://tibia.fandom.com/wiki/Imbuing
+// https://tibia.fandom.com/wiki/Sword
+// https://tibia.fandom.com/wiki/Imbuing
 fn expected_offers() -> Vec<ImbuementOffer> {
     let families = [1, 11, 12, 20, 21, 22, 23, 24, 25];
     families
@@ -57,6 +54,9 @@ fn require_imbuement_capabilities(selected: &[u32]) -> TestResult {
         CAPABILITY_IMBUE_V1,
         CAPABILITY_IMBUEMENT_SCROLL_CATALOGUE_V1,
         CAPABILITY_IMBUEMENT_SUCCESS_CHANCE_V1,
+        oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_APPEARANCE_V1,
+        oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_EQUIP_DROP_V1,
+        oteryn_protocol_oteryn::container_tree::CAPABILITY_CONTAINER_TREE_V1,
     ] {
         if !selected.contains(&required) {
             return Err(format!("P21 admission omitted capability {required}").into());
@@ -89,6 +89,63 @@ fn verify_inventory(
         return Err(format!("P21 inventory changed at {stage}").into());
     }
     Ok(())
+}
+
+fn verify_no_item_publication(client: &mut DevClientSession, stage: &str) -> TestResult {
+    for event in client.take_events() {
+        if matches!(
+            event,
+            SessionEvent::Inventory(_)
+                | SessionEvent::ContainerViews(_)
+                | SessionEvent::OpenContainer(_)
+                | SessionEvent::AchievementEarned(_)
+        ) {
+            return Err(format!("P21 unexpected publication at {stage}: {event:?}").into());
+        }
+    }
+    let duplicates = client.take_duplicate_outcomes();
+    if !duplicates.is_empty() {
+        return Err(format!("P21 duplicate replies at {stage}: {duplicates:?}").into());
+    }
+    Ok(())
+}
+
+async fn durable_items(url: &str, character: &[u8; 16], account: &str) -> TestResult<String> {
+    use sqlx::Connection;
+    let mut database = sqlx::PgConnection::connect(url).await?;
+    // Start at the character's slots and include descendants even when they were never opened.
+    let snapshot = sqlx::query_scalar(
+        "WITH RECURSIVE carried AS (
+             SELECT item_instance_id, to_jsonb(s) AS custody
+             FROM game_item_container_slots s WHERE character_id = encode($1,'hex')::uuid
+             UNION ALL
+             SELECT item_instance_id, to_jsonb(e)
+             FROM game_character_equipment_slots e WHERE character_id = encode($1,'hex')::uuid
+         ), entries AS (
+             SELECT item_instance_id, custody FROM carried
+             UNION ALL
+             SELECT item_instance_id, to_jsonb(e)
+             FROM game_item_container_entries e WHERE character_id = encode($1,'hex')::uuid
+             UNION ALL
+             SELECT e.item_instance_id, to_jsonb(e)
+             FROM entries p JOIN game_item_nested_entries e
+               ON e.parent_item_instance_id = p.item_instance_id
+         )
+         SELECT jsonb_build_object(
+             'items', (SELECT jsonb_agg(jsonb_build_array(c.custody, to_jsonb(i))
+                                       ORDER BY c.item_instance_id)
+                       FROM entries c JOIN game_item_instances i USING (item_instance_id)),
+             'imbuements', (SELECT jsonb_agg(to_jsonb(b) ORDER BY b.item_instance_id, b.slot)
+                            FROM entries c JOIN game_item_imbuements b USING (item_instance_id)),
+             'bank', (SELECT jsonb_agg(to_jsonb(b) ORDER BY b.world_id)
+                      FROM game_account_bank_balances b WHERE b.account_id = $2::uuid)
+         )::text",
+    )
+    .bind(character.as_slice())
+    .bind(account)
+    .fetch_one(&mut database)
+    .await?;
+    Ok(snapshot)
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -161,7 +218,11 @@ async fn require_shrine_picker(
         adjacent(at).is_some()
     })
     .ok_or("P21 no reachable authored imbuing shrine")?;
-    walk(client, world, &path).await?;
+    for direction in path {
+        let at = tile(client.world_spatial().actor_position)?;
+        let landing = destination(world, at, direction).ok_or("P21 route landing missing")?;
+        harness_support::route_step(client, direction, landing).await?;
+    }
     let &(floor, x, y, key, palette) = adjacent(tile(client.world_spatial().actor_position)?)
         .ok_or("P21 did not reach the authored imbuing shrine")?;
     let mut placement = world.base().digest().to_vec();
@@ -185,8 +246,8 @@ async fn require_shrine_picker(
     // USE_INTENT has no imbuing-picker result or event yet. A generic Use acknowledgement
     // gives no evidence that the shrine opened the picker, so block before sending Query.
     Err(format!(
-        "BLOCKER-SERVER P21 shrine Use has no item-picker event: {:?}",
-        result.disposition
+        "BLOCKER-SERVER P21 shrine Use has no item-picker event session={:?} command_id={} sequence={} disposition={:?} at {}:{}",
+        client.join_snapshot().game_session_id, result.command_id, result.result_server_sequence, result.disposition, file!(), line!()
     )
     .into())
 }
@@ -197,6 +258,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         "sword-3264",
         "the row exercises imbuement queries and client rendering",
     );
+    let database_url = required("NODE_BOOT_DATABASE_URL")?;
     let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_P21_ACCOUNT").await?;
     let scope = dedicated.clients(clients);
     let mut client = connect_character(&scope, 0x46, 0).await?;
@@ -216,13 +278,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
     let setup_session = client.join_snapshot().game_session_id;
     character_prep::grant_item(&client, SWORD, 1).await?;
-    logout(&mut client).await?;
+    harness_support::asserted_logout(&mut client, &database_url).await?;
     drop(client);
     let mut client = connect_character(&scope, 0x46, 0).await?;
     if client.join_snapshot().game_session_id == setup_session {
         return Err("P21 reused the fixture grant session".into());
     }
     require_imbuement_capabilities(client.selected_capabilities())?;
+    let character = scope.characters.first().ok_or("P21 character missing")?;
+    let account = scope.accounts.first().ok_or("P21 account missing")?;
+    let durable_before = durable_items(&database_url, character, account).await?;
     require_shrine_picker(&mut client, &scope).await?;
     let decode = |payload: &[u8]| {
         decode_imbuement_reply_with_success(payload)
@@ -241,6 +306,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err("P21 expected exactly one fixture sword".into());
     }
     let handle = sword.handle;
+    verify_no_item_publication(&mut client, "through shrine Use")?;
     let (status, window_sequence, payload, request) = query(&mut client, handle).await?;
     if status != CommandStatus::Accepted {
         return Err(format!("fixture sword query refused: {status:?}").into());
@@ -253,6 +319,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     verify_window(&found, &success)?;
     client.service_liveness(Duration::from_millis(50)).await?;
     verify_inventory(&inventory, client.inventory(), "after-query")?;
+    verify_no_item_publication(&mut client, "query")?;
     capture("p21-window.bin", &payload)?;
     let missing = NonZeroU64::new(u64::MAX).ok_or("nonzero handle")?;
     let (status, refused_sequence, refused, _) = query(&mut client, missing).await?;
@@ -265,6 +332,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
     client.service_liveness(Duration::from_millis(50)).await?;
     verify_inventory(&inventory, client.inventory(), "after-refusal")?;
+    verify_no_item_publication(&mut client, "refusal")?;
     capture("p21-refused.bin", &refused)?;
     if window_sequence == 0 || refused_sequence <= window_sequence {
         return Err("P21 result sequences are not increasing".into());
@@ -285,21 +353,22 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         found.applied.len(),
         found.offers.len()
     );
-    for (index, offer) in found.offers.iter().enumerate() {
+    for (index, offer) in expected_offers().iter().enumerate() {
         expected.push_str(&format!(
             "offer_{index}={},{},{},{}\n",
             offer.family, offer.tier, offer.gold, offer.requires_premium
         ));
     }
-    for (index, percent) in success.iter().enumerate() {
-        expected.push_str(&format!("offer_{index}_success={percent}\n"));
+    for index in 0..expected_offers().len() {
+        expected.push_str(&format!("offer_{index}_success=100\n"));
     }
     expected.push_str(&format!(
         "refused_status={status:?}\nrefused_result={refused_result:?}\n"
     ));
     capture("p21-expected.txt", expected.as_bytes())?;
     let query_session = client.join_snapshot().game_session_id;
-    logout(&mut client).await?;
+    harness_support::asserted_logout(&mut client, &database_url).await?;
+    verify_no_item_publication(&mut client, "through logout")?;
     drop(client);
     let mut fresh = connect_character(&scope, 0x46, 0).await?;
     if fresh.join_snapshot().game_session_id == query_session {
@@ -315,6 +384,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .iter()
         .find(|entry| entry.item_definition_ref == definition)
         .ok_or("P21 Sword missing from post-query admission")?;
+    if durable_items(&database_url, character, account).await? != durable_before {
+        return Err("P21 committed item tree, imbuements or bank changed across relog".into());
+    }
+    require_shrine_picker(&mut fresh, &scope).await?;
     let (status, _, payload, _) = query(&mut fresh, sword.handle).await?;
     let (reply, success) = decode(&payload)?;
     if status != CommandStatus::Accepted || reply.result != ImbuementResult::Ok {
@@ -336,7 +409,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     evidence(
         "P21_CHECK inventory PASS checkpoints=before-query,after-query,after-refusal,after-relog,after-relog-sword-query",
     );
-    logout(&mut fresh).await?;
+    harness_support::asserted_logout(&mut fresh, &database_url).await?;
+    verify_no_item_publication(&mut fresh, "through fresh logout")?;
     Ok(expected.replace('\n', ";"))
 }
 
@@ -424,6 +498,9 @@ mod audit_tests {
             CAPABILITY_IMBUE_V1,
             CAPABILITY_IMBUEMENT_SCROLL_CATALOGUE_V1,
             CAPABILITY_IMBUEMENT_SUCCESS_CHANCE_V1,
+            oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_APPEARANCE_V1,
+            oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_EQUIP_DROP_V1,
+            oteryn_protocol_oteryn::container_tree::CAPABILITY_CONTAINER_TREE_V1,
         ];
         require_imbuement_capabilities(&required)?;
         for omitted in required {
