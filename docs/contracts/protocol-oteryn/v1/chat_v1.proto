@@ -87,12 +87,13 @@ enum ChatDisposition {
   CHAT_DISPOSITION_REJECTED = 9;         // malformed intent or text, ineligible actor
   CHAT_DISPOSITION_NOT_ALLOWED = 10; // capability 36; committed non-member. Capability 80: create without Premium, invite or exclude without an own channel
   CHAT_DISPOSITION_NOT_INVITED = 11; // capability 80: no invitation to the channel, or no such channel
+  CHAT_DISPOSITION_RETRY_LATER = 12; // public-room access facts could not be read
 }
 
 // CommandResult.payload of command type 13: outcome only. At most 8 bytes.
 message ChatIntentResultV1 {
   ChatDisposition disposition = 1;
-  uint32 wait_seconds = 2; // 1..=1280 with MUTED and EXHAUSTED only (5 s x 16^2, CHAT0-RL-04)
+  uint32 wait_seconds = 2; // 1..=1280 with MUTED, EXHAUSTED and RETRY_LATER only (5 s x 16^2, CHAT0-RL-04)
 }
 
 // StateDomainSnapshot.payload of snapshot type 1 and StateDelta.payload of delta type 2: the
