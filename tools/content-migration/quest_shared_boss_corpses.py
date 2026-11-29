@@ -17,6 +17,7 @@ BODIES = {
     'diblis_the_fair': 8109,
     'grand_mother_foulscale': 5973,
     'orshabaal': 5995,
+    'renegade_orc': 6001,
     'sir_valorcrest': 8109,
     'the_pale_count': 18953,
     'the_weakened_count': 6006,

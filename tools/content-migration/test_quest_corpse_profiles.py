@@ -174,6 +174,7 @@ class CorpseQualification(unittest.TestCase):
             5975,
             5995,
             5999,
+            6001,
             6006,
             6007,
             6017,
@@ -280,6 +281,7 @@ class CorpseQualification(unittest.TestCase):
             (5967, 10, 4266),
             (5968, 5, 4007),
             (5975, 20, 4291),
+            (6001, 10, 4119),
             (8109, 10, 8110),
             (18953, 15, 18954),
         ]:

@@ -934,7 +934,8 @@ fn row(
             .is_some_and(|details| !details.system_eligibility.reward_boss)
         && matches!(
             creature,
-            "oteryn:creature.mushroom"
+            "oteryn:creature.cave_hydra"
+                | "oteryn:creature.mushroom"
                 | "oteryn:creature.pillar_of_dark_energy"
                 | "oteryn:creature.spiteful_spitter"
         )
@@ -1526,6 +1527,32 @@ mod protected_loot_tests {
             "../../../../../tools/content-schema/native-gameplay/loot-tables.json"
         ))?;
         Ok((creatures, loot))
+    }
+
+    #[test]
+    fn asura_pit_and_renegade_orc_kills_load_their_native_rewards()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let (creatures, loot) = documents()?;
+        let rewards = CreatureRewardTable::from_pin(&creatures, Some(&loot));
+        let hydra = rewards
+            .row("oteryn:creature.cave_hydra")
+            .map_err(NoSettlementReason::as_str)?;
+        assert_eq!(hydra.xp_amount, ExactI64::new(2100));
+        assert!(hydra.corpse_item.is_none());
+        assert!(hydra.loot_table.entries.is_empty());
+
+        let orc = rewards
+            .row("oteryn:creature.renegade_orc")
+            .map_err(NoSettlementReason::as_str)?;
+        assert_eq!(orc.xp_amount, ExactI64::new(270));
+        assert_eq!(
+            orc.corpse_item
+                .as_ref()
+                .map(|item| item.production_key.as_str()),
+            Some("oteryn:item.tibia.i6001")
+        );
+        assert_eq!(orc.loot_table.entries.len(), 15);
+        Ok(())
     }
 
     #[test]
