@@ -10,8 +10,9 @@ use oteryn_dev_client::{
     native_session::{Admission, Session, SessionStream, read_frame},
     native_transport::{TcpConnect, TcpTlsStream},
 };
-use oteryn_protocol_oteryn::arena::{
-    self as wire, ArenaAction, ArenaDisposition, DromeAction, DromeResult,
+use oteryn_protocol_oteryn::{
+    arena::{self as wire, ArenaAction, ArenaDisposition, DromeAction, DromeResult},
+    world_spatial::ActorPosition,
 };
 
 use std::{
@@ -213,6 +214,7 @@ async fn replay_session(
             baseline.1,
             session.last_server_sequence() + 1,
         )?;
+        let position = session.world_spatial().actor_position;
         let mut panel = ArenaPanel {
             selected: session
                 .selected_capabilities()
@@ -238,6 +240,7 @@ async fn replay_session(
             }
         }
         capacity.require_admission_capacity()?;
+        assert_spatial_frames_unchanged(server, session.selected_capabilities(), position).await?;
         assert_no_custody_publications(events)?;
         Ok(panel)
     })
@@ -259,6 +262,7 @@ fn capture_digest(root: &std::path::Path) -> Result<String, Box<dyn std::error::
         "w17-advance.bin",
         "w17-catalogue.bin",
         "w17-drome-after-refusal.bin",
+        "w17-drome-clock.bin",
         "w17-drome-enter.bin",
         "w17-drome-status.bin",
         "w17-relog-drome.bin",
@@ -407,6 +411,81 @@ pub(super) fn assert_no_custody_publications(events: Vec<SessionEvent>) -> TestR
     Ok(())
 }
 
+// Inspect raw spatial deltas too: a sidecar can take the place of the spatial
+// SessionEvent while its position is still applied to the production session.
+async fn assert_spatial_frames_unchanged(
+    mut frames: &[u8],
+    capabilities: &[u32],
+    position: ActorPosition,
+) -> TestResult {
+    use oteryn_protocol_oteryn::{
+        MessageType, decode_state_delta, decode_wire_envelope,
+        world_spatial::{STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY, decode_world_spatial},
+        world_spatial_entities::{
+            DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2, EntityFields,
+            decode_world_spatial_entities_delta_with_sidecar,
+        },
+    };
+    let fields = EntityFields::selected(capabilities);
+    while !frames.is_empty() {
+        let bytes = read_frame(&mut frames).await?;
+        let frame = decode_wire_envelope(&bytes)?;
+        if frame.message_type() != MessageType::StateDelta {
+            continue;
+        }
+        let delta = decode_state_delta(frame.payload())?;
+        if delta.domain_id != STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY {
+            continue;
+        }
+        let observed = if delta.delta_type == DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2 {
+            decode_world_spatial_entities_delta_with_sidecar(delta.payload, fields)
+                .map_err(|error| format!("W17 spatial entity delta: {error:?}"))?
+                .0
+                .actor_position
+        } else {
+            decode_world_spatial(delta.payload)
+                .map_err(|error| format!("W17 spatial delta: {error:?}"))?
+                .actor_position
+        };
+        if observed != position {
+            return Err(format!(
+                "W17 refusal moved the actor: server_sequence={} expected={position:?} observed={observed:?}",
+                frame.server_sequence()
+            ).into());
+        }
+    }
+    Ok(())
+}
+
+async fn database_unix_seconds(conn: &mut sqlx::PgConnection) -> TestResult<i64> {
+    Ok(
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
+            .fetch_one(conn)
+            .await?,
+    )
+}
+
+async fn assert_saved_position(
+    conn: &mut sqlx::PgConnection,
+    character: &[u8; 16],
+    position: ActorPosition,
+) -> TestResult {
+    let saved: (i32, i32, i16) = sqlx::query_as(
+        "SELECT tile_x, tile_y, tile_floor FROM game_character_last_positions
+         WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(character.as_slice())
+    .fetch_one(conn)
+    .await?;
+    if saved != (position.x, position.y, position.floor) {
+        return Err(format!(
+            "W17 refusal changed durable position: expected={position:?} saved={saved:?}"
+        )
+        .into());
+    }
+    Ok(())
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let character = &clients.characters[CHARACTER_INDEX];
     let grant = character_grant(clients, 0x8d, CHARACTER_INDEX).await?;
@@ -419,6 +498,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     {
         return Err("step=capability arena-v1 not selected".into());
     }
+    let position = client.world_spatial().actor_position;
     let mut panel = ArenaPanel {
         selected: true,
         ..Default::default()
@@ -487,6 +567,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         )
         .into());
     }
+    let clock_before = database_unix_seconds(&mut conn).await?;
     let drome_status = action(
         &mut client,
         &mut panel,
@@ -494,6 +575,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         "drome-status",
     )
     .await?;
+    let clock_after = database_unix_seconds(&mut conn).await?;
+    let mut clock = [0; 16];
+    clock[..8].copy_from_slice(&clock_before.to_be_bytes());
+    clock[8..].copy_from_slice(&clock_after.to_be_bytes());
+    capture("w17-drome-clock.bin", &clock)?;
     let before = DromeResult::decode(&drome_status)
         .map_err(|error| format!("step=drome-status decode: {error:?}"))?;
     let (_, drome_before, _) = durable_state(&mut conn, character).await?;
@@ -556,6 +642,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let session = client.join_snapshot().game_session_id;
     harness_support::asserted_logout(&mut client, clients.url).await?;
     assert_no_custody_publications(client.take_events())?;
+    assert_saved_position(&mut conn, character, position).await?;
     drop(client);
     replay_session(
         &server_wire,
@@ -580,6 +667,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let relog = admission(character, &fresh_grant)?;
     let mut fresh = admit(clients, relog, &mut server_wire, &mut client_wire).await?;
     let relog_session = fresh.join_snapshot().game_session_id;
+    if fresh.world_spatial().actor_position != position {
+        return Err(format!(
+            "W17 refusal changed relog position: expected={position:?} observed={:?}",
+            fresh.world_spatial().actor_position
+        )
+        .into());
+    }
     if relog_session == session {
         return Err("step=relog reused original session".into());
     }
@@ -619,6 +713,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
     harness_support::asserted_logout(&mut fresh, clients.url).await?;
     assert_no_custody_publications(fresh.take_events())?;
+    assert_saved_position(&mut conn, character, position).await?;
     drop(fresh);
     replay_session(
         &server_wire,

@@ -13,11 +13,14 @@ use oteryn_protocol_oteryn::{Direction, MessageType, decode_command_result, deco
 type BoxError = Box<dyn std::error::Error>;
 
 struct Capture {
+    rotation_ends: u32,
     catalogue: GatedCommandResult,
     status: GatedCommandResult,
     advance: GatedCommandResult,
+    arena_after: GatedCommandResult,
     drome_status: GatedCommandResult,
     drome_enter: GatedCommandResult,
+    drome_after: GatedCommandResult,
     relog_status: GatedCommandResult,
     relog_drome: GatedCommandResult,
 }
@@ -29,6 +32,7 @@ fn capture_digest(root: &std::path::Path) -> Result<String, Box<dyn std::error::
         "w17-advance.bin",
         "w17-catalogue.bin",
         "w17-drome-after-refusal.bin",
+        "w17-drome-clock.bin",
         "w17-drome-enter.bin",
         "w17-drome-status.bin",
         "w17-relog-drome.bin",
@@ -132,17 +136,40 @@ fn capture() -> Result<Capture, BoxError> {
         let relog_drome = read("relog-drome", true)?;
         assert_eq!(relog_status.payload, status.payload);
         assert_eq!(relog_drome.payload, drome_status.payload);
+        let clock: [u8; 16] = std::fs::read(root.join("w17-drome-clock.bin"))?
+            .try_into()
+            .map_err(|_| "invalid W17 Drome clock evidence length")?;
+        let before = i64::from_be_bytes(clock[..8].try_into()?);
+        let after = i64::from_be_bytes(clock[8..].try_into()?);
+        let rotation_ends = global_rotation_end(before)?;
+        if before > after || global_rotation_end(after)? != rotation_ends {
+            return Err("W17 Drome Status clock samples do not establish one rotation".into());
+        }
         return Ok(Capture {
+            rotation_ends,
             catalogue,
             status,
             advance,
+            arena_after,
             drome_status,
             drome_enter,
+            drome_after,
             relog_status,
             relog_drome,
         });
     }
     Err("W17 live capture directory absent".into())
+}
+
+fn global_rotation_end(unix_seconds: i64) -> Result<u32, BoxError> {
+    // https://tibia.fandom.com/wiki/Tibiadrome/Rotation
+    // The Global table anchors the fortnight to July 14, 2021, 10:00 CEST.
+    const ANCHOR: i64 = 1_626_249_600;
+    const FORTNIGHT: i64 = 14 * 24 * 60 * 60;
+    let now = i64::from(u32::try_from(unix_seconds)?);
+    Ok(u32::try_from(
+        now + FORTNIGHT - (now - ANCHOR).rem_euclid(FORTNIGHT),
+    )?)
 }
 
 fn request_action(panel: &mut ArenaPanel, action: ArenaAction) -> Result<(), BoxError> {
@@ -241,6 +268,11 @@ fn e2e_w17_arena_replies_replay_into_the_arena_panel() -> Result<(), BoxError> {
     assert_eq!(want_refusal.state, want_status.state);
     assert!(panel_text(&panel).contains("Action unavailable in the current state\r\n"));
 
+    request_action(&mut panel, ArenaAction::Status)?;
+    assert!(apply_result(&mut panel, &capture.arena_after));
+    assert_eq!(panel.result, Some(want_status));
+    assert!(!panel_text(&panel).contains("Action unavailable in the current state"));
+
     request_action(&mut panel, ArenaAction::Drome(arena::DromeAction::Status))?;
     assert!(apply_result(&mut panel, &capture.drome_status));
     let status = panel
@@ -259,8 +291,11 @@ fn e2e_w17_arena_replies_replay_into_the_arena_panel() -> Result<(), BoxError> {
             cooldown: 0,
             rank: 0,
             potions: 0,
-            rotation_ends: status.rotation_ends,
-        }
+            rotation_ends: capture.rotation_ends,
+        },
+        "W17 Drome Status command_id={} server_sequence={}",
+        capture.drome_status.command_id,
+        capture.drome_status.server_sequence,
     );
     let hazards = panel.hazards.clone();
     assert!(hazards.entries.is_empty());
@@ -283,6 +318,11 @@ fn e2e_w17_arena_replies_replay_into_the_arena_panel() -> Result<(), BoxError> {
 
     assert_eq!(panel.hazards, hazards);
     assert_eq!(panel.hazards_received_at, hazard_clock);
+    request_action(&mut panel, ArenaAction::Drome(arena::DromeAction::Status))?;
+    assert!(apply_result(&mut panel, &capture.drome_after));
+    assert_eq!(panel.drome, Some(status));
+    assert!(!panel_text(&panel).contains("Premium and level 50 required"));
+
     let mut fresh_panel = ArenaPanel {
         selected: true,
         ..ArenaPanel::default()
@@ -296,5 +336,80 @@ fn e2e_w17_arena_replies_replay_into_the_arena_panel() -> Result<(), BoxError> {
     )?;
     assert!(apply_result(&mut fresh_panel, &capture.relog_drome));
     assert_eq!(fresh_panel.drome, Some(status));
+    Ok(())
+}
+
+#[test]
+fn global_rotation_uses_the_wednesday_server_save() -> Result<(), BoxError> {
+    // July 14 and July 28, 2021, both at 10:00 CEST.
+    assert_eq!(global_rotation_end(1_626_249_599)?, 1_626_249_600);
+    assert_eq!(global_rotation_end(1_626_249_600)?, 1_627_459_200);
+    Ok(())
+}
+
+#[test]
+fn rejected_and_malformed_replies_preserve_arena_panel() -> Result<(), BoxError> {
+    let catalogue = arena::encode_catalogue().map_err(|error| format!("{error:?}"))?;
+    let mut panel = ArenaPanel {
+        selected: true,
+        result: Some(ArenaResult {
+            disposition: ArenaDisposition::Applied,
+            state: ArenaState::default(),
+        }),
+        drome: Some(DromeResult {
+            rotation_ends: 1_626_249_600,
+            disposition: 1,
+            ..Default::default()
+        }),
+        refreshed_at: Some(std::time::Instant::now()),
+        hazards: arena::DromeHazards {
+            selected: [5, 6],
+            ..Default::default()
+        },
+        hazards_received_at: Some(std::time::Instant::now()),
+        challenges: arena::decode_catalogue(&catalogue).map_err(|error| format!("{error:?}"))?,
+        ..ArenaPanel::default()
+    };
+    let kept = panel.clone();
+    let mutation = arena::encode_match_result(&ArenaResult {
+        disposition: ArenaDisposition::Applied,
+        state: ArenaState {
+            completed_rank: 2,
+            ..Default::default()
+        },
+    })
+    .map_err(|error| format!("{error:?}"))?;
+    for (status, payload, feedback) in [
+        (
+            CommandStatus::Rejected,
+            mutation,
+            "The server refused the arena request",
+        ),
+        (
+            CommandStatus::Accepted,
+            vec![8, 11],
+            "Invalid arena reply; refresh to retry",
+        ),
+    ] {
+        request_action(&mut panel, ArenaAction::Status)?;
+        assert!(!apply_result(
+            &mut panel,
+            &GatedCommandResult {
+                command_id: 1,
+                server_sequence: 1,
+                status,
+                payload,
+            }
+        ));
+        assert_eq!(panel.feedback, Some(feedback));
+        assert_eq!(panel.pending, None);
+        assert_eq!(panel.result, kept.result);
+        assert_eq!(panel.challenges, kept.challenges);
+        assert_eq!(panel.drome, kept.drome);
+        assert_eq!(panel.hazards, kept.hazards);
+        assert_eq!(panel.hazards_received_at, kept.hazards_received_at);
+        assert_eq!(panel.refreshed_at, kept.refreshed_at);
+        assert!(panel_text(&panel).ends_with(feedback));
+    }
     Ok(())
 }
