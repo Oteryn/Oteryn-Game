@@ -3236,6 +3236,8 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             let mut attack=owner.states.attack.lock().await;
             // Prepare hit metadata before the physical install; this last fallible span
             // still borrows the retained original attempt, including the exact Rune use.
+            #[cfg(feature = "qualification-cast-evidence")]
+            let precast_health=states.get(&runtime,actor,session).map(|state| state.vitals().health);
             let (attempt,batch,published_at)={
                 let mut cache=attack.kills().1.lock().map_err(|_|DurabilityError::Unavailable)?;
                 let source=if window.attempt().rune.is_some() {
@@ -3272,6 +3274,10 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     .map(|byte| format!("{byte:02x}")).collect::<String>();
                 eprintln!("SEAM_EVIDENCE {marker} session={session_id} command={} committed_us={}",
                     attempt.prepared.batch().command.command_id().get(), published_at.get());
+                if let Some(health)=precast_health {
+                    eprintln!("SEAM_EVIDENCE c17b_cast_pre_health session={session_id} command={} value={health}",
+                        attempt.prepared.batch().command.command_id().get());
+                }
             }
             #[cfg(not(feature = "qualification-cast-evidence"))]
             let _ = published_at;

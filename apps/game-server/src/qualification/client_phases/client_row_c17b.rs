@@ -177,7 +177,8 @@ async fn journey(clients: &SeamClients<'_>, caster_capture: &oteryn_session::tes
 
     let group = group?;
     let paid = cast.actor_vitals_delta.as_ref().ok_or("C17b cast has no mana delta")?;
-    verify_cast_cost(vitals_before, paid.value)?;
+    let cast_baseline = full_row_c17b::authoritative_cast_health(&caster_session, cast.command_id, vitals_before)?;
+    verify_cast_cost(cast_baseline, paid.value)?;
     let mut events = caster.take_events();
     verify_no_rat_hit(&events, rat, cast.result_server_sequence)?;
     full_row_c17b::verify_recast(&group, paid.value, paid.server_sequence,
@@ -505,7 +506,7 @@ fn verify_timer(label: &str, remaining: u64, duration: u64, floor: u64, elapsed:
     Ok(())
 }
 
-fn verify_cast_cost(
+pub(super) fn verify_cast_cost(
     before: oteryn_protocol_oteryn::actor_spell::ActorVitals,
     after: oteryn_protocol_oteryn::actor_spell::ActorVitals,
 ) -> TestResult {

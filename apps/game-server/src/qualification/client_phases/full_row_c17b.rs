@@ -185,6 +185,23 @@ pub(super) fn server_clock(session: &str, command: u64, marker: &str, field: &st
     Ok(clock)
 }
 
+/// A Rat hit can commit while the caster is still visible and its vitals
+/// publication can be overtaken by the cast receipt. Check health at the owner
+/// boundary immediately before the approved cast is installed.
+pub(super) fn authoritative_cast_health(
+    session: &str,
+    command: u64,
+    mut before: oteryn_protocol_oteryn::actor_spell::ActorVitals,
+) -> TestResult<oteryn_protocol_oteryn::actor_spell::ActorVitals> {
+    let owner_health = u32::try_from(server_clock(session, command, "c17b_cast_pre_health", "value")?)?;
+    if owner_health == 0 || owner_health > before.max_health {
+        return Err(format!("C17b invalid pre-cast health {owner_health}").into());
+    }
+    evidence(&format!("C17B_CAST_HEALTH session={session} command={command} last_visible={} before_debit={owner_health}", before.health));
+    before.health = owner_health;
+    Ok(before)
+}
+
 pub(super) async fn require_online_invisibility(client: &mut DevClientSession) -> TestResult<(i64, u64)> {
     // Global Invisible lasts 3 minutes and 20 seconds.
     require_invisibility_lifetime(client, 200_000_000).await
@@ -1299,14 +1316,16 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let accepted = attempts.last().ok_or("C17b missing accepted cast attempt")?;
     let cast = &accepted.outcome;
     require_mechanic_acceptance(cast.status, "C17b.full Invisibility")?;
-    if cast.disposition != SpellCastDisposition::Cast
-        || cast.actor_vitals_delta.as_ref().is_none_or(|d| {
-            d.server_sequence <= cast.result_server_sequence
-                || before.mana.checked_sub(cost) != Some(d.value.mana)
-                || (oteryn_protocol_oteryn::actor_spell::ActorVitals { mana: before.mana, ..d.value }) != before
-        })
-    {
-        return Err(format!("step=cast-and-cost observed=status:{:?}/disposition:{:?}/vitals:{:?} need=Cast-and-exact-mana-and-soul", cast.status, cast.disposition, cast.actor_vitals_delta).into());
+    let session_text = uuid_text(caster.join_snapshot().game_session_id.as_bytes());
+    let before = authoritative_cast_health(&session_text, cast.command_id, before)?;
+    super::client_row_c17b::verify_cast_cost(
+        before,
+        cast.actor_vitals_delta.as_ref()
+            .filter(|delta| delta.server_sequence > cast.result_server_sequence)
+            .ok_or("C17b Invisibility has no ordered vitals receipt")?.value,
+    )?;
+    if cast.disposition != SpellCastDisposition::Cast {
+        return Err(format!("C17b expected committed Invisibility, got {cast:?}").into());
     }
     row.pass("cast-and-cost", cast.result_server_sequence)?;
     let paid = cast.actor_vitals_delta.as_ref().ok_or("C17b cast vitals absent")?;
