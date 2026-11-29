@@ -118,6 +118,27 @@ class C20cReplayTests(unittest.TestCase):
                     self.assertEqual(passed.returncode, 0, passed.stderr)
                     self.assertIn("scenario=C20c.client status=PASS", passed.stdout)
 
+    def test_c20c_cloud_verdict_requires_the_verified_stage_result(self):
+        with tempfile.TemporaryDirectory() as temp:
+            log = Path(temp, "stage.log")
+            for stage_status, outcome, suffix in [
+                ("CAPTURED", 1, "cause=replay-not-run"),
+                ("PASS", 0, "evidence=replay:replays_real_death_protection_receipt"),
+            ]:
+                with self.subTest(stage_status=stage_status):
+                    log.write_text(
+                        f"SEAM_EVIDENCE e2e_all scenario=C20c.client status={stage_status}\n"
+                    )
+                    result = subprocess.run(
+                        [sys.executable, str(HERE / "client_replay.py"), str(log)],
+                        env={**os.environ, "OTERYN_E2E_ROW_BATCH": "111:1"},
+                        text=True,
+                        capture_output=True,
+                        check=False,
+                    )
+                    self.assertEqual(result.returncode, outcome, result.stderr)
+                    self.assertIn(suffix, result.stdout)
+
 
 class ClassARowWiringTests(unittest.TestCase):
     phases = Path(os.environ.get(

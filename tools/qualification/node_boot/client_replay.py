@@ -190,10 +190,17 @@ def main(log, batch, validate=False, started=None):
     targets = replay_targets()
     failed = False
     for scenario in rows:
-        # The node-boot stage verifies C20c's binding and runs its exact replay.
+        # C20c's stage verifies the binding and executes the exact replay before
+        # reporting PASS. Publish that result in the format the Cloud summary consumes.
         if scenario == "C20c.client":
-            if server_rows[scenario] != [("e2e_all", "PASS")]:
-                failed = True
+            passed = server_rows[scenario] == [("e2e_all", "PASS")]
+            verdict = "PASS" if passed else "FAIL"
+            detail = "" if passed else f" cause=replay-not-run root={scenario}/replay"
+            print(
+                f"SEAM_EVIDENCE e2e_all scenario={scenario} status={verdict} "
+                f"seconds=0.000 evidence=replay:replays_real_death_protection_receipt{detail}"
+            )
+            failed |= not passed
             continue
         row = scenario.removesuffix(".client")
         module = f"e2e_{row.lower()}"
