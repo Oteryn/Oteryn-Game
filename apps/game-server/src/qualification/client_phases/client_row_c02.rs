@@ -70,7 +70,7 @@ async fn approach_clear_shot(
             })
         })
         .collect();
-    let path = route(world, start, |at| {
+    let path = full_row_c02::ranged_route(world, start, |at| {
         world
             .base()
             .tile(at.x, at.y, at.floor)
@@ -208,6 +208,29 @@ fn c02_live_ammunition_replay() -> TestResult {
     {
         return Err("C02 live debit did not replay one arrow and the equipped bow".into());
     }
+    let rendered = oteryn_dev_client::client_ui::equipment::rows(Some(&inventory), true);
+    for (slot, text) in [
+        (
+            item_view::EquipmentSlot::RightHand,
+            format!("Right: {bow} ×1"),
+        ),
+        (
+            item_view::EquipmentSlot::Ammo,
+            format!("Ammo: {} ×1", reference(ARROW)?),
+        ),
+    ] {
+        let entry = rendered
+            .iter()
+            .find(|entry| entry.destination == item_view::ItemMoveDestination::Equipment(slot))
+            .ok_or("C02 rendered equipment slot missing")?;
+        if entry.text() != text {
+            return Err(format!(
+                "C02 rendered equipment mismatch: expected {text:?}, got {:?}",
+                entry.text()
+            )
+            .into());
+        }
+    }
     Ok(())
 }
 
@@ -257,6 +280,29 @@ async fn observe_capacity(
         }
         client.service_liveness(Duration::from_millis(25)).await?;
     }
+}
+
+#[derive(Debug, PartialEq, Eq, sqlx::FromRow)]
+struct PersistedEquipment {
+    slot: i16,
+    instance: String,
+    definition: String,
+    quantity: i64,
+}
+
+async fn persisted_equipment(clients: &SeamClients<'_>) -> TestResult<Vec<PersistedEquipment>> {
+    let mut connection = sqlx::PgConnection::connect(clients.url).await?;
+    Ok(sqlx::query_as(
+        "SELECT s.slot, i.item_instance_id::text AS instance,
+                i.definition_production_key AS definition, i.quantity
+         FROM game_character_equipment_slots s JOIN game_item_instances i USING (item_instance_id)
+         WHERE s.character_id=encode($1,'hex')::uuid AND s.world_id=encode($2,'hex')::uuid
+           AND i.world_id=s.world_id AND i.lifecycle=1 ORDER BY s.slot",
+    )
+    .bind(clients.characters[0].as_slice())
+    .bind(clients.world.as_slice())
+    .fetch_all(&mut connection)
+    .await?)
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
@@ -396,6 +442,19 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     client.take_events();
     drop(client.session_mut().take_duplicate_outcomes());
     drop(client.session_mut().take_inventory_replay_frame());
+    let mut persisted_expected = persisted_equipment(&clients).await?;
+    let arrow_instance = persisted_expected
+        .iter_mut()
+        .find(|row| {
+            row.slot == 10 && row.definition == "oteryn:item.tibia.i3447" && row.quantity == 2
+        })
+        .ok_or("C02 committed ammo stack was not two arrows before attack")?;
+    arrow_instance.quantity = 1;
+    if !persisted_expected.iter().any(|row| {
+        row.slot == 5 && row.definition == "oteryn:item.tibia.i3350" && row.quantity == 1
+    }) {
+        return Err("C02 committed bow was not equipped before attack".into());
+    }
     client.session_mut().start_capacity_history();
     evidence(&format!(
         "C02_CAPACITY_LEDGER phase=before-arrow sequence={} capacity={:?}",
@@ -500,6 +559,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     {
         return Err("C02 readmission did not preserve the exact ammunition debit".into());
     }
+    let persisted = persisted_equipment(&clients).await?;
+    if persisted != persisted_expected {
+        return Err(format!("C02 PostgreSQL item readback mismatch: expected {persisted_expected:?}, observed {persisted:?}").into());
+    }
+    evidence(&format!("C02_POSTGRES_EQUIPMENT {persisted:?}"));
     let capacity = observe_capacity(&mut fresh).await?;
     let committed_carried = expected_capacity
         .capacity
