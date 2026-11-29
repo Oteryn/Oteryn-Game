@@ -301,6 +301,8 @@ include!("full_row_p12b_mount.rs");
 include!("full_row_p22a_mount.rs");
 include!("full_row_p22b_mount.rs");
 include!("full_row_p22c_mount.rs");
+#[path = "harness_support.rs"]
+mod harness_support;
 include!("full_row_p22d_mount.rs");
 include!("full_row_s14a_mount.rs");
 include!("full_row_s14b_mount.rs");
@@ -1092,7 +1094,7 @@ pub(super) async fn journeys(
         .into());
     }
     if groups.runs("rows") && e2e_row_selected(281) {
-        full_row_p22c::logout(&mut client).await?;
+        harness_support::asserted_logout(&mut client, clients.url).await?;
     } else {
         let (result, logout, attempts, busy_timed_out) = logout_retrying_busy(&mut client).await?;
         if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {

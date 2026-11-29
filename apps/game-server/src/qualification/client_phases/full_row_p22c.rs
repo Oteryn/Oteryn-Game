@@ -17,7 +17,6 @@ const CHARACTER_INDEX: usize = 1;
 
 async fn connect_tracker(clients: &SeamClients<'_>, tag: u8) -> TestResult<DevClientSession> {
     let index = CHARACTER_INDEX;
-    wait_character_released(clients, index).await?;
     let token = if requires_platform_grant(&clients.accounts[index]) {
         platform_row_grant(clients, index).await?
     } else {
@@ -78,10 +77,23 @@ async fn call(
 ) -> TestResult<(CommandStatus, Option<tr::TrackerSnapshot>)> {
     let payload =
         tr::encode_request(request).ok_or("step=encode;observed=request-not-encodable")?;
-    let reply = client
-        .session_mut()
+    let session = client.session_mut();
+    let inventory = session.inventory().cloned();
+    let container = session.open_container().cloned();
+    let reply = session
         .gated_command(tr::CAPABILITY_CYCLOPEDIA_TRACKER_V1, command, &payload)
         .await?;
+    expect(
+        session.inventory() == inventory.as_ref() && session.open_container() == container.as_ref(),
+        "tracker-item-collateral",
+        reply.command_id,
+    )?;
+    if reply.status != CommandStatus::Accepted {
+        evidence(&format!(
+            "P22C_REFUSAL command_id={} server_sequence={} command_type={command} status={:?}",
+            reply.command_id, reply.server_sequence, reply.status,
+        ));
+    }
     let snapshot = if reply.payload.is_empty() {
         None
     } else {
@@ -197,6 +209,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
     let empty = expected_bestiary(&[]);
     let baseline = expected_bestiary(&[BAT]);
     let tracked = expected_bestiary(&[BAT, RAT]);
+    wait_character_released(clients, CHARACTER_INDEX).await?;
     let mut client = connect_tracker(clients, 0xd3).await?;
     check_login(&mut client, &empty)?;
     expect_command_snapshot(
@@ -218,7 +231,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         "add",
     )?;
     expect_durable(&durable(clients).await?, &[BAT, RAT], "durable-after-add")?;
-    logout(&mut client).await?;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
 
     let mut client = connect_tracker(clients, 0xd4).await?;
     check_login(&mut client, &tracked)?;
@@ -233,7 +246,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         &baseline,
         "remove",
     )?;
-    logout(&mut client).await?;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
 
     let mut client = connect_tracker(clients, 0xd5).await?;
     check_login(&mut client, &baseline)?;
@@ -243,7 +256,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         "read-after-remove-relog",
     )?;
     expect_durable(&durable(clients).await?, &[BAT], "durable-after-remove")?;
-    logout(&mut client).await?;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
     Ok((
         "PASS",
         "tracker-persists-across-login-and-removal-persists".to_owned(),
@@ -289,18 +302,6 @@ fn expect(ok: bool, step: &str, observed: impl std::fmt::Debug) -> TestResult {
     } else {
         Err(format!("step={step};observed={observed:?}").into())
     }
-}
-
-fn expect_first_logout(result: Option<oteryn_protocol_oteryn::logout::LogoutResult>) -> TestResult {
-    expect(
-        result == Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted),
-        "logout-first-attempt",
-        result,
-    )
-}
-
-pub(super) async fn logout(client: &mut DevClientSession) -> TestResult {
-    expect_first_logout(client.session_mut().logout().await?.result)
 }
 
 #[cfg(test)]
@@ -351,7 +352,11 @@ mod tests {
         assert!(expect_durable(&[(1, RAT.to_owned())], &[BAT], "pre-add").is_err());
         assert!(
             expect_durable(
-                &[(1, BAT.to_owned()), (1, RAT.to_owned()), (2, "unexpected".to_owned())],
+                &[
+                    (1, BAT.to_owned()),
+                    (1, RAT.to_owned()),
+                    (2, "unexpected".to_owned())
+                ],
                 &[BAT, RAT],
                 "test"
             )
@@ -359,18 +364,6 @@ mod tests {
         );
         assert!(expect_durable(&[(1, RAT.to_owned())], &[BAT, RAT], "lost-bat").is_err());
         Ok(())
-    }
-
-    #[test]
-    fn first_logout_busy_is_a_failure() {
-        use oteryn_protocol_oteryn::logout::LogoutResult;
-
-        assert!(expect_first_logout(Some(LogoutResult::Accepted)).is_ok());
-        let result = expect_first_logout(Some(LogoutResult::Busy)).map_err(|error| error.to_string());
-        assert_eq!(
-            result,
-            Err("step=logout-first-attempt;observed=Some(Busy)".to_owned())
-        );
     }
 
     #[test]
