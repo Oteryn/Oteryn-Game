@@ -160,6 +160,9 @@ fn derived_gated_routes_match_previous_table() -> Result<(), &'static str> {
         (87, &[103], &[52]),
         (507, &[6244, 6245], &[]),
         (511, &[6246], &[]),
+        // Character Reports: blessing holdings, death reports, and combat occurrences.
+        (584, &[6330, 6331], &[]),
+        (595, &[6352, 6354], &[]),
         // B11: Highscores BattlEye catalogue (command 6329).
         (583, &[6329], &[]),
         // B04: house guild ACL and auction ordering use their gated command routes.

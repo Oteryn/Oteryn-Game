@@ -1,0 +1,18 @@
+{
+  "mechanic": "0595-combat-occurrences",
+  "kind": "handlers",
+  "id": "0595-combat-occurrences-6354",
+  "status": "supported",
+  "commands": [
+    6354
+  ],
+  "direction": "client_to_server",
+  "capability": 595,
+  "entry": "protocol.rs::request_kill_credits",
+  "not_applicable": {
+    "state": "The local death receipt retains the matched occurrence and the Cyclopedia keeps the confirmed page.",
+    "view": "The native death notice and Player kill credits tab show the confirmed combat facts.",
+    "input": "The death lifecycle requests the receipt and the Cyclopedia tab requests pages.",
+    "settings": "Combat receipts add no client settings."
+  }
+}

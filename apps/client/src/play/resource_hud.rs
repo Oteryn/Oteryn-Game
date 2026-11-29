@@ -133,6 +133,7 @@ impl Outbox {
             requested_tab: Some(oteryn_session::cyclopedia_character::CharacterTab::GeneralStats),
             limit: 1,
             extensions: mailbox.cyclopedia_character.extensions,
+            movement_speed_selected: mailbox.cyclopedia_character.movement_speed_selected,
             ..Default::default()
         };
         let accepted = apply_result(&mut panel, result);

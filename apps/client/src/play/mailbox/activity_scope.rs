@@ -45,11 +45,15 @@ impl Mailbox {
         self.depot.pending = Default::default();
         self.cyclopedia_character.pending = Default::default();
         self.cyclopedia_character.own_vocation_pending = false;
+        self.cyclopedia_character.kill_credits.clear_page();
+        self.cyclopedia_character.movement_speed = None;
         self.cyclopedia_character.own_vocation_id = None;
         self.cyclopedia_character.augments = Default::default();
         let blessing_details = self.cyclopedia_character.blessings.details_selected;
+        let blessing_holdings = self.cyclopedia_character.blessings.holdings_selected;
         self.cyclopedia_character.blessings = Default::default();
         self.cyclopedia_character.blessings.details_selected = blessing_details;
+        self.cyclopedia_character.blessings.holdings_selected = blessing_holdings;
         self.properties.cyclopedia_map.atlas = None;
         self.properties.cyclopedia_map.atlas_query = Default::default();
         self.cyclopedia_tracker.pending = Default::default();

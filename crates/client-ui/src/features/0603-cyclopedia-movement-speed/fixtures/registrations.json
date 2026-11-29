@@ -2,16 +2,32 @@
   {
     "mechanic": "0603-cyclopedia-movement-speed",
     "kind": "handlers",
-    "id": "0603-cyclopedia-movement-speed-unsupported",
-    "status": "unsupported",
-    "reason": "The client General Stats panel still uses the legacy payload. Capability 603 adds the live speed suffix to command 388.",
+    "id": "0603-cyclopedia-movement-speed-reply",
+    "status": "supported",
     "commands": [],
+    "shared_commands": [
+      388
+    ],
+    "direction": "server_to_client",
+    "capability": 603,
+    "entry": "protocol.rs::decode_suffix",
+    "push_messages": [
+      "CyclopediaMovementSpeedReply"
+    ],
+    "reducer": "protocol.rs::decode_suffix",
+    "test": "protocol.rs::gap_0603_accepts_only_the_selected_suffix_layout",
     "not_applicable": {
-      "state": "The client has no model for server-side current and base speed.",
-      "protocol": "The client has no negotiated handler for this capability.",
-      "view": "The native panel consumes the existing capabilities.",
-      "input": "The native panel uses the existing commands.",
-      "settings": "This capability does not introduce a client setting."
+      "state": "The existing 0199 Cyclopedia panel retains the observed speed.",
+      "view": "The self General Stats panel renders current and base speed.",
+      "input": "The existing General Stats request uses command 388.",
+      "settings": "Speed adds no client settings."
     }
+  },
+  {
+    "mechanic": "0603-cyclopedia-movement-speed",
+    "kind": "panels",
+    "id": "0603-cyclopedia-movement-speed-view",
+    "status": "supported",
+    "entry": "protocol.rs::decode_suffix"
   }
 ]

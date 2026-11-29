@@ -147,12 +147,16 @@ pub mod chat_party_room;
 pub mod chat_private_echo;
 #[path = "features/0617-chat-system-message/protocol.rs"]
 pub mod chat_system_message;
+#[path = "features/0595-combat-occurrences/protocol.rs"]
+pub mod combat_occurrences;
 #[path = "features/0199-cyclopedia-character/mod.rs"]
 pub mod cyclopedia_character;
 #[path = "features/0487-cyclopedia-character-vocation/protocol.rs"]
 mod cyclopedia_character_vocation;
 #[path = "features/0488-cyclopedia-death-details/protocol.rs"]
 pub mod cyclopedia_death_details;
+#[path = "features/0603-cyclopedia-movement-speed/protocol.rs"]
+mod cyclopedia_movement_speed;
 #[path = "features/0197-cyclopedia-tracker/mod.rs"]
 pub mod cyclopedia_tracker;
 #[path = "features/0151-daily-boost/mod.rs"]
@@ -370,6 +374,8 @@ pub mod chat_public_channels;
 pub mod battle_instinct_status;
 #[path = "features/0276-condition-status/mod.rs"]
 pub mod condition_status;
+#[path = "features/0584-death-and-blessings/protocol.rs"]
+pub mod death_and_blessings;
 #[path = "features/0382-death-protection/mod.rs"]
 pub mod death_protection;
 #[path = "features/0384-mechanics-status/mod.rs"]
