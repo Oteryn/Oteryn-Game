@@ -1450,12 +1450,14 @@ async fn enable_chase(client: &mut DevClientSession) -> TestResult {
 }
 
 async fn connect_replay_world(clients: &SeamClients<'_>, tag: u8) -> TestResult<DevClientSession> {
-    // The live and replayed sessions negotiate the same gameplay surface.
-    // Movement, combat, map, inventory, XP, logout and attribution are the
-    // only capabilities this journey uses.
-    let capabilities = [
-        4, 6, 10, 11, 12, 13, 14, 15, 17, 18, 20, 21, 25, 30, 199, 486, 487, 508, 514, 618,
-    ];
+    // Exclude unrelated features that initiate queries or activity transitions
+    // in the shipped play loop. Retain the ordinary world admission offer for
+    // combat, inventory, movement and presentation.
+    let capabilities: Vec<_> = oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES
+        .iter()
+        .copied()
+        .filter(|cap| !matches!(cap, 99 | 182 | 382 | 450 | 451 | 500))
+        .collect();
     connect_character_with_capabilities(clients, tag, 1, &capabilities).await
 }
 
