@@ -227,7 +227,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     full_row_p12c::stow_combat_equipment(&mut client).await?;
     full_row_p12c::die_to_spider(&mut client, world, &metadata.spawns, temple).await?;
     let death_at = full_row_p12c::death_timestamp(clients, clients.characters[0]).await?;
-    full_row_p12c::verify_spider_death(&mut client, death_at).await?;
+    full_row_p12c::verify_spider_death(&mut client, death_at, 1).await?;
 
     let self_values = expected_summary(&client, clients.url, clients.characters[0]).await?;
     let full = format!("{self_values}|deaths=1|kills=0");
@@ -273,7 +273,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
     let durable = send(&mut fresh, self_query).await?;
     confirm_summary(&durable, &full, "fresh-session history")?;
-    full_row_p12c::verify_spider_death(&mut fresh, death_at).await?;
+    full_row_p12c::verify_spider_death(&mut fresh, death_at, 1).await?;
     full_row_p12c::logout(&mut fresh).await?;
 
     let target: String = target.iter().map(|byte| format!("{byte:02x}")).collect();

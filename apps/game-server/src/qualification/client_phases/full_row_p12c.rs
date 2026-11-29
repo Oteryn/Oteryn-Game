@@ -544,10 +544,15 @@ async fn cyclopedia_rows(
     Ok(panel::history_rows(&view).into_iter().cloned().collect())
 }
 
-pub(super) async fn verify_spider_death(client: &mut DevClientSession, at: i64) -> TestResult {
+pub(super) async fn verify_spider_death(
+    client: &mut DevClientSession,
+    at: i64,
+    level: u32,
+) -> TestResult {
     require_death(
         &cyclopedia_rows(client, history::CharacterTab::RecentDeaths, 0, 1).await?,
         at,
+        level,
         "Poison Spider",
         false,
     )
@@ -617,10 +622,16 @@ fn require_kill(rows: &[panel::HistoryRow], at: i64, victim: &str) -> TestResult
     require_history_label(rows, &expected)
 }
 
-fn require_death(rows: &[panel::HistoryRow], at: i64, killer: &str, pvp: bool) -> TestResult {
+fn require_death(
+    rows: &[panel::HistoryRow],
+    at: i64,
+    level: u32,
+    killer: &str,
+    pvp: bool,
+) -> TestResult {
     let unjustified = if pvp { "Yes" } else { "No" };
     let expected =
-        format!("{at}\tDeath\t8\t{killer}\t{killer}\t{unjustified}\tDied at Level 8 by {killer}");
+        format!("{at}\tDeath\t{level}\t{killer}\t{killer}\t{unjustified}\tDied at Level {level} by {killer}");
     require_history_label(rows, &expected)
 }
 
@@ -889,7 +900,7 @@ async fn earn_pvp_kill(
     }
     let victim_history =
         cyclopedia_rows(&mut victim, history::CharacterTab::RecentDeaths, 0, 1).await?;
-    require_death(&victim_history, victim_death_at, &attacker_name, true)?;
+    require_death(&victim_history, victim_death_at, 8, &attacker_name, true)?;
     attacker.session_mut().attack_target(None).await?;
     let victim_session = victim.join_snapshot().game_session_id;
     let releasing = async {
@@ -908,6 +919,7 @@ async fn earn_pvp_kill(
         require_death(
             &cyclopedia_rows(&mut fresh, history::CharacterTab::RecentDeaths, 0, 1).await?,
             victim_death_at,
+            8,
             &attacker_name,
             true,
         )?;
@@ -1214,7 +1226,7 @@ async fn journey(core: &SeamClients<'_>) -> TestResult {
         return Err(format!("step 4 history delta: before={baseline:?} after={after:?}; need one death and retained PvP kill").into());
     }
     let death_at = death_timestamp(clients, clients.characters[0]).await?;
-    verify_spider_death(&mut client, death_at).await?;
+    verify_spider_death(&mut client, death_at, 8).await?;
     let old_session = client.join_snapshot().game_session_id;
     logout(&mut client).await?;
     client = connect_p12c(clients, 0xcb, 0).await?;
@@ -1225,7 +1237,7 @@ async fn journey(core: &SeamClients<'_>) -> TestResult {
     if durable != after {
         return Err(format!("step 5 durable recheck: before-logout={after:?} fresh={durable:?}; need identical summary/history counts").into());
     }
-    verify_spider_death(&mut client, death_at).await?;
+    verify_spider_death(&mut client, death_at, 8).await?;
     let durable_kills =
         cyclopedia_rows(&mut client, history::CharacterTab::RecentPvpKills, 0, 1).await?;
     if durable_kills != kills {
@@ -1383,9 +1395,9 @@ mod tests {
                 unjustified: false,
             }),
         };
-        require_death(std::slice::from_ref(&death), 43, "Poison Spider", false)?;
+        require_death(std::slice::from_ref(&death), 43, 8, "Poison Spider", false)?;
         death.description = "Died at Level 8 by a rat".into();
-        assert!(require_death(&[death], 43, "Poison Spider", false).is_err());
+        assert!(require_death(&[death], 43, 8, "Poison Spider", false).is_err());
         Ok(())
     }
 
