@@ -48,9 +48,17 @@ pub(in crate::gameplay_transport) fn room_contains(
     encounter: &oteryn_gameplay_quests::quest::world_callbacks::Encounter,
     at: MovementLocalPosition,
 ) -> bool {
-    at.floor == -i16::from(encounter.room_min.floor)
-        && (i32::from(encounter.room_min.x)..=i32::from(encounter.room_max.x)).contains(&at.x)
-        && (i32::from(encounter.room_min.y)..=i32::from(encounter.room_max.y)).contains(&at.y)
+    bounds_contain(encounter.room_min, encounter.room_max, at)
+}
+
+fn bounds_contain(
+    min: oteryn_gameplay_quests::quest::world_callbacks::Position,
+    max: oteryn_gameplay_quests::quest::world_callbacks::Position,
+    at: MovementLocalPosition,
+) -> bool {
+    at.floor == -i16::from(min.floor)
+        && (i32::from(min.x)..=i32::from(max.x)).contains(&at.x)
+        && (i32::from(min.y)..=i32::from(max.y)).contains(&at.y)
 }
 
 tokio::task_local! {
@@ -494,9 +502,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return UseDisposition::Rejected;
         };
         let personal_entry = callback.personal_room_entry().map(local);
+        let [min, max] = encounter
+            .spectator_bounds
+            .unwrap_or([encounter.room_min, encounter.room_max]);
         if census.iter().any(|(who, pos, occupant_session)| {
             occupant_session.is_some()
-                && room_contains(encounter, pos.position())
+                && bounds_contain(min, max, pos.position())
                 && !(Some(pos.position()) == personal_entry
                     && *who == actor
                     && *occupant_session == Some(session))

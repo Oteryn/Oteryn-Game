@@ -5,6 +5,13 @@ use std::collections::BTreeMap;
 
 impl Offer {
     pub(super) fn matches_keyword(&self, text: &str) -> bool {
+        if self
+            .exclude_keywords
+            .iter()
+            .any(|word| oteryn_gameplay_quests::quest::npc_rules::msg_contains(text, word))
+        {
+            return false;
+        }
         if self.msg_contains {
             self.keywords
                 .iter()

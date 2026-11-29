@@ -776,18 +776,18 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
 
 const BIGFOOT: &str = "oteryn:quest.bigfoot_s_burden_quest";
 const BIGFOOT_DAILY_PIN: DefinitionHash =
-    hash(b"0c8dd2347c67d09d85b1ed585625845e70e390a68b1a4b355b8a6684e4da1f2c");
+    hash(b"df8620ae335fac321af2ba24877b93a4dd7ba4b410285246f243446e96d1baaf");
 const DANGEROUS_DEPTHS: &str = "oteryn:quest.dangerous_depths_quest";
 const DANGEROUS_DEPTHS_DAILY_PIN: DefinitionHash =
     hash(b"44415f9239f0ff9b90d2b9b99436c4bcd8a8b53c9dc12bcc00bf849d6d275863");
 const BIGFOOT_CRYSTAL_PACKAGES: &str =
     "oteryn:quest-progress/bigfoot-daily/crystal-packages-opened";
 const REGIONAL_HUNT_PIN: DefinitionHash =
-    hash(b"70acf81ba8173e19f9932c9b932d80bf41cf6c2f13e63d5587b9dc4a1f96e051");
+    hash(b"8258efcb98b85612008651c44718c938f2f441eaaebd30ec4ce8883ee8de0f99");
 const REGIONAL_HUNT_NPC_PIN: DefinitionHash =
-    hash(b"0e8dbe9c22d927f578ce13cc34422aca2ba6c26d115e16ec5f4efc0559858e3e");
+    hash(b"34f99d4f5307560cceb0221e943d498ef2727242dcffbeef18fc22b5052b63f6");
 const WRATH_PIN: DefinitionHash =
-    hash(b"7c993a123fbb6efa4726cc53c5637c2c39fdc5f0ca1108b0ae29462b166922d7");
+    hash(b"2d7b54e7630606a82a72e7f0d5a1ee869515b64bab8190e35a43e24eda14195a");
 const WRATH_NPC_PIN: DefinitionHash =
     hash(b"589fe5d1018bdd7251f685421d079895615ac2f9b3db8426aafa90ad48fad457");
 
@@ -797,6 +797,7 @@ const DAILY_PREDECESSORS: &[GameplayPredecessors] = &[
         BIGFOOT,
         BIGFOOT_DAILY_PIN,
         &[
+            hash(b"0c8dd2347c67d09d85b1ed585625845e70e390a68b1a4b355b8a6684e4da1f2c"),
             hash(b"91fe6ba3798095b75eed90c90ed2db0985dae1549dd4923ccc53d070f31fe542"),
             hash(b"5ec0c3c6eb10e5876e39fd742b9fa39905980b2d81cea8077116aef91f873258"),
         ],
@@ -812,8 +813,9 @@ const DAILY_PREDECESSORS: &[GameplayPredecessors] = &[
     ),
     (
         "oteryn:quest.spike_task",
-        hash(b"41121c36d67fa82a086a22ec4caa7b1811ece87bfd6c13552210032dbc357de8"),
+        hash(b"fd220c834746b9f5fcdcfd205fa1bfe7321f64e78706f960704c68ed6ce4244d"),
         &[
+            hash(b"41121c36d67fa82a086a22ec4caa7b1811ece87bfd6c13552210032dbc357de8"),
             hash(b"5a2063fae29f95f46a05fb17185d0f836cdbbec830f73556f48600dc99527b1e"),
             hash(b"056a2e30ee5ff71b52331a31967a02804df035b2f8b0befe321d8869809829bb"),
         ],
@@ -882,7 +884,7 @@ const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
     (
         "oteryn:quest.hunting_for_tokens",
         hash(b"2d9c2d53f7ad233d907fd87905dd9686aa5ba0c7b170e9a365b9ec056cec4a4a"),
-        hash(b"0ef835e4fe57b7f3483e2e3f5b7c88086e5b83e94f09ddbdcd1c276f9155ca83"),
+        hash(b"2deb412a6f973a5c88e2915f18ca00b092cefb50ca825ac4fc3169759e19ef21"),
     ),
     (
         "oteryn:quest.hydra_egg_quest",
@@ -994,6 +996,7 @@ pub(super) fn retain_hunt_and_wrath_predecessors(catalogue: &mut QuestStateCatal
             "oteryn:quest.killing_in_the_name_of_quest",
             REGIONAL_HUNT_PIN,
             &[
+                hash(b"70acf81ba8173e19f9932c9b932d80bf41cf6c2f13e63d5587b9dc4a1f96e051"),
                 hash(b"92bf087bc5d571e39874da82ba7e1b8d24d60fdebc569d16420fb5b947b057c0"),
                 hash(b"4a317ee678707134f01b13b2bd781e299c7d781df6bb6efb644259f7b62085d3"),
                 hash(b"dbb0bbd7ead5a280f2085e685637ff0071e3c04013fb937376d89901950e6e61"),
@@ -1007,6 +1010,7 @@ pub(super) fn retain_hunt_and_wrath_predecessors(catalogue: &mut QuestStateCatal
             "oteryn:quest.wrath_of_the_emperor_quest",
             WRATH_PIN,
             &[
+                hash(b"7c993a123fbb6efa4726cc53c5637c2c39fdc5f0ca1108b0ae29462b166922d7"),
                 hash(b"4008c942f4be671e371d178b248ccb8b4c2e4b1abc21a8792d321843074d31dc"),
                 hash(b"1b0477703b4e5b6a3b0d31fbbc06f4c3f466db6f41cbca8d10d5935408eb0ea8"),
                 hash(b"43fbc448d162ab6f6801c1de3b566669a10d2bee97b27b1fc10058a9ff7d99cd"),
@@ -1017,10 +1021,11 @@ pub(super) fn retain_hunt_and_wrath_predecessors(catalogue: &mut QuestStateCatal
         ),
         (
             "oteryn:quest.hunting_for_tokens",
-            hash(b"0ef835e4fe57b7f3483e2e3f5b7c88086e5b83e94f09ddbdcd1c276f9155ca83"),
-            &[hash(
-                b"697aa47c5147077c4931644597aefe3ef96698212b6e1f4c84143d90d32a9592",
-            )],
+            hash(b"2deb412a6f973a5c88e2915f18ca00b092cefb50ca825ac4fc3169759e19ef21"),
+            &[
+                hash(b"697aa47c5147077c4931644597aefe3ef96698212b6e1f4c84143d90d32a9592"),
+                hash(b"0ef835e4fe57b7f3483e2e3f5b7c88086e5b83e94f09ddbdcd1c276f9155ca83"),
+            ],
         ),
         (
             "oteryn:quest.present_quest",
@@ -1060,9 +1065,23 @@ pub(super) fn retain_daily_predecessors(catalogue: &mut QuestStateCatalogue) {
         (
             BIGFOOT,
             BIGFOOT_DAILY_PIN,
-            hash(b"dfe6bb5c8b930d54b72eec6ac8092638ec142437e0e9277984770e617641bf6e"),
+            hash(b"5b0174c4ef48cb8a07af8b714a8147f12a34c1cad004617791b3ce66f2f25d24"),
             hash(b"f4aea058bd9f28e4c1f12b44413cc4f37ad6ad8488246bc66626f8d7b497ddc8"),
             &[BIGFOOT_CRYSTAL_PACKAGES][..],
+        ),
+        (
+            BIGFOOT,
+            BIGFOOT_DAILY_PIN,
+            hash(b"5b0174c4ef48cb8a07af8b714a8147f12a34c1cad004617791b3ce66f2f25d24"),
+            hash(b"dfe6bb5c8b930d54b72eec6ac8092638ec142437e0e9277984770e617641bf6e"),
+            &[],
+        ),
+        (
+            "oteryn:quest.killing_in_the_name_of_quest",
+            REGIONAL_HUNT_PIN,
+            REGIONAL_HUNT_NPC_PIN,
+            hash(b"0e8dbe9c22d927f578ce13cc34422aca2ba6c26d115e16ec5f4efc0559858e3e"),
+            &[],
         ),
         (
             DANGEROUS_DEPTHS,

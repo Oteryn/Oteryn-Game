@@ -1369,6 +1369,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         intent: oteryn_protocol_oteryn::world_object::UseIntent,
         source: Option<item_view::ItemKey>,
         target: Option<item_view::ItemKey>,
+        views: Option<&item_view::SessionItemView>,
     ) -> Result<Option<UseOutcome>, ()> {
         if intent.use_with.is_none()
             && intent.use_with_map_item.is_none()
@@ -1390,7 +1391,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         {
             return Ok(Some(outcome));
         }
-        self.use_carried_quest_item_with_target(actor, command, &intent, source, target)
+        self.use_carried_quest_item_selected(actor, command, &intent, source, target, false, views)
             .await
     }
 

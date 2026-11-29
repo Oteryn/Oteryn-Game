@@ -89,12 +89,14 @@ if __name__ == "__main__":
         offer_document = json.loads((ROOT / offers).read_text())
         for offer in outputs[offers]["offers"]:
             if offer["npc"] == "oteryn:npc.zizzle":
-                offer_document["offers"] = [
-                    row for row in offer_document["offers"]
-                    if (row["npc"], row["topic"], row["keywords"])
-                    != (offer["npc"], offer["topic"], offer["keywords"])
-                ]
-                offer_document["offers"].append(offer)
+                rows = offer_document["offers"]
+                for index, row in enumerate(rows):
+                    if (row["npc"], row["topic"], row["keywords"]) == (offer["npc"], offer["topic"], offer["keywords"]):
+                        rows[index] = offer
+                        break
+                else:
+                    index = next((i for i, row in enumerate(rows) if row["npc"] == "oteryn:npc.elane"), len(rows))
+                    rows.insert(index, offer)
         outputs = {name: document, greetings: outputs[greetings], offers: offer_document}
     for name, data in outputs.items():
         raw = json.dumps(data, indent=2) + "\n"

@@ -34,6 +34,8 @@ pub(super) struct Offer {
     keywords: Vec<String>,
     #[serde(default)]
     msg_contains: bool,
+    #[serde(default)]
+    exclude_keywords: Vec<String>,
     topic: u16,
     #[serde(default)]
     any_topic: bool,
@@ -853,7 +855,7 @@ fn jorge_matches_souvenir_and_all_replica_names_in_messages() -> Result<(), Stri
             .clone()
             .filter(|callback| callback.topic == 1)
             .count(),
-        74
+        78
     );
     assert_eq!(
         exchanges
@@ -862,7 +864,7 @@ fn jorge_matches_souvenir_and_all_replica_names_in_messages() -> Result<(), Stri
             .count(),
         39
     );
-    assert_eq!(exchanges.clone().count(), 113);
+    assert_eq!(exchanges.clone().count(), 117);
     for callback in exchanges {
         for word in &callback.keywords {
             assert!(

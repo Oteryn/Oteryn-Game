@@ -196,9 +196,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             request.actor_position = [position.x, position.y, i32::from(position.floor)];
             request.actor_map_revision_digest = runtime.content_pin().map_revision_digest();
         }
-        let cell = ground
-            .corpse_action_cell(&request.actor_map_revision_digest)
-            .map_err(|_| ())?;
+        let Ok(cell) = ground.corpse_action_cell(&request.actor_map_revision_digest) else {
+            return Ok(outcome(UseDisposition::StaleState));
+        };
         let reached = request.actor_position[0].abs_diff(cell.x) <= 1
             && request.actor_position[1].abs_diff(cell.y) <= 1
             && request.actor_position[2] == cell.z;

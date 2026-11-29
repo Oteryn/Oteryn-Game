@@ -59,37 +59,10 @@ pub(super) async fn settle(
             && oteryn_gameplay_quests::quest::source_deaths::rule(&recipient.death.transition)
                 .is_some_and(|rule| rule.top_damage_party)
     };
-    if frozen.source_party.get().is_none()
-        && frozen.native.iter().any(needs_peer_admission)
-        && let Some(party_at_death) = frozen.source_party_at_death
+    if frozen.native.iter().any(needs_peer_admission)
+        && !resolve_source_party(owner, entry, frozen).await
     {
-        let party = match owner.current_quest_fence(principal.session).await {
-            Ok(Some(fence))
-                if fence.character_id.as_bytes() == principal.character.as_bytes()
-                    && fence.character_lease_generation == principal.lease_generation
-                    && fence.runtime_scope == entry.facts.death.runtime_scope()
-                    && fence.scope_ownership_generation
-                        == entry.facts.death.scope_ownership_generation() =>
-            {
-                let Ok(party) = owner
-                    .root
-                    .read_source_death_party(
-                        owner.character,
-                        owner.holder,
-                        fence.item_fence(),
-                        entry.facts.died_at_unix_ms,
-                        party_at_death,
-                    )
-                    .await
-                else {
-                    return false;
-                };
-                party
-            }
-            Ok(_) => Vec::new(),
-            Err(()) => return false,
-        };
-        let _ = frozen.source_party.set(party);
+        return false;
     }
     for recipient in &frozen.native {
         if needs_peer_admission(recipient)
@@ -192,6 +165,46 @@ pub(super) async fn settle(
             }
             Err(error) => super::operator_event(&format!("quest_kill_refused reason={error:?}")),
         }
+    }
+    true
+}
+
+pub(super) async fn resolve_source_party(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    entry: &PendingKillSettlement,
+    frozen: &super::grizzly_kills::FrozenGrizzlyDeath,
+) -> bool {
+    let principal = entry.facts.principal;
+    if frozen.source_party.get().is_none()
+        && let Some(party_at_death) = frozen.source_party_at_death
+    {
+        let party = match owner.current_quest_fence(principal.session).await {
+            Ok(Some(fence))
+                if fence.character_id.as_bytes() == principal.character.as_bytes()
+                    && fence.character_lease_generation == principal.lease_generation
+                    && fence.runtime_scope == entry.facts.death.runtime_scope()
+                    && fence.scope_ownership_generation
+                        == entry.facts.death.scope_ownership_generation() =>
+            {
+                let Ok(party) = owner
+                    .root
+                    .read_source_death_party(
+                        owner.character,
+                        owner.holder,
+                        fence.item_fence(),
+                        entry.facts.died_at_unix_ms,
+                        party_at_death,
+                    )
+                    .await
+                else {
+                    return false;
+                };
+                party
+            }
+            Ok(_) => Vec::new(),
+            Err(()) => return false,
+        };
+        let _ = frozen.source_party.set(party);
     }
     true
 }

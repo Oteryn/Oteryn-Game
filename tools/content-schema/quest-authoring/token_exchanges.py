@@ -372,7 +372,9 @@ def append(add, callbacks, offers):
     # The retained vouchers and supply package share the same quote lifecycle.
     for row in callbacks:
         if row["npc"] == "oteryn:npc.gnomally" and 101 <= row["topic"] <= 105:
-            row.update(msg_contains=True, clear_topic_on_refusal=True)
+            currency = "major" if row["topic"] in (101, 103) else "minor"
+            row.update(msg_contains=True, clear_topic_on_refusal=True,
+                       failure_reply=[currency.join(replies[149])])
     retained = [
         row
         for row in offers

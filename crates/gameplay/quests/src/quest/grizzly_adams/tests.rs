@@ -992,14 +992,11 @@ fn hunting_boss_spectator_rectangles_match_crystal() -> Result<(), String> {
             .find(|cb| cb.key == key)
             .and_then(|cb| cb.effects.encounter.as_ref())
             .ok_or(key)?;
-        assert_eq!(
-            (room.room_min.x, room.room_min.y, room.room_min.floor),
-            (x - dx, y - dy, floor)
-        );
-        assert_eq!(
-            (room.room_max.x, room.room_max.y, room.room_max.floor),
-            (x + dx, y + dy, floor)
-        );
+        let [min, max] = room
+            .spectator_bounds
+            .unwrap_or([room.room_min, room.room_max]);
+        assert_eq!((min.x, min.y, min.floor), (x - dx, y - dy, floor));
+        assert_eq!((max.x, max.y, max.floor), (x + dx, y + dy, floor));
     }
     Ok(())
 }

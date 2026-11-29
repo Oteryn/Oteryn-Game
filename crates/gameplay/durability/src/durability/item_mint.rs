@@ -1418,9 +1418,7 @@ impl DurabilityRoot {
                     // D3 §4.2: the per-scope corpse-cap advisory lock, taken
                     // before fence_is_live and before this MINT's own insert
                     // -- never a freeze-time-only count.
-                    let live_corpses =
-                        corpse_cap_recount(&mut tx, &frozen.request.cause.death).await?;
-                    if live_corpses >= COMBAT01_CORPSES_PER_SCOPE_MAX {
+                    if !corpse_ground_admits(&mut tx, &frozen.request).await? {
                         return Ok(Err(ItemMintError::CapacityExceeded));
                     }
 
@@ -2266,17 +2264,20 @@ pub(super) async fn lock_corpse_cap(
 }
 
 /// A freeze-time count is advisory. Read after the lock in the MINT transaction.
-async fn corpse_cap_recount(
+async fn corpse_ground_admits(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    death: &CreatureDeathKey,
-) -> std::result::Result<i64, DurabilityError> {
+    request: &ItemMintRequest,
+) -> std::result::Result<bool, DurabilityError> {
+    let death = &request.cause.death;
     lock_corpse_cap(tx, death.runtime_scope).await?;
     Ok(sqlx::query_scalar(
-        "SELECT game_corpse_ground_cap_recount(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid)",
+        "SELECT game_corpse_ground_admits(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,$4,$5)",
     )
     .bind(death.world_id.as_bytes().as_slice())
     .bind(death.channel_bytes())
     .bind(death.instance_bytes())
+    .bind(&request.cause.loot_table.production_key)
+    .bind(&request.item.production_key)
     .fetch_one(&mut **tx)
     .await?)
 }

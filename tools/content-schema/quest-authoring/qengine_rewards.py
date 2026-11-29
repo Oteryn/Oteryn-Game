@@ -3651,7 +3651,7 @@ def build():
             callbacks[-1]["requires_addons"] = [
                 {"outfit": "oteryn:outfit.rift_warrior", "addons": 1}
             ]
-    for topic in (0, 1):
+    for topic in (0, 1, 3):
         source_offer("cledwyn", ["addon"], topic, 3, [])
         offers[-1].update(
             reply=["Ah, very good. Now choose your addon: {first} or {second}."],

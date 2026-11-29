@@ -112,6 +112,14 @@ pub(super) struct FrozenGrizzlyDeath {
 
 impl FrozenGrizzlyDeath {
     /// Only the captured loot principal's eligible objectives may select a corpse drop.
+    fn admits_objective(&self, principal: &[u8; 16], recipient: &[u8; 16]) -> bool {
+        recipient == principal
+            || self
+                .source_party
+                .get()
+                .is_some_and(|roster| roster.contains(recipient))
+    }
+
     pub(super) fn loot_objectives(&self, principal: &[u8; 16]) -> Vec<&str> {
         self.recipients
             .iter()
@@ -193,19 +201,17 @@ fn freeze_at(
     let mut recipients = Vec::new();
     let mut native = Vec::new();
     let native_source = Arc::new(source.clone());
-    for character in members {
-        let Some(snapshot) = snapshots
-            .iter()
-            .find(|snapshot| snapshot.character == character)
-        else {
-            continue;
-        };
+    let objectives = death_objectives::load().unwrap_or_default();
+    for snapshot in snapshots {
+        let character = snapshot.character;
+        let cached_member = members.contains(&character);
         if snapshot.observed_revision == 0 || snapshot.active_tasks.len() > quest::ACTIVE_TASK_LIMIT
         {
             continue;
         }
         for counter in &snapshot.native_counters {
-            if counter.creature == creature
+            if cached_member
+                && counter.creature == creature
                 && counter.encounter_source.is_none()
                 && oteryn_gameplay_quests::quest::native_kills::death_position_matches(
                     &counter.transition,
@@ -256,6 +262,7 @@ fn freeze_at(
         let mut actions: Vec<_> = snapshot
             .active_tasks
             .iter()
+            .filter(|_| cached_member)
             .filter_map(|id| {
                 let task = quest::task(*id)?;
                 task.creatures
@@ -269,18 +276,16 @@ fn freeze_at(
             })
             .collect();
         // The donor boss event counts even before the player has joined the task.
-        if let Some(boss) = boss {
+        if let Some(boss) = boss.filter(|_| cached_member) {
             actions.push(GrizzlyAction::BossKill {
                 boss_id: boss.id,
                 observed_revision: snapshot.observed_revision,
             });
         }
-        let objective_actions: Vec<_> = oteryn_gameplay_quests::quest::death_objectives::load()
-            .ok()
-            .into_iter()
-            .flatten()
+        let objective_actions: Vec<_> = objectives
+            .iter()
             .filter(|objective| {
-                (character == principal || objective.party_credit)
+                (character == principal || (source.party_id.is_some() && objective.party_credit))
                     && !death_objectives::is_grave_boss(&objective.key)
                     && snapshot.objective_keys.contains(&objective.key)
                     && corpse.is_some_and(|position| {
@@ -657,6 +662,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return true;
         };
         let cause = QuestCause::CreatureDeath(occurrence);
+        let principal = entry.facts.principal.character;
+        if frozen
+            .recipients
+            .iter()
+            .any(|r| &r.character != principal.as_bytes() && !r.objective_actions.is_empty())
+            && !super::quest_kills::resolve_source_party(self, entry, frozen).await
+        {
+            return false;
+        }
         for recipient in &frozen.recipients {
             let fence = match self.current_quest_fence(recipient.session).await {
                 Ok(Some(fence)) => fence,
@@ -723,6 +737,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
             for transition in &recipient.objective_actions {
+                if !frozen.admits_objective(principal.as_bytes(), &recipient.character) {
+                    continue;
+                }
                 let outcome = slot
                     .commit_quest_transition_with_admission(
                         self.root,

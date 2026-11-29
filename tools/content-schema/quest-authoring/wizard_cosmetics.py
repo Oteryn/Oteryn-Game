@@ -12,7 +12,8 @@ def append(add, storage, offers, prefix):
     for words,topic,next_topic in [(['outfit','addon'],0,1),(['yes'],1,2)]:
         offers.append({'npc':'oteryn:npc.lugri','keywords':words,
             'msg_contains':True, 'any_topic':topic == 0, 'topic':topic,'next_topic':next_topic,
-            'storage':states,'reply':['Are you willing to prove your loyalty through these sacrifices?']})
+            'storage':states,**({'exclude_keywords': ['outfit', 'addon', 'shield', 'mail', 'legs', 'ring', 'task']} if words == ['yes'] else {}),
+            'reply':['Are you willing to prove your loyalty through these sacrifices?']})
     for stage,suffix,words,item in [(1,'shield',['shield','medusa shield'],3436),
             (2,'mail',['mail','dragon scale mail'],3386),(3,'legs',['legs','crown legs'],3382),
             (4,'skull',['ring','ring of the sky'],3006)]:
@@ -28,6 +29,7 @@ def append(add, storage, offers, prefix):
     for words,topic,next_topic in [(['addon'],0,9),(['yes'],9,10)]:
         offers.append({'npc':'oteryn:npc.the_queen_of_the_banshees','keywords':words,'msg_contains':True,
             'any_topic':topic == 0,'topic':topic,'next_topic':next_topic,'storage':states,
+            **({'exclude_keywords': ['seventh seal', 'spectral dress', 'addon', 'orchid']} if words == ['yes'] else {}),
             'reply':['Could you please bring me 50 holy orchids?']})
     states=[storage(wizard,6,7)]
     add('l2-wizard-flowers','outfit_and_addon_quests','the_queen_of_the_banshees',['yes'],states,

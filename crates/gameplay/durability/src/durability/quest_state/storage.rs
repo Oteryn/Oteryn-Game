@@ -163,15 +163,16 @@ impl DurabilityRoot {
                     // their subsequent scoped progress reads.
                     let root = sqlx::query(
                         "SELECT r.character_revision::text, \
-                                EXISTS(SELECT 1 FROM game_character_quest_receipts q WHERE q.character_id=r.character_id \
-                                    AND q.quest_key='oteryn:quest.killing_in_the_name_of_quest' AND q.transition_key=$2) AS pirate_repeat_reported, \
                                 (SELECT a.reset_epoch::text FROM game_world_reset_active a WHERE a.world_id=r.world_id FOR SHARE OF a) AS save_event_epoch \
                            FROM game_character_roots r WHERE r.character_id=encode($1,'hex')::uuid FOR SHARE OF r",
                     )
                     .bind(id)
-                    .bind(PIRATE_REPEAT_REPORT)
                     .fetch_optional(&mut *tx)
                     .await?;
+                    let pirate_repeat_reported = sqlx::query_scalar::<_, bool>(
+                        "SELECT EXISTS(SELECT 1 FROM game_character_quest_receipts WHERE character_id=encode($1,'hex')::uuid
+                         AND quest_key='oteryn:quest.killing_in_the_name_of_quest' AND transition_key=$2)",
+                    ).bind(id).bind(PIRATE_REPEAT_REPORT).fetch_one(&mut *tx).await?;
                     let bound = |limit: usize| i64::try_from(limit + 1).unwrap_or(i64::MAX);
                     let over = |rows: &[sqlx::postgres::PgRow], limit: usize| rows.len() > limit;
                     let tracks = sqlx::query(
@@ -305,7 +306,7 @@ impl DurabilityRoot {
                         return Err(DurabilityError::InvalidStoredState);
                     }
                     let mut copy = QuestStateCopy {
-                        pirate_repeat_reported: root.as_ref().map(|row| row.try_get("pirate_repeat_reported")).transpose()?.unwrap_or(false),
+                        pirate_repeat_reported,
                         character_revision: root
                             .as_ref()
                             .map(|row| {

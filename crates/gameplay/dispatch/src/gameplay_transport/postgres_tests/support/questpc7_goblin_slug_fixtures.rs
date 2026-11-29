@@ -49,6 +49,7 @@ pub(super) async fn exercise(owner:&mut ComposedFreshAdmission<'_, '_, '_>,a:&mu
         },
         None,
         Some(ItemKey::Instance(corpse.try_into().map_err(|_| "corpse instance")?)),
+        None,
     ).await.map_err(|()| "Rafzan corpse dispatch")?.ok_or("Rafzan gatherer owner")?;
     assert_eq!(result.disposition, UseDisposition::Committed);
     assert_eq!(super::questpc7_outfit_items_fixtures::quantity(h,17672).await?,1);

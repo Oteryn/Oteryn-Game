@@ -373,7 +373,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Ok(None);
         }
-        self.use_carried_quest_item_selected(actor, command, intent, source, None, true)
+        self.use_carried_quest_item_selected(actor, command, intent, source, None, true, None)
             .await
     }
 
@@ -385,7 +385,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         source: Option<ItemKey>,
         target: Option<ItemKey>,
     ) -> Result<Option<UseOutcome>, ()> {
-        self.use_carried_quest_item_selected(actor, command, intent, source, target, false)
+        self.use_carried_quest_item_selected(actor, command, intent, source, target, false, None)
             .await
     }
 
@@ -396,6 +396,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         command: UseCommand,
         tool: &str,
+        views: Option<&super::item_view::SessionItemView>,
         used_on: &oteryn_protocol_oteryn::world_object::MapUseTarget,
         target: Option<ItemKey>,
         inventory: &crate::durability::item_use::ItemUseInventory,
@@ -454,7 +455,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 appearance
             }
-            MapUseTarget::Item(_) => {
+            MapUseTarget::Item(handle) => {
                 let Some(key) = target else {
                     return Ok(None);
                 };
@@ -471,9 +472,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if let Some(item) = carried {
                     super::item_view::appearance_of(&item.definition)
                 } else {
-                    let Ok((definition, _, distance)) =
+                    let observation = if let Some(views) = views {
+                        super::item_look::observe_item(
+                            self,
+                            actor,
+                            command.game_session_id,
+                            command.item_fence,
+                            views,
+                            *handle,
+                        )
+                        .await
+                    } else {
                         super::item_look::observe_map_look(self, actor, key).await
-                    else {
+                    };
+                    let Ok((definition, _, distance)) = observation else {
                         return Ok(None);
                     };
                     if distance > 1 {
@@ -522,7 +534,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Ok(Some(UseDisposition::Rejected))
     }
 
-    async fn use_carried_quest_item_selected(
+    pub(super) async fn use_carried_quest_item_selected(
         &self,
         actor: ExactActorRef,
         command: UseCommand,
@@ -530,6 +542,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         source: Option<ItemKey>,
         target: Option<ItemKey>,
         disguise_only: bool,
+        views: Option<&super::item_view::SessionItemView>,
     ) -> Result<Option<UseOutcome>, ()> {
         use crate::durability::quest_state::{
             QuestCause, QuestTransitionOutcome, QuestTransitionRequest,
@@ -618,7 +631,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             "oteryn:item.tibia.i15703" | "oteryn:item.tibia.i15801"
         ) && let Some(used_on) = &intent.use_with_map_item
             && let Some(disposition) = self
-                .bigfoot_tool_feedback(actor, command, tool, used_on, target, &inventory)
+                .bigfoot_tool_feedback(actor, command, tool, views, used_on, target, &inventory)
                 .await?
         {
             return Ok(Some(outcome(disposition)));

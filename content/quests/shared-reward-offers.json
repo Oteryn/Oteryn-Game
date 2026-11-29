@@ -2044,6 +2044,19 @@
     {
       "npc": "oteryn:npc.cledwyn",
       "keywords": [
+        "addon"
+      ],
+      "topic": 3,
+      "next_topic": 3,
+      "storage": [],
+      "reply": [
+        "Ah, very good. Now choose your addon: {first} or {second}."
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.cledwyn",
+      "keywords": [
         "no"
       ],
       "topic": 101,
@@ -5427,6 +5440,15 @@
           "set": 1
         }
       ],
+      "exclude_keywords": [
+        "outfit",
+        "addon",
+        "shield",
+        "mail",
+        "legs",
+        "ring",
+        "task"
+      ],
       "reply": [
         "Are you willing to prove your loyalty through these sacrifices?"
       ]
@@ -8039,6 +8061,12 @@
           "maximum": 5,
           "set": 6
         }
+      ],
+      "exclude_keywords": [
+        "seventh seal",
+        "spectral dress",
+        "addon",
+        "orchid"
       ],
       "reply": [
         "Could you please bring me 50 holy orchids?"

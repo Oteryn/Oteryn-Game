@@ -5,7 +5,8 @@ use oteryn_protocol_oteryn::npc_service::TRAVEL_CONFIRMATION_TIMEOUT_SECONDS;
 impl Prompt {
     pub(super) fn matches_source_confirmation(&self, lowercase: &str) -> bool {
         if self.route.service == "oteryn:service.travel.harlow" {
-            return lowercase.contains("yes");
+            return lowercase.contains("yes")
+                && !(self.introduce_passage && lowercase.contains("no"));
         }
         super::contains_whole_keyword(lowercase, "yes")
             && (self.route.postman_tour_passage().is_some()

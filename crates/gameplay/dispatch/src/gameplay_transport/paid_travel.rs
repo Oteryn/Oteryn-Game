@@ -252,6 +252,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Some(fence) = command.item_fence else {
                 return ordinary;
             };
+            if let Some(prompt) = &previous
+                && prompt.introduce_passage
+                && text.contains("no")
+                && prompt.matches_confirmation(intent.npc_actor, &context, fence, received_at.get())
+            {
+                return npc_command::NpcConversations::reply_with_state(
+                    intent,
+                    "Oh well.".into(),
+                    NpcConversationState::Open,
+                );
+            }
             let source_confirmation = previous
                 .as_ref()
                 .is_some_and(|prompt| prompt.matches_source_confirmation(&text));

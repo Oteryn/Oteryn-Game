@@ -87,7 +87,7 @@ fn wrath_hunts_credit_each_active_shared_party_member_at_published_spawns() {
         }
         for shared in [true, false] {
             let death = freeze_at(
-                Some(party(1, &[1, 2, 3], shared)),
+                Some(party(1, &[1, 2, 3], !shared)),
                 id(1),
                 true,
                 &format!("oteryn:creature.{species}"),
@@ -99,7 +99,20 @@ fn wrath_hunts_credit_each_active_shared_party_member_at_published_spawns() {
             } else {
                 vec![id(1)]
             };
-            assert_eq!(credited(&death), expected);
+            assert_eq!(credited(&death), [id(1), id(2)]);
+            death
+                .source_party
+                .set(if shared {
+                    vec![id(1), id(2), id(3)]
+                } else {
+                    vec![]
+                })
+                .expect("first party observation");
+            let admitted: Vec<_> = credited(&death)
+                .into_iter()
+                .filter(|who| death.admits_objective(&id(1), who))
+                .collect();
+            assert_eq!(admitted, expected);
             for recipient in &death.recipients {
                 assert_eq!(recipient.objective_actions, [objective.as_str()]);
             }

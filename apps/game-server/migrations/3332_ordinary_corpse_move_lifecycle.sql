@@ -12,6 +12,22 @@ RETURNS BIGINT LANGUAGE sql VOLATILE AS $$
       AND i.lifecycle=1 AND m.transaction_id=i.minted_transaction_id
 $$;
 
+-- Reserve room for permanent remains at admission, including fresh butterflies
+-- that will transform on Ground without another capacity check.
+CREATE FUNCTION game_corpse_ground_admits(p_world UUID,p_channel UUID,p_instance UUID,p_root TEXT,p_stage TEXT)
+RETURNS BOOLEAN LANGUAGE sql VOLATILE AS $$
+    SELECT (p_stage='oteryn:item.tibia.i4378' OR game_corpse_ground_cap_recount(p_world,p_channel,p_instance)<64)
+      AND (NOT COALESCE(4378=ANY(game_summer_corpse_chain(p_root)),false) OR (
+        SELECT count(*) FROM game_item_ground_locations g
+        JOIN game_item_instances i USING(item_instance_id)
+        JOIN game_item_mint_receipts m ON m.item_instance_id=i.item_instance_id AND m.transaction_id=i.minted_transaction_id
+        WHERE g.world_id=p_world AND g.channel_id IS NOT DISTINCT FROM p_channel
+          AND g.instance_id IS NOT DISTINCT FROM p_instance AND i.lifecycle=1
+          AND m.loot_purpose_key='CORPSE_MATERIALIZATION' AND m.draw_ordinal=0
+          AND 4378=ANY(game_summer_corpse_chain(m.loot_table_production_key))
+      ) < 20000)
+$$;
+
 -- Registered corpse stages whose active native profiles admit inventory and
 -- have both movable and pickupable source facts, plus the preceding plain set.
 CREATE OR REPLACE FUNCTION game_ordinary_corpse_portable_key(p_key TEXT) RETURNS BOOLEAN
@@ -214,7 +230,10 @@ BEGIN
         PERFORM pg_advisory_xact_lock(hashtextextended('oteryn:corpse-cap:' ||
             encode(CASE WHEN r.scope_kind=1 THEN decode('01','hex')||uuid_send(r.world_id)||uuid_send(r.channel_id)
                         ELSE game_activity_scope_key(r.world_id,r.instance_id) END,'hex'),0));
-        IF game_corpse_ground_cap_recount(r.world_id,r.channel_id,r.instance_id)>=64 THEN
+        IF EXISTS (SELECT 1 FROM game_item_instances i
+                   JOIN game_item_mint_receipts m ON m.transaction_id=i.minted_transaction_id AND m.item_instance_id=i.item_instance_id
+                   WHERE i.item_instance_id=NEW.item_instance_id
+                     AND NOT game_corpse_ground_admits(r.world_id,r.channel_id,r.instance_id,m.loot_table_production_key,i.definition_production_key)) THEN
             RAISE EXCEPTION 'The destination scope has too many live Ground corpses'
                 USING ERRCODE='23514', CONSTRAINT='game_corpse_ground_cap';
         END IF;
@@ -260,7 +279,8 @@ BEGIN
         (g.runtime_scope_ownership_generation<=p_generation AND game_ordinary_corpse_loop_ground(p_item))))');
 
     FOREACH f IN ARRAY ARRAY['game_ordinary_corpse_loop_ground(uuid)','game_ordinary_corpse_drag_source(uuid)',
-                             'game_corpse_ground_cap_recount(uuid,uuid,uuid)'] LOOP
+                             'game_corpse_ground_cap_recount(uuid,uuid,uuid)',
+                             'game_corpse_ground_admits(uuid,uuid,uuid,text,text)'] LOOP
         EXECUTE format('ALTER FUNCTION %s SET search_path=pg_catalog,%I,pg_temp',f,current_schema());
         EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC',f);
         EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO oteryn_game_runtime,oteryn_game_control',f);

@@ -296,6 +296,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                     intent.clone(),
                     source,
                     item_target,
+                    item_view.as_ref(),
                 ),
             )
             .await
