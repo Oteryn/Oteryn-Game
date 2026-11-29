@@ -364,9 +364,12 @@ where
                             serve_admitted(&mut stream, admitted, authority, IDLE_LIVENESS),
                         )
                         .await,
-                    Some(_) | None => {
-                        serve_admitted(&mut stream, admitted, authority, IDLE_LIVENESS).await
-                    }
+                    Some(trace) => connection::with_connection_trace(
+                        trace,
+                        serve_admitted(&mut stream, admitted, authority, IDLE_LIVENESS),
+                    )
+                    .await,
+                    None => serve_admitted(&mut stream, admitted, authority, IDLE_LIVENESS).await,
                 }
             },
             async {
