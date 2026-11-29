@@ -6,7 +6,7 @@
 //!    item delivery, exact gold deltas and completed-price statistics after fresh admissions.
 
 use super::*;
-use oteryn_dev_client::DevClientSession;
+use oteryn_dev_client::{DevClientSession, client_runtime::raw_feature::GatedCommandResult};
 use oteryn_protocol_oteryn::CommandStatus;
 use oteryn_protocol_oteryn::market::CAPABILITY_MARKET_V1;
 use oteryn_protocol_oteryn::market_details as wire;
@@ -45,35 +45,24 @@ fn gate(client: &DevClientSession, capability: u32) -> TestResult {
     .into())
 }
 
-async fn send(
+async fn command(
     client: &mut DevClientSession,
-    capability: u32,
     command: u32,
     payload: &[u8],
-) -> TestResult<(CommandStatus, Vec<u8>)> {
-    gate(client, capability)?;
+) -> TestResult<GatedCommandResult> {
+    gate(client, CAPABILITY_MARKET_V1)?;
     let reply = client
         .session_mut()
-        .gated_command(capability, command, payload)
+        .gated_command(CAPABILITY_MARKET_V1, command, payload)
         .await?;
-    client.service_liveness(Duration::from_millis(50)).await?;
-    Ok((reply.status, reply.payload))
-}
-
-async fn accepted(
-    client: &mut DevClientSession,
-    capability: u32,
-    command: u32,
-    payload: &[u8],
-) -> TestResult<Vec<u8>> {
-    let (status, payload) = send(client, capability, command, payload).await?;
-    if status != CommandStatus::Accepted {
+    if reply.status != CommandStatus::Accepted {
         return Err(format!(
-            "step=command-{command} observed=status:{status:?} needed=accepted-reply"
+            "G24 command_type={command} command_id={} server_sequence={} status={:?}",
+            reply.command_id, reply.server_sequence, reply.status
         )
         .into());
     }
-    Ok(payload)
+    Ok(reply)
 }
 
 async fn finish(client: &mut DevClientSession) -> TestResult {
@@ -86,23 +75,6 @@ async fn finish(client: &mut DevClientSession) -> TestResult {
     Ok(())
 }
 
-// Fixture preparation has no market outcome to verify. Keep its retry policy
-// separate from the single-attempt logouts in the trade and durability checks.
-async fn finish_fixture_setup(client: &mut DevClientSession, role: &str) -> TestResult {
-    let mut observe = |attempt, frame: &str| {
-        evidence(&format!("G24 fixture-logout role={role} attempt={attempt} {frame}"));
-    };
-    let (result, detail, attempts, timed_out) =
-        logout_retrying_busy_observed(client, Some(&mut observe)).await?;
-    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!(
-            "step=fixture-logout role={role} attempts={attempts} timed-out={timed_out} observed={detail}"
-        )
-        .into());
-    }
-    Ok(())
-}
-
 fn search_term(name: &str) -> String {
     name.chars().take(4).collect::<String>().to_lowercase()
 }
@@ -110,18 +82,17 @@ fn search_term(name: &str) -> String {
 async fn ask(client: &mut DevClientSession, query: &wire::Query) -> TestResult<wire::Reply> {
     let payload = wire::encode_query(query)
         .map_err(|error| format!("step=query observed=encode-{error:?}"))?;
-    let reply = accepted(
-        client,
-        CAPABILITY_MARKET_V1,
-        wire::COMMAND_TYPE_MARKET_DETAILS,
-        &payload,
-    )
-    .await?;
-    let reply = wire::decode_reply(&reply)
+    let response = command(client, wire::COMMAND_TYPE_MARKET_DETAILS, &payload).await?;
+    let reply = wire::decode_reply(&response.payload)
         .map_err(|error| format!("step=query observed=decode-{error:?}"))?;
     if let wire::Reply::Refused { code } = reply {
-        return Err(format!("step=market-details query={query:?} observed=refused-{code}").into());
+        return Err(format!(
+            "step=market-details query={query:?} code={code} command_id={} server_sequence={}",
+            response.command_id, response.server_sequence
+        )
+        .into());
     }
+    client.service_liveness(Duration::from_millis(50)).await?;
     Ok(reply)
 }
 
@@ -153,9 +124,18 @@ async fn market(
     request: oteryn_protocol_oteryn::market::MarketRequest,
 ) -> TestResult<oteryn_protocol_oteryn::market::MarketReply> {
     let action = request.action;
-    let reply = super::full_row_e06::command(client, request).await?;
+    use oteryn_protocol_oteryn::market;
+    let payload = market::encode_request(request)
+        .map_err(|error| format!("step=market action={action} encode={error:?}"))?;
+    let response = command(client, market::COMMAND_TYPE_MARKET, &payload).await?;
+    let reply = market::decode_reply(&response.payload)
+        .map_err(|error| format!("step=market action={action} decode={error:?}"))?;
     if reply.code != 1 || reply.action != action {
-        return Err(format!("step=market action={action} observed={reply:?}").into());
+        return Err(format!(
+            "step=market action={action} command_id={} server_sequence={} observed={reply:?}",
+            response.command_id, response.server_sequence
+        )
+        .into());
     }
     Ok(reply)
 }
@@ -299,6 +279,23 @@ async fn catalogue_ware(
     Ok((id, definition))
 }
 
+fn exact_custody(
+    reply: &oteryn_protocol_oteryn::depot_search::Reply,
+    id: u32,
+    depot: u32,
+    inbox: u32,
+) -> bool {
+    use oteryn_protocol_oteryn::depot_search::Outcome;
+
+    match (reply.outcome, reply.results.as_slice()) {
+        (Outcome::NotFound, []) => depot == 0 && inbox == 0,
+        (Outcome::Found, [row]) => {
+            row.client_id == id && row.depot == depot && row.inbox == inbox && row.stash == 0
+        }
+        _ => false,
+    }
+}
+
 async fn settle(
     buyer: &mut DevClientSession,
     buyer_scope: &SeamClients<'_>,
@@ -309,12 +306,12 @@ async fn settle(
 ) -> TestResult<DevClientSession> {
     use super::full_row_e06::bank_balance;
     use super::full_row_e08::depot_intent;
-    use super::full_row_e09::{depot_search, inbox};
+    use super::full_row_e09::depot_search;
     use oteryn_protocol_oteryn::depot::{DepotAction, DepotIntent, DepotOutcome};
 
     let seller_before = bank_balance(seller_scope, 0).await?;
     let buyer_before = bank_balance(buyer_scope, 0).await?;
-    let inbox_before = inbox(&depot_search(buyer, id).await?);
+    let custody_before = depot_search(buyer, id).await?;
     let escrow_balance = buyer_before
         .checked_sub(PRICE + EXPECTED_PLACEMENT_FEE)
         .ok_or("step=buyer-prestate observed=insufficient-gold")?;
@@ -323,19 +320,20 @@ async fn settle(
         .ok_or("step=seller-prestate observed=gold-overflow")?;
     let book_request = market_request(2, definition, [0; 16], 0, 0);
     let history_request = market_request(4, 0, [0; 16], 0, 0);
-    if inbox_before != 0
+    if !exact_custody(&custody_before, id, 0, 0)
         || !market(buyer, book_request).await?.rows.is_empty()
         || !market(buyer, history_request).await?.rows.is_empty()
     {
         return Err("step=buyer-prestate observed=existing-item-offer-or-history".into());
     }
     character_prep::grant_premium(buyer).await?;
-    evidence("G24 buyer-premium=fixture-current phase=before-first-placement");
+    evidence("FIXTURE row=G24.full role=buyer premium=current");
     let offer = market(buyer, market_request(5, definition, [0; 16], 1, PRICE))
         .await?
         .offer;
     let book = market(buyer, book_request).await?;
-    if book.rows.len() != 1
+    if offer == [0; 16]
+        || book.rows.len() != 1
         || !book.rows.iter().any(|row| {
             row.offer == offer
                 && row.definition == definition
@@ -352,7 +350,8 @@ async fn settle(
 
     let mut seller = connect_character(seller_scope, 0x8b, 0).await?;
     character_prep::grant_item(&seller, id, 1).await?;
-    finish_fixture_setup(&mut seller, "seller").await?;
+    evidence(&format!("FIXTURE row=G24.full role=seller item={id} quantity=1"));
+    finish(&mut seller).await?;
     drop(seller);
     let mut seller = connect_character(seller_scope, 0x8b, 0).await?;
     at_depot(&mut seller, world).await?;
@@ -396,10 +395,7 @@ async fn settle(
     if deposit.outcome != DepotOutcome::Moved {
         return Err(format!("step=deposit observed={deposit:?}").into());
     }
-    let depot = |reply: &oteryn_protocol_oteryn::depot_search::Reply| {
-        reply.results.iter().map(|row| row.depot).sum::<u32>()
-    };
-    if depot(&depot_search(&mut seller, id).await?) != 1
+    if !exact_custody(&depot_search(&mut seller, id).await?, id, 1, 0)
         || seller
             .inventory()
             .is_none_or(|inventory| inventory.entries.iter().any(|entry| entry.handle == handle))
@@ -409,7 +405,7 @@ async fn settle(
     market(&mut seller, market_request(8, 0, offer, 1, 0)).await?;
     history(&mut seller, offer, definition, 1).await?;
     if bank_balance(seller_scope, 0).await? != seller_paid
-        || depot(&depot_search(&mut seller, id).await?) != 0
+        || !exact_custody(&depot_search(&mut seller, id).await?, id, 0, 0)
         || !market(&mut seller, book_request).await?.rows.is_empty()
     {
         return Err("step=settle observed=wrong-gold-depot-or-book".into());
@@ -425,7 +421,7 @@ async fn settle(
     at_depot(&mut fresh_seller, world).await?;
     history(&mut fresh_seller, offer, definition, 1).await?;
     if bank_balance(seller_scope, 0).await? != seller_paid
-        || depot(&depot_search(&mut fresh_seller, id).await?) != 0
+        || !exact_custody(&depot_search(&mut fresh_seller, id).await?, id, 0, 0)
     {
         return Err("step=relog observed=seller-gold-delta-mismatch".into());
     }
@@ -438,7 +434,7 @@ async fn settle(
     }
     at_depot(&mut fresh_buyer, world).await?;
     history(&mut fresh_buyer, offer, definition, 1).await?;
-    if inbox(&depot_search(&mut fresh_buyer, id).await?) != 1
+    if !exact_custody(&depot_search(&mut fresh_buyer, id).await?, id, 0, 1)
         || bank_balance(buyer_scope, 0).await? != escrow_balance
     {
         return Err("step=relog observed=buyer-item-or-gold-delta-mismatch".into());
@@ -490,7 +486,11 @@ async fn body(
     else {
         return Err("step=search observed=not-a-catalogue".into());
     };
-    if !found.iter().any(|ware| ware.definition == first.definition)
+    let definitions: std::collections::BTreeSet<_> =
+        found.iter().map(|ware| ware.definition).collect();
+    if found.len() > wire::PAGE_SIZE
+        || definitions.len() != found.len()
+        || !definitions.contains(&first.definition)
         || !found.iter().all(|ware| search.matches(ware))
     {
         return Err(format!("step=search observed=items:{}", found.len()).into());
@@ -598,13 +598,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     );
     let mut client = connect_character(&buyer_scope, 0x8a, 0).await?;
     character_prep::grant_item(&client, 3035, 1).await?;
+    evidence("FIXTURE row=G24.full role=buyer item=3035 quantity=1 purpose=bank-funding");
     request_fixture_control(
         uuid_text(client.join_snapshot().game_session_id.as_bytes()),
         "--profile",
         "g24-bank".into(),
     )
     .await?;
-    finish_fixture_setup(&mut client, "buyer").await?;
+    evidence("FIXTURE row=G24.full role=buyer profile=g24-bank");
+    finish(&mut client).await?;
     drop(client);
     let mut client = connect_character(&buyer_scope, 0x8a, 0).await?;
     at_depot(&mut client, world).await?;
