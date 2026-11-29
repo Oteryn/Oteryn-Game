@@ -514,8 +514,8 @@ fn exact_cast_receipt(
     start: u64,
     marker: &str,
     spell: &crate::spell::SpellDefinition,
-    damage: u64,
-) -> TestResult<(u64, u32, u32)> {
+    last_visible_hp: u64,
+) -> TestResult<(u64, u64, u32, u32)> {
     use std::io::{BufRead, Read, Seek, SeekFrom};
     let mut file = std::fs::File::open(path)?;
     file.seek(SeekFrom::Start(start))?;
@@ -531,6 +531,14 @@ fn exact_cast_receipt(
         let (damage_fields, mana) = prefix
             .split_once(" mana=")
             .ok_or("missing exact mana receipt")?;
+        let (damage_fields, health) = damage_fields
+            .split_once(" health=")
+            .ok_or("missing exact target health receipt")?;
+        let (hp_before, hp_after) = health
+            .split_once(':')
+            .ok_or("malformed exact target health receipt")?;
+        let hp_before = hp_before.parse::<u64>()?;
+        let hp_after = hp_after.parse::<u64>()?;
         let (server_ts, applied) = damage_fields
             .strip_prefix("server_ts_us=")
             .and_then(|fields| fields.split_once(" damage="))
@@ -549,8 +557,14 @@ fn exact_cast_receipt(
         };
         let group = format!("group:{}={expiry}", attack.key);
         let entries = deadlines.split(',').collect::<Vec<_>>();
+        let damage = applied.parse::<u64>()?;
         expect(
-            applied.parse::<u64>()? == damage
+            // Selecting the attack target may commit a melee hit before the spell.
+            // The live cast must remove exactly the remaining HP and kill the rat.
+            hp_before > 0
+                && hp_before <= last_visible_hp
+                && hp_after == 0
+                && damage == hp_before
                 && mana_before.checked_sub(20) == Some(mana_after)
                 && entries
                     .iter()
@@ -563,11 +577,11 @@ fn exact_cast_receipt(
                     .count()
                     == 1,
             "cast-damage-debit-and-cooldown-receipt",
-            (damage, expiry, fields),
+            (last_visible_hp, expiry, fields),
         )?;
         expect(
             receipt
-                .replace((server_ts, mana_before, mana_after))
+                .replace((server_ts, damage, mana_before, mana_after))
                 .is_none(),
             "duplicate-cast-receipt",
             marker,
@@ -689,7 +703,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         "rat-health-before-cast",
         health_percent,
     )?;
-    let expected_damage = u64::from(health_percent / 5);
+    let last_visible_hp = u64::from(health_percent / 5);
     let cast_log = std::path::PathBuf::from(required("NODE_BOOT_CAST_EVIDENCE_LOG")?);
     let cast_start = std::fs::metadata(&cast_log)?.len();
     let cast = client
@@ -832,10 +846,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         bytes_hex(&target.entity.identity),
         target.entity.generation
     );
-    let (server_ts, mana_before, mana_after) =
-        exact_cast_receipt(&cast_log, cast_start, &marker, definition, expected_damage)?;
+    let (server_ts, damage, mana_before, mana_after) =
+        exact_cast_receipt(&cast_log, cast_start, &marker, definition, last_visible_hp)?;
     evidence(&format!(
-        "p22d cast command={} sequence={} target={:?} damage={expected_damage} mana={mana_before}->{mana_after} server_ts_us={server_ts} cooldown_us=2000000",
+        "p22d cast command={} sequence={} target={:?} damage={damage} mana={mana_before}->{mana_after} server_ts_us={server_ts} cooldown_us=2000000",
         cast.command_id, cast.result_server_sequence, target.entity
     ));
     let (after_sequence, after_payload) = refresh.ok_or("confirmed-kill-without-domain-98-push")?;

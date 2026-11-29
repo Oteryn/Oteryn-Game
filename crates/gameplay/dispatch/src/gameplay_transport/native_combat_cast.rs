@@ -1014,9 +1014,8 @@ impl PreparedNativeCombatCast {
             let mana_before = self.before.vitals().mana;
             let mana_after = installed.vitals().mana;
             for effect in &result.effects {
-                if let Some(damage) = effect
-                    .health
-                    .and_then(|health| health.committed_health_loss())
+                if let Some(health) = effect.health
+                    && let Some(damage) = health.committed_health_loss()
                 {
                     let target = effect
                         .target
@@ -1025,10 +1024,12 @@ impl PreparedNativeCombatCast {
                         .map(|byte| format!("{byte:02x}"))
                         .collect::<String>();
                     eprintln!(
-                        "SEAM_EVIDENCE qualified_cast session={session} command={} target={target} generation={} server_ts_us={} damage={damage} mana={mana_before}:{mana_after} deadlines={}",
+                        "SEAM_EVIDENCE qualified_cast session={session} command={} target={target} generation={} server_ts_us={} damage={damage} health={}:{} mana={mana_before}:{mana_after} deadlines={}",
                         command.command_id().get(),
                         effect.target.actor_local_generation(),
                         now.get(),
+                        health.health_before,
+                        health.health_after,
                         deadlines
                             .iter()
                             .map(|(key, expiry)| format!("{key}={expiry}"))
