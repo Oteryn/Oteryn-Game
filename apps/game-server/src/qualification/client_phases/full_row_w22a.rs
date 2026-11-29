@@ -248,39 +248,54 @@ pub(super) async fn prepare_rat_hunter(clients: &SeamClients<'_>) -> TestResult<
     };
     character_prep::grant_item(&client, CLUB, 1).await?;
     evidence("W22A_FIXTURE account=q_w22a purpose=kill-input item=3270 count=1");
-    // Observe the asserted fixture grant before the logout tail begins.
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    let mut inventory_published = false;
-    let mut capacity_published = false;
-    while !inventory_published || !capacity_published {
-        if tokio::time::Instant::now() >= deadline {
-            return Err(format!("Rat hunter club grant incomplete before logout: inventory={inventory_published} capacity={capacity_published}").into());
-        }
-        client.service_liveness(Duration::from_millis(50)).await?;
-        for event in client.take_events() {
+    let observe_fixture = |events: Vec<SessionEvent>,
+                           inventory_published: &mut bool,
+                           capacity_published: &mut bool| -> TestResult {
+        for event in events {
             match event {
                 SessionEvent::Inventory(delta) => {
                     let mut club = delta.value.entries.iter()
                         .filter(|entry| entry.item_definition_ref == reference);
-                    if inventory_published || club.next().map(|entry| entry.count.get()) != Some(1) || club.next().is_some() {
+                    if *inventory_published || club.next().map(|entry| entry.count.get()) != Some(1) || club.next().is_some() {
                         return Err(format!("Unexpected club fixture inventory at sequence {}", delta.server_sequence).into());
                     }
-                    inventory_published = true;
+                    *inventory_published = true;
                     evidence(&format!("W22A_FIXTURE purpose=club-inventory-publication server_sequence={}", delta.server_sequence));
                 }
                 SessionEvent::InventoryCapacity(delta) => {
-                    if capacity_published || delta.value != expected_capacity {
+                    if *capacity_published || delta.value != expected_capacity {
                         return Err(format!("Unexpected club fixture capacity at sequence {}: expected {expected_capacity:?}, got {:?}", delta.server_sequence, delta.value).into());
                     }
-                    capacity_published = true;
+                    *capacity_published = true;
                     evidence(&format!("W22A_FIXTURE purpose=club-capacity-publication server_sequence={} free={}", delta.server_sequence, delta.value.free));
+                }
+                SessionEvent::OpenContainer(_) | SessionEvent::ContainerViews(_) => {
+                    return Err(format!("Unexpected club fixture container event: {event:?}").into());
                 }
                 _ => {}
             }
         }
+        Ok(())
+    };
+    // Control-socket grants commit externally. Their inventory is guaranteed on
+    // fresh admission; validate any earlier publication and require the weight
+    // update before sending the one setup logout request.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let mut inventory_published = false;
+    let mut capacity_published = false;
+    while !capacity_published {
+        observe_fixture(client.take_events(), &mut inventory_published, &mut capacity_published)?;
+        if capacity_published {
+            break;
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err("Rat hunter club fixture capacity missing before logout".into());
+        }
+        client.service_liveness(Duration::from_millis(50)).await?;
     }
     let session = client.join_snapshot().game_session_id;
-    logout(&mut client, clients.url).await?;
+    super::harness_support::asserted_logout(&mut client, clients.url).await?;
+    observe_fixture(client.take_events(), &mut inventory_published, &mut capacity_published)?;
     drop(client);
 
     let mut client = connect_character(clients, 0xb2, 0).await?;
