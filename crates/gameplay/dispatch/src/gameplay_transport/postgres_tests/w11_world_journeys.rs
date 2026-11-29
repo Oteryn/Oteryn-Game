@@ -11,6 +11,7 @@ use crate::foundation::{
     RuntimeScopeRefV1,
 };
 use crate::gameplay_transport::connection::AdmittedSession;
+use crate::gameplay_transport::kill_reward::DrainOutcome;
 use oteryn_gameplay_quests::quest::{rotten_blood as rotten, world_callbacks::Position};
 use oteryn_protocol_oteryn::{CommandStatus, boss_encounter as wire};
 use std::time::Duration;
@@ -54,6 +55,21 @@ fn w11_world_rotten_blood_paid_access_levers_and_one_outfit_postgres() -> TestRe
     super::kill_reward_e2e_fixtures::scenario_thread::run_async(async move |_| {
         journey(admin, ROTTEN_BLOOD, false).await
     })
+}
+
+#[tokio::test(start_paused = true)]
+async fn w11_reward_drain_timeout_reports_last_outcome() -> TestResult {
+    let Err(error) = await_reward_drain(SOUL_WAR[1].1, Duration::ZERO, async || {
+        Ok(DrainOutcome::Deferred)
+    })
+    .await else {
+        return Err("the drain never reaches Drained".into());
+    };
+    assert!(
+        error.to_string().contains("last DrainOutcome: Deferred"),
+        "{error}"
+    );
+    Ok(())
 }
 
 fn lever(key: &str) -> TestResult<Position> {
@@ -411,7 +427,7 @@ async fn defeat(
     admitted: &AdmittedSession,
     key: &str,
 ) -> TestResult {
-    use crate::gameplay_transport::kill_reward::{DrainOutcome, KillSink, record_creature_kill};
+    use crate::gameplay_transport::kill_reward::{KillSink, record_creature_kill};
     let boss = await_creature(view, key).await?;
     super::srx3_activity_source_fixture::drive_native_cycle(view).await?;
     let native = view
@@ -485,22 +501,15 @@ async fn defeat(
     }
     // The production reward drain owns the credited death, including the
     // copied callbacks it must finish before taking the queued reward.
-    let drained = tokio::time::timeout(
+    let drained = await_reward_drain(
+        key,
         super::srx3_native_source_cast_fixtures::NATIVE_TURN_TIMEOUT,
-        async {
-            loop {
-                view.root.await_ready().await?;
-                let outcome = view.drain_kill_rewards(session).await;
-                if outcome == DrainOutcome::Drained {
-                    return Ok::<_, crate::durability::DurabilityError>(outcome);
-                }
-                // Match the activity owner's cadence between lifecycle passes.
-                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-            }
+        async || {
+            view.root.await_ready().await?;
+            Ok(view.drain_kill_rewards(session).await)
         },
     )
-        .await
-        .map_err(|_| format!("{key}: credited source death and reward settlement"))??;
+    .await?;
     assert_eq!(drained, DrainOutcome::Drained, "{key}");
     {
         let runtime = view.runtime.lock().await;
@@ -515,6 +524,31 @@ async fn defeat(
         "{key}: no uncredited corpse may remain"
     );
     Ok(())
+}
+
+async fn await_reward_drain(
+    key: &str,
+    timeout: Duration,
+    mut drain: impl AsyncFnMut() -> Result<DrainOutcome, crate::durability::DurabilityError>,
+) -> TestResult<DrainOutcome> {
+    let mut last_outcome = None;
+    let drained = tokio::time::timeout(timeout, async {
+        loop {
+            let outcome = drain().await?;
+            last_outcome = Some(outcome);
+            if outcome == DrainOutcome::Drained {
+                return Ok::<_, crate::durability::DurabilityError>(outcome);
+            }
+            // Match the activity owner's cadence between lifecycle passes.
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .map_err(|_| {
+        let last = last_outcome.map_or_else(|| "none".into(), |outcome| format!("{outcome:?}"));
+        format!("{key}: credited source death and reward settlement (last DrainOutcome: {last})")
+    })??;
+    Ok(drained)
 }
 
 async fn settle_aspect_death(
