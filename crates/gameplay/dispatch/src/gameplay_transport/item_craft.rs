@@ -344,28 +344,36 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 let facts = map.facts.pinned();
                 let facts = ground.facts(&facts);
-                let tile = view::compose_tile(ground.overlay(), &facts, pos).ok()??;
-                let entry = tile
+                let Some(tile) = view::compose_tile(ground.overlay(), &facts, pos).ok()? else {
+                    return disposition(UseDisposition::StaleState);
+                };
+                let Some(entry) = tile
                     .entries
                     .iter()
-                    .find(|entry| entry.source.key() == MapEntryKey::Ground(ingredient))?;
+                    .find(|entry| entry.source.key() == MapEntryKey::Ground(ingredient))
+                else {
+                    return disposition(UseDisposition::StaleState);
+                };
                 let MapDefinition::Item(reference) = entry.facts.definition else {
-                    return None;
+                    return disposition(UseDisposition::NothingToUse);
                 };
                 let definition = super::item_look::typed_definition(index, reference)?;
-                let tool = inventory
+                let Some(tool) = inventory
                     .backpack
                     .iter()
                     .flat_map(|b| &b.entries)
                     .chain(inventory.nested.iter().map(|(_, entry)| entry))
-                    .find(|entry| entry.item.item_instance_id == source)?;
+                    .find(|entry| entry.item.item_instance_id == source)
+                else {
+                    return disposition(UseDisposition::StaleState);
+                };
                 if !item_id(&tool.item.definition.production_key)
                     .zip(item_id(&definition.production_key))
                     .is_some_and(|(tool, target)| {
                         oteryn_gameplay_items::fishing::is_sculpture(tool, target)
                     })
                 {
-                    return None;
+                    return disposition(UseDisposition::NothingToUse);
                 }
                 let actor_cell = crate::durability::spell_items_abi::decode_ground_cell(
                     &placement.spatial_position,

@@ -2,7 +2,7 @@
 use super::*;
 use crate::gameplay_transport::house_podium::Approach;
 use crate::gameplay_transport::raid_notices::ServerMessageConnection;
-use oteryn_protocol_oteryn::house_podium::{COMMAND_QUERY, decode_item};
+use oteryn_protocol_oteryn::house_podium::{COMMAND_PROJECTION, COMMAND_QUERY, decode_item};
 use oteryn_protocol_oteryn::house_transfer::{
     COMMAND_TYPE_HOUSE_TRANSFER, HouseTransferRefusal, STATE_DOMAIN_HOUSE_SCOPE,
 };
@@ -112,6 +112,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
     integrity: &mut integrity::Integrity,
     require_session_binding: bool,
 ) -> Result<AdmittedSession, Box<ConnectionEnd>> {
+    let mut command_type = None;
     let run = async {
         let (_, projection) = authority
             .house_scope_ack(admitted)
@@ -204,6 +205,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
         service_cadence.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut next_staff_refresh = tokio::time::Instant::now() + VISIBILITY_REFRESH;
         loop {
+            command_type = None;
             let event = {
                 let mut sequence = admitted.continuity.server_sequence;
                 zones_nologout_transport::drain(stream, authority, &mut admitted, &mut sequence)
@@ -279,10 +281,11 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                         .map_err(|_| ServeEnd::Disconnected)?;
                     write_frame(stream, &frame)
                         .await
-                        .map_err(|_| ServeEnd::Disconnected)?;
+                        .map_err(|error| ServeEnd::failure("house_replay_write", error.kind()))?;
                     continue;
                 }
                 house_hireling::step::Event::PodiumWalk => {
+                    command_type = Some(COMMAND_PROJECTION);
                     let mut walk = podium.take().ok_or(ServeEnd::Disconnected)?;
                     match walk
                         .advance(stream, authority, &mut services, &mut admitted)
@@ -302,6 +305,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 }
                 house_hireling::step::Event::Input(input) => input,
             };
+            command_type = command_type_of(&frame);
             let envelope = decode_wire_envelope(&frame).map_err(ServeEnd::Closed)?;
             if envelope.connection_generation() != generation {
                 return Err(ServeEnd::Closed(
@@ -358,11 +362,12 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     admitted.continuity.server_sequence += 1;
                     write_frame(stream, &frame)
                         .await
-                        .map_err(|_| ServeEnd::Disconnected)?;
+                        .map_err(|error| ServeEnd::failure("house_replay_write", error.kind()))?;
                     continue;
                 }
                 crate::gameplay_transport::session_ingress::CommandAction::Execute => {}
             }
+            admitted.continuity.next_command_id = commands.next_command_id();
             let mut permit = if limited {
                 None
             } else {
@@ -459,7 +464,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     match approach {
                         Approach::Ready => services
                             .route(authority, &mut admitted, command)
-                            .await
+                            .await?
                             .ok_or(ServeEnd::Disconnected)?,
                         Approach::Walk(steps) => {
                             podium = Some(PodiumWalk {
@@ -484,7 +489,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 } else {
                     services
                         .route(authority, &mut admitted, command)
-                        .await
+                        .await?
                         .ok_or(ServeEnd::Disconnected)?
                 };
                 integrity.observe(&dispatch);
@@ -577,7 +582,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 }
                 return Err(ServeEnd::LoggedOut);
             }
-            super::cooldowns::write_batch(stream, &cooldown_frames, Some(&result)).await?;
+            super::cooldowns::write_batch(stream, &cooldown_frames, Some(&result))
+                .await
+                .map_err(|end| end.for_command(command.command_id))?;
             if second_logout {
                 return Err(close(
                     stream,
@@ -622,7 +629,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
         }
     }
     .await;
-    run.map_err(|end| Box::new(end.finish(admitted)))
+    run.map_err(|end| {
+        Box::new(end.finish_with_command(admitted, Some("house_command"), command_type))
+    })
 }
 
 #[cfg(test)]
@@ -672,7 +681,7 @@ impl PodiumWalk {
                     };
                     services
                         .route(authority, admitted, command)
-                        .await
+                        .await?
                         .ok_or(ServeEnd::Disconnected)?
                 }
                 Approach::Walk(_) | Approach::NoPath => refused(),

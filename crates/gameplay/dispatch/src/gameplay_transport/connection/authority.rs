@@ -162,8 +162,13 @@ pub trait FreshAdmissionAuthority {
         _id: u64,
         _kind: u32,
         _payload: &[u8],
-    ) -> impl Future<Output = Option<(crate::foundation::CommandStatus, Vec<u8>)>> {
-        async { Some((crate::foundation::CommandStatus::Rejected, Vec::new())) }
+    ) -> impl Future<
+        Output = Result<
+            (crate::foundation::CommandStatus, Vec<u8>),
+            crate::gameplay_transport::connection::CommandFailure,
+        >,
+    > {
+        async { Ok((crate::foundation::CommandStatus::Rejected, Vec::new())) }
     }
     fn settle_activity_connection(
         &self,
@@ -752,7 +757,9 @@ pub trait FreshAdmissionAuthority {
         _intent: UseIntent,
         _source: Option<ItemKey>,
         _target: Option<ItemKey>,
-    ) -> impl Future<Output = Result<Option<UseOutcome>, ()>> {
+    ) -> impl Future<
+        Output = Result<Option<UseOutcome>, crate::gameplay_transport::connection::UseOwnerError>,
+    > {
         async { Ok(None) }
     }
 
@@ -763,7 +770,9 @@ pub trait FreshAdmissionAuthority {
         _intent: UseIntent,
         _source: Option<ItemKey>,
         _visible_target: bool,
-    ) -> impl Future<Output = Result<Option<UseOutcome>, ()>> {
+    ) -> impl Future<
+        Output = Result<Option<UseOutcome>, crate::gameplay_transport::connection::UseOwnerError>,
+    > {
         async { Ok(None) }
     }
 
@@ -823,7 +832,9 @@ pub trait FreshAdmissionAuthority {
         _source: Option<ItemKey>,
         _item_target: Option<ItemKey>,
         _visible: bool,
-    ) -> impl Future<Output = Result<Option<UseOutcome>, ()>> {
+    ) -> impl Future<
+        Output = Result<Option<UseOutcome>, crate::gameplay_transport::connection::UseOwnerError>,
+    > {
         async { Ok(None) }
     }
 

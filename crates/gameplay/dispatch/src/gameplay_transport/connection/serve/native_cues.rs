@@ -416,7 +416,7 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
             } else {
                 wire::encode_presentation_batch(&events)
             }
-            .map_err(|_| ServeEnd::Disconnected)?;
+            .map_err(|error| ServeEnd::failure("native_presentation_encode", error))?;
             let revision = session
                 .admitted
                 .continuity
@@ -440,10 +440,10 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
                 },
                 &payload,
             )
-            .map_err(|_| ServeEnd::Disconnected)?;
+            .map_err(|error| ServeEnd::failure("native_presentation_frame_encode", error))?;
             write_frame(stream, &frame)
                 .await
-                .map_err(|_| ServeEnd::Disconnected)?;
+                .map_err(|error| ServeEnd::failure("native_presentation_write", error.kind()))?;
             session.sequence = sequence;
             session.admitted.continuity.server_sequence = sequence;
             session.admitted.continuity.presentation_revision = revision;

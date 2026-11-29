@@ -148,8 +148,8 @@ where
             }
         }
         Next::Frame(Ok(frame)) => (frame, false, tokio::time::Instant::now()),
-        Next::Frame(Err(_)) => {
-            return Err(ServeEnd::Disconnected);
+        Next::Frame(Err(error)) => {
+            return Err(ServeEnd::failure("frame_read", error.kind()));
         }
         Next::Probe => {
             let mut probe_due = true;
@@ -217,7 +217,7 @@ async fn send_probe<S: AsyncWrite + Unpin>(
         encode_liveness_probe(session.generation, probe_id).map_err(|_| ServeEnd::Disconnected)?;
     match tokio::time::timeout(session.policy.interval, write_frame(stream, &probe)).await {
         Ok(Ok(())) => Ok(()),
-        Ok(Err(_)) => Err(ServeEnd::Disconnected),
+        Ok(Err(error)) => Err(ServeEnd::failure("probe_write", error.kind())),
         Err(_) => Err(ServeEnd::ControlLost("probe_write_timeout")),
     }
 }

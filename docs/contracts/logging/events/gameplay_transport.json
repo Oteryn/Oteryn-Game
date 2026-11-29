@@ -118,10 +118,12 @@
       "fields": [
         "stage",
         "command_type",
-        "command_id"
+        "command_id",
+        "source",
+        "error"
       ],
       "codes": [],
-      "note": "#3547: command serve ended the connection; stage is the closed exit site (retained_npc_receipt_unknown). command_type and command_id are wire numbers. No player identifiers or payloads."
+      "note": "Command work ended without a reply. When available, source and error identify the owner failure. No player identifiers or payloads."
     },
     {
       "event": "connection_admit_failed",
@@ -396,9 +398,14 @@
       "event": "serve_command_end",
       "level": "info",
       "span": false,
-      "fields": [],
+      "fields": [
+        "command_id",
+        "error",
+        "next_command_id",
+        "source"
+      ],
       "codes": [],
-      "note": "Seeded from current server code."
+      "note": "A command ended the transport. A recorded failure identifies the attempted command, the failing operation, and its error class."
     },
     {
       "event": "serve_end",

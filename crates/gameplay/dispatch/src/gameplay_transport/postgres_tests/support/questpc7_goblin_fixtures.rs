@@ -539,7 +539,7 @@ pub(super) async fn exercise_perfume_finish(
     };
     let command = |id| UseCommand { game_session_id: fence.game_session_id, command_id: id, item_fence: Some(fence) };
     let refused = owner.tame_mount_impl(actor, command(77000), gas.clone(), Some(instance(17672).await?), None, true)
-        .await.map_err(|()| "gas tool dispatch")?.ok_or("gas route")?;
+        .await.map_err(|_| "gas tool dispatch")?.ok_or("gas route")?;
     assert_eq!(refused.disposition, UseDisposition::Rejected);
     assert_eq!((quantity(h,17672).await?,quantity(h,17673).await?), (1,0));
     super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
@@ -551,7 +551,7 @@ pub(super) async fn exercise_perfume_finish(
     let command = |id| UseCommand { game_session_id: fence.game_session_id, command_id: id, item_fence: Some(fence) };
     super::m44_source_lifecycle_fixtures::wait_for_world_action(owner, admitted).await?;
     let outcome = owner.tame_mount_impl(actor, command(77001), gas, Some(instance(17672).await?), None, true)
-        .await.map_err(|()| "gas tool dispatch")?.ok_or("gas route")?;
+        .await.map_err(|_| "gas tool dispatch")?.ok_or("gas route")?;
     assert_eq!(outcome.disposition, UseDisposition::Committed);
     assert_eq!((quantity(h,17672).await?,quantity(h,17673).await?), (0,1));
     super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(

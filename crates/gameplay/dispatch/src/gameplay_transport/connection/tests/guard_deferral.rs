@@ -533,6 +533,91 @@ fn selected_expert_mode_guard_deferral_returns_retryable_refusal() -> Result<(),
 }
 
 #[test]
+fn close_site_logs_underlying_error() -> Result<(), Box<dyn Error>> {
+    assert_invalid_guard_close(false)
+}
+
+#[test]
+fn serve_close_logs_originating_error_kind() -> Result<(), Box<dyn Error>> {
+    assert_invalid_guard_close(true)
+}
+
+fn assert_invalid_guard_close(structured: bool) -> Result<(), Box<dyn Error>> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || {
+            let mut outcome = Ok(());
+            let logs = oteryn_error_codes::capture(|| {
+                outcome = run(async {
+                    let admitted = positioned()?;
+                    let owner = GuardAuthority {
+                        movement: StepAuthority {
+                            steps: RefCell::new(Vec::new()),
+                            tutorial_notices: Default::default(),
+                        },
+                        failure: Cell::new(Some(|| DurabilityError::InvalidStoredState)),
+                        activity: true,
+                        commands: Default::default(),
+                    };
+                    let (end, frames) = drive_session(
+                        &owner,
+                        admitted,
+                        &[command(
+                            1,
+                            1,
+                            u64::from(COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT),
+                            StepDirection::East,
+                        )],
+                    )
+                    .await?;
+                    assert!(
+                        matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)),
+                        "{end:?}"
+                    );
+                    for frame in &frames {
+                        assert_ne!(
+                            decode_wire_envelope(frame)?.message_type(),
+                            MessageType::CommandResult
+                        );
+                    }
+                    assert!(owner.failure.get().is_none());
+                    Ok(())
+                });
+            });
+            outcome.map_err(|error| error.to_string())?;
+            if structured {
+                let close: Vec<_> = logs
+                    .iter()
+                    .filter(|line| line.contains("event=serve_command_close"))
+                    .collect();
+                assert_eq!(close.len(), 1, "{logs:#?}");
+                let step = COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT;
+                for field in [
+                    "stage=activity_transfer_input",
+                    "kind=InvalidStoredState",
+                    "next_command_id=2",
+                    &format!("command={step}"),
+                ] {
+                    assert!(close[0].contains(field), "missing {field}: {close:?}");
+                }
+                return Ok(());
+            }
+            assert!(
+                logs.iter()
+                    .any(|line| line.contains("event=serve_command_end")
+                        && line.contains("command_id=1")
+                        && line.contains("source=activity_transfer_input")
+                        && line.contains("error=InvalidStoredState")),
+                "{logs:#?}"
+            );
+            Ok::<(), String>(())
+        })?
+        .join()
+        .map_err(|_| "command close log test panicked")??;
+    Ok(())
+}
+
+#[test]
 fn guard_deferral_returns_typed_retryable_refusal() -> Result<(), Box<dyn Error>> {
     use oteryn_protocol_oteryn::arena::{CAPABILITY_ARENA_V1, COMMAND_TYPE_ARENA_MATCH};
     guard_case(

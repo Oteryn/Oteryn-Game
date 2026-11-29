@@ -142,14 +142,14 @@ impl FreshAdmissionAuthority for Authority {
         _: Option<ItemKey>,
         _: Option<ItemKey>,
         _: bool,
-    ) -> Result<Option<UseOutcome>, ()> {
+    ) -> Result<Option<UseOutcome>, crate::gameplay_transport::connection::UseOwnerError> {
         if self.failure == Failure::MapToolProbe && command.command_id == 1 {
             assert!(matches!(
                 intent.use_with_map_item,
                 Some(MapUseTarget::Object(_))
             ));
             self.hits.set(self.hits.get() + 1);
-            return Err(());
+            return Err(().into());
         }
         Ok(None)
     }
