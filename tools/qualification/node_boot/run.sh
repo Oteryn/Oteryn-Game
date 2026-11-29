@@ -1633,7 +1633,7 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
   done
   local staged_manifest="${NODE_GAMEPLAY_ENV[0]:-}"
   staged_manifest="${staged_manifest#OTERYN_NATIVE_GAMEPLAY_MANIFEST=}"
-  local test_dir="$PWD" c19b_capture=""
+  local test_dir="$PWD" c19b_capture="" c19b_run_id=""
   local groups=${NODE_BOOT_E2E_ONLY:-} batch=${OTERYN_E2E_ROW_BATCH-0:15}
   groups=${groups//[[:space:]]/}
   if [[ "$NODE_BOOT_WORLD" == 1 && ( -z "$groups" || ",$groups," == *,rows,* ) ]]; then
@@ -1643,6 +1643,9 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
       && (( BASH_REMATCH[1] <= 269 && 269 - BASH_REMATCH[1] < BASH_REMATCH[2] )); then
       c19b_capture=$(mktemp -d "${NODE_BOOT_C19B_EVIDENCE_ROOT:-$WORK}/c19b-capture.XXXXXX")
     fi
+  fi
+  if [[ -n "$c19b_capture" ]]; then
+    c19b_run_id=$(openssl rand -hex 32) || return 1
   fi
   local test_command=(cargo +1.100.0 test --locked -p oteryn-game-server --lib "${NODE_CLOCK_FEATURES[@]}" "${NODE_SPAWN_FEATURES[@]}")
   local test_separator=(--)
@@ -1656,6 +1659,7 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
     cd "$test_dir"
     env "${NODE_GAMEPLAY_ENV[@]}" "${test_env[@]}" \
       NODE_BOOT_C19B_CAPTURE_DIR="$c19b_capture" \
+      NODE_BOOT_C19B_RUN_ID="$c19b_run_id" \
       NODE_BOOT_ASSERTED_LOGOUT_LOG="${node_log:-}" \
       NODE_BOOT_SPELL_MANIFEST="$staged_manifest" \
       NODE_BOOT_CONTROL_SOCKET="$BASE/run/control.sock" \
@@ -1677,6 +1681,7 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
       local -a files=("$c19b_capture"/{character,server,commands}.bin "$c19b_capture/open-boundary.txt")
       sha256sum -- "${files[@]}" > "$c19b_capture/capture.sha256"
       if ! env "${NODE_GAMEPLAY_ENV[@]}" NODE_BOOT_C19B_CAPTURE_DIR="$c19b_capture" \
+        NODE_BOOT_C19B_RUN_ID="$c19b_run_id" \
         "${test_command[@]}" "$replay_test" "${test_separator[@]}" --ignored --exact --nocapture \
         2>&1 | tee "$replay_log"; then
         fail "C19b native replay failed; log=$replay_log"

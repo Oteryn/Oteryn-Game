@@ -30,7 +30,8 @@ pub(super) fn write_capture(
     if server.is_empty() || commands.is_empty() {
         return Err("C19b missing live wire evidence".into());
     }
-    let boundary = format!("{} {frames} {sequence}", uuid_text(game_session));
+    let run_id = required("NODE_BOOT_C19B_RUN_ID")?;
+    let boundary = format!("{run_id}\n{} {frames} {sequence}", uuid_text(game_session));
     for (name, bytes) in [
         ("character.bin", character.as_slice()),
         ("server.bin", server.as_slice()),
@@ -55,11 +56,13 @@ pub(super) fn write_capture(
 #[test]
 #[ignore = "requires a fresh C19b Node Boot wire capture"]
 fn e2e_c19b_native_starter_replay() -> TestResult {
+    let run_id = required("NODE_BOOT_C19B_RUN_ID")?;
     let directory = capture_directory()?;
+    let boundary = std::fs::read_to_string(directory.join("open-boundary.txt"))?;
+    let boundary = capture_boundary(&boundary, &run_id)?;
     let server = std::fs::read(directory.join("server.bin"))?;
     let commands = std::fs::read(directory.join("commands.bin"))?;
     let character = CharacterId::decode(&std::fs::read(directory.join("character.bin"))?)?;
-    let boundary = std::fs::read_to_string(directory.join("open-boundary.txt"))?;
     let (game_session, boundary) = boundary
         .split_once(' ')
         .ok_or("C19b missing capture session")?;
@@ -130,5 +133,30 @@ fn e2e_c19b_native_starter_replay() -> TestResult {
     evidence(
         "C19B_CLIENT_REPLAY path=equipment-slot,container-control,native-session,container-panel",
     );
+    Ok(())
+}
+
+fn capture_boundary<'a>(record: &'a str, expected_run_id: &str) -> TestResult<&'a str> {
+    let (run_id, boundary) = record
+        .split_once('\n')
+        .ok_or("C19b missing capture run ID")?;
+    if expected_run_id.len() != 64
+        || !expected_run_id.bytes().all(|byte| byte.is_ascii_hexdigit())
+        || run_id != expected_run_id
+    {
+        return Err("C19b capture was not written by this invocation".into());
+    }
+    Ok(boundary)
+}
+
+#[test]
+fn capture_boundary_rejects_an_older_invocation() -> TestResult {
+    let old_run = "a".repeat(64);
+    let new_run = "b".repeat(64);
+    let boundary = "01934f10-7c00-7000-8000-000000000001 1 1";
+    let record = format!("{old_run}\n{boundary}");
+    assert_eq!(capture_boundary(&record, &old_run)?, boundary);
+    assert!(capture_boundary(&record, &new_run).is_err());
+    assert!(capture_boundary(boundary, &old_run).is_err());
     Ok(())
 }
