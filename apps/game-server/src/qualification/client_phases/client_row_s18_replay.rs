@@ -57,6 +57,31 @@ async fn verify_envelopes(
     Ok(())
 }
 
+fn check_rendered_lines(panel: &ChatPanel, expected: &[ChatLine]) -> TestResult {
+    let expected_text: Vec<_> = expected
+        .iter()
+        .map(|line| {
+            let ChatLine::Local {
+                speaker_name,
+                mode,
+                text,
+                ..
+            } = line
+            else {
+                return Err("S18 expected only local lines");
+            };
+            Ok(format!("[{mode:?}] {speaker_name}: {text}"))
+        })
+        .collect::<Result<_, _>>()?;
+    let rendered = client_chat::panel_text(panel);
+    let rendered: Vec<_> = rendered
+        .lines()
+        .filter(|line| line.starts_with('['))
+        .collect();
+    assert_eq!(rendered, expected_text);
+    Ok(())
+}
+
 async fn replay(
     capture: &[u8],
     expected: &[ChatLine],
@@ -210,6 +235,13 @@ async fn replay(
                         seen += 1;
                     }
                 }
+                let log = session.chat_log().ok_or("S18 chat log absent")?;
+                oteryn_client_ui::chat_public_channels::replace_state(
+                    &mut panel,
+                    log.rooms(),
+                    log.lines().cloned().collect(),
+                );
+                check_rendered_lines(&panel, &expected[..seen])?;
             }
             assert!(claims.next().is_none());
             assert!(session.take_duplicate_outcomes().is_empty());
@@ -221,33 +253,6 @@ async fn replay(
                     .lines()
                     .eq(expected)
             );
-            let log = session.chat_log().ok_or("S18 chat log absent")?;
-            oteryn_client_ui::chat_public_channels::replace_state(
-                &mut panel,
-                log.rooms(),
-                log.lines().cloned().collect(),
-            );
-            let expected_text: Vec<_> = expected
-                .iter()
-                .map(|line| {
-                    let ChatLine::Local {
-                        speaker_name,
-                        mode,
-                        text,
-                        ..
-                    } = line
-                    else {
-                        return Err("S18 expected only local lines");
-                    };
-                    Ok(format!("[{mode:?}] {speaker_name}: {text}"))
-                })
-                .collect::<Result<_, _>>()?;
-            let rendered = client_chat::panel_text(&panel);
-            let rendered: Vec<_> = rendered
-                .lines()
-                .filter(|line| line.starts_with('['))
-                .collect();
-            assert_eq!(rendered, expected_text);
             Ok((joined, session.world_spatial().actor_position))
         },
     )
