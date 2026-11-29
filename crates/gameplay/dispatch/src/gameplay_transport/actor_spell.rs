@@ -1618,6 +1618,41 @@ impl ChannelSpellStates {
             crate::ability::creature_bite::FlooredDamage,
         )>,
     ) -> Option<CreatureHit> {
+        self.apply_player_damage_components(
+            runtime,
+            target,
+            target_session,
+            [kind, kind],
+            analyser_source,
+            public_cause,
+            |state| {
+                let (next, damage) = stage(state)?;
+                let applied = state.vitals().health.saturating_sub(damage.health_after);
+                Some((next, damage, applied))
+            },
+        )
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "one HP commit retains per-element accounting and independently qualified death metadata"
+    )]
+    pub(super) fn apply_player_damage_components(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        target: ExactActorRef,
+        target_session: GameSessionId,
+        kinds: [crate::player_lethal::PlayerHitKind; 2],
+        analyser_source: impl Into<super::analyser::HitSource>,
+        public_cause: Option<crate::durability::character_death::PublicDeathCause>,
+        stage: impl FnOnce(
+            &PlayerSpellState,
+        ) -> Option<(
+            PlayerSpellState,
+            crate::ability::creature_bite::FlooredDamage,
+            u32,
+        )>,
+    ) -> Option<CreatureHit> {
         let analyser_source = analyser_source.into();
         // Durable unknown outcomes retain their exact before-state, including
         // another caster's reserved target. All source hit variants share this
@@ -1630,7 +1665,7 @@ impl ChannelSpellStates {
         }
         let state = self.get(runtime, target, target_session)?;
         let health_before = state.vitals().health;
-        let (next, damage) = stage(state)?;
+        let (next, damage, primary_applied) = stage(state)?;
         if next.revision() == state.revision() {
             return Some(CreatureHit {
                 damage,
@@ -1653,9 +1688,15 @@ impl ChannelSpellStates {
         if !self.commit(runtime, target, target_session, next) {
             return None;
         }
-        if let Some(value) =
-            std::num::NonZeroU32::new(health_before.saturating_sub(damage.health_after))
+        let applied = health_before.saturating_sub(damage.health_after);
+        let primary_applied = primary_applied.min(applied);
+        for (amount, kind) in [primary_applied, applied - primary_applied]
+            .into_iter()
+            .zip(kinds)
         {
+            let Some(value) = std::num::NonZeroU32::new(amount) else {
+                continue;
+            };
             self.analyser.push_hit(
                 target,
                 target_session,

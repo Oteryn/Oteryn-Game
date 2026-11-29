@@ -8,15 +8,34 @@ use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 
 #[test]
 fn srx3_mirror_actual_auto_attack_publishes_current_character_vocation_postgres() -> TestResult {
-    run_auto_attack("oteryn:creature.mirror_image", true)
+    run_auto_attack(AutoAttackCase::Mirror)
 }
 
 #[test]
 fn encounter_reflection_applies_to_a_live_auto_attack_postgres() -> TestResult {
-    run_auto_attack("oteryn:creature.sand_vortex", false)
+    run_auto_attack(AutoAttackCase::Reflection)
 }
 
-fn run_auto_attack(creature: &'static str, mirror: bool) -> TestResult {
+#[test]
+fn srx3_auto_attack_ignores_fourth_taint_that_expires_while_waiting_for_spell_lane() -> TestResult {
+    run_auto_attack(AutoAttackCase::ExpiringTaints)
+}
+
+#[derive(Clone, Copy)]
+enum AutoAttackCase {
+    Mirror,
+    Reflection,
+    ExpiringTaints,
+}
+
+fn run_auto_attack(case: AutoAttackCase) -> TestResult {
+    let creature = match case {
+        AutoAttackCase::Mirror => "oteryn:creature.mirror_image",
+        AutoAttackCase::Reflection => "oteryn:creature.sand_vortex",
+        AutoAttackCase::ExpiringTaints => "oteryn:creature.bony_sea_devil",
+    };
+    let mirror = matches!(case, AutoAttackCase::Mirror);
+    let expiring = matches!(case, AutoAttackCase::ExpiringTaints);
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
@@ -27,8 +46,9 @@ fn run_auto_attack(creature: &'static str, mirror: bool) -> TestResult {
             let scene = super::srx3_activity_source_fixture::SourceScene::new(
                 crate::content::bosses::activity_template::PinnedActivitySourceRoom::GoshnarsGreed,
                 MovementLocalPosition {
-                    x: 33776,
-                    y: 31665,
+                    // Crystal soul_war.lua:362 pairs this waiting tile with the boss arrival.
+                    x: if expiring { 33747 } else { 33776 },
+                    y: if expiring { 31671 } else { 31665 },
                     floor: 14,
                 },
             )?;
@@ -67,7 +87,9 @@ fn run_auto_attack(creature: &'static str, mirror: bool) -> TestResult {
             )?;
             super::boss_activity_fixtures::issue_content_and_reset(&h, pin).await?;
             let mut admitted = deps.admitted;
-            super::srx3_activity_source_fixture::prepare_player(&h, &owner, &mut admitted, 500)
+            // The expiry case must land a lethal hit through Bony Sea Devil's block.
+            let level = if expiring { 1999 } else { 500 };
+            super::srx3_activity_source_fixture::prepare_player(&h, &owner, &mut admitted, level)
                 .await?;
             let player = admitted.runtime_actor.ok_or("actual admitted player")?;
             let (image, target, creature_health) = {
@@ -103,12 +125,15 @@ fn run_auto_attack(creature: &'static str, mirror: bool) -> TestResult {
                         Some(p == at && r.native_summon_cell_free(p))
                     })
                     .map_err(debug)?;
+                if expiring {
+                    runtime.set_test_creature_health(image, 1).map_err(debug)?;
+                }
                 assert_eq!(
                     runtime
                         .soul_war_health_callback(image)
                         .map_err(debug)?
                         .is_some(),
-                    mirror,
+                    mirror || expiring,
                 );
                 let row = runtime
                     .visible_entities()
@@ -131,6 +156,13 @@ fn run_auto_attack(creature: &'static str, mirror: bool) -> TestResult {
                     .await,
                 oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok
             );
+            if expiring {
+                expire_during_swing(&h, &owner, player, admitted.game_session_id, image).await?;
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return h.cleanup().await;
+            }
             owner
                 .refresh_attack_weapon(player, admitted.game_session_id)
                 .await;
@@ -267,5 +299,102 @@ fn run_auto_attack(creature: &'static str, mirror: bool) -> TestResult {
         })
     })?;
     eprintln!("Actual auto attack elapsed {:?}", started.elapsed());
+    Ok(())
+}
+
+async fn expire_during_swing(
+    h: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    player: crate::foundation::ExactActorRef,
+    session: crate::foundation::GameSessionId,
+    target: crate::foundation::ExactActorRef,
+) -> TestResult {
+    use crate::foundation::{CommandId, CommandRef};
+    use oteryn_gameplay_quests::quest::soul_war::TAINT_DURATION_SECONDS;
+    use std::time::Duration;
+
+    let now = owner.owner_now().checked_add(3_000_000).map_err(debug)?;
+    owner.refresh_attack_weapon_at(player, session, now).await;
+
+    let mut historical = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *historical)
+        .await?;
+    let expires_at: i64 = sqlx::query_scalar(
+        "INSERT INTO game_character_soul_war (character_id, teleport_access, defeated_bosses, first_taint_at, megalomania_completed, final_reward_claimed) \
+         VALUES (encode($1,'hex')::uuid, true, 15, floor(extract(epoch FROM clock_timestamp()))::bigint + 3 - $2, false, false) \
+         RETURNING first_taint_at + $2",
+    )
+    .bind(super::fixture::id(41).as_slice())
+    .bind(TAINT_DURATION_SECONDS)
+    .fetch_one(&mut *historical)
+    .await?;
+    historical.commit().await?;
+
+    let permit = owner
+        .spell_lane
+        .acquire()
+        .await
+        .map_err(|_| "unresolved spell lane")?;
+    let mut blocker = h.pool.begin().await?;
+    sqlx::query("LOCK TABLE game_character_soul_war IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *blocker)
+        .await?;
+    let blocker_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut *blocker)
+        .await?;
+    let swing = owner.drain_auto_attacks_at(now);
+    tokio::pin!(swing);
+    let blocked_at = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let blocked_at: Option<i64> = sqlx::query_scalar(
+                "SELECT floor(extract(epoch FROM clock_timestamp()))::bigint \
+                 FROM pg_locks WHERE relation='game_character_soul_war'::regclass \
+                 AND NOT granted AND $1=ANY(pg_blocking_pids(pid)) LIMIT 1",
+            )
+            .bind(blocker_pid)
+            .fetch_optional(&h.pool)
+            .await?;
+            if let Some(blocked_at) = blocked_at {
+                return Ok::<_, sqlx::Error>(blocked_at);
+            }
+        }
+    });
+    tokio::select! {
+        result = blocked_at => assert!(result?? < expires_at, "the swing observed live taints"),
+        () = &mut swing => return Err("swing did not reach the detached taint read".into()),
+    }
+    blocker.rollback().await?;
+    let expiry = sqlx::query("SELECT pg_sleep_until(to_timestamp($1::bigint::double precision))")
+        .bind(expires_at)
+        .execute(&h.pool);
+    tokio::select! {
+        result = tokio::time::timeout(Duration::from_secs(5), expiry) => {
+            result??;
+        }
+        () = &mut swing => return Err("swing completed with the spell lane held".into()),
+    }
+    drop(permit);
+    swing.await;
+
+    let runtime = owner.runtime.lock().await;
+    let source = runtime
+        .current_soul_war_player_source(
+            player,
+            session,
+            Some(CommandRef::new(session, CommandId::new(947).map_err(debug)?)),
+            now.get(),
+        )
+        .map_err(debug)?
+        .ok_or("the real swing published its Soul War source")?;
+    assert!(source.realm.is_some(), "player is in the Soul War realm");
+    assert_eq!(
+        source.taints, 0,
+        "the published swing source must drop expired taints"
+    );
+    assert!(
+        !runtime.contains_live_creature(target),
+        "the lethal swing killed the creature"
+    );
     Ok(())
 }

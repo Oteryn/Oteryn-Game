@@ -386,7 +386,7 @@ pub(in crate::gameplay_transport) fn publish_auto_source(
         position,
         facts: SoulWarPlayerSourceFacts {
             vocation: state.facts.vocation,
-            taints: fact.count,
+            taints: fact.count_at_use(),
             realm: realm(geometry, position),
             before_revision: state.revision(),
             origin: SoulWarPlayerSourceOrigin::Combat,

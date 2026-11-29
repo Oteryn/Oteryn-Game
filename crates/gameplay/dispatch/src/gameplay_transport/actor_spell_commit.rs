@@ -744,17 +744,17 @@ impl PlayerBatchPreflight {
                     parts,
                     prey,
                     reflector,
-                } => (
-                    monster_reflection::stage_hit(
+                } => {
+                    let (next, damage, _) = monster_reflection::stage_hit(
                         runtime,
                         actor,
                         &replacement.next,
                         parts,
                         now,
                         prey,
-                    )?,
-                    Some(reflector),
-                ),
+                    )?;
+                    ((next, damage), Some(reflector))
+                }
                 // Lua attacker:addHealth invokes the nil-caster HP path.
                 ReturnHit::Lua(amount) => (
                     crate::spell::actor_conditions::stage_soul_war_lua_health_loss(

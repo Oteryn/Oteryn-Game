@@ -204,32 +204,48 @@ fn srx3_malice_actual_source_entry_cage_and_retained_buff_postgres() -> TestResu
                 oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok
             );
             view.refresh_attack_weapon(actor, session).await;
-            let (expected, boss_before) = {
+            let (health_before, boss_before) = {
                 let runtime = view.runtime.lock().await;
                 let boss_before = runtime.companion_snapshot(boss).map_err(debug)?.health;
                 let mut states = view.states.spell_states.lock().await;
+                states.open_analyser_for_test(actor, session);
                 let state = states.get_mut(&runtime, actor, session).ok_or("Instance player vitals")?;
-                state.install_equipped_offence(Default::default());
+                state.install_equipped_offence(
+                    oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence {
+                        elemental_conversion: Some((crate::content::ProjectV2RangedElement::Fire, 50)),
+                        ..Default::default()
+                    },
+                );
                 // At level 2,000 Malice's buffed defense and armor can leave less than
                 // 100 post-block damage. Drive the recoil cap deterministically.
                 state.facts.level = 8_000;
                 state.facts.max_health = 1_000;
                 state.restore_saved_vitals(1_000, state.facts.max_mana);
-                let expected = crate::spell::actor_conditions::stage_typed_hit_in_world(
-                    &runtime, actor, state, 10, crate::player_lethal::PlayerHitKind::Physical,
-                    view.owner_now().get(),
-                ).map_err(debug)?.1.health_after;
-                assert!(expected < state.vitals().health);
-                (expected, boss_before)
+                (state.vitals().health, boss_before)
             };
             view.drain_auto_attacks().await;
             let runtime = view.runtime.lock().await;
             let post_block = boss_before - runtime.companion_snapshot(boss).map_err(debug)?.health;
-            assert!(post_block >= 100, "Malice swing must reach the recoil cap, landed {post_block}");
+            assert!(post_block >= 200, "Malice swing must reach both recoil caps, landed {post_block}");
             let states = view.states.spell_states.lock().await;
             assert_eq!(
                 states.get(&runtime, actor, session).ok_or("Instance player vitals")?.vitals().health,
-                expected, "buffed Malice reflects the committed auto-attack"
+                health_before - 20, "buffed Malice reflects both components of the committed swing"
+            );
+            use oteryn_protocol_oteryn::analyser::{AnalyserFact, decode_analyser_facts};
+            use oteryn_protocol_oteryn::damage_element::DamageElement;
+            let update = states.analyser_update_for_test(actor, session).ok_or("swing analyser update")?;
+            let recoil: Vec<_> = decode_analyser_facts(&update)
+                .map_err(debug)?
+                .into_iter()
+                .filter_map(|fact| match fact {
+                    AnalyserFact::DamageInput { value, element, .. } => Some((element, value.get())),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(
+                recoil,
+                [(DamageElement::Physical, 10), (DamageElement::Fire, 10)]
             );
             drop(states);
             drop(runtime);

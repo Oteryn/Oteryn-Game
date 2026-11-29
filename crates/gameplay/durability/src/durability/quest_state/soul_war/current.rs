@@ -6,7 +6,9 @@ use crate::durability::admission_journal::party_target_binding::{
 };
 use crate::durability::spell_item_transaction::{SpellItemScopeAuthority, check_scope_transaction};
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
+use oteryn_gameplay_quests::quest::soul_war::TAINT_DURATION_SECONDS;
 use sqlx::{Postgres, Row, Transaction};
+use std::time::{Duration, Instant};
 
 /// A current read result, not admission, damage or Quest-transition authority.
 #[derive(Debug, Clone, Copy)]
@@ -19,6 +21,18 @@ pub struct CurrentSoulWarTaintFacts {
     pub defeated_bosses: u8,
     pub observed_at_seconds: i64,
     pub first_taint_at: Option<i64>,
+    taints_expire_at: Option<Instant>,
+}
+
+impl CurrentSoulWarTaintFacts {
+    /// Recheck the deadline when a detached read is used after waiting for the owner lane.
+    pub fn count_at_use(self) -> u8 {
+        if self.taints_expire_at.is_some_and(|deadline| Instant::now() >= deadline) {
+            0
+        } else {
+            self.count
+        }
+    }
 }
 
 /// Read the exact current source census through bounded 64-actor work pages.
@@ -83,14 +97,17 @@ pub(in crate::durability) async fn read_current_soul_war_taints_for_observations
     if observations.is_empty() {
         return Ok(Vec::new());
     }
-    let observed: i64 =
-        sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
+    // Anchor the database clock to a monotonic deadline. Use the start of
+    // the clock query so its round trip cannot extend the taint window.
+    let clock_query_started = Instant::now();
+    let observed_micros: i64 =
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()) * 1000000)::bigint")
             .fetch_one(&mut **tx)
             .await?;
     let mut facts = Vec::with_capacity(observations.len());
     let mut characters = std::collections::BTreeSet::new();
     for page in observations.chunks(64) {
-        let rows = read_work_page(tx, root, scope, page, observed).await?;
+        let rows = read_work_page(tx, root, scope, page, (clock_query_started, observed_micros)).await?;
         if rows.iter().any(|row| !characters.insert(row.character)) {
             return Err(DurabilityError::Unavailable);
         }
@@ -107,7 +124,7 @@ async fn read_work_page(
     root: &DurabilityRoot,
     scope: &SpellItemScopeAuthority,
     observations: &[CurrentVisibleActorObservation],
-    observed_at_seconds: i64,
+    (clock_query_started, observed_micros): (Instant, i64),
 ) -> Result<Vec<CurrentSoulWarTaintFacts>, DurabilityError> {
     let refuse = || DurabilityError::Unavailable;
     let mut characters = Vec::with_capacity(observations.len());
@@ -130,6 +147,7 @@ async fn read_work_page(
         })
         .collect::<Vec<_>>();
     // Every bounded statement uses the enclosing owner pass's one database clock sample.
+    let observed_at_seconds = observed_micros.div_euclid(1_000_000);
     let rows = sqlx::query(
         "WITH requested AS (SELECT character,ordinal FROM unnest($1::text[]) WITH ORDINALITY AS p(character,ordinal)), \
          observed AS MATERIALIZED (SELECT $2::bigint AS seconds) \
@@ -168,6 +186,11 @@ async fn read_work_page(
             defeated_bosses: state.defeated_bosses,
             observed_at_seconds: observed,
             first_taint_at: state.first_taint_at,
+            taints_expire_at: state.first_taint_at.and_then(|first_taint| {
+                let expiry_micros = (i128::from(first_taint) + i128::from(TAINT_DURATION_SECONDS)) * 1_000_000;
+                let remaining = u64::try_from(expiry_micros - i128::from(observed_micros)).ok()?;
+                clock_query_started.checked_add(Duration::from_micros(remaining))
+            }),
         });
     }
     check_scope_transaction(tx, scope)

@@ -859,24 +859,30 @@ pub fn stage_preprocessed_player_hit(
 /// and Defense Prey. Both components have already been mitigated.
 pub fn stage_reflected_player_hit(
     state: &PlayerSpellState,
-    magnitude: u32,
+    primary: u32,
+    secondary: u32,
     now: u64,
 ) -> Result<
     (
         PlayerSpellState,
         crate::ability::creature_bite::FlooredDamage,
+        u32,
     ),
     SpellCastDisposition,
 > {
-    stage_hit(
+    let total = primary
+        .checked_add(secondary)
+        .ok_or(SpellCastDisposition::Rejected)?;
+    stage_hit_with_gate(
         state,
-        magnitude,
+        total,
         now,
         true,
         true,
-        None,
+        Some((primary, secondary)),
         HitDelivery::Reflected,
     )
+    .map(|(next, damage, breakdown)| (next, damage, breakdown.primary_applied))
 }
 
 /// Stages one qualified split hit and returns its applied primary health damage.
@@ -1092,7 +1098,7 @@ fn stage_hit_with_gate(
     let mut next = state.clone();
     let direct_health = delivery == HitDelivery::DirectHealth;
     let mut remaining = magnitude;
-    let mut primary_remaining = 0;
+    let mut primary_remaining = components.map_or(0, |(primary, _)| primary);
     if mitigated
         && !preprocessed
         && let Some(attributes) = next.conditions.active_at(ConflictKey::Attributes, now)
@@ -1126,13 +1132,13 @@ fn stage_hit_with_gate(
         } else {
             reduce(remaining)
         };
+    }
+    if mitigated {
         if components.is_some() {
             primary_remaining = state
                 .after_drome_incoming_bonus(primary_remaining, now)
                 .ok_or(SpellCastDisposition::Rejected)?;
         }
-    }
-    if mitigated {
         // Manual combat.md:276-278: only a live Drome status amplifies incoming
         // combat damage. Arena CURRENT-HP effects use their direct successor.
         remaining = state

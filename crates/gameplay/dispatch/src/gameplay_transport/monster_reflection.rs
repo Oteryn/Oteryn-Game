@@ -78,6 +78,7 @@ pub(super) fn stage_hit(
     (
         PlayerSpellState,
         crate::ability::creature_bite::FlooredDamage,
+        u32,
     ),
     SpellCastDisposition,
 > {
@@ -87,8 +88,11 @@ pub(super) fn stage_hit(
         .wheel_battle_instinct(runtime, attacker, now)
         .ok_or(SpellCastDisposition::Rejected)?
         .shielding;
-    let mut total = 0u32;
-    for (amount, kind) in parts.into_iter().filter(|(amount, _)| *amount > 0) {
+    let mut post_block = [0; 2];
+    for ((amount, kind), post_block) in parts.into_iter().zip(&mut post_block) {
+        if amount == 0 {
+            continue;
+        }
         let blocked = state
             .after_reflection_block(amount, kind, shielding, now, |amount| {
                 match element(kind)
@@ -102,11 +106,9 @@ pub(super) fn stage_hit(
             })
             .ok_or(SpellCastDisposition::Rejected)?;
         let reduction = (u64::from(blocked) * u64::from(defense_prey.min(100)) / 100) as u32;
-        total = total
-            .checked_add(blocked - reduction)
-            .ok_or(SpellCastDisposition::Rejected)?;
+        *post_block = blocked - reduction;
     }
-    stage_reflected_player_hit(state, total, now)
+    stage_reflected_player_hit(state, post_block[0], post_block[1], now)
 }
 
 pub(super) struct MonsterReflection {
@@ -165,14 +167,14 @@ impl MonsterReflection {
             };
             *amount = adjusted;
         }
-        let Some((_, kind)) = parts.into_iter().find(|(amount, _)| *amount > 0) else {
+        if parts.iter().all(|(amount, _)| *amount == 0) {
             return;
-        };
-        let _ = states.apply_player_damage_stage(
+        }
+        let _ = states.apply_player_damage_components(
             runtime,
             attacker,
             session,
-            kind,
+            parts.map(|(_, kind)| kind),
             source,
             self.cause,
             |state| stage_hit(runtime, attacker, state, parts, now.get(), prey).ok(),
