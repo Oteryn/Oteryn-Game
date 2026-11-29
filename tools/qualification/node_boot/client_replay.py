@@ -147,19 +147,32 @@ def replay_cause(row, package, test, names, captures, server, log):
     if not package or not server:
         return "replay-not-run"
 
-    arguments = ["--nocapture"]
+    command = [os.environ.get("CARGO", "cargo"), "test", "--locked", "-p", package,
+               "--lib", test, "--", "--nocapture"]
     if row == "W19d":
         path = captures / "w19d-sparkion.json"
+        run_log = log.read_text()
         captured = re.findall(r"^SEAM_EVIDENCE W19D_CLIENT_CAPTURE sha256=([a-f0-9]{64})$",
-                              log.read_text(), re.MULTILINE)
+                              run_log, re.MULTILINE)
         if path.is_symlink() or captured != [hashlib.sha256(path.read_bytes()).hexdigest()]:
             return "capture-missing"
-        arguments.append("--ignored")
+        # Use the exact test binary built for this node, including its qualification features.
+        binaries = re.findall(
+            r"^\s*Executable unittests src/lib\.rs \(([^\n()]+/oteryn_game_server-[0-9a-f]+)\)$",
+            run_log, re.MULTILINE,
+        )
+        if len(binaries) != 1:
+            return "replay-not-run"
+        binary = Path(binaries[0]).resolve()
+        root = (ROOT / os.environ.get("CARGO_TARGET_DIR", "target") / "debug").resolve()
+        if not binary.is_relative_to(root) or not binary.is_file():
+            return "replay-not-run"
+        name = f"qualification::client_world::full_row_w19d::e2e_w19d::{test}"
+        command = [str(binary), name, "--exact", "--ignored", "--nocapture"]
 
     try:
         result = subprocess.run(
-            [os.environ.get("CARGO", "cargo"), "test", "--locked", "-p", package,
-             "--lib", test, "--", *arguments],
+            command,
             cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
         )
     except OSError:

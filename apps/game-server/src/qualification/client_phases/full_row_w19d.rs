@@ -26,7 +26,8 @@ const AFFLICTED_GRANT: (&str, u32) = (
     AFFLICTED_OUTFIT_PIECE,
 );
 const CITIZEN_GRANT: (&str, u32) = ("oteryn:item-grant.outfit.128-136.addon1", ADDON_DOLL);
-const SPARKION_GRANT: (&str, u32) = ("oteryn:item-grant.mount.184", SPARKION_TOKEN);
+// Global Sparkion look 883 maps to Crystal 201189f8 mount number 94.
+const SPARKION_GRANT: (&str, u32) = ("oteryn:item-grant.mount.94", SPARKION_TOKEN);
 const COWBOY: &str = "oteryn:achievement/natural_born_cowboy";
 const VORTEX: &str = "oteryn:achievement/vortex_tamer";
 #[path = "e2e_w19d.rs"]
@@ -581,7 +582,7 @@ async fn mount_achievements(clients: &SeamClients<'_>, earned: bool) -> TestResu
         "SELECT r.achievement_key, r.source_kind,
                 r.character_id=encode($2,'hex')::uuid AND f.source_event_id=r.source_event_id
                 AND r.source_event_id=(SELECT source_event_id FROM game_account_appearance_unlock_receipts
-                                       WHERE account_id=r.account_id AND unlock_key='oteryn:item-grant.mount.184')
+                                       WHERE account_id=r.account_id AND unlock_key='oteryn:item-grant.mount.94')
          FROM game_account_achievement_grant_requests r
          JOIN game_account_achievements f USING (account_id, achievement_key)
          WHERE r.account_id=$1::uuid ORDER BY r.achievement_key",
