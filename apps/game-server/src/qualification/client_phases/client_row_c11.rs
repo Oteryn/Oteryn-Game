@@ -419,19 +419,34 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         );
     }
     require_stable_combat_publications(&mut client, &mut promotion_capacity)?;
-    let mut durable_inventory = persisted_inventory(clients).await?;
-    let previous_item_count = durable_inventory.len();
-    durable_inventory.retain(|(_, definition, _, _, _, _)| definition != "oteryn:item.tibia.i3043");
-    if previous_item_count != durable_inventory.len() + 1 {
-        return Err("C11 expected one persisted crystal coin stack".into());
-    }
-    let mut remaining_inventory = client
+    let inventory_before = persisted_inventory(clients).await?;
+    let mut other_items = client
         .inventory()
         .ok_or("C11 missing pre-promotion inventory")?
         .clone();
-    remaining_inventory
+    let largest_handle = other_items
+        .main_backpack
+        .iter()
+        .chain(&other_items.entries)
+        .chain(other_items.equipment.iter().map(|entry| &entry.item))
+        .map(|item| item.handle)
+        .max()
+        .ok_or("C11 missing initial item handles")?;
+    other_items
         .entries
-        .retain(|item| item.item_definition_ref != coins[2]);
+        .retain(|item| !coins.contains(&item.item_definition_ref));
+    let after_fee = |actual: &Inventory| {
+        actual.main_backpack == other_items.main_backpack
+            && actual.equipment == other_items.equipment
+            && actual.entries.split_first().is_some_and(|(change, other)| {
+                change.item_definition_ref == coins[0]
+                    && change.appearance_id == 3031
+                    && change.count.get() == 50
+                    && change.sub_type == 0
+                    && change.handle > largest_handle
+                    && other == other_items.entries.as_slice()
+            })
+    };
     let promotion_session = client.join_snapshot().game_session_id;
     // Global promotion fee: https://tibia.fandom.com/wiki/Vocation_Promotion
     let (promotion_command, confirmation, promotion_frame) =
@@ -443,10 +458,16 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         &mut client,
         &mut promotion_capacity,
         harness_support::CapacityChange::from_command(&promotion_frame, promotion_command, -20)?,
-        Some(&remaining_inventory),
+        Some(&after_fee),
     )
     .await?;
-    require_inventory(&client, &remaining_inventory)?;
+    let remaining_inventory = client
+        .inventory()
+        .ok_or("C11 missing post-promotion inventory")?
+        .clone();
+    if !after_fee(&remaining_inventory) {
+        return Err("C11 carried inventory changed after its promotion publication".into());
+    }
     evidence("C11_PROMOTION_FEE carried_before=20050 carried_after=50 charged=20000");
 
     query(&mut client, wire::BattleInstinctStatus::default()).await?;
@@ -544,20 +565,23 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         )
         .into());
     }
-    require_persisted(
+    let durable_inventory = require_persisted(
         clients,
         promotion_session.as_bytes(),
         promotion_command,
         king,
         &occurrence,
         points,
+        inventory_before,
     )
     .await?;
     query(&mut client, eligible)
         .await
         .map_err(|error| format!("C11 post-relog eligibility: {error}"))?;
     if persisted_inventory(clients).await? != durable_inventory {
-        return Err("C11 persisted inventory differs beyond the burned crystal coin stack".into());
+        return Err(
+            "C11 persisted inventory differs from the exact promotion burn and change".into(),
+        );
     }
     evidence("C11_DURABILITY promotion_coins=50 wheel_allocation=exact perk_eligible=true");
     require_stable_combat_publications(&mut client, &mut capacity)?;
@@ -643,10 +667,9 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
     Ok(())
 }
 
-fn require_inventory(
-    client: &DevClientSession,
-    expected: &oteryn_protocol_oteryn::item_view::CharacterInventory,
-) -> TestResult {
+type Inventory = oteryn_protocol_oteryn::item_view::CharacterInventory;
+
+fn require_inventory(client: &DevClientSession, expected: &Inventory) -> TestResult {
     let observed = client
         .inventory()
         .ok_or("C11 missing character inventory")?;
@@ -665,12 +688,14 @@ async fn require_persisted(
     king: oteryn_dev_client::EntityRef,
     occurrence: &[u8; 16],
     points: [u16; 36],
-) -> TestResult {
+    inventory_before: Vec<StoredItem>,
+) -> TestResult<Vec<StoredItem>> {
     use sqlx::Connection as _;
     let mut db = sqlx::PgConnection::connect(clients.url).await?;
     let character = clients.characters[1].as_slice();
-    let purchase: Vec<(i64, i64, i64, i64)> = sqlx::query_as(
-        "SELECT r.fee_gold_units, f.burned_gold_units, f.change_gold_units, f.bank_debit_gold_units
+    let purchase: Vec<(i64, i64, i64, i64, String, String, String)> = sqlx::query_as(
+        "SELECT r.fee_gold_units, f.burned_gold_units, f.change_gold_units, f.bank_debit_gold_units,
+                f.transaction_id::text, f.change_gold_item_instance_id::text, f.change_placement_ordinal::text
          FROM game_character_npc_purchase_receipts r
          JOIN game_character_promotions p USING (character_id, purchase_occurrence_id)
          JOIN game_item_fee_burns f ON f.transaction_id = r.fee_transaction_id
@@ -687,9 +712,59 @@ async fn require_persisted(
     .bind(king.generation.to_string())
     .fetch_all(&mut db)
     .await?;
-    if purchase != [(20_000, 20_000, 0, 0)] {
+    let [(20_000, 20_050, 50, 0, transaction, change_id, ordinal)] = purchase.as_slice() else {
         return Err(format!("C11 persisted promotion debit mismatch: {purchase:?}").into());
+    };
+    let mut inventory_after = inventory_before;
+    let gold = take_coin(&mut inventory_after, "oteryn:item.tibia.i3031", 50)?;
+    let crystal = take_coin(&mut inventory_after, "oteryn:item.tibia.i3043", 2)?;
+    let lines: Vec<(String, String, i64, i64, i64)> = sqlx::query_as(
+        "SELECT item_instance_id::text, placement_ordinal::text, coin_worth, quantity_before, quantity_after
+         FROM game_item_fee_burn_lines WHERE transaction_id=$1::uuid ORDER BY line_ordinal",
+    )
+    .bind(transaction)
+    .fetch_all(&mut db)
+    .await?;
+    if lines
+        != [
+            (gold.0.clone(), gold.5.clone(), 1, 50, 0),
+            (crystal.0.clone(), crystal.5.clone(), 10_000, 2, 0),
+        ]
+    {
+        return Err(format!("C11 wrong item burn lines: {lines:?}").into());
     }
+    let next_ordinal = inventory_after
+        .iter()
+        .chain([&gold, &crystal])
+        .filter(|item| item.4 == gold.4)
+        .map(|item| item.5.parse::<u64>())
+        .collect::<Result<Vec<_>, _>>()?
+        .into_iter()
+        .max()
+        .and_then(|value| value.checked_add(1))
+        .ok_or("C11 invalid change placement ordinal")?;
+    if ordinal != &next_ordinal.to_string()
+        || inventory_after
+            .iter()
+            .chain([&gold, &crystal])
+            .any(|item| &item.0 == change_id)
+    {
+        return Err(
+            "C11 change did not receive a fresh instance at the next backpack ordinal".into(),
+        );
+    }
+    inventory_after.push((
+        change_id.clone(),
+        gold.1,
+        gold.2,
+        50,
+        gold.4,
+        ordinal.clone(),
+    ));
+    inventory_after.sort_by(|left, right| left.0.cmp(&right.0));
+    evidence(&format!(
+        "C11_PROMOTION_RECEIPT burn_lines=2 change_instance={change_id} change_gold=50"
+    ));
     let stored: Option<(i64, i32, Vec<i16>)> = sqlx::query_as(
         "SELECT w.wheel_revision::bigint, w.allocated_total, r.slots_after
          FROM game_character_wheel_state w JOIN game_character_wheel_receipts r
@@ -707,7 +782,7 @@ async fn require_persisted(
     .bind(character)
     .fetch_optional(&mut db)
     .await?;
-    if vocation.as_deref() != Some("elite_knight") {
+    if vocation.as_deref() != Some("knight") {
         return Err(format!("C11 persisted vocation mismatch: {vocation:?}").into());
     }
     let slots: Vec<(i16, i16)> = sqlx::query_as(
@@ -728,10 +803,19 @@ async fn require_persisted(
         );
     }
     db.close().await?;
-    Ok(())
+    Ok(inventory_after)
 }
 
 type StoredItem = (String, String, String, i64, String, String);
+
+fn take_coin(items: &mut Vec<StoredItem>, key: &str, quantity: i64) -> TestResult<StoredItem> {
+    let mut matching = items.iter().enumerate().filter(|(_, item)| item.1 == key);
+    let (index, item) = matching.next().ok_or("C11 missing durable coin stack")?;
+    if item.3 != quantity || matching.next().is_some() {
+        return Err(format!("C11 wrong number or quantity of coin stacks for {key}").into());
+    }
+    Ok(items.remove(index))
+}
 
 async fn persisted_inventory(clients: &SeamClients<'_>) -> TestResult<Vec<StoredItem>> {
     use sqlx::Connection as _;
@@ -768,9 +852,7 @@ async fn persisted_inventory(clients: &SeamClients<'_>) -> TestResult<Vec<Stored
     Ok(items)
 }
 
-fn normalized_inventory(
-    mut inventory: oteryn_protocol_oteryn::item_view::CharacterInventory,
-) -> oteryn_protocol_oteryn::item_view::CharacterInventory {
+fn normalized_inventory(mut inventory: Inventory) -> Inventory {
     for item in inventory
         .main_backpack
         .iter_mut()
@@ -788,7 +870,7 @@ pub(super) fn require_no_item_events(client: &mut DevClientSession) -> TestResul
 
 fn check_item_events(
     client: &mut DevClientSession,
-    mut allowed_inventory: Option<&oteryn_protocol_oteryn::item_view::CharacterInventory>,
+    mut allowed_inventory: Option<&dyn Fn(&Inventory) -> bool>,
 ) -> TestResult<bool> {
     let observed_inventory =
         check_item_publications(client.take_events(), allowed_inventory.take())?;
@@ -801,14 +883,16 @@ fn check_item_events(
 
 fn check_item_publications(
     events: Vec<oteryn_dev_client::SessionEvent>,
-    mut allowed_inventory: Option<&oteryn_protocol_oteryn::item_view::CharacterInventory>,
+    mut allowed_inventory: Option<&dyn Fn(&Inventory) -> bool>,
 ) -> TestResult<bool> {
     use oteryn_dev_client::SessionEvent;
     let mut observed_inventory = false;
     for event in events {
         match event {
             SessionEvent::Inventory(ref delta)
-                if allowed_inventory.take() == Some(&delta.value) =>
+                if allowed_inventory
+                    .take()
+                    .is_some_and(|check| check(&delta.value)) =>
             {
                 observed_inventory = true;
             }
@@ -864,7 +948,7 @@ async fn require_committed_publication(
     client: &mut DevClientSession,
     capacity: &mut harness_support::CapacityAssertions,
     change: harness_support::CapacityChange,
-    mut inventory: Option<&oteryn_protocol_oteryn::item_view::CharacterInventory>,
+    mut inventory: Option<&dyn Fn(&Inventory) -> bool>,
 ) -> TestResult {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
     let mut change = Some(change);
