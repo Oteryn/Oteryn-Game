@@ -188,6 +188,7 @@ impl Drop for ServeState {
 enum ServeEnd {
     Transferred(Box<AdmittedSession>),
     Disconnected,
+    FrameReadFailed(std::io::ErrorKind),
     ControlLost(&'static str),
     LoggedOut,
     Closed(FoundationProtocolError),
@@ -208,6 +209,7 @@ impl ServeEnd {
         let reason = match &self {
             Self::Transferred(_) => "transferred",
             Self::Disconnected => "disconnected",
+            Self::FrameReadFailed(_) => "frame_read_failed",
             Self::ControlLost(_) => "control_lost",
             Self::LoggedOut => "logged_out",
             Self::Closed(_) => "protocol_error",
@@ -226,6 +228,9 @@ impl ServeEnd {
         match self {
             Self::Transferred(next) => ConnectionEnd::AdmittedThenDisconnected(*next),
             Self::Disconnected => ConnectionEnd::AdmittedThenDisconnected(admitted),
+            Self::FrameReadFailed(kind) => {
+                ConnectionEnd::AdmittedThenFrameReadFailed(admitted, kind)
+            }
             Self::ControlLost(_) => ConnectionEnd::AdmittedThenControlLost(admitted),
             Self::LoggedOut => ConnectionEnd::AdmittedThenLoggedOut(admitted),
             Self::Closed(error) => ConnectionEnd::AdmittedThenClosed(admitted, error),

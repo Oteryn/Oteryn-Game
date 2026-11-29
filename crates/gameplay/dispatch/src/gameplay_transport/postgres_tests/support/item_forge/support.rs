@@ -446,6 +446,9 @@ pub(in super::super) fn server_end_summary(end: &ConnectionEnd) -> String {
         ConnectionEnd::AdmittedThenDisconnected(admitted) => {
             ("admitted then disconnected".to_owned(), Some(admitted))
         }
+        ConnectionEnd::AdmittedThenFrameReadFailed(admitted, error) => {
+            (format!("admitted then frame read failed: {error:?}"), Some(admitted))
+        }
         ConnectionEnd::AdmittedThenControlLost(admitted) => {
             ("admitted then control lost".to_owned(), Some(admitted))
         }
