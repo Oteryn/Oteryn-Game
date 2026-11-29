@@ -7,6 +7,8 @@ use oteryn_session::{Admission, Session, read_frame, write_frame};
 use std::time::Duration;
 use tokio::io::DuplexStream;
 
+#[path = "wire_handoff/analyser_supply.rs"]
+mod analyser_supply;
 #[path = "wire_handoff/house_scope.rs"]
 mod house_scope;
 
@@ -73,6 +75,14 @@ async fn join(peer: &mut DuplexStream, caps: &[u32]) -> Result<(), Error> {
         snapshot_type: 1,
         payload: &spatial,
     }];
+    if caps.contains(&10) {
+        domains.push(DomainSnapshot {
+            domain_id: 15,
+            revision: 1,
+            snapshot_type: 1,
+            payload: &[],
+        });
+    }
     if caps.contains(&wire::zones_nologout::CAPABILITY_ZONES_NOLOGOUT_V1) {
         domains.push(DomainSnapshot {
             domain_id: 57,

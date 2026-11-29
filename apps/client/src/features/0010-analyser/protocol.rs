@@ -1,4 +1,5 @@
 use crate::play::{Outbox, mailbox::lock};
+use oteryn_session::analyser_catalogue::COMMAND_TYPE_ANALYSER_NPC_PRICES;
 impl Outbox {
     pub(in crate::play) fn analyser_boss_rewards_result(
         &self,
@@ -20,6 +21,12 @@ impl Outbox {
         match command.kind {
             734 => self.analyser_catalogue_result(result),
             735 => oteryn_client_ui::analyser::party::result(&mut lock(&self.0).analyser, result),
+            COMMAND_TYPE_ANALYSER_NPC_PRICES => {
+                oteryn_client_ui::analyser::protocol::supply_quote_result(
+                    &mut lock(&self.0).analyser,
+                    result,
+                );
+            }
             _ => {}
         }
     }

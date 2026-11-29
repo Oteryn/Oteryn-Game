@@ -5,7 +5,7 @@ use super::{
     step_direction,
 };
 use crate::combat_input::PlayCommand;
-use oteryn_session::LogoutResult;
+use oteryn_session::{LogoutResult, analyser_catalogue::CAPABILITY_ANALYSER_NPC_PRICES_V1};
 use std::time::Duration;
 use tokio::sync::mpsc::UnboundedReceiver;
 /// How long the idle session task serves liveness probes; well inside the server's probe cadence.
@@ -235,7 +235,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                     match command.capability {
                         502 if !mount_accepted => outbox.mount_result(result.status),
                         7 => outbox.console_result(&result),
-                        10 => outbox.analyser_result(&command, &result),
+                        10 | CAPABILITY_ANALYSER_NPC_PRICES_V1 => outbox.analyser_result(&command, &result),
                         63 => outbox.market_details_result(&command, &result),
                         72 if command.kind==oteryn_client_runtime::task_board::task_board::soulpit::COMMAND_TYPE => outbox.soulseal_result(&command,&result),
                         72 | 474 => outbox.task_board_full_result(&result),

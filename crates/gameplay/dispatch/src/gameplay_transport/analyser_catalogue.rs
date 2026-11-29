@@ -57,7 +57,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let index = super::item_ref_admission::pinned_index(&runtime, self.active_generation)?;
         let book = self.states.chat.npc_talk()?;
-        project_npc_prices(index, &book, ids, npc_sell_price)
+        project_npc_prices(index, book, ids, npc_sell_price)
     }
 
     pub(super) async fn analyser_catalogue_page(

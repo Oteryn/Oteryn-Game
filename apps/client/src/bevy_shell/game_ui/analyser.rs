@@ -61,6 +61,7 @@ struct IdentityProgress {
     generation: u64,
     items: Vec<u32>,
     resolved: usize,
+    quoted: usize,
 }
 fn resolve_items(
     owner: NonSend<HostOwner>,
@@ -94,6 +95,7 @@ fn resolve_items(
     let progress = IdentityProgress {
         generation: owner.generation(),
         resolved: panel.item_info.len(),
+        quoted: panel.supply_quotes.len(),
         items,
     };
     if previous.as_ref() != Some(&progress) || time.elapsed() >= *retry_at {
@@ -101,10 +103,11 @@ fn resolve_items(
             .elapsed()
             .saturating_add(std::time::Duration::from_secs(2));
         if panel.catalogue_pending.is_empty()
-            && progress
+            && (progress
                 .items
                 .iter()
                 .any(|id| !panel.item_info.contains_key(id))
+                || oteryn_client_ui::analyser::protocol::needs_supply_quotes(&panel))
         {
             play.link.analyser_resolve_items();
         }

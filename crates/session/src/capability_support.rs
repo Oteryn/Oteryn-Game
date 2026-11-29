@@ -205,6 +205,7 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     party::CAPABILITY_PARTY_REVOKE_V1,
     world_object::CAPABILITY_POTION_UTTERANCE_V1,
     world_object::CAPABILITY_GAMEPLAY_OCCURRENCES_V1,
+    analyser_catalogue::CAPABILITY_ANALYSER_NPC_PRICES_V1,
     property_services::loop_training::CAPABILITY_OFFLINE_TRAINING_CHOICE_V1,
     actor_spell_v2::CAPABILITY_ACTOR_SPELL_PARAMETERS_V2,
     cyclopedia_character::gallery::owned::CAPABILITY,
@@ -337,6 +338,7 @@ const CLIENT_GATED_CAPABILITIES: &[u32] = &[
     // chsw Channel on Party, VIP and Guild rows (513).
     oteryn_protocol_oteryn::channel_switch::CAPABILITY_SOCIAL_CHANNEL_V1,
     property_services::loop_training::CAPABILITY_OFFLINE_TRAINING_CHOICE_V1,
+    analyser_catalogue::CAPABILITY_ANALYSER_NPC_PRICES_V1,
 ];
 
 pub(super) fn gated_routes() -> impl Iterator<Item = (u32, &'static [u32], &'static [u32])> {

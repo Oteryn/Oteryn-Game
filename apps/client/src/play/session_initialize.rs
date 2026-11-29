@@ -36,13 +36,16 @@ pub(super) fn initialize<T: Stepper>(
     outbox.map_initialize(session.feature_snapshot(17), session.world_position());
     outbox.discovery_initialize(session);
     outbox.hud_stamina_initialize(session.feature_selected(199));
+    outbox.analyser_initialize(session.feature_selected(10));
     {
         let mut mailbox = mailbox::lock(&outbox.0);
         mailbox.capture_observations.personal_boss_events = session.feature_selected(615);
         mailbox.party.typed_feedback = session.feature_selected(617);
+        mailbox.analyser.supply_quotes_selected = session.feature_selected(
+            oteryn_session::analyser_catalogue::CAPABILITY_ANALYSER_NPC_PRICES_V1,
+        );
     }
     outbox.properties_initialize(session);
-    outbox.analyser_initialize(session.feature_selected(10));
     outbox
         .spell_catalog_initialize(session.feature_selected(287), session.feature_snapshot(100))?;
     outbox.battle_metadata_initialize(session.server_mechanic_selected(17));

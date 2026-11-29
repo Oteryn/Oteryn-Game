@@ -196,11 +196,13 @@ pub(in crate::play) fn resolve_items(
     mailbox: &mut Mailbox,
     commands: &UnboundedSender<PlayCommand>,
 ) {
-    if let Some(command) =
-        oteryn_client_ui::analyser::protocol::catalogue_request(&mut mailbox.analyser)
+    use oteryn_client_ui::analyser::protocol::{catalogue_request, supply_quote_request};
+    let panel = &mut mailbox.analyser;
+    if let Some(command) = catalogue_request(panel).or_else(|| supply_quote_request(panel))
         && commands.send(PlayCommand::Feature(command)).is_err()
     {
-        mailbox.analyser.catalogue_pending.clear();
+        panel.catalogue_pending.clear();
+        panel.supply_quote_pending.clear();
         mailbox.analyser.feedback = Some(tr!("Session ended"));
     }
 }

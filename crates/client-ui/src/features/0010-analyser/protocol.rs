@@ -175,6 +175,9 @@ pub fn reset(panel: &mut Panel) {
         loot_prices: std::mem::take(&mut panel.loot_prices),
         supply_prices: std::mem::take(&mut panel.supply_prices),
         item_info: std::mem::take(&mut panel.item_info),
+        supply_quotes_selected: panel.supply_quotes_selected,
+        supply_quotes: std::mem::take(&mut panel.supply_quotes),
+        supply_quote_pending: std::mem::take(&mut panel.supply_quote_pending),
         price_input: std::mem::take(&mut panel.price_input),
         goal_xp: remaining,
         goal_input: remaining.map_or_else(String::new, |value| value.to_string()),
@@ -195,6 +198,7 @@ pub fn recover(panel: &mut Panel) {
         high_revision: panel.high_revision,
         tracked_loot_receipts: panel.tracked_loot_receipts,
         display: std::mem::take(&mut panel.display),
+        supply_quotes_selected: panel.supply_quotes_selected,
         feedback: Some(tr!(
             "Server state replaced; a fresh measurement interval and item settings were started"
         )),
@@ -290,6 +294,84 @@ pub fn catalogue_result(
         "Item identities unavailable; unresolved values remain excluded"
     ));
     false
+}
+
+/// Supplies with a confirmed non-currency identity and no cached quote result.
+fn unquoted_supplies(panel: &Panel) -> impl Iterator<Item = u32> + '_ {
+    panel
+        .supply
+        .keys()
+        .chain(
+            panel
+                .reports
+                .values()
+                .flat_map(|report| report.supply.keys()),
+        )
+        .filter(|id| {
+            !panel.supply_quotes.contains_key(id)
+                && panel
+                    .item_info
+                    .get(id)
+                    .is_some_and(|info| info.coin_worth == 0)
+        })
+        .copied()
+}
+
+pub fn needs_supply_quotes(panel: &Panel) -> bool {
+    panel.selected
+        && panel.supply_quotes_selected
+        && panel.supply_quote_pending.is_empty()
+        && unquoted_supplies(panel).next().is_some()
+}
+
+pub fn supply_quote_request(
+    panel: &mut Panel,
+) -> Option<oteryn_client_runtime::raw_feature::FeatureCommand> {
+    use oteryn_client_runtime::analyser::{
+        CAPABILITY_ANALYSER_NPC_PRICES_V1, COMMAND_TYPE_ANALYSER_NPC_PRICES, MAX_ITEMS,
+        encode_npc_sell_price_request,
+    };
+    if !needs_supply_quotes(panel) || !panel.catalogue_pending.is_empty() {
+        return None;
+    }
+    let mut ids = Vec::new();
+    for id in unquoted_supplies(panel) {
+        if !ids.contains(&id) {
+            ids.push(id);
+        }
+        if ids.len() == MAX_ITEMS {
+            break;
+        }
+    }
+    let payload = encode_npc_sell_price_request(&ids).ok()?;
+    panel.supply_quote_pending = ids;
+    Some(oteryn_client_runtime::raw_feature::FeatureCommand {
+        capability: CAPABILITY_ANALYSER_NPC_PRICES_V1,
+        kind: COMMAND_TYPE_ANALYSER_NPC_PRICES,
+        payload,
+    })
+}
+
+pub fn supply_quote_result(
+    panel: &mut Panel,
+    result: &oteryn_client_runtime::raw_feature::GatedCommandResult,
+) {
+    use oteryn_client_runtime::{CommandStatus, analyser::decode_npc_prices};
+    let requested = std::mem::take(&mut panel.supply_quote_pending);
+    if requested.is_empty() {
+        return;
+    }
+    if matches!(
+        result.status,
+        CommandStatus::Accepted | CommandStatus::DuplicateReplay
+    ) && let Ok(rows) = decode_npc_prices(&result.payload)
+        && rows.iter().map(|row| row.0).eq(requested)
+    {
+        panel.supply_quotes.extend(rows);
+    } else if result.status == CommandStatus::Rejected && result.payload.is_empty() {
+        // Older servers may select 599 but refuse the sell-price request flag.
+        panel.supply_quotes_selected = false;
+    }
 }
 
 /// Build the bounded confirmed-party query.
