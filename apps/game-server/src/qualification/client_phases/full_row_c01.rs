@@ -423,6 +423,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     if actors.next().is_some() {
         return Err("Sam actor identity was ambiguous".into());
     }
+    drop(actors);
     evidence(&format!("C01_SAM actor={actor:?} landing={here:?}"));
     let definitions = provisioning::item_index()?;
     for (id, _) in MELEE_KIT {

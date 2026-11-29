@@ -3,9 +3,7 @@ use oteryn_protocol_oteryn::entity_names::EntityDisplayName;
 use oteryn_protocol_oteryn::inventory_capacity::CAPABILITY_INVENTORY_CAPACITY_V1;
 use oteryn_protocol_oteryn::world_spatial::{ActorPosition, StepDirection};
 use oteryn_protocol_oteryn::world_spatial_entities::EntityDetail;
-use oteryn_protocol_oteryn::{
-    COMMAND_BUSY_REFUSAL, encode_command_result, encode_state_delta, logout,
-};
+use oteryn_protocol_oteryn::{encode_command_result, encode_state_delta, logout};
 
 #[tokio::test]
 async fn mechanic_logout_observes_exactly_one_reply() -> TestResult {
@@ -445,11 +443,8 @@ fn route_occupant_rejects_empty_tile_and_unexpected_motion() -> TestResult {
 #[test]
 fn migrated_rows_keep_shared_logout_and_route_assertions() {
     for (source, expected) in [
-        (include_str!("../full_row_g01.rs"), 2),
-        (include_str!("../full_row_g07.rs"), 1),
-        (include_str!("../full_row_g17.rs"), 1),
+        (include_str!("../full_row_c01.rs"), 3),
         (include_str!("../full_row_g27.rs"), 2),
-        (include_str!("../client_row_w10.rs"), 1),
     ] {
         assert_eq!(
             source.matches("harness_support::asserted_logout(").count(),
