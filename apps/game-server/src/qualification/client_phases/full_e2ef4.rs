@@ -373,7 +373,7 @@ async fn shop_row(
     (result.and(back), reusable)
 }
 
-async fn approach_sam(
+pub(super) async fn approach_sam(
     client: &mut DevClientSession,
     world: &BundleWorld,
     npcs: &oteryn_world_bundle::npc::Table,

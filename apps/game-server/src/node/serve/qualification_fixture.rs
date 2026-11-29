@@ -1087,7 +1087,7 @@ async fn prepare_build(
         .await?;
         &[(7434, 1), (3003, 1), (3457, 1)]
     } else if profile == "s08-knight" {
-        &[(3266, 1)]
+        &[(3035, 3)]
     } else if profile == "s08-sorcerer" {
         return Ok(());
     } else if profile == "c16c-sorcerer" {

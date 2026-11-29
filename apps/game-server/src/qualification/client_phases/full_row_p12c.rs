@@ -244,7 +244,7 @@ async fn prepare_pvp_player(
     profile: &'static str,
     tag: u8,
     index: usize,
-    fixture_item: Option<std::num::NonZeroU32>,
+    gold: Option<std::num::NonZeroU32>,
 ) -> TestResult<DevClientSession> {
     let mut player = connect_p12c(clients, tag, index).await?;
     let original_inventory = player
@@ -274,21 +274,21 @@ async fn prepare_pvp_player(
     evidence(&format!(
         "P12C_FIXTURE mode=seeded profile={profile} level=8 reason=ordinary-leveling-exceeds-row-budget"
     ));
-    if let Some(item) = fixture_item {
-        full_row_p05::wait_for_inventory(&mut player, "p12c-await-fixture-axe", |player| {
+    if let Some(item) = gold {
+        full_row_p05::wait_for_inventory(&mut player, "p12c-await-fixture-gold", |player| {
             player.inventory().is_some_and(|current| {
-                inventory_adds_one_fixture_item(&original_inventory, current, item)
+                inventory_adds_fixture_stack(&original_inventory, current, item, 3)
             })
         })
         .await?;
-        evidence("P12C_FIXTURE role=attacker item=3266 count=1 purpose=level-eight-pvp-damage");
+        evidence("P12C_FIXTURE role=attacker platinum=3 gold_value=300 purpose=npc_purchase");
     }
     logout(&mut player).await?;
     let mut player = connect_p12c(clients, tag, index).await?;
     if player.join_snapshot().game_session_id == session {
         return Err("P12c seeded player admission reused its session".into());
     }
-    if let Some(item) = fixture_item
+    if let Some(item) = gold
         && !player.inventory().is_some_and(|inventory| {
             inventory
                 .entries
@@ -296,10 +296,10 @@ async fn prepare_pvp_player(
                 .filter(|entry| entry.item_definition_ref == item)
                 .map(|entry| u64::from(entry.count.get()))
                 .sum::<u64>()
-                == 1
+                == 3
         })
     {
-        return Err("P12c seeded attacker axe was not present exactly once after relog".into());
+        return Err("P12c fixture gold did not persist exactly after relog".into());
     }
     let page = query(&mut player, 0, 50).await?;
     let vitals = player.actor_vitals().ok_or("missing seeded PvP vitals")?;
@@ -319,10 +319,11 @@ async fn prepare_pvp_player(
     Ok(player)
 }
 
-fn inventory_adds_one_fixture_item(
+fn inventory_adds_fixture_stack(
     before: &oteryn_protocol_oteryn::item_view::CharacterInventory,
     after: &oteryn_protocol_oteryn::item_view::CharacterInventory,
     item: std::num::NonZeroU32,
+    quantity: u32,
 ) -> bool {
     if before
         .entries
@@ -335,12 +336,109 @@ fn inventory_adds_one_fixture_item(
     let Some(index) = restored
         .entries
         .iter()
-        .position(|entry| entry.item_definition_ref == item && entry.count.get() == 1)
+        .position(|entry| entry.item_definition_ref == item && entry.count.get() == quantity)
     else {
         return false;
     };
     restored.entries.remove(index);
     &restored == before
+}
+
+async fn buy_pvp_axe(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    npcs: &oteryn_world_bundle::npc::Table,
+    axe: std::num::NonZeroU32,
+    coins: [(std::num::NonZeroU32, u64); 3],
+) -> TestResult {
+    use oteryn_dev_client::client_runtime::npc_shop;
+    use oteryn_protocol_oteryn::npc_service as npc;
+
+    let entry = tile(client.world_spatial().actor_position)?;
+    let sam = full_e2ef4::approach_sam(client, world, npcs).await?;
+    if served_name(client, &sam.identity)? != "Sam" {
+        return Err("P12c expected the exact Sam actor before purchase".into());
+    }
+    for text in ["hi", "trade"] {
+        let result = npc_shop::talk(
+            client.session_mut(),
+            &npc::NpcTalkIntent {
+                npc_actor: sam,
+                text: text.into(),
+            },
+        )
+        .await?;
+        if result != npc::NpcIntentDisposition::Ok {
+            return Err(format!("P12c Sam {text} refused: {result:?}").into());
+        }
+    }
+    let delta = client
+        .session_mut()
+        .read_gated_delta(npc::STATE_DOMAIN_NPC_TRADE_WINDOW, 1)
+        .await?;
+    let window = npc::decode_npc_trade_window(&delta.payload)
+        .map_err(|error| format!("P12c Sam window: {error:?}"))?;
+    let (owner, revision) = window.open.ok_or("P12c Sam did not open a trade window")?;
+    if owner != sam {
+        return Err("P12c trade window changed NPC identity".into());
+    }
+    let (index, offer) = window
+        .offers
+        .iter()
+        .enumerate()
+        .find(|(_, offer)| {
+            offer.side == npc::NpcTradeSide::Buy && offer.item_definition_ref == axe.get()
+        })
+        .ok_or("P12c Sam did not quote Battle Axe")?;
+    if (offer.unit_price, offer.count) != (235, 1) {
+        return Err(format!("P12c Battle Axe quote: {offer:?}").into());
+    }
+
+    let carried = |client: &DevClientSession| -> TestResult<_> {
+        let mut goods = full_row_w19a::quantities(client)?;
+        let gold: u64 = coins
+            .iter()
+            .map(|(coin, value)| goods.remove(&coin.get()).unwrap_or_default() * value)
+            .sum();
+        Ok((gold, goods))
+    };
+    let (gold, mut expected_goods) = carried(client)?;
+    let expected_gold = gold
+        .checked_sub(u64::from(offer.unit_price))
+        .ok_or("P12c has insufficient qualification gold")?;
+    if expected_goods.insert(axe.get(), 1).is_some() {
+        return Err("P12c attacker already carries the Battle Axe".into());
+    }
+    let result = npc_shop::buy(
+        client.session_mut(),
+        &npc::NpcTradeIntent {
+            npc_actor: sam,
+            catalogue_revision: revision,
+            offer_index: u32::try_from(index)?,
+            side: offer.side,
+            quantity: 1,
+            expected_unit_price: offer.unit_price,
+        },
+    )
+    .await?;
+    if result != npc::NpcIntentDisposition::Ok {
+        return Err(format!("P12c Sam BUY refused: {result:?}").into());
+    }
+    full_row_p05::wait_for_inventory(client, "p12c-live-battle-axe-purchase", |client| {
+        carried(client).is_ok_and(|(gold, goods)| gold == expected_gold && goods == expected_goods)
+    })
+    .await?;
+    evidence(&format!(
+        "P12C_PURCHASE npc={sam:?} item=3266 count=1 debit={} gold={gold}->{expected_gold}",
+        offer.unit_price
+    ));
+    let back = route(
+        world,
+        tile(client.world_spatial().actor_position)?,
+        |cell| cell == entry,
+    )
+    .ok_or("P12c found no walking route back from Sam")?;
+    walk_first_attempt(client, world, &back).await
 }
 
 async fn equip_pvp_axe(client: &mut DevClientSession, item: std::num::NonZeroU32) -> TestResult {
@@ -351,7 +449,7 @@ async fn equip_pvp_axe(client: &mut DevClientSession, item: std::num::NonZeroU32
         .iter()
         .any(|entry| entry.item_definition_ref == item)
     {
-        return Err("fixture axe missing from attacker backpack".into());
+        return Err("purchased axe missing from attacker backpack".into());
     }
     let reply = client.session_mut().equip_item_definition(item).await?;
     if reply.status != CommandStatus::Accepted || reply.outcome != ItemMoveOutcome::Moved {
@@ -567,11 +665,19 @@ async fn complete_with_peer<T>(
 async fn earn_pvp_kill(
     clients: &SeamClients<'_>,
     world: &BundleWorld,
+    npcs: &oteryn_world_bundle::npc::Table,
 ) -> TestResult<(DevClientSession, Vec<panel::HistoryRow>)> {
     use oteryn_protocol_oteryn::{attack, pvp_expert};
-    let axe_id = 3266;
-    let axe = provisioning::item_reference(&provisioning::item_index()?, axe_id)?;
-    let mut attacker = prepare_pvp_player(clients, "s08-knight", 0xca, 0, Some(axe)).await?;
+    let index = provisioning::item_index()?;
+    let axe = provisioning::item_reference(&index, 3266)?;
+    let platinum = provisioning::item_reference(&index, 3035)?;
+    let coins = [
+        (provisioning::item_reference(&index, 3031)?, 1),
+        (platinum, 100),
+        (provisioning::item_reference(&index, 3043)?, 10_000),
+    ];
+    let mut attacker = prepare_pvp_player(clients, "s08-knight", 0xca, 0, Some(platinum)).await?;
+    buy_pvp_axe(&mut attacker, world, npcs, axe, coins).await?;
     logout(&mut attacker).await?;
     drop(attacker);
     let mut victim = prepare_pvp_player(clients, "s08-sorcerer", 0xcd, 1, None).await?;
@@ -668,15 +774,40 @@ async fn earn_pvp_kill(
     {
         return Err(format!("Open PvP aggressive modes refused: {reply:?}").into());
     }
-    let immune_until = tokio::time::Instant::now() + Duration::from_secs(11);
-    while tokio::time::Instant::now() < immune_until {
-        attacker
-            .service_liveness(Duration::from_millis(100))
+    let admission = attacker.join_snapshot().game_session_id;
+    let attacker_custody = StableCustody::begin(&mut attacker);
+    let victim_custody = StableCustody::begin(&mut victim);
+    let expiry = complete_with_peer(
+        async {
+            let mut db = sqlx::PgConnection::connect(clients.url).await?;
+            // Use the same durable decision and PostgreSQL clock as PvP legality.
+            let expiry: i64 = sqlx::query_scalar(
+                "SELECT r.authorization_decided_at + 10
+                 FROM game_durability_reconnect_sessions s
+                 JOIN game_durability_fresh_admission_receipts r
+                   ON r.replay_key = COALESCE(s.fresh_replay_key, s.initial_fresh_replay_key)
+                 CROSS JOIN LATERAL pg_sleep(GREATEST(0, r.authorization_decided_at + 10
+                      - extract(epoch FROM clock_timestamp()))::double precision)
+                 WHERE s.game_session_id = encode($1, 'hex')::uuid",
+            )
+            .bind(admission.as_bytes().as_slice())
+            .fetch_one(&mut db)
             .await?;
-        victim.service_liveness(Duration::from_millis(100)).await?;
-        attacker.take_events();
-        victim.take_events();
-    }
+            Ok(expiry)
+        },
+        async || {
+            attacker
+                .service_liveness(Duration::from_millis(100))
+                .await?;
+            victim.service_liveness(Duration::from_millis(100)).await?;
+            attacker_custody.verify(&mut attacker, "attacker login protection")?;
+            victim_custody.verify(&mut victim, "victim login protection")
+        },
+    )
+    .await?;
+    evidence(&format!(
+        "P12C_PVP_PROTECTION session={admission:?} expiry_unix_s={expiry}"
+    ));
     let target = attacker
         .world_entities()
         .and_then(|view| {
@@ -800,50 +931,15 @@ async fn walk_first_attempt(
     path: &[StepDirection],
 ) -> TestResult {
     let center = tile(client.world_spatial().actor_position)?;
+    let custody = StableCustody::begin(client);
     let mut remaining: VecDeque<_> = path.iter().copied().collect();
-    let mut recovered = std::collections::BTreeSet::new();
+    let mut detours = std::collections::BTreeSet::new();
     while let Some(direction) = remaining.pop_front() {
         let from = tile(client.world_spatial().actor_position)?;
         let expected = destination(world, from, direction).ok_or("P12c route has no landing")?;
-        let outcome = client.step(direction).await?;
-        let actual = tile(client.world_spatial().actor_position)?;
-        if outcome.status == CommandStatus::Accepted
-            && outcome.disposition == StepDisposition::Blocked
-            && actual == from
-        {
-            let occupant = client.world_entities().and_then(|view| {
+        let occupants = |client: &DevClientSession| {
+            client.world_entities().map(|view| {
                 view.iter()
-                    .find(|entry| {
-                        matches!(
-                            entry.kind,
-                            oteryn_dev_client::EntityKind::Creature
-                                | oteryn_dev_client::EntityKind::Npc
-                        ) && tile(entry.position).ok() == Some(expected)
-                    })
-                    .map(|entry| entry.entity)
-            });
-            if let Some(occupant) = occupant
-                && recovered.len() < 8
-                && recovered.insert((occupant.identity, occupant.generation))
-            {
-                evidence(&format!(
-                    "P12C_MOVEMENT blocked={expected:?} occupant={occupant:?} frame={outcome:?}"
-                ));
-                client.service_liveness(Duration::from_millis(400)).await?;
-                if tile(client.world_spatial().actor_position)? != from {
-                    return Err("P12c actor moved while checking the identified occupant".into());
-                }
-                let Some(view) = client.world_entities() else {
-                    return Err(
-                        "P12c lost visibility while checking the identified occupant".into(),
-                    );
-                };
-                let position = view
-                    .iter()
-                    .find(|entry| entry.entity == occupant)
-                    .and_then(|entry| tile(entry.position).ok());
-                let occupied: std::collections::BTreeSet<_> = view
-                    .iter()
                     .filter(|entry| &entry.entity.identity != view.own_identity())
                     .filter(|entry| {
                         matches!(
@@ -853,36 +949,44 @@ async fn walk_first_attempt(
                                 | oteryn_dev_client::EntityKind::Player
                         )
                     })
-                    .filter_map(|entry| tile(entry.position).ok())
-                    .collect();
-                if position.is_some_and(|position| position != expected)
-                    && !occupied.contains(&expected)
-                {
-                    evidence(&format!(
-                        "P12C_MOVEMENT occupant={occupant:?} moved_to={position:?} resume={expected:?}"
-                    ));
-                    remaining.push_front(direction);
-                    continue;
-                }
-                if position.is_some()
-                    && let Some(detour) = route_around_occupant(
-                        from,
-                        center,
-                        expected,
-                        &remaining,
-                        |at| !occupied.contains(&at),
-                        |at, direction| destination(world, at, direction),
-                    )
-                {
-                    evidence(&format!(
-                        "P12C_MOVEMENT occupant={occupant:?} reread={position:?} route={detour:?}"
-                    ));
-                    remaining = detour.into();
-                    continue;
-                }
+                    .filter_map(|entry| tile(entry.position).ok().map(|at| (at, entry.entity)))
+                    .collect::<std::collections::BTreeMap<_, _>>()
+            })
+        };
+        if let Some(occupant) = occupants(client).and_then(|view| view.get(&expected).copied()) {
+            if detours.len() >= 8 || !detours.insert((occupant.identity, occupant.generation)) {
+                return Err(format!(
+                    "P12c exhausted walk detours at {expected:?} actor={occupant:?}"
+                )
+                .into());
+            }
+            client.service_liveness(Duration::from_millis(400)).await?;
+            custody.verify(client, "walk occupancy wait")?;
+            if tile(client.world_spatial().actor_position)? != from {
+                return Err("P12c actor moved while checking the identified occupant".into());
+            }
+            let occupied = occupants(client).ok_or("P12c lost visibility while planning walk")?;
+            if occupied.contains_key(&expected) {
+                let path = route_around_occupant(
+                    from,
+                    center,
+                    expected,
+                    &remaining,
+                    |at| !occupied.contains_key(&at),
+                    |at, direction| destination(world, at, direction),
+                )
+                .ok_or("P12c found no walk around the identified occupant")?;
+                evidence(&format!(
+                    "P12C_MOVEMENT occupant={occupant:?} before_step={expected:?} detour={path:?}"
+                ));
+                remaining = path.into();
+                continue;
             }
         }
-        if outcome.disposition != StepDisposition::Moved
+        let outcome = client.step(direction).await?;
+        let actual = tile(client.world_spatial().actor_position)?;
+        if outcome.status != CommandStatus::Accepted
+            || outcome.disposition != StepDisposition::Moved
             || outcome.world_spatial_delta.is_none()
             || actual != expected
         {
@@ -896,12 +1000,12 @@ async fn walk_first_attempt(
             ).into());
         }
         verdict::Harness::global().progress("walk");
-        client.take_events();
+        custody.verify(client, "walk step")?;
         if outcome.step_wait_ms != 0 {
             client
                 .service_liveness(Duration::from_millis(u64::from(outcome.step_wait_ms)))
                 .await?;
-            client.take_events();
+            custody.verify(client, "walk cadence wait")?;
         }
     }
     Ok(())
@@ -1069,7 +1173,7 @@ async fn journey(core: &SeamClients<'_>) -> TestResult {
         WorldId::decode(&core.world)?,
         ChannelId::decode(&core.channel)?,
     )?;
-    let (mut client, kills) = earn_pvp_kill(clients, world).await.map_err(|error| {
+    let (mut client, kills) = earn_pvp_kill(clients, world, &metadata.npcs).await.map_err(|error| {
         verdict::context(format!("step=pvp-kill-history need=credited-unjustified-Open-PvP-kill observed={error}; source:crates/gameplay/durability/src/durability/character_title.rs:309"), error)
     })?;
     let baseline = query(&mut client, 0, 50).await?;
@@ -1153,26 +1257,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn fixture_axe_requires_exactly_one_new_item_and_no_collateral() -> TestResult {
+    fn fixture_gold_requires_exactly_one_stack_and_no_collateral() -> TestResult {
         use oteryn_protocol_oteryn::item_view::{CharacterInventory, ItemEntry};
-        let axe = std::num::NonZeroU32::new(19_876).ok_or("axe reference")?;
+        let coin = std::num::NonZeroU32::new(19_875).ok_or("coin reference")?;
         let before = CharacterInventory::default();
         let mut after = before.clone();
-        assert!(!inventory_adds_one_fixture_item(&before, &after, axe));
+        assert!(!inventory_adds_fixture_stack(&before, &after, coin, 3));
         after.entries.push(ItemEntry {
-            appearance_id: 3266,
+            appearance_id: 3035,
             handle: std::num::NonZeroU64::MIN,
-            item_definition_ref: axe,
-            count: std::num::NonZeroU32::MIN,
+            item_definition_ref: coin,
+            count: std::num::NonZeroU32::new(3).ok_or("platinum count")?,
             sub_type: 0,
         });
-        assert!(inventory_adds_one_fixture_item(&before, &after, axe));
-        assert!(!inventory_adds_one_fixture_item(&after, &after, axe));
+        assert!(inventory_adds_fixture_stack(&before, &after, coin, 3));
+        assert!(!inventory_adds_fixture_stack(&after, &after, coin, 3));
         after.entries.push(after.entries[0]);
-        assert!(!inventory_adds_one_fixture_item(&before, &after, axe));
+        assert!(!inventory_adds_fixture_stack(&before, &after, coin, 3));
         after.entries.pop();
         after.main_backpack = Some(after.entries[0]);
-        assert!(!inventory_adds_one_fixture_item(&before, &after, axe));
+        assert!(!inventory_adds_fixture_stack(&before, &after, coin, 3));
         Ok(())
     }
 
