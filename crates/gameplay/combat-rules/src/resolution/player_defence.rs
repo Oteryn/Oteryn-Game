@@ -9,6 +9,8 @@ use oteryn_gameplay_content::content::native_gameplay::NativeGameplayState;
 use oteryn_gameplay_content::content::spell_data::formula::FormulaInputs;
 use oteryn_gameplay_content::content::{ReferenceItemField, ReferenceWeaponType};
 
+mod global_shield_defence;
+
 /// The defence of a player's hands: the defence value, the formula's scaling source and the
 /// owned skill index it scales with (`None` for a weapon with no skill, which defends as a
 /// defending skill of 0).
@@ -30,8 +32,8 @@ struct HandItem {
 
 /// The defence of the hands `hand` resolves (`getShieldAndWeapon` over right (5) then left (6)):
 /// the shield is the hand item of type shield (a spellbook too) with the higher defence, the
-/// weapon the last other weapon. With a shield the value is the shield's defence plus the
-/// weapon's extra defence, scaled by shielding; with a weapon only, its defence plus extra
+/// weapon the last other weapon. With a shield the value is the adjusted shield defence plus
+/// the weapon's extra defence, scaled by shielding; with a weapon only, its defence plus extra
 /// defence, scaled by its skill; empty hands defend with the fist value and the fist skill.
 /// An unauthored extra defence contributes zero. Unknown base defence or conflicting facts
 /// still leave the hand defence unresolved.
@@ -40,7 +42,7 @@ pub fn hand_defence<'a>(
     constants: &AttackConstants,
     hand: impl Fn(u8) -> Option<(&'a str, &'a str)>,
 ) -> Option<HandDefence> {
-    let mut shield: Option<HandItem> = None;
+    let mut shield: Option<(&str, HandItem)> = None;
     let mut weapon: Option<HandItem> = None;
     for slot in [5_u8, 6] {
         let Some((production_key, revision_ref)) = hand(slot) else {
@@ -74,9 +76,9 @@ pub fn hand_defence<'a>(
         ) {
             if shield
                 .as_ref()
-                .is_none_or(|held| item.defense > held.defense)
+                .is_none_or(|(_, held)| item.defense > held.defense)
             {
-                shield = Some(item);
+                shield = Some((production_key, item));
             }
         } else {
             weapon = Some(item);
@@ -84,9 +86,9 @@ pub fn hand_defence<'a>(
     }
     let extra = weapon.as_ref().map_or(0, |weapon| weapon.extra_defense);
     let (source, value, skill_index) = match (&shield, &weapon) {
-        (Some(shield), _) => (
+        (Some((key, shield)), _) => (
             DefenceSource::Shield,
-            shield.defense.saturating_add(extra),
+            global_shield_defence::apply_bonus(key, shield.defense).saturating_add(extra),
             Some(SHIELDING),
         ),
         (None, Some(weapon)) => (

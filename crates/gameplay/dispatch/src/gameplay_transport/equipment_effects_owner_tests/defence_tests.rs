@@ -97,6 +97,69 @@ fn a_spellbook_defends_alone_and_with_the_attack_weapon() -> TestResult {
 }
 
 #[test]
+fn live_player_blocks_apply_the_global_equipment_defence_bonus_once() -> TestResult {
+    use crate::ability::creature_bite::CreatureBiteVitals;
+    use crate::foundation::owner_timer::SemanticTimeMicros;
+    use crate::gameplay_transport::actor_spell::{ChannelSpellStates, tests as fixture};
+    use crate::gameplay_transport::attack::{ChannelAttackStates, player_block::PlayerBiteVitals};
+    use crate::spell::Vocation;
+
+    let content = native(&super::input()?)?;
+    let (runtime, actor, session) = fixture::runtime_with_player(179);
+    let now = SemanticTimeMicros::from_micros(0);
+
+    // Global Cyclopedia defence, plus the sword's one point of extra defence,
+    // then the existing rested defence curve at the starting shielding skill.
+    for (vocation, item, bounds) in [
+        (Vocation::Knight, "oteryn:item.tibia.i3417", (16, 33)),
+        (
+            Vocation::MasterSorcerer,
+            "oteryn:item.tibia.i8090",
+            (10, 20),
+        ),
+        (Vocation::Paladin, SHIELD, (7, 15)),
+        (Vocation::Druid, SPELLBOOK, (5, 10)),
+    ] {
+        let mut states = ChannelSpellStates::default();
+        states
+            .initialize(
+                &runtime,
+                actor,
+                session,
+                crate::spell::cast::CharacterCastFacts {
+                    vocation,
+                    level: 80,
+                    ..fixture::FACTS
+                },
+                (0, 0),
+                oteryn_simulation_determinism::SemanticTimeMicros::from_micros(now.get()),
+            )
+            .ok_or("actor initialization")?;
+        let defence = equipped_defence(&held(&content, &[(SWORD, 5), (item, 6)]), &content)
+            .ok_or("equipment qualification")?;
+        states
+            .get_mut(&runtime, actor, session)
+            .ok_or("actor state")?
+            .install_equipped_defence(defence);
+        let mut vitals = PlayerBiteVitals {
+            quest_sessions: None,
+            charm: None,
+            conditions: None,
+            states: &mut states,
+            attack: &mut ChannelAttackStates::default(),
+            formula: None,
+            trained: &mut Vec::new(),
+        };
+        assert_eq!(
+            vitals.target_defence(&runtime, actor, session, now),
+            Some(bounds),
+            "{item} on {vocation:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn twin_hooks_with_unauthored_extra_defence_contribute_to_wheel_mitigation() -> TestResult {
     use crate::durability::character_build::DurableBuildState;
     use crate::spell::Vocation;
