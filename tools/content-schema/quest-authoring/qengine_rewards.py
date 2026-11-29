@@ -222,6 +222,8 @@ def donor_inputs():
         f"data-global/npc/{name}.lua"
         for name in (
             "arito",
+            "shirith",
+            "skjaar",
             "dermot",
             "marina",
             "gamon",

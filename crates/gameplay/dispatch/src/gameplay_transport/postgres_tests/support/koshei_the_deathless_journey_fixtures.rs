@@ -28,8 +28,9 @@ const CREATURE: &str = "oteryn:creature.koshei_the_deathless";
 const CYCLOPS: &str = "oteryn:npc.a_sweaty_cyclops";
 
 const SWITCH: Position = at(33281, 32447, -8);
-pub(super) const CRYPT_GATE: Position = at(33271, 32418, -12);
-pub(super) const STAGING: Position = at(33271, 32419, -12);
+pub(super) const TOMB_STATUE: Position = at(33264, 32414, -12);
+const LEVEL_DOOR: Position = at(33271, 32418, -12);
+pub(super) const STAGING: Position = at(33265, 32414, -12);
 const NPC: Position = at(32699, 31674, -3);
 const DOOR: Position = at(33269, 32446, -12);
 const LEGS: Position = at(33261, 32444, -12);
@@ -544,6 +545,10 @@ pub(super) async fn exercise(
         .await
         .map_err(debug)?;
     super::annihilator_combat::prepare_supplies(owner, admitted, &build, false).await?;
+    move_to(owner, admitted, at(LEVEL_DOOR.x, LEVEL_DOOR.y + 1, LEVEL_DOOR.floor)).await?;
+    let door = target(owner, LEVEL_DOOR, 1)?;
+    assert_eq!(use_next(owner, admitted, &door).await?, UseDisposition::Committed);
+    assert_eq!(State::read(h).await?, expected, "the level door opens without an amulet");
     let fragment_chests = [
         (at(33194, 32458, -7), 0),
         (at(33305, 32277, -10), 1),
@@ -659,7 +664,7 @@ pub(super) async fn exercise(
     );
     assert_eq!(State::read(h).await?, expected);
     move_to(owner, admitted, STAGING).await?;
-    let gate = target(owner, CRYPT_GATE, 1)?;
+    let gate = target(owner, TOMB_STATUE, 1)?;
     let pause = std::sync::Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
     let runtime = owner.runtime.clone();
     let states = owner.states.clone();
@@ -764,7 +769,7 @@ pub(super) async fn exercise(
     let stage = super::quest_world_callbacks_fixtures::local(member.from);
     assert_eq!(owner.home_temple(session).await, Some(stage));
     move_to(owner, admitted, member.from).await?;
-    let gate = target(owner, CRYPT_GATE, 1)?;
+    let gate = target(owner, TOMB_STATUE, 1)?;
     assert_eq!(
         use_next(owner, admitted, &gate).await?,
         UseDisposition::Occupied,
@@ -1081,7 +1086,7 @@ async fn die_and_reenter(
             "the ambient boss survives the player's death"
         );
     }
-    let gate = target(owner, CRYPT_GATE, 1)?;
+    let gate = target(owner, TOMB_STATUE, 1)?;
     assert_eq!(
         use_next(owner, admitted, &gate).await?,
         UseDisposition::Committed,

@@ -1,0 +1,114 @@
+{
+  "schema": 1,
+  "quests": [
+    {
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "recipe_sha256": "e3485057149af6f810dd07b6e1ad2be2552f309aab9077e2ab06146647584752",
+      "sources": [
+        "crystalserver:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/forgotten_knowledge/actions_girl_picture.lua:2-13",
+        "crystalserver:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/forgotten_knowledge/actions_old_desk.lua:2-12",
+        "crystalserver:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/startup/tables/item.lua:1999-2005"
+      ],
+      "tracks": [
+        {
+          "key": "oteryn:quest-progress/forgotten-knowledge/old-silver-key",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 2
+        }
+      ],
+      "stages": [
+        {
+          "key": "girl-picture",
+          "completes": false,
+          "trigger": {
+            "kind": "carried_use",
+            "callback": {
+              "key": "oteryn:quest-reward/forgotten-knowledge/girl-picture",
+              "quest": "oteryn:quest.forgotten_knowledge_quest",
+              "npc": "oteryn:npc.albinius",
+              "carried_item": "oteryn:item.tibia.i23732",
+              "keywords": [],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/forgotten-knowledge/old-silver-key",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i23732",
+                  "count": 1
+                }
+              ],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "Seems that an old silver key appears in the drower."
+              ],
+              "sources": [
+                "crystalserver:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/forgotten_knowledge/actions_girl_picture.lua:2-13"
+              ]
+            }
+          }
+        },
+        {
+          "key": "old-desk",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/forgotten-knowledge/old-silver-key",
+              "quest": "oteryn:quest.forgotten_knowledge_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 32860,
+                    "y": 31644,
+                    "floor": -10
+                  },
+                  "ordinal": 2,
+                  "appearance": 23730
+                }
+              },
+              "lever": null,
+              "reversible": false,
+              "requires_world_admission": true,
+              "passages": [],
+              "teleport": null,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/forgotten-knowledge/old-silver-key",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 2
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "failure_message": null,
+              "success_message": "You find an old silver key inside of the drower.",
+              "sources": [
+                "crystalserver:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/forgotten_knowledge/actions_old_desk.lua:2-12",
+                "crystalserver:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/startup/tables/item.lua:1999-2005"
+              ],
+              "effects": {
+                "item_reward": {
+                  "item": "oteryn:item.tibia.i23733",
+                  "count": 1,
+                  "contents": []
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

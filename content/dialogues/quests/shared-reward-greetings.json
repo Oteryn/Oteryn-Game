@@ -927,13 +927,13 @@
     },
     {
       "npc": "oteryn:npc.shirith",
-      "greet": "Greetings, |PLAYERNAME|.",
-      "farewell": "Good bye, |PLAYERNAME|.",
-      "walkaway": "Good bye.",
+      "greet": "Ashari |PLAYERNAME|.",
+      "farewell": "Good bye!",
+      "walkaway": "Good bye!",
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/npclib/npc_system/npc_handler.lua:81:sha256:8479e2aa7904915ef23bcbc50eef3ac9c9a8b2588cc16dc8713f33fa0cfec35a",
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/npclib/npc_system/npc_handler.lua:82:sha256:8479e2aa7904915ef23bcbc50eef3ac9c9a8b2588cc16dc8713f33fa0cfec35a",
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/npclib/npc_system/npc_handler.lua:90:sha256:8479e2aa7904915ef23bcbc50eef3ac9c9a8b2588cc16dc8713f33fa0cfec35a"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/shirith.lua:87:sha256:269fda17fbbd0db25bc06c0f10c97b2eead9306c88f9c94cf2d5c8fa8266a100",
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/shirith.lua:89:sha256:269fda17fbbd0db25bc06c0f10c97b2eead9306c88f9c94cf2d5c8fa8266a100",
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/shirith.lua:88:sha256:269fda17fbbd0db25bc06c0f10c97b2eead9306c88f9c94cf2d5c8fa8266a100"
       ]
     },
     {
@@ -949,13 +949,13 @@
     },
     {
       "npc": "oteryn:npc.skjaar",
-      "greet": "Greetings, |PLAYERNAME|.",
-      "farewell": "Good bye, |PLAYERNAME|.",
-      "walkaway": "Good bye.",
+      "greet": "Another creature who believes thinks physical strength is more important than wisdom! Why are you disturbing me?",
+      "farewell": "Farewell, |PLAYERNAME|!",
+      "walkaway": "Run away, unworthy |PLAYERNAME|!",
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/npclib/npc_system/npc_handler.lua:81:sha256:8479e2aa7904915ef23bcbc50eef3ac9c9a8b2588cc16dc8713f33fa0cfec35a",
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/npclib/npc_system/npc_handler.lua:82:sha256:8479e2aa7904915ef23bcbc50eef3ac9c9a8b2588cc16dc8713f33fa0cfec35a",
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/npclib/npc_system/npc_handler.lua:90:sha256:8479e2aa7904915ef23bcbc50eef3ac9c9a8b2588cc16dc8713f33fa0cfec35a"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/skjaar.lua:89:sha256:b5174d99af285953f0a4fb5eab85b6a61fb1168d9d189915a13859c246c2dad2",
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/skjaar.lua:90:sha256:b5174d99af285953f0a4fb5eab85b6a61fb1168d9d189915a13859c246c2dad2",
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/skjaar.lua:91:sha256:b5174d99af285953f0a4fb5eab85b6a61fb1168d9d189915a13859c246c2dad2"
       ]
     },
     {
