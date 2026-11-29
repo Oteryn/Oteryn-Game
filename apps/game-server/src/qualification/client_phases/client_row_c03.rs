@@ -439,39 +439,65 @@ async fn c03_replays_live_session_and_drag() -> TestResult {
     Ok(())
 }
 
-fn no_collateral(
-    client: &mut oteryn_dev_client::DevClientSession,
+fn check_events(
+    events: Vec<oteryn_dev_client::SessionEvent>,
+    capacity: &mut harness_support::CapacityAssertions,
     expected_move: Option<u64>,
-) -> TestResult {
+) -> TestResult<bool> {
     use oteryn_dev_client::SessionEvent;
-    let mut inventory_deltas = 0;
-    for event in client.take_events() {
+    let mut moved = false;
+    for event in events {
         match event {
             SessionEvent::Inventory(delta)
-                if expected_move.is_some_and(|sequence| delta.server_sequence > sequence) =>
+                if !moved && Some(delta.server_sequence) == expected_move =>
             {
-                inventory_deltas += 1;
+                moved = true;
+            }
+            SessionEvent::InventoryCapacity(delta) => {
+                capacity.observe_capacity(delta.value, delta.server_sequence, &mut None)?;
             }
             SessionEvent::Inventory(_)
             | SessionEvent::ContainerViews(_)
             | SessionEvent::OpenContainer(_)
+            | SessionEvent::QuestLog(_)
+            | SessionEvent::PlayerTrade(_)
+            | SessionEvent::NpcTradeWindow(_)
             | SessionEvent::AchievementEarned(_) => {
                 return Err(format!("C03 unexpected side effect: {event:?}").into());
             }
             _ => {}
         }
     }
-    if inventory_deltas != usize::from(expected_move.is_some()) {
-        return Err(
-            format!("C03 expected one inventory delta per move, saw {inventory_deltas}").into(),
-        );
+    Ok(moved)
+}
+
+async fn await_move_publication(
+    client: &mut oteryn_dev_client::DevClientSession,
+    capacity: &mut harness_support::CapacityAssertions,
+    sequence: u64,
+) -> TestResult<()> {
+    let expected = sequence
+        .checked_add(1)
+        .ok_or("C03 move sequence overflow")?;
+    let events = client.wait_for_events(Duration::from_secs(10)).await?;
+    if !check_events(events, capacity, Some(expected))? {
+        return Err(format!(
+            "C03 inventory publication missing at sequence {expected}, last sequence {}",
+            client.last_server_sequence()
+        )
+        .into());
     }
     Ok(())
 }
 
-async fn release(client: &mut oteryn_dev_client::DevClientSession, url: &str) -> TestResult {
+async fn release(
+    client: &mut oteryn_dev_client::DevClientSession,
+    url: &str,
+    capacity: &mut harness_support::CapacityAssertions,
+) -> TestResult {
     harness_support::asserted_logout(client, url).await?;
-    no_collateral(client, None)
+    check_events(client.take_events(), capacity, None)?;
+    Ok(())
 }
 
 fn validate_transition(
@@ -612,10 +638,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
     jacket.1 = None;
     jacket.2 = Some(backpack);
+    let mut capacity = super::full_row_c03::capacity_baseline(clients, &mut client).await?;
     let (_, before) = read_pages(client.session_mut(), 4, 0).await?;
-    no_collateral(&mut client, None)?;
+    check_events(client.take_events(), &mut capacity, None)?;
     drag_jacket(client.session_mut(), chest).await?;
     let move_sequence = client.session_mut().last_server_sequence();
+    await_move_publication(&mut client, &mut capacity, move_sequence).await?;
     expected
         .equipment
         .retain(|entry| entry.0 != items::EquipmentSlot::Armor);
@@ -623,7 +651,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
 
     let (off, after) = read_pages(client.session_mut(), 3, move_sequence).await?;
     validate_transition(&before, &off, 1)?;
-    no_collateral(&mut client, Some(move_sequence))?;
+    check_events(client.take_events(), &mut capacity, None)?;
     let inventory = client.inventory().ok_or("C03 post-move inventory absent")?;
     starter_inventory::check_starter(inventory, &expected)?;
     check_original_jacket(&inventory.entries, chest)?;
@@ -637,7 +665,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err("C03 move changed unrelated same-session custody".into());
     }
     let first_hashes = save_capture(&directory, first_capture)?;
-    release(&mut client, clients.url).await?;
+    release(&mut client, clients.url, &mut capacity).await?;
     drop(client);
 
     let relog_capture = oteryn_dev_client::WireCapture::default();
@@ -658,13 +686,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         fresh.inventory().ok_or("C03 relog inventory absent")?,
         &expected,
     )?;
+    let mut capacity = super::full_row_c03::capacity_baseline(clients, &mut fresh).await?;
     let (relog, _) = read_pages(fresh.session_mut(), 3, 0).await?;
     validate_transition(&after, &relog, 0)?;
     if stored_custody(clients).await? != expected_custody {
         return Err("C03 relog PostgreSQL custody differs from the original jacket move".into());
     }
     let relog_hashes = save_capture(&fresh_directory, relog_capture)?;
-    release(&mut fresh, clients.url).await?;
+    release(&mut fresh, clients.url, &mut capacity).await?;
     verdict::indexed_timeout(
         Duration::from_secs(20),
         named_replay(

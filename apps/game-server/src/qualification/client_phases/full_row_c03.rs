@@ -159,19 +159,24 @@ impl Stats {
         Ok(Self { offence: tab(client, CharacterTab::Offence).await?, defence: tab(client, CharacterTab::Defence).await? })
     }
 
-    fn off(&self, key: Stat) -> i64 {
-        self.offence.get(key).unwrap_or(0)
+    fn off(&self, key: Stat) -> TestResult<i64> {
+        Self::require_stat(&self.offence, key)
     }
 
-    fn def(&self, key: Stat) -> i64 {
-        self.defence.get(key).unwrap_or(0)
+    fn def(&self, key: Stat) -> TestResult<i64> {
+        Self::require_stat(&self.defence, key)
     }
 
-    fn perfect_shots(&self) -> Vec<(u32, i64)> {
+    fn require_stat(stats: &combat::CombatStats, key: Stat) -> TestResult<i64> {
+        stats.get(key).ok_or_else(|| format!("C03 {:?} missing measured stat {key:?}", stats.tab()).into())
+    }
+
+    fn perfect_shots(&self) -> TestResult<Vec<(u32, i64)>> {
         [Stat::PerfectShot1, Stat::PerfectShot2, Stat::PerfectShot3, Stat::PerfectShot4, Stat::PerfectShot5, Stat::PerfectShot6, Stat::PerfectShot7]
             .into_iter()
             .zip(1_u32..)
-            .filter_map(|(key, distance)| self.offence.get(key).filter(|v| *v > 0).map(|v| (distance, v)))
+            .map(|(key, distance)| Ok((distance, self.off(key)?)))
+            .filter(|shot| !matches!(shot, Ok((_, value)) if *value == 0))
             .collect()
     }
 
@@ -436,7 +441,7 @@ async fn fight(client: &mut DevClientSession, target: EntityRef, seconds: u64, h
 
 // Capacity varies with committed build and weight. Derive it independently from
 // the Global Formulae sorcerer curve and the carried item's reference weight.
-async fn capacity_baseline(
+pub(super) async fn capacity_baseline(
     clients: &SeamClients<'_>,
     client: &mut DevClientSession,
 ) -> TestResult<harness_support::CapacityAssertions> {
@@ -600,8 +605,8 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
 
     // Only seek a live target when the admitted kit can exercise an observable
     // secondary effect. Record intrinsic and unsupported per-hit checks separately.
-    let reflection = with.def(Stat::PhysicalReflection);
-    let cleave = with.off(Stat::Cleave);
+    let reflection = with.def(Stat::PhysicalReflection)?;
+    let cleave = with.off(Stat::Cleave)?;
     let hunt = if reflection > 0 || cleave > 0 {
         let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
         let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
@@ -615,7 +620,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     row.fail("critical", UNMARKED);
 
     // Vitals alone cannot bind healing or mana to this exact attack decision.
-    let (life, mana) = (with.off(Stat::LifeLeech), with.off(Stat::ManaLeech));
+    let (life, mana) = (with.off(Stat::LifeLeech)?, with.off(Stat::ManaLeech)?);
     row.fail("leech", format!(
         "needed=exact-attributed-life-and-mana-leech-grants;life-projection={life};mana-projection={mana}"
     ));
@@ -652,13 +657,13 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
 
     // perfect shot: a hit at the projected distance marked as a perfect shot.
-    let shots = with.perfect_shots();
+    let shots = with.perfect_shots()?;
     if shots.is_empty() {
         row.fail("perfect-shot", needed("perfect-shot", 0));
     } else {
         row.fail("perfect-shot", format!("{UNMARKED};projected={shots:?}"));
     }
-    let fatal = with.off(Stat::OnslaughtEquipment);
+    let fatal = with.off(Stat::OnslaughtEquipment)?;
     if fatal <= 0 {
         row.fail("fatal", needed("onslaught-from-a-tiered-weapon", fatal));
     } else {
