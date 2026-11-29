@@ -554,3 +554,36 @@ async fn production_replay_rejects_empty_or_malformed_capture_before_ui() -> Tes
     assert_eq!(calls, 0);
     Ok(())
 }
+
+#[tokio::test]
+async fn capacity_negotiation_requires_the_admission_frame() -> TestResult {
+    let mut wire = Vec::new();
+    oteryn_dev_client::native_session::write_frame(&mut wire, &logout_reply(2)?).await?;
+    let error = drain_through_logout(
+        &mut wire.as_slice(),
+        9,
+        &[],
+        &mut capacity_assertions(&[CAPABILITY_INVENTORY_CAPACITY_V1])?,
+        None,
+    )
+    .await
+    .err()
+    .ok_or("accepted missing admission capacity")?;
+    assert!(
+        error
+            .to_string()
+            .contains("missing admission capacity frame")
+    );
+    Ok(())
+}
+
+#[test]
+fn recovery_evidence_requires_the_exact_session_and_event() {
+    let line = "trace=abcd-12 event=logout_fence_recovered detail=\"session=specific\"";
+    assert_eq!(logout_recovery_trace(line, "specific"), Some("abcd-12"));
+    assert_eq!(logout_recovery_trace(line, "spec"), None);
+    assert_eq!(
+        logout_recovery_trace("trace=abcd event=other session=specific", "specific"),
+        None
+    );
+}
