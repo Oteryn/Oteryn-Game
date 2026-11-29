@@ -993,6 +993,40 @@ def refresh_quest_callback_proof() -> None:
     )
 
 
+def reconcile_terrain_layout(terrain: Path) -> None:
+    """Regenerate the Crystal fallback shard after dedicated terrain owners."""
+    fallback = terrain / "terrain-09000-09492.json"
+    if not fallback.exists():
+        return
+    owners = {}
+    for shard in sorted(terrain.glob("terrain-*.json")):
+        if shard == fallback:
+            continue
+        for record in json.loads(shard.read_bytes())["records"]:
+            key = record["identity"]["key"]
+            if key in owners:
+                raise ValueError(f"duplicate dedicated terrain identity: {key}")
+            owners[key] = record
+    document = json.loads(fallback.read_bytes())
+    retained = []
+    seen = set()
+    for record in document["records"]:
+        key = record["identity"]["key"]
+        if key in seen:
+            raise ValueError(f"duplicate Crystal fallback terrain identity: {key}")
+        seen.add(key)
+        if key not in owners:
+            retained.append(record)
+        elif owners[key] != record:
+            raise ValueError(f"conflicting Crystal fallback terrain identity: {key}")
+    if len(retained) != len(document["records"]):
+        document["records"] = retained
+        fallback.write_text(
+            json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
@@ -1020,7 +1054,19 @@ def main() -> int:
         action="store_true",
         help="regenerate native providers and their registry pins without rebuilding the unchanged World package",
     )
+    parser.add_argument(
+        "--terrain-layout-only",
+        action="store_true",
+        help="regenerate the terrain shard layout after a merge; refresh pins separately",
+    )
     args = parser.parse_args()
+    if args.terrain_layout_only:
+        if not args.resolve or any(
+            (args.no_stage, args.skip_checks, args.check, args.capability_golden, args.native_only)
+        ):
+            parser.error("--terrain-layout-only requires --resolve and no other options")
+        reconcile_terrain_layout(WORLD / "terrain")
+        return 0
     if args.capability_golden:
         if args.check or args.resolve or args.skip_checks or args.no_stage:
             parser.error("--capability-golden cannot be combined with content options")
@@ -1292,6 +1338,8 @@ def main() -> int:
         for command in CHECKS:
             if command[0] != "python3" or (ROOT / command[1]).is_file():
                 run(command)
+    if args.resolve:
+        reconcile_terrain_layout(WORLD / "terrain")
     if args.resolve:
         derived = derived_paths() | {
             PIN_PATH,

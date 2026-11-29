@@ -145,6 +145,11 @@ for group in "$@"; do
   if [[ "$group" == rows ]]; then
     capture_dir=$(mktemp -d "$work_dir/captures.XXXXXX") || blocked capture_dir_unavailable
     capture_env=(E2E_ALL_CAPTURE_DIR="$capture_dir")
+    p11_batch=$(python3 tools/qualification/node_boot/client_replay.py --p11-batch) \
+      || blocked invalid_p11_batch
+    if [[ -n "$p11_batch" ]]; then
+      capture_env+=("OTERYN_E2E_ROW_BATCH=$p11_batch")
+    fi
   fi
   env "${capture_env[@]}" NODE_BOOT_UNPRIVILEGED=1 NODE_BOOT_E2E_ONLY="$group" \
     bash tools/qualification/node_boot/run.sh > "$log" 2>&1 &

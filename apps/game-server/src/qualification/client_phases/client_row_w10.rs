@@ -229,6 +229,8 @@ async fn defeat_primal(
     let request = loot::encode_quick_loot_request(&loot::QuickLootRequest {
         action: loot::QuickLootAction::Click,
         corpse: Some(corpse),
+        selected_item: None,
+        review_filters: false,
         category: None,
         recipient: None,
         recipient_id: None,

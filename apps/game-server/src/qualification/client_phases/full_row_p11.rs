@@ -14,6 +14,7 @@ use oteryn_dev_client::{DevClientSession, EntityKind, SessionEvent};
 use oteryn_protocol_oteryn::CommandStatus;
 use oteryn_protocol_oteryn::account_achievements as wire;
 use oteryn_protocol_oteryn::item_view::{ItemEntry, ItemHandle};
+use oteryn_protocol_oteryn::logout::LogoutResult;
 use oteryn_protocol_oteryn::zones_nologout::ServerMessage;
 
 // Allow 150 seconds per target and 120 seconds for party setup, combat lock,
@@ -476,10 +477,8 @@ async fn clear_corridor(client: &mut DevClientSession, clients: &SeamClients<'_>
             .next()
             .copied()
             .ok_or_else(|| format!("P11 no authored demon at {x},{CORRIDOR_Y},13"))?;
+        super::harness_support::exact_visible_actor(entities.iter(), target.entity, "Angry Demon")?;
         if found.next().is_some()
-            || target
-                .display_name
-                .is_none_or(|name| name.as_str() != Ok("Angry Demon"))
             || !matches!(
                 target.detail,
                 EntityDetail::Actor {

@@ -1592,8 +1592,41 @@ def test_native_generation_refreshes_custody_census_before_first_pin() -> None:
                 assert bool(checked) == (not skip_checks)
 
 
+def test_terrain_reconciliation_preserves_catalogue_and_refuses_conflicting_data() -> None:
+    with tempfile.TemporaryDirectory() as directory:
+        terrain = Path(directory)
+        owner = terrain / "terrain-08886-08887.json"
+        fallback = terrain / "terrain-09000-09492.json"
+        shared = {"identity": {"key": "shared"}, "walkable": True}
+        unique = {"identity": {"key": "unique"}, "walkable": False}
+
+        def write(shard, records):
+            shard.write_text(json.dumps({"family": "Terrain", "records": records}))
+
+        write(owner, [shared])
+        write(fallback, [shared, unique])
+        unchanged_owner = owner.read_bytes()
+        rc.reconcile_terrain_layout(terrain)
+        assert json.loads(fallback.read_bytes())["records"] == [unique]
+        assert owner.read_bytes() == unchanged_owner
+        settled = fallback.read_bytes()
+        rc.reconcile_terrain_layout(terrain)
+        assert fallback.read_bytes() == settled
+
+        write(fallback, [{**shared, "walkable": False}, unique])
+        conflicting = fallback.read_bytes()
+        try:
+            rc.reconcile_terrain_layout(terrain)
+        except ValueError as error:
+            assert str(error) == "conflicting Crystal fallback terrain identity: shared"
+        else:
+            raise AssertionError("conflicting terrain records were accepted")
+        assert fallback.read_bytes() == conflicting
+
+
 def main() -> None:
     tests = [
+        test_terrain_reconciliation_preserves_catalogue_and_refuses_conflicting_data,
         test_native_generation_refreshes_custody_census_before_first_pin,
         test_item_bootstrap_precedes_materializer_and_refusal_stops_world_work,
         test_normal_generation_orders_native_callback_producers,
