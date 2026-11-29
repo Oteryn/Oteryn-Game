@@ -64,6 +64,12 @@ class RewardGreetingOwnership(unittest.TestCase):
         self.assertTrue(set(qengine_rewards.REWARD_GREETING_OWNERS).isdisjoint(row["npc"] for row in rows))
         self.assertEqual(before, {path: (ROOT / path).read_bytes() for path in before})
 
+    def test_king_tibianus_uses_the_global_transcript(self):
+        rows = qengine_rewards.reward_greetings(self.callbacks, self.inputs)
+        king = next(row for row in rows if row["npc"] == "oteryn:npc.king_tibianus")
+        self.assertEqual(king["greet"], "I greet thee, my loyal subject.")
+        self.assertIn("https://tibia.fandom.com/wiki/King_Tibianus/Transcripts", king["sources"])
+
     def owner_root(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
