@@ -263,11 +263,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let clock = crate::world_clock::WorldClockSource::new(
                 crate::world_clock::DEFAULT_WORLD_CLOCK_EPOCH_UTC_MS,
             );
-            let Some(minute) = super::connection::FreshAdmissionAuthority::world_clock_utc_ms(self)
-                .and_then(|now| clock.tibian_minute(now))
+            let Some((now, minute)) = super::connection::FreshAdmissionAuthority::world_clock_utc_ms(self)
+                .and_then(|now| Some((now, clock.tibian_minute(now)?)))
             else {
                 return Ok(Some(super::use_receipt_refused(command, "watch_clock")));
             };
+            if cfg!(feature = "qualification-cast-evidence") {
+                super::operator_event(&format!(
+                    "event=qualification_watch_clock session={} command_id={} utc_ms={now}",
+                    super::format_connection_trace(*command.game_session_id.as_bytes()),
+                    command.command_id,
+                ));
+            }
             self.states.chat.push_quest_feedback(
                 command.game_session_id,
                 &format!("The time is {}:{:02}.", minute / 60, minute % 60),

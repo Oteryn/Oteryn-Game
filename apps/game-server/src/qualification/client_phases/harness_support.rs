@@ -183,6 +183,30 @@ async fn retry_busy_observed(
     }
 }
 
+/// Drive one planned step with no retry or alternate landing.
+pub(super) async fn route_step(
+    client: &mut DevClientSession,
+    direction: oteryn_protocol_oteryn::world_spatial::StepDirection,
+    expected: crate::map::overlay::TilePos,
+) -> TestResult<u32> {
+    use oteryn_protocol_oteryn::world_spatial::StepDisposition;
+
+    let before = client.world_spatial().actor_position;
+    let outcome = client.step(direction).await?;
+    let after = client.world_spatial().actor_position;
+    if outcome.status != CommandStatus::Accepted
+        || outcome.disposition != StepDisposition::Moved
+        || before == after
+        || outcome.world_spatial_delta.is_none()
+        || super::tile(after)? != expected
+    {
+        return Err(format!(
+            "ROUTE_STEP from={before:?} direction={direction:?} expected={expected:?} after={after:?} outcome={outcome:?}"
+        ).into());
+    }
+    Ok(outcome.step_wait_ms)
+}
+
 /// A stationary Blocked step can detour only around an identified live occupant.
 pub(super) fn route_occupant(
     stationary: bool,
@@ -489,6 +513,7 @@ pub(in crate::qualification) fn exact_visible_actor<'a>(
 }
 
 #[cfg(test)]
+#[path = "harness_support/tests.rs"]
 mod tests;
 
 /// Correlation for one asserted hit in a live capture. EntityRef includes the incarnation.

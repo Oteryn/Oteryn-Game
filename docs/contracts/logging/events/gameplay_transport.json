@@ -367,6 +367,52 @@
       "note": "A wire logout stage succeeded after a bounded holder retry."
     },
     {
+      "event": "qualification_clock_snapshot",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "session",
+        "utc_ms"
+      ],
+      "codes": [],
+      "note": "Qualification-only clock sample used for the admitted WorldClock snapshot."
+    },
+    {
+      "event": "qualification_clock_delta",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "session",
+        "server_sequence",
+        "utc_ms"
+      ],
+      "codes": [],
+      "note": "Qualification-only clock sample used for the corresponding WorldClock delta."
+    },
+    {
+      "event": "qualification_watch_clock",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "session",
+        "command_id",
+        "utc_ms"
+      ],
+      "codes": [],
+      "note": "Qualification-only clock sample used when processing the committed watch USE."
+    },
+    {
+      "event": "qualification_npc_purchase_inline",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "session",
+        "command_id"
+      ],
+      "codes": [],
+      "note": "Qualification-only confirmation that the NPC purchase inventory projection was obtained during command dispatch."
+    },
+    {
       "event": "logout_unknown",
       "level": "info",
       "span": false,

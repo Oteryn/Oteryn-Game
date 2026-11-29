@@ -83,6 +83,13 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                             return None;
                         };
                         admitted.continuity.item_view = view.continuity();
+                        if attribute_purchase && cfg!(feature = "qualification-cast-evidence") {
+                            transport::operator_event(&format!(
+                                "event=qualification_npc_purchase_inline session={} command_id={}",
+                                transport::format_connection_trace(*admitted.game_session_id.as_bytes()),
+                                command.command_id,
+                            ));
+                        }
                         deltas.extend(delta);
                     } else {
                         view.inventory_refresh_pending = true;

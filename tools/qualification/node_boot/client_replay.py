@@ -177,6 +177,9 @@ def main(log, batch, validate=False):
     if validate:
         return validate_rows(selected, registered, server_rows)
 
+    if "G09.full" in selected and "G09.client" not in selected:
+        return batch_failure("required-client-replay-missing", "G09.client")
+
     rows = sorted(scenario for scenario in selected if scenario.endswith(".client"))
     if not rows:
         return 0

@@ -6,14 +6,13 @@
 //! 3. The watch is not consumed: the carried count is unchanged.
 //! 4. Log out, freshly admit and use again: require a new line with the advanced World time.
 //!
-//! The fixture adds 19 gold toward Crystal Lubo's 20-gold price. The purchase
+//! The fixture adds 19 gold toward Lubo's 20-gold price (Tibia Fandom, Watch). The purchase
 //! leaves one fewer coin than the character's observed starter balance.
 use super::*;
 use oteryn_dev_client::{DevClientSession, SessionEvent};
 use oteryn_protocol_oteryn::{
     chat::ChatLine,
     item_view::CharacterInventory,
-    logout::LogoutResult,
     npc_service as npc,
     world_object::{self, UseDisposition, UseIntent, UseTarget},
     world_spatial_entities::{EntityKind, EntityRef, WorldSpatialEntity},
@@ -22,8 +21,6 @@ const GOLD: u32 = 3031;
 const WATCH: u32 = 2906;
 const PRICE: u32 = 20;
 const PURCHASE_FUNDING: u32 = PRICE - 1;
-const LATE_CLOCK_PHASE_MS: std::ops::RangeInclusive<u64> = 2000..=2100;
-const EARLY_CLOCK_PHASE_MS: std::ops::RangeInclusive<u64> = 50..=250;
 // Pinned Lubo behavior in content/behaviors/behaviors-02500-02999.json.
 const LUBO_WANDER_RADIUS: u16 = 2;
 // Walkable southeast approach in the pinned Thais/Lubo bundle.
@@ -38,7 +35,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     // The cardinal walk from Thais to Lubo may take several minutes at the
     // server's ordinary step pace. Each step still has to commit on the first send.
     let result =
-        verdict::indexed_timeout(Duration::from_secs(600), verdict::observe(journey(clients)))
+        verdict::indexed_timeout(Duration::from_secs(950), verdict::observe(journey(clients)))
             .await;
     let (status, detail) = match result {
         Ok(Ok(())) => (
@@ -73,36 +70,61 @@ fn time_line_minute(text: &str) -> Option<u32> {
         .then_some(hours * 60 + minutes)
 }
 
-// Global time advances one minute per 2.5 real seconds. The wire clock
+// https://tibia.fandom.com/wiki/Time gives 2.5 real seconds per minute. The wire clock
 // uses the Unix epoch as its origin.
 const GLOBAL_MINUTE_MS: u64 = 2_500;
 const GLOBAL_DAY_MINUTES: u64 = 1_440;
 
-fn clock_elapsed_ms() -> TestResult<u64> {
-    Ok(u64::try_from(
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)?
-            .as_millis(),
-    )?)
+fn exact_minute(utc_ms: u64) -> u32 {
+    ((utc_ms / GLOBAL_MINUTE_MS) % GLOBAL_DAY_MINUTES) as u32
 }
 
-fn validate_published_minute(minute: u16, from_ms: u64, through_ms: u64) -> TestResult {
-    let first = from_ms / GLOBAL_MINUTE_MS;
-    let last = through_ms / GLOBAL_MINUTE_MS;
-    if !(first..=last).any(|tick| tick % GLOBAL_DAY_MINUTES == u64::from(minute)) {
-        return Err(format!(
-            "step=clock observed=published-minute:{minute} expected=ticks:{first}..={last}"
-        )
-        .into());
+fn server_evidence(
+    client: &DevClientSession,
+    event: &str,
+    correlation: Option<(&str, u64)>,
+) -> TestResult<String> {
+    let log = std::fs::read_to_string(required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?;
+    let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
+    let event = format!("event={event}");
+    let session = format!("session={session}");
+    let correlation = correlation.map(|(key, value)| format!("{key}={value}"));
+    let mut candidates = log.lines().filter(|line| {
+        let has = |value: &str| line.split_whitespace().any(|field| field == value);
+        has(&event) && has(&session) && correlation.as_deref().is_none_or(has)
+    });
+    let line = candidates
+        .next()
+        .ok_or_else(|| format!("missing server evidence {event} {session} {correlation:?}"))?;
+    if candidates.next().is_some() {
+        return Err(format!("ambiguous server evidence {event} {session} {correlation:?}").into());
     }
-    Ok(())
+    evidence(line);
+    Ok(line.to_owned())
 }
 
-fn minute_in_command(minute: u32, first: u64, last: u64) -> bool {
-    first <= last
-        && [first, last]
-            .iter()
-            .any(|tick| tick % GLOBAL_DAY_MINUTES == u64::from(minute))
+fn server_utc_ms(line: &str) -> TestResult<u64> {
+    Ok(line
+        .split_whitespace()
+        .find_map(|field| field.strip_prefix("utc_ms="))
+        .ok_or("missing utc_ms in clock evidence")?
+        .parse()?)
+}
+
+fn check_world_clock(
+    client: &DevClientSession,
+    delta: &oteryn_dev_client::AppliedDelta<oteryn_protocol_oteryn::world_clock::WorldClock>,
+) -> TestResult<u64> {
+    let line = server_evidence(
+        client,
+        "qualification_clock_delta",
+        Some(("server_sequence", delta.server_sequence)),
+    )?;
+    let utc_ms = server_utc_ms(&line)?;
+    if u32::from(delta.value.tibian_minute) != exact_minute(utc_ms) {
+        return Err(format!("step=clock observed=incorrect-delta {delta:?} {line}").into());
+    }
+    Ok(utc_ms)
 }
 
 fn carried(
@@ -139,8 +161,12 @@ async fn use_target(
     })
     .map_err(|error| format!("step=encode observed={error:?}"))?;
     let reply = client.session_mut().world_context_use(&payload).await?;
-    let disposition = world_object::decode_use_result(&reply.payload)
-        .map_err(|error| format!("step=use observed=reply-decode:{error:?}"))?;
+    let disposition = world_object::decode_use_result(&reply.payload).map_err(|error| {
+        format!(
+            "step=use command_id={} server_sequence={} status={:?} payload={:?} decode={error:?}",
+            reply.command_id, reply.server_sequence, reply.status, reply.payload
+        )
+    })?;
     Ok((reply.status, disposition, reply.server_sequence))
 }
 
@@ -193,105 +219,96 @@ async fn read_time(
     client: &mut DevClientSession,
     handle: oteryn_dev_client::ItemHandle,
     before: &CharacterInventory,
-    phase: std::ops::RangeInclusive<u64>,
     npc: &NpcEvidence,
-    mut clock_from: u64,
-) -> TestResult<u32> {
-    let minute_ms = GLOBAL_MINUTE_MS;
+    url: &str,
+) -> TestResult<u64> {
     let mut minute = None;
-    let phase_deadline = tokio::time::Instant::now() + Duration::from_millis(2 * minute_ms);
-    let (first, phase_ms) = loop {
-        observe_use(
-            client,
-            before,
-            npc,
-            &mut clock_from,
-            &mut minute,
-            u64::MAX,
-            0,
-            0,
-        )?;
-        let elapsed = clock_elapsed_ms()?;
-        if phase.contains(&(elapsed % minute_ms)) {
-            break (elapsed / minute_ms, elapsed % minute_ms);
-        }
-        if tokio::time::Instant::now() >= phase_deadline {
-            return Err("step=clock observed=missed-sample-phase".into());
-        }
-        client.service_liveness(Duration::from_millis(10)).await?;
-    };
+    let mut published_utc_ms = None;
+    observe_use(
+        client,
+        before,
+        npc,
+        &mut minute,
+        &mut published_utc_ms,
+        None,
+    )?;
+    let command = client.next_command_id();
     let (status, disposition, reply) = use_target(client, UseTarget::Item(handle)).await?;
-    let last = clock_elapsed_ms()? / minute_ms;
     if status != CommandStatus::Accepted || disposition != UseDisposition::Committed {
-        return Err(
-            format!("step=use observed=status:{status:?},disposition:{disposition:?}").into(),
-        );
+        return Err(format!("step=use command_id={command} server_sequence={reply} status={status:?} disposition={disposition:?}").into());
     }
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    while tokio::time::Instant::now() < deadline {
+    let line = server_evidence(
+        client,
+        "qualification_watch_clock",
+        Some(("command_id", command)),
+    )?;
+    let utc_ms = server_utc_ms(&line)?;
+    let expected = exact_minute(utc_ms);
+    let committed = Some((reply, expected));
+    // Require a live publication even during steady light. One Tibian hour is
+    // 150 real seconds. Add the protocol's 10-second publication pacing bound.
+    let deadline =
+        tokio::time::Instant::now() + Duration::from_millis(60 * GLOBAL_MINUTE_MS + 10_000);
+    loop {
         observe_use(
             client,
             before,
             npc,
-            &mut clock_from,
             &mut minute,
-            reply,
-            first,
-            last,
+            &mut published_utc_ms,
+            committed,
         )?;
+        if minute.is_some()
+            && published_utc_ms
+                .is_some_and(|published| published / GLOBAL_MINUTE_MS > utc_ms / GLOBAL_MINUTE_MS)
+        {
+            break;
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!("step=clock missing evidence command_id={command} minute={minute:?} published_utc_ms={published_utc_ms:?}").into());
+        }
         client.service_liveness(Duration::from_millis(50)).await?;
     }
+    harness_support::asserted_logout(client, url).await?;
     observe_use(
         client,
         before,
         npc,
-        &mut clock_from,
         &mut minute,
-        reply,
-        first,
-        last,
-    )?;
-    let observed = minute.ok_or("step=chat observed=no-server-time-line")?;
-    logout(client).await?;
-    observe_use(
-        client,
-        before,
-        npc,
-        &mut clock_from,
-        &mut minute,
-        reply,
-        first,
-        last,
+        &mut published_utc_ms,
+        committed,
     )?;
     evidence(&format!(
-        "G09_CHECK step=clock status=PASS minute={observed} phase_ms={phase_ms} reply_sequence={reply}"
+        "G09_CHECK step=clock status=PASS minute={expected} utc_ms={utc_ms} reply_sequence={reply}"
     ));
-    Ok(observed)
+    Ok(utc_ms)
 }
 
 fn observe_use(
     client: &mut DevClientSession,
     before: &CharacterInventory,
     npc: &NpcEvidence,
-    clock_from: &mut u64,
     minute: &mut Option<u32>,
-    reply: u64,
-    first: u64,
-    last: u64,
+    published_utc_ms: &mut Option<u64>,
+    committed: Option<(u64, u32)>,
 ) -> TestResult {
-    let through = clock_elapsed_ms()?;
     fixed_position(client.world_spatial().actor_position)?;
     for event in client.take_events() {
         npc.check(&event)?;
         check_position_event(&event)?;
         match event {
             SessionEvent::WorldClock(delta) => {
-                validate_published_minute(delta.value.tibian_minute, *clock_from, through)?
+                let utc_ms = check_world_clock(client, &delta)?;
+                if published_utc_ms.is_some_and(|previous| previous >= utc_ms) {
+                    return Err("step=clock observed=nonmonotonic-publication".into());
+                }
+                *published_utc_ms = Some(utc_ms);
             }
-
             SessionEvent::ChatLine(delta) => {
                 if let Some(text) = private_clock_text(&delta.value)? {
-                    check_clock_line(minute, text, delta.server_sequence, reply, first, last)?;
+                    let (reply, expected) =
+                        committed.ok_or("step=chat observed=pre-command-clock-line")?;
+                    check_clock_line(minute, text, delta.server_sequence, reply, expected)?;
                 }
             }
             SessionEvent::ChatSnapshot(delta) => {
@@ -302,10 +319,12 @@ fn observe_use(
                 }
             }
             SessionEvent::Inventory(delta) => require_unchanged_inventory(before, &delta.value)?,
+            SessionEvent::ContainerViews(_) | SessionEvent::OpenContainer(_) => {
+                return Err("step=use observed=unexpected-container-update".into());
+            }
             _ => {}
         }
     }
-    *clock_from = through;
     if client.inventory() != Some(before) {
         return Err("step=use observed=inventory-changed-after-exchange".into());
     }
@@ -363,25 +382,13 @@ fn check_clock_line(
     text: &str,
     sequence: u64,
     reply: u64,
-    first: u64,
-    last: u64,
+    expected: u32,
 ) -> TestResult {
     let minute = time_line_minute(text).ok_or("step=chat observed=invalid-clock-format")?;
-    if observed.is_some() || sequence <= reply || !minute_in_command(minute, first, last) {
-        return Err(format!("step=chat observed=minute:{minute},sequence:{sequence},duplicate:{} expected=command-ticks:{first}..={last},sequence-after:{reply}", observed.is_some()).into());
+    if observed.is_some() || sequence <= reply || minute != expected {
+        return Err(format!("step=chat observed=minute:{minute},sequence:{sequence},duplicate:{} expected=minute:{expected},sequence-after:{reply}", observed.is_some()).into());
     }
     *observed = Some(minute);
-    Ok(())
-}
-
-pub(super) async fn logout(client: &mut DevClientSession) -> TestResult {
-    require_first_logout(client.session_mut().logout().await?.result)
-}
-
-fn require_first_logout(result: Option<LogoutResult>) -> TestResult {
-    if result != Some(LogoutResult::Accepted) {
-        return Err(format!("step=logout observed={result:?}").into());
-    }
     Ok(())
 }
 
@@ -491,6 +498,12 @@ fn inspect_approach_events(
         }
         match event {
             SessionEvent::Inventory(delta) => require_unchanged_inventory(inventory, &delta.value)?,
+            SessionEvent::WorldClock(delta) => {
+                check_world_clock(client, &delta)?;
+            }
+            SessionEvent::ContainerViews(_) | SessionEvent::OpenContainer(_) => {
+                return Err("step=approach observed=unexpected-container-update".into());
+            }
             SessionEvent::WorldSpatialEntities(delta) => {
                 for entry in delta.value.enter.iter().chain(&delta.value.update) {
                     validate_seller_placement(entry, seller, home)?;
@@ -564,11 +577,14 @@ async fn npc_command(
         .gated_command(npc::CAPABILITY_NPC_SERVICE_V1, command, payload)
         .await?;
     let disposition = npc::decode_npc_intent_result(&reply.payload)
-        .map_err(|error| format!("step=npc command={command} reply-decode={error:?}"))?;
+        .map_err(|error| format!(
+            "step=npc command_type={command} command_id={} server_sequence={} status={:?} payload={:?} decode={error:?}",
+            reply.command_id, reply.server_sequence, reply.status, reply.payload
+        ))?;
     if reply.status != CommandStatus::Accepted || disposition != npc::NpcIntentDisposition::Ok {
         return Err(format!(
-            "step=npc command={command} status={:?} disposition={disposition:?}",
-            reply.status
+            "step=npc command_type={command} command_id={} server_sequence={} status={:?} disposition={disposition:?}",
+            reply.command_id, reply.server_sequence, reply.status
         )
         .into());
     }
@@ -599,7 +615,7 @@ async fn buy_watch(
     gold: std::num::NonZeroU32,
     funded_gold: u64,
     remaining_gold: u64,
-) -> TestResult<(CharacterInventory, NpcEvidence, u64)> {
+) -> TestResult<(CharacterInventory, NpcEvidence)> {
     let mut npc_state = NpcEvidence::default();
     let before = client
         .inventory()
@@ -648,25 +664,14 @@ async fn buy_watch(
     inspect_approach_events(client, &before, expected_seller, home, &npc_state, false)?;
     for direction in path {
         let from = tile(client.world_spatial().actor_position)?;
-        let outcome = client.step(direction).await?;
-        let after = tile(client.world_spatial().actor_position)?;
-        if outcome.status != CommandStatus::Accepted
-            || outcome.disposition != StepDisposition::Moved
-            || from == after
-            || outcome.world_spatial_delta.is_none()
-            || destination_with_teleports(world, from, direction, false) != Some(after)
-        {
-            return Err(format!(
-                "step=walk from={from:?} direction={direction:?} to={after:?} observed={:?}",
-                outcome.disposition
-            )
-            .into());
-        }
+        let expected = destination_with_teleports(world, from, direction, false)
+            .ok_or("step=walk observed=missing-planned-landing")?;
+        let step_wait_ms = harness_support::route_step(client, direction, expected).await?;
         verdict::Harness::global().progress("walk");
         inspect_approach_events(client, &before, expected_seller, home, &npc_state, false)?;
-        if outcome.step_wait_ms != 0 {
+        if step_wait_ms != 0 {
             client
-                .service_liveness(Duration::from_millis(u64::from(outcome.step_wait_ms)))
+                .service_liveness(Duration::from_millis(u64::from(step_wait_ms)))
                 .await?;
         }
     }
@@ -765,12 +770,19 @@ async fn buy_watch(
         expected_unit_price: offer.unit_price,
     })
     .map_err(|error| format!("step=buy encode={error:?}"))?;
-    let clock_from = clock_elapsed_ms()?;
-    if !client.selected_capabilities().contains(&npc::CAPABILITY_NPC_PURCHASE_ATTRIBUTION_V1) {
+    if !client
+        .selected_capabilities()
+        .contains(&npc::CAPABILITY_NPC_PURCHASE_ATTRIBUTION_V1)
+    {
         return Err("step=buy observed=purchase-attribution-not-negotiated".into());
     }
     let purchase_command_id = client.next_command_id();
     let purchase = npc_command(client, npc::COMMAND_TYPE_NPC_TRADE_INTENT, &payload).await?;
+    server_evidence(
+        client,
+        "qualification_npc_purchase_inline",
+        Some(("command_id", purchase_command_id)),
+    )?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
         let mut purchased = None;
@@ -779,18 +791,14 @@ async fn buy_watch(
             npc_state.check(&event)?;
             check_position_event(&event)?;
             if let SessionEvent::WorldClock(delta) = &event {
-                validate_published_minute(
-                    delta.value.tibian_minute,
-                    clock_from,
-                    clock_elapsed_ms()?,
-                )?;
+                check_world_clock(client, delta)?;
             }
             if let SessionEvent::Inventory(delta) = event {
                 if purchased.is_some() {
                     // The session exposes attribution for its latest inventory revision.
                     return Err("step=buy observed=ambiguous-purchase-inventory-batch".into());
                 } else {
-                    if delta.server_sequence <= purchase
+                    if purchase.checked_add(1) != Some(delta.server_sequence)
                         || !purchase_inventory_matches(
                             &before,
                             &delta.value,
@@ -816,7 +824,7 @@ async fn buy_watch(
             evidence(&format!(
                 "G09_CHECK step=buy status=PASS watch={WATCH} price={PRICE} gold_before={funded_gold} gold_after={remaining_gold}"
             ));
-            return Ok((purchased, npc_state, clock_from));
+            return Ok((purchased, npc_state));
         }
         if tokio::time::Instant::now() >= deadline {
             return Err("step=buy observed=missing-exact-watch-credit-and-gold-debit".into());
@@ -825,12 +833,123 @@ async fn buy_watch(
     }
 }
 
+#[derive(Debug, PartialEq, Eq, sqlx::FromRow)]
+struct DurableItem {
+    id: String,
+    definition: String,
+    count: i64,
+    location: String,
+}
+
+async fn durable_items(clients: &SeamClients<'_>) -> TestResult<Vec<DurableItem>> {
+    use sqlx::Connection;
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let rows = sqlx::query_as(
+        "WITH RECURSIVE roots(id, location) AS (
+             SELECT item_instance_id, 'backpack'::text FROM game_item_container_slots
+                WHERE character_id = encode($1,'hex')::uuid AND world_id = encode($2,'hex')::uuid
+             UNION ALL
+             SELECT item_instance_id, 'equipment/' || slot::text FROM game_character_equipment_slots
+                WHERE character_id = encode($1,'hex')::uuid AND world_id = encode($2,'hex')::uuid
+         ), carried(id, location, depth) AS (
+             SELECT id, location, 0 FROM roots
+             UNION ALL
+             SELECT edges.item_instance_id,
+                    edges.parent_item_instance_id::text || '/' || edges.placement_ordinal::text,
+                    carried.depth + 1
+             FROM carried JOIN (
+                SELECT item_instance_id, parent_item_instance_id, placement_ordinal
+                    FROM game_item_container_entries
+                    WHERE character_id = encode($1,'hex')::uuid AND world_id = encode($2,'hex')::uuid
+                UNION ALL
+                SELECT item_instance_id, parent_item_instance_id, placement_ordinal
+                    FROM game_item_nested_entries WHERE world_id = encode($2,'hex')::uuid
+             ) edges ON edges.parent_item_instance_id = carried.id
+             WHERE carried.depth < 8
+         )
+         SELECT i.item_instance_id::text AS id, i.definition_production_key AS definition,
+                i.quantity::bigint AS count, carried.location
+         FROM carried JOIN game_item_instances i ON i.item_instance_id = carried.id
+         WHERE i.lifecycle = 1 ORDER BY id LIMIT 502",
+    )
+    .bind(clients.characters[0].as_slice())
+    .bind(clients.world.as_slice())
+    .fetch_all(&mut db)
+    .await?;
+    if rows.is_empty() || rows.len() == 502 {
+        return Err("step=sql observed=empty-or-truncated-inventory".into());
+    }
+    Ok(rows)
+}
+
+fn assert_durable_purchase(
+    before: &[DurableItem],
+    after: &[DurableItem],
+    remaining_gold: u64,
+) -> TestResult {
+    const WATCH_KEY: &str = "oteryn:item.tibia.i2906";
+    const GOLD_KEY: &str = "oteryn:item.tibia.i3031";
+    let watch = after
+        .iter()
+        .filter(|row| row.definition == WATCH_KEY)
+        .collect::<Vec<_>>();
+    let gold = after
+        .iter()
+        .filter(|row| row.definition == GOLD_KEY)
+        .collect::<Vec<_>>();
+    let unrelated = |rows: &[DurableItem]| {
+        rows.iter()
+            .filter(|row| !matches!(row.definition.as_str(), WATCH_KEY | GOLD_KEY))
+            .map(|row| {
+                (
+                    row.id.clone(),
+                    row.definition.clone(),
+                    row.count,
+                    row.location.clone(),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    if before.iter().any(|row| row.definition == WATCH_KEY)
+        || !matches!(watch.as_slice(), [row] if row.count == 1)
+        || gold.iter().map(|row| row.count).sum::<i64>() != i64::try_from(remaining_gold)?
+        || unrelated(before) != unrelated(after)
+    {
+        return Err(format!(
+            "step=sql observed=incorrect-durable-delta before={before:?} after={after:?}"
+        )
+        .into());
+    }
+    Ok(())
+}
+
+fn assert_clock_snapshot(client: &mut DevClientSession) -> TestResult {
+    use oteryn_protocol_oteryn::world_clock::{STATE_DOMAIN_WORLD_CLOCK, decode_world_clock};
+    let snapshot = client
+        .session_mut()
+        .gated_snapshot(STATE_DOMAIN_WORLD_CLOCK)
+        .ok_or("step=clock observed=missing-world-clock-snapshot")?;
+    let published = decode_world_clock(&snapshot.payload)
+        .map_err(|error| format!("step=clock observed=snapshot-decode:{error:?}"))?;
+    let line = server_evidence(client, "qualification_clock_snapshot", None)?;
+    if u32::from(published.tibian_minute) != exact_minute(server_utc_ms(&line)?) {
+        return Err(
+            format!("step=clock observed=incorrect-clock-snapshot {published:?} {line}").into(),
+        );
+    }
+    Ok(())
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
     character_prep::declare_seeded(
         "G09",
         &format!("{PURCHASE_FUNDING} gold"),
         "Lubo's authored watch price",
     );
+    evidence(&format!(
+        "FIXTURE row=G09 item={GOLD} quantity={PURCHASE_FUNDING}"
+    ));
+
     let identity = character_prep::dedicated_character(clients, "NODE_BOOT_G09_ACCOUNT").await?;
     let clients = &identity.clients(clients);
     let index = provisioning::item_index()?;
@@ -846,14 +965,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .checked_sub(u64::from(PRICE))
         .ok_or("step=fixture observed=no-starter-coin-for-purchase")?;
     character_prep::grant_item(&client, GOLD, PURCHASE_FUNDING).await?;
-    logout(&mut client).await?;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
     drop(client);
 
     let mut client = connect_character(clients, 0xce, 0).await?;
     if !carried(&client, definition).is_empty() || gold_balance(&client, gold) != funded_gold {
         return Err("step=fixture observed=expected-only-purchase-gold".into());
     }
-    let (purchased_inventory, npc_state, clock_from) = buy_watch(
+    assert_clock_snapshot(&mut client)?;
+    let durable_before = durable_items(clients).await?;
+    let (purchased_inventory, npc_state) = buy_watch(
         &mut client,
         clients,
         definition,
@@ -862,19 +983,19 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         remaining_gold,
     )
     .await?;
+    let durable_purchase = durable_items(clients).await?;
+    assert_durable_purchase(&durable_before, &durable_purchase, remaining_gold)?;
     let inventory = carried(&client, definition);
     let [(handle, 1)] = inventory.as_slice() else {
         return Err("step=fixture observed=expected-exactly-one-served-watch".into());
     };
     let handle = *handle;
-    // Sample near the end of the tick so premature rollover becomes observable.
-    let first_minute = read_time(
+    let first_utc_ms = read_time(
         &mut client,
         handle,
         &purchased_inventory,
-        LATE_CLOCK_PHASE_MS,
         &npc_state,
-        clock_from,
+        clients.url,
     )
     .await?;
     if carried(&client, definition) != inventory {
@@ -882,7 +1003,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
     let previous_session = client.join_snapshot().game_session_id;
     drop(client);
-    let admission_started = clock_elapsed_ms()?;
     let mut fresh = connect_character(clients, 0xcf, 0).await?;
     if fresh.join_snapshot().game_session_id == previous_session
         || gold_balance(&fresh, gold) != remaining_gold
@@ -890,18 +1010,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err("step=fresh observed=stale-session-or-position-or-gold-debit-lost".into());
     }
     fixed_position(fresh.world_spatial().actor_position)?;
-    use oteryn_protocol_oteryn::world_clock::{STATE_DOMAIN_WORLD_CLOCK, decode_world_clock};
-    let snapshot = fresh
-        .session_mut()
-        .gated_snapshot(STATE_DOMAIN_WORLD_CLOCK)
-        .ok_or("step=clock observed=missing-world-clock-snapshot")?;
-    let published = decode_world_clock(&snapshot.payload)
-        .map_err(|error| format!("step=clock observed=snapshot-decode:{error:?}"))?;
-    validate_published_minute(
-        published.tibian_minute,
-        admission_started,
-        clock_elapsed_ms()?,
-    )?;
+    if durable_items(clients).await? != durable_purchase {
+        return Err("step=fresh observed=postgres-inventory-changed-since-purchase".into());
+    }
+    assert_clock_snapshot(&mut fresh)?;
     let fresh_inventory = fresh
         .inventory()
         .cloned()
@@ -913,21 +1025,20 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let [(again, 1)] = durable_inventory.as_slice() else {
         return Err("step=fresh observed=expected-exactly-one-durable-watch".into());
     };
-    let second_minute = read_time(
+    let second_utc_ms = read_time(
         &mut fresh,
         *again,
         &fresh_inventory,
-        EARLY_CLOCK_PHASE_MS,
         &NpcEvidence::default(),
-        admission_started,
+        clients.url,
     )
     .await
     .map_err(|error| verdict::context("step=fresh-clock".into(), error))?;
     let after = carried(&fresh, definition);
-    if second_minute == first_minute {
+    if second_utc_ms / GLOBAL_MINUTE_MS <= first_utc_ms / GLOBAL_MINUTE_MS {
         return Err("step=fresh observed=clock-did-not-advance".into());
     }
-    if after != durable_inventory {
+    if durable_items(clients).await? != durable_purchase || after != durable_inventory {
         return Err("step=fresh observed=watch-consumed-on-second-read".into());
     }
     Ok(())
@@ -993,9 +1104,8 @@ mod tests {
             .is_err()
         );
         let start = 5 * GLOBAL_MINUTE_MS;
-        assert!(minute_in_command(5, 5, 5));
-        validate_published_minute(5, start, start + 2000)?;
-        assert!(validate_published_minute(6, start, start + 2000).is_err());
+        assert_eq!(exact_minute(start), 5);
+        assert_eq!(exact_minute(start + 2_000), 5);
         Ok(())
     }
 
@@ -1070,12 +1180,6 @@ mod tests {
             x: LUBO_APPROACH.x - 1,
             ..LUBO_APPROACH
         }));
-    }
-
-    #[test]
-    fn first_logout_refuses_busy() {
-        assert!(require_first_logout(Some(LogoutResult::Accepted)).is_ok());
-        assert!(require_first_logout(Some(LogoutResult::Busy)).is_err());
     }
 
     #[test]
@@ -1235,48 +1339,22 @@ mod tests {
     }
 
     #[test]
-    fn late_sample_exposes_premature_rollover() {
-        let minute_ms = GLOBAL_MINUTE_MS;
-        for phase in LATE_CLOCK_PHASE_MS {
-            assert!(!EARLY_CLOCK_PHASE_MS.contains(&phase));
-            // A clock ticking 500 ms early already reads minute 6 at this sample.
-            let premature = (5 * minute_ms + phase + 500) / minute_ms;
-            assert!(!minute_in_command(
-                u32::try_from(premature).expect("sample minute fits"),
-                5,
-                5
-            ));
-        }
-    }
-
-    #[test]
-    fn clock_match_is_bounded_and_wraps_at_midnight() {
-        assert!(minute_in_command(1439, 1439, 1439));
-        assert!(minute_in_command(0, 1440, 1440));
-        assert!(minute_in_command(1439, 1439, 1440));
-        assert!(minute_in_command(0, 1439, 1440));
-        assert!(!minute_in_command(1, 1439, 1440));
-        assert!(!minute_in_command(0, 1439, 1443));
-        assert!(!minute_in_command(0, 1440, 1439));
-    }
-
-    #[test]
-    fn clock_line_accepts_only_sampled_endpoint_minutes() -> TestResult {
-        check_clock_line(&mut None, "The time is 0:05.", 11, 10, 5, 6)?;
-        check_clock_line(&mut None, "The time is 0:06.", 11, 10, 5, 6)?;
-        assert!(check_clock_line(&mut None, "The time is 0:07.", 11, 10, 5, 6).is_err());
-        assert!(check_clock_line(&mut None, "The time is 0:06.", 11, 10, 5, 7).is_err());
-        Ok(())
+    fn exact_clock_rolls_over_only_on_reference_tick() {
+        let midnight = GLOBAL_DAY_MINUTES * GLOBAL_MINUTE_MS;
+        assert_eq!(exact_minute(midnight - 1), 1439);
+        assert_eq!(exact_minute(midnight), 0);
+        assert_eq!(exact_minute(midnight + GLOBAL_MINUTE_MS - 1), 0);
+        assert_eq!(exact_minute(midnight + GLOBAL_MINUTE_MS), 1);
     }
 
     #[test]
     fn clock_rejects_pre_reply_wrong_and_duplicate_lines() -> TestResult {
         let mut seen = None;
-        assert!(check_clock_line(&mut seen, "The time is 0:05.", 10, 10, 5, 5).is_err());
-        assert!(check_clock_line(&mut seen, "The time is 0:06.", 11, 10, 5, 5).is_err());
-        check_clock_line(&mut seen, "The time is 0:05.", 11, 10, 5, 5)?;
-        assert!(check_clock_line(&mut seen, "The time is 0:06.", 12, 10, 5, 5).is_err());
-        assert!(check_clock_line(&mut seen, "The time is 0:05.", 12, 10, 5, 5).is_err());
+        assert!(check_clock_line(&mut seen, "The time is 0:05.", 10, 10, 5).is_err());
+        assert!(check_clock_line(&mut seen, "The time is 0:06.", 11, 10, 5).is_err());
+        check_clock_line(&mut seen, "The time is 0:05.", 11, 10, 5)?;
+        assert!(check_clock_line(&mut seen, "The time is 0:06.", 12, 10, 5).is_err());
+        assert!(check_clock_line(&mut seen, "The time is 0:05.", 12, 10, 5).is_err());
         Ok(())
     }
 

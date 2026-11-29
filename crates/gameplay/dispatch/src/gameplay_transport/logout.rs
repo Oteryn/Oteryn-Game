@@ -384,10 +384,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     LogoutReply::Unknown
                 }
                 ReleaseAttempt::Retry(stage) => {
-                    operator_event(&format!("event=logout_release_retry stage={stage} ms={}", started.elapsed().as_millis()));
+                    operator_event(&format!(
+                        "event=logout_release_retry stage={stage} ms={}",
+                        started.elapsed().as_millis()
+                    ));
                     match self.settle_unended(&store, actor, &mut hold).await {
                         UnendedSettle::Lifted => {
-                            if channel_switch || self.states.spell_states.lock().await.has_retained_familiar_logout(actor, session) {
+                            if channel_switch
+                                || self
+                                    .states
+                                    .spell_states
+                                    .lock()
+                                    .await
+                                    .has_retained_familiar_logout(actor, session)
+                            {
                                 return Ok(LogoutReply::Result(LogoutResult::Busy));
                             }
                             let remaining = budget

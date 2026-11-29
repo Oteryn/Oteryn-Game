@@ -785,6 +785,12 @@ where
             session.sequence = delta_sequence;
             session.admitted.continuity.server_sequence = session.sequence;
             session.admitted.continuity.world_clock_revision = to;
+            if cfg!(feature = "qualification-cast-evidence") {
+                crate::gameplay_transport::operator_event(&format!(
+                    "event=qualification_clock_delta session={} server_sequence={delta_sequence} utc_ms={now}",
+                    crate::gameplay_transport::format_connection_trace(*session.admitted.game_session_id.as_bytes()),
+                ));
+            }
             if write_frame(stream, &frame).await.is_err() {
                 return Err(ServeEnd::Disconnected);
             }

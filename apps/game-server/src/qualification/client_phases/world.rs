@@ -21,6 +21,8 @@ include!("character_core.rs");
 include!("character_release.rs");
 #[path = "character_prep.rs"]
 mod character_prep;
+#[path = "harness_support.rs"]
+mod harness_support;
 include!("e2e_row_batch.rs");
 include!("floor_journey.rs");
 include!("full_e2ef7_mount.rs");
@@ -1213,7 +1215,7 @@ pub(super) async fn journeys(
     }
     const G09_PREFLIGHT_ROW: usize = 241;
     if groups.runs("rows") && e2e_row_selected(G09_PREFLIGHT_ROW) {
-        full_row_g09::logout(&mut client).await?;
+        harness_support::asserted_logout(&mut client, clients.url).await?;
     } else {
         let (result, logout, attempts, busy_timed_out) =
             fixture_logout_retrying_busy(&mut client).await?;
