@@ -279,6 +279,7 @@ fn server_modal_proved_bed_refusal_allows_cancel_without_abandoning_uncertain_an
 
 #[test]
 fn server_modal_input_value_reaches_the_owner_only_when_checked() -> Result<(), String> {
+    use oteryn_protocol_oteryn::server_modal::AnswerRefusal;
     use oteryn_protocol_oteryn::server_modal::input::{
         DialogInput, InputAnswer, InputKind, InputValue, decode_reply_with_input,
     };
@@ -320,34 +321,52 @@ fn server_modal_input_value_reaches_the_owner_only_when_checked() -> Result<(), 
         value,
         dont_show_again,
     };
-    for refused in [
+    for invalid in [
         entered(None, false),
         entered(Some(InputValue::Amount(11)), false),
         entered(Some(InputValue::Text("5".into())), false),
-        InputAnswer {
-            answer: Answer {
-                dialog_id: dialog.id + 1,
-                ..answer
-            },
-            ..entered(Some(InputValue::Amount(5)), false)
-        },
     ] {
-        assert!(hub.check_answer_input(root, &refused).is_none());
+        assert_eq!(
+            hub.check_answer_input(root, &invalid),
+            Err(Some(AnswerRefusal::InvalidInput))
+        );
     }
+    let stale = InputAnswer {
+        answer: Answer {
+            dialog_id: dialog.id + 1,
+            ..answer
+        },
+        ..entered(Some(InputValue::Amount(5)), false)
+    };
+    assert_eq!(
+        hub.check_answer_input(root, &stale),
+        Err(Some(AnswerRefusal::StaleDialog))
+    );
+    let unlisted = InputAnswer {
+        answer: Answer {
+            choice_id: Some(99),
+            ..answer
+        },
+        ..entered(Some(InputValue::Amount(5)), false)
+    };
+    assert_eq!(
+        hub.check_answer_input(root, &unlisted),
+        Err(Some(AnswerRefusal::InvalidControl))
+    );
     assert!(
         hub.rule_selection(root, answer).is_none(),
         "an unchecked answer never reaches the owner"
     );
     hub.check_answer_input(root, &entered(Some(InputValue::Amount(5)), true))
-        .ok_or("checked value")?;
+        .map_err(|error| format!("checked value refused: {error:?}"))?;
     let (_, value, dont_show_again) = hub.rule_selection(root, answer).ok_or("selection")?;
     assert_eq!(
         (value, dont_show_again),
         (Some(InputValue::Amount(5)), true)
     );
-    assert!(
-        hub.check_answer_input(root, &entered(Some(InputValue::Amount(6)), true))
-            .is_none(),
+    assert_eq!(
+        hub.check_answer_input(root, &entered(Some(InputValue::Amount(6)), true)),
+        Err(Some(AnswerRefusal::ChangedAnswer)),
         "a submitted answer keeps its value"
     );
     let cancel = InputAnswer {
@@ -359,7 +378,7 @@ fn server_modal_input_value_reaches_the_owner_only_when_checked() -> Result<(), 
         dont_show_again: false,
     };
     assert!(
-        hub.check_answer_input(root, &cancel).is_none(),
+        hub.check_answer_input(root, &cancel).is_err(),
         "cancel carries no value"
     );
     Ok(())

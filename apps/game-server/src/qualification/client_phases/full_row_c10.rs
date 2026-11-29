@@ -350,16 +350,12 @@ pub(super) fn plan_bed(world: &BundleWorld, from: TilePos) -> TestResult<BedPlan
         }).collect();
     let facts = world.facts();
     let present: BTreeSet<_> = facts.house_ids().collect();
-    let mut closest: Option<(usize, BedPlan)> = None;
+    let mut candidates = BTreeMap::new();
     for (house, key, entrance) in authored_houses()? {
-        if !present.contains(&house) {
+        if !present.contains(&house) || !map_journey::in_town(entrance, from) {
             continue;
         }
-        let Some(path) = route(world, from, |at| at == entrance) else { continue };
-        if closest.as_ref().is_some_and(|(length, _)| path.len() >= *length) {
-            continue;
-        }
-        for bed in facts.house_tiles(house) {
+        'house: for bed in facts.house_tiles(house) {
             let Some(stack) = world.base().tile(bed.x, bed.y, bed.floor) else { continue };
             for (ordinal, (&id, _)) in stack.ids().iter().zip(stack.depths()).filter(|&(_, &depth)| depth == 0).enumerate() {
                 let Ok(ordinal) = u8::try_from(ordinal) else { break };
@@ -373,14 +369,17 @@ pub(super) fn plan_bed(world: &BundleWorld, from: TilePos) -> TestResult<BedPlan
                         })
                     })
                 {
-                    closest = Some((path.len(), BedPlan { bed, definition, ordinal, house, key: key.clone(), entrance }));
-                    break;
+                    candidates.entry(entrance).or_insert(BedPlan { bed, definition, ordinal, house, key, entrance });
+                    break 'house;
                 }
             }
         }
     }
-    closest.map(|(_, plan)| plan)
-        .ok_or_else(|| "step=house-admission observed=no-reachable-catalogue-entrance-with-interior-bed".into())
+    let path = route(world, from, |at| candidates.contains_key(&at))
+        .ok_or("step=house-admission observed=no-reachable-catalogue-entrance-with-interior-bed")?;
+    let entrance = path.into_iter().try_fold(from, |at, direction| destination(world, at, direction))
+        .ok_or("step=house-admission observed=invalid-planned-route")?;
+    candidates.remove(&entrance).ok_or_else(|| "step=house-admission observed=missing-planned-bed".into())
 }
 
 type AuthoredHouse = (u32, String, TilePos);

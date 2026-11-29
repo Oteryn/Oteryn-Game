@@ -148,20 +148,29 @@ impl ModalHub {
         &self,
         root: Root,
         answer: &InputAnswer,
-    ) -> Option<()> {
-        let mut state = self.state.lock().ok()?;
-        let entry = state.entries.get_mut(&root)?;
+    ) -> Result<(), Option<oteryn_protocol_oteryn::server_modal::AnswerRefusal>> {
+        use oteryn_protocol_oteryn::server_modal::AnswerRefusal;
+        let mut state = self.state.lock().map_err(|_| None)?;
+        let entry = state.entries.get_mut(&root).ok_or(None)?;
         if !entry.input_replies {
-            return None;
+            return Err(None);
         }
         let recorded: AnswerInput = (answer.value.clone(), answer.dont_show_again);
         let Some(pending) = entry.pending.as_ref() else {
-            return (entry.answered == Some(answer.answer)
-                && entry.answer_input.as_ref() == Some(&recorded))
-            .then_some(());
+            let completed = entry
+                .answered
+                .filter(|completed| completed.dialog_id == answer.answer.dialog_id)
+                .ok_or(Some(AnswerRefusal::StaleDialog))?;
+            if completed != answer.answer || entry.answer_input.as_ref() != Some(&recorded) {
+                return Err(Some(AnswerRefusal::ChangedAnswer));
+            }
+            return Ok(());
         };
         if pending.id != answer.answer.dialog_id {
-            return None;
+            return Err(Some(AnswerRefusal::StaleDialog));
+        }
+        if !pending.accepts(answer.answer) {
+            return Err(Some(AnswerRefusal::InvalidControl));
         }
         let cancelled = pending.cancel_button == Some(answer.answer.button_id);
         let valid = match (&entry.input, &answer.value) {
@@ -169,16 +178,19 @@ impl ModalHub {
             (Some(input), Some(value)) => !cancelled && input.accepts(value),
             (None, Some(_)) => false,
         };
-        if !valid
+        if !valid {
+            return Err(Some(AnswerRefusal::InvalidInput));
+        }
+        if entry.submitted.is_some_and(|sent| sent != answer.answer)
             || entry
                 .answer_input
                 .as_ref()
                 .is_some_and(|sent| entry.submitted.is_some() && *sent != recorded)
         {
-            return None;
+            return Err(Some(AnswerRefusal::ChangedAnswer));
         }
         entry.answer_input = Some(recorded);
-        Some(())
+        Ok(())
     }
 
     /// The owner's selection with the checked capability 490 value and "don't show again"

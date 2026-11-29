@@ -50,6 +50,12 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         Some(crate::gameplay_transport::server_modal::ServerModalOutcome::Reply(reply)) => {
             Dispatch::Reply(crate::foundation::CommandStatus::Accepted, reply)
         }
+        Some(crate::gameplay_transport::server_modal::ServerModalOutcome::Refused(reason)) => {
+            Dispatch::Reply(
+                crate::foundation::CommandStatus::Rejected,
+                reason.encode().to_vec(),
+            )
+        }
         Some(outcome) => Dispatch::ServerModal(outcome),
         None => Dispatch::Reply(crate::foundation::CommandStatus::Rejected, Vec::new()),
     }

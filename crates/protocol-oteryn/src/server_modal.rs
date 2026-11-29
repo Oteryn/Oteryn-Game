@@ -35,6 +35,36 @@ pub struct Answer {
     pub button_id: u8,
     pub choice_id: Option<u8>,
 }
+/// Command 737 refusal payload for a well-formed capability-490 answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AnswerRefusal {
+    StaleDialog,
+    ChangedAnswer,
+    InvalidControl,
+    InvalidInput,
+}
+
+impl AnswerRefusal {
+    pub const fn encode(self) -> [u8; 1] {
+        [match self {
+            Self::StaleDialog => 1,
+            Self::ChangedAnswer => 2,
+            Self::InvalidControl => 3,
+            Self::InvalidInput => 4,
+        }]
+    }
+
+    pub fn decode(payload: &[u8]) -> WireResult<Self> {
+        match payload {
+            [1] => Ok(Self::StaleDialog),
+            [2] => Ok(Self::ChangedAnswer),
+            [3] => Ok(Self::InvalidControl),
+            [4] => Ok(Self::InvalidInput),
+            _ => Err("invalid modal answer refusal"),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Reply {
     None,

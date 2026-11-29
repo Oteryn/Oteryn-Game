@@ -69,6 +69,7 @@ impl Stepper for CaptureReplay {
     }
 }
 
+#[ignore = "requires the fresh G14 node-boot capture"]
 #[test]
 fn e2e_g14_live_bed_modal_cancel_and_sleep() -> Result<(), Box<dyn std::error::Error>> {
     let directory = PathBuf::from(

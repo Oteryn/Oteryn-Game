@@ -15,6 +15,7 @@ pub(super) use owner::ModalHub;
 /// An uncertain rule commit must not become a refusal or a successful answer.
 pub enum ServerModalOutcome {
     Reply(Vec<u8>),
+    Refused(oteryn_protocol_oteryn::server_modal::AnswerRefusal),
     LoggedOut(Vec<u8>),
     Unavailable,
 }
@@ -120,7 +121,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.states.server_modals.select_input(root)?;
             if kind == oteryn_protocol_oteryn::server_modal::COMMAND_TYPE_SERVER_MODAL_ANSWER {
                 let input = decode_answer_selected(true, payload).ok()?;
-                self.states.server_modals.check_answer_input(root, &input)?;
+                if let Err(refusal) = self.states.server_modals.check_answer_input(root, &input) {
+                    return refusal.map(ServerModalOutcome::Refused);
+                }
                 answer = input.answer.encode().ok()?;
                 answer.as_slice()
             } else {

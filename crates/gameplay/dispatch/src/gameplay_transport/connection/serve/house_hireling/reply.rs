@@ -16,6 +16,9 @@ pub(in super::super) fn result(
             | crate::gameplay_transport::server_modal::ServerModalOutcome::LoggedOut(payload),
         ) => (CommandStatus::Accepted, payload.clone()),
         Dispatch::ServerModal(
+            crate::gameplay_transport::server_modal::ServerModalOutcome::Refused(reason),
+        ) => (CommandStatus::Rejected, reason.encode().to_vec()),
+        Dispatch::ServerModal(
             crate::gameplay_transport::server_modal::ServerModalOutcome::Unavailable,
         ) => {
             return Err(ServeEnd::Disconnected);

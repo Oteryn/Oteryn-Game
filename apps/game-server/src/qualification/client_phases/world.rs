@@ -2924,7 +2924,7 @@ pub(super) async fn journeys(
             }
             if e2e_row_selected(246) {
                 verdict::indexed("G14.full", async {
-                    full_row_g14::run_packet(clients).await;
+                    full_row_g14::run_packet(clients, world).await;
                     release_row_characters(clients).await
                 })
                 .await;

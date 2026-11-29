@@ -26,6 +26,15 @@ An ordinary button requires a listed choice when choices exist. The declared
 cancel button may be selected without a choice. A stale or unknown answer has
 no effect. Reconnection must not inherit a prior connection's pending dialog.
 
+## Answer refusal
+
+For a well-formed answer under capability 490, `Rejected` carries one byte if
+the registered connection can prove the reason. Code 1 identifies a stale
+dialog, 2 an answer that conflicts with a completed or submitted answer,
+3 an invalid control, and 4 invalid input for the selected control. A
+refusal leaves modal state unchanged. Legacy connections retain their
+existing rejection payload.
+
 ## Reply
 
 The first byte discriminates: 0 means no dialog; 1 precedes a dialog descriptor;

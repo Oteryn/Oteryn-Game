@@ -13,10 +13,13 @@ use oteryn_dev_client::{DevClientSession, SessionEvent};
 use oteryn_protocol_oteryn::CommandStatus;
 use oteryn_protocol_oteryn::server_modal as wire;
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>) {
+pub(super) async fn run_packet(clients: &SeamClients<'_>, world: &BundleWorld) {
     let started = std::time::Instant::now();
-    let result =
-        verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients))).await;
+    let result = verdict::indexed_timeout(
+        Duration::from_secs(90),
+        verdict::observe(journey(clients, world)),
+    )
+    .await;
     let (status, detail) = match result {
         Ok(Ok(())) => (
             "PASS",
@@ -78,6 +81,19 @@ async fn accepted(
     let (status, payload) = send(client, capability, command, payload).await?;
     require_mechanic_acceptance(status, &format!("G14 command {command}"))?;
     Ok(payload)
+}
+
+fn require_refusal(
+    status: CommandStatus,
+    payload: &[u8],
+    expected: wire::AnswerRefusal,
+) -> TestResult {
+    if status != CommandStatus::Rejected || wire::AnswerRefusal::decode(payload) != Ok(expected) {
+        return Err(
+            format!("G14 expected modal refusal {expected:?}: {status:?} {payload:?}").into(),
+        );
+    }
+    Ok(())
 }
 
 async fn finish(client: &mut DevClientSession, clients: &SeamClients<'_>) -> TestResult {
@@ -194,13 +210,7 @@ async fn body(client: &mut DevClientSession, expected_motd: &str) -> TestResult<
         &wrong,
     )
     .await?;
-    if status != CommandStatus::Rejected || !payload.is_empty() {
-        return Err(format!(
-            "step=wrong-answer observed=status:{status:?},payload-len:{} needed=empty-rejection",
-            payload.len()
-        )
-        .into());
-    }
+    require_refusal(status, &payload, wire::AnswerRefusal::StaleDialog)?;
     match query(client).await? {
         wire::Reply::Dialog(still) if still == dialog => {}
         other => return Err(format!("step=wrong-answer observed=dialog-changed:{other:?}").into()),
@@ -247,9 +257,7 @@ async fn body(client: &mut DevClientSession, expected_motd: &str) -> TestResult<
         &changed,
     )
     .await?;
-    if status != CommandStatus::Rejected || !payload.is_empty() {
-        return Err("step=changed-replay observed=changed-answer-not-rejected".into());
-    }
+    require_refusal(status, &payload, wire::AnswerRefusal::ChangedAnswer)?;
     if !matches!(query(client).await?, wire::Reply::None) {
         return Err("step=changed-replay observed=dialog-reopened".into());
     }
@@ -270,9 +278,7 @@ async fn cancel_after_relogin(
         &stale,
     )
     .await?;
-    if status != CommandStatus::Rejected || !payload.is_empty() {
-        return Err("step=relogin observed=stale-answer-not-rejected".into());
-    }
+    require_refusal(status, &payload, wire::AnswerRefusal::StaleDialog)?;
     let dialog = require_notice(query(client).await?, true, expected_motd)?;
     if dialog.id == prior_id {
         return Err("step=relogin observed=stale-dialog-id".into());
@@ -284,9 +290,7 @@ async fn cancel_after_relogin(
         &stale,
     )
     .await?;
-    if status != CommandStatus::Rejected || !payload.is_empty() {
-        return Err("step=relogin-pending observed=stale-answer-not-rejected".into());
-    }
+    require_refusal(status, &payload, wire::AnswerRefusal::StaleDialog)?;
     match query(client).await? {
         wire::Reply::Dialog(still) if still == dialog => {}
         other => {
@@ -315,19 +319,27 @@ async fn cancel_after_relogin(
     Ok(())
 }
 
-async fn journey(clients: &SeamClients<'_>) -> TestResult {
+async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
     let expected_motd = std::env::var("NODE_BOOT_SERVER_MOTD")?;
     if expected_motd.is_empty() {
         return Err("step=fixture observed=empty-configured-server-motd".into());
     }
     let mut client = connect_world(clients, 0x76).await?;
+    let from = tile(client.world_spatial().actor_position)?;
     let outcome = verdict::observe(body(&mut client, &expected_motd)).await;
     let closed = verdict::observe(finish(&mut client, clients)).await;
     let prior_id = outcome?;
     closed?;
+    drop(client);
+    let plan = full_row_c10::plan_bed(world, from)?;
+    let path = route(world, from, |at| at == plan.entrance)
+        .ok_or("G14 bed house entrance is unreachable")?;
     let mut client = connect_world(clients, 0x76).await?;
+    if tile(client.world_spatial().actor_position)? != from {
+        return Err("G14 relog start differs from the planned bed route".into());
+    }
     cancel_after_relogin(&mut client, prior_id, &expected_motd).await?;
-    let slept = bed_modal(&mut client, clients).await?;
+    let slept = bed_modal(&mut client, clients, world, plan, &path).await?;
     drop(client);
 
     let mut client = connect_world(clients, 0x76).await?;
@@ -388,24 +400,14 @@ async fn bed_receipts(
 async fn bed_modal(
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    plan: full_row_c10::BedPlan,
+    path: &[StepDirection],
 ) -> TestResult<BedReceipt> {
     use oteryn_protocol_oteryn::world_map::{MapDefinition, MapOrigin};
     use sqlx::Connection as _;
 
-    let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
-    let generation = load_world_generation(
-        bytes,
-        &pin,
-        WorldId::decode(&clients.world)?,
-        ChannelId::decode(&clients.channel)?,
-    )?;
-    let world = &generation.bundle;
-    let from = tile(client.world_spatial().actor_position)?;
-    let plan = full_row_c10::plan_bed(world, from)?;
-    let path = route(world, from, |at| at == plan.entrance)
-        .ok_or("G14 bed house entrance is unreachable")?;
-    walk_exact(client, world, &path).await?;
+    walk_exact(client, world, path).await?;
     full_row_c10::enter_bed_house(client, &plan.key).await?;
     let from = tile(client.world_spatial().actor_position)?;
     let in_house = |at| world.facts().house_id(at) == Some(plan.house);
