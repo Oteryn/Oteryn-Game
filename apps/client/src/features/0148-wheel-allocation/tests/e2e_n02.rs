@@ -2,10 +2,12 @@
 //! client: save a named build, export its code, import it into a fresh panel, and a malformed code.
 //! Consumers: `submit` in `presets.rs` over client-ui `PresetBook` / `WheelPanel::import_build`.
 use super::submit;
-use crate::play::{mailbox::lock, play_channel};
+use crate::{
+    combat_input::PlayCommand,
+    play::{PlayLink, mailbox::lock, play_channel},
+};
 use oteryn_client_ui::wheel_allocation::{
-    CommandStatus, Intent, WheelPanel, WheelResponse, apply_result, atelier, presets::PresetBook,
-    request, wheel,
+    CommandStatus, Intent, WheelResponse, panel_text, presets::PresetBook, wheel,
 };
 
 type Error = Box<dyn std::error::Error>;
@@ -20,99 +22,47 @@ struct Frames {
     wheel: Vec<u8>,
     atelier: Vec<u8>,
     resources: Option<Vec<u8>>,
-    request: Option<Vec<u8>>,
-    diagram: Option<oteryn_client_runtime::wheel_presentation::Reply>,
+    request: Vec<u8>,
+    diagram: oteryn_session::GatedCommandResult,
 }
 
 struct Captured {
     query: Frames,
     save: Frames,
+    relog: Frames,
     initial: [u16; 36],
     saved: [u16; 36],
     saved_revision: u64,
-}
-
-fn occurrence(byte: u8) -> [u8; 16] {
-    let mut id = [byte; 16];
-    id[6] = 0x70;
-    id[8] = 0x80;
-    id
 }
 
 fn wire<T>(result: Result<T, impl std::fmt::Debug>) -> Result<T, Error> {
     result.map_err(|error| format!("{error:?}").into())
 }
 
-fn points(text: &str) -> Result<[u16; 36], Error> {
-    let values = text
-        .split(',')
-        .map(str::parse)
-        .collect::<Result<Vec<u16>, _>>()?;
-    values
-        .try_into()
-        .map_err(|_| "capture needs 36 points".into())
-}
-
-fn frames(revision: u64, points: [u16; 36]) -> Result<Frames, Error> {
-    let wheel_frame = wire(wheel::encode_wheel_reply(&wheel::WheelAllocationReply {
-        refused: false,
-        revision,
-        points,
-        vessels: None,
-    }))?;
-    Ok(Frames {
-        atelier_v2: false,
-        kind: 161,
-        status: CommandStatus::Accepted,
-        receipt: wheel_frame.clone(),
-        wheel: wheel_frame,
-        atelier: wire(atelier::encode_reply(&atelier::AtelierReply {
-            refused: false,
-            revision: 4,
-            gems: Vec::new(),
-            grades: Vec::new(),
-            quality_quotes: Vec::new(),
-            grade_quotes: Vec::new(),
-        }))?,
-        resources: None,
-        request: None,
-        diagram: None,
-    })
-}
-
 fn captured() -> Result<Captured, Error> {
-    let Some(path) = std::env::var_os("E2E_ALL_CAPTURE_DIR") else {
-        if std::env::var_os("N02_REPLAY_BINDING").is_some() {
-            return Err("bound N02 replay requires live captures".into());
-        }
-        let (mut initial, mut saved) = ([0; 36], [0; 36]);
-        initial[7] = 10;
-        saved[7] = 10;
-        saved[CORE_SLOT] = 25;
-        return Ok(Captured {
-            query: frames(4, initial)?,
-            save: frames(5, saved)?,
-            initial,
-            saved,
-            saved_revision: 5,
-        });
-    };
+    let path = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("N02 requires live captures")?;
     let path = std::path::Path::new(&path);
     let read = |name: &str| -> Result<Frames, Error> {
         let metadata = std::fs::read_to_string(path.join(format!("n02-{name}-wire.txt")))?;
         let fields: Vec<_> = metadata.split_whitespace().collect();
-        let [session, sequence, kind, status, atelier_v2] = fields.as_slice() else {
+        let [session, sequence, kind, status, atelier_v2, diagram_id] = fields.as_slice() else {
             return Err("invalid N02 wire metadata".into());
         };
         {
             let binding = std::env::var("N02_REPLAY_BINDING")?;
             let expected: Vec<_> = binding.split_whitespace().collect();
-            let [expected_session, query, save] = expected.as_slice() else {
+            let [admission, query, save, relog, relog_sequence] = expected.as_slice() else {
                 return Err("invalid N02 replay binding".into());
             };
-            let expected_sequence = if name == "query" { query } else { save };
-            if session != expected_session
-                || sequence != expected_sequence
+            let (expected_session, expected_sequence) = match name {
+                "query" => (admission, query),
+                "save" => (admission, save),
+                "relog" => (relog, relog_sequence),
+                _ => return Err("unknown N02 capture".into()),
+            };
+            if session != *expected_session
+                || sequence != *expected_sequence
+                || admission == relog
                 || query.parse::<u64>()? >= save.parse::<u64>()?
             {
                 return Err(
@@ -139,28 +89,25 @@ fn captured() -> Result<Captured, Error> {
             resources: Some(std::fs::read(
                 path.join(format!("n02-{name}-resources.bin")),
             )?),
-            request: Some(std::fs::read(path.join(format!("n02-{name}-request.bin")))?),
-            diagram: Some(
-                oteryn_client_runtime::wheel_presentation::Reply::decode(&std::fs::read(
-                    path.join(format!("n02-{name}-diagram.bin")),
-                )?)
-                .ok_or("invalid live Wheel presentation")?,
-            ),
+            request: std::fs::read(path.join(format!("n02-{name}-request.bin")))?,
+            diagram: oteryn_session::GatedCommandResult {
+                command_id: diagram_id.parse()?,
+                server_sequence: sequence.parse()?,
+                status,
+                payload: std::fs::read(path.join(format!("n02-{name}-diagram.bin")))?,
+            },
         })
     };
-    let expected = std::fs::read_to_string(path.join("n02-expected.txt"))?;
-    let value = |key: &str| -> Result<&str, Error> {
-        expected
-            .lines()
-            .find_map(|line| line.strip_prefix(&format!("{key}=")))
-            .ok_or_else(|| format!("n02-expected.txt lacks {key}").into())
-    };
+    let initial = [0; 36];
+    let mut saved = initial;
+    saved[CORE_SLOT] = 25;
     Ok(Captured {
         query: read("query")?,
         save: read("save")?,
-        initial: points(value("points")?)?,
-        saved: points(value("saved_points")?)?,
-        saved_revision: value("saved_revision")?.parse()?,
+        relog: read("relog")?,
+        initial,
+        saved,
+        saved_revision: 1,
     })
 }
 
@@ -175,27 +122,53 @@ fn response(frames: &Frames) -> WheelResponse {
     }
 }
 
-fn synchronised(panel: &mut WheelPanel, frames: &Frames) -> Result<(), Error> {
-    panel.selected = true;
-    panel.atelier_v2 = frames.atelier_v2;
-    let refresh = request(panel, Intent::Refresh, occurrence(1)).ok_or("refresh was not sent")?;
-    if let Some(payload) = &frames.request {
-        assert_eq!(
-            &refresh.payload, payload,
-            "client Refresh differs from live request"
-        );
-    }
-    assert!(apply_result(panel, &response(frames)));
-    assert!(panel.ready());
+fn apply_diagram(
+    link: &PlayLink,
+    outbox: &crate::play::Outbox,
+    frames: &Frames,
+) -> Result<(), Error> {
+    outbox.wheel_presentation_initialize(true);
+    let command = oteryn_client_ui::wheel_allocation::wheel_presentation_query(
+        &mut lock(&link.mailbox).wheel,
+    )
+    .ok_or("missing client Wheel diagram query")?;
+    outbox.wheel_presentation_result(&command, &frames.diagram);
+    let panel = link.wheel_panel();
+    let live = panel
+        .diagram
+        .reply
+        .ok_or("client rejected the live diagram")?;
+    assert_eq!(live.available, 25);
+    assert!(live.eligible);
     Ok(())
 }
 
+fn preset(link: &PlayLink, action: usize, path: &std::path::Path) {
+    super::submit_shared(
+        &link.mailbox,
+        lock(&link.mailbox),
+        action,
+        String::new(),
+        path.to_path_buf(),
+        false,
+    );
+}
+
 #[test]
+#[ignore = "requires a fresh N02 node capture"]
 fn e2e_n02_named_build_export_import_and_malformed_code() -> Result<(), Error> {
     let captured = captured()?;
-    let (link, _receiver, _outbox) = play_channel();
+    let (link, mut receiver, outbox) = play_channel();
+    outbox.wheel_initialize(true, captured.query.atelier_v2);
+    link.open_wheel();
+    let PlayCommand::Wheel(query) = receiver.try_recv()? else {
+        return Err("Wheel control did not send a refresh".into());
+    };
+    assert_eq!(query.payload, captured.query.request);
+    outbox.wheel_result(&response(&captured.query));
+    apply_diagram(&link, &outbox, &captured.query)?;
     let mut mailbox = lock(&link.mailbox);
-    synchronised(&mut mailbox.wheel, &captured.query)?;
+    assert!(mailbox.wheel.ready());
     assert_eq!(mailbox.wheel.points, captured.initial);
 
     // The captured accepted Save becomes the confirmed allocation.
@@ -204,36 +177,31 @@ fn e2e_n02_named_build_export_import_and_malformed_code() -> Result<(), Error> {
             .wheel
             .set_points(CORE_SLOT, captured.saved[CORE_SLOT])
     );
-    let id = captured
-        .save
-        .request
-        .as_deref()
-        .map(|bytes| wire(wheel::decode_wheel_request(bytes)).map(|request| request.occurrence))
-        .transpose()?
-        .unwrap_or_else(|| occurrence(2));
-    let save = request(&mut mailbox.wheel, Intent::Save, id).ok_or("save was not sent")?;
+    drop(mailbox);
+    link.wheel_request(Intent::Save);
+    let PlayCommand::Wheel(save) = receiver.try_recv()? else {
+        return Err("Wheel control did not send Save".into());
+    };
     assert_eq!(save.kind, wheel::COMMAND_TYPE_WHEEL_ALLOCATION);
     assert!(save.mutation);
-    if let Some(payload) = &captured.save.request {
-        assert_eq!(
-            &save.payload, payload,
-            "client Save differs from live request"
-        );
-    }
-    let decoded = wire(wheel::decode_wheel_request(&save.payload))?;
+    let mut decoded = wire(wheel::decode_wheel_request(&save.payload))?;
+    let live = wire(wheel::decode_wheel_request(&captured.save.request))?;
+    // The UI generates its own occurrence. Compare all semantic fields.
+    assert_ne!(decoded.occurrence, [0; 16]);
+    decoded.occurrence = live.occurrence;
+    assert_eq!(decoded, live);
     assert_eq!(decoded.action, 1);
-    assert_eq!(decoded.occurrence, id);
-    assert_eq!(decoded.expected_revision, captured.saved_revision - 1);
+    assert_eq!(decoded.expected_revision, 0);
     assert_eq!(decoded.points, captured.saved);
-    if captured.save.atelier_v2 {
-        assert!(decoded.vessels.is_none());
-    }
-    assert!(apply_result(&mut mailbox.wheel, &response(&captured.save)));
+    assert!(decoded.vessels.is_none());
+    outbox.wheel_result(&response(&captured.save));
+    let mut mailbox = lock(&link.mailbox);
     assert_eq!(
         mailbox.wheel.feedback,
         Some("The server confirmed the request")
     );
     assert_eq!(mailbox.wheel.points, captured.saved);
+    assert!(panel_text(&mailbox.wheel).contains("Gold: 50 carried; 0 in bank."));
     assert_eq!(
         mailbox
             .wheel
@@ -255,69 +223,76 @@ fn e2e_n02_named_build_export_import_and_malformed_code() -> Result<(), Error> {
             .collect::<Vec<_>>()
             .join(",")
     );
-    assert_eq!(captured.query.atelier_v2, captured.save.atelier_v2);
-    let named = if captured.save.atelier_v2 {
-        let board = mailbox
-            .wheel
-            .vessel_board
-            .as_ref()
-            .ok_or("live v2 Vessel board absent")?;
-        assert_eq!(board.slots.len(), 8);
-        assert!(board.slots.iter().all(|slot| slot.gem.is_none()));
-        format!("{code}#v2:{}", ["-"; 8].join(","))
-    } else {
-        code.clone()
-    };
+    let board = mailbox
+        .wheel
+        .vessel_board
+        .as_ref()
+        .ok_or("live v2 Vessel board absent")?;
+    assert_eq!(
+        board
+            .slots
+            .iter()
+            .map(|slot| slot.quality)
+            .collect::<Vec<_>>(),
+        [0, 1, 2, 0, 2, 1, 2, 2]
+    );
+    assert!(
+        board
+            .slots
+            .iter()
+            .all(|slot| !slot.open && slot.gem.is_none())
+    );
+    let named = format!("{code}#v2:{}", ["-"; 8].join(","));
     mailbox.wheel.preset_fields[0] = "Core build".into();
-    submit(&mut mailbox, 0, &path);
-    assert_eq!(mailbox.wheel.preset_feedback, PRESET_OK);
-    assert_eq!(mailbox.wheel.preset_book.0.get("Core build"), Some(&named));
+    drop(mailbox);
+    preset(&link, 0, &path);
+    let panel = link.wheel_panel();
+    assert_eq!(panel.preset_feedback, PRESET_OK);
+    assert_eq!(panel.preset_book.0.get("Core build"), Some(&named));
     assert_eq!(PresetBook::load(&path)?.0.get("Core build"), Some(&named));
 
-    // Export the code and the URL form.
-    submit(&mut mailbox, 3, &path);
-    assert_eq!(mailbox.wheel.preset_fields[1], code);
-    submit(&mut mailbox, 4, &path);
+    preset(&link, 3, &path);
+    let exported = link.wheel_panel().preset_fields[1].clone();
+    assert_eq!(exported, code);
+    preset(&link, 4, &path);
     assert_eq!(
-        mailbox.wheel.preset_fields[1],
+        link.wheel_panel().preset_fields[1],
         code.replacen("OW1:", "oteryn://wheel/v1/", 1)
     );
-    submit(&mut mailbox, 3, &path);
-    let exported = mailbox.wheel.preset_fields[1].clone();
-    let tibia = captured.save.diagram.as_ref().map(|diagram| {
-        assert_eq!(diagram.available, 25);
-        mailbox.wheel.diagram.reply = Some(diagram.clone());
-        submit(&mut mailbox, 7, &path);
-        assert_eq!(mailbox.wheel.preset_feedback, PRESET_OK);
-        let code = mailbox.wheel.preset_fields[1].clone();
-        assert!(code.starts_with("K0"));
-        code
-    });
-    drop(mailbox);
 
-    // A fresh panel, synchronised to the pre-save server state, imports the exported code.
-    let (fresh_link, _fresh_receiver, _fresh_outbox) = play_channel();
-    let mut fresh = lock(&fresh_link.mailbox);
-    synchronised(&mut fresh.wheel, &captured.query)?;
-    assert_eq!(fresh.wheel.points, captured.initial);
-    fresh.wheel.preset_fields[1] = exported;
-    submit(&mut fresh, 5, &path);
-    assert_eq!(fresh.wheel.preset_feedback, PRESET_OK);
-    assert_eq!(fresh.wheel.points, captured.saved);
-    assert!(fresh.wheel.dirty());
+    apply_diagram(&link, &outbox, &captured.save)?;
+    preset(&link, 7, &path);
+    let panel = link.wheel_panel();
+    assert_eq!(panel.preset_feedback, PRESET_OK);
+    let tibia = panel.preset_fields[1].clone();
+    assert!(tibia.starts_with("K0"));
 
-    if let Some(code) = tibia {
-        assert!(fresh.wheel.set_points(CORE_SLOT, 0));
-        fresh.wheel.diagram.reply = captured.query.diagram.clone();
-        fresh.wheel.preset_fields[1] = code;
-        submit(&mut fresh, 5, &path);
-        assert_eq!(fresh.wheel.preset_feedback, PRESET_OK);
-        assert_eq!(fresh.wheel.points, captured.saved);
-        assert!(fresh.wheel.dirty());
+    // A fresh panel, synchronised to the live relog state, imports the exported code.
+    let (fresh_link, mut fresh_receiver, fresh_outbox) = play_channel();
+    fresh_outbox.wheel_initialize(true, captured.relog.atelier_v2);
+    fresh_link.open_wheel();
+    let PlayCommand::Wheel(relog) = fresh_receiver.try_recv()? else {
+        return Err("fresh Wheel control did not send a refresh".into());
+    };
+    assert_eq!(relog.payload, captured.relog.request);
+    fresh_outbox.wheel_result(&response(&captured.relog));
+    assert_eq!(fresh_link.wheel_panel().points, captured.saved);
+    assert!(!fresh_link.wheel_panel().dirty());
+    apply_diagram(&fresh_link, &fresh_outbox, &captured.relog)?;
+    for code in [exported, tibia] {
+        {
+            let mut fresh = lock(&fresh_link.mailbox);
+            assert!(fresh.wheel.set_points(CORE_SLOT, 0));
+            fresh.wheel.preset_fields[1] = code;
+        }
+        preset(&fresh_link, 5, &path);
+        let panel = fresh_link.wheel_panel();
+        assert_eq!(panel.preset_feedback, PRESET_OK);
+        assert_eq!(panel.points, captured.saved);
+        assert!(!panel.dirty());
     }
 
-    // Malformed codes leave the Wheel state and preset book unchanged.
-    let before = fresh.wheel.clone();
+    let before = fresh_link.wheel_panel();
     let mut over = captured.saved;
     over[CORE_SLOT] = 51;
     let over = format!(
@@ -332,13 +307,12 @@ fn e2e_n02_named_build_export_import_and_malformed_code() -> Result<(), Error> {
         ("not a build".to_string(), "Use an Oteryn Wheel code or URL"),
         (over, "Slot points exceed capacity"),
     ] {
-        fresh.wheel.preset_fields[1] = bad;
-        submit(&mut fresh, 5, &path);
-        assert_eq!(fresh.wheel.preset_feedback, message);
+        lock(&fresh_link.mailbox).wheel.preset_fields[1] = bad.clone();
+        preset(&fresh_link, 5, &path);
         let mut expected = before.clone();
-        expected.preset_fields[1] = fresh.wheel.preset_fields[1].clone();
+        expected.preset_fields[1] = bad;
         expected.preset_feedback = message.into();
-        assert_eq!(fresh.wheel, expected);
+        assert_eq!(fresh_link.wheel_panel(), expected);
     }
     std::fs::remove_file(path)?;
     Ok(())
@@ -346,10 +320,27 @@ fn e2e_n02_named_build_export_import_and_malformed_code() -> Result<(), Error> {
 
 #[test]
 fn loading_build_clears_pending_reset_for_both_import_paths() -> Result<(), Error> {
-    let captured = captured()?;
     let (link, _receiver, _outbox) = play_channel();
     let mut mailbox = lock(&link.mailbox);
-    synchronised(&mut mailbox.wheel, &captured.query)?;
+    mailbox.wheel.selected = true;
+    mailbox.wheel.synchronized = true;
+    mailbox.wheel.confirmed_wheel = Some(wheel::WheelAllocationReply {
+        refused: false,
+        revision: 0,
+        points: [0; 36],
+        vessels: None,
+    });
+    mailbox.wheel.confirmed_atelier =
+        Some(oteryn_client_ui::wheel_allocation::atelier::AtelierReply {
+            refused: false,
+            revision: 0,
+            gems: vec![],
+            grades: vec![],
+            quality_quotes: vec![],
+            grade_quotes: vec![],
+        });
+    assert!(mailbox.wheel.set_points(CORE_SLOT, 25));
+    let initial = mailbox.wheel.points;
     let code = mailbox.wheel.build_code();
     mailbox.wheel.preset_fields[0] = "Saved".into();
     mailbox.wheel.preset_fields[1] = code.clone();
@@ -359,7 +350,7 @@ fn loading_build_clears_pending_reset_for_both_import_paths() -> Result<(), Erro
         mailbox.wheel.points = [0; 36];
         submit(&mut mailbox, action, std::path::Path::new("unused"));
         assert_eq!(mailbox.wheel.preset_feedback, PRESET_OK);
-        assert_eq!(mailbox.wheel.points, captured.initial);
+        assert_eq!(mailbox.wheel.points, initial);
         assert!(!mailbox.wheel.diagram.reset_requested);
     }
     mailbox.wheel.diagram.reset_requested = true;

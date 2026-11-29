@@ -10,8 +10,16 @@ use oteryn_dev_client::{DevClientSession, EntityRef};
 use oteryn_protocol_oteryn::wheel;
 
 const CORE_SLOT: usize = 20;
+// TibiaWiki Global, Winter Update 2026, Wheel of Destiny § Slots de Gemas.
+const GLOBAL_QUALITIES: [u8; 8] = [0, 1, 2, 0, 2, 1, 2, 2];
+const SAVED_POINTS: [u16; 36] = {
+    let mut points = [0; 36];
+    points[CORE_SLOT] = 25;
+    points
+};
 
 fn capture(name: &str, bytes: &[u8]) -> TestResult {
+    use sha2::{Digest, Sha256};
     use std::io::Write;
     let root = std::env::var_os("N02_CAPTURE_DIR").ok_or("missing fresh N02_CAPTURE_DIR")?;
     std::fs::OpenOptions::new()
@@ -19,6 +27,10 @@ fn capture(name: &str, bytes: &[u8]) -> TestResult {
         .create_new(true)
         .open(Path::new(&root).join(name))?
         .write_all(bytes)?;
+    evidence(&format!(
+        "N02_CAPTURE_DIGEST {:x}  {name}",
+        Sha256::digest(bytes)
+    ));
     Ok(())
 }
 
@@ -44,44 +56,53 @@ async fn send(
     }
     use oteryn_protocol_oteryn::atelier::{resources, v2};
     let before_sequence = client.last_server_sequence();
-    let session = client.session_mut();
-    let result = session
-        .gated_command(
-            wheel::CAPABILITY_WHEEL_ALLOCATION_V1,
-            wheel::COMMAND_TYPE_WHEEL_ALLOCATION,
-            &payload,
-        )
-        .await?;
-    let current = session
-        .gated_command(
-            wheel::CAPABILITY_WHEEL_ALLOCATION_V1,
-            wheel::COMMAND_TYPE_WHEEL_ALLOCATION,
-            &[8, 0],
-        )
-        .await?;
-    let atelier = session
-        .gated_command(
-            v2::CAPABILITY_GEM_ATELIER_V2,
-            v2::COMMAND_TYPE_ATELIER_V2_QUERY,
-            &v2::encode_query(),
-        )
-        .await?;
-    let resources = session
-        .gated_command(
-            resources::CAPABILITY_ATELIER_RESOURCES_V1,
-            resources::COMMAND_TYPE_ATELIER_RESOURCES_QUERY,
-            &resources::encode_query(),
-        )
-        .await?;
-    for (frame, status) in [
-        ("receipt", result.status),
-        ("wheel", current.status),
-        ("atelier", atelier.status),
-        ("resources", resources.status),
-    ] {
-        if status != CommandStatus::Accepted {
-            return Err(format!("{name} {frame} status={status:?} expected Accepted").into());
-        }
+    let result = wheel_frame(
+        client,
+        name,
+        "receipt",
+        wheel::CAPABILITY_WHEEL_ALLOCATION_V1,
+        wheel::COMMAND_TYPE_WHEEL_ALLOCATION,
+        &payload,
+    )
+    .await?;
+    let current = wheel_frame(
+        client,
+        name,
+        "wheel",
+        wheel::CAPABILITY_WHEEL_ALLOCATION_V1,
+        wheel::COMMAND_TYPE_WHEEL_ALLOCATION,
+        &[8, 0],
+    )
+    .await?;
+    let atelier = wheel_frame(
+        client,
+        name,
+        "atelier",
+        v2::CAPABILITY_GEM_ATELIER_V2,
+        v2::COMMAND_TYPE_ATELIER_V2_QUERY,
+        &v2::encode_query(),
+    )
+    .await?;
+    let resources = wheel_frame(
+        client,
+        name,
+        "resources",
+        resources::CAPABILITY_ATELIER_RESOURCES_V1,
+        resources::COMMAND_TYPE_ATELIER_RESOURCES_QUERY,
+        &resources::encode_query(),
+    )
+    .await?;
+    let correlated = [
+        (result.command_id, result.server_sequence),
+        (current.command_id, current.server_sequence),
+        (atelier.command_id, atelier.server_sequence),
+        (resources.command_id, resources.server_sequence),
+    ];
+    if correlated
+        .windows(2)
+        .any(|pair| pair[0].0 + 1 != pair[1].0 || pair[0].1 >= pair[1].1)
+    {
+        return Err(format!("N02 {name} out-of-order replies {correlated:?}").into());
     }
     let response = WheelResponse {
         kind: wheel::COMMAND_TYPE_WHEEL_ALLOCATION,
@@ -115,7 +136,7 @@ async fn send(
         let atelier = atelier_view(&response)?;
         use oteryn_protocol_oteryn::wheel_presentation as diagram;
         let request = diagram::Request {
-            nonce: 1,
+            nonce: if name == "save" { 2 } else { 1 },
             wheel_revision: receipt.revision,
             atelier_revision: atelier.revision,
             points: receipt.points,
@@ -145,14 +166,15 @@ async fn send(
             .into());
         }
         capture(&format!("n02-{name}-diagram.bin"), &display.payload)?;
-        let capture_sequence = client.last_server_sequence();
+        let capture_sequence = display.server_sequence;
         capture(
             &format!("n02-{name}-wire.txt"),
             format!(
-                "{session} {capture_sequence} {} {} {}\n",
+                "{session} {capture_sequence} {} {} {} {}\n",
                 response.kind,
                 response.status as u32,
-                u8::from(atelier_v2)
+                u8::from(atelier_v2),
+                display.command_id,
             )
             .as_bytes(),
         )?;
@@ -170,12 +192,22 @@ async fn send(
     Ok((response, receipt))
 }
 
-fn csv(points: &[u16; 36]) -> String {
-    points
-        .iter()
-        .map(u16::to_string)
-        .collect::<Vec<_>>()
-        .join(",")
+async fn wheel_frame(
+    client: &mut DevClientSession,
+    phase: &str,
+    name: &str,
+    capability: u32,
+    command: u32,
+    payload: &[u8],
+) -> TestResult<oteryn_dev_client::native_session::GatedCommandResult> {
+    let result = client
+        .session_mut()
+        .gated_command(capability, command, payload)
+        .await?;
+    if result.status != CommandStatus::Accepted || result.payload.is_empty() {
+        return Err(format!("N02 {phase} {name} expected populated Accepted: {result:?}").into());
+    }
+    Ok(result)
 }
 
 async fn journey(
@@ -195,6 +227,7 @@ async fn journey(
         characters: &characters,
         ..*clients
     };
+    evidence("FIXTURE row=N02.client account=NODE_BOOT_N02_ACCOUNT profile=n02-knight level=75");
     let mut prepare = connect_world(clients, 0xad).await?;
     check_stats(&mut prepare, "knight", false).await?;
     request_fixture_control(
@@ -203,8 +236,11 @@ async fn journey(
         "n02-knight".into(),
     )
     .await?;
+    evidence("FIXTURE row=N02.client item=3043 quantity=2 purpose=promotion-gold");
     character_prep::grant_item(&prepare, 3043, 2).await?;
-    logout(&mut prepare).await?;
+    evidence("FIXTURE row=N02.client entitlement=Premium");
+    character_prep::grant_premium(&prepare).await?;
+    harness_support::asserted_logout(&mut prepare, clients.url).await?;
     drop(prepare);
     let mut client = connect_world(clients, 0xad).await?;
     let start = tile(client.world_spatial().actor_position)?;
@@ -232,17 +268,27 @@ async fn journey(
             && at.x.abs_diff(placement.x).max(at.y.abs_diff(placement.y)) <= 3
     })
     .await?;
-    let king = client
-        .world_entities()
-        .and_then(|view| {
-            view.iter().find(|actor| {
-                actor.kind == oteryn_dev_client::EntityKind::Npc
-                    && tile(actor.position).ok() == Some(placement)
-            })
-        })
+    let visible = client.world_entities().ok_or("missing named NPC view")?;
+    let mut kings = visible.iter().filter(|actor| {
+        actor.kind == oteryn_dev_client::EntityKind::Npc
+            && actor
+                .display_name
+                .as_ref()
+                .and_then(|name| name.as_str().ok())
+                == Some("King Tibianus")
+            && tile(actor.position).ok() == Some(placement)
+    });
+    let king = kings
+        .next()
         .ok_or("King Tibianus was not visible at his authored placement")?
         .entity;
-    character_prep::grant_premium(&client).await?;
+    if kings.next().is_some() {
+        return Err("ambiguous King Tibianus actor identity".into());
+    }
+    harness_support::exact_visible_actor(visible.iter(), king, "King Tibianus")?;
+    evidence(&format!(
+        "N02 King Tibianus actor={king:?} position={placement:?}"
+    ));
     talk(
         &mut client,
         king,
@@ -258,8 +304,21 @@ async fn journey(
     )
     .await?;
     check_gold(&mut client, 20_050).await?;
+    let before_promotion = inventory_storage(clients.url, &characters[1]).await?;
+    check_promotion_inventory(&before_promotion, 2)?;
+    let before_purchase = client.last_server_sequence();
     talk(&mut client, king, "yes", "You are now promoted.").await?;
     check_gold(&mut client, 50).await?;
+    check_events(&mut client, Some(before_purchase))?;
+    let after_promotion = inventory_storage(clients.url, &characters[1]).await?;
+    check_promotion_inventory(&after_promotion, 0)?;
+    let untouched: Vec<_> = before_promotion
+        .into_iter()
+        .filter(|entry| entry["item"]["definition_production_key"] != "oteryn:item.tibia.i3043")
+        .collect();
+    if untouched != after_promotion {
+        return Err("N02 promotion changed inventory outside its two Crystal Coins".into());
+    }
     check_stats(&mut client, "elite_knight", true).await?;
     cross_castle_door(&mut client, world, StepDirection::South).await?;
     walk_route(&mut client, world, |at| at == start).await?;
@@ -270,17 +329,13 @@ async fn journey(
         return Err("admission omitted Wheel capability 148".into());
     }
     require_protection_zone(&client, world)?;
-    let (_, initial) = send(&mut client, vec![8, 0], "query", true).await?;
+    let (initial_frames, initial) = send(&mut client, vec![8, 0], "query", true).await?;
     let query_sequence = client.last_server_sequence();
     if initial.refused || initial.revision != 0 || initial.points != [0; 36] {
         return Err(format!("query refused: {initial:?}").into());
     }
-    let mut target = initial.points;
-    target[CORE_SLOT] = if initial.points[CORE_SLOT] == 25 {
-        0
-    } else {
-        25
-    };
+    let before_save_inventory = inventory_storage(clients.url, &characters[1]).await?;
+    let target = SAVED_POINTS;
     let (saved_frames, saved) = send(
         &mut client,
         request(1, v7(0xad, 1), initial.revision, target),
@@ -292,43 +347,73 @@ async fn journey(
         return Err(format!("save was not accepted exactly: {saved:?}").into());
     }
     let save_sequence = client.last_server_sequence();
-    let expected = format!(
-        "revision={}\npoints={}\nsaved_revision={}\nsaved_points={}\n",
-        initial.revision,
-        csv(&initial.points),
-        saved.revision,
-        csv(&saved.points)
-    );
+    let initial_atelier = atelier_view(&initial_frames)?;
+    let saved_atelier = atelier_view(&saved_frames)?;
+    if initial_atelier.gems != saved_atelier.gems
+        || initial_atelier.vessels != saved_atelier.vessels
+        || initial_atelier.vessel_nodes != saved_atelier.vessel_nodes
+        || initial_frames.resources != saved_frames.resources
+    {
+        return Err("N02 Wheel Save changed Atelier or resources".into());
+    }
     let session = client.join_snapshot().game_session_id;
-    logout(&mut client).await?;
+    let saved_inventory = inventory_storage(clients.url, &characters[1]).await?;
+    if before_save_inventory != saved_inventory {
+        return Err("N02 Wheel Save changed committed inventory or nested contents".into());
+    }
+    harness_support::asserted_logout(&mut client, clients.url).await?;
+    check_events(&mut client, None)?;
     drop(client);
     let mut client = connect_world(clients, 0xad).await?;
-    let (durable_frames, durable) = send(&mut client, vec![8, 0], "relog", false).await?;
-    if client.join_snapshot().game_session_id == session || durable != saved {
+    let (durable_frames, durable) = send(&mut client, vec![8, 0], "relog", true).await?;
+    let relog_session = client.join_snapshot().game_session_id;
+    let relog_sequence = client.last_server_sequence();
+    if relog_session == session || durable != saved {
         return Err(format!("fresh Wheel differs from saved allocation: {durable:?}").into());
+    }
+    check_wheel_storage(clients.url, &characters[1], 1, &[(21, 25)]).await?;
+    if inventory_storage(clients.url, &characters[1]).await? != saved_inventory {
+        return Err("N02 inventory or nested contents changed across relog".into());
+    }
+    let db = sqlx::PgPool::connect(clients.url).await?;
+    let (vocation, bank): (String, String) = sqlx::query_as(
+        "SELECT build.vocation, COALESCE(bank.balance, 0)::text
+           FROM game_character_build_state build
+           JOIN game_character_roots root USING (character_id)
+           LEFT JOIN game_account_bank_balances bank
+             ON bank.account_id = root.account_id AND bank.world_id = root.world_id
+          WHERE build.character_id = encode($1,'hex')::uuid",
+    )
+    .bind(characters[1].as_slice())
+    .fetch_one(&db)
+    .await?;
+    db.close().await;
+    if vocation != "elite_knight" || bank != "0" {
+        return Err(format!(
+            "N02 committed vocation={vocation} bank={bank} expected elite_knight and zero"
+        )
+        .into());
     }
     check_gold(&mut client, 50).await?;
     check_stats(&mut client, "elite_knight", true).await?;
     require_protection_zone(&client, world)?;
-    let saved_atelier = atelier_view(&saved_frames)?;
     let durable_atelier = atelier_view(&durable_frames)?;
     if saved_atelier.refused
         || durable_atelier.refused
         || saved_atelier.wheel_revision != saved.revision
         || durable_atelier.wheel_revision != durable.revision
+        || saved_frames.resources != durable_frames.resources
         || saved_atelier.gems != durable_atelier.gems
         || saved_atelier.vessels != durable_atelier.vessels
         || saved_atelier.vessel_nodes != durable_atelier.vessel_nodes
-        || durable_atelier.vessels.len() != 8
-        || durable_atelier.vessel_nodes.len() != 8
-        || !durable_atelier.premium
-        || durable_atelier
-            .vessels
-            .iter()
-            .any(|vessel| vessel.gem.is_some())
     {
-        return Err(format!("N02 relog Atelier mismatch: saved_slots={} durable_slots={} durable_nodes={} durable_premium={} expected_slots=8 expected_nodes=8 expected_premium=true", saved_atelier.vessels.len(), durable_atelier.vessels.len(), durable_atelier.vessel_nodes.len(), durable_atelier.premium).into());
+        return Err(format!(
+            "N02 relog Atelier mismatch: saved={saved_atelier:?} relog={durable_atelier:?}"
+        )
+        .into());
     }
+    assert_global_atelier(&durable_atelier)?;
+
     let (_, restored) = send(
         &mut client,
         request(1, v7(0xad, 2), saved.revision, initial.points),
@@ -342,11 +427,13 @@ async fn journey(
     {
         return Err(format!("Wheel restore was not accepted exactly: {restored:?}").into());
     }
-    logout(&mut client).await?;
-    capture("n02-expected.txt", expected.as_bytes())?;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
+    check_events(&mut client, None)?;
+    check_wheel_storage(clients.url, &characters[1], 2, &[]).await?;
     Ok(format!(
-        "live_session={} query_sequence={query_sequence} save_sequence={save_sequence} evidence=revision={}->{}|core_slot={}->{}",
+        "live_session={} query_sequence={query_sequence} save_sequence={save_sequence} relog_session={} relog_sequence={relog_sequence} evidence=revision={}->{}|core_slot={}->{}",
         uuid_text(session.as_bytes()),
+        uuid_text(relog_session.as_bytes()),
         initial.revision,
         saved.revision,
         initial.points[CORE_SLOT],
@@ -412,6 +499,26 @@ fn atelier_view(
             .ok_or("missing Atelier v2 frame")?,
     )
     .map_err(|error| format!("N02 Atelier v2 decode: {error:?}").into())
+}
+
+fn assert_global_atelier(view: &oteryn_protocol_oteryn::atelier::v2::AtelierReply) -> TestResult {
+    let qualities: Vec<_> = view.vessels.iter().map(|slot| slot.quality).collect();
+    if qualities != GLOBAL_QUALITIES
+        || view.vessel_nodes.len() != GLOBAL_QUALITIES.len()
+        || !view.premium
+        || !view.in_temple
+        || !view.gems.is_empty()
+        || view
+            .vessels
+            .iter()
+            .any(|slot| slot.open || slot.gem.is_some())
+    {
+        return Err(format!(
+            "N02 Global Atelier slot order mismatch: expected={GLOBAL_QUALITIES:?} qualities={qualities:?} nodes={:?} premium={} temple={}",
+            view.vessel_nodes, view.premium, view.in_temple
+        ).into());
+    }
+    Ok(())
 }
 
 async fn check_gold(client: &mut DevClientSession, expected_carried: u64) -> TestResult {
@@ -481,6 +588,13 @@ async fn talk(
     {
         return Err(format!("N02 {text:?} expected {expected:?}, got {conversation:?}").into());
     }
+    if text != "yes" {
+        check_events(client, None)?;
+    }
+    evidence(&format!(
+        "N02 dialogue actor={npc:?} command_id={} server_sequence={} text={expected:?}",
+        reply.command_id, delta.server_sequence
+    ));
     Ok(())
 }
 
@@ -489,19 +603,9 @@ async fn step_once(
     direction: StepDirection,
     expected: TilePos,
 ) -> TestResult {
-    // Each request waits for its move receipt before the next step. The server
-    // buffers that next step until its own pacing clock is due.
-    let result = client.step(direction).await?;
-    if result.status != CommandStatus::Accepted
-        || result.disposition != StepDisposition::Moved
-        || result.world_spatial_delta.is_none()
-        || tile(client.world_spatial().actor_position)? != expected
-    {
-        return Err(format!("castle step {direction:?} expected {expected:?}: {result:?}").into());
-    }
+    harness_support::route_step(client, direction, expected).await?;
     verdict::Harness::global().progress("walk");
-    client.take_events();
-    Ok(())
+    check_events(client, None)
 }
 
 async fn walk_route(
@@ -570,10 +674,112 @@ async fn cross_castle_door(
     step_once(client, direction, TilePos { y: to, ..DOOR }).await
 }
 
-async fn logout(client: &mut DevClientSession) -> TestResult {
-    let reply = client.session_mut().logout().await?;
-    if reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err("N02 logout refused".into());
+fn check_events(client: &mut DevClientSession, promotion: Option<u64>) -> TestResult {
+    use oteryn_dev_client::SessionEvent;
+    let mut inventory_publication = false;
+    for event in client.take_events() {
+        match event {
+            SessionEvent::Inventory(delta)
+                if promotion.is_some_and(|sequence| delta.server_sequence > sequence)
+                    && !inventory_publication =>
+            {
+                inventory_publication = true;
+            }
+            SessionEvent::NpcConversation(_)
+            | SessionEvent::NpcTradeWindow(_)
+            | SessionEvent::Inventory(_)
+            | SessionEvent::ContainerViews(_)
+            | SessionEvent::OpenContainer(_)
+            | SessionEvent::QuestLog(_)
+            | SessionEvent::AchievementEarned(_) => {
+                return Err(format!("N02 unexpected publication: {event:?}").into());
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+fn check_promotion_inventory(items: &[serde_json::Value], crystal: u64) -> TestResult {
+    let mut coins = [0, 0, 0];
+    for row in items {
+        if row["cycle"] != false {
+            return Err("N02 captured a cyclic inventory tree".into());
+        }
+        let item = &row["item"];
+        let denomination = match item["definition_production_key"].as_str() {
+            Some("oteryn:item.tibia.i3031") => 0,
+            Some("oteryn:item.tibia.i3035") => 1,
+            Some("oteryn:item.tibia.i3043") => 2,
+            _ => continue,
+        };
+        coins[denomination] += item["quantity"].as_u64().ok_or("invalid coin quantity")?;
+    }
+    if coins != [50, 0, crystal] {
+        return Err(
+            format!("N02 durable coin counts={coins:?} expected [50, 0, {crystal}]").into(),
+        );
+    }
+    Ok(())
+}
+
+async fn inventory_storage(url: &str, character: &[u8; 16]) -> TestResult<Vec<serde_json::Value>> {
+    use sqlx::Connection;
+    let mut db = sqlx::PgConnection::connect(url).await?;
+    Ok(sqlx::query_scalar(
+        "WITH RECURSIVE roots AS (
+           SELECT item_instance_id, to_jsonb(s) AS location
+             FROM game_item_container_slots s WHERE character_id = encode($1,'hex')::uuid
+           UNION ALL
+           SELECT item_instance_id, to_jsonb(s)
+             FROM game_character_equipment_slots s WHERE character_id = encode($1,'hex')::uuid
+         ), edges AS (
+           SELECT item_instance_id, parent_item_instance_id, to_jsonb(e) AS location
+             FROM game_item_container_entries e
+           UNION ALL
+           SELECT item_instance_id, parent_item_instance_id, to_jsonb(e)
+             FROM game_item_nested_entries e
+         ), inventory AS (
+           SELECT item_instance_id, location FROM roots
+           UNION ALL
+           SELECT e.item_instance_id, e.location
+             FROM inventory i JOIN edges e ON e.parent_item_instance_id = i.item_instance_id
+         ) CYCLE item_instance_id SET cycle USING path
+         SELECT jsonb_build_object('item', to_jsonb(item), 'location', location, 'cycle', cycle)
+           FROM inventory JOIN game_item_instances item USING (item_instance_id)
+          ORDER BY item_instance_id",
+    )
+    .bind(character.as_slice())
+    .fetch_all(&mut db)
+    .await?)
+}
+
+async fn check_wheel_storage(
+    url: &str,
+    character: &[u8; 16],
+    revision: u64,
+    slots: &[(i16, i16)],
+) -> TestResult {
+    use sqlx::Connection;
+    let mut db = sqlx::PgConnection::connect(url).await?;
+    let state: (String, i32, i64) = sqlx::query_as(
+        "SELECT wheel_revision::text, allocated_total,
+            (SELECT count(*) FROM game_character_wheel_receipts WHERE character_id = state.character_id)
+         FROM game_character_wheel_state state WHERE character_id = encode($1,'hex')::uuid",
+    )
+    .bind(character.as_slice())
+    .fetch_one(&mut db)
+    .await?;
+    let stored_slots: Vec<(i16, i16)> = sqlx::query_as(
+        "SELECT slot, points FROM game_character_wheel_slots
+         WHERE character_id = encode($1,'hex')::uuid ORDER BY slot",
+    )
+    .bind(character.as_slice())
+    .fetch_all(&mut db)
+    .await?;
+    let total = slots.iter().map(|(_, points)| i32::from(*points)).sum();
+    if state != (revision.to_string(), total, i64::try_from(revision)?) || stored_slots != slots {
+        return Err(format!("N02 durable Wheel state={state:?} slots={stored_slots:?}").into());
     }
     Ok(())
 }

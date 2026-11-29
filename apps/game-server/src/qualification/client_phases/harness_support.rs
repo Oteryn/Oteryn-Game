@@ -183,6 +183,23 @@ async fn retry_busy_observed(
     }
 }
 
+/// Send one asserted cardinal step and require its first publication to land on the plan.
+pub(super) async fn route_step(
+    client: &mut DevClientSession,
+    direction: super::StepDirection,
+    expected: super::TilePos,
+) -> TestResult {
+    let result = client.step(direction).await?;
+    if result.status != CommandStatus::Accepted
+        || result.disposition != super::StepDisposition::Moved
+        || result.world_spatial_delta.is_none()
+        || super::tile(client.world_spatial().actor_position)? != expected
+    {
+        return Err(format!("route step {direction:?} expected {expected:?}: {result:?}").into());
+    }
+    Ok(())
+}
+
 /// A stationary Blocked step can detour only around an identified live occupant.
 pub(super) fn route_occupant(
     stationary: bool,

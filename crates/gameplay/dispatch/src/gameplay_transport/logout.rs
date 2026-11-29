@@ -350,7 +350,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return Ok(LogoutReply::Result(LogoutResult::Busy));
                 };
                 token
->>>>>>> incoming
             };
             let mut hold = FenceHold::new(session, token);
             let mut kills = None;

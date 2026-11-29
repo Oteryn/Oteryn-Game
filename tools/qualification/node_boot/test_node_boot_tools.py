@@ -308,28 +308,43 @@ class N02ReplayTests(unittest.TestCase):
         replay = section("n02_client_replay() {", "seam_stages() {")
         setup = """set -Eeuo pipefail
 WORK=.
-N02_CAPTURE_DIR=/fresh
+N02_CAPTURE_DIR="$PWD/fresh"
 cargo() {
-    [[ "$N02_REPLAY_BINDING" == "01934f10-7c00-7000-8000-000000000020 10 20" ]]
-    [[ "$E2E_ALL_CAPTURE_DIR" == /fresh ]]
+    [[ "$N02_REPLAY_BINDING" == "01934f10-7c00-7000-8000-000000000020 10 20 01934f10-7c00-7000-8000-000000000021 12" ]]
+    [[ "$E2E_ALL_CAPTURE_DIR" == "$PWD/fresh" ]]
     printf '%s\\n' "$REPLAY_OUTPUT"
 }
 """
         capture = ("SEAM_EVIDENCE e2e_capture scenario=N02.client status=CAPTURED seconds=1.000 "
                    "live_session=01934f10-7c00-7000-8000-000000000020 "
-                   "query_sequence=10 save_sequence=20 evidence=revision=0->1|core_slot=0->25\n")
+                   "query_sequence=10 save_sequence=20 relog_session=01934f10-7c00-7000-8000-000000000021 relog_sequence=12 evidence=revision=0->1|core_slot=0->25\n")
         passed = ("test play::feature_0148_wheel_allocation::view::presets::e2e_n02::e2e_n02_named_build_export_import_and_malformed_code ... ok\n"
                   "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out")
         with tempfile.TemporaryDirectory() as work:
+            import hashlib
+            fresh = Path(work, "fresh")
+            fresh.mkdir()
+            digests = ""
+            for phase in ("query", "save", "relog"):
+                for suffix in ("request.bin", "diagram.bin", "wire.txt", "receipt.bin",
+                               "wheel.bin", "atelier.bin", "resources.bin"):
+                    name = f"n02-{phase}-{suffix}"
+                    (fresh / name).write_bytes(b"test bytes")
+                    digests += f"SEAM_EVIDENCE N02_CAPTURE_DIGEST {hashlib.sha256(b'test bytes').hexdigest()}  {name}\n"
             log = Path(work, "stage-seam_stages.log")
             for records, output, status in ((capture, passed, 0),
                                             ("", passed, 1),
                                             (capture * 2, passed, 1),
                                             (capture, "", 1)):
-                log.write_text(records)
+                log.write_text(records + digests)
                 result = bash(setup + replay + "\nn02_client_replay", {"REPLAY_OUTPUT": output}, cwd=work)
                 self.assertEqual(result.returncode, status, result.stdout + result.stderr)
                 self.assertEqual("scenario=N02.client status=PASS" in result.stdout, status == 0)
+            (fresh / "n02-save-receipt.bin").write_bytes(b"edited")
+            log.write_text(capture + digests)
+            result = bash(setup + replay + "\nn02_client_replay", {"REPLAY_OUTPUT": passed}, cwd=work)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("capture-digest-mismatch", result.stdout)
 
 
 class ReuseTests(unittest.TestCase):

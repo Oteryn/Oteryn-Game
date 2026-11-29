@@ -1555,15 +1555,22 @@ n02_client_replay() {
   local test_name=play::feature_0148_wheel_allocation::view::presets::e2e_n02::e2e_n02_named_build_export_import_and_malformed_code
   local output pattern
   capture="$(grep -E '^SEAM_EVIDENCE e2e_capture scenario=N02\.client status=CAPTURED ' "$WORK/stage-seam_stages.log" || true)"
-  pattern='^SEAM_EVIDENCE e2e_capture scenario=N02\.client status=CAPTURED seconds=([0-9]+\.[0-9]+) live_session=([a-f0-9-]{36}) query_sequence=([0-9]+) save_sequence=([0-9]+) evidence=(revision=0->1\|core_slot=0->25)$'
+  pattern='^SEAM_EVIDENCE e2e_capture scenario=N02\.client status=CAPTURED seconds=([0-9]+\.[0-9]+) live_session=([a-f0-9-]{36}) query_sequence=([0-9]+) save_sequence=([0-9]+) relog_session=([a-f0-9-]{36}) relog_sequence=([0-9]+) evidence=(revision=0->1\|core_slot=0->25)$'
   if [[ "$capture" == *$'\n'* || ! "$capture" =~ $pattern ]]; then
     echo 'SEAM_EVIDENCE e2e_all scenario=N02.client status=FAIL evidence=invalid-live-capture'
     return 1
   fi
-  local elapsed="${BASH_REMATCH[1]}" observed="${BASH_REMATCH[5]}"
-  binding="${BASH_REMATCH[2]} ${BASH_REMATCH[3]} ${BASH_REMATCH[4]}"
+  local elapsed="${BASH_REMATCH[1]}" observed="${BASH_REMATCH[7]}"
+  binding="${BASH_REMATCH[2]} ${BASH_REMATCH[3]} ${BASH_REMATCH[4]} ${BASH_REMATCH[5]} ${BASH_REMATCH[6]}"
+  local digests
+  digests="$(sed -nE 's/^SEAM_EVIDENCE N02_CAPTURE_DIGEST ([0-9a-f]{64}  n02-(query|save|relog)-(request\.bin|diagram\.bin|wire\.txt|receipt\.bin|wheel\.bin|atelier\.bin|resources\.bin))$/\1/p' "$WORK/stage-seam_stages.log")"
+  if [[ "$(cut -c67- <<< "$digests" | sort -u | wc -l)" != 21 ]] \
+    || ! (cd "$N02_CAPTURE_DIR" && sha256sum --check --strict <<< "$digests"); then
+    echo 'SEAM_EVIDENCE e2e_all scenario=N02.client status=FAIL evidence=capture-digest-mismatch'
+    return 1
+  fi
   if ! output="$(N02_REPLAY_BINDING="$binding" E2E_ALL_CAPTURE_DIR="$N02_CAPTURE_DIR" \
-    cargo +1.100.0 test --locked -p oteryn-client --lib "$test_name" -- --exact)"; then
+    cargo +1.100.0 test --locked -p oteryn-client --lib "$test_name" -- --exact --ignored)"; then
     printf '%s\n' "$output"
     echo 'SEAM_EVIDENCE e2e_all scenario=N02.client status=FAIL evidence=client-replay-failed'
     return 1
