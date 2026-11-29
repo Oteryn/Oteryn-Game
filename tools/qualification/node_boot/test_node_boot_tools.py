@@ -1024,6 +1024,25 @@ class CloudRunSummaryTests(unittest.TestCase):
             self.assertIn('result=NODE_BOOT_FAIL', summary.stdout)
             self.assertIn('S18.client|FAIL|replay-not-run', summary.stdout)
 
+    def test_summary_accepts_only_well_formed_qualified_replay_names(self):
+        for name, expected in (
+            ('e2e_m01::replays_live_m01_receipts', 'PASS|'),
+            ('e2e_m01:replays_live_m01_receipts', 'FAIL|replay-not-run'),
+            ('e2e_m01::', 'FAIL|replay-not-run'),
+        ):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
+                log = Path(tmp) / 'node.log'
+                log.write_text(
+                    'SEAM_EVIDENCE e2e_capture scenario=M01.client status=CAPTURED\n'
+                    'SEAM_EVIDENCE e2e_all scenario=M01.client status=PASS seconds=0.000 '
+                    f'evidence=replay:{name}\nNODE_BOOT_RESULT=NODE_BOOT_PASS\n'
+                )
+                result = subprocess.run(
+                    ['bash', str(HERE / 'cloud_run.sh'), '--summarize', str(log), 'rows'],
+                    capture_output=True, text=True, check=True,
+                )
+                self.assertIn(f'M01.client|{expected}', result.stdout.splitlines())
+
     def test_summary_counts_client_replay_verdict_only(self):
         with tempfile.TemporaryDirectory() as tmp:
             log = Path(tmp) / 'node.log'

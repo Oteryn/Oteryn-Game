@@ -573,6 +573,76 @@ async fn carried_items(
         .map_err(|_| "M01 carried custody read deadline")??)
 }
 
+fn server_evidence_fields<'a>(line: &'a str, event: &str) -> Option<&'a str> {
+    let (_, fields) = line.split_once(event)?;
+    let fields = fields.strip_prefix(' ')?;
+    if let Some(trace) = fields.strip_prefix("trace=") {
+        return trace.split_once(' ').map(|(_, fields)| fields);
+    }
+    Some(fields)
+}
+
+// Server commits are timed on one monotonic clock. Wire receipt order alone
+// cannot distinguish paced landings from a burst of already committed moves.
+fn verify_commit_pacing(log: &str, session: &str, landings: &[i32]) -> TestResult {
+    let session = format!("session={session}");
+    let mut commits = log.lines().filter_map(|line| {
+        let fields = server_evidence_fields(line, "event=qualification_movement_commit")?;
+        fields.strip_prefix(&session)?.strip_prefix(' ')
+    });
+    let mut previous = None;
+    for y in landings {
+        let fields = commits.next().ok_or("M01 missing server movement commit")?;
+        let [at, duration, x, committed_y, floor] =
+            fields.split_whitespace().collect::<Vec<_>>()[..]
+        else {
+            return Err("M01 malformed server movement commit".into());
+        };
+        if x != "x=32369" || committed_y != format!("y={y}") || floor != "floor=-7" {
+            return Err(format!("M01 wrong server movement commit for y={y}: {fields}").into());
+        }
+        let at: u64 = at
+            .strip_prefix("at_us=")
+            .ok_or("M01 missing commit time")?
+            .parse()?;
+        let duration: u64 = duration
+            .strip_prefix("duration_us=")
+            .ok_or("M01 missing committed duration")?
+            .parse()?;
+        if duration == 0 {
+            return Err("M01 zero committed movement duration".into());
+        }
+        if let Some((last, delay)) = previous
+            && at.checked_sub(last).is_none_or(|elapsed| elapsed < delay)
+        {
+            return Err(format!("M01 early server movement commit at y={y}: last_us={last} required_us={delay} observed_us={at}").into());
+        }
+        previous = Some((at, duration));
+    }
+    if commits.next().is_some() {
+        return Err("M01 extra server movement commit".into());
+    }
+    Ok(())
+}
+
+fn verify_walk_cancellation(log: &str, session: &str, command_id: u64) -> TestResult {
+    let prefix = format!("session={session} command_id={command_id} ");
+    let mut matches = log.lines().filter_map(|line| {
+        server_evidence_fields(line, "event=qualification_walk_cancel")?.strip_prefix(&prefix)
+    });
+    if matches.next()
+        != Some(
+            "x=32369 y=32234 floor=-7 goal_x=32369 goal_y=32232 goal_floor=7 remaining=2 cleared=true",
+        )
+        || matches.next().is_some()
+    {
+        return Err(
+            format!("M01 Stop {command_id} did not clear the exact active autowalk").into(),
+        );
+    }
+    Ok(())
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let mut client = connect_world(clients, 0x6d).await?;
     let capture = Capture::start(&client)?;
@@ -640,6 +710,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         None,
     )
     .await?;
+    let stop_command_id = client.session_mut().next_command_id();
     capture
         .command(&mut client, "stop", TargetMoveIntent::Stop)
         .await?;
@@ -785,6 +856,23 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         )
         .into());
     }
+    let server_log = std::fs::read_to_string(required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?;
+    verify_commit_pacing(
+        &server_log,
+        &capture.session,
+        &[
+            32237, 32236, 32235, 32234, 32233, 32232, 32233, 32234, 32235, 32234, 32235, 32236,
+            32237,
+        ],
+    )?;
+    verify_commit_pacing(
+        &server_log,
+        &uuid_text(peer.join_snapshot().game_session_id.as_bytes()),
+        &[32237, 32238, 32239],
+    )?;
+    verify_walk_cancellation(&server_log, &capture.session, stop_command_id)?;
+    evidence("M01_CHECK server-pacing PASS all-committed-landings-spaced");
+    evidence("M01_CHECK autowalk-cancellation PASS exact-active-route-cleared");
     let client_session = client.join_snapshot().game_session_id;
     if client.inventory() != Some(&inventory) {
         return Err("M01 movement changed the inventory".into());
@@ -824,6 +912,42 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
     evidence(&format!("M01_CHECK relog PASS position={saved:?}"));
     capture.finish()
+}
+
+#[test]
+fn m01_rejects_immediate_step_and_burst_autowalk_commits() -> TestResult {
+    let landings = [32237, 32236, 32235, 32234, 32233, 32232];
+    let evidence = |times: [u64; 6]| {
+        landings.into_iter().zip(times).map(|(y, at)| format!(
+            "event=qualification_movement_commit trace=connection session=ours at_us={at} duration_us=550000 x=32369 y={y} floor=-7"
+        )).collect::<Vec<_>>().join("\n")
+    };
+    verify_commit_pacing(
+        &evidence([0, 550000, 1100000, 1650000, 2200000, 2750000]),
+        "ours",
+        &landings,
+    )?;
+    let early_step = evidence([0, 549999, 1100000, 1650000, 2200000, 2750000]);
+    assert!(verify_commit_pacing(&early_step, "ours", &landings).is_err());
+    let burst_walk = evidence([0, 550000, 1100000, 1100000, 1100000, 1100000]);
+    assert!(verify_commit_pacing(&burst_walk, "ours", &landings).is_err());
+    Ok(())
+}
+
+#[test]
+fn m01_rejects_noop_stop_after_route_expiry() -> TestResult {
+    let proof = "event=qualification_walk_cancel trace=connection session=ours command_id=8 x=32369 y=32234 floor=-7 goal_x=32369 goal_y=32232 goal_floor=7 remaining=2 cleared=true";
+    verify_walk_cancellation(proof, "ours", 8)?;
+    assert!(verify_walk_cancellation("", "ours", 8).is_err());
+    assert!(
+        verify_walk_cancellation(&proof.replace("remaining=2", "remaining=0"), "ours", 8).is_err()
+    );
+    assert!(
+        verify_walk_cancellation(&proof.replace("cleared=true", "cleared=false"), "ours", 8)
+            .is_err()
+    );
+    assert!(verify_walk_cancellation(proof, "ours", 9).is_err());
+    Ok(())
 }
 
 #[test]

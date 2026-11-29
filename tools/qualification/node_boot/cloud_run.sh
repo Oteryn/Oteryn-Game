@@ -64,7 +64,7 @@ summarize() {
         order[++total] = row
       }
       if ($2 == "e2e_all" && $4 ~ /^status=(PASS|FAIL)$/ && $5 ~ /^seconds=/ &&
-          $6 ~ /^evidence=replay:[[:alnum:]_]+$/) {
+          $6 ~ /^evidence=replay:[[:alnum:]_]+(::[[:alnum:]_]+)*$/) {
         count[row]++
         status[row] = substr($4, 8)
         client_reason[row] = ($7 ~ /^cause=(capture-missing|capture-stale|replay-not-run|replay-failed|server-failed)$/ ? substr($7, 7) : "")

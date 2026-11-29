@@ -79,7 +79,12 @@ pub(super) async fn route<A: FreshAdmissionAuthority>(
     let Ok(intent) = decode_target_move_intent(command.payload) else {
         return Ok(reply(3));
     };
-    session.target_walk = None;
+    #[cfg(feature = "qualification-cast-evidence")]
+    let previous_walk = session.target_walk.take();
+    #[cfg(not(feature = "qualification-cast-evidence"))]
+    {
+        session.target_walk = None;
+    }
     session.chase_due = None;
     session.chase_yielded = false;
     let actor = session.actor;
@@ -96,6 +101,24 @@ pub(super) async fn route<A: FreshAdmissionAuthority>(
             }
             TargetMoveIntent::Stop => {
                 let valid = authority.turn_actor_valid(actor, id).await;
+                #[cfg(feature = "qualification-cast-evidence")]
+                if valid
+                    && let Some(PendingWalk {
+                        target: AutoWalkTarget::Cell(goal),
+                        route: Some(route),
+                        ..
+                    }) = previous_walk.as_ref()
+                    && !route.deferred
+                    && !route.steps.is_empty()
+                {
+                    let at = route.expected.position();
+                    operator_event(&format!(
+                        "event=qualification_walk_cancel session={} command_id={} x={} y={} floor={} goal_x={} goal_y={} goal_floor={} remaining={} cleared={}",
+                        super::super::super::format_connection_trace(*id.as_bytes()),
+                        command.command_id, at.x, at.y, at.floor, goal.x, goal.y, goal.floor,
+                        route.steps.len(), session.target_walk.is_none(),
+                    ));
+                }
                 reply(if valid { 1 } else { 3 })
             }
             intent => {
