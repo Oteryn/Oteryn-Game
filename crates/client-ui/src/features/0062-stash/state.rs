@@ -12,6 +12,11 @@ pub struct StashPanel {
     pub sort_edit: u64,
     pub return_from_market: bool,
     pub selected: bool,
+    pub actions_selected: bool,
+    pub container_selected: bool,
+    pub managed_selected: bool,
+    pub container_batch: Batch,
+    pub managed_batch: Batch,
     pub open: bool,
     pub page: u32,
     pub has_more: bool,
@@ -21,6 +26,7 @@ pub struct StashPanel {
     pub carried: Vec<oteryn_client_runtime::depot::ItemEntry>,
     pub pending: bool,
     pub feedback: Option<String>,
+    pub outcome: Option<stash::StashOutcome>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
