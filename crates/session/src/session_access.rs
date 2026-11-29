@@ -308,6 +308,13 @@ impl<S: SessionStream> Session<S> {
             )
             .into());
         }
+        if !self.duplicates.is_empty() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "duplicate command result before logout transport close",
+            )
+            .into());
+        }
         let mut first = [0_u8; 1];
         match tokio::time::timeout(deadline, self.stream.read(&mut first)).await {
             Ok(Ok(0)) => Ok(()),
