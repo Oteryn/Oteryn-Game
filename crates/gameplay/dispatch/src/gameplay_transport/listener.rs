@@ -388,6 +388,15 @@ where
             ),
         },
     };
+    if matches!(end, ConnectionEnd::AdmittedThenLoggedOut(_)) {
+        use tokio::io::AsyncWriteExt as _;
+        if !matches!(
+            tokio::time::timeout(entry_deadline, stream.shutdown()).await,
+            Ok(Ok(()))
+        ) {
+            operator_event_with_trace("event=logout_tls_shutdown_failed", trace);
+        }
+    }
     report_transport_close(&end, served, admit_started.elapsed(), trace);
     if let ConnectionEnd::AdmittedThenClosed(session, _)
     | ConnectionEnd::AdmittedThenDisconnected(session)

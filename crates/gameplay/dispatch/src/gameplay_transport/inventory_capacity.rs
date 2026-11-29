@@ -49,7 +49,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let native = self.active_generation?.native_gameplay()?;
         let weights = NativeItemWeights(native).with_wheel(self.premium_coordinator);
-        let (capacity, carried) = self
+        let observation = self
             .root
             .read_inventory_capacity(
                 self.character,
@@ -58,8 +58,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.resident_origin(admitted).await,
                 &weights,
             )
-            .await
-            .ok()??;
+            .await;
+        let (capacity, carried) = match observation {
+            Ok(value) => value?,
+            Err(error) => {
+                super::operator_event(&format!(
+                    "event=inventory_capacity_read_failed session={} failure={error:?}",
+                    super::format_connection_trace(*admitted.game_session_id.as_bytes()),
+                ));
+                return None;
+            }
+        };
         InventoryCapacity::from_carried(capacity, carried)
     }
 }

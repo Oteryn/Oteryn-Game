@@ -304,6 +304,30 @@ impl<S: SessionStream> Session<S> {
         self.poison_on_error(outcome)
     }
 
+    /// Verify the immediate end of the application stream after a correlated
+    /// accepted logout. A TLS adapter reports a missing close_notify as an I/O error.
+    pub async fn drain_through_logout(
+        &mut self,
+        receipt: &LogoutOutcome,
+    ) -> Result<(), SessionError> {
+        if !self.unusable
+            || receipt.status != CommandStatus::Accepted
+            || receipt.result != Some(LogoutResult::Accepted)
+            || receipt.command_id.checked_add(1) != Some(self.next_command_id)
+            || receipt.result_server_sequence != self.last_server_sequence
+        {
+            return Err(SessionError::SessionUnusable);
+        }
+        let mut trailing = [0_u8; 1];
+        if self.stream.read(&mut trailing).await? != 0 {
+            return Err(SessionError::Io(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "unexpected application data after accepted logout",
+            )));
+        }
+        Ok(())
+    }
+
     pub(super) async fn exchange_logout(&mut self) -> Result<LogoutOutcome, SessionError> {
         let result = self
             .send_and_read_result(

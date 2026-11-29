@@ -25,7 +25,12 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let mut context = weights;
-        self.try_issue_semantic_pass()?
+        // Queue only for checkout. The read transaction is issued once and its
+        // normal deadline remains independent of time spent waiting for a holder.
+        let _foreground = self.foreground_demand()?;
+        let deadline = tokio::time::Instant::now() + super::ROOT_RECOVERY_WINDOW;
+        self.issue_foreground_pass_until(deadline)
+            .await?
             .run_with_context(&mut context, move |holder, deadline, weights| {
                 Box::pin(async move {
                     let weights: &dyn ItemWeightLookup = *weights;

@@ -102,14 +102,17 @@ impl Capture {
             status: CommandStatus::Accepted,
             disposition: Some(WalkDisposition::Accepted),
         };
-        if response != expected {
-            return Err(format!("M01 {name} observed {response:?}, expected {expected:?}").into());
-        }
         let frame = client
             .session_mut()
             .take_command_result_capture()
             .ok_or("M01 command result frame was not retained")?;
         let (_, receipt) = GatedCommandResult::decode_wire_frame(&frame)?;
+        if response != expected {
+            return Err(format!(
+                "M01 {name} command_id={} server_sequence={} observed {response:?}, expected {expected:?}",
+                receipt.command_id, receipt.server_sequence
+            ).into());
+        }
         let mut bytes = format!("{}\n", self.session).into_bytes();
         bytes.extend(frame);
         self.write(name, &bytes)?;
@@ -178,8 +181,8 @@ async fn step_once(
         || position(client) != expected
     {
         return Err(format!(
-            "M01 STEP {direction:?} disposition={:?} expected={expected:?} actual={:?}",
-            outcome.disposition,
+            "M01 STEP {direction:?} command_id={} server_sequence={} status={:?} disposition={:?} expected={expected:?} actual={:?}",
+            outcome.command_id, outcome.result_server_sequence, outcome.status, outcome.disposition,
             position(client)
         )
         .into());
@@ -583,6 +586,82 @@ async fn carried_items(
         .map_err(|_| "M01 carried custody read deadline")??)
 }
 
+async fn committed_capacity(
+    database: &mut sqlx::PgConnection,
+    character: &[u8; 16],
+    custody: &str,
+) -> TestResult<oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity> {
+    use crate::content::ReferenceItemField::Known;
+    use crate::content::native_gameplay::ItemProfilesDocument;
+    let (level, vocation): (i64, String) = tokio::time::timeout(
+        LANDING_DEADLINE,
+        sqlx::query_as(
+            "SELECT p.level, COALESCE(b.vocation, 'none')
+             FROM game_character_progression_state p
+             LEFT JOIN game_character_build_state b USING (character_id)
+             WHERE p.character_id=encode($1,'hex')::uuid",
+        )
+        .bind(character.as_slice())
+        .fetch_one(database),
+    )
+    .await
+    .map_err(|_| "M01 capacity build read deadline")??;
+    // Global's 600 oz starting profile. Keep the fixture level and vocation
+    // explicit and derive the free amount from committed items and pinned
+    // reference weights, without calling the game's capacity projection.
+    if !matches!((level, vocation.as_str()), (1, "sorcerer") | (2, "none")) {
+        return Err(
+            format!("M01 unexpected capacity fixture level={level} vocation={vocation}").into(),
+        );
+    }
+    let profiles: ItemProfilesDocument = serde_json::from_slice(
+        &native_input()?
+            .item_profiles
+            .as_ref()
+            .ok_or("M01 item profiles absent")?
+            .bytes,
+    )?;
+    let items: Vec<serde_json::Value> = serde_json::from_str(custody)?;
+    let mut carried = 0_u64;
+    for item in items {
+        let item = &item[2];
+        let profile = profiles
+            .records
+            .iter()
+            .find(|profile| {
+                let definition = &profile.production_definition;
+                item["definition_family"].as_str() == Some(&definition.family)
+                    && item["definition_production_key"].as_str()
+                        == Some(&definition.production_key)
+                    && item["definition_revision_ref"].as_str() == Some(&definition.revision_ref)
+            })
+            .ok_or_else(|| {
+                format!(
+                    "M01 no pinned weight for {}",
+                    item["definition_production_key"]
+                )
+            })?;
+        let Known(physical) = &profile.semantics.physical else {
+            return Err("M01 carried item lacks pinned physical data".into());
+        };
+        let Known(weight) = physical.weight else {
+            return Err("M01 carried item lacks a pinned weight".into());
+        };
+        let quantity = item["quantity"]
+            .as_u64()
+            .ok_or("M01 carried quantity absent")?;
+        carried = u64::from(weight)
+            .checked_mul(quantity)
+            .and_then(|item_weight| carried.checked_add(item_weight))
+            .ok_or("M01 carried weight overflow")?;
+    }
+    let capacity = 60_000_u32;
+    let free = capacity
+        .checked_sub(u32::try_from(carried)?)
+        .ok_or("M01 fixture exceeds Global starting capacity")?;
+    Ok(oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity { capacity, free })
+}
+
 fn server_evidence_fields<'a>(line: &'a str, event: &str) -> Option<&'a str> {
     let (_, fields) = line.split_once(event)?;
     let fields = fields.strip_prefix(' ')?;
@@ -662,7 +741,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if position(&client) != temple(0) {
         return Err(format!("M01 town entry {:?}", position(&client)).into());
     }
-    let capacity = initial_capacity(&mut client, temple(0)).await?;
     let inventory = client
         .inventory()
         .ok_or("M01 initial inventory absent")?
@@ -672,6 +750,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             .await
             .map_err(|_| "M01 custody verification database connect deadline")??;
     let custody = carried_items(&mut database, &clients.characters[1]).await?;
+    let capacity = committed_capacity(&mut database, &clients.characters[1], &custody).await?;
+    if initial_capacity(&mut client, temple(0)).await? != capacity {
+        return Err(
+            format!("M01 first capacity does not equal committed baseline {capacity:?}").into(),
+        );
+    }
     step_once(&mut client, StepDirection::North, temple(1)).await?;
     step_once(&mut client, StepDirection::North, temple(2)).await?;
     evidence("M01_CHECK step PASS landed=32369,32237,7 then 32369,32236,7");
@@ -770,8 +854,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if position(&peer) != temple(0) {
         return Err(format!("M01 peer town entry {:?}", position(&peer)).into());
     }
-    super::mp::observations::while_servicing_liveness(
-        initial_capacity(&mut peer, temple(0)),
+    let peer_capacity = super::mp::observations::while_servicing_liveness(
+        async {
+            let custody = carried_items(&mut database, &clients.characters[0]).await?;
+            let expected =
+                committed_capacity(&mut database, &clients.characters[0], &custody).await?;
+            Ok::<_, Box<dyn std::error::Error>>((
+                initial_capacity(&mut peer, temple(0)).await?,
+                expected,
+            ))
+        },
         async || {
             client.service_liveness(Duration::from_millis(25)).await?;
             assert_stationary(
@@ -783,6 +875,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         },
     )
     .await??;
+    if peer_capacity.0 != peer_capacity.1 {
+        return Err(format!("M01 peer first capacity mismatch: {peer_capacity:?}").into());
+    }
     step_once(&mut peer, StepDirection::North, temple(1)).await?;
     evidence("M01_CHECK peer-step-north PASS landed=32369,32237,7");
     let entities = peer.world_entities().ok_or("M01 peer entity view")?;
@@ -908,8 +1003,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     .await
     .map_err(|_| "M01 logout terminal state read deadline")??;
     require_logout_commit(terminal_without_loss)?;
+    tokio::time::timeout(
+        LANDING_DEADLINE,
+        client.session_mut().drain_through_logout(&logout),
+    )
+    .await
+    .map_err(|_| "M01 logout TLS close deadline")??;
     drop(client);
-    evidence("M01_CHECK logout-commit PASS terminal_before_local_close=true control_loss=false");
+    evidence(
+        "M01_CHECK logout-commit PASS terminal_before_local_close=true control_loss=false tls_close_notify=true trailing_frames=0",
+    );
     let mut relog = connect_world(clients, 0x6f).await?;
     if relog.join_snapshot().game_session_id == client_session || position(&relog) != saved {
         return Err(format!("M01 relog expected {saved:?}, got {:?}", position(&relog)).into());
