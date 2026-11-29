@@ -7,6 +7,11 @@ use oteryn_protocol_oteryn::CommandStatus;
 use crate::gameplay_transport::connection::{ControlLossResult, FreshAdmissionAuthority, ResumeAttempt};
 
 #[test]
+fn vocation_poll_outside_tutorial_area_is_idle() -> TestResult {
+    vocation_scenario(Case::OutsideTutorial)
+}
+
+#[test]
 fn tutorial_vocation_offer_and_submit_real_dispatch() -> TestResult {
     vocation_scenario(Case::Ordinary)
 }
@@ -104,6 +109,7 @@ fn committed_dawnport_trial_pools_survive_a_live_installation_miss() -> TestResu
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Case {
     Ordinary,
+    OutsideTutorial,
     MissingBag,
     MissingKitRevision,
     Readback,
@@ -211,6 +217,36 @@ fn vocation_scenario(case: Case) -> TestResult {
             owner.required_capabilities = crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities::for_channel_boot(
                 &[], current.current_runtime_scope(), current.current_scope_generation().get(), "policy-1", OFFERS,
             ).map_err(debug)?;
+            if case == Case::OutsideTutorial {
+                use crate::gameplay_transport::tutorial_session::tutorial_cell;
+                use oteryn_protocol_oteryn::tutorial_vocation as wire;
+
+                assert!(owner.tutorial_enabled().await);
+                {
+                    let mut runtime = deps.runtime.lock().await;
+                    let mut movement = runtime.borrow_movement_position();
+                    let mut at = movement.read(deps.actor).map_err(debug)?;
+                    assert!(tutorial_cell(at.position()));
+                    while tutorial_cell(at.position()) {
+                        let next = crate::foundation::MovementLocalPosition {
+                            y: at.position().y - 1,
+                            ..at.position()
+                        };
+                        at = movement.commit_cardinal(at, next).map_err(debug)?;
+                    }
+                }
+                let (status, bytes) = super::cyclopedia_fixtures::support::exchange(
+                    &owner, &mut admitted, 2, wire::COMMAND_TYPE_TUTORIAL_VOCATION, &[],
+                ).await?;
+                assert_eq!(status, CommandStatus::Accepted);
+                assert_eq!(bytes, [0, 0]);
+                assert_eq!(wire::Observation::decode(&bytes), Some(wire::Observation::default()));
+                let (status, _) = super::cyclopedia_fixtures::support::exchange(
+                    &owner, &mut admitted, 3, wire::COMMAND_TYPE_TUTORIAL_VOCATION, &[4],
+                ).await?;
+                assert_eq!(status, CommandStatus::Rejected, "cannot choose outside Newhaven");
+                return Ok(());
+            }
             let (status, bytes) =
                 super::cyclopedia_fixtures::support::exchange(&owner, &mut admitted, 2, 6243, &[]).await?;
             assert_eq!(

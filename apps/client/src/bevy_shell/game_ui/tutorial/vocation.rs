@@ -62,8 +62,8 @@ fn project(
         state.last_poll = None;
     }
     state.prompted = prompted;
-    let refresh =
-        panel.observation.is_none() || (prompted && !panel.observation.is_some_and(|o| o.offered));
+    let refresh = panel.needs_background_poll()
+        || (prompted && state.last_poll.is_none() && !panel.observation.is_some_and(|o| o.offered));
     if panel.selected
         && refresh
         && !panel.pending
@@ -324,3 +324,7 @@ mod tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "../../../features/0504-tutorial-vocation/tests/native_poll.rs"]
+mod native_poll;
