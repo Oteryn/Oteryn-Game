@@ -351,11 +351,25 @@ async fn prepare_pvp_player(
         .await?;
         evidence("P12C_FIXTURE role=attacker platinum=3 gold_value=300 purpose=npc_purchase");
     }
-    verify_fixture_capacity(&mut player, clients, index, profile).await?;
-    logout(&mut player, clients.url).await?;
+    let character = clients.characters[index];
+    let committed = client_row_p12c::committed_inventory(clients.url, character).await?;
+    let (cap, weight, _) = &committed;
+    if *cap != 67_000 {
+        return Err(format!("P12c fixture {profile} committed capacity {cap}").into());
+    }
+    let fixture_capacity =
+        oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity::from_carried(*cap, *weight)
+            .ok_or("P12c PvP fixture capacity out of range")?;
+    evidence(&format!(
+        "P12C_FIXTURE profile={profile} capacity={cap} carried={weight}"
+    ));
+    logout_with_capacity(&mut player, clients.url, Some(fixture_capacity)).await?;
     let mut player = connect_p12c_pvp(clients, tag, index).await?;
     if player.join_snapshot().game_session_id == session {
         return Err("P12c seeded player admission reused its session".into());
+    }
+    if client_row_p12c::committed_inventory(clients.url, character).await? != committed {
+        return Err(format!("P12c fixture {profile} changed on fresh admission").into());
     }
     if let Some(item) = gold
         && !player.inventory().is_some_and(|inventory| {
@@ -386,22 +400,6 @@ async fn prepare_pvp_player(
         .into());
     }
     Ok(player)
-}
-
-pub(super) async fn verify_fixture_capacity(
-    client: &mut DevClientSession,
-    clients: &SeamClients<'_>,
-    index: usize,
-    profile: &str,
-) -> TestResult {
-    let (cap, weight, _) =
-        client_row_p12c::committed_inventory(clients.url, clients.characters[index]).await?;
-    wait_for_committed_capacity(client, cap, weight, profile).await?;
-
-    evidence(&format!(
-        "P12C_FIXTURE profile={profile} capacity={cap} carried={weight}"
-    ));
-    Ok(())
 }
 
 async fn wait_for_committed_capacity(
