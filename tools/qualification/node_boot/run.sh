@@ -1601,14 +1601,15 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
   for knob in NODE_BOOT_E2E_ONLY NODE_BOOT_NO_FAILFAST NODE_BOOT_NO_PROGRESS_S; do
     [[ -z "${!knob+x}" ]] || test_env+=("$knob=${!knob}")
   done
-  local w17_capture="" w17_seam_log=/dev/null
+  local w17_capture="" w17_seam_log=/dev/null w17_started=$SECONDS
   if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_SPELLS" == 0 &&
         ",${NODE_BOOT_E2E_ONLY:-}," =~ ^,,$|,rows, ]] &&
-     w17_row_selected 215
+     { w17_row_selected 215 || w17_row_selected 33; }
   then
     w17_capture="$(mktemp -d "$WORK/w17-capture.XXXXXX")"
     w17_seam_log="$WORK/w17-seam.log"
     test_env+=("E2E_ALL_CAPTURE_DIR=$w17_capture")
+    printf 'W17_CAPTURE_DIR=%s\n' "$w17_capture"
   fi
   local staged_manifest="${NODE_GAMEPLAY_ENV[0]:-}"
   staged_manifest="${staged_manifest#OTERYN_NATIVE_GAMEPLAY_MANIFEST=}"
@@ -1620,7 +1621,7 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
     test_dir="$GAME_SOURCE/apps/game-server"
     test_command=("$NODE_BOOT_LIBTEST" "qualification::$qualification" --ignored --exact --nocapture)
   fi
-  (
+  if ! (
     cd "$test_dir"
     env "${NODE_GAMEPLAY_ENV[@]}" "${test_env[@]}" \
       NODE_BOOT_ASSERTED_LOGOUT_LOG="${node_log:-}" \
@@ -1638,11 +1639,18 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
       WP5_S3B_FRESH_KEY_ID="$FRESH_KEY_ID" WP5_S3B_FRESH_KEY_SEED="$FRESH_SEED_HEX" \
       WP5_S3B_RECOVERY_KEY_ID="$RECOVERY_KEY_ID" WP5_S3B_RECOVERY_KEY_SEED="$RECOVERY_SEED_HEX" \
       "${test_command[@]}"
-  ) | tee "$w17_seam_log"
+  ) | tee "$w17_seam_log"; then
+    return 1
+  fi
   if [[ -n "$w17_capture" ]]; then
     local captured_session captured_digest
     captured_session="$(sed -nE 's/^SEAM_EVIDENCE e2e_capture scenario=W17\.client status=CAPTURED evidence=session=([0-9a-f-]{36}) .*/\1/p' "$w17_seam_log")"
     captured_digest="$(sed -nE 's/^SEAM_EVIDENCE e2e_capture scenario=W17[.]client status=CAPTURED evidence=session=[0-9a-f-]{36} digest=([0-9a-f]{64}) .*/\1/p' "$w17_seam_log")"
+    if w17_row_selected 33 &&
+       [[ "$(grep -c '^SEAM_EVIDENCE e2e_all scenario=W17[.]full status=PASS ' "$w17_seam_log")" != 1 ]]; then
+      return 1
+    fi
+    printf 'W17_REPLAY_LOG=%s\n' "$WORK/w17-replay.log"
     if [[ "$captured_session" =~ ^[0-9a-f-]{36}$ && "$captured_digest" =~ ^[0-9a-f]{64}$ ]] &&
        E2E_ALL_CAPTURE_DIR="$w17_capture" OTERYN_W17_CAPTURE_SESSION="$captured_session" OTERYN_W17_CAPTURE_DIGEST="$captured_digest" \
          cargo +1.100.0 test --locked -p oteryn-client-ui --lib \
@@ -1650,10 +1658,12 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
            >"$WORK/w17-replay.log" 2>&1 &&
        grep -q '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$WORK/w17-replay.log"; then
       cat "$WORK/w17-replay.log"
-      printf 'SEAM_EVIDENCE e2e_all scenario=W17.client status=PASS evidence=fresh-replay session=%s\n' "$captured_session"
+      printf 'SEAM_EVIDENCE e2e_all scenario=W17.client status=PASS seconds=%s evidence=fresh-replay_session=%s_digest=%s\n' \
+        "$((SECONDS - w17_started))" "$captured_session" "$captured_digest"
     else
       [[ ! -f "$WORK/w17-replay.log" ]] || cat "$WORK/w17-replay.log"
-      printf 'SEAM_EVIDENCE e2e_all scenario=W17.client status=FAIL evidence=capture-or-replay-failed\n'
+      printf 'SEAM_EVIDENCE e2e_all scenario=W17.client status=FAIL seconds=%s evidence=capture-or-replay-failed\n' \
+        "$((SECONDS - w17_started))"
       return 1
     fi
   fi
