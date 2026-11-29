@@ -4417,10 +4417,9 @@ async fn tile_item_frame(
         for event in client.take_events() {
             if let SessionEvent::WorldMap(delta) = event
                 && delta.server_sequence > after
-                && let Some(tile) = delta
-                    .value
-                    .tiles
-                    .iter()
+                && let Some(tile) = delta.value.tiles.iter().find(|tile| tile.position == at)
+            {
+                let observed = tile.items.iter()
                     .filter(|item| item.definition == MapDefinition::Item(reference))
                     .count();
                 if tile.more || observed != usize::from(present) {
