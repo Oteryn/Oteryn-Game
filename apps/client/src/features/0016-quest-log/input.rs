@@ -44,6 +44,35 @@ impl PlayLink {
         self.enqueue_quest_request(&mut lock(&self.mailbox), query);
     }
 
+    #[cfg(bevy_shell)]
+    pub(crate) fn quest_toggle_tracker_automation(&self, remove_completed: bool) {
+        let mut mailbox = lock(&self.mailbox);
+        let panel = &mut mailbox.quest;
+        if !panel.tracker_open || !panel.state.selected {
+            return;
+        }
+        let enabled = if remove_completed {
+            &mut panel.tracker.auto_remove
+        } else {
+            &mut panel.tracker.auto_add
+        };
+        *enabled = !*enabled;
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn quest_tracker_tick(&self) {
+        let mut mailbox = lock(&self.mailbox);
+        if !mailbox.quest_pending
+            && let Some(query) = oteryn_client_ui::quest_log::tracker_query(
+                &mut mailbox.quest,
+                std::time::Instant::now(),
+            )
+            && !self.enqueue_quest_request(&mut mailbox, &query)
+        {
+            mailbox.quest.tracker.command_failed();
+        }
+    }
+
     pub fn quest_clean_tracker(&self, completed_only: bool) -> bool {
         let mut mailbox = lock(&self.mailbox);
         let panel = &mailbox.quest;
