@@ -65,6 +65,7 @@ pub(super) const VICTIM: MovementLocalPosition = MovementLocalPosition {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Case {
+    AntidotePlayer,
     EngencTraining,
     IntenseHealingOwnSummon,
     ParalyzeMonster,
@@ -79,6 +80,7 @@ pub(super) enum Case {
     BeforeCommit,
     AfterCommit,
     StaleRevision,
+    UltimateHealingSelf,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -233,6 +235,15 @@ async fn client_cast(
         None => 0,
     };
     match case {
+        Case::AntidotePlayer | Case::UltimateHealingSelf => {
+            send_use(
+                client,
+                first_id,
+                &intent,
+                Expected::Result(UseDisposition::Committed),
+            )
+            .await?;
+        }
         Case::IntenseHealingOwnSummon => {
             assert!(own_summon_visible, "the admitted client must see the exact summon");
             assert_eq!(before, 1, "the owned summon must be healable");
@@ -537,12 +548,17 @@ async fn serve_cast(
 pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
     let trained_caster = matches!(
         case,
-        Case::ParalyzeMonster | Case::ParalyzePlayer | Case::IntenseHealingOwnSummon
+        Case::ParalyzeMonster
+            | Case::ParalyzePlayer
+            | Case::IntenseHealingOwnSummon
+            | Case::UltimateHealingSelf
     );
+    let targets_other_player = matches!(case, Case::AntidotePlayer | Case::ParalyzePlayer);
+    let beneficial_player_rune = matches!(case, Case::AntidotePlayer | Case::UltimateHealingSelf);
     let harness =
         Harness::create_with_admission_seed(admin, "rune_bridge", !trained_caster, false).await?;
     prepare_current_session(&harness).await?;
-    if case == Case::ParalyzePlayer {
+    if targets_other_player {
         harness.seed_pvp_target().await?;
         super::appearance_change_postgres_fixtures::observer_visibility_tests::admit(&harness).await?;
     }
@@ -643,7 +659,18 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
         runtime
             .initialize_first_entry_position(actor)
             .map_err(debug)?;
-        if case != Case::ParalyzePlayer {
+        if case == Case::UltimateHealingSelf {
+            let player = runtime
+                .visible_entities()
+                .players
+                .into_iter()
+                .find(|player| player.actor == actor)
+                .ok_or("positioned caster")?;
+            victim = Some(EntityRef {
+                identity: actor.placement_identity(),
+                generation: player.generation,
+            });
+        } else if !targets_other_player {
             runtime
                 .realize_native_qualification_spawn(channel_pin, target_key, target_position)
                 .map_err(debug)?;
@@ -664,7 +691,7 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
     let mut owner = dependencies.owner(&harness, &authority);
     owner.active_generation = Some(active);
     owner.rooms = SeamRooms::new(Some(&room), Some(&room));
-    if case == Case::ParalyzePlayer {
+    if targets_other_player {
         victim = Some(super::paralyze_rune_fixtures::initialize_player(&dependencies, &owner).await?);
     }
     let victim = victim.ok_or("rune target")?;
@@ -780,6 +807,10 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
         "oteryn:item.tibia.i3607"
     } else if case == Case::IntenseHealingOwnSummon {
         "oteryn:item.tibia.i3152"
+    } else if case == Case::AntidotePlayer {
+        "oteryn:item.tibia.i3153"
+    } else if case == Case::UltimateHealingSelf {
+        "oteryn:item.tibia.i3160"
     } else if case == Case::EngencTraining {
         "oteryn:item.tibia.i17512"
     } else if matches!(case, Case::ParalyzeMonster | Case::ParalyzePlayer) {
@@ -791,7 +822,7 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
     sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&harness.pool).await?;
     sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
             .bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(pin.frame_binding().digest().as_slice()).execute(&harness.pool).await?;
-    if case == Case::Replay {
+    if case == Case::Replay || beneficial_player_rune {
         // This direct fixture has no Channel maintenance loop. Finish the real
         // map owner setup before its vitals timer competes with rune commands.
         assert!(
@@ -814,8 +845,10 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
         drop(seal);
         return harness.cleanup().await;
     }
-    if matches!(case, Case::ParalyzeMonster | Case::ParalyzePlayer) {
-        super::paralyze_rune_fixtures::prepare_target(&owner, &harness, victim, case).await?;
+    if beneficial_player_rune || matches!(case, Case::ParalyzeMonster | Case::ParalyzePlayer) {
+        if matches!(case, Case::ParalyzeMonster | Case::ParalyzePlayer) {
+            super::paralyze_rune_fixtures::prepare_target(&owner, &harness, victim, case).await?;
+        }
         tokio::time::timeout(
             std::time::Duration::from_secs(30),
             serve_cast(&owner, &harness, admitted, victim, case, None),

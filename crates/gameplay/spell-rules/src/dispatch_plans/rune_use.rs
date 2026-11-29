@@ -31,7 +31,12 @@ pub fn direct_rune(spell: &SpellDefinition) -> bool {
                         | (Carrier::Rune { item: 3203, .. }, Some("corpse_tile"))
                 )
         }
-        (Carrier::Rune { item: 3152, .. }, Execution::Effects(effects)) => {
+        (
+            Carrier::Rune {
+                item: 3152 | 3160, ..
+            },
+            Execution::Effects(effects),
+        ) => {
             !spell.aggressive
                 && spell.needs_target
                 // Accept the existing authored shape, then apply the narrower cast rule.
@@ -44,6 +49,15 @@ pub fn direct_rune(spell: &SpellDefinition) -> bool {
                     effects.as_slice(),
                     [SpellEffect::Heal { .. }, SpellEffect::RemoveCondition { condition }]
                         if condition == "paralyze"
+                )
+        }
+        (Carrier::Rune { item: 3153, .. }, Execution::Effects(effects)) => {
+            !spell.aggressive
+                && spell.needs_target
+                && !has_world_geometry(spell)
+                && matches!(
+                    effects.as_slice(),
+                    [SpellEffect::RemoveCondition { condition }] if condition == "poison"
                 )
         }
         (Carrier::Rune { item: 3165, .. }, Execution::Effects(effects)) => {

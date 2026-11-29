@@ -1,5 +1,6 @@
 //! Source, spatial, legality and payment phases of ordinary cast preparation.
 use super::*;
+use crate::gameplay_transport::rune_use_bridge::player_targets;
 
 struct SpatialPhase {
     position: MovementPositionSnapshot,
@@ -314,6 +315,7 @@ pub(super) async fn prepare_inner(
         profile,
         actor,
         attack_target,
+        legacy.and_then(|rune| rune.creature),
         &roster,
         states,
         now,
@@ -405,6 +407,7 @@ async fn prepare_spatial(
     profile: &crate::spell::executable_catalog::OperationalProfile,
     actor: ExactActorRef,
     attack_target: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
+    legacy_target: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
     roster: &[(
         ExactActorRef,
         MovementPositionSnapshot,
@@ -446,22 +449,22 @@ async fn prepare_spatial(
                 })
                 .map(|c| c.actor)
                 .or_else(|| {
-                    (held_target_profile
+                    let allows_held_player = held_target_profile
                         || matches!(
                             spell.carrier,
                             crate::spell::Carrier::Rune { item: 3165, .. }
-                        ))
-                    .then(|| {
-                        visible
-                            .players
-                            .iter()
-                            .find(|p| {
-                                p.actor.placement_identity() == held.identity
-                                    && p.generation == held.generation
-                            })
-                            .map(|p| p.actor)
-                    })
-                    .flatten()
+                        );
+                    visible
+                        .players
+                        .iter()
+                        .find(|p| {
+                            p.actor.placement_identity() == held.identity
+                                && p.generation == held.generation
+                                && (allows_held_player
+                                    || (legacy_target == Some(held)
+                                        && player_targets::allows(spell, p.actor == actor)))
+                        })
+                        .map(|p| p.actor)
                 })
                 .ok_or(SpellCastDisposition::TargetIllegal)?;
             if states.player_hidden_from(runtime, actor, creature, now) {
