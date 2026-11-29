@@ -1067,11 +1067,10 @@ mod tests {
     fn weapon_proficiency_tables_follow_capture_then_tibiawiki() {
         use serde_json::{Value, json};
 
-        let base: Value = serde_json::from_str(include_str!(
+        let bindings: Value = serde_json::from_str(include_str!(
             "../../../../../content/proficiencies/bindings.json"
         ))
         .expect("promoted bindings");
-        let rules = ruleset();
         let weapons = [
             // Global capture (ct-static-proficiency.md); TibiaWiki supplies the perk XP rows.
             (
@@ -1135,11 +1134,10 @@ mod tests {
         ];
 
         for (weapon, shard, xp, mastery, expected_perks) in weapons {
-            let binding = rules["weapon_bindings"]
+            let binding = bindings["records"]
                 .as_array()
-                .into_iter()
-                .flatten()
-                .chain(base["records"].as_array().expect("binding records"))
+                .expect("binding records")
+                .iter()
                 .find(|row| row["item"]["key"] == weapon)
                 .ok_or(weapon)
                 .expect("missing production binding");

@@ -1,5 +1,5 @@
 //! SRVGAP-B9: native workshop grades qualify, revoke and re-earn a conditional title.
-use super::reaudit_title_predicates_fixtures::{seed_mastery};
+use super::reaudit_title_predicates_fixtures::{MASTERY_WEAPON, seed_weapon_mastery};
 
 use super::fixture::{Harness, id, run};
 use super::{TestResult, debug, prepare_current_session};
@@ -135,31 +135,30 @@ fn reaudit_title_predicates_expired_award_can_be_earned_again() -> TestResult {
 
 #[test]
 fn reaudit_title_predicates_native_weapon_mastery() -> TestResult {
-    run_mastery(false)
+    run_mastery(MASTERY_WEAPON, "reaudit_title_mastery")
 }
 
 #[test]
 fn reaudit_title_predicates_ink_sword_mastery() -> TestResult {
-    run_mastery(true)
+    run_mastery("oteryn:item.tibia.i51666", "reaudit_title_ink_sword")
 }
 
-fn run_mastery(ink_sword: bool) -> TestResult {
+fn run_mastery(weapon: &'static str, name: &'static str) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(move || mastery_scenario(ink_sword).map_err(|error| error.to_string()))?
+        .spawn(move || mastery_scenario(weapon, name).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "title mastery scenario panicked")??;
     Ok(())
 }
 
-fn mastery_scenario(ink_sword: bool) -> TestResult {
-    run(async move |admin| {
+fn mastery_scenario(weapon: &str, name: &str) -> TestResult {
+    run(async |admin| {
         let started = std::time::Instant::now();
-        let h = Harness::create_with_admission_seed(admin, "reaudit_title_mastery", true, false)
-            .await?;
+        let h = Harness::create_with_admission_seed(admin, name, true, false).await?;
         prepare_current_session(&h).await?;
         let current =
             crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
@@ -175,31 +174,29 @@ fn mastery_scenario(ink_sword: bool) -> TestResult {
             .open_character_authority(&seal)
             .await
             .map_err(debug)?;
-        if ink_sword {
-            super::reaudit_title_predicates_fixtures::seed_ink_sword_mastery(&h).await?;
-        } else {
-            seed_mastery(&h).await?;
-        }
-        assert!(
-            h.root
-                .qualify_and_unlock_character_title(
-                    &authority,
-                    &h.node,
-                    fence,
-                    CharacterTitle::AdeptArmorer,
-                    1_800_000_000_000,
-                    None,
-                    None
-                )
-                .await
-                .map_err(debug)?,
-            "native weapon Mastery must qualify without combat skill 100"
-        );
+        seed_weapon_mastery(&h, weapon).await?;
+        let qualified = h
+            .root
+            .qualify_and_unlock_character_title(
+                &authority,
+                &h.node,
+                fence,
+                CharacterTitle::AdeptArmorer,
+                1_800_000_000_000,
+                None,
+                None,
+            )
+            .await
+            .map_err(debug);
         drop(authority);
         drop(seal);
         h.cleanup().await?;
+        assert!(
+            qualified?,
+            "{weapon} Mastery must qualify without combat skill 100"
+        );
         eprintln!(
-            "POSTGRES_COMPLETED reaudit_title_predicates_mastery ink_sword={ink_sword} {:?}",
+            "POSTGRES_COMPLETED reaudit_title_predicates_mastery weapon={weapon} {:?}",
             started.elapsed()
         );
         Ok(())
