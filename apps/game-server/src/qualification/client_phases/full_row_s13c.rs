@@ -271,7 +271,6 @@ pub(super) async fn prepare_caster(
     evidence(&format!(
         "S13C_FIXTURE profile=s13-party level_before={before} target_level=32 receipt={receipt:?}"
     ));
-    character_prep::grant_premium(&initial).await?;
     logout(&mut initial).await?;
     drop(initial);
     let mut caster = connect_character(clients, tag, 1).await?;
@@ -296,6 +295,13 @@ pub(super) async fn prepare_caster(
     {
         return Err("step=fixture seeded caster did not serve level-32 Sorcerer stats".into());
     }
+    // The level fixture needs a fresh admission. Grant Premium once on that session,
+    // since ending the setup session drops its in-memory Premium authority.
+    character_prep::grant_premium(&caster).await?;
+    evidence(&format!(
+        "S13C_FIXTURE profile=premium duration_days=30 session={}",
+        uuid_text(caster.join_snapshot().game_session_id.as_bytes())
+    ));
     use oteryn_protocol_oteryn::{character_info, premium_overview};
     let reply = caster
         .session_mut()
