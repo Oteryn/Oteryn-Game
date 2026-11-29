@@ -49,6 +49,10 @@ const PARTY_CASTER_ACCOUNT: &str = "01934f10-7c00-7000-8000-000000000017";
 
 #[cfg(feature = "qualification-spawn")]
 const C06_CASTER_ACCOUNT: &str = "01934f10-7c00-7000-8000-00000000001c";
+#[cfg(feature = "qualification-spawn")]
+const W05C_ACCOUNT: &str = "01934f10-7c00-7000-8000-000000000022";
+#[cfg(feature = "qualification-spawn")]
+const W05C_CLIENT_ACCOUNT: &str = "01934f10-7c00-7000-8000-000000000023";
 
 #[cfg(feature = "qualification-spawn")]
 fn spell_build(profile: &str) -> Option<(&'static str, u32)> {
@@ -794,7 +798,7 @@ async fn prepare_build(
             (
                 "premium",
                 KNIGHT_ACCOUNT | MONK_ACCOUNT | HASTE_ACCOUNT | CHALLENGE_ACCOUNT | LIGHT_ACCOUNT
-                | PARTY_CASTER_ACCOUNT,
+                | PARTY_CASTER_ACCOUNT | W05C_ACCOUNT | W05C_CLIENT_ACCOUNT,
             ) => {
                 if !config
                     .premium_activation
