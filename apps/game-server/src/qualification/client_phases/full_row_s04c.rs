@@ -138,6 +138,7 @@ pub(super) const RELOG: &[Action] = &[Open(World), Speak(World, "S04c relog mute
 pub(super) struct ChatAssertions {
     rooms: oteryn_dev_client::native_session::ChatRoomSet,
     next: Option<Expected>,
+    offered_rooms_seen: bool,
 }
 
 enum Expected {
@@ -195,9 +196,22 @@ impl ChatAssertions {
                     }
                     evidence(&format!("S04C_LINE {delta:?}"));
                 }
+                SessionEvent::ChatChannelList(delta) => {
+                    let mut expected = oteryn_dev_client::native_session::ChatRoomSet::default();
+                    for room in ROOMS {
+                        expected.insert(room);
+                    }
+                    if std::mem::replace(&mut self.offered_rooms_seen, true)
+                        || delta.value.public_rooms != expected
+                        || delta.value.own_channel.is_some()
+                        || !delta.value.invited.is_empty()
+                    {
+                        return Err(format!("unexpected CHAT channel list {delta:?}").into());
+                    }
+                    evidence(&format!("S04C_CHANNEL_LIST {delta:?}"));
+                }
                 SessionEvent::ChatSnapshot(_)
                 | SessionEvent::ChatNotice(_)
-                | SessionEvent::ChatChannelList(_)
                 | SessionEvent::Inventory(_)
                 | SessionEvent::ContainerViews(_)
                 | SessionEvent::OpenContainer(_) => {
