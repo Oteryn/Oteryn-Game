@@ -22,8 +22,7 @@ use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
-/// The floor between a successful pull and the next scheduled one (§10.2), so an authenticated
-/// producer cannot drive a request loop.
+/// The floor for scheduled and demand pulls after a successful pull (§12.2).
 pub const MIN_REFRESH_INTERVAL: Duration = Duration::from_secs(60);
 /// How long before `refresh_after` the scheduled pull starts (PREM-P §8.5): several capped
 /// retries fit in it.
@@ -171,6 +170,7 @@ impl PremiumRefresher {
 
     /// Ask the existing account task for evidence from a pull started after this request.
     /// The caller holds no transaction while waiting. Respect backoff and the attempt floor.
+    /// A queued pull beyond the caller's wait budget will run in the background.
     pub async fn refresh_on_demand(&self, account: [u8; 16]) -> Result<(), &'static str> {
         if self.inner.client.is_none() {
             return Err("not_configured");
@@ -182,16 +182,19 @@ impl PremiumRefresher {
             if matches!(latest.completed, Some((_, Next::Retry(..)))) {
                 return Err("backoff");
             }
-            if latest
-                .started_at
-                .is_some_and(|at| at.elapsed() < DEMAND_REFRESH_FLOOR)
-            {
+            let since_start = latest.started_at.map(|at| at.elapsed());
+            if since_start.is_some_and(|elapsed| elapsed < DEMAND_REFRESH_FLOOR) {
                 return Err("fresh_floor");
             }
             // Keep the status borrowed until the request is published. The worker
             // publishes its start before taking a ticket, so it can serve this demand.
             let after = self.consumer().ticket();
             schedule.requested.send_replace(Some(after));
+            if since_start.is_some_and(|elapsed| {
+                MIN_REFRESH_INTERVAL.saturating_sub(elapsed) >= DEMAND_TIMEOUT
+            }) {
+                return Err("fresh_floor");
+            }
             (after, schedule.status.clone())
         };
         let observation = tokio::time::timeout(
@@ -240,7 +243,8 @@ async fn run(
     let mut attempt = 0;
     loop {
         heartbeat.beat();
-        results.send_modify(|status| status.started_at = Some(Instant::now()));
+        let started_at = Instant::now();
+        results.send_modify(|status| status.started_at = Some(started_at));
         let ticket = inner.consumer.ticket();
         let next = pull(&inner, client, account_id, ticket).await;
         let delay = match next {
@@ -268,15 +272,14 @@ async fn run(
             }
         };
         results.send_modify(|status| status.completed = Some((ticket, next)));
-        // Reconnects and hints keep their existing wake path. Pace command wakes on a
-        // successful schedule.
+        // Pending demands share the deadline from this pull's start.
         let _idle = heartbeat.expected_idle();
         let wait = async {
             tokio::select! {
                 _ = wake.notified() => {}
                 _ = async {
                     let _ = demands.wait_for(|requested| requested.is_some_and(|at| at > ticket)).await;
-                    tokio::time::sleep(RETRY_BASE).await;
+                    tokio::time::sleep_until(started_at + MIN_REFRESH_INTERVAL).await;
                 }, if next == Next::Refresh => {}
             }
         };

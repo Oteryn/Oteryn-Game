@@ -21,6 +21,7 @@ use std::sync::{
     atomic::{AtomicI64, Ordering},
 };
 use std::time::Duration;
+use tokio::time::Instant;
 
 use super::premium_test_producer::producer::{Reply, TestPki, TestProducer, snapshot};
 
@@ -156,10 +157,23 @@ async fn invite(
     Ok(vip::decode_result(&result).map_err(debug)?.code)
 }
 
-async fn advance_pull_floor() {
+async fn approach_pull_floor() {
     tokio::time::pause();
-    tokio::time::advance(Duration::from_secs(30)).await;
+    // Leave room for the command to ask before the regular timer fires.
+    tokio::time::advance(Duration::from_secs(59)).await;
     tokio::time::resume();
+}
+
+async fn wait_until(mut ready: impl FnMut() -> bool) -> TestResult {
+    // Keep paused time stationary while the real PostgreSQL and mTLS I/O runs.
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while !ready() {
+        if std::time::Instant::now() >= deadline {
+            return Err("timed out waiting for Premium test readiness".into());
+        }
+        tokio::task::yield_now().await;
+    }
+    Ok(())
 }
 
 fn scenario() -> TestResult {
@@ -200,7 +214,7 @@ fn scenario_with(case: Scenario) -> TestResult {
             if case == Scenario::Backoff {
                 return Reply::json(snapshot(request, 7, &[]));
             }
-            Reply::json(snapshot(
+            let reply = Reply::json(snapshot(
                 request,
                 7,
                 &[
@@ -210,7 +224,12 @@ fn scenario_with(case: Scenario) -> TestResult {
                     ("effective_from", Null),
                     ("effective_until", Null),
                 ],
-            ))
+            ));
+            if case == Scenario::OldSnapshot {
+                reply.delayed(Duration::from_secs(1))
+            } else {
+                reply
+            }
         })
         .await;
         let client = PremiumSnapshotClient::new(&PremiumClientConfig {
@@ -247,16 +266,20 @@ fn scenario_with(case: Scenario) -> TestResult {
         .await?;
 
         let account = id(40);
+        if case == Scenario::OldSnapshot {
+            tokio::time::pause();
+        }
+        let pull_start = Instant::now();
         owner.admit_premium(account, admitted.game_session_id);
         let consumer = coordinator.consumer();
         let wait_for_class = async |class| {
-            tokio::time::timeout(Duration::from_secs(10), async {
-                while consumer.class(account, clock.read_current_window()) != class {
-                    tokio::task::yield_now().await;
-                }
-            })
-            .await
+            wait_until(|| consumer.class(account, clock.read_current_window()) == class).await
         };
+        if case == Scenario::OldSnapshot {
+            wait_until(|| producer.requests().len() == 1).await?;
+            // Offset the regular timer from the pull start.
+            tokio::time::advance(Duration::from_secs(2)).await;
+        }
         if case != Scenario::Grant {
             let code = if case == Scenario::Backoff {
                 wait_for_class(PremiumClass::CurrentAuthority).await?;
@@ -268,13 +291,29 @@ fn scenario_with(case: Scenario) -> TestResult {
                     .map_err(|_| "FriendInvite waited a full second in Premium backoff")??
             } else {
                 wait_for_class(PremiumClass::NoEntitlement).await?;
+                if case == Scenario::OldSnapshot {
+                    tokio::time::resume();
+                }
                 let code = invite(&owner, &mut admitted, 1).await?;
                 assert_eq!(producer.requests().len(), 1, "only the admission pull");
                 if case == Scenario::OldSnapshot {
-                    advance_pull_floor().await;
+                    tokio::time::pause();
+                    let demand_at = pull_start + Duration::from_secs(30);
+                    tokio::time::advance(demand_at.saturating_duration_since(Instant::now())).await;
+                    tokio::time::resume();
                     assert_eq!(invite(&owner, &mut admitted, 2).await?, 10);
-                    assert_eq!(producer.requests().len(), 2, "one on-demand pull");
+                    assert_eq!(producer.requests().len(), 1, "no pull at 30 seconds");
                     assert_eq!(invite(&owner, &mut admitted, 3).await?, 10);
+                    tokio::time::pause();
+                    let before_floor = pull_start + Duration::from_secs(59);
+                    tokio::time::advance(before_floor.saturating_duration_since(Instant::now()))
+                        .await;
+                    assert_eq!(producer.requests().len(), 1, "no pull before 60 seconds");
+                    tokio::time::advance(Duration::from_millis(1_010)).await;
+                    wait_until(|| producer.requests().len() >= 2).await?;
+                    assert_eq!(producer.requests().len(), 2, "one coalesced on-demand pull");
+                    tokio::time::resume();
+                    assert_eq!(invite(&owner, &mut admitted, 4).await?, 10);
                     assert_eq!(producer.requests().len(), 2, "no repeated pull");
                 }
                 code
@@ -287,13 +326,8 @@ fn scenario_with(case: Scenario) -> TestResult {
             return h.cleanup().await;
         }
 
-        tokio::time::timeout(Duration::from_secs(10), async {
-            while consumer.class(account, clock.read_current_window()) != PremiumClass::NoEntitlement {
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
-        })
-        .await?;
-        advance_pull_floor().await;
+        wait_for_class(PremiumClass::NoEntitlement).await?;
+        approach_pull_floor().await;
         assert_eq!(invite(&owner, &mut admitted, 1).await?, 10);
 
         // Platform grants Premium while the same session still has the admitted Free snapshot.
@@ -313,13 +347,13 @@ fn scenario_with(case: Scenario) -> TestResult {
             consumer.class(account, clock.read_current_window()),
             PremiumClass::NoEntitlement
         );
-        advance_pull_floor().await;
+        approach_pull_floor().await;
         assert_eq!(invite(&owner, &mut admitted, 2).await?, 1, "post-admission grant");
 
         // Expire the cached proof so the next command must consult the unavailable producer.
         clock.0.store(now + 2_400_000_000, Ordering::Relaxed);
         producer.script(|_| Reply::status(503));
-        advance_pull_floor().await;
+        approach_pull_floor().await;
         assert_eq!(invite(&owner, &mut admitted, 3).await?, 10);
         owner.release_premium(account, admitted.game_session_id);
         let rows: (i64, i64) = sqlx::query_as(
