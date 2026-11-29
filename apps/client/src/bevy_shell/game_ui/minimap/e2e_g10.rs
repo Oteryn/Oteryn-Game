@@ -1,4 +1,18 @@
 use super::*;
+use bevy::{
+    input::{
+        ButtonState, InputPlugin,
+        keyboard::{Key, KeyboardInput},
+    },
+    input_focus::InputDispatchPlugin,
+    picking::{
+        backend::HitData,
+        events::{Pointer, PointerClick, PointerPress, PointerRelease, PointerState},
+        pointer::{Location, PointerButton, PointerId},
+    },
+    ui_widgets::{ButtonPlugin, TextInputPlugin},
+    window::{PrimaryWindow, WindowPlugin},
+};
 use oteryn_protocol_oteryn::{CharacterId, decode_server_accepted, decode_wire_envelope};
 use oteryn_session::world_map::WorldMapViewSnapshot;
 use oteryn_session::{Admission, CLIENT_SUPPORTED_CAPABILITIES, Session, read_frame};
@@ -74,6 +88,53 @@ async fn admission(
     Ok(map)
 }
 
+fn click_marker_button(app: &mut App, caption: &str) -> Result<(), Error> {
+    let entity = app
+        .world_mut()
+        .query::<(&Text, &ChildOf)>()
+        .iter(app.world())
+        .find_map(|(text, parent)| (text.0 == caption).then_some(parent.parent()))
+        .ok_or("missing marker button")?;
+    let pointer = Pointer::new(
+        PointerId::Mouse,
+        Location {
+            target: bevy::camera::NormalizedRenderTarget::None {
+                width: 124,
+                height: 100,
+            },
+            position: Vec2::ZERO,
+        },
+    );
+    let button = PointerButton::Primary;
+    let hit = HitData::new(Entity::PLACEHOLDER, 0., None, None);
+    app.world_mut().trigger(PointerPress {
+        entity,
+        pointer: pointer.clone(),
+        button,
+        hit: hit.clone(),
+        count: 1,
+    });
+    app.world_mut().flush();
+    assert!(app.world().get::<bevy::ui::Pressed>(entity).is_some());
+    app.world_mut().trigger(PointerClick {
+        entity,
+        pointer: pointer.clone(),
+        button,
+        hit: hit.clone(),
+        duration: Duration::ZERO,
+        count: 1,
+    });
+    app.world_mut().flush();
+    app.world_mut().trigger(PointerRelease {
+        entity,
+        pointer,
+        button,
+        hit,
+    });
+    app.update();
+    Ok(())
+}
+
 async fn replay() -> Result<(), Error> {
     let capture = PathBuf::from(std::env::var_os("G10_REPLAY_DIR").ok_or("missing run capture")?);
     let character = CharacterId::decode(&uuid(&std::env::var("G10_REPLAY_CHARACTER")?)?)?;
@@ -97,7 +158,31 @@ async fn replay() -> Result<(), Error> {
     let open = |snapshot: &WorldMapViewSnapshot| -> Result<App, Error> {
         let origin = snapshot.header.origin;
         let mut app = fixture()?;
-        app.add_plugins(bevy::text::TextPlugin);
+        app.add_plugins((
+            InputPlugin,
+            InputDispatchPlugin,
+            WindowPlugin::default(),
+            bevy::text::TextPlugin,
+            TextInputPlugin,
+            ButtonPlugin,
+        ))
+        .init_resource::<UiScale>()
+        .init_resource::<PointerState>()
+        .add_message::<PointerRelease>()
+        .add_systems(PostUpdate, bevy::ui::widget::update_editable_text_styles);
+        let font = app
+            .world_mut()
+            .resource_mut::<Assets<Font>>()
+            .add(Font::from_bytes(
+                include_bytes!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/tests/assets/FiraMono-subset.ttf"
+                ))
+                .to_vec(),
+            ));
+        app.world_mut()
+            .resource_mut::<crate::bevy_shell::ui::Skins>()
+            .font = font;
         let mut view = PlayView::new(
             oteryn_renderer::TileCoord::new(origin.x, origin.y),
             origin.floor,
@@ -142,16 +227,54 @@ async fn replay() -> Result<(), Error> {
                 .iter(app.world())
                 .any(|text| text.0 == caption)
         );
-        {
-            let mut field = app
-                .world_mut()
-                .query::<&mut bevy::text::EditableText>()
-                .single_mut(app.world_mut())?;
-            field.queue_edit(bevy::text::TextEdit::SelectAll);
-            field.queue_edit(bevy::text::TextEdit::Insert(label.into()));
-        }
-        app.update();
-        activate(&mut app, "Save mark")?;
+        let window = app
+            .world_mut()
+            .query_filtered::<Entity, With<PrimaryWindow>>()
+            .single(app.world())?;
+        let mut key = |key_code, logical_key, state, text: Option<&str>| {
+            app.world_mut().write_message(KeyboardInput {
+                key_code,
+                logical_key,
+                state,
+                text: text.map(Into::into),
+                repeat: false,
+                window,
+            });
+            app.update();
+        };
+        let (modifier_code, modifier) = if cfg!(target_os = "macos") {
+            (KeyCode::SuperLeft, Key::Super)
+        } else {
+            (KeyCode::ControlLeft, Key::Control)
+        };
+        key(modifier_code, modifier.clone(), ButtonState::Pressed, None);
+        key(
+            KeyCode::KeyA,
+            Key::Character("a".into()),
+            ButtonState::Pressed,
+            None,
+        );
+        key(
+            KeyCode::KeyA,
+            Key::Character("a".into()),
+            ButtonState::Released,
+            None,
+        );
+        key(modifier_code, modifier, ButtonState::Released, None);
+        key(
+            KeyCode::Unidentified(bevy::input::keyboard::NativeKeyCode::Unidentified),
+            Key::Unidentified(bevy::input::keyboard::NativeKey::Unidentified),
+            ButtonState::Pressed,
+            Some(label),
+        );
+        assert_eq!(
+            app.world_mut()
+                .query::<&bevy::text::EditableText>()
+                .single(app.world())?
+                .value(),
+            label
+        );
+        click_marker_button(&mut app, "Save mark")?;
         assert_eq!(marks(&app)?, expected);
     }
 
@@ -174,7 +297,7 @@ async fn replay() -> Result<(), Error> {
             .value(),
         label
     );
-    activate(&mut app, "Remove mark")?;
+    click_marker_button(&mut app, "Remove mark")?;
     assert!(marks(&app)?.is_empty());
     drop(app);
     assert!(marks(&open(&relog)?)?.is_empty());
