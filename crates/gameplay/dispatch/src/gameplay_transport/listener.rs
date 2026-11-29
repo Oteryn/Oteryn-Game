@@ -1,4 +1,5 @@
 use super::*;
+use tokio::io::AsyncWriteExt;
 
 pub async fn serve_listener<
     A: FreshAdmissionAuthority,
@@ -388,6 +389,17 @@ where
             ),
         },
     };
+    if matches!(end, ConnectionEnd::AdmittedThenLoggedOut(_)) {
+        // Finish the TLS write side after the terminal reply so the peer can
+        // distinguish an orderly frame boundary from a reset during a frame.
+        match tokio::time::timeout(Duration::from_secs(1), stream.shutdown()).await {
+            Ok(Ok(())) => {}
+            Ok(Err(_)) => {
+                operator_event_with_trace("event=logout_tls_close outcome=io_error", trace)
+            }
+            Err(_) => operator_event_with_trace("event=logout_tls_close outcome=deadline", trace),
+        }
+    }
     report_transport_close(&end, served, admit_started.elapsed(), trace);
     if let ConnectionEnd::AdmittedThenClosed(session, _)
     | ConnectionEnd::AdmittedThenDisconnected(session)
