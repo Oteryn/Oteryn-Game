@@ -155,6 +155,7 @@ mod tests {
         });
         for rev in [1, 2] {
             let catalogue = Catalogue {
+                content_revision: None,
                 context: Context {
                     content_generation: [1; 32],
                     cosmetics_digest: [2; 32],
