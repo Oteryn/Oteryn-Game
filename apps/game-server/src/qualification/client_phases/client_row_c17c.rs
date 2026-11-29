@@ -79,7 +79,8 @@ fn creature_illusion_client_replay() -> TestResult {
             &expiry_commands,
             replay_admission(character),
             async |client| {
-                let observed = observe_expiry(client, &live, expiry.expires_us).await?;
+                let observed =
+                    observe_expiry(client, &live, expiry.rebase_us, expiry.expires_us).await?;
                 let logout = client.logout().await?;
                 client.drain_through_logout(logout).await?;
                 Ok(observed)
