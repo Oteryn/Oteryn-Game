@@ -62,7 +62,6 @@
 //! CommandRef's GameSession is the fenced one and the fenced scope owns the
 //! source Ground. `CharacterRevision` is never read as a fence nor written.
 
-use crate::durability::db::commit_semantic_read;
 use super::character_authority::{
     ReconciledCharacterAuthority, SERVER_BUILD_ID, assert_recovery_fence,
 };
@@ -88,6 +87,7 @@ use super::spell_owner_commit::SpellLanePermit;
 use super::{DurabilityError, DurabilityRoot};
 use crate::character_recovery_fence::CharacterRecoveryFenceV1;
 use crate::domain::CharacterId;
+use crate::durability::db::commit_semantic_read;
 use crate::foundation::{
     ChannelId, CommandRef, ConnectionGeneration, GameSessionId, RuntimeScopeRefV1,
     ScopeOwnershipGeneration, WorldId,
@@ -795,7 +795,10 @@ impl DurabilityRoot {
         authority: &ReconciledCharacterAuthority<'_, '_>,
         corpse_item_instance_id: [u8; 16],
     ) -> Result<Option<Vec<BackpackEntry>>> {
-        match self.read_corpse(authority, corpse_item_instance_id, None).await? {
+        match self
+            .read_corpse(authority, corpse_item_instance_id, None)
+            .await?
+        {
             CorpseContents::Absent => Ok(None),
             CorpseContents::Open(entries) => Ok(Some(entries)),
             CorpseContents::NotOwner => Err(ItemTransferError::AuthorityRejected),
@@ -830,48 +833,53 @@ impl DurabilityRoot {
             None => self.try_issue_semantic_pass()?,
         };
         pass.run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    let viewer_id = viewer.map(|(character, _)| *character.as_bytes());
-                    let corpse = sqlx::query(
-                        "SELECT r.corpse_top_damage_character_id::text AS owner, r.materialized_at,
+            Box::pin(async move {
+                let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                assert_recovery_fence(&mut tx, &recovery).await?;
+                let viewer_id = viewer.map(|(character, _)| *character.as_bytes());
+                let corpse = sqlx::query(
+                    "SELECT r.corpse_top_damage_character_id::text AS owner, r.materialized_at,
                                 floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS db_now,
                                 EXISTS (SELECT 1 FROM game_party_members a
                                          JOIN game_party_members b USING (party_id)
                                         WHERE a.character_id = r.corpse_top_damage_character_id
                                           AND b.character_id = encode($3,'hex')::uuid) AS party
                            FROM game_item_mint_receipts r
-                           JOIN game_item_ground_locations g USING (item_instance_id, world_id)
-                           JOIN game_item_instances i USING (item_instance_id, world_id)
+                           JOIN game_item_ground_locations g
+                             ON g.item_instance_id = r.item_instance_id
+                            AND g.world_id = r.death_world_id
+                           JOIN game_item_instances i
+                             ON i.item_instance_id = g.item_instance_id
+                            AND i.world_id = g.world_id
                           WHERE r.item_instance_id = encode($1,'hex')::uuid
                             AND r.loot_purpose_key = $2 AND r.draw_ordinal = 0 AND i.lifecycle = 1",
+                )
+                .bind(corpse_item_instance_id.as_slice())
+                .bind(CORPSE_MATERIALIZATION_PURPOSE_KEY)
+                .bind(viewer_id.as_ref().map(|id| id.as_slice()))
+                .fetch_optional(&mut *tx)
+                .await?;
+                let Some(corpse) = corpse else {
+                    commit_semantic_read(tx, deadline).await?;
+                    return Ok(Ok(CorpseContents::Absent));
+                };
+                if let Some(viewer) = viewer_id
+                    && let Some(owner) = corpse.try_get::<Option<String>, _>("owner")?
+                    && !corpse.try_get::<bool, _>("party")?
+                    && !corpse_window_allows(
+                        viewer,
+                        uuid_text(&owner)?,
+                        corpse
+                            .try_get::<Option<i64>, _>("materialized_at")?
+                            .ok_or(DurabilityError::InvalidStoredState)?,
+                        corpse.try_get("db_now")?,
                     )
-                    .bind(corpse_item_instance_id.as_slice())
-                    .bind(CORPSE_MATERIALIZATION_PURPOSE_KEY)
-                    .bind(viewer_id.as_ref().map(|id| id.as_slice()))
-                    .fetch_optional(&mut *tx)
-                    .await?;
-                    let Some(corpse) = corpse else {
-                        commit_semantic_read(tx, deadline).await?;
-                        return Ok(Ok(CorpseContents::Absent));
-                    };
-                    if let Some(viewer) = viewer_id
-                        && let Some(owner) = corpse.try_get::<Option<String>, _>("owner")?
-                        && !corpse.try_get::<bool, _>("party")?
-                        && !corpse_window_allows(
-                            viewer,
-                            uuid_text(&owner)?,
-                            corpse.try_get::<Option<i64>, _>("materialized_at")?
-                                .ok_or(DurabilityError::InvalidStoredState)?,
-                            corpse.try_get("db_now")?,
-                        )
-                    {
-                        commit_semantic_read(tx, deadline).await?;
-                        return Ok(Ok(CorpseContents::NotOwner));
-                    }
-                    let rows = sqlx::query(
-                        "SELECT e.item_instance_id::text, e.placement_ordinal::text, \
+                {
+                    commit_semantic_read(tx, deadline).await?;
+                    return Ok(Ok(CorpseContents::NotOwner));
+                }
+                let rows = sqlx::query(
+                    "SELECT e.item_instance_id::text, e.placement_ordinal::text, \
                                 i.definition_family, i.definition_production_key, \
                                 i.definition_revision_ref, i.quantity \
                            FROM game_item_corpse_container_entries e \
@@ -879,35 +887,35 @@ impl DurabilityRoot {
                           WHERE e.parent_item_instance_id = encode($1,'hex')::uuid \
                             AND i.lifecycle = 1 \
                           ORDER BY e.placement_ordinal ASC LIMIT $2",
-                    )
-                    .bind(corpse_item_instance_id.as_slice())
-                    .bind(i64::from(CORPSE_CONTAINER_ENTRIES_MAX) + 1)
-                    .fetch_all(&mut *tx)
-                    .await?;
-                    if rows.len() > CORPSE_CONTAINER_ENTRIES_MAX as usize {
-                        return Err(DurabilityError::InvalidStoredState);
-                    }
-                    let entries = rows
-                        .iter()
-                        .map(|row| {
-                            Ok(BackpackEntry {
-                                item: InventoryItem {
-                                    item_instance_id: uuid_text(row.try_get("item_instance_id")?)?,
-                                    definition: decode_definition(row)?,
-                                    quantity: decode_quantity(row)?,
-                                },
-                                placement_ordinal: row
-                                    .try_get::<String, _>("placement_ordinal")?
-                                    .parse()
-                                    .map_err(|_| DurabilityError::InvalidStoredState)?,
-                            })
+                )
+                .bind(corpse_item_instance_id.as_slice())
+                .bind(i64::from(CORPSE_CONTAINER_ENTRIES_MAX) + 1)
+                .fetch_all(&mut *tx)
+                .await?;
+                if rows.len() > CORPSE_CONTAINER_ENTRIES_MAX as usize {
+                    return Err(DurabilityError::InvalidStoredState);
+                }
+                let entries = rows
+                    .iter()
+                    .map(|row| {
+                        Ok(BackpackEntry {
+                            item: InventoryItem {
+                                item_instance_id: uuid_text(row.try_get("item_instance_id")?)?,
+                                definition: decode_definition(row)?,
+                                quantity: decode_quantity(row)?,
+                            },
+                            placement_ordinal: row
+                                .try_get::<String, _>("placement_ordinal")?
+                                .parse()
+                                .map_err(|_| DurabilityError::InvalidStoredState)?,
                         })
-                        .collect::<std::result::Result<Vec<_>, DurabilityError>>()?;
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(Ok(CorpseContents::Open(entries)))
-                })
+                    })
+                    .collect::<std::result::Result<Vec<_>, DurabilityError>>()?;
+                commit_semantic_read(tx, deadline).await?;
+                Ok(Ok(CorpseContents::Open(entries)))
             })
-            .await?
+        })
+        .await?
     }
 }
 
@@ -1400,21 +1408,29 @@ async fn derived_transfer_capacity(
     // taking progression/build locks, retaining the native per-Character serialization order.
     let sql = "SELECT uuid_send(account_id) FROM game_character_roots \
          WHERE character_id=encode($1,'hex')::uuid AND lifecycle=1 FOR UPDATE";
-    let sql = if lock { sql } else { sql.trim_end_matches(" FOR UPDATE") };
+    let sql = if lock {
+        sql
+    } else {
+        sql.trim_end_matches(" FOR UPDATE")
+    };
     let account: Option<Vec<u8>> = sqlx::query_scalar(sql)
-    .bind(character.as_bytes().as_slice())
-    .fetch_optional(&mut **tx)
-    .await?;
+        .bind(character.as_bytes().as_slice())
+        .fetch_optional(&mut **tx)
+        .await?;
     let account: [u8; 16] = account
         .and_then(|bytes| bytes.try_into().ok())
         .ok_or(DurabilityError::InvalidStoredState)?;
     let sql = "SELECT level FROM game_character_progression_state \
          WHERE character_id=encode($1,'hex')::uuid FOR UPDATE";
-    let sql = if lock { sql } else { sql.trim_end_matches(" FOR UPDATE") };
+    let sql = if lock {
+        sql
+    } else {
+        sql.trim_end_matches(" FOR UPDATE")
+    };
     let level: Option<i64> = sqlx::query_scalar(sql)
-    .bind(character.as_bytes().as_slice())
-    .fetch_optional(&mut **tx)
-    .await?;
+        .bind(character.as_bytes().as_slice())
+        .fetch_optional(&mut **tx)
+        .await?;
     // Bootstrap-only roots are permitted by 0009 but have no admitted capacity level. Missing
     // progression must not become level one merely to make a pickup pass.
     let level = level
@@ -1423,11 +1439,15 @@ async fn derived_transfer_capacity(
         .ok_or(DurabilityError::InvalidStoredState)?;
     let sql = "SELECT vocation FROM game_character_build_state \
          WHERE character_id=encode($1,'hex')::uuid FOR UPDATE";
-    let sql = if lock { sql } else { sql.trim_end_matches(" FOR UPDATE") };
+    let sql = if lock {
+        sql
+    } else {
+        sql.trim_end_matches(" FOR UPDATE")
+    };
     let vocation: Option<String> = sqlx::query_scalar(sql)
-    .bind(character.as_bytes().as_slice())
-    .fetch_optional(&mut **tx)
-    .await?;
+        .bind(character.as_bytes().as_slice())
+        .fetch_optional(&mut **tx)
+        .await?;
     // Native DurableBuildState::default is exactly `none`; this is not a capacity default.
     let vocation = vocation
         .as_deref()
