@@ -4503,27 +4503,28 @@ pub(super) async fn tile_item_client_capture(
     )
     .await?;
     let index = provisioning::item_index()?;
-    let mut inventory = [0; 3];
-    for (id, expected_quantity) in [3178, 3197, C16D_CLIENT_TARGET].into_iter().zip(&mut inventory) {
+    let before_fixtures = client.inventory().cloned().ok_or("C16d setup inventory absent")?;
+    let mut quantities = Vec::new();
+    for (id, count) in [(3178, 2), (3197, 2), (C16D_CLIENT_TARGET, 2), (3147, 8)] {
         let reference = provisioning::item_reference(&index, id)?;
-        *expected_quantity = rune_quantity(&client, reference)?
-            .checked_add(2)
+        let baseline = rune_quantity(&client, reference)?;
+        let expected = baseline
+            .checked_add(u64::from(count))
             .ok_or("C16d fixture quantity overflow")?;
-        evidence(&format!("FIXTURE row={scenario} item={id} quantity=2"));
-        character_prep::grant_item(&client, id, 2).await?;
-        let sequence = inventory_quantity(&mut client, reference, *expected_quantity).await?;
-        evidence(&format!("FIXTURE row={scenario} item={id} published_sequence={sequence}"));
+        quantities.push((reference, baseline, expected));
+        evidence(&format!("FIXTURE row={scenario} item={id} quantity={count}"));
+        character_prep::grant_item(&client, id, count).await?;
     }
-    let blank = provisioning::item_reference(&index, 3147)?;
-    let expected_blanks = rune_quantity(&client, blank)?
-        .checked_add(8)
-        .ok_or("C16d blank rune fixture quantity overflow")?;
-    evidence(&format!("FIXTURE row={scenario} item=3147 quantity=8"));
-    character_prep::grant_item(&client, 3147, 8).await?;
-    let sequence = inventory_quantity(&mut client, blank, expected_blanks).await?;
-    evidence(&format!("FIXTURE row={scenario} item=3147 published_sequence={sequence}"));
-    c16d_logout(&mut client, scope.url).await?;
+    c16d_fixture_logout(&mut client, scope.url, before_fixtures, &quantities).await?;
     client = admit_row(&scope, 0xe4, 0).await?;
+    for &(reference, _, expected) in &quantities {
+        let observed = rune_quantity(&client, reference)?;
+        if observed != expected {
+            return Err(format!("C16d setup relog expected definition={reference} count={expected}, got {observed}").into());
+        }
+    }
+    let inventory = [quantities[0].2, quantities[1].2, quantities[2].2];
+    let blank = quantities[3].0;
     let stats = general_stats_payload(&mut client).await?;
     if level_from_stats(&stats, general_stats::selected(&client))? != 300 {
         return Err("C16d expected level 300 from fresh admission".into());
@@ -4580,30 +4581,79 @@ pub(super) async fn tile_item_client_capture(
     Ok(capture)
 }
 
+/// Fixture control writes are external to the wire and can publish a coalesced
+/// inventory update. Audit any such update through the single setup logout.
+async fn c16d_fixture_logout(
+    client: &mut DevClientSession,
+    url: &str,
+    mut baseline: oteryn_protocol_oteryn::item_view::CharacterInventory,
+    quantities: &[(std::num::NonZeroU32, u64, u64)],
+) -> TestResult {
+    use oteryn_protocol_oteryn::item_view::CharacterInventory;
+    let keep_unrelated = |inventory: &mut CharacterInventory| {
+        inventory.entries.retain(|entry| {
+            !quantities.iter().any(|(reference, _, _)| entry.item_definition_ref == *reference)
+        });
+    };
+    keep_unrelated(&mut baseline);
+    let mut seen: Vec<_> = quantities.iter().map(|(_, before, _)| *before).collect();
+    harness_support::asserted_logout(client, url).await?;
+    for event in client.take_events() {
+        let SessionEvent::Inventory(delta) = event else {
+            if c16d_custody_sequence(&event).is_some() {
+                return Err(format!("C16d unexpected setup custody publication: {event:?}").into());
+            }
+            continue;
+        };
+        for (&(reference, before, expected), previous) in quantities.iter().zip(&mut seen) {
+            let actual = delta.value.entries.iter()
+                .filter(|entry| entry.item_definition_ref == reference)
+                .map(|entry| u64::from(entry.count.get()))
+                .sum::<u64>();
+            if (actual != before && actual != expected) || actual < *previous {
+                return Err(format!("C16d unauthorized setup inventory at sequence {}: definition={reference} count={actual} previous={previous}", delta.server_sequence).into());
+            }
+            *previous = actual;
+        }
+        let mut unrelated = delta.value;
+        keep_unrelated(&mut unrelated);
+        if unrelated != baseline {
+            return Err(format!("C16d setup modified unrelated inventory at sequence {}", delta.server_sequence).into());
+        }
+    }
+    Ok(())
+}
+
 /// Keep the shared logout fence and TLS checks, then inspect publications read
 /// while the client's terminal request was in flight.
 async fn c16d_logout(client: &mut DevClientSession, url: &str) -> TestResult {
     let before = client.last_server_sequence();
     harness_support::asserted_logout(client, url).await?;
     for event in client.take_events() {
-        let changed_at = match &event {
-            SessionEvent::Inventory(delta) => delta.server_sequence,
-            SessionEvent::ContainerViews(delta) => delta.server_sequence,
-            SessionEvent::OpenContainer(delta) => delta.server_sequence,
-            SessionEvent::GatedSnapshotReplaced(delta)
-                if matches!(
-                    delta.value.domain_id,
-                    oteryn_protocol_oteryn::item_view::STATE_DOMAIN_CHARACTER_INVENTORY
-                        | oteryn_protocol_oteryn::item_view::STATE_DOMAIN_OPEN_CONTAINER
-                        | oteryn_protocol_oteryn::container_tree::STATE_DOMAIN_CONTAINER_VIEWS
-                ) => delta.server_sequence,
-            _ => continue,
+        let Some(changed_at) = c16d_custody_sequence(&event) else {
+            continue;
         };
         if changed_at > before {
             return Err(format!("C16d late custody publication at sequence {changed_at}: {event:?}").into());
         }
     }
     Ok(())
+}
+
+fn c16d_custody_sequence(event: &SessionEvent) -> Option<u64> {
+    match event {
+        SessionEvent::Inventory(delta) => Some(delta.server_sequence),
+        SessionEvent::ContainerViews(delta) => Some(delta.server_sequence),
+        SessionEvent::OpenContainer(delta) => Some(delta.server_sequence),
+        SessionEvent::GatedSnapshotReplaced(delta)
+            if matches!(
+                delta.value.domain_id,
+                oteryn_protocol_oteryn::item_view::STATE_DOMAIN_CHARACTER_INVENTORY
+                    | oteryn_protocol_oteryn::item_view::STATE_DOMAIN_OPEN_CONTAINER
+                    | oteryn_protocol_oteryn::container_tree::STATE_DOMAIN_CONTAINER_VIEWS
+            ) => Some(delta.server_sequence),
+        _ => None,
+    }
 }
 
 async fn strict_tile_rejoin(
