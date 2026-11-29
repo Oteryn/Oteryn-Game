@@ -331,6 +331,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let started = tokio::time::Instant::now();
         let mut budget = AdmissionRetryBudget::for_command(self.root);
         let mut wait = LogoutFenceWait::for_budget("logout_release", &budget);
+        if let Some(wait) = wait.as_mut() {
+            wait.session = Some(session);
+        }
         let mut attempts = 0;
         let mut settled_death = None;
         loop {
@@ -402,6 +405,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             {
                                 continue;
                             }
+                            operator_event(&format!("event=logout_busy stage={stage}"));
                             // The fence is lifted. Wait out any remainder shorter than the
                             // minimum retry interval before reporting exhaustion.
                             tokio::time::sleep_until(budget.deadline).await;
@@ -539,6 +543,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 pub(super) struct LogoutFenceWait {
     stage: &'static str,
     session_gen: u64,
+    session: Option<GameSessionId>,
     command_id: u64,
     bound_ms: u128,
     waited: Duration,
@@ -572,6 +577,7 @@ impl LogoutFenceWait {
         Some(Self {
             stage,
             session_gen,
+            session: None,
             command_id,
             bound_ms: bound().as_nanos().div_ceil(1_000_000),
             waited: Duration::ZERO,
@@ -720,6 +726,14 @@ impl LogoutFenceWait {
             .field("attempts", FieldValue::U64(self.attempts))
             .field("bound_ms", FieldValue::U64(self.bound_ms as u64))
             .field("dominant_owner", FieldValue::Owned(dominant_owner));
+        let line = if let Some(session) = self.session {
+            line.field(
+                "session",
+                FieldValue::Owned(super::format_connection_trace(*session.as_bytes())),
+            )
+        } else {
+            line
+        };
         oteryn_error_codes::emit("oteryn-game-server", &line);
     }
 }

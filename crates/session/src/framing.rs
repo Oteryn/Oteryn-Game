@@ -86,6 +86,31 @@ where
     }
 }
 
+/// Opt-in, task-scoped capture of the bytes read and written by a live Session.
+#[derive(Default)]
+pub struct FrameCapture {
+    pub incoming: Vec<(usize, Vec<u8>)>,
+    pub outgoing: Vec<u8>,
+    bootstrap_written: bool,
+}
+
+tokio::task_local! {
+    static FRAME_CAPTURE: std::cell::RefCell<FrameCapture>;
+}
+
+/// Captures one session from admission, excluding the credential-bearing ClientBootstrap.
+pub async fn capture_frames<R>(
+    operation: impl std::future::Future<Output = R>,
+) -> (R, FrameCapture) {
+    FRAME_CAPTURE
+        .scope(Default::default(), async {
+            let result = operation.await;
+            let capture = FRAME_CAPTURE.with(|capture| capture.take());
+            (result, capture)
+        })
+        .await
+}
+
 /// Writes one length-prefixed frame. Generic over the stream type (client or server side of any
 /// transport) so a fake peer can frame with the exact same code the session uses.
 pub async fn write_frame<S: AsyncWrite + Unpin>(
@@ -98,6 +123,14 @@ pub async fn write_frame<S: AsyncWrite + Unpin>(
     stream.write_all(&length.to_prefix()).await?;
     stream.write_all(body).await?;
     stream.flush().await?;
+    let _ = FRAME_CAPTURE.try_with(|capture| {
+        let mut capture = capture.borrow_mut();
+        if capture.bootstrap_written {
+            capture.outgoing.extend_from_slice(&length.to_prefix());
+            capture.outgoing.extend_from_slice(body);
+        }
+        capture.bootstrap_written = true;
+    });
     Ok(())
 }
 
@@ -125,6 +158,14 @@ pub(super) async fn read_frame_body<S: AsyncRead + Unpin>(
     let length = FrameLength::from_prefix(&prefix)?;
     let mut body = vec![0_u8; length.get() as usize];
     stream.read_exact(&mut body).await?;
+    let _ = FRAME_CAPTURE.try_with(|capture| {
+        let mut capture = capture.borrow_mut();
+        let sent = capture.outgoing.len();
+        let mut wire = Vec::with_capacity(prefix.len() + body.len());
+        wire.extend_from_slice(&prefix);
+        wire.extend_from_slice(&body);
+        capture.incoming.push((sent, wire));
+    });
     Ok(body)
 }
 

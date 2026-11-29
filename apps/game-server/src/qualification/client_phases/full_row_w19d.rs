@@ -1,9 +1,6 @@
 //! W19d ordinary USE of carried outfit acquisition items.
 use super::*;
-use crate::content::native_gameplay::{NativeCosmeticsView, test_support::cosmetics_fixture};
-use crate::domain::appearance::{AccountUnlocks, EarnedCosmetics, Sex, UnlockFact};
 use oteryn_dev_client::DevClientSession;
-use oteryn_gameplay_items::item_cosmetics;
 use oteryn_protocol_oteryn::{appearance, world_object as use_wire};
 use std::collections::BTreeMap;
 use std::num::NonZeroU32;
@@ -18,12 +15,30 @@ const PROBES: [(&str, u32); 2] = [
 ];
 const AFFLICTED_PIECES: [u32; 6] = [12551, 12552, 12553, 12554, 12555, 12556];
 const DOLL_COMMAND_WINDOW: u64 = 1024;
+// TibiaWiki Citizen Outfits supplies both looks and the first addon.
+// Crystal 201189f8 addon_doll.lua supplies the Citizen draw slot and feedback.
+const CITIZEN_KEYS: [&str; 2] = [
+    "oteryn:outfit.citizen",
+    "oteryn:content.outfit.citizen_outfits",
+];
+const AFFLICTED_GRANT: (&str, u32) = (
+    "oteryn:item-grant.outfit.430-431.base",
+    AFFLICTED_OUTFIT_PIECE,
+);
+const CITIZEN_GRANT: (&str, u32) = ("oteryn:item-grant.outfit.128-136.addon1", ADDON_DOLL);
+const SPARKION_GRANT: (&str, u32) = ("oteryn:item-grant.mount.184", SPARKION_TOKEN);
+const COWBOY: &str = "oteryn:achievement/natural_born_cowboy";
+const VORTEX: &str = "oteryn:achievement/vortex_tamer";
+#[path = "e2e_w19d.rs"]
+mod e2e_w19d;
 const NEEDED: &str = "needed:outfit-or-mount-item-6579-or-12551-in-inventory;no-npc-seller(content/services/trade);drops-only-from-high-level-creatures(content/loot)";
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
     // The duplicate can require hundreds of read-only exchanges before its single USE.
-    let result = verdict::indexed_timeout(Duration::from_secs(900), verdict::observe(journey(clients))).await;
+    let result =
+        verdict::indexed_timeout(Duration::from_secs(900), verdict::observe(journey(clients)))
+            .await;
     let (status, detail) = match result {
         Ok(Ok(())) => (
             "PASS",
@@ -32,6 +47,11 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
         Ok(Err(error)) => ("FAIL", compact(&error.to_string())),
         Err(_) => ("FAIL", "step=journey-observed=timeout".to_owned()),
     };
+    if status == "PASS" {
+        evidence("e2e_capture scenario=W19d.client status=CAPTURED");
+    } else {
+        evidence("e2e_all scenario=W19d.client status=FAIL evidence=server-journey-failed");
+    }
     evidence(&format!(
         "e2e_all scenario=W19d.full status={status} seconds={:.3} evidence={detail}",
         started.elapsed().as_secs_f64()
@@ -81,6 +101,10 @@ async fn use_by_definition(
         .map_err(|error| format!("step=refused-use observed=refusal-detail-{error:?}"))?;
     let disposition = use_wire::decode_use_result(body)
         .map_err(|error| format!("step=refused-use observed=decode-{error:?}"))?;
+    evidence(&format!(
+        "W19D_USE_BY_DEFINITION command_id={} server_sequence={} reference={reference} status={:?} disposition={disposition:?}",
+        reply.command_id, reply.server_sequence, reply.status,
+    ));
     Ok((reply.status, disposition))
 }
 
@@ -89,7 +113,7 @@ async fn relog(
     clients: &SeamClients<'_>,
 ) -> TestResult<DevClientSession> {
     let old_session = client.join_snapshot().game_session_id;
-    logout(client).await?;
+    logout(client, clients).await?;
     let fresh = connect_character(clients, 0xd4, 0).await?;
     if fresh.join_snapshot().game_session_id == old_session {
         return Err("step=relog observed=reused-session".into());
@@ -97,12 +121,66 @@ async fn relog(
     Ok(fresh)
 }
 
-async fn logout(mut client: DevClientSession) -> TestResult {
-    let (result, detail, _, _) = logout_once(&mut client).await?;
-    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("step=logout observed={detail}").into());
-    }
+async fn logout(mut client: DevClientSession, clients: &SeamClients<'_>) -> TestResult {
+    harness_support::asserted_logout(&mut client, clients.url).await?;
     Ok(())
+}
+
+async fn relog_after_use(
+    mut client: DevClientSession,
+    clients: &SeamClients<'_>,
+    mut expected: oteryn_dev_client::CharacterInventory,
+    consumed: &[u32],
+) -> TestResult<DevClientSession> {
+    let index = provisioning::item_index()?;
+    for id in consumed {
+        let reference = provisioning::item_reference(&index, *id)?;
+        expected
+            .entries
+            .retain(|item| item.item_definition_ref != reference);
+    }
+    let previous = client.join_snapshot().game_session_id;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
+    if client.inventory() != Some(&expected) {
+        return Err("step=use-custody observed=wrong-inventory-through-logout".into());
+    }
+    for event in client.take_events() {
+        use oteryn_dev_client::{ChatLine, SessionEvent};
+        let unexpected = match &event {
+            SessionEvent::AchievementEarned(_) => true,
+            SessionEvent::ChatLine(delta) => match &delta.value {
+                ChatLine::Local { text, .. }
+                | ChatLine::Private { text, .. }
+                | ChatLine::System { text } => matches!(
+                    text.as_str(),
+                    "You have restored an outfit."
+                        | "You already have this outfit with this addon."
+                        | "You received the Citizen outfit with addon 1!"
+                        | "You receive the permission to ride a sparkion."
+                ),
+                _ => false,
+            },
+            _ => false,
+        };
+        if unexpected {
+            return Err(format!(
+                "step=use-custody observed=late-feedback-or-achievement {event:?}"
+            )
+            .into());
+        }
+    }
+    let fresh = connect_character(clients, 0xd4, 0).await?;
+    if fresh.join_snapshot().game_session_id == previous {
+        return Err("step=relog observed=reused-session".into());
+    }
+    Ok(fresh)
+}
+
+fn wire_inventory(client: &DevClientSession) -> TestResult<oteryn_dev_client::CharacterInventory> {
+    Ok(client
+        .inventory()
+        .ok_or("step=use-custody observed=missing-inventory")?
+        .clone())
 }
 
 async fn verify_male_catalogue(
@@ -119,7 +197,7 @@ async fn verify_male_catalogue(
     {
         return Err("step=male-outfit-catalogue observed=wrong-outfit-or-mounts".into());
     }
-    logout(witness).await?;
+    logout(witness, clients).await?;
     Ok(session)
 }
 
@@ -133,12 +211,19 @@ fn appearance_snapshot(client: &mut DevClientSession) -> TestResult<appearance::
 }
 
 fn outfits(client: &mut DevClientSession) -> TestResult<BTreeMap<String, (u32, u8)>> {
-    Ok(appearance_snapshot(client)?
-        .catalogue
-        .outfits
-        .into_iter()
-        .map(|entry| (entry.key, (entry.look_type, entry.permitted_addons)))
-        .collect())
+    let mut result = BTreeMap::new();
+    for entry in appearance_snapshot(client)?.catalogue.outfits {
+        if result
+            .insert(entry.key, (entry.look_type, entry.permitted_addons))
+            .is_some()
+        {
+            return Err("step=appearance observed=duplicate-outfit-entry".into());
+        }
+    }
+    if result.is_empty() {
+        return Err("step=appearance observed=empty-outfits".into());
+    }
+    Ok(result)
 }
 
 async fn expect_item_use(
@@ -160,143 +245,179 @@ async fn expect_item_use(
         return Err("step=use observed=ambiguous-handle".into());
     }
     let reply = client.use_item(handle).await?;
+    evidence(&format!(
+        "W19D_USE command_id={} server_sequence={} reference={reference} status={:?} disposition={:?}",
+        reply.command_id, reply.result_server_sequence, reply.status, reply.disposition
+    ));
     require_mechanic_acceptance(reply.status, "W19d item USE")?;
     if reply.disposition != expected {
         return Err(format!("step=use reference={reference} observed={reply:?}").into());
     }
-    evidence(&format!(
-        "W19D_USE reference={reference} status=Accepted disposition={expected:?} sequence={}",
-        reply.result_server_sequence
-    ));
     Ok(())
 }
 
-fn outfit_grant_projection(
-    content: &NativeCosmeticsView,
+fn citizen_addon(
     before: &BTreeMap<String, (u32, u8)>,
-    grants: &[String],
-    sex: Sex,
-) -> BTreeMap<String, (u32, u8)> {
-    let facts: Vec<_> = grants
-        .iter()
-        .map(|key| (key.clone(), item_cosmetics::PROVENANCE.to_owned()))
-        .collect();
-    let earned = EarnedCosmetics {
-        content,
-        facts: &facts,
-    }
-    .with_sex(sex);
+    look: u32,
+) -> TestResult<BTreeMap<String, (u32, u8)>> {
     let mut expected = before.clone();
-    for key in content.outfit_keys() {
-        let key = key.to_owned();
-        let prior = before.get(&key);
-        if prior.is_none() && earned.outfit(&key) != UnlockFact::Compatible {
-            continue;
-        }
-        let earned_addons = u8::from(earned.addon(&key, 1) == UnlockFact::Compatible)
-            | (u8::from(earned.addon(&key, 2) == UnlockFact::Compatible) << 1);
-        if let Some(look) = content.look_type(&key, sex) {
-            expected.insert(
-                key,
-                (look, prior.map_or(0, |value| value.1) | earned_addons),
-            );
+    for key in CITIZEN_KEYS {
+        if expected.insert(key.to_owned(), (look, 1)) != Some((look, 0)) {
+            return Err(format!("step=doll observed=wrong-citizen-baseline key={key}").into());
         }
     }
-    expected
+    Ok(expected)
 }
 
-async fn doll_source(
-    clients: &SeamClients<'_>,
-) -> TestResult<[u8; 16]> {
-    use sqlx::Connection as _;
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct CarriedItem {
+    identity: sqlx::types::Uuid,
+    key: String,
+    state: serde_json::Value,
+    location: serde_json::Value,
+}
 
-    // Read only the input instance identity. The wire inventory and catalogue remain
-    // the sole source of observed consumption and grant evidence.
-    let mut db = sqlx::PgConnection::connect(clients.url).await?;
-    let sources: Vec<Vec<u8>> = sqlx::query_scalar(
-        "SELECT uuid_send(i.item_instance_id) FROM game_item_container_entries e
-         JOIN game_item_instances i ON i.item_instance_id = e.item_instance_id
-         WHERE e.character_id = encode($1, 'hex')::uuid AND e.world_id = encode($2, 'hex')::uuid
-           AND i.world_id = e.world_id AND i.lifecycle = 1 AND i.quantity = 1
-           AND i.definition_family = 'Item' AND i.definition_production_key = 'oteryn:item.tibia.i6579'
-         LIMIT 2",
+async fn carried_items(
+    db: &mut sqlx::PgConnection,
+    clients: &SeamClients<'_>,
+) -> TestResult<Vec<CarriedItem>> {
+    let rows: Vec<(
+        sqlx::types::Uuid,
+        String,
+        serde_json::Value,
+        serde_json::Value,
+    )> = sqlx::query_as(
+        "WITH RECURSIVE locations(id, location) AS (
+           SELECT item_instance_id, to_jsonb(s) FROM game_item_container_slots s
+               WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid
+           UNION ALL
+           SELECT item_instance_id, to_jsonb(e) FROM game_character_equipment_slots e
+               WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid
+           UNION ALL
+           SELECT item_instance_id, to_jsonb(e) FROM game_item_container_entries e
+               WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid
+           UNION ALL
+           SELECT n.item_instance_id, to_jsonb(n) FROM game_item_nested_entries n
+               JOIN locations p ON p.id=n.parent_item_instance_id
+               WHERE n.world_id=encode($2,'hex')::uuid
+         )
+         SELECT l.id, i.definition_production_key, to_jsonb(i), l.location
+         FROM locations l JOIN game_item_instances i ON i.item_instance_id=l.id
+         ORDER BY l.id",
     )
     .bind(clients.characters[0].as_slice())
     .bind(clients.world.as_slice())
-    .fetch_all(&mut db)
+    .fetch_all(db)
     .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(identity, key, state, location)| CarriedItem {
+            identity,
+            key,
+            state,
+            location,
+        })
+        .collect())
+}
+
+async fn custody_before(clients: &SeamClients<'_>) -> TestResult<Vec<CarriedItem>> {
+    use sqlx::Connection as _;
+    carried_items(
+        &mut sqlx::PgConnection::connect(clients.url).await?,
+        clients,
+    )
+    .await
+}
+
+async fn assert_custody(
+    clients: &SeamClients<'_>,
+    mut before: Vec<CarriedItem>,
+    consumed: &[u32],
+) -> TestResult {
+    use sqlx::Connection as _;
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    for id in consumed {
+        let key = format!("oteryn:item.tibia.i{id}");
+        let matches: Vec<_> = before.iter().filter(|item| item.key == key).collect();
+        let [source] = matches.as_slice() else {
+            return Err(
+                format!("step=custody item={id} observed=missing-or-ambiguous-source").into(),
+            );
+        };
+        let identity = source.identity;
+        let retired: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM game_item_instances
+             WHERE item_instance_id=$1 AND lifecycle=2 AND quantity=0)",
+        )
+        .bind(identity)
+        .fetch_one(&mut db)
+        .await?;
+        if !retired {
+            return Err(
+                format!("step=custody item={id} identity={identity} observed=not-retired").into(),
+            );
+        }
+        before.retain(|item| item.identity != identity);
+    }
+    let after = carried_items(&mut db, clients).await?;
+    if after != before {
+        return Err(format!("step=custody observed=collateral-item-or-location-change expected={before:?} actual={after:?}").into());
+    }
+    Ok(())
+}
+
+async fn doll_source(clients: &SeamClients<'_>) -> TestResult<[u8; 16]> {
+    let carried = custody_before(clients).await?;
+    let sources: Vec<_> = carried
+        .iter()
+        .filter(|item| item.key == "oteryn:item.tibia.i6579")
+        .collect();
     let [source] = sources.as_slice() else {
         return Err("step=doll observed=missing-or-ambiguous-input-instance".into());
     };
-    Ok(source.as_slice().try_into()?)
+    if source.state["quantity"] != 1
+        || source.location.get("character_id").is_none()
+        || source.location.get("parent_item_instance_id").is_none()
+    {
+        return Err("step=doll observed=wrong-input-location-or-quantity".into());
+    }
+    Ok(*source.identity.as_bytes())
 }
 
-fn expected_doll_choice(
+fn is_citizen_addon_draw(
     client: &DevClientSession,
     source: [u8; 16],
     command: u64,
-) -> TestResult<&'static item_cosmetics::Choice> {
-    let rule =
-        item_cosmetics::rule("oteryn:item.tibia.i6579").ok_or("step=doll observed=no-rule")?;
+) -> TestResult<bool> {
     let session = *client.join_snapshot().game_session_id.as_bytes();
     use sha2::{Digest, Sha256};
 
-    // Crystal 201189f8 addon_doll.lua fixes the slot order. Native look
-    // corrections are explicit here. Global Wedding has no addons.
-    const SLOTS: [&str; 44] = [
-        "128-136", "129-137", "130-138", "131-139", "132-140", "133-141",
-        "134-142", "143-147", "144-148", "145-149", "146-150", "151-155",
-        "152-156", "153-157", "154-158", "251-252", "268-269", "270-273",
-        "278-279", "288-289", "324-325", "335-336", "366-367", "328-329",
-        "430-431", "432-433", "463-464", "465-466", "471-472", "512-513",
-        "514-516", "541-542", "574-575", "577-578", "610-618", "620-621",
-        "632-633", "634-635", "636-637", "664-665", "666-667", "683-684",
-        "694-695", "696-697",
-    ];
     let draw = |domain: u8, upper: u64| {
-        (0_u32..=u32::MAX).find_map(|counter| {
-            let mut hash = Sha256::new();
-            hash.update(b"oteryn:reward-bag-draw:v1");
-            hash.update(session);
-            hash.update(command.to_be_bytes());
-            hash.update(source);
-            hash.update([domain]);
-            hash.update(counter.to_be_bytes());
-            let bytes: [u8; 8] = hash.finalize()[..8].try_into().ok()?;
-            let value = u64::from_be_bytes(bytes);
-            (value < u64::MAX - u64::MAX % upper).then_some(value % upper)
-        }).ok_or("step=doll observed=draw-exhausted")
+        (0_u32..=u32::MAX)
+            .find_map(|counter| {
+                let mut hash = Sha256::new();
+                hash.update(b"oteryn:reward-bag-draw:v1");
+                hash.update(session);
+                hash.update(command.to_be_bytes());
+                hash.update(source);
+                hash.update([domain]);
+                hash.update(counter.to_be_bytes());
+                let bytes: [u8; 8] = hash.finalize()[..8].try_into().ok()?;
+                let value = u64::from_be_bytes(bytes);
+                (value < u64::MAX - u64::MAX % upper).then_some(value % upper)
+            })
+            .ok_or("step=doll observed=draw-exhausted")
     };
-    let outfit = draw(224, 44)?;
-    let addon = draw(225, 2)?;
-    let pair = SLOTS[usize::try_from(outfit)?];
-    let base = format!("oteryn:item-grant.outfit.{pair}.base");
-    let mut grants = vec![base.clone()];
-    let owned = if matches!(pair, "328-329" | "620-621") {
-        base
-    } else {
-        let owned = format!("oteryn:item-grant.outfit.{pair}.addon{}", addon + 1);
-        grants.push(owned.clone());
-        owned
-    };
-    rule.choices
-        .iter()
-        .find(|choice| choice.owned == owned && choice.grants == grants)
-        .ok_or_else(|| format!("step=doll observed=missing-or-mismapped-grant expected={owned}").into())
-
+    Ok(draw(224, 44)? == 0 && draw(225, 2)? == 0)
 }
 
-async fn plan_owned_doll_use(
-    client: &mut DevClientSession,
-    source: [u8; 16],
-    known: &item_cosmetics::Choice,
-) -> TestResult {
+async fn plan_citizen_doll_use(client: &mut DevClientSession, source: [u8; 16]) -> TestResult {
     use oteryn_protocol_oteryn::server_info;
 
     let first = client.next_command_id();
     let mut scheduled = None;
     for command in first..first + DOLL_COMMAND_WINDOW {
-        if expected_doll_choice(client, source, command)?.owned == known.owned {
+        if is_citizen_addon_draw(client, source, command)? {
             scheduled = Some(command);
             break;
         }
@@ -305,14 +426,25 @@ async fn plan_owned_doll_use(
     // Schedule the command before sending any USE for this doll. Read-only catalogue
     // queries advance command IDs without consuming the inventory USE allowance.
     let query = server_info::Query::Quests;
-    let payload = query.encode().ok_or("step=doll-duplicate-sequence observed=bad-query")?;
+    let payload = query
+        .encode()
+        .ok_or("step=doll-duplicate-sequence observed=bad-query")?;
     let mut baseline = None;
     for command in first..scheduled {
-        let response = client.session_mut().gated_command(
-            server_info::CAPABILITY_SERVER_INFO_V1,
-            server_info::COMMAND_TYPE_SERVER_INFO_QUERY,
-            &payload,
-        ).await?;
+        let response = client
+            .session_mut()
+            .gated_command(
+                server_info::CAPABILITY_SERVER_INFO_V1,
+                server_info::COMMAND_TYPE_SERVER_INFO_QUERY,
+                &payload,
+            )
+            .await?;
+        if response.status != CommandStatus::Accepted {
+            evidence(&format!(
+                "W19D_DRAW_PREPARATION_REFUSAL command_id={} server_sequence={} status={:?} payload={:?}",
+                response.command_id, response.server_sequence, response.status, response.payload,
+            ));
+        }
         require_mechanic_acceptance(response.status, "W19d read-only sequence preparation")?;
         let reply = server_info::Reply::decode(&response.payload)
             .ok_or("step=doll-duplicate-sequence observed=bad-query-response")?;
@@ -321,69 +453,36 @@ async fn plan_owned_doll_use(
             || response.command_id != command
             || client.next_command_id() != command + 1
         {
-            return Err(format!("step=doll-duplicate-sequence command={command} observed=unexpected-query-result").into());
+            return Err(format!(
+                "step=doll-duplicate-sequence command={command} observed=unexpected-query-result"
+            )
+            .into());
         }
         baseline.get_or_insert(reply);
         if (command - first).is_multiple_of(32) {
-            evidence(&format!("W19D_DRAW_PREPARATION_CHECK PASS command={command} scheduled={scheduled}"));
+            evidence(&format!(
+                "W19D_DRAW_PREPARATION_CHECK PASS command={command} scheduled={scheduled}"
+            ));
         }
     }
     Ok(())
 }
 
-fn verify_draw_delta(
-    choice: &item_cosmetics::Choice,
-    before: &BTreeMap<String, (u32, u8)>,
-    after: &BTreeMap<String, (u32, u8)>,
-) -> TestResult {
-    let (_, suffix) = choice.owned.rsplit_once('.').ok_or("invalid draw key")?;
-    let mask = match suffix {
-        "base" => 0,
-        "addon1" => 1,
-        "addon2" => 2,
-        _ => return Err("invalid draw addon".into()),
-    };
-    let mut changed = false;
-    for (key, &(look, addons)) in after {
-        let previous = before.get(key).copied();
-        if previous == Some((look, addons)) {
-            continue;
+fn private_feedback(client: &DevClientSession, expected: &str) -> oteryn_dev_client::ChatLine {
+    use oteryn_dev_client::ChatLine;
+    if client
+        .selected_capabilities()
+        .contains(&oteryn_protocol_oteryn::chat::CAPABILITY_CHAT_SYSTEM_MESSAGE_V1)
+    {
+        ChatLine::System {
+            text: expected.into(),
         }
-        let prior_mask = previous.map_or(0, |(_, mask)| mask);
-        if previous.is_some_and(|(prior_look, _)| prior_look != look)
-            || (mask != 0 && prior_mask & mask != 0)
-            || addons != prior_mask | mask
-        {
-            return Err(format!("step=doll observed=wrong-addon-delta key={key}").into());
+    } else {
+        ChatLine::Private {
+            speaker_name: "Game".into(),
+            text: expected.into(),
         }
-        changed = true;
     }
-    if !changed {
-        return Err("step=doll observed=no-draw-delta".into());
-    }
-    Ok(())
-}
-
-fn verify_doll(
-    content: &NativeCosmeticsView,
-    choice: &item_cosmetics::Choice,
-    before: &BTreeMap<String, (u32, u8)>,
-    after: &BTreeMap<String, (u32, u8)>,
-) -> TestResult {
-    verify_draw_delta(choice, before, after)?;
-    let expected = outfit_grant_projection(content, before, &choice.grants, Sex::Female);
-    if &expected == before || &expected != after {
-        return Err(format!(
-            "step=doll observed=unexpected-outfit-change expected={}",
-            choice.owned
-        )
-        .into());
-    }
-    evidence(&format!(
-        "W19D_DOLL_ASSERT grant={} consumed=1",
-        choice.owned
-    ));
-    Ok(())
 }
 
 async fn require_feedback(
@@ -395,17 +494,28 @@ async fn require_feedback(
     tokio::time::timeout(Duration::from_secs(3), async {
         loop {
             let events = client.wait_for_events(Duration::from_secs(3)).await?;
-            if events.into_iter().any(|event| {
-                matches!(event, oteryn_dev_client::SessionEvent::ChatLine(delta)
-                    if delta.server_sequence > before
-                        && matches_message(&delta.value))
-            }) {
-                return Ok::<(), oteryn_dev_client::DevClientError>(());
+            let lines: Vec<_> = events
+                .into_iter()
+                .filter_map(|event| match event {
+                    oteryn_dev_client::SessionEvent::ChatLine(delta)
+                        if delta.server_sequence > before =>
+                    {
+                        Some(delta.value)
+                    }
+                    _ => None,
+                })
+                .collect();
+            match lines.as_slice() {
+                [] => continue,
+                [line] if matches_message(line) => return Ok::<(), Box<dyn std::error::Error>>(()),
+                _ => return Err(format!("step={step} observed=wrong-feedback {lines:?}").into()),
             }
         }
     })
     .await
-    .map_err(|_| format!("step={step} observed=missing-exact-feedback after_sequence={before}"))??;
+    .map_err(|_| {
+        format!("step={step} observed=missing-exact-feedback after_sequence={before}")
+    })??;
     Ok(())
 }
 
@@ -414,17 +524,102 @@ async fn vortex_progress(clients: &SeamClients<'_>) -> TestResult<i64> {
     let mut connection = sqlx::PgConnection::connect(clients.url).await?;
     let count = sqlx::query_scalar::<_, i64>(
         "SELECT progress FROM game_character_achievement_progress
-         WHERE character_id = encode($1, 'hex')::uuid
-           AND achievement_key = 'oteryn:achievement/vortex_tamer'",
+         WHERE character_id = encode($1, 'hex')::uuid AND achievement_key = $2",
     )
     .bind(clients.characters[0].as_slice())
+    .bind(VORTEX)
     .fetch_optional(&mut connection)
     .await?;
     Ok(count.unwrap_or(0))
 }
 
+async fn fixture_item(client: &DevClientSession, id: u32) -> TestResult {
+    evidence(&format!("FIXTURE row=W19d.full item={id} quantity=1"));
+    character_prep::grant_item(client, id, 1).await
+}
+
+async fn appearance_receipts(clients: &SeamClients<'_>, expected: &[(&str, u32)]) -> TestResult {
+    use sqlx::Connection as _;
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let rows: Vec<(String, Option<String>, bool)> = sqlx::query_as(
+        "SELECT r.unlock_key, i.definition_production_key,
+                coalesce(r.source_kind='item_action' AND f.grant_occurrence_id=r.grant_occurrence_id
+                  AND r.granting_character_id=t.character_id AND t.character_id=encode($2,'hex')::uuid
+                  AND t.world_id=encode($3,'hex')::uuid, false)
+         FROM game_account_appearance_unlock_receipts r
+         LEFT JOIN game_account_appearance_unlocks f USING (account_id, unlock_key)
+         LEFT JOIN game_item_consume_transform_records t ON uuid_send(t.transaction_id)=r.source_event_id
+         LEFT JOIN game_item_instances i ON i.item_instance_id=t.source_item_instance_id
+         WHERE r.account_id=$1::uuid ORDER BY r.unlock_key",
+    )
+    .bind(&clients.accounts[0])
+    .bind(clients.characters[0].as_slice())
+    .bind(clients.world.as_slice()).fetch_all(&mut db).await?;
+    let mut expected: Vec<_> = expected
+        .iter()
+        .map(|(key, item)| {
+            (
+                key.to_string(),
+                Some(format!("oteryn:item.tibia.i{item}")),
+                true,
+            )
+        })
+        .collect();
+    expected.sort();
+    if rows != expected {
+        return Err(
+            format!("step=appearance expected-receipts={expected:?} observed={rows:?}").into(),
+        );
+    }
+    Ok(())
+}
+
+async fn mount_achievements(clients: &SeamClients<'_>, earned: bool) -> TestResult {
+    use sqlx::Connection as _;
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let requests: Vec<(String, String, bool)> = sqlx::query_as(
+        "SELECT r.achievement_key, r.source_kind,
+                r.character_id=encode($2,'hex')::uuid AND f.source_event_id=r.source_event_id
+                AND r.source_event_id=(SELECT source_event_id FROM game_account_appearance_unlock_receipts
+                                       WHERE account_id=r.account_id AND unlock_key='oteryn:item-grant.mount.184')
+         FROM game_account_achievement_grant_requests r
+         JOIN game_account_achievements f USING (account_id, achievement_key)
+         WHERE r.account_id=$1::uuid ORDER BY r.achievement_key",
+    )
+    .bind(&clients.accounts[0])
+    .bind(clients.characters[0].as_slice())
+    .fetch_all(&mut db).await?;
+    if (!earned && !requests.is_empty())
+        || (earned
+            && !matches!(requests.as_slice(), [(key, source, true)] if key == COWBOY && source == "item_action"))
+    {
+        return Err(
+            format!("step=sparkion observed=wrong-achievement-requests {requests:?}").into(),
+        );
+    }
+    Ok(())
+}
+
+fn achievement_watermark(
+    client: &mut DevClientSession,
+    expected: oteryn_protocol_oteryn::achievement_notices::AchievementWatermark,
+) -> TestResult {
+    use oteryn_protocol_oteryn::achievement_notices::{
+        STATE_DOMAIN_ACCOUNT_ACHIEVEMENT_NOTICES, decode_achievement_notices_snapshot,
+    };
+    let snapshot = client
+        .session_mut()
+        .gated_snapshot(STATE_DOMAIN_ACCOUNT_ACHIEVEMENT_NOTICES)
+        .ok_or("step=sparkion observed=missing-achievement-watermark")?;
+    let observed = decode_achievement_notices_snapshot(&snapshot.payload)
+        .map_err(|error| format!("step=sparkion invalid-watermark {error:?}"))?;
+    if observed != expected {
+        return Err(format!("step=sparkion expected={expected:?} observed={observed:?}").into());
+    }
+    Ok(())
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
-    let cosmetics = cosmetics_fixture::decode_cosmetics(&native_input()?.cosmetics.bytes)?;
     let male = character_prep::dedicated_named_character(
         clients,
         "NODE_BOOT_W19D_ACCOUNT",
@@ -446,11 +641,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
     let male_mounts = appearance_snapshot(&mut witness)?.catalogue.mounts;
     let male_initial_session = witness.join_snapshot().game_session_id;
-    logout(witness).await?;
+    logout(witness, &male_clients).await?;
     let mut client = connect_character(&clients, 0xd4, 0).await?;
     let initial_inventory = quantities(&client)?;
     let initial_outfits = outfits(&mut client)?;
     let initial_mounts = appearance_snapshot(&mut client)?.catalogue.mounts;
+    if !initial_mounts.is_empty() {
+        return Err("step=mount observed=preexisting-mount".into());
+    }
+    appearance_receipts(&clients, &[]).await?;
     let index = provisioning::item_index()?;
     let reference = |id| provisioning::item_reference(&index, id);
     for (label, id) in PROBES {
@@ -488,7 +687,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         if funded.insert(reference(id)?.get(), 1).is_some() {
             return Err(format!("step=fund observed=preexisting-item-{id}").into());
         }
-        character_prep::grant_item(&client, id, 1).await?;
+        fixture_item(&client, id).await?;
     }
     let mut client = relog(client, &clients).await?;
     if quantities(&client)? != funded
@@ -506,7 +705,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             return Err(format!("step=afflicted observed=outfit-already-owned key={key}").into());
         }
         if male_expected.insert(key.to_owned(), (430, 0)).is_some() {
-            return Err(format!("step=afflicted observed=male-outfit-already-owned key={key}").into());
+            return Err(
+                format!("step=afflicted observed=male-outfit-already-owned key={key}").into(),
+            );
         }
     }
     let afflicted_reference = reference(AFFLICTED_OUTFIT_PIECE)?;
@@ -516,21 +717,25 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
     character_prep::grant_premium(&client).await?;
     evidence("FIXTURE row=W19d.full input=Premium");
+    let custody = custody_before(&clients).await?;
+    let before_wire = wire_inventory(&client)?;
     expect_item_use(
         &mut client,
         afflicted_reference,
         use_wire::UseDisposition::RequirementNotMet,
     )
     .await?;
-    let mut client = relog(client, &clients).await?;
+    let mut client = relog_after_use(client, &clients, before_wire, &[]).await?;
+    assert_custody(&clients, custody, &[]).await?;
     if quantities(&client)? != funded
         || outfits(&mut client)? != initial_outfits
         || appearance_snapshot(&mut client)?.catalogue.mounts != initial_mounts
     {
         return Err("step=afflicted-incomplete observed=state-changed".into());
     }
+    appearance_receipts(&clients, &[]).await?;
     evidence("W19D_AFFLICTED_INCOMPLETE_ASSERT disposition=RequirementNotMet persisted=unchanged");
-    character_prep::grant_item(&client, last_piece, 1).await?;
+    fixture_item(&client, last_piece).await?;
     funded.insert(missing_reference.get(), 1);
     let mut client = relog(client, &clients).await?;
     if quantities(&client)? != funded
@@ -539,23 +744,29 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     {
         return Err("step=afflicted-complete-fund observed=unexpected-state".into());
     }
+    let custody = custody_before(&clients).await?;
+    let before_wire = wire_inventory(&client)?;
     expect_item_use(
         &mut client,
         afflicted_reference,
         use_wire::UseDisposition::PremiumRequired,
     )
     .await?;
-    let mut client = relog(client, &clients).await?;
+    let mut client = relog_after_use(client, &clients, before_wire, &[]).await?;
+    assert_custody(&clients, custody, &[]).await?;
     if quantities(&client)? != funded
         || outfits(&mut client)? != initial_outfits
         || appearance_snapshot(&mut client)?.catalogue.mounts != initial_mounts
     {
         return Err("step=non-premium-afflicted observed=state-changed".into());
     }
+    appearance_receipts(&clients, &[]).await?;
     evidence("W19D_PREMIUM_REFUSAL_ASSERT disposition=PremiumRequired persisted=unchanged");
     // Current Premium proof is released on logout. Prepare it on the session that uses the pieces.
     character_prep::grant_premium(&client).await?;
     evidence("FIXTURE row=W19d.full input=Premium");
+    let custody = custody_before(&clients).await?;
+    let before_wire = wire_inventory(&client)?;
     let before_feedback = client.last_server_sequence();
     expect_item_use(
         &mut client,
@@ -566,7 +777,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     require_feedback(&mut client, before_feedback, "afflicted", |line| {
         matches!(line, oteryn_dev_client::ChatLine::Local { text, .. } if text == "You have restored an outfit.")
     }).await?;
-    let mut client = relog(client, &clients).await?;
+    let mut client = relog_after_use(client, &clients, before_wire, &AFFLICTED_PIECES).await?;
+    assert_custody(&clients, custody, &AFFLICTED_PIECES).await?;
     for id in AFFLICTED_PIECES {
         funded.remove(&reference(id)?.get());
     }
@@ -588,39 +800,58 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             format!("step=afflicted observed=carried-{carried:?} expected={funded:?}").into(),
         );
     }
+    appearance_receipts(&clients, &[AFFLICTED_GRANT]).await?;
     evidence("W19D_AFFLICTED_ASSERT consumed=12551,12552,12553,12554,12555,12556 outfit=afflicted");
-    logout(client).await?;
-    let male_afflicted_session =
-        verify_male_catalogue(&male_clients, male_initial_session, &male_expected, &male_mounts)
-            .await?;
+    logout(client, &clients).await?;
+    let male_afflicted_session = verify_male_catalogue(
+        &male_clients,
+        male_initial_session,
+        &male_expected,
+        &male_mounts,
+    )
+    .await?;
     evidence("W19D_MALE_AFFLICTED_ASSERT outfit=430 addons=0 mounts=unchanged");
     let mut client = connect_character(&clients, 0xd4, 0).await?;
-    let doll_choice = expected_doll_choice(&client, doll_source(&clients).await?, client.next_command_id())?;
+    plan_citizen_doll_use(&mut client, doll_source(&clients).await?).await?;
+    let custody = custody_before(&clients).await?;
+    let before_wire = wire_inventory(&client)?;
+    let before_doll = client.last_server_sequence();
     expect_item_use(
         &mut client,
         reference(ADDON_DOLL)?,
         use_wire::UseDisposition::Committed,
     )
     .await?;
-    let mut client = relog(client, &clients).await?;
+    let feedback = private_feedback(&client, "You received the Citizen outfit with addon 1!");
+    require_feedback(&mut client, before_doll, "doll", |line| line == &feedback).await?;
+    let mut client = relog_after_use(client, &clients, before_wire, &[ADDON_DOLL]).await?;
+    assert_custody(&clients, custody, &[ADDON_DOLL]).await?;
     if quantities(&client)? != initial_inventory {
         return Err("step=doll observed=wrong-consumption".into());
     }
+    appearance_receipts(&clients, &[AFFLICTED_GRANT, CITIZEN_GRANT]).await?;
     let after_doll = outfits(&mut client)?;
-    verify_doll(&cosmetics, doll_choice, &afflicted, &after_doll)?;
+    if after_doll != citizen_addon(&afflicted, 136)? {
+        return Err("step=doll observed=wrong-female-catalogue".into());
+    }
     if appearance_snapshot(&mut client)?.catalogue.mounts != initial_mounts {
         return Err("step=outfit-use observed=unexpected-mount-grant".into());
     }
-    logout(client).await?;
-    let male_after = outfit_grant_projection(&cosmetics, &male_expected, &doll_choice.grants, Sex::Male);
-    verify_draw_delta(doll_choice, &male_expected, &male_after)?;
-    verify_male_catalogue(&male_clients, male_afflicted_session, &male_after, &male_mounts).await?;
+    logout(client, &clients).await?;
+    let male_after = citizen_addon(&male_expected, 128)?;
+    verify_male_catalogue(
+        &male_clients,
+        male_afflicted_session,
+        &male_after,
+        &male_mounts,
+    )
+    .await?;
     evidence("W19D_MALE_DOLL_ASSERT addon=expected mounts=unchanged");
     let client = connect_character(&clients, 0xd4, 0).await?;
     let doll_reference = reference(ADDON_DOLL)?;
     let mut with_duplicate_doll = initial_inventory.clone();
     with_duplicate_doll.insert(doll_reference.get(), 1);
-    character_prep::grant_item(&client, ADDON_DOLL, 1).await?;
+    fixture_item(&client, ADDON_DOLL).await?;
     let mut client = relog(client, &clients).await?;
     if quantities(&client)? != with_duplicate_doll
         || outfits(&mut client)? != after_doll
@@ -628,41 +859,41 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     {
         return Err("step=doll-duplicate-fund observed=unexpected-state".into());
     }
-    plan_owned_doll_use(&mut client, doll_source(&clients).await?, doll_choice).await?;
+    plan_citizen_doll_use(&mut client, doll_source(&clients).await?).await?;
     if quantities(&client)? != with_duplicate_doll
         || outfits(&mut client)? != after_doll
         || appearance_snapshot(&mut client)?.catalogue.mounts != initial_mounts
     {
         return Err("step=doll-duplicate-sequence observed=state-changed".into());
     }
-    // Global Wedding outfits have no addons. Both native draw slots grant the base.
-    let owned_feedback = if doll_choice.owned.ends_with(".base") {
-        "You already have this outfit."
-    } else {
-        "You already have this outfit with this addon."
-    };
-    let expected_feedback = if client.selected_capabilities().contains(
-        &oteryn_protocol_oteryn::chat::CAPABILITY_CHAT_SYSTEM_MESSAGE_V1,
-    ) {
-        oteryn_dev_client::ChatLine::System { text: owned_feedback.into() }
-    } else {
-        oteryn_dev_client::ChatLine::Private { speaker_name: "Game".into(), text: owned_feedback.into() }
-    };
+    let custody = custody_before(&clients).await?;
+    let before_wire = wire_inventory(&client)?;
     let before_duplicate = client.last_server_sequence();
-    expect_item_use(&mut client, doll_reference, use_wire::UseDisposition::Committed).await?;
-    require_feedback(&mut client, before_duplicate, "doll-duplicate", |line| line == &expected_feedback).await?;
-    let mut client = relog(client, &clients).await?;
+    expect_item_use(
+        &mut client,
+        doll_reference,
+        use_wire::UseDisposition::Committed,
+    )
+    .await?;
+    let feedback = private_feedback(&client, "You already have this outfit with this addon.");
+    require_feedback(&mut client, before_duplicate, "doll-duplicate", |line| {
+        line == &feedback
+    })
+    .await?;
+    let mut client = relog_after_use(client, &clients, before_wire, &[]).await?;
+    assert_custody(&clients, custody, &[]).await?;
     if quantities(&client)? != with_duplicate_doll
         || outfits(&mut client)? != after_doll
         || appearance_snapshot(&mut client)?.catalogue.mounts != initial_mounts
     {
         return Err("step=doll-duplicate observed=state-changed".into());
     }
-    evidence(&format!("W19D_DOLL_DUPLICATE_ASSERT grant={} persisted=unchanged", doll_choice.owned));
+    appearance_receipts(&clients, &[AFFLICTED_GRANT, CITIZEN_GRANT]).await?;
+    evidence("W19D_DOLL_DUPLICATE_ASSERT outfit=citizen addon=1 persisted=unchanged");
     let mut duplicate_inputs = with_duplicate_doll;
     for id in AFFLICTED_PIECES {
         duplicate_inputs.insert(reference(id)?.get(), 1);
-        character_prep::grant_item(&client, id, 1).await?;
+        fixture_item(&client, id).await?;
     }
     let mut client = relog(client, &clients).await?;
     if quantities(&client)? != duplicate_inputs
@@ -673,19 +904,23 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
     character_prep::grant_premium(&client).await?;
     evidence("FIXTURE row=W19d.full input=Premium");
+    let custody = custody_before(&clients).await?;
+    let before_wire = wire_inventory(&client)?;
     expect_item_use(
         &mut client,
         afflicted_reference,
         use_wire::UseDisposition::Committed,
     )
     .await?;
-    let mut client = relog(client, &clients).await?;
+    let mut client = relog_after_use(client, &clients, before_wire, &[]).await?;
+    assert_custody(&clients, custody, &[]).await?;
     if quantities(&client)? != duplicate_inputs
         || outfits(&mut client)? != after_doll
         || appearance_snapshot(&mut client)?.catalogue.mounts != initial_mounts
     {
         return Err("step=afflicted-duplicate observed=state-changed".into());
     }
+    appearance_receipts(&clients, &[AFFLICTED_GRANT, CITIZEN_GRANT]).await?;
     evidence("W19D_AFFLICTED_DUPLICATE_ASSERT persisted=unchanged");
     let expected_mounts = initial_mounts;
     if expected_mounts.iter().any(|mount| mount == SPARKION_MOUNT) {
@@ -699,28 +934,96 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if mount_inputs.insert(mount_reference.get(), 1).is_some() {
         return Err("step=mount observed=preexisting-token".into());
     }
-    character_prep::grant_item(&client, SPARKION_TOKEN, 1).await?;
-    let mut client = relog(client, &clients).await?;
-    if quantities(&client)? != mount_inputs
-        || outfits(&mut client)? != after_doll
-        || appearance_snapshot(&mut client)?.catalogue.mounts != expected_mounts
-    {
-        return Err("step=mount-fund observed=unexpected-input-or-appearance".into());
-    }
-    character_prep::grant_premium(&client).await?;
-    evidence("FIXTURE row=W19d.full input=Premium");
-    if vortex_progress(&clients).await? != 0 { return Err("step=sparkion observed=preexisting-vortex-progress".into()); }
-    let before_feedback = client.last_server_sequence();
-    expect_item_use(
-        &mut client,
-        mount_reference,
-        use_wire::UseDisposition::Committed,
-    )
-    .await?;
-    require_feedback(&mut client, before_feedback, "sparkion", |line| {
-        matches!(line, oteryn_dev_client::ChatLine::Local { text, .. } if text == "You receive the permission to ride a sparkion.")
-    }).await?;
-    let mut client = relog(client, &clients).await?;
+    fixture_item(&client, SPARKION_TOKEN).await?;
+    let outgoing_session = client.join_snapshot().game_session_id;
+    logout(client, &clients).await?;
+    let (mount_result, frames) = oteryn_dev_client::native_session::capture_frames(async {
+        let mut client = connect_character(&clients, 0xd4, 0).await?;
+        if client.join_snapshot().game_session_id == outgoing_session {
+            return Err("step=mount observed=reused-session".into());
+        }
+        if quantities(&client)? != mount_inputs
+            || outfits(&mut client)? != after_doll
+            || appearance_snapshot(&mut client)?.catalogue.mounts != expected_mounts
+        {
+            return Err("step=mount-fund observed=unexpected-input-or-appearance".into());
+        }
+        character_prep::grant_premium(&client).await?;
+        evidence("FIXTURE row=W19d.full input=Premium");
+        use oteryn_dev_client::{ChatLine, SessionEvent};
+        use oteryn_protocol_oteryn::achievement_notices::AchievementWatermark;
+        // Tibia Fandom: Natural Born Cowboy requires the first mount and awards one point.
+        // Sparkion counts as one of the three required mounts for Vortex Tamer.
+        let earned = AchievementWatermark {
+            fact_count: 1,
+            total_points: 1,
+        };
+        mount_achievements(&clients, false).await?;
+        achievement_watermark(&mut client, AchievementWatermark::default())?;
+        if vortex_progress(&clients).await? != 0 {
+            return Err("step=sparkion observed=preexisting-vortex-progress".into());
+        }
+        let custody = custody_before(&clients).await?;
+        let before_wire = wire_inventory(&client)?;
+        let before_feedback = client.last_server_sequence();
+        expect_item_use(
+            &mut client,
+            mount_reference,
+            use_wire::UseDisposition::Committed,
+        )
+        .await?;
+        tokio::time::timeout(Duration::from_secs(3), async {
+            let mut feedback = false;
+            let mut achievement = false;
+            loop {
+                for event in client.wait_for_events(Duration::from_secs(3)).await? {
+                    match event {
+                        SessionEvent::ChatLine(delta)
+                            if delta.server_sequence > before_feedback =>
+                        {
+                            if feedback
+                                || !matches!(delta.value, ChatLine::Local { ref text, .. }
+                            if text == "You receive the permission to ride a sparkion.")
+                            {
+                                return Err(format!(
+                                    "step=sparkion observed=wrong-feedback {delta:?}"
+                                )
+                                .into());
+                            }
+                            feedback = true;
+                        }
+                        SessionEvent::AchievementEarned(delta)
+                            if delta.server_sequence > before_feedback =>
+                        {
+                            if achievement
+                                || delta.value.key != COWBOY
+                                || delta.value.name != "Natural Born Cowboy"
+                                || delta.value.watermark != earned
+                            {
+                                return Err(format!(
+                                    "step=sparkion observed=wrong-achievement {delta:?}"
+                                )
+                                .into());
+                            }
+                            achievement = true;
+                        }
+                        _ => {}
+                    }
+                }
+                if feedback && achievement {
+                    return Ok::<(), Box<dyn std::error::Error>>(());
+                }
+            }
+        })
+        .await
+        .map_err(|_| "step=sparkion observed=missing-feedback-or-first-mount-achievement")??;
+        Ok::<_, Box<dyn std::error::Error>>((client, custody, before_wire, earned))
+    })
+    .await;
+    let (client, custody, before_wire, earned) = mount_result?;
+    e2e_w19d::save_capture(clients.characters[0], frames)?;
+    let mut client = relog_after_use(client, &clients, before_wire, &[SPARKION_TOKEN]).await?;
+    assert_custody(&clients, custody, &[SPARKION_TOKEN]).await?;
     let mut observed_mounts = appearance_snapshot(&mut client)?.catalogue.mounts;
     observed_mounts.sort();
     if quantities(&client)? != duplicate_inputs
@@ -729,11 +1032,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     {
         return Err("step=mount observed=unexpected-persisted-outcome".into());
     }
+    appearance_receipts(&clients, &[AFFLICTED_GRANT, CITIZEN_GRANT, SPARKION_GRANT]).await?;
+    mount_achievements(&clients, true).await?;
+    achievement_watermark(&mut client, earned)?;
     if vortex_progress(&clients).await? != 1 {
         return Err("step=sparkion observed=wrong-persisted-vortex-progress".into());
     }
     evidence("W19D_MOUNT_ASSERT grant=sparkion_mount consumed=23538");
-    logout(client).await
+    logout(client, &clients).await
 }
 
 #[cfg(test)]
@@ -747,49 +1053,19 @@ mod tests {
     }
 
     #[test]
-    fn doll_requires_one_new_donor_addon_and_preserves_existing_outfits() -> TestResult {
-        let cosmetics = cosmetics_fixture::decode_cosmetics(&native_input()?.cosmetics.bytes)?;
-        let citizen = "oteryn:outfit.citizen".to_owned();
-        let citizen_alias = "oteryn:content.outfit.citizen_outfits".to_owned();
-        let afflicted = "oteryn:outfit.afflicted".to_owned();
-        let afflicted_alias = "oteryn:content.outfit.afflicted_outfits".to_owned();
-        let before = BTreeMap::from([
-            (citizen.clone(), (136, 0)),
-            (citizen_alias.clone(), (136, 0)),
+    fn citizen_projection_requires_both_exact_sex_specific_keys() -> TestResult {
+        let mut baseline = BTreeMap::from([
+            (CITIZEN_KEYS[0].to_string(), (136, 0)),
+            (CITIZEN_KEYS[1].to_string(), (136, 0)),
+            ("unrelated".into(), (431, 2)),
         ]);
-        let rule = item_cosmetics::rule("oteryn:item.tibia.i6579").ok_or("doll rule")?;
-        let choice = |key| {
-            rule.choices
-                .iter()
-                .find(|choice| choice.owned == key)
-                .ok_or("authored choice")
-        };
-        let citizen_choice = choice("oteryn:item-grant.outfit.128-136.addon1")?;
-        let afflicted_choice = choice("oteryn:item-grant.outfit.430-431.addon2")?;
-        let existing_base = BTreeMap::from([
-            (citizen.clone(), (136, 1)),
-            (citizen_alias.clone(), (136, 1)),
-        ]);
-        verify_doll(&cosmetics, citizen_choice, &before, &existing_base)?;
-        let mut missing_alias = existing_base.clone();
-        missing_alias.insert(citizen_alias, (136, 0));
-        assert!(verify_doll(&cosmetics, citizen_choice, &before, &missing_alias).is_err());
-        let mut new_base = before.clone();
-        new_base.insert(afflicted.clone(), (431, 2));
-        assert!(verify_doll(&cosmetics, afflicted_choice, &before, &new_base).is_err());
-        new_base.insert(afflicted_alias, (431, 2));
-        verify_doll(&cosmetics, afflicted_choice, &before, &new_base)?;
-        assert!(verify_doll(&cosmetics, citizen_choice, &before, &before).is_err());
-        let mut removed_base = new_base.clone();
-        removed_base.remove(&citizen);
-        assert!(verify_doll(&cosmetics, afflicted_choice, &before, &removed_base).is_err());
-        let mut wrong_look = existing_base.clone();
-        wrong_look.insert(citizen.clone(), (128, 1));
-        assert!(verify_doll(&cosmetics, citizen_choice, &before, &wrong_look).is_err());
-        let mut wrong_mask = existing_base;
-        wrong_mask.insert(citizen, (136, 3));
-        assert!(verify_doll(&cosmetics, citizen_choice, &before, &wrong_mask).is_err());
-        assert!(verify_doll(&cosmetics, citizen_choice, &before, &new_base).is_err());
+        let after = citizen_addon(&baseline, 136)?;
+        assert_eq!(after.get(CITIZEN_KEYS[0]), Some(&(136, 1)));
+        assert_eq!(after.get(CITIZEN_KEYS[1]), Some(&(136, 1)));
+        assert_eq!(after.get("unrelated"), baseline.get("unrelated"));
+        assert!(citizen_addon(&baseline, 128).is_err());
+        baseline.remove(CITIZEN_KEYS[1]);
+        assert!(citizen_addon(&baseline, 136).is_err());
         Ok(())
     }
 

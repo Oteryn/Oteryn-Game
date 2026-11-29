@@ -691,15 +691,27 @@ class CloudRunSummaryTests(unittest.TestCase):
         self.assertEqual(len(set(indices)), len(indices))
         selected, registered = replay.selected_rows('all')
         self.assertEqual(selected, registered)
-        self.assertEqual(len(registered), len(indices))
+        self.assertEqual(len(registered), len(indices) + len(replay.COMPANION_ROWS))
         for index in indices:
             with self.subTest(index=index):
                 rows, _ = replay.selected_rows(f'{index}:1')
-                self.assertEqual(len(rows), 1)
-                scenario, = rows
-                self.assertIsNotNone(replay.SERVER_ROW.match(
-                    f'SEAM_EVIDENCE e2e_all scenario={scenario} status=PASS'
-                ))
+                self.assertEqual(len(rows), 2 if 'W19d.full' in rows else 1)
+                for scenario in rows:
+                    self.assertIsNotNone(replay.SERVER_ROW.match(
+                        f'SEAM_EVIDENCE e2e_all scenario={scenario} status=PASS'
+                    ))
+
+    def test_w19d_selector_requires_its_live_client_companion(self):
+        replay = load('client_replay')
+        self.assertEqual(replay.selected_rows('301:1')[0], {'W19d.full', 'W19d.client'})
+        self.assertEqual(len(replay.replay_targets()['e2e_w19d']), 1)
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp, 'run.log')
+            log.write_text('SEAM_EVIDENCE e2e_all scenario=W19d.full status=PASS\n')
+            self.assertEqual(replay.main(log, '301:1', validate=True), 1)
+            with log.open('a') as stream:
+                stream.write('SEAM_EVIDENCE e2e_capture scenario=W19d.client status=CAPTURED\n')
+            self.assertEqual(replay.main(log, '301:1', validate=True), 0)
 
     def test_legacy_greet_ten_selector_requires_one_verdict(self):
         replay = load('client_replay')

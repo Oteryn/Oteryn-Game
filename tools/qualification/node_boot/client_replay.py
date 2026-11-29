@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Gate the cloud wrapper's selected client rows on their fresh Rust replays."""
 
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -27,8 +28,11 @@ SERVER_ROW = re.compile(
     rf"^SEAM_EVIDENCE (e2e_all|e2e_capture) scenario=({SCENARIO}) "
     r"status=(PASS|FAIL|SKIPPED|MISSING-SERVER|MISSING-CLIENT|CAPTURED)(?:\s|$)"
 )
+# Both W19d verdicts use the same first-mount action on the same account.
+COMPANION_ROWS = {"W19d.full": "W19d.client"}
+
 PACKAGES = (
-    "apps/client", "crates/session", "crates/client-ui", "crates/client-runtime",
+    "apps/client", "apps/game-server", "crates/session", "crates/client-ui", "crates/client-runtime",
     "crates/client-domain", "tools/dev-client",
 )
 
@@ -65,7 +69,12 @@ def selected_rows(batch):
         if index in rows:
             raise RuntimeError(f"duplicate row selector {index}")
         rows[index] = scenario
-    return {scenario for index, scenario in rows.items() if index in selected}, set(rows.values())
+    rows_selected = {scenario for index, scenario in rows.items() if index in selected}
+    companions = {full: client for full, client in COMPANION_ROWS.items() if full in rows.values()}
+    return (
+        rows_selected | {client for full, client in companions.items() if full in rows_selected},
+        set(rows.values()) | set(companions.values()),
+    )
 
 
 def read_verdicts(log):
@@ -138,15 +147,29 @@ def replay_cause(row, package, test, names, captures, server, log):
     if not package or not server:
         return "replay-not-run"
 
+    arguments = ["--nocapture"]
+    if row == "W19d":
+        path = captures / "w19d-sparkion.json"
+        captured = re.findall(r"^SEAM_EVIDENCE W19D_CLIENT_CAPTURE sha256=([a-f0-9]{64})$",
+                              log.read_text(), re.MULTILINE)
+        if path.is_symlink() or captured != [hashlib.sha256(path.read_bytes()).hexdigest()]:
+            return "capture-missing"
+        arguments.append("--ignored")
+
     try:
         result = subprocess.run(
             [os.environ.get("CARGO", "cargo"), "test", "--locked", "-p", package,
-             "--lib", test, "--", "--nocapture"],
+             "--lib", test, "--", *arguments],
             cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
         )
     except OSError:
         return "replay-not-run"
     log.with_name(f"{log.stem}-{row}.replay.log").write_text(result.stdout)
+    if row == "W19d" and (
+        not path.is_file() or path.is_symlink()
+        or captured != [hashlib.sha256(path.read_bytes()).hexdigest()]
+    ):
+        return "capture-missing"
     if result.returncode:
         if re.search(r"^test result: FAILED\.", result.stdout, re.MULTILINE) and (
             "kind: NotFound" in result.stdout or "No such file or directory (os error 2)" in result.stdout

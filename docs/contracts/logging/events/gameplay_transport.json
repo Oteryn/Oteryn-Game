@@ -309,7 +309,8 @@
         "waited_ms",
         "attempts",
         "bound_ms",
-        "dominant_owner"
+        "dominant_owner",
+        "session"
       ],
       "codes": [],
       "note": "A wire logout stage could not retry within its remaining holder budget."
@@ -325,7 +326,8 @@
         "waited_ms",
         "attempts",
         "bound_ms",
-        "dominant_owner"
+        "dominant_owner",
+        "session"
       ],
       "codes": [],
       "note": "A wire logout stage succeeded after a bounded holder retry."

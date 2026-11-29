@@ -489,6 +489,7 @@ pub(in crate::qualification) fn exact_visible_actor<'a>(
 }
 
 #[cfg(test)]
+#[path = "harness_support/tests.rs"]
 mod tests;
 
 /// Correlation for one asserted hit in a live capture. EntityRef includes the incarnation.
@@ -544,18 +545,76 @@ pub(in crate::qualification) fn server_damage_oracle(
     Ok(())
 }
 
-#[allow(dead_code)]
 pub(in crate::qualification) type ReplaySession<'a, 'wire> =
-    oteryn_dev_client::native_session::Session<
-        tokio::io::Join<&'a mut &'wire [u8], &'a mut Vec<u8>>,
-    >;
+    oteryn_dev_client::native_session::Session<&'a mut ReplayStream<'wire>>;
 
-/// Admit over the captured wire bytes using the production decoder and Session. The row
-/// supplies the shipped UI driver and its rendered result. Use original capture admission
-/// parameters and exclude the sensitive ClientBootstrap bytes from `expected_commands`.
-#[allow(dead_code)]
+/// Replays each server frame only after the same number of client bytes were sent live.
+pub(in crate::qualification) struct ReplayStream<'a> {
+    incoming: &'a [(usize, Vec<u8>)],
+    offset: usize,
+    outgoing: Vec<u8>,
+    bootstrap_len: Option<usize>,
+}
+
+impl tokio::io::AsyncRead for ReplayStream<'_> {
+    fn poll_read(
+        mut self: std::pin::Pin<&mut Self>,
+        _: &mut std::task::Context<'_>,
+        buffer: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        let Some((required, bytes)) = self.incoming.first() else {
+            return std::task::Poll::Pending;
+        };
+        if self
+            .outgoing
+            .len()
+            .saturating_sub(self.bootstrap_len.unwrap_or(0))
+            < *required
+        {
+            return std::task::Poll::Pending;
+        }
+        let count = (bytes.len() - self.offset).min(buffer.remaining());
+        buffer.put_slice(&bytes[self.offset..self.offset + count]);
+        self.offset += count;
+        if self.offset == bytes.len() {
+            self.incoming = &self.incoming[1..];
+            self.offset = 0;
+        }
+        std::task::Poll::Ready(Ok(()))
+    }
+}
+
+impl tokio::io::AsyncWrite for ReplayStream<'_> {
+    fn poll_write(
+        mut self: std::pin::Pin<&mut Self>,
+        _: &mut std::task::Context<'_>,
+        bytes: &[u8],
+    ) -> std::task::Poll<std::io::Result<usize>> {
+        self.outgoing.extend_from_slice(bytes);
+        std::task::Poll::Ready(Ok(bytes.len()))
+    }
+
+    fn poll_flush(
+        mut self: std::pin::Pin<&mut Self>,
+        _: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        if self.bootstrap_len.is_none() {
+            self.bootstrap_len = Some(self.outgoing.len());
+        }
+        std::task::Poll::Ready(Ok(()))
+    }
+
+    fn poll_shutdown(
+        self: std::pin::Pin<&mut Self>,
+        _: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::task::Poll::Ready(Ok(()))
+    }
+}
+
+/// Admits with the production Session, drives the supplied UI, and checks the full byte transcript.
 pub(in crate::qualification) async fn replay_production_path<R>(
-    server_wire: &[u8],
+    server_wire: &[(usize, Vec<u8>)],
     expected_commands: &[u8],
     admission: oteryn_dev_client::native_session::Admission<'_>,
     drive_ui: impl AsyncFnOnce(&mut ReplaySession<'_, '_>) -> TestResult<R>,
@@ -563,22 +622,32 @@ pub(in crate::qualification) async fn replay_production_path<R>(
     if server_wire.is_empty() || expected_commands.is_empty() {
         return Err("production replay requires captured server frames and client commands".into());
     }
-    let mut unread = server_wire;
-    let mut outgoing = Vec::new();
+    if server_wire
+        .iter()
+        .any(|(offset, frame)| *offset > expected_commands.len() || frame.len() < 4)
+    {
+        return Err("invalid production replay transcript".into());
+    }
+    let mut transport = ReplayStream {
+        incoming: server_wire,
+        offset: 0,
+        outgoing: Vec::new(),
+        bootstrap_len: None,
+    };
+    // Keep ownership of the replay cursor for the final byte comparison.
     let rendered = {
-        let transport = tokio::io::join(&mut unread, &mut outgoing);
         let mut session =
-            oteryn_dev_client::native_session::Session::admit(transport, admission).await?;
+            oteryn_dev_client::native_session::Session::admit(&mut transport, admission).await?;
         drive_ui(&mut session).await?
     };
-    if !unread.is_empty() {
+    if !transport.incoming.is_empty() {
         return Err(format!(
-            "production replay left {} unread server bytes",
-            unread.len()
+            "production replay left {} unread frames",
+            transport.incoming.len()
         )
         .into());
     }
-    let mut sent = outgoing.as_slice();
+    let mut sent = transport.outgoing.as_slice();
     read_frame(&mut sent).await?; // Session's ClientBootstrap.
     if sent != expected_commands {
         return Err("production replay client commands differ from the capture".into());
