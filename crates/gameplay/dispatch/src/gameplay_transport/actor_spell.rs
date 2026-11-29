@@ -1639,16 +1639,13 @@ impl ChannelSpellStates {
         if let Some(death) = death {
             #[cfg(feature = "qualification-cast-evidence")]
             if let Some(attacker) = analyser_source.attacker {
-                eprintln!(
-                    "QUALIFICATION_LETHAL_HIT session={} occurrence={} attacker={} generation={} hp_before={} hp_after={} file={}:{}",
-                    super::format_connection_trace(*target_session.as_bytes()),
-                    super::format_connection_trace(*death.occurrence.as_bytes()),
-                    super::format_connection_trace(attacker.placement_identity()),
-                    attacker.actor_local_generation(),
+                qualification_lethal_hit(
+                    target_session,
+                    *death.occurrence.as_bytes(),
+                    attacker,
                     health_before,
                     damage.health_after,
-                    file!(),
-                    line!(),
+                    "direct",
                 );
             }
             self.deaths.push((target, target_session, death));
@@ -1659,6 +1656,28 @@ impl ChannelSpellStates {
             death: death.map(|death| *death.occurrence.as_bytes()),
         })
     }
+}
+
+#[cfg(feature = "qualification-cast-evidence")]
+#[track_caller]
+fn qualification_lethal_hit(
+    session: GameSessionId,
+    occurrence: [u8; 16],
+    attacker: ExactActorRef,
+    health_before: u32,
+    health_after: u32,
+    path: &str,
+) {
+    let caller = std::panic::Location::caller();
+    eprintln!(
+        "QUALIFICATION_LETHAL_HIT session={} occurrence={} attacker={} generation={} hp_before={health_before} hp_after={health_after} path={path} file={}:{}",
+        super::format_connection_trace(*session.as_bytes()),
+        super::format_connection_trace(occurrence),
+        super::format_connection_trace(attacker.placement_identity()),
+        attacker.actor_local_generation(),
+        caller.file(),
+        caller.line(),
+    );
 }
 
 impl CreatureBiteVitals for ChannelSpellStates {
@@ -2052,6 +2071,17 @@ impl ChannelSpellStates {
                 },
                 now: facts.now,
             });
+        }
+        #[cfg(feature = "qualification-cast-evidence")]
+        if !replayed && let Some(death) = receipt.death {
+            qualification_lethal_hit(
+                session,
+                death.occurrence_bytes(),
+                source,
+                before,
+                receipt.health_after,
+                "composite",
+            );
         }
         if !replayed && let Some(value) = std::num::NonZeroU32::new(receipt.applied) {
             let hit = super::analyser::source(runtime, source);
