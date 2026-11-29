@@ -1,7 +1,7 @@
 //! Replay an entire live admission and logout exchange through the shipped play handler.
 use super::*;
 use crate::play::{PlayEvent, play_channel};
-use oteryn_protocol_oteryn::{MessageType, decode_wire_envelope, logout, world_spatial};
+use oteryn_protocol_oteryn::{MessageType, attack, decode_wire_envelope, logout, world_spatial};
 use oteryn_session::{Admission, CLIENT_SUPPORTED_CAPABILITIES, CharacterId, Session};
 use tokio::io::DuplexStream;
 use tokio::sync::mpsc;
@@ -117,6 +117,7 @@ async fn e2e_s15b_in_fight_logout_refusal_keeps_the_session_playing() -> Result 
                 .into_iter();
                 let mut step_after_refusal = false;
                 let mut refused = false;
+                let mut expected_target = [true, false].into_iter();
                 for &(direction, body) in &records {
                     if direction != b'C' {
                         continue;
@@ -144,6 +145,39 @@ async fn e2e_s15b_in_fight_logout_refusal_keeps_the_session_playing() -> Result 
                                 _ => return Err("unexpected non-cardinal S15b STEP".into()),
                             });
                             step_after_refusal |= refused;
+                        }
+                        attack::COMMAND_TYPE_ATTACK_TARGET_INTENT => {
+                            use crate::combat_input::{CombatCommand, CombatReport};
+                            let target = attack::decode_attack_target_intent(command.payload)
+                                .map_err(|error| {
+                                    format!("invalid captured ATTACK_TARGET: {error:?}")
+                                })?;
+                            assert_eq!(Some(target.is_some()), expected_target.next());
+                            let disposition = oteryn_session::AttackIntentDisposition::Ok;
+                            let expected = if let Some(target) = target {
+                                crate::play::feature_0011_world_interaction::input::send_attack(
+                                    &link, target,
+                                );
+                                CombatReport::Attack(disposition)
+                            } else {
+                                link.request_combat(CombatCommand::Stop);
+                                CombatReport::Stop(disposition)
+                            };
+                            loop {
+                                match link.poll() {
+                                    Some(PlayEvent::Combat(report)) => {
+                                        assert_eq!(report, expected);
+                                        break;
+                                    }
+                                    Some(PlayEvent::Ended(_)) => {
+                                        return Err(
+                                            "shipped loop ended during attack command".into()
+                                        );
+                                    }
+                                    Some(_) => {}
+                                    None => tokio::time::sleep(Duration::from_millis(1)).await,
+                                }
+                            }
                         }
                         logout::COMMAND_TYPE_LOGOUT_INTENT => {
                             let (id, sequence, terminal) =
@@ -193,6 +227,7 @@ async fn e2e_s15b_in_fight_logout_refusal_keeps_the_session_playing() -> Result 
                     }
                 }
                 assert!(expected_logouts.next().is_none());
+                assert!(expected_target.next().is_none());
                 Ok::<_, Box<dyn std::error::Error>>(())
             };
             // Drive the same command loop and loop-exit branches as the shipped client.

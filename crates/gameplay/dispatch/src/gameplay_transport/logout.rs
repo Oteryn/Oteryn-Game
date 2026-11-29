@@ -300,6 +300,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 "event=logout_pve_lock session={session} owner_us={owner_us} until_us={until_us} retry_ms={retry_ms}"
             ));
         }
+        #[cfg(feature = "qualification-cast-evidence")]
+        if in_protection_zone == Some(true) && retry.is_none() {
+            let session = super::format_connection_trace(*session.as_bytes());
+            let until_us = until_us.unwrap_or(0);
+            operator_event(&format!(
+                "event=logout_pz_decision session={session} owner_us={owner_us} until_us={until_us} source={}:{}",
+                file!(),
+                line!(),
+            ));
+        }
         retry
     }
     /// One attempt of the release on the `Abandoned` path, with no retry: the client retries a

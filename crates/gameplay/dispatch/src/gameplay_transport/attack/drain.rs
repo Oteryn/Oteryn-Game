@@ -1123,6 +1123,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             .max(0),
                     )
                     .unwrap_or(0);
+                    #[cfg(feature = "qualification-cast-evidence")]
+                    if !extension
+                        && value > 0
+                        && snapshot.state.policy.definition_key == "oteryn:creature.rat"
+                    {
+                        let session =
+                            super::super::format_connection_trace(*entry.session.as_bytes());
+                        let target_id =
+                            super::super::format_connection_trace(target.placement_identity());
+                        super::super::operator_event(&format!(
+                            "event=player_rat_hit session={session} target={target_id} generation={} owner_us={} damage={value} source={}:{}",
+                            target.actor_local_generation(),
+                            swing.at.get(),
+                            file!(),
+                            line!(),
+                        ));
+                    }
                     let primary = reported_primary(final_parts, value);
                     let element = ranged::analyser_element(resolved_element);
                     states.analyser.impact(
