@@ -126,27 +126,6 @@ fn spell_index(words: &str) -> TestResult<std::num::NonZeroU32> {
         .ok_or_else(|| format!("compiled spell has no index: {words}").into())
 }
 
-/// Casts until the server stops answering `CoolingDown` (an earlier row may have cast).
-async fn cast_through_cooldown(
-    client: &mut DevClientSession,
-    index: std::num::NonZeroU32,
-) -> TestResult<oteryn_dev_client::CastOutcome> {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(150);
-    verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
-    loop {
-        let outcome = client
-            .cast_spell(index, casts::SpellTarget::None, false)
-            .await?;
-        if outcome.disposition != casts::SpellCastDisposition::CoolingDown
-            || tokio::time::Instant::now() >= deadline
-        {
-            return Ok(outcome);
-        }
-        client.service_liveness(Duration::from_secs(2)).await?;
-        client.take_events();
-    }
-}
-
 async fn flow(clients: &SeamClients<'_>) -> TestResult<Observed> {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
@@ -177,7 +156,7 @@ async fn flow(clients: &SeamClients<'_>) -> TestResult<Observed> {
 
     // The party gate: the same spell cast while solo must not be cast.
     let vitals = caster.actor_vitals().copied().ok_or("caster vitals absent")?;
-    let solo = cast_through_cooldown(&mut caster, index).await?;
+    let solo = caster.cast_spell(index, casts::SpellTarget::None, false).await?;
     if solo.disposition == casts::SpellCastDisposition::Cast
         || caster.actor_vitals().copied() != Some(vitals)
     {
@@ -206,16 +185,15 @@ async fn flow(clients: &SeamClients<'_>) -> TestResult<Observed> {
     caster.service_liveness(Duration::from_millis(100)).await?;
     peer.service_liveness(Duration::from_millis(100)).await?;
     party(&mut caster, Some(parties::PartyIntent::Invite(own_ref(&peer)?))).await?;
-    let invitation = party(&mut peer, None)
-        .await?
-        .invitations
-        .first()
-        .ok_or("step=invite no invitation")?
-        .handle;
+    let invitations = party(&mut peer, None).await?.invitations;
+    let [invitation] = invitations.as_slice() else {
+        return Err(format!("step=invite expected one invitation, got {invitations:?}").into());
+    };
+    let invitation = invitation.handle;
     party(&mut peer, Some(parties::PartyIntent::Accept(invitation))).await?;
 
     let before = caster.actor_vitals().copied().ok_or("caster vitals absent")?;
-    let cast = cast_through_cooldown(&mut caster, index).await?;
+    let cast = caster.cast_spell(index, casts::SpellTarget::None, false).await?;
     let after = caster.actor_vitals().copied().ok_or("caster vitals lost")?;
     if cast.disposition != casts::SpellCastDisposition::Cast || after.mana >= before.mana {
         return Err(format!("step=cast observed {cast:?} before={before:?} after={after:?}").into());
@@ -231,7 +209,12 @@ async fn flow(clients: &SeamClients<'_>) -> TestResult<Observed> {
     }
     for client in [&mut peer, &mut caster] {
         party(client, Some(parties::PartyIntent::Leave)).await?;
-        let _ = client.session_mut().logout().await;
+        let outcome = client.session_mut().logout().await?;
+        if outcome.status != CommandStatus::Accepted
+            || outcome.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
+        {
+            return Err(format!("step=logout expected Accepted on first request, got {outcome:?}").into());
+        }
     }
     Ok(Observed {
         words,

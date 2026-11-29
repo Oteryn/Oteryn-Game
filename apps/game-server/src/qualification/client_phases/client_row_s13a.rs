@@ -7,6 +7,7 @@ use super::*;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     if std::env::var_os("E2E_ALL_CAPTURE_DIR").is_none() {
+        evidence("e2e_all scenario=S13a.client status=FAIL evidence=missing_capture_directory");
         return;
     }
     let observed = super::client_row_s13c::observed(clients).await;

@@ -22,6 +22,18 @@ NODE_BOOT_WORLD=1 NODE_BOOT_SPELLS=0 \
 "$CARGO" test --offline --locked -p oteryn-client-runtime -p oteryn-client-domain -p oteryn-client-ui \
     -p oteryn-client -p oteryn-session -p oteryn-dev-client --lib --quiet 2>&1 | tee "$RUN/client.log" || client_status=$?
 
+# S13a needs its own verdict. The batch's unit-fixture result cannot qualify the row.
+if grep -qF 'scenario=S13a.client status=CAPTURED ' "$RUN/node.log"; then
+    replay_status=0
+    S13A_REQUIRE_LIVE_REPLAY=1 "$CARGO" test --offline --locked -p oteryn-session --lib \
+        tests::e2e_s13a::e2e_s13a_party_gate_and_cooldown_refusals_replay -- --exact \
+        2>&1 | tee "$RUN/s13a-replay.log" || replay_status=$?
+    if [[ "$replay_status" != 0 ]] || ! grep -q '^test result: ok. 1 passed; 0 failed; 0 ignored;' "$RUN/s13a-replay.log"; then
+        printf '%s\n' 'SEAM_EVIDENCE e2e_all scenario=S13a.client status=FAIL evidence=mandatory_live_replay_failed' | tee -a "$RUN/node.log"
+        client_status=1
+    fi
+fi
+
 python3 tools/qualification/e2e_all/report.py \
     --matrix apps/game-server/src/qualification/SCENARIO_MATRIX.md \
     --log "$RUN/node.log" --node-status "$node_status" --client-status "$client_status"

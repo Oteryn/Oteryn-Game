@@ -1805,7 +1805,7 @@ async fn additional_rows(clients: &SeamClients<'_>) {
             }
             .await;
             // Always attempt release even if restoring a route fails.
-            let released = logout(client).await;
+            let released = party_logout_once(client).await;
             restore.and(released)
         };
         match tokio::time::timeout(Duration::from_secs(60), cleanup).await {
@@ -2714,6 +2714,16 @@ fn pair_mut(
         peer.as_mut().ok_or("party peer admission absent")?,
     ))
 }
+async fn party_logout_once(client: &mut DevClientSession) -> TestResult {
+    let outcome = client.session_mut().logout().await?;
+    if outcome.status != CommandStatus::Accepted
+        || outcome.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
+    {
+        return Err(format!("party logout refused on first request: {outcome:?}").into());
+    }
+    Ok(())
+}
+
 async fn party_walk(
     caster: &mut DevClientSession,
     peer: &mut DevClientSession,
@@ -2737,17 +2747,9 @@ async fn party_walk(
 async fn party_cooldown(
     caster: &mut DevClientSession,
     peer: &mut DevClientSession,
-    spell: &crate::spell::SpellDefinition,
 ) -> TestResult {
-    let micros = spell
-        .groups
-        .iter()
-        .map(|g| g.cooldown_micros)
-        .chain([spell.cooldown_micros])
-        .max()
-        .unwrap_or(0);
-    let until =
-        tokio::time::Instant::now() + Duration::from_micros(micros) + Duration::from_millis(100);
+    // TibiaWiki Enchant Party specifies two seconds for both spell and support cooldown.
+    let until = tokio::time::Instant::now() + Duration::from_secs(2);
     while tokio::time::Instant::now() < until {
         let (a, b) = join(
             caster.service_liveness(Duration::from_millis(25)),
@@ -2860,8 +2862,19 @@ async fn party_spell_journey(
         profile: "s13-party",
         reason: "Party spell refusal, range and payment need an eligible caster and an ungrouped peer",
     };
-    pair[0] = Some(PREPARATION.connect(clients, 0xe2, 1).await?);
-    character_prep::grant_premium(pair[0].as_ref().ok_or("party caster missing")?).await?;
+    evidence("FIXTURE row=S13a profile=s13-party vocation=sorcerer level=32");
+    let mut prepared = PREPARATION.connect(clients, 0xe2, 1).await?;
+    let preparation_session = prepared.join_snapshot().game_session_id;
+    evidence(&format!(
+        "FIXTURE row=S13a profile=premium session={preparation_session:?}",
+    ));
+    character_prep::grant_premium(&prepared).await?;
+    party_logout_once(&mut prepared).await?;
+    let caster = connect_character(clients, 0xe6, 1).await?;
+    if caster.join_snapshot().game_session_id == preparation_session {
+        return Err("party caster fixture requires a fresh admission".into());
+    }
+    pair[0] = Some(caster);
     pair[1] = Some(connect_character(clients, 0xe3, 0).await?);
     let (caster, peer) = pair_mut(pair)?;
     if caster.join_snapshot().game_session_id == peer.join_snapshot().game_session_id
@@ -2955,7 +2968,7 @@ async fn party_spell_journey(
     party_free_refusal(caster, index, casts::SpellCastDisposition::CoolingDown).await?;
     gate.pass("cooldown-refusal");
     cost.pass("cooldown-zero-charge");
-    party_cooldown(caster, peer, spell).await?;
+    party_cooldown(caster, peer).await?;
     let origin = tile(peer.world_spatial().actor_position)?;
     // Range admission is 3D Chebyshev <=36, independent of the rendered area.
     // Use the player's actual path and demand the endpoint frame exactly.
@@ -2988,7 +3001,7 @@ async fn party_spell_journey(
         }
         gate.pass(action);
         cost.pass(fee_action);
-        party_cooldown(caster, peer, spell).await?;
+        party_cooldown(caster, peer).await?;
     }
     let path = route(world, tile(caster.world_spatial().actor_position)?, |at| {
         at != origin
@@ -3000,7 +3013,7 @@ async fn party_spell_journey(
     party_paid_cast(caster, index, charge).await?;
     gate.pass("return-cast");
     cost.pass("return-same-charge");
-    party_cooldown(caster, peer, spell).await?;
+    party_cooldown(caster, peer).await?;
     party_request(peer, Some(parties::PartyIntent::Leave)).await?;
     if party_request(caster, None).await?.members.len() > 1 {
         return Err("party leave retained a second member".into());
@@ -3021,7 +3034,7 @@ async fn party_spell_journey(
     if !party_request(caster, None).await?.members.is_empty() {
         party_request(caster, Some(parties::PartyIntent::Leave)).await?;
     }
-    logout(peer).await?;
+    party_logout_once(peer).await?;
     let path = route(world, tile(caster.world_spatial().actor_position)?, |at| {
         at == caster_start
     })
@@ -3034,7 +3047,7 @@ async fn party_spell_journey(
             .ok_or("party saved caster vitals absent")?,
         peer_saved,
     ];
-    logout(caster).await?;
+    party_logout_once(caster).await?;
     *pair = [None, None];
     pair[0] = Some(connect_character(clients, 0xe4, 1).await?);
     pair[1] = Some(connect_character(clients, 0xe5, 0).await?);

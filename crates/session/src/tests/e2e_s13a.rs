@@ -129,13 +129,10 @@ pub(super) fn intent() -> Result<SpellCastIntent, BoxError> {
 
 #[test]
 fn e2e_s13a_party_gate_and_cooldown_refusals_replay() -> Result<(), BoxError> {
-    let text = match std::env::var_os("E2E_ALL_CAPTURE_DIR") {
-        Some(root) => {
-            std::fs::read_to_string(std::path::Path::new(&root).join("s13a-expected.txt"))?
-        }
-        None => FIXTURE.to_owned(),
-    };
-    let refusals = parse(&text)?;
+    if std::env::var_os("S13A_REQUIRE_LIVE_REPLAY").is_some() {
+        return Err("S13a requires live sequenced wire frames; a disposition summary cannot be replayed".into());
+    }
+    let refusals = parse(FIXTURE)?;
     let [solo, cooldown] = refusals.as_slice() else {
         return Err("S13a needs the solo and the cooldown refusal".into());
     };
