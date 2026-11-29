@@ -78,9 +78,9 @@ mod journey {
         let protected_custody = death_custody::custody(
             client.inventory().ok_or("C20b protected relog inventory missing")?,
         );
-        if tile(client.world_spatial().actor_position)? != protected_encounter.approach_start {
+        if tile(client.world_spatial().actor_position)? != protected_encounter.return_start {
             client = relocate_setup(
-                client, clients, protected_encounter.approach_start, 0xda, "second-encounter-approach",
+                client, clients, protected_encounter.return_start, 0xda, "second-encounter-predecessor",
             ).await?;
         }
         if client.inventory().is_none_or(|inventory| death_custody::custody(inventory) != protected_custody) {
@@ -418,6 +418,8 @@ mod journey {
     struct Encounter {
         approach_start: TilePos,
         site: TilePos,
+        return_start: TilePos,
+        return_step: StepDirection,
         attacker: oteryn_dev_client::EntityRef,
     }
 
@@ -452,7 +454,13 @@ mod journey {
                     "oteryn:creature.cyclops".to_owned(),
                 ).await?,
             )?;
-            Encounter { approach_start, site, attacker }
+            Encounter {
+                approach_start,
+                site: site.0,
+                return_start: site.1,
+                return_step: site.2,
+                attacker,
+            }
         };
         let lethal_tile = client.world_spatial().actor_position;
         if lethal_tile == temple {
@@ -618,34 +626,38 @@ mod journey {
         world: &BundleWorld,
         previous: Encounter,
     ) -> TestResult {
-        for _ in 0..32 {
-            let from = tile(client.world_spatial().actor_position)?;
-            let entities = client.world_entities().ok_or("C20b encounter entity projection missing")?;
-            let target = entities.get(&previous.attacker).map(|_| {
-                harness_support::exact_visible_actor(entities.iter(), previous.attacker, "Cyclops")
-                    .and_then(|actor| tile(actor.position))
-            }).transpose()?;
-            let near = previous.site;
-            let route = route_avoiding(world, from, |at| {
-                at == near
-                    && world.base().tile(at.x, at.y, at.floor)
-                        .is_some_and(|tile| !tile.protection_zone())
-            }, |at| Some(at) != target)
-            .ok_or("C20b previous Cyclops is unreachable from the encounter start")?;
-            let Some(&direction) = route.first() else {
-                evidence(&format!("C20b returned to Cyclops {:?} after the temple relog", previous.attacker));
-                return Ok(());
-            };
-            encounter_step(client, world, direction).await?;
+        if tile(client.world_spatial().actor_position)? != previous.return_start
+            || destination(world, previous.return_start, previous.return_step) != Some(previous.site)
+        {
+            return Err("C20b return step does not lead to the exact original encounter tile".into());
         }
-        Err("C20b previous Cyclops exceeded the approach budget".into())
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+        loop {
+            let entities = client.world_entities().ok_or("C20b encounter entity projection missing")?;
+            let attacker = harness_support::exact_visible_actor(entities.iter(), previous.attacker, "Cyclops")?;
+            if tile(attacker.position)? != previous.site {
+                break;
+            }
+            if tokio::time::Instant::now() >= deadline {
+                return Err("C20b original encounter tile remains occupied by the bound Cyclops".into());
+            }
+            client.service_liveness(Duration::from_millis(100)).await?;
+        }
+        encounter_step(client, world, previous.return_step).await?;
+        if tile(client.world_spatial().actor_position)? != previous.site {
+            return Err("C20b return did not reach the exact original encounter tile".into());
+        }
+        evidence(&format!(
+            "C20b returned to Cyclops {:?} on exact original tile {:?}", previous.attacker, previous.site
+        ));
+        Ok(())
     }
 
     async fn approach_encounter(
         client: &mut oteryn_dev_client::DevClientSession,
         world: &BundleWorld,
         spawns: &oteryn_world_bundle::spawn::Table,
-    ) -> TestResult<TilePos> {
+    ) -> TestResult<(TilePos, TilePos, StepDirection)> {
         let start = tile(client.world_spatial().actor_position)?;
         let outside_protection = |at: TilePos| {
             world.base().tile(at.x, at.y, at.floor).is_some_and(|tile| !tile.protection_zone())
@@ -668,9 +680,12 @@ mod journey {
                     })
                 })
         }).ok_or("C20b no isolated walkable encounter tile")?;
-        for direction in path {
+        let (&last, prefix) = path.split_last().ok_or("C20b first encounter did not require a step")?;
+        for &direction in prefix {
             encounter_step(client, world, direction).await?;
         }
+        let predecessor = tile(client.world_spatial().actor_position)?;
+        encounter_step(client, world, last).await?;
         let site = tile(client.world_spatial().actor_position)?;
         if client.world_entities().is_none_or(|entities| {
             entities.iter().any(|actor| actor.kind == oteryn_dev_client::EntityKind::Creature)
@@ -678,7 +693,7 @@ mod journey {
             return Err("C20b encounter site already has a visible creature".into());
         }
         evidence(&format!("FIXTURE_PLACEMENT row=C20b purpose=single-melee-attacker tile={site:?}"));
-        Ok(site)
+        Ok((site, predecessor, last))
     }
 
     async fn encounter_step(
