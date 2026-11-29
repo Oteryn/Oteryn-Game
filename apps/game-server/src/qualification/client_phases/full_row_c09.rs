@@ -368,6 +368,7 @@ pub(super) async fn buy_meat(
 pub(super) async fn damage_and_spend_mana(
     client: &mut DevClientSession,
     world: &BundleWorld,
+    spell_words: &str,
 ) -> TestResult<(u32, u32, u32, u32)> {
     let metadata = oteryn_world_bundle::bundle::visit(
         &std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?,
@@ -386,7 +387,7 @@ pub(super) async fn damage_and_spend_mana(
     {
         return Err(format!("C09 attack clear refused: {clear:?}").into());
     }
-    let (mana, mana_after) = spend_mana(client).await?;
+    let (mana, mana_after) = spend_mana(client, spell_words).await?;
     let before = *client.actor_vitals().ok_or("pre-combat vitals absent")?;
     client.take_events();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
@@ -411,7 +412,7 @@ pub(super) async fn damage_and_spend_mana(
     Ok((before.health, health, mana, mana_after))
 }
 
-pub(super) async fn spend_mana(client: &mut DevClientSession) -> TestResult<(u32, u32)> {
+async fn spend_mana(client: &mut DevClientSession, spell_words: &str) -> TestResult<(u32, u32)> {
     use oteryn_protocol_oteryn::actor_spell_catalog as catalog;
     let snapshot = client
         .session_mut()
@@ -423,11 +424,11 @@ pub(super) async fn spend_mana(client: &mut DevClientSession) -> TestResult<(u32
         .iter()
         .find(|entry| {
             entry.available
-                && entry.words == "utevo lux"
+                && entry.words == spell_words
                 && entry.mana > 0
                 && entry.rune_item.is_none()
         })
-        .ok_or("C09 requires Light for its mana deficit")?;
+        .ok_or_else(|| format!("C09 requires {spell_words} for its mana deficit"))?;
     let mana = client.actor_vitals().ok_or("pre-cast vitals absent")?.mana;
     let cast = client
         .cast_spell(
@@ -688,7 +689,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     row.pass("food-purchase", (initial, initial + u64::from(MEATS)));
     row.pass(
         "damage-and-mana-debit",
-        damage_and_spend_mana(&mut client, world).await?,
+        damage_and_spend_mana(&mut client, world, "exura infir").await?,
     );
     let handle = client
         .inventory()
@@ -744,7 +745,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     if fed_after <= 0 {
         return Err(format!("fresh admission lost timed food: remaining={fed_after}ms").into());
     }
-    spend_mana(&mut client).await?;
+    spend_mana(&mut client, "exura infir").await?;
     let admitted = *client
         .actor_vitals()
         .ok_or("fresh-admission vitals absent")?;

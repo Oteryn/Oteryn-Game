@@ -215,7 +215,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
     verdict::Harness::global().progress("c09-combat");
     let (health_before, _, mana_before, _) =
-        super::full_row_c09::damage_and_spend_mana(&mut client, world).await?;
+        super::full_row_c09::damage_and_spend_mana(&mut client, world, "utevo lux").await?;
     let before = *client.actor_vitals().ok_or("deficit vitals absent")?;
     if before.health >= health_before || before.mana >= mana_before {
         return Err(format!("C09 live deficits were lost before food use: {before:?}").into());
