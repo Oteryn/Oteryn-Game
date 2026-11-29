@@ -1971,6 +1971,19 @@ mod tests {
             .expect("actual lethal vitals write");
         assert_eq!(hit.damage.health_after, 0);
         assert!(hit.death.is_some());
+        assert_eq!(
+            states
+                .hit_vitals_after(dead, dead_session, 0)
+                .into_iter()
+                .map(|(revision, vitals)| (revision, vitals.health))
+                .collect::<Vec<_>>(),
+            [
+                (hit.vitals_revision - 1, player::FACTS.max_health),
+                (hit.vitals_revision, 0),
+            ],
+        );
+        assert!(states.hit_vitals_after(dead, living_session, 0).is_empty());
+        assert!(states.hit_vitals_after(dead, dead_session, hit.vitals_revision).is_empty());
         assert!(
             states.get(&runtime, dead, dead_session).is_some(),
             "death remains observable"

@@ -1690,6 +1690,23 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         self.observe_actor_vitals(actor, game_session_id).await
     }
 
+    async fn hit_vitals_after(
+        &self,
+        actor: ExactActorRef,
+        game_session_id: GameSessionId,
+        sent: u64,
+    ) -> std::collections::VecDeque<(u64, actor_spell::ActorVitals)> {
+        let runtime = self.runtime.lock().await;
+        if runtime.player_control_facts(actor, game_session_id).is_err() {
+            return Default::default();
+        }
+        self.states
+            .spell_states
+            .lock()
+            .await
+            .hit_vitals_after(actor, game_session_id, sent)
+    }
+
     async fn observe_join_vitals(
         &self,
         actor: ExactActorRef,

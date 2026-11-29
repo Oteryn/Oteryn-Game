@@ -1636,6 +1636,15 @@ pub trait FreshAdmissionAuthority {
         async { None }
     }
 
+    fn hit_vitals_after(
+        &self,
+        _actor: ExactActorRef,
+        _game_session_id: GameSessionId,
+        _sent: u64,
+    ) -> impl Future<Output = std::collections::VecDeque<(u64, ActorVitals)>> {
+        async { Default::default() }
+    }
+
     fn observe_join_vitals(
         &self,
         actor: ExactActorRef,

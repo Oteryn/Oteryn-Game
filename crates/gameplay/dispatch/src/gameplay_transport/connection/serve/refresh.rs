@@ -35,32 +35,38 @@ where
         .observe_vitals(session.actor, session.admitted.game_session_id)
         .await;
     cooldowns::refresh(stream, authority, session).await?;
-    let Some((to, value)) = current
-        .filter(|(observed_revision, _)| {
-            *observed_revision > session.admitted.continuity.vitals_revision
-        })
-        .or(changed.filter(|(observed_revision, _)| {
-            *observed_revision > session.admitted.continuity.vitals_revision
-        }))
-    else {
-        return Ok(());
-    };
-    let Some((delta_sequence, delta)) = vitals_delta(
-        session.generation,
-        session.sequence,
-        session.admitted.continuity.vitals_revision,
-        to,
-        &value,
-    ) else {
-        return Err(ServeEnd::Disconnected);
-    };
-    session.sequence = delta_sequence;
-    session.admitted.continuity.server_sequence = session.sequence;
-    if write_frame(stream, &delta).await.is_err() {
-        return Err(ServeEnd::Disconnected);
+    let sent = session.admitted.continuity.vitals_revision;
+    let mut observations = authority
+        .hit_vitals_after(session.actor, session.admitted.game_session_id, sent)
+        .await;
+    if let Some(latest) = current
+        .filter(|(revision, _)| *revision > sent)
+        .or(changed.filter(|(revision, _)| *revision > sent))
+        && observations.back().is_none_or(|(revision, _)| *revision < latest.0)
+    {
+        observations.push_back(latest);
     }
-    session.admitted.continuity.vitals_revision = to;
-    inventory_capacity::reread_after_vitals(session, &value);
+    for (to, value) in observations {
+        if to <= session.admitted.continuity.vitals_revision {
+            continue;
+        }
+        let Some((delta_sequence, delta)) = vitals_delta(
+            session.generation,
+            session.sequence,
+            session.admitted.continuity.vitals_revision,
+            to,
+            &value,
+        ) else {
+            return Err(ServeEnd::Disconnected);
+        };
+        session.sequence = delta_sequence;
+        session.admitted.continuity.server_sequence = session.sequence;
+        if write_frame(stream, &delta).await.is_err() {
+            return Err(ServeEnd::Disconnected);
+        }
+        session.admitted.continuity.vitals_revision = to;
+        inventory_capacity::reread_after_vitals(session, &value);
+    }
     Ok(())
 }
 

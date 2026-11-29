@@ -142,6 +142,7 @@ pub struct ChannelSpellStates {
     >,
     pub(super) cooldown_subscribers: std::collections::BTreeMap<[u8; 16], super::spell_cooldowns::Subscriber>,
     pub(in crate::gameplay_transport) actors: Vec<(ExactActorRef, GameSessionId, PlayerSpellState)>,
+    hit_vitals: Vec<(ExactActorRef, GameSessionId, std::collections::VecDeque<(u64, ActorVitals)>)>,
     pub(in crate::gameplay_transport) charm_states: Vec<(
         ExactActorRef,
         GameSessionId,
@@ -392,6 +393,7 @@ impl Default for ChannelSpellStates {
             monster_ai_cursor: Default::default(),
             pvp_locks: Vec::new(),
             deaths: Vec::new(),
+            hit_vitals: Vec::new(),
             equipment_reflection_kills: Vec::new(),
             mint_death: mint_player_death_occurrence,
             source_secondary_memos: Vec::new(),
@@ -695,6 +697,9 @@ impl ChannelSpellStates {
                 || runtime
                     .house_player_control_facts(*present, *session)
                     .is_ok()
+        });
+        self.hit_vitals.retain(|(actor, session, _)| {
+            runtime.player_control_facts(*actor, *session).is_ok()
         });
         self.cooldown_generations.retain(|_, (actor, session, _)| {
             runtime.player_control_facts(*actor, *session).is_ok()
@@ -1268,6 +1273,50 @@ impl ChannelSpellStates {
         true
     }
 
+    pub(super) fn hit_vitals_after(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        sent: u64,
+    ) -> std::collections::VecDeque<(u64, ActorVitals)> {
+        self.hit_vitals
+            .iter()
+            .find(|(owner, held, _)| *owner == actor && *held == session)
+            .map_or_else(Default::default, |(_, _, pending)| {
+                pending
+                    .iter()
+                    .copied()
+                    .filter(|(revision, _)| *revision > sent)
+                    .collect()
+            })
+    }
+
+    fn record_hit_vitals(
+        &mut self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        before: (u64, ActorVitals),
+        after: (u64, ActorVitals),
+    ) {
+        let index = self.hit_vitals
+            .iter()
+            .position(|(owner, held, _)| *owner == actor && *held == session)
+            .unwrap_or_else(|| {
+                self.hit_vitals.push((actor, session, Default::default()));
+                self.hit_vitals.len() - 1
+            });
+        let pending = &mut self.hit_vitals[index].2;
+        // Keep each hit's own pre-state, including regeneration, and its committed
+        // post-state, including zero health if a refill occurs before transport wakes.
+        if pending.back().is_none_or(|(revision, _)| *revision < before.0) {
+            pending.push_back(before);
+        }
+        pending.push_back(after);
+        while pending.len() > 64 {
+            pending.pop_front();
+        }
+    }
+
     fn index(&self, actor: ExactActorRef, game_session_id: GameSessionId) -> Option<usize> {
         self.actors
             .iter()
@@ -1643,7 +1692,8 @@ impl ChannelSpellStates {
             return None;
         }
         let state = self.get(runtime, target, target_session)?;
-        let health_before = state.vitals().health;
+        let before = (state.revision(), state.vitals());
+        let health_before = before.1.health;
         let (next, damage) = stage(state)?;
         if next.revision() == state.revision() {
             return Some(CreatureHit {
@@ -1663,13 +1713,15 @@ impl ChannelSpellStates {
         } else {
             None
         };
-        let vitals_revision = next.revision();
+        let after = (next.revision(), next.vitals());
+        let vitals_revision = after.0;
         if !self.commit(runtime, target, target_session, next) {
             return None;
         }
         if let Some(value) =
             std::num::NonZeroU32::new(health_before.saturating_sub(damage.health_after))
         {
+            self.record_hit_vitals(target, target_session, before, after);
             self.analyser.push_hit(
                 target,
                 target_session,
