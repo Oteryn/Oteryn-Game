@@ -751,8 +751,11 @@ impl DurabilityRoot {
         scope: RuntimeScopeRefV1,
     ) -> Result<Option<RuntimeScopeAssignment>, AssignmentError> {
         let key = assignment_scope_key(scope);
+        // History validation can wait on the writer row. Leave time for a
+        // foreground command or logout release to recover the shared holder.
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(500);
         Ok(self
-            .try_issue_semantic_pass()?
+            .try_issue_semantic_pass_by(deadline)?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
