@@ -66,7 +66,10 @@ pub(super) async fn buy_amulet(
         return Err(format!("Amulet of Loss greeting refused: {greeting:?}").into());
     }
     let greeting_boundary = client.last_server_sequence();
-    let reply = client.session_mut().read_gated_delta(wire::STATE_DOMAIN_NPC_CONVERSATION, 1).await?;
+    let reply = client
+        .session_mut()
+        .read_gated_delta(wire::STATE_DOMAIN_NPC_CONVERSATION, 1)
+        .await?;
     let conversation = wire::decode_npc_conversation(&reply.payload)
         .map_err(|error| format!("Amulet of Loss greeting conversation: {error:?}"))?;
     if reply.server_sequence <= greeting_boundary
@@ -126,7 +129,10 @@ pub(super) async fn buy_amulet(
 
 fn require_amulet_price(price: u32) -> TestResult {
     if price != 50_000 {
-        return Err(format!("Eremo advertised {price} gold for the Amulet of Loss, expected 50000").into());
+        return Err(format!(
+            "Eremo advertised {price} gold for the Amulet of Loss, expected 50000"
+        )
+        .into());
     }
     Ok(())
 }

@@ -133,7 +133,10 @@ mod journey {
         let previous = client.join_snapshot().game_session_id;
         drain_through_logout(&mut client, &settled, pending).await?;
         drop(client);
-        let mut client = super::super::connect_character(clients, 0xcc, 0).await?;
+        let mut admission_frames = Vec::new();
+        let mut client = super::super::connect_character_recording(
+            clients, 0xcc, 0, Some(&mut admission_frames),
+        ).await?;
         let session = client.join_snapshot().game_session_id;
         if session == previous || client.world_spatial().actor_position != temple {
             return Err(
@@ -177,7 +180,8 @@ mod journey {
             revision,
             payload,
             inventory,
-            client_session.selected_capabilities(),
+            &admission_frames,
+            clients.characters[0],
         )
     }
 
@@ -1082,14 +1086,14 @@ mod journey {
         revision: u64,
         payload: &[u8],
         inventory: &oteryn_dev_client::CharacterInventory,
-        selected: &[u32],
+        admission_frames: &[Vec<u8>],
+        character: [u8; 16],
     ) -> TestResult {
         let directory =
             std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("C20b capture directory disappeared")?;
         let directory = std::path::Path::new(&directory);
         use oteryn_protocol_oteryn::item_view;
-        let equip_drop = selected.contains(&item_view::CAPABILITY_ITEM_EQUIP_DROP_V1);
-        let appearances = selected.contains(&item_view::CAPABILITY_ITEM_APPEARANCE_V1);
+
         let backpack = inventory
             .main_backpack
             .as_ref()
@@ -1097,20 +1101,21 @@ mod journey {
         let expected = format!(
             concat!(
                 "session={}\nsequence={}\nrevision={}\ndomain={}\nbytes={}\n",
-                "equip_drop={}\nappearances={}\nbackpack={}\nentries={}\nequipment={}\n",
+                "character={}\nbackpack={}\nentries={}\nequipment={}\n",
             ),
             session,
             sequence,
             revision,
             item_view::STATE_DOMAIN_CHARACTER_INVENTORY,
             payload.len(),
-            equip_drop,
-            appearances,
+            uuid_text(&character),
             backpack.item_definition_ref,
             inventory.entries.len(),
             inventory.equipment.len()
         );
+        let admission = serde_json::to_vec(admission_frames)?;
         for (name, bytes) in [
+            ("c20b-admission.json", admission.as_slice()),
             ("c20b-inventory.bin", payload),
             ("c20b-expected.txt", expected.as_bytes()),
         ] {

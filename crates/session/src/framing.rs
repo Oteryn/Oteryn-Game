@@ -49,7 +49,7 @@ pub(super) async fn read_snapshot_marker<S: SessionStream>(
     label: &'static str,
     expected: MessageType,
     session_generation: u64,
-) -> Result<u64, SessionError> {
+) -> Result<(u64, Vec<u8>), SessionError> {
     let frame = bounded(deadline, label, read_frame(stream)).await?;
     let envelope = decode_wire_envelope(&frame)?;
     // Post-admission server traffic, same rules as `SnapshotBegin`/`SnapshotChunk`.
@@ -66,7 +66,7 @@ pub(super) async fn read_snapshot_marker<S: SessionStream>(
             actual: envelope.connection_generation(),
         });
     }
-    Ok(decode_snapshot_id(envelope.payload())?)
+    Ok((decode_snapshot_id(envelope.payload())?, frame))
 }
 
 /// Bounds `future` by `deadline`, mapping an elapsed deadline to `SessionError::Timeout(label)`
