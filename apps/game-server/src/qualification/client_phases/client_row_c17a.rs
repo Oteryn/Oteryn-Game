@@ -9,7 +9,8 @@ use oteryn_protocol_oteryn::chat::{ChatDisposition, ChatIntent, ChatSpeechMode};
 use oteryn_protocol_oteryn::condition_status::{
     CAPABILITY_CONDITION_STATUS_V1, COMMAND_TYPE_CONDITION_STATUS_QUERY, ConditionStatus,
 };
-use oteryn_protocol_oteryn::premium_overview::State as PremiumState;
+use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
+use oteryn_protocol_oteryn::premium_overview::{Overview, State as PremiumState};
 use sqlx::Connection;
 use std::io::Write;
 
@@ -49,6 +50,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     harness_support::asserted_logout(&mut client, clients.url).await?;
     drop(client);
     let mut client = connect_character(clients, 0xca, 0).await?;
+    let initial_capacity_sequence = client
+        .last_server_sequence()
+        .checked_add(1)
+        .ok_or("capacity sequence overflow")?;
     if client.join_snapshot().game_session_id == session {
         return Err("C17a seeded build reused its original session".into());
     }
@@ -78,6 +83,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .spell;
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
     let inventory = client.inventory().cloned();
+    let mut capacity = capacity_baseline(
+        &mut database,
+        &client,
+        &clients.characters[0],
+        initial_capacity_sequence,
+    )
+    .await?;
     let world = full_e2ef7::qualification_world(clients)?;
     let start = TilePos {
         x: 32369,
@@ -107,7 +119,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     // Global Speed Breakpoints, friction 150 at speeds 129, 155 and 191.
     let pace = [500, 400, 350];
     check_step(&mut client, outward, neighbor, 129, pace[0]).await?;
-    require_premium_state(&mut client, "before_free_cast", PremiumState::None).await?;
+    require_premium_state(&mut client, "before_free_cast", PremiumState::None, false).await?;
     let strong_index = client
         .session_mut()
         .spell_catalog()?
@@ -135,7 +147,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     );
     evidence("FIXTURE row=C17a.client profile=premium state=active");
     character_prep::grant_premium(&client).await?;
-    require_premium_state(&mut client, "after_free_cast", PremiumState::Active).await?;
+    let granted =
+        require_premium_state(&mut client, "after_free_cast", PremiumState::Active, true).await?;
     wait_support_cooldown(&mut client, free_ready).await?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
     loop {
@@ -175,6 +188,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .ok_or("C17a Haste index absent on Premium admission")?;
     // The typed cast consumes its own vitals delta before returning. Send the
     // next spell immediately, with no intervening status query or poll.
+    require_mana(&client, 390)?;
     let paid = client
         .cast_spell(haste_index, SpellTarget::None, false)
         .await?;
@@ -214,7 +228,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let cast_session = client.join_snapshot().game_session_id;
     let strong_position = client.world_spatial().actor_position;
     harness_support::asserted_logout(&mut client, clients.url).await?;
-    assert_no_inventory_frames(&mut client)?;
+    assert_inventory_frames(&mut client, &mut capacity)?;
     let remaining_at_logout =
         durable_state(&mut database, &clients.characters[0], strong_position, true)
             .await?
@@ -224,7 +238,42 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if client.join_snapshot().game_session_id == cast_session {
         return Err("C17a durability check reused the casting session".into());
     }
-    require_premium_state(&mut client, "after_relog", PremiumState::Active).await?;
+    let sequence = client
+        .last_server_sequence()
+        .checked_add(1)
+        .ok_or("capacity sequence overflow")?;
+    let mut capacity =
+        capacity_baseline(&mut database, &client, &clients.characters[0], sequence).await?;
+    // PREM-1b drops the last session's volatile view at logout. The local
+    // qualification grant remains in PostgreSQL, without a new Platform proof.
+    let persisted =
+        require_premium_state(&mut client, "after_relog", PremiumState::Active, false).await?;
+    let expected_expiry = 1_893_456_000_000_000;
+    let record: (String, i16, i64, bool) = sqlx::query_as(
+        "SELECT f.authority_revision::text,e.entitlement_state,e.effective_until_us,
+                f.conflict_authority_revision IS NULL
+         FROM game_premium_account_fence f JOIN game_premium_evidence e USING (account_id,authority_revision)
+         WHERE f.account_id=$1::uuid",
+    )
+    .bind(&clients.accounts[0])
+    .fetch_one(&mut database)
+    .await?;
+    if record
+        != (
+            granted.authority_revision.to_string(),
+            1,
+            expected_expiry,
+            true,
+        )
+        || persisted.authority_revision != granted.authority_revision
+        || persisted.expires_at_us != Some(expected_expiry)
+        || granted.expires_at_us != Some(expected_expiry)
+    {
+        return Err(format!(
+            "C17a durable entitlement differs after relog: {record:?} {persisted:?}"
+        )
+        .into());
+    }
     let restored = owner_receipt(&client, "CONDITION_RESTORE_OWNER", "", 0)?;
     let expiry = owner_number::<u64>(&restored, "server_us")?
         .checked_add(remaining_at_logout)
@@ -257,7 +306,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     check_step(&mut client, outward, neighbor, 129, pace[0]).await?;
     let expiry_position = client.world_spatial().actor_position;
     harness_support::asserted_logout(&mut client, clients.url).await?;
-    assert_no_inventory_frames(&mut client)?;
+    assert_inventory_frames(&mut client, &mut capacity)?;
     durable_state(
         &mut database,
         &clients.characters[0],
@@ -289,19 +338,65 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     Ok(())
 }
 
-fn assert_no_inventory_frames(client: &mut oteryn_dev_client::DevClientSession) -> TestResult {
+async fn capacity_baseline(
+    database: &mut sqlx::PgConnection,
+    client: &oteryn_dev_client::DevClientSession,
+    character: &[u8; 16],
+    sequence: u64,
+) -> TestResult<harness_support::CapacityAssertions> {
+    let committed: (i64, String, bool) = sqlx::query_as(
+        "SELECT p.level,b.vocation,
+                NOT EXISTS(SELECT 1 FROM game_item_container_slots s WHERE s.character_id=p.character_id)
+                AND NOT EXISTS(SELECT 1 FROM game_character_equipment_slots s WHERE s.character_id=p.character_id)
+         FROM game_character_progression_state p JOIN game_character_build_state b USING (character_id)
+         WHERE p.character_id=encode($1,'hex')::uuid",
+    )
+    .bind(character.as_slice())
+    .fetch_one(database)
+    .await?;
+    if committed != (20, "sorcerer".into(), true) {
+        return Err(format!("C17a unexpected committed capacity inputs {committed:?}").into());
+    }
+    // Tibia Formulae: a level 20 Sorcerer's capacity is 10 × (20 + 39) oz.
+    let inventory = client.inventory().ok_or("C17a inventory snapshot absent")?;
+    if inventory.main_backpack.is_some()
+        || !inventory.entries.is_empty()
+        || !inventory.equipment.is_empty()
+    {
+        return Err(
+            format!("C17a client inventory disagrees with PostgreSQL: {inventory:?}").into(),
+        );
+    }
+    let expected = InventoryCapacity {
+        capacity: 59_000,
+        free: 59_000,
+    };
+    harness_support::CapacityAssertions::new(client.selected_capabilities(), expected, 0, sequence)
+}
+
+fn assert_inventory_frames(
+    client: &mut oteryn_dev_client::DevClientSession,
+    capacity: &mut harness_support::CapacityAssertions,
+) -> TestResult {
     use oteryn_dev_client::SessionEvent;
     for event in client.take_events() {
-        if matches!(
-            event,
+        match event {
             SessionEvent::Inventory(_)
-                | SessionEvent::OpenContainer(_)
-                | SessionEvent::ContainerViews(_)
-        ) {
-            return Err(format!("C17a collateral inventory frame: {event:?}").into());
+            | SessionEvent::OpenContainer(_)
+            | SessionEvent::ContainerViews(_) => {
+                return Err(format!("C17a collateral inventory frame: {event:?}").into());
+            }
+            SessionEvent::InventoryCapacity(delta) => {
+                evidence(&format!(
+                    "C17A_CAPACITY server_sequence={} value={:?}",
+                    delta.server_sequence, delta.value
+                ));
+                capacity.observe_capacity(delta.value, delta.server_sequence, &mut None)?;
+            }
+            _ => {}
         }
     }
-    Ok(())
+    capacity.require_admission_frame()
 }
 
 async fn durable_state(
@@ -434,7 +529,8 @@ async fn require_premium_state(
     client: &mut oteryn_dev_client::DevClientSession,
     phase: &str,
     expected: PremiumState,
-) -> TestResult {
+    benefits_available: bool,
+) -> TestResult<Overview> {
     use oteryn_protocol_oteryn::{character_info, premium_overview};
     let reply = client
         .session_mut()
@@ -458,14 +554,19 @@ async fn require_premium_state(
         overview.state, overview.valid_for_us, overview.authority_revision
     ));
     if overview.state != expected
-        || (overview.valid_for_us > 0) != (expected == PremiumState::Active)
+        || overview.valid_for_us != if benefits_available { 60_000_000 } else { 0 }
+        || overview.features.len() != 5
+        || overview
+            .features
+            .iter()
+            .any(|feature| feature.enabled != benefits_available)
     {
         return Err(format!(
             "C17a entitlement mismatch phase={phase} expected={expected:?} observed={overview:?}"
         )
         .into());
     }
-    Ok(())
+    Ok(overview)
 }
 
 fn owner_receipt(
@@ -568,6 +669,17 @@ fn assert_paid_cast(
     Ok(ready)
 }
 
+fn require_mana(client: &oteryn_dev_client::DevClientSession, expected: u32) -> TestResult {
+    if client.actor_vitals().map(|vitals| vitals.mana) != Some(expected) {
+        return Err(format!(
+            "C17a pre-cast mana expected {expected}, got {:?}",
+            client.actor_vitals()
+        )
+        .into());
+    }
+    Ok(())
+}
+
 async fn cast_and_query(
     client: &mut oteryn_dev_client::DevClientSession,
     words: &str,
@@ -575,6 +687,12 @@ async fn cast_and_query(
     duration_ms: i64,
     speed_delta: i64,
 ) -> TestResult<(ConditionStatus, Vec<u8>, u64)> {
+    let (expected_spell, mana_cost) = match words {
+        "utani hur" => ("candidate:spell/haste", 60),
+        "utani gran hur" => ("candidate:spell/strong_haste", 100),
+        _ => return Err(format!("C17a unexpected spell words {words}").into()),
+    };
+    require_mana(client, expected_mana + mana_cost)?;
     let cast = client
         .chat(&ChatIntent::Say {
             mode: ChatSpeechMode::Say,
@@ -599,11 +717,6 @@ async fn cast_and_query(
         )
         .into());
     }
-    let expected_spell = match words {
-        "utani hur" => "candidate:spell/haste",
-        "utani gran hur" => "candidate:spell/strong_haste",
-        _ => return Err(format!("C17a unexpected spell words {words}").into()),
-    };
     let ready = assert_paid_cast(
         client,
         cast.command_id,
