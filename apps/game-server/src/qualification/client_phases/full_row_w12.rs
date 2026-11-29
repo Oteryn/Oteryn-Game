@@ -191,20 +191,47 @@ async fn paced_probe(
 
 async fn assert_outside_pace(
     client: &mut CheckedClient,
-    outbound: StepDirection,
-    inbound: StepDirection,
-    neighbour: ActorPosition,
-    origin: ActorPosition,
+    world: &BundleWorld,
+    exit: TilePos,
+    baseline_ground: u16,
     baseline_wait: u32,
 ) -> Result<(), Box<Failure>> {
-    let actual = paced_probe(client, outbound, neighbour, 7).await?;
-    if actual != baseline_wait {
-        return Err(Failure::new(
-            7,
-            format!("outside pacing={actual}; baseline={baseline_wait}"),
-        ));
+    let basis =
+        spatial_basis::current(client).map_err(|error| Failure::new(7, error.to_string()))?;
+    let steps = [
+        (StepDirection::East, 33800, 31356),
+        (StepDirection::South, 33800, 31357),
+        (StepDirection::South, 33802, 31384),
+        (StepDirection::North, 33802, 31383),
+        (StepDirection::North, exit.x, exit.y),
+    ];
+    let mut from = exit;
+    for (i, (direction, x, y)) in steps.into_iter().enumerate() {
+        let at = TilePos { x, y, floor: -7 };
+        if membership(world, at) != Some((355, 394))
+            || destination(world, from, direction) != Some(at)
+        {
+            return Err(Failure::new(
+                7,
+                format!("outside pacing route changed: {from:?} -> {at:?}"),
+            ));
+        }
+        let actual = paced_probe(client, direction, basis.position(at), 7).await?;
+        if i == 3 {
+            if world.base().ground_speed(x, y, at.floor) != baseline_ground
+                || actual != baseline_wait
+            {
+                return Err(Failure::new(
+                    7,
+                    format!("outside pace={actual}; pre-discovery={baseline_wait}"),
+                ));
+            }
+            evidence(&format!(
+                "W12_OUTSIDE_PACE at={at:?} wait_ms={actual} baseline_ms={baseline_wait}"
+            ));
+        }
+        from = at;
     }
-    paced_probe(client, inbound, origin, 7).await?;
     Ok(())
 }
 
@@ -540,31 +567,10 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), Box<Failure>> {
         paced_probe(&mut client, step, basis.position(at), 7).await?;
     }
     paced_probe(&mut client, StepDirection::West, basis.position(exit), 7).await?;
-    let ground_speed = |at: TilePos| world.base().ground_speed(at.x, at.y, at.floor);
-    let (outbound, inbound, outside_neighbour) = [
-        (StepDirection::North, StepDirection::South),
-        (StepDirection::East, StepDirection::West),
-        (StepDirection::South, StepDirection::North),
-        (StepDirection::West, StepDirection::East),
-    ]
-    .into_iter()
-    .find_map(|(outbound, inbound)| {
-        let next = destination(world, exit, outbound)?;
-        (membership(world, next) == Some((355, 394))
-            && ground_speed(next) == ground_speed(neighbour)
-            && destination(world, next, inbound) == Some(exit))
-        .then_some((outbound, inbound, next))
-    })
-    .ok_or_else(|| Failure::new(7, "no comparable outside pacing probe"))?;
-    assert_outside_pace(
-        &mut client,
-        outbound,
-        inbound,
-        basis.position(outside_neighbour),
-        basis.position(exit),
-        baseline_wait,
-    )
-    .await?;
+    let baseline_ground = world
+        .base()
+        .ground_speed(neighbour.x, neighbour.y, neighbour.floor);
+    assert_outside_pace(&mut client, world, exit, baseline_ground, baseline_wait).await?;
     let saved_position = client.world_spatial().actor_position;
     let outside_speed = discovery_speed(&mut client, 7).await?;
     evidence(&format!(
@@ -607,27 +613,23 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), Box<Failure>> {
             ),
         ));
     }
+    assert_outside_pace(&mut fresh, world, exit, baseline_ground, baseline_wait).await?;
     let fresh_basis =
         spatial_basis::current(&mut fresh).map_err(|error| Failure::new(7, error.to_string()))?;
-    assert_outside_pace(
-        &mut fresh,
-        outbound,
-        inbound,
-        fresh_basis.position(outside_neighbour),
-        fresh_basis.position(exit),
-        baseline_wait,
-    )
-    .await?;
-    let return_path = route_avoiding(
-        world,
+    let return_path = find_route(
         exit,
         |at| at == approach,
-        |at| {
-            matches!(membership(world, at), Some((355, 394)))
-                || membership(world, at) == Some((area, subarea))
+        |at, direction| {
+            let next = destination(world, at, direction)?;
+            ((33680..=33920).contains(&next.x) && (31070..=31430).contains(&next.y)).then_some(next)
         },
     )
-    .ok_or_else(|| Failure::new(7, "no route back into Boss Lairs after relog"))?;
+    .map_err(|visited| {
+        Failure::new(
+            7,
+            format!("no gameplay return route to Boss Lairs after relog; searched {visited} tiles"),
+        )
+    })?;
     let mut at = exit;
     for step in return_path {
         at = destination(world, at, step)
@@ -635,7 +637,11 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), Box<Failure>> {
         paced_probe(&mut fresh, step, fresh_basis.position(at), 7).await?;
     }
     let fresh_map = query(&mut fresh, 7).await?;
-    if fresh_map.code != 0 || !stable(&goal, &fresh_map) || fresh_map.visible != goal.visible {
+    if fresh_map.code != 0
+        || fresh_map.revision < goal.revision
+        || !stable(&goal, &fresh_map)
+        || fresh_map.visible != goal.visible
+    {
         return Err(Failure::new(
             7,
             format!("Boss Lairs relog reply changed: expected={goal:?}; actual={fresh_map:?}"),
