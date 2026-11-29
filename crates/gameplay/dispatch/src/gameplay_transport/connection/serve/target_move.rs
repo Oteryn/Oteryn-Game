@@ -230,14 +230,19 @@ pub(super) async fn tick<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAut
                 walk.command_id, session.sequence, at.x, at.y, at.floor, outcome.disposition,
             ));
         }
-        record_actor_step(
-            &mut session.pacer,
-            authority,
-            actor,
-            &session.step_holder,
-            duration,
-        )
-        .await;
+        let pace_from = if matches!(walk.target, AutoWalkTarget::Cell(_))
+            && current.is_some()
+            && !route.steps.is_empty()
+        {
+            // Keep successive cell steps on the deadline that armed this step.
+            walk.due
+        } else {
+            tokio::time::Instant::now()
+        };
+        session.pacer.record(pace_from, duration);
+        authority
+            .record_actor_step_deadline(actor, &session.step_holder, duration.and(session.pacer.next_due()))
+            .await;
         if let Some(current) = current.filter(|_| outcome.disposition == StepDisposition::Moved) {
             route.expected = current;
             let now = tokio::time::Instant::now();
