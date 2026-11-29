@@ -4,6 +4,7 @@
 //! these models; this module does not become a second owner of deaths or items.
 
 pub const CAPABILITY_CHARACTER_INFO_V1: u32 = 97;
+pub const CAPABILITY_CHARACTER_INFO_REFUSAL_V1: u32 = 670;
 pub const COMMAND_TYPE_CHARACTER_INFO: u32 = 113;
 pub const MAX_PAGE_SIZE: u8 = 50;
 pub const HISTORY_WINDOW_MS: i64 = 30 * 24 * 60 * 60 * 1_000;

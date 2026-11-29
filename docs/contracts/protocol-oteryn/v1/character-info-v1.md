@@ -26,9 +26,11 @@ inventory/depot/stash/inboxes, appearance and achievement summary counters, earn
 currently qualified display title. The query reads those native owners and does not persist derived
 aggregate data.
 
-A foreign query or look without accepted visibility consent returns `REJECTED`
-with the one-byte payload `1` (`AUTHORIZATION_DENIED`). The same refusal covers
-an unknown target. Storage failures retain the empty `REJECTED` payload.
+A foreign query or look without accepted visibility consent returns `REJECTED`.
+With capability 670 (`CHARACTER_INFO_REFUSAL_V1`, requires 97) selected, this
+reply has the one-byte payload `1` (`AUTHORIZATION_DENIED`). The same refusal
+covers an unknown target. Sessions without 670 and storage failures use the
+empty rejection payload. The S7 P12c qualification client negotiates 670.
 
 Permanent titles remain earned. Conditional titles are displayable only while their predicate is
 true. Rotation titles carry the next-rotation expiry. A read or look requalifies the selected title;

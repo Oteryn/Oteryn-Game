@@ -20,7 +20,7 @@ async fn exchange_with_delta(
     kind: u32,
     payload: &[u8],
     require_delta: bool,
-) -> TestResult<(CommandStatus, Vec<u8>)> {
+) -> TestResult<(CommandStatus, Vec<u8>, Vec<u8>)> {
     let before = *admitted;
     let (mut server, mut client) = tokio::io::duplex(1024);
     let serving = async move {
@@ -56,7 +56,7 @@ async fn exchange_with_delta(
             if env.message_type() == MessageType::CommandResult {
                 let r = decode_command_result(env.payload()).map_err(debug)?;
                 assert_eq!(r.command_id, id);
-                break (r.status, r.payload.to_vec());
+                break (r.status, r.payload.to_vec(), frame);
             }
         };
         if require_delta {
@@ -75,9 +75,9 @@ async fn exchange_with_delta(
             }
         }
         client.shutdown().await?;
-        Ok(reply)
+        Ok::<_, Box<dyn std::error::Error>>(reply)
     };
-    let (ended, result): (_, TestResult<(CommandStatus, Vec<u8>)>) = tokio::time::timeout(
+    let (ended, result) = tokio::time::timeout(
         std::time::Duration::from_secs(30),
         harness_fixture::join_two(serving, driving),
     )
@@ -366,7 +366,20 @@ pub(in super::super) async fn exchange(
     kind: u32,
     payload: &[u8],
 ) -> TestResult<(CommandStatus, Vec<u8>)> {
-    exchange_with_delta(owner, admitted, id, kind, payload, false).await
+    let (status, payload, _) =
+        exchange_with_delta(owner, admitted, id, kind, payload, false).await?;
+    Ok((status, payload))
+}
+
+pub(in super::super) async fn exchange_frame(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    id: u64,
+    kind: u32,
+    payload: &[u8],
+) -> TestResult<Vec<u8>> {
+    let (_, _, frame) = exchange_with_delta(owner, admitted, id, kind, payload, false).await?;
+    Ok(frame)
 }
 
 pub(in super::super) async fn exchange_inventory(
@@ -376,5 +389,7 @@ pub(in super::super) async fn exchange_inventory(
     kind: u32,
     payload: &[u8],
 ) -> TestResult<(CommandStatus, Vec<u8>)> {
-    exchange_with_delta(owner, admitted, id, kind, payload, true).await
+    let (status, payload, _) =
+        exchange_with_delta(owner, admitted, id, kind, payload, true).await?;
+    Ok((status, payload))
 }
