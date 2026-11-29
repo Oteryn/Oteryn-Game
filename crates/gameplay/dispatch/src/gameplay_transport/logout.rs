@@ -487,6 +487,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             token
         };
         let mut hold = FenceHold::new(session, token);
+        let budget = AdmissionRetryBudget::for_command(self.root);
+        let mut wait = LogoutFenceWait::for_budget("logout_release", &budget);
         let step = {
             let mut progress = if channel_switch {
                 ReleaseProgress::default()
@@ -494,9 +496,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 ReleaseProgress::for_logout(self.root, command_id)
             };
             let step = loop {
-                let step = self
-                    .release_attempt(&admitted, &store, release, &mut hold, &mut progress)
-                    .await;
+                let step = LogoutFenceWait::attempt(
+                    &mut wait,
+                    self.release_attempt(&admitted, &store, release, &mut hold, &mut progress),
+                )
+                .await;
                 let Err(stage) = step else {
                     break step;
                 };
@@ -530,6 +534,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         Ok(match step {
             Ok(ReleaseAttempt::Done(GraceExpiryResult::Released)) => {
+                LogoutFenceWait::recovered(wait);
                 LogoutReply::Result(LogoutResult::Accepted)
             }
             // The session is not this logout's to end, and its fence is lifted.
