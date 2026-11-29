@@ -204,6 +204,15 @@ async fn change(
             &payload,
         )
         .await?;
+    if reply.status != CommandStatus::Accepted {
+        evidence(&format!(
+            "S06_FULL_APPEARANCE_REFUSAL command_id={} server_sequence={} status={:?} result={:?}",
+            reply.command_id,
+            reply.server_sequence,
+            reply.status,
+            appearance::ChangeResult::decode(&reply.payload)
+        ));
+    }
     let result = appearance::ChangeResult::decode(&reply.payload)
         .map_err(|error| format!("appearance reply decode: {error:?}"))?;
     Ok((reply.status, result, reply.server_sequence))
@@ -335,28 +344,12 @@ async fn outfit_and_refusal(
             return Err(format!("step=unearned-refusal addon={addon} status={status:?} result={result:?} sequence={sequence}").into());
         }
         client.service_liveness(Duration::from_millis(500)).await?;
-        for event in client.take_events() {
-            match event {
-                SessionEvent::Appearance(delta) => apply_appearance(state, delta.value),
-                SessionEvent::GatedSnapshotReplaced(delta)
-                    if delta.value.domain_id == appearance::STATE_DOMAIN_APPEARANCE =>
-                {
-                    *state =
-                        appearance::Snapshot::decode(&delta.value.payload).map_err(|error| {
-                            format!("step=unearned-refusal replacement decode {error:?}")
-                        })?;
-                }
-                _ => continue,
-            }
-            let observed = own_binding(client, state)?;
-            if state.catalogue != after
-                || observed.root_revision != binding.root_revision
-                || observed.selection_revision != binding.selection_revision
-                || observed.look != binding.look
-            {
-                return Err(format!("step=unearned-refusal addon={addon} sequence={sequence} changed catalogue or binding").into());
-            }
-        }
+        super::client_row_s06::require_unchanged_actor(
+            client,
+            state,
+            &binding,
+            "unearned-refusal",
+        )?;
         sequences.push((addon, sequence));
     }
     row.pass(
@@ -820,6 +813,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         format!("committed_revision={committed} selected_revision={selected_revision} sequence={sequence}"),
     );
     let previous = client.join_snapshot().game_session_id;
+    let mounted_binding = own_binding(&client, &state)?.clone();
     let logout_deadline = tokio::time::Instant::now() + Duration::from_secs(65);
     while client
         .session_mut()
@@ -830,9 +824,20 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
             return Err("step=fresh-admission need=wire-combat-state-cleared-before-logout".into());
         }
         client.service_liveness(Duration::from_millis(100)).await?;
-        client.take_events();
+        super::client_row_s06::require_unchanged_actor(
+            &mut client,
+            &state,
+            &mounted_binding,
+            "combat-clear",
+        )?;
     }
     harness_support::asserted_logout(&mut client, clients.url).await?;
+    super::client_row_s06::require_unchanged_actor(
+        &mut client,
+        &state,
+        &mounted_binding,
+        "logout",
+    )?;
     let mut fresh = connect_character(clients, 0xb7, 0).await?;
     assert_stored_selection(clients, 0, &request, committed).await?;
     let persisted = snapshot(&mut fresh)?;

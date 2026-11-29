@@ -373,6 +373,47 @@ fn require_no_item_publications<'a>(
     Ok(())
 }
 
+pub(super) fn require_unchanged_actor(
+    client: &mut DevClientSession,
+    expected: &appearance::Snapshot,
+    binding: &appearance::Binding,
+    step: &str,
+) -> TestResult {
+    for event in client.take_events() {
+        let changed = match event {
+            SessionEvent::Inventory(_)
+            | SessionEvent::OpenContainer(_)
+            | SessionEvent::ContainerViews(_) => true,
+            SessionEvent::Appearance(delta) => match delta.value {
+                AppearanceUpdate::Catalogue(catalogue) => catalogue != expected.catalogue,
+                AppearanceUpdate::Mappings(mappings) => {
+                    mappings.forgets.contains(&binding.entity)
+                        || mappings
+                            .upserts
+                            .iter()
+                            .any(|updated| updated.entity == binding.entity && *updated != *binding)
+                }
+            },
+            SessionEvent::GatedSnapshotReplaced(delta)
+                if delta.value.domain_id == appearance::STATE_DOMAIN_APPEARANCE =>
+            {
+                let snapshot = appearance::Snapshot::decode(&delta.value.payload)
+                    .map_err(|error| format!("step={step} replacement decode {error:?}"))?;
+                snapshot.catalogue != expected.catalogue
+                    || own_binding(client, &snapshot)? != binding
+            }
+            _ => false,
+        };
+        if changed {
+            return Err(format!(
+                "step={step} unexpected appearance, inventory or container publication"
+            )
+            .into());
+        }
+    }
+    Ok(())
+}
+
 async fn flow(clients: &SeamClients<'_>) -> TestResult<Observed> {
     let mut observer = connect_character(clients, 0x68, 0).await?;
     let mut client = connect_world(clients, 0x69).await?;
@@ -467,38 +508,7 @@ async fn flow(clients: &SeamClients<'_>) -> TestResult<Observed> {
             .into());
         }
         client.service_liveness(Duration::from_millis(500)).await?;
-        for event in client.take_events() {
-            let changed = match event {
-                SessionEvent::Inventory(_)
-                | SessionEvent::OpenContainer(_)
-                | SessionEvent::ContainerViews(_) => true,
-                SessionEvent::Appearance(delta) => match delta.value {
-                    AppearanceUpdate::Catalogue(catalogue) => catalogue != after.catalogue,
-                    AppearanceUpdate::Mappings(mappings) => {
-                        mappings.forgets.contains(&binding.entity)
-                            || mappings.upserts.iter().any(|updated| {
-                                updated.entity == binding.entity && *updated != binding
-                            })
-                    }
-                },
-                SessionEvent::GatedSnapshotReplaced(delta)
-                    if delta.value.domain_id == appearance::STATE_DOMAIN_APPEARANCE =>
-                {
-                    let snapshot =
-                        appearance::Snapshot::decode(&delta.value.payload).map_err(|error| {
-                            format!("step=refusal addon={addon} replacement decode {error:?}")
-                        })?;
-                    snapshot.catalogue != after.catalogue
-                        || own_binding(&client, &snapshot)? != &binding
-                }
-                _ => false,
-            };
-            if changed {
-                return Err(
-                    format!("step=refusal addon={addon} changed catalogue or own binding").into(),
-                );
-            }
-        }
+        require_unchanged_actor(&mut client, &after, &binding, "refusal")?;
         require_look(&visible_look(&mut client)?, &expected_look)
             .map_err(|error| format!("step=refusal addon={addon} {error}"))?;
         observer
@@ -541,8 +551,9 @@ async fn flow(clients: &SeamClients<'_>) -> TestResult<Observed> {
         .ok_or("control selection absent")?
         .revision;
     let session = client.join_snapshot().game_session_id;
+    let control_binding = own_binding(&client, &after)?.clone();
     harness_support::asserted_logout(&mut client, clients.url).await?;
-    require_no_item_publications(&client.take_events())?;
+    require_unchanged_actor(&mut client, &after, &control_binding, "logout")?;
     let mut fresh = connect_world(clients, 0x6a).await?;
     full_row_s06::assert_stored_selection(clients, 1, &control, after.catalogue.root_revision)
         .await?;
@@ -590,6 +601,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
                 "s06-expected.txt".into(),
                 format!("run={run}\n{}", observed.expected).into_bytes(),
             ));
+            use sha2::{Digest as _, Sha256};
             for (name, bytes) in observed.files {
                 let written = std::fs::OpenOptions::new()
                     .write(true)
@@ -605,6 +617,10 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
                     );
                     return;
                 }
+                evidence(&format!(
+                    "S06_CAPTURE_FILE run={run} file={name} sha256={:x}",
+                    Sha256::digest(&bytes)
+                ));
             }
             evidence(&format!(
                 "e2e_capture scenario=S06.client status=CAPTURED evidence=run-{run}"
