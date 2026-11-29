@@ -19,6 +19,7 @@ pub mod premium_services;
 pub mod quest_access;
 pub mod quest_shops;
 pub mod replies;
+pub mod rotem_valos;
 mod s10_nonquest;
 pub mod service;
 pub mod subtype_trades;

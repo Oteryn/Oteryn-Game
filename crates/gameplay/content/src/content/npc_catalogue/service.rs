@@ -368,14 +368,15 @@ pub fn build(
         )
         .collect();
     let records = records.as_slice();
-    let mut grizzly = super::grizzly_shop::declarations(records);
-    grizzly.extend(super::quest_access::declarations(records));
+    let mut overlays = super::grizzly_shop::declarations(records);
+    overlays.extend(super::quest_access::declarations(records));
+    overlays.extend(super::rotem_valos::declarations(records));
     let records: Vec<_> = records
         .iter()
         .copied()
-        .filter(|(reference, _)| !grizzly.iter().any(|(added, _)| added == *reference))
+        .filter(|(reference, _)| !overlays.iter().any(|(added, _)| added == *reference))
         .chain(
-            grizzly
+            overlays
                 .iter()
                 .map(|(reference, declaration)| (reference, declaration)),
         )
