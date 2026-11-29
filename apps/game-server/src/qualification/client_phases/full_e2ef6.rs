@@ -33,6 +33,19 @@ async fn travel_to_bundle_spawn(
     creature: &str,
 ) -> TestResult {
     let from = tile(client.world_spatial().actor_position)?;
+    let path = bundle_spawn_route(world, spawns, creature, from)?;
+    walk(client, world, &path).await?;
+    // At the spawn approach, the shared helper's static route is empty. Reuse its
+    // live creature visibility and STEP checks for the final approach.
+    super::travel_to_spawn(client, world, spawns, creature).await
+}
+
+fn bundle_spawn_route(
+    world: &BundleWorld,
+    spawns: &oteryn_world_bundle::spawn::Table,
+    creature: &str,
+    from: TilePos,
+) -> TestResult<Vec<StepDirection>> {
     let points: Vec<_> = spawns
         .sources
         .iter()
@@ -44,7 +57,7 @@ async fn travel_to_bundle_spawn(
                 .is_some_and(|entry| entry.key == creature)
         })
         .collect();
-    let path = bundle_route(world, from, |at| {
+    bundle_route(world, from, |at| {
         world
             .base()
             .tile(at.x, at.y, at.floor)
@@ -58,11 +71,7 @@ async fn travel_to_bundle_spawn(
             "no reachable {creature} spawn on the compiled bundle from {from:?} ({} authored spawn points)",
             points.len()
         )
-    })?;
-    walk(client, world, &path).await?;
-    // At the spawn approach, the shared helper's static route is empty. Reuse its
-    // live creature visibility and STEP checks for the final approach.
-    super::travel_to_spawn(client, world, spawns, creature).await
+    }).map_err(Into::into)
 }
 
 const STARTER: &[&str] = &[
@@ -1552,6 +1561,22 @@ async fn earn_death_prerequisites(
     level: u32,
     gold: u64,
 ) -> TestResult {
+    earn_death_prerequisites_with(client, world, spawns, level, gold, travel_to_bundle_spawn).await
+}
+
+async fn earn_death_prerequisites_with(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    spawns: &oteryn_world_bundle::spawn::Table,
+    level: u32,
+    gold: u64,
+    travel: impl AsyncFn(
+        &mut DevClientSession,
+        &BundleWorld,
+        &oteryn_world_bundle::spawn::Table,
+        &str,
+    ) -> TestResult,
+) -> TestResult {
     let index = provisioning::item_index()?;
     let coins = [
         (provisioning::item_reference(&index, 3031)?, 1),
@@ -1579,7 +1604,7 @@ async fn earn_death_prerequisites(
         if tokio::time::Instant::now() >= deadline {
             return Err(format!("player prerequisite blocked: rat hunting/loot budget exhausted; required level={level} carried_gold={gold}; observed XP={} level={} carried_gold={money}", build.0, build.1).into());
         }
-        travel_to_bundle_spawn(client, world, spawns, "oteryn:creature.rat").await
+        travel(client, world, spawns, "oteryn:creature.rat").await
             .map_err(|error| format!("player prerequisite blocked: required level={level} carried_gold={gold}, observed XP={} level={} carried_gold={money}; rat route: {error}", build.0, build.1))?;
         client_hunt::hunt(client).await.map_err(|error| format!("player prerequisite blocked: real rat kill/loot: {error}; required level={level} carried_gold={gold}; before XP={} level={} carried_gold={money}", build.0, build.1))?;
     }
@@ -2029,6 +2054,18 @@ async fn walk_item_loss(
     Ok(())
 }
 
+async fn travel_item_loss_spawn(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    spawns: &oteryn_world_bundle::spawn::Table,
+    creature: &str,
+) -> TestResult {
+    let from = tile(client.world_spatial().actor_position)?;
+    let path = bundle_spawn_route(world, spawns, creature, from)?;
+    walk_item_loss(client, world, &path).await?;
+    super::travel_to_spawn(client, world, spawns, creature).await
+}
+
 async fn open_item_loss_container(
     client: &mut DevClientSession,
     handle: items::ItemHandle,
@@ -2090,12 +2127,12 @@ async fn item_loss(
     let mut client = connect_world(clients, 0xc4).await?;
     let result: TestResult = async {
         if !blessings(&mut client).await?.is_empty() { return Err("unprotected item-loss prerequisite blocked: ordinary Character has held blessings".into()); }
-        earn_death_prerequisites(&mut client, world, spawns, 9, 1).await?;
+        earn_death_prerequisites_with(&mut client, world, spawns, 9, 1, travel_item_loss_spawn).await?;
         row.pass("earned-loss-eligible-level", progress(&mut client).await?);
         let index = provisioning::item_index()?;
         // Exercise AoL first so the unprotected death can be terminal: no invented
         // replacement-backpack grant is required to fund the protected case.
-        earn_death_prerequisites(&mut client, world, spawns, 9, 50_000).await?;
+        earn_death_prerequisites_with(&mut client, world, spawns, 9, 50_000, travel_item_loss_spawn).await?;
         let npc = approach_service(&mut client, world, npcs, "oteryn:npc.eremo").await?;
         let amulet = provisioning::item_reference(&index, 3057)?;
         buy_amulet(&mut client, npc, amulet).await?;
@@ -2116,7 +2153,7 @@ async fn item_loss(
         if equipped.outcome != items::ItemMoveOutcome::Moved { return Err(format!("amulet equip refused: {equipped:?}").into()); }
         wait_inventory(&mut client, |view| view.equipment.iter().any(|entry| entry.slot == items::EquipmentSlot::Necklace && entry.item.item_definition_ref == amulet), "amulet necklace native delta absent").await?;
         row.pass("amulet-bought-equipped", client.inventory());
-        travel_to_bundle_spawn(&mut client, world, spawns, "oteryn:creature.poison_spider").await?;
+        travel_item_loss_spawn(&mut client, world, spawns, "oteryn:creature.poison_spider").await?;
         let protected_position = client.world_spatial().actor_position;
         let ground_before = ground_entries(&mut client, protected_position).await?;
         let ground_signature = custody(&CharacterInventory { entries: ground_before, ..Default::default() });
@@ -2136,7 +2173,7 @@ async fn item_loss(
         let after_ground = custody(&CharacterInventory { entries: ground_entries(&mut client, protected_position).await?, ..Default::default() });
         if after_ground != ground_signature { return Err(format!("protected death changed ground custody: before={ground_signature:?} after={after_ground:?}").into()); }
         row.pass("protected-ground-unchanged", after_ground);
-        earn_death_prerequisites(&mut client, world, spawns, 9, 1).await?;
+        earn_death_prerequisites_with(&mut client, world, spawns, 9, 1, travel_item_loss_spawn).await?;
         let inventory = client.inventory().ok_or("unprotected inventory missing")?.clone();
         let original = inventory.main_backpack.ok_or("unprotected death requires a real main backpack")?;
         if inventory.entries.is_empty() { return Err("unprotected death requires actual earned loot in backpack".into()); }
