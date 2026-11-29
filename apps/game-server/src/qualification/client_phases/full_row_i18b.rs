@@ -793,8 +793,13 @@ struct DurableItem {
 
 async fn durable_items(
     database: &mut sqlx::PgConnection,
-    character: &[u8; 16],
+    clients: &SeamClients<'_>,
+    at: WorldTilePosition,
+    moved_items: &[String],
 ) -> TestResult<Vec<DurableItem>> {
+    let mut position = at.x.to_be_bytes().to_vec();
+    position.extend_from_slice(&at.y.to_be_bytes());
+    position.extend_from_slice(&at.floor.to_be_bytes());
     Ok(sqlx::query_as(
         "WITH RECURSIVE carried(item_instance_id, location) AS (
              SELECT item_instance_id, 'backpack'::text FROM game_item_container_slots
@@ -817,11 +822,17 @@ async fn durable_items(
          SELECT item_instance_id::text, item.definition_production_key, item.definition_revision_ref,
                 item.quantity, 'ground:' || ground.world_id || ':' || ground.channel_id || ':' || encode(ground.spatial_position, 'hex')
            FROM game_item_ground_locations ground JOIN game_item_instances item USING (item_instance_id)
-           JOIN game_character_starter_grants grant_row USING (item_instance_id)
-          WHERE grant_row.character_id = encode($1, 'hex')::uuid
+          WHERE (ground.world_id = encode($2, 'hex')::uuid
+             AND ground.channel_id = encode($3, 'hex')::uuid
+             AND ground.spatial_position = $4)
+             OR item_instance_id::text = ANY($5)
          ORDER BY id",
     )
-    .bind(character.as_slice())
+    .bind(clients.characters[1].as_slice())
+    .bind(clients.world.as_slice())
+    .bind(clients.channel.as_slice())
+    .bind(position)
+    .bind(moved_items)
     .fetch_all(database)
     .await?)
 }
@@ -840,7 +851,12 @@ fn verify_durable_items(
     rope_location: &str,
 ) -> TestResult {
     if baseline.len() != actual.len() {
-        return Err(format!("durable item count changed: {baseline:?} -> {actual:?}").into());
+        return Err(format!(
+            "durable item count changed: expected {}, observed {}",
+            baseline.len(),
+            actual.len()
+        )
+        .into());
     }
     for (before, after) in baseline.iter().zip(actual) {
         let location_matches = if before.id == rope {
@@ -975,7 +991,14 @@ async fn assert_captured_capacity(
     if changes.next().is_some() {
         return Err("capacity audit missed an asserted move's reply".into());
     }
-    audit.require_initial()
+    audit.require_initial()?;
+    evidence(&format!(
+        "I18B_CAPACITY initial_sequence={initial_sequence} capacity={} free={} attributed_moves={}",
+        capacity.capacity,
+        capacity.free,
+        weights.len()
+    ));
+    Ok(())
 }
 
 // Wiki item weights in centi-ounces. The admission kit uses the committed
@@ -1018,20 +1041,22 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let character = &clients.characters[1];
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
 
-    let durable_before = durable_items(&mut database, character).await?;
-    let carried = carried_kit_weight(&durable_before)?;
-    let durable_rope = exact_starter(&durable_before, "oteryn:item.tibia.i3003")?;
-    let durable_shovel = exact_starter(&durable_before, "oteryn:item.tibia.i3457")?;
-    let inventory_before = client
-        .inventory()
-        .cloned()
-        .ok_or("starter inventory absent")?;
     let position = client.world_spatial().actor_position;
     let at = WorldTilePosition {
         x: position.x,
         y: position.y,
         floor: position.floor,
     };
+
+    let durable_before = durable_items(&mut database, clients, at, &[]).await?;
+    let carried = carried_kit_weight(&durable_before)?;
+    let durable_rope = exact_starter(&durable_before, "oteryn:item.tibia.i3003")?;
+    let durable_shovel = exact_starter(&durable_before, "oteryn:item.tibia.i3457")?;
+    let moved_items = [durable_rope.clone(), durable_shovel.clone()];
+    let inventory_before = client
+        .inventory()
+        .cloned()
+        .ok_or("starter inventory absent")?;
 
     let (field, opened) = browse_open(&mut client, at).await?;
     rope_on_tile(&field, at, rope, 0)?;
@@ -1123,7 +1148,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     );
     verify_durable_items(
         &durable_before,
-        &durable_items(&mut database, character).await?,
+        &durable_items(&mut database, clients, at, &moved_items).await?,
         &durable_rope,
         &durable_shovel,
         &ground_location,
@@ -1136,6 +1161,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if ground_session == initial_session || quantity(&client, rope)? != 0 {
         return Err("step=ground-relog observed=unexpected-session-or-carried-rope".into());
     }
+    evidence(&format!(
+        "I18B_DURABLE_CUSTODY phase=ground rope={durable_rope} location={ground_location}"
+    ));
     let (field, _) = browse_open(&mut client, at).await?;
     let persisted = rope_on_tile(&field, at, rope, 1)?.ok_or("ground rope lost after relog")?;
     pick_up_rope(&mut client, &field, at, rope, persisted).await?;
@@ -1158,7 +1186,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let restored_session = client.join_snapshot().game_session_id;
     verify_durable_items(
         &durable_before,
-        &durable_items(&mut database, character).await?,
+        &durable_items(&mut database, clients, at, &moved_items).await?,
         &durable_rope,
         &durable_shovel,
         "main:",
@@ -1174,6 +1202,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     {
         return Err("step=fresh-admission observed=unexpected-session-or-rope-count".into());
     }
+    evidence(&format!(
+        "I18B_DURABLE_CUSTODY phase=restored rope={durable_rope} location=original_backpack"
+    ));
     let (field, _) = browse_open(&mut client, at).await?;
     rope_on_tile(&field, at, rope, 0)?;
     asserted_logout(&mut client, clients.url).await?;
