@@ -112,7 +112,7 @@ fn run_scenario_items(
         .spawn(move || {
             postgres_fixture::runtime()
                 .map_err(|error| error.to_string())?
-                .block_on(scenario(admin, case, crystal, None, appearances, None))
+                .block_on(scenario(admin, case, crystal, None, appearances, None, None))
                 .map_err(|error| error.to_string())
         })?
         .join()
@@ -132,7 +132,8 @@ pub(crate) fn run_potion_bag_read_budget_regression(admin: String) -> TestResult
                             partly_spent,
                             observed: std::cell::Cell::new(false),
                         };
-                        scenario(admin.clone(), None, false, None, false, Some(&probe)).await?;
+                        scenario(admin.clone(), None, false, None, false, None, Some(&probe))
+                            .await?;
                     }
                     Ok::<(), Box<dyn std::error::Error>>(())
                 })
@@ -715,7 +716,7 @@ fn srx1_current_mana_potion_variants_wire_replay_postgres() -> TestResult {
                 .block_on(async {
                     for item in [53162, 53163, 53164] {
                         let started = std::time::Instant::now();
-                        scenario(admin.clone(), None, true, Some(item), false, None).await?;
+                        scenario(admin.clone(), None, true, Some(item), false, None, None).await?;
                         eprintln!(
                             "SRX1_PG current_potion={item} wire/replay/flask elapsed={:?}",
                             started.elapsed()
@@ -743,6 +744,7 @@ pub(crate) fn run_crystal_ordinary_food_wire(admin: String, id: u32, seconds: i3
                     None,
                     false,
                     Some((id, seconds)),
+                    None,
                 ))
                 .map_err(|error| error.to_string())
         })?

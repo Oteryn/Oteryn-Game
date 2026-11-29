@@ -118,6 +118,7 @@ impl FreshAdmissionAuthority for Authority {
         command: UseCommand,
         _: UseIntent,
         _: Option<ItemKey>,
+        _: Option<std::num::NonZeroU32>,
     ) -> Result<Option<UseOutcome>, ()> {
         if self.failure == Failure::CubeTimeout && command.command_id == 1 {
             self.hits.set(self.hits.get() + 1);

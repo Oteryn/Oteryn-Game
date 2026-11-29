@@ -2,7 +2,7 @@ use super::fixture::debug;
 
 use super::TestResult;
 
-use crate::foundation::MovementLocalPosition;
+use crate::foundation::{CommandStatus, MovementLocalPosition};
 
 use crate::gameplay_transport::connection::AdmittedSession;
 
@@ -240,5 +240,20 @@ pub(super) async fn place(
             at.y += (destination.y - at.y).signum();
         }
         movement.commit_cardinal(before, at).map_err(debug)?;
+    }
+}
+
+pub(super) async fn command_reply(
+    client: &mut DuplexStream,
+    id: u64,
+) -> TestResult<(CommandStatus, Vec<u8>)> {
+    loop {
+        let frame = read(client).await?;
+        let envelope = decode_wire_envelope(&frame)?;
+        if envelope.message_type() == MessageType::CommandResult {
+            let result = decode_command_result(envelope.payload())?;
+            assert_eq!(result.command_id, id);
+            return Ok((result.status, result.payload.to_vec()));
+        }
     }
 }

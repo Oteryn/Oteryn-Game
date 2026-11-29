@@ -239,6 +239,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
     }
 
+    #[cfg(test)]
+    pub(in crate::gameplay_transport) async fn test_use_drome_cube_probe(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        intent: UseIntent,
+        source: Option<ItemKey>,
+    ) -> Result<Option<UseOutcome>, ()> {
+        self.use_drome_cube_impl(
+            actor,
+            command,
+            intent,
+            source,
+            tokio::time::Instant::now() + PROBE_TIMEOUT,
+        )
+        .await
+        .map_err(|_| ())
+    }
+
     pub(super) async fn use_drome_cube_impl(
         &self,
         actor: ExactActorRef,

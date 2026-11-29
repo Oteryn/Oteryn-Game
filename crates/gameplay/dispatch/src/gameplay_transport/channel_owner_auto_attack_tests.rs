@@ -757,6 +757,7 @@ fn global_parity_legacy_fight_mode_messages_leave_swing_damage_unchanged() {
             },
             item_key: None,
             ranged: None,
+            talisman_equipped: false,
             content_digest: [0; 32],
             read_at: at,
         },

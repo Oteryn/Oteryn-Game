@@ -46,7 +46,9 @@ pub(super) async fn test_use_frame(
         return None;
     }
     let actor = admitted.runtime_actor?;
-    match routing::use_item::route(owner, actor, admitted, command, items, &mut None, &None).await?
+    match routing::use_item::route(owner, actor, admitted, command, items, &mut None, &None)
+        .await
+        .ok()?
     {
         routing::Dispatch::Use(outcome) => Some(outcome),
         _ => None,

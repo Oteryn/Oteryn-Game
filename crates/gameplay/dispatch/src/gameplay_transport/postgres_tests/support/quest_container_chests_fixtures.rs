@@ -31,7 +31,7 @@ pub(super) use forgemaster::AccessPolicy as ForgemasterAccessPolicy;
 pub(super) enum Case {
     TreasureOccurrence,
     Authored,
-    MintContention(super::reward_chest_holder::Scenario),
+    MintContention(super::reward_chest_holder_fixtures::Scenario),
     Bear,
     Key,
     Choice,
@@ -1102,7 +1102,7 @@ fn scenario_case(
                     .await?;
                 phase("owner_admission");
                 if let Case::MintContention(scenario) = case {
-                    super::reward_chest_holder::exercise(
+                    super::reward_chest_holder_fixtures::exercise(
                         scenario, &harness, &owner, admitted, &target, claim, root_key,
                     )
                     .await?;

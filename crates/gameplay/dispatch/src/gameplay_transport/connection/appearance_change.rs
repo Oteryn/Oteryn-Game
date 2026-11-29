@@ -323,7 +323,8 @@ impl RegressionAppearanceWire {
         let (kind, spatial) = state
             .appearances
             .initial(authority, actor, &admitted, &mut state.view, &channel, None)
-            .await?;
+            .await
+            .ok()?;
         if kind != SNAPSHOT_TYPE_WORLD_SPATIAL_ENTITIES_V2 {
             return None;
         }

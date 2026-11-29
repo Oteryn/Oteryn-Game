@@ -566,11 +566,8 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
             let result = if matches!(self.case, Case::CubeExhausted) {
                 // Isolate the second probe. The composed entry reaches Kooldown Aid first.
                 self.owner
-                    .use_drome_cube_impl(
-                        actor, command, intent, source,
-                        tokio::time::Instant::now() + super::super::drome_cube_use::PROBE_TIMEOUT,
-                    )
-                    .await.map_err(|_| ())
+                    .test_use_drome_cube_probe(actor, command, intent, source)
+                    .await
             } else {
                 self.owner
                     .use_drome_cube(actor, command, intent, source, definition)
