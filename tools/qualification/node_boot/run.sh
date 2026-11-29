@@ -1665,6 +1665,17 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
   return "$seam_result"
 }
 
+# This stage owns the primary Channel guard. Additional activity scopes can
+# publish their own guards in the same database.
+primary_channel_guard_ready() {
+  psql_admin oteryn_node_boot <<SQL
+SELECT g.ready
+  FROM game_durability_admission_runtime_guards g
+  JOIN game_runtime_scope_assignments a USING (scope_key)
+ WHERE a.world_id='$WORLD_ID'::uuid AND a.channel_id='$CHANNEL_ID'::uuid;
+SQL
+}
+
 graceful_shutdown() { # ready=false first, socket removed
   node_signal -TERM "$NODE_PID"
   local code=0
@@ -1674,7 +1685,7 @@ graceful_shutdown() { # ready=false first, socket removed
   grep -q "event=readiness .*ready=false" "$node_log" || fail "no ready=false on shutdown"
   grep -q "event=shutdown .*state=complete" "$node_log" || fail "no clean shutdown"
   [[ ! -e "$BASE/run/control.sock" ]] || fail "socket left after graceful shutdown"
-  [[ "$(echo 'SELECT ready FROM game_durability_admission_runtime_guards' | psql_admin oteryn_node_boot)" == f ]] || fail "guard still ready"
+  [[ "$(primary_channel_guard_ready)" == f ]] || fail "guard still ready"
   evidence "shutdown ready=false socket=removed"
 }
 
@@ -1728,7 +1739,7 @@ signal_before_ready() { # SIGTERM in the assignment wait: clean exit, never read
   grep -q 'event=shutdown .*signal before ready' "$node_log" || fail "no pre-ready shutdown event"
   ! grep -q "event=readiness .*ready=true" "$node_log" || fail "ready published after the signal"
   [[ ! -e "$BASE/run/control.sock" ]] || fail "socket left after a pre-ready signal"
-  [[ "$(echo 'SELECT ready FROM game_durability_admission_runtime_guards' | psql_admin oteryn_node_boot)" == f ]] || fail "guard became ready"
+  [[ "$(primary_channel_guard_ready)" == f ]] || fail "guard became ready"
   evidence "signal_in_assignment_wait exit=0 ready=never socket=absent"
 }
 

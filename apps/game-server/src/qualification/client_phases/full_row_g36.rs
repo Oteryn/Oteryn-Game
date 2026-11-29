@@ -336,6 +336,100 @@ async fn assert_durable_entry(
     Ok(())
 }
 
+// Compare durable identities and locations across the scope reset, where
+// session-local item handles can legitimately be reissued.
+async fn carried_inventory(clients: &SeamClients<'_>) -> TestResult<Vec<(String, String)>> {
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    Ok(sqlx::query_as(
+        "WITH RECURSIVE edges AS (
+             SELECT item_instance_id, parent_item_instance_id, placement_ordinal
+               FROM game_item_container_entries WHERE character_id=encode($1,'hex')::uuid
+             UNION ALL
+             SELECT item_instance_id, parent_item_instance_id, placement_ordinal
+               FROM game_item_nested_entries WHERE world_id=encode($2,'hex')::uuid
+         ), roots AS (
+             SELECT item_instance_id, 'backpack'::text AS location FROM game_item_container_slots
+              WHERE character_id=encode($1,'hex')::uuid
+             UNION ALL
+             SELECT item_instance_id, 'equipment:' || slot::text FROM game_character_equipment_slots
+              WHERE character_id=encode($1,'hex')::uuid
+         ), carried(id, location, path) AS (
+             SELECT item_instance_id, location, ARRAY[item_instance_id] FROM roots
+             UNION ALL
+             SELECT e.item_instance_id, e.parent_item_instance_id::text || ':' || e.placement_ordinal::text,
+                    c.path || e.item_instance_id
+               FROM edges e JOIN carried c ON c.id=e.parent_item_instance_id
+              WHERE NOT e.item_instance_id=ANY(c.path)
+         )
+         SELECT c.id::text, jsonb_build_array(c.location, i)::text
+           FROM carried c JOIN game_item_instances i ON i.item_instance_id=c.id
+          ORDER BY c.id, c.location",
+    )
+    .bind(clients.characters[0].as_slice())
+    .bind(clients.world.as_slice())
+    .fetch_all(&mut db)
+    .await?)
+}
+
+fn inventory_without_handles(
+    mut inventory: oteryn_protocol_oteryn::item_view::CharacterInventory,
+) -> oteryn_protocol_oteryn::item_view::CharacterInventory {
+    for item in inventory
+        .main_backpack
+        .iter_mut()
+        .chain(&mut inventory.entries)
+        .chain(inventory.equipment.iter_mut().map(|slot| &mut slot.item))
+    {
+        item.handle = std::num::NonZeroU64::MIN;
+    }
+    inventory
+}
+
+fn assert_entry_item_publication(
+    client: &mut DevClientSession,
+    expected: &oteryn_protocol_oteryn::item_view::CharacterInventory,
+) -> TestResult {
+    use oteryn_dev_client::SessionEvent;
+    let mut replacements = 0;
+    for event in client.take_events() {
+        match event {
+            SessionEvent::Inventory(delta) => {
+                replacements += 1;
+                if replacements != 1 || inventory_without_handles(delta.value) != *expected {
+                    return Err(
+                        "G36 first inventory publication was incorrect or duplicated".into(),
+                    );
+                }
+            }
+            SessionEvent::OpenContainer(delta) if delta.value != Default::default() => {
+                return Err("G36 entry unexpectedly opened a corpse".into());
+            }
+            SessionEvent::ContainerViews(delta) if !delta.value.views.is_empty() => {
+                return Err("G36 entry unexpectedly opened a container".into());
+            }
+            _ => {}
+        }
+    }
+    if replacements != 1 {
+        return Err("G36 entry supplied no inventory replacement".into());
+    }
+    Ok(())
+}
+
+fn reject_late_inventory(client: &mut DevClientSession) -> TestResult {
+    for event in client.take_events() {
+        if matches!(
+            event,
+            oteryn_dev_client::SessionEvent::Inventory(_)
+                | oteryn_dev_client::SessionEvent::OpenContainer(_)
+                | oteryn_dev_client::SessionEvent::ContainerViews(_)
+        ) {
+            return Err(format!("G36 unexpected late item publication: {event:?}").into());
+        }
+    }
+    Ok(())
+}
+
 async fn carried_core_instance(clients: &SeamClients<'_>) -> TestResult<String> {
     let mut db = sqlx::PgConnection::connect(clients.url).await?;
     let rows: Vec<String> = sqlx::query_scalar(
@@ -414,6 +508,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
     report_entry_inputs(&clients, &client).await?;
     let core_instance = carried_core_instance(&clients).await?;
+    let mut expected_inventory = carried_inventory(&clients).await?;
+    let original_count = expected_inventory.len();
+    expected_inventory.retain(|(id, _)| id != &core_instance);
+    if expected_inventory.len() + 1 != original_count {
+        return Err("G36 durable Core does not have exactly one carried location".into());
+    }
     let handle = client
         .inventory()
         .ok_or("G36 inventory missing")?
@@ -422,6 +522,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .find(|item| item.item_definition_ref == definition && item.count.get() == 1)
         .ok_or("G36 sole Core has no displayed inventory handle")?
         .handle;
+    let mut expected_panel = client.inventory().ok_or("G36 inventory missing")?.clone();
+    expected_panel.entries.retain(|item| item.handle != handle);
+    let expected_panel = inventory_without_handles(expected_panel);
+    reject_late_inventory(&mut client)?;
     let payload = world_object::encode_item_use_intent(&UseIntent {
         target: UseTarget::Item(handle),
         ..intent
@@ -454,6 +558,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     {
         return Err("step=entry;observed=wrong-instance-or-arrival".into());
     }
+    assert_entry_item_publication(&mut client, &expected_panel)?;
     let frames = std::mem::take(&mut *capture.lock().map_err(|_| "G36 capture lock poisoned")?);
     let encode = |bytes: &[u8]| {
         bytes
@@ -482,8 +587,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         "row=G36.full capture={capture_path} session={}",
         uuid_text(channel.as_bytes())
     ));
+    if carried_inventory(&clients).await? != expected_inventory {
+        return Err("G36 unexpected durable inventory change at entry".into());
+    }
     evidence("row=G36.full entry=instance position=32373,31151,8 core_count=0");
     harness_support::asserted_logout(&mut client, clients.url).await?;
+    reject_late_inventory(&mut client)?;
     drop(client);
 
     let mut fresh = connect_character(&clients, 0xe7, 0).await?;
@@ -501,8 +610,17 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .into());
     }
     assert_durable_entry(&clients, channel.as_bytes(), &core_instance).await?;
+    if carried_inventory(&clients).await? != expected_inventory {
+        return Err("G36 unexpected durable inventory change after fresh admission".into());
+    }
     evidence("row=G36.full relog=verified position=32373,31158,8 core_count=0");
-    harness_support::asserted_logout(&mut fresh, clients.url).await
+    let fresh_inventory = fresh.inventory().ok_or("G36 relog inventory missing")?;
+    if inventory_without_handles(fresh_inventory.clone()) != expected_panel {
+        return Err("G36 collateral client inventory change after fresh admission".into());
+    }
+    reject_late_inventory(&mut fresh)?;
+    harness_support::asserted_logout(&mut fresh, clients.url).await?;
+    reject_late_inventory(&mut fresh)
 }
 
 #[cfg(test)]
