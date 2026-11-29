@@ -75,15 +75,6 @@ async fn accepted(
     Ok(payload)
 }
 
-async fn finish(client: &mut DevClientSession) -> TestResult {
-    let position = client.world_spatial().actor_position;
-    let outcome = client.session_mut().logout().await?;
-    if outcome.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("step=logout observed={outcome:?} position={position:?}").into());
-    }
-    Ok(())
-}
-
 const CAPABILITY: u32 = daily::CAPABILITY_DAILY_REWARD_V2;
 
 async fn wall(client: &mut DevClientSession) -> TestResult<daily::DailyRewardWall> {
@@ -103,7 +94,7 @@ async fn wall(client: &mut DevClientSession) -> TestResult<daily::DailyRewardWal
     }
 }
 
-type RewardLine = (String, i32, Option<i16>);
+type RewardLine = (String, i32, Option<i16>, bool);
 
 struct ClaimEvidence {
     transaction: [u8; 16],
@@ -112,14 +103,63 @@ struct ClaimEvidence {
 }
 
 const DAY: u8 = 1;
-const FREE_TIER: details::Tier = details::Tier {
-    cosmetic_tokens: 2,
-    prey_wildcards: 0,
-    temple_scrolls: 0,
-    xp_percent: 0,
-    xp_minutes: 0,
-    bounty_tokens: 0,
-};
+// TibiaWiki Daily Reward System, Free Account and Premium Account columns.
+const GLOBAL_CYCLE: [details::Day; 7] = [
+    reward_day((2, 0, 0, 0), (4, 0, 0, 0)),
+    reward_day((0, 1, 0, 0), (0, 2, 0, 0)),
+    reward_day((0, 0, 1, 0), (0, 0, 1, 0)),
+    reward_day((0, 0, 0, 10), (0, 0, 0, 25)),
+    reward_day((3, 0, 0, 0), (6, 0, 0, 0)),
+    reward_day((0, 1, 0, 0), (0, 2, 0, 0)),
+    reward_day((0, 0, 0, 20), (0, 0, 0, 50)),
+];
+const FREE_TIER: details::Tier = GLOBAL_CYCLE[0].free;
+
+const fn reward_day(free: (u8, u8, u8, u8), premium: (u8, u8, u8, u8)) -> details::Day {
+    const fn tier(
+        (cosmetic_tokens, prey_wildcards, temple_scrolls, xp_percent): (u8, u8, u8, u8),
+    ) -> details::Tier {
+        details::Tier {
+            cosmetic_tokens,
+            prey_wildcards,
+            temple_scrolls,
+            xp_percent,
+            xp_minutes: if xp_percent == 0 { 0 } else { 30 },
+            bounty_tokens: 0,
+        }
+    }
+    details::Day {
+        free: tier(free),
+        premium: tier(premium),
+    }
+}
+
+fn verify_catalogue(table: &details::Details) -> TestResult {
+    for (offset, advertised) in table.days.iter().enumerate() {
+        let expected = GLOBAL_CYCLE.get(offset).copied().unwrap_or_default();
+        if *advertised != expected {
+            return Err(format!(
+                "step=catalogue day={} observed={advertised:?} expected={expected:?}",
+                offset + 1
+            )
+            .into());
+        }
+    }
+    Ok(())
+}
+
+async fn visible_balance(client: &mut DevClientSession) -> TestResult<u64> {
+    use oteryn_protocol_oteryn::store::cosmetic_tokens;
+    let raw = accepted(
+        client,
+        cosmetic_tokens::CAPABILITY,
+        cosmetic_tokens::BALANCE,
+        &[],
+    )
+    .await?;
+    cosmetic_tokens::decode_balance(&raw)
+        .map_err(|error| format!("step=cosmetic-balance observed={error:?}").into())
+}
 
 fn expected_lines(tier: details::Tier) -> Vec<RewardLine> {
     [
@@ -135,7 +175,7 @@ fn expected_lines(tier: details::Tier) -> Vec<RewardLine> {
     ]
     .into_iter()
     .filter(|(_, quantity, _)| *quantity > 0)
-    .map(|(kind, quantity, percent)| (kind.to_owned(), i32::from(quantity), percent))
+    .map(|(kind, quantity, percent)| (kind.to_owned(), i32::from(quantity), percent, true))
     .collect()
 }
 
@@ -150,13 +190,14 @@ async fn claim_count(clients: &SeamClients<'_>, epoch: u64) -> TestResult<i64> {
 async fn delivery(clients: &SeamClients<'_>, data: &ClaimEvidence) -> TestResult<Vec<RewardLine>> {
     let mut connection = sqlx::PgConnection::connect(clients.url).await?;
     Ok(sqlx::query_as(
-        "SELECT l.kind, l.quantity, CASE WHEN l.kind = 'XP_BOOST' THEN l.xp_boost_percent END
+        "SELECT l.kind, l.quantity, CASE WHEN l.kind='XP_BOOST' THEN l.xp_boost_percent END,
+                COALESCE(l.status='DELIVERED' AND l.delivering_transaction_id=c.transaction_id, false)
          FROM game_character_daily_reward_claims c
          JOIN game_character_daily_reward_lines l ON l.claim_id=c.transaction_id
          WHERE c.character_id=encode($1,'hex')::uuid AND c.world_id=encode($2,'hex')::uuid
            AND c.reset_epoch=$3::text::numeric AND c.transaction_id=encode($4,'hex')::uuid
-           AND c.lane_day=$5 AND l.status='DELIVERED' AND l.delivering_transaction_id=c.transaction_id
-         ORDER BY l.kind LIMIT 6",
+           AND c.lane_day=$5
+         ORDER BY l.kind, l.line",
     ).bind(clients.characters[0].as_slice()).bind(clients.world.as_slice())
         .bind(data.epoch.to_string()).bind(data.transaction.as_slice()).bind(i16::from(data.day))
         .fetch_all(&mut connection).await?)
@@ -234,13 +275,12 @@ async fn walk_once(
             || actual != expected
         {
             return Err(format!(
-                "step=walk observed={:?} from={from:?} expected={expected:?} actual={actual:?}",
-                reply.disposition
+                "step=walk command_id={} server_sequence={} observed={:?} from={from:?} expected={expected:?} actual={actual:?}",
+                reply.command_id, reply.result_server_sequence, reply.disposition
             )
             .into());
         }
         verdict::Harness::global().progress("walk");
-        client.take_events();
         if reply.step_wait_ms > 0 {
             tokio::time::sleep(Duration::from_millis(u64::from(reply.step_wait_ms))).await;
         }
@@ -255,13 +295,7 @@ async fn body(
 ) -> TestResult<(ClaimEvidence, (daily::DailyRewardWall, details::Details))> {
     let table = accepted(client, CAPABILITY, details::COMMAND_TYPE, &[]).await?;
     let table = details::Details::decode(&table)?;
-    let advertised = table.days[usize::from(DAY - 1)].free;
-    if advertised != FREE_TIER {
-        return Err(format!(
-            "step=catalogue day={DAY} tier=free observed={advertised:?} expected={FREE_TIER:?}"
-        )
-        .into());
-    }
+    verify_catalogue(&table)?;
     let initial = wall(client).await?;
     if initial.claimed
         || initial.claim_enabled
@@ -293,7 +327,10 @@ async fn body(
     if !ready.claim_enabled || ready.claimed || ready.lane_day != DAY {
         return Err(format!("step=shrine observed=wall:{ready:?}").into());
     }
-    if claim_count(clients, table.epoch).await? != 0 || balances(clients).await? != (0, 0) {
+    if claim_count(clients, table.epoch).await? != 0
+        || balances(clients).await? != (0, 0)
+        || visible_balance(client).await? != 0
+    {
         return Err("step=claim observed=preexisting-epoch-receipt".into());
     }
     let reply = accepted(
@@ -354,24 +391,28 @@ async fn verify(
     let wall = wall(client).await?;
     let table =
         details::Details::decode(&accepted(client, CAPABILITY, details::COMMAND_TYPE, &[]).await?)?;
-    let history_matches = table
-        .history
-        .iter()
-        .flatten()
-        .filter(|receipt| {
-            receipt.epoch == data.epoch
-                && receipt.lane_day == data.day
-                && receipt.streak == 1
-                && receipt.jokers_spent == 0
-                && receipt.own_character
-        })
-        .count()
-        == 1;
+    verify_catalogue(&table)?;
+    let credit = visible_balance(client).await?;
+    let history_matches = table.history.iter().flatten().count() == 1
+        && table
+            .history
+            .iter()
+            .flatten()
+            .filter(|receipt| {
+                receipt.epoch == data.epoch
+                    && receipt.lane_day == data.day
+                    && receipt.streak == 1
+                    && receipt.jokers_spent == 0
+                    && receipt.own_character
+            })
+            .count()
+            == 1;
     let lines = delivery(clients, data).await?;
     let expected = expected_lines(FREE_TIER);
     let delivered = balances(clients).await?;
     let premium = claim_tier(clients, &data.transaction).await?;
     if claim_count(clients, data.epoch).await? != 1
+        || credit != u64::from(FREE_TIER.cosmetic_tokens)
         || !history_matches
         || table.epoch != data.epoch
         || wall.lane_day != DAY + 1
@@ -380,10 +421,30 @@ async fn verify(
         || wall.claim_enabled
         || !matches_free_delivery(&lines, premium, delivered)
     {
-        return Err(format!("step=verify observed=wall:{wall:?},history:{history_matches},lines:{lines:?},premium:{premium},balances:{delivered:?} needed={expected:?}").into());
+        return Err(format!("step=verify observed=wall:{wall:?},history:{history_matches},lines:{lines:?},premium:{premium},balances:{delivered:?},client_credit:{credit} needed={expected:?}").into());
     }
     evidence("G16_CHECK pg=receipt-lines-and-delivered-balances status=PASS");
     Ok((wall, table))
+}
+
+async fn close_and_check(client: &mut DevClientSession, database: &str) -> TestResult {
+    use oteryn_protocol_oteryn::container_tree::STATE_DOMAIN_CONTAINER_VIEWS;
+    use oteryn_protocol_oteryn::item_view::{
+        STATE_DOMAIN_CHARACTER_INVENTORY, STATE_DOMAIN_OPEN_CONTAINER,
+    };
+
+    harness_support::asserted_logout(client, database).await?;
+    for event in client.take_events() {
+        if matches!(
+            event.domain_id(),
+            STATE_DOMAIN_CHARACTER_INVENTORY
+                | STATE_DOMAIN_CONTAINER_VIEWS
+                | STATE_DOMAIN_OPEN_CONTAINER
+        ) {
+            return Err(format!("step=collateral observed={event:?}").into());
+        }
+    }
+    Ok(())
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
@@ -400,12 +461,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let mut client = connect_character(clients, 0x7a, 0).await?;
     let session_id = client.join_snapshot().game_session_id;
     let outcome = verdict::observe(body(&mut client, clients, world)).await;
-    let closed = verdict::observe(finish(&mut client)).await;
+    let closed = verdict::observe(close_and_check(&mut client, clients.url)).await;
     let (data, claimed) = outcome?;
     closed?;
     let mut fresh = connect_character(clients, 0x7b, 0).await?;
     let checked = verdict::observe(verify(&mut fresh, clients, &data)).await;
-    let closed = verdict::observe(finish(&mut fresh)).await;
+    let closed = verdict::observe(close_and_check(&mut fresh, clients.url)).await;
     let persisted = checked?;
     closed?;
     if fresh.join_snapshot().game_session_id == session_id || persisted != claimed {
@@ -417,6 +478,25 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn catalogue_rejects_extra_shrine_bounty_tokens_and_nonempty_padding() -> TestResult {
+        let mut table = details::Details::empty(1);
+        table.days[..GLOBAL_CYCLE.len()].copy_from_slice(&GLOBAL_CYCLE);
+        verify_catalogue(&table)?;
+
+        table.days[0].free.bounty_tokens = 1;
+        assert!(verify_catalogue(&table).is_err());
+        table.days[0].free.bounty_tokens = 0;
+
+        table.days[6].premium.xp_percent = 25;
+        assert!(verify_catalogue(&table).is_err());
+        table.days[6].premium.xp_percent = 50;
+
+        table.days[7] = table.days[0];
+        assert!(verify_catalogue(&table).is_err());
+        Ok(())
+    }
 
     #[test]
     fn first_free_claim_requires_both_balances_and_the_free_receipt() {

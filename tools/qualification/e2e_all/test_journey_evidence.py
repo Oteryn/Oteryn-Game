@@ -8,17 +8,22 @@ ROOT = Path(__file__).resolve().parents[3]
 PHASES = ROOT / 'apps/game-server/src/qualification/client_phases'
 
 class JourneyEvidenceTests(unittest.TestCase):
-    def test_g16_claim_decodes_shared_result_and_binds_inbox_mint(self):
+    def test_g16_claim_decodes_shared_result_and_binds_currency_receipt(self):
         source = (PHASES / 'full_row_g16.rs').read_text()
         self.assertNotIn('reply.first()', source)
         self.assertIn('decode_reply(DailyRewardCommand::Claim', source)
-        self.assertIn('game_daily_reward_picks', source)
-        self.assertIn('game_item_character_inbox_locations', source)
-        self.assertIn('minted_transaction_id', source)
         self.assertIn('game_character_daily_reward_claims', source)
-        self.assertNotIn('game_item_container_entries', source)
-        self.assertIn('claim_count(clients, offer.epoch)', source)
-        self.assertIn('delivery(clients, &data)', source)
+        self.assertIn('game_character_cosmetic_tokens', source)
+        self.assertIn('claim_count(clients, table.epoch)', source)
+        self.assertIn('delivery(clients, data)', source)
+
+    def test_g16_verifies_global_cycle_and_client_visible_credit_after_fresh_login(self):
+        source = (PHASES / 'full_row_g16.rs').read_text()
+        self.assertIn('const GLOBAL_CYCLE: [details::Day; 7]', source)
+        self.assertIn('verify_catalogue(&table)?;', source)
+        self.assertIn('cosmetic_tokens::decode_balance', source)
+        self.assertIn('verdict::observe(verify(&mut fresh, clients, &data))', source)
+        self.assertIn('harness_support::asserted_logout', source)
 
     def test_m10_bounded_drowning_does_not_qualify_whole_matrix_row(self):
         source = (PHASES / 'full_row_m10.rs').read_text()
