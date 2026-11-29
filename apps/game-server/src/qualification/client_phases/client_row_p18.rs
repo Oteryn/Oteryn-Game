@@ -575,7 +575,8 @@ fn check_funded_inventory(
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let root = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("Forge capture directory missing")?;
     let root = Path::new(&root);
-    let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_Q_P18_ACCOUNT").await?;
+    let dedicated =
+        character_prep::dedicated_character(clients, "NODE_BOOT_Q_P18_REPLAY_ACCOUNT").await?;
     let scope = dedicated.clients(clients);
     let clients = &scope;
     let mut fixture = connect_character(clients, 0x43, 0).await?;
@@ -583,11 +584,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     character_prep::grant_item(&fixture, 3267, 2).await?;
     character_prep::grant_item(&fixture, 3043, 3).await?;
     evidence("FIXTURE row=P18.client input=carried_fusion_gold gold=30000");
-    if fixture.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("Forge dagger fixture logout refused".into());
-    }
+    super::harness_support::asserted_logout(&mut fixture, clients.url).await?;
     drop(fixture);
     seed_dust("P18.client", clients).await?;
     let mut client = connect_character(clients, 0x44, 0).await?;
@@ -758,11 +755,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         frames.push(frame);
     }
     if let Some(error) = parity_failure {
-        if client.session_mut().logout().await?.result
-            != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-        {
-            return Err("Forge logout refused after Global parity mismatch".into());
-        }
+        super::harness_support::asserted_logout(&mut client, clients.url).await?;
         drop(client);
         let mut fresh = connect_character(clients, 0x45, 0).await?;
         let observed = dust(&mut fresh).await?;
@@ -777,11 +770,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             == serde_json::json!([
                 {"ordinal":2,"receipt":applied[1]}, {"ordinal":1,"receipt":applied[0]}
             ]);
-        if fresh.session_mut().logout().await?.result
-            != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-        {
-            return Err("Forge relog logout refused after Global parity mismatch".into());
-        }
+        super::harness_support::asserted_logout(&mut fresh, clients.url).await?;
         return Err(format!(
             "{error}; relog dust={observed:?} inventory_same={same} history_same={history_ok} bank_gold={bank_gold}"
         )
@@ -974,11 +963,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err("Forge current dust changed before logout".into());
     }
     frames.push(current_dust);
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("Forge capture logout refused".into());
-    }
+    super::harness_support::asserted_logout(&mut client, clients.url).await?;
     drop(client);
     let mut fresh = connect_character(clients, 0x45, 0).await?;
     if fresh.join_snapshot().game_session_id == session
@@ -1001,11 +986,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if persisted_history != expected_history {
         return Err("Forge funded history changed after relog".into());
     }
-    if fresh.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("Forge relog session logout refused".into());
-    }
+    super::harness_support::asserted_logout(&mut fresh, clients.url).await?;
     frames.extend(quotes);
     frames.push(opening_browse);
     let digest = write_capture(root, *session.as_bytes(), &frames)?;

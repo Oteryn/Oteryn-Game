@@ -213,6 +213,8 @@ include!("full_row_s02_mount.rs");
 include!("full_row_p23c_mount.rs");
 include!("full_row_p20_mount.rs");
 include!("full_row_p18_mount.rs");
+#[path = "harness_support.rs"]
+mod harness_support;
 include!("full_row_p17_mount.rs");
 include!("full_row_p15_mount.rs");
 include!("full_row_p14_mount.rs");
@@ -1555,6 +1557,7 @@ pub(super) async fn journeys(
                 })
                 .await;
             }
+            const P18_FULL_ROW: usize = 47;
             if e2e_row_selected(47) {
                 verdict::indexed("P18.full", async {
                     full_row_p18::run_packet(clients).await;
@@ -2453,7 +2456,7 @@ pub(super) async fn journeys(
                 })
                 .await;
             }
-            if e2e_row_selected(174) {
+            if e2e_row_selected(174) || e2e_row_selected(P18_FULL_ROW) {
                 verdict::indexed("P18.client", async {
                     client_row_p18::run_packet(clients).await;
                     release_row_characters(clients).await

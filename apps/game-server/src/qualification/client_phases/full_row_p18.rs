@@ -91,6 +91,43 @@ async fn forge_chests(db: &mut FixtureDb, clients: &SeamClients<'_>) -> TestResu
     Ok(chests)
 }
 
+async fn open_new_chest(
+    client: &mut DevClientSession,
+    previous: &oteryn_protocol_oteryn::item_view::CharacterInventory,
+    chest_ref: std::num::NonZeroU32,
+    child_ref: std::num::NonZeroU32,
+) -> TestResult {
+    let inventory = client.inventory().ok_or("Forge chest inventory missing")?;
+    let added: Vec<_> = inventory
+        .entries
+        .iter()
+        .filter(|item| {
+            item.item_definition_ref == chest_ref
+                && previous.entries.iter().all(|old| old.handle != item.handle)
+        })
+        .collect();
+    let [chest] = added.as_slice() else {
+        return Err("Forge did not publish exactly one new chest handle".into());
+    };
+    let handle = chest.handle;
+    let reply = client.use_item(handle).await?;
+    if reply.status != CommandStatus::Accepted
+        || reply.disposition != native::world_object::UseDisposition::Committed
+    {
+        return Err(format!("Forge chest USE refused: {reply:?}").into());
+    }
+    let view = client
+        .open_container()
+        .ok_or("Forge chest USE omitted container view")?;
+    if view.container_handle != Some(handle)
+        || !matches!(view.entries.as_slice(), [item]
+            if item.item_definition_ref == child_ref && item.count.get() == 1)
+    {
+        return Err(format!("Forge chest USE published unexpected contents: {view:?}").into());
+    }
+    Ok(())
+}
+
 fn chest_delivery_matches(
     before: &ChestContents,
     after: &ChestContents,
@@ -286,15 +323,6 @@ fn validate_history(step: &str, observation: &Observation, applied: &[&Observati
     Ok(())
 }
 
-async fn logout(client: &mut DevClientSession) -> TestResult {
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("step-7 ordinary logout refused".into());
-    }
-    Ok(())
-}
-
 // Match the existing dispatch PostgreSQL occurrence fixture. Selecting an input
 // does not write the decision root or a reservation, or submit a Forge command.
 async fn fusion_occurrence(
@@ -355,7 +383,7 @@ async fn fusion_case(
     )
     .await?;
     character_prep::grant_item(&fixture, 3043, 3).await?;
-    logout(&mut fixture).await?;
+    super::harness_support::asserted_logout(&mut fixture, dedicated.url).await?;
     drop(fixture);
     if expected_success {
         let [character] = dedicated.characters else {
@@ -435,13 +463,11 @@ async fn fusion_case(
         affected.push(provisioning::item_reference(&definitions, 37561)?.get());
     }
     let chests_before = forge_chests(&mut bank, dedicated).await?;
-    let before = unrelated_inventory(
-        client
-            .inventory()
-            .cloned()
-            .ok_or("Fusion pre-state missing")?,
-        &affected,
-    );
+    let input_inventory = client
+        .inventory()
+        .cloned()
+        .ok_or("Fusion pre-state missing")?;
+    let before = unrelated_inventory(input_inventory.clone(), &affected);
     let mut fusion_outcome = None;
     let operations = [Operation::Fusion];
     let mut observations = Vec::new();
@@ -558,8 +584,11 @@ async fn fusion_case(
     ) {
         return Err("standard Fusion did not deliver the exact Exaltation Chest result".into());
     }
+    if expected_success {
+        open_new_chest(&mut client, &input_inventory, chest_ref, pair_ref).await?;
+    }
     let retained_balance = super::client_row_p18::dust(&mut client).await?;
-    logout(&mut client).await?;
+    super::harness_support::asserted_logout(&mut client, dedicated.url).await?;
     drop(client);
     let mut fresh = connect_character(dedicated, tag + 2, 0).await?;
     if fresh.join_snapshot().game_session_id == session
@@ -578,7 +607,7 @@ async fn fusion_case(
         return Err("Fusion dagger tiers or Forge balance did not persist across relog".into());
     }
     let fresh_history = command(&mut fresh, Operation::QueryHistory, [0; 16], None, 50).await?;
-    logout(&mut fresh).await?;
+    super::harness_support::asserted_logout(&mut fresh, dedicated.url).await?;
     validate_history("step-7", &fresh_history, &applied_observations)?;
     if fresh_history.body != history.body {
         return Err(format!("step-7 fresh HISTORY mismatch: {fresh_history:?}").into());
@@ -731,30 +760,6 @@ pub(super) async fn bank_balance(tx: &mut FixtureDb, clients: &SeamClients<'_>) 
 
 // Apply the rollout switch with the same exclusive fence as the production
 // activation transaction, before entering the offline funding transaction.
-async fn activate_type2_fixture(db: &mut FixtureDb) -> TestResult {
-    use oteryn_gameplay_durability::durability::item_mint_audit::TYPE2_AUDIT_ACTIVATION_FENCE;
-
-    let mut tx = sqlx::Connection::begin(db).await?;
-    sqlx::query("SET LOCAL lock_timeout = '5s'")
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query("SELECT pg_advisory_xact_lock($1)")
-        .bind(TYPE2_AUDIT_ACTIVATION_FENCE)
-        .execute(&mut *tx)
-        .await?;
-    let activated = sqlx::query(
-        "INSERT INTO game_type2_audit_activation VALUES (1,now()) ON CONFLICT DO NOTHING",
-    )
-    .execute(&mut *tx)
-    .await?
-    .rows_affected();
-    tx.commit().await?;
-    if activated == 1 {
-        evidence("FIXTURE row=P18.full input=type2_audit_activation fence=exclusive");
-    }
-    Ok(())
-}
-
 async fn fixture_bank(
     tx: &mut FixtureDb,
     clients: &SeamClients<'_>,
@@ -868,7 +873,7 @@ async fn raise_cap_for_funding(
         expected_history.insert(0, serde_json::json!({"ordinal":next,"receipt":result.body}));
         expected_history.truncate(50);
     }
-    logout(&mut client).await?;
+    super::harness_support::asserted_logout(&mut client, clients.url).await?;
     let mut fresh = connect_character(clients, tag.wrapping_add(1), 0).await?;
     if fresh.join_snapshot().game_session_id == session
         || super::client_row_p18::dust(&mut fresh).await? != (0, final_limit)
@@ -882,7 +887,7 @@ async fn raise_cap_for_funding(
         return Err("live Forge cap upgrade history did not persist".into());
     }
     evidence("P18_CAP_HISTORY_CHECK status=PASS relog=true");
-    logout(&mut fresh).await?;
+    super::harness_support::asserted_logout(&mut fresh, clients.url).await?;
     Ok(())
 }
 
@@ -906,7 +911,7 @@ async fn run_case(clients: &SeamClients<'_>, case: &ForgeCase, tag: u8) -> TestR
             character_prep::grant_item(&grant, 37109, count).await?;
         }
     }
-    logout(&mut grant).await?;
+    super::harness_support::asserted_logout(&mut grant, clients.url).await?;
     drop(grant);
 
     let mut db = sqlx::PgConnection::connect(clients.url).await?;
@@ -918,9 +923,6 @@ async fn run_case(clients: &SeamClients<'_>, case: &ForgeCase, tag: u8) -> TestR
         tag - 64,
     )
     .await?;
-    if case.gold > 0 {
-        activate_type2_fixture(&mut db).await?;
-    }
     let mut tx = sqlx::Connection::begin(&mut db).await?;
     if let Some(pair) = case.pair {
         for (item, tier) in pair {
@@ -989,7 +991,7 @@ async fn run_case(clients: &SeamClients<'_>, case: &ForgeCase, tag: u8) -> TestR
     };
     let (slivers, cores) = counts(&client);
     if case.operation == Operation::SliversToCores && slivers < 50 {
-        logout(&mut client).await?;
+        super::harness_support::asserted_logout(&mut client, clients.url).await?;
         return Err(format!("fixture supplied {slivers} slivers, expected at least 50").into());
     }
     if super::client_row_p18::dust(&mut client).await? != funded
@@ -998,6 +1000,7 @@ async fn run_case(clients: &SeamClients<'_>, case: &ForgeCase, tag: u8) -> TestR
     {
         return Err("live admission did not observe exact Forge funding".into());
     }
+    let mut donor_instance = None;
     let mut target_ref = None;
     let mut donor_ref = None;
     let mut quote_error = None;
@@ -1024,6 +1027,25 @@ async fn run_case(clients: &SeamClients<'_>, case: &ForgeCase, tag: u8) -> TestR
             }
         };
         let (first, second) = (find(target)?, find(donor)?);
+        let donor_key = format!(
+            "oteryn:item.tibia.i{}",
+            case.pair.ok_or("Forge pair missing")?[1].0
+        );
+        let ids: Vec<String> = sqlx::query_scalar(
+            "SELECT i.item_instance_id::text FROM game_item_container_entries e
+             JOIN game_item_instances i USING (item_instance_id)
+             WHERE e.character_id=$1::uuid AND i.definition_production_key=$2
+               AND i.lifecycle=1 AND i.quantity=1",
+        )
+        .bind(&character)
+        .bind(donor_key)
+        .fetch_all(&mut db)
+        .await?;
+        let [id] = ids.as_slice() else {
+            return Err("Forge donor has no unique durable instance".into());
+        };
+        donor_instance = Some(id.clone());
+
         if !eligible_pair(case.operation, first, second) {
             return Err("fixture pair is ineligible".into());
         }
@@ -1098,13 +1120,11 @@ async fn run_case(clients: &SeamClients<'_>, case: &ForgeCase, tag: u8) -> TestR
         affected.extend(target_ref);
     }
     affected.extend(donor_ref);
-    let before = unrelated_inventory(
-        client
-            .inventory()
-            .cloned()
-            .ok_or("Forge pre-state missing")?,
-        &affected,
-    );
+    let input_inventory = client
+        .inventory()
+        .cloned()
+        .ok_or("Forge pre-state missing")?;
+    let before = unrelated_inventory(input_inventory.clone(), &affected);
     let history_before = command(&mut client, Operation::QueryHistory, [0; 16], None, 50).await?;
     if history_before.status != CommandStatus::Accepted {
         return Err("starting Forge history command was refused".into());
@@ -1168,7 +1188,18 @@ async fn run_case(clients: &SeamClients<'_>, case: &ForgeCase, tag: u8) -> TestR
     {
         return Err("Forge changed unrelated inventory or debited the wrong gold source".into());
     }
-    logout(&mut client).await?;
+    if expected_chest.is_some() {
+        open_new_chest(
+            &mut client,
+            &input_inventory,
+            chest_ref,
+            target_ref
+                .ok_or("Forge target definition missing")?
+                .try_into()?,
+        )
+        .await?;
+    }
+    super::harness_support::asserted_logout(&mut client, clients.url).await?;
     drop(client);
     let mut fresh = connect_character(clients, tag + 2, 0).await?;
     let persisted = command(&mut fresh, Operation::QueryHistory, [0; 16], None, 50).await?;
@@ -1178,6 +1209,21 @@ async fn run_case(clients: &SeamClients<'_>, case: &ForgeCase, tag: u8) -> TestR
         .ok_or("invalid relog Forge history")?;
     let actual_dust = super::client_row_p18::dust(&mut fresh).await?;
     let actual_bank = bank_balance(&mut db, clients).await?;
+    if let Some(id) = donor_instance {
+        let destroyed: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM game_item_instances i
+             WHERE i.item_instance_id=$1::uuid AND i.lifecycle=2 AND i.quantity=0
+               AND NOT EXISTS (SELECT 1 FROM game_item_container_entries e WHERE e.item_instance_id=i.item_instance_id)
+               AND NOT EXISTS (SELECT 1 FROM game_item_nested_entries e WHERE e.item_instance_id=i.item_instance_id))",
+        )
+        .bind(&id)
+        .fetch_one(&mut db)
+        .await?;
+        if !destroyed {
+            return Err(format!("Forge donor {id} was not destroyed in durable storage").into());
+        }
+    }
+
     let actual_carried = i64::try_from(carried_gold(&fresh, &coins))?;
     let actual_counts = counts(&fresh);
     let inventory_same = fresh.join_snapshot().game_session_id != session
@@ -1190,7 +1236,7 @@ async fn run_case(clients: &SeamClients<'_>, case: &ForgeCase, tag: u8) -> TestR
     } else {
         true
     };
-    logout(&mut fresh).await?;
+    super::harness_support::asserted_logout(&mut fresh, clients.url).await?;
 
     let observed = &result.body;
     if quote_error.is_some()

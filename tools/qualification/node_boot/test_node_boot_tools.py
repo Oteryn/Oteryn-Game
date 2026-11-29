@@ -322,7 +322,7 @@ WORK=.
                       + 'printf "%s\\n" "${BOOTSTRAP_ACCOUNTS[@]}"\n')
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         accounts = result.stdout.splitlines()
-        self.assertEqual(len(accounts), 29)
+        self.assertEqual(len(accounts), 30)
         self.assertEqual(len(set(accounts)), len(accounts))
         self.assertEqual(accounts[11], "01934f10-7c00-7000-8000-00000000000e")
 
@@ -695,6 +695,9 @@ class CloudRunSummaryTests(unittest.TestCase):
         for index in indices:
             with self.subTest(index=index):
                 rows, _ = replay.selected_rows(f'{index}:1')
+                if index == "47":
+                    self.assertEqual(rows, {"P18.full", "P18.client"})
+                    continue
                 self.assertEqual(len(rows), 1)
                 scenario, = rows
                 self.assertIsNotNone(replay.SERVER_ROW.match(
@@ -987,7 +990,7 @@ class CloudRunSummaryTests(unittest.TestCase):
             (
                 "oteryn-client-ui",
                 "e2e_p18_replays_forge_history_and_operation_receipts",
-                {"p18-requests.json", *(f"p18-frame-{index}.json" for index in range(14))},
+                {"p18-requests.json", *(f"p18-frame-{index}.json" for index in range(15))},
             ),
         ])
         selected, _ = replay["selected_rows"]("174:1")
@@ -1019,7 +1022,7 @@ class CloudRunSummaryTests(unittest.TestCase):
             def write_capture(identity, payload):
                 digest = hashlib.sha256()
                 blobs = {"p18-requests.json": json.dumps([identity, []]).encode()}
-                for index in range(14):
+                for index in range(15):
                     blobs[f"p18-frame-{index}.json"] = json.dumps({
                         "game_session_id": identity, "command_id": index + 1,
                         "server_sequence": index + 1, "status": 1, "payload": [payload],

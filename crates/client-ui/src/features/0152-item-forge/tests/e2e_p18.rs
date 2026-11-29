@@ -194,6 +194,7 @@ fn replay_live(root: &std::path::Path) -> Result<(), Box<dyn std::error::Error>>
         slivers: 0,
     };
     if !panel.open
+        || opening_page.items.len() < 2
         || opening_page.after != 0
         || opening_page.next.is_some()
         || opening_page.resources != opening_resources
@@ -256,7 +257,7 @@ fn replay_live(root: &std::path::Path) -> Result<(), Box<dyn std::error::Error>>
                 .page
                 .as_ref()
                 .ok_or("Fusion Browse page missing")?;
-            if opening_page.items != reviewed_page.items {
+            if reviewed_page.items.len() < 2 || opening_page.items != reviewed_page.items {
                 return Err("Forge opening Browse items differ from the reviewed picker".into());
             }
             previous = (*id, *sequence);
@@ -285,6 +286,9 @@ fn replay_live(root: &std::path::Path) -> Result<(), Box<dyn std::error::Error>>
             let selection = if index == 3 {
                 let first = submitted.first_item.ok_or("Fusion receiver absent")?;
                 let second = submitted.second_item.ok_or("Fusion donor absent")?;
+                if first == second {
+                    return Err("Fusion requires two distinct live dagger handles".into());
+                }
                 let browse_item = |handle| {
                     panel
                         .preview
@@ -573,11 +577,16 @@ fn replay_live(root: &std::path::Path) -> Result<(), Box<dyn std::error::Error>>
 }
 
 #[test]
+#[ignore = "requires the live node-boot Forge captures"]
 fn e2e_p18_replays_forge_history_and_operation_receipts() -> Result<(), Box<dyn std::error::Error>>
 {
-    if let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
-        return replay_live(std::path::Path::new(&root));
-    }
+    let root = std::env::var_os("E2E_ALL_CAPTURE_DIR")
+        .ok_or("P18 requires a fresh live Forge capture directory")?;
+    replay_live(std::path::Path::new(&root))
+}
+
+#[test]
+fn forge_fixture_receipts_render() -> Result<(), Box<dyn std::error::Error>> {
     let (history, operations, expected) = replies()?;
     let mut panel = ItemForgePanel {
         selected: true,

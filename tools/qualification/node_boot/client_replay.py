@@ -12,9 +12,9 @@ import sys
 ROOT = Path(__file__).resolve().parents[3]
 PHASES = ROOT / "apps/game-server/src/qualification/client_phases"
 SCENARIO = r"[A-Za-z0-9_.-]+\.(?:full|client)"
-ROW_SELECTOR = re.compile(r"\be2e_row_selected\s*\(\s*(\d+)\s*\)")
+ROW_SELECTOR = re.compile(r"\bif\s+e2e_row_selected\s*\(\s*(\d+)\s*\)")
 ROW_REPORTER = re.compile(
-    rf'\s*\{{\s*(?:verdict::indexed\s*\(\s*"({SCENARIO})"\s*,'
+    rf'(?:\s*\|\|\s*e2e_row_selected\(P18_FULL_ROW\))?\s*\{{\s*(?:verdict::indexed\s*\(\s*"({SCENARIO})"\s*,'
     r'|(\w+::\w+)\s*\(\s*clients\s*[,\)])'
 )
 # These older indexed call sites invoke their reporters directly.
@@ -67,7 +67,10 @@ def selected_rows(batch):
         if index in rows:
             raise RuntimeError(f"duplicate row selector {index}")
         rows[index] = scenario
-    return {scenario for index, scenario in rows.items() if index in selected}, set(rows.values())
+    scenarios = {scenario for index, scenario in rows.items() if index in selected}
+    if "P18.full" in scenarios:
+        scenarios.add("P18.client")
+    return scenarios, set(rows.values())
 
 
 def read_verdicts(log):
@@ -166,10 +169,11 @@ def replay_cause(row, package, test, names, captures, server, log):
     if row == "P18" and not p18_capture_matches_verdict(captures, log):
         return "replay-failed"
 
+    test_options = ["--ignored"] if row == "P18" else []
     try:
         result = subprocess.run(
             [os.environ.get("CARGO", "cargo"), "test", "--locked", "-p", package,
-             "--lib", test, "--", "--nocapture"],
+             "--lib", test, "--", "--nocapture", *test_options],
             cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
         )
     except OSError:
