@@ -41,9 +41,14 @@ const CAPTURE_ENV: &str = "OTERYN_I17C_CAPTURE";
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) -> Option<Vec<HotkeyReceipt>> {
     let started = std::time::Instant::now();
-    let result =
-        verdict::indexed_timeout(Duration::from_secs(600), verdict::observe(journey(clients)))
-            .await;
+    let result = verdict::indexed_timeout(
+        Duration::from_secs(600),
+        verdict::observe(
+            oteryn_dev_client::native_session::QUALIFICATION_WIRE
+                .scope(std::cell::RefCell::new(Vec::new()), journey(clients)),
+        ),
+    )
+    .await;
     let (status, detail, capture) = match result {
         Ok(Ok((detail, capture))) => ("PASS", token(&detail), Some(capture)),
         Ok(Err(error)) => ("FAIL", token(&error.to_string()), None),
@@ -84,7 +89,11 @@ pub(super) async fn run_client_replay(capture: Option<Vec<HotkeyReceipt>>) -> Te
 fn replay_capture(capture: &[HotkeyReceipt]) -> Result<(), String> {
     let id = crate::node::operator_files::uuid_v7().map_err(|error| error.to_string())?;
     let root = std::env::temp_dir().join(format!("i17c-{}", uuid_text(&id)));
-    std::fs::create_dir(&root).map_err(|error| error.to_string())?;
+    use std::os::unix::fs::DirBuilderExt;
+    std::fs::DirBuilder::new()
+        .mode(0o700)
+        .create(&root)
+        .map_err(|error| error.to_string())?;
     let path = root.join("hotkeys.json");
     let result = (|| {
         let encoded = serde_json::to_vec(capture).map_err(|error| error.to_string())?;
@@ -193,15 +202,11 @@ async fn await_custody(
 pub(super) struct HotkeyReceipt {
     definition: u32,
     session: String,
-    tiered: bool,
-    capabilities: Vec<u32>,
-    inventory_payload: Vec<u8>,
-    container_payload: Vec<u8>,
-    request: Vec<u8>,
+    wire: Vec<(bool, Vec<u8>)>,
+    equipment: Vec<(u32, u32, u32)>,
     command_id: u64,
     server_sequence: u64,
     status: u32,
-    response: Vec<u8>,
     outcome: String,
 }
 
@@ -229,17 +234,17 @@ async fn hotkey(
     let tiered = client
         .selected_capabilities()
         .contains(&CAPABILITY_HOTKEY_EQUIP_UPGRADE_TIER_V1);
-    let capabilities = client.selected_capabilities().to_vec();
-    let session = client.session_mut();
-    let inventory_payload = session
-        .raw_inventory_payload()
-        .ok_or("I17c live inventory payload absent")?
-        .to_vec();
-    let container_payload = session
-        .gated_snapshot(oteryn_protocol_oteryn::container_tree::STATE_DOMAIN_CONTAINER_VIEWS)
-        .ok_or("I17c live container view payload absent")?
-        .payload
-        .clone();
+    let equipment = inventory(client)?
+        .equipment
+        .iter()
+        .map(|entry| {
+            (
+                entry.slot as u32,
+                entry.item.item_definition_ref.get(),
+                entry.item.count.get(),
+            )
+        })
+        .collect();
     let mut panel = hotkey_panel(definition.get(), tiered);
     let command =
         hotkey_equip::control_request(&mut panel).ok_or("I17c panel produced no command")?;
@@ -261,15 +266,12 @@ async fn hotkey(
     capture.push(HotkeyReceipt {
         definition: definition.get(),
         session: uuid_text(client.join_snapshot().game_session_id.as_bytes()),
-        tiered,
-        capabilities,
-        inventory_payload,
-        container_payload,
-        request: command.payload,
+        wire: oteryn_dev_client::native_session::QUALIFICATION_WIRE
+            .try_with(|trace| trace.borrow().clone())?,
+        equipment,
         command_id: response.command_id,
         server_sequence: response.server_sequence,
         status: response.status as u32,
-        response: response.payload,
         outcome: format!("{expected:?}"),
     });
     Ok(())

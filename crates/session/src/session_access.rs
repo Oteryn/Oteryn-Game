@@ -46,6 +46,7 @@ impl<S: SessionStream> Session<S> {
     /// a multi-chunk transfer may split a body field at any byte offset. Every frame read is
     /// bounded by `admission.deadline`.
     pub async fn admit(mut stream: S, admission: Admission<'_>) -> Result<Self, SessionError> {
+        super::framing::begin_qualification_wire();
         let bootstrap = encode_client_bootstrap(&ClientBootstrapValue {
             schema_revision: admission.schema_revision,
             character_id: admission.character_id,
