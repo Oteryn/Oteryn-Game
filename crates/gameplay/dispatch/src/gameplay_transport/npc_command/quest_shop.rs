@@ -1,6 +1,6 @@
 //! Display snapshots are advisory; the ordinary trade writer rechecks every source predicate.
 use super::*;
-use crate::content::npc_catalogue::quest_shops;
+use crate::content::npc_catalogue::{quest_access, quest_shops};
 use crate::content::{ProjectV2ServiceOffer, ProjectV2ServiceOfferDirection};
 use crate::gameplay_transport::ComposedFreshAdmission;
 use std::collections::BTreeSet;
@@ -76,18 +76,27 @@ pub(super) async fn blank_scroll_available(
             })
 }
 
-pub(super) fn eligible_items(
+pub(super) fn context(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     session: GameSessionId,
     native: Option<&crate::content::native_gameplay::NativeGameplayState>,
     blank_scroll_available: bool,
-) -> Visible {
+) -> (Visible, bool) {
     let Ok(sessions) = admission.states.quest_sessions.lock() else {
-        return Visible::new();
+        return (Visible::new(), false);
     };
     let Some(copy) = sessions.get(&session).and_then(|s| s.copy.as_ref()) else {
-        return Visible::new();
+        return (Visible::new(), false);
     };
+    let rashid_trade_allowed = quest_access::rule(RASHID_NPC_KEY)
+        .ok()
+        .flatten()
+        .is_some_and(|rule| {
+            copy.states()
+                .get(&rule.quest)
+                .is_some_and(|state| state.completed)
+                && quest_access::visible(RASHID_NPC_KEY, copy.tracks())
+        });
     let mut visible = Visible::new();
     if let Some(book) = admission.states.chat.npc_talk() {
         for (npc, _, track) in quest_shops::ORDINARY_REQUIREMENTS {
@@ -107,7 +116,7 @@ pub(super) fn eligible_items(
         }
     }
     let (Some(native), Ok(shops)) = (native, quest_shops::shops()) else {
-        return visible;
+        return (visible, rashid_trade_allowed);
     };
     for shop in shops {
         for offer in &shop.offers {
@@ -132,7 +141,7 @@ pub(super) fn eligible_items(
             }
         }
     }
-    visible
+    (visible, rashid_trade_allowed)
 }
 
 pub(super) fn visible(npc: &str, offer: &ProjectV2ServiceOffer, cache: &Visible) -> bool {
@@ -156,9 +165,15 @@ pub(super) fn visible(npc: &str, offer: &ProjectV2ServiceOffer, cache: &Visible)
 }
 
 impl NpcConversations {
-    pub(super) fn refresh_quest_shop_context(&self, session: GameSessionId, visible: Visible) {
+    pub(super) fn refresh_quest_shop_context(
+        &self,
+        session: GameSessionId,
+        (visible, rashid_trade_allowed): (Visible, bool),
+    ) {
         if let Ok(mut sessions) = self.sessions.lock() {
-            sessions.entry(session).or_default().quest_shop_offers = visible;
+            let state = sessions.entry(session).or_default();
+            state.quest_shop_offers = visible;
+            state.rashid_trade_allowed = rashid_trade_allowed;
         }
     }
 }
