@@ -597,6 +597,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn renegade_orc_credit_depends_only_on_quest_door() {
+        let door = "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/quest_door";
+        let questline = "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/questline";
+        let transition = "oteryn:quest-transition/uneasy-alliance/renegade-orc-death";
+        let mut tracks = BTreeMap::from([(questline.into(), 2), (door.into(), 0)]);
+        assert!(active(&tracks).contains(&transition));
+        tracks.insert(door.into(), 1);
+        assert!(!active(&tracks).contains(&transition));
+    }
+
+    #[test]
     fn arbaziloth_hard_win_selects_one_counter_operation() {
         let mut tracks = BTreeMap::from([(HARD_KILLS.into(), 8), (DOOR.into(), 1)]);
         assert_eq!(arbaziloth_hard_counter(&tracks), Some(HARD_INCREMENT));
