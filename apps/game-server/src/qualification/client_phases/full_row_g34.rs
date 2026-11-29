@@ -80,21 +80,34 @@ fn greeting(client: &DevClientSession) -> TestResult<String> {
     ))
 }
 
-async fn require_hat_ungranted(clients: &SeamClients<'_>) -> TestResult {
+type AccountUnlocks = Vec<(String, String)>;
+
+async fn account_unlocks(clients: &SeamClients<'_>) -> TestResult<AccountUnlocks> {
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
-    let grants: Vec<String> = sqlx::query_scalar(
-        "SELECT u.unlock_key FROM game_account_appearance_unlocks u \
+    let grants = sqlx::query_as(
+        "SELECT u.unlock_key, u.grant_occurrence_id::text FROM game_account_appearance_unlocks u \
          JOIN game_character_roots r ON r.account_id = u.account_id \
-         WHERE r.character_id = encode($1, 'hex')::uuid ORDER BY u.unlock_key",
+         WHERE r.character_id = encode($1, 'hex')::uuid ORDER BY u.unlock_key, u.grant_occurrence_id",
     )
     .bind(clients.characters[1].as_slice())
     .fetch_all(&mut database)
     .await?;
     database.close().await?;
-    if let Some(key) = grants.iter().find(|key| is_citizen_hat_grant(key)) {
-        return Err(format!("step=appearance;observed=early-citizen-hat-grant;key={key}").into());
+    Ok(grants)
+}
+
+fn check_account_unlocks(expected: &AccountUnlocks, observed: &AccountUnlocks) -> TestResult<()> {
+    if observed != expected {
+        return Err(format!("step=appearance;expected={expected:?};observed={observed:?}").into());
     }
     Ok(())
+}
+
+async fn require_unchanged_unlocks(
+    clients: &SeamClients<'_>,
+    expected: &AccountUnlocks,
+) -> TestResult<()> {
+    check_account_unlocks(expected, &account_unlocks(clients).await?)
 }
 
 async fn track_value(clients: &SeamClients<'_>, track: &str) -> TestResult<Option<i64>> {
@@ -287,6 +300,19 @@ async fn send_talk(
     Ok((reply.command_id, reply.server_sequence))
 }
 
+// A yes outside a quest topic is accepted as speech and publishes no reply.
+async fn expect_inactive_yes(
+    client: &mut DevClientSession,
+    inputs: &mut Vec<ReplayInput>,
+    actor: oteryn_dev_client::EntityRef,
+) -> TestResult<()> {
+    let marker = client.session_mut().frame_marker();
+    send_talk(client, actor, "yes", wire::NpcIntentDisposition::Ok).await?;
+    expect_no_conversation(client.take_events())?;
+    inputs.push(talk_input(marker, client, actor, "yes", None));
+    Ok(())
+}
+
 fn talk_disposition(expected: Option<&str>) -> wire::NpcIntentDisposition {
     if expected == Some(HELMET_REFUSAL) {
         wire::NpcIntentDisposition::Rejected
@@ -428,7 +454,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             return Err(format!("step=initial;track={track};observed=already:{value:?}").into());
         }
     }
-    require_hat_ungranted(clients).await?;
+    let unlocks_before = account_unlocks(clients).await?;
+    if let Some((key, _)) = unlocks_before
+        .iter()
+        .find(|(key, _)| is_citizen_hat_grant(key))
+    {
+        return Err(
+            format!("step=appearance;observed=preexisting-citizen-hat-grant;key={key}").into(),
+        );
+    }
     let mut wait_ms = 0;
     let mut planned_from = here;
     for direction in path {
@@ -516,14 +550,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if client.inventory() != Some(&inventory_before) {
         return Err("step=inventory;observed=changed-by-greeting".into());
     }
-    // An unrecognized yes is acknowledged as speech but must have no conversation effect.
-    let marker = client.session_mut().frame_marker();
-    send_talk(&mut client, actor, "yes", wire::NpcIntentDisposition::Ok).await?;
-    initial_inputs.push(talk_input(marker, &mut client, actor, "yes", None));
+    expect_inactive_yes(&mut client, &mut initial_inputs, actor).await?;
     require_planned_position(planned_from, tile(client.world_spatial().actor_position)?)?;
-    expect_no_conversation(client.take_events())?;
     require_receipt_count(clients, 0).await?;
-    require_hat_ungranted(clients).await?;
+    require_unchanged_unlocks(clients, &unlocks_before).await?;
     let prompt_command = talk(&mut client, &mut initial_inputs, actor, "addon", PROMPT).await?;
     require_planned_position(planned_from, tile(client.world_spatial().actor_position)?)?;
     for track in TRACKS {
@@ -540,7 +570,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     require_tracks(&mut database, &participants, &tracks_before).await?;
     let confirmation = talk(&mut client, &mut initial_inputs, actor, "yes", CONFIRMATION).await?;
     require_planned_position(planned_from, tile(client.world_spatial().actor_position)?)?;
-    require_hat_ungranted(clients).await?;
+    require_unchanged_unlocks(clients, &unlocks_before).await?;
     if client.inventory() != Some(&inventory_before) {
         return Err("step=inventory;observed=changed-by-confirmation".into());
     }
@@ -584,7 +614,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         HELMET_REFUSAL,
     )
     .await?;
-    require_hat_ungranted(clients).await?;
+    // This separate speech probe must not enter the hand-in callback again.
+    expect_inactive_yes(&mut client, &mut initial_inputs, actor).await?;
+    require_unchanged_unlocks(clients, &unlocks_before).await?;
     require_planned_position(planned_from, tile(client.world_spatial().actor_position)?)?;
     require_tracks(&mut database, &participants, &tracks_after).await?;
     let initial_logout = client.session_mut().frame_marker();
@@ -621,7 +653,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     {
         return Err("step=receipt;wrong-session-negative-check-failed".into());
     }
-    require_hat_ungranted(clients).await?;
+    require_unchanged_unlocks(clients, &unlocks_before).await?;
     if hanna(&fresh)? != actor {
         return Err("G34 Hanna incarnation changed on relog".into());
     }
@@ -637,8 +669,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     require_planned_position(planned_from, tile(fresh.world_spatial().actor_position)?)?;
     talk(&mut fresh, &mut fresh_inputs, actor, "hat", RETURN_PROMPT).await?;
     talk(&mut fresh, &mut fresh_inputs, actor, "yes", HELMET_REFUSAL).await?;
+    expect_inactive_yes(&mut fresh, &mut fresh_inputs, actor).await?;
     require_planned_position(planned_from, tile(fresh.world_spatial().actor_position)?)?;
-    require_hat_ungranted(clients).await?;
+    require_unchanged_unlocks(clients, &unlocks_before).await?;
     for (track, committed) in TRACKS.into_iter().zip(committed_receipts) {
         let value = track_value(clients, track).await?;
         let receipt = bound_receipt(clients, track, &initial_session, confirmation).await?;
@@ -662,7 +695,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     drop(fresh);
     let fresh_wire = fresh_capture.finish()?;
     require_receipt_count(clients, 1).await?;
-    require_hat_ungranted(clients).await?;
+    require_unchanged_unlocks(clients, &unlocks_before).await?;
     require_tracks(&mut database, &participants, &tracks_after).await?;
     if committed_custody(&mut database, &clients.characters[1]).await? != custody_before {
         return Err("G34 committed custody changed through fresh logout".into());
@@ -1213,6 +1246,20 @@ mod tests {
             assert!(!is_citizen_hat_grant(&format!(
                 "oteryn:outfit.citizen/quest-grant/{suffix}"
             )));
+        }
+    }
+
+    #[test]
+    fn rejects_new_backpack_grants_even_when_the_hat_remains_locked() {
+        let baseline = vec![("oteryn:outfit.citizen/quest-grant/0".into(), "base".into())];
+        assert!(check_account_unlocks(&baseline, &baseline).is_ok());
+        for suffix in ["1", "female/1", "male/1"] {
+            let mut observed = baseline.clone();
+            observed.push((
+                format!("oteryn:outfit.citizen/quest-grant/{suffix}"),
+                "new".into(),
+            ));
+            assert!(check_account_unlocks(&baseline, &observed).is_err());
         }
     }
 

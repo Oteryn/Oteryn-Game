@@ -185,8 +185,9 @@ pub(super) fn prepare(
                 let mut blocked = matching_stage;
                 if let Some(callback) = blocked.next()
                     && blocked.next().is_none()
-                    && let Some(choice) = refusal(&callback.failure_reply)
+                    && let Some(mut choice) = refusal(&callback.failure_reply)
                 {
+                    reset_hanna_hand_in_topic(callback, &mut choice);
                     return Some(choice);
                 }
                 return None;
@@ -267,8 +268,9 @@ pub(super) fn prepare(
                     .inventory
                     .iter()
                     .all(|rule| inventory.is_some_and(|facts| rule.holds(&facts.quantities))))
-                && let Some(choice) = refusal(&callback.failure_reply)
+                && let Some(mut choice) = refusal(&callback.failure_reply)
             {
+                reset_hanna_hand_in_topic(callback, &mut choice);
                 return Some(choice);
             }
             failure_reply = callback.failure_reply.clone();
@@ -280,6 +282,14 @@ pub(super) fn prepare(
         },
     );
     step.map(|step| step.with_failure_reply(failure_reply).with_refusal(refused))
+}
+
+// Crystal Hanna resets the topic when the player answers the hand-in prompt,
+// even when the first required item is missing.
+fn reset_hanna_hand_in_topic(callback: &reward_callbacks::RewardCallback, choice: &mut Choice) {
+    if callback.key == "oteryn:quest-reward/qb-citizen-hat" {
+        choice.next_topic = Some(Topic::from(0));
+    }
 }
 
 #[cfg(test)]
