@@ -101,14 +101,28 @@ mod journey {
         let original_bag = current_bag(&mut database, clients).await?;
         let contents = bag_contents(&mut database, &original_bag).await?;
         let index = provisioning::item_index()?;
-        let durable = contents.iter().filter(|entry| entry.1 == original_bag)
-            .map(|entry| (entry.3.as_str(), entry.4.as_str(), entry.5, entry.8))
-            .collect::<Vec<_>>();
-        let wire = initial.entries.iter().map(|item| {
+        let wire_facts = |item: &items::ItemEntry| {
             let (key, revision) = index.definition_at(item.item_definition_ref)
                 .ok_or("C20b wire item missing exact definition")?;
-            Ok::<_, Box<dyn std::error::Error>>((key, revision, i64::from(item.count.get()), i32::try_from(item.sub_type)?))
-        }).collect::<Result<Vec<_>, _>>()?;
+            Ok::<_, Box<dyn std::error::Error>>((
+                key, revision, i64::from(item.count.get()), i32::try_from(item.sub_type)?,
+            ))
+        };
+        let root: (String, String, i64, i32) = sqlx::query_as(
+            "SELECT i.definition_production_key, i.definition_revision_ref, i.quantity,
+                    COALESCE(f.fluid_subtype, 0)::integer
+             FROM game_item_instances i LEFT JOIN game_item_fluid_states f USING(item_instance_id)
+             WHERE i.item_instance_id=$1::uuid AND i.lifecycle=1",
+        ).bind(&original_bag).fetch_one(&mut database).await?;
+        require_same_entries(
+            &[wire_facts(original)?],
+            &[(root.0.as_str(), root.1.as_str(), root.2, root.3)],
+        )?;
+        // The carried wire surface lists direct entries by descending placement ordinal.
+        let durable = contents.iter().rev().filter(|entry| entry.1 == original_bag)
+            .map(|entry| (entry.3.as_str(), entry.4.as_str(), entry.5, entry.8))
+            .collect::<Vec<_>>();
+        let wire = initial.entries.iter().map(wire_facts).collect::<Result<Vec<_>, _>>()?;
         require_same_entries(&wire, &durable)?;
         let effects = |inventory: &oteryn_dev_client::CharacterInventory| {
             inventory.entries.is_empty()
@@ -936,9 +950,9 @@ mod journey {
         address
     }
 
-    fn require_same_entries<T: PartialEq>(wire: &[T], durable: &[T]) -> TestResult {
+    fn require_same_entries<T: PartialEq + std::fmt::Debug>(wire: &[T], durable: &[T]) -> TestResult {
         if wire != durable {
-            return Err("C20b wire and durable backpack entries disagree".into());
+            return Err(format!("C20b wire and durable backpack entries disagree: wire={wire:?} durable={durable:?}").into());
         }
         Ok(())
     }
@@ -946,6 +960,7 @@ mod journey {
     #[test]
     fn c20b_rejects_equal_count_wrong_contents_and_wrong_tile() {
         assert!(require_same_entries(&[(42, 1, 0)], &[(43, 1, 0)]).is_err());
+        assert!(require_same_entries(&[(42, 1, 0), (43, 1, 0)], &[(43, 1, 0), (42, 1, 0)]).is_err());
         let actual = ActorPosition { x: 100, y: 200, floor: 7 };
         let incorrect = ActorPosition { x: 101, ..actual };
         assert_ne!(death_address(actual), death_address(incorrect));
