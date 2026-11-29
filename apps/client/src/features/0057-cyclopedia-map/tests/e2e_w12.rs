@@ -181,6 +181,16 @@ fn summary(expected: &str, prefix: &str) -> Result<String, Error> {
 #[ignore = "node boot supplies fresh W12 captures"]
 fn e2e_w12_replays_map_query_find_and_start() -> Result<(), Error> {
     let replies = replies()?;
+    if !cfg!(bevy_shell) {
+        return Err("W12 replay requires the native Bevy shell".into());
+    }
+    #[cfg(bevy_shell)]
+    crate::bevy_shell::assert_w12_native_render(
+        &replies.progress,
+        &replies.complete,
+        &replies.relog,
+        &replies.relog_speed,
+    )?;
     use crate::play::{mailbox::lock, play_channel};
     let expected = replies.expected.as_str();
     use oteryn_protocol_oteryn::{Direction, MessageType, tutorial_notices};

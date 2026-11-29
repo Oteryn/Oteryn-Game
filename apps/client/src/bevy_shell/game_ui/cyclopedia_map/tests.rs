@@ -565,3 +565,58 @@ fn area_view_and_separator_change_the_rendered_map_pixels() -> Result<(), Box<dy
     assert!(compared > 0);
     Ok(())
 }
+
+pub(crate) fn assert_w12_native_render(
+    progress: &oteryn_client_runtime::raw_feature::GatedCommandResult,
+    completion: &oteryn_client_runtime::raw_feature::GatedCommandResult,
+    relog: &oteryn_client_runtime::raw_feature::GatedCommandResult,
+    relog_speed: &oteryn_client_runtime::raw_feature::GatedCommandResult,
+) -> Result<(), Box<dyn std::error::Error>> {
+    for (reply, progress_text, discovery_text, speed) in [
+        (progress, "Found 6/7", "Discovered: false", None),
+        (completion, "Found 7/7 | Area 3%", "Discovered: true", None),
+        (
+            relog,
+            "Found 7/7 | Area 3%",
+            "Discovered: true",
+            Some(relog_speed),
+        ),
+    ] {
+        let (link, mut rx, outbox) = play_channel();
+        link.use_shared_frontend();
+        // Open the native window before capability selection so it does not
+        // request unrelated atlas geometry that this capture cannot answer.
+        link.cyclopedia_atlas_open();
+        outbox.bevy_cyclopedia_map_selected();
+        let mut app = fixture(link)?;
+        assert!(!has_text(&mut app, progress_text));
+        press(&mut app, Kind::Explore(Intent::Query))?;
+        let query = feature(&mut rx)?;
+        assert_eq!(query.kind, 72);
+        assert!(query.payload.is_empty());
+        let speed_query = feature(&mut rx)?;
+        assert_eq!(
+            speed_query.kind,
+            oteryn_client_runtime::cyclopedia_map::COMMAND_TYPE_CYCLOPEDIA_SPEED_QUERY
+        );
+        outbox.bevy_cyclopedia_map_reply(&query, reply);
+        if let Some(speed) = speed {
+            outbox.bevy_cyclopedia_map_reply(&speed_query, speed);
+        }
+        app.update();
+        assert!(has_window_title(&mut app));
+        assert!(
+            has_text(&mut app, progress_text),
+            "missing native Cyclopedia progress: {progress_text}"
+        );
+        assert!(
+            has_text(&mut app, discovery_text),
+            "missing native Cyclopedia discovery flag: {discovery_text}"
+        );
+        assert!(has_text(&mut app, "Cyclopedia map updated"));
+        if speed.is_some() {
+            assert!(has_text(&mut app, "Current discovery speed bonus: +0"));
+        }
+    }
+    Ok(())
+}

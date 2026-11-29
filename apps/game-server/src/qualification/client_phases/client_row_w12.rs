@@ -31,6 +31,7 @@ pub(super) struct CheckedClient {
     client: DevClientSession,
     capacity: harness_support::CapacityAssertions,
     expected_change: Option<InventoryCapacity>,
+    admission_sequence: Option<u64>,
 }
 
 impl std::ops::Deref for CheckedClient {
@@ -49,7 +50,7 @@ impl std::ops::DerefMut for CheckedClient {
 
 impl CheckedClient {
     pub(super) async fn admit(clients: &SeamClients<'_>, tag: u8) -> TestResult<Self> {
-        let client = connect_character(clients, tag, 0).await?;
+        let mut client = connect_character(clients, tag, 0).await?;
         if !client
             .selected_capabilities()
             .contains(&CAPABILITY_INVENTORY_CAPACITY_V1)
@@ -57,6 +58,8 @@ impl CheckedClient {
             return Err("W12 admission omitted inventory capacity capability".into());
         }
         let expected = committed_capacity(clients).await?;
+        let first_sequence = client.session_mut().last_server_sequence().checked_add(1)
+            .ok_or("W12 exhausted server sequence at admission")?;
         let mut checked = Self {
             capacity: harness_support::CapacityAssertions::new(
                 client.selected_capabilities(),
@@ -64,6 +67,7 @@ impl CheckedClient {
             ),
             client,
             expected_change: None,
+            admission_sequence: Some(first_sequence),
         };
         tokio::time::timeout(Duration::from_secs(20), async {
             loop {
@@ -76,7 +80,7 @@ impl CheckedClient {
         })
         .await
         .map_err(|_| "W12 missing first capacity frame")??;
-        evidence(&format!("W12_CAPACITY admission={expected:?}"));
+        evidence(&format!("W12_CAPACITY admission={expected:?} server_sequence={first_sequence}"));
         Ok(checked)
     }
 
@@ -430,6 +434,14 @@ fn drain_events(
                 }
             }
             SessionEvent::InventoryCapacity(delta) => {
+                if let Some(expected) = client.admission_sequence.take()
+                    && delta.server_sequence != expected
+                {
+                    return Err(format!(
+                        "W12 first capacity frame came at server sequence {}, expected {expected}",
+                        delta.server_sequence
+                    ).into());
+                }
                 client
                     .capacity
                     .observe_capacity(delta.value, &mut client.expected_change)?;
@@ -453,51 +465,15 @@ pub(super) async fn logout_once(
     client: &mut CheckedClient,
     clients: &SeamClients<'_>,
 ) -> TestResult {
-    require_logout(client, clients).await?;
-    check_events(client)?;
-    if client.capacity_change_pending() {
-        return Err("W12 logout left an unobserved capacity change".into());
-    }
-    Ok(())
-}
-
-async fn require_logout(client: &mut DevClientSession, clients: &SeamClients<'_>) -> TestResult {
-    let session = client.join_snapshot().game_session_id;
-    let mut db = sqlx::PgConnection::connect(clients.url).await?;
     log_command_send(
         client,
         oteryn_protocol_oteryn::logout::COMMAND_TYPE_LOGOUT_INTENT,
     );
-    let result = client.session_mut().logout().await?;
-    if result.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("W12 first logout refused: {result:?}").into());
+    harness_support::asserted_logout(client, clients.url).await?;
+    check_events(client)?;
+    if client.capacity_change_pending() {
+        return Err("W12 logout left an unobserved capacity change".into());
     }
-    let released: bool = sqlx::query_scalar(
-        "SELECT EXISTS (
-           SELECT 1 FROM game_durability_reconnect_sessions s
-           WHERE s.game_session_id=encode($1,'hex')::uuid
-             AND s.session_state=3 AND s.current_transport_ref IS NULL
-             AND NOT EXISTS (
-               SELECT 1 FROM game_durability_admission_character_guards g
-               WHERE g.character_id=s.character_id AND g.holder_game_session_id IS NOT NULL
-             )
-             AND NOT EXISTS (
-               SELECT 1 FROM game_durability_admission_account_guards g
-               WHERE g.account_id=s.account_id AND g.presence_character_id=s.character_id
-             )
-        )",
-    )
-    .bind(session.as_bytes().as_slice())
-    .fetch_one(&mut db)
-    .await?;
-    if !released {
-        return Err(format!("W12 logout reply preceded committed release: {result:?}").into());
-    }
-    client.session_mut().drain_through_logout(result).await?;
-    evidence(&format!(
-        "W12_LOGOUT session={session:?} command_id={} server_sequence={} release=committed tls=clean",
-        result.command_id, result.result_server_sequence
-    ));
     Ok(())
 }
 

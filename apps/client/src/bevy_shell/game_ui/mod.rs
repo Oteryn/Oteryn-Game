@@ -145,3 +145,6 @@ pub(super) fn open_party(owner: &mut HostOwner) {
 #[cfg(test)]
 #[path = "native_tests/pointer_layout.rs"]
 mod pointer_layout;
+
+#[cfg(test)]
+pub(crate) use cyclopedia_map::assert_w12_native_render;

@@ -150,6 +150,7 @@ def replay_cause(row, package, test, names, captures, started_ns, server, log):
 
     env = dict(os.environ)
     flags = ["--nocapture"]
+    cargo_flags = []
     if row == "W12":
         prefix = "SEAM_EVIDENCE e2e_capture scenario=W12.client status=CAPTURED "
         bindings = [line.removeprefix(prefix) for line in log.read_text().splitlines() if line.startswith(prefix)]
@@ -157,10 +158,11 @@ def replay_cause(row, package, test, names, captures, started_ns, server, log):
             return "server-failed"
         env["W12_CAPTURE_BINDING"] = bindings[0]
         flags.append("--ignored")
+        cargo_flags.extend(["--features", "bevy-shell"])
     try:
         result = subprocess.run(
             [os.environ.get("CARGO", "cargo"), "test", "--locked", "-p", package,
-             "--lib", test, "--", *flags],
+             "--lib", *cargo_flags, test, "--", *flags],
             cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
         )
     except OSError:

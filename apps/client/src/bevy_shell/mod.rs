@@ -263,3 +263,6 @@ fn installer_assets_pass_normal_startup_validation() -> Result<(), String> {
     Options::parse([OsString::from("--ui-assets"), assets.into_os_string()])?;
     Ok(())
 }
+
+#[cfg(test)]
+pub(crate) use game_ui::assert_w12_native_render;

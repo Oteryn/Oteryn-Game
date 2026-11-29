@@ -405,8 +405,9 @@ fn project(
             "Unavailable in this session".into()
         } else {
             format!(
-                "{}\n{}\n{}",
+                "{}\n{}\n{}\n{}",
                 atlas_view::text(&panel),
+                oteryn_client_ui::cyclopedia_map::discovery_speed_tooltip(&panel),
                 region_atlas_text(&panel),
                 panel.feedback
             )
@@ -542,3 +543,6 @@ fn project(
 }
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+pub(crate) use tests::assert_w12_native_render;
