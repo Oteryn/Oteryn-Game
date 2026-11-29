@@ -109,8 +109,10 @@ pub(super) fn loot_text(panel: &Panel, seconds: u64) -> String {
     )
 }
 fn loot_text_at(panel: &Panel, seconds: u64, elapsed: u64, consolidated: bool) -> String {
-    use super::state::per_hour;
+    use super::state::{HOUR_SECONDS, per_hour};
     use std::fmt::Write;
+    let rate_elapsed = elapsed.min(HOUR_SECONDS);
+    let loot_rate = per_hour(panel.rolling_loot_value(seconds), rate_elapsed);
     let unpriced = panel
         .loot
         .iter()
@@ -126,7 +128,7 @@ fn loot_text_at(panel: &Panel, seconds: u64, elapsed: u64, consolidated: bool) -
         panel.gold,
         panel.loot_items,
         panel.loot_value(),
-        per_hour(panel.loot_value(), elapsed),
+        loot_rate,
         panel.omitted_items,
         if consolidated || panel.display.visible(Section::LootGraph) {
             interval_chart(&panel.loot_values(seconds), seconds, elapsed)
@@ -139,11 +141,7 @@ fn loot_text_at(panel: &Panel, seconds: u64, elapsed: u64, consolidated: bool) -
         let _ = writeln!(
             text,
             "{}",
-            panel.display.gauge(
-                Rate::Loot,
-                "Loot/h",
-                per_hour(panel.loot_value(), elapsed).into()
-            )
+            panel.display.gauge(Rate::Loot, "Loot/h", loot_rate.into())
         );
     }
     for (item, row) in &panel.loot {
@@ -170,7 +168,7 @@ fn loot_text_at(panel: &Panel, seconds: u64, elapsed: u64, consolidated: bool) -
             text,
             "Item {item}: {} | {}/h | {price} | {}\r",
             row.count,
-            per_hour(row.count, elapsed),
+            per_hour(row.loot_window.total(seconds), rate_elapsed),
             panel
                 .item_info
                 .get(item)

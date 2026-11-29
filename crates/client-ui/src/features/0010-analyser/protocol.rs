@@ -68,6 +68,9 @@ fn apply_facts(panel: &mut Panel, facts: &[AnalyserFact], seconds: u64) {
             } => {
                 panel.gold = panel.gold.saturating_add(*gold);
                 panel.gold_chart.add(seconds, *gold);
+                if *gold != 0 {
+                    panel.loot_gold_window.add(seconds, *gold);
+                }
                 for item in corpse_items {
                     super::tracking::record(
                         panel,
@@ -76,12 +79,14 @@ fn apply_facts(panel: &mut Panel, facts: &[AnalyserFact], seconds: u64) {
                         seconds,
                         *race,
                     );
-                    if !super::state::items::record_item(
+                    if let Some(row) = super::state::items::record_item(
                         &mut panel.loot,
                         item.item_type.get(),
                         u64::from(item.count.get()),
                         seconds,
                     ) {
+                        row.loot_window.add(seconds, u64::from(item.count.get()));
+                    } else {
                         panel.omitted_items = panel
                             .omitted_items
                             .saturating_add(u64::from(item.count.get()));
@@ -92,12 +97,14 @@ fn apply_facts(panel: &mut Panel, facts: &[AnalyserFact], seconds: u64) {
             AnalyserFact::SupplyUsed(item) => {
                 let count = u64::from(item.count.get());
                 panel.supplies = panel.supplies.saturating_add(count);
-                if !super::state::items::record_item(
+                if super::state::items::record_item(
                     &mut panel.supply,
                     item.item_type.get(),
                     count,
                     seconds,
-                ) {
+                )
+                .is_none()
+                {
                     panel.omitted_supplies = panel.omitted_supplies.saturating_add(count);
                 }
             }

@@ -7,6 +7,7 @@ pub struct Report {
     pub xp_chart: Series,
     pub raw_xp_chart: Series,
     pub gold_chart: Series,
+    pub loot_gold_window: measurements::LootWindow,
     pub damage_chart: Series,
     pub healing_chart: Series,
     pub received_chart: Series,
@@ -38,6 +39,7 @@ impl Report {
         std::mem::swap(&mut self.xp_chart, &mut panel.xp_chart);
         std::mem::swap(&mut self.raw_xp_chart, &mut panel.raw_xp_chart);
         std::mem::swap(&mut self.gold_chart, &mut panel.gold_chart);
+        std::mem::swap(&mut self.loot_gold_window, &mut panel.loot_gold_window);
         std::mem::swap(&mut self.damage_chart, &mut panel.damage_chart);
         std::mem::swap(&mut self.healing_chart, &mut panel.healing_chart);
         std::mem::swap(&mut self.received_chart, &mut panel.received_chart);

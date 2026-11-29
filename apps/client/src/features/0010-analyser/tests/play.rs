@@ -562,3 +562,78 @@ impl crate::play::Outbox {
         self.analyser_result(command, result);
     }
 }
+
+#[test]
+fn loot_rate_expires_confirmed_receipts_at_one_hour_and_resets_independently()
+-> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_client_ui::analyser::Tool;
+    use oteryn_session::{
+        CommandStatus,
+        analyser_catalogue::{ItemInfo, encode_reply},
+        analyser_transport::AnalyserItemCount,
+    };
+
+    let (link, _commands, outbox) = play_channel();
+    outbox.analyser_initialize(true);
+    let clock = |second| {
+        crate::play::mailbox::lock(&link.mailbox).analyser.clock =
+            (std::time::Instant::now() - std::time::Duration::from_secs(second)).into();
+    };
+    let item = AnalyserItemCount {
+        item_type: std::num::NonZeroU32::MIN,
+        count: std::num::NonZeroU16::MIN,
+    };
+    let receipt = |sequence, gold| {
+        outbox.push(vec![SessionEvent::AnalyserFacts(AppliedDelta {
+            server_sequence: sequence,
+            base_revision: sequence,
+            new_revision: sequence + 1,
+            value: vec![AnalyserFact::KillLoot {
+                race: None,
+                corpse_items: vec![item],
+                gold,
+            }],
+        })]);
+    };
+
+    assert!(link.analyser_select(Tool::Loot.key()));
+    clock(1);
+    receipt(1, 100);
+    link.analyser_open();
+    outbox.analyser_catalogue_result(&oteryn_session::GatedCommandResult {
+        command_id: 1,
+        status: CommandStatus::Accepted,
+        server_sequence: 2,
+        payload: encode_reply(&[ItemInfo {
+            item_type: 1,
+            name: "Loot item".into(),
+            coin_worth: 0,
+        }])?,
+    });
+    assert!(link.analyser_item_price("1", "20"));
+    clock(2);
+    receipt(2, 30);
+
+    // Tibia's Loot Analyser uses the last hour (news archive 4160).
+    let hour = std::time::Duration::from_hours(1).as_secs();
+    clock(hour);
+    assert!(link.analyser_text().contains("Loot value/h: 170\r\n"));
+    assert!(link.analyser_text().contains("Item 1: 2 | 2/h"));
+    clock(hour + 1);
+    assert!(link.analyser_text().contains("Loot value/h: 50\r\n"));
+    assert!(link.analyser_text().contains("Item 1: 2 | 1/h"));
+    clock(hour + 2);
+    assert!(link.analyser_text().contains("Loot value/h: 0\r\n"));
+    receipt(3, 15);
+    assert!(link.analyser_text().contains("Loot value/h: 35\r\n"));
+
+    link.analyser_reset();
+    assert!(link.analyser_text().contains("Gold: 0 | Looted items: 0"));
+    assert!(link.analyser_text().contains("Loot value/h: 0\r\n"));
+    receipt(4, 40);
+    clock(hour + 62);
+    assert!(link.analyser_text().contains("Loot value/h: 3600\r\n"));
+    assert!(link.analyser_select(Tool::Overview.key()));
+    assert!(link.analyser_text().contains("Loot: 4 items / 185 gold"));
+    Ok(())
+}
