@@ -239,8 +239,9 @@ impl DurabilityRoot {
                 return CheckoutResult::from_outcome(CheckoutOutcome::Failed(error.into()));
             }
         };
-        let result = pass
-            .run(move |holder, deadline| {
+        // Yield the shared holder promptly if the fenced read hits a PostgreSQL lock.
+        let result = self
+            .with_periodic_lock_budget(pass.run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
@@ -252,7 +253,7 @@ impl DurabilityRoot {
                     commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(record))
                 })
-            })
+            }))
             .await;
         CheckoutResult::from_outcome(
             match result
@@ -328,7 +329,7 @@ impl DurabilityRoot {
     ) -> Result<Option<super::character_progression::CurrentCharacterGameplayFence>> {
         let recovery = authority.record_for(self)?;
         let store = super::fresh_admission::FreshAdmissionStore::from_root(self.clone());
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        let read = self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = if observation {
                 let mut tx = super::db::begin_observation_transaction(holder, deadline).await?;
                 observe_recovery_fence(&mut tx, &recovery).await?;
@@ -347,7 +348,8 @@ impl DurabilityRoot {
                 commit_semantic_read(tx, deadline).await?;
             }
             Ok(fence)
-        })).await?
+        }));
+        self.with_periodic_lock_budget(read).await?
     }
 
     /// Current sex, read beneath the reconciled Character authority.
