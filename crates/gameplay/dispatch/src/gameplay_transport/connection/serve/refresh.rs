@@ -17,7 +17,11 @@ where
         authority.cast_refresh(session.admitted).await;
     }
     let changed = authority
-        .tick_vitals(session.actor, session.admitted.game_session_id)
+        .tick_vitals(
+            session.actor,
+            session.admitted.game_session_id,
+            &session.admitted.continuity,
+        )
         .await;
     if let Some(catalog) = &mut session.spell_catalog {
         catalog

@@ -127,7 +127,7 @@ fn resting_scenario(premium: bool, zero_streak: bool) -> TestResult {
                 owner.clock_origin = std::time::Instant::now()
                     .checked_sub(next_tick)
                     .ok_or("clock")?;
-                Box::pin(owner.tick_actor_vitals(actor, session)).await;
+                Box::pin(owner.tick_actor_vitals(actor, session, &deps.admitted.continuity)).await;
             }
             let runtime = deps.runtime.lock().await;
             let states = owner.states.spell_states.lock().await;

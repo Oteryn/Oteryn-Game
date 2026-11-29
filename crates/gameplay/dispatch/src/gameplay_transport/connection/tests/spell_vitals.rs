@@ -27,6 +27,7 @@ impl FreshAdmissionAuthority for SereneAuthority {
         &self,
         _actor: ExactActorRef,
         _game_session_id: GameSessionId,
+        _continuity: &SessionContinuity,
     ) -> Option<(u64, ActorVitals)> {
         self.ticks.set(self.ticks.get() + 1);
         Some((
