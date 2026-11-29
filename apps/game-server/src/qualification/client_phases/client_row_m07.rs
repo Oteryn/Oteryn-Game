@@ -1,7 +1,6 @@
 //! Verifies the live M07 ascent, durable relog, and original-frame client replay.
 use super::*;
 use oteryn_dev_client::{EntityKind, SessionEvent};
-use oteryn_protocol_oteryn::logout::LogoutResult;
 use oteryn_protocol_oteryn::world_object::*;
 
 // Authored fixture exercised by the independent live runs. Changing its landing
@@ -29,13 +28,6 @@ fn capture_directory(parent: &std::path::Path) -> TestResult<std::path::PathBuf>
     Ok(path.trim_end_matches('\n').into())
 }
 
-fn require_accepted_logout(result: Option<LogoutResult>, phase: &str) -> TestResult {
-    if result != Some(LogoutResult::Accepted) {
-        return Err(format!("M07 {phase} logout refused: {result:?}").into());
-    }
-    Ok(())
-}
-
 fn unsafe_actor_distance(
     kind: EntityKind,
     distance: u16,
@@ -50,18 +42,101 @@ fn unsafe_actor_distance(
         || (kind == EntityKind::Creature && (clear_approach || in_fight) && distance <= 4)
 }
 
-fn rope_units(
-    client: &oteryn_dev_client::DevClientSession,
-    reference: std::num::NonZeroU32,
-) -> TestResult<u64> {
-    Ok(client
-        .inventory()
-        .ok_or("M07 inventory unavailable")?
-        .entries
-        .iter()
-        .filter(|entry| entry.item_definition_ref == reference)
-        .map(|entry| u64::from(entry.count.get()))
-        .sum())
+fn inventory_signature(
+    inventory: &oteryn_dev_client::CharacterInventory,
+) -> impl PartialEq + use<> {
+    fn entry(item: &oteryn_dev_client::ItemEntry) -> (u32, u16, u32, u32) {
+        (
+            item.item_definition_ref.get(),
+            item.appearance_id,
+            item.count.get(),
+            item.sub_type,
+        )
+    }
+    (
+        inventory.main_backpack.as_ref().map(entry),
+        inventory.entries.iter().map(entry).collect::<Vec<_>>(),
+        inventory
+            .equipment
+            .iter()
+            .map(|item| (item.slot, entry(&item.item)))
+            .collect::<Vec<_>>(),
+    )
+}
+
+async fn committed_inventory(
+    database: &mut sqlx::PgConnection,
+    character: &[u8; 16],
+) -> TestResult<serde_json::Value> {
+    Ok(sqlx::query_scalar(
+        "WITH RECURSIVE carried(id, placement) AS (
+           SELECT item_instance_id, to_jsonb(bag) FROM game_item_container_slots bag
+            WHERE character_id=encode($1,'hex')::uuid
+           UNION ALL
+           SELECT item_instance_id, to_jsonb(gear) FROM game_character_equipment_slots gear
+            WHERE character_id=encode($1,'hex')::uuid
+         ), tree(id, placement, path) AS (
+           SELECT id, placement, ARRAY[id] FROM carried
+           UNION ALL
+           SELECT child.id, child.placement, tree.path || child.id
+            FROM tree JOIN (
+              SELECT item_instance_id AS id, parent_item_instance_id AS parent,
+                     to_jsonb(bag_item) AS placement FROM game_item_container_entries bag_item
+              UNION ALL
+              SELECT item_instance_id, parent_item_instance_id, to_jsonb(nested)
+               FROM game_item_nested_entries nested
+            ) child ON child.parent=tree.id
+            WHERE NOT child.id=ANY(tree.path)
+         )
+         SELECT COALESCE(jsonb_agg(jsonb_build_array(tree.placement,to_jsonb(item)) ORDER BY tree.id), '[]')
+          FROM tree JOIN game_item_instances item ON item.item_instance_id=tree.id",
+    )
+    .bind(character.as_slice())
+    .fetch_one(database)
+    .await?)
+}
+
+fn expected_capacity(
+    inventory: &serde_json::Value,
+) -> TestResult<(
+    oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity,
+    u64,
+)> {
+    use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
+    // Tibia Fandom item infobox weights, in centi-oz. The dedicated account
+    // starts with 600 oz at level 1 in the Newhaven qualification world.
+    let items = inventory
+        .as_array()
+        .ok_or("M07 committed inventory must be an array")?;
+    let mut carried = 0;
+    for row in items {
+        let item = &row[1];
+        let key = item["definition_production_key"]
+            .as_str()
+            .ok_or("M07 item key missing")?;
+        let weight = match key.strip_prefix("oteryn:item.tibia.i") {
+            Some("2854" | "3003" | "3559") => 1800,
+            Some("3457" | "3276") => 3500,
+            Some("3355") => 2200,
+            Some("3561") => 2400,
+            Some("3552") => 900,
+            Some("34017") => 500,
+            Some("3272") => 1500,
+            Some("3412") => 4000,
+            Some("268" | "266") => 270,
+            Some("3031") => 1,
+            Some("3578") => 520,
+            _ => return Err(format!("M07 Global weight unavailable for {key}").into()),
+        };
+        let count = item["quantity"]
+            .as_u64()
+            .ok_or("M07 item quantity missing")?;
+        carried += weight * count;
+    }
+    Ok((
+        InventoryCapacity::from_carried(60_000, carried).ok_or("M07 invalid capacity")?,
+        carried,
+    ))
 }
 
 async fn require_safe_position(
@@ -103,8 +178,39 @@ async fn require_safe_position(
             return Err("M07 combat lock did not expire at the fixed position".into());
         }
         client.service_liveness(Duration::from_millis(100)).await?;
-        client.take_events();
     }
+}
+
+fn audit_ascent_events(
+    client: &mut oteryn_dev_client::DevClientSession,
+    before: ActorPosition,
+    expected: ActorPosition,
+    movement: &mut Option<u64>,
+    capacity: &mut harness_support::CapacityAssertions,
+) -> TestResult {
+    for event in client.take_events() {
+        capacity.observe_unchanged_event(&event)?;
+        match event {
+            SessionEvent::WorldSpatialEntities(delta) => {
+                let position = delta.value.actor_position;
+                match *movement {
+                    None if position == expected => *movement = Some(delta.server_sequence),
+                    None if position == before => {}
+                    Some(_) if position == expected => {}
+                    _ => return Err(format!("M07 unexpected movement: {delta:?}").into()),
+                }
+            }
+            SessionEvent::Inventory(_)
+            | SessionEvent::ContainerViews(_)
+            | SessionEvent::OpenContainer(_)
+            | SessionEvent::AchievementEarned(_)
+            | SessionEvent::QuestLog(_) => {
+                return Err(format!("M07 unexpected side effect: {event:?}").into());
+            }
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
@@ -120,11 +226,47 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     ));
 }
 
+fn write_capture(directory: &std::path::Path, name: &str, bytes: &[u8]) -> TestResult {
+    use std::io::Write as _;
+    std::fs::File::create_new(directory.join(name))?.write_all(bytes)?;
+    Ok(())
+}
+
+async fn run_replay(directory: &std::path::Path) -> TestResult {
+    const TEST: &str = "play::e2e_m07::m07_rope_ascent_native_replay";
+    let binary = required("NODE_BOOT_M07_REPLAY_BIN")?;
+    let capture = directory.to_path_buf();
+    let output = tokio::task::spawn_blocking(move || {
+        std::process::Command::new(binary)
+            .args(["--ignored", "--exact", "--nocapture", TEST])
+            .env("M07_REPLAY_CAPTURE", capture)
+            .output()
+    })
+    .await??;
+    let mut log = output.stdout;
+    log.extend_from_slice(&output.stderr);
+    write_capture(directory, "replay.log", &log)?;
+    let log = String::from_utf8(log)?;
+    if !output.status.success()
+        || !log
+            .lines()
+            .any(|line| line == format!("test {TEST} ... ok"))
+        || !log
+            .lines()
+            .any(|line| line.starts_with("test result: ok. 1 passed; 0 failed; 0 ignored;"))
+    {
+        return Err(format!("M07 native replay failed: {:?}/replay.log", directory).into());
+    }
+    evidence(&format!(
+        "M07_REPLAY status=PASS test={TEST} log={:?}",
+        directory.join("replay.log")
+    ));
+    Ok(())
+}
+
 async fn verify_ascent(clients: &SeamClients<'_>) -> TestResult {
-    let capture_parent = std::env::var_os("E2E_ALL_CAPTURE_DIR")
-        .map_or_else(std::env::temp_dir, std::path::PathBuf::from);
+    let capture_parent = std::path::PathBuf::from(required("E2E_ALL_CAPTURE_DIR")?);
     let capture_directory = capture_directory(&capture_parent)?;
-    let capture_path = capture_directory.join("m07-wire.bin");
     evidence(&format!("M07_CAPTURE directory={capture_directory:?}"));
     let bundle = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
@@ -176,54 +318,29 @@ async fn verify_ascent(clients: &SeamClients<'_>) -> TestResult {
     let identity =
         character_prep::dedicated_character(clients, "NODE_BOOT_M07_CLIENT_ACCOUNT").await?;
     let clients = &identity.clients(clients);
-    character_prep::declare_seeded(
-        "M07.client",
-        "q_m07 level-100 knight and equipment",
-        "M07 traversal survivability",
-    );
-    let mut preparation = connect_character(clients, 0xa7, 0).await?;
-    let preparation_session = preparation.join_snapshot().game_session_id;
-    request_fixture_control(
-        uuid_text(preparation_session.as_bytes()),
-        "--profile",
-        "knight".into(),
+    evidence("FIXTURE row=M07.client account=q_m07 creation_vocation=knight");
+    let character = clients.characters.first().ok_or("M07 character missing")?;
+    let recording = oteryn_dev_client::WireCapture::default();
+    let mut client =
+        connect_character_with_capture(clients, 0xa7, 0, Some(recording.clone())).await?;
+    use sqlx::Connection as _;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let level: i64 = sqlx::query_scalar(
+        "SELECT level FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid",
     )
+    .bind(character.as_slice())
+    .fetch_one(&mut database)
     .await?;
-    require_accepted_logout(
-        preparation.session_mut().logout().await?.result,
-        "preparation",
-    )?;
-    drop(preparation);
-    let mut client = connect_character(clients, 0xa7, 0).await?;
-    if client.join_snapshot().game_session_id == preparation_session {
-        return Err("M07 preparation reused the original session".into());
+    if level != 1 {
+        return Err(format!("M07 expected a level-1 admission, got {level}").into());
     }
-    let (health, mana, _) = oteryn_gameplay_characters::vitals::maxima(
-        "knight",
-        100,
-        oteryn_protocol_oteryn::actor_spell::MAX_VITAL_POOL,
-        oteryn_protocol_oteryn::actor_spell::MAX_SOUL,
-    )
-    .ok_or("M07 knight stats unavailable")?;
-    if full_e2ef7::player_level(&mut client).await? != 100
-        || !client
-            .actor_vitals()
-            .is_some_and(|vitals| vitals.max_health == health && vitals.max_mana == mana)
-    {
-        return Err("M07 seeded level or derived vitals mismatch".into());
+    let before_committed = committed_inventory(&mut database, character).await?;
+    if before_committed.as_array().is_none_or(Vec::is_empty) {
+        return Err("M07 committed carried inventory is empty".into());
     }
-    client_hotkey_equip::hotkey_equip(&mut client).await?;
-    let equipment = client
-        .inventory()
-        .ok_or("M07 inventory unavailable")?
-        .equipment
-        .clone();
-    if equipment.is_empty() {
-        return Err("M07 fixture has no equipped item".into());
-    }
-    evidence(&format!(
-        "M07_FIXTURE account=q_m07 level=100 max_health={health} max_mana={mana} equipment={equipment:?}"
-    ));
+    let (expected_capacity, carried) = expected_capacity(&before_committed)?;
+    let mut capacity =
+        harness_support::capacity_baseline(&mut client, expected_capacity, carried).await?;
     let unsafe_tiles: std::collections::BTreeSet<_> = layout
         .spawns
         .sources
@@ -245,106 +362,52 @@ async fn verify_ascent(clients: &SeamClients<'_>) -> TestResult {
         route_avoiding(
             world,
             from,
-            |at| at.floor == spot.floor && at.x.abs_diff(spot.x).max(at.y.abs_diff(spot.y)) <= 1,
+            |at| at == spot,
             |at| !unsafe_tiles.contains(&at),
         )
         .ok_or_else(|| "M07 fixed authored rope spot is unreachable".to_owned())
     })
     .await?;
-    // The donor's first landing is directly south on the floor above the spot.
+    // Global Rope Spot describes ascent through the ceiling. Crystal 201189f8
+    // supplies this authored spot's south landing in the pinned map.
     let expected = ActorPosition {
-        x: i32::from(spot.x),
-        y: i32::from(spot.y) + 1,
-        floor: -i16::from(spot.floor) - 1,
+        x: 32496,
+        y: 32084,
+        floor: 8,
     };
-    client.take_events();
-    let mut path = VecDeque::from(path);
-    let mut detours = 0;
-    while let Some(direction) = path.pop_front() {
+    capacity.observe_unchanged_events(client.take_events())?;
+    for direction in path {
         let from = tile(client.world_spatial().actor_position)?;
         let planned = destination(world, from, direction).ok_or("M07 route edge missing")?;
-        let step = client.step(direction).await?;
-        if step.disposition == StepDisposition::Blocked
-            && step.world_spatial_delta.is_none()
-            && tile(client.world_spatial().actor_position)? == from
-        {
-            let identity = client
-                .world_entities()
-                .and_then(|entities| {
-                    entities.iter().find(|entity| {
-                        entity.kind == oteryn_dev_client::EntityKind::Creature
-                            && tile(entity.position).ok() == Some(planned)
-                    })
-                })
-                .map(|entity| entity.entity)
-                .ok_or_else(|| format!("M07 blocked without a visible creature: from={from:?} target={planned:?} step={step:?}"))?;
-            if detours == 8 {
-                return Err("M07 creature detour limit reached".into());
-            }
-            detours += 1;
-            client.service_liveness(Duration::from_millis(25)).await?;
-            let current = client
-                .world_entities()
-                .and_then(|entities| entities.get(&identity))
-                .ok_or("M07 lost sight of the creature blocking the approach")?;
-            let current = tile(current.position)?;
-            evidence(&format!(
-                "M07_BLOCKED creature={identity:?} target={planned:?} current={current:?} step={step:?}"
-            ));
-            if current == planned {
-                path = route_work(&mut client, move || {
-                    route_around_occupant(
-                        from,
-                        planned,
-                        &path,
-                        |_| true,
-                        |at, heading| destination(world, at, heading),
-                    )
-                    .ok_or_else(|| {
-                        "M07 no route to the original approach around creature".to_owned()
-                    })
-                })
-                .await?
-                .into();
-            } else {
-                path.push_front(direction);
-            }
-            client.take_events();
-            continue;
-        }
-        if step.disposition != StepDisposition::Moved
-            || step.world_spatial_delta.is_none()
-            || tile(client.world_spatial().actor_position)? != planned
-        {
-            return Err(format!(
-                "M07 route step {direction:?} from {from:?} to {planned:?}: {step:?}"
-            )
-            .into());
-        }
+        harness_support::route_step(&mut client, direction, from, planned).await?;
         verdict::Harness::global().progress("M07 approach");
-        client.take_events();
+        capacity.observe_unchanged_events(client.take_events())?;
     }
     require_safe_position(&mut client, true).await?;
     let before = client.world_spatial().actor_position;
     evidence(&format!(
-        "M07_FIXTURE placement={before:?} spot={spot:?} nearby_creatures=0 in_fight=false"
+        "M07_APPROACH position={before:?} spot={spot:?} nearby_creatures=0 in_fight=false"
     ));
     if before == expected {
         return Err("M07 already at the expected rope landing before use".into());
     }
     let index = provisioning::item_index()?;
     let reference = provisioning::item_reference(&index, 3003)?;
-    let before_rope_units = rope_units(&client, reference)?;
-    let rope = client
+    let before_inventory = client
         .inventory()
-        .and_then(|inventory| {
-            inventory
-                .entries
-                .iter()
-                .find(|entry| entry.item_definition_ref == reference)
-        })
-        .copied()
-        .ok_or("M07 client capture character has no rope")?;
+        .ok_or("M07 inventory unavailable")?
+        .clone();
+    let ropes = before_inventory
+        .entries
+        .iter()
+        .filter(|entry| entry.item_definition_ref == reference)
+        .collect::<Vec<_>>();
+    let [rope] = ropes.as_slice() else {
+        return Err("M07 requires exactly one naturally admitted rope handle".into());
+    };
+    if rope.appearance_id != 3003 || rope.count.get() != 1 {
+        return Err(format!("M07 unexpected rope projection: {rope:?}").into());
+    }
     let key = crate::map::view::placement_key(spot, ordinal).ok_or("M07 placement key")?;
     let mut placement = world.base().digest().to_vec();
     placement.extend_from_slice(&key.to_be_bytes());
@@ -358,7 +421,9 @@ async fn verify_ascent(clients: &SeamClients<'_>) -> TestResult {
         use_with_position: None,
     })
     .map_err(|error| format!("M07 rope intent: {error:?}"))?;
-    let checkpoint = client.session_mut().begin_spatial_capture()?;
+    capacity.observe_unchanged_events(client.take_events())?;
+    let (server_boundary, client_boundary) = recording.boundary();
+    let before_sequence = client.last_server_sequence();
     verdict::Harness::global().progress("M07 rope use");
     evidence(&format!(
         "M07_USE spot={spot:?} from={before:?} expected={expected:?}"
@@ -368,83 +433,107 @@ async fn verify_ascent(clients: &SeamClients<'_>) -> TestResult {
         .map_err(|error| format!("M07 rope result: {error:?}"))?;
     if result.status != CommandStatus::Accepted || disposition != UseDisposition::Committed {
         return Err(format!(
-            "M07 rope ascent refused: spot={spot:?} status={:?} disposition={disposition:?}",
-            result.status
+            "M07 rope ascent refused: command_id={} server_sequence={} spot={spot:?} status={:?} disposition={disposition:?}",
+            result.command_id, result.server_sequence, result.status
         )
         .into());
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
-    let delta = loop {
-        if let Some(delta) = client
-            .take_events()
-            .into_iter()
-            .find_map(|event| match event {
-                SessionEvent::WorldSpatialEntities(delta)
-                    if delta.value.actor_position != before =>
-                {
-                    Some(delta)
-                }
-                _ => None,
-            })
+    let mut move_sequence = None;
+    loop {
+        audit_ascent_events(
+            &mut client,
+            before,
+            expected,
+            &mut move_sequence,
+            &mut capacity,
+        )?;
+        if move_sequence.is_some()
+            && client
+                .session_mut()
+                .world_map_snapshot()
+                .is_some_and(|map| {
+                    map.header.origin.x == expected.x
+                        && map.header.origin.y == expected.y
+                        && map.header.origin.floor == -expected.floor
+                })
         {
-            break delta;
+            break;
         }
         if tokio::time::Instant::now() >= deadline {
             return Err("M07 spatial delta deadline".into());
         }
         client.service_liveness(Duration::from_millis(25)).await?;
-    };
-    if delta.value.actor_position != expected || client.world_spatial().actor_position != expected {
-        return Err(format!(
-            "M07 wrong landing: spot={spot:?} expected={expected:?} delta={:?} session={:?}",
-            delta.value.actor_position,
-            client.world_spatial().actor_position,
-        )
-        .into());
     }
-    if rope_units(&client, reference)? != before_rope_units {
-        return Err("M07 rope use changed carried rope quantity".into());
+    let move_sequence = move_sequence.ok_or("M07 landing publication missing")?;
+    if move_sequence <= result.server_sequence || client.world_spatial().actor_position != expected
+    {
+        return Err("M07 session does not show the expected landing".into());
     }
-    let recording = client
-        .session_mut()
-        .finish_spatial_capture()
-        .ok_or("M07 raw capture unavailable or overflowed")?;
+    if client.inventory() != Some(&before_inventory) {
+        return Err("M07 rope use changed the inventory".into());
+    }
+    let after_sequence = client.last_server_sequence();
+    let (server, commands) = recording.finish().ok_or("M07 raw capture overflowed")?;
     let original_session = client.join_snapshot().game_session_id;
     evidence(&format!(
         "M07_WIRE session={} command={} result_sequence={} move_sequence={}",
         uuid_text(original_session.as_bytes()),
         result.command_id,
         result.server_sequence,
-        delta.server_sequence,
+        move_sequence,
     ));
-    use std::io::Write as _;
-    std::fs::File::create_new(&capture_path)?.write_all(&recording)?;
-    checkpoint.verify_move(
-        &std::fs::read(&capture_path)?,
-        expected,
-        result.command_id,
-        result.server_sequence,
-        delta.server_sequence,
+    write_capture(&capture_directory, "server.bin", &server)?;
+    write_capture(&capture_directory, "commands.bin", &commands)?;
+    write_capture(
+        &capture_directory,
+        "replay.json",
+        &serde_json::to_vec(&serde_json::json!({
+            "character": character,
+            "server_boundary": server_boundary,
+            "client_boundary": client_boundary,
+            "before_sequence": before_sequence,
+            "after_sequence": after_sequence,
+        }))?,
     )?;
-    evidence("M07_REPLAY status=PASS evidence=original-server-frames");
     require_safe_position(&mut client, false).await?;
-    require_accepted_logout(client.session_mut().logout().await?.result, "ascent")?;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
+    audit_ascent_events(
+        &mut client,
+        before,
+        expected,
+        &mut Some(move_sequence),
+        &mut capacity,
+    )?;
+    let saved: (i32, i32, i16) = sqlx::query_as(
+        "SELECT tile_x, tile_y, tile_floor FROM game_character_last_positions
+         WHERE character_id = encode($1, 'hex')::uuid",
+    )
+    .bind(character.as_slice())
+    .fetch_one(&mut database)
+    .await?;
+    if saved != (expected.x, expected.y, expected.floor) {
+        return Err(format!("M07 committed landing mismatch: {saved:?}").into());
+    }
     drop(client);
     let mut relog = connect_character(clients, 0xa7, 0).await?;
     if relog.join_snapshot().game_session_id == original_session
         || relog.world_spatial().actor_position != expected
-        || rope_units(&relog, reference)? != before_rope_units
+        || relog.inventory().map(inventory_signature)
+            != Some(inventory_signature(&before_inventory))
+        || committed_inventory(&mut database, character).await? != before_committed
     {
         return Err("M07 relog did not retain the landing and carried rope".into());
     }
     evidence(&format!(
-        "M07_CHECK relog landing={expected:?} rope_count={}",
-        before_rope_units
+        "M07_CHECK relog landing={expected:?} rope_count=1 inventory=exact"
     ));
+    let mut relog_capacity =
+        harness_support::capacity_baseline(&mut relog, expected_capacity, carried).await?;
     require_safe_position(&mut relog, false).await?;
-    require_accepted_logout(relog.session_mut().logout().await?.result, "relog")?;
-
-    Ok(())
+    harness_support::asserted_logout(&mut relog, clients.url).await?;
+    relog_capacity.observe_unchanged_events(relog.take_events())?;
+    run_replay(&capture_directory).await
 }
 
 #[test]
@@ -466,9 +555,7 @@ fn m07_audit_capture_directory_is_private_and_fresh() -> TestResult {
 }
 
 #[test]
-fn m07_audit_busy_and_occupied_landing_fail() {
-    assert!(require_accepted_logout(Some(LogoutResult::Busy), "preparation").is_err());
-    assert!(require_accepted_logout(Some(LogoutResult::Accepted), "preparation").is_ok());
+fn m07_audit_occupied_landing_fails() {
     for kind in [EntityKind::Creature, EntityKind::Npc, EntityKind::Player] {
         assert!(unsafe_actor_distance(kind, 0, false, false));
     }
@@ -507,18 +594,16 @@ fn m07_audit_journey_keeps_first_attempt_and_fixed_spot() -> TestResult {
     assert!(journey.contains("!= (ROPE_SPOT.x, ROPE_SPOT.y, ROPE_SPOT.floor)"));
     assert!(journey.contains("let [(spot, ordinal)] = spots.as_slice()"));
     assert!(!journey.contains("world.enterable(landing)"));
-    assert!(journey.contains("let step = client.step(direction).await?;"));
+    assert!(
+        journey
+            .contains("harness_support::route_step(&mut client, direction, from, planned).await?;")
+    );
     assert!(!journey.contains("connection_reset"));
     assert!(!journey.contains("logout_retrying_busy"));
     assert!(!journey.contains("preparation.connect("));
-    assert!(journey.contains(".map_or_else(std::env::temp_dir, std::path::PathBuf::from)"));
+    assert!(journey.contains(r#"required("E2E_ALL_CAPTURE_DIR")?"#));
     assert!(journey.contains("require_safe_position(&mut client, false).await?;"));
     assert!(journey.contains("require_safe_position(&mut relog, false).await?;"));
-    assert_eq!(
-        journey
-            .matches("preparation.session_mut().logout().await?")
-            .count(),
-        1
-    );
+    assert!(journey.contains("run_replay(&capture_directory).await"));
     Ok(())
 }

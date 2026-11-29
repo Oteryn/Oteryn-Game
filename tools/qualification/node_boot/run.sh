@@ -1611,6 +1611,40 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
   for knob in NODE_BOOT_E2E_ONLY NODE_BOOT_NO_FAILFAST NODE_BOOT_NO_PROGRESS_S; do
     [[ -z "${!knob+x}" ]] || test_env+=("$knob=${!knob}")
   done
+  # M07's verdict requires the exact named native-client replay. Build before
+  # starting the game-server test so its subprocess just runs the test binary.
+  local groups=",${NODE_BOOT_E2E_ONLY:-}," batch="${OTERYN_E2E_ROW_BATCH:-0:15}"
+  groups=${groups//[[:space:]]/}
+  if [[ "$NODE_BOOT_WORLD" == 1 && ( "$groups" == ,, || "$groups" == *,rows,* ) ]] &&
+    python3 - "$batch" <<'PY_M07_SELECTED'
+import re
+import sys
+
+batch = sys.argv[1]
+match = re.fullmatch(r"([0-9]+):([0-9]+)", batch)
+sys.exit(0 if batch == "all" or (match and int(match[1]) <= 134 < int(match[1]) + int(match[2])) else 1)
+PY_M07_SELECTED
+  then
+    local capture_dir replay_bin
+    capture_dir="$(row_capture_directory "${E2E_ALL_CAPTURE_DIR:-}")" || return 1
+    cargo +1.100.0 test --locked -p oteryn-client --lib --no-run --message-format=json \
+      > "$WORK/m07-client-build.json" || return 1
+    replay_bin="$(python3 - "$WORK/m07-client-build.json" <<'PY_M07_BINARY'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as messages:
+    artifacts = [entry["executable"] for line in messages if (entry := json.loads(line))
+                 and entry.get("reason") == "compiler-artifact"
+                 and entry.get("target", {}).get("name") == "oteryn_client"
+                 and entry.get("profile", {}).get("test") and entry.get("executable")]
+if len(artifacts) != 1:
+    sys.exit("expected exactly one native client test executable")
+print(artifacts[0])
+PY_M07_BINARY
+    )" || return 1
+    test_env+=("E2E_ALL_CAPTURE_DIR=$capture_dir" "NODE_BOOT_M07_REPLAY_BIN=$replay_bin")
+  fi
   local staged_manifest="${NODE_GAMEPLAY_ENV[0]:-}"
   staged_manifest="${staged_manifest#OTERYN_NATIVE_GAMEPLAY_MANIFEST=}"
   local test_dir="$PWD"

@@ -173,3 +173,7 @@ mod screenshots_live_tests;
 pub(crate) fn audit_step_reply(outbox: &Outbox, outcome: oteryn_session::StepOutcome) {
     outbox.stepped(outcome);
 }
+
+#[cfg(test)]
+#[path = "play/e2e_m07.rs"]
+mod e2e_m07;

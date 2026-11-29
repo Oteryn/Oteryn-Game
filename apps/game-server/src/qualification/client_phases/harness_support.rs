@@ -25,6 +25,9 @@ use oteryn_protocol_oteryn::{
 use std::time::Duration;
 use tokio::io::AsyncRead;
 
+// Typed Busy wire marker used by the donor harness. The M07 row sends no retries.
+const COMMAND_BUSY_REFUSAL: &[u8] = b"busy";
+
 type MechanicLogoutReport = (Option<LogoutResult>, String, usize, bool);
 
 /// Indexed rows retain this entry point for mechanic assertions. Send one request.
@@ -171,7 +174,7 @@ async fn retry_busy_observed(
         }
         let retry = command_type != oteryn_protocol_oteryn::logout::COMMAND_TYPE_LOGOUT_INTENT
             && result.status == CommandStatus::Rejected
-            && result.payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
+            && result.payload == COMMAND_BUSY_REFUSAL
             && attempt.state_unchanged;
         attempts.push(attempt);
         if !retry || attempts.len() == MAX_ATTEMPTS {
@@ -181,6 +184,52 @@ async fn retry_busy_observed(
             .checked_add(1)
             .ok_or("busy retry command ID exhausted")?;
     }
+}
+
+/// Send one route step and require its movement to reach the planned tile.
+pub(super) async fn route_step(
+    client: &mut DevClientSession,
+    direction: oteryn_dev_client::native_session::StepDirection,
+    from: super::TilePos,
+    planned: super::TilePos,
+) -> TestResult {
+    use oteryn_dev_client::native_session::StepDisposition;
+    let step = client.step(direction).await?;
+    let current = super::tile(client.world_spatial().actor_position)?;
+    if step.disposition == StepDisposition::Moved
+        && step.status == CommandStatus::Accepted
+        && step
+            .world_spatial_delta
+            .as_ref()
+            .is_some_and(|delta| super::tile(delta.value.actor_position).ok() == Some(planned))
+        && current == planned
+    {
+        if step.step_wait_ms != 0 {
+            client
+                .service_liveness(Duration::from_millis(u64::from(step.step_wait_ms)))
+                .await?;
+        }
+        return Ok(());
+    }
+    super::evidence(&format!(
+        "ROUTE_REFUSAL command_id={} server_sequence={} from={from:?} planned={planned:?} actual={current:?} status={:?} disposition={:?}",
+        step.command_id, step.result_server_sequence, step.status, step.disposition
+    ));
+    if step.disposition == StepDisposition::Blocked {
+        let occupants = client.world_entities().into_iter().flat_map(|entities| {
+            entities.others().filter_map(|entity| {
+                (super::tile(entity.position).ok() == Some(planned)).then_some(entity.entity)
+            })
+        });
+        let occupant = route_occupant(
+            current == from && step.world_spatial_delta.is_none(),
+            occupants,
+        )?;
+        return Err(
+            format!("Blocked route tile {planned:?} occupant={occupant:?}: {step:?}").into(),
+        );
+    }
+    Err(format!("Route step to {planned:?} failed: {step:?}").into())
 }
 
 /// A stationary Blocked step can detour only around an identified live occupant.
@@ -311,6 +360,15 @@ impl CapacityAssertions {
         let Some(DeltaSidecar::InventoryCapacity(current)) = sidecar else {
             return Ok(());
         };
+        self.observe_capacity(current, sequence, expected_change)
+    }
+
+    pub(super) fn observe_capacity(
+        &mut self,
+        current: InventoryCapacity,
+        sequence: u64,
+        expected_change: &mut Option<CapacityChange>,
+    ) -> TestResult {
         match self.last {
             None => {
                 if current != self.committed_at_admission || sequence != self.initial_sequence {
@@ -350,6 +408,55 @@ impl CapacityAssertions {
             _ => {}
         }
         self.last = Some(current);
+        Ok(())
+    }
+}
+
+/// Require the admission capacity first and retain assertions for later deltas.
+pub(super) async fn capacity_baseline(
+    client: &mut DevClientSession,
+    committed: InventoryCapacity,
+    carried: u64,
+) -> TestResult<CapacityAssertions> {
+    let sequence = client
+        .last_server_sequence()
+        .checked_add(1)
+        .ok_or("capacity sequence exhausted")?;
+    let mut audit = CapacityAssertions::new(
+        client.session_mut().selected_capabilities(),
+        committed,
+        carried,
+        sequence,
+    )?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while audit.last.is_none() {
+        if tokio::time::Instant::now() >= deadline {
+            return Err("admission capacity missing".into());
+        }
+        client.service_liveness(Duration::from_millis(10)).await?;
+        audit.observe_unchanged_events(client.take_events())?;
+    }
+    Ok(audit)
+}
+
+impl CapacityAssertions {
+    pub(super) fn observe_unchanged_events(
+        &mut self,
+        events: Vec<oteryn_dev_client::SessionEvent>,
+    ) -> TestResult {
+        for event in events {
+            self.observe_unchanged_event(&event)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn observe_unchanged_event(
+        &mut self,
+        event: &oteryn_dev_client::SessionEvent,
+    ) -> TestResult {
+        if let oteryn_dev_client::SessionEvent::InventoryCapacity(delta) = event {
+            self.observe_capacity(delta.value, delta.server_sequence, &mut None)?;
+        }
         Ok(())
     }
 }
@@ -489,6 +596,7 @@ pub(in crate::qualification) fn exact_visible_actor<'a>(
 }
 
 #[cfg(test)]
+#[path = "harness_support/tests.rs"]
 mod tests;
 
 /// Correlation for one asserted hit in a live capture. EntityRef includes the incarnation.

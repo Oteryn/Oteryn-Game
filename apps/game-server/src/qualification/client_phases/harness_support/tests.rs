@@ -541,6 +541,7 @@ fn damage_oracle_requires_exact_correlation_and_value() -> TestResult {
 }
 
 #[path = "audit_inventory.rs"]
+#[path = "audit_inventory.rs"]
 mod audit_inventory;
 
 #[tokio::test]
