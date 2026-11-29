@@ -618,6 +618,20 @@ pub(in crate::qualification) type ReplaySession<'a, 'wire> =
         tokio::io::Join<&'a mut &'wire [u8], &'a mut Vec<u8>>,
     >;
 
+pub(super) async fn replay_asserted_logout(
+    session: &mut ReplaySession<'_, '_>,
+    marker: (u64, u64),
+) -> TestResult {
+    use oteryn_protocol_oteryn::logout::LogoutResult;
+    session.service_through_marker(marker).await?;
+    let outcome = session.logout().await?;
+    if outcome.status != CommandStatus::Accepted || outcome.result != Some(LogoutResult::Accepted) {
+        return Err(format!("replay logout refused: {outcome:?}").into());
+    }
+    session.drain_through_logout(outcome).await?;
+    Ok(())
+}
+
 /// Admit over the captured wire bytes using the production decoder and Session. The row
 /// supplies the shipped UI driver and its rendered result. Use original capture admission
 /// parameters and exclude the sensitive ClientBootstrap bytes from `expected_commands`.

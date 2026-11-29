@@ -445,8 +445,13 @@ fn route_occupant_rejects_empty_tile_and_unexpected_motion() -> TestResult {
 #[test]
 fn c13_keeps_shared_logout_and_route_assertions() {
     let source = include_str!("../client_row_c13.rs");
-    assert_eq!(source.matches("harness_support::asserted_logout(").count(), 4);
-    assert!(source.contains("harness_support::route_occupant("));
+    assert_eq!(
+        source.matches("harness_support::asserted_logout(").count(),
+        4
+    );
+    assert!(source.contains("harness_support::route_step("));
+    assert!(source.contains("harness_support::replay_asserted_logout("));
+    assert!(!source.contains("client.step("));
     assert!(!source.contains(".logout().await"));
     assert!(!source.contains("step_retrying("));
 }

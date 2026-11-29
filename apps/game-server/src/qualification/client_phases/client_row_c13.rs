@@ -11,10 +11,25 @@ use super::harness_support;
 use super::*;
 use oteryn_dev_client::ChatDisposition;
 use oteryn_dev_client::{EntityKind, EntityRef, SessionEvent, WorldSpatialEntitiesDelta};
+use oteryn_protocol_oteryn::appearance::{
+    CAPABILITY_APPEARANCE_V1, CAPABILITY_FORGE_CREATURE_V1, Look,
+};
 
-const FIELD_CAPABILITIES: &[u32] = &[6, 286];
+const FIELD_CAPABILITIES: &[u32] = &[
+    6,
+    286,
+    CAPABILITY_APPEARANCE_V1,
+    CAPABILITY_FORGE_CREATURE_V1,
+];
 // Global Rat species data: https://tibia.fandom.com/wiki/Rat (summon = 200).
 const RAT_SUMMON_MANA: u32 = 200;
+// The Global Rat article omits its outfit ID. Crystal 201189f8,
+// data-global/monster/mammals/rat.lua:7, records the regular Rat outfit.
+const RAT_LOOK: Look = Look::Outfit {
+    look_type: 21,
+    colours: [0; 4],
+    addons: 0,
+};
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let result =
@@ -313,7 +328,7 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         .iter()
         .all(|capability| observer.selected_capabilities().contains(capability))
     {
-        return Err("C13.client observer lacks entity capabilities 6 and 286".into());
+        return Err("C13.client observer lacks entity or creature appearance capabilities".into());
     }
     let from = tile(owner.world_spatial().actor_position)?;
     let path = route(world, from, |at| {
@@ -756,7 +771,7 @@ async fn c13_client_replays_original_wire() -> TestResult {
             {
                 return Err("C13 replay fresh caster has the wrong mana or a visible Rat".into());
             }
-            replay_logout(session, fresh.logout_marker).await
+            harness_support::replay_asserted_logout(session, fresh.logout_marker).await
         },
     )
     .await?;
@@ -840,7 +855,7 @@ async fn replay_owner(record: OwnerReplay) -> TestResult {
             {
                 return Err("C13 replay summon did not debit exactly 200 mana".into());
             }
-            replay_logout(session, record.logout_marker).await
+            harness_support::replay_asserted_logout(session, record.logout_marker).await
         },
     )
     .await
@@ -884,20 +899,6 @@ async fn replay_route(
             return Err(format!("C13 replay step refused: {outcome:?}").into());
         }
     }
-    Ok(())
-}
-
-async fn replay_logout(
-    session: &mut harness_support::ReplaySession<'_, '_>,
-    marker: (u64, u64),
-) -> TestResult {
-    use oteryn_protocol_oteryn::logout::LogoutResult;
-    session.service_through_marker(marker).await?;
-    let outcome = session.logout().await?;
-    if outcome.status != CommandStatus::Accepted || outcome.result != Some(LogoutResult::Accepted) {
-        return Err(format!("C13 replay logout refused: {outcome:?}").into());
-    }
-    session.drain_through_logout(outcome).await?;
     Ok(())
 }
 
@@ -949,12 +950,17 @@ async fn replay_observer(record: ObserverReplay) -> TestResult {
                     {
                         return Err("C13 replay Battle panel omitted the Rat or caster".into());
                     }
+                    let appearances = session.visible_appearances();
+                    let look = appearances.iter().find(|entry| entry.entity.entity == rat);
+                    if look.and_then(|entry| entry.look.as_ref()) != Some(&RAT_LOOK) {
+                        return Err(format!("C13 replay Rat appearance mismatch: {look:?}").into());
+                    }
                 } else if row.is_some() || panel.rows.iter().any(|row| row.entity == caster) {
                     return Err("C13 replay Battle panel retained the Rat or caster".into());
                 }
             }
 
-            replay_logout(session, logout_marker).await
+            harness_support::replay_asserted_logout(session, logout_marker).await
         },
     )
     .await
