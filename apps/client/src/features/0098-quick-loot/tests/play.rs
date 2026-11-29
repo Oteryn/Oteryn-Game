@@ -1385,14 +1385,14 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
         );
         assert_eq!(command.payload, captured, "I07 probe {key}");
         let link = ui::link(&app)?;
-        let notices = || {
+        let notices = |link: &crate::play::PlayLink| {
             let mailbox = crate::play::mailbox::lock(&link.mailbox);
             let console = &mailbox.chat.console;
             console
                 .notices
                 .scoped_text(console.filters, console.display, NoticeScope::LootOnly)
         };
-        let before = notices();
+        let before = notices(link);
         let before_panel = link.discovery_panel().loot;
         let response = tape.click(&command, &outbox, reply.server_sequence)?;
         assert_eq!(response.command_id, reply.command_id);
@@ -1400,6 +1400,7 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
         assert_eq!(response.payload, reply.payload);
         app.update();
         require_empty_loot_queue(&mut commands, key)?;
+        let link = ui::link(&app)?;
         let panel = link.discovery_panel().loot;
         assert_eq!(panel.pending, None);
         if matches!(key, 19 | 20 | 27) {
@@ -1411,7 +1412,7 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
             assert_eq!(panel.skipped, before_panel.skipped, "I07 probe {key}");
             assert_eq!(panel.accepted, before_panel.accepted, "I07 probe {key}");
             assert_eq!(panel.result, before_panel.result);
-            assert_eq!(notices(), before);
+            assert_eq!(notices(link), before);
             assert_eq!(panel.feedback, "The server refused the request");
             continue;
         }
@@ -1431,7 +1432,7 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
             expected_items.sort_unstable();
         }
         assert_eq!(actual, expected_items, "I07 probe {key}");
-        let after = notices();
+        let after = notices(link);
         assert_eq!(
             after.matches("[Loot]").count(),
             before.matches("[Loot]").count() + usize::from(notice.is_some())
