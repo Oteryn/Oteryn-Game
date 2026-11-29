@@ -47,6 +47,66 @@ use std::time::Instant;
 /// FND-02 `ClientBootstrap.schema_revision` this client sends.
 const SCHEMA_REVISION: u32 = 1;
 
+/// The qualification harness supplies a fresh fixture grant so it can exercise
+/// gameplay admission without an interactive browser login.
+#[cfg(all(test, bevy_shell))]
+pub(crate) async fn admit_qualification(
+    address: std::net::SocketAddr,
+    certificate: &std::path::Path,
+    character: [u8; 16],
+    material: &[u8],
+    preferences: &std::path::Path,
+    world_id: String,
+    channel_id: String,
+) -> Result<AdmittedSession, Box<dyn std::error::Error>> {
+    let root = load_root_certificate(certificate)?;
+    let character_id = CharacterId::decode(&character)?;
+    let capabilities = gameplay_capabilities(character_id, Some(preferences));
+    let traffic = std::sync::Arc::new(crate::traffic::Traffic::default());
+    let session = oteryn_session_tcp::connection::admit_detailed_optimized_wrapped(
+        &address.ip().to_string(),
+        address.port(),
+        "localhost",
+        Admission {
+            appearance_items: None,
+            schema_revision: SCHEMA_REVISION,
+            character_id,
+            admission_material: material,
+            client_build_id: crate::CLIENT_BUILD,
+            supported_capabilities: &capabilities,
+            deadline: CONNECT_DEADLINE,
+        },
+        &root,
+        false,
+        |stream| crate::traffic::Counting::new(stream, traffic.clone()),
+    )
+    .await
+    .map_err(|refusal| format!("desktop admission failed: {refusal:?}"))?;
+    Ok(AdmittedSession {
+        character_id: character.iter().map(|byte| format!("{byte:02x}")).collect(),
+        preference_character_id: character_id,
+        character_name: String::new(),
+        training_requested: false,
+        session,
+        traffic,
+        world_id,
+        channel_id,
+        channels: Vec::new(),
+    })
+}
+
+fn gameplay_capabilities(
+    character: CharacterId,
+    preferences: Option<&std::path::Path>,
+) -> Vec<u32> {
+    let mut capabilities = crate::play::feature_0179_hotkey_equip::view::supported_capabilities(
+        *character.as_bytes(),
+        preferences,
+    );
+    capabilities.extend([615, 616, 617]);
+    capabilities
+}
+
 const fn rejected(class: PublicClass) -> GameplayEntryError {
     GameplayEntryError::Rejected(class)
 }
@@ -224,11 +284,8 @@ impl AdmissionAttempt for NativeAttempt<'_> {
     }
 
     async fn admit(&mut self) -> Result<Self::Output, Option<u32>> {
-        let mut capabilities = crate::play::feature_0179_hotkey_equip::view::supported_capabilities(
-            *self.character_id.as_bytes(),
-            self.config.preference_path.as_deref(),
-        );
-        capabilities.extend([615, 616, 617]);
+        let capabilities =
+            gameplay_capabilities(self.character_id, self.config.preference_path.as_deref());
         self.queue = None;
         let traffic = std::sync::Arc::new(crate::traffic::Traffic::default());
         let counted = std::sync::Arc::clone(&traffic);

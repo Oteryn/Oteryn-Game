@@ -443,9 +443,9 @@ fn route_occupant_rejects_empty_tile_and_unexpected_motion() -> TestResult {
 }
 
 #[test]
-fn g05_uses_shared_logout_for_both_desktop_phases() {
+fn g05_uses_the_shared_committed_release_check() {
     let source = include_str!("../full_row_g05.rs");
-    assert_eq!(source.matches("harness_support::asserted_logout(").count(), 2);
+    assert!(source.contains("harness_support::assert_committed_logout_release("));
     assert!(!source.contains(".logout().await"));
 }
 

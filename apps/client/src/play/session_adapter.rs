@@ -174,7 +174,25 @@ impl<S: SessionStream + Send> Stepper for Session<S> {
     }
 
     async fn logout(&mut self) -> Result<Option<LogoutResult>, SessionError> {
-        Ok(Session::logout(self).await?.result)
+        let outcome = Session::logout(self).await?;
+        #[cfg(all(test, bevy_shell))]
+        if std::env::var_os("OTERYN_G05_PHASE").is_some() {
+            println!("G05_DESKTOP_LOGOUT outcome={outcome:?}");
+        }
+        if outcome.result == Some(LogoutResult::Accepted) {
+            let duplicates = self.take_duplicate_outcomes();
+            if !duplicates.is_empty() {
+                return Err(SessionError::Io(std::io::Error::other(format!(
+                    "duplicate results at logout: {duplicates:?}"
+                ))));
+            }
+            self.drain_through_logout(outcome).await?;
+            #[cfg(all(test, bevy_shell))]
+            if std::env::var_os("OTERYN_G05_PHASE").is_some() {
+                println!("G05_DESKTOP_LOGOUT tls=close_notify");
+            }
+        }
+        Ok(outcome.result)
     }
 
     fn entities_changed(&self, held: &[WorldSpatialEntity]) -> Option<Vec<WorldSpatialEntity>> {

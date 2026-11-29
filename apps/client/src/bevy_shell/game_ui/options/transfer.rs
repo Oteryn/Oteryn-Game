@@ -380,6 +380,16 @@ mod tests {
 
     #[test]
     fn transfer_exports_resets_imports_and_restores_the_saved_options() -> TestResult {
+        run_transfer(false)
+    }
+
+    #[test]
+    #[ignore = "requires a fresh live G05 export and admission"]
+    fn replays_live_settings_export_after_readmission() -> TestResult {
+        run_transfer(true)
+    }
+
+    fn run_transfer(replay: bool) -> TestResult {
         bevy_tasks::IoTaskPool::get_or_init(|| {
             bevy_tasks::TaskPoolBuilder::new().num_threads(1).build()
         });
@@ -400,6 +410,9 @@ mod tests {
                 );
             }
         }
+        if replay != (phase.as_deref() == Some(std::ffi::OsStr::new("reopen"))) {
+            return Err("G05 replay requires the reopen phase and a live capture".into());
+        }
         let root = configured.as_deref().map_or(fixture.path(), Path::new);
         let character = if configured.is_some() {
             let encoded = std::env::var("OTERYN_G05_CHARACTER")?;
@@ -416,17 +429,34 @@ mod tests {
         let export = root.join("export.json");
         let active = PreferenceStore::character_path(&path, character);
         let expected = root.join("expected-after-restore.json");
-        if configured.is_some() && phase.as_deref() == Some(std::ffi::OsStr::new("reopen")) {
-            let expected = PreferenceStore::read_transfer(&expected)?;
-            assert_eq!(expected.audio_device, "Desk");
-            assert_eq!(expected.audio.master_volume, 81);
-            assert_eq!(PreferenceStore::read_transfer(&active)?, expected);
-            let mut owner = HostOwner::new(Some(path))?;
-            install_character(&mut owner, character, root)?;
-            assert_eq!(owner.settings.preferences, expected);
-            record_phase(root, &std::env::var("OTERYN_G05_CHARACTER")?, "reopen")?;
-            return Ok(());
-        }
+        let live = if configured.is_some() {
+            let bootstrap = crate::ClientBootstrap::new()?.with_shared_frontend();
+            let address = std::env::var("OTERYN_G05_ADDRESS")?.parse()?;
+            let certificate = std::env::var_os("NODE_BOOT_GAMEPLAY_CERT")
+                .ok_or("missing live desktop trust root")?;
+            let material = std::env::var("OTERYN_G05_ADMISSION_MATERIAL")?;
+            let admitted =
+                bootstrap
+                    .runtime
+                    .block_on(crate::native_entry::admit_qualification(
+                        address,
+                        Path::new(&certificate),
+                        character,
+                        material.as_bytes(),
+                        &path,
+                        std::env::var("OTERYN_G05_WORLD")?,
+                        std::env::var("OTERYN_G05_CHANNEL")?,
+                    ))??;
+            let snapshot = admitted.qualification_join();
+            assert_eq!(
+                (snapshot.0.x, snapshot.0.y, snapshot.0.floor),
+                (32369, 32238, -7)
+            );
+            let (view, link) = bootstrap.start_play(admitted)?;
+            Some((bootstrap, view, link, snapshot.1))
+        } else {
+            None
+        };
         let mut app = super::super::tests::app(Page::Basic, Some(path.clone()))?;
         app.add_plugins((
             MinimalPlugins,
@@ -451,10 +481,43 @@ mod tests {
         app.init_resource::<crate::bevy_shell::game_ui::viewport::WorldViewport>();
         crate::bevy_shell::install_owner_poll(&mut app);
         super::super::install(&mut app);
-        {
+        let live = {
             let mut owner = app.world_mut().non_send_mut::<HostOwner>();
-            install_character(&mut owner, character, root)?;
+            let live = if let Some((bootstrap, view, link, session)) = live {
+                assert!(owner.install_play(view, link));
+                assert_eq!(owner.settings.character_scope(), Some(character));
+                Some((bootstrap, session))
+            } else {
+                install_character(&mut owner, character, root)?;
+                None
+            };
             owner.open_graphics();
+            live
+        };
+        if phase.as_deref() == Some(std::ffi::OsStr::new("reopen")) {
+            let expected = PreferenceStore::read_transfer(&expected)?;
+            assert_eq!(expected.audio_device, "Desk");
+            assert_eq!(expected.audio.master_volume, 81);
+            assert_eq!(PreferenceStore::read_transfer(&active)?, expected);
+            holds_live(&app, &expected);
+            app.world_mut()
+                .non_send_mut::<HostOwner>()
+                .settings
+                .use_background_preferences();
+            app.update();
+            install_options_test_font(&mut app);
+            press_built(&mut app, "options.page.Misc")?;
+            enter_path(&mut app, &export)?;
+            press_built(&mut app, "misc.transfer.import")?;
+            finish_transfer(&mut app)?;
+            assert_feedback(&mut app, "Applied and saved")?;
+            let imported = PreferenceStore::read_transfer(&active)?;
+            assert_eq!(imported.audio_device, "Headset");
+            assert_eq!(imported.audio.master_volume, 37);
+            assert_eq!(imported, PreferenceStore::read_transfer(&export)?);
+            holds_live(&app, &imported);
+            let (_bootstrap, session) = live.ok_or("G05 replay requires live admission")?;
+            return record_live_logout(&mut app, root, "reopen", &session);
         }
         save_device(&mut app, "Headset", 37);
         let exported = PreferenceStore::read_transfer(&active)?;
@@ -493,15 +556,7 @@ mod tests {
             );
         }
         app.update();
-        let font = Font::from_bytes(
-            include_bytes!(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/tests/assets/FiraMono-subset.ttf"
-            ))
-            .to_vec(),
-        );
-        let font = app.world_mut().resource_mut::<Assets<Font>>().add(font);
-        app.world_mut().resource_mut::<Skins>().font = font;
+        install_options_test_font(&mut app);
 
         assert_eq!(app.world().resource::<OptionsState>().page, Page::Controls);
         press_built(&mut app, "options.page.Misc")?;
@@ -612,15 +667,27 @@ mod tests {
         assert_feedback(&mut app, "Applied and saved")?;
         assert_eq!(PreferenceStore::read_transfer(&active)?, overwritten);
         holds_live(&app, &overwritten);
+        if let Some((_bootstrap, session)) = live {
+            PreferenceStore::export_to(&overwritten, &expected)?;
+            return record_live_logout(&mut app, root, "transfer", &session);
+        }
         drop(app);
         let mut reopened = HostOwner::new(Some(path))?;
         reopened.settings.select_character(Some(character));
         assert_eq!(reopened.settings.preferences, overwritten);
-        if configured.is_some() {
-            PreferenceStore::export_to(&overwritten, &expected)?;
-            record_phase(root, &std::env::var("OTERYN_G05_CHARACTER")?, "transfer")?;
-        }
         Ok(())
+    }
+
+    fn install_options_test_font(app: &mut App) {
+        let font = Font::from_bytes(
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/assets/FiraMono-subset.ttf"
+            ))
+            .to_vec(),
+        );
+        let font = app.world_mut().resource_mut::<Assets<Font>>().add(font);
+        app.world_mut().resource_mut::<Skins>().font = font;
     }
 
     fn holds_live(app: &App, expected: &ReferencePreferences) {
@@ -632,10 +699,37 @@ mod tests {
         assert_eq!(owner.preferences_draft(), Some(expected), "live draft");
     }
 
-    fn record_phase(root: &Path, character: &str, phase: &str) -> TestResult {
+    fn record_live_logout(app: &mut App, root: &Path, phase: &str, session: &str) -> TestResult {
         use std::io::Write;
+        {
+            let owner = app.world().non_send::<HostOwner>();
+            owner
+                .play
+                .as_ref()
+                .ok_or("G05 desktop session ended before logout")?
+                .link
+                .request_logout();
+        }
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        loop {
+            app.update();
+            let owner = app.world().non_send::<HostOwner>();
+            if owner.play.is_none() {
+                assert!(
+                    owner.status.starts_with("Offline — Logged out."),
+                    "{}",
+                    owner.status
+                );
+                break;
+            }
+            if std::time::Instant::now() >= deadline {
+                return Err("G05 desktop logout did not finish".into());
+            }
+            std::thread::yield_now();
+        }
+        let character = std::env::var("OTERYN_G05_CHARACTER")?;
         let mut marker = std::fs::File::create_new(root.join(format!("verified-{phase}")))?;
-        writeln!(marker, "{phase}:{character}")?;
+        writeln!(marker, "{phase}:{character}:{session}")?;
         Ok(())
     }
 

@@ -51,17 +51,7 @@ pub(super) async fn asserted_logout(
         if outcome.status != CommandStatus::Accepted || outcome.result != Some(LogoutResult::Accepted) {
             return Err(format!("asserted logout refused: {outcome:?}").into());
         }
-        let released: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM game_durability_reconnect_sessions
-             WHERE game_session_id=encode($1,'hex')::uuid AND session_state=3
-               AND current_transport_ref IS NULL)",
-        )
-        .bind(session.as_bytes().as_slice())
-        .fetch_one(&mut database)
-        .await?;
-        if !released {
-            return Err(format!("release absent at Accepted logout: session={session:?} {outcome:?}").into());
-        }
+        assert_committed_logout_release(&mut database, session.as_bytes(), None).await?;
         client.session_mut().drain_through_logout(outcome).await?;
         super::evidence(&format!("ASSERTED_LOGOUT session={session:?} command_id={} server_sequence={} tls=close_notify release=observed", outcome.command_id, outcome.result_server_sequence));
         if let Some(path) = std::env::var_os("NODE_BOOT_ASSERTED_LOGOUT_LOG").filter(|path| !path.is_empty()) {
@@ -77,6 +67,27 @@ pub(super) async fn asserted_logout(
         }
         Ok(outcome)
     }).await
+}
+
+pub(super) async fn assert_committed_logout_release(
+    database: &mut sqlx::PgConnection,
+    session: &[u8; 16],
+    character: Option<&[u8; 16]>,
+) -> TestResult<()> {
+    let released: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM game_durability_reconnect_sessions
+         WHERE game_session_id=encode($1,'hex')::uuid AND session_state=3
+           AND current_transport_ref IS NULL
+           AND ($2::bytea IS NULL OR character_id=encode($2,'hex')::uuid))",
+    )
+    .bind(session.as_slice())
+    .bind(character.map(|id| id.as_slice()))
+    .fetch_one(database)
+    .await?;
+    if !released {
+        return Err(format!("release absent at Accepted logout: session={session:?}").into());
+    }
+    Ok(())
 }
 
 fn logout_recovery_trace<'a>(line: &'a str, session: &str) -> Option<&'a str> {

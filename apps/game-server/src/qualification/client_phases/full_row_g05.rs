@@ -1,6 +1,7 @@
 //! G05 delegates local settings persistence to the native client's app-level test.
 use super::*;
 use oteryn_dev_client::client_ui::reference_preferences;
+use std::path::PathBuf;
 
 const SETTINGS_TEST: &str = concat!(
     "play::feature_local_reference_preferences::settings::sync::e2e_n05::",
@@ -8,6 +9,8 @@ const SETTINGS_TEST: &str = concat!(
 );
 
 const DESKTOP_TRANSFER: &str = "bevy_shell::game_ui::options::transfer::tests::transfer_exports_resets_imports_and_restores_the_saved_options";
+const DESKTOP_REPLAY: &str =
+    "bevy_shell::game_ui::options::transfer::tests::replays_live_settings_export_after_readmission";
 const DESKTOP_SHORTCUT: &str =
     "bevy_shell::owner::tests::ctrl_k_opens_the_hotkey_options_only_outside_blocked_input";
 const TEST_TIMEOUT_SECONDS: u64 = 900;
@@ -15,6 +18,17 @@ const TEST_TIMEOUT_SECONDS: u64 = 900;
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
     let result = verdict::observe(client_settings(clients)).await;
+    if let Err(error) = &result {
+        let detail = error
+            .to_string()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join("-");
+        evidence(&format!(
+            "e2e_all scenario=G05.client status=FAIL seconds={:.3} evidence={detail}",
+            started.elapsed().as_secs_f64(),
+        ));
+    }
     let (status, detail) = match result {
         Ok(()) => ("PASS", "exact-settings-and-desktop-relog".to_owned()),
         Err(error) => (
@@ -41,9 +55,12 @@ async fn client_settings(clients: &SeamClients<'_>) -> TestResult {
     run_client_test(SETTINGS_TEST, None).await?;
     run_client_test(DESKTOP_SHORTCUT, None).await?;
 
+    let parent = std::env::var_os("E2E_ALL_CAPTURE_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
     let output = std::process::Command::new("mktemp")
         .args(["-d", "oteryn-g05.XXXXXXXX"])
-        .current_dir(std::env::temp_dir())
+        .current_dir(&parent)
         .output()?;
     if !output.status.success() {
         return Err("G05 could not create private preferences directory".into());
@@ -54,71 +71,113 @@ async fn client_settings(clients: &SeamClients<'_>) -> TestResult {
     }) {
         return Err("G05 received an invalid private directory name".into());
     }
-    let root = std::env::temp_dir().join(name);
-    let result = desktop_relog(clients, &root).await;
-    let cleanup = std::fs::remove_dir_all(&root);
-    result?;
-    cleanup?;
+    let root = parent.join(name);
+    let started = std::time::Instant::now();
+    desktop_relog(clients, &root).await?;
+    evidence(&format!(
+        "e2e_all scenario=G05.client status=PASS seconds={:.3} evidence=capture:{}:replay:{}",
+        started.elapsed().as_secs_f64(),
+        root.join("export.json").display(),
+        root.join("replay.log").display(),
+    ));
     Ok(())
 }
 
 async fn desktop_relog(clients: &SeamClients<'_>, root: &Path) -> TestResult {
     let character = uuid_text(&clients.characters[1]).replace('-', "");
-    let mut first = connect_world(clients, 0x75).await?;
-    if tile(first.world_spatial().actor_position)? != TOWN {
-        return Err("G05 first admission did not enter the logout-safe town".into());
+    let transfer_session = desktop_phase(clients, root, &character, "transfer", 0x75).await?;
+    let capture = root.join("export.json");
+    let exported = std::fs::read(&capture)?;
+    if exported.is_empty() {
+        return Err("G05 desktop export was empty".into());
     }
-    client_test_while_admitted(&mut first, root, &character, "transfer").await?;
-    harness_support::asserted_logout(&mut first, clients.url).await?;
-    drop(first);
-    let mut second = connect_world(clients, 0x76).await?;
-    if tile(second.world_spatial().actor_position)? != TOWN {
-        return Err("G05 relog did not restore the town position".into());
-    }
-    client_test_while_admitted(&mut second, root, &character, "reopen").await?;
-    harness_support::asserted_logout(&mut second, clients.url).await?;
-    evidence(&format!(
-        "G05_SETTINGS_RELOG_CHECK PASS character={character}"
-    ));
-    Ok(())
+    evidence(&format!("G05_CLIENT_CAPTURE path={}", capture.display()));
+    let result = desktop_phase(clients, root, &character, "reopen", 0x76).await;
+    let valid = match result {
+        Ok(session) if session != transfer_session && std::fs::read(&capture)? == exported => {
+            Ok(())
+        }
+        Ok(_) => Err("G05 replay reused a session or changed the capture".into()),
+        Err(error) => Err(error),
+    };
+    valid
 }
 
-async fn client_test_while_admitted(
-    client: &mut oteryn_dev_client::DevClientSession,
+struct DesktopPhase {
+    root: PathBuf,
+    character: String,
+    phase: &'static str,
+    address: SocketAddr,
+    world: String,
+    channel: String,
+    material: String,
+}
+
+async fn desktop_phase(
+    clients: &SeamClients<'_>,
     root: &Path,
     character: &str,
-    phase: &str,
-) -> TestResult {
-    let test = run_client_test(DESKTOP_TRANSFER, Some((root, character, phase)));
-    tokio::pin!(test);
-    loop {
-        let idle = client.service_liveness(Duration::from_secs(1));
-        tokio::pin!(idle);
-        tokio::select! {
-            result = &mut test => {
-                idle.await?;
-                return result;
-            }
-            result = &mut idle => result?,
-        }
+    phase: &'static str,
+    tag: u8,
+) -> TestResult<String> {
+    let material = row_admission_material(clients, tag, 1).await?;
+    run_client_test(
+        if phase == "reopen" {
+            DESKTOP_REPLAY
+        } else {
+            DESKTOP_TRANSFER
+        },
+        Some(DesktopPhase {
+            root: root.to_owned(),
+            character: character.to_owned(),
+            phase,
+            address: clients.address,
+            world: uuid_text(&clients.world),
+            channel: uuid_text(&clients.channel),
+            material,
+        }),
+    )
+    .await?;
+    let marker = std::fs::read_to_string(root.join(format!("verified-{phase}")))?;
+    let session = marker
+        .strip_prefix(&format!("{phase}:{character}:"))
+        .and_then(|line| line.strip_suffix('\n'))
+        .ok_or("G05 live desktop marker mismatch")?;
+    if session.len() != 32 || !session.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err("invalid G05 session identity".into());
     }
+    use sqlx::Connection;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let mut session_id = [0; 16];
+    for (index, byte) in session_id.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&session[index * 2..index * 2 + 2], 16)?;
+    }
+    harness_support::assert_committed_logout_release(
+        &mut database,
+        &session_id,
+        Some(&clients.characters[1]),
+    )
+    .await?;
+    evidence(&format!(
+        "G05_DESKTOP_PHASE_CHECK PASS phase={phase} character={character} session={session}"
+    ));
+    Ok(session.to_owned())
 }
 
-async fn run_client_test(test: &'static str, relog: Option<(&Path, &str, &str)>) -> TestResult {
-    let relog = relog
-        .map(|(root, character, phase)| (root.to_owned(), character.to_owned(), phase.to_owned()));
+async fn run_client_test(test: &'static str, relog: Option<DesktopPhase>) -> TestResult {
     // Cargo compilation has its own hard deadline. The watchdog resumes
     // after the bounded subprocess wait.
     verdict::Harness::global().bounded_wait(
         tokio::time::Instant::now() + Duration::from_secs(TEST_TIMEOUT_SECONDS + 10),
         "client-settings-subprocess",
     );
-    if let Some((root, _, phase)) = &relog
-        && root.join(format!("verified-{phase}")).try_exists()?
-    {
-        return Err(format!("G05 settings verification marker already exists for {phase}").into());
-    }
-    let child_relog = relog.clone();
+    let log_path = relog.as_ref().map(|phase| {
+        phase.root.join(if phase.phase == "reopen" {
+            "replay.log"
+        } else {
+            "transfer.log"
+        })
+    });
     let output = tokio::task::spawn_blocking(move || {
         let mut command = std::process::Command::new("timeout");
         command
@@ -144,15 +203,29 @@ async fn run_client_test(test: &'static str, relog: Option<(&Path, &str, &str)>)
                 "--show-output",
             ])
             .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."));
-        if let Some((root, character, phase)) = child_relog {
+        if let Some(phase) = relog {
             command
-                .env("OTERYN_G05_SETTINGS_DIR", root)
-                .env("OTERYN_G05_CHARACTER", character)
-                .env("OTERYN_G05_PHASE", phase);
+                .env("LOCALAPPDATA", &phase.root)
+                .env("OTERYN_G05_SETTINGS_DIR", phase.root)
+                .env("OTERYN_G05_CHARACTER", phase.character)
+                .env("OTERYN_G05_PHASE", phase.phase)
+                .env("OTERYN_G05_ADDRESS", phase.address.to_string())
+                .env("OTERYN_G05_WORLD", phase.world)
+                .env("OTERYN_G05_CHANNEL", phase.channel)
+                .env("OTERYN_G05_ADMISSION_MATERIAL", phase.material);
+        }
+        if test == DESKTOP_REPLAY {
+            command.arg("--ignored");
         }
         command.output()
     })
     .await??;
+    if let Some(log_path) = log_path {
+        use std::io::Write;
+        let mut log = std::fs::File::create_new(log_path)?;
+        log.write_all(&output.stdout)?;
+        log.write_all(&output.stderr)?;
+    }
     let stdout = String::from_utf8_lossy(&output.stdout);
     print!("{stdout}");
     let passed_line = format!("test {test} ... ok");
@@ -167,15 +240,6 @@ async fn run_client_test(test: &'static str, relog: Option<(&Path, &str, &str)>)
             output.status
         )
         .into());
-    }
-    if let Some((root, character, phase)) = relog {
-        let marker = std::fs::read_to_string(root.join(format!("verified-{phase}")))?;
-        if marker != format!("{phase}:{character}\n") {
-            return Err(format!("G05 settings verification marker mismatch for {phase}").into());
-        }
-        evidence(&format!(
-            "G05_DESKTOP_PHASE_CHECK PASS phase={phase} character={character}"
-        ));
     }
     Ok(())
 }

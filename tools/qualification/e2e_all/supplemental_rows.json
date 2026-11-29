@@ -75,6 +75,7 @@
     ["W21", "Boss difficulty selection"]
   ],
   "client": [
+    ["G05", "Replay the export created on a live desktop session after fresh readmission"],
     ["N01", "House guest list capture"],
     ["N02", "Wheel save and query capture"],
     ["N03", "Depot search capture"],

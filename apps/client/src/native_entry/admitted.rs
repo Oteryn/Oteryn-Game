@@ -19,6 +19,17 @@ pub struct AdmittedSession {
 }
 
 impl AdmittedSession {
+    #[cfg(all(test, bevy_shell))]
+    pub(crate) fn qualification_join(&self) -> (oteryn_session::ActorPosition, String) {
+        let id = self.session.join_snapshot().game_session_id;
+        let id = id
+            .as_bytes()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        (self.session.world_spatial().actor_position, id)
+    }
+
     pub(crate) fn bulletin(&self) -> Option<&str> {
         self.session.bulletin()
     }

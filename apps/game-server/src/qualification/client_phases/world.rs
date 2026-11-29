@@ -3504,11 +3504,11 @@ async fn platform_row_grant(clients: &SeamClients<'_>, index: usize) -> TestResu
     Ok(String::from_utf8(output.stdout)?)
 }
 
-pub(super) async fn connect_character(
+async fn row_admission_material(
     clients: &SeamClients<'_>,
     tag: u8,
     index: usize,
-) -> TestResult<oteryn_dev_client::DevClientSession> {
+) -> TestResult<String> {
     wait_character_released(clients, index).await?;
     let token = if requires_platform_grant(&clients.accounts[index]) {
         platform_row_grant(clients, index).await?
@@ -3529,6 +3529,15 @@ pub(super) async fn connect_character(
         };
         sign_grant(&grant, now_seconds()?)
     };
+    Ok(token)
+}
+
+pub(super) async fn connect_character(
+    clients: &SeamClients<'_>,
+    tag: u8,
+    index: usize,
+) -> TestResult<oteryn_dev_client::DevClientSession> {
+    let token = row_admission_material(clients, tag, index).await?;
     let client = oteryn_dev_client::connect_session(oteryn_dev_client::JoinRequest {
         address: clients.address,
         server_name: "localhost",

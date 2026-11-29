@@ -37,6 +37,7 @@ class ReportTests(unittest.TestCase):
         output, complete = summary([], found, additional_rows=extra, client_rows=clients)
         self.assertIn("G01 ", output)
         self.assertIn("slice N01.client | PASS", output)
+        self.assertIn("slice G05.client | FAIL | 0.000 | required replay missing", output)
         self.assertIn("G38 ", output)
         self.assertFalse(complete)
         self.assertNotIn("N01 ", output)
@@ -50,7 +51,7 @@ class ReportTests(unittest.TestCase):
     def test_supplemental_registry_rejects_invalid_and_duplicate_ids(self):
         for text in [
             '{"full": [["G01", "House"], ["G01", "Duplicate"]], "client": []}',
-            '{"full": [["G01", "House"]], "client": [["G01", "Duplicate"]]}',
+            '{"full": [], "client": [["G01", "House"], ["G01", "Duplicate"]]}',
             '{"full": [["G001", "House"]], "client": []}',
             '{"full": [["G01", ""]], "client": []}',
             '{"full": [], "client": [], "extra": []}',
