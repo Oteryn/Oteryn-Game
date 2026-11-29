@@ -48,6 +48,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return None;
         }
         let native = self.active_generation?.native_gameplay()?;
+        // Capacity can be the first Premium consumer at entry, especially when
+        // the session's Wheel projection is deferred. Settle delivery before
+        // the read-only transaction samples the live, account-keyed view.
+        self.session_premium_gate(admitted.game_session_id).await;
         let weights = NativeItemWeights(native).with_wheel(self.premium_coordinator);
         let (capacity, carried) = self
             .root

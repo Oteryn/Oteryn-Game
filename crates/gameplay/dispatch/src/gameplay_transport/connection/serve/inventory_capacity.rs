@@ -42,6 +42,31 @@ where
     Ok(())
 }
 
+pub(super) fn reread_immediately_after_command(
+    command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+    dispatch: &Dispatch,
+) -> bool {
+    use oteryn_protocol_oteryn::{atelier::v2, wheel};
+    // NPC talk can commit a fee burn (including promotion). Detect the change
+    // before the command is converted to a trade reply with optional item deltas.
+    if matches!(dispatch, Dispatch::Npc(NpcIntentDisposition::Ok, _, true)) {
+        return true;
+    }
+    let Dispatch::Reply(CommandStatus::Accepted, payload) = dispatch else {
+        return false;
+    };
+    match command.command_type {
+        wheel::COMMAND_TYPE_WHEEL_ALLOCATION => {
+            wheel::decode_wheel_request(command.payload).is_ok_and(|request| request.action != 0)
+                && wheel::decode_wheel_reply(payload).is_ok_and(|reply| !reply.refused)
+        }
+        v2::COMMAND_TYPE_ATELIER_V2_REPLACE_VESSEL => {
+            v2::decode_reply(payload).is_ok_and(|reply| !reply.refused)
+        }
+        _ => false,
+    }
+}
+
 /// INVCAP-1: a command of this connection that committed an item change (a move, a pickup or
 /// drop, a use, an NPC trade) makes the next visibility tick reread the capacity.
 pub(super) fn reread_after_command(

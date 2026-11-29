@@ -25,6 +25,14 @@ use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 use std::sync::Arc;
 
 pub(super) fn run_source_promotion_scenario(npc_stem: &'static str) -> TestResult {
+    run_promotion(npc_stem, false)
+}
+
+pub(super) fn run_capacity_promotion_scenario() -> TestResult {
+    run_promotion("eremo", true)
+}
+
+fn run_promotion(npc_stem: &'static str, verify_capacity: bool) -> TestResult {
     run(async |admin| {
         reset();
         // Compile content before opening the admission holder; cold Native setup can exceed
@@ -156,6 +164,20 @@ pub(super) fn run_source_promotion_scenario(npc_stem: &'static str) -> TestResul
             .map_err(|_| "current session fence")?
             .ok_or("active fence")?
             .item_fence();
+        if verify_capacity {
+            let publication =
+                Box::pin(publish_promotion_capacity(&owner, &dependencies, npc, fence)).await;
+            assert!(
+                h.root.read_promotion_for_session(&authority, &h.node, fence)
+                    .await.map_err(debug)?,
+                "the NPC confirmation committed promotion"
+            );
+            publication?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         // Greetings, prompt, and confirmation are all real NPC_TALK dispatches.
         for (command_id, text) in [(1, "hi"), (2, "promotion"), (3, "yes")] {
             let outcome = owner
@@ -564,4 +586,98 @@ pub(super) fn run_source_promotion_scenario(npc_stem: &'static str) -> TestResul
         drop(seal);
         h.cleanup().await
     })
+}
+
+async fn publish_promotion_capacity(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    dependencies: &Dependencies,
+    npc: EntityRef,
+    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+) -> TestResult {
+    use super::capacity_publication;
+    use crate::durability::item_transfer::ItemWeightLookup;
+    use crate::gameplay_transport::connection::{FirstEntryOutcome, IDLE_LIVENESS, serve_admitted};
+    use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
+    use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
+    use oteryn_protocol_oteryn::npc_service as wire;
+    use oteryn_protocol_oteryn::{
+        ClientCommandValue, CommandStatus, MessageType, decode_command_result,
+        decode_wire_envelope, encode_client_command,
+    };
+    use std::time::Duration;
+
+    let selected = capacity_publication::select(wire::CAPABILITY_NPC_SERVICE_V1)?;
+    let mut admitted = dependencies.admitted;
+    admitted.first_entry = FirstEntryOutcome::Positioned;
+    admitted.item_fence = Some(fence);
+    admitted.continuity.selected_capabilities = selected;
+    let native = owner
+        .active_generation
+        .and_then(|active| active.native_gameplay())
+        .ok_or("native items")?;
+    let weight = NativeItemWeights(native)
+        .weight_of(&super::atelier_fixtures::fixture::fragment_definition(
+            "oteryn:item.tibia.i3043",
+        ))
+        .map_err(debug)?;
+    assert!(weight > 0, "the promotion fee has carried weight");
+
+    let (mut server, mut client) = tokio::io::duplex(256 * 1024);
+    let serving = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS);
+    let driving = async move {
+        let before = loop {
+            let frame =
+                tokio::time::timeout(Duration::from_secs(2), read_frame(&mut client)).await??;
+            if let Some(value) =
+                capacity_publication::capacity(decode_wire_envelope(&frame)?, selected)?
+            {
+                break value;
+            }
+        };
+        let mut reply_sequence = 0;
+        for (command_id, text) in [(1, "hi"), (2, "promotion"), (3, "yes")] {
+            let payload = wire::encode_npc_talk_intent(&NpcTalkIntent {
+                npc_actor: npc,
+                text: text.into(),
+            })
+            .map_err(debug)?;
+            let frame = encode_client_command(
+                admitted.continuity.connection_generation,
+                &ClientCommandValue {
+                    command_id,
+                    command_type: wire::COMMAND_TYPE_NPC_TALK_INTENT,
+                    payload: &payload,
+                },
+            )?;
+            write_frame(&mut client, &frame).await?;
+            loop {
+                let frame =
+                    tokio::time::timeout(Duration::from_secs(2), read_frame(&mut client)).await??;
+                let envelope = decode_wire_envelope(&frame)?;
+                if envelope.message_type() == MessageType::CommandResult {
+                    let result = decode_command_result(envelope.payload())?;
+                    assert_eq!(
+                        (result.command_id, result.status),
+                        (command_id, CommandStatus::Accepted)
+                    );
+                    assert_eq!(
+                        wire::decode_npc_intent_result(result.payload).map_err(debug)?,
+                        NpcIntentDisposition::Ok
+                    );
+                    reply_sequence = envelope.server_sequence();
+                    break;
+                }
+            }
+        }
+        let frame = tokio::time::timeout(Duration::from_secs(2), read_frame(&mut client)).await??;
+        let envelope = decode_wire_envelope(&frame)?;
+        assert_eq!(envelope.server_sequence(), reply_sequence + 1);
+        let after = capacity_publication::capacity(envelope, selected)?
+            .ok_or("first frame after promotion reply must publish capacity")?;
+        assert_eq!(after.capacity, before.capacity);
+        assert_eq!(after.free, before.free + 2 * weight);
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    let (_, result) = tokio::join!(serving, driving);
+    result
 }
