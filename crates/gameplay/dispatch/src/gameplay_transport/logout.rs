@@ -501,126 +501,137 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             store
         };
         let release = TerminalRelease::Logout(controller.transport);
-        // Nothing is fenced yet when no transition id can be minted.
-        let token = {
-            let mut runtime = self.runtime.lock().await;
-            if channel_switch
-                && let Some(lock) = self.switch_encounter_lock(&runtime, actor, session)
-            {
-                return Err(lock);
-            }
-            let Ok(token) = release.fence(&mut runtime) else {
-                operator_event("event=logout_busy stage=release_fence");
-                return Ok(LogoutReply::Result(LogoutResult::Busy));
-            };
-            token
-        };
-        let mut hold = FenceHold::new(session, token);
-        let step = {
-            let mut progress = ReleaseProgress::for_logout(self.root, command_id, channel_switch);
-            let step = loop {
-                let step = self
-                    .release_attempt(&admitted, &store, release, &mut hold, &mut progress)
-                    .await;
-                let Err(stage) = step else {
-                    break step;
-                };
-                // Conditions already used the remaining window at their save point.
-                if (!channel_switch
-                    && matches!(
-                        stage,
-                        ReleaseRetryStage::Conditions | ReleaseRetryStage::ConditionsHolder
-                    ))
-                    || !progress.retry(stage).await
+        let retry_budget = AdmissionRetryBudget::for_command(self.root);
+        let mut fence_wait = LogoutFenceWait::for_budget("logout_release", &retry_budget);
+        loop {
+            // Nothing is fenced yet when no transition id can be minted.
+            let token = {
+                let mut runtime = self.runtime.lock().await;
+                if channel_switch
+                    && let Some(lock) = self.switch_encounter_lock(&runtime, actor, session)
                 {
-                    break step;
+                    return Err(lock);
                 }
+                let Ok(token) = release.fence(&mut runtime) else {
+                    operator_event("event=logout_busy stage=release_fence");
+                    return Ok(LogoutReply::Result(LogoutResult::Busy));
+                };
+                token
             };
-            if matches!(&step, Ok(ReleaseAttempt::Done(GraceExpiryResult::Released)))
-                && let Some(retry) = &progress.retry
-                && retry.attempts > 0
+            let mut hold = FenceHold::new(session, token);
+            let step = {
+                let mut progress = ReleaseProgress::for_logout(self.root, command_id, channel_switch);
+                let step = loop {
+                    let step = self
+                        .release_attempt(&admitted, &store, release, &mut hold, &mut progress)
+                        .await;
+                    let Err(stage) = step else {
+                        break step;
+                    };
+                    // Conditions already used the remaining window at their save point.
+                    if (!channel_switch
+                        && matches!(
+                            stage,
+                            ReleaseRetryStage::Conditions | ReleaseRetryStage::ConditionsHolder
+                        ))
+                        || !progress.retry(stage).await
+                    {
+                        break step;
+                    }
+                };
+                if matches!(&step, Ok(ReleaseAttempt::Done(GraceExpiryResult::Released)))
+                    && let Some(retry) = &progress.retry
+                    && retry.attempts > 0
+                {
+                    operator_event(&format!(
+                        "event=logout_release_completed command_id={} attempt={} elapsed_ms={}",
+                        retry.command_id.unwrap_or_default(),
+                        retry.attempts + 1,
+                        retry.started.elapsed().as_millis(),
+                    ));
+                }
+                step
+            };
+            if let Err(stage) = step
+                && !channel_switch
             {
+                #[cfg(test)]
+                let _ = LOGOUT_RELEASE_PROBE.try_with(|probe| probe.retry_exhausted.notify_one());
                 operator_event(&format!(
-                    "event=logout_release_completed command_id={} attempt={} elapsed_ms={}",
-                    retry.command_id.unwrap_or_default(),
-                    retry.attempts + 1,
-                    retry.started.elapsed().as_millis(),
+                    "event=logout_busy stage=release_retry_exhausted phase={}",
+                    stage.label()
                 ));
             }
-            step
-        };
-        if let Err(stage) = step
-            && !channel_switch
-        {
-            #[cfg(test)]
-            let _ = LOGOUT_RELEASE_PROBE.try_with(|probe| probe.retry_exhausted.notify_one());
-            operator_event(&format!(
-                "event=logout_busy stage=release_retry_exhausted phase={}",
-                stage.label()
-            ));
-        }
-        Ok(match step {
-            Ok(ReleaseAttempt::Done(GraceExpiryResult::Released)) => {
-                LogoutReply::Result(LogoutResult::Accepted)
-            }
-            // The session is not this logout's to end, and its fence is lifted.
-            Ok(ReleaseAttempt::Done(GraceExpiryResult::NotApplicable)) => {
-                operator_event("event=logout_busy stage=release_not_applicable");
-                LogoutReply::Result(LogoutResult::Busy)
-            }
-            // A refused fence, or a committed release whose actor could not be removed: the
-            // lifecycle reconciles from the row.
-            Ok(ReleaseAttempt::Done(GraceExpiryResult::Unknown) | ReleaseAttempt::Unknown) => {
-                self.states.fence_holders.keep(hold);
-                operator_event("event=logout_unknown stage=release_attempt kind=unknown");
-                LogoutReply::Unknown
-            }
-            Err(ReleaseRetryStage::ConditionsHolder) if !channel_switch => {
-                // Every attempt that returned a retry stage stopped before the terminal
-                // release. Its exact local token can be lifted without another checkout.
-                let lifted = self.states.fence_holders.lift(
-                    &mut *self.runtime.lock().await,
-                    actor,
-                    &mut hold,
-                );
-                if lifted.is_ok() {
+            return Ok(match step {
+                Ok(ReleaseAttempt::Done(GraceExpiryResult::Released)) => {
+                    LogoutFenceWait::recovered(fence_wait);
+                    LogoutReply::Result(LogoutResult::Accepted)
+                }
+                // The session is not this logout's to end, and its fence is lifted.
+                Ok(ReleaseAttempt::Done(GraceExpiryResult::NotApplicable)) => {
+                    operator_event("event=logout_busy stage=release_not_applicable");
                     LogoutReply::Result(LogoutResult::Busy)
-                } else {
+                }
+                // A refused fence, or a committed release whose actor could not be removed: the
+                // lifecycle reconciles from the row.
+                Ok(ReleaseAttempt::Done(GraceExpiryResult::Unknown) | ReleaseAttempt::Unknown) => {
                     self.states.fence_holders.keep(hold);
+                    operator_event("event=logout_unknown stage=release_attempt kind=unknown");
                     LogoutReply::Unknown
                 }
-            }
-            Err(stage) => match self.settle_unended(&store, actor, &mut hold).await {
-                UnendedSettle::Lifted => {
-                    operator_event(&format!(
-                        "event=logout_busy stage=release_retry_lifted phase={}",
-                        stage.label()
-                    ));
-                    LogoutReply::Result(LogoutResult::Busy)
-                }
-                UnendedSettle::Terminal => {
-                    match self
-                        .retire_reconciled(controller.account_id, session, actor)
-                        .await
-                    {
-                        GraceExpiryResult::Released => LogoutReply::Result(LogoutResult::Accepted),
-                        _ => {
-                            operator_event("event=logout_unknown stage=retire kind=unknown");
-                            LogoutReply::Unknown
-                        }
+                Err(ReleaseRetryStage::ConditionsHolder) if !channel_switch => {
+                    // Every attempt that returned a retry stage stopped before the terminal
+                    // release. Its exact local token can be lifted without another checkout.
+                    let lifted = self.states.fence_holders.lift(
+                        &mut *self.runtime.lock().await,
+                        actor,
+                        &mut hold,
+                    );
+                    if lifted.is_ok() {
+                        LogoutReply::Result(LogoutResult::Busy)
+                    } else {
+                        self.states.fence_holders.keep(hold);
+                        LogoutReply::Unknown
                     }
                 }
-                UnendedSettle::Unknown => {
-                    self.states.fence_holders.keep(hold);
-                    operator_event(&format!(
-                        "event=logout_unknown stage=logout_settle kind=unknown phase={}",
-                        stage.label()
-                    ));
-                    LogoutReply::Unknown
-                }
-            },
-        })
+                Err(stage) => match self.settle_unended(&store, actor, &mut hold).await {
+                    UnendedSettle::Lifted => {
+                        if !channel_switch && LogoutFenceWait::retry(
+                            &mut fence_wait, &retry_budget, AdmissionRefusal::Unavailable, true
+                        ).await {
+                            continue;
+                        }
+                        operator_event(&format!(
+                            "event=logout_busy stage=release_retry_lifted phase={}",
+                            stage.label()
+                        ));
+                        LogoutReply::Result(LogoutResult::Busy)
+                    }
+                    UnendedSettle::Terminal => {
+                        match self
+                            .retire_reconciled(controller.account_id, session, actor)
+                            .await
+                        {
+                            GraceExpiryResult::Released => LogoutReply::Result(LogoutResult::Accepted),
+                            _ => {
+                                operator_event("event=logout_unknown stage=retire kind=unknown");
+                                LogoutReply::Unknown
+                            }
+                        }
+                    }
+                    UnendedSettle::Unknown => {
+                        self.states.fence_holders.keep(hold);
+                        operator_event(&format!(
+                            "event=logout_unknown stage=logout_settle kind=unknown phase={}",
+                            stage.label()
+                        ));
+                        LogoutReply::Unknown
+                    }
+                },
+            });
+        }
     }
+
     /// §1.6: a session whose current row is TERMINAL when its transport loss is committed ended
     /// in a release whose acknowledgement was lost. Its actor is retired: Premium release, the
     /// exact actor slot removed, its fences forgotten. An unreadable row is `Unknown`, and the
