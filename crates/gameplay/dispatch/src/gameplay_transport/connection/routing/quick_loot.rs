@@ -12,7 +12,17 @@ pub(in super::super) fn selected_moved(command_type: u32, payload: &[u8]) -> boo
         && wire::QuickLootClickOutcome::decode(payload) == Ok(wire::QuickLootClickOutcome::Moved)
 }
 
-pub(in super::super) fn stale_move(command_type: u32, status: CommandStatus, payload: &[u8]) -> bool {
+pub(in super::super) fn loot_items_moved(command_type: u32, payload: &[u8]) -> bool {
+    command_type == wire::COMMAND_TYPE_QUICK_LOOT
+        && wire::decode_quick_loot_result(payload)
+            .is_ok_and(|result| result.items.iter().any(|item| item.accepted))
+}
+
+pub(in super::super) fn stale_move(
+    command_type: u32,
+    status: CommandStatus,
+    payload: &[u8],
+) -> bool {
     matches!(
         command_type,
         wire::COMMAND_TYPE_QUICK_LOOT | wire::COMMAND_TYPE_QUICK_LOOT_DISTRIBUTE
@@ -77,7 +87,10 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             let ItemKey::Entity(corpse_identity) = view.open_corpse_of(&key)? else {
                 return None;
             };
-            Some(transport::quick_loot::OpenLootSelection { corpse_identity, entry })
+            Some(transport::quick_loot::OpenLootSelection {
+                corpse_identity,
+                entry,
+            })
         });
         let (status, payload) = authority
             .quick_loot_selected(*admitted, use_command, request, selection)

@@ -49,18 +49,15 @@ pub(super) fn reread_after_command(
     command_type: u32,
     dispatch: &Dispatch,
 ) {
-    use oteryn_protocol_oteryn::{mail, player_trade, quick_loot};
+    use oteryn_protocol_oteryn::{mail, player_trade};
     let committed_transfer = match dispatch {
         Dispatch::Reply(CommandStatus::Accepted, payload) => {
             (command_type == u32::from(mail::COMMAND_TYPE_MAIL)
                 && payload.as_slice() == [mail::MailOutcome::Posted as u8])
                 || (command_type == player_trade::COMMAND_TYPE_PLAYER_TRADE_INTENT
                     && payload.as_slice() == [8, player_trade::ResultCode::Completed as u8])
-                || (command_type == quick_loot::COMMAND_TYPE_QUICK_LOOT
-                    && (quick_loot::QuickLootClickOutcome::decode(payload)
-                        == Ok(quick_loot::QuickLootClickOutcome::Moved)
-                        || quick_loot::decode_quick_loot_result(payload)
-                            .is_ok_and(|result| result.items.iter().any(|item| item.accepted))))
+                || routing::quick_loot::selected_moved(command_type, payload)
+                || routing::quick_loot::loot_items_moved(command_type, payload)
         }
         _ => false,
     };

@@ -409,6 +409,12 @@ where
                     .await?;
             }
         }
+        Dispatch::Reply(CommandStatus::Accepted, payload)
+            if session.item_view.is_some()
+                && routing::quick_loot::loot_items_moved(command.command_type, &payload) =>
+        {
+            forge::refresh(stream, authority, session).await?;
+        }
         Dispatch::Reply(CommandStatus::Accepted, _)
             if forge::changes_inventory(command)
                 || command.command_type
