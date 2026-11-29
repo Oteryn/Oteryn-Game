@@ -5170,6 +5170,7 @@ async fn tile_items(
         Some(&expected_chameleon_inventory),
     )
     .await?;
+    let appearance_received = tokio::time::Instant::now();
     let chameleon_commands = chameleon_wire.finish_commands()?;
     let chameleon_frames = chameleon_wire.finish()?;
     paid_rune(client, chameleon_ref, chameleon_left, before, chameleon).await?;
@@ -5274,7 +5275,7 @@ async fn tile_items(
         return Err("C16d relog capture contains an unexpected client command".into());
     }
     let character = clients.characters.first().ok_or("C16d character missing")?;
-    let expiry_deadline = started + duration + Duration::from_secs(10);
+    let expiry_deadline = appearance_received + duration;
     verdict::Harness::global().bounded_wait(expiry_deadline, "chameleon-expiry");
     let after = client.last_server_sequence();
     let (expiry_sequence, expired_at) =
@@ -5282,8 +5283,12 @@ async fn tile_items(
     let elapsed = expired_at
         .checked_sub(effect_time)
         .ok_or("C16d expiry clock regressed")?;
-    if !(200_000_000..=210_000_000).contains(&elapsed) {
-        return Err(format!("C16d server-timed Chameleon lifetime invalid: {elapsed}us").into());
+    // Global Chameleon Rune lasts exactly 200 seconds.
+    // https://tibia.fandom.com/wiki/Chameleon_Rune
+    if elapsed != 200_000_000 {
+        return Err(format!(
+            "C16d Chameleon expiry: expected 200000000us, got {elapsed}us (effect={effect_time}, expiry={expired_at})"
+        ).into());
     }
     strict_tile_rejoin(client, clients, 0xe3, &quantities, None).await?;
     if own_binding(client)?.look != baseline || admission_tile_contents(client, at)? != underlying {
