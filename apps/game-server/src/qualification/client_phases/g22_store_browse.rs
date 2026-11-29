@@ -1,5 +1,6 @@
 //! Read the pinned offers and Platform wallet through the running node, then relog.
 use super::*;
+use oteryn_dev_client::client_ui::{hireling_management, store as store_ui};
 use oteryn_protocol_oteryn::store as store_wire;
 use sha2::{Digest, Sha256};
 use std::cmp::Reverse;
@@ -18,20 +19,22 @@ const COSMETICS: &[u8] = include_bytes!("../../../../../rulesets/economy/store/c
 const HIRELINGS: &[u8] = include_bytes!("../../../../../rulesets/economy/store/hirelings.json");
 const BLESSINGS: &[u8] =
     include_bytes!("../../../../../rulesets/character/blessings/catalogue.json");
-const PURCHASE_SEEDS: [(&str, u64); 3] = [
-    ("store:exercise-axe", 1),
-    ("store:exercise-bow", 2),
-    ("store:exercise-club", 3),
-];
-const PURCHASE: &str = "store:exercise-sword";
+const COSMETIC_ART: &[u8] =
+    include_bytes!("../../../../../content/cosmetics/outfits/authoring.json");
+const PURCHASE_PLAN: &[u8] =
+    include_bytes!("../../../../../tools/qualification/game_platform/g22-purchases.json");
+pub(super) const PURCHASE: &str = "store:exercise-sword";
+pub(super) const SWORD_PRICE: u64 = 25;
+const SWORD_CHARGES: u32 = 500;
 const TIBIA_COIN: &str = "TIBIA_COIN";
 
 pub(super) struct Expected {
     revision: String,
     prices: BTreeMap<String, u64>,
     titles: BTreeMap<String, String>,
-    seed_counts: BTreeMap<String, u64>,
+    purchase_plan: Vec<(String, u64)>,
     exercise_looks: BTreeMap<String, u32>,
+    artwork: BTreeMap<String, wire::Artwork>,
 }
 
 #[derive(serde::Deserialize)]
@@ -54,6 +57,8 @@ struct GameOffer {
     #[serde(default = "enabled")]
     enabled: bool,
     item: Option<GameItem>,
+    preview: Option<Preview>,
+    hireling: Option<HirelingOffer>,
 }
 
 fn enabled() -> bool {
@@ -63,6 +68,107 @@ fn enabled() -> bool {
 #[derive(serde::Deserialize)]
 struct GameItem {
     key: String,
+}
+
+#[derive(serde::Deserialize)]
+struct Preview {
+    kind: u8,
+    key: String,
+}
+
+#[derive(serde::Deserialize)]
+struct HirelingOffer {
+    source_id: u16,
+}
+
+#[derive(serde::Deserialize)]
+struct CosmeticAuthoring {
+    document: CosmeticArtwork,
+}
+
+#[derive(serde::Deserialize)]
+struct CosmeticArtwork {
+    outfits: Vec<OutfitArtwork>,
+    mounts: Vec<MountArtwork>,
+}
+
+#[derive(serde::Deserialize)]
+struct OutfitArtwork {
+    key: String,
+    male: Look,
+    female: Look,
+}
+
+#[derive(serde::Deserialize)]
+struct MountArtwork {
+    key: String,
+    look: Look,
+}
+
+#[derive(serde::Deserialize)]
+struct Look {
+    id: u32,
+}
+
+fn authored_artwork(offer: &GameOffer, art: &CosmeticArtwork) -> TestResult<wire::Artwork> {
+    let (kind, looks) = if let Some(preview) = &offer.preview {
+        match preview.kind {
+            2 => {
+                let outfit = art
+                    .outfits
+                    .iter()
+                    .find(|row| row.key == preview.key)
+                    .ok_or("missing authored Store outfit artwork")?;
+                (2, [outfit.male.id, outfit.female.id])
+            }
+            3 => {
+                let mount = art
+                    .mounts
+                    .iter()
+                    .find(|row| row.key == preview.key)
+                    .ok_or("missing authored Store mount artwork")?;
+                (3, [mount.look.id; 2])
+            }
+            _ => return Err("unexpected authored Store preview kind".into()),
+        }
+    } else if let Some(hireling) = &offer.hireling {
+        let outfit = match hireling.source_id {
+            25440 => 0,
+            2001..=2009 => 1 << (hireling.source_id - 2001),
+            1001..=1004 | 25437 | 25438 => return Ok(wire::Artwork::default()),
+            _ => return Err("unexpected authored Hireling offer".into()),
+        };
+        // The client Hireling wardrobe owns the Crystal male/female look IDs.
+        let look = |sex| {
+            hireling_management::outfits(&hireling_management::wire::Entry {
+                hireling: [0; 16],
+                name: String::new(),
+                sex,
+                look_type: 0,
+                colors: [0; 4],
+                skills: 0,
+                outfits: outfit,
+                position: None,
+            })
+            .last()
+            .map(|(_, id)| u32::from(*id))
+            .ok_or("missing client Hireling wardrobe look")
+        };
+        (2, [look(1)?, look(2)?])
+    } else if let Some(item) = &offer.item {
+        let id = item
+            .key
+            .strip_prefix("oteryn:item.tibia.i")
+            .ok_or("Store item has no authored Global item ID")?
+            .parse()?;
+        (1, [id; 2])
+    } else {
+        return Ok(wire::Artwork::default());
+    };
+    if looks.contains(&0) {
+        return Err("authored Store artwork has a zero look ID".into());
+    }
+    Ok(wire::Artwork { kind, looks })
 }
 
 #[derive(serde::Deserialize)]
@@ -79,7 +185,7 @@ struct Blessing {
 impl Expected {
     pub(super) fn load() -> TestResult<Self> {
         let platform: Catalogue<PlatformOffer> = serde_json::from_slice(PLATFORM_CATALOGUE)?;
-        let game: Catalogue<GameOffer> = serde_json::from_slice(ITEM_CATALOGUE)?;
+        let art: CosmeticAuthoring = serde_json::from_slice(COSMETIC_ART)?;
         let mut prices = BTreeMap::new();
         for offer in platform
             .offers
@@ -94,9 +200,19 @@ impl Expected {
             }
         }
         let mut titles = BTreeMap::new();
+        let mut artwork = BTreeMap::new();
+        let mut exercise_looks = BTreeMap::new();
         for document in [ITEM_CATALOGUE, COSMETICS, HIRELINGS] {
             let authored: Catalogue<GameOffer> = serde_json::from_slice(document)?;
             for offer in authored.offers.into_iter().filter(|offer| offer.enabled) {
+                let expected_art = authored_artwork(&offer, &art.document)?;
+                if offer.category == EXERCISE_WEAPONS {
+                    if expected_art.kind != 1 || expected_art.looks[0] != expected_art.looks[1] {
+                        return Err("exercise weapon has invalid authored artwork".into());
+                    }
+                    exercise_looks.insert(offer.key.clone(), expected_art.looks[0]);
+                }
+                artwork.insert(offer.key.clone(), expected_art);
                 if titles.insert(offer.key, offer.title).is_some() {
                     return Err("duplicate authored Global Store title".into());
                 }
@@ -107,51 +223,38 @@ impl Expected {
                 .storage_key
                 .strip_prefix("oteryn:blessing.")
                 .ok_or("invalid authored blessing key")?;
-            if titles
-                .insert(format!("store:blessing:{key}"), blessing.name)
-                .is_some()
-            {
+            let key = format!("store:blessing:{key}");
+            artwork.insert(key.clone(), wire::Artwork::default());
+            if titles.insert(key, blessing.name).is_some() {
                 return Err("duplicate authored Global blessing title".into());
             }
         }
         if !prices.keys().eq(titles.keys()) {
             return Err("authored Global titles and Platform offer keys differ".into());
         }
-        let seed_counts: BTreeMap<String, u64> = PURCHASE_SEEDS
-            .into_iter()
-            .map(|(key, count)| (key.to_owned(), count))
+        let purchase_plan: Vec<(String, u64)> = serde_json::from_slice(PURCHASE_PLAN)?;
+        let plan_counts: BTreeMap<_, _> = purchase_plan
+            .iter()
+            .map(|(key, count)| (key, count))
             .collect();
-        let distinct_counts: BTreeSet<_> = seed_counts.values().collect();
-        if distinct_counts.len() < 3
-            || seed_counts.contains_key(PURCHASE)
-            || seed_counts
+        if purchase_plan
+            .first()
+            .map(|(key, count)| (key.as_str(), *count))
+            != Some((PURCHASE, 1))
+            || plan_counts.len() != purchase_plan.len()
+            || purchase_plan
                 .iter()
-                .any(|(key, count)| *count == 0 || !prices.contains_key(key))
+                .skip(1)
+                .map(|(_, count)| count)
+                .collect::<BTreeSet<_>>()
+                .len()
+                < 3
+            || purchase_plan
+                .iter()
+                .any(|(key, count)| *count == 0 || !exercise_looks.contains_key(key))
+            || prices.get(PURCHASE) != Some(&SWORD_PRICE)
         {
-            return Err("invalid G22 popularity seed plan".into());
-        }
-        let mut exercise_looks = BTreeMap::new();
-        for offer in game
-            .offers
-            .into_iter()
-            .filter(|offer| offer.enabled && offer.category == EXERCISE_WEAPONS)
-        {
-            // These pinned Crystal-derived item keys encode the Global public item id.
-            let item = offer.item.ok_or("exercise weapon has no authored item")?;
-            let look = item
-                .key
-                .strip_prefix("oteryn:item.tibia.i")
-                .ok_or("exercise weapon has no Global item id")?
-                .parse()?;
-            if look == 0
-                || !prices.contains_key(&offer.key)
-                || exercise_looks.insert(offer.key, look).is_some()
-            {
-                return Err("invalid pinned Global exercise weapon".into());
-            }
-        }
-        if !exercise_looks.contains_key(PURCHASE) {
-            return Err("pinned purchase fixture missing".into());
+            return Err("invalid G22 live popularity purchase plan".into());
         }
         Ok(Self {
             revision: Sha256::digest(PLATFORM_CATALOGUE)
@@ -160,103 +263,107 @@ impl Expected {
                 .collect(),
             prices,
             titles,
-            seed_counts,
+            purchase_plan,
             exercise_looks,
+            artwork,
         })
     }
+
+    pub(super) fn purchase_request(
+        &self,
+        offer: &str,
+    ) -> TestResult<store_wire::StorePurchaseRequest> {
+        Ok(store_wire::StorePurchaseRequest {
+            purchase_request_id: crate::node::operator_files::uuid_v7()?,
+            offer_key: offer.into(),
+            catalog_revision: self.revision.clone(),
+            price: self.prices[offer],
+            currency: TIBIA_COIN.into(),
+        })
+    }
+
+    pub(super) fn sword_item_id(&self) -> TestResult<u16> {
+        Ok(u16::try_from(self.exercise_looks[PURCHASE])?)
+    }
+}
+
+pub(super) struct PurchaseReceipt {
+    order: [u8; 16],
+    operation: [u8; 16],
 }
 
 pub(super) async fn purchase_and_check(
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
     expected: &Expected,
-) -> TestResult<(store_wire::StoreCataloguePage, Ranked)> {
-    let balance = expected.prices[PURCHASE];
-    seed_purchase_history(clients, expected).await?;
+) -> TestResult<(store_wire::StoreCataloguePage, Ranked, PurchaseReceipt)> {
+    let balance = expected
+        .purchase_plan
+        .iter()
+        .map(|(key, count)| expected.prices[key] * count)
+        .sum();
     let quotes = catalogue(client, expected, balance).await?;
     let (_, products) = ranked(client, clients, expected, balance, false).await?;
     check_quotes(&quotes, &products, expected)?;
-    for sort in 1..=4 {
-        let (order, sorted) = featured(client, sort, balance).await?;
-        if sorted != products || order != sorted_keys(&expected.titles, &expected.prices, sort) {
-            return Err(format!("featured catalogue or order differs for sort {sort}").into());
+    check_sorts(client, expected, balance, &products, false).await?;
+
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let sword = purchase(
+        client,
+        &mut database,
+        &clients.accounts[1],
+        expected,
+        PURCHASE,
+    )
+    .await?;
+    check_sword_inbox(client, clients, expected, &sword, false).await?;
+    check_coin_history(client, &sword).await?;
+    for (offer, count) in expected.purchase_plan.iter().skip(1) {
+        for _ in 0..*count {
+            purchase(client, &mut database, &clients.accounts[1], expected, offer).await?;
+            verdict::Harness::global().progress("store-live-popularity-purchase");
         }
-        verdict::Harness::global().progress("store-featured-sort");
     }
-    evidence(&format!(
-        "G22_CHECK featured-sorts PASS offers={}",
-        products.len()
-    ));
-    purchase(client, clients, expected).await?;
+    evidence("G22_CHECK live-popularity-purchases PASS axe=1 bow=2 club=3 sword=1");
     let after = catalogue(client, expected, 0).await?;
     let ranked = ranked(client, clients, expected, 0, true).await?;
     if ranked.1 != products || after.offers != quotes.offers {
         return Err("Store offer details changed after purchase".into());
     }
     check_quotes(&after, &ranked.1, expected)?;
-    Ok((after, ranked))
+    Ok((after, ranked, sword))
 }
 
-async fn seed_purchase_history(clients: &SeamClients<'_>, expected: &Expected) -> TestResult {
-    // Imported history uses the other fixture account and the real popularity trigger.
-    // These rows have no pending delivery operations or wallet effects.
-    let mut connection = sqlx::PgConnection::connect(clients.url).await?;
-    let mut tx = connection.begin().await?;
-    for (key, count) in &expected.seed_counts {
-        let seeded = sqlx::query(
-            "WITH fixture AS MATERIALIZED (
-                SELECT game_character_uuid_v7() AS purchase_id,
-                       game_character_uuid_v7() AS order_id, c.account_id, c.character_id
-                FROM game_character_roots c CROSS JOIN generate_series(1::bigint, $1)
-                WHERE c.account_id=$2::text::uuid AND uuid_send(c.character_id)=$3
-                  AND uuid_send(c.world_id)=$4
-             ), journal AS (
-                INSERT INTO store_purchase_requests
-                    (purchase_request_id, account_id, character_id, binding_digest, state, answer)
-                SELECT purchase_id, account_id, character_id, decode(repeat('00', 32), 'hex'), 2,
-                       convert_to(jsonb_build_object('result', 'ACCEPTED', 'order_id', order_id,
-                                                     'operation_ids', '[]'::jsonb)::text, 'UTF8')
-                FROM fixture RETURNING purchase_request_id
-             )
-             INSERT INTO game_store_purchase_history
-                (purchase_request_id, account_id, character_id, order_id, offer_key,
-                 catalog_revision, price, currency, purchased_at_ms)
-             SELECT purchase_id, account_id, character_id, order_id, $5, $6, $7, $8,
-                    (extract(epoch FROM statement_timestamp()) * 1000)::bigint
-             FROM fixture JOIN journal ON journal.purchase_request_id=fixture.purchase_id",
-        )
-        .bind(i64::try_from(*count)?)
-        .bind(&clients.accounts[0])
-        .bind(clients.characters[0].as_slice())
-        .bind(clients.world.as_slice())
-        .bind(key)
-        .bind(&expected.revision)
-        .bind(i64::try_from(expected.prices[key])?)
-        .bind(TIBIA_COIN)
-        .execute(&mut *tx)
-        .await?;
-        if seeded.rows_affected() != *count {
-            return Err(format!("wrong number of imported purchase rows for {key}").into());
+pub(super) async fn check_sorts(
+    client: &mut DevClientSession,
+    expected: &Expected,
+    balance: u64,
+    products: &Products,
+    fresh: bool,
+) -> TestResult {
+    for sort in 1..=4 {
+        let (order, sorted) = featured(client, expected, sort, balance).await?;
+        if &sorted != products || order != sorted_keys(&expected.titles, &expected.prices, sort) {
+            return Err(format!("featured catalogue or order differs for sort {sort}").into());
         }
+        verdict::Harness::global().progress("store-featured-sort");
     }
-    tx.commit().await?;
-    evidence("G22_CHECK historical-popularity-purchase-seeds PASS");
+    evidence(&format!(
+        "G22_CHECK featured-sorts PASS offers={} fresh={fresh}",
+        products.len()
+    ));
     Ok(())
 }
 
 async fn purchase(
     client: &mut DevClientSession,
-    clients: &SeamClients<'_>,
+    database: &mut sqlx::PgConnection,
+    account: &str,
     expected: &Expected,
-) -> TestResult {
-    let price = expected.prices[PURCHASE];
-    let request = store_wire::StorePurchaseRequest {
-        purchase_request_id: crate::node::operator_files::uuid_v7()?,
-        offer_key: PURCHASE.into(),
-        catalog_revision: expected.revision.clone(),
-        price,
-        currency: TIBIA_COIN.into(),
-    };
+    offer: &str,
+) -> TestResult<PurchaseReceipt> {
+    let price = expected.prices[offer];
+    let request = expected.purchase_request(offer)?;
     let payload = store_wire::encode_purchase_request(&request)
         .map_err(|error| format!("purchase encode: {error:?}"))?;
     let (status, payload) = super::send(
@@ -267,42 +374,134 @@ async fn purchase(
     )
     .await?;
     let reply = store_wire::decode_purchase_result(&payload)
-        .map_err(|error| format!("purchase {PURCHASE} status {status:?}, decode: {error:?}"))?;
+        .map_err(|error| format!("purchase {offer} status {status:?}, decode: {error:?}"))?;
     let (Some(order), Some(operation)) = (reply.order_id, reply.operation_id) else {
         return Err(format!(
-            "purchase {PURCHASE} missing order or operation: {:?}",
+            "purchase {offer} missing order or operation: {:?}",
             reply.code
         )
         .into());
     };
     if status != CommandStatus::Accepted || reply.code != store_wire::StorePurchaseCode::Accepted {
-        return Err(format!("purchase {PURCHASE} refused: {status:?} {:?}", reply.code).into());
+        return Err(format!("purchase {offer} refused: {status:?} {:?}", reply.code).into());
     }
 
-    let mut connection = sqlx::PgConnection::connect(clients.url).await?;
-    let (time, fulfilment): (i64, String) = sqlx::query_as(
-        "SELECT h.purchased_at_ms, r.fulfilment_unit_id FROM game_store_purchase_history h
-         JOIN store_delivery_receipts r ON r.account_id=h.account_id AND r.character_id=h.character_id
+    let time: i64 = sqlx::query_scalar(
+        "SELECT h.purchased_at_ms FROM game_store_purchase_history h
          WHERE uuid_send(h.purchase_request_id)=$1 AND uuid_send(h.order_id)=$2
            AND h.account_id=$3::text::uuid AND h.offer_key=$4 AND h.catalog_revision=$5
-           AND h.price=$6 AND h.currency=$7 AND uuid_send(r.operation_id)=$8",
+           AND h.price=$6 AND h.currency=$7",
     )
     .bind(request.purchase_request_id.as_slice())
     .bind(order.as_slice())
-    .bind(&clients.accounts[1])
-    .bind(PURCHASE)
+    .bind(account)
+    .bind(offer)
     .bind(&expected.revision)
     .bind(i64::try_from(price)?)
     .bind(TIBIA_COIN)
-    .bind(operation.as_slice())
-    .fetch_optional(&mut connection)
+    .fetch_optional(database)
     .await?
-    .ok_or("accepted Platform purchase has no matching Game history and delivery receipt")?;
+    .ok_or_else(|| format!("accepted Platform purchase {offer} has no matching Game history"))?;
     if time <= 0 {
         return Err("accepted Store purchase has no positive time".into());
     }
-    evidence("G22_CHECK sandbox-purchase-and-receipt PASS");
+    evidence(&format!(
+        "G22_CHECK live-purchase-history PASS offer={offer}"
+    ));
+    Ok(PurchaseReceipt { order, operation })
+}
 
+pub(super) async fn check_sword_inbox(
+    client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+    expected: &Expected,
+    sword: &PurchaseReceipt,
+    fresh: bool,
+) -> TestResult {
+    let entries = read_inbox(client).await?;
+    let item_id = expected.sword_item_id()?;
+    // Bind the client entry to its exact durable item without claiming it.
+    let mut connection = sqlx::PgConnection::connect(clients.url).await?;
+    let (instance, key, revision, fulfilment): (sqlx::types::Uuid, String, String, String) = sqlx::query_as(
+        "SELECT i.item_instance_id, d.definition_production_key, d.definition_revision_ref, r.fulfilment_unit_id
+         FROM store_delivery_receipts r
+         JOIN game_item_character_inbox_locations i USING (item_instance_id, world_id, character_id)
+         JOIN game_item_instances d USING (item_instance_id, world_id)
+         WHERE uuid_send(r.operation_id)=$1 AND r.account_id=$2::text::uuid
+           AND uuid_send(r.character_id)=$3 AND d.lifecycle=1",
+    )
+    .bind(sword.operation.as_slice())
+    .bind(&clients.accounts[1])
+    .bind(clients.characters[1].as_slice())
+    .fetch_optional(&mut connection)
+    .await?
+    .ok_or("accepted Exercise Sword has no matching Game delivery receipt and Inbox location")?;
+    if !entries
+        .iter()
+        .any(|entry| entry.item_id == item_id && entry.claim_key() == fulfilment)
+    {
+        return Err("purchased sword missing from the buyer's Store Inbox".into());
+    }
+    if key != format!("oteryn:item.tibia.i{item_id}") {
+        return Err("Store Inbox sword does not match its delivered definition".into());
+    }
+    let state =
+        crate::durability::item_timed_state::load_timed_state(&mut connection, instance.as_bytes())
+            .await
+            .map_err(|error| format!("Store Inbox sword timed state: {error:?}"))?;
+    // Exercise training treats an absent timed row as revision zero with the
+    // native definition's full charges. An existing row remains authoritative.
+    let (charges, source) = match state {
+        Some(state) => (
+            state.values.and_then(|value| value.charges()),
+            "timed-state",
+        ),
+        None => (
+            Some(native_full_charges(&key, &revision)?),
+            "definition-default",
+        ),
+    };
+    if charges != Some(SWORD_CHARGES) {
+        return Err(
+            format!("Store Inbox sword has {charges:?} charges, expected {SWORD_CHARGES}").into(),
+        );
+    }
+    if !fresh {
+        evidence("G22_CHECK sandbox-purchase-and-receipt PASS offer=store:exercise-sword");
+    }
+    evidence(&format!(
+        "G22_CHECK purchased-sword-inbox PASS charges={SWORD_CHARGES} charge_source={source} fresh={fresh}"
+    ));
+    Ok(())
+}
+
+fn native_full_charges(key: &str, revision: &str) -> TestResult<u32> {
+    use crate::content::ReferenceItemField::Known;
+    use crate::content::native_gameplay::ItemProfilesDocument;
+    let profiles: ItemProfilesDocument = serde_json::from_slice(include_bytes!(
+        "../../../../../content/items/definitions/spell-native-profiles.json"
+    ))?;
+    let item = profiles
+        .records
+        .iter()
+        .find(|row| {
+            row.production_definition.family == "Item"
+                && row.production_definition.production_key == key
+                && row.production_definition.revision_ref == revision
+        })
+        .ok_or("delivered Sword's exact native definition is absent")?;
+    let Known(charges) = &item.semantics.charges else {
+        return Err("delivered Sword's native definition lacks charges".into());
+    };
+    let Known(count) = charges.count else {
+        return Err("delivered Sword's native definition lacks a charge count".into());
+    };
+    Ok(count)
+}
+
+pub(super) async fn read_inbox(
+    client: &mut DevClientSession,
+) -> TestResult<Vec<store_wire::StoreInboxEntry>> {
     let (status, payload) = super::send(
         client,
         store_wire::CAPABILITY_STORE_V1,
@@ -313,45 +512,64 @@ async fn purchase(
     if status != CommandStatus::Accepted {
         return Err(format!("Store Inbox refused: {status:?}").into());
     }
-    let entries = store_wire::decode_inbox_entries(&payload)
-        .map_err(|error| format!("Store Inbox decode: {error:?}"))?;
-    let sword = u16::try_from(expected.exercise_looks[PURCHASE])?;
-    if !entries
-        .iter()
-        .any(|entry| entry.item_id == sword && entry.claim_key() == fulfilment)
-    {
-        return Err("purchased sword missing from the buyer's Store Inbox".into());
-    }
-    evidence("G22_CHECK purchased-sword-inbox PASS");
+    Ok(store_wire::decode_inbox_entries(&payload)
+        .map_err(|error| format!("Store Inbox decode: {error:?}"))?)
+}
 
-    let request = store_wire::encode_history_request(&store_wire::StoreHistoryRequest {
-        page_cursor: String::new(),
-    })
-    .map_err(|error| format!("Store history request: {error:?}"))?;
-    let (status, payload) = super::send(
+pub(super) async fn coin_history(
+    client: &mut DevClientSession,
+) -> TestResult<store_wire::CoinHistoryPage> {
+    let mut panel = store_ui::StorePanel {
+        open: true,
+        selected: true,
+        ..Default::default()
+    };
+    let command = store_ui::coin_history(&mut panel, false)
+        .ok_or("Store History screen did not issue a command")?;
+    if command.command_type != store_wire::COMMAND_TYPE_STORE_HISTORY_PAGE {
+        return Err("Store History screen issued the wrong command".into());
+    }
+    let reply = super::send_reply(
         client,
-        store_wire::CAPABILITY_STORE_PURCHASE_HISTORY_V1,
-        store_wire::COMMAND_TYPE_STORE_PURCHASE_HISTORY_PAGE,
-        &request,
+        command.capability,
+        command.command_type,
+        &command.payload,
     )
     .await?;
-    if status != CommandStatus::Accepted {
-        return Err(format!("Store purchase history refused: {status:?}").into());
+    if reply.status != CommandStatus::Accepted {
+        return Err(format!("Store History screen refused: {:?}", reply.status).into());
     }
-    let history = store_wire::decode_history_page(&payload)
-        .map_err(|error| format!("Store history decode: {error:?}"))?;
-    let time = u64::try_from(time)?;
-    if !history.entries.iter().any(|entry| {
-        entry.order_id == order
-            && entry.offer_key == PURCHASE
-            && entry.price == price
-            && entry.purchased_at_unix_ms == time
-            && entry.catalog_revision == expected.revision
-            && entry.currency == TIBIA_COIN
-    }) {
-        return Err("Store history is missing the exact purchase offer, price, or time".into());
+    store_ui::apply_result(&mut panel, &reply);
+    if panel.page != store_ui::StorePage::CoinHistory {
+        return Err("Store History screen did not open its ledger".into());
     }
-    evidence("G22_CHECK player-purchase-history PASS");
+    Ok(panel
+        .coin_history
+        .page
+        .ok_or("Store History screen did not load its ledger")?)
+}
+
+pub(super) fn is_sword_debit(entry: &store_wire::CoinHistoryEntry, order: [u8; 16]) -> bool {
+    entry.order_id == Some(order)
+        && entry.kind == "STORE_PURCHASE"
+        && entry.offer_key.as_deref() == Some(PURCHASE)
+        && entry.currency == "COINS"
+        && entry.available_delta == -(SWORD_PRICE as i64)
+        && entry.reserved_delta == 0
+        && entry.quantity == Some(1)
+        && entry.created_at > 0
+}
+
+async fn check_coin_history(client: &mut DevClientSession, sword: &PurchaseReceipt) -> TestResult {
+    let page = coin_history(client).await?;
+    if !page
+        .entries
+        .iter()
+        .any(|entry| is_sword_debit(entry, sword.order))
+    {
+        return Err("Store History screen is missing the 25-coin Exercise Sword debit".into());
+    }
+    evidence("G22_CHECK player-coin-history PASS command=184 offer=store:exercise-sword debit=-25");
     Ok(())
 }
 
@@ -362,7 +580,7 @@ pub(super) async fn ranked(
     balance: u64,
     purchased: bool,
 ) -> TestResult<Ranked> {
-    let (popular, products) = featured(client, 0, balance).await?;
+    let (popular, products) = featured(client, expected, 0, balance).await?;
     if products.len() != expected.prices.len()
         || products.iter().any(|(key, product)| {
             expected.prices.get(key) != Some(&product.offer.price)
@@ -385,12 +603,12 @@ pub(super) async fn ranked(
         .into_iter()
         .map(|(key, count)| Ok((key, u64::try_from(count)?)))
         .collect::<Result<_, std::num::TryFromIntError>>()?;
-    // The summary is sparse: every seeded or newly purchased offer must have
-    // an explicit count. The remaining authored offers have zero purchases.
-    let mut expected_counts = expected.seed_counts.clone();
-    if purchased {
-        expected_counts.insert(PURCHASE.to_owned(), 1);
-    }
+    // The summary is sparse. Every live purchase must contribute a stored count.
+    let expected_counts: BTreeMap<_, _> = if purchased {
+        expected.purchase_plan.iter().cloned().collect()
+    } else {
+        BTreeMap::new()
+    };
     if counts != expected_counts {
         return Err(format!(
             "featured popularity counts differ: expected {expected_counts:?}, observed {counts:?}"
@@ -423,17 +641,21 @@ fn g22_featured_sort_uses_offer_key_to_break_ties() {
     assert_eq!(sorted_keys(&titles, &prices, 4), ["c", "a", "b"]);
 }
 
-async fn featured(client: &mut DevClientSession, sort: u8, balance: u64) -> TestResult<Ranked> {
+async fn featured(
+    client: &mut DevClientSession,
+    expected: &Expected,
+    sort: u8,
+    balance: u64,
+) -> TestResult<Ranked> {
     let mut cursor = String::new();
     let mut order = Vec::new();
     let mut products = BTreeMap::new();
     for _ in 0..8 {
         let page = super::browse(client, sort, &cursor).await?;
         if page.products.is_empty()
-            || !page
-                .categories
-                .iter()
-                .any(|category| category.key == EXERCISE_WEAPONS)
+            || !page.categories.iter().any(|category| {
+                category.key == EXERCISE_WEAPONS && category.parent == "consumables"
+            })
             || page.total != balance
             || page.transferable_known
         {
@@ -441,6 +663,11 @@ async fn featured(client: &mut DevClientSession, sort: u8, balance: u64) -> Test
         }
         for product in page.products {
             let key = product.offer.offer_key.clone();
+            if expected.artwork.get(&key) != Some(&product.artwork) {
+                return Err(
+                    format!("featured Store artwork differs for {key} on sort {sort}").into(),
+                );
+            }
             order.push(key.clone());
             if products.insert(key, product).is_some() {
                 return Err(format!("duplicate Store offer for sort {sort}").into());

@@ -123,6 +123,7 @@ impl<S: SessionStream> Session<S> {
             admission.deadline,
             admission.appearance_items,
             JoinAcceptance {
+                connection_trace: accepted_fields.connection_trace,
                 game_session_id: accepted_fields.game_session_id,
                 world_id: *accepted_fields.world_id.as_bytes(),
                 activity_scope: None,
@@ -139,6 +140,11 @@ impl<S: SessionStream> Session<S> {
 
     pub fn bulletin(&self) -> Option<&str> {
         self.bulletin.as_deref()
+    }
+
+    /// The server-issued trace for this transport, when negotiated at admission.
+    pub fn connection_trace(&self) -> Option<[u8; 16]> {
+        self.connection_trace
     }
 
     /// The capabilities the server selected at admission (never widened by a resume).

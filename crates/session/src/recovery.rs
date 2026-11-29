@@ -150,6 +150,7 @@ impl<S: SessionStream> Session<S> {
             recovery.deadline,
             recovery.appearance_items,
             JoinAcceptance {
+                connection_trace: accepted.connection_trace,
                 game_session_id: accepted.game_session_id,
                 world_id: previous.world_id,
                 activity_scope: if successor {

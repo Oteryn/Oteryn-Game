@@ -196,6 +196,17 @@ impl<S: SessionStream> Session<S> {
         self.next_command_id = command_id
             .checked_add(1)
             .ok_or(SessionError::CommandIdExhausted)?;
+        self.exchange_command(command_id, command_type, payload, false)
+            .await
+    }
+
+    pub(super) async fn exchange_command(
+        &mut self,
+        command_id: u64,
+        command_type: u32,
+        payload: &[u8],
+        replay: bool,
+    ) -> Result<ReceivedResult, SessionError> {
         let frame = self.encode_current_command(&ClientCommandValue {
             command_id,
             command_type,
@@ -221,10 +232,14 @@ impl<S: SessionStream> Session<S> {
                 continue;
             }
             let result = decode_command_result(result_payload)?;
-            if matches!(
-                result.status,
-                CommandStatus::DuplicateReplay | CommandStatus::DuplicateOutcomeExpired
-            ) {
+            if !(replay
+                && result.command_id == command_id
+                && result.status == CommandStatus::DuplicateReplay)
+                && matches!(
+                    result.status,
+                    CommandStatus::DuplicateReplay | CommandStatus::DuplicateOutcomeExpired
+                )
+            {
                 // FND-02 §13.2: a duplicate names an already reserved lower CommandId and is
                 // never executed again, so it is only ever valid for a CommandId this session
                 // sent before the current one; the current command's own result is never a
@@ -255,6 +270,12 @@ impl<S: SessionStream> Session<S> {
                 return Err(SessionError::CommandIdMismatch {
                     expected: command_id,
                     actual: result.command_id,
+                });
+            }
+            if replay && result.status != CommandStatus::DuplicateReplay {
+                return Err(SessionError::InconsistentCommandResult {
+                    command_id,
+                    status: result.status,
                 });
             }
             return Ok(ReceivedResult {

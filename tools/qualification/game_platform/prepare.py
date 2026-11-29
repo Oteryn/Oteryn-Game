@@ -53,13 +53,19 @@ def main():
     g22 = os.environ.get("NODE_BOOT_G22") == "1"
     if g22:
         catalogue = Path(__file__).resolve().parents[3] / "rulesets/economy/store/platform-catalogue.json"
-        offers = json.loads(catalogue.read_text())["offers"]
-        offer, = (offer for offer in offers if offer["offer_key"] == "store:exercise-sword")
+        prices = {offer["offer_key"]: int(offer["unit_price"])
+                  for offer in json.loads(catalogue.read_text())["offers"]}
+        purchases = json.loads(Path(__file__).with_name("g22-purchases.json").read_text())
+        funding = sum(prices[offer] * count for offer, count in purchases)
         steps.extend([
             {"name": "g22Catalogue", "entity": "store-catalog", "args": {"file": str(catalogue)}},
             {"name": "g22Wallet", "entity": "coin-credit", "args": {
-                "accountId": extra_accounts[1], "amount": int(offer["unit_price"]),
+                "accountId": extra_accounts[1], "amount": funding,
                 "operationId": "01934f10-7c00-7000-8000-000000000086",
+            }},
+            {"name": "g22DisconnectWallet", "entity": "coin-credit", "args": {
+                "accountId": extra_accounts[0], "amount": prices["store:exercise-sword"],
+                "operationId": "01934f10-7c00-7000-8000-000000000088",
             }},
         ])
     (work / "seed-plan.json").write_text(json.dumps({"steps": steps}))
