@@ -130,7 +130,12 @@ pub(super) async fn connect_c08(
     name: &str,
 ) -> TestResult<(DedicatedCharacter, oteryn_dev_client::DevClientSession)> {
     use oteryn_protocol_oteryn::cyclopedia_character as stats;
-    const PROFILE: &str = "c08-sorcerer";
+    let funded = name == "Poison Cure Caster";
+    let profile = if funded {
+        "c08-funded-sorcerer"
+    } else {
+        "c08-sorcerer"
+    };
     const LEVEL: u32 = 10;
 
     let account = dedicated_named_character(scope, "NODE_BOOT_C08_ACCOUNT", Some(name)).await?;
@@ -140,11 +145,12 @@ pub(super) async fn connect_c08(
     request_fixture_control(
         uuid_text(session.as_bytes()),
         "--profile",
-        PROFILE.to_owned(),
+        profile.to_owned(),
     )
     .await?;
     evidence(&format!(
-        "FIXTURE profile={PROFILE} level={LEVEL} session={}",
+        "FIXTURE profile={profile} level={LEVEL} gold={} session={}",
+        if funded { 4 } else { 0 },
         uuid_text(session.as_bytes())
     ));
     use oteryn_protocol_oteryn::logout::LogoutResult;
@@ -153,7 +159,7 @@ pub(super) async fn connect_c08(
         .actor_vitals()
         .copied()
         .ok_or("C08 preparation vitals absent")?;
-    let items = c08_item_observation(&mut initial)?;
+    let items = c08_item_observation(&mut initial, None)?;
     let mut preceding_busy = false;
     let replies = harness_support::retry_busy(
         "C08.fixture-logout",
@@ -165,7 +171,7 @@ pub(super) async fn connect_c08(
                 initial.service_liveness(Duration::from_millis(250)).await?;
                 if initial.world_spatial().actor_position != position
                     || initial.actor_vitals() != Some(&vitals)
-                    || c08_item_observation(&mut initial)? != items
+                    || c08_item_observation(&mut initial, None)? != items
                 {
                     return Err("C08 preparation state changed while waiting after Busy".into());
                 }
@@ -182,7 +188,7 @@ pub(super) async fn connect_c08(
                 && initial.join_snapshot().game_session_id == session
                 && initial.world_spatial().actor_position == position
                 && initial.actor_vitals() == Some(&vitals)
-                && c08_item_observation(&mut initial)? == items;
+                && c08_item_observation(&mut initial, None)? == items;
             Ok(harness_support::RetryAttempt {
                 reply,
                 state_unchanged,

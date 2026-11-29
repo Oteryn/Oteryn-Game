@@ -4261,6 +4261,7 @@ async fn audit_c08_frames_with_food(
 
 fn c08_item_observation(
     client: &mut oteryn_dev_client::DevClientSession,
+    excluded: Option<std::num::NonZeroU32>,
 ) -> TestResult<impl PartialEq + use<>> {
     use oteryn_protocol_oteryn::item_view::ItemEntry;
     let session = client.session_mut();
@@ -4285,7 +4286,12 @@ fn c08_item_observation(
     };
     Ok((
         inventory.main_backpack.as_ref().map(identity),
-        inventory.entries.iter().map(identity).collect::<Vec<_>>(),
+        inventory
+            .entries
+            .iter()
+            .filter(|item| Some(item.item_definition_ref) != excluded)
+            .map(identity)
+            .collect::<Vec<_>>(),
         inventory
             .equipment
             .iter()

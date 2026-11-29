@@ -82,6 +82,8 @@ const FRODO: TilePos = TilePos {
 // TibiaWiki's Frodo and Bread entries give the price, weight, and nutrition.
 const BREAD_PRICE: u32 = 4;
 const BREAD_WEIGHT: i64 = 500;
+// TibiaWiki Gold Coin weighs 0.10 oz per coin.
+const GOLD_WEIGHT: i64 = 10;
 const BREAD_DURATION_MS: i32 = 120_000;
 // Global Newhaven announcement (news 8543), archived in tibia-source-archive.json.
 const FED_PERIOD_MS: u64 = 3_000;
@@ -123,50 +125,6 @@ async fn food_inventory(
     }
 }
 
-async fn fund_bread(clients: &SeamClients<'_>) -> TestResult {
-    let mut db = sqlx::PgConnection::connect(clients.url).await?;
-    let balance: i64 = sqlx::query_scalar(
-        "WITH operation AS (
-           INSERT INTO game_account_bank_operations (
-             operation_occurrence_id, transaction_id, event_id, kind, request_binding,
-             acting_character_id, account_id, world_id, channel_id, runtime_scope_ownership_generation,
-             amount, outcome, occurred_at, envelope_sha256, committed_at,
-             planned_platinum_item_instance_id, planned_gold_item_instance_id, backpack_item_instance_id
-           )
-           SELECT uuidv7(), uuidv7(), uuidv7(), 1, sha256('C08 food funds'),
-             r.character_id, r.account_id, encode($2,'hex')::uuid, encode($3,'hex')::uuid, 1,
-             $4, 0, 1, sha256('C08 food funds'), 1, uuidv7(), uuidv7(), s.item_instance_id
-           FROM game_character_roots r JOIN game_item_container_slots s USING (character_id)
-           WHERE r.character_id = encode($1,'hex')::uuid
-           RETURNING transaction_id, acting_character_id, account_id, world_id, amount
-         ), entry AS (
-           INSERT INTO game_account_bank_entries (
-             entry_id, transaction_id, acting_character_id, account_id, world_id,
-             kind, amount, balance_before, balance_after
-           )
-           SELECT uuidv7(), transaction_id, acting_character_id, account_id, world_id, 1, amount, 0, amount
-           FROM operation RETURNING entry_id, account_id, world_id, balance_after
-         )
-         INSERT INTO game_account_bank_balances (account_id, world_id, balance, last_entry_id)
-         SELECT account_id, world_id, balance_after, entry_id FROM entry
-         RETURNING balance",
-    )
-    .bind(clients.characters[0].as_slice())
-    .bind(clients.world)
-    .bind(clients.channel)
-    .bind(i64::from(BREAD_PRICE))
-    .fetch_one(&mut db)
-    .await?;
-    if balance != i64::from(BREAD_PRICE) {
-        return Err(format!("C08 food funds returned {balance}").into());
-    }
-    evidence(&format!(
-        "FIXTURE row=C08.full account={} bank_gold={balance} purpose=Frodo-Bread",
-        clients.accounts[0]
-    ));
-    Ok(())
-}
-
 async fn check_bread_funds(
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
@@ -188,19 +146,17 @@ async fn check_bread_funds(
         money::decode_reply(&reply.payload).map_err(|e| format!("C08 food balance: {e:?}"))?;
     let mut db = sqlx::PgConnection::connect(clients.url).await?;
     let durable: i64 = sqlx::query_scalar(
-        "SELECT balance FROM game_account_bank_balances WHERE account_id = $1::uuid AND world_id = encode($2,'hex')::uuid",
+        "SELECT COALESCE((SELECT balance FROM game_account_bank_balances WHERE account_id = $1::uuid AND world_id = encode($2,'hex')::uuid), 0)",
     ).bind(&clients.accounts[0]).bind(clients.world).fetch_one(&mut db).await?;
-    if view.carried_gold != 0
-        || view.bank_gold != u64::from(expected)
-        || durable != i64::from(expected)
+    if view.carried_gold != u64::from(expected) || view.bank_gold != 0 || durable != 0
     {
         return Err(format!(
-            "C08 expected bank={expected}, carried=0, got client={view:?} durable_bank={durable}"
+            "C08 expected bank=0, carried={expected}, got client={view:?} durable_bank={durable}"
         )
         .into());
     }
     evidence(&format!(
-        "C08_BREAD_FUNDS command_id={} server_sequence={} bank={durable} carried=0",
+        "C08_BREAD_FUNDS command_id={} server_sequence={} bank={durable} carried={expected}",
         reply.command_id, reply.server_sequence
     ));
     Ok(())
@@ -210,6 +166,7 @@ async fn buy_bread(
     client: &mut DevClientSession,
     world: &BundleWorld,
     npcs: &oteryn_world_bundle::npc::Table,
+    gold: NonZeroU32,
     row: &mut Row,
 ) -> TestResult<oteryn_protocol_oteryn::item_view::ItemEntry> {
     use oteryn_protocol_oteryn::npc_service as wire;
@@ -327,7 +284,7 @@ async fn buy_bread(
     if offer.count != 1 || offer.unit_price != BREAD_PRICE {
         return Err(format!("C08 Frodo Bread offer differs from Global: {offer:?}").into());
     }
-    let before = client
+    let mut before = client
         .inventory()
         .ok_or("C08 inventory absent before Bread purchase")?
         .clone();
@@ -338,6 +295,16 @@ async fn buy_bread(
     {
         return Err("C08 already held Bread before purchase".into());
     }
+    let coins: Vec<_> = before.entries.iter().enumerate()
+        .filter(|(_, item)| item.item_definition_ref == gold)
+        .collect();
+    let [(coin_index, coin_stack)] = coins.as_slice() else {
+        return Err("C08 expected exactly one issued gold stack for the Bread purchase".into());
+    };
+    if coin_stack.count.get() != BREAD_PRICE {
+        return Err("C08 issued gold stack did not equal the Global Bread price".into());
+    }
+    before.entries.remove(*coin_index);
     client.take_events();
     let reply = client
         .session_mut()
@@ -367,7 +334,7 @@ async fn buy_bread(
             client,
             reply.command_id,
             reply.server_sequence,
-            BREAD_WEIGHT,
+            BREAD_WEIGHT - GOLD_WEIGHT * i64::from(BREAD_PRICE),
         )
         .await?,
     );
@@ -382,7 +349,7 @@ async fn buy_bread(
         .ok_or("C08 Bread purchase did not issue a carried handle")?;
     let bread = after.entries.remove(index);
     if bread.count.get() != 1 || after != before {
-        return Err("C08 Bread purchase changed unrelated carried items".into());
+        return Err("C08 Bread purchase did not exchange exactly the issued gold stack for one Bread".into());
     }
     evidence(&format!(
         "C08_BREAD_PURCHASE npc={actor:?} carried={bread:?} command_id={} server_sequence={} price={BREAD_PRICE}",
@@ -936,6 +903,24 @@ pub(super) async fn cast_c08_cure(
     Ok(cast)
 }
 
+fn remove_c08_durable_stack(items: &mut Vec<String>, key: &str, quantity: u64) -> TestResult {
+    let mut matches = Vec::new();
+    for (index, item) in items.iter().enumerate() {
+        let fields: serde_json::Value = serde_json::from_str(item)?;
+        if fields[4].as_str() == Some(key) {
+            if fields[2].as_str() != Some("backpack-entry") || fields[6].as_u64() != Some(quantity) {
+                return Err(format!("C08 durable stack has incorrect placement or quantity: {fields}").into());
+            }
+            matches.push(index);
+        }
+    }
+    let [index] = matches.as_slice() else {
+        return Err(format!("C08 expected one durable stack for {key}, got {matches:?}").into());
+    };
+    items.remove(*index);
+    Ok(())
+}
+
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
@@ -951,24 +936,15 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         .map_err(|error| admission_error("initial-admission", error))?;
     c08_wait_first_capacity(&mut client).await?;
     let dedicated = account.clients(clients);
-    let original_items = c08_item_observation(&mut client)?;
-    let durable_items = c08_durable_items(&account.clients(clients)).await?;
-    fund_bread(&dedicated).await?;
+    let gold = provisioning::item_reference(&provisioning::item_index()?, 3031)?;
+    let original_items = c08_item_observation(&mut client, Some(gold))?;
+    let mut durable_items = c08_durable_items(&dedicated).await?;
+    remove_c08_durable_stack(&mut durable_items, "oteryn:item.tibia.i3031", u64::from(BREAD_PRICE))?;
     check_bread_funds(&mut client, &dedicated, BREAD_PRICE).await?;
-    let bread = buy_bread(&mut client, world, &metadata.npcs, row).await?;
+    let bread = buy_bread(&mut client, world, &metadata.npcs, gold, row).await?;
     check_bread_funds(&mut client, &dedicated, 0).await?;
     let mut carried = c08_durable_items(&dedicated).await?;
-    let records = carried.iter().enumerate().filter_map(|(index, record)| {
-        let fields = serde_json::from_str::<serde_json::Value>(record).ok()?;
-        (fields[4].as_str() == Some("oteryn:item.tibia.i3600")).then_some((index, fields))
-    }).collect::<Vec<_>>();
-    let [(index, record)] = records.as_slice() else {
-        return Err("C08 expected one durable Bread instance after purchase".into());
-    };
-    if record[2].as_str() != Some("backpack-entry") || record[6].as_u64() != Some(1) {
-        return Err(format!("C08 unexpected durable Bread: {record}").into());
-    }
-    carried.remove(*index);
+    remove_c08_durable_stack(&mut carried, "oteryn:item.tibia.i3600", 1)?;
     if carried != durable_items {
         return Err("C08 Bread purchase changed unrelated durable inventory".into());
     }
@@ -1075,7 +1051,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
 
     require_isolated_poison_site(&mut client, dispel_site, "regeneration")?;
     eat_bread(&mut client, bread, row).await?;
-    if c08_item_observation(&mut client)? != original_items || c08_durable_items(&dedicated).await? != durable_items {
+    if c08_item_observation(&mut client, None)? != original_items || c08_durable_items(&dedicated).await? != durable_items {
         return Err("C08 Bread did not restore the original carried inventory".into());
     }
     let health = fed_regeneration(&mut client).await?;
@@ -1162,7 +1138,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let tick = resumed_poison_tick(
         &mut client, saved_position, admission_sequence, restored_health, first_due, amount,
     ).await?;
-    if c08_item_observation(&mut client)? != original_items || c08_durable_items(&dedicated).await? != durable_items {
+    if c08_item_observation(&mut client, None)? != original_items || c08_durable_items(&dedicated).await? != durable_items {
         return Err("C08 fresh admission changed durable inventory".into());
     }
     check_bread_funds(&mut client, &dedicated, 0).await?;

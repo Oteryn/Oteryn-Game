@@ -311,7 +311,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Replay> {
         character_prep::connect_c08(clients, 0x30, "Poison Replay Caster").await?;
     c08_wait_first_capacity(&mut client).await?;
     let starting_position = client.world_spatial().actor_position;
-    let original_items = c08_item_observation(&mut client)?;
+    let original_items = c08_item_observation(&mut client, None)?;
     let durable_items = c08_durable_items(&account.clients(clients)).await?;
     if poison_status(&mut client).await? {
         return Err("C08 initial character already poisoned".into());
@@ -437,7 +437,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Replay> {
     {
         return Err("C08 relog did not preserve the cured state and exact retreat position".into());
     }
-    if c08_item_observation(&mut fresh)? != original_items
+    if c08_item_observation(&mut fresh, None)? != original_items
         || c08_durable_items(&dedicated).await? != durable_items
     {
         return Err("C08 fresh admission changed durable inventory".into());

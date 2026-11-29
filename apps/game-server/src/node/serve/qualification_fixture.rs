@@ -30,7 +30,7 @@ fn request(bytes: &[u8]) -> Option<([u8; 16], &str)> {
 
 fn spell_build(profile: &str) -> Option<(&str, u32, bool)> {
     match profile {
-        "c08-sorcerer" => Some(("sorcerer", 10, true)),
+        "c08-sorcerer" | "c08-funded-sorcerer" => Some(("sorcerer", 10, true)),
         "c16c-sorcerer" => Some(("sorcerer", 100, false)),
         "w10-primal" => Some(("knight", 1000, false)),
         W11_BOSS_PROFILE => Some(("knight", W11_BOSS_LEVEL, false)),
@@ -866,6 +866,7 @@ async fn prepare_build(
             native,
             deadline,
             &[(3456, 1), (10310, 1)],
+            false,
         )
         .await;
     }
@@ -904,7 +905,8 @@ async fn prepare_build(
     }
     #[cfg(not(feature = "qualification-spawn"))]
     let _ = premium;
-    if profile == "c08-sorcerer" {
+    let c08_gold = profile == "c08-funded-sorcerer";
+    if c08_gold || profile == "c08-sorcerer" {
         let record = qualification_build::retry_holder(
             Some(root),
             deadline,
@@ -943,7 +945,9 @@ async fn prepare_build(
     if profile == "c08-sorcerer" {
         return Ok(());
     }
-    let gear: &[(u32, u32)] = if profile == "w10-primal" {
+    let gear: &[(u32, u32)] = if c08_gold {
+        &[(3031, 4)]
+    } else if profile == "w10-primal" {
         qualification_build::prepare_w10_axe(
             root,
             authority,
@@ -960,7 +964,10 @@ async fn prepare_build(
     } else {
         &[(3276, 1), (3003, 1), (3457, 1)]
     };
-    prepare_items(root, authority, proof, &current, native, deadline, gear).await
+    prepare_items(
+        root, authority, proof, &current, native, deadline, gear, c08_gold,
+    )
+    .await
 }
 
 pub(crate) fn fixture_build_spec<'a>(
@@ -1012,6 +1019,7 @@ async fn prepare_items(
     native: &NativeGameplayState,
     deadline: tokio::time::Instant,
     item_ids: &[(u32, u32)],
+    c08_gold: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     use crate::durability::item_mint::TypedDefinitionRef;
     use crate::durability::item_transfer::CurrentCharacterItemFence;
@@ -1048,6 +1056,9 @@ async fn prepare_items(
     };
     let mut inventory = read_inventory().await?;
     if inventory.backpack.is_none() {
+        if c08_gold {
+            return Err("C08 gold fixture requires the admitted starter backpack".into());
+        }
         use crate::durability::starter_grant::{StarterGrantOutcome, StarterTemplate};
         let template = StarterTemplate {
             key: fixture_gear_claim(current.current_game_session_id(), "backpack"),
@@ -1098,8 +1109,13 @@ async fn prepare_items(
             .equipment
             .iter()
             .chain(bag.entries.iter().map(|entry| &entry.item))
-            .any(|existing| existing.definition == definition && existing.quantity >= quantity)
+            .any(|existing| {
+                existing.definition == definition && (c08_gold || existing.quantity >= quantity)
+            })
         {
+            if c08_gold {
+                return Err("C08 gold fixture requires an empty gold slot".into());
+            }
             continue;
         }
         let item = generation_item_facts(native, &definition)
