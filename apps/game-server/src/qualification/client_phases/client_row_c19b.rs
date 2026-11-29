@@ -1,0 +1,108 @@
+//! Replay the live Paladin's first-admission inventory and quiver in the shipped panel.
+use super::*;
+use oteryn_dev_client::{
+    CLIENT_SUPPORTED_CAPABILITIES,
+    client_ui::equipment,
+    native_session::{Admission, CharacterId},
+};
+use oteryn_protocol_oteryn::{
+    item_view::{EquipmentSlot, ItemMoveDestination},
+    logout::LogoutResult,
+};
+use std::io::Write;
+
+fn capture_directory() -> TestResult<std::path::PathBuf> {
+    let directory = std::path::PathBuf::from(required("NODE_BOOT_C19B_CAPTURE_DIR")?);
+    if !directory.symlink_metadata()?.file_type().is_dir() {
+        return Err("C19b capture path must be a directory".into());
+    }
+    Ok(directory)
+}
+
+pub(super) fn write_capture(character: &[u8; 16], capture: (Vec<u8>, Vec<u8>)) -> TestResult {
+    let directory = capture_directory()?;
+    if directory.read_dir()?.next().is_some() {
+        return Err("C19b capture directory was already used".into());
+    }
+    let (server, commands) = capture;
+    if server.is_empty() || commands.is_empty() {
+        return Err("C19b missing live wire evidence".into());
+    }
+    for (name, bytes) in [
+        ("character.bin", character.as_slice()),
+        ("server.bin", server.as_slice()),
+        ("commands.bin", commands.as_slice()),
+    ] {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(directory.join(name))?
+            .write_all(bytes)?;
+    }
+    evidence(&format!(
+        "C19B_CAPTURE server_bytes={} command_bytes={} directory={}",
+        server.len(),
+        commands.len(),
+        directory.display()
+    ));
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a fresh C19b Node Boot wire capture"]
+fn e2e_c19b_native_starter_replay() -> TestResult {
+    let directory = capture_directory()?;
+    let server = std::fs::read(directory.join("server.bin"))?;
+    let commands = std::fs::read(directory.join("commands.bin"))?;
+    let character = CharacterId::decode(&std::fs::read(directory.join("character.bin"))?)?;
+    let index = provisioning::item_index()?;
+    let quiver = provisioning::item_reference(&index, 35562)?;
+    let arrows = provisioning::item_reference(&index, 3447)?;
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(harness_support::replay_production_path(
+            &server,
+            &commands,
+            Admission {
+                appearance_items: None,
+                schema_revision: 1,
+                character_id: character,
+                admission_material: b"offline-replay",
+                client_build_id: "oteryn-dev-client/world-qualification",
+                supported_capabilities: CLIENT_SUPPORTED_CAPABILITIES,
+                deadline: Duration::from_secs(5),
+            },
+            async |session| {
+                let slots =
+                    equipment::protocol::project(session.inventory(), session.is_selected(12));
+                let slot = slots
+                    .iter()
+                    .find(|slot| {
+                        slot.destination == ItemMoveDestination::Equipment(EquipmentSlot::RightHand)
+                    })
+                    .ok_or("C19b missing right slot in equipment panel")?;
+                let item = slot
+                    .item
+                    .ok_or("C19b empty right slot in equipment panel")?;
+                if item.item_definition_ref != quiver
+                    || item.count.get() != 1
+                    || slot.text() != format!("Right: {quiver} ×1")
+                    || item.appearance_id != 35562
+                {
+                    return Err(format!("C19b rendered right slot: {:?}", slot.text()).into());
+                }
+                full_row_c19b::assert_quiver(session, item.handle, arrows).await?;
+                let outcome = session.logout().await?;
+                if outcome.result != Some(LogoutResult::Accepted) {
+                    return Err(format!("C19b replay logout refused: {outcome:?}").into());
+                }
+                session.drain_through_logout(outcome).await?;
+                Ok(())
+            },
+        ))?;
+    evidence(
+        "C19B_CLIENT_REPLAY path=equipment-slot,container-control,native-session,container-panel",
+    );
+    Ok(())
+}

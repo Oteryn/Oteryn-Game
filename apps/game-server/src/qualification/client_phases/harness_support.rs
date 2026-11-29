@@ -28,6 +28,7 @@ use tokio::io::AsyncRead;
 type MechanicLogoutReport = (Option<LogoutResult>, String, usize, bool);
 
 /// Indexed rows retain this entry point for mechanic assertions. Send one request.
+#[allow(dead_code)] // Other row migrations are outside this lane.
 pub(super) async fn logout_retrying_busy(
     client: &mut DevClientSession,
 ) -> TestResult<MechanicLogoutReport> {
@@ -291,6 +292,11 @@ impl CapacityAssertions {
         })
     }
 
+    pub(in crate::qualification) fn require_publication(&self) -> TestResult {
+        self.last.ok_or("admission capacity publication absent")?;
+        Ok(())
+    }
+
     /// The row supplies the committed result of an asserted command as a
     /// one-use explanation. It cannot explain the admission publication.
     pub(in crate::qualification) fn observe_delta(
@@ -489,6 +495,7 @@ pub(in crate::qualification) fn exact_visible_actor<'a>(
 }
 
 #[cfg(test)]
+#[path = "harness_support/tests.rs"]
 mod tests;
 
 /// Correlation for one asserted hit in a live capture. EntityRef includes the incarnation.

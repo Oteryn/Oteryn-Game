@@ -39,14 +39,18 @@ readonly C01_ACCOUNT=01934f10-7c00-7000-8000-00000000001f
 readonly C10_FULL_ACCOUNT=01934f10-7c00-7000-8000-000000000020
 readonly C10_CLIENT_ACCOUNT=01934f10-7c00-7000-8000-000000000021
 readonly C19B_ACCOUNT=01934f10-7c00-7000-8000-000000000023
+readonly C19B_DRUID_ACCOUNT=01934f10-7c00-7000-8000-000000000024
+readonly C19B_PALADIN_ACCOUNT=01934f10-7c00-7000-8000-000000000025
+readonly C19B_KNIGHT_ACCOUNT=01934f10-7c00-7000-8000-000000000026
+readonly C19B_MONK_ACCOUNT=01934f10-7c00-7000-8000-000000000027
 readonly C20D_ACCOUNT=01934f10-7c00-7000-8000-000000000022
 readonly FRESH_KEY_ID=node-boot-fresh-key-1
 readonly RECOVERY_KEY_ID=node-boot-recovery-key-1
 readonly WORLD_ID=01934f10-7c02-7001-805b-3b1122334401
 readonly CHANNEL_ID=01934f10-7c03-7001-805b-3b1122334401
-readonly INTENT_OPERATIONS=(01934f10-7c04-7001-805b-3b1122334401 01934f10-7c04-7002-805b-3b1122334402 01934f10-7c04-7003-805b-3b1122334403 01934f10-7c04-7004-805b-3b1122334404 01934f10-7c04-7007-805b-3b1122334407 01934f10-7c04-7008-805b-3b1122334408 01934f10-7c04-7009-805b-3b1122334409 01934f10-7c04-700a-805b-3b112233440a 01934f10-7c04-700b-805b-3b112233440b 01934f10-7c04-700c-805b-3b112233440c 01934f10-7c04-700d-805b-3b112233440d 01934f10-7c04-700e-805b-3b112233440e 01934f10-7c04-700f-805b-3b112233440f 01934f10-7c04-7010-805b-3b1122334410 01934f10-7c04-7011-805b-3b1122334411 01934f10-7c04-7012-805b-3b1122334412 01934f10-7c04-7013-805b-3b1122334413 01934f10-7c04-7014-805b-3b1122334414 01934f10-7c04-7015-805b-3b1122334415 01934f10-7c04-7016-805b-3b1122334416 01934f10-7c04-7017-805b-3b1122334417 01934f10-7c04-7019-805b-3b1122334419 01934f10-7c04-701a-805b-3b112233441a 01934f10-7c04-701b-805b-3b112233441b 01934f10-7c04-701c-805b-3b112233441c 01934f10-7c04-701d-805b-3b112233441d 01934f10-7c04-701e-805b-3b112233441e 01934f10-7c04-701f-805b-3b112233441f 01934f10-7c04-7020-805b-3b1122334420 01934f10-7c04-7021-805b-3b1122334421 01934f10-7c04-7022-805b-3b1122334422 01934f10-7c04-7023-805b-3b1122334423)
+readonly INTENT_OPERATIONS=(01934f10-7c04-7001-805b-3b1122334401 01934f10-7c04-7002-805b-3b1122334402 01934f10-7c04-7003-805b-3b1122334403 01934f10-7c04-7004-805b-3b1122334404 01934f10-7c04-7007-805b-3b1122334407 01934f10-7c04-7008-805b-3b1122334408 01934f10-7c04-7009-805b-3b1122334409 01934f10-7c04-700a-805b-3b112233440a 01934f10-7c04-700b-805b-3b112233440b 01934f10-7c04-700c-805b-3b112233440c 01934f10-7c04-700d-805b-3b112233440d 01934f10-7c04-700e-805b-3b112233440e 01934f10-7c04-700f-805b-3b112233440f 01934f10-7c04-7010-805b-3b1122334410 01934f10-7c04-7011-805b-3b1122334411 01934f10-7c04-7012-805b-3b1122334412 01934f10-7c04-7013-805b-3b1122334413 01934f10-7c04-7014-805b-3b1122334414 01934f10-7c04-7015-805b-3b1122334415 01934f10-7c04-7016-805b-3b1122334416 01934f10-7c04-7017-805b-3b1122334417 01934f10-7c04-7019-805b-3b1122334419 01934f10-7c04-701a-805b-3b112233441a 01934f10-7c04-701b-805b-3b112233441b 01934f10-7c04-701c-805b-3b112233441c 01934f10-7c04-701d-805b-3b112233441d 01934f10-7c04-701e-805b-3b112233441e 01934f10-7c04-701f-805b-3b112233441f 01934f10-7c04-7020-805b-3b1122334420 01934f10-7c04-7021-805b-3b1122334421 01934f10-7c04-7022-805b-3b1122334422 01934f10-7c04-7023-805b-3b1122334423 01934f10-7c04-7024-805b-3b1122334424 01934f10-7c04-7025-805b-3b1122334425 01934f10-7c04-7026-805b-3b1122334426 01934f10-7c04-7027-805b-3b1122334427)
 # The v4 bootstrap intent explicitly binds name, sex and vocation.
-readonly INTENT_NAMES=("Qualification One" "Qualification Two" "Packet One" "Packet Two" "Party One" "Party Two" "Party Three" "Party Four" "Sweep One" "Sweep Two" "Light Caster" "Locate Caster" "Haste Caster" "Illusion Caster" "Summon Caster" "Aim Caster" "Challenge Knight" "Oressa Candidate" "Wheel Knight" "Augment Monk" "Party Caster" "Seasonal Bundle Buyer" "Locate Target" "Party Spell Peer" "Rune Caster" "Rune Refusal Target" "House Transfer Player" "Armored Rat Hunter" "Soul Full Caster" "Soul Client Caster" "Temple Replay" "Starter Kit Replay")
+readonly INTENT_NAMES=("Qualification One" "Qualification Two" "Packet One" "Packet Two" "Party One" "Party Two" "Party Three" "Party Four" "Sweep One" "Sweep Two" "Light Caster" "Locate Caster" "Haste Caster" "Illusion Caster" "Summon Caster" "Aim Caster" "Challenge Knight" "Oressa Candidate" "Wheel Knight" "Augment Monk" "Party Caster" "Seasonal Bundle Buyer" "Locate Target" "Party Spell Peer" "Rune Caster" "Rune Refusal Target" "House Transfer Player" "Armored Rat Hunter" "Soul Full Caster" "Soul Client Caster" "Temple Replay" "Starter Kit Sorcerer" "Starter Kit Druid" "Starter Kit Paladin" "Starter Kit Knight" "Starter Kit Monk")
 # Runtime build writers bind to the shipped training formula's content revision,
 # just as the S3-B seam does; progression is initialized from this interpretation.
 # The served readiness.content_revision is this same revision: the quest and Task Board
@@ -183,7 +187,7 @@ if [[ "$NODE_BOOT_SPELLS" == 1 ]]; then NODE_BOOT_WORLD=0; fi
 BOOTSTRAP_ACCOUNTS=("$ACCOUNT_ID" "$SECOND_ACCOUNT_ID")
 if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
   # Packet journeys may move, loot or kill their Characters before the required core runs.
-  BOOTSTRAP_ACCOUNTS+=("$PACKET_ACCOUNT_ID" "$SECOND_PACKET_ACCOUNT_ID" "${EXTRA_WORLD_ACCOUNTS[@]}" "$LIGHT_ACCOUNT_ID" "$EXIVA_ACCOUNT_ID" "$F5_C17A_ACCOUNT" "$F5_C17C_ACCOUNT" "$F5_C13_ACCOUNT" "$F5_C18A_ACCOUNT" "$F5_C17D_ACCOUNT" "$C11_UNASSIGNED_ACCOUNT" "$C11_KNIGHT_ACCOUNT" "$C12_MONK_ACCOUNT" "$S13_ACCOUNT" "$W19A_ACCOUNT" "$C05_TARGET_ACCOUNT" "$S13_PEER_ACCOUNT" "$C06_CASTER_ACCOUNT" "$C06_PEER_ACCOUNT" "$W18_ACCOUNT" "$C01_ACCOUNT" "$C10_FULL_ACCOUNT" "$C10_CLIENT_ACCOUNT" "$C20D_ACCOUNT" "$C19B_ACCOUNT")
+  BOOTSTRAP_ACCOUNTS+=("$PACKET_ACCOUNT_ID" "$SECOND_PACKET_ACCOUNT_ID" "${EXTRA_WORLD_ACCOUNTS[@]}" "$LIGHT_ACCOUNT_ID" "$EXIVA_ACCOUNT_ID" "$F5_C17A_ACCOUNT" "$F5_C17C_ACCOUNT" "$F5_C13_ACCOUNT" "$F5_C18A_ACCOUNT" "$F5_C17D_ACCOUNT" "$C11_UNASSIGNED_ACCOUNT" "$C11_KNIGHT_ACCOUNT" "$C12_MONK_ACCOUNT" "$S13_ACCOUNT" "$W19A_ACCOUNT" "$C05_TARGET_ACCOUNT" "$S13_PEER_ACCOUNT" "$C06_CASTER_ACCOUNT" "$C06_PEER_ACCOUNT" "$W18_ACCOUNT" "$C01_ACCOUNT" "$C10_FULL_ACCOUNT" "$C10_CLIENT_ACCOUNT" "$C20D_ACCOUNT" "$C19B_ACCOUNT" "$C19B_DRUID_ACCOUNT" "$C19B_PALADIN_ACCOUNT" "$C19B_KNIGHT_ACCOUNT" "$C19B_MONK_ACCOUNT")
 fi
 readonly BOOTSTRAP_ACCOUNTS
 source "$GAME_SOURCE/tools/qualification/node_boot/activation_wait.sh"
@@ -377,7 +381,7 @@ fi
 # Seed only this run's extra synthetic accounts through the same portal binary
 # and disposable environment as the upstream harness and composition.py.
 seed_mp_accounts() {
-  python3 - "$WORK" "$PVP_WORLD_ID" "${PVP_ACCOUNT_IDS[@]}" "${EXTRA_WORLD_ACCOUNTS[@]}" "$LIGHT_ACCOUNT_ID" "$EXIVA_ACCOUNT_ID" "$F5_C17A_ACCOUNT" "$F5_C17C_ACCOUNT" "$F5_C13_ACCOUNT" "$F5_C18A_ACCOUNT" "$F5_C17D_ACCOUNT" "$C11_UNASSIGNED_ACCOUNT" "$C11_KNIGHT_ACCOUNT" "$C12_MONK_ACCOUNT" "$S13_ACCOUNT" "$W19A_ACCOUNT" "$C05_TARGET_ACCOUNT" "$S13_PEER_ACCOUNT" "$C06_CASTER_ACCOUNT" "$C06_PEER_ACCOUNT" "$W18_ACCOUNT" "$C01_ACCOUNT" "$C10_FULL_ACCOUNT" "$C10_CLIENT_ACCOUNT" "$C20D_ACCOUNT" "$C19B_ACCOUNT" <<'PY_MP_SEED'
+  python3 - "$WORK" "$PVP_WORLD_ID" "${PVP_ACCOUNT_IDS[@]}" "${EXTRA_WORLD_ACCOUNTS[@]}" "$LIGHT_ACCOUNT_ID" "$EXIVA_ACCOUNT_ID" "$F5_C17A_ACCOUNT" "$F5_C17C_ACCOUNT" "$F5_C13_ACCOUNT" "$F5_C18A_ACCOUNT" "$F5_C17D_ACCOUNT" "$C11_UNASSIGNED_ACCOUNT" "$C11_KNIGHT_ACCOUNT" "$C12_MONK_ACCOUNT" "$S13_ACCOUNT" "$W19A_ACCOUNT" "$C05_TARGET_ACCOUNT" "$S13_PEER_ACCOUNT" "$C06_CASTER_ACCOUNT" "$C06_PEER_ACCOUNT" "$W18_ACCOUNT" "$C01_ACCOUNT" "$C10_FULL_ACCOUNT" "$C10_CLIENT_ACCOUNT" "$C20D_ACCOUNT" "$C19B_ACCOUNT" "$C19B_DRUID_ACCOUNT" "$C19B_PALADIN_ACCOUNT" "$C19B_KNIGHT_ACCOUNT" "$C19B_MONK_ACCOUNT" <<'PY_MP_SEED'
 import json
 from pathlib import Path
 import secrets
@@ -1490,6 +1494,11 @@ character_bootstrap() { # §4.5 Characters from real Platform intents
       "$F5_C17D_ACCOUNT"|"$C11_UNASSIGNED_ACCOUNT"|"$C11_KNIGHT_ACCOUNT") requested_vocation=Knight ;;
       "$C12_MONK_ACCOUNT") requested_vocation=Monk ;;
       "$C06_CASTER_ACCOUNT"|"$C10_FULL_ACCOUNT"|"$C10_CLIENT_ACCOUNT") requested_vocation=Sorcerer ;;
+      "$C19B_ACCOUNT") requested_vocation=Sorcerer; evidence "FIXTURE row=C19b account=$account vocation=$requested_vocation" ;;
+      "$C19B_DRUID_ACCOUNT") requested_vocation=Druid; evidence "FIXTURE row=C19b account=$account vocation=$requested_vocation" ;;
+      "$C19B_PALADIN_ACCOUNT") requested_vocation=Paladin; evidence "FIXTURE row=C19b account=$account vocation=$requested_vocation" ;;
+      "$C19B_KNIGHT_ACCOUNT") requested_vocation=Knight; evidence "FIXTURE row=C19b account=$account vocation=$requested_vocation" ;;
+      "$C19B_MONK_ACCOUNT") requested_vocation=Monk; evidence "FIXTURE row=C19b account=$account vocation=$requested_vocation" ;;
     esac
     if ! python3 "$GAME_SOURCE/tools/qualification/game_platform/composition.py" bootstrap \
       "$WORK" "$account" "$WORLD_ID" "$operation" "${INTERPRETATION[@]}" "$name" "$requested_vocation"; then
@@ -1498,8 +1507,11 @@ character_bootstrap() { # §4.5 Characters from real Platform intents
       continue
     fi
     ops character bootstrap --socket "$BASE/run/control.sock" --operation-id "$operation" || { failed=1; continue; }
-    # An exact retry of the same operation id is idempotent.
-    ops character bootstrap --socket "$BASE/run/control.sock" --operation-id "$operation" || failed=1
+    case "$account" in
+      "$C19B_ACCOUNT"|"$C19B_DRUID_ACCOUNT"|"$C19B_PALADIN_ACCOUNT"|"$C19B_KNIGHT_ACCOUNT"|"$C19B_MONK_ACCOUNT") ;;
+      *) # Exercise idempotence only for the existing bootstrap fixtures.
+        ops character bootstrap --socket "$BASE/run/control.sock" --operation-id "$operation" || failed=1 ;;
+    esac
   done
   [[ $failed == 0 ]] || fail "Character bootstrap"
   if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
@@ -1593,7 +1605,7 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
     test_env+=("NODE_BOOT_C06_PEER_ACCOUNT=$C06_PEER_ACCOUNT" "NODE_BOOT_PLATFORM_GRANT_DIR=$WORK"
       "NODE_BOOT_PLATFORM_GRANT_ACCOUNTS=$C12_MONK_ACCOUNT,$C06_CASTER_ACCOUNT,$C06_PEER_ACCOUNT")
     test_env+=("NODE_BOOT_W18_ACCOUNT=$W18_ACCOUNT")
-    test_env+=("NODE_BOOT_C01_ACCOUNT=$C01_ACCOUNT" "NODE_BOOT_C20D_ACCOUNT=$C20D_ACCOUNT" "NODE_BOOT_C19B_ACCOUNT=$C19B_ACCOUNT")
+    test_env+=("NODE_BOOT_C01_ACCOUNT=$C01_ACCOUNT" "NODE_BOOT_C20D_ACCOUNT=$C20D_ACCOUNT" "NODE_BOOT_C19B_SORCERER_ACCOUNT=$C19B_ACCOUNT" "NODE_BOOT_C19B_DRUID_ACCOUNT=$C19B_DRUID_ACCOUNT" "NODE_BOOT_C19B_PALADIN_ACCOUNT=$C19B_PALADIN_ACCOUNT" "NODE_BOOT_C19B_KNIGHT_ACCOUNT=$C19B_KNIGHT_ACCOUNT" "NODE_BOOT_C19B_MONK_ACCOUNT=$C19B_MONK_ACCOUNT")
     test_env+=("NODE_BOOT_C10_FULL_ACCOUNT=$C10_FULL_ACCOUNT" "NODE_BOOT_C10_CLIENT_ACCOUNT=$C10_CLIENT_ACCOUNT")
     test_env+=("NODE_BOOT_PACKET_ACCOUNT_ID=$PACKET_ACCOUNT_ID" "NODE_BOOT_PACKET_SECOND_ACCOUNT_ID=$SECOND_PACKET_ACCOUNT_ID" "NODE_BOOT_LIGHT_ACCOUNT_ID=$LIGHT_ACCOUNT_ID")
   fi
@@ -1611,17 +1623,30 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
   done
   local staged_manifest="${NODE_GAMEPLAY_ENV[0]:-}"
   staged_manifest="${staged_manifest#OTERYN_NATIVE_GAMEPLAY_MANIFEST=}"
-  local test_dir="$PWD"
-  local test_command=(cargo +1.100.0 test --locked -p oteryn-game-server --lib "${NODE_CLOCK_FEATURES[@]}" "${NODE_SPAWN_FEATURES[@]}"
-    "qualification::$qualification" -- --ignored --exact --nocapture)
+  local test_dir="$PWD" c19b_capture=""
+  local groups=${NODE_BOOT_E2E_ONLY:-} batch=${OTERYN_E2E_ROW_BATCH-0:15}
+  groups=${groups//[[:space:]]/}
+  if [[ "$NODE_BOOT_WORLD" == 1 && ( -z "$groups" || ",$groups," == *,rows,* ) ]]; then
+    if [[ "$batch" == all ]]; then
+      c19b_capture=$(mktemp -d "${NODE_BOOT_C19B_EVIDENCE_ROOT:-$WORK}/c19b-capture.XXXXXX")
+    elif [[ "$batch" =~ ^(0|[1-9][0-9]{0,8}):(0|[1-9][0-9]{0,8})$ ]] \
+      && (( BASH_REMATCH[1] <= 269 && 269 - BASH_REMATCH[1] < BASH_REMATCH[2] )); then
+      c19b_capture=$(mktemp -d "${NODE_BOOT_C19B_EVIDENCE_ROOT:-$WORK}/c19b-capture.XXXXXX")
+    fi
+  fi
+  local test_command=(cargo +1.100.0 test --locked -p oteryn-game-server --lib "${NODE_CLOCK_FEATURES[@]}" "${NODE_SPAWN_FEATURES[@]}")
+  local test_separator=(--)
   if [[ -n "${NODE_BOOT_LIBTEST:-}" ]]; then
     # Cargo runs each test with its package directory as the working directory.
     test_dir="$GAME_SOURCE/apps/game-server"
-    test_command=("$NODE_BOOT_LIBTEST" "qualification::$qualification" --ignored --exact --nocapture)
+    test_command=("$NODE_BOOT_LIBTEST")
+    test_separator=()
   fi
   (
     cd "$test_dir"
     env "${NODE_GAMEPLAY_ENV[@]}" "${test_env[@]}" \
+      NODE_BOOT_C19B_CAPTURE_DIR="$c19b_capture" \
+      NODE_BOOT_ASSERTED_LOGOUT_LOG="${node_log:-}" \
       NODE_BOOT_SPELL_MANIFEST="$staged_manifest" \
       NODE_BOOT_CONTROL_SOCKET="$BASE/run/control.sock" \
       NODE_BOOT_ADDRESS="127.0.0.1:${NODE_BOOT_GAME_PORT:-17181}" \
@@ -1635,7 +1660,23 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
       WP5_S3A_ACCOUNT_ID="$ACCOUNT_ID" WP5_S3B_SECOND_ACCOUNT_ID="$SECOND_ACCOUNT_ID" \
       WP5_S3B_FRESH_KEY_ID="$FRESH_KEY_ID" WP5_S3B_FRESH_KEY_SEED="$FRESH_SEED_HEX" \
       WP5_S3B_RECOVERY_KEY_ID="$RECOVERY_KEY_ID" WP5_S3B_RECOVERY_KEY_SEED="$RECOVERY_SEED_HEX" \
-      "${test_command[@]}"
+      "${test_command[@]}" "qualification::$qualification" "${test_separator[@]}" --ignored --exact --nocapture
+    if [[ -n "$c19b_capture" ]]; then
+      local -r replay_test=qualification::client_world::client_row_c19b::e2e_c19b_native_starter_replay
+      local -r replay_log="$c19b_capture/replay.log"
+      local -a files=("$c19b_capture"/{character,server,commands}.bin)
+      sha256sum -- "${files[@]}" > "$c19b_capture/capture.sha256"
+      if ! env "${NODE_GAMEPLAY_ENV[@]}" NODE_BOOT_C19B_CAPTURE_DIR="$c19b_capture" \
+        "${test_command[@]}" "$replay_test" "${test_separator[@]}" --ignored --exact --nocapture \
+        2>&1 | tee "$replay_log"; then
+        fail "C19b native replay failed; log=$replay_log"
+      fi
+      grep -Fxq "test $replay_test ... ok" "$replay_log" \
+        && grep -Eq '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$replay_log" \
+        || fail "C19b named replay must pass exactly one test; log=$replay_log"
+      sha256sum --check --status "$c19b_capture/capture.sha256"
+      printf 'SEAM_EVIDENCE e2e_all scenario=C19b.client status=PASS capture=%s replay=%s\n' "$c19b_capture" "$replay_log"
+    fi
   )
 }
 

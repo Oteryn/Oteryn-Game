@@ -11,6 +11,9 @@ mod full_e2ef3;
 #[path = "general_stats.rs"]
 mod general_stats;
 
+#[path = "harness_support.rs"]
+mod harness_support;
+
 #[path = "creature_sweep.rs"]
 mod creature_sweep;
 #[path = "mp/mount.rs"]
@@ -49,6 +52,8 @@ include!("client_row_c17b_mount.rs");
 include!("client_row_c17d_mount.rs");
 include!("client_row_c18a_mount.rs");
 include!("client_row_c18b_mount.rs");
+#[path = "client_row_c19b.rs"]
+mod client_row_c19b;
 include!("client_row_c20a_mount.rs");
 include!("client_row_c20b_mount.rs");
 include!("client_row_c20c_mount.rs");
@@ -3501,6 +3506,15 @@ pub(super) async fn connect_character(
     tag: u8,
     index: usize,
 ) -> TestResult<oteryn_dev_client::DevClientSession> {
+    connect_character_with_capture(clients, tag, index, None).await
+}
+
+async fn connect_character_with_capture(
+    clients: &SeamClients<'_>,
+    tag: u8,
+    index: usize,
+    capture: Option<oteryn_dev_client::WireCapture>,
+) -> TestResult<oteryn_dev_client::DevClientSession> {
     wait_character_released(clients, index).await?;
     let token = if requires_platform_grant(&clients.accounts[index]) {
         platform_row_grant(clients, index).await?
@@ -3521,16 +3535,19 @@ pub(super) async fn connect_character(
         };
         sign_grant(&grant, now_seconds()?)
     };
-    let client = oteryn_dev_client::connect_session(oteryn_dev_client::JoinRequest {
-        address: clients.address,
-        server_name: "localhost",
-        root_certificate: clients.certificate,
-        schema_revision: 1,
-        character_id: crate::foundation::CharacterId::decode(&clients.characters[index])?,
-        admission_material: token.as_bytes(),
-        client_build_id: "oteryn-dev-client/world-qualification",
-        deadline: Duration::from_secs(20),
-    })
+    let client = oteryn_dev_client::connect_session_with_capture(
+        oteryn_dev_client::JoinRequest {
+            address: clients.address,
+            server_name: "localhost",
+            root_certificate: clients.certificate,
+            schema_revision: 1,
+            character_id: crate::foundation::CharacterId::decode(&clients.characters[index])?,
+            admission_material: token.as_bytes(),
+            client_build_id: "oteryn-dev-client/world-qualification",
+            deadline: Duration::from_secs(20),
+        },
+        capture,
+    )
     .await?;
     verdict::Harness::global().progress("admission");
     Ok(client)
