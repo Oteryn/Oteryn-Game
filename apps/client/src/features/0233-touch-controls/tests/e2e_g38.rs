@@ -172,8 +172,16 @@ async fn replay() -> Result<(), Error> {
                 .as_slice(),
             session_id
         );
-        // The approach is transport setup. Only the two actual door commands are
-        // sent by the touch handler below.
+        let (link, mut gestures, outbox) = play_channel();
+        crate::play::session_initialize::initialize(&session, &outbox)?;
+        let mut view = PlayView::from_join(session.join_snapshot())?.with_join_scene(&session)?;
+        let mut held = Vec::new();
+        crate::play::session_stepper::publish(&mut session, &outbox, &mut held);
+        view.tick(&link)
+            .map_err(|_| "G38 admission delivery ended")?;
+        if outbox.scope_needs_initialize() {
+            crate::play::session_initialize::initialize(&session, &outbox)?;
+        }
         let mut sent = commands.as_slice();
         let mut walked = 0;
         let mut use_count = 0;
@@ -194,11 +202,40 @@ async fn replay() -> Result<(), Error> {
                     command.payload,
                 )
                 .map_err(|error| format!("G38 STEP: {error:?}"))?;
-                assert_eq!(
-                    session.step(direction).await?.disposition,
-                    StepDisposition::Moved
+                let center = Layout::new(view.scene().view()).center;
+                let [dx, dy] = joystick_offset(direction);
+                touch(&mut view, &link, 1, Phase::Started, center);
+                touch(
+                    &mut view,
+                    &link,
+                    1,
+                    Phase::Moved,
+                    [center[0] + dx, center[1] + dy],
                 );
-                session.take_events();
+                view.tick(&link).map_err(|_| "G38 joystick tick ended")?;
+                let PlayCommand::Step(gesture) = gestures.try_recv()? else {
+                    return Err("G38 joystick did not issue a STEP".into());
+                };
+                let native_direction =
+                    crate::play::feature_0013_paced_movement::protocol::step_direction(gesture);
+                assert_eq!(native_direction, direction);
+                view.tick(&link).map_err(|_| "G38 in-flight tick ended")?;
+                assert!(gestures.try_recv().is_err(), "STEP issued before receipt");
+                touch(&mut view, &link, 1, Phase::Ended, center);
+                let outcome = crate::play::Stepper::step(&mut session, native_direction).await?;
+                assert_eq!(outcome.status, oteryn_session::CommandStatus::Accepted);
+                assert_eq!(outcome.disposition, StepDisposition::Moved);
+                assert_ne!(outcome.step_wait_ms, 0);
+                let wait = Duration::from_millis(u64::from(outcome.step_wait_ms));
+                outbox.stepped(outcome);
+                crate::play::session_stepper::publish(&mut session, &outbox, &mut held);
+                view.tick(&link).map_err(|_| "G38 step delivery ended")?;
+                assert!(
+                    gestures.try_recv().is_err(),
+                    "released joystick issued STEP"
+                );
+                assert_eq!(view.walk_duration(), Some(wait));
+                tokio::time::sleep(wait).await;
                 walked += 1;
             } else {
                 assert_eq!(command.command_type, 2);
@@ -208,26 +245,15 @@ async fn replay() -> Result<(), Error> {
         assert_eq!((walked, use_count), (77, 2));
         session.service_liveness(Duration::from_millis(10)).await?;
         assert_eq!(read.load(Ordering::Relaxed), approach_end);
-        session.take_events();
-        let (link, mut gestures, outbox) = play_channel();
-        crate::play::session_initialize::initialize(&session, &outbox)?;
-        let mut view = PlayView::from_join(session.join_snapshot())?.with_join_scene(&session)?;
-        view.place(
-            session
-                .world_map_snapshot()
-                .ok_or("G38 map window")?
-                .header
-                .origin,
-        );
-        view.rebuild()?;
-        view.project_presentation(std::time::Instant::now())?;
+        crate::play::session_stepper::publish(&mut session, &outbox, &mut held);
+        view.tick(&link)
+            .map_err(|_| "G38 approach delivery ended")?;
         let tile = TileCoord::new(32402, 32235);
         let hotbar = Layout::new(view.scene().view()).button_center(3);
         touch(&mut view, &link, 1, Phase::Started, hotbar);
         touch(&mut view, &link, 1, Phase::Ended, hotbar);
         view.project_presentation(std::time::Instant::now())?;
 
-        let mut held = Vec::new();
         let mut closed_render = None;
         for (index, boundary) in [open_end, server.len()].into_iter().enumerate() {
             let [x, y] = view.scene().view().tile_to_screen(tile);
@@ -290,19 +316,7 @@ async fn replay() -> Result<(), Error> {
             );
             assert_eq!(read.load(Ordering::Relaxed), boundary);
             crate::play::session_stepper::publish(&mut session, &outbox, &mut held);
-            let mut applied = false;
-            while let Some(event) = link.poll_event() {
-                match event {
-                    PlayEvent::Pushed(pushed) => {
-                        applied |= pushed.map.is_some();
-                        view.apply_pushed(&pushed)?;
-                    }
-                    PlayEvent::ActionFeedback(_) => {}
-                    _ => return Err("unexpected native event during G38 door publication".into()),
-                }
-            }
-            assert!(applied, "door publication must reach the native mailbox");
-            view.project_presentation(std::time::Instant::now())?;
+            view.tick(&link).map_err(|_| "G38 door delivery ended")?;
             assert!(
                 view.local
                     .world()
@@ -327,6 +341,20 @@ async fn replay() -> Result<(), Error> {
         "all captured commands must be emitted"
     );
     Ok(())
+}
+
+fn joystick_offset(direction: StepDirection) -> [f64; 2] {
+    use StepDirection::*;
+    match direction {
+        North => [0.0, -48.0],
+        NorthEast => [48.0, -48.0],
+        East => [48.0, 0.0],
+        SouthEast => [48.0, 48.0],
+        South => [0.0, 48.0],
+        SouthWest => [-48.0, 48.0],
+        West => [-48.0, 0.0],
+        NorthWest => [-48.0, -48.0],
+    }
 }
 
 fn door_render_digest(view: &PlayView, tile: TileCoord) -> Result<[u8; 32], Error> {

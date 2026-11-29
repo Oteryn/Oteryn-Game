@@ -15,7 +15,7 @@ fn verify_client_touch(capture: &std::path::Path, session_id: &str, digest: &str
     let executable = required("NODE_BOOT_G38_CLIENT_TEST")?;
     let output = std::process::Command::new("timeout")
         .args([
-            "30",
+            "120",
             &executable,
             REPLAY,
             "--exact",
@@ -55,11 +55,9 @@ fn verify_client_touch(capture: &std::path::Path, session_id: &str, digest: &str
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    // The 73-step approach and return each wait for the server's pacing.
-    // At 180 seconds a live run was still walking back. The progress
-    // watchdog applies throughout both legs.
+    // The approach, return and joystick replay each wait for the server's pacing.
     let result =
-        verdict::indexed_timeout(Duration::from_secs(300), verdict::observe(journey(clients)))
+        verdict::indexed_timeout(Duration::from_secs(420), verdict::observe(journey(clients)))
             .await;
     let (status, detail) = match result {
         Ok(Ok(())) => (
@@ -157,6 +155,7 @@ async fn hotbar_use(
     revision: u64,
     appearance: u16,
 ) -> TestResult<u64> {
+    let before = client.last_server_sequence();
     let outcome = client.use_object(placement, revision).await?;
     evidence(&format!(
         "G38_USE command_id={} server_sequence={} position={position:?} ordinal={ordinal} revision={revision} status={:?} disposition={:?}",
@@ -176,6 +175,30 @@ async fn hotbar_use(
         let mut published = false;
         for event in client.take_events() {
             match event {
+                SessionEvent::WorldMap(delta)
+                    if delta.server_sequence > before
+                        && delta.server_sequence <= outcome.result_server_sequence
+                        && (delta
+                            .value
+                            .tiles
+                            .iter()
+                            .any(|cell| cell.position == position)
+                            || delta.value.cleared.contains(&position)) =>
+                {
+                    return Err(format!(
+                        "step=hotbar-map;observed=unexpected-pre-receipt-door-update;sequence={}",
+                        delta.server_sequence
+                    )
+                    .into());
+                }
+                SessionEvent::Inventory(_)
+                | SessionEvent::ContainerViews(_)
+                | SessionEvent::OpenContainer(_)
+                | SessionEvent::InventoryCapacity(_) => {
+                    return Err(
+                        format!("step=hotbar-use;observed=collateral-state:{event:?}").into(),
+                    );
+                }
                 SessionEvent::WorldMap(delta)
                     if delta.server_sequence > outcome.result_server_sequence =>
                 {
@@ -404,8 +427,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let session_id = hex(client.join_snapshot().game_session_id.as_bytes());
     let capture_bytes = serde_json::to_vec(&serde_json::json!({
         "schema": "OTERYN_G38_WIRE_V1",
-    "approach_end": approach_end,
-    "open_end": open_end,
+        "approach_end": approach_end,
+        "open_end": open_end,
         "character_id": hex(&clients.characters[1]),
         "game_session_id": session_id,
         "server_wire": hex(&transcript.server),
@@ -441,10 +464,32 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if tile(client.world_spatial().actor_position)? != start {
         return Err("step=restore-position;observed=not-at-start".into());
     }
+    let logged_out_session = client.join_snapshot().game_session_id;
     harness_support::asserted_logout(&mut client, clients.url).await?;
     let mut relog = connect_world(clients, 0xea).await?;
-    if tile(relog.world_spatial().actor_position)? != start {
+    if relog.join_snapshot().game_session_id == logged_out_session
+        || tile(relog.world_spatial().actor_position)? != start
+    {
         return Err("step=relog;observed=position-did-not-persist".into());
+    }
+    use sqlx::Connection;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let stored: (i32, i32, i16) = sqlx::query_as(
+        "SELECT p.tile_x, p.tile_y, p.tile_floor FROM game_character_last_positions p
+         JOIN game_durability_reconnect_sessions s USING (character_id, world_id, character_lease_generation)
+         WHERE s.game_session_id = encode($1, 'hex')::uuid AND p.character_id = encode($2, 'hex')::uuid",
+    )
+    .bind(logged_out_session.as_bytes().as_slice())
+    .bind(clients.characters[1].as_slice())
+    .fetch_one(&mut database)
+    .await?;
+    let expected = (
+        i32::from(start.x),
+        i32::from(start.y),
+        -i16::from(start.floor),
+    );
+    if stored != expected {
+        return Err(format!("step=relog;stored={stored:?};expected={expected:?}").into());
     }
     harness_support::asserted_logout(&mut relog, clients.url).await?;
     verify_client_touch(&capture_path, &session_id, &digest)

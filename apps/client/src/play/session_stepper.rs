@@ -20,6 +20,7 @@ pub(super) fn publish<T: Stepper>(
         held.clear();
         return true;
     }
+    outbox.push(session.drain());
     outbox.own_identity(session.own_identity());
     outbox.hotkey_equip_items(session.hotkey_equip_items());
     outbox.hotkey_own_actor(session.hotkey_own_actor());
