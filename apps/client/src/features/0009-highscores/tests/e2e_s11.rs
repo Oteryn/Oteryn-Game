@@ -351,7 +351,7 @@ fn assert_grid(
         .filter(|(scroll, _)| scroll.0 == "highscores");
     let (_, rows) = grids.next().ok_or("missing Highscores grid")?;
     assert!(grids.next().is_none(), "stale Highscores grid");
-    let mut rows = rows.iter().copied();
+    let mut rows = rows.iter();
     let header = rows.next().ok_or("missing Highscores header")?;
     let cells = |row| -> Result<Vec<&str>, BoxError> {
         world
@@ -360,7 +360,7 @@ fn assert_grid(
             .iter()
             .map(|cell| {
                 Ok(world
-                    .get::<Text>(*cell)
+                    .get::<Text>(cell)
                     .ok_or("missing Highscores cell text")?
                     .0
                     .as_str())

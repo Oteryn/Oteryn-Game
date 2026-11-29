@@ -167,13 +167,15 @@ def replay_cause(row, package, test, names, captures, server, log):
         return "capture-invalid"
 
     # S11 is an opt-in live replay. Unit-only runs lack its original frames.
+    cargo_args = []
     test_args = ["--nocapture"]
     if row == "S11":
+        cargo_args.extend(["--features", "bevy-shell"])
         test_args.append("--ignored")
     try:
         result = subprocess.run(
             [os.environ.get("CARGO", "cargo"), "test", "--locked", "-p", package,
-             "--lib", test, "--", *test_args],
+             *cargo_args, "--lib", test, "--", *test_args],
             cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
         )
     except OSError:

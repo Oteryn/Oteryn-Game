@@ -91,12 +91,13 @@ async fn capture_catalogue(
         },
     )
     .await?;
+    if status != CommandStatus::Accepted || code != 0 {
+        return Err(format!("S11 World catalogue refused: status={status:?} code={code}").into());
+    }
     let entries = catalogue::decode_catalogue(&payload)
         .map_err(|error| format!("S11 World catalogue decode: {error:?}"))?;
     let world = wire::WorldId::decode(&world)?;
-    if status != CommandStatus::Accepted
-        || code != 0
-        || entries
+    if entries
             .iter()
             .filter(|entry| entry.world == world && entry.world_type == catalogue::WorldType::Optional)
             .count() != 1

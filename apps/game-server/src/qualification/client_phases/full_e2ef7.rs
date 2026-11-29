@@ -337,15 +337,6 @@ async fn journey(
     let (expected_xp, expected_own, own_page, expected_more) = ranking_facts(clients, false).await?;
     let mut saved = Vec::new();
     let result: TestResult = async {
-        let entities = client.world_entities().ok_or("ranking own entity absent")?;
-        let own_name = entities
-            .iter()
-            .find(|entry| entry.entity.identity == *entities.own_identity())
-            .and_then(|entry| entry.display_name)
-            .ok_or("ranking own display name absent")?;
-        let own_name = own_name
-            .as_str()
-            .map_err(|e| format!("ranking own name: {e:?}"))?;
         let mut observed_own = false;
         for category in 1..=12 {
             let (first, all) = list(&mut client, category, 0, 0, progress, "category_list").await?;
@@ -355,7 +346,7 @@ async fn journey(
                 return Err(format!("S11.full Experience cut differs from ranking inputs: {first:?}").into());
             }
             if let Some(own) = &first.own_row {
-                if own.name != own_name {
+                if own.name != expected_own.name {
                     return Err("ranking own row names another character".into());
                 }
                 if let Some(listed) = all.iter().find(|entry| entry.name == own.name)
