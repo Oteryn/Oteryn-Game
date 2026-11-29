@@ -358,9 +358,32 @@ async fn replay_original(root: &Path) -> Result<(), BoxError> {
         return Err("inconsistent I09 replay expectations".into());
     }
 
+    use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
+    let oracle = std::fs::read_to_string(root.join("i09-capacity-oracle.txt"))?;
+    let values: Vec<u32> = oracle
+        .split_whitespace()
+        .map(str::parse)
+        .collect::<Result<_, _>>()?;
+    let [capacity, free, observer_total, observer_free] = values.as_slice() else {
+        return Err("I09 malformed independent capacity oracle".into());
+    };
+    let initial_capacity = InventoryCapacity {
+        capacity: *capacity,
+        free: *free,
+    };
+    let observer_capacity = InventoryCapacity {
+        capacity: *observer_total,
+        free: *observer_free,
+    };
+
     let bytes = std::fs::read(root.join("i09-original-frames.bin"))?;
     let frames = validate_envelopes(root, "i09-envelopes.json", &bytes, session_id)?;
     let (mut session, joined) = admit_original(&bytes, &frames, session_id).await?;
+    assert_capacity_frames(
+        &frames[joined..],
+        session.selected_capabilities(),
+        initial_capacity,
+    )?;
     let generation = frames[1].connection_generation();
     let command_bytes = std::fs::read(root.join("i09-original-commands.bin"))?;
     let commands = decode_original_commands(&command_bytes, generation)?;
@@ -481,14 +504,12 @@ async fn replay_original(root: &Path) -> Result<(), BoxError> {
             continue;
         }
         let delta = decode_state_delta(frame.payload())?;
-        if sequence > before_use_sequence
-            && matches!(
-                delta.domain_id,
-                oteryn_protocol_oteryn::item_view::STATE_DOMAIN_CHARACTER_INVENTORY
-                    | oteryn_protocol_oteryn::item_view::STATE_DOMAIN_OPEN_CONTAINER
-                    | oteryn_protocol_oteryn::container_tree::STATE_DOMAIN_CONTAINER_VIEWS
-            )
-        {
+        if matches!(
+            delta.domain_id,
+            oteryn_protocol_oteryn::item_view::STATE_DOMAIN_CHARACTER_INVENTORY
+                | oteryn_protocol_oteryn::item_view::STATE_DOMAIN_OPEN_CONTAINER
+                | oteryn_protocol_oteryn::container_tree::STATE_DOMAIN_CONTAINER_VIEWS
+        ) {
             return Err(format!(
                 "I09 collateral item or container delta at sequence {sequence} in domain {}",
                 delta.domain_id
@@ -612,6 +633,11 @@ async fn replay_original(root: &Path) -> Result<(), BoxError> {
             "I09 original relog state differs from the saved position or rotated chair".into(),
         );
     }
+    assert_capacity_frames(
+        &relog_frames[relog_joined..],
+        relogged.selected_capabilities(),
+        initial_capacity,
+    )?;
     let mut relog_sequence = relogged.last_server_sequence();
     let first_cleanup = relogged.next_command_id();
     let mut cleanup_accepted = false;
@@ -665,10 +691,19 @@ async fn replay_original(root: &Path) -> Result<(), BoxError> {
     )?;
     let (mut observer, joined) =
         admit_original(&observer_bytes, &observer_frames, observer_id).await?;
+    assert_capacity_frames(
+        &observer_frames[joined..],
+        observer.selected_capabilities(),
+        observer_capacity,
+    )?;
     let mut previous_sequence = observer.last_server_sequence();
+    let mut observer_logout = false;
+    let mut observer_next = observer.next_command_id();
     for frame in &observer_frames[joined..] {
         frame.validate(Direction::ServerToClient, true)?;
-        if frame.connection_generation() != observer_frames[1].connection_generation() {
+        if observer_logout
+            || frame.connection_generation() != observer_frames[1].connection_generation()
+        {
             return Err("I09 observer crossed connection generations".into());
         }
         let sequence = frame.server_sequence();
@@ -678,18 +713,106 @@ async fn replay_original(root: &Path) -> Result<(), BoxError> {
             }
             previous_sequence = sequence;
         }
-        if frame.message_type() == MessageType::StateDelta
-            && decode_state_delta(frame.payload())?.domain_id
-                == world_map::STATE_DOMAIN_WORLD_MAP_VIEW
-        {
-            map_transport::apply(&mut observer, sequence, frame.payload())?;
+        match frame.message_type() {
+            MessageType::StateDelta => match decode_state_delta(frame.payload())?.domain_id {
+                world_map::STATE_DOMAIN_WORLD_MAP_VIEW => {
+                    map_transport::apply(&mut observer, sequence, frame.payload())?;
+                }
+                oteryn_protocol_oteryn::item_view::STATE_DOMAIN_CHARACTER_INVENTORY
+                | oteryn_protocol_oteryn::item_view::STATE_DOMAIN_OPEN_CONTAINER
+                | oteryn_protocol_oteryn::container_tree::STATE_DOMAIN_CONTAINER_VIEWS => {
+                    return Err("I09 observer received a collateral item delta".into());
+                }
+                _ => {}
+            },
+            MessageType::CommandResult => {
+                let result = decode_command_result(frame.payload())?;
+                if result.command_id != observer_next {
+                    return Err("I09 observer reply command ID discontinuity".into());
+                }
+                observer_next = observer_next
+                    .checked_add(1)
+                    .ok_or("I09 observer command ID overflow")?;
+                // STEP Moved and LOGOUT Accepted can have identical compact bytes.
+                // The terminal receipt is the last received frame on the drained TLS stream.
+                if sequence
+                    == observer_frames
+                        .last()
+                        .ok_or("I09 observer frames missing")?
+                        .server_sequence()
+                {
+                    assert_logout_receipt(result.command_id, result)?;
+                    observer_logout = true;
+                } else {
+                    let (payload, detail) = observer.item_result_payload(result.payload)?;
+                    let result_value = decode_step_result_profile(
+                        payload,
+                        observer.is_selected(CAPABILITY_PACED_MOVEMENT_V1),
+                        observer.is_selected(CAPABILITY_DIAGONAL_MOVEMENT_V1),
+                    )
+                    .map_err(SessionError::from)?;
+                    if result.status != CommandStatus::Accepted
+                        || result_value.disposition != StepDisposition::Moved
+                        || detail.is_some()
+                    {
+                        return Err("I09 observer movement was refused".into());
+                    }
+                }
+            }
+            MessageType::LivenessProbe => {}
+            _ => return Err("I09 unexpected observer frame type".into()),
         }
+    }
+    if !observer_logout {
+        return Err("I09 observer terminal receipt missing".into());
     }
     if !observer
         .world_map_snapshot()
         .is_some_and(|map| expected_chair(&map.tiles))
     {
         return Err("I09 distinct observer did not see the exact public chair rotation".into());
+    }
+    Ok(())
+}
+
+fn assert_capacity_frames(
+    frames: &[oteryn_protocol_oteryn::WireEnvelopeView<'_>],
+    selected: &[u32],
+    expected: oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity,
+) -> Result<(), BoxError> {
+    use oteryn_protocol_oteryn::{
+        decode_state_delta,
+        world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
+        world_spatial_entities::{
+            DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2, DeltaSidecar, EntityFields,
+            decode_world_spatial_entities_delta_with_sidecar,
+        },
+    };
+    let mut seen = false;
+    for frame in frames {
+        if frame.message_type() != MessageType::StateDelta {
+            continue;
+        }
+        let delta = decode_state_delta(frame.payload())?;
+        if delta.domain_id != STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY
+            || delta.delta_type != DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2
+        {
+            continue;
+        }
+        let (_, _, sidecar) = decode_world_spatial_entities_delta_with_sidecar(
+            delta.payload,
+            EntityFields::selected(selected),
+        )
+        .map_err(SessionError::from)?;
+        if let Some(DeltaSidecar::InventoryCapacity(actual)) = sidecar {
+            if actual != expected {
+                return Err(format!("I09 unexplained capacity at sequence {}: expected {expected:?}, got {actual:?}", frame.server_sequence()).into());
+            }
+            seen = true;
+        }
+    }
+    if !seen {
+        return Err("I09 first capacity frame missing from live replay".into());
     }
     Ok(())
 }

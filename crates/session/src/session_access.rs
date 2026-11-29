@@ -317,8 +317,6 @@ impl<S: SessionStream> Session<S> {
         .await
         {
             Ok(0) => Ok(()),
-            // A TLS peer may shut down the transport without a close notification.
-            Err(SessionError::Io(error)) if error.kind() == io::ErrorKind::UnexpectedEof => Ok(()),
             Ok(_) => Err(SessionError::Io(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "received data after accepted logout",

@@ -134,6 +134,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let definitions = provisioning::item_index()?;
     let expected = provisioning::item_reference(&definitions, 2359)?;
     let mut client = connect_world(clients, 0xc9).await?;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let initial_capacity = committed_capacity(&mut database, clients.characters[1]).await?;
+    await_capacity(&mut client, initial_capacity).await?;
     let approach = TilePos { x: 32356, ..at };
     let path = route(
         world,
@@ -324,16 +327,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     assert_chair(&mut client, target, item)?;
     let session = client.join_snapshot().game_session_id;
     let position = client.world_spatial().actor_position;
-    let mut database = sqlx::PgConnection::connect(clients.url).await?;
     let initial_id = uuid_text(session.as_bytes());
     require_release_state(&mut database, &initial_id, clients.characters[1], false).await?;
     let logout = client.session_mut().logout().await?;
     require_clean_logout("initial", logout)?;
+    require_release_state(&mut database, &initial_id, clients.characters[1], true).await?;
     client
         .session_mut()
         .qualification_require_logout_eof()
         .await?;
-    require_release_state(&mut database, &initial_id, clients.characters[1], true).await?;
     evidence("I09_POSTGRES_ASSERTION clean_logout_release=verified");
     let transcript = oteryn_dev_client::take_qualification_transcript()
         .ok_or("I09 original received frames unavailable")?;
@@ -342,6 +344,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     drop(client);
     let (relog_id, relog_transcript) = oteryn_dev_client::with_qualification_transcript(async {
         let mut relogged = connect_world(clients, 0xca).await?;
+        await_capacity(&mut relogged, initial_capacity).await?;
         if relogged.join_snapshot().game_session_id == session
             || relogged.world_spatial().actor_position != position
         {
@@ -365,7 +368,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         Ok::<_, Box<dyn std::error::Error>>((relog_id, transcript))
     })
     .await?;
-    let (observer_id, observer_transcript) =
+    let (observer_id, observer_transcript, observer_capacity) =
         oteryn_dev_client::with_qualification_transcript(async {
             if clients.accounts[0] == clients.accounts[1]
                 || clients.characters[0] == clients.characters[1]
@@ -373,6 +376,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
                 return Err("I09 public observer must use a distinct account and character".into());
             }
             let mut observer = connect_character(clients, 0xcb, 0).await?;
+            let observer_capacity =
+                committed_capacity(&mut database, clients.characters[0]).await?;
+            await_capacity(&mut observer, observer_capacity).await?;
             let observer_id = uuid_text(observer.join_snapshot().game_session_id.as_bytes());
             if observer_id == initial_id || observer_id == relog_id {
                 return Err("I09 public observer reused the rotating character's session".into());
@@ -396,7 +402,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
                 .await?;
             let transcript = oteryn_dev_client::take_qualification_transcript()
                 .ok_or("I09 original public observer frames unavailable")?;
-            Ok::<_, Box<dyn std::error::Error>>((observer_id, transcript))
+            Ok::<_, Box<dyn std::error::Error>>((observer_id, transcript, observer_capacity))
         })
         .await?;
     let binding = format!(
@@ -408,6 +414,18 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         logout.result_server_sequence
     );
     capture(capture_root, "i09-original-frames.bin", &transcript)?;
+    capture(
+        capture_root,
+        "i09-capacity-oracle.txt",
+        format!(
+            "{} {} {} {}\n",
+            initial_capacity.capacity,
+            initial_capacity.free,
+            observer_capacity.capacity,
+            observer_capacity.free
+        )
+        .as_bytes(),
+    )?;
     capture(capture_root, "i09-original-commands.bin", &commands)?;
     capture(capture_root, "i09-relog-frames.bin", &relog_transcript)?;
     capture_envelopes(capture_root, "i09-envelopes.json", &transcript, &initial_id)?;
@@ -493,9 +511,128 @@ fn require_unique_chair(
 
 fn require_clean_logout(phase: &str, outcome: oteryn_dev_client::LogoutOutcome) -> TestResult {
     if outcome.status != CommandStatus::Accepted || outcome.result != Some(LogoutResult::Accepted) {
+        evidence(&format!(
+            "I09_REFUSAL phase={phase} command_id={} server_sequence={} result={:?}",
+            outcome.command_id, outcome.result_server_sequence, outcome.result
+        ));
         return Err(format!("I09 {phase} first logout refused: {outcome:?}").into());
     }
     Ok(())
+}
+
+#[cfg(feature = "qualification-i09")]
+use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
+
+#[cfg(feature = "qualification-i09")]
+async fn committed_capacity(
+    database: &mut sqlx::PgConnection,
+    character: [u8; 16],
+) -> TestResult<InventoryCapacity> {
+    let (level, vocation): (i64, String) = sqlx::query_as(
+        "SELECT level, coalesce(b.vocation,'none') FROM game_character_progression_state p
+         LEFT JOIN game_character_build_state b USING (character_id)
+         WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(character.as_slice())
+    .fetch_one(&mut *database)
+    .await?;
+    // Global GUI baseline for this level-2 unassigned fixture (ITEM-LOOP-1, D1230l).
+    if level != 2 || vocation != "none" {
+        return Err(format!(
+            "I09 capacity fixture must be level 2 and unassigned, got {level}/{vocation}"
+        )
+        .into());
+    }
+    let items: Vec<(String, String, String)> = sqlx::query_as(
+        "WITH RECURSIVE edges AS (
+           SELECT item_instance_id,parent_item_instance_id FROM game_item_container_entries
+           UNION SELECT item_instance_id,parent_item_instance_id FROM game_item_nested_entries
+         ), carried(id) AS (
+           (SELECT item_instance_id FROM game_item_container_slots WHERE character_id=encode($1,'hex')::uuid
+           UNION SELECT item_instance_id FROM game_character_equipment_slots WHERE character_id=encode($1,'hex')::uuid
+           UNION SELECT e.item_instance_id FROM game_item_character_inbox_locations p
+             JOIN game_item_instances i USING (item_instance_id) JOIN edges e ON e.parent_item_instance_id=i.item_instance_id
+            WHERE p.character_id=encode($1,'hex')::uuid AND i.definition_production_key='oteryn:item.tibia.i23721')
+           UNION SELECT e.item_instance_id FROM carried c JOIN edges e ON e.parent_item_instance_id=c.id
+         ) SELECT definition_production_key, definition_revision_ref, quantity::text
+             FROM carried JOIN game_item_instances i ON i.item_instance_id=carried.id",
+    ).bind(character.as_slice()).fetch_all(&mut *database).await?;
+    if items.is_empty() {
+        return Err("I09 committed starter inventory missing".into());
+    }
+    // Read the pinned reference item records independently of the capacity producer.
+    let content = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content/items/definitions");
+    let mut weights = std::collections::BTreeMap::new();
+    for name in [
+        "starting-loadout-profiles.json",
+        "spell-native-profiles.json",
+    ] {
+        let document: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(content.join(name))?)?;
+        for record in document["records"]
+            .as_array()
+            .ok_or("I09 reference item records missing")?
+        {
+            let definition = &record["production_definition"];
+            let weight = &record["semantics"]["physical"]["value"]["weight"];
+            if let (Some(key), Some(revision), Some(weight)) = (
+                definition["production_key"].as_str(),
+                definition["revision_ref"].as_str(),
+                weight["value"].as_u64(),
+            ) {
+                weights.insert((key.to_owned(), revision.to_owned()), weight);
+            }
+        }
+    }
+    let mut carried = 0_u64;
+    for (key, revision, count) in items {
+        let weight = weights
+            .get(&(key.clone(), revision))
+            .ok_or_else(|| format!("I09 reference weight missing for {key}"))?;
+        carried = carried
+            .checked_add(
+                weight
+                    .checked_mul(count.parse()?)
+                    .ok_or("I09 item weight overflow")?,
+            )
+            .ok_or("I09 carried weight overflow")?;
+    }
+    let free = 60_000_u64
+        .checked_sub(carried)
+        .ok_or("I09 starter kit exceeds capacity")?;
+    Ok(InventoryCapacity {
+        capacity: 60_000,
+        free: u32::try_from(free)?,
+    })
+}
+
+#[cfg(feature = "qualification-i09")]
+async fn await_capacity(
+    client: &mut oteryn_dev_client::DevClientSession,
+    expected: InventoryCapacity,
+) -> TestResult {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+    loop {
+        for event in client.take_events() {
+            if let oteryn_dev_client::SessionEvent::InventoryCapacity(capacity) = event {
+                if capacity.value != expected {
+                    return Err(format!(
+                        "I09 first capacity at sequence {} expected {expected:?}, got {:?}",
+                        capacity.server_sequence, capacity.value
+                    )
+                    .into());
+                }
+                return Ok(());
+            }
+        }
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return Err("I09 first inventory capacity frame missing".into());
+        }
+        client
+            .service_liveness(remaining.min(Duration::from_millis(250)))
+            .await?;
+    }
 }
 
 #[cfg(feature = "qualification-i09")]
@@ -577,6 +714,13 @@ async fn walk_once(
             || outcome.world_spatial_delta.is_none()
             || tile(client.world_spatial().actor_position)? != expected
         {
+            evidence(&format!(
+                "I09_REFUSAL phase=walk command_id={} server_sequence={} status={:?} disposition={:?}",
+                outcome.command_id,
+                outcome.result_server_sequence,
+                outcome.status,
+                outcome.disposition
+            ));
             return Err(format!(
                 "I09 first step {direction:?} from {from:?} to {expected:?} failed: {outcome:?}"
             )

@@ -389,6 +389,17 @@ where
         },
     };
     report_transport_close(&end, served, admit_started.elapsed(), trace);
+    // A committed logout owes the TLS peer an orderly close, even when the
+    // subsequent observer cleanup is still running.
+    if matches!(end, ConnectionEnd::AdmittedThenLoggedOut(_)) {
+        use tokio::io::AsyncWriteExt;
+        if !matches!(
+            tokio::time::timeout(entry_deadline, stream.shutdown()).await,
+            Ok(Ok(()))
+        ) {
+            operator_event_with_trace("event=logout_tls_close_failed", trace);
+        }
+    }
     if let ConnectionEnd::AdmittedThenClosed(session, _)
     | ConnectionEnd::AdmittedThenDisconnected(session)
     | ConnectionEnd::AdmittedThenControlLost(session)
