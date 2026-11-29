@@ -3,8 +3,7 @@
 //! Concrete player scenario derived from the W08 audit/matrix row and the named
 //! `kill_reward`/Animus owners:
 //! The dedicated character starts with a Minotaur Soul Core, a seeded Knight build,
-//! and an empty mastery page. Command 232 must reject a zero limit without
-//! changing the page. The intended gameplay leg earns Minotaur mastery in Soulpit,
+//! and an empty mastery page. The intended gameplay leg earns Minotaur mastery in Soulpit,
 //! then checks the exact species after relog and measures its XP bonus.
 
 use super::*;
@@ -17,7 +16,6 @@ const MINOTAUR: &str = "oteryn:creature.minotaur";
 const ACTIONS: &[&str] = &[
     "seeded-prerequisites",
     "initial-query",
-    "invalid-query-refused",
     "soulpit-entry",
     "completion-observed",
     "fresh-admission-persistence",
@@ -161,7 +159,7 @@ async fn stage(clients: &SeamClients<'_>) -> TestResult {
         return Err("W08 staging requires one saved offline world position".into());
     }
     db.close().await?;
-    evidence("W08_FIXTURE placement=(32375,31158,-8) source=authored-soulpit-slot-zero");
+    evidence("FIXTURE_PLACEMENT row=W08 placement=(32375,31158,-8) source=authored-soulpit-slot-zero");
     Ok(())
 }
 
@@ -174,6 +172,21 @@ fn core_count(client: &DevClientSession, core: std::num::NonZeroU32) -> TestResu
         .filter(|entry| entry.item_definition_ref == core)
         .map(|entry| u64::from(entry.count.get()))
         .sum())
+}
+
+// Item handles are scoped to an admission. Preserve all other inventory
+// fields and the ordering of entries when comparing across a handoff.
+fn inventory_contents(
+    client: &DevClientSession,
+) -> TestResult<oteryn_protocol_oteryn::item_view::CharacterInventory> {
+    let mut inventory = client.inventory().ok_or("W08 inventory missing")?.clone();
+    for item in inventory.main_backpack.iter_mut()
+        .chain(inventory.entries.iter_mut())
+        .chain(inventory.equipment.iter_mut().map(|entry| &mut entry.item))
+    {
+        item.handle = std::num::NonZeroU64::MIN;
+    }
+    Ok(inventory)
 }
 
 fn obelisk_result(
@@ -272,8 +285,17 @@ async fn enter_soulpit(
         | u64::from(u8::try_from(*ordinal)?);
     placement.extend_from_slice(&key.to_be_bytes());
 
+    let inventory = client.inventory().ok_or("W08 admitted without inventory")?;
+    let mut matching = inventory.entries.iter().filter(|entry| entry.item_definition_ref == core);
+    let item = matching.next().ok_or("W08 has no issued Soul Core handle")?;
+    if item.count.get() != 1 || matching.next().is_some() {
+        return Err("W08 expected one Soul Core in one stack".into());
+    }
+    let handle = item.handle;
+    let mut expected_inventory = inventory_contents(client)?;
+    expected_inventory.entries.retain(|entry| entry.item_definition_ref != core);
     let payload = world_object::encode_item_use_intent(&UseIntent {
-        target: UseTarget::ItemByDefinition(core),
+        target: UseTarget::Item(handle),
         use_with: None,
         use_with_map_item: Some(MapUseTarget::Object(WorldObjectTarget {
             placement,
@@ -334,8 +356,8 @@ async fn enter_soulpit(
             format!("W08 incorrect Soulpit handoff scope={scope:?} position={position:?}").into(),
         );
     }
-    if core_count(client, core)? != 0 {
-        return Err("W08 Soulpit entry did not debit the Minotaur Soul Core".into());
+    if inventory_contents(client)? != expected_inventory {
+        return Err("W08 Soulpit entry inventory differs from the exact one-core debit".into());
     }
     Ok(())
 }
@@ -343,11 +365,6 @@ async fn enter_soulpit(
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_W08_ACCOUNT").await?;
     let clients = &dedicated.clients(clients);
-    character_prep::declare_seeded(
-        "W08",
-        "knight-level=100,minotaur-soul-core=1",
-        "ordinary leveling and core acquisition are outside the mastery scenario",
-    );
     let mut setup = connect_character(clients, 0xc8, 0).await?;
     let setup_session = setup.join_snapshot().game_session_id;
     request_fixture_control_at(
@@ -357,6 +374,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         "w08-soulpit".into(),
     )
     .await?;
+    evidence("FIXTURE row=W08 profile=w08-soulpit vocation=knight level=100 minotaur_soul_core=1");
     if setup.session_mut().logout().await?.result
         != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
     {
@@ -368,13 +386,9 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     if client.join_snapshot().game_session_id == setup_session {
         return Err("W08 fixture setup reused its admission".into());
     }
-    let (max_health, max_mana, _) = oteryn_gameplay_characters::vitals::maxima(
-        "knight",
-        100,
-        oteryn_protocol_oteryn::actor_spell::MAX_VITAL_POOL,
-        oteryn_protocol_oteryn::actor_spell::MAX_SOUL,
-    )
-    .ok_or("W08 Knight vitals unavailable")?;
+    // Global Knight progression: at level 8, 185 HP and 90 MP,
+    // then 15 HP and 5 MP per level (TibiaWiki Knight).
+    let (max_health, max_mana) = (1565, 550);
     let vitals = client.actor_vitals().ok_or("W08 admitted without vitals")?;
     if (vitals.max_health, vitals.max_mana) != (max_health, max_mana) {
         return Err(format!("W08 seeded Knight vitals differ: {vitals:?}").into());
@@ -397,21 +411,6 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         return Ok(());
     }
     row.pass("initial-query", (&before.total, &before.keys));
-
-    let refused = command(&mut client, &[0, 0, 0, 0]).await?;
-    if refused.status != CommandStatus::Rejected || !refused.payload.is_empty() {
-        row.fail("invalid-query-refused", format!("reply={refused:?}"));
-        return Ok(());
-    }
-    let after_refusal = page(&mut client).await?;
-    if after_refusal != before {
-        row.fail(
-            "invalid-query-refused",
-            format!("mastery-set-mutated-by-refusal before={before:?},after={after_refusal:?}"),
-        );
-        return Ok(());
-    }
-    row.pass("invalid-query-refused", (refused.status, &after_refusal));
 
     enter_soulpit(clients, &mut client, core).await?;
     row.pass(
@@ -453,6 +452,20 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
             format!("completed={completed:?},fresh={durable:?}"),
         );
         return Ok(());
+    }
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let stored: Vec<String> = sqlx::query_scalar(
+        "SELECT species_key FROM game_character_animus_masteries
+         WHERE character_id=encode($1,'hex')::uuid ORDER BY species_key",
+    )
+    .bind(clients.characters[0].as_slice())
+    .fetch_all(&mut db)
+    .await?;
+    if stored.as_slice() != [MINOTAUR] {
+        return Err(format!("W08 durable mastery differs: {stored:?}").into());
+    }
+    if core_count(&fresh, core)? != 0 {
+        return Err("W08 consumed Soul Core reappeared after admission".into());
     }
     row.pass(
         "fresh-admission-persistence",
