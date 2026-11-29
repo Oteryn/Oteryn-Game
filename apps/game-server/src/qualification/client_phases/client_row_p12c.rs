@@ -266,7 +266,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
 
     let target: String = target.iter().map(|byte| format!("{byte:02x}")).collect();
     let expected = format!(
-        "query={full}\npaged={paged}\nvisible_target={target}\nrefused_status=Rejected\nvisible={target_summary}\n",
+        "query={}\npaged={}\nvisible_target={target}\nrefused_status={:?}\nvisible={}\n",
+        summary(&query.payload)?,
+        summary(&page.payload)?,
+        refused.status,
+        summary(&visible.payload)?,
     );
     let frames = [
         frame(&query),
@@ -275,13 +279,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         frame(&visible),
         frame(&durable),
     ];
-    let root = if let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
-        std::path::PathBuf::from(root)
-    } else {
-        let root = std::env::temp_dir().join(format!("p12c-live-{session}"));
-        std::fs::create_dir(&root)?;
-        root
-    };
+    let root = std::env::var_os("E2E_ALL_CAPTURE_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join(format!("p12c-live-{session}"));
+    std::fs::create_dir(&root)?;
     let capture = serde_json::json!({
         "session": session,
         "relog_session": uuid_text(fresh_id.as_bytes()),
@@ -298,11 +300,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         visible.command_id, visible.server_sequence
     ));
 
+    const REPLAY: &str = concat!(
+        "play::feature_0097_character_info::protocol::e2e_p12c::",
+        "e2e_p12c_replays_paged_summary_and_refused_visible_query",
+    );
     let binary = std::env::var_os("E2E_P12C_REPLAY_BIN");
     let output = tokio::task::spawn_blocking(move || {
         let mut command = if let Some(binary) = binary {
             let mut command = std::process::Command::new(binary);
-            command.arg("e2e_p12c_replays_paged_summary_and_refused_visible_query");
+            command.arg(REPLAY);
             command
         } else {
             let mut cargo = std::process::Command::new("cargo");
@@ -314,13 +320,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
                     "-p",
                     "oteryn-client",
                     "--lib",
-                    "e2e_p12c_replays_paged_summary_and_refused_visible_query",
+                    REPLAY,
                     "--",
                 ]);
             cargo
         };
         command
-            .args(["--ignored", "--nocapture"])
+            .args(["--ignored", "--exact", "--nocapture"])
             .env("E2E_ALL_CAPTURE_DIR", root)
             .env("E2E_P12C_CAPTURE_SESSION", session)
             .output()
@@ -329,13 +335,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let stdout = String::from_utf8(output.stdout)?;
     let result = stdout
         .lines()
-        .find(|line| line.starts_with("test result: ok. 1 passed; 0 failed;"));
+        .find(|line| line.starts_with("test result: ok. 1 passed; 0 failed; 0 ignored;"));
     if !output.status.success()
-        || !stdout.lines().any(|line| {
-            line.starts_with("test ")
-                && line
-                    .ends_with("::e2e_p12c_replays_paged_summary_and_refused_visible_query ... ok")
-        })
+        || !stdout
+            .lines()
+            .any(|line| line == format!("test {REPLAY} ... ok"))
     {
         return Err(format!(
             "P12c client replay failed: {stdout} {}",

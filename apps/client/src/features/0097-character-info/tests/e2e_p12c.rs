@@ -296,13 +296,27 @@ fn replay(captured: Captured) -> Result<(), Error> {
     assert_eq!(fresh.feedback, "Character information updated");
     assert_eq!(fresh.summary, full);
 
-    // A paged reply whose history count exceeds the requested limit is rejected as invalid.
+    Ok(())
+}
+
+#[test]
+fn p12c_reducer_rejects_history_over_the_requested_limit() -> Result<(), Error> {
+    let captured = fixture();
+    let mut panel = Panel {
+        selected: true,
+        ..Panel::default()
+    };
+    let query = pend(&mut panel, Intent::Query)?;
+    apply(&mut panel, &query, &captured.query);
+    let previous = panel.summary.clone();
+    assert_eq!(panel.feedback, "Character information updated");
+
     panel.fields[1] = "1".into();
     let paged = pend(&mut panel, Intent::Query)?;
     let mut over_limit = captured.paged;
     over_limit.payload[65..67].copy_from_slice(&2_u16.to_le_bytes());
     apply(&mut panel, &paged, &over_limit);
     assert_eq!(panel.feedback, "Invalid character information reply");
-    assert_eq!(panel.summary, foreign);
+    assert_eq!(panel.summary, previous);
     Ok(())
 }
