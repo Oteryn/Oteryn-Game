@@ -1712,7 +1712,7 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
   fi
   if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
     test_env+=("NODE_BOOT_WORLD_BUNDLE=$BASE/world/world.otbundle" "NODE_BOOT_WORLD_PIN=$BASE/world/world.json" "NODE_BOOT_MAP_REVISION=$MAP_REVISION" "RUST_MIN_STACK=${RUST_MIN_STACK:-67108864}")
-    test_env+=("NODE_BOOT_NPC_DATA=$BASE/npc-data")
+    test_env+=("NODE_BOOT_NPC_DATA=$BASE/npc-data" "NODE_BOOT_PLATFORM_GRANT_DIR=$WORK")
     local extra_accounts row_batch
     row_batch="$(node_boot_row_selection batch)"
     test_env+=("OTERYN_E2E_ROW_BATCH=$row_batch")
