@@ -3,7 +3,7 @@
 
 use super::*;
 use oteryn_dev_client::client_ui::cyclopedia_character::{
-    CyclopediaCharacterPanel, Intent, apply_result, panel_text, request,
+    CyclopediaCharacterPanel, Intent, apply_result, combat_rows, request,
 };
 use oteryn_dev_client::native_session::{Admission, Session, SessionStream};
 use oteryn_protocol_oteryn::cyclopedia_character as wire;
@@ -42,11 +42,15 @@ async fn combat_page(
         return Err(format!("C03 panel did not accept {tab:?}").into());
     }
     check_stats(&stats, armor)?;
-    let rendered = panel_text(&panel);
-    for &key in Stat::for_tab(tab) {
+    let rendered = combat_rows(&panel);
+    let keys = Stat::for_tab(tab);
+    if !rendered.iter().map(|row| row.key).eq(keys.iter().copied()) {
+        return Err(format!("C03 {tab:?} rendered combat row order or count differs").into());
+    }
+    for (row, &key) in rendered.iter().zip(keys) {
         use wire::combat::CombatStatUnit;
         let value = match (expected(key, armor), key.unit()) {
-            (None, _) => "unavailable".to_owned(),
+            (None, _) => "Unavailable".to_owned(),
             (Some(value), CombatStatUnit::PartsPerMillion) => {
                 let magnitude = value.unsigned_abs();
                 let sign = if value < 0 { "-" } else { "" };
@@ -55,9 +59,23 @@ async fn combat_page(
             (Some(value), CombatStatUnit::Seconds) => format!("{value} seconds"),
             (Some(value), _) => value.to_string(),
         };
-        let line = format!("{key:?}: {value}");
-        if rendered.lines().filter(|actual| *actual == line).count() != 1 {
-            return Err(format!("C03 {tab:?} rendered stat absent or duplicated: {line}").into());
+        let label = match key {
+            Stat::CriticalChanceBase => "Critical Chance Base",
+            Stat::CriticalDamageBase => "Critical Damage Base",
+            Stat::Armor => "Armor",
+            Stat::LifeLeech => "Life Leech",
+            Stat::ManaLeech => "Mana Leech",
+            Stat::PhysicalReflection => "Physical Reflection",
+            Stat::Cleave => "Cleave",
+            Stat::PerfectShot1 => "Perfect Shot1",
+            Stat::Onslaught => "Onslaught",
+            _ => &row.label,
+        };
+        if row.label != label || row.value != value {
+            return Err(format!(
+                "C03 {tab:?} rendered {key:?}: expected {label}: {value}, observed {row:?}"
+            )
+            .into());
         }
     }
     Ok((result.command_id, result.server_sequence, stats))
@@ -353,6 +371,7 @@ async fn c03_replays_live_session_and_drag() -> TestResult {
         return Err("C03 replay session witness invalid".into());
     }
     let mut previous = None;
+    let mut original_jacket = None;
     for (phase, session_name) in sessions.iter().enumerate() {
         let directory = if phase == 0 {
             root.clone()
@@ -392,10 +411,18 @@ async fn c03_replays_live_session_and_drag() -> TestResult {
                     return Err("C03 wire capture has the wrong session identity".into());
                 }
                 if phase == 1 {
+                    let inventory = session
+                        .inventory()
+                        .ok_or("C03 replay relog inventory absent")?;
+                    check_relog_jacket(
+                        inventory,
+                        original_jacket.ok_or("C03 replay missing original jacket")?,
+                    )?;
                     return Ok(read_pages(session, 3, 0).await?.0);
                 }
                 let (_, before) = read_pages(session, 4, 0).await?;
                 let jacket = worn_jacket(session)?;
+                original_jacket = Some(jacket);
                 drag_jacket(session, jacket).await?;
                 let sequence = session.last_server_sequence();
                 let (off, after) = read_pages(session, 3, sequence).await?;
@@ -521,6 +548,19 @@ async fn release(
     url: &str,
     capacity: &mut harness_support::CapacityAssertions,
 ) -> TestResult {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
+    while client
+        .session_mut()
+        .combat_state()
+        .is_none_or(|state| state.in_fight)
+    {
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return Err("C03 client combat lock did not clear before logout".into());
+        }
+        let events = client.wait_for_events(remaining).await?;
+        check_events(events, capacity, None)?;
+    }
     harness_support::asserted_logout(client, url).await?;
     check_events(client.take_events(), capacity, None)?;
     Ok(())
@@ -536,6 +576,40 @@ fn validate_transition(
         || previous.equipment_revision.checked_add(equipment_steps) != Some(next.equipment_revision)
     {
         return Err("C03 stale or unexpected combat snapshot revision".into());
+    }
+    Ok(())
+}
+
+fn check_relog_jacket(
+    inventory: &items::CharacterInventory,
+    original: items::ItemEntry,
+) -> TestResult {
+    use oteryn_dev_client::client_ui::inventory::InventoryPanel;
+
+    let mut panel = InventoryPanel::default();
+    panel.apply(Some(inventory.clone()));
+    let rows = panel.rows();
+    let mut jackets = rows
+        .iter()
+        .filter(|row| row.item_definition_ref == original.item_definition_ref);
+    let jacket = jackets
+        .next()
+        .ok_or("C03 relog jacket absent from backpack panel")?;
+    if jackets.next().is_some()
+        || original.appearance_id == 0
+        || *jacket
+            != (items::ItemEntry {
+                handle: jacket.handle,
+                ..original
+            })
+        || !panel.select(jacket.handle)
+        || panel.selected_item() != Some(*jacket)
+        || inventory
+            .equipment
+            .iter()
+            .any(|entry| entry.slot == items::EquipmentSlot::Armor)
+    {
+        return Err("C03 relog jacket appearance, quantity, or backpack custody differs".into());
     }
     Ok(())
 }
@@ -708,10 +782,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .collect();
     let fresh_directory = directory.join(format!("c03-{fresh_hex}"));
     std::fs::create_dir(&fresh_directory)?;
-    starter_inventory::check_starter(
-        fresh.inventory().ok_or("C03 relog inventory absent")?,
-        &expected,
-    )?;
+    let relog_inventory = fresh.inventory().ok_or("C03 relog inventory absent")?;
+    starter_inventory::check_starter(relog_inventory, &expected)?;
+    check_relog_jacket(relog_inventory, chest)?;
     let mut capacity = super::full_row_c03::capacity_baseline(clients, &mut fresh).await?;
     let (relog, _) = read_pages(fresh.session_mut(), 3, 0).await?;
     validate_transition(&after, &relog, 0)?;

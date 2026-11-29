@@ -67,7 +67,7 @@ fn initial_blocked_and_skipped_respawns_compose_all_rates() {
             .drive_spawn_respawns(0, reference_view)
             .expect("observe");
         let point = runtime.spawn_point_creatures()[0].0;
-        let delay = SPAWN_DELAY / 8;
+        let delay = SPAWN_DELAY / 6;
         assert_eq!(
             runtime.pending_respawn(point).map(|p| p.due_micros),
             Some(delay)

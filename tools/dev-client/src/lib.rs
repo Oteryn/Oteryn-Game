@@ -39,7 +39,7 @@ pub use oteryn_session::{
     SessionEvent, StepOutcome, UseOutcome, WorldEntities, WorldSpatialEntitiesDelta,
     WorldSpatialEntity,
 };
-use oteryn_session_tcp::{TcpAdapterError, TcpConnect, TcpTlsStream};
+use oteryn_session_tcp::{TcpAdapterError, TcpConnect};
 use rustls::pki_types::CertificateDer;
 use std::error::Error as StdError;
 use std::fmt;
@@ -238,13 +238,31 @@ pub async fn connect_and_join(request: JoinRequest<'_>) -> Result<JoinSnapshot, 
 /// `connect_and_join`'s full join, but keeps the admitted connection: see
 /// `oteryn_session::Session` for the sequence, revision and liveness discipline it carries.
 pub async fn connect_session(request: JoinRequest<'_>) -> Result<DevClientSession, DevClientError> {
-    connect_observed_session(request, None).await
+    connect_session_with_capabilities(request, CLIENT_SUPPORTED_CAPABILITIES).await
+}
+
+/// Admit a session with an explicit supported set for qualification.
+pub async fn connect_session_with_capabilities(
+    request: JoinRequest<'_>,
+    supported_capabilities: &[u32],
+) -> Result<DevClientSession, DevClientError> {
+    connect_observed_session_with_capabilities(request, None, supported_capabilities).await
 }
 
 /// Admit with optional qualification recording. The signed bootstrap is never recorded.
 pub async fn connect_observed_session(
     request: JoinRequest<'_>,
     capture: Option<WireCapture>,
+) -> Result<DevClientSession, DevClientError> {
+    connect_observed_session_with_capabilities(request, capture, CLIENT_SUPPORTED_CAPABILITIES)
+        .await
+}
+
+/// Admit with explicit negotiated capabilities and optional wire recording.
+pub async fn connect_observed_session_with_capabilities(
+    request: JoinRequest<'_>,
+    capture: Option<WireCapture>,
+    supported_capabilities: &[u32],
 ) -> Result<DevClientSession, DevClientError> {
     let started = Instant::now();
     let stream = oteryn_session_tcp::connect(TcpConnect {
@@ -256,14 +274,17 @@ pub async fn connect_observed_session(
     .await
     .map_err(|error| contextualize_transport(error, started))?;
     let session = Session::admit(
-        ObservedStream { stream, capture: capture.clone() },
+        ObservedStream {
+            stream,
+            capture: capture.clone(),
+        },
         Admission {
             appearance_items: None,
             schema_revision: request.schema_revision,
             character_id: request.character_id,
             admission_material: request.admission_material,
             client_build_id: request.client_build_id,
-            supported_capabilities: CLIENT_SUPPORTED_CAPABILITIES,
+            supported_capabilities,
             deadline: request.deadline,
         },
     )
@@ -290,9 +311,16 @@ pub async fn resume_session(
     let stream = oteryn_session_tcp::connect(transport)
         .await
         .map_err(|error| contextualize_transport(error, started))?;
-    let session = Session::resume(ObservedStream { stream, capture: None }, previous, recovery)
-        .await
-        .map_err(|error| contextualize_session(error, "resume", started, "unknown"))?;
+    let session = Session::resume(
+        ObservedStream {
+            stream,
+            capture: None,
+        },
+        previous,
+        recovery,
+    )
+    .await
+    .map_err(|error| contextualize_session(error, "resume", started, "unknown"))?;
     Ok(DevClientSession { session, started })
 }
 

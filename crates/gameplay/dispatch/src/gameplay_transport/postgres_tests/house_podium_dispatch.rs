@@ -1,6 +1,8 @@
 //! W18: house-podium commands through framed ingress, composed dispatch, and PostgreSQL.
 use super::fixture::{Harness, debug, id, run};
-use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session};
+use super::house_transfer_fixtures::{
+    RecoverySource, create_other_house_owner, prepare_owned_session,
+};
 use super::{Dependencies, TestResult};
 use crate::content::native_gameplay::test_support::cosmetics_fixture::{
     activated_with_optional_cosmetics, cosmetics_test_packet,
@@ -11,14 +13,14 @@ use crate::durability::house_scope_handoff::{
 };
 use crate::durability::runtime_scope_assignment::{ControlActor, OperationKey};
 use crate::foundation::{
-    AuthenticatedTransportRefV1, ChannelContentPin, CharacterId, CharacterLease, MessageType,
-    MovementLocalPosition, decode_wire_envelope,
+    AuthenticatedTransportRefV1, ChannelContentPin, CharacterId, CharacterLease, GameSessionId,
+    MessageType, MovementLocalPosition, decode_wire_envelope,
 };
 use crate::gameplay_transport::ComposedFreshAdmission;
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{
-    AdmittedSession, ConnectionEnd, ControlLossResult, FirstEntryOutcome, FreshAdmissionAuthority,
-    IDLE_LIVENESS, ResumeAttempt, serve_admitted,
+    AdmittedSession, ConnectionEnd, ConnectionIdentifiers, ControlLossResult, FirstEntryOutcome,
+    FreshAdmissionAuthority, IDLE_LIVENESS, ResumeAttempt, admit_frame, serve_admitted,
 };
 use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
 use oteryn_protocol_oteryn::world_spatial::{
@@ -26,19 +28,22 @@ use oteryn_protocol_oteryn::world_spatial::{
     encode_step_intent,
 };
 use oteryn_protocol_oteryn::{
-    ClientCommandValue, CommandStatus, decode_command_result, encode_client_command,
-    house_podium as wire,
+    ClientBootstrapValue, ClientCommandValue, CommandStatus, decode_command_result,
+    encode_client_bootstrap, encode_client_command, house_podium as wire,
 };
 use std::time::Duration;
 use tokio::io::AsyncWriteExt;
 
 const HOUSE: &str = "oteryn:content.house.admiral_s_avenue_1";
 const POSITION: [i32; 3] = [32310, 32804, 7];
+const BOSS: &str = "oteryn:creature.ferumbras";
 const RAT: &str = "oteryn:creature.rat";
 
 #[derive(Clone, Copy)]
 enum Case {
-    Roundtrip,
+    Roundtrip { boss: bool },
+    FullRenown,
+    StoreOutfit,
     Refusals,
     MissingCapability,
     Walk,
@@ -52,7 +57,30 @@ enum Case {
 
 #[test]
 fn house_podium_dispatch_query_set_projection_roundtrip_postgres() -> TestResult {
-    postgres_case("house_podium_roundtrip", Case::Roundtrip)
+    postgres_case("house_podium_roundtrip", Case::Roundtrip { boss: false })
+}
+
+#[test]
+fn house_podium_dispatch_vigour_requires_expertise_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    drop(admin);
+    postgres_case("house_podium_vigour", Case::Roundtrip { boss: true })
+}
+
+#[test]
+fn house_podium_dispatch_full_renown_roundtrip_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    drop(admin);
+    postgres_case("house_podium_renown", Case::FullRenown)
+}
+
+#[test]
+fn house_podium_dispatch_displays_owned_store_outfit_postgres() -> TestResult {
+    postgres_case("house_podium_store_outfit", Case::StoreOutfit)
 }
 
 #[test]
@@ -140,7 +168,11 @@ fn postgres_case(name: &'static str, case: Case) -> TestResult {
         .spawn(move || {
             run(async |admin| {
                 let started = std::time::Instant::now();
-                let h = Harness::create_with_admission_seed(admin, name, true, false).await?;
+                let h = if matches!(case, Case::StoreOutfit) {
+                    Harness::create_appearance(admin, name).await?
+                } else {
+                    Harness::create_with_admission_seed(admin, name, true, false).await?
+                };
                 let result = scenario(&h, case).await;
                 h.cleanup().await?;
                 result?;
@@ -168,7 +200,12 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         .await
         .map_err(debug)?;
     let base = Dependencies::new()?;
-    let walks = matches!(case, Case::Walk | Case::CancelWalk | Case::GuardBusyResume);
+    // The Renown owner must walk off the shared entry tile before the legacy
+    // editor can reserve it. Its normal QUERY walk exercises that handoff.
+    let walks = matches!(
+        case,
+        Case::Walk | Case::CancelWalk | Case::GuardBusyResume | Case::FullRenown
+    );
     let world = if walks {
         super::house_wrap_fixtures::walkable_house_bundle(
             base.admitted.world_id,
@@ -179,13 +216,37 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     };
     let mut packet = cosmetics_test_packet();
     packet["authoring"]["document"]["content_revision"] = "content-1".into();
+    let full_renown = matches!(case, Case::FullRenown);
+    let store_outfit = matches!(case, Case::StoreOutfit);
+    let mount_key = "oteryn:content.mount.proposed";
+    if full_renown {
+        packet = serde_json::from_str(&serde_json::to_string(&packet)?
+            .replace("oteryn:outfit.proposed", "oteryn:content.outfit.proposed")
+            .replace("oteryn:mount.proposed", mount_key))?;
+        let mappings = serde_json::json!([
+            {"grant_key":"podium-mount", "target":{"kind":"Mount","mount_key":mount_key},
+             "compatible_provenance":["content-1"]}
+        ]);
+        packet["authoring"]["document"]["grant_mappings"] = mappings.clone();
+        let promotions = packet["authoring"]["promotions"]
+            .as_array_mut()
+            .ok_or("cosmetics fixture promotions")?;
+        let mut promotion = promotions
+            .iter()
+            .find(|field| field["path"] == "/mounts/0/key")
+            .ok_or("cosmetics fixture mount promotion")?
+            .clone();
+        promotion["path"] = "/grant_mappings".into();
+        promotion["value"] = mappings;
+        promotions.push(promotion);
+    }
     let outfit_key = packet["authoring"]["document"]["outfits"][0]["key"]
         .as_str()
         .ok_or("cosmetics outfit key")?
         .to_owned();
     let bytes = serde_json::to_vec(&packet)?;
     let (controller, native_pin) =
-        activated_with_optional_cosmetics(base.admitted.world_id, None, Some(&bytes));
+        activated_with_optional_cosmetics(base.admitted.world_id, None, (!store_outfit).then_some(bytes.as_slice()));
     let room = if walks {
         native_pin.qualified_room().clone()
     } else {
@@ -228,6 +289,8 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
             id: 150,
             requires: &[49],
         },
+        crate::gameplay_transport::capabilities::OfferedCapability { id: 489, requires: &[150] },
+        crate::gameplay_transport::capabilities::OfferedCapability { id: 631, requires: &[489] },
     ];
     owner.required_capabilities = crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities::for_channel_boot(
         &[], crate::foundation::RuntimeScopeRefV1::channel(deps.admitted.world_id, deps.admitted.channel_id), 1, "policy-1", OFFERS,
@@ -289,27 +352,31 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
     let selected: &[u32] = if matches!(case, Case::MissingCapability) {
         &[4, 6, 49, 86]
+    } else if full_renown {
+        &[4, 6, 49, 86, 150, 489, 631]
     } else {
         &[4, 6, 49, 86, 150]
     };
     admitted.continuity.selected_capabilities =
         SelectedCapabilities::select(owner.offered_capabilities(), selected)
             .ok_or("house podium offer")?;
-    let mut body = vec![8, 1, 18, HOUSE.len() as u8];
-    body.extend(HOUSE.as_bytes());
-    let (inside, _) = owner
-        .transfer_house(admitted, 2, &body)
-        .await
-        .ok_or("house transfer outcome")?;
-    let mut admitted = inside.ok_or("house transfer admission")?;
+    let mut admitted = enter_podium_house(&owner, admitted, 2).await?;
 
+    let boss = matches!(case, Case::Roundtrip { boss: true });
+    let (item_key, podium_kind, display_key) = if full_renown || store_outfit {
+        ("oteryn:item.tibia.i35973", 1, RAT)
+    } else if boss {
+        ("oteryn:item.tibia.i38707", 2, BOSS)
+    } else {
+        ("oteryn:item.tibia.i42367", 3, RAT)
+    };
     super::item_look_fixtures::seed_main_backpack(h, &[]).await?;
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role = replica")
         .execute(&mut *tx)
         .await?;
-    sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item','oteryn:item.tibia.i42367','definition-r1',1,1,encode($3,'hex')::uuid)")
-        .bind(id(71).as_slice()).bind(id(42).as_slice()).bind(id(73).as_slice()).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item',$4,'definition-r1',1,1,encode($3,'hex')::uuid)")
+        .bind(id(71).as_slice()).bind(id(42).as_slice()).bind(id(73).as_slice()).bind(item_key).execute(&mut *tx).await?;
     let position = if walks {
         let actor = admitted.runtime_actor.ok_or("house actor")?;
         let state = owner
@@ -349,12 +416,18 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     tx.commit().await?;
     admitted.continuity.next_command_id = 1;
 
+    if full_renown {
+        return renown_roundtrip(&owner, h, admitted, &outfit_key, mount_key).await;
+    }
+    if store_outfit {
+        return store_outfit_roundtrip(&owner, h, admitted).await;
+    }
     let set = wire::SetRequest {
         item: id(71),
         expected_revision: 0,
         display_kind: 3,
         direction: 2,
-        key: RAT.into(),
+        key: display_key.into(),
     }
     .encode()
     .ok_or("rat set payload")?;
@@ -511,6 +584,31 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         assert_eq!((house.position.x, house.position.y), (32311, 32804));
         return Ok(());
     }
+    let threshold = if boss {
+        let rewards = active.native_gameplay().ok_or("native podium")?.reward_table();
+        let category = &rewards.boss(BOSS).ok_or("Ferumbras Bosstiary entry")?.category;
+        let [_, expertise, _] = crate::domain::bosstiary::kill_thresholds(category)
+            .ok_or("expertise threshold")?;
+        i64::try_from(expertise)?
+    } else {
+        i64::from(crate::gameplay_transport::charm_progression::bestiary_race_completion_threshold(RAT)
+            .ok_or("Rat completion threshold")?)
+    };
+    if matches!(case, Case::Roundtrip { .. }) {
+        seed_kills(h, display_key, threshold - 1, boss).await?;
+        let command = admitted.continuity.next_command_id;
+        let (status, payload) = exchange(&owner, &mut admitted, command, wire::COMMAND_SET, &set)
+            .await?.ok_or("locked display result")?;
+        assert_eq!(status, CommandStatus::Accepted);
+        assert_eq!(
+            wire::SetResult::decode(&payload),
+            Some(wire::SetResult::Refused(wire::SetRefusal::NotOwned))
+        );
+        let displays: i64 = sqlx::query_scalar("SELECT count(*) FROM game_house_podium_displays")
+            .fetch_one(&h.pool).await?;
+        assert_eq!(displays, 0);
+    }
+    seed_kills(h, display_key, threshold, boss).await?;
     let command = admitted.continuity.next_command_id;
     let (status, payload) = exchange(&owner, &mut admitted, command, wire::COMMAND_SET, &set)
         .await?
@@ -521,14 +619,14 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         Some(wire::SetResult::Accepted { revision: 1 })
     );
     let expected = Some(wire::Projection {
-        podium_kind: 3,
+        podium_kind,
         display_kind: 3,
         direction: 2,
         revision: 1,
-        key: RAT.into(),
+        key: display_key.into(),
     });
 
-    if matches!(case, Case::Roundtrip) {
+    if matches!(case, Case::Roundtrip { .. }) {
         let command = admitted.continuity.next_command_id;
         let result = exchange(
             &owner,
@@ -545,7 +643,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
             sqlx::query_as("SELECT revision::text,display_key FROM game_house_podium_displays")
                 .fetch_one(&h.pool)
                 .await?;
-        assert_eq!(stored, ("1".into(), RAT.into()));
+        assert_eq!(stored, ("1".into(), display_key.into()));
         return Ok(());
     }
 
@@ -594,6 +692,243 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     .ok_or("unchanged projection result")?;
     assert_eq!(status, CommandStatus::Accepted);
     assert_eq!(wire::Projection::decode(&payload), Some(expected));
+    Ok(())
+}
+
+async fn renown_roundtrip(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    mut admitted: AdmittedSession,
+    outfit_key: &str,
+    mount_key: &str,
+) -> TestResult {
+    let flags = wire::DisplayFlags::default();
+    let mut appearance = wire::RenownAppearance {
+        outfit_sex: Some(wire::OutfitSex::Male),
+        addons: 1,
+        illuminated: true,
+        mount_key: Some(mount_key.into()),
+    };
+    let mut set = wire::SetRequest {
+        item: id(71),
+        expected_revision: 0,
+        display_kind: 1,
+        direction: 2,
+        key: outfit_key.into(),
+    };
+    let command = admitted.continuity.next_command_id;
+    let locked = set.encode_full(flags, &appearance).ok_or("full podium SET")?;
+    let (status, reply) = exchange(owner, &mut admitted, command, wire::COMMAND_SET, &locked)
+        .await?.ok_or("unowned mount refusal")?;
+    assert_eq!(status, CommandStatus::Accepted);
+    assert_eq!(wire::SetResult::decode(&reply), Some(wire::SetResult::Refused(wire::SetRefusal::NotOwned)));
+
+    sqlx::query("INSERT INTO game_account_appearance_unlock_receipts VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'podium-mount','content-1',encode($3,'hex')::uuid,'quest',$1)")
+        .bind(id(70).as_slice()).bind(id(40).as_slice()).bind(id(41).as_slice()).execute(&h.pool).await?;
+    sqlx::query("INSERT INTO game_account_appearance_unlocks VALUES(encode($1,'hex')::uuid,'podium-mount',encode($2,'hex')::uuid)")
+        .bind(id(40).as_slice()).bind(id(70).as_slice()).execute(&h.pool).await?;
+
+    for (sex, illuminated, mounted) in [
+        (Some(wire::OutfitSex::Male), true, true),
+        (Some(wire::OutfitSex::Female), false, false),
+        (None, true, false),
+    ] {
+        appearance.outfit_sex = sex;
+        appearance.addons = u8::from(sex == Some(wire::OutfitSex::Male));
+        appearance.illuminated = illuminated;
+        appearance.mount_key = mounted.then(|| mount_key.to_owned());
+        if sex.is_none() {
+            set.display_kind = 2;
+            set.key = mount_key.into();
+        }
+        let command = admitted.continuity.next_command_id;
+        let payload = set.encode_full(flags, &appearance).ok_or("full podium SET")?;
+        let (status, reply) = exchange(owner, &mut admitted, command, wire::COMMAND_SET, &payload)
+            .await?.ok_or("full podium SET result")?;
+        let revision = set.expected_revision + 1;
+        assert_eq!(status, CommandStatus::Accepted);
+        assert_eq!(wire::SetResult::decode(&reply), Some(wire::SetResult::Accepted { revision }));
+        let projection = wire::Projection {
+            podium_kind: 1, display_kind: set.display_kind, direction: set.direction,
+            revision, key: set.key.clone(),
+        };
+        for command_type in [wire::COMMAND_QUERY, wire::COMMAND_PROJECTION, wire::COMMAND_PROJECTION] {
+            let command = admitted.continuity.next_command_id;
+            let (status, reply) = exchange(owner, &mut admitted, command, command_type, &set.item)
+                .await?.ok_or("full podium projection")?;
+            assert_eq!(status, CommandStatus::Accepted);
+            assert_eq!(wire::FullProjection::decode(&reply), Some(Some(wire::FullProjection {
+                display: projection.clone(), flags, renown: Some(appearance.clone()),
+            })));
+        }
+        set.expected_revision = revision;
+        if mounted {
+            set.direction = (set.direction + 1) % 4;
+            let mut legacy_session = admit_legacy_podium_editor(owner, h).await?;
+            assert_ne!(legacy_session.game_session_id, admitted.game_session_id);
+            let command = legacy_session.continuity.next_command_id;
+            let legacy = set.encode().ok_or("legacy podium SET")?;
+            let (status, reply) = exchange(owner, &mut legacy_session, command, wire::COMMAND_SET, &legacy)
+                .await?.ok_or("legacy podium SET result")?;
+            set.expected_revision += 1;
+            assert_eq!(status, CommandStatus::Accepted);
+            assert_eq!(wire::SetResult::decode(&reply), Some(wire::SetResult::Accepted {
+                revision: set.expected_revision,
+            }));
+            let command = admitted.continuity.next_command_id;
+            let (status, reply) = exchange(owner, &mut admitted, command, wire::COMMAND_PROJECTION, &set.item)
+                .await?.ok_or("legacy edit full projection")?;
+            assert_eq!(status, CommandStatus::Accepted);
+            assert_eq!(wire::FullProjection::decode(&reply), Some(Some(wire::FullProjection {
+                display: wire::Projection {
+                    direction: set.direction,
+                    revision: set.expected_revision,
+                    ..projection
+                },
+                flags,
+                renown: Some(appearance.clone()),
+            })));
+        }
+    }
+    Ok(())
+}
+
+async fn admit_legacy_podium_editor(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+) -> TestResult<AdmittedSession> {
+    struct FreshIds(u8);
+    impl ConnectionIdentifiers for FreshIds {
+        fn game_session_id(&self) -> Option<GameSessionId> {
+            GameSessionId::decode(&id(self.0)).ok()
+        }
+        fn transport_ref(&self) -> Option<AuthenticatedTransportRefV1> {
+            AuthenticatedTransportRefV1::decode(&[self.0; 16]).ok()
+        }
+    }
+
+    let account = id(120);
+    let character = create_other_house_owner(h, owner.character, owner.evidence).await?;
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role = replica").execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO game_house_acl_entries VALUES(encode($1,'hex')::uuid,$2,'subowner',encode($3,'hex')::uuid)")
+        .bind(owner.world_id.as_bytes().as_slice()).bind(HOUSE).bind(character.as_slice()).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO game_account_appearance_unlock_receipts VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'podium-mount','content-1',encode($3,'hex')::uuid,'quest',$1)")
+        .bind(id(72).as_slice()).bind(account.as_slice()).bind(character.as_slice()).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO game_account_appearance_unlocks VALUES(encode($1,'hex')::uuid,'podium-mount',encode($2,'hex')::uuid)")
+        .bind(account.as_slice()).bind(id(72).as_slice()).execute(&mut *tx).await?;
+    tx.commit().await?;
+
+    let supported_capabilities = &[4, 6, 49, 86, wire::CAPABILITY_HOUSE_PODIUM_V1];
+    let token = RecoverySource::fresh_token_for(90, account, character)?;
+    let frame = encode_client_bootstrap(&ClientBootstrapValue {
+        schema_revision: 1,
+        character_id: CharacterId::decode(&character).map_err(debug)?,
+        admission_material: token.as_bytes(),
+        client_build_id: "house-podium-editor",
+        supported_capabilities,
+    })
+    .map_err(debug)?;
+    let (mut server, _client) = tokio::io::duplex(1 << 20);
+    let fresh = admit_frame(&mut server, &frame, owner, &FreshIds(90))
+        .await
+        .map_err(|error| format!("fresh podium editor admission: {error:?}"))?;
+    assert_eq!(fresh.continuity.selected_capabilities.as_slice(), supported_capabilities);
+    let mut inside =
+        enter_podium_house(owner, fresh, fresh.continuity.next_command_id).await?;
+    inside.continuity.next_command_id = 1;
+    Ok(inside)
+}
+
+async fn enter_podium_house(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    command: u64,
+) -> TestResult<AdmittedSession> {
+    let mut body = vec![8, 1, 18, HOUSE.len() as u8];
+    body.extend(HOUSE.as_bytes());
+    let (next, reply) = owner.transfer_house(admitted, command, &body)
+        .await.ok_or("house transfer outcome")?;
+    next.ok_or_else(|| format!("podium editor house transfer refused: {reply:?}").into())
+}
+
+async fn store_outfit_roundtrip(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    mut admitted: AdmittedSession,
+) -> TestResult {
+    let offer = crate::content::store_cosmetics::offer("store:outfit:beastmaster")
+        .ok_or("Beastmaster Store offer")?;
+    let set = wire::SetRequest {
+        item: id(71),
+        expected_revision: 0,
+        display_kind: 1,
+        direction: 2,
+        key: offer.unlock_key.clone(),
+    };
+    let bytes = set.encode().ok_or("Store podium SET")?;
+    let command = admitted.continuity.next_command_id;
+    let (status, reply) = exchange(owner, &mut admitted, command, wire::COMMAND_SET, &bytes)
+        .await?.ok_or("unowned outfit refusal")?;
+    assert_eq!(status, CommandStatus::Accepted);
+    assert_eq!(wire::SetResult::decode(&reply), Some(wire::SetResult::Refused(wire::SetRefusal::NotOwned)));
+
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role = replica").execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO store_purchase_requests
+        (purchase_request_id,account_id,character_id,binding_digest,state,answer)
+        VALUES (encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,decode(repeat('00',32),'hex'),2,decode('01','hex'))")
+        .bind(id(80).as_slice()).bind(id(40).as_slice()).bind(id(41).as_slice())
+        .execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO store_delivery_receipts
+        (operation_id,account_id,character_id,world_id,fulfilment_unit_id,result,recovery_generation,decided_at,receipt,entitlement_key,purchase_request_id)
+        VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,
+          'podium-beastmaster','COMMITTED',1,1,decode('01','hex'),'store-cosmetic:'||$5,encode($6,'hex')::uuid)")
+        .bind(id(81).as_slice()).bind(id(40).as_slice()).bind(id(41).as_slice()).bind(id(42).as_slice())
+        .bind(&offer.key).bind(id(80).as_slice()).execute(&mut *tx).await?;
+    tx.commit().await?;
+
+    let command = admitted.continuity.next_command_id;
+    let (status, reply) = exchange(owner, &mut admitted, command, wire::COMMAND_SET, &bytes)
+        .await?.ok_or("owned Store outfit SET result")?;
+    assert_eq!(status, CommandStatus::Accepted);
+    assert_eq!(wire::SetResult::decode(&reply), Some(wire::SetResult::Accepted { revision: 1 }));
+    let command = admitted.continuity.next_command_id;
+    let (status, reply) = exchange(owner, &mut admitted, command, wire::COMMAND_PROJECTION, &set.item)
+        .await?.ok_or("Store outfit projection")?;
+    assert_eq!(status, CommandStatus::Accepted);
+    assert_eq!(wire::Projection::decode(&reply), Some(Some(wire::Projection {
+        podium_kind: 1,
+        display_kind: set.display_kind,
+        direction: set.direction,
+        revision: 1,
+        key: set.key,
+    })));
+    Ok(())
+}
+
+async fn seed_kills(h: &Harness, key: &str, kills: i64, boss: bool) -> TestResult {
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let sql = if boss {
+        "INSERT INTO game_character_bosstiary_progress(character_id,boss_key,kill_count)
+         VALUES(encode($1,'hex')::uuid,$2,$3)
+         ON CONFLICT (character_id,boss_key) DO UPDATE SET kill_count=EXCLUDED.kill_count"
+    } else {
+        "INSERT INTO game_character_bestiary_progress(character_id,race_key,kill_count,
+             committed_character_revision,last_bestiary_occurrence_id)
+         VALUES(encode($1,'hex')::uuid,$2,$3,2,'018f0000-0000-7000-8000-000000000001')
+         ON CONFLICT (character_id,race_key) DO UPDATE SET kill_count=EXCLUDED.kill_count"
+    };
+    sqlx::query(sql)
+        .bind(id(41).as_slice())
+        .bind(key)
+        .bind(kills)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
     Ok(())
 }
 

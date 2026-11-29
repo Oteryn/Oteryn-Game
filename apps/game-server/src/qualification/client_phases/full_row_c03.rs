@@ -485,8 +485,8 @@ pub(super) async fn capacity_baseline(
         let weight = match key.strip_prefix("oteryn:item.tibia.i") {
             Some("266" | "268") => 270,
             Some("3003" | "3559") => 1_800,
-            // The deployed starter profile uses the historical Global 0.10 oz weight.
-            Some("3031") => 10,
+            // Global Cyclopedia capture (2026-11-14), Gold Coin: 0.01 oz.
+            Some("3031") => 1,
             Some("3457") => 3_500,
             Some("3578") => 520,
             Some("21351") => 210,

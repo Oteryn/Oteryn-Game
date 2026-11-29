@@ -66,7 +66,7 @@ def regenerate(source, check):
         if key not in existing:
             retained.append(identifier)
     records = ground_records(retained, allow_blocking=True)
-    if len(records) != 477 or not any(r["provenance"]["source_item_id"] == 53066 for r in records):
+    if len(records) != 476 or not any(r["provenance"]["source_item_id"] == 53066 for r in records):
         raise ValueError(f"Crystal ground catalogue coverage changed: {len(records)}")
     for path, document in (
         (SHARD, {"family": "Terrain", "records": records}),

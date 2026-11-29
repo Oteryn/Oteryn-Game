@@ -72,7 +72,7 @@ impl WireCapture {
 }
 
 pub struct ObservedStream {
-    pub(super) stream: super::TcpTlsStream,
+    pub(super) stream: oteryn_session_tcp::TcpTlsStream,
     pub(super) capture: Option<WireCapture>,
 }
 

@@ -728,6 +728,8 @@ class KnownFailRowsTests(unittest.TestCase):
         client = "e2e_all scenario=W19a.client status=CAPTURED"
         c03 = "\ne2e_all scenario=C03.full status=PASS\ne2e_all scenario=C03.client status=PASS"
         cases = (
+            ("c03", "", "FAIL(rows)"),
+            ("c03", c03, "PASS"),
             ("1:1", "", "FAIL(rows)"),
             ("90:1", "", "FAIL(rows)"),
             ("90:1", "e2e_all scenario=C03.client status=PASS", "PASS"),
@@ -790,13 +792,11 @@ BASE=/x; MAP_REVISION=m; WP5_PKI=/x; ADMIN_URL=u; WORLD_ID=w; CHANNEL_ID=c; WP5_
 ACCOUNT_ID=a; SECOND_ACCOUNT_ID=b; FRESH_KEY_ID=f; FRESH_SEED_HEX=s
 RECOVERY_KEY_ID=r; RECOVERY_SEED_HEX=t
 PACKET_ACCOUNT_ID=p; SECOND_PACKET_ACCOUNT_ID=q; LIGHT_ACCOUNT_ID=l
+W10_ACCOUNT_ID=w10; C16C_ACCOUNT_ID=c16c; G17_ACCOUNT=g17; G01_ACCOUNT=g01
 EXTRA_WORLD_ACCOUNTS=(e); NODE_GAMEPLAY_ENV=(); NODE_CLOCK_FEATURES=(); NODE_SPAWN_FEATURES=()
 declare -A STATUS=()
 sleep() { :; }
-node_log=/dev/null; WORK=$PWD; RUNNER_TEMP=$PWD
-for account in G01_ACCOUNT G17_ACCOUNT C01_ACCOUNT C05_TARGET_ACCOUNT C06_CASTER_ACCOUNT C06_PEER_ACCOUNT C10_CLIENT_ACCOUNT C10_FULL_ACCOUNT C11_KNIGHT_ACCOUNT C11_UNASSIGNED_ACCOUNT C12_MONK_ACCOUNT C19B_ACCOUNT C20D_ACCOUNT EXIVA_ACCOUNT_ID F5_C13_ACCOUNT F5_C17A_ACCOUNT F5_C17C_ACCOUNT F5_C17D_ACCOUNT F5_C18A_ACCOUNT S13_ACCOUNT S13_PEER_ACCOUNT W18_ACCOUNT W19A_ACCOUNT; do
-  printf -v "$account" %s fixture
-done
+node_log=/dev/null; WORK=$PWD; RUNNER_TEMP=$PWD; w11_rows=""
 
 """
         script += function("node_boot_row_selection") + "\n" + function("seam_stages")
@@ -812,6 +812,7 @@ done
             )
             executable.chmod(0o700)
             for batch, expected in (
+                ("c03", "c03"),
                 ("+12:+1", "12:1"),
                 ("0:18446744073709551615", "0:18446744073709551615"),
             ):
