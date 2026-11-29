@@ -112,6 +112,27 @@ fn capture(
     Ok(())
 }
 
+fn free_invite_entitlement_denied(line: &str) -> bool {
+    let has = |value| line.split_whitespace().any(|field| field == value);
+    has("operation=FriendInvite")
+        && has("premium_class=NoEntitlement")
+        && has("premium_state=not_current")
+        && (has("pull_error=none") || has("pull_error=fresh_floor"))
+}
+
+#[test]
+fn free_invite_rejects_backoff_and_authority_unavailable() {
+    assert!(free_invite_entitlement_denied(
+        "operation=FriendInvite premium_class=NoEntitlement premium_state=not_current pull_error=fresh_floor"
+    ));
+    assert!(!free_invite_entitlement_denied(
+        "operation=FriendInvite premium_class=NoEntitlement premium_state=pull_failed pull_error=backoff"
+    ));
+    assert!(!free_invite_entitlement_denied(
+        "operation=FriendInvite premium_class=AuthorityUnavailable premium_state=not_current pull_error=none"
+    ));
+}
+
 async fn friends(
     client: &mut DevClientSession,
     operation: vip::Operation,
@@ -217,6 +238,24 @@ async fn friends_with_probe(
                 return Err(
                     format!("step=vip-{operation:?} observed=unexpected-write-view").into(),
                 );
+            }
+            if step == "free-invite" {
+                let path = std::env::var_os("NODE_BOOT_ASSERTED_LOGOUT_LOG")
+                    .ok_or("free invite requires live server decision evidence")?;
+                let log = std::fs::read_to_string(path)?;
+                let session_field = format!("game_session_id={}", uuid_text(session.as_bytes()));
+                let command_field = format!("command_id={}", response.command_id);
+                let mut decisions = log.lines().filter(|line| {
+                    let has = |value| line.split_whitespace().any(|field| field == value);
+                    has("event=vip_premium_gate_refused")
+                        && has(&session_field)
+                        && has(&command_field)
+                });
+                let decision = decisions.next().ok_or("free invite decision missing")?;
+                if decisions.next().is_some() || !free_invite_entitlement_denied(decision) {
+                    return Err(format!("step=free-invite observed=wrong-premium-decision {decision}").into());
+                }
+                evidence(decision);
             }
             if let Some(step) = evidence_step {
                 let step = if first.is_some() {
@@ -407,9 +446,7 @@ fn check_main_prestate(step: &str, code: u8, view: &serde_json::Value) -> TestRe
     if code != 1
         || view["next_friend"] != 0
         || view["account_friends"].as_array().map(Vec::len) != Some(0)
-        || !view.get("main_character").is_some_and(|value| {
-            value.is_null() || value.as_str().is_some_and(|name| !name.trim().is_empty())
-        })
+        || view.get("main_character") != Some(&serde_json::Value::Null)
     {
         return Err(format!("step={step} observed=invalid-main-prestate:{view}").into());
     }
@@ -417,13 +454,13 @@ fn check_main_prestate(step: &str, code: u8, view: &serde_json::Value) -> TestRe
 }
 
 #[test]
-fn g27_allows_preselected_main_and_rejects_unusable_refresh_handle() -> TestResult {
+fn g27_rejects_preselected_main_and_unusable_refresh_handle() -> TestResult {
     let mut pre = serde_json::json!({
         "main_character": null, "next_friend": 0, "account_friends": []
     });
     check_main_prestate("main-a-before", 1, &pre)?;
     pre["main_character"] = "Alice".into();
-    check_main_prestate("main-a-before", 1, &pre)?;
+    assert!(check_main_prestate("main-a-before", 1, &pre).is_err());
     pre["main_character"] = "".into();
     assert!(check_main_prestate("main-a-before", 1, &pre).is_err());
 
@@ -917,6 +954,29 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     .await?;
     logout(clients, &mut a).await?;
     logout(clients, &mut b).await?;
+    let mut base = connect_character_with_capabilities(
+        clients,
+        0xd8,
+        1,
+        oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES,
+    )
+    .await?;
+    if base
+        .selected_capabilities()
+        .contains(&character_info::CAPABILITY_CHARACTER_INFO_REFUSAL_V1)
+    {
+        return Err("base profile session selected qualification-only refusal capability".into());
+    }
+    let reply = peer_profile(
+        &mut base,
+        clients.characters[0],
+        "revoked-peer-profile-base",
+    )
+    .await?;
+    if reply.status != CommandStatus::Rejected || !reply.payload.is_empty() {
+        return Err(format!("base profile denial wire mismatch: {reply:?}").into());
+    }
+    logout(clients, &mut base).await?;
     for (index, items) in baseline.iter().enumerate() {
         if &carried_items(clients, index).await? != items {
             return Err(format!(

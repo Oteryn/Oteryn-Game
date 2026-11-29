@@ -520,7 +520,7 @@ cleanup() {
     awk '/(^|[[:space:]])event=[a-zA-Z0-9_-]*premium[a-zA-Z0-9_-]*([[:space:]]|$)/ && !seen[$0]++ {
       printf "G27_PREMIUM"
       for (i=1;i<=NF;i++)
-        if ($i ~ /^(event|ts|trace|session|game_session_id|account_id|command_id|operation|premium_state|snapshot_age_ms|pull_error)=[a-zA-Z0-9_-]+$/)
+        if ($i ~ /^(event|ts|trace|session|game_session_id|account_id|command_id|operation|premium_state|premium_class|snapshot_age_ms|pull_error)=[a-zA-Z0-9_-]+$/)
           printf " %s", $i
       printf "\n"
     }' "$node_log" "$WORK/pvp-node.log" "$failed_node_log" 2>/dev/null || true

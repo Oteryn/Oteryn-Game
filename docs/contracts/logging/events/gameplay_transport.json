@@ -583,6 +583,8 @@
       "span": false,
       "fields": [
         "session",
+        "game_session_id",
+        "premium_class",
         "command_id",
         "operation",
         "premium_state",

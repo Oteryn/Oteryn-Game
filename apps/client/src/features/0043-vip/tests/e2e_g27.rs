@@ -2,9 +2,7 @@ use crate::combat_input::{CombatCommand, CombatReport, PlayCommand};
 use crate::play::{Stepper, feature_0043_vip::protocol::send_vip, play_channel};
 use oteryn_client_runtime::vip::{VipCommand, VipResponse, vip};
 use oteryn_client_runtime::{CommandStatus, raw_feature::GatedCommandResult};
-use oteryn_client_ui::cyclopedia_character::{
-    CyclopediaCharacterPanel, Intent, apply_result, request,
-};
+use oteryn_client_ui::cyclopedia_character::Intent;
 use oteryn_session::{LogoutResult, SessionError, SessionEvent, StepDirection, StepOutcome};
 use std::{
     collections::{HashMap, VecDeque},
@@ -172,14 +170,6 @@ async fn replay() -> TestResult {
     claim_replay(root)?;
 
     let mut sessions = HashMap::new();
-    let mut owner = CyclopediaCharacterPanel {
-        selected: true,
-        ..Default::default()
-    };
-    let mut peer = CyclopediaCharacterPanel {
-        selected: true,
-        ..Default::default()
-    };
     let badge = oteryn_client_runtime::cyclopedia_character::Badge::FledgelingHero.id();
     let mut target_name = None;
     let mut main_a = None;
@@ -396,12 +386,10 @@ async fn replay() -> TestResult {
             )?;
             let before = matches!(step, "main-a-before" | "main-b-before");
             if before {
-                assert!(
-                    view.get("main_character").is_some_and(|value| {
-                        value.is_null()
-                            || value.as_str().is_some_and(|name| !name.trim().is_empty())
-                    }),
-                    "{step}: invalid initial main character"
+                assert_eq!(
+                    view.get("main_character"),
+                    Some(&serde_json::Value::Null),
+                    "{step}: main character must start unset"
                 );
             } else {
                 assert_eq!(
@@ -483,6 +471,7 @@ async fn replay() -> TestResult {
             );
         }
     }
+    let mut cyclopedia_sessions = HashMap::new();
     let mut hidden_owner_session = [0; 16];
     let mut last_owner_frame = None;
     for (step, intent, hidden) in [
@@ -531,16 +520,14 @@ async fn replay() -> TestResult {
             _ => return Err("unknown badge replay step".into()),
         }
         check_frame_order(&mut last_owner_frame, session, &reply, step);
-        if step.ends_with("after-relog") {
-            owner = CyclopediaCharacterPanel {
-                selected: true,
-                ..Default::default()
-            };
-        }
-        let command = request(&mut owner, intent).ok_or("badge panel request refused")?;
-        assert_eq!(command.payload, bytes, "{step}");
+        let (link, commands, outbox) = cyclopedia_sessions.entry(session).or_insert_with(|| {
+            let (link, commands, outbox) = play_channel();
+            outbox.cyclopedia_character_initialize(true);
+            (link, commands, outbox)
+        });
+        deliver_cyclopedia(link, commands, outbox, intent, &bytes, &reply)?;
         assert_eq!(reply.status, CommandStatus::Accepted, "{step}");
-        assert!(apply_result(&mut owner, &reply), "{step}");
+        let owner = link.cyclopedia_character_panel();
         assert!(owner.badge_visibility_known, "{step}");
         assert!(
             owner
@@ -560,6 +547,7 @@ async fn replay() -> TestResult {
         );
     }
     let mut last_peer_frame = None;
+    let mut peer_target = None;
     for (step, public) in [
         ("pending-peer-profile-after-relog", None),
         ("peer-public", Some(true)),
@@ -567,11 +555,16 @@ async fn replay() -> TestResult {
         ("peer-restored", Some(true)),
         ("revoked-peer-profile", None),
         ("revoked-peer-profile-after-relog", None),
+        ("revoked-peer-profile-base", None),
     ] {
         let (session, bytes, reply) = exchange(root, step)?;
         let expected_session = match step {
             "revoked-peer-profile" => accepted_b_session,
             "revoked-peer-profile-after-relog" => revoked_b_session,
+            "revoked-peer-profile-base" => {
+                assert_ne!(session, revoked_b_session, "{step}: must use base session");
+                session
+            }
             _ => pending_b_session,
         };
         assert_eq!(session, expected_session, "{step}: peer session");
@@ -579,17 +572,29 @@ async fn replay() -> TestResult {
         let target = oteryn_client_runtime::cyclopedia_character::profile::decode_request(&bytes)
             .map_err(|error| format!("{step} request: {error:?}"))?
             .ok_or("missing peer target")?;
-        if let Some(previous) = peer.target {
+        if let Some(previous) = peer_target.replace(target) {
             assert_eq!(previous, target, "{step}");
         }
-        peer.target = Some(target);
-        let command =
-            request(&mut peer, Intent::ProfileBadges).ok_or("profile panel request refused")?;
-        assert_eq!(command.payload, bytes, "{step}");
+        let (link, commands, outbox) = cyclopedia_sessions.entry(session).or_insert_with(|| {
+            let (link, commands, outbox) = play_channel();
+            outbox.cyclopedia_character_initialize(true);
+            (link, commands, outbox)
+        });
+        crate::play::mailbox::lock(&link.mailbox)
+            .cyclopedia_character
+            .change_target(Some(target));
+        deliver_cyclopedia(
+            link,
+            commands,
+            outbox,
+            Intent::ProfileBadges,
+            &bytes,
+            &reply,
+        )?;
+        let peer = link.cyclopedia_character_panel();
         match public {
             Some(public) => {
                 assert_eq!(reply.status, CommandStatus::Accepted, "{step}");
-                assert!(apply_result(&mut peer, &reply), "{step}");
                 let profile = peer.profile.as_ref().ok_or("panel has no peer profile")?;
                 assert_eq!(profile.character, target, "{step}");
                 assert_eq!(Some(profile.name.as_str()), inviter.as_deref(), "{step}");
@@ -605,11 +610,39 @@ async fn replay() -> TestResult {
             }
             None => {
                 assert_eq!(reply.status, CommandStatus::Rejected, "{step}");
-                assert_eq!(reply.payload, [1], "{step}");
-                assert!(!apply_result(&mut peer, &reply), "{step}");
+                let payload: &[u8] = if step == "revoked-peer-profile-base" {
+                    &[]
+                } else {
+                    &[1]
+                };
+                assert_eq!(reply.payload, payload, "{step}");
+                assert!(peer.feedback.is_some(), "{step}: refusal feedback missing");
                 assert!(peer.profile.is_none(), "{step}");
             }
         }
     }
+    Ok(())
+}
+
+fn deliver_cyclopedia(
+    link: &crate::play::PlayLink,
+    commands: &mut tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
+    outbox: &crate::play::Outbox,
+    intent: Intent,
+    bytes: &[u8],
+    reply: &GatedCommandResult,
+) -> TestResult {
+    assert!(link.cyclopedia_character_request(intent));
+    let PlayCommand::Feature(command) = commands.try_recv()? else {
+        return Err("Cyclopedia control did not dispatch a feature command".into());
+    };
+    assert_eq!(command.capability, 199);
+    assert_eq!(command.payload, bytes);
+    outbox.cyclopedia_character_result(reply);
+    assert!(!link.cyclopedia_character_panel().pending);
+    assert!(
+        commands.try_recv().is_err(),
+        "unexpected extra Cyclopedia command"
+    );
     Ok(())
 }

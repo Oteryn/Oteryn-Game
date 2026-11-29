@@ -87,9 +87,10 @@ pub(super) async fn execute(
     }
     let operation = request.operation;
     let is_query = operation.is_query();
-    let presence_selected = admitted.continuity.selected_capabilities.contains(
-        oteryn_protocol_oteryn::vip_presence::CAPABILITY_VIP_PRESENCE_V1,
-    );
+    let presence_selected = admitted
+        .continuity
+        .selected_capabilities
+        .contains(oteryn_protocol_oteryn::vip_presence::CAPABILITY_VIP_PRESENCE_V1);
     let friend_invite = operation == Operation::FriendInvite;
     let growth = matches!(
         operation,
@@ -101,7 +102,13 @@ pub(super) async fn execute(
             async || {
                 owner
                     .root
-                    .prepare_vip(owner.character, owner.holder, fence, command, request.clone())
+                    .prepare_vip(
+                        owner.character,
+                        owner.holder,
+                        fence,
+                        command,
+                        request.clone(),
+                    )
                     .await
             },
             super::root_holder_busy,
@@ -170,7 +177,9 @@ pub(super) async fn execute(
                 let pull_error = if refreshed {
                     None
                 } else {
-                    let now = owner.premium_coordinator.and_then(|coordinator| coordinator.read_now());
+                    let now = owner
+                        .premium_coordinator
+                        .and_then(|coordinator| coordinator.read_now());
                     match owner.premium.refresh_on_demand(account, now).await {
                         Ok(()) => {
                             refreshed = true;
@@ -179,7 +188,7 @@ pub(super) async fn execute(
                         Err(kind) => Some(kind),
                     }
                 };
-                log_premium_refusal(owner, account, command, operation, pull_error);
+                log_premium_refusal(owner, admitted, account, command, operation, pull_error);
                 return refused();
             }
         }
@@ -203,6 +212,7 @@ pub(super) async fn execute(
 
 fn log_premium_refusal(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
     account: [u8; 16],
     command: u64,
     operation: Operation,
@@ -212,23 +222,42 @@ fn log_premium_refusal(
 
     let (class, age) = owner.premium.consumer().snapshot_diagnostics(
         account,
-        owner.premium_coordinator.and_then(|coordinator| coordinator.read_now()),
+        owner
+            .premium_coordinator
+            .and_then(|coordinator| coordinator.read_now()),
     );
     let state = match pull_error {
         Some(kind) if kind != "fresh_floor" => "pull_failed",
         _ if class == PremiumClass::StaleWithinBound => "stale",
         _ => "not_current",
     };
-    let trace = super::connection::diagnostic_connection_trace()
-        .map(super::format_connection_trace);
+    let trace =
+        super::connection::diagnostic_connection_trace().map(super::format_connection_trace);
     emit(
         "oteryn-game-server",
-        &Line::new(Level::Warn, "gameplay_transport", "vip_premium_gate_refused")
-            .field("session", FieldValue::Token(trace.as_deref().unwrap_or("none")))
-            .field("command_id", FieldValue::U64(command))
-            .field("operation", FieldValue::Owned(format!("{operation:?}")))
-            .field("premium_state", FieldValue::Token(state))
-            .field("snapshot_age_ms", FieldValue::U64(age))
-            .field("pull_error", FieldValue::Token(pull_error.unwrap_or("none"))),
+        &Line::new(
+            Level::Warn,
+            "gameplay_transport",
+            "vip_premium_gate_refused",
+        )
+        .field(
+            "session",
+            FieldValue::Token(trace.as_deref().unwrap_or("none")),
+        )
+        .field(
+            "game_session_id",
+            FieldValue::Owned(super::format_connection_trace(
+                *admitted.game_session_id.as_bytes(),
+            )),
+        )
+        .field("premium_class", FieldValue::Owned(format!("{class:?}")))
+        .field("command_id", FieldValue::U64(command))
+        .field("operation", FieldValue::Owned(format!("{operation:?}")))
+        .field("premium_state", FieldValue::Token(state))
+        .field("snapshot_age_ms", FieldValue::U64(age))
+        .field(
+            "pull_error",
+            FieldValue::Token(pull_error.unwrap_or("none")),
+        ),
     );
 }
