@@ -269,7 +269,10 @@ fn battle_editor_independently_hides_each_profession() -> Result<(), Box<dyn std
         values[8] = (*name).to_owned();
         link.feature_form_submit(form, 0, values);
         if index == 0 {
-            let _ = link.filtered_battle_rows(0);
+            assert!(
+                link.filtered_battle_rows(0).is_empty(),
+                "the editor filter must hide players whose vocation has not been verified"
+            );
             let crate::combat_input::PlayCommand::ServerMechanic(command) = commands.try_recv()?
             else {
                 return Err("metadata command".into());

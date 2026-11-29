@@ -217,7 +217,7 @@ impl BattleListPreferences {
                     return true;
                 }
                 let Some(facts) = metadata.get(&row.entity) else {
-                    return self.vocation.is_none() && self.guild == GuildFilter::Any;
+                    return false;
                 };
                 !facts
                     .vocation
