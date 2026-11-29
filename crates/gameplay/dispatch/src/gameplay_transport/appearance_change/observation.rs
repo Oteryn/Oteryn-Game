@@ -1,6 +1,7 @@
 //! Current owner observations. Visibility supplies the exact player identities to read.
 use super::*;
 use crate::domain::carrier_values::CarrierError;
+use crate::durability::DurabilityError;
 use crate::gameplay_transport::paced_movement::special_movement::{
     SWIMMING_LOOK_TYPE, swimming_selection,
 };
@@ -79,34 +80,46 @@ pub(in crate::gameplay_transport) async fn observe_result(
         let _states = admission.states.spell_states.lock().await;
     }
     let retry = AdmissionRetryBudget::for_command(admission.root);
+    let started = tokio::time::Instant::now();
+    let mut attempts = 0;
+    let entities = entities.as_slice();
     retry
-        .retry_durability("appearance_observation", async || {
-            let mut failure = None;
-            let observation = observe_once(
-                admission,
-                observer,
-                session,
-                empty_outfit,
-                &entities,
-                &mut failure,
-            )
-            .await;
-            // All runtime/spell guards belong to observe_once and have dropped
-            // before retry_durability can wait for the holder. Its durable reads
-            // acquire with try_issue_root/try_issue_semantic_pass, never a wait.
-            match failure {
-                Some(ReadFailure::Durable(error)) => Err(error),
-                Some(ReadFailure::HouseAccessBusy) => Ok(Err(ObservationError::HolderBusy)),
-                Some(ReadFailure::RespawnPending) => Ok(Err(ObservationError::RespawnPending)),
-                Some(ReadFailure::ObjectLookUnavailable) => {
-                    Ok(Err(ObservationError::ObjectLookUnavailable))
+        .retry_durability("appearance_observation", || {
+            attempts += 1;
+            let attempt = attempts;
+            async move {
+                let mut failure = None;
+                let observation =
+                    observe_once(admission, observer, session, empty_outfit, entities, &mut failure)
+                        .await;
+                let holder_busy =
+                    matches!(&failure, Some(ReadFailure::Durable(DurabilityError::RootUnavailable)));
+                if holder_busy || attempt > 1 {
+                    let owner = admission
+                        .root
+                        .holder_owner_site()
+                        .map_or_else(|| "none".to_owned(), ToString::to_string);
+                    operator_event(&format!(
+                        "event=holder_wait waiter=appearance_observation waited_ms={} attempts={attempt} dominant_owner={owner}",
+                        started.elapsed().as_millis(),
+                    ));
                 }
-                None => Ok(observation.ok_or(ObservationError::Unavailable)),
+                // Runtime/spell guards from observe_once drop before the retry
+                // can wait for the holder.
+                match failure {
+                    Some(ReadFailure::Durable(error)) => Err(error),
+                    Some(ReadFailure::HouseAccessBusy) => Ok(Err(ObservationError::HolderBusy)),
+                    Some(ReadFailure::RespawnPending) => Ok(Err(ObservationError::RespawnPending)),
+                    Some(ReadFailure::ObjectLookUnavailable) => {
+                        Ok(Err(ObservationError::ObjectLookUnavailable))
+                    }
+                    None => Ok(observation.ok_or(ObservationError::Unavailable)),
+                }
             }
         })
         .await
         .map_err(|error| match error {
-            crate::durability::DurabilityError::RootUnavailable => ObservationError::HolderBusy,
+            DurabilityError::RootUnavailable => ObservationError::HolderBusy,
             _ => ObservationError::Unavailable,
         })?
 }
@@ -119,8 +132,7 @@ fn read_result<T>(
     match result {
         Ok(value) => note_none(value, class),
         Err(error) => {
-            // A durable error belongs to the existing retry owner, not a logical
-            // refusal. A busy attempt must not emit diagnostics on every retry.
+            // The retry owner classifies and reports durable errors.
             *failure = Some(ReadFailure::Durable(error));
             None
         }
