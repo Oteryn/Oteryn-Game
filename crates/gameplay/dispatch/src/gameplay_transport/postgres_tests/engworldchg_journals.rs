@@ -818,7 +818,7 @@ async fn hive_journey(
         .clock_origin
         .checked_sub(std::time::Duration::from_secs(2))
         .ok_or("NPC clock")?;
-    let commands = ["hi", "permit"]
+    let commands = ["hi", "reward", "yes"]
         .into_iter()
         .zip(admitted.continuity.next_command_id..)
         .map(|(text, command)| {
@@ -830,8 +830,16 @@ async fn hive_journey(
             Ok((command, 7, payload))
         })
         .collect::<TestResult<_>>()?;
-    let results = super::questl2_fixture::wire_sequence(owner, admitted, commands).await?;
-    assert_eq!(results.len(), 2);
+    let results =
+        super::questl2_fixture::wire_sequence_observed(owner, admitted, commands, async |index, _| {
+            if index == 1 {
+                assert_eq!(value(h, hive_access::FAVOUR).await?, 50);
+                assert_eq!(value(h, hive_access::PURCHASED).await?, 0);
+            }
+            Ok(())
+        })
+        .await?;
+    assert_eq!(results.len(), 3);
     for result in results {
         assert_eq!(
             decode_npc_intent_result(&result).map_err(debug)?,

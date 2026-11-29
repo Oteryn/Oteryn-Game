@@ -3,6 +3,9 @@ use super::super::{ComposedFreshAdmission, connection::UseCommand};
 use super::quest_dialogue::{self, Choice, Step};
 use super::*;
 use oteryn_gameplay_quests::quest::shared_world_progress::{BINDINGS, SharedAction};
+
+mod scent;
+
 pub(super) fn prepare(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
@@ -16,22 +19,13 @@ pub(super) fn prepare(
         command,
         intent,
         runtime,
-        |context, _, _, tracks| {
+        |context, topic, _, tracks| {
             if context.2 != "oteryn:npc.orockle" {
                 return None;
             }
             let text = intent.text.trim().to_ascii_lowercase();
-            if matches!(
-                text.as_str(),
-                "pheromone" | "pheromones" | "pheronome" | "permit"
-            ) {
-                let enough = tracks
-                    .get(oteryn_gameplay_quests::quest::hive_access::FAVOUR)
-                    .copied()
-                    .unwrap_or(0)
-                    >= 50;
-                return Some(Choice {transition:enough.then(||oteryn_gameplay_quests::quest::hive_access::BUY.into()),next_topic:None,
-                    reply:vec![if enough {"For fifty Favour Points, your scent will let you pass the open Hive gates for seven days."} else {"Complete missions to earn fifty Favour Points before buying the seven-day scent."}.into()]});
+            if let Some(choice) = scent::select(&text, topic, tracks) {
+                return Some(choice);
             }
             let labels = [
                 "antenna",
