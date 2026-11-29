@@ -23,7 +23,7 @@ pub(in crate::play) struct Panels {
     pub mail: Panel,
     /// The item chosen for the writing window while a request was pending; applied on its reply.
     pub mail_deferred: Option<oteryn_session::ItemHandle>,
-    /// The writing window item's current text as read from the server (capability 511).
+    /// The writing window item's current inscription as read from the server (511 or 596).
     pub mail_inscription: oteryn_client_ui::item_inscription::Inscription,
     pub house_furniture_rotation: oteryn_client_ui::house_furniture_rotation::Panel,
     pub house_furniture_wrap: oteryn_client_ui::house_furniture_wrap::Panel,
@@ -48,12 +48,17 @@ impl Outbox {
         let mut shared = lock(&self.0);
         shared.item_forge.preview.selected = session.feature_selected(152);
         shared.imbue.details_selected = session.feature_selected(447);
+        shared.imbue.affordability_selected = session.feature_selected(
+            oteryn_client_runtime::imbuement_details::CAPABILITY_IMBUEMENT_AFFORDABILITY_V1,
+        );
         shared.imbue.success_selected = session
             .feature_selected(oteryn_session::imbuement::CAPABILITY_IMBUEMENT_SUCCESS_CHANCE_V1);
-        shared
-            .properties
-            .house
-            .initialize(session.feature_selected(49));
+        let house = &mut shared.properties.house;
+        house.initialize(session.feature_selected(49));
+        house.model.guild_acl_selected = house.model.selected
+            && session.feature_selected(oteryn_client_runtime::house::CAPABILITY_HOUSE_GUILD_ACL_V1);
+        house.model.auction_order_selected = house.model.selected
+            && session.feature_selected(oteryn_client_runtime::house::CAPABILITY_HOUSE_AUCTION_ORDER_V1);
         shared.properties.staff = super::super::feature_0051_staff::state::Panel {
             selected: session.feature_selected(51),
             tools: session.feature_selected(330),
@@ -98,7 +103,8 @@ impl Outbox {
             ..Default::default()
         };
         shared.properties.player_report = oteryn_client_ui::player_report::Panel {
-            selected: session.feature_selected(76),
+            selected: session.feature_selected(oteryn_client_runtime::player_report::CAPABILITY_PLAYER_REPORT_V1),
+            named_selected: session.feature_selected(oteryn_client_runtime::player_report::CAPABILITY_RULE_VIOLATION_V1),
             ..Default::default()
         };
         shared.properties.appearance = oteryn_client_ui::appearance::Panel {
@@ -107,6 +113,15 @@ impl Outbox {
         };
         shared.properties.charm_progression = oteryn_client_ui::charm_progression::Panel {
             selected: session.feature_selected(67),
+            catalogue: oteryn_client_ui::charm_progression::catalogue::Catalogue {
+                quick_loot_selected: session.feature_selected(
+                    oteryn_client_runtime::charm_progression::catalogue::quick_loot::CAPABILITY,
+                ),
+                animus_xp_selected: session.feature_selected(
+                    oteryn_session::animus_mastery::CAPABILITY_ANIMUS_MASTERY_XP_V1,
+                ),
+                ..Default::default()
+            },
             ..Default::default()
         };
         shared.properties.pvp_expert = oteryn_client_ui::pvp_expert::Panel {
@@ -125,6 +140,9 @@ impl Outbox {
         shared.properties.mail_inscription = oteryn_client_ui::item_inscription::Inscription {
             selected: session.feature_selected(
                 oteryn_client_ui::item_inscription::CAPABILITY_ITEM_INSCRIPTION_READ_V1,
+            ),
+            attribution_selected: session.feature_selected(
+                oteryn_client_ui::item_inscription::CAPABILITY_ITEM_INSCRIPTION_ATTRIBUTION_V1,
             ),
             ..Default::default()
         };
@@ -164,7 +182,7 @@ impl Outbox {
             return;
         }
         match command.capability {
-            49 => shared.properties.house.apply(command, result),
+            49 | 515 | 614 => shared.properties.house.apply(command, result),
             51 | 330 => super::super::feature_0051_staff::protocol::apply(
                 &mut shared.properties.staff,
                 command,
@@ -236,7 +254,7 @@ impl Outbox {
                 command,
                 result,
             ),
-            76 => super::super::feature_0076_player_report::protocol::apply(
+            76 | 585 => oteryn_client_ui::player_report::apply_result(
                 &mut shared.properties.player_report,
                 command,
                 result,
@@ -276,9 +294,20 @@ impl Outbox {
                 command,
                 result,
             ),
-            115 | 511 => {
+            115 | 511 | 596 => {
                 let properties = &mut shared.properties;
                 if command.capability == 115 {
+                    if properties.mail.pending
+                        && properties.mail.pending_kind == command.kind
+                        && accepted(result)
+                        && command.payload.first() == Some(&2)
+                        && result.payload == [2]
+                        && let oteryn_client_ui::item_inscription::Known::Read { attribution, .. } =
+                            &mut properties.mail_inscription.known
+                    {
+                        // The writer and date describe the prior server text until another read.
+                        *attribution = None;
+                    }
                     apply(&mut properties.mail, command, result);
                 } else {
                     super::input::inscription_result(properties, command, result);

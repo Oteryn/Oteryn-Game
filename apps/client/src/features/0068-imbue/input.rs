@@ -128,6 +128,7 @@ pub enum ImbueViewAction {
     Slot(u8),
     Offer(usize),
     Request(Intent),
+    RequestProtection,
 }
 impl PlayLink {
     pub fn imbue_carried_items(&self) -> Vec<oteryn_client_runtime::depot::ItemEntry> {
@@ -145,6 +146,20 @@ impl PlayLink {
             ImbueViewAction::Slot(slot) => return mailbox.imbue.select_slot(slot),
             ImbueViewAction::Offer(offer) => return mailbox.imbue.select_offer(offer),
             ImbueViewAction::Request(intent) => enqueue(&mut mailbox, &self.commands, intent),
+            ImbueViewAction::RequestProtection => {
+                if mailbox.world_input_blocked() {
+                    return false;
+                }
+                let Some(command) = oteryn_client_ui::imbue::details::request_protection(&mut mailbox.imbue) else {
+                    return false;
+                };
+                if self.commands.send(PlayCommand::Feature(command)).is_err() {
+                    mailbox.imbue.pending = false;
+                    mailbox.imbue.protection_pending = None;
+                    mailbox.imbue.feedback = Some(tr!("The session has ended"));
+                    return false;
+                }
+            }
         }
         true
     }
