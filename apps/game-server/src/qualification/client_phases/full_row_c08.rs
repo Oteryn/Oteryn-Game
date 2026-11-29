@@ -83,6 +83,8 @@ const FRODO: TilePos = TilePos {
 const BREAD_PRICE: u32 = 4;
 const BREAD_WEIGHT: i64 = 500;
 // TibiaWiki Gold Coin weighs 0.10 oz per coin.
+const STARTER_GOLD: u32 = 50;
+const GOLD_AFTER_BREAD: u32 = STARTER_GOLD - BREAD_PRICE;
 const GOLD_WEIGHT: i64 = 10;
 const BREAD_DURATION_MS: i32 = 120_000;
 // Global Newhaven announcement (news 8543), archived in tibia-source-archive.json.
@@ -301,10 +303,11 @@ async fn buy_bread(
     let [(coin_index, coin_stack)] = coins.as_slice() else {
         return Err("C08 expected exactly one issued gold stack for the Bread purchase".into());
     };
-    if coin_stack.count.get() != BREAD_PRICE {
-        return Err("C08 issued gold stack did not equal the Global Bread price".into());
+    if coin_stack.count.get() != STARTER_GOLD {
+        return Err("C08 issued gold stack did not equal the starter quantity".into());
     }
-    before.entries.remove(*coin_index);
+    let coin_index = *coin_index;
+    before.entries[coin_index].count = NonZeroU32::new(GOLD_AFTER_BREAD).ok_or("C08 expected a positive balance after purchase")?;
     client.take_events();
     let reply = client
         .session_mut()
@@ -903,7 +906,7 @@ pub(super) async fn cast_c08_cure(
     Ok(cast)
 }
 
-fn remove_c08_durable_stack(items: &mut Vec<String>, key: &str, quantity: u64) -> TestResult {
+fn remove_c08_durable_stack(items: &mut Vec<String>, key: &str, quantity: u64) -> TestResult<serde_json::Value> {
     let mut matches = Vec::new();
     for (index, item) in items.iter().enumerate() {
         let fields: serde_json::Value = serde_json::from_str(item)?;
@@ -911,14 +914,14 @@ fn remove_c08_durable_stack(items: &mut Vec<String>, key: &str, quantity: u64) -
             if fields[2].as_str() != Some("backpack-entry") || fields[6].as_u64() != Some(quantity) {
                 return Err(format!("C08 durable stack has incorrect placement or quantity: {fields}").into());
             }
-            matches.push(index);
+            matches.push((index, fields));
         }
     }
-    let [index] = matches.as_slice() else {
+    let [(index, fields)] = matches.as_slice() else {
         return Err(format!("C08 expected one durable stack for {key}, got {matches:?}").into());
     };
     items.remove(*index);
-    Ok(())
+    Ok(fields.clone())
 }
 
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
@@ -937,16 +940,19 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     c08_wait_first_capacity(&mut client).await?;
     let dedicated = account.clients(clients);
     let gold = provisioning::item_reference(&provisioning::item_index()?, 3031)?;
-    let original_items = c08_item_observation(&mut client, Some(gold))?;
-    let mut durable_items = c08_durable_items(&dedicated).await?;
-    remove_c08_durable_stack(&mut durable_items, "oteryn:item.tibia.i3031", u64::from(BREAD_PRICE))?;
-    check_bread_funds(&mut client, &dedicated, BREAD_PRICE).await?;
+    let mut before = c08_durable_items(&dedicated).await?;
+    let mut starter = remove_c08_durable_stack(&mut before, "oteryn:item.tibia.i3031", u64::from(STARTER_GOLD))?;
+    check_bread_funds(&mut client, &dedicated, STARTER_GOLD).await?;
     let bread = buy_bread(&mut client, world, &metadata.npcs, gold, row).await?;
-    check_bread_funds(&mut client, &dedicated, 0).await?;
-    let mut carried = c08_durable_items(&dedicated).await?;
-    remove_c08_durable_stack(&mut carried, "oteryn:item.tibia.i3600", 1)?;
-    if carried != durable_items {
-        return Err("C08 Bread purchase changed unrelated durable inventory".into());
+    check_bread_funds(&mut client, &dedicated, GOLD_AFTER_BREAD).await?;
+    let original_items = c08_item_observation(&mut client, Some(bread.item_definition_ref))?;
+    let mut durable_items = c08_durable_items(&dedicated).await?;
+    remove_c08_durable_stack(&mut durable_items, "oteryn:item.tibia.i3600", 1)?;
+    let mut collateral = durable_items.clone();
+    let remaining = remove_c08_durable_stack(&mut collateral, "oteryn:item.tibia.i3031", u64::from(GOLD_AFTER_BREAD))?;
+    starter[6] = serde_json::Value::from(GOLD_AFTER_BREAD);
+    if collateral != before || remaining != starter {
+        return Err("C08 Bread purchase changed unrelated durable inventory or gold identity".into());
     }
     if poison_status(&mut client).await? {
         return Err("C08 first exposure started with pre-existing poison".into());
@@ -1141,7 +1147,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     if c08_item_observation(&mut client, None)? != original_items || c08_durable_items(&dedicated).await? != durable_items {
         return Err("C08 fresh admission changed durable inventory".into());
     }
-    check_bread_funds(&mut client, &dedicated, 0).await?;
+    check_bread_funds(&mut client, &dedicated, GOLD_AFTER_BREAD).await?;
     wait_for_c08_logout(&mut client, None).await?;
     harness_support::asserted_logout(&mut client).await?;
     row.pass((second, tick, saved_position, saved_remaining, restored));

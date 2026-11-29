@@ -130,12 +130,7 @@ pub(super) async fn connect_c08(
     name: &str,
 ) -> TestResult<(DedicatedCharacter, oteryn_dev_client::DevClientSession)> {
     use oteryn_protocol_oteryn::cyclopedia_character as stats;
-    let funded = name == "Poison Cure Caster";
-    let profile = if funded {
-        "c08-funded-sorcerer"
-    } else {
-        "c08-sorcerer"
-    };
+    const PROFILE: &str = "c08-sorcerer";
     const LEVEL: u32 = 10;
 
     let account = dedicated_named_character(scope, "NODE_BOOT_C08_ACCOUNT", Some(name)).await?;
@@ -145,12 +140,11 @@ pub(super) async fn connect_c08(
     request_fixture_control(
         uuid_text(session.as_bytes()),
         "--profile",
-        profile.to_owned(),
+        PROFILE.to_owned(),
     )
     .await?;
     evidence(&format!(
-        "FIXTURE profile={profile} level={LEVEL} gold={} session={}",
-        if funded { 4 } else { 0 },
+        "FIXTURE profile={PROFILE} level={LEVEL} session={}",
         uuid_text(session.as_bytes())
     ));
     use oteryn_protocol_oteryn::logout::LogoutResult;
