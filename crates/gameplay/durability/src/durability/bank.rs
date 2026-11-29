@@ -702,6 +702,7 @@ fn starter_island_fact(_character: CharacterId) -> StarterIslandFact {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BankNpcPreview {
     pub balance: u64,
+    pub house_reserved: u64,
     pub eligible_coins: u64,
     pub junior: bool,
     /// Only a live Character in the acting Character's actual World can be returned.
@@ -787,11 +788,18 @@ impl DurabilityRoot {
                         |total, (stack, _, _)| total.checked_add(u64::from(stack.quantity) * stack.coin.worth())
                     )).ok_or(DurabilityError::InvalidStoredState)?
                 } else { 0 };
-                let balance: Option<i64> = sqlx::query_scalar(
-                    "SELECT balance FROM game_account_bank_balances WHERE account_id = encode($1,'hex')::uuid AND world_id = encode($2,'hex')::uuid"
+                // Both values come from one snapshot. The sole held personal bid is indexed
+                // by Account and World, and its escrow has already been debited from balance.
+                let (balance, house_reserved): (i64, i64) = sqlx::query_as(
+                    "SELECT COALESCE((SELECT balance FROM game_account_bank_balances
+                       WHERE account_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid),0),
+                            COALESCE((SELECT escrow_gold FROM game_house_bids
+                       WHERE account_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid
+                         AND state=1 AND guild_id IS NULL),0)"
                 ).bind(acting.account_id.as_slice()).bind(acting.world_id.as_bytes().as_slice())
-                    .fetch_optional(&mut *tx).await?;
-                let balance = u64::try_from(balance.unwrap_or(0)).map_err(|_| DurabilityError::InvalidStoredState)?;
+                    .fetch_one(&mut *tx).await?;
+                let balance = u64::try_from(balance).map_err(|_| DurabilityError::InvalidStoredState)?;
+                let house_reserved = u64::try_from(house_reserved).map_err(|_| DurabilityError::InvalidStoredState)?;
                 let junior = is_junior(starter_island_fact(acting.character_id));
                 let mut recipient = None;
                 let mut recipient_refusal = None;
@@ -819,7 +827,7 @@ impl DurabilityRoot {
                     }
                 }
                 // Read-only: dropping the transaction releases all current-fact locks.
-                Ok(Ok(BankNpcPreview { balance, eligible_coins, junior, recipient, recipient_refusal }))
+                Ok(Ok(BankNpcPreview { balance, house_reserved, eligible_coins, junior, recipient, recipient_refusal }))
             })
         }).await?
     }

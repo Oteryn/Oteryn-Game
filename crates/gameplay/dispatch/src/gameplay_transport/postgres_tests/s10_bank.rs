@@ -124,7 +124,8 @@ fn scenario(stem: &str) -> TestResult {
         };
         super::item_look_fixtures::seed_main_backpack(&h, &[("oteryn:item.tibia.i3031", 100)])
             .await?;
-        for (command, text) in [(1, "hi"), (2, "deposit 20 gold"), (3, "yes")] {
+        use super::npc_paid_travel_fixtures::{line, talk};
+        for (command, text) in [(1, "hi"), (2, "deposit 20"), (3, "yes")] {
             super::npc_paid_travel_fixtures::talk(&owner, &deps, npc, command, text).await?;
         }
         let balance = || async {
@@ -136,9 +137,16 @@ fn scenario(stem: &str) -> TestResult {
         };
         assert_eq!(balance().await?, 20);
         owner.clock_origin -= std::time::Duration::from_secs(1);
-        for (command, text) in [(4, "withdraw 5 gold"), (5, "yes")] {
-            super::npc_paid_travel_fixtures::talk(&owner, &deps, npc, command, text).await?;
-        }
+        assert_eq!(
+            line(&talk(&owner, &deps, npc, 4, "withdraw").await?),
+            "How much gold would you like to withdraw?"
+        );
+        assert_eq!(
+            line(&talk(&owner, &deps, npc, 5, "5").await?),
+            "Do you want to withdraw 5 gold?"
+        );
+        assert_eq!(balance().await?, 20);
+        talk(&owner, &deps, npc, 6, "yes").await?;
         assert_eq!(balance().await?, 15);
         let entries: i64 = sqlx::query_scalar("SELECT count(*) FROM game_account_bank_entries")
             .fetch_one(&h.pool)
