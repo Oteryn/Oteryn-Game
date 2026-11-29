@@ -720,10 +720,15 @@ async fn journey(
                 true,
             )
             .await?;
-            require_mechanic_acceptance(outcome.status, "S18 speech")
-                .map_err(|error| format!("{error}: {outcome:?}"))?;
+            require_mechanic_acceptance(outcome.status, "S18 speech").map_err(|error| {
+                format!("{error}: trace={} {outcome:?}", uuid_text(&speaker_capture.trace))
+            })?;
             if outcome.disposition != ChatDisposition::Ok {
-                return Err(format!("speech {mode:?} first command refused: {outcome:?}").into());
+                return Err(format!(
+                    "speech {mode:?} first command refused: trace={} {outcome:?}",
+                    uuid_text(&speaker_capture.trace)
+                )
+                .into());
             }
             speaker_receipts.push((outcome.command_id, outcome.result_server_sequence));
             let mut expected_line = line(mode, &text);
@@ -755,7 +760,20 @@ async fn journey(
                     &phase
                 ),
             );
-            own_result?;
+            if let Err(error) = own_result {
+                capture(
+                    root,
+                    "s18-diagnostic-speaker.wire",
+                    &speaker_capture.received.borrow(),
+                )?;
+                return Err(format!(
+                    "S18 speaker trace={} command_id={} server_sequence={}: {error}",
+                    uuid_text(&speaker_capture.trace),
+                    outcome.command_id,
+                    outcome.result_server_sequence
+                )
+                .into());
+            }
             if let Err(error) = listener_result {
                 capture(
                     root,

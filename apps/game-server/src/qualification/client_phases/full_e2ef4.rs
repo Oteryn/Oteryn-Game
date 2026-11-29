@@ -194,7 +194,6 @@ pub(super) async fn run(
     row!(travel town, "S01", S01, party, clients, world, spawns, rat_xp);
     row!("S03", S03, guild);
     row!("S09", S09, logout, clients, world, spawns);
-    row!("S18", S18, speech, clients, world);
     let Some(client) = client.as_mut() else {
         return;
     };
@@ -1723,13 +1722,30 @@ async fn return_to_pz(client: &mut DevClientSession, world: &BundleWorld) -> Tes
     walk(client, world, &path).await
 }
 
+pub(super) async fn run_s18(clients: &SeamClients<'_>, world: &BundleWorld) {
+    let mut row = Row::new("E2EF4", "S18", S18)
+        .evidence(EVIDENCE, EVIDENCE)
+        .gap_lines();
+    let watch = row.watch();
+    let result = watch
+        .bound(
+            Duration::from_secs(240),
+            "S18 native speech journey deadline",
+            async {
+                let mut speaker = connect_world(clients, 0x87).await?;
+                speech(&mut row, &mut speaker, clients, world).await
+            },
+        )
+        .await;
+    row.finish(&result);
+}
+
 async fn speech(
     row: &mut Row,
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
     world: &BundleWorld,
 ) -> TestResult {
-    evidence(&format!("E2EF4_GAP S18 {}", platform_admission_gap()));
     use oteryn_dev_client::{ChatDisposition, ChatIntent, ChatSpeechMode};
     let mut peer = keep_alive(client, connect_character(clients, 0x86, 0)).await?;
     let journey: TestResult = async {
@@ -1808,7 +1824,7 @@ async fn speech(
     evidence(
         "E2EF4_GAP S18 yell-level-premium: need level-eligible yell and both under-level premium states; source:crates/gameplay/dispatch/src/gameplay_transport/chat_intent.rs:837",
     );
-    Err(platform_admission_gap())
+    Err("S18 yell eligibility and fresh-login assertions are missing".into())
 }
 
 fn heard(

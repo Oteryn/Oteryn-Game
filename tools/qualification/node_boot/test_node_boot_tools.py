@@ -776,15 +776,18 @@ class CloudRunSummaryTests(unittest.TestCase):
         self.assertEqual(len(set(indices)), len(indices))
         selected, registered = replay.selected_rows('all')
         self.assertEqual(selected, registered)
-        self.assertEqual(len(registered), len(indices))
+        self.assertEqual(len(registered), len(indices) + 1)
         for index in indices:
             with self.subTest(index=index):
                 rows, _ = replay.selected_rows(f'{index}:1')
-                self.assertEqual(len(rows), 1)
-                scenario, = rows
-                self.assertIsNotNone(replay.SERVER_ROW.match(
-                    f'SEAM_EVIDENCE e2e_all scenario={scenario} status=PASS'
-                ))
+                if index == '184':
+                    self.assertEqual(rows, {'S18.client', 'S18.full'})
+                else:
+                    self.assertEqual(len(rows), 1)
+                for scenario in rows:
+                    self.assertIsNotNone(replay.SERVER_ROW.match(
+                        f'SEAM_EVIDENCE e2e_all scenario={scenario} status=PASS'
+                    ))
 
     def test_legacy_greet_ten_selector_requires_one_verdict(self):
         replay = load('client_replay')
@@ -843,7 +846,10 @@ class CloudRunSummaryTests(unittest.TestCase):
             ('1:1', 'SEAM_EVIDENCE e2e_all scenario=C12.full status=PASS\n', 'missing-verdict'),
             ('1:1', 'SEAM_EVIDENCE e2e_all scenario=C03.full status=PASS\n' * 2, 'duplicate-verdict'),
             ('1:1', 'SEAM_EVIDENCE e2e_all scenario=C03.full status=PASS\n', ''),
-            ('184:1', 'SEAM_EVIDENCE e2e_capture scenario=S18.client status=CAPTURED\n', ''),
+            ('184:1', 'SEAM_EVIDENCE e2e_capture scenario=S18.client status=CAPTURED\n',
+             'missing-verdict'),
+            ('184:1', 'SEAM_EVIDENCE e2e_capture scenario=S18.client status=CAPTURED\n'
+             'SEAM_EVIDENCE e2e_all scenario=S18.full status=PASS\n', ''),
         ]
         for batch, evidence, cause in cases:
             with self.subTest(batch=batch, cause=cause), tempfile.TemporaryDirectory() as tmp:
@@ -947,6 +953,7 @@ class CloudRunSummaryTests(unittest.TestCase):
                 done
               fi
               if [[ "$ROW" == S18.client ]]; then
+                printf 'SEAM_EVIDENCE e2e_all scenario=S18.full status=PASS\n'
                 printf 'SEAM_EVIDENCE e2e_capture scenario=%s status=CAPTURED evidence=fixture;capture_sha256=%s\\n' "$ROW" "$CAPTURE_DIGEST"
               elif [[ -n "$ROW" ]]; then
                 printf 'SEAM_EVIDENCE e2e_all scenario=%s status=PASS\\n' "$ROW"

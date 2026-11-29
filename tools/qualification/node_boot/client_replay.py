@@ -66,7 +66,11 @@ def selected_rows(batch):
         if index in rows:
             raise RuntimeError(f"duplicate row selector {index}")
         rows[index] = scenario
-    return {scenario for index, scenario in rows.items() if index in selected}, set(rows.values())
+    selected_rows = {scenario for index, scenario in rows.items() if index in selected}
+    registered = set(rows.values()) | {"S18.full"}
+    if "S18.client" in selected_rows:
+        selected_rows.add("S18.full")
+    return selected_rows, registered
 
 
 def read_verdicts(log):

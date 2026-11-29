@@ -2522,6 +2522,11 @@ pub(super) async fn journeys(
                     release_row_characters(clients).await
                 })
                 .await;
+                verdict::indexed("S18.full", async {
+                    full_e2ef4::run_s18(clients, world).await;
+                    release_row_characters(clients).await
+                })
+                .await;
             }
             if e2e_row_selected(185) {
                 verdict::indexed("W01a.client", async {
