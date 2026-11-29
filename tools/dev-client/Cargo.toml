@@ -26,3 +26,6 @@ rcgen.workspace = true
 
 [lints]
 workspace = true
+
+[features]
+wire-capture = ["oteryn-session/test-support"]

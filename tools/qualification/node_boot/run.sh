@@ -1715,7 +1715,7 @@ PY_N07C_BINDING
   grep -Fxq "test ${replay} ... ok" "$WORK/n07c-replay.log" || return 1
   grep -q '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$WORK/n07c-replay.log" || return 1
   if [[ -n "${E2E_ALL_CAPTURE_DIR:-}" ]]; then
-    cp "$capture/n07c-expected.txt" "$E2E_ALL_CAPTURE_DIR/n07c-expected.txt"
+    cp "$capture/n07c-expected.txt" "$capture/n07c-wire.bin" "$E2E_ALL_CAPTURE_DIR/"
   fi
   printf 'SEAM_EVIDENCE e2e_all scenario=N07c.client status=PASS seconds=%s evidence=live-raw-analyser-client-replay\n' "$((SECONDS - started))"
 }

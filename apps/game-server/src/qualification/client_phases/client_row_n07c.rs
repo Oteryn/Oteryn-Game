@@ -24,10 +24,10 @@ fn rat_corpse_handles(
     })
 }
 
-fn capture(bytes: &[u8]) -> TestResult {
+fn capture(name: &str, bytes: &[u8]) -> TestResult {
     use std::io::Write;
     let root = required("NODE_BOOT_N07C_CAPTURE_DIR")?;
-    let path = Path::new(&root).join("n07c-expected.txt");
+    let path = Path::new(&root).join(name);
     std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -1714,13 +1714,40 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     for (index, event) in events.iter().enumerate() {
         expected.push_str(&format!("event_{index}={event}\n"));
     }
-    capture(expected.as_bytes())?;
+    Ok(expected)
+}
+
+async fn record_journey(clients: &SeamClients<'_>) -> TestResult<String> {
+    use sha2::{Digest, Sha256};
+    let (result, transcript) =
+        oteryn_dev_client::native_session::test_support::capture(journey(clients)).await;
+    let mut expected = result?;
+    let transcript = transcript
+        .filter(|bytes| !bytes.is_empty())
+        .ok_or("N07c wire capture missing or exceeded its bound")?;
+    let digest: String = Sha256::digest(&transcript)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    expected.push_str(&format!("wire_sha256={digest}\n"));
+    expected.push_str(&format!(
+        "character={}\n",
+        clients.characters[1]
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>()
+    ));
+    capture("n07c-wire.bin", &transcript)?;
+    capture("n07c-expected.txt", expected.as_bytes())?;
     Ok(expected.replace('\n', ";"))
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    match verdict::indexed_timeout(Duration::from_secs(900), verdict::observe(journey(clients)))
-        .await
+    match verdict::indexed_timeout(
+        Duration::from_secs(900),
+        verdict::observe(record_journey(clients)),
+    )
+    .await
     {
         Ok(Ok(observed)) => evidence(&format!(
             "e2e_all scenario=N07c.client status=CAPTURED evidence=raw-analyser-deltas;{observed}"

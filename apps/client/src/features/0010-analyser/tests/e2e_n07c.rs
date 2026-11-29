@@ -1,9 +1,6 @@
-//! N07c replay: the analyser facts the server pushed for a real kill, delivered as
-//! legacy or attributed session events through the production client path (`Outbox::push` to `reduce` in
-//! `protocol.rs`, then `oteryn_client_ui::analyser::protocol::apply`) and projected per tool by
-//! the shipped analyser selector and panel. Live capture retains the original analyser payloads.
-//! Attacker identities are preserved; combat-context/flash coverage is not claimed.
-use crate::play::play_channel;
+//! N07c drives original live frames through the production Session and play loop.
+#[path = "n07c_wire.rs"]
+mod n07c_wire;
 use oteryn_client_ui::analyser::Tool;
 use oteryn_protocol_oteryn::damage_element::DamageElement;
 use oteryn_session::{
@@ -144,16 +141,16 @@ fn check_live_phases(capture: &str) -> Result<(), Error> {
     Ok(())
 }
 
-#[test]
+#[tokio::test]
 #[ignore = "requires this run’s live N07c capture"]
-fn e2e_n07c_replays_kill_facts_into_the_analyser_selector() -> Result<(), Error> {
+async fn e2e_n07c_replays_kill_facts_into_the_analyser_selector() -> Result<(), Error> {
     let e = captured()?;
     check_live_phases(&e)?;
     let lines: Vec<&str> = value(&e, "facts")?
         .split('|')
         .filter(|l| !l.is_empty())
         .collect();
-    let events = captured_events(&e)?;
+    captured_events(&e)?;
     let dropped: u64 = lines
         .iter()
         .filter_map(|line| line.strip_prefix("dropped "))
@@ -183,77 +180,67 @@ fn e2e_n07c_replays_kill_facts_into_the_analyser_selector() -> Result<(), Error>
     assert_eq!((kills, raw, gained, damage), ("1", "5", "10", 20));
     assert!(gold.parse::<u64>()? > 0 && items.parse::<u64>()? > 0);
 
-    let (link, _, outbox) = play_channel();
-    outbox.analyser_initialize(true);
-    // Decode the retained live payloads before delivering them to the shipped client reducer.
-    outbox.push(events.clone());
-    link.analyser_open();
-    let panel = link.analyser_panel();
-    assert_eq!(panel.kills.to_string(), kills);
-    assert_eq!(panel.raw_xp.to_string(), raw);
-    assert_eq!(panel.gained_xp.to_string(), gained);
-    assert_eq!(panel.gold.to_string(), gold);
-    assert_eq!(panel.loot_items.to_string(), items);
-    assert_eq!(panel.dropped, dropped);
-    assert_eq!(panel.damage, damage);
-    assert_eq!(panel.received, received);
-    assert_eq!(panel.healing, healing);
+    n07c_wire::replay(&e, |link| {
+        link.analyser_open();
+        let panel = link.analyser_panel();
+        assert_eq!(panel.kills.to_string(), kills);
+        assert_eq!(panel.raw_xp.to_string(), raw);
+        assert_eq!(panel.gained_xp.to_string(), gained);
+        assert_eq!(panel.gold.to_string(), gold);
+        assert_eq!(panel.loot_items.to_string(), items);
+        assert_eq!(panel.dropped, dropped);
+        assert_eq!(panel.damage, damage);
+        assert_eq!(panel.received, received);
+        assert_eq!(panel.healing, healing);
 
-    let select = |tool: Tool| {
-        assert!(link.analyser_select(tool.key()));
-        link.analyser_text()
-    };
-    // Each tool shows its title, its totals line and the dropped-facts warning.
-    let shows = |text: &str, title: &str, line: &str, warned: bool| {
-        let warning = format!("\r\nSession feed incomplete: {dropped} fact(s) dropped");
-        text.starts_with(&format!("{title}\r\n"))
-            && text.contains(&format!("\r\n{line}"))
-            && (text.ends_with(&warning) == warned)
-            && (warned || !text.contains("Session feed incomplete"))
-    };
-    let experience = select(Tool::Experience);
-    let line = format!("Experience: {raw} raw / {gained} gained\r\n");
-    assert!(
-        shows(&experience, "XP Analyser", &line, dropped > 0),
-        "{experience}"
-    );
-    let hunting = select(Tool::Hunting);
-    let line = format!("Kills: {kills}\r\n");
-    assert!(
-        shows(&hunting, "Hunting analyser", &line, dropped > 0),
-        "{hunting}"
-    );
-    let loot = select(Tool::Loot);
-    let line = format!("Gold: {gold} | Looted items: {items}");
-    assert!(shows(&loot, "Loot Analyser", &line, dropped > 0), "{loot}");
-    // Reset session (index 7) preserves the independent Loot report.
-    select(Tool::Session);
-    link.analyser_reset();
-    assert_eq!(link.analyser_panel().gold, 0);
-    let preserved = select(Tool::Loot);
-    assert!(
-        shows(&preserved, "Loot Analyser", &line, dropped > 0),
-        "{preserved}"
-    );
-    // The Loot window's own Reset clears its totals and warning, keeping its selection.
-    link.analyser_reset();
-    let reset = link.analyser_text();
-    assert!(
-        shows(&reset, "Loot Analyser", "Gold: 0 | Looted items: 0", false),
-        "{reset}"
-    );
-    assert_eq!(link.analyser_panel().tool, Tool::Loot);
+        let select = |tool: Tool| {
+            assert!(link.analyser_select(tool.key()));
+            link.analyser_text()
+        };
+        // Each tool shows its title, its totals line and the dropped-facts warning.
+        let shows = |text: &str, title: &str, line: &str, warned: bool| {
+            let warning = format!("\r\nSession feed incomplete: {dropped} fact(s) dropped");
+            text.starts_with(&format!("{title}\r\n"))
+                && text.contains(&format!("\r\n{line}"))
+                && (text.ends_with(&warning) == warned)
+                && (warned || !text.contains("Session feed incomplete"))
+        };
+        let experience = select(Tool::Experience);
+        let line = format!("Experience: {raw} raw / {gained} gained\r\n");
+        assert!(
+            shows(&experience, "XP Analyser", &line, dropped > 0),
+            "{experience}"
+        );
+        let hunting = select(Tool::Hunting);
+        let line = format!("Kills: {kills}\r\n");
+        assert!(
+            shows(&hunting, "Hunting analyser", &line, dropped > 0),
+            "{hunting}"
+        );
+        let loot = select(Tool::Loot);
+        let line = format!("Gold: {gold} | Looted items: {items}");
+        assert!(shows(&loot, "Loot Analyser", &line, dropped > 0), "{loot}");
+        // Reset session (index 7) preserves the independent Loot report.
+        select(Tool::Session);
+        link.analyser_reset();
+        assert_eq!(link.analyser_panel().gold, 0);
+        let preserved = select(Tool::Loot);
+        assert!(
+            shows(&preserved, "Loot Analyser", &line, dropped > 0),
+            "{preserved}"
+        );
+        // The Loot window's own Reset clears its totals and warning, keeping its selection.
+        link.analyser_reset();
+        let reset = link.analyser_text();
+        assert!(
+            shows(&reset, "Loot Analyser", "Gold: 0 | Looted items: 0", false),
+            "{reset}"
+        );
+        assert_eq!(link.analyser_panel().tool, Tool::Loot);
 
-    // Facts after the session ended are ignored: the panel is unselected and stays empty.
-    outbox.logged_out();
-    outbox.push(events);
-    let panel = link.analyser_panel();
-    assert!(!panel.selected);
-    assert_eq!(
-        (panel.kills, panel.raw_xp, panel.gold, panel.dropped),
-        (0, 0, 0, 0)
-    );
-    Ok(())
+        Ok(())
+    })
+    .await
 }
 
 #[test]

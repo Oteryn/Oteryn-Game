@@ -19,8 +19,12 @@
 /// Real wire codecs for downstream transport fixtures; no session mutation helpers.
 #[cfg(feature = "test-support")]
 pub mod test_support {
+    pub use crate::wire_capture::capture;
     pub use oteryn_protocol_oteryn as wire;
 }
+
+#[cfg(feature = "test-support")]
+mod wire_capture;
 
 /// Account achievement query and typed result.
 pub mod account_achievements;
