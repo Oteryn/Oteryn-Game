@@ -1,5 +1,7 @@
 use super::*;
 
+mod house;
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// Installs the current Wheel maxima in the live vitals owner. Re-reading current actor
     /// eligibility makes allocation, Premium and level/promotion transitions converge here.
@@ -67,9 +69,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }) {
             return false;
         }
-        let Some(state) = states.get(&runtime, actor, session) else {
+        let Some(state) = states.get_mut(&runtime, actor, session) else {
             return false;
         };
+        let premium = premium && state.hunting_premium_current(self.owner_now().get());
+        let bonuses = self.state_wheel_bonuses(state, session, promoted, premium);
+        if state
+            .apply_wheel_maximum_bonus(bonuses.max_health, bonuses.max_mana)
+            .is_err()
+        {
+            return false;
+        }
+        state.install_wheel_effects(bonuses);
+        true
+    }
+
+    fn state_wheel_bonuses(
+        &self,
+        state: &crate::spell::cast::PlayerSpellState,
+        session: GameSessionId,
+        promoted: bool,
+        premium: bool,
+    ) -> oteryn_gameplay_progression::wheel_effects::WheelStatBonuses {
         let facts = state.character_facts();
         let vocation = match facts.vocation {
             crate::spell::Vocation::None => "none",
@@ -84,21 +105,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             crate::spell::Vocation::Monk => "monk",
             crate::spell::Vocation::ExaltedMonk => "exalted_monk",
         };
-        let bonuses = self
-            .wheel_stat_bonuses(session, vocation, facts.level, promoted, premium)
-            .unwrap_or_default();
-        states
-            .get_mut(&runtime, actor, session)
-            .is_some_and(|state| {
-                if state
-                    .apply_wheel_maximum_bonus(bonuses.max_health, bonuses.max_mana)
-                    .is_err()
-                {
-                    return false;
-                }
-                state.install_wheel_effects(bonuses);
-                true
-            })
+        self.wheel_stat_bonuses(session, vocation, facts.level, promoted, premium)
+            .unwrap_or_default()
     }
 
     /// WHEEL-0 §4 "Wheel reset" and "Load": the admission Wheel reset in the Character's

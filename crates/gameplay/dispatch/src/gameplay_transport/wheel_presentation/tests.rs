@@ -1,4 +1,61 @@
 use super::*;
+
+#[test]
+fn wheel_presentation_applies_workshop_upgrades_without_socketed_gems()
+-> Result<(), &'static str> {
+    use crate::gameplay_transport::atelier::dispatch_atelier;
+    use oteryn_gameplay_progression::atelier::{AtelierAction, AtelierState, FragmentKind};
+
+    let data = WheelGemData::embedded().map_err(|_| "data")?;
+    let rules = data.wheel_ruleset().map_err(|_| "rules")?;
+    let allocation = WheelAllocation {
+        wheel_ruleset_revision: Some(data.revision().into()),
+        wheel_revision: 0,
+        slots: WheelSlots::new([0; 36]).map_err(|_| "slots")?,
+        current: true,
+    };
+    let facts = effects::Facts {
+        vocation: "knight",
+        level: 100,
+        promoted: true,
+        premium: true,
+    };
+    let mut atelier = AtelierState {
+        vocation: "knight".into(),
+        gold: u64::MAX,
+        fragments: [(FragmentKind::Basic, 50)].into(),
+        ..AtelierState::default()
+    };
+    let project = |facts, atelier: &AtelierState| {
+        effects::configured(&data, &rules, &allocation, facts, Some(atelier)).ok_or("effects")
+    };
+    let base = project(facts, &atelier)?;
+    for bonus in [5, 10, 15] {
+        let revision = atelier.revision;
+        dispatch_atelier(
+            &mut atelier,
+            revision,
+            AtelierAction::GradeUp {
+                kind: FragmentKind::Basic,
+                mod_id: 0,
+            },
+        )
+        .map_err(|_| "upgrade")?;
+        let lines = project(facts, &atelier)?;
+        for stat in ["Maximum health", "Maximum mana", "Capacity"] {
+            let expected = format!("{stat}: +{bonus}");
+            assert!(lines.contains(&expected), "missing {expected}: {lines:?}");
+        }
+    }
+    assert_eq!(
+        project(effects::Facts { premium: false, ..facts }, &atelier)?,
+        base
+    );
+    atelier.grade_ruleset_revision = Some("old-ruleset".into());
+    assert_eq!(project(facts, &atelier)?, base);
+    Ok(())
+}
+
 #[test]
 fn wheel_presentation_all_canonical_vocations_preserve_exact_graph_and_executed_perks()
 -> Result<(), &'static str> {

@@ -308,6 +308,20 @@ impl WheelRuntimeEffects {
             *domain_points.entry(slot["domain"].as_str()?).or_default() += u32::from(*points);
         }
         let grades_current = state.grade_ruleset_revision.as_deref() == Some(current);
+        if grades_current {
+            // CipSoft's Winter Update Workshop grants each stat per completed upgrade.
+            // The stored grade is the number of upgrades, even without a socketed gem.
+            let bonus = state
+                .grades
+                .values()
+                .copied()
+                .map(u32::from)
+                .sum::<u32>()
+                .checked_mul(5)?;
+            self.max_health = self.max_health.checked_add(bonus)?;
+            self.max_mana = self.max_mana.checked_add(bonus)?;
+            self.capacity = self.capacity.checked_add(bonus)?;
+        }
         self.sockets.grade_iv_points = if grades_current {
             state.grades.values().filter(|grade| **grade == 3).count() as u32
         } else {

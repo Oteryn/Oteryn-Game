@@ -19,13 +19,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
                 .ok()??
                 .item_fence();
-            let runtime = self.runtime.lock().await;
-            return self.states.spell_states.lock().await.house_vitals(
-                &runtime,
-                actor,
-                game_session_id,
-                fence,
-            );
+            return self.observe_house_actor_vitals(actor, fence).await;
         }
         if !self
             .prepare_channel_vitals(actor, game_session_id, None)
@@ -36,6 +30,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let runtime = self.runtime.lock().await;
         let states = self.states.spell_states.lock().await;
         actor_spell::observe_vitals(&runtime, &states, actor, game_session_id)
+    }
+
+    pub(in crate::gameplay_transport) async fn observe_house_actor_vitals(
+        &self,
+        actor: ExactActorRef,
+        fence: CurrentCharacterItemFence,
+    ) -> Option<(u64, actor_spell::ActorVitals)> {
+        let session = fence.game_session_id;
+        let runtime = self.runtime.lock().await;
+        let mut states = self.states.spell_states.lock().await;
+        if !states.current_cooldown_transport(actor, session, fence.connection_generation.get()) {
+            return None;
+        }
+        self.refresh_house_wheel_vitals(&runtime, &mut states, actor, fence);
+        states.house_vitals(&runtime, actor, session, fence)
     }
 
     pub(in crate::gameplay_transport) async fn observe_actor_join(
@@ -73,9 +82,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             admitted
                 .item_fence
                 .filter(|fence| {
-                    fence.connection_generation.get() == admitted.continuity.connection_generation
+                    fence.game_session_id == session
+                        && fence.connection_generation.get()
+                            == admitted.continuity.connection_generation
                 })
-                .and_then(|fence| states.house_vitals(&runtime, actor, session, fence))
+                .and_then(|fence| {
+                    self.refresh_house_wheel_vitals(&runtime, &mut states, actor, fence);
+                    states.house_vitals(&runtime, actor, session, fence)
+                })
         } else if ready {
             actor_spell::observe_vitals(&runtime, &states, actor, session)
         } else {
@@ -146,6 +160,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !states.current_cooldown_transport(actor, session, fence.connection_generation.get()) {
             return None;
         }
+        self.refresh_house_wheel_vitals(&runtime, &mut states, actor, fence);
         if ready
             && self
                 .active_generation

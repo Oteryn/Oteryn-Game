@@ -1703,16 +1703,12 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         admitted: AdmittedSession,
     ) -> Option<(u64, actor_spell::ActorVitals)> {
         let fence = admitted.item_fence?;
-        if fence.connection_generation.get() != admitted.continuity.connection_generation {
+        if fence.game_session_id != admitted.game_session_id
+            || fence.connection_generation.get() != admitted.continuity.connection_generation
+        {
             return None;
         }
-        let runtime = self.runtime.lock().await;
-        let states = self.states.spell_states.lock().await;
-        let session = admitted.game_session_id;
-        if !states.current_cooldown_transport(actor, session, fence.connection_generation.get()) {
-            return None;
-        }
-        states.house_vitals(&runtime, actor, session, fence)
+        self.observe_house_actor_vitals(actor, fence).await
     }
 
     /// One cast as one Channel-owner work item (`SPELL-RL-01` = 1), under the same runtime lock
