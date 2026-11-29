@@ -1454,7 +1454,7 @@ async fn connect_replay_world(clients: &SeamClients<'_>, tag: u8) -> TestResult<
     // Movement, combat, map, inventory, XP, logout and attribution are the
     // only capabilities this journey uses.
     let capabilities = [
-        4, 6, 10, 11, 12, 13, 14, 15, 17, 18, 20, 21, 25, 199, 486, 487, 508, 514, 618,
+        4, 6, 10, 11, 12, 13, 14, 15, 17, 18, 20, 21, 25, 30, 199, 486, 487, 508, 514, 618,
     ];
     connect_character_with_capabilities(clients, tag, 1, &capabilities).await
 }
