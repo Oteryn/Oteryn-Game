@@ -722,7 +722,9 @@ async fn move_item(
             count: None,
         })
         .await
-        .map_err(|error| format!("I17c capacity setup MOVE {source} to {destination:?}: {error}"))?;
+        .map_err(|error| {
+            format!("I17c capacity setup MOVE {source} to {destination:?}: {error}")
+        })?;
     if result.outcome != ItemMoveOutcome::Moved {
         return Err(format!("I17c capacity setup MOVE failed: {result:?}").into());
     }
@@ -963,6 +965,20 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<(String, Vec<HotkeyRec
                 floor: spot.floor,
             },
         ),
+    )
+    .await?;
+    let remaining_fillers = after_drop
+        .entries
+        .iter()
+        .filter(|item| item.item_definition_ref == filler)
+        .count();
+    await_custody(
+        &mut client,
+        filler,
+        Custody {
+            carried: u64::try_from(remaining_fillers)?,
+            worn: None,
+        },
     )
     .await?;
     check_step_frames(&mut client, &after_drop, &[], None)?;
