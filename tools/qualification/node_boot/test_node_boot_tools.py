@@ -1015,7 +1015,8 @@ class CloudRunSummaryTests(unittest.TestCase):
             (True, 1, 0, 'PASS', 'FAIL cause=replay-failed', True),
             (True, 0, 2, 'PASS', 'FAIL cause=replay-failed', True),
             (True, 0, 1, None, 'FAIL cause=replay-not-run', False),
-            (True, 0, 1, 'FAIL', 'FAIL cause=server-failed', True),
+            (False, 0, 1, 'FAIL', 'FAIL cause=server-failed', False),
+            (True, 0, 1, 'FAIL', 'FAIL cause=server-failed', False),
             (True, 0, 1, 'CAPTURED', 'PASS', True),
             (True, 0, 1, 'PASS', 'PASS', True),
         ]

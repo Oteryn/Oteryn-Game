@@ -124,6 +124,12 @@ def replay_targets():
 
 
 def replay_cause(row, package, test, names, captures, started_ns, server, log):
+    if not server:
+        return "replay-not-run"
+    if len(server) != 1 or server[0] not in {
+        ("e2e_all", "PASS"), ("e2e_all", "CAPTURED"), ("e2e_capture", "CAPTURED"),
+    }:
+        return "server-failed"
     # Some replays construct filenames from a prefix. Those replays check the
     # individual reads themselves, but still need at least one row-owned file.
     files = set()
@@ -137,7 +143,7 @@ def replay_cause(row, package, test, names, captures, started_ns, server, log):
             files.add(path.name)
     if not files or not names <= files:
         return "capture-missing"
-    if not package or not server:
+    if not package:
         return "replay-not-run"
 
     env = os.environ.copy()
@@ -187,10 +193,6 @@ def replay_cause(row, package, test, names, captures, started_ns, server, log):
     passed_test = re.search(rf"^test (?:\w+::)*{test} \.\.\. ok$", result.stdout, re.MULTILINE)
     if counts != [("1", "0")] or not passed_test:
         return "replay-failed"
-    if len(server) != 1 or server[0] not in {
-        ("e2e_all", "PASS"), ("e2e_all", "CAPTURED"), ("e2e_capture", "CAPTURED"),
-    }:
-        return "server-failed"
     return None
 
 
