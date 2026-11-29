@@ -411,7 +411,7 @@ pub(super) async fn observe_character_inventory(
     game_session_id: GameSessionId,
 ) -> Option<InventoryItems> {
     use super::connection::AdmissionRefusal::{Rejected, Unavailable};
-    use crate::durability::{DurabilityError, item_use::ItemUseError};
+    use crate::durability::item_use::ItemUseError;
     // These reads share the root's single holder with the node cadence. A busy
     // holder must not turn a valid join/resume into a missing inventory snapshot.
     let backpack = super::AdmissionRetryBudget::for_command(admission.root)
@@ -420,7 +420,7 @@ pub(super) async fn observe_character_inventory(
                 .current_session_at(game_session_id)
                 .await
                 .map_err(|error| match error {
-                    DurabilityError::RootUnavailable => Unavailable,
+                    error if super::transient_preparation(&error) => Unavailable,
                     _ => Rejected,
                 })?
                 .0;
@@ -451,7 +451,7 @@ pub(super) async fn observe_character_inventory(
                     .await
                     .map(crate::durability::item_use::ItemUseInventory::into_backpack)
                     .map_err(|error| match error {
-                        DurabilityError::RootUnavailable => Unavailable,
+                        error if super::transient_preparation(&error) => Unavailable,
                         _ => Rejected,
                     })
             } else {
@@ -463,7 +463,11 @@ pub(super) async fn observe_character_inventory(
                     .await
                     .map(crate::durability::item_use::ItemUseInventory::into_backpack)
                     .map_err(|error| match error {
-                        ItemUseError::Unavailable(DurabilityError::RootUnavailable) => Unavailable,
+                        ItemUseError::Unavailable(error)
+                            if super::transient_preparation(&error) =>
+                        {
+                            Unavailable
+                        }
                         _ => Rejected,
                     })
             }

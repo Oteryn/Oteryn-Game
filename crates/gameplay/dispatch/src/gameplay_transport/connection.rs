@@ -426,7 +426,7 @@ impl SessionContinuity {
         cooldown_revision: 0,
         achievement_notice_revision: None,
         selected_capabilities: SelectedCapabilities::NONE,
-        house_input_pending: None,
+        house_input_pending: Some(false),
         item_view: ItemViewContinuity {
             handle_counter: 0,
             inventory_revision: 0,
