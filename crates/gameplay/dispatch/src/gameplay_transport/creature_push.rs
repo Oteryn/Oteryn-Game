@@ -7,17 +7,73 @@ use crate::foundation::MovementLocalPosition;
 use crate::foundation::MovementPositionSnapshot;
 use oteryn_protocol_oteryn::creature_push::{CreaturePushDisposition, CreaturePushIntent};
 
+// Archived Tibia manual §4.1.5 requires a pre-move window. Canary's push delay is 1000 ms.
+const PLAYER_PUSH_DELAY: std::time::Duration = std::time::Duration::from_millis(1000);
+
+async fn defer_player_push<T>(commit: impl std::future::Future<Output = T>) -> T {
+    tokio::time::sleep(PLAYER_PUSH_DELAY).await;
+    commit.await
+}
+
 enum Target {
     Creature(MovementLocalPosition),
     Player(GameSessionId, MovementPositionSnapshot),
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    #[cfg(test)]
     pub(super) async fn push_creature_now(
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
         intent: CreaturePushIntent,
+    ) -> CreaturePushDisposition {
+        self.commit_creature_push(actor, session, intent, None)
+            .await
+    }
+
+    pub(super) async fn push_with_player_delay(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        intent: CreaturePushIntent,
+    ) -> CreaturePushDisposition {
+        let initial = {
+            let mut runtime = self.runtime.lock().await;
+            let player = runtime
+                .visible_entities()
+                .players
+                .into_iter()
+                .find(|entry| {
+                    entry.actor.placement_identity() == intent.target.identity
+                        && entry.generation == intent.target.generation
+                });
+            if let Some(player) = player {
+                let positions = runtime.borrow_movement_position();
+                let (Ok(pusher), Ok(target)) =
+                    (positions.read(actor), positions.read(player.actor))
+                else {
+                    return CreaturePushDisposition::NotPossible;
+                };
+                Some((pusher, target))
+            } else {
+                None
+            }
+        };
+        let commit = self.commit_creature_push(actor, session, intent, initial);
+        if initial.is_some() {
+            defer_player_push(commit).await
+        } else {
+            commit.await
+        }
+    }
+
+    async fn commit_creature_push(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        intent: CreaturePushIntent,
+        initial: Option<(MovementPositionSnapshot, MovementPositionSnapshot)>,
     ) -> CreaturePushDisposition {
         use CreaturePushDisposition::{
             DestinationOutOfReach, Moved, NotEnoughRoom, NotMovable, NotPossible, Rejected,
@@ -97,6 +153,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             eprintln!("M25 physical PUSH refusal at {}", line!());
             return NotPossible;
         };
+        if let Some((initial_pusher, initial_target)) = initial {
+            let unchanged = |before: MovementPositionSnapshot, after: MovementPositionSnapshot| {
+                before.context() == after.context()
+                    && before.position() == after.position()
+                    && before.last_translation_revision() == after.last_translation_revision()
+            };
+            if !unchanged(initial_pusher, pusher)
+                || !matches!(at, Target::Player(_, snapshot) if unchanged(initial_target, snapshot))
+            {
+                return NotPossible;
+            }
+        }
         if target == actor {
             #[cfg(test)]
             eprintln!("M25 physical PUSH refusal at {}", line!());
@@ -326,8 +394,34 @@ macro_rules! composed_methods {
             session: $crate::foundation::GameSessionId,
             intent: oteryn_protocol_oteryn::creature_push::CreaturePushIntent,
         ) -> oteryn_protocol_oteryn::creature_push::CreaturePushDisposition {
-            self.push_creature_now(actor, session, intent).await
+            self.push_with_player_delay(actor, session, intent).await
         }
     };
 }
 pub(super) use composed_methods;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::task::Poll;
+
+    #[tokio::test(start_paused = true)]
+    async fn player_push_commit_is_not_polled_before_the_delay() {
+        let polled_at = std::cell::Cell::new(None);
+        let start = tokio::time::Instant::now();
+        let mut push = std::pin::pin!(defer_player_push(async {
+            polled_at.set(Some(tokio::time::Instant::now()));
+        }));
+        fn poll<F: std::future::Future>(future: std::pin::Pin<&mut F>) -> Poll<F::Output> {
+            let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+            future.poll(&mut cx)
+        }
+        assert_eq!(poll(push.as_mut()), Poll::Pending);
+        tokio::time::advance(std::time::Duration::from_millis(999)).await;
+        assert_eq!(poll(push.as_mut()), Poll::Pending);
+        assert_eq!(polled_at.get(), None);
+        tokio::time::advance(std::time::Duration::from_millis(1)).await;
+        push.await;
+        assert_eq!(polled_at.get(), Some(start + PLAYER_PUSH_DELAY));
+    }
+}

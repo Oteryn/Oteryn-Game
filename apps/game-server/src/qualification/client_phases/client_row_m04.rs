@@ -168,6 +168,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let before_stop = pusher.last_server_sequence();
     let stop_before_push = stop_walk(&mut pusher).await?;
     let before_push = pusher.last_server_sequence();
+    let sent_at = tokio::time::Instant::now();
     let reply = pusher
         .session_mut()
         .gated_command(
@@ -179,15 +180,17 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if reply.status != CommandStatus::Accepted || reply.payload != [8, 1] {
         return Err(format!("M04 push reply: {reply:?}").into());
     }
+    let elapsed = u64::try_from(sent_at.elapsed().as_millis())?;
+    oteryn_dev_client::native_session::assert_player_push_delay(elapsed)?;
     let delta_sequence = assert_first_push_publication(
         &mut pusher,
         before_push,
         baseline,
         reference,
         position(landing),
+        position(pusher_at),
     )
     .await?;
-    let frames = capture.bytes()?;
     assert_no_collateral(&mut pusher)?;
     with_peer_liveness(&mut pusher, async {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
@@ -195,7 +198,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             let remaining = deadline
                 .checked_duration_since(tokio::time::Instant::now())
                 .ok_or("M04 target did not receive the push movement")?;
-            target.wait_for_events(remaining).await?;
+            assert_collateral_events(target.wait_for_events(remaining).await?)?;
         }
         if target.world_spatial().actor_position != position(landing) {
             return Err("M04 target session received the wrong landing".into());
@@ -224,6 +227,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     .await?;
     drop(relogged);
     logout_without_collateral(&mut pusher, clients.url).await?;
+    let frames = capture.bytes()?;
     use sha2::{Digest, Sha256};
     let coordinates = |position: ActorPosition| [position.x, position.y, i32::from(position.floor)];
     let digest: [u8; 32] = Sha256::digest(&frames).into();
@@ -242,6 +246,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             [before_push, reply.command_id, reply.server_sequence],
         ],
         "delta": delta_sequence,
+        "elapsed": elapsed,
+        "logout_sequence": pusher.last_server_sequence(),
     });
     for (name, bytes) in [
         ("m04-inbound.bin", frames),
@@ -294,8 +300,12 @@ pub(super) async fn with_peer_liveness<T>(
 }
 
 pub(super) fn assert_no_collateral(client: &mut DevClientSession) -> TestResult {
+    assert_collateral_events(client.take_events())
+}
+
+fn assert_collateral_events(events: Vec<oteryn_dev_client::SessionEvent>) -> TestResult {
     use oteryn_dev_client::SessionEvent;
-    for event in client.take_events() {
+    for event in events {
         if matches!(
             event,
             SessionEvent::Inventory(_)
@@ -373,6 +383,7 @@ pub(super) async fn assert_first_push_publication(
     baseline: u64,
     reference: oteryn_dev_client::EntityRef,
     landing: ActorPosition,
+    pusher_position: ActorPosition,
 ) -> TestResult<u64> {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     let delta = loop {
@@ -387,7 +398,7 @@ pub(super) async fn assert_first_push_publication(
         let remaining = deadline
             .checked_duration_since(tokio::time::Instant::now())
             .ok_or("M04 push did not publish a spatial delta")?;
-        client.wait_for_events(remaining).await?;
+        assert_collateral_events(client.wait_for_events(remaining).await?)?;
     };
     if delta.delta_type != DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2 || delta.base_revision < baseline {
         return Err("M04 unexpected spatial delta type or revision".into());
@@ -400,7 +411,8 @@ pub(super) async fn assert_first_push_publication(
         .iter()
         .find(|entity| entity.entity == reference)
         .ok_or("M04 spatial payload omitted pushed player")?;
-    if moved.position != landing
+    if decoded.actor_position != pusher_position
+        || moved.position != landing
         || decoded.update.len() != 1
         || !decoded.enter.is_empty()
         || !decoded.leave.is_empty()
@@ -409,4 +421,21 @@ pub(super) async fn assert_first_push_publication(
     }
     assert_no_collateral(client)?;
     Ok(delta.server_sequence)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use oteryn_dev_client::{AppliedDelta, CharacterInventory, SessionEvent};
+
+    #[test]
+    fn m04_checks_the_inventory_event_returned_by_an_event_wait() {
+        let event = SessionEvent::Inventory(AppliedDelta {
+            server_sequence: 9,
+            base_revision: 0,
+            new_revision: 1,
+            value: CharacterInventory::default(),
+        });
+        assert!(assert_collateral_events(vec![event]).is_err());
+    }
 }

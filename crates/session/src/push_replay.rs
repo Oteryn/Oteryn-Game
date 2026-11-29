@@ -6,6 +6,18 @@ use oteryn_protocol_oteryn::creature_push::{
 };
 use std::io::Cursor;
 
+pub fn assert_player_push_delay(elapsed_ms: u64) -> Result<(), Box<dyn std::error::Error>> {
+    if elapsed_ms < 1_000 {
+        return Err(
+            format!("M04 player push committed before the 1000 ms delay: {elapsed_ms} ms").into(),
+        );
+    }
+    Ok(())
+}
+
+pub type PushReplaySession<'a, 'wire> =
+    Session<tokio::io::Join<&'a mut Cursor<&'wire [u8]>, tokio::io::Sink>>;
+
 pub struct PushReplayBinding {
     pub character: CharacterId,
     pub session_id: [u8; 16],
@@ -14,22 +26,24 @@ pub struct PushReplayBinding {
     pub landing: ActorPosition,
     pub command_boundaries: [(u64, u64, u64); 4],
     pub delta_sequence: u64,
+    pub elapsed_ms: u64,
+    pub logout_sequence: u64,
 }
 
 pub async fn replay_player_push(
     frames: &[u8],
     binding: PushReplayBinding,
     mut drive: impl FnMut(
-        &WorldEntities,
+        &mut PushReplaySession<'_, '_>,
         ActorPosition,
         ActorPosition,
     ) -> Result<[Vec<u8>; 2], Box<dyn std::error::Error>>,
     mut observe: impl FnMut(
-        &WorldEntities,
-        Vec<VisibleAppearance>,
+        &mut PushReplaySession<'_, '_>,
         &GatedCommandResult,
     ) -> Result<(), Box<dyn std::error::Error>>,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    assert_player_push_delay(binding.elapsed_ms)?;
     let mut wire = Cursor::new(frames);
     let mut session = Session::admit(
         tokio::io::join(&mut wire, tokio::io::sink()),
@@ -77,7 +91,7 @@ pub async fn replay_player_push(
         {
             return Err("M04 command boundary or target does not match the capture".into());
         }
-        let [stop, payload] = drive(entities, occupied, destination)?;
+        let [stop, payload] = drive(&mut session, occupied, destination)?;
         use oteryn_protocol_oteryn::target_move::{
             CAPABILITY_TARGET_MOVE_V1, COMMAND_TYPE_TARGET_MOVE_INTENT,
         };
@@ -144,6 +158,7 @@ pub async fn replay_player_push(
                 )
                 .map_err(|error| format!("M04 spatial delta: {error:?}"))?;
             if delta.server_sequence != binding.delta_sequence
+                || delta_value.actor_position != occupied
                 || updates.next().is_some()
                 || !delta_value.enter.is_empty()
                 || !delta_value.leave.is_empty()
@@ -166,11 +181,100 @@ pub async fn replay_player_push(
         {
             return Err("M04 replay target ended at the wrong position".into());
         }
-        observe(entities, session.visible_appearances(), &reply)?;
+        observe(&mut session, &reply)?;
+    }
+    session.take_events();
+    let logout = session.logout().await?;
+    if logout.status != CommandStatus::Accepted
+        || logout.result != Some(LogoutResult::Accepted)
+        || logout.result_server_sequence != binding.logout_sequence
+        || !session.take_duplicate_outcomes().is_empty()
+    {
+        return Err(format!("M04 replay terminal logout mismatch: {logout:?}").into());
+    }
+    for event in session.take_events() {
+        match event {
+            SessionEvent::WorldSpatialEntities(delta) => {
+                assert_no_late_push(&delta.value, occupied, binding.target)?;
+            }
+            SessionEvent::Inventory(_)
+            | SessionEvent::OpenContainer(_)
+            | SessionEvent::ContainerViews(_)
+            | SessionEvent::AchievementEarned(_) => {
+                return Err(format!("M04 late collateral publication: {event:?}").into());
+            }
+            _ => {}
+        }
     }
     drop(session);
     if wire.position() != frames.len() as u64 {
         return Err("M04 replay left unconsumed captured bytes".into());
     }
     Ok(())
+}
+
+fn assert_no_late_push(
+    delta: &WorldSpatialEntitiesDelta,
+    own: ActorPosition,
+    target: EntityRef,
+) -> Result<(), Box<dyn std::error::Error>> {
+    if delta.actor_position != own
+        || delta
+            .enter
+            .iter()
+            .chain(&delta.update)
+            .any(|entity| entity.entity == target)
+    {
+        return Err("M04 late movement of a push participant".into());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn player_push_delay_rejects_immediate_and_early_results() {
+        assert!(assert_player_push_delay(0).is_err());
+        assert!(assert_player_push_delay(999).is_err());
+        assert!(assert_player_push_delay(1000).is_ok());
+    }
+    #[test]
+    fn replay_tail_rejects_duplicate_target_and_pusher_movement() {
+        let own = ActorPosition {
+            x: 11,
+            y: 23,
+            floor: 7,
+        };
+        let target = EntityRef {
+            identity: [17; 16],
+            generation: 2,
+        };
+        let mut delta = WorldSpatialEntitiesDelta {
+            content_generation: [1; 32],
+            actor_position: own,
+            enter: Vec::new(),
+            update: Vec::new(),
+            leave: vec![target],
+        };
+        assert!(assert_no_late_push(&delta, own, target).is_ok());
+        delta.actor_position.x += 1;
+        assert!(assert_no_late_push(&delta, own, target).is_err());
+        delta.actor_position = own;
+        delta.leave.clear();
+        delta.update.push(WorldSpatialEntity {
+            motion: None,
+            display_name: None,
+            kind: EntityKind::Player,
+            entity: target,
+            position: ActorPosition { x: 12, ..own },
+            detail: EntityDetail::Actor {
+                direction: StepDirection::South,
+                appearance_ref: 1,
+                health_percent: 100,
+            },
+        });
+        assert!(assert_no_late_push(&delta, own, target).is_err());
+    }
 }

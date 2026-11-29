@@ -74,7 +74,7 @@ pub async fn run_session<T: Stepper>(
                             291 => outbox.cast_chat_result(&response),
                             292 => outbox.cast_consent_result(&response),
                             64 => outbox.target_move_result(&request, &response),
-                            82 => outbox.creature_push_result(&response),
+                            capability if outbox.route_creature_push_result(capability, &response) => {},
                             98 | 132 | 200 | 232 | 285 => outbox.discovery_result(request.capability, &response),
                             9 => outbox.highscores_result(&response),
                             14 => outbox.browse_field_result(&response),

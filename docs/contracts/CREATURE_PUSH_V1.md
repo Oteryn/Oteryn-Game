@@ -37,10 +37,11 @@ Zones: a target on a protection-zone or no-PvP tile is not pushed onto a tile wi
 that flag (game.cpp:1865). An unknown origin or destination tile refuses.
 
 Limits: 25 push commands per second per connection before decoding (`PUSH-RL-02`);
-1000 ms after each committed push before the next is attempted (`PUSH-RL-03`). Canary
-defers the push itself by the delay; Oteryn commits at once and refuses pushes inside
-the delay with EXHAUSTED. Owner work runs within the existing ten-second connection
-deadline.
+1000 ms after each committed push before the next is attempted (`PUSH-RL-03`).
+Player pushes wait 1000 ms before committing. A translation by either actor during
+that window refuses the push, including a move away and back. The commit rechecks
+current collision and authority. Creature pushes retain the existing timing.
+The delay and owner work share the ten-second connection deadline.
 
 Excluded: walking to a distant target before pushing (Canary game.cpp:1813), diagonal
 player pushes, ghost and `CanPushAllCreatures` flags, `pushWhenAttacking`, NPC,

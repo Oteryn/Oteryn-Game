@@ -441,6 +441,19 @@ class SeamPassThroughTests(unittest.TestCase):
 
 
 class M04ReplayTests(unittest.TestCase):
+    def test_m04_capture_selector_matches_rust_unsigned_syntax(self):
+        # Take the heredoc from the seam function, away from this test's own imports.
+        selector = function('seam_stages').split("<<'PY_M04_BATCH'\n", 1)[1].split('\nPY_M04_BATCH', 1)[0]
+        for batch, selected in (
+            ('131:1', True), ('+131:+1', True), ('130:2', True), ('all', True),
+            ('0' * 5000 + '131:01', True),
+            ('131: 1', False), ('131:１', False), ('131:1_0', False),
+            ('131:18446744073709551616', False), ('132:1', False),
+        ):
+            with self.subTest(batch=batch):
+                result = subprocess.run([sys.executable, '-c', selector, batch], check=False)
+                self.assertEqual(result.returncode, 0 if selected else 1)
+
     def test_requires_fresh_capture_and_one_named_replay(self):
         test_name = 'play::tests::feature_0082_creature_push::replay_m04_live_native_push'
         for capture_present, result, expected in (

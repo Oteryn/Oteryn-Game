@@ -964,6 +964,7 @@ mod e2ef1 {
             0,
             reference,
             position(landing, basis),
+            position(here, basis),
         )
         .await?;
         until_with_peer(peer, client, |c| {
@@ -1061,6 +1062,7 @@ mod e2ef1 {
             0,
             creature.entity,
             position(landing, basis),
+            position(here, basis),
         )
         .await?;
         until(client, |c| {

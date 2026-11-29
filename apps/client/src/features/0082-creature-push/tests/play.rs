@@ -142,14 +142,15 @@ fn native_drag_cancels_on_focus_loss_or_stale_target_and_decodes_refusal()
         ],
     )?;
     assert!(commands.try_recv().is_err());
-    outbox.creature_push_result(
-        &oteryn_client_runtime::server_mechanic::ServerMechanicResponse {
-            command_id: 1,
-            status: CommandStatus::Accepted,
-            server_sequence: 1,
-            payload: vec![8, 5],
-        },
-    );
+    let response = oteryn_client_runtime::server_mechanic::ServerMechanicResponse {
+        command_id: 1,
+        status: CommandStatus::Accepted,
+        server_sequence: 1,
+        payload: vec![8, 5],
+    };
+    assert!(!outbox.route_creature_push_result(64, &response));
+    assert_eq!(link.movement_feedback(), None);
+    assert!(outbox.route_creature_push_result(82, &response));
     assert_eq!(link.movement_feedback(), Some("Not enough room to push"));
     assert_eq!(view.own(), TileCoord::new(100, 200));
     Ok(())
@@ -232,6 +233,8 @@ fn run_m04_replay() -> Result<(), Box<dyn std::error::Error>> {
         landing: [i32; 3],
         commands: [(u64, u64, u64); 4],
         delta: u64,
+        elapsed: u64,
+        logout_sequence: u64,
     }
 
     let directory = std::path::PathBuf::from(
@@ -266,20 +269,39 @@ fn run_m04_replay() -> Result<(), Box<dyn std::error::Error>> {
         landing,
         command_boundaries: capture.commands,
         delta_sequence: capture.delta,
+        elapsed_ms: capture.elapsed,
+        logout_sequence: capture.logout_sequence,
     };
     let tile = |position: ActorPosition| TileCoord::new(position.x, position.y);
     let (link, mut commands, outbox) = play_channel();
     outbox.creature_push_initialize(true);
     outbox.target_move_initialize(true);
+    let view = std::cell::RefCell::new(None::<PlayView>);
+    let held = std::cell::RefCell::new(Vec::new());
+    let update_view = |session: &mut oteryn_session::PushReplaySession<'_, '_>| -> Result<(), Box<dyn std::error::Error>> {
+        crate::play::session_stepper::publish(session, &outbox, &mut held.borrow_mut());
+        let mut view = view.borrow_mut();
+        let view = view.as_mut().ok_or("M04 scene was not initialized")?;
+        while let Some(event) = link.poll() {
+            if let crate::play::PlayEvent::Pushed(pushed) = event {
+                view.apply_pushed(&pushed)?;
+            }
+        }
+        Ok(())
+    };
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?
         .block_on(replay_player_push(
             &frames,
             binding,
-            |entities, own, destination| {
-                let mut view = PlayView::new(tile(own), own.floor, &[])?
-                    .with_entities(entities.iter().copied().collect())?;
+            |session, own, destination| {
+                if view.borrow().is_none() {
+                    *view.borrow_mut() = Some(PlayView::new(tile(own), own.floor, &[])?);
+                }
+                update_view(session)?;
+                let mut view = view.borrow_mut();
+                let view = view.as_mut().ok_or("M04 scene was not initialized")?;
                 for (at, state) in [
                     (before, ButtonState::Pressed),
                     (destination, ButtonState::Released),
@@ -311,28 +333,18 @@ fn run_m04_replay() -> Result<(), Box<dyn std::error::Error>> {
                 }
                 Ok([stop.payload, command.payload])
             },
-            |entities, appearances, reply| {
-                use oteryn_client_runtime::server_mechanic::ServerMechanicResponse;
-                outbox.creature_push_result(&ServerMechanicResponse {
-                    command_id: reply.command_id,
-                    status: reply.status,
-                    server_sequence: reply.server_sequence,
-                    payload: reply.payload.clone(),
-                });
+            |session, reply| {
+                if !outbox.route_creature_push_result(82, reply) {
+                    return Err("M04 push response did not route to native feedback".into());
+                }
+                update_view(session)?;
                 let (expected, feedback) = if reply.payload == [8, 5] {
                     (before, "Not enough room to push")
                 } else {
                     (landing, "Creature pushed")
                 };
-                let own = entities
-                    .iter()
-                    .find(|entity| &entity.entity.identity == entities.own_identity())
-                    .ok_or("M04 own appearance is missing")?
-                    .position;
-                let mut view = PlayView::new(tile(own), own.floor, &[])?
-                    .with_entities(entities.iter().copied().collect())?;
-                view.set_own_identity(*entities.own_identity());
-                view.set_presentations(appearances)?;
+                let view = view.borrow();
+                let view = view.as_ref().ok_or("M04 scene was not initialized")?;
                 if link.movement_feedback() != Some(feedback)
                     || view
                         .scene()

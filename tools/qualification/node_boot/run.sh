@@ -1604,16 +1604,19 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
     ,,|*,rows,*)
       if [[ "$NODE_BOOT_WORLD" == 1 && "$qualification" == node_boot_seam_against_running_node ]] \
         && python3 - "$batch" <<'PY_M04_BATCH'
+import re
 import sys
 
 batch = sys.argv[1]
 if batch == "all":
     sys.exit(0)
-try:
-    start, length = map(int, batch.split(":"))
-except ValueError:
+if not re.fullmatch(r"[+]?[0-9]+:[+]?[0-9]+", batch):
     sys.exit(1)
-sys.exit(not (0 <= start <= 131 < start + length))
+start_text, length_text = (part.lstrip("+").lstrip("0") or "0" for part in batch.split(":"))
+if len(start_text) > 3 or len(length_text) > 20:
+    sys.exit(1)
+start, length = int(start_text), int(length_text)
+sys.exit(not (start <= 131 < start + length and length <= 2**64 - 1))
 PY_M04_BATCH
       then
         m04_capture="$(mktemp -d "${work_parent:-${RUNNER_TEMP:-/tmp}}/m04-capture.XXXXXX")" || return 1

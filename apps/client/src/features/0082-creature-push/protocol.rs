@@ -4,6 +4,17 @@ impl Outbox {
     pub(in crate::play) fn creature_push_initialize(&self, selected: bool) {
         lock(&self.0).creature_push_selected = selected;
     }
+    pub(in crate::play) fn route_creature_push_result(
+        &self,
+        capability: u32,
+        response: &ServerMechanicResponse,
+    ) -> bool {
+        if capability != oteryn_session::creature_push::CAPABILITY_CREATURE_PUSH_V1 {
+            return false;
+        }
+        self.creature_push_result(response);
+        true
+    }
     pub(in crate::play) fn creature_push_result(&self, response: &ServerMechanicResponse) {
         lock(&self.0).movement_feedback =
             Some(match (response.status, response.payload.as_slice()) {
