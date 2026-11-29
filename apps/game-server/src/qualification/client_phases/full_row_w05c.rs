@@ -967,6 +967,17 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
     open_trade(&mut fresh, actor).await?;
     row.pass("fresh-admission-weekday-trade");
+    // The qualification bundle serves separate regional extracts. Stage the observer
+    // offline when the weekday extract has no walking connection to Bounac.
+    let from = tile(fresh.world_spatial().actor_position)?;
+    if full_route(world, from, FITZMAURICE).is_none() {
+        logout(&mut fresh).await?;
+        drop(fresh);
+        fresh = admit_staged(clients, staging_tile(world, FITZMAURICE)?, FITZMAURICE, 0xe8).await?;
+        if !recognized_trader(clients).await? || durable_items(clients).await? != items {
+            return Err("step=Fitzmaurice-admission observed=quest-or-item-state-change".into());
+        }
+    }
     let timed = observe_day_night_transition(&mut fresh, world).await;
     let cleanup = logout(&mut fresh).await;
     timed?;
