@@ -38,6 +38,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if self.states.player_trades.transitioning(hold.session) {
             return FenceStep::Wait;
         }
+        // A field or swing can reserve its predecessor after actor-end
+        // reconciliation released the guards. Let that settlement install
+        // before fencing the session's writes.
+        if self
+            .states
+            .spell_states
+            .lock()
+            .await
+            .player_predecessor_reserved(actor, hold.session)
+            || (runtime.player_control_facts(actor, hold.session).is_ok()
+                && runtime.actor_spell_reserved(actor))
+        {
+            return FenceStep::Wait;
+        }
         self.states.player_trades.cancel(hold.session);
         match self.states.fence_holders.fence(&mut runtime, actor, hold) {
             Ok(()) => FenceStep::Fenced,

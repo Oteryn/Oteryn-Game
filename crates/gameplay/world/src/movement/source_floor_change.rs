@@ -1214,9 +1214,10 @@ pub async fn collect_current_source_step<'room>(
     Err(MovementError::CapacityExceeded)
 }
 
+/// Bind the SQL transaction before taking the runtime guard. Movement checks
+/// the returned proof against the current actor and source floor before commit.
 pub async fn bind_current_source_step<'owner>(
     tx: &'owner mut sqlx::Transaction<'_, sqlx::Postgres>,
-    runtime: &ChannelRuntimeV1,
     prepared: PreparedCurrentSourceStep<'owner>,
 ) -> Result<SourceStepProof<'owner>, MovementError> {
     let current: String = sqlx::query_scalar("SELECT pg_current_xact_id()::text")
@@ -1226,7 +1227,6 @@ pub async fn bind_current_source_step<'owner>(
     if current != prepared.transaction_id {
         return Err(MovementError::NotQualified);
     }
-    prepared.validate_current(runtime)?;
     Ok(SourceStepProof {
         cells: prepared.cells,
         actor: prepared.actor,

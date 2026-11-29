@@ -254,6 +254,109 @@ async fn paid_splash(
     Ok(())
 }
 
+async fn assert_swing_commit_detached(
+    h: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+    session: GameSessionId,
+    target: crate::foundation::ExactActorRef,
+    entity: EntityRef,
+) -> TestResult {
+    use oteryn_protocol_oteryn::pvp_expert::{ExpertFightModes, ExpertMode};
+
+    let modes = ExpertFightModes {
+        modes: attack::FightModes {
+            secure: false,
+            ..attack::FightModes::DEFAULT
+        },
+        expert: ExpertMode::RedFist,
+    };
+    assert_eq!(
+        owner
+            .expert_fight_modes(actor, session, 1, modes)
+            .await
+            .map_err(debug)?,
+        attack::AttackIntentDisposition::Ok
+    );
+    assert_eq!(
+        owner
+            .select_attack_target(actor, session, 2, Some(entity))
+            .await,
+        attack::AttackIntentDisposition::Ok
+    );
+    sqlx::raw_sql(
+        "CREATE FUNCTION hold_swing_commit() RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN PERFORM pg_advisory_xact_lock(48049); RETURN NEW; END $$;
+         CREATE CONSTRAINT TRIGGER hold_swing_commit
+         AFTER INSERT ON game_character_pvp_harm DEFERRABLE INITIALLY DEFERRED
+         FOR EACH ROW EXECUTE FUNCTION hold_swing_commit();",
+    )
+    .execute(&h.pool)
+    .await?;
+    let mut hold = h.pool.begin().await?;
+    let blocker: i32 =
+        sqlx::query_scalar("SELECT pg_backend_pid() FROM pg_advisory_xact_lock(48049)")
+            .fetch_one(&mut *hold)
+            .await?;
+    let before = health(owner, target).await?;
+    let swing = async {
+        let _clock = owner.freeze_owner_clock_for_test();
+        let interval = crate::combat_attack::AttackConstants::checked_in()
+            .ok_or("attack constants")?
+            .attack_interval_micros();
+        for _ in 0..8 {
+            owner.refresh_attack_weapon(actor, session).await;
+            owner.root.await_ready().await?;
+            let now = owner.owner_now();
+            owner.drain_auto_attacks_at(now).await;
+            if health(owner, target).await? < before {
+                return Ok::<_, Box<dyn std::error::Error>>(());
+            }
+            owner.states.test_owner_time.store(
+                now.get().saturating_add(interval),
+                std::sync::atomic::Ordering::Relaxed,
+            );
+        }
+        Err("no damaging PvP swing reached settlement".into())
+    };
+    let observe =
+        async {
+            tokio::time::timeout(Duration::from_secs(2), async {
+                loop {
+                    let waiting: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
+                     AND $1=ANY(pg_blocking_pids(pid)) AND query = 'COMMIT')",
+                ).bind(blocker).fetch_one(&h.pool).await?;
+                    if waiting {
+                        return Ok::<_, sqlx::Error>(());
+                    }
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await??;
+            let observation = owner.observe_actor_position(target);
+            tokio::pin!(observation);
+            let ready = std::future::poll_fn(|cx| {
+                std::task::Poll::Ready(std::future::Future::poll(observation.as_mut(), cx))
+            })
+            .await;
+            hold.rollback().await?;
+            assert!(
+                matches!(ready, std::task::Poll::Ready(Some(_))),
+                "PvP swing COMMIT held the Channel runtime"
+            );
+            Ok::<_, Box<dyn std::error::Error>>(())
+        };
+    let (swung, observed) = tokio::join!(swing, observe);
+    observed?;
+    swung?;
+    assert!(
+        health(owner, target).await? < before,
+        "the swing installed committed harm"
+    );
+    Ok(())
+}
+
 async fn melee_fault(
     client: &mut DuplexStream,
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
@@ -338,7 +441,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
         let source = include_bytes!(
             "../../../../../../../tools/content-schema/native-gameplay/canary-thalom-world.json"
         );
-        let bundle_fixture = matches!(mode, 5 | 6 | 15);
+        let bundle_fixture = matches!(mode, 5 | 6 | 15 | 17);
         let (controller, pin) = production_generation_with_source(
             world,
             "content-1",
@@ -568,7 +671,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 generation: p.generation,
             }
         };
-        if matches!(mode, 15 | 16) {
+        if matches!(mode, 15..=17) {
             wait_for_login_protection_to_expire(&h.pool, session).await?;
         }
         if mode == 16 {
@@ -590,6 +693,13 @@ pub(super) fn scenario(mode: i16) -> TestResult {
             drop(seal);
             h.cleanup().await?;
             return Ok(());
+        }
+        if mode == 17 {
+            assert_swing_commit_detached(&h, &owner, actor, session, target, entity).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
         }
         let original_health = health(&owner, target).await?;
         let (mut server, mut client) = tokio::io::duplex(1 << 20);

@@ -52,19 +52,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return oteryn_protocol_oteryn::attack::AttackIntentDisposition::TargetNotVisible;
         }
+        drop((runtime, states));
         if let Some(permit) = permit.as_ref()
             && !self
-                .pvp_selection_allowed(
-                    permit,
-                    &runtime,
-                    &states,
-                    room,
-                    actor,
-                    game_session_id,
-                    command_id,
-                    target,
-                )
+                .pvp_selection_allowed(permit, room, actor, game_session_id, command_id, target)
                 .await
+        {
+            return oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected;
+        }
+        let runtime = self.runtime.lock().await;
+        let states = self.states.spell_states.lock().await;
+        if target.is_some_and(|target| states.player_ref_hidden_from(&runtime, actor, target, now))
+        {
+            return oteryn_protocol_oteryn::attack::AttackIntentDisposition::TargetNotVisible;
+        }
+        if !states
+            .get(&runtime, actor, game_session_id)
+            .is_some_and(|state| {
+                target.is_none()
+                    || (!states.is_dead(actor)
+                        && state
+                            .owned_conditions()
+                            .attack_target_gate(now.get())
+                            .is_ok())
+            })
         {
             return oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected;
         }

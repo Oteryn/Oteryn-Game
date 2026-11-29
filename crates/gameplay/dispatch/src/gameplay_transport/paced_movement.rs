@@ -309,9 +309,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .binary_search(&30)
                 .is_err()
         {
-            if Self::return_unused_field_step_pass(field_pass)
-                .await
-                .is_err()
+            drop((runtime, states));
+            let returned = Self::return_unused_field_step_pass(field_pass).await;
+            runtime = self.runtime.lock().await;
+            states = self.states.spell_states.lock().await;
+            if returned.is_err()
+                || runtime.read_actor_position(actor).ok() != origin
+                || !follow_is_current(&runtime, &states, follow)
+                || states.has_pending_spell_commit(actor, session)
             {
                 operator_event("event=step_rejected_field_pass_return");
                 return (StepOutcome::rejected(), None);
@@ -329,12 +334,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 None,
             )
         } else {
-            let mut guards = Some((runtime, states));
-            let outcome = self
+            let (held, outcome) = self
                 .step_with_field_ingress(
                     &mut permit,
                     field_pass,
-                    &mut guards,
+                    (runtime, states),
                     follow,
                     actor,
                     session,
@@ -344,9 +348,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     equipped_speed_delta,
                 )
                 .await;
-            let Some(held) = guards else {
-                return (StepOutcome::rejected(), None);
-            };
             (runtime, states) = held;
             outcome
         };

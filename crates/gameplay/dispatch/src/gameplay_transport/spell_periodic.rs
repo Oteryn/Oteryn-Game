@@ -524,8 +524,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let standing=if pz {None} else {combine_elements(standing_element(&read,source),static_tile.map_or(Some(None),|tile|static_element(&tile,source))).ok_or(crate::durability::DurabilityError::Unavailable)?};
             let cycle=crate::spell::actor_conditions::stage_source_owner_cycle(before,now,Some(TickFacts{in_protection_zone:pz,standing_on_field:standing}),None).map_err(|_|crate::durability::DurabilityError::Unavailable)?;
             let Some(cycle)=cycle else {return Ok(None)};
-            let (pending,(mut runtime,mut states))=owner.stage_player_field_ticks(&mut tx,permit,&read,actor,session,expected,position,now.get(),false,before.clone(),cycle.next,cycle.combat_ticks).await?;
+            let (mut pending,(runtime,mut states))=owner.stage_player_field_ticks(&mut tx,permit,&read,actor,session,expected,position,now.get(),false,before.clone(),cycle.next,cycle.combat_ticks).await?;
+            pending.reserve_predecessor(&mut states);
             let mut window=permit.open_commit_window(pending,super::player_field::park);
+            drop((runtime,states));
             #[cfg(test)]
             if super::super::field_removal::faults::take(super::super::field_removal::faults::PLAYER,false) {
                 window.mark_already_committed();tx.into_inner().rollback().await?;return Err(crate::durability::DurabilityError::Unavailable);
@@ -533,6 +535,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             crate::durability::pvp_live::commit_live_pvp_transaction(tx.into_inner(),deadline,&mut window).await?;
             #[cfg(test)]
             if super::super::field_removal::faults::take(super::super::field_removal::faults::PLAYER,true) {return Err(crate::durability::DurabilityError::Unavailable);}
+            let mut runtime = owner.runtime.lock().await;
+            let mut states = owner.states.spell_states.lock().await;
             if !window.attempt().matches_current(&runtime,&states) {return Err(crate::durability::DurabilityError::Unavailable)}
             window.install().install(&mut runtime,&mut states);
             Ok(states.get(&runtime,actor,session).map(|state|(state.revision(),state.vitals())))

@@ -65,3 +65,8 @@ fn pvp_poison_arrow_joins_the_reconciled_hit() -> TestResult {
 fn pvp_paid_splash_survives_a_later_unknown_shot() -> TestResult {
     super::item_look_fixtures::large_stack(|| scenario(16))
 }
+
+#[test]
+fn pvp_swing_commit_leaves_position_observable_postgres() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(17))
+}

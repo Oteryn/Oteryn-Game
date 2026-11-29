@@ -48,6 +48,7 @@ pub(in crate::gameplay_transport) struct PendingPlayerField {
     initial: bool,
     pub(super) qualified: bool,
     wheel_shielding: u32,
+    reservation: Option<std::sync::Arc<()>>,
 }
 
 pub(in crate::gameplay_transport) fn park(
@@ -727,6 +728,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 initial,
                 qualified,
                 wheel_shielding,
+                reservation: None,
             },
             (runtime, states),
         ))
@@ -796,7 +798,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                                 pending.ticks.clone(),
                             )
                             .await;
-                        let (replacement, guards) = match replacement {
+                        let (mut replacement, guards) = match replacement {
                             Ok(replacement) => replacement,
                             Err(_) => {
                                 // Rollback is now proven. A lost current source
@@ -819,12 +821,13 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                             tx.into_inner().rollback().await?;
                             return Ok(false);
                         }
+                        replacement.reservation = window.attempt_mut().reservation.take();
                         *window.attempt_mut() = replacement;
+                        drop(guards);
                         crate::durability::pvp_live::commit_live_pvp_transaction(
                             tx.into_inner(), deadline, window,
                         )
                         .await?;
-                        drop(guards);
                     } else {
                         tx.into_inner().rollback().await?;
                     }
@@ -866,6 +869,10 @@ fn current_receiver(
 }
 
 impl PendingPlayerField {
+    pub(super) fn reserve_predecessor(&mut self, states: &mut ChannelSpellStates) {
+        self.reservation = Some(states.reserve_player_predecessor(self.actor, self.session));
+    }
+
     pub(super) fn retain_step_cooldowns(
         &mut self,
         runtime: &ChannelRuntimeV1,
@@ -889,24 +896,50 @@ impl PendingPlayerField {
             }
         }
     }
+    pub(super) fn matches_predecessor(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        states: &ChannelSpellStates,
+    ) -> bool {
+        self.same_predecessor(runtime, states)
+            && self
+                .before
+                .wheel_battle_instinct(runtime, self.actor, self.now_us)
+                .map(|bonus| bonus.shielding)
+                == Some(self.wheel_shielding)
+            && runtime
+                .player_control_facts(self.actor, self.session)
+                .is_ok_and(|facts| facts.control_loss.is_none())
+            && current_receiver(runtime, self.actor, &self.fence, self.content)
+    }
+
+    fn same_predecessor(&self, runtime: &ChannelRuntimeV1, states: &ChannelSpellStates) -> bool {
+        states.get(runtime, self.actor, self.session) == Some(&self.before)
+            && runtime.read_actor_position(self.actor) == Ok(self.expected)
+            && self.expected.context() == runtime.pinned_movement_context()
+    }
+
     pub(super) fn matches_current(
         &self,
         runtime: &ChannelRuntimeV1,
         states: &ChannelSpellStates,
     ) -> bool {
-        self.before
-            .wheel_battle_instinct(runtime, self.actor, self.now_us)
-            .map(|bonus| bonus.shielding)
-            == Some(self.wheel_shielding)
-            && states.get(runtime, self.actor, self.session) == Some(&self.before)
+        // After COMMIT, equipment and combat context describe the past hit.
+        // The live install still requires the exact present session and lease.
+        self.expected.position() == self.position
+            && self.same_predecessor(runtime, states)
+            && runtime.binding().runtime_scope() == self.fence.runtime_scope
+            && runtime.binding().scope_generation() == self.fence.scope_ownership_generation
+            && runtime.content_pin().server_artifact_digest() == self.content
             && runtime
-                .player_control_facts(self.actor, self.session)
-                .is_ok_and(|facts| facts.control_loss.is_none())
-            && runtime.read_actor_position(self.actor) == Ok(self.expected)
-            && self.expected.position() == self.position
-            && self.expected.context() == runtime.pinned_movement_context()
-            && current_receiver(runtime, self.actor, &self.fence, self.content)
+                .present_player_lease(self.actor)
+                .is_ok_and(|(session, lease)| {
+                    session == self.session
+                        && lease.character_id().as_bytes() == self.fence.character_id.as_bytes()
+                        && lease.generation() == self.fence.character_lease_generation
+                })
     }
+
     pub(super) fn install(self, runtime: &mut ChannelRuntimeV1, states: &mut ChannelSpellStates) {
         if !self.matches_current(runtime, states) {
             return;

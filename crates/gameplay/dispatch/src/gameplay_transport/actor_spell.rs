@@ -141,6 +141,9 @@ pub struct ChannelSpellStates {
         [u8; 16], (ExactActorRef, GameSessionId, u64),
     >,
     pub(super) cooldown_subscribers: std::collections::BTreeMap<[u8; 16], super::spell_cooldowns::Subscriber>,
+    // The in-flight or parked writer retains the strong reference. A cancelled
+    // uncommitted write releases the predecessor without asynchronous cleanup.
+    reserved_player_predecessor: Option<(ExactActorRef, GameSessionId, std::sync::Weak<()>)>,
     pub(in crate::gameplay_transport) actors: Vec<(ExactActorRef, GameSessionId, PlayerSpellState)>,
     pub(in crate::gameplay_transport) charm_states: Vec<(
         ExactActorRef,
@@ -349,6 +352,7 @@ impl Default for ChannelSpellStates {
             hunting_stamina: Vec::new(),
             analyser: Default::default(),
             owner_wake: Default::default(),
+            reserved_player_predecessor: None,
             actors: Vec::new(),
             cooldown_generations: Default::default(),
             cooldown_subscribers: Default::default(),
@@ -472,6 +476,29 @@ impl ChannelSpellStates {
             .map(|(_, _, state)| state)
     }
 
+    pub(super) fn reserve_player_predecessor(
+        &mut self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> std::sync::Arc<()> {
+        let reservation = std::sync::Arc::new(());
+        self.reserved_player_predecessor =
+            Some((actor, session, std::sync::Arc::downgrade(&reservation)));
+        reservation
+    }
+
+    pub(super) fn player_predecessor_reserved(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> bool {
+        self.reserved_player_predecessor
+            .as_ref()
+            .is_some_and(|(a, s, reservation)| {
+                *a == actor && *s == session && reservation.strong_count() != 0
+            })
+    }
+
     /// Unknown durable outcomes retain their original prepared owner state.
     pub fn has_pending_spell_commit(&self, actor: ExactActorRef, session: GameSessionId) -> bool {
         self.has_pending_spell_commit_before_actor_end(actor, session)
@@ -486,7 +513,8 @@ impl ChannelSpellStates {
         actor: ExactActorRef,
         session: GameSessionId,
     ) -> bool {
-        self.rotten_area.pending_for(actor, session)
+        self.player_predecessor_reserved(actor, session)
+            || self.rotten_area.pending_for(actor, session)
             || self.primal_callbacks.has_pending_step(actor, session)
             || self
                 .rotten_blood_callbacks
@@ -1163,6 +1191,9 @@ impl ChannelSpellStates {
         actor: ExactActorRef,
         game_session_id: GameSessionId,
     ) -> Option<&mut PlayerSpellState> {
+        if self.player_predecessor_reserved(actor, game_session_id) {
+            return None;
+        }
         runtime.assert_actor_spell_unreserved(actor).ok()?;
         runtime.player_control_facts(actor, game_session_id).ok()?;
         let index = self.index(actor, game_session_id)?;

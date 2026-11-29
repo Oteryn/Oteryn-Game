@@ -236,6 +236,14 @@ struct ActorAttack {
 }
 
 impl ActorAttack {
+    fn matches_swing(&self, selected: &Self) -> bool {
+        self.state == selected.state
+            && self.next_ordinal == selected.next_ordinal
+            && self.weapon_epoch == selected.weapon_epoch
+            && self.modes == selected.modes
+            && self.expert_mode == selected.expert_mode
+    }
+
     fn clear_target(&mut self) {
         self.state.clear_target();
         self.target_ref = None;
@@ -571,14 +579,23 @@ impl ChannelAttackStates {
         }
     }
 
-    /// An equipment move of `actor`: its swing weapon must be read again.
-    /// Clear the held target of `actor` in `session`, if it has an entry.
-    fn clear_target_of(&mut self, actor: ExactActorRef, session: GameSessionId) {
+    /// Clear only the same held target that produced a refused swing.
+    fn clear_target_of(
+        &mut self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        target: ExactActorRef,
+        lineage: CommandRef,
+    ) {
         if let Some(index) = self.index(actor, session) {
-            self.entries[index].clear_target();
+            let entry = &mut self.entries[index];
+            if entry.state.held_target_lineage() == Some((target, lineage)) {
+                entry.clear_target();
+            }
         }
     }
 
+    /// An equipment move of `actor`: its swing weapon must be read again.
     pub fn forget_weapon(&mut self, actor: ExactActorRef, session: GameSessionId) {
         if let Some(index) = self.index(actor, session) {
             let entry = &mut self.entries[index];

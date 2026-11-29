@@ -103,6 +103,47 @@ fn nbroute_field_step_busy_holder_postgres() -> TestResult {
 }
 
 #[test]
+fn field_step_commit_leaves_position_observable_postgres() -> TestResult {
+    large_stack(|| {
+        run(async |admin| {
+            field_scenario(
+                admin,
+                3188,
+                1,
+                2118,
+                true,
+                false,
+                false,
+                Scenario::StepCommit,
+            )
+            .await
+        })
+    })
+}
+
+#[test]
+fn field_step_recovery_serializes_level_refresh_postgres() -> TestResult {
+    large_stack(|| {
+        run(async |admin| {
+            for committed in [true, false] {
+                field_scenario(
+                    admin.clone(),
+                    3188,
+                    1,
+                    2118,
+                    true,
+                    false,
+                    false,
+                    Scenario::LevelDuringRecovery { committed },
+                )
+                .await?;
+            }
+            Ok(())
+        })
+    })
+}
+
+#[test]
 fn field_runes_postgres_player_contact_ticks_and_incidental_skull() -> TestResult {
     large_stack(|| {
         run(async |admin| {
@@ -332,6 +373,8 @@ fn destroy_scenario(scenario: Scenario) -> bool {
 enum Scenario {
     Ordinary,
     HolderBusy,
+    StepCommit,
+    LevelDuringRecovery { committed: bool },
     DestroyField,
     DestroyFar,
     DestroyBlocked,
@@ -2993,6 +3036,250 @@ async fn drive_player_field(
             )
             .map_err(debug)?;
     }
+    if let Scenario::LevelDuringRecovery { committed } = scenario {
+        use crate::durability::character_progression::{
+            ExperienceAwardRequest, ExperienceRewardOccurrence,
+        };
+        use crate::gameplay_transport::{field_removal::faults, level_up_live::leveled_character};
+
+        use oteryn_protocol_oteryn::creature_push::{CreaturePushDisposition, CreaturePushIntent};
+        use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
+
+        owner.admit_progression_session(&mut admitted).await;
+        let formula = owner
+            .active_generation
+            .and_then(|active| active.native_gameplay())
+            .and_then(|native| native.training_formula())
+            .ok_or("training formula")?;
+        let before_build = DurableBuildState::default();
+        owner
+            .root
+            .commit_character_build(
+                owner.character,
+                owner.holder,
+                read_field_setup_fence(owner, session).await?,
+                BuildChangeRequest {
+                    occurrence: BuildOccurrence::from_bytes(id(93)).map_err(debug)?,
+                    cause: BuildCause::VocationChoice,
+                    after: convert_vocation(formula, &before_build, "monk").map_err(debug)?,
+                    before: before_build,
+                    pruned_stance: None,
+                },
+                formula,
+            )
+            .await
+            .map_err(debug)?;
+        let fence = owner
+            .current_quest_fence(session)
+            .await
+            .map_err(debug)?
+            .ok_or("level target fence")?;
+        let binding = owner
+            .progression_binding(session)
+            .ok_or("progression binding")?;
+        let progression = owner
+            .root
+            .read_character_progression(owner.character, fence.character_id)
+            .await?
+            .ok_or("current progression")?;
+        let before = {
+            let runtime = owner.runtime.lock().await;
+            let states = owner.states.spell_states.lock().await;
+            states
+                .get(&runtime, target, session)
+                .ok_or("field target")?
+                .character_facts()
+                .level
+        };
+        let threshold = binding
+            .policy
+            .thresholds
+            .iter()
+            .find(|threshold| threshold.level > progression.level.max(before))
+            .ok_or("next level")?;
+        let amount = threshold
+            .minimum_experience
+            .checked_sub(progression.total_experience)
+            .map_err(debug)?;
+        let award = owner
+            .revision_sequencer
+            .acquire(fence.character_id)
+            .await
+            .commit_experience(
+                owner.root,
+                owner.character,
+                owner.holder,
+                fence,
+                ExperienceAwardRequest {
+                    occurrence: ExperienceRewardOccurrence::from_bytes(id(91)).map_err(debug)?,
+                    amount,
+                    context: binding.context.clone(),
+                    policy_revision: binding.policy_revision.clone(),
+                    reward_revision: binding.reward_revision.clone(),
+                    policy: binding.policy.clone(),
+                },
+                None,
+            )
+            .await?;
+        assert_eq!(leveled_character(&award), Some(fence.character_id));
+        owner.states.level_refresh.mark(leveled_character(&award));
+        assert!(
+            threshold.level > before,
+            "award must advance the live level"
+        );
+
+        let pusher = owner
+            .states
+            .spell_states
+            .lock()
+            .await
+            .actors
+            .iter()
+            .find(|(_, session, _)| *session == creator_session)
+            .map(|(actor, _, _)| *actor)
+            .ok_or("pusher")?;
+        let intent = {
+            let mut runtime = owner.runtime.lock().await;
+            for (x, y) in [(start.x, start.y + 1), (start.x + 1, start.y + 1)] {
+                let at = runtime.read_actor_position(pusher).map_err(debug)?;
+                runtime
+                    .borrow_movement_position()
+                    .commit_cardinal(at, MovementLocalPosition { x, y, ..start })
+                    .map_err(debug)?;
+            }
+            let target_entity = runtime
+                .visible_entities()
+                .players
+                .into_iter()
+                .find(|entity| entity.actor == target)
+                .ok_or("push target")?;
+            let destination = owner
+                .wire_position_frame(&runtime)
+                .and_then(|frame| {
+                    frame.project(MovementLocalPosition {
+                        x: start.x + 1,
+                        ..start
+                    })
+                })
+                .ok_or("field destination")?;
+            CreaturePushIntent {
+                target: EntityRef {
+                    identity: target.placement_identity(),
+                    generation: target_entity.generation,
+                },
+                destination,
+            }
+        };
+        let mut interrupted = faults::arm(faults::PLAYER, committed);
+        assert_eq!(
+            owner
+                .push_creature_now(pusher, creator_session, intent)
+                .await,
+            CreaturePushDisposition::Moved
+        );
+        assert_eq!(
+            interrupted.try_recv(),
+            Ok(()),
+            "the pushed target's field attempt parked"
+        );
+        owner.refresh_level_up_vitals(target, session).await;
+        let deferred = owner.states.level_refresh.is_marked(fence.character_id);
+        drop(
+            owner
+                .spell_lane_permit()
+                .await
+                .ok_or("field recovery left the lane parked")?,
+        );
+        assert!(
+            deferred,
+            "level refresh must preserve the retained field predecessor"
+        );
+        owner.refresh_level_up_vitals(target, session).await;
+        assert!(!owner.states.level_refresh.is_marked(fence.character_id));
+        {
+            let runtime = owner.runtime.lock().await;
+            let states = owner.states.spell_states.lock().await;
+            assert_eq!(
+                states
+                    .get(&runtime, target, session)
+                    .ok_or("field target")?
+                    .character_facts()
+                    .level,
+                threshold.level
+            );
+        }
+
+        let receipts: i64 = sqlx::query_scalar("SELECT count(*) FROM game_player_field_cycles")
+            .fetch_one(&harness.pool)
+            .await?;
+        assert_eq!(receipts, 1, "recovery installed one occurrence");
+        return Ok(());
+    }
+    if scenario == Scenario::StepCommit {
+        // A deferred constraint trigger reaches PostgreSQL's real COMMIT and
+        // holds it until the unrelated player's position read has been polled.
+        sqlx::raw_sql(
+            "CREATE FUNCTION hold_field_cycle_commit() RETURNS trigger LANGUAGE plpgsql AS $$
+             BEGIN PERFORM pg_advisory_xact_lock(48048); RETURN NEW; END $$;
+             CREATE CONSTRAINT TRIGGER hold_field_cycle_commit
+             AFTER INSERT ON game_player_field_cycles DEFERRABLE INITIALLY DEFERRED
+             FOR EACH ROW EXECUTE FUNCTION hold_field_cycle_commit();",
+        )
+        .execute(&harness.pool)
+        .await?;
+        let observer = owner
+            .states
+            .spell_states
+            .lock()
+            .await
+            .actors
+            .iter()
+            .find(|(_, session, _)| *session == creator_session)
+            .map(|(actor, _, _)| *actor)
+            .ok_or("position observer")?;
+        let mut hold = harness.pool.begin().await?;
+        let blocker: i32 =
+            sqlx::query_scalar("SELECT pg_backend_pid() FROM pg_advisory_xact_lock(48048)")
+                .fetch_one(&mut *hold)
+                .await?;
+        let step = owner.ordinary_paced_step(target, session, StepDirection::West, None, None);
+        let observe = async {
+            tokio::time::timeout(std::time::Duration::from_secs(2), async {
+                loop {
+                    let waiting: bool = sqlx::query_scalar(
+                        "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
+                         AND $1=ANY(pg_blocking_pids(pid)) AND query = 'COMMIT')",
+                    )
+                    .bind(blocker)
+                    .fetch_one(&harness.pool)
+                    .await?;
+                    if waiting {
+                        return Ok::<_, sqlx::Error>(());
+                    }
+                    tokio::task::yield_now().await;
+                }
+            }).await??;
+            let observation = owner.observe_actor_position(observer);
+            tokio::pin!(observation);
+            let ready = std::future::poll_fn(|cx| {
+                std::task::Poll::Ready(std::future::Future::poll(observation.as_mut(), cx))
+            })
+            .await;
+            hold.rollback().await?;
+            assert!(
+                matches!(ready, std::task::Poll::Ready(Some(_))),
+                "field STEP COMMIT held the Channel runtime"
+            );
+            Ok::<_, Box<dyn std::error::Error>>(())
+        };
+        let ((step, _), observed) = tokio::join!(step, observe);
+        observed?;
+        assert!(
+            step.moved_to.is_some(),
+            "released field commit must move: {step:?}"
+        );
+        return Ok(());
+    }
     if scenario == Scenario::HolderBusy {
         use std::time::{Duration, Instant};
         let mut permit = owner.spell_lane_permit().await.ok_or("field lane")?;
@@ -3023,12 +3310,11 @@ async fn drive_player_field(
             let states = owner.states.spell_states.lock().await;
             let blocking = std::collections::BTreeSet::<crate::content::LogicalCell>::new();
             let now = owner.owner_now().get();
-            let mut guards = Some((runtime, states));
-            let result = owner
+            let ((runtime, _), result) = owner
                 .step_with_field_ingress(
                     &mut permit,
                     unavailable,
-                    &mut guards,
+                    (runtime, states),
                     None,
                     target,
                     session,
@@ -3038,7 +3324,6 @@ async fn drive_player_field(
                     None,
                 )
                 .await;
-            let (runtime, _) = guards.ok_or("field owner guards")?;
             assert!(matches!(
                 result,
                 Err(crate::movement::MovementError::NotQualified)
@@ -3079,11 +3364,11 @@ async fn drive_player_field(
             let states = owner.states.spell_states.lock().await;
             let blocking = std::collections::BTreeSet::<crate::content::LogicalCell>::new();
             let now = owner.owner_now().get();
-            let mut guards = Some((runtime, states));
-            owner.step_with_field_ingress(
-                &mut permit, Ok(pass), &mut guards, None, target, session, now,
+            let (_, result) = owner.step_with_field_ingress(
+                &mut permit, Ok(pass), (runtime, states), None, target, session, now,
                 crate::movement::CardinalStep::West, &blocking, None,
-            ).await
+            ).await;
+            result
         };
         let observe = async {
             tokio::time::timeout(std::time::Duration::from_secs(2), async {
