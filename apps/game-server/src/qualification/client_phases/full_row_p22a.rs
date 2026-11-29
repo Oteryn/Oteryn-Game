@@ -79,7 +79,11 @@ async fn committed(db: &mut PgConnection, character: &str, rat: bool) -> TestRes
 
 type Custody = Vec<(String, i64, String, String)>;
 
-async fn custody(db: &mut PgConnection, character: &str) -> TestResult<Custody> {
+async fn custody(
+    db: &mut PgConnection,
+    character: &str,
+    include_all_inbox: bool,
+) -> TestResult<Custody> {
     Ok(sqlx::query_as(
         "WITH RECURSIVE edges AS (
            SELECT item_instance_id, parent_item_instance_id, to_jsonb(e) AS location
@@ -96,7 +100,7 @@ async fn custody(db: &mut PgConnection, character: &str) -> TestResult<Custody> 
            UNION ALL
            SELECT s.item_instance_id, to_jsonb(s) FROM game_item_character_inbox_locations s
             JOIN game_item_instances i USING (item_instance_id)
-            WHERE s.character_id=$1::uuid AND i.definition_production_key='oteryn:item.tibia.i23721'
+            WHERE s.character_id=$1::uuid AND ($2 OR i.definition_production_key='oteryn:item.tibia.i23721')
            UNION ALL
            SELECT e.item_instance_id, e.location FROM carried c
             JOIN edges e ON e.parent_item_instance_id=c.item_instance_id
@@ -106,6 +110,7 @@ async fn custody(db: &mut PgConnection, character: &str) -> TestResult<Custody> 
           ORDER BY item_instance_id",
     )
     .bind(character)
+    .bind(include_all_inbox)
     .fetch_all(db)
     .await?)
 }
@@ -578,9 +583,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
 
     let mut client = enter(clients, 0xd1, false, &capture).await?;
     let inventory = client_custody(&client)?;
-    let items = custody(&mut db, &character).await?;
+    let items = custody(&mut db, &character, true).await?;
     expect(!items.is_empty(), "starter-custody", &items)?;
-    let initial_capacity = capacity_baseline(&mut db, &character, &items).await?;
+    let capacity_items = custody(&mut db, &character, false).await?;
+    let initial_capacity = capacity_baseline(&mut db, &character, &capacity_items).await?;
     let capacity = capacity_assertions(&mut client, initial_capacity)?;
     read(&mut client, "baseline-bestiary", BEST, false).await?;
     read(&mut client, "baseline-bosstiary", BOSS, false).await?;
@@ -621,7 +627,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         &inventory,
     )?;
     expect(
-        custody(&mut db, &character).await? == items,
+        custody(&mut db, &character, true).await? == items,
         "relog-custody",
         &items,
     )?;
@@ -652,7 +658,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         &inventory,
     )?;
     expect(
-        custody(&mut db, &character).await? == items,
+        custody(&mut db, &character, true).await? == items,
         "relog-custody",
         &items,
     )?;

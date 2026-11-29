@@ -914,12 +914,7 @@ async fn open_live_rat_detail(
         }
         if let Some(checkbox) = replay_control(app, "Track Kills") {
             assert!(shows(app, "Stage 1: 1/10 in progress"));
-            assert!(
-                app.world()
-                    .get::<bevy::ui_widgets::Checkbox>(checkbox)
-                    .is_some()
-            );
-            assert!(app.world().get::<bevy::ui::Checked>(checkbox).is_none());
+            assert_checkbox(app, checkbox, false)?;
             focus_with_tab(app, checkbox)?;
             return press_key(app, KeyCode::Enter, bevy::input::keyboard::Key::Enter);
         }
