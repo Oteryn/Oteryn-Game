@@ -111,6 +111,14 @@ fn loot_all_without_source_uses_actor_neighborhood_postgres() -> TestResult {
 }
 
 #[test]
+fn loot_all_without_source_caps_each_field_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    run_routed_case(admin, Case::ActorLootAllCap)
+}
+
+#[test]
 fn loot_all_with_source_loots_only_its_tile_stack_postgres() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
@@ -162,6 +170,7 @@ enum Case {
     ManagedPouchFulfilment,
     CorpseReadFailure,
     ActorLootAll,
+    ActorLootAllCap,
     TileLootAll,
     TileLootAllCap,
     TileLootAllUnreachable,
@@ -350,6 +359,10 @@ fn scenario(case: Case) -> impl AsyncFnOnce(String) -> TestResult {
         let entries: Vec<(u8, u16, i8)> = match case {
             // The actor at x=7 can loot from x=6 and x=8 in the same batch.
             Case::ActorLootAll => vec![(99, 8, 7), (100, 6, 7), (101, 9, 7)],
+            Case::ActorLootAllCap => (99..130)
+                .map(|kill| (kill, 8, 7))
+                .chain([(130, 6, 7), (131, 9, 7)])
+                .collect(),
             Case::TileLootAll => vec![(99, 8, 7), (100, 8, 7), (101, 7, 7), (102, 8, 6)],
             // The oldest corpse is the source, but the top 30 take precedence.
             Case::TileLootAllCap => (99..130).map(|kill| (kill, 8, 7)).collect(),
@@ -357,7 +370,7 @@ fn scenario(case: Case) -> impl AsyncFnOnce(String) -> TestResult {
             Case::TileLootAllSourceMoved => vec![(99, 8, 7), (100, 8, 7)],
             _ => vec![(99, 7, 7)],
         };
-        let cap_case = case == Case::TileLootAllCap;
+        let cap_case = matches!(case, Case::ActorLootAllCap | Case::TileLootAllCap);
         for (kill, x, floor) in entries {
             let mut corpse = harness
                 .root
@@ -587,6 +600,36 @@ fn scenario(case: Case) -> impl AsyncFnOnce(String) -> TestResult {
                     assert!(corpse_items(&harness.pool, corpse_id).await?.is_empty());
                     assert!(corpse_items(&harness.pool, *nearby).await?.is_empty());
                     assert_eq!(corpse_items(&harness.pool, *outside).await?, *outside_items);
+                }
+                Case::ActorLootAllCap => {
+                    let (outside, reachable) = corpses.split_last().ok_or("outside corpse")?;
+                    let (west, east) = reachable.split_last().ok_or("west corpse")?;
+                    let mut east: Vec<_> = east.iter().collect();
+                    assert_eq!(east.len(), 31);
+                    east.sort_unstable_by_key(|(id, _)| *id);
+                    let mut expected: Vec<_> = east[..30]
+                        .iter()
+                        .chain(std::iter::once(&west))
+                        .flat_map(|(_, items)| items.iter().copied())
+                        .collect();
+                    expected.sort_unstable();
+                    let next = admitted.continuity.next_command_id;
+                    let replies = wire_requests(&owner, &mut admitted, &[(next, all)]).await?;
+                    let [(CommandStatus::Accepted, result)] = replies.as_slice() else {
+                        return Err(debug(replies));
+                    };
+                    let mut observed: Vec<_> = result.items.iter().map(|row| row.item).collect();
+                    observed.sort_unstable();
+                    assert_eq!(observed, expected);
+                    assert_eq!(observed.len(), 62);
+                    assert!(result.items.iter().all(|row| row.accepted));
+                    for (corpse, _) in east[..30].iter().copied().chain([west]) {
+                        assert!(corpse_items(&harness.pool, *corpse).await?.is_empty());
+                    }
+                    for (corpse, items) in [east[30], outside] {
+                        assert_eq!(corpse_items(&harness.pool, *corpse).await?, *items);
+                    }
+                    println!("QUICK_LOOT_NEARBY_FIELD_CAP east=30 west=1 excluded=2 items=62");
                 }
                 Case::TileLootAll
                 | Case::TileLootAllCap

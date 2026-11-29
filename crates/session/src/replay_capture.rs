@@ -27,6 +27,7 @@ pub(super) struct ReplayRetention {
     pub(super) world_deltas: VecDeque<RawReplayDelta>,
     pub(super) appearance_sequence: Option<u64>,
     pub(super) appearance_deltas: VecDeque<RawReplayDelta>,
+    pub(super) open_container_deltas: Option<VecDeque<RawReplayDelta>>,
 }
 
 pub(super) fn retain_delta(
@@ -47,6 +48,20 @@ pub(super) fn retain_delta(
 }
 
 impl<S> Session<S> {
+    /// Retain original open-container publications for a bounded replay capture.
+    pub fn enable_open_container_replay(&mut self) {
+        self.replay.open_container_deltas = Some(VecDeque::new());
+    }
+
+    /// Returns a captured open-container publication by its server sequence.
+    pub fn raw_open_container_delta(&self, server_sequence: u64) -> Option<&RawReplayDelta> {
+        self.replay
+            .open_container_deltas
+            .as_ref()?
+            .iter()
+            .find(|delta| delta.server_sequence == server_sequence)
+    }
+
     /// Most recent applied world entity deltas, oldest first, since the latest world snapshot.
     /// The oldest entries are evicted at [`REPLAY_DELTA_LIMIT`].
     pub fn raw_world_entity_deltas(&self) -> &VecDeque<RawReplayDelta> {

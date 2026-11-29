@@ -74,7 +74,10 @@ def read_verdicts(log):
     for line in log.read_text(errors="replace").splitlines():
         if match := SERVER_ROW.match(line):
             kind, scenario, status = match.groups()
-            if kind == "e2e_capture" and (not scenario.endswith(".client") or status != "CAPTURED"):
+            if kind == "e2e_capture" and not (
+                scenario.endswith(".client") and status == "CAPTURED"
+                or scenario == "I07.full" and status == "CAPTURED"
+            ):
                 continue
             if kind == "e2e_all" and status == "CAPTURED":
                 continue
@@ -180,15 +183,23 @@ def replay_cause(row, package, test, names, captures, server, log):
         cargo_options = []
         test_options = ["--nocapture"]
         if row.lower() == "i07":
+            root = captures.parent if captures.name == "i07-full" else captures
+            marker = root / ".stage-start"
+            if not marker.is_file():
+                return "capture-stale"
+            started = marker.stat().st_mtime_ns
+            if any((captures / name).stat().st_mtime_ns < started for name in files):
+                return "capture-stale"
             i07_session = read_i07_live_session(log, captures)
             if i07_session is None:
                 return "replay-failed"
             cargo_options.extend(("--features", "bevy-shell"))
-            test_options.append("--ignored")
+            test_options.extend(("--ignored", "--exact"))
         opts = {"env": {**os.environ, "E2E_ALL_CAPTURE_DIR": str(captures)}} if captures.name == "i07-full" else {}
+        test_filter = f"play::tests::feature_0098_quick_loot::{test}" if row.lower() == "i07" else test
         result = subprocess.run(
             [os.environ.get("CARGO", "cargo"), "test", "--locked", "-p", package,
-             *cargo_options, "--lib", test, "--", *test_options],
+             *cargo_options, "--lib", test_filter, "--", *test_options],
             cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, **opts,
         )
     except OSError:

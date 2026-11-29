@@ -41,6 +41,28 @@ summarize() {
 
   rows=$(awk '
     $1 == "SEAM_EVIDENCE" && $2 == "e2e_all" &&
+      $3 ~ /^scenario=I07\.(client|full)$/ &&
+      $4 == "replay=e2e_i07_real_replies_replay_through_play_outbox" &&
+      $5 ~ /^status=(PASS|FAIL)$/ {
+      row = substr($3, 10)
+      if (!(row in seen)) {
+        seen[row] = 1
+        order[++total] = row
+      }
+      count[row]++
+      status[row] = substr($5, 8)
+      client_reason[row] = ($6 ~ /^cause=/ ? substr($6, 7) : "")
+      next
+    }
+    $1 == "SEAM_EVIDENCE" && $3 == "scenario=I07.full" {
+      row = substr($3, 10)
+      if (!(row in seen)) {
+        seen[row] = 1
+        order[++total] = row
+      }
+      next
+    }
+    $1 == "SEAM_EVIDENCE" && $2 == "e2e_all" &&
       $3 ~ /^scenario=[[:alnum:]_.-]+\.full$/ && $4 ~ /^status=(PASS|FAIL)$/ {
       row = $3
       sub(/^scenario=/, "", row)
@@ -63,7 +85,7 @@ summarize() {
       printf "%s|%s|%s\n", substr($3, 10), substr($5, 8), reason
     }' < "$log") || return 1
 
-  if [[ "$result" == NODE_BOOT_PASS ]] && grep -qE '^[^|]+\.client\|FAIL\|' <<< "$rows"; then
+  if [[ "$result" == NODE_BOOT_PASS ]] && grep -qE '^([^|]+\.client|I07\.full)\|FAIL\|' <<< "$rows"; then
     result=NODE_BOOT_FAIL
   fi
   grep -aE '^NODE_BOOT_PORTS ([A-Z_]+=[0-9]+ ?)+$' "$log" | sort -u || true

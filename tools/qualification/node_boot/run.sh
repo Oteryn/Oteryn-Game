@@ -1213,6 +1213,7 @@ stage() { # name prerequisite... -- function
     [[ "$groups" == *,rows,* || "$groups" == ,, ]]; then
     capture_dir=$(mktemp -d "$WORK/captures.XXXXXX")
     local -x E2E_ALL_CAPTURE_DIR="$capture_dir"
+    touch "$capture_dir/.stage-start"
   fi
   ACTIVE_STAGE=$name
   echo "::group::stage $name"
@@ -1227,11 +1228,6 @@ stage() { # name prerequisite... -- function
   ( set -Eeuo pipefail; source "$VARS"; "$@" ) 2>&1 | tee "$WORK/stage-$name.log"
   local rc=${PIPESTATUS[0]}
   stop_runtime_diagnostics
-  # The separate e2e_all runner also consumes these captures after node boot.
-  if [[ -n "$capture_dir" && -n "$capture_output" ]] &&
-    ! cp -R -- "$capture_dir/." "$capture_output/"; then
-    rc=1
-  fi
   pg_observability_dump "$name" "$rc"
   set -e
   evidence "stage=$name state=finish world_bundle=$NODE_BOOT_WORLD exit=$rc"
@@ -1246,6 +1242,11 @@ stage() { # name prerequisite... -- function
       elif ! python3 "$replay" "$stage_log"; then
         STATUS[$name]="FAIL(replay)"
       fi
+    fi
+    # Copy the replay logs as well as the live payloads for the separate runner.
+    if [[ -n "$capture_dir" && -n "$capture_output" ]] &&
+      ! cp -Rp -- "$capture_dir/." "$capture_output/"; then
+      STATUS[$name]="FAIL(capture export)"
     fi
     # A FAIL row fails its stage even when the stage process exits 0, unless the row is
     # listed in known_fail_rows.txt (debt that every run prints).

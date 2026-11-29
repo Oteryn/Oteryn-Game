@@ -91,7 +91,15 @@ pub(crate) fn indexed(
         watch.ensure_failure_verdict();
         // `run` restored the previous active Watch, so flushing cannot recapture itself.
         for line in watch.take_verdicts() {
-            evidence(&line);
+            if matches!(scenario, "I07.client" | "I07.full") && line.contains(" status=PASS") {
+                evidence(&line.replacen("e2e_all ", "e2e_capture ", 1).replacen(
+                    " status=PASS",
+                    " status=CAPTURED",
+                    1,
+                ));
+            } else {
+                evidence(&line);
+            }
         }
     })
 }

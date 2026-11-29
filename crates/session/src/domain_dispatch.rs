@@ -458,6 +458,9 @@ impl<S: SessionStream> Session<S> {
                     self.is_selected(item_view::CAPABILITY_CORPSE_CONTAINER_48_V1),
                 )
                 .map_err(SessionError::ItemView)?;
+                if let Some(history) = self.replay.open_container_deltas.as_mut() {
+                    replay_capture::retain_delta(history, server_sequence, &delta);
+                }
                 self.open_container = Some(value.clone());
                 self.container_revision = new_revision;
                 Ok(SessionEvent::OpenContainer(applied(

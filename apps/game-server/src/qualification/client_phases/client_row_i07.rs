@@ -1053,13 +1053,11 @@ async fn run_journey(
             picker_handles.push(entry.handle);
         }
     }
-    let picker_payload =
-        oteryn_protocol_oteryn::item_view::encode_character_inventory_with_appearances(
-            picker_inventory,
-            true,
-            true,
-        )
-        .map_err(|error| format!("I07 picker inventory: {error:?}"))?;
+    let picker_snapshot = client
+        .session_mut()
+        .admission_snapshot(oteryn_protocol_oteryn::item_view::STATE_DOMAIN_CHARACTER_INVENTORY)
+        .ok_or("I07 picker inventory admission payload missing")?;
+    let picker_payload = picker_snapshot.payload.to_vec();
     write_capture(
         &capture_dir.join("i07-picker-inventory.json"),
         &serde_json::to_vec(&serde_json::json!({
@@ -1433,6 +1431,7 @@ async fn run_journey(
     );
 
     timing.enter("corpse_commands");
+    fresh.session_mut().enable_open_container_replay();
     // Manual click bypasses the active Accept filter and targets only this corpse.
     let (corpse_entity, corpse_handle, selected, sibling, opened, primary_use_sequence) =
         open_primary_corpse(&mut fresh, skip_reference).await?;
@@ -1445,6 +1444,8 @@ async fn run_journey(
         .probe(&mut fresh, 13, click, &[(filtered, true)])
         .await?;
     let after_click = require_corpse_view(&mut fresh, corpse_handle, &[sibling]).await?;
+    let opened_capture = captured_container(&mut fresh, &opened)?;
+    let clicked_capture = captured_container(&mut fresh, &after_click)?;
     evidence("I07_HANDLE_CLICK status=moved corpse_view_delta=exact_sibling");
     let mut bag_filtered = filtered.clone();
     bag_filtered.slot = expected_backpack
@@ -1757,6 +1758,7 @@ async fn run_journey(
         capture.previous.1,
     )
     .await?;
+    let foreign_capture = captured_container(&mut fresh, &foreign_view)?;
     let foreign = foreign_view.value.entries[0].handle;
     if foreign == selected || foreign == sibling {
         return Err("I07 foreign item aliases the primary corpse item".into());
@@ -2109,7 +2111,7 @@ async fn run_journey(
             &capture_dir.join("i07-expected.txt"),
             &serde_json::to_vec(&serde_json::json!({
                 "final_session": uuid_text(readback_session.as_bytes()),
-                "skip": skip_reference, "gold": gold_reference, "listed": listed.item, "backpack": backpack, "accept": accept_reference, "pouch": pouch, "east_top": visible_top, "foreign_view": captured_container(foreign_view)?, "fulfilment": fulfilment, "selected_handle": selected.get(),
+                "skip": skip_reference, "gold": gold_reference, "listed": listed.item, "backpack": backpack, "accept": accept_reference, "pouch": pouch, "east_top": visible_top, "foreign_view": foreign_capture, "fulfilment": fulfilment, "selected_handle": selected.get(),
                 "corpse_kind": corpse_entity.kind as u8,
                 "corpse": corpse_entity.entity.identity, "corpse_generation": corpse_entity.entity.generation,
                 "corpse_position": [corpse_entity.position.x, corpse_entity.position.y, i32::from(corpse_entity.position.floor)],
@@ -2118,7 +2120,7 @@ async fn run_journey(
                 "nearby_extra_coins": boundary.iter().filter(|(_, _, inside)| *inside).map(|(_, item, _)| &item.item).collect::<Vec<_>>(),
                 "nearby_cap_items": nearby_outcomes.iter().map(|(item, accepted)| (&item.item, accepted)).collect::<Vec<_>>(),
                 "cap_coins": cap_items.iter().flat_map(|(_, items)| items.iter().map(|item| &item.item)).collect::<Vec<_>>(),
-                "opened": captured_container(opened)?, "after_click": captured_container(after_click)?,
+                "opened": opened_capture, "after_click": clicked_capture,
                 "coin": coin.item, "diagonal_coin": diagonal_coin.item, "top_food": top_food.item, "bottom_food": bottom_food.item, "armor": armor.item, "filtered": filtered.item, "spare": spare.item, "other": other.item,
             }))?,
         )?;
@@ -2136,7 +2138,34 @@ async fn run_journey(
 }
 
 async fn require_logout(client: &mut oteryn_dev_client::DevClientSession) -> TestResult {
+    use oteryn_protocol_oteryn::{
+        container_tree::STATE_DOMAIN_CONTAINER_VIEWS,
+        item_view::{STATE_DOMAIN_CHARACTER_INVENTORY, STATE_DOMAIN_OPEN_CONTAINER},
+        npc_service::{STATE_DOMAIN_NPC_CONVERSATION, STATE_DOMAIN_NPC_TRADE_WINDOW},
+        quest_log::STATE_DOMAIN_QUEST_LOG,
+    };
+
+    // The session exchange applies and queues every delta preceding the correlated reply.
+    // Events already read by the preceding steps are outside the logout exchange.
+    let _ = client.take_events();
     let logout = client.session_mut().logout().await?;
+    let duplicates = client.session_mut().take_duplicate_outcomes();
+    if !duplicates.is_empty() {
+        return Err(format!("I07 duplicate command results through logout: {duplicates:?}").into());
+    }
+    for event in client.take_events() {
+        if matches!(
+            event.domain_id(),
+            STATE_DOMAIN_CHARACTER_INVENTORY
+                | STATE_DOMAIN_CONTAINER_VIEWS
+                | STATE_DOMAIN_OPEN_CONTAINER
+                | STATE_DOMAIN_NPC_CONVERSATION
+                | STATE_DOMAIN_NPC_TRADE_WINDOW
+                | STATE_DOMAIN_QUEST_LOG
+        ) {
+            return Err(format!("I07 unexpected publication through logout: {event:?}").into());
+        }
+    }
     if logout.status != CommandStatus::Accepted
         || logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
     {
@@ -2290,13 +2319,22 @@ async fn exercise_quiver(
 
 type CorpseDelta = oteryn_dev_client::AppliedDelta<oteryn_dev_client::OpenContainer>;
 
-fn captured_container(delta: CorpseDelta) -> TestResult<serde_json::Value> {
+fn captured_container(
+    client: &mut oteryn_dev_client::DevClientSession,
+    delta: &CorpseDelta,
+) -> TestResult<serde_json::Value> {
+    let raw = client
+        .session_mut()
+        .raw_open_container_delta(delta.server_sequence)
+        .ok_or("I07 original open-container delta missing")?;
+    if (raw.base_revision, raw.new_revision) != (delta.base_revision, delta.new_revision) {
+        return Err("I07 raw and applied container revisions differ".into());
+    }
     Ok(serde_json::json!({
-        "server_sequence": delta.server_sequence,
-        "base_revision": delta.base_revision,
-        "new_revision": delta.new_revision,
-        "payload": oteryn_protocol_oteryn::item_view::encode_open_container_with_appearances(&delta.value, true)
-            .map_err(|error| format!("I07 open-corpse capture: {error:?}"))?,
+        "server_sequence": raw.server_sequence,
+        "base_revision": raw.base_revision,
+        "new_revision": raw.new_revision,
+        "payload": raw.payload.as_ref(),
     }))
 }
 

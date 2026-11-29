@@ -405,6 +405,15 @@ impl DurabilityRoot {
                         return refuse(LoopMoveRefusal::Stale);
                     }
                     corpses
+                } else if request.action == QuickLootAction::LootAll {
+                    sqlx::query(LOOT_ALL_NEARBY)
+                        .bind(world.as_slice())
+                        .bind(channel.as_bytes().as_slice())
+                        .bind(cells)
+                        .bind(fence.scope_ownership_generation.get().to_string())
+                        .bind(MAX_NEARBY_CORPSES as i64)
+                        .bind(fence.character_id.as_bytes().as_slice())
+                        .fetch_all(&mut *tx).await?
                 } else {
                     sqlx::query("SELECT i.item_instance_id::text,g.spatial_position,(floor(extract(epoch FROM clock_timestamp())*1000)::bigint >= r.materialized_at + 10000 OR r.corpse_top_damage_character_id=encode($7,'hex')::uuid OR EXISTS(SELECT 1 FROM game_party_members a JOIN game_party_members b USING(party_id) WHERE a.character_id=r.corpse_top_damage_character_id AND b.character_id=encode($7,'hex')::uuid)) AS loot_allowed FROM game_item_ground_locations g JOIN game_item_instances i USING(item_instance_id) JOIN game_item_mint_receipts r USING(item_instance_id) WHERE g.world_id=encode($1,'hex')::uuid AND g.channel_id=encode($2,'hex')::uuid AND g.spatial_position=ANY($3) AND g.runtime_scope_ownership_generation=$4::text::numeric AND i.lifecycle=1 AND r.loot_purpose_key='CORPSE_MATERIALIZATION' AND r.draw_ordinal=0 AND ($5::bytea IS NULL OR i.item_instance_id=encode($5,'hex')::uuid) ORDER BY i.item_instance_id LIMIT $6 FOR UPDATE OF i")
                         .bind(world.as_slice()).bind(channel.as_bytes().as_slice()).bind(cells).bind(fence.scope_ownership_generation.get().to_string())
@@ -465,6 +474,39 @@ impl DurabilityRoot {
 // and source-less LootAll. The source still has to be live if below the batch cap.
 // A move can keep a corpse live while changing its address, so check the locked revision.
 // Prefer corpses with contents so a repeat activation can reach past drained bodies.
+const LOOT_ALL_NEARBY: &str = "
+    WITH picked AS MATERIALIZED (
+        SELECT corpse.*
+        FROM unnest($3::bytea[]) AS cell(position)
+        CROSS JOIN LATERAL (
+            SELECT i.item_instance_id, i.state_revision, g.spatial_position,
+                   r.materialized_at, r.corpse_top_damage_character_id
+            FROM game_item_ground_locations g
+            JOIN game_item_instances i USING (item_instance_id)
+            JOIN game_item_mint_receipts r USING (item_instance_id)
+            WHERE g.world_id=encode($1,'hex')::uuid AND g.channel_id=encode($2,'hex')::uuid
+              AND g.spatial_position=cell.position AND g.runtime_scope_ownership_generation=$4::text::numeric
+              AND i.lifecycle=1 AND r.loot_purpose_key='CORPSE_MATERIALIZATION' AND r.draw_ordinal=0
+            ORDER BY i.item_instance_id
+            LIMIT $5
+        ) AS corpse
+    ), locked AS MATERIALIZED (
+        SELECT i.item_instance_id, i.state_revision
+        FROM game_item_instances i JOIN picked p USING (item_instance_id)
+        WHERE i.lifecycle=1
+        ORDER BY i.item_instance_id FOR UPDATE OF i
+    )
+    SELECT p.item_instance_id::text, p.spatial_position,
+           (floor(extract(epoch FROM clock_timestamp())*1000)::bigint >= p.materialized_at + 10000
+             OR p.corpse_top_damage_character_id=encode($6,'hex')::uuid
+             OR EXISTS (
+                 SELECT 1 FROM game_party_members a JOIN game_party_members b USING (party_id)
+                 WHERE a.character_id=p.corpse_top_damage_character_id
+                   AND b.character_id=encode($6,'hex')::uuid
+             )) AS loot_allowed
+    FROM picked p JOIN locked l USING (item_instance_id, state_revision)
+    ORDER BY p.item_instance_id";
+
 const LOOT_ALL_ON_TILE: &str = "
     WITH reachable AS NOT MATERIALIZED (
         SELECT i.item_instance_id, i.state_revision, g.spatial_position, g.stack_ordinal,
