@@ -1,5 +1,5 @@
 //! Replay the real pocket-watch reply through the native inventory action and chat.
-use super::{PlayView, play_channel, run_session};
+use super::{PlayView, play_channel, session_initialize, session_stepper::publish};
 use oteryn_protocol_oteryn as wire;
 use sha2::{Digest, Sha256};
 use std::time::Duration;
@@ -73,7 +73,7 @@ fn e2e_g09_live_watch_use_reaches_native_chat() -> Result<(), Error> {
                     done_rx.await?;
                     Ok::<(), Error>(())
                 });
-                let session = oteryn_session::Session::admit(
+                let mut session = oteryn_session::Session::admit(
                     transport,
                     oteryn_session::Admission {
                         appearance_items: None,
@@ -89,26 +89,31 @@ fn e2e_g09_live_watch_use_reaches_native_chat() -> Result<(), Error> {
                 .await?;
                 let mut view = PlayView::from_join(session.join_snapshot())?;
                 view.set_live_map(&session.world_map_snapshot().ok_or("G09 map absent")?)?;
-                let (link, commands, outbox) = play_channel();
-                let runner = tokio::spawn(run_session(session, commands, outbox));
-                let row = loop {
-                    view.tick(&link)
-                        .map_err(|end| format!("G09 native play ended: {end:?}"))?;
-                    let rows = link.inventory_panel().rows();
-                    if let Some(row) = rows
-                        .iter()
-                        .find(|row| u64::from(row.item_definition_ref.get()) == watch)
-                    {
-                        assert_eq!(row.handle.get(), expected_handle);
-                        assert_eq!(row.count.get(), 1);
-                        break *row;
-                    }
-                    tokio::task::yield_now().await;
-                };
+                let (link, mut commands, outbox) = play_channel();
+                // Run the same initialization, context command handler, and publication
+                // used by the play task. The recording starts at the admitted watch action.
+                session_initialize::initialize(&session, &outbox)?;
+                let mut held = Vec::new();
+                publish(&mut session, &outbox, &mut held);
+                let rows = link.inventory_panel().rows();
+                let mut watches = rows
+                    .iter()
+                    .filter(|row| u64::from(row.item_definition_ref.get()) == watch);
+                let row = *watches.next().ok_or("G09 native inventory watch absent")?;
+                assert!(watches.next().is_none());
+                assert_eq!(row.handle.get(), expected_handle);
+                assert_eq!(row.count.get(), 1);
                 use oteryn_client_ui::world_interaction::menu::{Action, Menu, Target};
                 let menu = Menu::new(Target::Item(row.handle), true, false).with_targeting(true);
                 assert!(view.world_context_choose(&link, &menu, Action::Use));
+                let Some(crate::combat_input::PlayCommand::WorldContext(command)) =
+                    commands.recv().await
+                else {
+                    return Err("G09 native Use did not queue its world context command".into());
+                };
+                outbox.world_context_run(&mut session, &command).await?;
                 loop {
+                    publish(&mut session, &outbox, &mut held);
                     view.tick(&link)
                         .map_err(|end| format!("G09 native play ended: {end:?}"))?;
                     let panel = link.chat_panel();
@@ -117,13 +122,15 @@ fn e2e_g09_live_watch_use_reaches_native_chat() -> Result<(), Error> {
                     oteryn_client_runtime::chat::ChatLine::Private { speaker_name, text }
                     if speaker_name == "Game" && text == &expected)
                     }) {
+                        let rendered = oteryn_client_ui::chat::panel_text(&panel);
+                        assert_eq!(rendered.matches(&format!("Game: {expected}")).count(), 1);
                         assert!(link.inventory_panel().rows().contains(&row));
                         break;
                     }
-                    tokio::task::yield_now().await;
+                    session.service_liveness(Duration::from_millis(20)).await?;
                 }
                 drop(link);
-                runner.await?;
+                drop(session);
                 done_tx.send(()).map_err(|()| "G09 replay peer stopped")?;
                 peer.await??;
                 Ok::<(), Error>(())
