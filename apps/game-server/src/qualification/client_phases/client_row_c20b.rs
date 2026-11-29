@@ -75,6 +75,17 @@ mod journey {
         let (mut client, protected_encounter) =
             protected_death(client, clients, world, spawns, npcs, temple).await?;
         require_level(&mut client, 10).await?;
+        let protected_custody = death_custody::custody(
+            client.inventory().ok_or("C20b protected relog inventory missing")?,
+        );
+        if tile(client.world_spatial().actor_position)? != protected_encounter.approach_start {
+            client = relocate_setup(
+                client, clients, protected_encounter.approach_start, 0xda, "second-encounter-approach",
+            ).await?;
+        }
+        if client.inventory().is_none_or(|inventory| death_custody::custody(inventory) != protected_custody) {
+            return Err("C20b custody changed while returning to the encounter start".into());
+        }
         let replacement = provisioning::item_reference(&provisioning::item_index()?, 2853)?;
         let initial = client
             .inventory()
@@ -373,6 +384,7 @@ mod journey {
 
     #[derive(Clone, Copy)]
     struct Encounter {
+        approach_start: TilePos,
         site: TilePos,
         attacker: oteryn_dev_client::EntityRef,
     }
@@ -395,6 +407,7 @@ mod journey {
             return_to_attacker(client, world, previous).await?;
             previous
         } else {
+            let approach_start = tile(client.world_spatial().actor_position)?;
             let site = approach_encounter(client, world, spawns).await?;
             if client.actor_vitals().is_none_or(|vitals| vitals.health != health) {
                 return Err("C20b health changed before the isolated creature spawned".into());
@@ -406,7 +419,7 @@ mod journey {
                     "oteryn:creature.cyclops".to_owned(),
                 ).await?,
             )?;
-            Encounter { site, attacker }
+            Encounter { approach_start, site, attacker }
         };
         if client.world_spatial().actor_position == temple {
             return Err("C20b lethal encounter coincides with temple".into());
@@ -547,9 +560,9 @@ mod journey {
                     && world.base().tile(at.x, at.y, at.floor)
                         .is_some_and(|tile| !tile.protection_zone())
             }, |at| Some(at) != target)
-            .ok_or("C20b previous Cyclops is unreachable from the temple")?;
+            .ok_or("C20b previous Cyclops is unreachable from the encounter start")?;
             let Some(&direction) = route.first() else {
-                evidence(&format!("C20b returned to Cyclops {:?} from the temple", previous.attacker));
+                evidence(&format!("C20b returned to Cyclops {:?} after the temple relog", previous.attacker));
                 return Ok(());
             };
             encounter_step(client, world, direction).await?;
@@ -669,7 +682,9 @@ mod journey {
         settled: &oteryn_dev_client::CharacterInventory,
     ) -> TestResult {
         use oteryn_dev_client::SessionEvent;
-        use oteryn_protocol_oteryn::decode_wire_envelope;
+        use oteryn_protocol_oteryn::{decode_wire_envelope, world_map};
+
+        let temple = client.world_spatial().actor_position;
 
         let expected = client
             .session_mut()
@@ -677,6 +692,7 @@ mod journey {
             .ok_or("C20b expected replacement tree missing")?
             .clone();
         let mut root_updates = 0;
+        let mut map_replaced = false;
         let mut check_frames = |client: &mut oteryn_dev_client::DevClientSession| -> TestResult {
             for event in client.take_events() {
                 match event {
@@ -684,6 +700,19 @@ mod journey {
                         if delta.value == expected && root_updates == 0 =>
                     {
                         root_updates += 1;
+                    }
+                    SessionEvent::GatedSnapshotReplaced(delta)
+                        if delta.value.domain_id == world_map::STATE_DOMAIN_WORLD_MAP_VIEW
+                            && delta.value.snapshot_type == world_map::SNAPSHOT_TYPE_WORLD_MAP_VIEW_SNAPSHOT_V1
+                            && !map_replaced =>
+                    {
+                        let map = world_map::decode_world_map_snapshot(&delta.value.payload)
+                            .map_err(|error| format!("C20b invalid respawn map replacement: {error:?}"))?;
+                        if map.header.origin != temple {
+                            return Err(format!("C20b respawn map origin differs from the temple: {:?}", map.header.origin).into());
+                        }
+                        map_replaced = true;
+                        evidence(&format!("C20b temple map replacement sequence={}", delta.server_sequence));
                     }
                     SessionEvent::Inventory(_)
                     | SessionEvent::ContainerViews(_)
