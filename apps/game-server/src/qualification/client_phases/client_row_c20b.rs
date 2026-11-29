@@ -98,19 +98,18 @@ mod journey {
             return Err("C20b pre-state must contain a distinct, nonempty backpack".into());
         }
         let mut database = sqlx::PgConnection::connect(clients.url).await?;
-        let original_bag: String = sqlx::query_scalar(
-            "SELECT item_instance_id::text FROM game_item_container_slots
-             WHERE character_id = encode($1, 'hex')::uuid",
-        )
-        .bind(clients.characters[0].as_slice())
-        .fetch_one(&mut database)
-        .await?;
+        let original_bag = current_bag(&mut database, clients).await?;
         let contents = bag_contents(&mut database, &original_bag).await?;
-        if contents.iter().filter(|entry| entry.1 == original_bag).count()
-            != initial.entries.len()
-        {
-            return Err("C20b live backpack and durable contents disagree".into());
-        }
+        let index = provisioning::item_index()?;
+        let durable = contents.iter().filter(|entry| entry.1 == original_bag)
+            .map(|entry| (entry.3.as_str(), entry.4.as_str(), entry.5, entry.8))
+            .collect::<Vec<_>>();
+        let wire = initial.entries.iter().map(|item| {
+            let (key, revision) = index.definition_at(item.item_definition_ref)
+                .ok_or("C20b wire item missing exact definition")?;
+            Ok::<_, Box<dyn std::error::Error>>((key, revision, i64::from(item.count.get()), i32::try_from(item.sub_type)?))
+        }).collect::<Result<Vec<_>, _>>()?;
+        require_same_entries(&wire, &durable)?;
         let effects = |inventory: &oteryn_dev_client::CharacterInventory| {
             inventory.entries.is_empty()
                 && inventory.equipment.is_empty()
@@ -119,17 +118,20 @@ mod journey {
                 })
         };
 
-        observe_death(
+        let (_, lethal_tile) = observe_death(
             &mut client, clients, world, spawns, temple, Some(protected_encounter), effects,
         ).await?;
-        let custody = verify_live_corpse(&mut database, clients, &original_bag, &contents).await?;
+        let custody = verify_live_corpse(&mut database, clients, &original_bag, &contents, lethal_tile).await?;
+        observe_corpse_on_wire(
+            &mut database, clients, &custody.corpse, lethal_tile, protected_encounter.approach_start,
+        ).await?;
         let settled = client
             .inventory()
             .ok_or("C20b respawn inventory missing")?
             .clone();
-        open_backpack(&mut client, &[]).await?;
+        let pending = open_backpack(&mut client, &[]).await?;
         let previous = client.join_snapshot().game_session_id;
-        drain_through_logout(&mut client, &settled).await?;
+        drain_through_logout(&mut client, &settled, pending).await?;
         drop(client);
         let mut client = super::super::connect_character(clients, 0xcc, 0).await?;
         let session = client.join_snapshot().game_session_id;
@@ -138,7 +140,7 @@ mod journey {
                 "C20b relog did not establish a fresh session at the respawn temple".into(),
             );
         }
-        verify_corpse_after_relog(&mut database, clients, &custody, &original_bag, &contents).await?;
+        verify_corpse_after_relog(&mut database, clients, &custody, &original_bag, &contents, lethal_tile).await?;
         database.close().await?;
         open_backpack(&mut client, &[]).await?;
         let client_session = client.session_mut();
@@ -309,6 +311,8 @@ mod journey {
             death_custody::custody(inventory) == expected
         };
         let mut database = sqlx::PgConnection::connect(clients.url).await?;
+        let protected_bag = current_bag(&mut database, clients).await?;
+        let protected_contents = bag_contents(&mut database, &protected_bag).await?;
         let amulet_instance: String = sqlx::query_scalar(
             "SELECT s.item_instance_id::text FROM game_character_equipment_slots s
              JOIN game_item_instances i USING (item_instance_id)
@@ -319,11 +323,11 @@ mod journey {
         .bind(clients.characters[0].as_slice())
         .fetch_one(&mut database)
         .await?;
-        let encounter = observe_death(&mut client, clients, world, spawns, temple, None, effects).await?;
+        let (encounter, lethal_tile) = observe_death(&mut client, clients, world, spawns, temple, None, effects).await?;
         let settled = client.inventory().ok_or("C20b protected respawn inventory missing")?.clone();
-        open_backpack(&mut client, &settled.entries).await?;
+        let pending = open_backpack(&mut client, &settled.entries).await?;
         let previous = client.join_snapshot().game_session_id;
-        drain_through_logout(&mut client, &settled).await?;
+        drain_through_logout(&mut client, &settled, pending).await?;
         drop(client);
         let mut fresh = connect_character(clients, 0xcd, 0).await?;
         if fresh.join_snapshot().game_session_id == previous
@@ -335,7 +339,9 @@ mod journey {
         let burned: Vec<String> = sqlx::query_scalar(
             "SELECT r.item_instance_id::text FROM game_player_death_item_records r
              JOIN game_item_instances i USING (item_instance_id)
-             WHERE r.death_occurrence_id = (
+             JOIN game_character_death_receipts d USING (death_occurrence_id)
+             WHERE r.character_id=encode($2, 'hex')::uuid AND d.death_spatial_position=$3
+               AND r.death_occurrence_id = (
                 SELECT death_occurrence_id FROM game_player_death_item_records
                 WHERE item_instance_id = $1::uuid AND operation = 2 AND source_slot = 7
              ) AND r.operation = 2 AND r.destination_corpse_id IS NULL
@@ -348,10 +354,17 @@ mod journey {
              LIMIT 2",
         )
         .bind(&amulet_instance)
+        .bind(clients.characters[0].as_slice())
+        .bind(death_address(lethal_tile).as_slice())
         .fetch_all(&mut database)
         .await?;
         if burned.as_slice() != [amulet_instance.as_str()] {
             return Err("C20b protected death did not durably burn only the exact worn amulet".into());
+        }
+        if current_bag(&mut database, clients).await? != protected_bag
+            || bag_contents(&mut database, &protected_bag).await? != protected_contents
+        {
+            return Err("C20b protected death changed durable backpack identity or contents".into());
         }
         database.close().await?;
         let entries = fresh.inventory().ok_or("C20b protected relog inventory missing")?.entries.clone();
@@ -398,7 +411,7 @@ mod journey {
         temple: ActorPosition,
         previous: Option<Encounter>,
         effects: impl Fn(&oteryn_dev_client::CharacterInventory) -> bool,
-    ) -> TestResult<Encounter> {
+    ) -> TestResult<(Encounter, ActorPosition)> {
         let vitals = client
             .actor_vitals()
             .ok_or("C20b encounter vitals missing")?;
@@ -423,7 +436,8 @@ mod journey {
             )?;
             Encounter { approach_start, site, attacker }
         };
-        if client.world_spatial().actor_position == temple {
+        let lethal_tile = client.world_spatial().actor_position;
+        if lethal_tile == temple {
             return Err("C20b lethal encounter coincides with temple".into());
         }
         let attacker = encounter.attacker;
@@ -434,6 +448,7 @@ mod journey {
         let mut health_losses = Vec::new();
         let mut hits = Vec::new();
         let mut replacement_seen = false;
+        let mut map_replaced = false;
         loop {
             client.service_liveness(Duration::from_millis(100)).await?;
             if let Some(entities) = client.world_entities()
@@ -444,6 +459,11 @@ mod journey {
             }
             for event in client.take_events() {
                 match event {
+                    oteryn_dev_client::SessionEvent::WorldSpatial(delta)
+                        if delta.value.actor_position != lethal_tile && delta.value.actor_position != temple =>
+                    {
+                        return Err("C20b actor moved away from the witnessed encounter tile".into());
+                    }
                     oteryn_dev_client::SessionEvent::ActorVitals(delta) => {
                         if delta.value.health != last_health || !health_losses.is_empty() {
                             evidence(&format!(
@@ -455,27 +475,19 @@ mod journey {
                             ));
                         }
                         if last_health != 0 {
-                            let skipped = delta.new_revision - delta.base_revision > 1;
                             if delta.value.max_health != combat_max_health {
-                                // The owner can publish the new life's vitals before a
-                                // standalone zero-HP projection leaves the connection.
-                                if !skipped || delta.value.health != delta.value.max_health {
-                                    return Err(format!("C20b unexpected max-HP change at sequence {}",
-                                        delta.server_sequence).into());
-                                }
-                                health_losses.push((last_health, false));
-                                last_health = 0;
-                            } else {
-                                let current = delta.value.health;
-                                if current.saturating_sub(last_health) > 1 {
-                                    return Err(format!("C20b unexpected healing at sequence {}: {last_health} -> {current}",
-                                        delta.server_sequence).into());
-                                }
-                                if current < last_health {
-                                    health_losses.push((last_health - current, skipped));
-                                }
-                                last_health = current;
+                                return Err(format!("C20b respawn vitals arrived before a published zero-HP death at sequence {}",
+                                    delta.server_sequence).into());
                             }
+                            let current = delta.value.health;
+                            if current.saturating_sub(last_health) > 1 {
+                                return Err(format!("C20b unexpected healing at sequence {}: {last_health} -> {current}",
+                                    delta.server_sequence).into());
+                            }
+                            if current < last_health {
+                                health_losses.push(last_health - current);
+                            }
+                            last_health = current;
                         }
                     }
                     oteryn_dev_client::SessionEvent::AnalyserAttributedFacts(delta) => {
@@ -503,6 +515,21 @@ mod journey {
                             }
                         }
                     }
+                    oteryn_dev_client::SessionEvent::GatedSnapshotReplaced(delta)
+                        if delta.value.domain_id == oteryn_protocol_oteryn::world_map::STATE_DOMAIN_WORLD_MAP_VIEW =>
+                    {
+                        use oteryn_protocol_oteryn::world_map;
+                        let map = world_map::decode_world_map_snapshot(&delta.value.payload)
+                            .map_err(|error| format!("C20b map replacement: {error:?}"))?;
+                        if map_replaced
+                            || delta.value.snapshot_type != world_map::SNAPSHOT_TYPE_WORLD_MAP_VIEW_SNAPSHOT_V1
+                            || map.header.origin != temple
+                        {
+                            return Err("C20b unexpected temple map replacement".into());
+                        }
+                        map_replaced = true;
+                        evidence(&format!("C20b temple map replacement sequence={}", delta.server_sequence));
+                    }
                     oteryn_dev_client::SessionEvent::Inventory(delta) => {
                         if replacement_seen || !effects(&delta.value) {
                             return Err(format!(
@@ -525,20 +552,14 @@ mod journey {
             if last_health == 0
                 && visible_attacker
                 && hits.len() == health_losses.len()
-                && replacement_seen
+                && respawn_publications_complete(replacement_seen, map_replaced)
                 && client.world_spatial().actor_position == temple
                 && client
                     .actor_vitals()
                     .is_some_and(|v| v.health > 0 && v.health == v.max_health)
                 && client.inventory().is_some_and(&effects)
             {
-                for (&hit, &(loss, skipped)) in hits.iter().zip(&health_losses) {
-                    // One point of normal health regeneration can share an
-                    // outgoing vitals update with the hit that followed it.
-                    if hit != loss && !(skipped && loss.checked_add(1) == Some(hit)) {
-                        return Err(format!("C20b exact hit {hit} disagrees with observed loss {loss} (revision gap {skipped})").into());
-                    }
-                }
+                require_exact_hits(&hits, &health_losses)?;
                 break;
             }
             if tokio::time::Instant::now() >= deadline {
@@ -558,7 +579,20 @@ mod journey {
             }
         }
 
-        Ok(encounter)
+        Ok((encounter, lethal_tile))
+    }
+
+    fn require_exact_hits(hits: &[u32], health_losses: &[u32]) -> TestResult {
+        if hits.is_empty() || hits != health_losses {
+            return Err(format!("C20b hit damage {hits:?} differs from published loss {health_losses:?}").into());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn c20b_rejects_off_by_one_damage() {
+        assert!(require_exact_hits(&[30], &[29]).is_err());
+        assert!(require_exact_hits(&[30], &[30]).is_ok());
     }
 
     async fn return_to_attacker(
@@ -573,10 +607,9 @@ mod journey {
                 harness_support::exact_visible_actor(entities.iter(), previous.attacker, "Cyclops")
                     .and_then(|actor| tile(actor.position))
             }).transpose()?;
-            let near = target.unwrap_or(previous.site);
+            let near = previous.site;
             let route = route_avoiding(world, from, |at| {
-                at.floor == near.floor
-                    && at.x.abs_diff(near.x).max(at.y.abs_diff(near.y)) <= 1
+                at == near
                     && world.base().tile(at.x, at.y, at.floor)
                         .is_some_and(|tile| !tile.protection_zone())
             }, |at| Some(at) != target)
@@ -655,10 +688,28 @@ mod journey {
         Ok(())
     }
 
+    fn fresh_publication(command_boundary: u64, publication: u64) -> bool {
+        publication > command_boundary
+    }
+
+    #[test]
+    fn c20b_rejects_cached_root_and_requires_respawn_map() {
+        assert!(!fresh_publication(44, 44));
+        assert!(!fresh_publication(44, 43));
+        assert!(fresh_publication(44, 45));
+        assert!(!respawn_publications_complete(true, false));
+        assert!(!respawn_publications_complete(false, true));
+        assert!(respawn_publications_complete(true, true));
+    }
+
+    fn respawn_publications_complete(inventory: bool, temple_map: bool) -> bool {
+        inventory && temple_map
+    }
+
     async fn open_backpack(
         client: &mut oteryn_dev_client::DevClientSession,
         entries: &[oteryn_protocol_oteryn::item_view::ItemEntry],
-    ) -> TestResult {
+    ) -> TestResult<Vec<oteryn_dev_client::SessionEvent>> {
         use oteryn_protocol_oteryn::container_tree::{ContainerViewIntent, ContainerViewOutcome};
         let handle = client
             .inventory()
@@ -675,20 +726,26 @@ mod journey {
         if outcome != Some(ContainerViewOutcome::Opened) {
             return Err(format!("C20b replacement bag open refused: {outcome:?}").into());
         }
+        let boundary = client.last_server_sequence();
         let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        let mut pending = Vec::new();
         loop {
-            if let Some(views) = client.session_mut().container_views()
-                && let [view] = views.views.as_slice()
-                && view.container_handle == handle
-            {
-                if view.parent_handle.is_some() || view.browse.is_some() || view.entries != entries
+            pending.extend(client.take_events());
+            let publication = pending.iter().enumerate().find_map(|(offset, event)| {
+                let oteryn_dev_client::SessionEvent::ContainerViews(delta) = event else { return None };
+                fresh_publication(boundary, delta.server_sequence).then_some((offset, &delta.value))
+            });
+            if let Some((offset, views)) = publication {
+                let [view] = views.views.as_slice() else {
+                    return Err("C20b backpack publication did not contain one root".into());
+                };
+                if view.container_handle != handle || view.parent_handle.is_some()
+                    || view.browse.is_some() || view.entries != entries
                 {
-                    return Err(format!(
-                        "C20b backpack tree differs from the expected root: {view:?}"
-                    )
-                    .into());
+                    return Err(format!("C20b backpack publication differs from the expected root: {view:?}").into());
                 }
-                return Ok(());
+                pending.remove(offset);
+                return Ok(pending);
             }
             if tokio::time::Instant::now() >= deadline {
                 return Err("C20b replacement root container view missing".into());
@@ -700,40 +757,15 @@ mod journey {
     async fn drain_through_logout(
         client: &mut oteryn_dev_client::DevClientSession,
         settled: &oteryn_dev_client::CharacterInventory,
+        mut pending: Vec<oteryn_dev_client::SessionEvent>,
     ) -> TestResult {
         use oteryn_dev_client::SessionEvent;
-        use oteryn_protocol_oteryn::{decode_wire_envelope, world_map};
+        use oteryn_protocol_oteryn::decode_wire_envelope;
 
-        let temple = client.world_spatial().actor_position;
-
-        let expected = client
-            .session_mut()
-            .container_views()
-            .ok_or("C20b expected replacement tree missing")?
-            .clone();
-        let mut root_updates = 0;
-        let mut map_replaced = false;
         let mut check_frames = |client: &mut oteryn_dev_client::DevClientSession| -> TestResult {
-            for event in client.take_events() {
+            pending.extend(client.take_events());
+            for event in pending.drain(..) {
                 match event {
-                    SessionEvent::ContainerViews(delta)
-                        if delta.value == expected && root_updates == 0 =>
-                    {
-                        root_updates += 1;
-                    }
-                    SessionEvent::GatedSnapshotReplaced(delta)
-                        if delta.value.domain_id == world_map::STATE_DOMAIN_WORLD_MAP_VIEW
-                            && delta.value.snapshot_type == world_map::SNAPSHOT_TYPE_WORLD_MAP_VIEW_SNAPSHOT_V1
-                            && !map_replaced =>
-                    {
-                        let map = world_map::decode_world_map_snapshot(&delta.value.payload)
-                            .map_err(|error| format!("C20b invalid respawn map replacement: {error:?}"))?;
-                        if map.header.origin != temple {
-                            return Err(format!("C20b respawn map origin differs from the temple: {:?}", map.header.origin).into());
-                        }
-                        map_replaced = true;
-                        evidence(&format!("C20b temple map replacement sequence={}", delta.server_sequence));
-                    }
                     SessionEvent::Inventory(_)
                     | SessionEvent::ContainerViews(_)
                     | SessionEvent::OpenContainer(_)
@@ -788,7 +820,14 @@ mod journey {
         Ok(())
     }
 
-    type BagContent = (String, String, String, String, String, i64, i32, bool);
+    async fn current_bag(database: &mut sqlx::PgConnection, clients: &SeamClients<'_>) -> TestResult<String> {
+        Ok(sqlx::query_scalar(
+            "SELECT item_instance_id::text FROM game_item_container_slots
+             WHERE character_id = encode($1, 'hex')::uuid",
+        ).bind(clients.characters[0].as_slice()).fetch_one(database).await?)
+    }
+
+    type BagContent = (String, String, String, String, String, i64, i32, bool, i32);
 
     async fn bag_contents(
         database: &mut sqlx::PgConnection,
@@ -800,9 +839,11 @@ mod journey {
             "SELECT i.item_instance_id::text, t.parent_item_instance_id::text,
                     t.placement_ordinal::text, i.definition_production_key,
                     i.definition_revision_ref, i.quantity, t.depth,
-                    t.cyclic OR i.lifecycle <> 1 OR t.world_id IS DISTINCT FROM i.world_id
+                    t.cyclic OR i.lifecycle <> 1 OR t.world_id IS DISTINCT FROM i.world_id,
+                    COALESCE(f.fluid_subtype, 0)::integer
              FROM game_item_loop_subtree_edges($1::uuid) t
              JOIN game_item_instances i USING (item_instance_id)
+             LEFT JOIN game_item_fluid_states f USING (item_instance_id)
              WHERE t.depth > 0
              ORDER BY t.parent_item_instance_id, t.placement_ordinal, t.item_instance_id",
         )
@@ -831,6 +872,7 @@ mod journey {
         clients: &SeamClients<'_>,
         bag: &str,
         expected: &[BagContent],
+        lethal_tile: ActorPosition,
     ) -> TestResult<CorpseCustody> {
         let records: Vec<(String, String)> = sqlx::query_as(
             "SELECT r.destination_corpse_id::text, r.replacement_bag_id::text
@@ -848,6 +890,7 @@ mod journey {
                AND r.channel_id = encode($3, 'hex')::uuid
                AND g.world_id = r.world_id AND g.channel_id = r.channel_id
                AND g.spatial_position = d.death_spatial_position
+               AND d.death_spatial_position = $5
                AND r.item_instance_id = $4::uuid AND r.source_slot = 9 AND r.operation = 1
              LIMIT 2",
         )
@@ -855,6 +898,7 @@ mod journey {
         .bind(clients.world.as_slice())
         .bind(clients.channel.as_slice())
         .bind(bag)
+        .bind(death_address(lethal_tile).as_slice())
         .fetch_all(&mut *database)
         .await?;
         let [(corpse, replacement)] = records.as_slice() else {
@@ -880,12 +924,77 @@ mod journey {
         Ok(CorpseCustody { corpse: corpse.clone(), replacement: replacement.clone() })
     }
 
+    fn death_address(position: ActorPosition) -> [u8; 10] {
+        let mut address = [0; 10];
+        address[..4].copy_from_slice(&position.x.to_be_bytes());
+        address[4..8].copy_from_slice(&position.y.to_be_bytes());
+        address[8..].copy_from_slice(&position.floor.to_be_bytes());
+        address
+    }
+
+    fn require_same_entries<T: PartialEq>(wire: &[T], durable: &[T]) -> TestResult {
+        if wire != durable {
+            return Err("C20b wire and durable backpack entries disagree".into());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn c20b_rejects_equal_count_wrong_contents_and_wrong_tile() {
+        assert!(require_same_entries(&[(42, 1, 0)], &[(43, 1, 0)]).is_err());
+        let actual = ActorPosition { x: 100, y: 200, floor: 7 };
+        let incorrect = ActorPosition { x: 101, ..actual };
+        assert_ne!(death_address(actual), death_address(incorrect));
+    }
+
+    async fn observe_corpse_on_wire(
+        database: &mut sqlx::PgConnection,
+        clients: &SeamClients<'_>,
+        corpse: &str,
+        lethal_tile: ActorPosition,
+        observer_tile: TilePos,
+    ) -> TestResult {
+        use oteryn_protocol_oteryn::world_map::MapOrigin;
+        let key: String = sqlx::query_scalar(
+            "SELECT definition_production_key FROM game_item_instances WHERE item_instance_id=$1::uuid",
+        ).bind(corpse).fetch_one(database).await?;
+        let appearance: u16 = key.strip_prefix("oteryn:item.tibia.i")
+            .ok_or("C20b corpse has no native item appearance")?.parse()?;
+        // Ensure the observer has a saved position before assigning its observation placement.
+        let mut observer = connect_character(clients, 0xdb, 1).await?;
+        let (result, detail, _, _) = logout_once(&mut observer).await?;
+        if result != Some(LogoutResult::Accepted) {
+            return Err(format!("C20b observer logout refused: {detail}").into());
+        }
+        drop(observer);
+        client_row_c16c::place_released_character(clients, 1, observer_tile, "C20b", "corpse observation").await?;
+        let mut observer = connect_character(clients, 0xdc, 1).await?;
+        if tile(observer.world_spatial().actor_position)? != observer_tile {
+            return Err("C20b observer did not enter its assigned observation tile".into());
+        }
+        let map = observer.session_mut().world_map_snapshot().ok_or("C20b observer map missing")?;
+        let count = map.tiles.iter().filter(|tile| tile.position == lethal_tile)
+            .flat_map(|tile| &tile.items)
+            .filter(|item| item.appearance_id == appearance && item.count == 1
+                && matches!(item.origin, MapOrigin::Handle(_)))
+            .count();
+        if count != 1 {
+            return Err("C20b exact corpse appearance missing or ambiguous on the client lethal tile".into());
+        }
+        let (result, detail, _, _) = logout_once(&mut observer).await?;
+        if result != Some(LogoutResult::Accepted) {
+            return Err(format!("C20b observer terminal logout refused: {detail}").into());
+        }
+        Ok(())
+    }
+
     async fn verify_corpse_after_relog(
         database: &mut sqlx::PgConnection,
         clients: &SeamClients<'_>,
         custody: &CorpseCustody,
         bag: &str,
         contents: &[BagContent],
+        lethal_tile: ActorPosition,
     ) -> TestResult {
         let mut db = database.begin().await?;
         sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
@@ -908,7 +1017,7 @@ mod journey {
         .await?;
         match lifecycle {
             1 => {
-                if &verify_live_corpse(&mut db, clients, bag, contents).await? != custody {
+                if &verify_live_corpse(&mut db, clients, bag, contents, lethal_tile).await? != custody {
                     return Err("C20b the exact live corpse changed across relog".into());
                 }
             }

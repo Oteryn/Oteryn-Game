@@ -5,13 +5,14 @@ use oteryn_protocol_oteryn::item_view as items;
 use std::{num::NonZeroU32, time::Duration};
 
 // Handles are admission-local. Compare exact definitions/counts/subtypes and slots.
-pub(super) fn custody(inventory: &CharacterInventory) -> Vec<(u8, u32, u32, u32)> {
+pub(super) fn custody(inventory: &CharacterInventory) -> Vec<(u8, u32, u32, u32, u16)> {
     let item = |slot, entry: &items::ItemEntry| {
         (
             slot,
             entry.item_definition_ref.get(),
             entry.count.get(),
             entry.sub_type,
+            entry.appearance_id,
         )
     };
     let mut result = Vec::new();
@@ -64,6 +65,16 @@ pub(super) async fn buy_amulet(
     if greeting != wire::NpcIntentDisposition::Ok {
         return Err(format!("Amulet of Loss greeting refused: {greeting:?}").into());
     }
+    let greeting_boundary = client.last_server_sequence();
+    let reply = client.session_mut().read_gated_delta(wire::STATE_DOMAIN_NPC_CONVERSATION, 1).await?;
+    let conversation = wire::decode_npc_conversation(&reply.payload)
+        .map_err(|error| format!("Amulet of Loss greeting conversation: {error:?}"))?;
+    if reply.server_sequence <= greeting_boundary
+        || conversation.open.map(|(actor, _)| actor) != Some(npc)
+        || conversation.lines.is_empty()
+    {
+        return Err("Amulet of Loss greeting did not publish a fresh Eremo conversation".into());
+    }
     // trade opens its own domain; do not wait for a conversation on this command.
     let disposition = npc_shop::talk(
         client.session_mut(),
@@ -90,6 +101,7 @@ pub(super) async fn buy_amulet(
         .ok_or("Amulet of Loss shop did not open for approached NPC")?;
     let (offer_index, offer) = window.offers.iter().enumerate().find(|(_, offer)| offer.side == wire::NpcTradeSide::Buy && offer.item_definition_ref == definition.get())
         .ok_or("Amulet of Loss prerequisite blocked: Eremo's real trade window has no oteryn:item.tibia.i3057 buy offer")?;
+    require_amulet_price(offer.unit_price)?;
     let disposition = npc_shop::buy(
         client.session_mut(),
         &wire::NpcTradeIntent {
@@ -98,7 +110,7 @@ pub(super) async fn buy_amulet(
             offer_index: u32::try_from(offer_index)?,
             side: offer.side,
             quantity: 1,
-            expected_unit_price: offer.unit_price,
+            expected_unit_price: 50_000,
         },
     )
     .await?;
@@ -110,4 +122,17 @@ pub(super) async fn buy_amulet(
         .into());
     }
     Ok(())
+}
+
+fn require_amulet_price(price: u32) -> TestResult {
+    if price != 50_000 {
+        return Err(format!("Eremo advertised {price} gold for the Amulet of Loss, expected 50000").into());
+    }
+    Ok(())
+}
+
+#[test]
+fn c20b_rejects_wrong_quote_even_if_the_debit_would_be_correct() {
+    assert!(require_amulet_price(49_999).is_err());
+    assert!(require_amulet_price(50_000).is_ok());
 }

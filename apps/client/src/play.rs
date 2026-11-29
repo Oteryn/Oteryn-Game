@@ -173,3 +173,11 @@ mod screenshots_live_tests;
 pub(crate) fn audit_step_reply(outbox: &Outbox, outcome: oteryn_session::StepOutcome) {
     outbox.stepped(outcome);
 }
+
+#[cfg(test)]
+pub(crate) fn initialize_capture_admission<T: Stepper>(
+    session: &T,
+    outbox: &Outbox,
+) -> Result<(), oteryn_session::SessionError> {
+    session_initialize::initialize_admission(session, outbox)
+}
