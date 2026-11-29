@@ -835,5 +835,12 @@ pub(super) async fn exercise(
         .map_err(debug)?
         .position();
     assert_eq!(arrived, local(CALASSA));
-    state(h, 20, Some((poetry, 38)), &[4872, 9605]).await
+    state(h, 20, Some((poetry, 38)), &[4872, 9605]).await?;
+
+    relocate(owner, session, angus_side).await?;
+    assert_eq!(
+        conversation(owner, session, angus, &["hi", "memory stone", "yes"]).await?,
+        NpcIntentDisposition::Ok
+    );
+    state(h, 20, Some(("the_memory_stone", 39)), &[4872, 9605]).await
 }
