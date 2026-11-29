@@ -13,9 +13,9 @@ use crate::durability::character_proficiency::{
     ProficiencyDefinitions, ResolvedProficiencyDefinition,
 };
 use oteryn_gameplay_content::content::{
-    ImportedShapingUnit, ImportedWeaponProficiencyData, ProjectV2ExactRatio,
-    ProjectV2ProficiencyPerk, ProjectV2ProficiencyThresholdClass,
-    import_committed_weapon_proficiency_data,
+    ImportedShapingUnit, ImportedWeaponProficiencyBinding, ImportedWeaponProficiencyData,
+    ProjectV2ExactRatio, ProjectV2Family, ProjectV2ProficiencyPerk,
+    ProjectV2ProficiencyThresholdClass, import_committed_weapon_proficiency_data,
 };
 use oteryn_gameplay_domain::domain::weapon_proficiency::{
     ProficiencyKillContributor, ProficiencyModifiedPerk, ProficiencySelectionShape,
@@ -203,6 +203,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
 #[derive(Debug)]
 pub struct ProductionProficiencyCatalogue {
     data: Arc<ImportedWeaponProficiencyData>,
+    bindings: Arc<BTreeMap<String, ImportedWeaponProficiencyBinding>>,
     digest: [u8; 32],
     content_revision: String,
 }
@@ -218,14 +219,13 @@ impl ProductionProficiencyCatalogue {
             PROFICIENCY_CATALOGUE_PAGE_SIZE, ProficiencyCatalogueEntry, ProficiencyCatalogueLevel,
             ProficiencyCataloguePage,
         };
-        let total = u32::try_from(self.data.bindings().len()).ok()?;
+        let total = u32::try_from(self.bindings.len()).ok()?;
         if offset > total {
             return None;
         }
         let mut entries = Vec::new();
         for (key, binding) in self
-            .data
-            .bindings()
+            .bindings
             .iter()
             .skip(usize::try_from(offset).ok()?)
             .take(PROFICIENCY_CATALOGUE_PAGE_SIZE)
@@ -278,12 +278,13 @@ impl ProductionProficiencyCatalogue {
     pub(super) fn for_content(&self, content_revision: &str) -> Arc<Self> {
         Arc::new(Self {
             data: Arc::clone(&self.data),
+            bindings: Arc::clone(&self.bindings),
             digest: self.digest,
             content_revision: content_revision.to_owned(),
         })
     }
     pub(super) fn weapon_keys(&self) -> impl Iterator<Item = &str> {
-        self.data.bindings().keys().map(String::as_str)
+        self.bindings.keys().map(String::as_str)
     }
     pub(super) fn empty_track(&self, item_key: &str) -> Option<LiveProficiencyTrack> {
         let shape = self.resolved(item_key)?.shape;
@@ -300,16 +301,44 @@ impl ProductionProficiencyCatalogue {
     }
     pub fn embedded() -> Option<Arc<Self>> {
         let data = import_committed_weapon_proficiency_data().ok()?;
+        let published: Vec<ImportedWeaponProficiencyBinding> =
+            serde_json::from_value(data.progression_ruleset().get("weapon_bindings")?.clone())
+                .ok()?;
+        // Published per-weapon tables take precedence over the staged client bindings.
+        let mut overrides = BTreeMap::new();
+        for binding in published {
+            let item = &binding.item;
+            let profile = &binding.profile_binding;
+            let definition = data.definitions().get(&profile.key)?;
+            let item_id = item
+                .key
+                .strip_prefix("oteryn:item.tibia.i")?
+                .parse::<u32>()
+                .ok()?;
+            if item.family != ProjectV2Family::Item
+                || item_id == 0
+                || item.key != format!("oteryn:item.tibia.i{item_id}")
+                || item.revision.is_empty()
+                || profile.family != ProjectV2Family::Proficiency
+                || profile.revision != definition.identity.revision
+                || overrides.insert(item.key.clone(), binding).is_some()
+            {
+                return None;
+            }
+        }
+        let mut bindings = data.bindings().clone();
+        bindings.extend(overrides);
         let encoded = serde_json::to_vec(&data).ok()?;
         Some(Arc::new(Self {
             data: Arc::new(data),
+            bindings: Arc::new(bindings),
             digest: Sha256::digest(encoded).into(),
             content_revision: "weapon-proficiency-progression-r1".to_owned(),
         }))
     }
 
     fn resolved(&self, item_key: &str) -> Option<ResolvedProficiencyDefinition> {
-        let binding = self.data.bindings().get(item_key)?;
+        let binding = self.bindings.get(item_key)?;
         let definition = self.data.definitions().get(&binding.profile_binding.key)?;
         let threshold = match binding.threshold_class {
             ProjectV2ProficiencyThresholdClass::Standard => ProficiencyThresholdClass::Standard,
@@ -515,7 +544,7 @@ impl ProficiencyDefinitions for ProductionProficiencyCatalogue {
     }
 
     fn active_weapon_count(&self) -> usize {
-        self.data.bindings().len()
+        self.bindings.len()
     }
 
     fn resolve_weapon(&self, item_key: &str) -> Option<ResolvedProficiencyDefinition> {
@@ -775,7 +804,7 @@ mod tests {
     fn selected_source_defense_perks_reach_mitigation_projection_and_clear() {
         let catalogue = ProductionProficiencyCatalogue::embedded().expect("committed catalogue");
         let mut seen = [false; 2];
-        for binding in catalogue.data.bindings().values() {
+        for binding in catalogue.bindings.values() {
             let resolved = catalogue
                 .resolved(&binding.item.key)
                 .expect("source binding");
@@ -825,7 +854,7 @@ mod tests {
     #[test]
     fn production_catalogue_resolves_promoted_weapon_for_durable_writer() {
         let catalogue = ProductionProficiencyCatalogue::embedded().expect("committed catalogue");
-        let binding = catalogue.data.bindings().values().next().expect("binding");
+        let binding = catalogue.bindings.values().next().expect("binding");
         let resolved = catalogue
             .resolve_weapon(&binding.item.key)
             .expect("promoted definition");
@@ -837,6 +866,39 @@ mod tests {
                 &resolved.definition_revision,
             ),
             Some(resolved.shape)
+        );
+    }
+
+    #[test]
+    fn ink_sword_gains_proficiency_credit() {
+        use crate::domain::weapon_proficiency::{
+            CreatureDifficulty, CreatureInfluence, creature_points,
+        };
+
+        const INK_SWORD: &str = "oteryn:item.tibia.i51666";
+        let catalogue = ProductionProficiencyCatalogue::embedded().expect("committed catalogue");
+        let mut owner = WeaponProficiencyDispatch::default();
+        let track = catalogue.empty_track(INK_SWORD);
+        let death = KillDispatch {
+            death_occurrence: [1; 16],
+            death_at_ms: 1,
+            creature_is_summon: false,
+            points: creature_points(CreatureDifficulty::Trivial, CreatureInfluence::Stacks(0)).ok(),
+            contributor: ProficiencyKillContributor {
+                character_in_channel: true,
+                last_damage_at_ms: 1,
+                equipped_weapon_item_key: Some(INK_SWORD),
+                weapon_has_promoted_proficiency: track.is_some(),
+            },
+        };
+        if let Some(track) = track {
+            owner.install_track(INK_SWORD, track);
+        }
+        assert_eq!(owner.dispatch_kill(death), Some(30));
+        assert_eq!(owner.dispatch_kill(death), None);
+        assert_eq!(
+            owner.track(INK_SWORD).expect("Ink Sword track").progress,
+            30
         );
     }
 
