@@ -2122,7 +2122,7 @@ pub async fn begin_semantic_transaction<'a>(
 /// Detached reads in scheduled work yield on SQL locks while retaining their fences.
 pub(super) async fn begin_background_read_transaction<'a>(
     holder: &'a mut PoolConnection<Postgres>,
-    deadline: TokioInstant,
+    deadline: Instant,
 ) -> Result<Transaction<'a, Postgres>, DurabilityError> {
     let transaction = begin_semantic_transaction(holder, deadline);
     if holder_queue::is_background() {
