@@ -150,6 +150,16 @@ impl<S: SessionStream> Session<S> {
         self.selected_capabilities.contains(&capability)
     }
 
+    /// Read and apply exactly one pushed state update, answering any intervening liveness probes.
+    pub async fn read_pushed_event(&mut self) -> Result<SessionEvent, SessionError> {
+        self.ensure_usable()?;
+        let outcome = async {
+            let (sequence, payload) = self.read_sequenced("pushed event", MessageType::StateDelta).await?;
+            self.apply_state_delta(sequence, &payload)
+        }.await;
+        self.poison_on_error(outcome)
+    }
+
     /// The latest full snapshot of a selected capability's domain, if the server sent it.
     pub fn gated_snapshot(&self, domain_id: u32) -> Option<&GatedSnapshot> {
         self.gated_snapshots

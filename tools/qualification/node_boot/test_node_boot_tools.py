@@ -787,10 +787,12 @@ class E02ClientReplayTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as work:
             log = Path(work, "stage-seam_stages.log")
             log.write_text("SEAM_EVIDENCE e2e_capture scenario=E02.full status=CAPTURED seconds=1.000 session=01934f10-7c00-7000-8000-000000000001 sequence=8\n")
+            with log.open("a") as stream:
+                stream.write("SEAM_EVIDENCE E02_CAPTURE_SEAL variant=full hashes=" + ",".join(["a" * 64] * 3) + "\n")
             result = bash(helper + """
                 cargo() {
                     [[ "$E02_LIVE_VARIANT" == full ]] || return 1
-                    printf '%s\\n' 'test tests::e2e_e02::e02_coin_inventory_replay ... ok' 'test result: ok. 1 passed; 0 failed; 0 ignored;'
+                    printf '%s\\n' 'test qualification::client_world::client_row_e02::shipped_replay::e02_shipped_client_replay ... ok' 'test result: ok. 1 passed; 0 failed; 0 ignored;'
                 }
                 e02_replay full
             """, {"WORK": work})
@@ -800,7 +802,7 @@ class E02ClientReplayTests(unittest.TestCase):
     def test_pass_requires_one_live_capture_and_executed_replay(self):
         helper = section('e02_replay() {', 'seam_stages() {')
         capture = 'SEAM_EVIDENCE e2e_capture scenario=E02.client status=CAPTURED evidence=live session=01934f10-7c00-7000-8000-000000000001 sequence=8\n'
-        passing_test = 'test tests::e2e_e02::e02_coin_inventory_replay ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored;'
+        passing_test = 'test qualification::client_world::client_row_e02::shipped_replay::e02_shipped_client_replay ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored;'
         with tempfile.TemporaryDirectory() as work:
             for live_log, test_output, test_exit, expected in (
                 ('', passing_test, 0, 'expected-one-live-capture'),
@@ -813,7 +815,8 @@ class E02ClientReplayTests(unittest.TestCase):
                 (capture, passing_test, 0, 'live-backpack-coin-replay'),
             ):
                 with self.subTest(expected=expected, live_log=live_log):
-                    Path(work, 'stage-seam_stages.log').write_text(live_log)
+                    seal = "SEAM_EVIDENCE E02_CAPTURE_SEAL variant=client hashes=" + ",".join(["a" * 64] * 3) + "\n"
+                    Path(work, 'stage-seam_stages.log').write_text(live_log + seal)
                     result = bash(helper + '''
                         cargo() { printf '%s\\n' "$TEST_OUTPUT"; return "$TEST_EXIT"; }
                         e02_replay

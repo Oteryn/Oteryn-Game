@@ -176,7 +176,7 @@ async fn refused_gold_exchange(
 }
 
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult<String> {
-    use oteryn_dev_client::native_session::test_support::capture_server_frames;
+    use oteryn_dev_client::native_session::test_support::capture_exchange;
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
@@ -193,9 +193,9 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult<String>
         characters: &characters,
         ..*clients
     };
-    let (result, frames) = capture_server_frames(async {
+    let (result, frames) = capture_exchange(async {
         let mut client = connect_world(&dedicated, 0xb0).await?;
-        let mut proof = ExchangeProof::start(&client, &dedicated, refs, [100, 99, 0]).await?;
+        let mut proof = ExchangeProof::start(&mut client, &dedicated, refs, [100, 99, 0]).await?;
         let bank_before = proof.bank;
         row.pass("legitimate-gold", proof.coins);
         let talk_book = qualification_npc_talk_book(&mut client).await?;
@@ -251,14 +251,15 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult<String>
 
         proof.prompts(&mut client, &dedicated, actor, &[("withdraw 100 gold", "Do you want to withdraw 100 gold?")]).await?;
         proof.confirm(&mut client, &dedicated, actor, "You have withdrawn 100 gold.", [0, 1, 0], deposited - 100).await?;
-        TestResult::Ok((client, actor, proof))
+        proof.prompts(&mut client, &dedicated, actor, &[("balance", &client_row_e02::balance_line(9900))]).await?;
+        let old_session = client.join_snapshot().game_session_id;
+        let sequence = client.last_server_sequence();
+        proof.logout(&mut client, &dedicated).await?;
+        TestResult::Ok((old_session, sequence, actor, proof))
     }).await;
-    let (mut client, actor, proof) = result?;
-    let old_session = client.join_snapshot().game_session_id;
-    let sequence = client.last_server_sequence();
-    proof.logout(&mut client, &dedicated).await?;
-    drop(client);
+    let (old_session, sequence, actor, proof) = result?;
     let mut fresh = connect_world(&dedicated, 0xb1).await?;
+    client_row_e02::check_relog_capacity(&mut fresh, &dedicated).await?;
     proof.check(&fresh, &dedicated, true).await?;
     if fresh.join_snapshot().game_session_id == old_session {
         return Err("step=fresh-admission-persistence observed=session-reused".into());

@@ -1,0 +1,190 @@
+//! Replays the captured commands through the shipped dialogue input and panel.
+use super::*;
+use oteryn_dev_client::{client_ui::{inventory::InventoryPanel, npc_dialogue}, native_session};
+use oteryn_protocol_oteryn::{self as protocol, MessageType, logout, world_spatial};
+use sha2::{Digest, Sha256};
+
+async fn audit_capacity(mut frames: &[u8], metadata: &str) -> TestResult {
+    use harness_support::{CapacityAssertions, CapacityChange};
+    use protocol::inventory_capacity::{InventoryCapacity, CAPABILITY_INVENTORY_CAPACITY_V1};
+    let capacity = metadata.lines().find_map(|line| line.strip_prefix("capacity="))
+        .ok_or("missing committed E02 capacity")?;
+    let [total, carried, sequence]: [u64; 3] = capacity.split(',').map(str::parse)
+        .collect::<Result<Vec<_>, _>>()?.try_into().map_err(|_| "invalid committed capacity")?;
+    let accepted = native_session::read_frame(&mut frames).await?;
+    let accepted = protocol::decode_wire_envelope(&accepted)?;
+    let selected = protocol::decode_server_accepted(accepted.payload())?.selected_capabilities;
+    if !selected.contains(&CAPABILITY_INVENTORY_CAPACITY_V1) {
+        return Err("E02 admission did not negotiate inventory capacity".into());
+    }
+    let initial = InventoryCapacity::from_carried(total, carried).ok_or("invalid capacity baseline")?;
+    let mut audit = CapacityAssertions::new(&selected, initial, carried, sequence)?;
+    let mut expected = std::collections::BTreeMap::new();
+    let mut count: Option<i64> = None;
+    for line in metadata.lines().filter_map(|line| line.strip_prefix("checkpoint=")) {
+        let [_, id, gold, platinum, crystal]: [i64; 5] = line.split(',').map(str::parse)
+            .collect::<Result<Vec<_>, _>>()?.try_into().map_err(|_| "invalid E02 checkpoint")?;
+        let next = gold + platinum + crystal;
+        if let Some(prior) = count && prior != next {
+            if id <= 0 || expected.insert(u64::try_from(id)?, 10 * (next - prior)).is_some() {
+                return Err("E02 capacity change lacks a distinct confirmation".into());
+            }
+        }
+        count = Some(next);
+    }
+    let mut pending: Option<CapacityChange> = None;
+    while !frames.is_empty() {
+        let body = native_session::read_frame(&mut frames).await?;
+        let envelope = protocol::decode_wire_envelope(&body)?;
+        match envelope.message_type() {
+            MessageType::StateDelta => audit.observe_delta(
+                protocol::decode_state_delta(envelope.payload())?, envelope.server_sequence(), &mut pending,
+            )?,
+            MessageType::CommandResult => {
+                audit.require_admission()?;
+                let result = protocol::decode_command_result(envelope.payload())?;
+                if let Some(weight) = expected.remove(&result.command_id) {
+                    let change = CapacityChange::from_command(&body, result.command_id, weight)?;
+                    pending = Some(match pending.take() {
+                        Some(previous) => previous.followed_by(change)?,
+                        None => change,
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+    audit.require_admission()?;
+    if !expected.is_empty() || pending.is_some() {
+        return Err("E02 capacity publication missing after a committed command".into());
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires a fresh E02 node boot capture"]
+async fn e02_shipped_client_replay() -> TestResult {
+    let variant = std::env::var("E02_LIVE_VARIANT")?;
+    if !matches!(variant.as_str(), "client" | "full") {
+        return Err("unknown E02 replay variant".into());
+    }
+    let root = std::path::PathBuf::from(std::env::var_os("E02_CAPTURE_DIR").ok_or("missing E02 capture directory")?);
+    let read = |extension| std::fs::read(root.join(format!("e02-{variant}.{extension}")));
+    let frames = read("frames")?;
+    let commands = read("commands")?;
+    let metadata = read("txt")?;
+    let seal = [&frames, &commands, &metadata].map(|bytes| Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect::<String>()).join(",");
+    assert_eq!(seal, std::env::var("E02_LIVE_CAPTURE_SEAL")?);
+    let metadata = std::str::from_utf8(&metadata)?;
+    audit_capacity(&frames, metadata).await?;
+    let field = |key: &str| metadata.lines().find_map(|line| line.strip_prefix(key)).ok_or("missing E02 capture field");
+    let binding = format!("session={} sequence={}", field("session=")?, field("after_sequence=")?);
+    assert_eq!(binding, std::env::var("E02_LIVE_CAPTURE_BINDING")?);
+    let hex = field("character=")?.replace('-', "");
+    if hex.len() != 32 || !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err("invalid E02 character id".into());
+    }
+    let mut character = [0; 16];
+    for (i, byte) in character.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&hex[2*i..2*i+2], 16)?;
+    }
+    let character_id = crate::foundation::CharacterId::decode(&character)?;
+    let mut replies = metadata.lines().filter_map(|line| line.strip_prefix("reply="));
+    let result = harness_support::replay_production_path(
+        &frames,
+        &commands,
+        native_session::Admission {
+            appearance_items: None,
+            schema_revision: 1,
+            character_id,
+            admission_material: b"offline-replay",
+            client_build_id: "oteryn-dev-client/world-qualification",
+            supported_capabilities: native_session::CLIENT_SUPPORTED_CAPABILITIES,
+            deadline: Duration::from_secs(5),
+        },
+        async |session| {
+            assert_eq!(uuid_text(session.join_snapshot().game_session_id.as_bytes()), field("session=")?);
+            let mut unread = commands.as_slice();
+            let mut dialogue = npc_dialogue::DialoguePanel {
+                selected: session.is_selected(wire::CAPABILITY_NPC_SERVICE_V1),
+                ..Default::default()
+            };
+            let mut inventory = InventoryPanel::default();
+            let mut balance = None;
+            let mut logout_seen = false;
+            while !unread.is_empty() {
+                let body = native_session::read_frame(&mut unread).await?;
+                let frame = protocol::decode_wire_envelope(&body)?;
+                if frame.message_type() == MessageType::LivenessAck {
+                    // The session answers the original probe on its next protocol read.
+                    continue;
+                }
+                let command = frame.client_command(frame.connection_generation())?;
+                assert!(!logout_seen);
+                assert_eq!(command.command_id, session.next_command_id());
+                match command.command_type {
+                    world_spatial::COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT => {
+                        let direction = world_spatial::decode_step_intent_selected(session.selected_capabilities(), command.payload).map_err(|error| format!("invalid recorded step: {error:?}"))?;
+                        assert_eq!(session.step(direction).await?.disposition, StepDisposition::Moved);
+                    }
+                    wire::COMMAND_TYPE_NPC_TALK_INTENT => {
+                        let talk = wire::decode_npc_talk_intent(command.payload).map_err(|error| format!("invalid recorded talk: {error:?}"))?;
+                        let (id, expected, counts): (u64, String, [u64; 3]) =
+                            serde_json::from_str(replies.next().ok_or("missing NPC reply expectation")?)?;
+                        assert_eq!(id, command.command_id);
+                        let intent = npc_dialogue::request(&mut dialogue, talk.npc_actor, &talk.text)
+                            .ok_or("shipped dialogue refused captured input")?;
+                        let disposition = oteryn_dev_client::client_runtime::npc_dialogue::send_talk(session, &intent).await?;
+                        dialogue.result(disposition);
+                        assert_eq!(disposition, wire::NpcIntentDisposition::Ok);
+                        let reply = loop {
+                            match session.read_pushed_event().await? {
+                                SessionEvent::NpcConversation(delta) => break delta.value,
+                                SessionEvent::ContainerViews(delta) => return Err(format!(
+                                    "unexpected E02 container change at {}", delta.server_sequence
+                                ).into()),
+                                _ => {}
+                            }
+                        };
+                        require_dialogue(&reply, talk.npc_actor, &expected)?;
+                        dialogue.apply(reply);
+                        let rendered = npc_dialogue::panel_text(&dialogue);
+                        assert_eq!(rendered, expected);
+                        if talk.text == "balance" {
+                            balance = Some(rendered);
+                        }
+                        inventory.apply(session.inventory().cloned());
+                        let mut actual = [0u64; 3];
+                        for coin in inventory.rows().into_iter().filter(|item| [3031, 3035, 3043].contains(&item.appearance_id)) {
+                            let denomination = match coin.appearance_id {
+                                3031 => 0,
+                                3035 => 1,
+                                _ => 2,
+                            };
+                            actual[denomination] += u64::from(coin.count.get());
+                            assert!(inventory.select(coin.handle));
+                            assert_eq!(inventory.selected_item(), Some(coin));
+                            assert!(inventory.text().contains(&format!("×{}", coin.count)));
+                        }
+                        assert_eq!(actual, counts);
+                    }
+                    logout::COMMAND_TYPE_LOGOUT_INTENT => {
+                        let outcome = session.logout().await?;
+                        assert_eq!(outcome.result, Some(logout::LogoutResult::Accepted));
+                        session.drain_through_logout(outcome).await?;
+                        logout_seen = true;
+                    }
+                    other => return Err(format!("unexpected E02 client command {other}").into()),
+                }
+                // Events have already passed production decoding and revision checks.
+                session.take_events();
+            }
+            assert!(logout_seen);
+            assert!(replies.next().is_none());
+            Ok(balance)
+        },
+    ).await?;
+    let expected_balance = if variant == "client" { 0 } else { 9900 };
+    assert_eq!(result, Some(balance_line(expected_balance)));
+    Ok(())
+}

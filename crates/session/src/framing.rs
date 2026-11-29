@@ -98,6 +98,20 @@ pub async fn write_frame<S: AsyncWrite + Unpin>(
     stream.write_all(&length.to_prefix()).await?;
     stream.write_all(body).await?;
     stream.flush().await?;
+    #[cfg(feature = "test-support")]
+    if decode_wire_envelope(body).is_ok_and(|frame| frame.message_type() != MessageType::ClientBootstrap) {
+        let _ = CLIENT_CAPTURE.try_with(|capture| {
+            let mut capture = capture.borrow_mut();
+            if let Some(frames) = capture.as_mut() {
+                if frames.len() + 4 + body.len() <= 16 * 1024 * 1024 {
+                    frames.extend_from_slice(&length.to_prefix());
+                    frames.extend_from_slice(body);
+                } else {
+                    *capture = None;
+                }
+            }
+        });
+    }
     Ok(())
 }
 
@@ -195,6 +209,21 @@ pub async fn capture_server_frames<T>(future: impl Future<Output = T>) -> (T, Op
             (result, frames)
         })
         .await
+}
+
+#[cfg(feature = "test-support")]
+tokio::task_local! {
+    static CLIENT_CAPTURE: std::cell::RefCell<Option<Vec<u8>>>;
+}
+
+/// Capture live server and client frames. Bootstrap authentication material is excluded.
+#[cfg(feature = "test-support")]
+pub async fn capture_exchange<T>(future: impl Future<Output = T>) -> (T, Option<(Vec<u8>, Vec<u8>)>) {
+    CLIENT_CAPTURE.scope(std::cell::RefCell::new(Some(Vec::new())), async {
+        let (result, incoming) = capture_server_frames(future).await;
+        let outgoing = CLIENT_CAPTURE.with(|capture| capture.borrow_mut().take());
+        (result, incoming.zip(outgoing))
+    }).await
 }
 
 pub(super) async fn read_frame_body<S: AsyncRead + Unpin>(

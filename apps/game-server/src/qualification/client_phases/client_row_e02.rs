@@ -143,6 +143,17 @@ async fn approach_along(
         .ok_or_else(|| format!("step=walk-npc observed=actor-not-visible:{}", npc.key).into())
 }
 
+fn reject_route_mutations(events: Vec<SessionEvent>) -> TestResult {
+    for event in events {
+        if matches!(event, SessionEvent::Inventory(_) | SessionEvent::ContainerViews(_)
+            | SessionEvent::NpcConversation(_) | SessionEvent::InventoryCapacity(_)
+            | SessionEvent::OpenContainer(_)) {
+            return Err(format!("unexpected E02 route publication: {event:?}").into());
+        }
+    }
+    Ok(())
+}
+
 pub(super) async fn find_exchange_npc(
     client: &mut DevClientSession,
     world: &BundleWorld,
@@ -168,7 +179,7 @@ pub(super) async fn find_exchange_npc(
             .ok_or("step=walk-npc observed=no-discriminating-landing")?;
         harness_support::route_step(client, direction, expected).await?;
         verdict::Harness::global().progress("walk");
-        client.take_events();
+        reject_route_mutations(client.take_events())?;
     }
     let entities = client.world_entities().ok_or("step=walk-npc observed=no-entity-view")?;
     let actor = visible_kepar(entities.iter(), banker)?;
@@ -258,21 +269,35 @@ const COIN_KEYS: [&str; 3] = [
     "oteryn:item.tibia.i3043",
 ];
 
-async fn durable_backpack(clients: &SeamClients<'_>) -> TestResult<Vec<(String, i32, String, i64)>> {
+type DurableItem = (String, i32, String, i64, Option<String>, String, serde_json::Value);
+
+async fn durable_backpack(clients: &SeamClients<'_>) -> TestResult<Vec<DurableItem>> {
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
     Ok(sqlx::query_as(
-        "WITH RECURSIVE carried AS (
-             SELECT e.item_instance_id, 1 AS depth, e.parent_item_instance_id
+        "WITH RECURSIVE placements AS (
+             SELECT e.item_instance_id, e.parent_item_instance_id, e.placement_ordinal::text
              FROM game_item_container_entries e
              WHERE e.character_id=encode($1,'hex')::uuid AND e.world_id=encode($2,'hex')::uuid
              UNION ALL
-             SELECT n.item_instance_id, c.depth+1, n.parent_item_instance_id
-             FROM carried c JOIN game_item_nested_entries n
-                 ON n.parent_item_instance_id=c.item_instance_id
+             SELECT n.item_instance_id, n.parent_item_instance_id, n.placement_ordinal::text
+             FROM game_item_nested_entries n
+             WHERE n.world_id=encode($2,'hex')::uuid
+         ), carried AS (
+             SELECT b.item_instance_id, 0 AS depth, NULL::uuid AS parent_item_instance_id,
+                    'backpack'::text AS placement_ordinal
+             FROM game_item_container_slots b
+             WHERE b.character_id=encode($1,'hex')::uuid AND b.world_id=encode($2,'hex')::uuid
+             UNION ALL
+             SELECT e.item_instance_id, 0, NULL::uuid, 'equipment:' || e.slot::text
+             FROM game_character_equipment_slots e
+             WHERE e.character_id=encode($1,'hex')::uuid AND e.world_id=encode($2,'hex')::uuid
+             UNION ALL
+             SELECT n.item_instance_id, c.depth+1, n.parent_item_instance_id, n.placement_ordinal
+             FROM carried c JOIN placements n ON n.parent_item_instance_id=c.item_instance_id
              WHERE c.depth<8
          )
          SELECT i.item_instance_id::text, c.depth,
-                i.definition_production_key, i.quantity
+                i.definition_production_key, i.quantity, c.parent_item_instance_id::text, c.placement_ordinal, to_jsonb(i)
          FROM carried c JOIN game_item_instances i USING (item_instance_id)
          WHERE i.lifecycle=1 ORDER BY i.item_instance_id",
     )
@@ -282,18 +307,77 @@ async fn durable_backpack(clients: &SeamClients<'_>) -> TestResult<Vec<(String, 
     .await?)
 }
 
+async fn committed_capacity(
+    clients: &SeamClients<'_>,
+    items: &[DurableItem],
+) -> TestResult<(u64, u64)> {
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let (level, vocation): (i64, String) = sqlx::query_as(
+        "SELECT p.level, coalesce(b.vocation, 'none') FROM game_character_progression_state p
+         LEFT JOIN game_character_build_state b USING (character_id)
+         WHERE p.character_id=encode($1,'hex')::uuid",
+    )
+    .bind(clients.characters[1].as_slice())
+    .fetch_one(&mut database).await?;
+    if vocation != "none" || level != 2 {
+        return Err(format!("unexpected E02 capacity precondition: {vocation} level {level}").into());
+    }
+    // The admitted Newhaven character has Global's 600 oz at level 2, without a vocation.
+    let capacity = 60_000;
+    let mut carried = 0;
+    for (_, _, key, quantity, _, _, _) in items {
+        // Centi-ounce weights from the TibiaWiki item pages for the starter kit and coins.
+        let weight = match key.strip_prefix("oteryn:item.tibia.i") {
+            Some("3031" | "3035" | "3043") => 10,
+            Some("266" | "268") => 270, // Health and Mana Potions
+            Some("2854" | "3003" | "3559") => 1800, // Backpack, Rope, Leather Legs
+            Some("3272") => 1500, // Rapier
+            Some("3355") => 2200, // Leather Helmet
+            Some("34017") => 500, // Torch
+            Some("3412") => 4000, // Wooden Shield
+            Some("3457") => 3500, // Shovel
+            Some("3552") => 900, // Leather Boots
+            Some("3561") => 2400, // Jacket
+            Some("3578") => 520, // Fish
+            _ => return Err(format!("E02 has no independent weight for {key}").into()),
+        };
+        carried += weight * u64::try_from(*quantity)?;
+    }
+    Ok((capacity, carried))
+}
+
+async fn require_first_capacity(client: &mut DevClientSession, total: u64, carried: u64) -> TestResult {
+    use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
+    let sequence = client.last_server_sequence() + 1;
+    let expected = InventoryCapacity::from_carried(total, carried).ok_or("invalid E02 capacity")?;
+    match client.session_mut().read_pushed_event().await? {
+        SessionEvent::InventoryCapacity(delta)
+            if delta.server_sequence == sequence && delta.value == expected => {
+                evidence(&format!("E02_ADMISSION_CAPACITY sequence={sequence} total={} free={}", expected.capacity, expected.free));
+                Ok(())
+            }
+        observed => Err(format!("first E02 publication expected {expected:?} at {sequence}, got {observed:?}").into()),
+    }
+}
+
+pub(super) async fn check_relog_capacity(client: &mut DevClientSession, clients: &SeamClients<'_>) -> TestResult {
+    let (total, carried) = committed_capacity(clients, &durable_backpack(clients).await?).await?;
+    require_first_capacity(client, total, carried).await
+}
+
 pub(super) struct ExchangeProof {
     refs: [std::num::NonZeroU32; 3],
     inventory: CharacterInventory,
-    durable_other: Vec<(String, i32, String, i64)>,
+    durable_other: Vec<DurableItem>,
     pub(super) coins: [u64; 3],
     pub(super) bank: u64,
     checkpoints: String,
+    character: [u8; 16],
 }
 
 impl ExchangeProof {
     pub(super) async fn start(
-        client: &DevClientSession,
+        client: &mut DevClientSession,
         clients: &SeamClients<'_>,
         refs: [std::num::NonZeroU32; 3],
         coins: [u64; 3],
@@ -302,18 +386,13 @@ impl ExchangeProof {
             .inventory()
             .cloned()
             .ok_or("E02 initial inventory absent")?;
-        let rope = provisioning::item_reference(&provisioning::item_index()?, 3003)?;
-        if !inventory
-            .entries
-            .iter()
-            .any(|item| item.item_definition_ref == rope)
-        {
-            return Err("E02 unrelated rope fixture missing".into());
+        if inventory.main_backpack.is_none() {
+            return Err("E02 starter backpack absent".into());
         }
-        let durable_other = durable_backpack(clients)
-            .await?
-            .into_iter()
-            .filter(|(_, _, item, _)| !COIN_KEYS.contains(&item.as_str()))
+        let durable = durable_backpack(clients).await?;
+        let (capacity, carried) = committed_capacity(clients, &durable).await?;
+        let durable_other = durable.into_iter()
+            .filter(|(_, _, item, _, _, _, _)| !COIN_KEYS.contains(&item.as_str()))
             .collect();
         let mut proof = Self {
             refs,
@@ -321,10 +400,12 @@ impl ExchangeProof {
             durable_other,
             coins,
             bank: 0,
-            checkpoints: format!("refs={},{},{}\n", refs[0], refs[1], refs[2]),
+            character: clients.characters[1],
+            checkpoints: format!("refs={},{},{}\ncapacity={capacity},{carried},{}\n", refs[0], refs[1], refs[2], client.last_server_sequence() + 1),
         };
         proof.check(client, clients, false).await?;
         proof.checkpoint(client, 0);
+        require_first_capacity(client, capacity, carried).await?;
         Ok(proof)
     }
 
@@ -343,14 +424,15 @@ impl ExchangeProof {
         require_custody(self.coins, self.bank, coins, bank, collateral)?;
         let mut other = Vec::new();
         let mut durable_stacks = Vec::new();
-        for (id, depth, key, quantity) in durable_backpack(clients).await? {
-            if let Some(denomination) = COIN_KEYS.iter().position(|&coin| coin == key) {
-                if depth != 1 {
+        for item in durable_backpack(clients).await? {
+            let (id, depth, key, quantity, _, _, _) = &item;
+            if let Some(denomination) = COIN_KEYS.iter().position(|&coin| coin == key.as_str()) {
+                if *depth != 1 {
                     return Err(format!("E02 unexpected nested coin {id} at depth {depth}").into());
                 }
-                durable_stacks.push((denomination, u64::try_from(quantity)?));
+                durable_stacks.push((denomination, u64::try_from(*quantity)?));
             } else {
-                other.push((id, depth, key, quantity));
+                other.push(item);
             }
         }
         let mut visible_stacks: Vec<_> = client.inventory().ok_or("E02 inventory absent")?
@@ -381,8 +463,9 @@ impl ExchangeProof {
         &self,
         client: &mut DevClientSession,
         expected_inventory: usize,
-    ) -> TestResult {
+    ) -> TestResult<bool> {
         let mut inventory = 0;
+        let mut capacity = false;
         for event in client.take_events() {
             match event {
                 SessionEvent::Inventory(delta) => {
@@ -391,8 +474,12 @@ impl ExchangeProof {
                         return Err(format!("E02 intermediate inventory publication at {}", delta.server_sequence).into());
                     }
                 }
+                SessionEvent::InventoryCapacity(_) => capacity = true,
                 SessionEvent::NpcConversation(delta) => {
                     return Err(format!("E02 unsolicited NPC reply at {}", delta.server_sequence).into());
+                }
+                SessionEvent::OpenContainer(delta) => {
+                    return Err(format!("E02 unsolicited open container publication at {}", delta.server_sequence).into());
                 }
                 SessionEvent::ContainerViews(delta) => {
                     return Err(format!("E02 unsolicited container publication at {}", delta.server_sequence).into());
@@ -403,7 +490,7 @@ impl ExchangeProof {
         if inventory != expected_inventory {
             return Err(format!("E02 expected {expected_inventory} inventory publications, observed {inventory}").into());
         }
-        Ok(())
+        Ok(capacity)
     }
 
     pub(super) async fn logout(
@@ -412,7 +499,8 @@ impl ExchangeProof {
         clients: &SeamClients<'_>,
     ) -> TestResult {
         harness_support::asserted_logout(client, clients.url).await?;
-        self.check_publications(client, 0)
+        self.check_publications(client, 0)?;
+        Ok(())
     }
 
     pub(super) async fn prompts(
@@ -435,6 +523,7 @@ impl ExchangeProof {
                     format!("E02 inventory mutated before confirmation after {word:?}").into(),
                 );
             }
+            self.record_reply(client, expected)?;
             self.checkpoint(client, 0);
         }
         Ok(())
@@ -455,21 +544,46 @@ impl ExchangeProof {
         let confirmation = client.next_command_id();
         let reply = talk(client, actor, "yes").await?;
         require_dialogue(&reply, actor, expected)?;
-        self.check_publications(client, usize::from(!unchanged_coins))?;
+        let published_capacity = self.check_publications(client, usize::from(!unchanged_coins))?;
+        let changed_weight = self.coins.iter().sum::<u64>() != coins.iter().sum();
+        if changed_weight && !published_capacity {
+            // Await the resulting capacity publication before any later command can explain it.
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+            loop {
+                client.service_liveness(Duration::from_millis(50)).await?;
+                if self.check_publications(client, 0)? {
+                    break;
+                }
+                if tokio::time::Instant::now() >= deadline {
+                    return Err(format!("E02 confirmation {confirmation} did not publish capacity").into());
+                }
+            }
+        }
         self.coins = coins;
         self.bank = bank;
         self.check(client, clients, false).await?;
         if unchanged_coins && client.inventory() != inventory.as_ref() {
             return Err("E02 refused confirmation changed inventory".into());
         }
+        self.record_reply(client, expected)?;
         self.checkpoint(client, confirmation);
+        Ok(())
+    }
+
+    fn record_reply(&mut self, client: &DevClientSession, expected: &str) -> TestResult {
+        use std::fmt::Write as _;
+        writeln!(self.checkpoints, "reply={}", serde_json::to_string(&(
+            client.next_command_id().checked_sub(1).ok_or("missing NPC command id")?,
+            expected,
+            self.coins,
+        ))?)?;
         Ok(())
     }
 
     pub(super) fn write_capture(
         self,
         variant: &str,
-        frames: Option<Vec<u8>>,
+        frames: Option<(Vec<u8>, Vec<u8>)>,
         session_id: String,
         sequence: u64,
     ) -> TestResult<String> {
@@ -477,14 +591,18 @@ impl ExchangeProof {
             .ok_or("E02 replay capture directory missing")?;
         let root = Path::new(&root);
         use std::io::Write as _;
-        let frames = frames.filter(|frames| !frames.is_empty()).ok_or("E02 capture empty or overflowed")?;
-        std::fs::File::create_new(root.join(format!("e02-{variant}.frames")))?
-            .write_all(&frames)?;
-        std::fs::File::create_new(root.join(format!("e02-{variant}.txt")))?
-            .write_all(
-                format!("session={session_id}\nafter_sequence={sequence}\n{}", self.checkpoints)
-                    .as_bytes(),
-            )?;
+        use sha2::{Digest, Sha256};
+        let (frames, commands) = frames.filter(|(frames, commands)| !frames.is_empty() && !commands.is_empty())
+            .ok_or("E02 capture empty or overflowed")?;
+        let metadata = format!("session={session_id}\nafter_sequence={sequence}\ncharacter={}\n{}",
+            uuid_text(&self.character), self.checkpoints);
+        let mut hashes = Vec::new();
+        for (extension, bytes) in [("frames", frames.as_slice()), ("commands", commands.as_slice()), ("txt", metadata.as_bytes())] {
+            std::fs::File::create_new(root.join(format!("e02-{variant}.{extension}")))?
+                .write_all(bytes)?;
+            hashes.push(Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect::<String>());
+        }
+        evidence(&format!("E02_CAPTURE_SEAL variant={variant} hashes={}", hashes.join(",")));
         Ok(format!("session={session_id} sequence={sequence}"))
     }
 }
@@ -518,6 +636,7 @@ pub(super) async fn seed_coin_profile(
     }
 
     let mut characters = clients.characters.to_vec();
+    evidence(&format!("FIXTURE row={row} bootstrap={name:?} vocation=Knight"));
     characters[1] = hunt_route::qualification_character(clients, 1, tag, name, "Knight").await?;
     let dedicated = SeamClients {
         characters: &characters,
@@ -536,10 +655,9 @@ pub(super) async fn seed_coin_profile(
     // The fixture accepts at most 20 per ordinary named profile and replays
     // identical claims in one session, so use three distinct grants totaling 50.
     for count in [11, 19, 20] {
+        evidence(&format!("FIXTURE row={row} item={GOLD_ID} count={count}"));
         character_prep::grant_item(&client, GOLD_ID, count).await?;
     }
-    character_prep::declare_seeded(row, "one rope", "witness unrelated backpack custody");
-    character_prep::grant_item(&client, 3003, 1).await?;
     if row == "E02.full" {
         character_prep::declare_seeded(
             row,
@@ -547,6 +665,7 @@ pub(super) async fn seed_coin_profile(
             "fund the initial crystal purchase without seeding the crystal output",
         );
         for count in [9, 16, 17, 18, 19, 20] {
+            evidence(&format!("FIXTURE row={row} item={PLATINUM_ID} count={count}"));
             character_prep::grant_item(&client, PLATINUM_ID, count).await?;
         }
     }
@@ -565,7 +684,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         ChannelId::decode(&clients.channel)?,
     )?;
     let refs = coin_refs()?;
-    use oteryn_dev_client::native_session::test_support::capture_server_frames;
+    use oteryn_dev_client::native_session::test_support::capture_exchange;
 
     let characters =
         seed_coin_profile(clients, "E02.client", "Coin Exchange Capture", 0x33, refs).await?;
@@ -573,9 +692,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         characters: &characters,
         ..*clients
     };
-    let (exchange_result, frames) = capture_server_frames(async {
+    let (exchange_result, frames) = capture_exchange(async {
         let mut client = connect_world(&dedicated, 0x33).await?;
-        let mut proof = ExchangeProof::start(&client, &dedicated, refs, [100, 0, 0]).await?;
+        let mut proof = ExchangeProof::start(&mut client, &dedicated, refs, [100, 0, 0]).await?;
         let talk_book = full_e2ef20::qualification_npc_talk_book(&mut client).await?;
         let (actor, npc_key) =
             find_exchange_npc(&mut client, world, &metadata.npcs, &talk_book).await?;
@@ -595,17 +714,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             .confirm(&mut client, &dedicated, actor, COMPLETE, [0, 1, 0], bank)
             .await?;
         proof.prompts(&mut client, &dedicated, actor, &[("balance", &balance)]).await?;
-        TestResult::Ok((client, actor, npc_key, proof))
+        let old_session = client.join_snapshot().game_session_id;
+        let sequence = client.last_server_sequence();
+        proof.logout(&mut client, &dedicated).await?;
+        TestResult::Ok((old_session, sequence, actor, npc_key, proof))
     })
     .await;
-    let (mut client, actor, npc_key, proof) = exchange_result?;
-    let old_session = client.join_snapshot().game_session_id;
+    let (old_session, sequence, actor, npc_key, proof) = exchange_result?;
     let session_id = uuid_text(old_session.as_bytes());
-    let sequence = client.last_server_sequence();
-    proof.logout(&mut client, &dedicated).await?;
-    drop(client);
-
     let mut fresh = connect_world(&dedicated, 0x33).await?;
+    check_relog_capacity(&mut fresh, &dedicated).await?;
     proof.check(&fresh, &dedicated, true).await?;
     if fresh.join_snapshot().game_session_id == old_session {
         return Err("step=client-capture-relogin observed=session-reused".into());
@@ -732,3 +850,7 @@ mod tests {
         assert!(require_custody([100, 0, 1], 0, [100, 0, 0], 0, false).is_err());
     }
 }
+
+#[cfg(test)]
+#[path = "client_row_e02_replay.rs"]
+mod shipped_replay;

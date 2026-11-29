@@ -261,6 +261,18 @@ impl CapacityChange {
         })
     }
 
+    /// Several committed commands can precede the next publication.
+    pub(in crate::qualification) fn followed_by(mut self, next: Self) -> TestResult<Self> {
+        if next.after_sequence <= self.after_sequence {
+            return Err("capacity confirmations out of order".into());
+        }
+        self.weight_delta = self.weight_delta.checked_add(next.weight_delta)
+            .ok_or("combined capacity delta overflow")?;
+        self.after_sequence = next.after_sequence;
+        self.command_id = next.command_id;
+        Ok(self)
+    }
+
     pub(in crate::qualification) fn from_fixture(
         name: &str,
         after_sequence: u64,
@@ -310,6 +322,13 @@ impl CapacityAssertions {
             carried,
             initial_sequence,
         })
+    }
+
+    pub(in crate::qualification) fn require_admission(&self) -> TestResult {
+        if self.last.is_none() {
+            return Err("first inventory capacity frame absent".into());
+        }
+        Ok(())
     }
 
     /// The row supplies the committed result of an asserted command as a

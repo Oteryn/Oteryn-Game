@@ -1598,8 +1598,20 @@ e02_replay() {
     echo "SEAM_EVIDENCE e2e_all scenario=E02.$variant status=FAIL evidence=missing-live-capture-binding"
     return 1
   fi
-  local replay_test=tests::e2e_e02::e02_coin_inventory_replay
-  if ! replay_output="$(E02_LIVE_VARIANT="$variant" E02_LIVE_CAPTURE_BINDING="$binding" cargo +1.100.0 test --locked -p oteryn-session --lib "$replay_test" -- --ignored --exact)"; then
+  local seal replay_test
+  seal="$(sed -nE "s/^SEAM_EVIDENCE E02_CAPTURE_SEAL variant=$variant hashes=([0-9a-f]{64},[0-9a-f]{64},[0-9a-f]{64})$/\1/p" "$seam_log")"
+  if [[ ! "$seal" =~ ^[0-9a-f]{64},[0-9a-f]{64},[0-9a-f]{64}$ ]]; then
+    echo "SEAM_EVIDENCE e2e_all scenario=E02.$variant status=FAIL evidence=missing-live-capture-seal"
+    return 1
+  fi
+  replay_test=qualification::client_world::client_row_e02::shipped_replay::e02_shipped_client_replay
+  local -a command
+  if [[ -n "${NODE_BOOT_LIBTEST:-}" ]]; then
+    command=("$NODE_BOOT_LIBTEST" "$replay_test" --ignored --exact)
+  else
+    command=(cargo +1.100.0 test --locked -p oteryn-game-server --lib "${NODE_CLOCK_FEATURES[@]}" "${NODE_SPAWN_FEATURES[@]}" "$replay_test" -- --ignored --exact)
+  fi
+  if ! replay_output="$(E02_LIVE_VARIANT="$variant" E02_LIVE_CAPTURE_BINDING="$binding" E02_LIVE_CAPTURE_SEAL="$seal" "${command[@]}")"; then
     printf '%s\n' "$replay_output"
     echo "SEAM_EVIDENCE e2e_all scenario=E02.$variant status=FAIL evidence=replay-failed"
     return 1
