@@ -53,6 +53,7 @@ const PARTY_CASTER_ACCOUNT: &str = "01934f10-7c00-7000-8000-000000000017";
 
 #[cfg(feature = "qualification-spawn")]
 const C02_ACCOUNT: &str = "01934f10-7c00-7000-8000-000000000024";
+const C02_CLIENT_ACCOUNT: &str = "01934f10-7c00-7000-8000-000000000029";
 
 #[cfg(feature = "qualification-spawn")]
 const C06_CASTER_ACCOUNT: &str = "01934f10-7c00-7000-8000-00000000001c";
@@ -1034,7 +1035,8 @@ async fn prepare_build(
         let account = uuid_text(record.account_id.as_bytes());
         match (profile, account.as_str()) {
             ("c11-unassigned", UNASSIGNED_ACCOUNT)
-            | ("c02-druid" | "c02-sorcerer", C02_ACCOUNT)
+            | ("c02-druid", C02_ACCOUNT)
+            | ("c02-sorcerer", C02_ACCOUNT | C02_CLIENT_ACCOUNT)
             | ("c10-sorcerer", C10_FULL_ACCOUNT | C10_CLIENT_ACCOUNT)
             | ("c11-knight", KNIGHT_ACCOUNT)
             | ("c12-monk", MONK_ACCOUNT)

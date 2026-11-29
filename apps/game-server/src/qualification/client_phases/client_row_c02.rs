@@ -248,7 +248,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let cells = world.movement_cells(room.movement_cells())?;
     let dedicated = character_prep::dedicated_named_character(
         clients,
-        "NODE_BOOT_C02_ACCOUNT",
+        "NODE_BOOT_C02_CLIENT_ACCOUNT",
         Some("Ranged Client"),
     )
     .await?;

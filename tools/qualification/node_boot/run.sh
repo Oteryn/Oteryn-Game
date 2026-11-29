@@ -45,6 +45,7 @@ readonly C16C_ACCOUNT_ID=01934f10-7c00-7000-8000-000000000025
 readonly W10_ACCOUNT_ID=01934f10-7c00-7000-8000-000000000026
 readonly G01_ACCOUNT=01934f10-7c00-7000-8000-000000000027
 readonly G17_ACCOUNT=01934f10-7c00-7000-8000-000000000028
+readonly C02_CLIENT_ACCOUNT=01934f10-7c00-7000-8000-000000000029
 readonly FRESH_KEY_ID=node-boot-fresh-key-1
 readonly RECOVERY_KEY_ID=node-boot-recovery-key-1
 readonly WORLD_ID=01934f10-7c02-7001-805b-3b1122334401
@@ -394,7 +395,7 @@ fi
 # Seed only this run's extra synthetic accounts through the same portal binary
 # and disposable environment as the upstream harness and composition.py.
 seed_mp_accounts() {
-  python3 - "$WORK" "$PVP_WORLD_ID" "${PVP_ACCOUNT_IDS[@]}" "${EXTRA_WORLD_ACCOUNTS[@]}" "$LIGHT_ACCOUNT_ID" "$EXIVA_ACCOUNT_ID" "$F5_C17A_ACCOUNT" "$F5_C17C_ACCOUNT" "$F5_C13_ACCOUNT" "$F5_C18A_ACCOUNT" "$F5_C17D_ACCOUNT" "$C11_UNASSIGNED_ACCOUNT" "$C11_KNIGHT_ACCOUNT" "$C12_MONK_ACCOUNT" "$S13_ACCOUNT" "$W19A_ACCOUNT" "$C05_TARGET_ACCOUNT" "$S13_PEER_ACCOUNT" "$C06_CASTER_ACCOUNT" "$C06_PEER_ACCOUNT" "$W18_ACCOUNT" "$C01_ACCOUNT" "$C02_ACCOUNT" "$C10_FULL_ACCOUNT" "$C10_CLIENT_ACCOUNT" "$C20D_ACCOUNT" "$C19B_ACCOUNT" "$W10_ACCOUNT_ID" "$C16C_ACCOUNT_ID" "$G17_ACCOUNT" "$G01_ACCOUNT" <<'PY_MP_SEED'
+  python3 - "$WORK" "$PVP_WORLD_ID" "${PVP_ACCOUNT_IDS[@]}" "${EXTRA_WORLD_ACCOUNTS[@]}" "$LIGHT_ACCOUNT_ID" "$EXIVA_ACCOUNT_ID" "$F5_C17A_ACCOUNT" "$F5_C17C_ACCOUNT" "$F5_C13_ACCOUNT" "$F5_C18A_ACCOUNT" "$F5_C17D_ACCOUNT" "$C11_UNASSIGNED_ACCOUNT" "$C11_KNIGHT_ACCOUNT" "$C12_MONK_ACCOUNT" "$S13_ACCOUNT" "$W19A_ACCOUNT" "$C05_TARGET_ACCOUNT" "$S13_PEER_ACCOUNT" "$C06_CASTER_ACCOUNT" "$C06_PEER_ACCOUNT" "$W18_ACCOUNT" "$C01_ACCOUNT" "$C10_FULL_ACCOUNT" "$C10_CLIENT_ACCOUNT" "$C20D_ACCOUNT" "$C19B_ACCOUNT" "$C02_ACCOUNT" "$C16C_ACCOUNT_ID" "$W10_ACCOUNT_ID" "$G01_ACCOUNT" "$G17_ACCOUNT" "$C02_CLIENT_ACCOUNT" <<'PY_MP_SEED'
 import json
 from pathlib import Path
 import secrets
@@ -420,7 +421,7 @@ for account in accounts:
     if account.endswith("000000000024"):
         credentials["email"] = "q_c02@example.invalid"
     seed("account", {"accountId": account, **credentials})
-    if account.endswith(("000000000016", "00000000001c", "00000000001d", "000000000024")):
+    if account.endswith(("000000000016", "00000000001c", "00000000001d", "000000000024", "000000000029")):
         row_accounts[account] = credentials
 (work / "row-accounts.json").write_text(json.dumps(row_accounts))
 PY_MP_SEED
@@ -1613,7 +1614,7 @@ character_bootstrap() { # §4.5 Characters from real Platform intents
     ops character bootstrap --socket "$BASE/run/control.sock" --operation-id "$c02_druid_operation"
     local c02_client_operation=01934f10-7c04-702a-805b-3b112233442a
     python3 "$GAME_SOURCE/tools/qualification/game_platform/composition.py" bootstrap \
-      "$WORK" "$C02_ACCOUNT" "$WORLD_ID" "$c02_client_operation" "${INTERPRETATION[@]}" "Ranged Client" Sorcerer
+      "$WORK" "$C02_CLIENT_ACCOUNT" "$WORLD_ID" "$c02_client_operation" "${INTERPRETATION[@]}" "Ranged Client" Sorcerer
     ops character bootstrap --socket "$BASE/run/control.sock" --operation-id "$c02_client_operation"
     # A separate character uses the existing disposable tag-3 birth gate for this account.
     local s16_operation=01934f10-7c04-7018-805b-3b1122334418
@@ -1710,9 +1711,9 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
     test_env+=("NODE_BOOT_S13_PEER_ACCOUNT=$S13_PEER_ACCOUNT")
     test_env+=("NODE_BOOT_C06_CASTER_ACCOUNT=$C06_CASTER_ACCOUNT")
     test_env+=("NODE_BOOT_C06_PEER_ACCOUNT=$C06_PEER_ACCOUNT" "NODE_BOOT_PLATFORM_GRANT_DIR=$WORK"
-      "NODE_BOOT_PLATFORM_GRANT_ACCOUNTS=$C02_ACCOUNT,$C12_MONK_ACCOUNT,$C06_CASTER_ACCOUNT,$C06_PEER_ACCOUNT")
+      "NODE_BOOT_PLATFORM_GRANT_ACCOUNTS=$C12_MONK_ACCOUNT,$C06_CASTER_ACCOUNT,$C06_PEER_ACCOUNT,$C02_ACCOUNT,$C02_CLIENT_ACCOUNT")
     test_env+=("NODE_BOOT_W18_ACCOUNT=$W18_ACCOUNT")
-    test_env+=("NODE_BOOT_C02_ACCOUNT=$C02_ACCOUNT")
+    test_env+=("NODE_BOOT_C02_ACCOUNT=$C02_ACCOUNT" "NODE_BOOT_C02_CLIENT_ACCOUNT=$C02_CLIENT_ACCOUNT")
     if [[ -z "${E2E_ALL_CAPTURE_DIR:-}" ]]; then
       local capture_dir
       capture_dir="$(mktemp -d "$WORK/e2e-captures.XXXXXX")"
