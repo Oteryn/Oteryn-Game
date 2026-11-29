@@ -43,7 +43,11 @@ use std::fmt;
 use std::io;
 use std::net::SocketAddr;
 use std::num::NonZeroU32;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+mod wire_capture;
+pub use wire_capture::{DevClientStream, WireCapture};
 
 pub use oteryn_client_runtime as client_runtime;
 pub use oteryn_client_ui as client_ui;
@@ -235,6 +239,19 @@ pub async fn connect_and_join(request: JoinRequest<'_>) -> Result<JoinSnapshot, 
 /// `connect_and_join`'s full join, but keeps the admitted connection: see
 /// `oteryn_session::Session` for the sequence, revision and liveness discipline it carries.
 pub async fn connect_session(request: JoinRequest<'_>) -> Result<DevClientSession, DevClientError> {
+    connect_session_with_capture(request, None).await
+}
+
+pub async fn connect_session_captured(
+    request: JoinRequest<'_>,
+) -> Result<DevClientSession, DevClientError> {
+    connect_session_with_capture(request, Some(Arc::new(Mutex::new(WireCapture::default())))).await
+}
+
+async fn connect_session_with_capture(
+    request: JoinRequest<'_>,
+    capture: Option<Arc<Mutex<WireCapture>>>,
+) -> Result<DevClientSession, DevClientError> {
     let started = Instant::now();
     let stream = oteryn_session_tcp::connect(TcpConnect {
         address: request.address,
@@ -245,7 +262,7 @@ pub async fn connect_session(request: JoinRequest<'_>) -> Result<DevClientSessio
     .await
     .map_err(|error| contextualize_transport(error, started))?;
     let session = Session::admit(
-        stream,
+        DevClientStream::new(stream, capture.clone()),
         Admission {
             appearance_items: None,
             schema_revision: request.schema_revision,
@@ -261,7 +278,17 @@ pub async fn connect_session(request: JoinRequest<'_>) -> Result<DevClientSessio
         let last_frame = join_last_frame(&error);
         contextualize_session(error, "join_snapshot", started, last_frame)
     })?;
-    Ok(DevClientSession { session, started })
+    if let Some(capture) = &capture {
+        capture
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .admitted = true;
+    }
+    Ok(DevClientSession {
+        session,
+        started,
+        capture,
+    })
 }
 
 /// Connect a fresh TLS transport and recover the same server session with its retained selection.
@@ -274,10 +301,14 @@ pub async fn resume_session(
     let stream = oteryn_session_tcp::connect(transport)
         .await
         .map_err(|error| contextualize_transport(error, started))?;
-    let session = Session::resume(stream, previous, recovery)
+    let session = Session::resume(DevClientStream::new(stream, None), previous, recovery)
         .await
         .map_err(|error| contextualize_session(error, "resume", started, "unknown"))?;
-    Ok(DevClientSession { session, started })
+    Ok(DevClientSession {
+        session,
+        started,
+        capture: None,
+    })
 }
 
 pub use oteryn_session::{Recovery, RecoveryState};
@@ -287,11 +318,22 @@ pub use oteryn_session_tcp::TcpConnect as RecoveryTransport;
 /// dev client's error type. Dropping it closes the connection.
 #[derive(Debug)]
 pub struct DevClientSession {
-    session: Session<TcpTlsStream>,
+    session: Session<DevClientStream>,
+    capture: Option<Arc<Mutex<WireCapture>>>,
     started: Instant,
 }
 
 impl DevClientSession {
+    /// Return exactly the bytes read and written, excluding the signed bootstrap.
+    pub fn take_wire_capture(&mut self) -> Option<WireCapture> {
+        let capture = self.capture.as_ref()?;
+        Some(std::mem::take(
+            &mut *capture
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        ))
+    }
+
     /// Drops the TLS stream and retains only client continuity for a later recovery attempt.
     pub fn disconnect(self) -> RecoveryState {
         self.session.disconnect()
@@ -319,7 +361,7 @@ impl DevClientSession {
 
     /// The session used by the native feature adapters. Qualification code deliberately uses
     /// this instead of manufacturing command frames or decoding replies itself.
-    pub fn session_mut(&mut self) -> &mut Session<TcpTlsStream> {
+    pub fn session_mut(&mut self) -> &mut Session<DevClientStream> {
         &mut self.session
     }
 

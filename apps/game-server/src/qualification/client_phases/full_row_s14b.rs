@@ -16,7 +16,32 @@ use sqlx::Connection;
 
 #[path = "full_row_s14b_replay.rs"]
 mod replay;
-use replay::{Action, Client};
+use replay::Client;
+
+const UPDATED: &str = "The team listing was updated.";
+const REMOVED: &str = "The team listing was removed.";
+// Crystal 201189f871d23597b82caf88fd611454a2ddefb8, protocolgame.cpp:3148.
+const REQUEST_LEADER: &str = "There is a new request to join your team.";
+const REQUEST_MEMBER: &str = "Your request to join the team was sent.";
+const CANCEL_LEADER: &str = "A request to join your team was withdrawn.";
+const CANCEL_MEMBER: &str = "Your request to join the team was withdrawn.";
+
+#[derive(Clone, Copy)]
+struct ApplicantProfile<'a> {
+    name: &'a str,
+    level: u16,
+    vocation: u8,
+}
+
+impl ApplicantProfile<'_> {
+    fn matches(self, row: &tf::Applicant, status: tf::MemberStatus) -> bool {
+        row.name == self.name
+            && row.level == self.level
+            && row.vocation == self.vocation
+            && row.handle != 0
+            && row.status == status
+    }
+}
 
 async fn query(
     client: &mut Client,
@@ -26,7 +51,6 @@ async fn query(
         .map_err(|error| format!("step=encode-query;observed={error:?}"))?;
     let reply = client
         .record(
-            Action::Query(request),
             tf::CAPABILITY_TEAM_FINDER_MEMBERS_V1,
             tf::COMMAND_TYPE_TEAM_FINDER_QUERY,
             payload,
@@ -57,23 +81,24 @@ fn unique_listing(
         return Err("step=browse;observed=applicants-result".into());
     };
     expect(next.is_none(), "browse", "incomplete-page")?;
-    let mut matches = listings
-        .into_iter()
-        .filter(|entry| entry.name == leader_name);
-    let found = matches.next();
-    expect(matches.next().is_none(), "browse", "duplicate-leader")?;
-    Ok(found)
+    match listings.as_slice() {
+        [] => Ok(None),
+        [entry] if entry.name == leader_name && entry.leader_handle != 0 => {
+            Ok(listings.into_iter().next())
+        }
+        _ => Err(format!("step=browse;observed=unexpected-page:{listings:?}").into()),
+    }
 }
 
 async fn applicants(
     client: &mut Client,
-    leader_name: &str,
+    leader: ApplicantProfile<'_>,
     want: Option<LeaderListing>,
-    pending_member: Option<&str>,
+    pending_member: Option<ApplicantProfile<'_>>,
 ) -> TestResult {
     let observed = query(client, tf::TeamFinderQuery::Applicants { after: None }).await?;
     expect(
-        exact_applicants(&observed, leader_name, want, pending_member),
+        exact_applicants(&observed, leader, want, pending_member),
         "applicants",
         observed,
     )
@@ -81,9 +106,9 @@ async fn applicants(
 
 fn exact_applicants(
     observed: &tf::TeamFinderResult,
-    leader_name: &str,
+    leader: ApplicantProfile<'_>,
     want: Option<LeaderListing>,
-    pending_member: Option<&str>,
+    pending_member: Option<ApplicantProfile<'_>>,
 ) -> bool {
     let tf::TeamFinderResult::Applicants {
         listing,
@@ -94,19 +119,16 @@ fn exact_applicants(
     else {
         return false;
     };
-    if *listing != want || *occupied_slots != 0 || next.is_some() {
+    if *listing != want || *occupied_slots != if want.is_some() { 2 } else { 0 } || next.is_some() {
         return false;
     }
     match (want, pending_member, members.as_slice()) {
         (None, None, []) => true,
-        (Some(_), None, [leader]) => {
-            leader.name == leader_name && leader.status == tf::MemberStatus::Accepted
-        }
-        (Some(_), Some(member_name), [leader, member]) => {
-            leader.name == leader_name
-                && leader.status == tf::MemberStatus::Accepted
-                && member.name == member_name
-                && member.status == tf::MemberStatus::Pending
+        (Some(_), None, [row]) => leader.matches(row, tf::MemberStatus::Accepted),
+        (Some(_), Some(member), [lead_row, member_row]) => {
+            leader.matches(lead_row, tf::MemberStatus::Accepted)
+                && member.matches(member_row, tf::MemberStatus::Pending)
+                && lead_row.handle != member_row.handle
         }
         _ => false,
     }
@@ -117,7 +139,6 @@ async fn member_action(client: &mut Client, action: tf::MemberAction) -> TestRes
         .map_err(|error| format!("step=encode-member;observed={error:?}"))?;
     let reply = client
         .record(
-            Action::Member(action),
             tf::CAPABILITY_TEAM_FINDER_MEMBERS_V1,
             tf::COMMAND_TYPE_TEAM_FINDER_MEMBER_ACTION,
             payload,
@@ -131,7 +152,6 @@ async fn upsert(client: &mut Client, listing: LeaderListing) -> TestResult<Comma
         .map_err(|error| format!("step=encode;observed={error:?}"))?;
     let reply = client
         .record(
-            Action::Leader(Some(listing)),
             leader::CAPABILITY_TEAM_FINDER_LEADER_V1,
             leader::COMMAND_TYPE_TEAM_FINDER_LEADER_UPSERT,
             payload,
@@ -143,7 +163,6 @@ async fn upsert(client: &mut Client, listing: LeaderListing) -> TestResult<Comma
 async fn remove(client: &mut Client) -> TestResult<CommandStatus> {
     let reply = client
         .record(
-            Action::Leader(None),
             leader::CAPABILITY_TEAM_FINDER_LEADER_V1,
             leader::COMMAND_TYPE_TEAM_FINDER_LEADER_REMOVE,
             Vec::new(),
@@ -160,29 +179,42 @@ fn capable(client: &Client, capability: u32) -> TestResult {
     )
 }
 
-fn leader_listing() -> LeaderListing {
+fn leader_listing(timestamp: u32) -> LeaderListing {
     LeaderListing {
         min_level: 3,
         max_level: 4_321,
         vocation_mask: 0x3f,
         slots: 7,
-        free_slots: 7,
+        free_slots: 5,
         party_members_join: false,
-        timestamp: 1,
+        timestamp,
         target: TeamTarget::Boss(1),
     }
 }
 
-async fn character_name(
+async fn character_fixture(
     connection: &mut sqlx::PgConnection,
     character: &[u8; 16],
-) -> TestResult<String> {
-    Ok(sqlx::query_scalar(
-        "SELECT name FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid",
+) -> TestResult<(String, u16, u8)> {
+    let (name, level, vocation): (String, i64, String) = sqlx::query_as(
+        "SELECT r.name, p.level, b.vocation FROM game_character_roots r
+         JOIN game_character_progression_state p USING (character_id)
+         JOIN game_character_build_state b USING (character_id)
+         WHERE r.character_id=encode($1,'hex')::uuid",
     )
     .bind(character.as_slice())
     .fetch_one(connection)
-    .await?)
+    .await?;
+    // Crystal 201189f8, data/XML/vocations.xml. Node Boot defaults to Sorcerer.
+    let vocation = match vocation.as_str() {
+        "knight" => 1,
+        "paladin" => 2,
+        "sorcerer" => 3,
+        "druid" => 4,
+        "monk" => 5,
+        _ => return Err(format!("unexpected S14b fixture vocation {vocation}").into()),
+    };
+    Ok((name, u16::try_from(level)?, vocation))
 }
 
 async fn pending(
@@ -191,24 +223,89 @@ async fn pending(
     expected: Option<i16>,
     step: &str,
 ) -> TestResult {
-    let status: Option<i16> = sqlx::query_scalar(
-        "SELECT status FROM game_team_finder_members WHERE leader_character_id=encode($1,'hex')::uuid \
-         AND member_character_id=encode($2,'hex')::uuid",
+    let rows: Vec<(String, String, String, i16)> = sqlx::query_as(
+        "SELECT world_id::text, channel_id::text, member_character_id::text, status
+         FROM game_team_finder_members
+         WHERE leader_character_id=encode($1,'hex')::uuid
+         ORDER BY member_character_id LIMIT 2",
     )
     .bind(clients.characters[0].as_slice())
-    .bind(clients.characters[1].as_slice())
-    .fetch_optional(connection)
+    .fetch_all(connection)
     .await?;
-    expect(status == expected, step, status)
+    let expected: Vec<_> = expected
+        .into_iter()
+        .map(|status| {
+            (
+                uuid_text(&clients.world),
+                uuid_text(&clients.channel),
+                uuid_text(&clients.characters[1]),
+                status,
+            )
+        })
+        .collect();
+    expect(rows == expected, step, rows)
 }
 
-async fn template_exists(
+async fn durable_listing(
+    connection: &mut sqlx::PgConnection,
+    clients: &SeamClients<'_>,
+    expected: Option<(LeaderListing, &[u8; 16])>,
+) -> TestResult {
+    let observed: Option<serde_json::Value> = sqlx::query_scalar(
+        "SELECT jsonb_build_array(l.min_level, l.max_level, l.vocation_mask, l.team_slots,
+             l.free_slots, l.party_members_join, l.client_timestamp, l.team_type, l.target_id,
+             l.hunt_area, a.world_id, a.channel_id, a.leader_game_session_id)
+         FROM game_team_finder_leader_listings l
+         LEFT JOIN game_team_finder_active_listings a USING (leader_character_id)
+         WHERE l.leader_character_id=encode($1,'hex')::uuid",
+    )
+    .bind(clients.characters[0].as_slice())
+    .fetch_optional(connection)
+    .await?;
+    let expected = expected.map(|(listing, session)| {
+        serde_json::json!([
+            listing.min_level,
+            listing.max_level,
+            listing.vocation_mask,
+            listing.slots,
+            listing.free_slots,
+            listing.party_members_join,
+            listing.timestamp,
+            1,
+            1,
+            null,
+            uuid_text(&clients.world),
+            uuid_text(&clients.channel),
+            uuid_text(session),
+        ])
+    });
+    expect(observed == expected, "durable-listing", observed)
+}
+
+async fn inventory_tree(
     connection: &mut sqlx::PgConnection,
     character: &[u8; 16],
-) -> TestResult<bool> {
+) -> TestResult<serde_json::Value> {
     Ok(sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM game_team_finder_leader_listings \
-         WHERE leader_character_id=encode($1,'hex')::uuid)",
+        "WITH RECURSIVE edges AS (
+             SELECT item_instance_id, parent_item_instance_id, to_jsonb(e) AS location
+             FROM game_item_container_entries e
+             UNION ALL
+             SELECT item_instance_id, parent_item_instance_id, to_jsonb(e)
+             FROM game_item_nested_entries e
+         ), carried AS (
+             SELECT item_instance_id, to_jsonb(s) AS location FROM game_item_container_slots s
+             WHERE character_id=encode($1,'hex')::uuid
+             UNION
+             SELECT item_instance_id, to_jsonb(s) FROM game_character_equipment_slots s
+             WHERE character_id=encode($1,'hex')::uuid
+             UNION
+             SELECT e.item_instance_id, e.location FROM carried c
+             JOIN edges e ON c.item_instance_id=e.parent_item_instance_id
+         )
+         SELECT COALESCE(jsonb_agg(jsonb_build_array(c.location, to_jsonb(i))
+             ORDER BY i.item_instance_id, c.location), '[]'::jsonb)
+         FROM carried c JOIN game_item_instances i USING (item_instance_id)",
     )
     .bind(character.as_slice())
     .fetch_one(connection)
@@ -226,7 +323,7 @@ async fn listing_status(
         .await?
         .ok_or_else(|| format!("step={step};observed=listing-missing"))?;
     expect(
-        listing.listing == want && listing.occupied_slots == 0 && listing.status == status,
+        listing.listing == want && listing.occupied_slots == 2 && listing.status == status,
         step,
         &listing,
     )?;
@@ -235,37 +332,65 @@ async fn listing_status(
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
     const PENDING: Option<i16> = Some(1);
-    let want = leader_listing();
     let mut connection = sqlx::PgConnection::connect(clients.url).await?;
     let leader_id = &clients.characters[0];
-    let leader_name = character_name(&mut connection, leader_id).await?;
-    let member_name = character_name(&mut connection, &clients.characters[1]).await?;
-    let mut lead = Client::new(connect_character(clients, 0xe2, 0).await?);
-    let mut member = Client::new(connect_world(clients, 0xe3).await?);
+    let (leader_name, level, vocation) = character_fixture(&mut connection, leader_id).await?;
+    let lead_profile = ApplicantProfile {
+        name: &leader_name,
+        level,
+        vocation,
+    };
+    let (member_name, level, vocation) =
+        character_fixture(&mut connection, &clients.characters[1]).await?;
+    let member_profile = ApplicantProfile {
+        name: &member_name,
+        level,
+        vocation,
+    };
+    let mut lead = Client::new(connect_character_recording(clients, 0xe2, 0, true).await?);
+    let mut member = Client::new(connect_character_recording(clients, 0xe3, 1, true).await?);
+    for (client, profile) in [(&mut lead, lead_profile), (&mut member, member_profile)] {
+        evidence(&format!(
+            "FIXTURE scenario=S14b.full name={:?} level={} vocation={} premium=active",
+            profile.name, profile.level, profile.vocation
+        ));
+        character_prep::grant_premium(&client.wire).await?;
+        full_e2ef7::require_current_light_premium(&mut client.wire).await?;
+    }
+    let baseline = [
+        inventory_tree(&mut connection, leader_id).await?,
+        inventory_tree(&mut connection, &clients.characters[1]).await?,
+    ];
+    let client_baseline = [lead.inventory_signature()?, member.inventory_signature()?];
     capable(&lead, leader::CAPABILITY_TEAM_FINDER_LEADER_V1)?;
     capable(&lead, tf::CAPABILITY_TEAM_FINDER_MEMBERS_V1)?;
     capable(&member, tf::CAPABILITY_TEAM_FINDER_MEMBERS_V1)?;
-    expect(
-        !template_exists(&mut connection, leader_id).await?,
-        "baseline",
-        "template-present",
-    )?;
+    durable_listing(&mut connection, clients, None).await?;
     expect(
         browse(&mut member, &leader_name).await?.is_none(),
         "baseline",
         "listing-present",
     )?;
-    applicants(&mut lead, &leader_name, None, None).await?;
+    applicants(&mut lead, lead_profile, None, None).await?;
     pending(&mut connection, clients, None, "baseline-member").await?;
 
+    let server_now: i64 =
+        sqlx::query_scalar("SELECT extract(epoch FROM clock_timestamp())::bigint")
+            .fetch_one(&mut connection)
+            .await?;
+    // Set an upcoming start time so the advertisement is live throughout this journey.
+    let want = leader_listing(u32::try_from(server_now + 600)?);
     let status = upsert(&mut lead, want).await?;
     expect(status == CommandStatus::Accepted, "leader-upsert", status)?;
-    expect(
-        template_exists(&mut connection, leader_id).await?,
-        "leader-upsert",
-        "template-missing",
-    )?;
-    applicants(&mut lead, &leader_name, Some(want), None).await?;
+    lead.expect_notice(UPDATED).await?;
+    let leader_session = lead.wire.join_snapshot().game_session_id;
+    durable_listing(
+        &mut connection,
+        clients,
+        Some((want, leader_session.as_bytes())),
+    )
+    .await?;
+    applicants(&mut lead, lead_profile, Some(want), None).await?;
     let handle = listing_status(
         &mut member,
         &leader_name,
@@ -277,6 +402,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
 
     let status = member_action(&mut member, tf::MemberAction::Request { leader: handle }).await?;
     expect(status == CommandStatus::Accepted, "request", status)?;
+    lead.expect_notice(REQUEST_LEADER).await?;
+    member.expect_notice(REQUEST_MEMBER).await?;
     listing_status(
         &mut member,
         &leader_name,
@@ -285,14 +412,23 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         "request-status",
     )
     .await?;
-    applicants(&mut lead, &leader_name, Some(want), Some(&member_name)).await?;
+    applicants(&mut lead, lead_profile, Some(want), Some(member_profile)).await?;
     pending(&mut connection, clients, PENDING, "request-durable").await?;
 
     // Keep the leader online so its advertisement and the member's pending row
     // must survive the member's new session. Browse issues that session's handle.
-    logout(&mut member, "request-member-logout").await?;
+    logout(&mut member, clients.url, "request-member-logout").await?;
     let requested = member;
-    let mut member = Client::new(connect_world(clients, 0xe4).await?);
+    let mut member = Client::new(connect_character_recording(clients, 0xe4, 1, true).await?);
+    full_e2ef7::require_current_light_premium(&mut member.wire).await?;
+    let stored = inventory_tree(&mut connection, &clients.characters[1]).await?;
+    expect(stored == baseline[1], "relog-inventory-tree", stored)?;
+    let projected = member.inventory_signature()?;
+    expect(
+        projected == client_baseline[1],
+        "relog-client-inventory",
+        projected,
+    )?;
     let handle = listing_status(
         &mut member,
         &leader_name,
@@ -301,11 +437,19 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         "request-relog-status",
     )
     .await?;
-    applicants(&mut lead, &leader_name, Some(want), Some(&member_name)).await?;
+    applicants(&mut lead, lead_profile, Some(want), Some(member_profile)).await?;
     pending(&mut connection, clients, PENDING, "request-relog-durable").await?;
+    durable_listing(
+        &mut connection,
+        clients,
+        Some((want, leader_session.as_bytes())),
+    )
+    .await?;
 
     let status = member_action(&mut member, tf::MemberAction::Cancel { leader: handle }).await?;
     expect(status == CommandStatus::Accepted, "cancel", status)?;
+    lead.expect_notice(CANCEL_LEADER).await?;
+    member.expect_notice(CANCEL_MEMBER).await?;
     listing_status(
         &mut member,
         &leader_name,
@@ -314,12 +458,21 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         "cancel-status",
     )
     .await?;
-    applicants(&mut lead, &leader_name, Some(want), None).await?;
+    applicants(&mut lead, lead_profile, Some(want), None).await?;
     pending(&mut connection, clients, None, "cancel-durable").await?;
 
-    logout(&mut member, "cancel-member-logout").await?;
+    logout(&mut member, clients.url, "cancel-member-logout").await?;
     let canceled = member;
-    let mut member = Client::new(connect_world(clients, 0xe5).await?);
+    let mut member = Client::new(connect_character_recording(clients, 0xe5, 1, true).await?);
+    full_e2ef7::require_current_light_premium(&mut member.wire).await?;
+    let stored = inventory_tree(&mut connection, &clients.characters[1]).await?;
+    expect(stored == baseline[1], "relog-inventory-tree", stored)?;
+    let projected = member.inventory_signature()?;
+    expect(
+        projected == client_baseline[1],
+        "relog-client-inventory",
+        projected,
+    )?;
     listing_status(
         &mut member,
         &leader_name,
@@ -328,45 +481,78 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         "cancel-relog-status",
     )
     .await?;
-    applicants(&mut lead, &leader_name, Some(want), None).await?;
+    applicants(&mut lead, lead_profile, Some(want), None).await?;
     pending(&mut connection, clients, None, "cancel-relog-durable").await?;
+    durable_listing(
+        &mut connection,
+        clients,
+        Some((want, leader_session.as_bytes())),
+    )
+    .await?;
 
     let status = remove(&mut lead).await?;
     expect(status == CommandStatus::Accepted, "leader-remove", status)?;
+    lead.expect_notice(REMOVED).await?;
     expect(
         browse(&mut member, &leader_name).await?.is_none(),
         "leader-remove",
         "listing-still-browsable",
     )?;
-    applicants(&mut lead, &leader_name, None, None).await?;
-    expect(
-        !template_exists(&mut connection, leader_id).await?,
-        "leader-remove",
-        "template-remains",
-    )?;
+    applicants(&mut lead, lead_profile, None, None).await?;
+    durable_listing(&mut connection, clients, None).await?;
 
-    logout(&mut lead, "removal-leader-logout").await?;
+    logout(&mut lead, clients.url, "removal-leader-logout").await?;
     let removed = lead;
-    let mut lead = Client::new(connect_character(clients, 0xe6, 0).await?);
+    let mut lead = Client::new(connect_character_recording(clients, 0xe6, 0, true).await?);
+    full_e2ef7::require_current_light_premium(&mut lead.wire).await?;
+    let stored = inventory_tree(&mut connection, &clients.characters[0]).await?;
+    expect(stored == baseline[0], "relog-inventory-tree", stored)?;
+    let projected = lead.inventory_signature()?;
+    expect(
+        projected == client_baseline[0],
+        "relog-client-inventory",
+        projected,
+    )?;
     expect(
         browse(&mut member, &leader_name).await?.is_none(),
         "removal-relog",
         "listing-still-browsable",
     )?;
-    applicants(&mut lead, &leader_name, None, None).await?;
+    applicants(&mut lead, lead_profile, None, None).await?;
+    durable_listing(&mut connection, clients, None).await?;
+    logout(&mut member, clients.url, "member-logout").await?;
+    logout(&mut lead, clients.url, "leader-logout").await?;
+    let capture = required("S14B_CAPTURE_DIR")?;
+    let directory = std::path::Path::new(&capture);
     expect(
-        !template_exists(&mut connection, leader_id).await?,
-        "removal-relog",
-        "template-remains",
+        directory.read_dir()?.next().is_none(),
+        "capture",
+        "directory-not-empty",
     )?;
-    logout(&mut member, "member-logout").await?;
-    logout(&mut lead, "leader-logout").await?;
-    for client in [requested, canceled, member, removed, lead] {
-        client.replay(&leader_name)?;
+    for (index, mut client) in [removed, requested, canceled, member, lead]
+        .into_iter()
+        .enumerate()
+    {
+        client.write_capture(directory, index)?;
     }
+    std::fs::write(
+        directory.join("profiles.json"),
+        serde_json::to_vec(&(
+            clients.characters[0],
+            clients.characters[1],
+            (lead_profile.name, lead_profile.level, lead_profile.vocation),
+            (
+                member_profile.name,
+                member_profile.level,
+                member_profile.vocation,
+            ),
+            want.timestamp,
+        ))?,
+    )?;
+    evidence(&format!("S14b_CAPTURE directory={capture} sessions=5"));
     Ok((
         "PASS",
-        "browse-request-cancel-removal-relogs-and-native-replay-validated".to_owned(),
+        "browse-request-cancel-removal-relogs-captured".to_owned(),
     ))
 }
 
@@ -411,19 +597,11 @@ fn expect(ok: bool, step: &str, observed: impl std::fmt::Debug) -> TestResult {
     }
 }
 
-async fn logout(client: &mut Client, step: &str) -> TestResult {
-    let outcome = client
-        .wire
-        .session_mut()
-        .logout()
+async fn logout(client: &mut Client, url: &str, step: &str) -> TestResult {
+    harness_support::asserted_logout(&mut client.wire, url)
         .await
         .map_err(|error| format!("step={step};observed={error}"))?;
-    expect(
-        outcome.result == Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted),
-        step,
-        outcome,
-    )?;
-    client.seal(outcome.command_id, outcome.result_server_sequence);
+    client.check_events()?;
     Ok(())
 }
 
@@ -436,7 +614,7 @@ mod tests {
         let correct = tf::BrowseListing {
             leader_handle: 1,
             name: "Leader".to_owned(),
-            listing: leader_listing(),
+            listing: leader_listing(1_790_000_000),
             occupied_slots: 0,
             status: tf::MemberStatus::None,
         };
@@ -462,7 +640,7 @@ mod tests {
 
     #[test]
     fn applicants_rejects_stale_member_and_wrong_leader_status() {
-        let want = Some(leader_listing());
+        let want = Some(leader_listing(1_790_000_000));
         let leader = tf::Applicant {
             handle: 1,
             name: "Leader".to_owned(),
@@ -484,48 +662,58 @@ mod tests {
             status: tf::MemberStatus::Denied,
             ..leader.clone()
         };
+        let leader_profile = ApplicantProfile {
+            name: "Leader",
+            level: 8,
+            vocation: 1,
+        };
+        let member_profile = ApplicantProfile {
+            name: "Member",
+            level: 8,
+            vocation: 1,
+        };
         let page = |members| tf::TeamFinderResult::Applicants {
             listing: want,
-            occupied_slots: 0,
+            occupied_slots: 2,
             members,
             next: None,
         };
 
         assert!(exact_applicants(
             &page(vec![leader.clone()]),
-            "Leader",
+            leader_profile,
             want,
             None
         ));
         assert!(exact_applicants(
             &page(vec![leader.clone(), pending.clone()]),
-            "Leader",
+            leader_profile,
             want,
-            Some("Member")
+            Some(member_profile)
         ));
         assert!(!exact_applicants(
             &page(vec![stale.clone()]),
-            "Leader",
+            leader_profile,
             want,
             None
         ));
         assert!(!exact_applicants(
             &page(vec![wrong_status.clone()]),
-            "Leader",
+            leader_profile,
             want,
             None
         ));
         assert!(!exact_applicants(
             &page(vec![stale, pending.clone()]),
-            "Leader",
+            leader_profile,
             want,
-            Some("Member")
+            Some(member_profile)
         ));
         assert!(!exact_applicants(
             &page(vec![wrong_status, pending]),
-            "Leader",
+            leader_profile,
             want,
-            Some("Member")
+            Some(member_profile)
         ));
     }
 

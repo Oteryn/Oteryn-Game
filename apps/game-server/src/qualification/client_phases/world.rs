@@ -12,7 +12,6 @@ mod full_e2ef3;
 mod general_stats;
 
 pub(super) mod harness_support;
-use harness_support::logout_retrying_busy;
 
 #[path = "creature_sweep.rs"]
 mod creature_sweep;
@@ -3504,6 +3503,15 @@ pub(super) async fn connect_character(
     tag: u8,
     index: usize,
 ) -> TestResult<oteryn_dev_client::DevClientSession> {
+    connect_character_recording(clients, tag, index, false).await
+}
+
+async fn connect_character_recording(
+    clients: &SeamClients<'_>,
+    tag: u8,
+    index: usize,
+    record: bool,
+) -> TestResult<oteryn_dev_client::DevClientSession> {
     wait_character_released(clients, index).await?;
     let token = if requires_platform_grant(&clients.accounts[index]) {
         platform_row_grant(clients, index).await?
@@ -3524,7 +3532,7 @@ pub(super) async fn connect_character(
         };
         sign_grant(&grant, now_seconds()?)
     };
-    let client = oteryn_dev_client::connect_session(oteryn_dev_client::JoinRequest {
+    let request = oteryn_dev_client::JoinRequest {
         address: clients.address,
         server_name: "localhost",
         root_certificate: clients.certificate,
@@ -3533,8 +3541,12 @@ pub(super) async fn connect_character(
         admission_material: token.as_bytes(),
         client_build_id: "oteryn-dev-client/world-qualification",
         deadline: Duration::from_secs(20),
-    })
-    .await?;
+    };
+    let client = if record {
+        oteryn_dev_client::connect_session_captured(request).await?
+    } else {
+        oteryn_dev_client::connect_session(request).await?
+    };
     verdict::Harness::global().progress("admission");
     Ok(client)
 }

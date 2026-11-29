@@ -1595,6 +1595,22 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
     test_dir="$GAME_SOURCE/apps/game-server"
     test_command=("$NODE_BOOT_LIBTEST" "qualification::$qualification" --ignored --exact --nocapture)
   fi
+  local s14b_selected=0 batch=${OTERYN_E2E_ROW_BATCH:-0:15}
+  local s14b_groups=${NODE_BOOT_E2E_ONLY:-rows}
+  if [[ "$NODE_BOOT_WORLD" == 1 && ",${s14b_groups//[[:space:]]/}," == *,rows,* ]]; then
+    if [[ "$batch" == all ]]; then
+      s14b_selected=1
+    elif [[ "$batch" =~ ^([0-9]{1,7}):([0-9]{1,7})$ ]]; then
+      local first=$((10#${BASH_REMATCH[1]})) count=$((10#${BASH_REMATCH[2]}))
+      if (( first <= 284 && 284 - first < count )); then s14b_selected=1; fi
+    fi
+  fi
+  local capture_dir="$WORK/s14b-captures" capture_marker="$WORK/s14b-capture-start"
+  if [[ "$s14b_selected" == 1 ]]; then
+    mkdir -- "$capture_dir"
+    touch -- "$capture_marker"
+    test_env+=("S14B_CAPTURE_DIR=$capture_dir" "NODE_BOOT_ASSERTED_LOGOUT_LOG=$node_log")
+  fi
   (
     cd "$test_dir"
     env "${NODE_GAMEPLAY_ENV[@]}" "${test_env[@]}" \
@@ -1613,6 +1629,42 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
       WP5_S3B_RECOVERY_KEY_ID="$RECOVERY_KEY_ID" WP5_S3B_RECOVERY_KEY_SEED="$RECOVERY_SEED_HEX" \
       "${test_command[@]}"
   )
+  if [[ "$s14b_selected" == 1 ]]; then
+    local replay=qualification::client_world::full_row_s14b::replay::replay_s14b_team_finder
+    local replay_log="$WORK/s14b-client-replay.log"
+    local replay_command=(cargo +1.100.0 test --locked -p oteryn-game-server --lib "${NODE_CLOCK_FEATURES[@]}" "${NODE_SPAWN_FEATURES[@]}" "$replay" -- --ignored --exact --nocapture)
+    if [[ -n "${NODE_BOOT_LIBTEST:-}" ]]; then
+      replay_command=("$NODE_BOOT_LIBTEST" "$replay" --ignored --exact --nocapture)
+    fi
+    local capture index suffix
+    local capture_files=("$capture_dir/profiles.json")
+    for index in {0..4}; do
+      for suffix in server commands; do capture_files+=("$capture_dir/$index.$suffix.bin"); done
+    done
+    for capture in "${capture_files[@]}"; do
+      if [[ ! -f "$capture" || -L "$capture" || ! -s "$capture" || ! "$capture" -nt "$capture_marker" ]]; then
+        echo "SEAM_EVIDENCE e2e_all scenario=S14b.client status=FAIL seconds=0.000 evidence=capture-missing-or-stale"
+        return 1
+      fi
+    done
+    local capture_digest
+    capture_digest="$(sha256sum "${capture_files[@]}")"
+    if (cd "$test_dir" && S14B_CAPTURE_DIR="$capture_dir" "${replay_command[@]}") >"$replay_log" 2>&1 \
+      && [[ "$(grep -c '^test result:' "$replay_log")" == 1 ]] \
+      && grep -q '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$replay_log" \
+      && grep -Fxq "test $replay ... ok" "$replay_log" \
+      && [[ "$(sha256sum "${capture_files[@]}")" == "$capture_digest" ]]; then
+      echo "SEAM_EVIDENCE e2e_all scenario=S14b.client status=PASS seconds=0.000 evidence=replay_s14b_team_finder"
+    else
+      cat "$replay_log"
+      echo "SEAM_EVIDENCE e2e_all scenario=S14b.client status=FAIL seconds=0.000 evidence=replay_s14b_team_finder"
+      return 1
+    fi
+    if [[ -n "${S14B_EVIDENCE_DIR:-}" ]]; then
+      cp -R -- "$capture_dir" "$replay_log" "$S14B_EVIDENCE_DIR/"
+    fi
+    printf 'S14b_REPLAY capture=%s log=%s\n' "$capture_dir" "$replay_log"
+  fi
 }
 
 graceful_shutdown() { # ready=false first, socket removed

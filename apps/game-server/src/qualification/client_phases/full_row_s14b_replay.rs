@@ -1,44 +1,134 @@
 //! Replay the live Team Finder commands through the native panel entry points.
-use super::{DevClientSession, LeaderListing, TestResult, expect, tf};
+use super::{ApplicantProfile, DevClientSession, LeaderListing, TestResult, expect, tf};
+use oteryn_dev_client::native_session::SessionEvent;
 use oteryn_dev_client::{
     client_runtime::server_mechanic::{ServerMechanicCommand, ServerMechanicResponse},
     client_ui::{team_finder as members, team_finder_leader as leader},
 };
-
-#[derive(Clone, Copy)]
-pub(super) enum Action {
-    Query(tf::TeamFinderQuery),
-    Member(tf::MemberAction),
-    Leader(Option<LeaderListing>),
-}
-
-struct Exchange {
-    action: Action,
-    command: ServerMechanicCommand,
-    reply: ServerMechanicResponse,
-}
+use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
+use oteryn_protocol_oteryn::zones_nologout::ServerMessage;
+use std::time::Duration;
 
 /// Owned by one live connection. A relog always constructs an empty capture.
 pub(super) struct Client {
     pub(super) wire: DevClientSession,
-    exchanges: Vec<Exchange>,
-    joined: (u64, u64),
-    logged_out: Option<(u64, u64)>,
+    joined_sequence: u64,
+    capacity: Option<InventoryCapacity>,
 }
+
+type Item = (u32, u32, u32, u16);
+type InventorySignature = (Option<Item>, Vec<Item>, Vec<(u8, Item)>);
 
 impl Client {
     pub(super) fn new(wire: DevClientSession) -> Self {
         Self {
-            joined: (wire.next_command_id(), wire.last_server_sequence()),
+            joined_sequence: wire.last_server_sequence(),
             wire,
-            exchanges: Vec::new(),
-            logged_out: None,
+            capacity: None,
         }
+    }
+
+    pub(super) fn inventory_signature(&self) -> TestResult<InventorySignature> {
+        let inventory = self
+            .wire
+            .inventory()
+            .ok_or("S14b inventory is unavailable")?;
+        let item = |entry: &oteryn_dev_client::ItemEntry| {
+            (
+                entry.item_definition_ref.get(),
+                entry.count.get(),
+                entry.sub_type,
+                entry.appearance_id,
+            )
+        };
+        let mut equipment: Vec<_> = inventory
+            .equipment
+            .iter()
+            .map(|entry| (entry.slot as u8, item(&entry.item)))
+            .collect();
+        let entries = inventory.entries.iter().map(item).collect();
+        equipment.sort_unstable();
+        Ok((
+            inventory.main_backpack.as_ref().map(item),
+            entries,
+            equipment,
+        ))
+    }
+
+    pub(super) async fn expect_notice(&mut self, expected: &str) -> TestResult {
+        let until = tokio::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            let remaining = until.saturating_duration_since(tokio::time::Instant::now());
+            let events = self.wire.session_mut().wait_for_events(remaining).await?;
+            if self.inspect_events(events, Some(expected))? {
+                return Ok(());
+            }
+        }
+    }
+
+    pub(super) fn check_events(&mut self) -> TestResult {
+        let events = self.wire.session_mut().take_events();
+        self.inspect_events(events, None)?;
+        expect(
+            self.capacity.is_some(),
+            "capacity",
+            "missing-admission-publication",
+        )
+    }
+
+    fn inspect_events(
+        &mut self,
+        events: Vec<SessionEvent>,
+        expected: Option<&str>,
+    ) -> TestResult<bool> {
+        let mut found = false;
+        for event in events {
+            match event {
+                SessionEvent::ServerMessage(notice) => {
+                    expect(
+                        !found
+                            && matches!(&notice.value, ServerMessage::StatusText(text)
+                            if expected == Some(text.as_str())),
+                        "team-finder-notice",
+                        &notice,
+                    )?;
+                    super::evidence(&format!(
+                        "S14b_NOTICE session={:?} server_sequence={} text={:?}",
+                        self.wire.join_snapshot().game_session_id,
+                        notice.server_sequence,
+                        notice.value,
+                    ));
+                    found = true;
+                }
+                SessionEvent::InventoryCapacity(delta) => {
+                    if let Some(before) = self.capacity {
+                        expect(before == delta.value, "unexpected-capacity-change", delta)?;
+                    } else {
+                        expect(
+                            delta.server_sequence == self.joined_sequence + 1,
+                            "first-capacity",
+                            &delta,
+                        )?;
+                        self.capacity = Some(delta.value);
+                    }
+                }
+                SessionEvent::Inventory(_)
+                | SessionEvent::ContainerViews(_)
+                | SessionEvent::OpenContainer(_)
+                | SessionEvent::PlayerTrade(_)
+                | SessionEvent::PartyIcons(_) => {
+                    return Err(
+                        format!("step=unexpected-collateral-event;observed={event:?}").into(),
+                    );
+                }
+                _ => {}
+            }
+        }
+        Ok(found)
     }
 
     pub(super) async fn record(
         &mut self,
-        action: Action,
         capability: u32,
         command_type: u32,
         payload: Vec<u8>,
@@ -48,233 +138,307 @@ impl Client {
             .session_mut()
             .gated_command(capability, command_type, &payload)
             .await?;
-        self.exchanges.push(Exchange {
-            action,
-            command: ServerMechanicCommand {
-                capability,
-                command_type,
-                payload,
-            },
-            reply: reply.clone(),
-        });
+        if reply.status != super::CommandStatus::Accepted {
+            super::evidence(&format!(
+                "S14b_REFUSAL command_type={command_type} reply={reply:?}"
+            ));
+        }
         Ok(reply)
     }
 
-    pub(super) fn seal(&mut self, command_id: u64, server_sequence: u64) {
-        self.logged_out = Some((command_id, server_sequence));
-    }
-
-    pub(super) fn replay(self, leader_name: &str) -> TestResult {
-        let selected = self.wire.selected_capabilities();
-        replay(
-            self.exchanges,
-            self.joined,
-            self.logged_out
-                .ok_or("step=native-replay;observed=missing-logout-bound")?,
-            leader_name,
-            selected.contains(&tf::CAPABILITY_TEAM_FINDER_MEMBERS_V1),
-            selected.contains(&leader::CAPABILITY_TEAM_FINDER_LEADER_V1),
-        )
+    pub(super) fn write_capture(
+        &mut self,
+        directory: &std::path::Path,
+        index: usize,
+    ) -> TestResult {
+        let capture = self
+            .wire
+            .take_wire_capture()
+            .ok_or("missing S14b wire capture")?;
+        expect(
+            !capture.server.is_empty() && !capture.commands.is_empty(),
+            "capture",
+            index,
+        )?;
+        std::fs::write(
+            directory.join(format!("{index}.server.bin")),
+            capture.server,
+        )?;
+        std::fs::write(
+            directory.join(format!("{index}.commands.bin")),
+            capture.commands,
+        )?;
+        Ok(())
     }
 }
 
-fn replay(
-    exchanges: Vec<Exchange>,
-    (mut next_command_id, mut server_sequence): (u64, u64),
-    logged_out: (u64, u64),
-    leader_name: &str,
-    members_selected: bool,
-    leader_selected: bool,
+#[derive(Clone, Copy)]
+enum Step {
+    Premium,
+    Browse(Option<tf::MemberStatus>),
+    Applicants(Option<bool>),
+    Publish,
+    Request,
+    Cancel,
+    Remove,
+}
+
+const SESSIONS: [&[Step]; 5] = {
+    use Step::*;
+    use tf::MemberStatus::{None as Available, Pending};
+    [
+        &[
+            Premium,
+            Applicants(None),
+            Publish,
+            Applicants(Some(false)),
+            Applicants(Some(true)),
+            Applicants(Some(true)),
+            Applicants(Some(false)),
+            Applicants(Some(false)),
+            Remove,
+            Applicants(None),
+        ],
+        &[
+            Premium,
+            Browse(None),
+            Browse(Some(Available)),
+            Request,
+            Browse(Some(Pending)),
+        ],
+        &[
+            Premium,
+            Browse(Some(Pending)),
+            Cancel,
+            Browse(Some(Available)),
+        ],
+        &[Premium, Browse(Some(Available)), Browse(None), Browse(None)],
+        &[Premium, Applicants(None)],
+    ]
+};
+
+async fn drive(
+    session: &mut super::harness_support::ReplaySession<'_, '_>,
+    steps: &[Step],
+    notices: &[&str],
+    leader_profile: ApplicantProfile<'_>,
+    member_profile: ApplicantProfile<'_>,
+    listing: LeaderListing,
 ) -> TestResult {
+    use oteryn_protocol_oteryn::{character_info, premium_overview};
     let mut members_panel = members::Panel {
-        selected: members_selected,
+        selected: true,
         ..Default::default()
     };
     let mut leader_panel = leader::Panel {
-        selected: leader_selected,
+        selected: true,
         ..Default::default()
     };
-    expect(!exchanges.is_empty(), "native-replay", "empty-capture")?;
-    for exchange in exchanges {
-        let reply = &exchange.reply;
-        expect(
-            reply.server_sequence > server_sequence && reply.command_id == next_command_id,
-            "native-replay-sequence",
-            (reply.server_sequence, reply.command_id),
-        )?;
-        server_sequence = reply.server_sequence;
-        next_command_id = reply
-            .command_id
-            .checked_add(1)
-            .ok_or("step=native-replay;observed=command-id-overflow")?;
-
-        let command = match exchange.action {
-            Action::Query(request) => members::query(
-                &mut members_panel,
-                matches!(request, tf::TeamFinderQuery::Applicants { .. }),
-                false,
-            ),
-            Action::Member(action) => {
-                let Some(tf::TeamFinderResult::Browse { listings, .. }) = &members_panel.result
-                else {
-                    return Err("step=native-replay;observed=no-browse-before-member-action".into());
-                };
-                members_panel.selected_row = listings
-                    .iter()
-                    .position(|row| row.name == leader_name)
-                    .ok_or("step=native-replay;observed=leader-not-selectable")?;
-                members::member(
-                    &mut members_panel,
-                    matches!(action, tf::MemberAction::Cancel { .. }),
-                )
-            }
-            Action::Leader(listing) => leader::protocol::request(&mut leader_panel, listing),
-        };
-        expect(
-            command.as_ref() == Some(&exchange.command),
-            "native-replay-command",
-            command,
-        )?;
-
-        match exchange.action {
-            Action::Query(_) => {
+    let mut received_notices = Vec::new();
+    for &step in steps {
+        let command = match step {
+            Step::Premium => Some(ServerMechanicCommand {
+                capability: character_info::CAPABILITY_CHARACTER_INFO_V1,
+                command_type: character_info::COMMAND_TYPE_CHARACTER_INFO,
+                payload: vec![premium_overview::OPERATION],
+            }),
+            Step::Browse(_) => members::query(&mut members_panel, false, false),
+            Step::Applicants(_) => members::query(&mut members_panel, true, false),
+            Step::Request | Step::Cancel => {
                 expect(
-                    members::apply_result(&mut members_panel, reply),
-                    "native-replay-page",
-                    &members_panel.feedback,
+                    members_panel.visible_names().len() == 1,
+                    "replay-select",
+                    &members_panel,
                 )?;
-                let expected = tf::decode_result(&reply.payload)
-                    .map_err(|error| format!("step=native-replay-decode;observed={error:?}"))?;
-                let names_and_statuses: Vec<_> = match &expected {
-                    tf::TeamFinderResult::Browse { listings, .. } => {
-                        listings.iter().map(|row| (&row.name, row.status)).collect()
-                    }
-                    tf::TeamFinderResult::Applicants { members, .. } => {
-                        members.iter().map(|row| (&row.name, row.status)).collect()
-                    }
-                };
-                let visible = members_panel.visible_names();
+                members_panel.selected_row = 0;
+                members::member(&mut members_panel, matches!(step, Step::Cancel))
+            }
+            Step::Publish => leader::protocol::request(&mut leader_panel, Some(listing)),
+            Step::Remove => leader::protocol::request(&mut leader_panel, None),
+        }
+        .ok_or("production Team Finder panel did not dispatch")?;
+        let reply = session
+            .gated_command(command.capability, command.command_type, &command.payload)
+            .await?;
+        expect(
+            reply.status == super::CommandStatus::Accepted,
+            "replay-command",
+            &reply,
+        )?;
+        match step {
+            Step::Premium => {
+                let overview = premium_overview::Overview::decode(&reply.payload)
+                    .ok_or("replayed Premium overview malformed")?;
                 expect(
-                    members_panel.result.as_ref() == Some(&expected)
-                        && visible.len() == names_and_statuses.len()
-                        && visible
-                            .iter()
-                            .zip(names_and_statuses)
-                            .all(|(label, (name, status))| {
-                                label.strip_prefix(name).is_some_and(|suffix| {
-                                    suffix.starts_with(" — ")
-                                        && suffix.ends_with(&format!("{status:?}"))
-                                })
-                            })
+                    overview.state == premium_overview::State::Active && overview.valid_for_us > 0,
+                    "replay-premium",
+                    overview,
+                )?;
+            }
+            Step::Browse(status) => {
+                expect(
+                    members::apply_result(&mut members_panel, &reply),
+                    "replay-browse",
+                    &members_panel,
+                )?;
+                let labels: Vec<_> = status
+                    .into_iter()
+                    .map(|value| {
+                        format!(
+                            "{} — 3–4321; 5 free; Boss(1); {value:?}",
+                            leader_profile.name
+                        )
+                    })
+                    .collect();
+                expect(
+                    members_panel.visible_names() == labels,
+                    "replay-browse-labels",
+                    &members_panel,
+                )?;
+            }
+            Step::Applicants(pending) => {
+                expect(
+                    members::apply_result(&mut members_panel, &reply),
+                    "replay-applicants",
+                    &members_panel,
+                )?;
+                let mut labels = Vec::new();
+                if let Some(pending) = pending {
+                    labels.push(format!(
+                        "{} — level {}; Accepted",
+                        leader_profile.name, leader_profile.level
+                    ));
+                    if pending {
+                        labels.push(format!(
+                            "{} — level {}; Pending",
+                            member_profile.name, member_profile.level
+                        ));
+                    }
+                }
+                expect(
+                    members_panel.visible_names() == labels,
+                    "replay-applicant-labels",
+                    &members_panel,
+                )?;
+            }
+            Step::Request | Step::Cancel => {
+                let page = members::apply_result(&mut members_panel, &reply);
+                expect(
+                    !page
+                        && reply.payload.is_empty()
+                        && members_panel.result.is_none()
                         && members_panel.pending.is_none(),
-                    "native-replay-visible-page",
+                    "replay-member",
                     &members_panel,
                 )?;
             }
-            Action::Member(_) => {
-                let changed_page = members::apply_result(&mut members_panel, reply);
+            Step::Publish | Step::Remove => {
+                leader::protocol::apply_result(&mut leader_panel, &reply);
+                let confirmed = matches!(step, Step::Publish).then_some(listing);
                 expect(
-                    reply.status == super::CommandStatus::Accepted
+                    !leader_panel.pending
                         && reply.payload.is_empty()
-                        && !changed_page
-                        && members_panel.pending.is_none()
-                        && members_panel.result.is_none(),
-                    "native-replay-member",
-                    &members_panel,
-                )?;
-            }
-            Action::Leader(listing) => {
-                leader::protocol::apply_result(&mut leader_panel, reply);
-                expect(
-                    reply.status == super::CommandStatus::Accepted
-                        && reply.payload.is_empty()
-                        && !leader_panel.pending
-                        && leader_panel.confirmed == listing,
-                    "native-replay-leader",
+                        && leader_panel.confirmed == confirmed,
+                    "replay-leader",
                     &leader_panel,
                 )?;
             }
         }
+        received_notices.extend(session.take_events().into_iter().filter_map(|event| {
+            if let SessionEvent::ServerMessage(notice) = event {
+                Some(notice.value)
+            } else {
+                None
+            }
+        }));
     }
+    let logout = session.logout().await?;
+    session.drain_through_logout(logout).await?;
+    received_notices.extend(session.take_events().into_iter().filter_map(|event| {
+        if let SessionEvent::ServerMessage(notice) = event {
+            Some(notice.value)
+        } else {
+            None
+        }
+    }));
+    let expected_notices: Vec<_> = notices
+        .iter()
+        .map(|text| ServerMessage::StatusText((*text).to_owned()))
+        .collect();
     expect(
-        next_command_id == logged_out.0 && server_sequence < logged_out.1,
-        "native-replay-logout-bound",
-        (next_command_id, server_sequence, logged_out),
+        received_notices == expected_notices,
+        "replay-notices",
+        received_notices,
+    )?;
+    expect(
+        session.take_duplicate_outcomes().is_empty(),
+        "replay-logout",
+        logout,
     )
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn replay_rejects_empty_stale_malformed_or_truncated_captures() -> TestResult {
-        assert!(replay(Vec::new(), (1, 0), (1, 3), "Leader", true, false).is_err());
-        let action = tf::TeamFinderQuery::Browse { after: None };
-        let command = ServerMechanicCommand {
-            capability: tf::CAPABILITY_TEAM_FINDER_MEMBERS_V1,
-            command_type: tf::COMMAND_TYPE_TEAM_FINDER_QUERY,
-            payload: tf::encode_query(action).map_err(|error| format!("{error:?}"))?,
-        };
-        let empty = tf::encode_result(&tf::TeamFinderResult::Browse {
-            listings: Vec::new(),
-            next: None,
+#[test]
+#[ignore = "Requires the fresh live S14b capture from the same node-boot invocation"]
+fn replay_s14b_team_finder() -> TestResult {
+    use oteryn_dev_client::native_session::Admission;
+    type Profile = (String, u16, u8);
+    type Metadata = ([u8; 16], [u8; 16], Profile, Profile, u32);
+    let directory = std::path::PathBuf::from(
+        std::env::var_os("S14B_CAPTURE_DIR").ok_or("missing S14B_CAPTURE_DIR")?,
+    );
+    let (leader_id, member_id, leader, member, timestamp): Metadata =
+        serde_json::from_slice(&std::fs::read(directory.join("profiles.json"))?)?;
+    let leader = ApplicantProfile {
+        name: &leader.0,
+        level: leader.1,
+        vocation: leader.2,
+    };
+    let member = ApplicantProfile {
+        name: &member.0,
+        level: member.1,
+        vocation: member.2,
+    };
+    let listing = super::leader_listing(timestamp);
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(async {
+            use super::{
+                CANCEL_LEADER, CANCEL_MEMBER, REMOVED, REQUEST_LEADER, REQUEST_MEMBER, UPDATED,
+            };
+            let notices: [&[&str]; 5] = [
+                &[UPDATED, REQUEST_LEADER, CANCEL_LEADER, REMOVED],
+                &[REQUEST_MEMBER],
+                &[CANCEL_MEMBER],
+                &[],
+                &[],
+            ];
+            for (index, steps) in SESSIONS.into_iter().enumerate() {
+                let server = std::fs::read(directory.join(format!("{index}.server.bin")))?;
+                let commands = std::fs::read(directory.join(format!("{index}.commands.bin")))?;
+                let id = if matches!(index, 0 | 4) {
+                    leader_id
+                } else {
+                    member_id
+                };
+                super::harness_support::replay_production_path(
+                    &server,
+                    &commands,
+                    Admission {
+                        appearance_items: None,
+                        schema_revision: 1,
+                        character_id: oteryn_protocol_oteryn::CharacterId::decode(&id)?,
+                        admission_material: b"offline replay",
+                        client_build_id: "oteryn-dev-client/world-qualification",
+                        supported_capabilities: oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES,
+                        deadline: Duration::from_secs(5),
+                    },
+                    async |session| {
+                        drive(session, steps, notices[index], leader, member, listing).await
+                    },
+                )
+                .await?;
+            }
+            Ok(())
         })
-        .map_err(|error| format!("{error:?}"))?;
-        let exchange = |payload| Exchange {
-            action: Action::Query(action),
-            command: command.clone(),
-            reply: ServerMechanicResponse {
-                command_id: 1,
-                status: super::super::CommandStatus::Accepted,
-                server_sequence: 2,
-                payload,
-            },
-        };
-        assert!(
-            replay(
-                vec![exchange(empty.clone())],
-                (1, 2),
-                (2, 3),
-                "Leader",
-                true,
-                false
-            )
-            .is_err()
-        );
-        assert!(
-            replay(
-                vec![exchange(vec![])],
-                (1, 1),
-                (2, 3),
-                "Leader",
-                true,
-                false
-            )
-            .is_err()
-        );
-        assert!(
-            replay(
-                vec![exchange(empty.clone()), exchange(empty.clone())],
-                (1, 1),
-                (3, 4),
-                "Leader",
-                true,
-                false
-            )
-            .is_err()
-        );
-        assert!(
-            replay(
-                vec![exchange(empty.clone())],
-                (1, 1),
-                (3, 4),
-                "Leader",
-                true,
-                false
-            )
-            .is_err()
-        );
-        replay(vec![exchange(empty)], (1, 1), (2, 3), "Leader", true, false)
-    }
 }
