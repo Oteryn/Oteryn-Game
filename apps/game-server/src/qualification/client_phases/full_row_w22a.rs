@@ -120,7 +120,11 @@ pub(super) async fn logout(client: &mut DevClientSession) -> TestResult {
             break;
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err("step-6-combat-lock-did-not-expire".into());
+            return Err(format!(
+                "step-6-combat-lock-did-not-expire last_server_sequence={}",
+                client.last_server_sequence()
+            )
+            .into());
         }
         client.service_liveness(Duration::from_millis(100)).await?;
         client.take_events();
@@ -160,8 +164,32 @@ pub(super) async fn prepare_rat_hunter(clients: &SeamClients<'_>) -> TestResult<
     if quantity(&client, reference.get())? != 0 {
         return Err("Rat hunter started with the fixture sword".into());
     }
+    client.take_events();
     character_prep::grant_item(&client, SWORD, 1).await?;
     evidence("W22A_FIXTURE account=q_w22a purpose=kill-input item=3270 count=1");
+    // Observe the asserted fixture grant before the logout tail begins.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let mut capacity_pending = client.session_mut().selected_capabilities().contains(
+        &oteryn_protocol_oteryn::inventory_capacity::CAPABILITY_INVENTORY_CAPACITY_V1,
+    );
+    while quantity(&client, reference.get())? != 1 || capacity_pending {
+        if tokio::time::Instant::now() >= deadline {
+            return Err("Rat hunter fixture publication missing before logout".into());
+        }
+        client.service_liveness(Duration::from_millis(50)).await?;
+        for event in client.take_events() {
+            if let SessionEvent::InventoryCapacity(delta) = event {
+                if !capacity_pending {
+                    return Err(format!("duplicate sword fixture capacity publication: {delta:?}").into());
+                }
+                capacity_pending = false;
+                evidence(&format!(
+                    "W22A_FIXTURE purpose=sword-capacity-publication server_sequence={} value={:?}",
+                    delta.server_sequence, delta.value
+                ));
+            }
+        }
+    }
     let session = client.join_snapshot().game_session_id;
     logout(&mut client).await?;
     drop(client);

@@ -208,6 +208,14 @@ impl<S: SessionStream> Session<S> {
         )
         .await?;
 
+        if std::env::var_os("OTERYN_QUALIFICATION_COMMAND_SEND").is_some() {
+            eprintln!(
+                "QUALIFICATION_COMMAND_SEND session={:?} generation={} command_id={command_id} command_type={command_type}",
+                self.join_snapshot.game_session_id,
+                self.connection_generation
+            );
+        }
+
         loop {
             let (message_type, server_sequence, result_payload) =
                 self.read_sequenced_push("CommandResult").await?;

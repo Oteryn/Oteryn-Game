@@ -194,6 +194,11 @@ pub(super) async fn qualify(
                             .map_err(debug)?
                             .in_fight
                     {
+                        eprintln!(
+                            "COMBAT_LOCK_EXPIRY last_aggression_us={last_hit} deadline_us={} server_sequence={}",
+                            until.get(),
+                            frame.server_sequence()
+                        );
                         return Ok::<_, Box<dyn std::error::Error>>(());
                     }
                 }

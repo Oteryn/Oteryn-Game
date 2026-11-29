@@ -1690,6 +1690,9 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
         W22a.full) w22a_full=1 ;;
       esac
     done < <(node_boot_row_selection w22a)
+    if [[ -n "$w22a_capture" || "$w22a_full" == 1 ]]; then
+      test_env+=("OTERYN_QUALIFICATION_COMMAND_SEND=1")
+    fi
   fi
   local staged_manifest="${NODE_GAMEPLAY_ENV[0]:-}"
   staged_manifest="${staged_manifest#OTERYN_NATIVE_GAMEPLAY_MANIFEST=}"
