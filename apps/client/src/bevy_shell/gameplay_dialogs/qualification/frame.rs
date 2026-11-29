@@ -184,6 +184,34 @@ fn pixel_centers(start: f32, end: f32) -> std::ops::Range<i32> {
     (start - 0.5).ceil() as i32..(end - 0.5).ceil() as i32
 }
 
+// At a nearest-neighbor texel boundary, rasterizer interpolation can round
+// to either side. Only sample texels whose source lookup is unambiguous.
+fn unambiguous_texel(texel: Vec2) -> bool {
+    (texel - texel.round()).abs().min_element() >= 0.01
+}
+
+fn overlay_covers(
+    atlas: &oteryn_renderer::AtlasImage,
+    quad: &oteryn_renderer::QuadInstance,
+    point: Vec2,
+) -> bool {
+    let fraction = (point - Vec2::from(quad.position)) / Vec2::from(quad.size);
+    if !fraction.cmpge(Vec2::ZERO).all() || !fraction.cmplt(Vec2::ONE).all() {
+        return false;
+    }
+    let uv = Vec2::new(quad.uv[0], quad.uv[1])
+        + fraction * Vec2::new(quad.uv[2] - quad.uv[0], quad.uv[3] - quad.uv[1]);
+    let texel = uv * Vec2::new(atlas.width() as f32, atlas.height() as f32);
+    // Reject a witness if either nearest-texel choice can cover it.
+    [-0.01, 0.01].into_iter().any(|dy| {
+        [-0.01, 0.01].into_iter().any(|dx| {
+            let sample = (texel + Vec2::new(dx, dy)).floor().as_uvec2();
+            let at = (sample.y as usize * atlas.width() as usize + sample.x as usize) * 4;
+            sample.x < atlas.width() && sample.y < atlas.height() && atlas.rgba()[at + 3] != 0
+        })
+    })
+}
+
 fn chair_samples(
     world: &World,
     index: usize,
@@ -211,6 +239,27 @@ fn chair_samples(
     let local = Vec2::from(quad.position);
     let size = Vec2::from(quad.size);
     let lighting = &scene.sprites().lighting;
+    let scene_sprites = scene.sprites().instances();
+    let minimap = scene.minimap_quad_range();
+    let player_quads = scene.player_quads();
+    let shared_frontend = play.link.uses_shared_frontend();
+    let overlays = scene_sprites
+        .iter()
+        .enumerate()
+        .skip(index + 1)
+        .filter(|(i, _)| {
+            !minimap.contains(i) && (!shared_frontend || !scene.native_hud_quads.contains(i))
+        })
+        .map(|(i, quad)| {
+            let follows_player = player_quads.iter().any(|range| range.contains(&i));
+            (quad, if follows_player { Vec2::ZERO } else { scroll })
+        })
+        .filter(|(quad, overlay_scroll)| {
+            let start = Vec2::from(quad.position) + *overlay_scroll;
+            start.cmplt(local + scroll + size).all()
+                && (start + Vec2::from(quad.size)).cmpgt(local + scroll).all()
+        })
+        .collect::<Vec<_>>();
     let mut samples = Vec::new();
     let screen = origin + local + scroll;
     let clip_min = viewport.origin.as_vec2().max(origin);
@@ -245,8 +294,17 @@ fn chair_samples(
             }
             let uv = Vec2::new(quad.uv[0], quad.uv[1])
                 + fraction * Vec2::new(quad.uv[2] - quad.uv[0], quad.uv[3] - quad.uv[1]);
-            let atlas_x = (uv.x * atlas.width() as f32).floor() as usize;
-            let atlas_y = (uv.y * atlas.height() as f32).floor() as usize;
+            let texel = uv * Vec2::new(atlas.width() as f32, atlas.height() as f32);
+            let scene_point = point + Vec2::splat(0.5) - origin;
+            if !unambiguous_texel(texel)
+                || overlays
+                    .iter()
+                    .any(|(overlay, scroll)| overlay_covers(atlas, overlay, scene_point - scroll))
+            {
+                continue;
+            }
+            let atlas_x = texel.x.floor() as usize;
+            let atlas_y = texel.y.floor() as usize;
             let at = (atlas_y * atlas.width() as usize + atlas_x) * 4;
             let tint = if lighting.sources.is_empty() {
                 lighting.quad_tint(quad, index, QuadLayer::Overlay)
@@ -280,6 +338,25 @@ fn chair_samples(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn i09_signature_excludes_ambiguous_texels_and_painted_over_pixels() -> Result {
+        use oteryn_renderer::{AtlasImage, QuadInstance};
+
+        assert!(!unambiguous_texel(Vec2::new(2.5, 3.0)));
+        assert!(unambiguous_texel(Vec2::new(2.5, 3.25)));
+        let atlas = AtlasImage::new(1, 2, 1, vec![0, 0, 0, 0, 0, 0, 0, 255])?;
+        let overlay = QuadInstance {
+            position: [8., 8.],
+            size: [4., 4.],
+            uv: [0., 0., 1., 1.],
+        };
+        assert!(!overlay_covers(&atlas, &overlay, Vec2::new(8.5, 9.5)));
+        assert!(overlay_covers(&atlas, &overlay, Vec2::new(10., 9.5)));
+        assert!(overlay_covers(&atlas, &overlay, Vec2::new(11.5, 9.5)));
+        assert!(!overlay_covers(&atlas, &overlay, Vec2::new(12.5, 9.5)));
+        Ok(())
+    }
 
     #[test]
     fn i09_signature_uses_covered_gpu_pixel_centers_at_fractional_edges() {
