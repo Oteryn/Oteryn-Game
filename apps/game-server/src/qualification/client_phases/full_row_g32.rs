@@ -105,7 +105,7 @@ fn request(category: u8, map: (u16, u16, u8)) -> wire::PlayerReportRequest {
     }
 }
 
-async fn logout(client: &mut oteryn_dev_client::DevClientSession) -> TestResult {
+async fn logout(client: &mut oteryn_dev_client::DevClientSession) -> TestResult<String> {
     let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
     let trace = uuid_text(
         &client
@@ -142,12 +142,13 @@ async fn logout(client: &mut oteryn_dev_client::DevClientSession) -> TestResult 
     for line in &records {
         evidence(&format!("g32_logout_server {line}"));
     }
+    reject_logged_logout_busy(&log, &trace)?;
     if outcome.status != CommandStatus::Accepted || outcome.result != Some(LogoutResult::Accepted) {
         for line in log.lines().filter(|line| {
             log_field(line, "trace") == Some(trace.as_str())
                 && matches!(
                     log_field(line, "event"),
-                    Some("logout_busy" | "logout_unknown" | "command_guard_deferred")
+                    Some("logout_unknown" | "command_guard_deferred")
                 )
         }) {
             evidence(&format!("g32_logout_server {line}"));
@@ -170,14 +171,35 @@ async fn logout(client: &mut oteryn_dev_client::DevClientSession) -> TestResult 
             "step=logout cause=release-witness trace={trace} command_id={} {error}",
             outcome.command_id
         )
-        .into()
-    })
+    })?;
+    Ok(trace)
 }
 
 fn log_field<'a>(line: &'a str, name: &str) -> Option<&'a str> {
     line.split_ascii_whitespace()
         .filter_map(|token| token.split_once('='))
         .find_map(|(key, value)| (key == name).then_some(value))
+}
+
+fn reject_logged_logout_busy(log: &str, trace: &str) -> TestResult {
+    // The terminal Busy diagnostic is trace-scoped and can omit a command ID.
+    let mut busy = log
+        .lines()
+        .filter(|line| {
+            log_field(line, "trace") == Some(trace)
+                && log_field(line, "event") == Some("logout_busy")
+        })
+        .peekable();
+    if busy.peek().is_none() {
+        return Ok(());
+    }
+    for line in busy {
+        evidence(&format!("g32_logout_server {line}"));
+    }
+    Err(verdict::HarnessError::boxed(
+        verdict::Cause::ServerRefused { code: 3 },
+        format!("step=logout trace={trace} server-logged-logout-busy"),
+    ))
 }
 
 fn verify_logout_release(records: &[&str], session: &str, expected_sequence: u64) -> TestResult {
@@ -298,7 +320,7 @@ async fn append_report(
     Ok(stored)
 }
 
-async fn bug_leg(clients: &SeamClients<'_>) -> TestResult<()> {
+async fn bug_leg(clients: &SeamClients<'_>) -> TestResult<[String; 2]> {
     let mut client = connect_world(clients, 0xdc).await?;
     if !client
         .selected_capabilities()
@@ -356,7 +378,7 @@ async fn bug_leg(clients: &SeamClients<'_>) -> TestResult<()> {
         return Err("step=invalid observed=queue-changed".into());
     }
     let previous = client.join_snapshot().game_session_id;
-    logout(&mut client).await?;
+    let report_logout = logout(&mut client).await?;
     drop(client);
     let mut fresh = connect_world(clients, 0xdd).await?;
     if fresh.join_snapshot().game_session_id == previous
@@ -365,7 +387,7 @@ async fn bug_leg(clients: &SeamClients<'_>) -> TestResult<()> {
     {
         return Err("step=fresh expected=new-admission-with-unchanged-queue".into());
     }
-    logout(&mut fresh).await
+    Ok([report_logout, logout(&mut fresh).await?])
 }
 
 fn carried_boots(
@@ -823,7 +845,7 @@ async fn walk_to_shrine(
 }
 
 async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<String> {
-    bug_leg(clients).await?;
+    let [report_trace, report_relog_trace] = bug_leg(clients).await?;
     let mut client = connect_world(clients, 0xde).await?;
     let definitions = provisioning::item_index()?;
     let boots = provisioning::item_reference(&definitions, LEATHER_BOOTS)?;
@@ -838,7 +860,7 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<S
     require_boot_instance(clients, &instance).await?;
     let before = backpack(clients).await?;
     let previous = client.join_snapshot().game_session_id;
-    logout(&mut client).await?;
+    let shrine_trace = logout(&mut client).await?;
     drop(client);
 
     let mut fresh = connect_world(clients, 0xdf).await?;
@@ -870,7 +892,7 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<S
     }
     let post_quote = durable_inventory(clients).await?;
     require_boot_instance(clients, &instance).await?;
-    logout(&mut fresh).await?;
+    let shrine_relog_trace = logout(&mut fresh).await?;
     // The quote is read-only. Observe through the terminal result so a trailing
     // inventory update cannot hide behind the quote's command result.
     let inventory_deltas = fresh
@@ -884,6 +906,15 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<S
         || fresh.inventory() != Some(&wire_before)
     {
         return Err(format!("step=shrine-relog read-only-quote-changed-inventory inventory_deltas={inventory_deltas}").into());
+    }
+    let log = std::fs::read_to_string(required("NODE_BOOT_STEP_CLOCK_LOG")?)?;
+    for trace in [
+        report_trace,
+        report_relog_trace,
+        shrine_trace,
+        shrine_relog_trace,
+    ] {
+        reject_logged_logout_busy(&log, &trace)?;
     }
     Ok(format!(
         "bug-report=durable-global-valid-additions=2-invalid=Invalid-global-count-and-max=unchanged-map=32369,32241,6 shrine=32369,32241,-6 shrine-id={SHRINE_ITEM} uses=2 rope=NotAllowed boots-instance={instance} backpack-stacks={} offers=Swiftness,Vibrancy fees=7500,60000,250000 success=100,100,100,100,100,100 quotes=2 relog=verified logout-witnesses=4 post-quote-custody=unchanged inventory-deltas={inventory_deltas}",
@@ -923,6 +954,20 @@ mod tests {
         assert!(verify_logout_release(&[released], "session-1", 8).is_err());
         let late = released.replace("release_committed_ns=10", "release_committed_ns=12");
         assert!(verify_logout_release(&[&late], "session-1", 7).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn logout_busy_on_the_same_trace_is_fatal_without_a_command_id() -> TestResult {
+        let log = concat!(
+            "oteryn-game-server ts=1 level=warn module=gameplay_transport event=logout_busy trace=trace-2 stage=release_retry_exhausted\n",
+            "oteryn-game-server ts=2 level=warn module=gameplay_transport event=logout_fence_recovered trace=trace-1 command_id=4\n",
+        );
+        reject_logged_logout_busy(log, "trace-1")?;
+        let error = reject_logged_logout_busy(log, "trace-2")
+            .err()
+            .ok_or("Busy accepted")?;
+        assert!(error.to_string().contains("trace=trace-2"));
         Ok(())
     }
 }
