@@ -106,6 +106,27 @@ async fn require_list(
     Ok((reply, wire))
 }
 
+type SettingsCapture = (
+    oteryn_dev_client::native_session::GatedCommandResult,
+    Vec<u8>,
+);
+
+async fn capture_edit(
+    target: &mut DevClientSession,
+    payload: &[u8],
+    modes: u8,
+    players: &[([u8; 16], String)],
+    captures: &mut Vec<SettingsCapture>,
+) -> TestResult {
+    let edit = settings_wire(target, payload).await?;
+    if edit.0.payload != [1] {
+        return Err(format!("C05 settings edit lacked a committed receipt: {:?}", edit.0).into());
+    }
+    captures.push(edit);
+    captures.push(require_list(target, modes, players).await?);
+    Ok(())
+}
+
 async fn require_protected(
     caster: &mut DevClientSession,
     target_name: &str,
@@ -156,15 +177,11 @@ async fn journey(clients: &SeamClients<'_>, stage: &Cell<&'static str>) -> TestR
     let mut target = full_row_c05::connect_target(&target_clients, 0xc6).await?;
     let target_name = full_row_c05::own_name(&target)?;
     let old_session = target.join_snapshot().game_session_id;
-    require_list(&mut target, INITIAL_MODES, &[]).await?;
+    let mut settings_captures = vec![require_list(&mut target, INITIAL_MODES, &[]).await?];
     stage.set("untouched-target-refusal");
     require_protected(&mut caster, &target_name, "untouched target").await?;
     stage.set("mixed-mode-round-trip");
-    let (mixed_mode_edit, mixed_mode_edit_wire) = settings_wire(&mut target, &[0, 21]).await?;
-    if mixed_mode_edit.payload != [1] {
-        return Err("C05 mixed-mode settings lacked an accepted receipt".into());
-    }
-    let (mixed_modes, mixed_modes_wire) = require_list(&mut target, 21, &[]).await?;
+    capture_edit(&mut target, &[0, 31], 31, &[], &mut settings_captures).await?;
     caster.session_mut().begin_chat_wire_capture();
     let (reply, feedback) =
         full_row_c05::cast(&mut caster, &target_name, CommandStatus::Accepted, false).await?;
@@ -185,6 +202,7 @@ async fn journey(clients: &SeamClients<'_>, stage: &Cell<&'static str>) -> TestR
         .collect::<Vec<_>>()
         .join(",");
     let caster_session = uuid_text(caster.join_snapshot().game_session_id.as_bytes());
+    let scoped_cast = caster.session_mut().activity_scope().is_some();
     let rooms = caster
         .session_mut()
         .chat_log()
@@ -194,23 +212,15 @@ async fn journey(clients: &SeamClients<'_>, stage: &Cell<&'static str>) -> TestR
     let mut add = vec![6];
     add.extend(caster_name.as_bytes());
     let expected = [(caster_id, caster_name.clone())];
-    let (mixed_add_edit, mixed_add_edit_wire) = settings_wire(&mut target, &add).await?;
-    if mixed_add_edit.payload != [1] {
-        return Err("C05 mixed-mode AddName lacked an accepted receipt".into());
-    }
-    let (mixed_added, mixed_added_wire) = require_list(&mut target, 21, &expected).await?;
+    capture_edit(&mut target, &add, 31, &expected, &mut settings_captures).await?;
     let mut remove = vec![2];
     remove.extend(caster_id);
-    if settings(&mut target, &remove).await?.payload != [1] {
-        return Err("C05 mixed-mode cleanup lacked an accepted receipt".into());
-    }
-    require_list(&mut target, 21, &[]).await?;
+    capture_edit(&mut target, &remove, 31, &[], &mut settings_captures).await?;
     stage.set("enable-whitelist");
-    let (mode_edit, mode_edit_wire) = settings_wire(&mut target, &[0, WHITELIST_ONLY]).await?;
-    if mode_edit.payload != [1] {
-        return Err("C05 SetModes lacked an accepted receipt".into());
+    // The native form toggles one permission at a time.
+    for modes in [30, 26, 18, WHITELIST_ONLY] {
+        capture_edit(&mut target, &[0, modes], modes, &[], &mut settings_captures).await?;
     }
-    let (modes, modes_wire) = require_list(&mut target, WHITELIST_ONLY, &[]).await?;
     stage.set("empty-whitelist-refusal");
     require_protected(&mut caster, &target_name, "empty whitelist").await?;
     let mana_anchor = *caster
@@ -218,17 +228,14 @@ async fn journey(clients: &SeamClients<'_>, stage: &Cell<&'static str>) -> TestR
         .ok_or("C05 missing vitals after empty-whitelist refusal")?;
 
     stage.set("add-name");
-    let (add_edit, add_edit_wire) = settings_wire(&mut target, &add).await?;
-    if add_edit.payload != [1] {
-        return Err("C05 AddName lacked an accepted receipt".into());
-    }
-    let (added, added_wire) = require_list(&mut target, WHITELIST_ONLY, &expected).await?;
-    if mixed_modes.server_sequence >= mixed_added.server_sequence
-        || mixed_added.server_sequence >= modes.server_sequence
-        || modes.server_sequence >= added.server_sequence
-    {
-        return Err("C05 List sequence did not advance".into());
-    }
+    capture_edit(
+        &mut target,
+        &add,
+        WHITELIST_ONLY,
+        &expected,
+        &mut settings_captures,
+    )
+    .await?;
     stage.set("grant-logout-and-relog");
     logout(&mut target).await?;
     drop(target);
@@ -324,33 +331,10 @@ async fn journey(clients: &SeamClients<'_>, stage: &Cell<&'static str>) -> TestR
     let session = uuid_text(old_session.as_bytes());
     let capture = Path::new(&capture_root).join(format!("c05-{session}"));
     std::fs::create_dir(&capture)?;
-    std::fs::write(capture.join("c05-mixed-modes.bin"), &mixed_modes_wire)?;
-    std::fs::write(capture.join("c05-mixed-list.bin"), &mixed_added_wire)?;
-    std::fs::write(capture.join("c05-modes.bin"), &modes_wire)?;
-    std::fs::write(capture.join("c05-list.bin"), &added_wire)?;
     let hex: String = caster_id.iter().map(|byte| format!("{byte:02x}")).collect();
-    let results = [
-        &mixed_mode_edit,
-        &mixed_modes,
-        &mixed_add_edit,
-        &mixed_added,
-        &mode_edit,
-        &modes,
-        &add_edit,
-        &added,
-    ];
-    let edits = [
-        &mixed_mode_edit_wire,
-        &mixed_add_edit_wire,
-        &mode_edit_wire,
-        &add_edit_wire,
-    ];
-    for (index, wire) in edits.iter().enumerate() {
-        std::fs::write(capture.join(format!("c05-edit-{index}.bin")), wire)?;
-    }
-    let sequences = results
+    let sequences = settings_captures
         .iter()
-        .map(|result| format!("{}:{}", result.command_id, result.server_sequence))
+        .map(|(result, _)| format!("{}:{}", result.command_id, result.server_sequence))
         .collect::<Vec<_>>()
         .join(",");
     std::fs::write(
@@ -360,23 +344,20 @@ async fn journey(clients: &SeamClients<'_>, stage: &Cell<&'static str>) -> TestR
         ),
     )?;
     use sha2::{Digest, Sha256};
-    let hashes = [
-        &mixed_mode_edit_wire,
-        &mixed_modes_wire,
-        &mixed_add_edit_wire,
-        &mixed_added_wire,
-        &mode_edit_wire,
-        &modes_wire,
-        &add_edit_wire,
-        &added_wire,
-    ]
-    .map(|wire| {
-        Sha256::digest(wire)
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>()
-    })
-    .join(",");
+    let hashes = settings_captures
+        .iter()
+        .enumerate()
+        .map(|(index, (_, wire))| {
+            std::fs::write(capture.join(format!("c05-settings-{index}.bin")), wire)?;
+            Ok::<_, std::io::Error>(
+                Sha256::digest(wire)
+                    .iter()
+                    .map(|byte| format!("{byte:02x}"))
+                    .collect::<String>(),
+            )
+        })
+        .collect::<Result<Vec<_>, _>>()?
+        .join(",");
     let [(line_sequence, line)] = cast_wire.lines.as_slice() else {
         return Err("C05 cast replay requires exactly one observed chat line".into());
     };
@@ -392,7 +373,9 @@ async fn journey(clients: &SeamClients<'_>, stage: &Cell<&'static str>) -> TestR
         .iter()
         .find(|(sequence, _)| *sequence > cast_wire.result_sequence)
         .ok_or("C05 missing live cooldown delta for the replayed cast")?;
-    evidence(&format!("C05_REPLAY_COOLDOWN capture_sequence={cooldown_sequence}"));
+    evidence(&format!(
+        "C05_REPLAY_COOLDOWN capture_sequence={cooldown_sequence}"
+    ));
     let cast_frames = [
         ("c05-cast-command.bin", cast_wire.command.as_slice()),
         ("c05-cast-result.bin", cast_wire.result.as_slice()),
@@ -418,9 +401,10 @@ async fn journey(clients: &SeamClients<'_>, stage: &Cell<&'static str>) -> TestR
         reply.command_id, reply.result_server_sequence, line_sequence, cooldown_sequence
     );
     stage.set("named-ui-replay");
+    let replay_capture = capture.clone();
     let output = tokio::task::spawn_blocking(move || {
         std::process::Command::new(replay_binary)
-            .env("E2E_ALL_CAPTURE_DIR", capture)
+            .env("E2E_ALL_CAPTURE_DIR", replay_capture)
             .env("OTERYN_C05_REPLAY_SESSION", session)
             .env("OTERYN_C05_REPLAY_SEQUENCES", sequences)
             .env("OTERYN_C05_REPLAY_HASHES", hashes)
@@ -428,12 +412,25 @@ async fn journey(clients: &SeamClients<'_>, stage: &Cell<&'static str>) -> TestR
             .env("OTERYN_C05_CAST_SEQUENCES", cast_sequences)
             .env("OTERYN_C05_CAST_CAPABILITIES", selected)
             .env("OTERYN_C05_CAST_SESSION", caster_session)
+            .env(
+                "OTERYN_C05_CAST_SCOPED",
+                if scoped_cast { "1" } else { "0" },
+            )
             .env("OTERYN_C05_CAST_TARGET", target_name)
             .args([REPLAY_TEST, "--exact", "--ignored"])
             .output()
     })
     .await??;
+    let replay_log = capture.join("replay.log");
     let stdout = String::from_utf8(output.stdout)?;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    std::fs::write(&replay_log, format!("{stdout}{stderr}"))?;
+    evidence(&format!(
+        "C05_REPLAY_LOG capture={} log={} exit={}",
+        capture.display(),
+        replay_log.display(),
+        output.status
+    ));
     if !output.status.success()
         || stdout
             .lines()

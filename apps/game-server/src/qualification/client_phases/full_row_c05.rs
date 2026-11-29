@@ -52,12 +52,12 @@ async fn setting(client: &mut DevClientSession, payload: &[u8]) -> TestResult<Ve
             payload,
         )
         .await?;
+    evidence(&format!(
+        "C05_SETTINGS opcode={} command={} sequence={} status={:?}",
+        payload[0], reply.command_id, reply.server_sequence, reply.status
+    ));
     if reply.status != CommandStatus::Accepted {
-        return Err(format!(
-            "settings step refused: status={:?} payload={:?}",
-            reply.status, reply.payload
-        )
-        .into());
+        return Err(format!("C05 settings refused: {reply:?}").into());
     }
     Ok(reply.payload)
 }
@@ -95,7 +95,13 @@ impl ManaDebit {
     }
 }
 
-fn verify_commit(log: &str, session: &str, command: u64, before: u32, after: u32) -> TestResult {
+fn verify_commit(
+    log: &str,
+    session: &str,
+    command: u64,
+    before: u32,
+    after: u32,
+) -> TestResult<u64> {
     let prefix = format!("SEAM_EVIDENCE exiva_commit {session} {command} ");
     let mut records = log.lines().filter_map(|line| line.strip_prefix(&prefix));
     let record = records
@@ -108,14 +114,19 @@ fn verify_commit(log: &str, session: &str, command: u64, before: u32, after: u32
         .split_ascii_whitespace()
         .map(str::parse::<u64>)
         .collect::<Result<Vec<_>, _>>()?;
-    if !matches!(values.as_slice(), [now, debit_before, debit_after, ready, support]
-        if *now > 0 && now.checked_add(2_000_000) == Some(*ready) && ready == support
-            && *debit_before == u64::from(before) && *debit_after == u64::from(after)
-            && before.checked_sub(20) == Some(after))
-    {
-        return Err(format!("C05 invalid Exiva debit or cooldown evidence: {record}").into());
+    match values.as_slice() {
+        [now, debit_before, debit_after, ready, support]
+            if *now > 0
+                && now.checked_add(2_000_000) == Some(*ready)
+                && ready == support
+                && *debit_before == u64::from(before)
+                && *debit_after == u64::from(after)
+                && before.checked_sub(20) == Some(after) =>
+        {
+            Ok(*ready)
+        }
+        _ => Err(format!("C05 invalid Exiva debit or cooldown evidence: {record}").into()),
     }
-    Ok(())
 }
 
 fn verify_parameter_feedback(log: &str, session: &str, command: u64, wire: &[u64]) -> TestResult {
@@ -139,25 +150,34 @@ fn verify_cast_cooldown_wire(
     use oteryn_protocol_oteryn::presentation::ActorCooldownKind;
     // Support is group ordinal 3 in the S9 cooldown group catalogue.
     let expected = deadline_us.div_ceil(1_000);
+    let first = receipts
+        .first()
+        .ok_or("C05 missing first cooldown publication")?;
+    if first.entries.len() != 2 || expected <= first.server_now_ms {
+        return Err(format!("C05 incorrect first cooldown publication: {first:?}").into());
+    }
     for (kind, id) in [
         (ActorCooldownKind::Spell, spell_id),
         (ActorCooldownKind::Group, 3),
     ] {
-        let mut observed = false;
-        for receipt in receipts {
-            for entry in receipt
-                .entries
-                .iter()
-                .filter(|entry| entry.kind == kind && entry.id == id)
-            {
-                if entry.expires_at_ms != expected || expected <= receipt.server_now_ms {
-                    return Err(format!("C05 wrong {kind:?} cooldown on the client wire: {entry:?}, expected {expected}").into());
-                }
-                observed = true;
-            }
+        if first
+            .entries
+            .iter()
+            .filter(|entry| entry.kind == kind && entry.id == id && entry.expires_at_ms == expected)
+            .count()
+            != 1
+        {
+            return Err(format!(
+                "C05 wrong first {kind:?} cooldown id={id} expected deadline {expected}: {first:?}"
+            )
+            .into());
         }
-        if !observed {
-            return Err(format!("C05 missing {kind:?} cooldown id={id} on the client wire").into());
+    }
+    for receipt in &receipts[1..] {
+        if receipt.server_now_ms < expected || !receipt.entries.is_empty() {
+            return Err(
+                format!("C05 unexpected subsequent cooldown publication: {receipt:?}").into(),
+            );
         }
     }
     Ok(())
@@ -223,10 +243,34 @@ pub(super) async fn cast_from_mana(
     if expected != reply.status {
         return Err(format!("C05 unexpected cast status: {reply:?}").into());
     }
+    // The full row sends one additional spoken cast immediately. Chat maps spell
+    // failures to Rejected, so require the command-correlated typed server gate too.
+    let recast = if expected == CommandStatus::Accepted && full_refusal_window {
+        let recast = client
+            .chat(&ChatIntent::Say {
+                mode: ChatSpeechMode::Say,
+                text: format!("exiva \"{target}\""),
+            })
+            .await?;
+        evidence(&format!(
+            "C05_RECAST session={session} command={} sequence={} status={:?} disposition={:?}",
+            recast.command_id, recast.result_server_sequence, recast.status, recast.disposition
+        ));
+        if recast.status != CommandStatus::Rejected
+            || recast.disposition != ChatDisposition::Rejected
+            || recast.wait_seconds != 0
+        {
+            return Err(format!("C05 early recast expected a cooldown refusal: {recast:?}").into());
+        }
+        Some(recast)
+    } else {
+        None
+    };
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     let mut messages = Vec::new();
     let mut feedback_sequences = Vec::new();
     let mut cooldown_receipts = Vec::new();
+    let mut cast_visuals = Vec::new();
     let mut debit = ManaDebit::default();
     let mut previous = before;
     loop {
@@ -241,14 +285,39 @@ pub(super) async fn cast_from_mana(
                     if let ChatLine::Private { speaker_name, text } = delta.value
                         && speaker_name == "Game"
                     {
+                        if delta.server_sequence <= reply.result_server_sequence {
+                            return Err(
+                                format!("C05 feedback preceded its cast receipt: {text}").into()
+                            );
+                        }
                         messages.push(text);
                         feedback_sequences.push(delta.server_sequence);
                     }
                 }
-                SessionEvent::ActorCooldowns(delta)
-                    if delta.server_sequence > reply.result_server_sequence =>
-                {
+                SessionEvent::ActorCooldowns(delta) => {
+                    if delta.server_sequence <= reply.result_server_sequence
+                        || (expected != CommandStatus::Accepted && !delta.value.entries.is_empty())
+                    {
+                        return Err(
+                            format!("C05 uncorrelated cooldown publication: {delta:?}").into()
+                        );
+                    }
                     cooldown_receipts.push(delta.value);
+                }
+                SessionEvent::Presentation(delta) => {
+                    use oteryn_protocol_oteryn::presentation::{
+                        PresentationEventKind, PresentationSource,
+                    };
+                    for frame in delta.value {
+                        if let PresentationEventKind::MagicEffect {
+                            position,
+                            effect_id,
+                            source: PresentationSource::Own,
+                        } = frame.kind
+                        {
+                            cast_visuals.push((delta.server_sequence, position, effect_id));
+                        }
+                    }
                 }
                 SessionEvent::ActorVitals(delta) => {
                     verify_vitals(
@@ -280,14 +349,7 @@ pub(super) async fn cast_from_mana(
         let (debit_before, debit_after) = debit
             .observed
             .ok_or("C05 accepted cast emitted no 20-mana debit")?;
-        verify_commit(&log, &session, reply.command_id, debit_before, debit_after)?;
-        let prefix = format!("SEAM_EVIDENCE exiva_commit {session} {} ", reply.command_id);
-        let deadline = log
-            .lines()
-            .find_map(|line| line.strip_prefix(&prefix))
-            .and_then(|record| record.split_ascii_whitespace().last())
-            .ok_or("C05 missing installed Support deadline")?
-            .parse::<u64>()?;
+        let deadline = verify_commit(&log, &session, reply.command_id, debit_before, debit_after)?;
         use oteryn_protocol_oteryn::actor_spell_catalog::{
             STATE_DOMAIN_ACTOR_SPELL_CATALOG, decode_catalog,
         };
@@ -303,6 +365,34 @@ pub(super) async fn cast_from_mana(
             .ok_or("C05 missing Exiva cast index")?;
         verify_cast_cooldown_wire(deadline, exiva.cast_index, &cooldown_receipts)
             .map_err(|error| format!("{error} session={session} command={}", reply.command_id))?;
+        if let Some(recast) = recast {
+            let refused = format!(
+                "SEAM_EVIDENCE parameter_cast_refused spell=candidate:spell/find_person command={} gate=prepare disposition=CoolingDown",
+                recast.command_id
+            );
+            let paid = format!(
+                "SEAM_EVIDENCE exiva_commit {session} {} ",
+                recast.command_id
+            );
+            if log.lines().filter(|line| *line == refused).count() != 1
+                || log.lines().any(|line| line.starts_with(&paid))
+            {
+                return Err(format!(
+                    "C05 missing typed early-recast refusal or found a paid recast: {refused}"
+                )
+                .into());
+            }
+            // CONST_ME_MAGIC_BLUE in the protocol effect catalogue.
+            if !matches!(cast_visuals.as_slice(), [(sequence, position, 13)]
+                if reply.result_server_sequence < *sequence && *sequence < recast.result_server_sequence
+                    && *position == client.world_spatial().actor_position)
+            {
+                return Err(format!(
+                    "C05 expected one own blue cast visual before recast: {cast_visuals:?}"
+                )
+                .into());
+            }
+        }
     } else {
         verify_refusal_cooldowns(&log, &session, reply.command_id)?;
     }
@@ -884,7 +974,8 @@ mod tests {
             3,
             90,
             70,
-        )
+        )?;
+        Ok(())
     }
 
     #[test]
