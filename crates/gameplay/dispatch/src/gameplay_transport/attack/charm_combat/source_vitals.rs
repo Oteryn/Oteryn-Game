@@ -202,14 +202,16 @@ impl PlayerLethalVitals for CharmSourceVitals<'_> {
                 from.x.abs_diff(to.x).max(from.y.abs_diff(to.y)),
                 u64::try_from(snapshot.maximum_health).ok()?,
             );
-            self.states.scale_equipment_reflection(
+            if self.states.elite_bounty(
                 runtime,
                 target,
                 session,
                 &snapshot.state.policy.definition_key,
-                amount,
-                now,
-            )
+            ) {
+                amount / 2
+            } else {
+                amount
+            }
         } else {
             0
         };
