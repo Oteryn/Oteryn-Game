@@ -980,7 +980,13 @@ async fn observe_day_night_transition(
         .map(|entity| (entity.entity, *entity))
         .collect();
     let mut transitions = NightTransitions { previous: None, sunrise: false, sunset: false };
-    // The clock publishes a delta at least once per Tibian hour (150 real seconds).
+    use oteryn_gameplay_world::world_clock::{
+        SUNRISE_START, SUNSET_START, TIBIAN_MINUTE_MS, in_world_time,
+    };
+
+    // The clock and the timed NPC worker publish independently. A boundary clock
+    // frame can arrive before the next timed-NPC tick publishes its visibility edge.
+    let mut pending_edge = None::<(u32, tokio::time::Instant)>;
     let now = tokio::time::Instant::now();
     let deadline = now + Duration::from_secs(W05C_BUDGET_SECONDS);
     let activity_interval = Duration::from_secs(600);
@@ -995,10 +1001,13 @@ async fn observe_day_night_transition(
             }
             next_activity = tokio::time::Instant::now() + activity_interval;
         }
-        client.service_liveness(Duration::from_secs(1)).await?;
+        let wait = pending_edge.map_or(Duration::from_secs(1), |(_, until)| {
+            until.saturating_duration_since(tokio::time::Instant::now()).min(Duration::from_secs(1))
+        });
+        client.service_liveness(wait).await?;
         let mut complete = false;
         for event in checked_events(client, None)? {
-            match event {
+            let minute = match event {
                 SessionEvent::WorldSpatialEntities(delta) => {
                     for entity in delta.value.leave {
                         residents.remove(&entity);
@@ -1008,13 +1017,38 @@ async fn observe_day_night_transition(
                             residents.insert(entity.entity, entity);
                         }
                     }
+                    let Some((minute, _)) = pending_edge else { continue };
+                    let observed = fitzmaurice_at(residents.values().copied())?;
+                    if in_world_time(minute, SUNRISE_START, SUNSET_START) == observed.is_some() {
+                        continue;
+                    }
+                    pending_edge = None;
+                    minute
                 }
                 SessionEvent::WorldClock(delta) => {
+                    if let Some((minute, _)) = pending_edge {
+                        return Err(format!("step={DAY_NIGHT_ACTION} observed=missing-visibility-edge minute={minute} source={DAY_NIGHT_OWNER}").into());
+                    }
+                    let minute = u32::from(delta.value.tibian_minute);
                     let observed = fitzmaurice_at(residents.values().copied())?;
-                    complete |= transitions.observe(u32::from(delta.value.tibian_minute), observed)?;
+                    if matches!(minute, SUNRISE_START | SUNSET_START)
+                        && in_world_time(minute, SUNRISE_START, SUNSET_START) == observed.is_some()
+                    {
+                        pending_edge = Some((minute, tokio::time::Instant::now()
+                            + Duration::from_millis(TIBIAN_MINUTE_MS)));
+                        continue;
+                    }
+                    minute
                 }
-                _ => {}
-            }
+                _ => continue,
+            };
+            let observed = fitzmaurice_at(residents.values().copied())?;
+            complete |= transitions.observe(minute, observed)?;
+        }
+        if let Some((minute, until)) = pending_edge
+            && tokio::time::Instant::now() >= until
+        {
+            return Err(format!("step={DAY_NIGHT_ACTION} observed=missing-visibility-edge minute={minute} source={DAY_NIGHT_OWNER}").into());
         }
         if complete {
             return Ok(());
