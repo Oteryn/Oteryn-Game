@@ -93,7 +93,7 @@ impl CompiledCreaturePolicy {
 pub struct CompiledCreaturePolicies {
     source_digest: [u8; 32],
     policies: Vec<Arc<CompiledCreaturePolicy>>,
-    spawn_eligibility: BTreeMap<String, ProjectV2SpawnEligibility>,
+    spawn_eligibility: BTreeMap<String, (ProjectV2SpawnEligibility, bool)>,
     soul_war_health: Vec<Arc<super::native_soul_war_callbacks::QualifiedSoulWarHealthPolicy>>,
     native_death_events: Vec<Arc<super::native_creature_death_events::QualifiedNativeDeathEvents>>,
     native_health_events: Vec<Arc<super::native_monster_callbacks::QualifiedNativeHealthEvent>>,
@@ -107,7 +107,16 @@ impl CompiledCreaturePolicies {
     }
 
     pub fn spawn_eligibility(&self, key: &str) -> Option<ProjectV2SpawnEligibility> {
-        self.spawn_eligibility.get(key).copied()
+        self.spawn_eligibility
+            .get(key)
+            .map(|&(eligibility, _)| eligibility)
+    }
+
+    /// The same normal Creature profile boundary used by the Cyclopedia area boost.
+    pub fn rapid_respawn_eligible(&self, key: &str) -> bool {
+        self.spawn_eligibility
+            .get(key)
+            .is_some_and(|&(_, eligible)| eligible)
     }
 
     pub(crate) fn bind_spawn_eligibility(
@@ -121,9 +130,16 @@ impl CompiledCreaturePolicies {
                 let ProjectV2AuthoringProfileData::Creature(profile) = &record.profile.data else {
                     return None;
                 };
+                let details = profile.details.as_ref()?;
+                let eligible = profile.bestiary.is_some()
+                    && profile.bosstiary.is_none()
+                    && profile.familiar.is_none()
+                    && details.bosstiary.is_none()
+                    && !details.system_eligibility.reward_boss
+                    && !details.summoning.is_familiar;
                 Some((
                     record.profile.target.key.clone(),
-                    profile.details.as_ref()?.spawn_eligibility,
+                    (details.spawn_eligibility, eligible),
                 ))
             })
             .collect();

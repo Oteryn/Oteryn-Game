@@ -1,6 +1,7 @@
 use super::*;
 use oteryn_gameplay_content::content::{ProjectV2SpawnEligibility, ProjectV2SpawnPeriod};
 
+mod rapid_respawn;
 mod world_projection;
 pub use world_projection::WorldSpawnProjection;
 
@@ -38,8 +39,7 @@ struct SpawnPointDefinition {
     base_creature: String,
     enabled: bool,
     world_change: Option<(String, u64)>,
-    /// Oteryn default, not Reference-qualified: standalone area factor (no event composition).
-    /// Assigned only by the admitted map owner.
+    /// Improved area membership assigned by the admitted map owner.
     cyclopedia_improved: bool,
     /// D115: 60,000,000 (60 s, in the owner clock's microsecond unit).
     respawn_delay_micros: u64,
@@ -873,25 +873,7 @@ impl ChannelRuntimeV1 {
         point: spawn::SpawnPoint,
     ) -> Result<spawn::PointTiming, CarrierError> {
         let definition = &self.spawn_realization(point)?.definition;
-        let ordinal = usize::from(point.ordinal);
-        let mut timing = definition.timing(ordinal)?;
-        if self.daily_boost.as_ref().is_some_and(|choice| {
-            choice.creature == definition.points[ordinal].creature_target_identity
-        }) {
-            // Canary spawn_monster.cpp:26,381-389 @47dfd51f: boost rate 2,
-            // with the same one-second minimum after applying rates.
-            timing.respawn_delay_micros =
-                oteryn_gameplay_foundation::scheduled_events::scale_respawn_delay_micros(
-                    timing.respawn_delay_micros,
-                    200,
-                );
-        }
-        timing.respawn_delay_micros =
-            oteryn_gameplay_foundation::scheduled_events::scale_respawn_delay_micros(
-                timing.respawn_delay_micros,
-                oteryn_gameplay_foundation::scheduled_events::current_rates().spawn,
-            );
-        Ok(timing)
+        self.spawn_definition_timing(definition, usize::from(point.ordinal), true)
     }
     pub(super) fn spawn_cell(
         &self,

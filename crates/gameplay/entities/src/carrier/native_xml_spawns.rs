@@ -78,12 +78,7 @@ impl ChannelRuntimeV1 {
                     source,
                     ordinal: u8::try_from(ordinal).map_err(|_| CarrierError::CapacityExceeded)?,
                 };
-                let mut timing = definition.timing(ordinal)?;
-                timing.respawn_delay_micros =
-                    oteryn_gameplay_foundation::scheduled_events::scale_respawn_delay_micros(
-                        timing.respawn_delay_micros,
-                        oteryn_gameplay_foundation::scheduled_events::current_rates().spawn,
-                    );
+                let timing = self.spawn_definition_timing(&definition, ordinal, false)?;
                 let due = schedule
                     .creature_gone(point, timing, activated_at_micros)
                     .map_err(|_| CarrierError::CapacityExceeded)?;

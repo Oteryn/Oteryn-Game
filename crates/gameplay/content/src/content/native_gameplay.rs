@@ -7234,6 +7234,7 @@ pub fn callback_native_policy_fixture_at(
         creature_policies(&creatures, &presentations)?,
     )
     .map_err(|_| invalid("callback native source fixture policy pin"))?;
+    policies.bind_spawn_eligibility(&creatures);
     policies.bind_soul_war_health_callbacks(&creatures);
     Ok(CallbackNativePolicyFixture {
         policies,

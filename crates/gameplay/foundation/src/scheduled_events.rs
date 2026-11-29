@@ -28,7 +28,7 @@ pub const NEUTRAL_RATE: u32 = 100;
 const MIN_RESPAWN_MICROS: u64 = 1_000_000;
 const MAX_RESPAWN_MICROS: u64 = 86_400_000_000;
 
-/// The admitted multipliers, whole percentages.
+/// Active event flags and generic rate multipliers in whole percentages.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct EventRates {
     pub experience: u32,
@@ -36,6 +36,8 @@ pub struct EventRates {
     pub boss_loot: u32,
     pub spawn: u32,
     pub skill: u32,
+    /// The home-spawn owner applies the event's eligibility and stacking rules.
+    pub rapid_respawn: bool,
 }
 
 impl Default for EventRates {
@@ -46,6 +48,7 @@ impl Default for EventRates {
             boss_loot: NEUTRAL_RATE,
             spawn: NEUTRAL_RATE,
             skill: NEUTRAL_RATE,
+            rapid_respawn: false,
         }
     }
 }
@@ -118,6 +121,8 @@ struct SourceRates {
     bosslootrate: Option<u32>,
     spawnrate: Option<u32>,
     skillrate: Option<u32>,
+    #[serde(default)]
+    rapid_respawn: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -182,6 +187,7 @@ impl Schedule {
                     boss_loot: rate(event.ingame.bosslootrate),
                     spawn: rate(event.ingame.spawnrate),
                     skill: rate(event.ingame.skillrate),
+                    rapid_respawn: event.ingame.rapid_respawn,
                 },
             });
         }
@@ -253,6 +259,7 @@ impl Schedule {
                 boss_loot: compound(active.boss_loot, event.rates.boss_loot),
                 spawn: compound(active.spawn, event.rates.spawn),
                 skill: compound(active.skill, event.rates.skill),
+                rapid_respawn: active.rapid_respawn || event.rates.rapid_respawn,
             })
     }
 }
@@ -443,6 +450,7 @@ mod tests {
             boss_loot: 250,
             spawn: 200,
             skill: 300,
+            rapid_respawn: false,
         };
         assert_eq!(schedule.rates_at(START - 1), EventRates::default());
         assert_eq!(schedule.rates_at(START), active);
@@ -492,13 +500,23 @@ mod tests {
     }
 
     #[test]
-    fn w05d_content_schedule_parses_and_is_neutral_now() {
+    fn w05d_content_schedule_parses_and_uses_published_server_save_boundaries() {
         let schedule = Schedule::parse(SCHEDULE).expect("content schedule");
         assert_eq!(&schedule, content_schedule());
         // The donor's two example events (2024, every rate 100) leave every rate neutral.
-        assert_eq!(schedule.events.len(), 2);
+        assert_eq!(schedule.events.len(), 4);
         assert_eq!(schedule.rates_at(1_704_067_200), EventRates::default());
-        assert_eq!(current_rates(), EventRates::default());
+        // Tibia news 9068, at Oteryn's December server saves (06:00 Berlin).
+        const START: i64 = 1_796_360_400;
+        const END: i64 = 1_796_619_600;
+        let active = EventRates {
+            rapid_respawn: true,
+            ..EventRates::default()
+        };
+        assert_eq!(schedule.rates_at(START - 1), EventRates::default());
+        assert_eq!(schedule.rates_at(START), active);
+        assert_eq!(schedule.rates_at(END - 1), active);
+        assert_eq!(schedule.rates_at(END), EventRates::default());
     }
 
     #[test]

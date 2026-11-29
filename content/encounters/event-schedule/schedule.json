@@ -21,6 +21,26 @@
         "spawnrate": 100,
         "skillrate": 100
       }
+    },
+    {
+      "name": "Rapid Respawn Weekend",
+      "startdate": "08/07/2026",
+      "enddate": "08/10/2026",
+      "starthour": "04:00:00",
+      "endhour": "03:59:59",
+      "ingame": {
+        "rapid_respawn": true
+      }
+    },
+    {
+      "name": "Rapid Respawn Weekend",
+      "startdate": "12/04/2026",
+      "enddate": "12/07/2026",
+      "starthour": "05:00:00",
+      "endhour": "04:59:59",
+      "ingame": {
+        "rapid_respawn": true
+      }
     }
   ],
   "seasonal": [
