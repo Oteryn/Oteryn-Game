@@ -106,7 +106,7 @@ impl AdmissionReconnectJournal {
     }
 }
 
-struct IsolatedDatabase {
+pub(super) struct IsolatedDatabase {
     admin_url: String,
     database_name: String,
 }
@@ -165,7 +165,7 @@ impl IsolatedDatabase {
         Ok(format!("{prefix}/{}", self.database_name))
     }
 
-    async fn cleanup(self) -> Result<(), Box<dyn Error>> {
+    pub(super) async fn cleanup(self) -> Result<(), Box<dyn Error>> {
         let mut admin = PgConnection::connect(&self.admin_url).await?;
         sqlx::query(
             "SELECT pg_terminate_backend(pid) FROM pg_stat_activity \
@@ -184,7 +184,7 @@ impl IsolatedDatabase {
     }
 }
 
-fn run_postgres_test<F>(future: F) -> TestResult
+pub(super) fn run_postgres_test<F>(future: F) -> TestResult
 where
     F: Future<Output = TestResult>,
 {
@@ -197,7 +197,9 @@ where
         .block_on(future)
 }
 
-async fn migrated_database(test_name: &str) -> Result<(IsolatedDatabase, String), Box<dyn Error>> {
+pub(super) async fn migrated_database(
+    test_name: &str,
+) -> Result<(IsolatedDatabase, String), Box<dyn Error>> {
     let database = IsolatedDatabase::create(test_name).await?;
     let database_url = database.database_url()?;
     let executor = MigrationExecutor::connect_migration(&database_url).await?;

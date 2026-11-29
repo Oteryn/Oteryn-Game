@@ -30,6 +30,37 @@ fn migration_ledger_inspection_is_bounded_before_checksum_materialization() {
 }
 
 #[test]
+fn filled_imbuement_scroll_migration_uses_allocated_version()
+-> Result<(), Box<dyn std::error::Error>> {
+    use super::terminal_replacement_postgres_red_tests::{migrated_database, run_postgres_test};
+    use sqlx::{Connection, PgConnection};
+
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            run_postgres_test(async {
+                let (database, database_url) = migrated_database("filled_scroll_version").await?;
+                let mut connection = PgConnection::connect(&database_url).await?;
+                let versions = sqlx::query_scalar::<_, i64>(
+                    "SELECT version FROM _sqlx_migrations WHERE description = $1 AND success",
+                )
+                .bind("basic imbuement scroll apply")
+                .fetch_all(&mut connection)
+                .await;
+                connection.close().await?;
+                database.cleanup().await?;
+                assert_eq!(versions?, [3830]);
+                eprintln!("PostgreSQL recorded the filled-scroll migration at version 3830");
+                Ok(())
+            })
+            .map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "filled-scroll PostgreSQL worker panicked")??;
+    Ok(())
+}
+
+#[test]
 fn reconnect_attempts_index_supports_actor_epoch_budget_count() {
     assert!(
         MIGRATION
