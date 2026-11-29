@@ -4,8 +4,11 @@ set -uo pipefail
 capture=${E2E_ALL_CAPTURE_DIR:?missing live C14 capture directory}
 log=${1:?missing C14 replay log path}
 node_log=${2:?missing C14 node log path}
+run_id=${C14_RUN_ID:?missing current C14 invocation ID}
+head=${C14_EXPECTED_HEAD:?missing current C14 head}
+[[ "$head" == "$(git rev-parse HEAD)" ]] || exit 1
 files=()
-for name in c14-skill-display.bin c14-spell-catalog.bin c14-spell-catalog-meta.txt; do
+for name in c14-skill-before.bin c14-catalog-before.bin c14-skill-display.bin c14-spell-catalog.bin c14-spell-catalog-meta.txt; do
     file="$capture/$name"
     if [[ ! -s "$file" || -L "$file" ]]; then
         printf 'C14.client replay=FAIL missing-or-invalid-capture=%s\n' "$file" | tee "$log"
@@ -14,10 +17,14 @@ for name in c14-skill-display.bin c14-spell-catalog.bin c14-spell-catalog-meta.t
     files+=("$file")
 done
 seal=$(sha256sum -- "${files[@]}") || exit 1
-readarray -t digests <<< "$seal"
-expected="SEAM_EVIDENCE C14_CLIENT_CAPTURE skill_sha256=${digests[0]%% *} catalog_sha256=${digests[1]%% *} meta_sha256=${digests[2]%% *}"
+digests=$(awk '{print $1}' <<< "$seal" | paste -sd ' ')
+expected="SEAM_EVIDENCE C14_CLIENT_CAPTURE head=$head run=$run_id digests=$digests"
 if ! record=$(grep '^SEAM_EVIDENCE C14_CLIENT_CAPTURE ' "$node_log") || [[ "$record" != "$expected" ]]; then
     printf 'C14.client replay=FAIL capture-does-not-match-live-node-log\n' | tee "$log"
+    exit 1
+fi
+if ! mkdir -- "$capture/.c14-replay-claimed"; then
+    printf 'C14.client replay=FAIL capture-already-replayed\n' | tee "$log"
     exit 1
 fi
 if "${CARGO:-cargo}" test --offline --locked -p oteryn-client-runtime --lib \

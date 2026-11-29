@@ -199,7 +199,7 @@ async fn approach_rat(
     client: &mut DevClientSession,
     world: &BundleWorld,
     positions: &[TilePos],
-) -> TestResult<oteryn_dev_client::WorldSpatialEntity> {
+) -> TestResult<(TilePos, oteryn_dev_client::WorldSpatialEntity)> {
     let start = tile(client.world_spatial().actor_position)?;
     let adjacent = |at: TilePos, spawn: TilePos| {
         spawn.floor == at.floor && spawn.x.abs_diff(at.x).max(spawn.y.abs_diff(at.y)) == 1
@@ -254,7 +254,7 @@ async fn approach_rat(
                     return Err(format!("C14 expected one Rat at {spawn:?}").into());
                 }
                 evidence(&format!("C14_ROUTE landing={landing:?} spawn={spawn:?} target={:?}", target.entity));
-                return Ok(*target);
+                return Ok((spawn, *target));
             }
         }
         if tokio::time::Instant::now() >= deadline {
@@ -335,7 +335,7 @@ fn learned(
         .entries)
 }
 
-async fn ordinary_logout(client: &mut DevClientSession) -> TestResult {
+pub(super) async fn ordinary_logout(client: &mut DevClientSession) -> TestResult {
     // Node boot configures a 60-second combat lock. Observe its server state
     // before issuing the single asserted logout.
     let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
@@ -426,15 +426,24 @@ async fn train_on_rats(
         return Err(format!("step=exact-kill-experience expected=level-1-zero-xp-normal-stamina observed={:?}", baseline.stats).into());
     }
     let world = qualification_world(clients)?;
-    let positions = rat_spawns()?;
-    let mut target = approach_rat(client, world, &positions).await?;
+    let mut positions = rat_spawns()?;
+    let (mut spawn, mut target) = approach_rat(client, world, &positions).await?;
+    let mut defeated = std::collections::BTreeSet::new();
     if let Some(row) = row.as_deref_mut() {
         row.pass("walk-to-weak-spawn", format!("target={:?}", target.entity));
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(420);
     for expected in (RAT_XP..=LEVEL_TWO_XP).step_by(RAT_XP as usize) {
         if expected > RAT_XP {
-            target = fixture_rat(client, scenario).await?;
+            if row.is_some() {
+                target = fixture_rat(client, scenario).await?;
+            } else {
+                positions.retain(|&position| position != spawn);
+                (spawn, target) = approach_rat(client, world, &positions).await?;
+            }
+        }
+        if !defeated.insert((target.entity.identity, target.entity.generation)) {
+            return Err(format!("C14 repeated Rat identity {:?}", target.entity).into());
         }
         kill(client, target).await?;
         let after = progress(client).await?;

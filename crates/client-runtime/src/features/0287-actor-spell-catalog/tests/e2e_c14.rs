@@ -17,30 +17,146 @@ fn e2e_c14_replays_progression_and_automatic_learning() -> Result<(), Box<dyn st
     let path = std::path::Path::new(&path);
     let meta = std::fs::read_to_string(path.join("c14-spell-catalog-meta.txt"))?;
     let fields: Vec<_> = meta.split_whitespace().collect();
-    let [session, command, before, sequence, domain, kind, revision] = fields.as_slice() else {
+    let [
+        session,
+        command,
+        before_command,
+        before,
+        sequence,
+        domain,
+        kind,
+        before_revision,
+        revision,
+    ] = fields.as_slice()
+    else {
         return Err("captured C14 metadata was malformed".into());
     };
     if session.len() != 36
-        || command.parse::<u64>()? == 0
+        || before_command.parse::<u64>()? == 0
+        || command.parse::<u64>()? <= before_command.parse::<u64>()?
         || sequence.parse::<u64>()? <= before.parse::<u64>()?
     {
         return Err("captured C14 reply sequence was malformed".into());
     }
-    let display =
-        skill_display::SkillDisplay::decode(&std::fs::read(path.join("c14-skill-display.bin"))?)
-            .ok_or("captured C14 skill display was malformed")?;
-    // Global Rat: 5 base XP; the low-level bonus is 100%; level 2 starts at 100 XP.
-    assert_eq!((display.level, display.experience), (2, 100));
-    let snapshot = GatedSnapshot {
-        domain_id: domain.parse()?,
-        snapshot_type: kind.parse()?,
-        revision: revision.parse()?,
-        payload: std::fs::read(path.join("c14-spell-catalog.bin"))?,
+    let display = |name| -> Result<skill_display::SkillDisplay, Box<dyn std::error::Error>> {
+        skill_display::SkillDisplay::decode(&std::fs::read(path.join(name))?)
+            .ok_or_else(|| format!("malformed C14 skill display: {name}").into())
     };
-    let mut state = spell_catalog::CatalogState::default();
-    state.replace(wire_catalog::decode_snapshot(&snapshot)?);
-    assert!(!state.entries().is_empty(), "live C14 catalog was empty");
+    let catalog = |name, revision: &str| -> Result<_, Box<dyn std::error::Error>> {
+        let mut state = spell_catalog::CatalogState::default();
+        state.replace(wire_catalog::decode_snapshot(&GatedSnapshot {
+            domain_id: domain.parse()?,
+            snapshot_type: kind.parse()?,
+            revision: revision.parse()?,
+            payload: std::fs::read(path.join(name))?,
+        })?);
+        Ok(state)
+    };
+    validate_progression(
+        &display("c14-skill-before.bin")?,
+        &display("c14-skill-display.bin")?,
+    )?;
+    validate_unlock(
+        before_revision.parse()?,
+        revision.parse()?,
+        2,
+        catalog("c14-catalog-before.bin", before_revision)?.entries(),
+        catalog("c14-spell-catalog.bin", revision)?.entries(),
+    )
+}
+
+fn validate_progression(
+    before: &skill_display::SkillDisplay,
+    after: &skill_display::SkillDisplay,
+) -> Result<(), Box<dyn std::error::Error>> {
+    // Global Rat: 5 base XP; the low-level bonus is 100%; level 2 starts at 100 XP.
+    if (
+        before.level,
+        before.experience,
+        after.level,
+        after.experience,
+    ) != (1, 0, 2, 100)
+    {
+        return Err("C14 level or experience differs from Global".into());
+    }
+    if !(1..=4).any(|index| {
+        let previous = before.trained.skills[index];
+        let trained = after.trained.skills[index];
+        (trained.level, trained.progress) > (previous.level, previous.progress)
+    }) {
+        return Err("C14 missing trained melee skill progression".into());
+    }
     Ok(())
+}
+
+fn validate_unlock(
+    before_revision: u64,
+    after_revision: u64,
+    reached_level: u32,
+    before: &[spell_catalog::SpellCatalogEntry],
+    after: &[spell_catalog::SpellCatalogEntry],
+) -> Result<(), Box<dyn std::error::Error>> {
+    if before_revision.checked_add(1) != Some(after_revision) {
+        return Err("C14 stale or nonconsecutive spell catalog".into());
+    }
+    let mut unlocks = 0;
+    for spell in after {
+        let prior = before
+            .iter()
+            .find(|entry| entry.cast_index == spell.cast_index);
+        if spell.learned && prior.is_none_or(|entry| !entry.learned) {
+            if spell.level != reached_level || !spell.available {
+                return Err("C14 new spell has the wrong level or is unusable".into());
+            }
+            if let Some(prior) = prior
+                && (prior.available
+                    || prior.level != spell.level
+                    || prior.words != spell.words
+                    || prior.name != spell.name)
+            {
+                return Err("C14 unlock contradicts the earlier catalog entry".into());
+            }
+            unlocks += 1;
+        }
+    }
+    if unlocks == 0 {
+        return Err("C14 catalog has no new usable threshold spell".into());
+    }
+    Ok(())
+}
+
+#[test]
+fn replay_rejects_unchanged_skill_and_stale_or_unusable_catalog()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (display, catalog, _) = fixture()?;
+    let mut before =
+        skill_display::SkillDisplay::decode(&display).ok_or("fixture skill display")?;
+    before.level = 1;
+    before.experience = 0;
+    let mut after = before.clone();
+    after.level = 2;
+    after.experience = 100;
+    assert!(validate_progression(&before, &after).is_err());
+    after.trained.skills[1].progress += 1;
+    validate_progression(&before, &after)?;
+
+    let mut locked = wire_catalog::decode_snapshot(&GatedSnapshot {
+        domain_id: wire_catalog::STATE_DOMAIN_ACTOR_SPELL_CATALOG,
+        snapshot_type: 1,
+        revision: 1,
+        payload: catalog,
+    })?
+    .entries;
+    locked[0].learned = false;
+    locked[0].available = false;
+    let mut unlocked = locked.clone();
+    unlocked[0].learned = true;
+    assert!(validate_unlock(1, 1, 9, &locked, &unlocked).is_err());
+    assert!(validate_unlock(1, 2, 9, &locked, &locked).is_err());
+    assert!(validate_unlock(1, 2, 9, &locked, &unlocked).is_err());
+    unlocked[0].available = true;
+    assert!(validate_unlock(1, 2, 2, &locked, &unlocked).is_err());
+    validate_unlock(1, 2, 9, &locked, &unlocked)
 }
 
 #[test]

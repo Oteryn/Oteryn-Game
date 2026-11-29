@@ -9,6 +9,9 @@ cd -- "$ROOT" || exit 1
 RUN="$(mktemp -d "$ROOT/.e2e-all.XXXXXX")" || exit 1
 mkdir "$RUN/captures" || exit 1
 export E2E_ALL_CAPTURE_DIR="$RUN/captures"
+C14_RUN_ID=$(openssl rand -hex 16) || exit 1
+C14_EXPECTED_HEAD=$(git rev-parse HEAD) || exit 1
+export C14_RUN_ID C14_EXPECTED_HEAD
 readonly CARGO="${CARGO:-cargo}"
 node_status=0
 client_status=0

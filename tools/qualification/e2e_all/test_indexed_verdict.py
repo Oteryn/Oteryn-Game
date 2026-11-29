@@ -84,6 +84,7 @@ class IndexedVerdictTests(unittest.TestCase):
         body = packet_body(source)
         self.assertIn('capture-directory-missing', body)
         self.assertIn('status=FAIL seconds=', body)
+        self.assertIn('status=PASS seconds=', body)
         self.assertIn('.create_new(true)', source)
         self.assertNotIn('std::fs::write(', source)
 
@@ -94,27 +95,34 @@ class IndexedVerdictTests(unittest.TestCase):
             cargo = root / 'cargo'
             cargo.write_text('#!/bin/sh\nprintf "%s\\n" "$MOCK_TEST_RESULT"\n')
             cargo.chmod(0o700)
-            env = dict(os.environ, E2E_ALL_CAPTURE_DIR=temporary, CARGO=str(cargo))
+            head = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
+            env = dict(os.environ, E2E_ALL_CAPTURE_DIR=temporary, CARGO=str(cargo),
+                       C14_EXPECTED_HEAD=head, C14_RUN_ID='a' * 32)
             log = root / 'replay.log'
             node_log = root / 'node.log'
             command = ['bash', str(runner), str(log), str(node_log)]
             self.assertNotEqual(subprocess.run(command, env=env, capture_output=True).returncode, 0)
-            for name in ('c14-skill-display.bin', 'c14-spell-catalog.bin', 'c14-spell-catalog-meta.txt'):
+            for name in ('c14-skill-before.bin', 'c14-catalog-before.bin', 'c14-skill-display.bin',
+                         'c14-spell-catalog.bin', 'c14-spell-catalog-meta.txt'):
                 (root / name).write_bytes(b'capture')
             digest = hashlib.sha256(b'capture').hexdigest()
             node_log.write_text('SEAM_EVIDENCE C14_CLIENT_CAPTURE skill_sha256=wrong\n')
             self.assertNotEqual(subprocess.run(command, env=env, capture_output=True).returncode, 0)
-            node_log.write_text(
-                f'SEAM_EVIDENCE C14_CLIENT_CAPTURE skill_sha256={digest} '
-                f'catalog_sha256={digest} meta_sha256={digest}\n'
-            )
-            for count in (0, 1, 2):
+            digests = ' '.join([digest] * 5)
+            node_log.write_text(f'SEAM_EVIDENCE C14_CLIENT_CAPTURE head={head} run={"b" * 32} digests={digests}\n')
+            env['MOCK_TEST_RESULT'] = 'test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured'
+            self.assertNotEqual(subprocess.run(command, env=env, capture_output=True).returncode, 0)
+            node_log.write_text(f'SEAM_EVIDENCE C14_CLIENT_CAPTURE head={head} run={"a" * 32} digests={digests}\n')
+            for count in (0, 2, 1):
                 env['MOCK_TEST_RESULT'] = (
                     f'test result: ok. {count} passed; 0 failed; 0 ignored; 0 measured; 12 filtered out'
                 )
                 with self.subTest(count=count):
                     completed = subprocess.run(command, env=env, capture_output=True)
                     self.assertEqual(completed.returncode == 0, count == 1, completed.stdout)
+                    if count != 1:
+                        (root / '.c14-replay-claimed').rmdir()
+            self.assertNotEqual(subprocess.run(command, env=env, capture_output=True).returncode, 0)
 
     def test_real_c16_captures_do_not_write_fabricated_ids_or_repeat_full_packets(self):
         source = (PHASES / 'client_row_c16c.rs').read_text()

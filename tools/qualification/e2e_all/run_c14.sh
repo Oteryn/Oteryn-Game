@@ -11,6 +11,9 @@ esac
 run=$(mktemp -d "$PWD/.e2e-all.XXXXXX") || exit 1
 mkdir "$run/captures" || exit 1
 export E2E_ALL_CAPTURE_DIR="$run/captures"
+C14_RUN_ID=$(openssl rand -hex 16) || exit 1
+C14_EXPECTED_HEAD=$(git rev-parse HEAD) || exit 1
+export C14_RUN_ID C14_EXPECTED_HEAD
 export NODE_BOOT_FAILURE_LOG_DIR="$run/failure"
 printf 'C14 evidence=%s\n' "$run"
 node_status=0
