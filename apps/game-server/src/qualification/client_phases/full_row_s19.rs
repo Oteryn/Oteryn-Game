@@ -344,6 +344,13 @@ async fn logout(
         return Err("S19 logout did not start with an active, held lease".into());
     }
     let outcome = client.logout().await?;
+    if outcome.result == Some(LogoutResult::Busy) {
+        return Err(format!(
+            "S19 asserted logout refused Busy: command_id={} result_server_sequence={}",
+            outcome.command_id, outcome.result_server_sequence,
+        )
+        .into());
+    }
     if outcome.result != Some(LogoutResult::Accepted) {
         return Err(format!("S19 logout refused: {outcome:?}").into());
     }
