@@ -43,7 +43,9 @@ fn quantity(client: &DevClientSession, reference: std::num::NonZeroU32) -> TestR
 fn verify_no_item_changes(events: Vec<SessionEvent>) -> TestResult {
     for event in events {
         match event {
-            SessionEvent::Inventory(_) | SessionEvent::ContainerViews(_) => {
+            SessionEvent::Inventory(_)
+            | SessionEvent::ContainerViews(_)
+            | SessionEvent::OpenContainer(_) => {
                 return Err(format!("unexpected item publication {event:?}").into());
             }
             SessionEvent::GatedSnapshotReplaced(ref delta)
@@ -88,6 +90,7 @@ type ViewsDelta = oteryn_dev_client::native_session::AppliedDelta<tree::Containe
 struct TransferEvidence {
     views: Option<ViewsDelta>,
     inventory: bool,
+    capacity: bool,
 }
 
 impl TransferEvidence {
@@ -99,6 +102,9 @@ impl TransferEvidence {
         expected: Option<(NonZeroU32, u64, &Inventory)>,
     ) -> TestResult {
         match event {
+            SessionEvent::OpenContainer(delta) => {
+                return Err(format!("unexpected open container change {delta:?}").into());
+            }
             SessionEvent::GatedSnapshotReplaced(replacement)
                 if matches!(
                     replacement.value.domain_id,
@@ -107,6 +113,13 @@ impl TransferEvidence {
                 ) =>
             {
                 return Err("replacement snapshot cannot prove I18b delta".into());
+            }
+
+            SessionEvent::InventoryCapacity(delta) if expected.is_some() => {
+                if delta.server_sequence <= after_sequence || self.capacity {
+                    return Err(format!("unexpected capacity delta {delta:?}").into());
+                }
+                self.capacity = true;
             }
             SessionEvent::ContainerViews(delta) => {
                 if delta.base_revision != before
@@ -160,7 +173,7 @@ async fn fresh_views(
         for event in client.take_events() {
             observed.observe(event, before, after_sequence, expected)?;
         }
-        if (expected.is_none() || observed.inventory)
+        if (expected.is_none() || observed.inventory && observed.capacity)
             && let Some(delta) = observed.views.take()
         {
             if view_revision(client)? != delta.new_revision
@@ -173,7 +186,7 @@ async fn fresh_views(
             return Ok(delta);
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err("required I18b container views or inventory delta absent".into());
+            return Err("required I18b container views, inventory or capacity delta absent".into());
         }
         client.service_liveness(Duration::from_millis(20)).await?;
     }
@@ -188,10 +201,8 @@ async fn browse_open(
     client: &mut DevClientSession,
     at: WorldTilePosition,
 ) -> TestResult<(tree::ContainerView, ViewsDelta)> {
-    if client
-        .session_mut()
-        .container_views()
-        .ok_or("container views absent before browse")?
+    let prior = transfer_views_before(client)?;
+    if prior
         .views
         .iter()
         .any(|view| view.browse.is_some_and(|page| page.position == at))
@@ -210,6 +221,12 @@ async fn browse_open(
             &payload,
         )
         .await?;
+    if reply.status != CommandStatus::Accepted {
+        evidence(&format!(
+            "I18B_BROWSE_REFUSAL command_id={} server_sequence={} status={:?}",
+            reply.command_id, reply.server_sequence, reply.status
+        ));
+    }
     let outcome = tree::decode_container_view_result(&reply.payload)
         .map_err(|error| format!("step=browse-result observed={error:?}"))?;
     if reply.status != CommandStatus::Accepted || outcome != tree::ContainerViewOutcome::Opened {
@@ -223,24 +240,41 @@ async fn browse_open(
         .find(|view| view.browse.is_some_and(|page| page.position == at))
         .cloned()
         .ok_or("step=browse-open observed=own-tile-view-absent")?;
+    let mut remaining = delta.value.clone();
+    remaining
+        .views
+        .retain(|candidate| candidate.view_id != view.view_id);
+    if remaining != prior || delta.value.views.len() != prior.views.len() + 1 {
+        return Err("opening browse changed unrelated views".into());
+    }
     Ok((view, delta))
 }
 
 async fn browse_close(client: &mut DevClientSession, view_id: u8) -> TestResult {
+    let mut expected = transfer_views_before(client)?;
+    let before_count = expected.views.len();
+    expected.views.retain(|view| view.view_id != view_id);
+    if expected.views.len() + 1 != before_count {
+        return Err("expected one issued browse view before close".into());
+    }
     let (before, sequence) = action_boundary(client)?;
+    let command_id = client.session_mut().next_command_id();
     let outcome = client
         .session_mut()
         .container_view(tree::ContainerViewIntent::Close { view_id })
         .await?;
+    if outcome != Some(tree::ContainerViewOutcome::Closed) {
+        evidence(&format!(
+            "I18B_BROWSE_CLOSE_REFUSAL command_id={command_id} server_sequence={} outcome={outcome:?}",
+            client.last_server_sequence()
+        ));
+    }
     if outcome != Some(tree::ContainerViewOutcome::Closed)
-        || fresh_views(client, before, sequence, None)
-            .await?
-            .value
-            .views
-            .iter()
-            .any(|view| view.view_id == view_id)
+        || fresh_views(client, before, sequence, None).await?.value != expected
     {
-        return Err(format!("step=browse-close observed={outcome:?}").into());
+        return Err(
+            format!("step=browse-close observed={outcome:?} or collateral view change").into(),
+        );
     }
     Ok(())
 }
@@ -319,10 +353,12 @@ async fn move_rope(
             result.detail
         ));
     }
-    if result.outcome != expected {
+    let detail = (expected == ItemMoveOutcome::NotSupported)
+        .then_some(oteryn_dev_client::native_session::item_movement::RefusalDetail::NotPossible);
+    if result.outcome != expected || result.detail != detail {
         return Err(format!(
-            "step=move destination={destination:?} observed={:?};expected={expected:?}",
-            result.outcome
+            "step=move destination={destination:?} observed={:?}/{:?};expected={expected:?}/{detail:?}",
+            result.outcome, result.detail
         )
         .into());
     }
@@ -484,7 +520,13 @@ async fn drop_rope(
         .find(|view| view.view_id == field.view_id)
         .ok_or("browse view disappeared after ground drop")?;
     verify_transfer_views(&views_before, &delta.value, field, rope)?;
-    let item = rope_on_tile(view, at, rope, 1)?.ok_or("dropped rope absent")?;
+    let item = rope_on_tile(view, at, rope, 1)?.ok_or("dropped item absent")?;
+    if item.appearance_id != entry.appearance_id || item.sub_type != entry.sub_type {
+        return Err(format!(
+            "the dropped item changed appearance or subtype: {entry:?} -> {item:?}"
+        )
+        .into());
+    }
     Ok((item, delta))
 }
 
@@ -527,6 +569,13 @@ async fn pick_up_rope(
         .ok_or("browse view disappeared after pickup")?;
     verify_transfer_views(&views_before, &delta.value, field, rope)?;
     rope_on_tile(view, at, rope, 0)?;
+    let carried = carried_rope(client, rope)?;
+    if carried.appearance_id != entry.appearance_id || carried.sub_type != entry.sub_type {
+        return Err(format!(
+            "the picked up item changed appearance or subtype: {entry:?} -> {carried:?}"
+        )
+        .into());
+    }
     Ok(delta)
 }
 
@@ -598,8 +647,9 @@ impl RefusalState {
     fn verify(&self, after: &Self, events: Vec<SessionEvent>) -> TestResult {
         if self != after
             || events.into_iter().any(|event| match event {
-                SessionEvent::Inventory(delta) => delta.value != self.inventory,
-                SessionEvent::ContainerViews(delta) => delta.value != self.views,
+                SessionEvent::Inventory(_)
+                | SessionEvent::ContainerViews(_)
+                | SessionEvent::OpenContainer(_) => true,
                 SessionEvent::GatedSnapshotReplaced(delta) => matches!(
                     delta.value.domain_id,
                     tree::STATE_DOMAIN_CONTAINER_VIEWS
@@ -640,7 +690,7 @@ async fn refuse_field_move(
     if reply.status != CommandStatus::Accepted
         || !matches!(
             look::decode_item_look_result(&reply.payload),
-            Ok(look::ItemLookResult::Text(_))
+            Ok(look::ItemLookResult::Text(text)) if !text.is_empty()
         )
     {
         return Err(format!("refusal Look barrier failed: {:?}", reply.status).into());
@@ -772,7 +822,7 @@ async fn durable_items(
            FROM carried JOIN game_item_instances USING (item_instance_id)
          UNION ALL
          SELECT item_instance_id::text, item.definition_production_key, item.definition_revision_ref,
-                item.quantity, 'ground:' || encode(ground.spatial_position, 'hex')
+                item.quantity, 'ground:' || ground.world_id || ':' || ground.channel_id || ':' || encode(ground.spatial_position, 'hex')
            FROM game_item_ground_locations ground JOIN game_item_instances item USING (item_instance_id)
            JOIN game_character_starter_grants grant_row USING (item_instance_id)
           WHERE grant_row.character_id = encode($1, 'hex')::uuid
@@ -781,6 +831,12 @@ async fn durable_items(
     .bind(character.as_slice())
     .fetch_all(database)
     .await?)
+}
+
+fn restore_to_same_backpack(before: &str, after: &str) -> bool {
+    before.rsplit_once(':').map(|(parent, _)| parent)
+        == after.rsplit_once(':').map(|(parent, _)| parent)
+        && after.starts_with("main:")
 }
 
 fn verify_durable_items(
@@ -795,9 +851,13 @@ fn verify_durable_items(
     }
     for (before, after) in baseline.iter().zip(actual) {
         let location_matches = if before.id == rope {
-            after.location.starts_with(rope_location)
+            if rope_location.starts_with("ground:") {
+                after.location == rope_location
+            } else {
+                restore_to_same_backpack(&before.location, &after.location)
+            }
         } else if before.id == shovel {
-            after.location.starts_with("main:")
+            restore_to_same_backpack(&before.location, &after.location)
         } else {
             after.location == before.location
         };
@@ -827,6 +887,130 @@ fn exact_starter(items: &[DurableItem], definition: &str) -> TestResult<String> 
     Ok(item.id.clone())
 }
 
+/// Validate the untouched capacity publications against committed fixture input and exact moves.
+async fn assert_captured_capacity(
+    client: &DevClientSession,
+    wire: &Arc<Mutex<oteryn_dev_client::WireCapture>>,
+    initial_sequence: u64,
+    carried: u64,
+    weights: &[i64],
+) -> TestResult {
+    use harness_support::{CapacityAssertions, CapacityChange};
+    use oteryn_dev_client::native_session::read_frame;
+    use oteryn_protocol_oteryn::{
+        MessageType, decode_command_result, decode_state_delta, decode_wire_envelope,
+        inventory_capacity::InventoryCapacity, item_view,
+    };
+
+    let (server, commands) = {
+        let wire = wire
+            .lock()
+            .map_err(|_| std::io::Error::other("wire capture lock poisoned"))?;
+        (wire.server.clone(), wire.commands.clone())
+    };
+    let selected = client.selected_capabilities();
+    let selection = item_view::ItemMoveSelection {
+        equip_drop: selected.contains(&12),
+        container_tree: selected.contains(&14),
+        world_interaction: selected.contains(&11),
+        manual_sort: selected.contains(&510),
+    };
+    let mut commands = commands.as_slice();
+    let mut moves = Vec::new();
+    while !commands.is_empty() {
+        let frame = read_frame(&mut commands).await?;
+        let envelope = decode_wire_envelope(&frame)?;
+        if envelope.message_type() != MessageType::ClientCommand {
+            continue;
+        }
+        let command = envelope.client_command(envelope.connection_generation())?;
+        if command.command_type != item_view::COMMAND_TYPE_ITEM_MOVE_INTENT {
+            continue;
+        }
+        let (request, _) =
+            item_view::decode_item_move_intent_with_count_for(command.payload, selection)
+                .map_err(|error| format!("captured capacity move: {error:?}"))?;
+        if matches!(
+            request.destination,
+            ItemMoveDestination::Ground(_) | ItemMoveDestination::MainBackpack
+        ) {
+            moves.push(command.command_id);
+        }
+    }
+    if moves.len() != weights.len() {
+        return Err(format!(
+            "capacity expected {} item moves, got {moves:?}",
+            weights.len()
+        )
+        .into());
+    }
+    let mut changes = moves.into_iter().zip(weights.iter().copied()).peekable();
+    let capacity = InventoryCapacity::from_carried(60_000, carried).ok_or("capacity baseline")?;
+    let mut audit = CapacityAssertions::new(selected, capacity, carried, initial_sequence)?;
+    let mut pending = None;
+    let mut unread = server.as_slice();
+    while !unread.is_empty() {
+        let frame = read_frame(&mut unread).await?;
+        let envelope = decode_wire_envelope(&frame)?;
+        match envelope.message_type() {
+            MessageType::CommandResult => {
+                let result = decode_command_result(envelope.payload())?;
+                if changes
+                    .peek()
+                    .is_some_and(|(id, _)| *id == result.command_id)
+                {
+                    let (id, weight_delta) = changes.next().ok_or("capacity move binding")?;
+                    if pending.is_some() {
+                        return Err("a later move preceded the earlier capacity publication".into());
+                    }
+                    pending = Some(CapacityChange::from_command(&frame, id, weight_delta)?);
+                }
+            }
+            MessageType::StateDelta => {
+                audit.observe_delta(
+                    decode_state_delta(envelope.payload())?,
+                    envelope.server_sequence(),
+                    &mut pending,
+                )?;
+            }
+            _ => {}
+        }
+    }
+    if pending.is_some() || changes.next().is_some() {
+        return Err("capacity publication missing through logout".into());
+    }
+    audit.require_initial()
+}
+
+// Wiki item weights in centi-ounces. The admission kit uses the committed
+// pre-15.12 Gold Coin weight, documented in the Gold Coin article's history.
+fn carried_kit_weight(items: &[DurableItem]) -> TestResult<u64> {
+    items.iter().try_fold(0, |sum, item| {
+        if item.location.starts_with("ground:") {
+            return Ok(sum);
+        }
+        let unit = match item.definition.strip_prefix("oteryn:item.tibia.i") {
+            Some("2854" | "3003" | "3559") => 1_800,
+            Some("21351") => 210,
+            Some("3578") => 520,
+            Some("3031") => 10,
+            Some("266" | "268") => 270,
+            Some("3457") => 3_500,
+            Some("3355") => 2_200,
+            Some("3561") => 2_400,
+            Some("21348") => 1_500,
+            Some("21400") => 1_400,
+            Some("3552") => 900,
+            Some("34017") => 500,
+            _ => return Err(format!("unreferenced carried item {}", item.definition).into()),
+        };
+        Ok(sum + unit * u64::try_from(item.count)?)
+    })
+}
+
+const ROPE_WEIGHT: i64 = 1_800;
+const SHOVEL_WEIGHT: i64 = 3_500;
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let rope = provisioning::item_reference(&provisioning::item_index()?, 3003)?;
     let wire = Arc::new(Mutex::new(oteryn_dev_client::WireCapture::default()));
@@ -834,9 +1018,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     use sqlx::Connection;
 
     let initial_session = client.join_snapshot().game_session_id;
+    let admission_sequence = client.last_server_sequence() + 1;
     let character = &clients.characters[1];
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
+
     let durable_before = durable_items(&mut database, character).await?;
+    let carried = carried_kit_weight(&durable_before)?;
     let durable_rope = exact_starter(&durable_before, "oteryn:item.tibia.i3003")?;
     let durable_shovel = exact_starter(&durable_before, "oteryn:item.tibia.i3457")?;
     let inventory_before = client
@@ -909,16 +1096,41 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         rope_on_tile(&reopened, at, shovel, 1)?.ok_or("reopened shovel absent")?;
     pick_up_rope(&mut client, &reopened, at, shovel, reopened_shovel).await?;
     asserted_logout(&mut client, clients.url).await?;
+    assert_captured_capacity(
+        &client,
+        &wire,
+        admission_sequence,
+        carried,
+        &[
+            -ROPE_WEIGHT,
+            ROPE_WEIGHT,
+            -ROPE_WEIGHT,
+            -SHOVEL_WEIGHT,
+            SHOVEL_WEIGHT,
+        ],
+    )
+    .await?;
     drop(client);
 
-    let mut client = connect_world(clients, 0xf2).await?;
+    let wire = Arc::new(Mutex::new(oteryn_dev_client::WireCapture::default()));
+    let mut client = connect_character_with_capture(clients, 0xf2, 1, Some(wire.clone())).await?;
+    let admission_sequence = client.last_server_sequence() + 1;
     let ground_session = client.join_snapshot().game_session_id;
+    // Ground custody encodes signed x, y and floor as 4 + 4 + 2 big-endian bytes.
+    let ground_location = format!(
+        "ground:{}:{}:{:08x}{:08x}{:04x}",
+        uuid_text(&clients.world),
+        uuid_text(&clients.channel),
+        at.x,
+        at.y,
+        at.floor
+    );
     verify_durable_items(
         &durable_before,
         &durable_items(&mut database, character).await?,
         &durable_rope,
         &durable_shovel,
-        "ground:",
+        &ground_location,
     )?;
     verify_relog_inventory(
         &inventory_before,
@@ -933,8 +1145,20 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     pick_up_rope(&mut client, &field, at, rope, persisted).await?;
 
     asserted_logout(&mut client, clients.url).await?;
+    assert_captured_capacity(
+        &client,
+        &wire,
+        admission_sequence,
+        carried
+            .checked_sub(ROPE_WEIGHT.unsigned_abs())
+            .ok_or("ground carried weight")?,
+        &[ROPE_WEIGHT],
+    )
+    .await?;
     drop(client);
-    let mut client = connect_world(clients, 0xf2).await?;
+    let wire = Arc::new(Mutex::new(oteryn_dev_client::WireCapture::default()));
+    let mut client = connect_character_with_capture(clients, 0xf2, 1, Some(wire.clone())).await?;
+    let admission_sequence = client.last_server_sequence() + 1;
     let restored_session = client.join_snapshot().game_session_id;
     verify_durable_items(
         &durable_before,
@@ -957,6 +1181,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let (field, _) = browse_open(&mut client, at).await?;
     rope_on_tile(&field, at, rope, 0)?;
     asserted_logout(&mut client, clients.url).await?;
+    assert_captured_capacity(&client, &wire, admission_sequence, carried, &[]).await?;
     Ok("starter-rope;ground-drop=2;browse-pickup=2;virtual-deposit-refused;occupied-slot-reorder-refused;refusals-preserve-full-inventory-and-views;ground-relog=backpack-0,tile-1;pickup-relog=backpack-1,tile-0".to_owned())
 }
 

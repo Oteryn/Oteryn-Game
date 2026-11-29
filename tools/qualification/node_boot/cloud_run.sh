@@ -62,10 +62,12 @@ uid=$(id -u 2>/dev/null) && [[ "$uid" =~ ^[0-9]+$ ]] || blocked uid_unavailable
 [[ $(stat -c %u / 2>/dev/null) == 0 && $(stat -c %u /tmp 2>/dev/null) == 0 ]] \
   || blocked need_escalated_sandbox
 
+requested_build_jobs=${CARGO_BUILD_JOBS:-}
 export OTERYN_AUTO_START=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
 # shellcheck source=/dev/null
 source /workspace/oteryn-env/env.sh >/dev/null 2>&1 || blocked cloud_env_unavailable
 export OTERYN_AUTO_START=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
+[[ -z "$requested_build_jobs" ]] || export CARGO_BUILD_JOBS="$requested_build_jobs"
 unset RUNNER_TEMP
 docker info >/dev/null 2>&1 || blocked docker_unavailable
 

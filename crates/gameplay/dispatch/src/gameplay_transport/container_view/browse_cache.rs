@@ -165,7 +165,7 @@ mod tests {
     }
 
     #[test]
-    fn browse_cache_last_close_recreates_initial_reverse_order() -> TestResult {
+    fn browse_cache_last_close_uses_fresh_projection_order() -> TestResult {
         let cache = BrowseFields::default();
         let (_, lease_a) = cache
             .observe([1; 32], 0, tile(), items(&[2, 1]))
