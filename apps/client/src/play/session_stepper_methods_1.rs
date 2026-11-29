@@ -42,9 +42,10 @@ impl<S: SessionStream + Send> Stepper for Session<S> {
     }
     async fn depot(
         &mut self,
-        request: oteryn_session::DepotRequest,
+        intent: oteryn_session::DepotIntent,
+        slot: Option<u32>,
     ) -> Result<Option<oteryn_session::DepotReply>, SessionError> {
-        self.depot_request(request).await
+        oteryn_client_runtime::depot::send(self, intent, slot).await
     }
 
     async fn target_walk(

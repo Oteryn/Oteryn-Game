@@ -213,7 +213,6 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::store::CAPABILITY_NAME_INPUT_V1,
     oteryn_protocol_oteryn::npc_shop::CAPABILITY_NPC_SHOP_OPTIONS_V1,
     player_trade::CAPABILITY_PLAYER_TRADE_ARTWORK_V1,
-    stash::CAPABILITY_STASH_ACTIONS_V1,
     party::CAPABILITY_PARTY_REVOKE_V1,
     world_object::CAPABILITY_POTION_UTTERANCE_V1,
     world_object::CAPABILITY_GAMEPLAY_OCCURRENCES_V1,
@@ -223,8 +222,6 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     analyser_party::CAPABILITY_ANALYSER_PARTY_VALUATION_V1,
     analyser_catalogue::CAPABILITY_ANALYSER_NPC_PRICES_V1,
     oteryn_protocol_oteryn::zones_nologout::CAPABILITY_PLAYER_STATUS_V1,
-    oteryn_protocol_oteryn::container_batch::CAPABILITY_STASH_CONTAINER_V1,
-    oteryn_protocol_oteryn::container_batch::CAPABILITY_MANAGED_CONTAINER_MOVE_V1,
     cyclopedia_character::CAPABILITY_CYCLOPEDIA_MOVEMENT_SPEED_V1,
     property_services::loop_training::CAPABILITY_OFFLINE_TRAINING_CHOICE_V1,
     oteryn_protocol_oteryn::actor_spell::CAPABILITY_ACTOR_LIVE_STATE_V1,
@@ -236,7 +233,6 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     animus_mastery::CAPABILITY_ANIMUS_MASTERY_XP_V1,
     oteryn_protocol_oteryn::house::CAPABILITY_HOUSE_AUCTION_ORDER_V1,
     oteryn_protocol_oteryn::presentation::CAPABILITY_ACTOR_COOLDOWN_DELTAS_V1,
-    oteryn_protocol_oteryn::depot::CAPABILITY_CROSS_TOWN_DEPOT_V1,
 ];
 
 /// Capabilities supported by the raw command/snapshot/delta routes, including opt-in
@@ -366,9 +362,6 @@ const CLIENT_GATED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::channel_switch::CAPABILITY_CHANNEL_SWITCH_V1,
     // chsw Channel on Party, VIP and Guild rows (513).
     oteryn_protocol_oteryn::channel_switch::CAPABILITY_SOCIAL_CHANNEL_V1,
-    stash::CAPABILITY_STASH_ACTIONS_V1,
-    oteryn_protocol_oteryn::container_batch::CAPABILITY_STASH_CONTAINER_V1,
-    oteryn_protocol_oteryn::container_batch::CAPABILITY_MANAGED_CONTAINER_MOVE_V1,
     animus_mastery::CAPABILITY_ANIMUS_MASTERY_XP_V1,
     oteryn_protocol_oteryn::zones_nologout::CAPABILITY_PLAYER_STATUS_V1,
     oteryn_protocol_oteryn::actor_spell::CAPABILITY_ACTOR_LIVE_STATE_V1,

@@ -169,10 +169,6 @@ fn derived_gated_routes_match_previous_table() -> Result<(), &'static str> {
         (87, &[103], &[52]),
         (507, &[6244, 6245], &[]),
         (511, &[6246], &[]),
-        // B18: stash row actions, stash container confirmation, and managed container move.
-        (591, &[6345], &[]),
-        (601, &[6364], &[]),
-        (602, &[6365], &[]),
         // B27: native Animus Mastery and Bestiary XP queries.
         (613, &[6388, 6389], &[]),
         // B20: Item inscription attribution.

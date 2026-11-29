@@ -173,7 +173,7 @@ pub(super) async fn dispatch(
     Ok(())
 }
 
-pub(super) async fn step(
+async fn step(
     client: &mut tokio::io::DuplexStream,
     command_id: u64,
     direction: StepDirection,
@@ -194,7 +194,7 @@ pub(super) async fn step(
     Ok(())
 }
 
-pub(super) async fn read_step(client: &mut tokio::io::DuplexStream, command_id: u64) -> TestResult {
+async fn read_step(client: &mut tokio::io::DuplexStream, command_id: u64) -> TestResult {
     loop {
         let frame = read_frame(client).await?;
         let envelope = decode_wire_envelope(&frame)?;

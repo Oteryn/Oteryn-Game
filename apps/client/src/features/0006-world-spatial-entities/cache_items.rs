@@ -5,18 +5,6 @@ impl PresentationCache {
         assets.index.get(u32::from(appearance)).map(|item| item.container)
     }
 
-    pub(super) fn stackable_flag(&self, appearance: u16) -> Option<bool> {
-        let assets = self
-            .assets
-            .as_ref()?
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        assets
-            .index
-            .get(u32::from(appearance))
-            .map(|item| item.stackable)
-    }
-
     pub(super) fn prepare_item(&mut self, key: (u16, u32, u32)) {
         let (appearance_id, count, sub_type) = key;
         if self.items.contains_key(&key) {

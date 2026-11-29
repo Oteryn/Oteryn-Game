@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     combat_input::PlayCommand,
-    play::{Outbox, PlayLink, PlayView, play_channel},
+    play::{Outbox, PlayView, play_channel},
 };
 use bevy::{asset::AssetPlugin, input_focus::InputFocus};
 use oteryn_client_ui::depot::{DepotAction, DepotOutcome, DepotReply, Intent};
@@ -25,8 +25,10 @@ type Fixture = (
     tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
     Outbox,
 );
-fn depot_app(link: PlayLink) -> Result<App, Box<dyn std::error::Error>> {
+fn fixture() -> Result<Fixture, Box<dyn std::error::Error>> {
+    let (link, commands, outbox) = play_channel();
     link.use_shared_frontend();
+    outbox.bevy_depot_initialize(true);
     let mut owner = HostOwner::new(None)?;
     let mut view = PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?;
     view.use_shared_frontend();
@@ -42,13 +44,6 @@ fn depot_app(link: PlayLink) -> Result<App, Box<dyn std::error::Error>> {
     super::super::modal::install(&mut app);
     install(&mut app);
     app.update();
-    Ok(app)
-}
-
-fn fixture() -> Result<Fixture, Box<dyn std::error::Error>> {
-    let (link, commands, outbox) = play_channel();
-    outbox.bevy_depot_initialize(true, false);
-    let mut app = depot_app(link)?;
     use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
     app.world_mut().non_send_mut::<HostOwner>().route_input(
         &[NormalizedInputEvent::Key {
@@ -80,12 +75,7 @@ fn click(app: &mut App, kind: Kind) -> TestResult {
 #[test]
 fn depot_shortcut_projects_seventeen_boxes_and_pages_confirmed_contents() -> TestResult {
     let (mut app, mut commands, outbox) = fixture()?;
-    let PlayCommand::Depot(oteryn_session::DepotRequest {
-        intent: initial,
-        slot: None,
-        cross_town: false,
-    }) = commands.try_recv()?
-    else {
+    let PlayCommand::Depot(initial, None) = commands.try_recv()? else {
         return Err("missing initial browse".into());
     };
     assert_eq!(
@@ -129,12 +119,7 @@ fn depot_shortcut_projects_seventeen_boxes_and_pages_confirmed_contents() -> Tes
             page: 1,
         }),
     )?;
-    let PlayCommand::Depot(oteryn_session::DepotRequest {
-        intent: next,
-        slot: None,
-        cross_town: false,
-    }) = commands.try_recv()?
-    else {
+    let PlayCommand::Depot(next, None) = commands.try_recv()? else {
         return Err("missing next page".into());
     };
     assert_eq!((next.box_number, next.page, next.town), (17, 1, Some(2)));
@@ -179,12 +164,7 @@ fn depot_withdraw_uses_displayed_ordinal_and_rejects_changed_snapshot() -> TestR
     assert!(commands.try_recv().is_err());
     app.update();
     click(&mut app, Kind::Request(Intent::Withdraw(0)))?;
-    let PlayCommand::Depot(oteryn_session::DepotRequest {
-        intent: withdraw,
-        slot: None,
-        cross_town: false,
-    }) = commands.try_recv()?
-    else {
+    let PlayCommand::Depot(withdraw, None) = commands.try_recv()? else {
         return Err("missing withdrawal".into());
     };
     assert_eq!(withdraw.action, DepotAction::Withdraw(82));
@@ -221,7 +201,7 @@ fn depot_withdraw_rejects_replacement_session_with_the_same_snapshot() -> TestRe
 
     let (replacement, mut replacement_commands, replacement_outbox) = play_channel();
     replacement.use_shared_frontend();
-    replacement_outbox.bevy_depot_initialize(true, false);
+    replacement_outbox.bevy_depot_initialize(true);
     replacement.open_depot();
     let initial = replacement_commands.try_recv()?;
     assert!(matches!(initial, PlayCommand::Depot(..)));
@@ -239,12 +219,7 @@ fn depot_withdraw_rejects_replacement_session_with_the_same_snapshot() -> TestRe
     assert!(commands.try_recv().is_err());
     app.update();
     click(&mut app, kind)?;
-    let PlayCommand::Depot(oteryn_session::DepotRequest {
-        intent: withdraw,
-        slot: None,
-        cross_town: false,
-    }) = replacement_commands.try_recv()?
-    else {
+    let PlayCommand::Depot(withdraw, None) = replacement_commands.try_recv()? else {
         return Err("missing withdrawal from replacement session".into());
     };
     assert_eq!(withdraw.action, DepotAction::Withdraw(81));
@@ -274,12 +249,7 @@ fn manual_sort_mode_deposits_at_the_clicked_depot_row_slot() -> TestResult {
     app.update();
     // Without the mode a deposit goes out at once, at the first slot.
     click(&mut app, Kind::Request(Intent::Deposit(handle)))?;
-    let PlayCommand::Depot(oteryn_session::DepotRequest {
-        intent: plain,
-        slot: None,
-        cross_town: false,
-    }) = commands.try_recv()?
-    else {
+    let PlayCommand::Depot(plain, None) = commands.try_recv()? else {
         return Err("missing plain deposit".into());
     };
     assert_eq!(plain.action, DepotAction::Deposit(handle));
@@ -305,12 +275,7 @@ fn manual_sort_mode_deposits_at_the_clicked_depot_row_slot() -> TestResult {
             .any(|t| t.0.contains("Item 9 ×3 — place here"))
     );
     click(&mut app, Kind::Request(Intent::Withdraw(0)))?;
-    let PlayCommand::Depot(oteryn_session::DepotRequest {
-        intent: slotted,
-        slot: Some(slot),
-        cross_town: false,
-    }) = commands.try_recv()?
-    else {
+    let PlayCommand::Depot(slotted, Some(slot)) = commands.try_recv()? else {
         return Err("missing slotted deposit".into());
     };
     assert_eq!(
@@ -382,134 +347,7 @@ fn turning_manual_sort_off_drops_the_held_depot_deposit() -> TestResult {
     assert!(rows(&mut app, "Item 9 ×3 — withdraw stack"));
     click(&mut app, Kind::Request(Intent::Withdraw(0)))?;
     assert!(
-        matches!(commands.try_recv()?, PlayCommand::Depot(oteryn_session::DepotRequest { intent, slot: None, cross_town: false }) if matches!(intent.action, DepotAction::Withdraw(_)))
+        matches!(commands.try_recv()?, PlayCommand::Depot(intent, None) if matches!(intent.action, DepotAction::Withdraw(_)))
     );
-    Ok(())
-}
-
-#[test]
-fn depot_town_picker_projects_and_enqueues_named_towns() -> TestResult {
-    let (mut app, mut commands, outbox) = fixture()?;
-    let carlin = Kind::Request(Intent::SelectTown(Some(6)));
-    assert!(control(&mut app, carlin).is_err());
-    commands.try_recv()?;
-    outbox.bevy_depot_initialize(true, true);
-    outbox.bevy_depot_result(Some(reply()));
-    app.update();
-    control(&mut app, Kind::Request(Intent::SelectTown(None)))?;
-    click(&mut app, carlin)?;
-    let PlayCommand::Depot(request) = commands.try_recv()? else {
-        return Err("missing town browse".into());
-    };
-    assert!(request.cross_town);
-    assert_eq!(request.intent.town, Some(6));
-    assert_eq!(request.intent.action, DepotAction::Browse);
-    Ok(())
-}
-
-#[test]
-fn cross_town_depot_round_trip_through_bevy_control()
--> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    use crate::bevy_shell::controls::ContainerTool;
-    use crate::play::feature_0037_depot::protocol::test_wire;
-    use std::time::Duration;
-
-    std::thread::Builder::new()
-        .stack_size(64 << 20)
-        .spawn(|| -> Result<(), test_wire::Error> {
-            let runtime = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()?;
-            runtime.block_on(async {
-                tokio::time::timeout(Duration::from_secs(5), async {
-                    let (session, mut peer) = test_wire::admit(true).await?;
-                    let selected = session.selected_capabilities().to_vec();
-                    let (link, commands, outbox) = play_channel();
-                    let task = tokio::spawn(crate::play::run_session(session, commands, outbox));
-                    let mut app = depot_app(link).map_err(|error| error.to_string())?;
-                    assert!(
-                        depot_panel_until(&app, |panel| panel.selected)
-                            .await?
-                            .cross_town_selected
-                    );
-                    assert!(
-                        app.world_mut()
-                            .non_send_mut::<HostOwner>()
-                            .request_container_tool(ContainerTool::Depot, None, None)
-                    );
-                    let local =
-                        test_wire::reply(&mut peer, &selected, 1, &[8, 1, 16, 1, 24, 0, 40, 0], 8)
-                            .await?;
-                    let settled = |panel: &DepotPanel| !panel.pending;
-                    assert_eq!(depot_panel_until(&app, settled).await?.reply, Some(local));
-                    app.update();
-                    click(&mut app, Kind::Request(Intent::SelectTown(Some(6))))
-                        .map_err(|error| error.to_string())?;
-                    let remote = test_wire::reply(
-                        &mut peer,
-                        &selected,
-                        2,
-                        &[8, 1, 16, 1, 24, 0, 40, 0, 32, 6, 56, 1],
-                        6,
-                    )
-                    .await?;
-                    assert_eq!(depot_panel_until(&app, settled).await?.reply, Some(remote));
-                    drop(app);
-                    task.await?;
-                    Ok::<(), test_wire::Error>(())
-                })
-                .await?
-            })
-        })?
-        .join()
-        .map_err(|_| "native Depot round trip thread panicked")?
-}
-
-async fn depot_panel_until(
-    app: &App,
-    ready: impl Fn(&DepotPanel) -> bool,
-) -> Result<DepotPanel, crate::play::feature_0037_depot::protocol::test_wire::Error> {
-    loop {
-        let owner = app.world().non_send::<HostOwner>();
-        let panel = owner
-            .play
-            .as_ref()
-            .ok_or("missing play owner")?
-            .link
-            .depot_panel();
-        if ready(&panel) {
-            return Ok(panel);
-        }
-        tokio::task::yield_now().await;
-    }
-}
-
-#[test]
-fn depot_picker_only_offers_towns_with_shipped_depot_bindings() -> TestResult {
-    let (mut app, mut commands, outbox) = fixture()?;
-    commands.try_recv()?;
-    outbox.bevy_depot_initialize(true, true);
-    outbox.bevy_depot_result(Some(reply()));
-    app.update();
-    let offered: std::collections::BTreeSet<_> = app
-        .world_mut()
-        .query::<&Control>()
-        .iter(app.world())
-        .filter_map(|control| match control.kind {
-            Kind::Request(Intent::SelectTown(Some(town))) => Some(town),
-            _ => None,
-        })
-        .collect();
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let bound = oteryn_client_assets::world::depot_town_ids(&root)?;
-    assert!(offered.contains(&6), "Carlin has a depot");
-    let unbound: Vec<_> = offered.difference(&bound).collect();
-    assert!(
-        unbound.is_empty(),
-        "picker offered unbound towns: {unbound:?}"
-    );
-    for town in [24, 25, 27, 29, 30, 31, 32, 33, 34, 35, 36] {
-        assert!(!offered.contains(&town), "picker offered town {town}");
-    }
     Ok(())
 }
