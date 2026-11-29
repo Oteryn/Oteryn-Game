@@ -181,9 +181,7 @@ fn floor_exhaust_same_floor_teleport_starts_window_but_failed_and_plain_steps_do
 }
 
 #[test]
-fn floor_exhaust_pz_exit_pacifies_until_the_deadline() {
-    use oteryn_gameplay_domain::domain::condition::ConditionGate;
-
+fn floor_exhaust_pz_exit_arms_the_movement_cooldown() {
     let (mut runtime, mut states, cells, actor, session) =
         bundle_owner_of(crate::map::boot::tests::teleport_bundle);
     initialize(&runtime, &mut states, actor, session);
@@ -233,10 +231,10 @@ fn floor_exhaust_pz_exit_pacifies_until_the_deadline() {
     .unwrap();
     assert_eq!(at(&mut runtime, actor), (5, 0, 8));
     let deadline = exit_at + STAIRHOP_MICROS;
-    assert_eq!(gate(&runtime, exit_at), Err(ConditionGate::Pacified));
-    assert_eq!(gate(&runtime, deadline - 1), Err(ConditionGate::Pacified));
+    assert_eq!(gate(&runtime, exit_at), Ok(()));
+    assert_eq!(gate(&runtime, deadline - 1), Ok(()));
     assert_eq!(gate(&runtime, deadline), Ok(()));
-    assert_eq!(until(&runtime, &states, actor, session), Some(exit_at));
+    assert_eq!(until(&runtime, &states, actor, session), Some(deadline));
 }
 
 #[test]

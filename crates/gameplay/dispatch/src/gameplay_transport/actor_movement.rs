@@ -18,9 +18,6 @@ use crate::spell::actor_conditions;
 use oteryn_simulation_determinism::SemanticTimeMicros;
 use std::time::Duration;
 
-#[path = "actor_movement/pz_exit.rs"]
-mod pz_exit;
-
 /// A committed step and its SPEED-1 duration (CONDITIONS-0 §4.2), or why nothing moved.
 pub type StepInChannel = Result<(MovementPositionSnapshot, Duration), MovementError>;
 
@@ -346,6 +343,7 @@ pub(in crate::gameplay_transport) fn prewalk_forecast(
     clippy::too_many_arguments,
     reason = "the owner turn binds every independently resolved fact explicitly"
 )]
+#[cfg(test)]
 pub fn step_in_channel(
     runtime: &mut ChannelRuntimeV1,
     states: &mut ChannelSpellStates,
@@ -368,6 +366,7 @@ pub fn step_in_channel(
         blocking,
         equipment_delta,
         None,
+        &|| now_us,
     )
 }
 
@@ -386,6 +385,7 @@ pub fn step_in_channel_with_source_step(
     blocking: &dyn crate::map::floor::CellBlocker,
     equipment_delta: Option<i32>,
     prepared_source_step: Option<crate::movement::source_floor_change::SourceStepProof<'_>>,
+    commit_now: &dyn Fn() -> u64,
 ) -> StepInChannel {
     use oteryn_gameplay_spell_rules::cast::{STAIRHOP_COOLDOWN_KEY, STAIRHOP_MICROS};
     let direction = if runtime.forced_player_step_current(actor, session) {
@@ -433,8 +433,7 @@ pub fn step_in_channel_with_source_step(
     } else {
         None
     };
-    let from_protection_zone =
-        !starts_stairhop && qualified_protection_zone(runtime, cells, actor) == Some(true);
+    let from_protection_zone = qualified_protection_zone(runtime, cells, actor) == Some(true);
     let result = step_in_channel_inner(
         runtime,
         states,
@@ -452,6 +451,17 @@ pub fn step_in_channel_with_source_step(
     {
         state.cooldowns = cooldowns;
     }
+    if from_protection_zone
+        && qualified_protection_zone(runtime, cells, actor) == Some(false)
+        && let Some(state) = states.get_mut(runtime, actor, session)
+    {
+        // Start exhaust at the committed exit. The movement cooldown pauses aggression
+        // while still allowing the player to select a target.
+        state.cooldowns.groups.insert(
+            STAIRHOP_COOLDOWN_KEY.into(),
+            SemanticTimeMicros::from_micros(commit_now().saturating_add(STAIRHOP_MICROS)),
+        );
+    }
     let (dx, dy) = direction.delta();
     let from = expected.position();
     let to = result.0.position();
@@ -461,9 +471,6 @@ pub fn step_in_channel_with_source_step(
         && !crate::map::floor::is_teleport(cells, cell(to))
     {
         runtime.record_walk(actor, result.0, result.1);
-        if from_protection_zone && qualified_protection_zone(runtime, cells, actor) == Some(false) {
-            pz_exit::pacify(runtime, actor, session, result.0, now_us);
-        }
     }
     Ok(result)
 }
@@ -1010,6 +1017,7 @@ mod tests {
                 None,
                 None,
                 Some(contact),
+                &|| 1,
             );
             assert_eq!(result.is_ok(), accepted);
             if accepted {
@@ -1571,6 +1579,7 @@ mod tests {
                 None,
                 None,
                 None,
+                &|| 1,
             ),
             Err(MovementError::NotQualified)
         ));
@@ -1676,6 +1685,7 @@ mod tests {
                 None,
                 None,
                 None,
+                &|| 1,
             )
             .unwrap();
         assert_eq!(at(&mut runtime, actor), (1, 0, 0));
@@ -1959,7 +1969,8 @@ mod creature_field_step_tests {
                     &std::collections::BTreeSet::new(),
                     None,
                     None,
-                    Some(field)
+                    Some(field),
+                    &|| 0,
                 )
                 .is_ok()
         );
@@ -1995,6 +2006,7 @@ mod creature_field_step_tests {
                 None,
                 None,
                 Some(field),
+                &|| 0,
             )
             .unwrap();
         let death = states.player_death(&runtime, actor, session).unwrap();
@@ -2022,7 +2034,8 @@ mod creature_field_step_tests {
                     &std::collections::BTreeSet::from([LogicalCell { x: 1, y: 0, z: 0 }]),
                     None,
                     None,
-                    Some(field)
+                    Some(field),
+                    &|| 0,
                 )
                 .is_err()
         );
@@ -2046,7 +2059,8 @@ mod creature_field_step_tests {
                     &std::collections::BTreeSet::new(),
                     None,
                     None,
-                    Some(field)
+                    Some(field),
+                    &|| 10,
                 )
                 .is_ok()
         );
@@ -2065,7 +2079,8 @@ mod creature_field_step_tests {
                     &std::collections::BTreeSet::new(),
                     None,
                     None,
-                    Some(field)
+                    Some(field),
+                    &|| 0,
                 )
                 .is_err()
         );
@@ -2098,7 +2113,8 @@ mod creature_field_step_tests {
                     &std::collections::BTreeSet::new(),
                     None,
                     None,
-                    Some(field)
+                    Some(field),
+                    &|| 0,
                 )
                 .is_err()
         );
@@ -2119,7 +2135,8 @@ mod creature_field_step_tests {
                     &std::collections::BTreeSet::new(),
                     None,
                     None,
-                    Some(field)
+                    Some(field),
+                    &|| 0,
                 )
                 .is_ok()
         );

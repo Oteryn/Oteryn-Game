@@ -172,3 +172,236 @@ fn scenario() -> TestResult {
         h.cleanup().await
     })
 }
+
+#[test]
+fn floor_exhaust_postgres_walking_out_of_pz_allows_target_selection() -> TestResult {
+    super::item_look_fixtures::large_stack(|| pz_exit_scenario(PzExit::TargetSelection))
+}
+
+#[test]
+fn floor_exhaust_postgres_pz_exit_onto_blocked_teleport_starts_exhaust() -> TestResult {
+    super::item_look_fixtures::large_stack(|| pz_exit_scenario(PzExit::BlockedTeleport))
+}
+
+#[test]
+fn floor_exhaust_postgres_pz_exit_uses_commit_time() -> TestResult {
+    super::item_look_fixtures::large_stack(|| pz_exit_scenario(PzExit::CommitTime))
+}
+
+#[test]
+fn floor_exhaust_postgres_rune_slot_condition_precedes_cooldown_and_target() -> TestResult {
+    super::item_look_fixtures::large_stack(|| {
+        run(async |admin| {
+            super::rune_use_bridge_fixtures::run_case(
+                admin,
+                super::rune_use_bridge_fixtures::Case::RuntimeCondition,
+            )
+            .await
+        })
+    })
+}
+
+#[derive(Clone, Copy)]
+enum PzExit {
+    TargetSelection,
+    BlockedTeleport,
+    CommitTime,
+}
+
+fn pz_exit_scenario(case: PzExit) -> TestResult {
+    use crate::content::NativeEntryStart;
+    use crate::content::native_gameplay::test_support::activated_with_loot_tables;
+    use oteryn_protocol_oteryn::attack::AttackIntentDisposition;
+    use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
+    use std::sync::atomic::Ordering;
+
+    use oteryn_gameplay_spell_rules::cast::STAIRHOP_MICROS;
+
+    run(async move |admin| {
+        let h = Harness::create_with_admission_seed(admin, "pz_exit", true, false).await?;
+        eprintln!("POSTGRES_STARTED PZ exit target selection");
+        prepare_current_session(&h).await?;
+        let seal = h.recovery.seal_current().map_err(debug)?;
+        let authority = h
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
+        let initial = Dependencies::new()?;
+        let world = initial.admitted.world_id;
+        let channel = initial.admitted.channel_id;
+        let (controller, activation) = activated_with_loot_tables(world, None);
+        let active = controller.active().ok_or("active generation")?;
+        let native = active.native_gameplay().ok_or("native gameplay")?;
+        let room = activation.qualified_room();
+        let (bytes, load) = crate::map::boot::tests::teleport_bundle();
+        let bundle = crate::map::boot::boot(&bytes, &floor_pins(load), world, channel, floor_items)
+            .map_err(debug)?;
+        let cells = bundle
+            .movement_cells(room.movement_cells())
+            .map_err(debug)?;
+        let start = NativeEntryStart {
+            x: 5,
+            y: 1,
+            floor: 8,
+        };
+        let combat_room = room
+            .bundle_view(
+                cells.clone(),
+                bundle.frame_binding_digest(world),
+                bundle.map_revision_digest(),
+                start,
+            )
+            .ok_or("bundle combat view")?;
+        let pin = ChannelContentPin::from_activation(
+            world,
+            1,
+            active.identity().server_artifact_digest(),
+            active.identity().client_artifact_digest(),
+            bundle.frame_binding_digest(world),
+            bundle.map_revision_digest(),
+            (start.x, start.y, start.floor),
+        );
+        let mut deps = Dependencies::with_content_and_capacity(
+            pin,
+            room.clone(),
+            native.spell_book().clone(),
+            4,
+        )?;
+        deps.combat_room = Some(combat_room);
+        let mut owner = deps.owner(&h, &authority);
+        owner.movement_cells = (&cells).into();
+        owner.states.test_owner_time.store(1, Ordering::Relaxed);
+        let (actor, session) = (deps.actor, deps.admitted.game_session_id);
+        let target = {
+            let mut runtime = deps.runtime.lock().await;
+            runtime
+                .initialize_first_entry_position(actor)
+                .map_err(debug)?;
+            runtime
+                .install_companion_policies(native.policies().clone())
+                .map_err(debug)?;
+            let rat_key = "oteryn:creature.rat";
+            let health = u64::try_from(
+                runtime
+                    .companion_policy(rat_key)
+                    .map_err(debug)?
+                    .maximum_health,
+            )?;
+            runtime
+                .realize_activation_spawns(vec![(
+                    vec![(4, 0, start.floor)],
+                    60_000,
+                    0,
+                    rat_key.into(),
+                    health,
+                )])
+                .map_err(debug)?;
+            let visible = runtime.visible_entities();
+            let rat = visible.creatures.first().ok_or("rat")?;
+            owner
+                .states
+                .spell_states
+                .lock()
+                .await
+                .initialize(
+                    &runtime,
+                    actor,
+                    session,
+                    crate::gameplay_transport::actor_spell::tests::FACTS,
+                    (0, 0),
+                    owner.owner_now(),
+                )
+                .ok_or("spell state")?;
+            EntityRef {
+                identity: rat.actor.placement_identity(),
+                generation: rat.generation,
+            }
+        };
+        let commit_at = if matches!(case, PzExit::CommitTime) {
+            // Supply the earlier preflight time to the same caller used by STEP.
+            let mut permit = owner.spell_lane_permit().await.ok_or("spell lane")?;
+            let mut runtime = owner.runtime.lock().await;
+            let mut states = owner.states.spell_states.lock().await;
+            let commit_at = STAIRHOP_MICROS - 1;
+            owner
+                .states
+                .test_owner_time
+                .store(commit_at + 1, Ordering::Relaxed);
+            owner
+                .step_with_field_ingress(
+                    &mut permit,
+                    Err(crate::gameplay_transport::connection::AdmissionRefusal::Rejected),
+                    &mut runtime,
+                    &mut states,
+                    actor,
+                    session,
+                    0,
+                    crate::movement::CardinalStep::North,
+                    &std::collections::BTreeSet::new(),
+                    None,
+                )
+                .await
+                .map_err(debug)?;
+            commit_at
+        } else {
+            let direction = if matches!(case, PzExit::BlockedTeleport) {
+                StepDirection::West
+            } else {
+                StepDirection::North
+            };
+            let (step, _) = owner.paced_step(actor, session, direction).await;
+            assert_eq!(step.disposition, StepDisposition::Moved);
+            0
+        };
+        if matches!(case, PzExit::TargetSelection) {
+            assert_eq!(
+                owner.attack_target(actor, session, 1, Some(target)).await,
+                AttackIntentDisposition::Ok,
+                "a legal target can be selected during PZ exit exhaust",
+            );
+        } else {
+            let (index, _) = deps
+                .spells
+                .spells
+                .iter()
+                .enumerate()
+                .find(|(_, spell)| spell.key == "candidate:spell/energy_strike" && spell.aggressive)
+                .ok_or("aggressive instant")?;
+            let intent = SpellCastIntent {
+                spell: NonZeroU32::new(u32::try_from(index + 1)?).ok_or("index")?,
+                target: SpellTarget::None,
+                aim_at_target: false,
+            };
+            let deadline = commit_at + STAIRHOP_MICROS;
+            owner
+                .states
+                .test_owner_time
+                .store(deadline, Ordering::Relaxed);
+            assert_eq!(
+                owner
+                    .cast_spell_completion(actor, session, 1, intent)
+                    .await
+                    .ok_or("cast before the deadline")?
+                    .disposition,
+                SpellCastDisposition::CoolingDown,
+            );
+            owner
+                .states
+                .test_owner_time
+                .store(deadline + 1, Ordering::Relaxed);
+            assert_ne!(
+                owner
+                    .cast_spell_completion(actor, session, 2, intent)
+                    .await
+                    .ok_or("cast at the deadline")?
+                    .disposition,
+                SpellCastDisposition::CoolingDown,
+            );
+        }
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        h.cleanup().await
+    })
+}

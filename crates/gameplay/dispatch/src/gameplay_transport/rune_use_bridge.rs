@@ -421,7 +421,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if super::item_ref_admission::pinned_index(&runtime, self.active_generation).is_none() {
                 return Some(UseOutcome::rejected());
             }
-            if let Err(gate) = crate::spell::cast::condition_gate(state, spell, self.owner_now()) {
+            let now = self.owner_now();
+            if let Some(gate) = super::actor_spell::cast_condition_gate(
+                &runtime,
+                actor,
+                command.game_session_id,
+                state,
+                spell,
+                now,
+            ) {
                 super::operator_event(&format!(
                     "event=rune_use_condition_gated gate={}",
                     gate.key()
@@ -432,7 +440,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 && state
                     .cooldowns
                     .group_ready_at(oteryn_gameplay_spell_rules::cast::STAIRHOP_COOLDOWN_KEY)
-                    .is_some_and(|until| self.owner_now() < until)
+                    .is_some_and(|until| now < until)
             {
                 return Some(outcome(UseDisposition::Exhausted));
             }

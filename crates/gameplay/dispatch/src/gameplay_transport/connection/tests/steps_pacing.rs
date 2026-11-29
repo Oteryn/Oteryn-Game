@@ -935,6 +935,7 @@ impl FreshAdmissionAuthority for DromeDrunkMovementAuthority {
             None,
             None,
             None,
+            &|| self.now_us.get(),
         ) {
             Ok((_, duration)) => (
                 StepOutcome {

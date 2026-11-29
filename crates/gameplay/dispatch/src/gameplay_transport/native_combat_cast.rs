@@ -48,7 +48,6 @@ use crate::spell::native_combat::{
 use crate::spell::owned_cast_facts::{OwnedCastFacts, OwnedFactsError};
 use crate::spell::{Execution, OperationalCastFacts, SpellBook, SpellDefinition};
 use crate::world_runtime::LocalObjectRuntime;
-use oteryn_gameplay_domain::domain::condition::ConditionGate;
 use oteryn_gameplay_durability::durability::native_world_items::SpellGroundTarget;
 use oteryn_protocol_oteryn::actor_spell::{SpellCastDisposition, SpellCastIntent, SpellTarget};
 use oteryn_protocol_oteryn::actor_spell_item_v2::ItemSpellCastIntent;
@@ -2600,15 +2599,19 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
             None => {
-                // Item-use runes bypass the spoken-spell condition preflight.
-                // Check the live slot before admitting a fresh aggressive rune.
+                // Recheck live conditions only for fresh runes, after resolving retained work.
                 if rune.is_some()
-                    && spell.aggressive
-                    && runtime
-                        .actor_conditions(actor, Some(session))
-                        .is_ok_and(|store| {
-                            store.has_gate(ConditionGate::Pacified, self.owner_now().get())
-                        })
+                    && states.get(&runtime, actor, session).is_some_and(|state| {
+                        super::cast_condition_gate(
+                            &runtime,
+                            actor,
+                            session,
+                            state,
+                            spell,
+                            self.owner_now(),
+                        )
+                        .is_some()
+                    })
                 {
                     return NativeCastDispatch::RuneRefused(
                         oteryn_protocol_oteryn::world_object::UseDisposition::RequirementNotMet,

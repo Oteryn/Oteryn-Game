@@ -335,6 +335,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 equipped_speed_delta,
                 None,
                 None,
+                &|| self.owner_now().get(),
             )
         } else {
             self.step_with_field_ingress(

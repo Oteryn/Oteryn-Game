@@ -71,6 +71,7 @@ pub(super) enum Case {
     ParalyzePlayer,
     Replay,
     Protection,
+    RuntimeCondition,
     TooFar,
     NoCapability,
     UnqualifiedSource,
@@ -387,6 +388,60 @@ async fn client_cast(
                 first_id + 2,
                 &intent,
                 Expected::Result(UseDisposition::ProtectionZone),
+            )
+            .await?;
+        }
+        Case::RuntimeCondition => {
+            use oteryn_gameplay_spell_rules::cast::{STAIRHOP_COOLDOWN_KEY, STAIRHOP_MICROS};
+            use oteryn_simulation_determinism::SemanticTimeMicros;
+            use std::sync::atomic::Ordering;
+
+            owner.states.test_owner_time.store(1, Ordering::Relaxed);
+            {
+                let mut runtime = owner.runtime.lock().await;
+                crate::gameplay_transport::attack::gate_tests::gate(
+                    &mut runtime,
+                    actor,
+                    session,
+                    "pacified",
+                );
+                owner
+                    .states
+                    .spell_states
+                    .lock()
+                    .await
+                    .get_mut(&runtime, actor, session)
+                    .ok_or("current player")?
+                    .cooldowns
+                    .groups
+                    .insert(
+                        STAIRHOP_COOLDOWN_KEY.into(),
+                        SemanticTimeMicros::from_micros(STAIRHOP_MICROS),
+                    );
+            }
+            let bad = UseIntent {
+                use_with: Some(EntityRef {
+                    generation: victim.generation + 1,
+                    ..victim
+                }),
+                ..intent.clone()
+            };
+            send_use(
+                client,
+                first_id,
+                &bad,
+                Expected::Result(UseDisposition::RequirementNotMet),
+            )
+            .await?;
+            owner
+                .states
+                .test_owner_time
+                .store(STAIRHOP_MICROS + 1, Ordering::Relaxed);
+            send_use(
+                client,
+                first_id + 1,
+                &bad,
+                Expected::Result(UseDisposition::RequirementNotMet),
             )
             .await?;
         }

@@ -1452,7 +1452,7 @@ mod tests;
 
 #[cfg(test)]
 #[path = "attack_gate_tests.rs"]
-mod gate_tests;
+pub(super) mod gate_tests;
 
 /// SPELL-TARGET-1: a held target inside the spell range but outside the reference window is
 /// out of sight (`TargetIllegal` in ordinary combat).
