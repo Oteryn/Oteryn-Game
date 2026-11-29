@@ -437,6 +437,14 @@ where
     } else {
         result::encode(session, command, &mut dispatch)?
     };
+    if command.command_type == oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT
+        && let Dispatch::Use(use_outcome) = &dispatch
+    {
+        operator_event(&format!(
+            "event=use_result command_type={} command_id={} server_sequence={result_sequence} disposition={:?}",
+            command.command_type, command.command_id, use_outcome.disposition
+        ));
+    }
     outbound::finish(
         stream, authority, session, command, dispatch, result, outcome,
     )

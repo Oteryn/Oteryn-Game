@@ -539,6 +539,15 @@ pub(super) async fn food_remaining(
         .food_remaining_ms)
 }
 
+fn expected_meat_disposition(remaining_ms: i32) -> UseDisposition {
+    // Global Meat grants 180 seconds. Crystal 201189f8 rejects totals above 1,200 seconds.
+    if remaining_ms > 1_200_000 - 180_000 {
+        UseDisposition::Full
+    } else {
+        UseDisposition::Committed
+    }
+}
+
 async fn prove_full_stomach(client: &mut DevClientSession, meat: NonZeroU32) -> TestResult<u64> {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(25);
     loop {
@@ -552,9 +561,14 @@ async fn prove_full_stomach(client: &mut DevClientSession, meat: NonZeroU32) -> 
             })
             .map(|entry| entry.handle)
             .ok_or("need=meat-left-for-full-stomach-refusal")?;
+        let remaining = food_remaining(client, None).await?;
+        let expected = expected_meat_disposition(remaining);
         let used = client.use_item(handle).await?;
-        if used.status != CommandStatus::Accepted {
-            return Err(format!("food command not accepted: {used:?}").into());
+        if used.status != CommandStatus::Accepted || used.disposition != expected {
+            return Err(format!(
+                "C09 stomach boundary remaining={remaining} expected={expected:?}: {used:?}"
+            )
+            .into());
         }
         match used.disposition {
             UseDisposition::Full => {
@@ -580,7 +594,6 @@ async fn verify_use_window(
     second: &oteryn_dev_client::UseOutcome,
 ) -> TestResult<u64> {
     use oteryn_protocol_oteryn::{decode_server_accepted, decode_wire_envelope};
-    use std::io::BufRead as _;
 
     let transcript = capture.bytes().ok_or("C09 USE capture overflow")?;
     let frame = oteryn_dev_client::native_session::read_frame(&mut transcript.as_slice()).await?;
@@ -590,16 +603,27 @@ async fn verify_use_window(
             .connection_trace
             .ok_or("C09 USE connection trace absent")?,
     );
-    let log = std::fs::File::open(required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?;
+    let log = std::fs::read_to_string(required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?;
+    use_window_from_log(&log, &trace, first, second)
+}
+
+fn use_window_from_log(
+    log: &str,
+    trace: &str,
+    first: &oteryn_dev_client::UseOutcome,
+    second: &oteryn_dev_client::UseOutcome,
+) -> TestResult<u64> {
     let mut timestamps = [None, None];
-    for line in std::io::BufReader::new(log).lines() {
-        let line = line?;
+    for line in log.lines() {
         let field = |key| {
             line.split_ascii_whitespace()
                 .filter_map(|part| part.split_once('='))
                 .find_map(|(name, value)| (name == key).then_some(value))
         };
-        if field("trace") != Some(trace.as_str()) || field("command_type") != Some("2") {
+        if field("event") != Some("use_result")
+            || field("trace") != Some(trace)
+            || field("command_type") != Some("2")
+        {
             continue;
         }
         for (reply, timestamp) in [first, second].into_iter().zip(&mut timestamps) {
@@ -607,6 +631,9 @@ async fn verify_use_window(
                 && field("server_sequence").and_then(|value| value.parse().ok())
                     == Some(reply.result_server_sequence)
             {
+                if field("disposition") != Some(format!("{:?}", reply.disposition).as_str()) {
+                    return Err("C09 USE log disposition disagrees with wire".into());
+                }
                 let ts: u64 = field("ts")
                     .ok_or("C09 USE log timestamp missing")?
                     .parse()?;
@@ -746,6 +773,61 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn c09_meat_respects_exact_stomach_boundary() {
+        use super::{UseDisposition, expected_meat_disposition};
+        assert_eq!(
+            expected_meat_disposition(1_019_999),
+            UseDisposition::Committed
+        );
+        assert_eq!(
+            expected_meat_disposition(1_020_000),
+            UseDisposition::Committed
+        );
+        assert_eq!(expected_meat_disposition(1_020_001), UseDisposition::Full);
+    }
+
+    #[test]
+    fn c09_use_window_requires_exact_unique_server_results() -> super::TestResult {
+        use super::{CommandStatus, UseDisposition, use_window_from_log};
+        let first = oteryn_dev_client::UseOutcome {
+            command_id: 4,
+            status: CommandStatus::Accepted,
+            disposition: UseDisposition::Committed,
+            result_server_sequence: 20,
+            world_spatial_delta: None,
+            world_object_overlay_delta: None,
+            gate_message_id: None,
+        };
+        let second = oteryn_dev_client::UseOutcome {
+            command_id: 5,
+            disposition: UseDisposition::Exhausted,
+            result_server_sequence: 22,
+            ..first.clone()
+        };
+        let start = "event=use_result ts=1000 trace=c09 command_type=2 command_id=4 server_sequence=20 disposition=Committed";
+        let end = "event=use_result ts=1199 trace=c09 command_type=2 command_id=5 server_sequence=22 disposition=Exhausted";
+        let check = |log: &str| use_window_from_log(log, "c09", &first, &second);
+        assert_eq!(check(&format!("{start}\n{end}"))?, 199);
+        assert!(check(start).is_err());
+        assert!(check(&format!("{start}\n{end}\n{end}")).is_err());
+        for (old, new) in [
+            ("1199", "1200"),
+            ("1199", "999"),
+            ("trace=c09", "trace=other"),
+            ("command_id=5", "command_id=6"),
+            ("server_sequence=22", "server_sequence=23"),
+            ("Exhausted", "Rejected"),
+            ("event=use_result", "event=unrelated"),
+        ] {
+            assert!(
+                check(&format!("{start}\n{}", end.replace(old, new))).is_err(),
+                "{old}->{new}"
+            );
+        }
+        Ok(())
+    }
+
     use super::*;
     #[test]
     fn pass_requires_each_step_once() {

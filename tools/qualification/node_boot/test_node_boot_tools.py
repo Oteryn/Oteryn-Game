@@ -461,6 +461,12 @@ class StageDumpTests(unittest.TestCase):
         failed = self.run_stage('false')
         self.assertRegex(failed, r'PG_OBSERVE dump --stage sample --dir \S+ --activity \S+activity.log --verbose')
 
+    def test_c09_full_failure_is_not_allowlisted(self):
+        policy = HERE / 'known_fail_rows.txt'
+        result = bash(function('known_rows') + '\nknown_rows ' + str(policy))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn('C09.full', result.stdout.splitlines())
+
     def test_unexpected_row_failure_preserves_first_node_log(self):
         with tempfile.TemporaryDirectory() as temp:
             script = textwrap.dedent(f'''\
