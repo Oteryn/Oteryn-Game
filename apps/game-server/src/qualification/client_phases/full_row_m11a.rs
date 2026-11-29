@@ -17,8 +17,8 @@
 //!    no durable condition of its own; the committed movement and cost are the
 //!    durable state under test.
 //!
-//! This phase never adjusts level, vocation, mana, inventory, position, or the
-//! database.  Speech is the native client command path for parameter spells.
+//! The fenced fixture establishes spell eligibility before the first cast.
+//! Speech is the native client command path for parameter spells.
 use super::*;
 use oteryn_dev_client::{ChatDisposition, ChatIntent, ChatSpeechMode, DevClientSession};
 use oteryn_protocol_oteryn::{actor_spell_catalog as catalog, logout::LogoutResult};
@@ -27,6 +27,8 @@ const WORDS_UP: &str = "exani hur up";
 const WORDS_DOWN: &str = "exani hur down";
 const WORDS_REFUSAL: &str = "exani hur sideways";
 const LEVITATE_CAST_INDEX: u32 = 130;
+// Global Levitate reference: https://tibia.fandom.com/wiki/Levitate
+const REQUIRED_LEVEL: u32 = 12;
 
 #[derive(Debug)]
 struct Observation {
@@ -45,7 +47,8 @@ struct Observation {
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients))).await;
+    let result =
+        verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients))).await;
     let result = match result {
         Ok(result) => result,
         Err(_) => Err(
@@ -68,10 +71,14 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<&'static str> {
-    let mut client = connect_world(clients, 0xb1).await?;
+    let mut client = eligible_client(clients, 0xb1, 1, "M11a.full").await?;
     let levitate = levitate_entry(&mut client)?;
     let player_level = observed_level(&mut client).await?;
     let initial_session = client.join_snapshot().game_session_id;
+    let initial_inventory = client
+        .inventory()
+        .cloned()
+        .ok_or("missing inventory baseline")?;
 
     // Send every mechanic command even when the admitted character is not yet
     // eligible or a particular bundle tile refuses relocation.  This preserves
@@ -86,16 +93,87 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<&'static str> {
     let before_logout_vitals = client.actor_vitals().copied().ok_or(
         "step=5 observed=missing-vitals-before-logout server-needed=actor-vitals-snapshot",
     )?;
+    if client.inventory() != Some(&initial_inventory) {
+        return Err("Levitate changed inventory".into());
+    }
     logout(&mut client).await?;
     client = connect_world(clients, 0xb2).await?;
     let after_entry = levitate_entry(&mut client)?;
     let durable = client.join_snapshot().game_session_id != initial_session
         && client.world_spatial().actor_position == before_logout_position
         && client.actor_vitals() == Some(&before_logout_vitals)
-        && after_entry == levitate;
+        && after_entry == levitate
+        && client.inventory() == Some(&initial_inventory);
+    assert_saved_position_and_vitals(clients, before_logout_position, before_logout_vitals).await?;
 
     validate_success(&up, &down, &refusal, durable, &levitate, player_level)?;
     Ok("up-down-refusal-and-fresh-admission-frames-validated")
+}
+
+async fn assert_saved_position_and_vitals(
+    clients: &SeamClients<'_>,
+    position: ActorPosition,
+    vitals: oteryn_protocol_oteryn::actor_spell::ActorVitals,
+) -> TestResult {
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let saved: (i32, i32, i16, Option<i32>, Option<i32>) = sqlx::query_as(
+        "SELECT tile_x, tile_y, tile_floor, health, mana
+         FROM game_character_last_positions
+         WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid",
+    )
+    .bind(clients.characters[1].as_slice())
+    .bind(clients.world.as_slice())
+    .fetch_one(&mut database)
+    .await?;
+    let expected = (
+        position.x,
+        position.y,
+        position.floor,
+        Some(i32::try_from(vitals.health)?),
+        Some(i32::try_from(vitals.mana)?),
+    );
+    if saved != expected {
+        return Err(format!("M11a durable position/vitals {saved:?} expected {expected:?}").into());
+    }
+    Ok(())
+}
+
+pub(super) fn check_collateral(events: &[oteryn_dev_client::SessionEvent]) -> TestResult {
+    use oteryn_dev_client::SessionEvent;
+    if events.iter().any(|event| {
+        matches!(
+            event,
+            SessionEvent::Inventory(_)
+                | SessionEvent::ContainerViews(_)
+                | SessionEvent::OpenContainer(_)
+        )
+    }) {
+        return Err("unexpected inventory or container publication during Levitate".into());
+    }
+    Ok(())
+}
+
+pub(super) async fn eligible_client(
+    clients: &SeamClients<'_>,
+    tag: u8,
+    character_index: usize,
+    row: &str,
+) -> TestResult<DevClientSession> {
+    let mut client = connect_character(clients, tag, character_index).await?;
+    let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
+    request_fixture_control(session, "--profile", "levitate".to_owned()).await?;
+    evidence(&format!(
+        "FIXTURE row={row} profile=levitate vocation=sorcerer level={REQUIRED_LEVEL}"
+    ));
+    logout(&mut client).await?;
+    drop(client);
+    let mut client = connect_character(clients, tag, character_index).await?;
+    if observed_level(&mut client).await? != REQUIRED_LEVEL
+        || !levitate_entry(&mut client)?.available
+    {
+        return Err("fresh admission did not load the Levitate eligibility fixture".into());
+    }
+    Ok(client)
 }
 
 fn levitate_entry(client: &mut DevClientSession) -> TestResult<catalog::SpellCatalogEntry> {
@@ -110,6 +188,13 @@ fn levitate_entry(client: &mut DevClientSession) -> TestResult<catalog::SpellCat
         .into_iter()
         .find(|entry| entry.name == "Levitate" && entry.words == "exani hur")
         .ok_or("step=1 observed=levitate-absent server-needed=served-levitate-entry")?;
+    if entry.level != REQUIRED_LEVEL {
+        return Err(format!(
+            "Levitate catalogue level {} must equal Global level {REQUIRED_LEVEL}",
+            entry.level
+        )
+        .into());
+    }
     if entry.cast_index != LEVITATE_CAST_INDEX {
         return Err(format!(
             "step=1 observed=levitate-cast-index-{} expected={LEVITATE_CAST_INDEX} server-needed=canonical-catalogue-cast-index",
@@ -149,19 +234,53 @@ async fn observe_speech(
         format!("step={command} observed=missing-pre-vitals server-needed=vitals-snapshot")
     })?;
     let before_position = client.world_spatial().actor_position;
-    client.take_events();
+    check_collateral(&client.take_events())?;
     let reply = client
         .chat(&ChatIntent::Say {
             mode: ChatSpeechMode::Say,
             text: command.into(),
         })
         .await?;
+    if reply.status != CommandStatus::Accepted {
+        evidence(&format!(
+            "M11A_REFUSAL command={command} command_id={} server_sequence={} disposition={:?}",
+            reply.command_id, reply.result_server_sequence, reply.disposition,
+        ));
+        if command != WORDS_REFUSAL {
+            return Err(format!("asserted Levitate cast refused: {reply:?}").into());
+        }
+    }
     client.service_liveness(Duration::from_millis(100)).await?;
     let events = client.take_events();
+    check_collateral(&events)?;
     let after = client.actor_vitals().copied().ok_or_else(|| {
         format!("step={command} observed=missing-post-vitals server-needed=vitals-state")
     })?;
     let after_position = client.world_spatial().actor_position;
+    use oteryn_dev_client::SessionEvent;
+    let vitals_publication: Vec<_> = events
+        .iter()
+        .filter_map(SessionEvent::actor_vitals)
+        .map(|delta| (delta.server_sequence, delta.value))
+        .collect();
+    let spatial_publication: Vec<_> = events
+        .iter()
+        .filter_map(|event| match event {
+            SessionEvent::WorldSpatial(delta) => {
+                Some((delta.server_sequence, delta.value.actor_position))
+            }
+            SessionEvent::WorldSpatialEntities(delta) => {
+                Some((delta.server_sequence, delta.value.actor_position))
+            }
+            _ => None,
+        })
+        .filter(|(_, position)| *position != before_position)
+        .collect();
+    if command == WORDS_REFUSAL
+        && (!vitals_publication.is_empty() || !spatial_publication.is_empty())
+    {
+        return Err("refused Levitate published a vitals or position delta".into());
+    }
     Ok(Observation {
         command,
         status: reply.status,
@@ -171,12 +290,10 @@ async fn observe_speech(
         before_position,
         after_position,
         result_sequence: reply.result_server_sequence,
-        saw_vitals_delta: events
-            .iter()
-            .any(|event| matches!(event, oteryn_dev_client::SessionEvent::ActorVitals(_))),
-        saw_spatial_delta: events
-            .iter()
-            .any(|event| matches!(event, oteryn_dev_client::SessionEvent::WorldSpatial(_))),
+        saw_vitals_delta: matches!(vitals_publication.as_slice(), [(sequence, value)]
+                if *sequence > reply.result_server_sequence && *value == after),
+        saw_spatial_delta: matches!(spatial_publication.as_slice(), [(sequence, value)]
+            if *sequence > reply.result_server_sequence && *value == after_position),
         private_feedback: events
             .into_iter()
             .filter_map(|event| match event {
@@ -198,12 +315,12 @@ async fn settle_support_cooldown(client: &mut DevClientSession) -> TestResult {
     let deadline = tokio::time::Instant::now() + Duration::from_millis(2_100);
     while tokio::time::Instant::now() < deadline {
         client.service_liveness(Duration::from_millis(100)).await?;
-        client.take_events();
+        check_collateral(&client.take_events())?;
     }
     Ok(())
 }
 
-async fn logout(client: &mut DevClientSession) -> TestResult {
+pub(super) async fn logout(client: &mut DevClientSession) -> TestResult {
     let reply = client.session_mut().logout().await?;
     if reply.result != Some(LogoutResult::Accepted) {
         return Err(
@@ -239,7 +356,12 @@ fn validate_success(
         )
         .into());
     }
-    if let Some(gap) = level_gap(player_level, levitate.level, up.disposition, down.disposition) {
+    if let Some(gap) = level_gap(
+        player_level,
+        levitate.level,
+        up.disposition,
+        down.disposition,
+    ) {
         return Err(gap.into());
     }
     for (step, observed) in [("2-up", up), ("3-down", down)] {
@@ -258,7 +380,7 @@ fn validate_success(
             ).into());
         }
     }
-    let one_floor = up.after_position.floor.abs_diff(up.before_position.floor) == 1;
+    let one_floor = up.before_position.floor.checked_sub(1) == Some(up.after_position.floor);
     let one_tile = (up.after_position.x.abs_diff(up.before_position.x) == 1
         && up.after_position.y == up.before_position.y)
         || (up.after_position.y.abs_diff(up.before_position.y) == 1
@@ -270,8 +392,15 @@ fn validate_success(
         )
         .into());
     }
+    let displacement = |observation: &Observation| {
+        (
+            i64::from(observation.after_position.x) - i64::from(observation.before_position.x),
+            i64::from(observation.after_position.y) - i64::from(observation.before_position.y),
+        )
+    };
     if down.before_position != up.after_position
         || down.after_position.floor != up.before_position.floor
+        || displacement(down) != displacement(up)
     {
         return Err(format!(
             "step=3-down command={} original={:?} observed={down:?} server-needed=return-to-original-floor",
@@ -286,7 +415,7 @@ fn validate_success(
         || refusal.before != refusal.after
         || refusal.saw_vitals_delta
         || refusal.saw_spatial_delta
-        || refusal.private_feedback.is_empty()
+        || refusal.private_feedback != ["Sorry, not possible."]
     {
         return Err(format!(
             "step=4-refusal command={} observed={refusal:?} server-needed=side-effect-free-invalid-parameter-refusal",
@@ -307,9 +436,8 @@ mod tests {
     fn levitate_eligibility_gap_names_both_observed_replies() {
         let refused = ChatDisposition::Rejected;
         assert!(
-            level_gap(8, 12, refused, refused).is_some_and(|gap|
-                gap.contains("level-8-required-12 up=Rejected down=Rejected")
-            )
+            level_gap(8, 12, refused, refused)
+                .is_some_and(|gap| gap.contains("level-8-required-12 up=Rejected down=Rejected"))
         );
         assert_eq!(level_gap(12, 12, refused, refused), None);
     }

@@ -872,6 +872,9 @@ async fn prepare_build(
         root, authority, proof, &current, spec, policy, deadline,
     )
     .await?;
+    if profile == "levitate" {
+        return Ok(());
+    }
     let gear: &[(u32, u32)] = if profile == "w10-primal" {
         qualification_build::prepare_w10_axe(
             root,

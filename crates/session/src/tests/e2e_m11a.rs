@@ -16,6 +16,7 @@ struct Fixture {
 }
 
 #[test]
+#[ignore = "requires a live M11a capture"]
 fn e2e_m11a_replays_levitate_deltas_and_refuses_invalid_payload() -> Result<(), BoxError> {
     block_on(async {
         let fixture = fixture()?;
@@ -96,35 +97,9 @@ fn apply(
 }
 
 fn fixture() -> Result<Fixture, BoxError> {
-    if let Some(directory) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
-        return captured(Path::new(&directory));
-    }
-    let positions = [
-        ActorPosition {
-            x: 101,
-            y: 99,
-            floor: 6,
-        },
-        ActorPosition {
-            x: 100,
-            y: 99,
-            floor: 7,
-        },
-    ];
-    let vitals = [vitals(150, 50), vitals(150, 0)];
-    Ok(Fixture {
-        spatial: positions.map(|actor_position| {
-            encode_world_spatial(&WireSpatialObservation {
-                content_generation: CONTENT_GENERATION,
-                actor_position,
-            })
-        }),
-        vitals: [
-            actor_spell::encode_actor_vitals(&vitals[0]).map_err(debug)?,
-            actor_spell::encode_actor_vitals(&vitals[1]).map_err(debug)?,
-        ],
-        expected: [(positions[0], vitals[0]), (positions[1], vitals[1])],
-    })
+    let directory = std::env::var_os("E2E_ALL_CAPTURE_DIR")
+        .ok_or("M11a replay requires its live capture directory")?;
+    captured(&Path::new(&directory).join("m11a"))
 }
 
 fn captured(directory: &Path) -> Result<Fixture, BoxError> {
@@ -137,14 +112,20 @@ fn captured(directory: &Path) -> Result<Fixture, BoxError> {
         std::fs::read(directory.join("m11a-down-vitals.bin"))?,
     ];
     let expected_text = std::fs::read_to_string(directory.join("m11a-expected.txt"))?;
+    if expected_text.lines().count() != 2 {
+        return Err("M11a expected file must contain exactly two lines".into());
+    }
     let mut expected = Vec::new();
-    for line in expected_text.lines() {
+    for ((index, name), line) in ["up", "down"]
+        .into_iter()
+        .enumerate()
+        .zip(expected_text.lines())
+    {
         let fields = line.split_whitespace().collect::<Vec<_>>();
-        if fields.len() != 7 || fields[1] != "Accepted" {
+        if fields.len() != 7 || fields[0] != name || fields[1] != "Accepted" {
             return Err(format!("invalid M11a expected line: {line}").into());
         }
-        let decoded_vitals =
-            actor_spell::decode_actor_vitals(&vitals[expected.len()]).map_err(debug)?;
+        let decoded_vitals = actor_spell::decode_actor_vitals(&vitals[index]).map_err(debug)?;
         let expected_mana: u32 = fields[5].parse()?;
         let expected_soul: u32 = fields[6].parse()?;
         if decoded_vitals.mana != expected_mana || decoded_vitals.soul != expected_soul {
