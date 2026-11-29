@@ -531,8 +531,15 @@ where
                     integrity = std::mem::take(&mut session.integrity);
                     break;
                 }
+                let error = match &end {
+                    ServeEnd::Closed(error) => format!("{error:?}"),
+                    ServeEnd::ControlLost(path) => format!("ControlLost({path})"),
+                    ServeEnd::Disconnected => "Disconnected".to_owned(),
+                    ServeEnd::LoggedOut => "LoggedOut".to_owned(),
+                    ServeEnd::Transferred(_) => "Transferred".to_owned(),
+                };
                 operator_event(&format!(
-                    "event=serve_command_end next_command_id={}",
+                    "event=serve_command_end error={error} next_command_id={}",
                     session.admitted.continuity.next_command_id,
                 ));
                 authority.player_trade_disconnected(session.admitted.game_session_id);
@@ -576,4 +583,224 @@ pub(in crate::gameplay_transport) async fn regression_routed_step<A: FreshAdmiss
             _ => return Err("step router did not dispatch"),
         }
     }
+}
+
+/// Run the first live command while a background pass holds the PostgreSQL holder.
+#[cfg(test)]
+pub(in crate::gameplay_transport) async fn regression_world_use_with_busy_holder(
+    authority: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: AdmittedSession,
+    stream: &mut tokio::io::DuplexStream,
+    target: oteryn_protocol_oteryn::world_object::WorldObjectTarget,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_protocol_oteryn::world_object::{COMMAND_TYPE_USE_INTENT, encode_use_intent};
+    use std::{future::Future, task::Poll};
+
+    let actor = admitted.runtime_actor.ok_or("admitted actor")?;
+    let baseline = authority.observe(actor).await.ok_or("admitted position")?;
+    let mut session = setup::prepare(
+        stream,
+        &mut admitted,
+        authority,
+        IDLE_LIVENESS,
+        actor,
+        baseline,
+        integrity::Integrity::default(),
+    )
+    .await
+    .map_err(|_| "world USE setup")?;
+    let command = UseCommand {
+        game_session_id: session.admitted.game_session_id,
+        command_id: session.commands.next_command_id(),
+        item_fence: session.admitted.item_fence,
+    };
+    let payload =
+        encode_use_intent(&target).map_err(|error| format!("world USE payload: {error:?}"))?;
+    let frame = oteryn_protocol_oteryn::encode_client_command(
+        session.generation,
+        &oteryn_protocol_oteryn::ClientCommandValue {
+            command_id: command.command_id,
+            command_type: COMMAND_TYPE_USE_INTENT,
+            payload: &payload,
+        },
+    )?;
+    let held = authority.root.issue_ready_semantic_pass().await?;
+    let input = inbound::receive(
+        stream,
+        authority,
+        &mut session,
+        poll::Next::Held(frame, false, tokio::time::Instant::now()),
+    )
+    .await
+    .map_err(|_| "receive world USE")?
+    .ok_or("missing world USE")?;
+    // Prove both unrelated receipts can return absence with the holder still occupied.
+    // The ladder's own PvP fence may use that holder once these checks are complete.
+    assert!(
+        authority
+            .use_event_world_object(actor, command, target.clone())
+            .await
+            .map_err(|_| "harvest probe closed on ladder")?
+            .is_none()
+    );
+    assert!(
+        authority
+            .use_cake_world_object(actor, command, &target)
+            .await
+            .is_none()
+    );
+    let work = crate::durability::DurabilityRoot::with_holder_owner(command::execute(
+        stream,
+        authority,
+        &mut session,
+        input,
+    ));
+    let mut work = std::pin::pin!(work);
+    let first = std::future::poll_fn(|cx| Poll::Ready(work.as_mut().poll(cx))).await;
+    held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+    match first {
+        Poll::Ready(outcome) => outcome,
+        Poll::Pending => work.await,
+    }
+    .map_err(|end| format!("world USE: {:?}", end.finish(admitted)))?;
+    Ok(())
+}
+
+#[cfg(test)]
+pub(in crate::gameplay_transport) async fn regression_item_use_with_busy_holder(
+    authority: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: AdmittedSession,
+    stream: &mut tokio::io::DuplexStream,
+    item: crate::gameplay_transport::item_view::ItemKey,
+) -> Result<oteryn_protocol_oteryn::item_view::ItemHandle, Box<dyn std::error::Error>> {
+    use crate::gameplay_transport::loop_move::{CARRIED_USE_READ_BARRIER, CarriedUseReadBarrier};
+    use oteryn_protocol_oteryn::world_object::{
+        COMMAND_TYPE_USE_INTENT, UseIntent, UseTarget, encode_item_use_intent,
+    };
+
+    let actor = admitted.runtime_actor.ok_or("readmitted actor")?;
+    let baseline = authority
+        .observe(actor)
+        .await
+        .ok_or("readmitted position")?;
+    let mut session = setup::prepare(
+        stream,
+        &mut admitted,
+        authority,
+        IDLE_LIVENESS,
+        actor,
+        baseline,
+        integrity::Integrity::default(),
+    )
+    .await
+    .map_err(|_| "readmitted item USE setup")?;
+    let handle = session
+        .item_view
+        .as_ref()
+        .and_then(|view| view.table().handle(&item))
+        .ok_or("current item handle")?;
+    let intent = UseIntent {
+        target: UseTarget::Item(handle),
+        use_with: None,
+        use_with_map_item: None,
+        use_with_position: None,
+    };
+    let payload =
+        encode_item_use_intent(&intent).map_err(|error| format!("item USE payload: {error:?}"))?;
+    let frame = oteryn_protocol_oteryn::encode_client_command(
+        session.generation,
+        &oteryn_protocol_oteryn::ClientCommandValue {
+            command_id: session.commands.next_command_id(),
+            command_type: COMMAND_TYPE_USE_INTENT,
+            payload: &payload,
+        },
+    )?;
+    let input = inbound::receive(
+        stream,
+        authority,
+        &mut session,
+        poll::Next::Held(frame, false, tokio::time::Instant::now()),
+    )
+    .await
+    .map_err(|_| "receive readmitted item USE")?
+    .ok_or("missing readmitted item USE")?;
+
+    {
+        let held = authority.root.issue_ready_semantic_pass().await?;
+        let definition = session
+            .item_view
+            .as_ref()
+            .and_then(|view| view.shown_definition(item))
+            .ok_or("definition from the admitted item view")?;
+        let special = authority.use_drome_cube(
+            actor,
+            UseCommand {
+                game_session_id: session.admitted.game_session_id,
+                command_id: session.commands.next_command_id(),
+                item_fence: session.admitted.item_fence,
+            },
+            intent,
+            Some(item),
+            Some(definition),
+        );
+        let decision = tokio::time::timeout(std::time::Duration::from_secs(5), special).await?;
+        assert!(
+            matches!(decision, Ok(None)),
+            "the server-published plain item must bypass both Drome probes while the holder is busy"
+        );
+        let work = crate::durability::DurabilityRoot::with_holder_owner(command::execute(
+            stream,
+            authority,
+            &mut session,
+            input,
+        ));
+        let barrier = std::sync::Arc::new(CarriedUseReadBarrier::default());
+        let occupy_holder = async {
+            barrier.ready.notified().await;
+            barrier.held.notify_one();
+            barrier.refused.notified().await;
+            held.run(|_, _| Box::pin(async { Ok(()) })).await
+        };
+        let mut work =
+            std::pin::pin!(CARRIED_USE_READ_BARRIER.scope(std::sync::Arc::clone(&barrier), work));
+        let outcome = tokio::select! {
+            outcome = work.as_mut() => {
+                outcome.map_err(|end| format!("readmitted USE before container owner: {:?}", end.finish(admitted)))?;
+                return Err("USE resolved before reaching the fenced container read under contention".into());
+            }
+            released = occupy_holder => {
+                released?;
+                work.await
+            }
+        };
+        outcome.map_err(|end| format!("first readmitted item USE: {:?}", end.finish(admitted)))?;
+    }
+    // A second ordered command must still pass ingress on the same connection.
+    let follow_up = oteryn_protocol_oteryn::encode_client_command(
+        session.generation,
+        &oteryn_protocol_oteryn::ClientCommandValue {
+            command_id: session.commands.next_command_id(),
+            command_type: u32::MAX,
+            payload: &[],
+        },
+    )?;
+    command::execute(
+        stream,
+        authority,
+        &mut session,
+        inbound::Input {
+            frame: follow_up,
+            arrived_while_buffered: false,
+            buffered_original: false,
+            received_at: tokio::time::Instant::now(),
+        },
+    )
+    .await
+    .map_err(|end| {
+        format!(
+            "follow-up after readmitted item USE: {:?}",
+            end.finish(admitted)
+        )
+    })?;
+    Ok(handle)
 }

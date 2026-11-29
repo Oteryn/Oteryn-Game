@@ -65,12 +65,24 @@ tokio::task_local! {
     /// The connection trace of the task issuing semantic passes, when a connection set one
     /// (LOGDBG-C). Diagnostics only: nothing decides on it.
     static HOLDER_TRACE: [u8; 16];
+    // The outer option records a refusal even if no owner was available.
+    static REFUSED_CHECKOUT_OWNER: std::cell::Cell<Option<Option<Site>>>;
 }
 
 /// Runs `future` with `trace` as the connection trace of the semantic passes it issues, and of
 /// the root tasks it spawns (LOGDBG-C).
 pub async fn with_holder_trace<F: Future>(trace: [u8; 16], future: F) -> F::Output {
     HOLDER_TRACE.scope(trace, future).await
+}
+
+/// Capture the owner observed at a refused checkout in this attempt, for diagnostics.
+pub async fn observe_refused_checkout<F: Future>(future: F) -> (F::Output, Option<Option<Site>>) {
+    REFUSED_CHECKOUT_OWNER
+        .scope(std::cell::Cell::new(None), async {
+            let result = future.await;
+            (result, REFUSED_CHECKOUT_OWNER.with(std::cell::Cell::get))
+        })
+        .await
 }
 
 fn holder_trace() -> Option<[u8; 16]> {
@@ -230,6 +242,7 @@ fn record_refused_checkout(slot: &StdMutex<HolderOwner>, waiter: Site) {
         .lock()
         .ok()
         .and_then(|owner| owner.map(|(site, ..)| site));
+    let _ = REFUSED_CHECKOUT_OWNER.try_with(|observed| observed.set(Some(owner)));
     record_holder_use(Some(waiter), None, Some(owner));
     if let Ok(mut waits) = HOLDER_WAITS.lock() {
         note_wait_refused(&mut waits, waiter, owner, Instant::now());
@@ -1298,12 +1311,37 @@ pub struct DurabilityRoot {
     /// Connect options for the chat relay pool (CHAT-2B): the root endpoint without the WP3
     /// budget. `None` when the root was built without them.
     relay_options: Option<Box<PgConnectOptions>>,
-    /// A separately admitted holder shared by all retained-receipt publishers for this root.
+    /// The separate connection for retained-receipt publishers and indexed USE existence reads.
     retained_receipt_publisher_pool: Arc<OnceLock<Option<PgPool>>>,
     _root_i_charge: Option<Arc<RootICharge>>,
     pub(super) staff_trust: Arc<
         std::sync::OnceLock<Option<Arc<oteryn_gameplay_durability::durability::staff::StaffTrust>>>,
     >,
+}
+
+/// Exact receipt families probed before handing ordinary USE to its live owner.
+#[derive(Clone, Copy)]
+pub enum PlainUseReceipt {
+    Cake,
+    CoinExchange,
+    ConsumeTransform,
+    Craft,
+    DromeCube,
+    Gourmet,
+    Hireling,
+    HouseDecoration,
+    KooldownAid,
+    MapHarvest,
+    QuestCarried(crate::domain::CharacterId),
+    Timed([u8; 16]),
+}
+
+#[derive(Clone, Copy)]
+pub enum NpcTalkReceipt {
+    BankRobberyReturn,
+    HirelingFood,
+    HirelingPackage,
+    Trade,
 }
 
 /// Foreground preference lasts until this owner finishes or its future is cancelled.
@@ -1505,6 +1543,114 @@ impl DurabilityRoot {
             })
             .as_ref()
             .ok_or(DurabilityError::RootUnavailable)
+    }
+
+    /// Existence is a bounded read on the existing receipt-publisher connection.
+    /// A hit is historical evidence only: the owning semantic pass must still
+    /// verify the original intent and all applicable current fences.
+    pub async fn plain_use_receipt_exists(
+        &self,
+        family: PlainUseReceipt,
+        command: crate::foundation::CommandRef,
+    ) -> Result<bool, DurabilityError> {
+        let sql = match family {
+            PlainUseReceipt::Cake => "SELECT EXISTS(SELECT 1 FROM game_cake_bite_receipts WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric)",
+            PlainUseReceipt::CoinExchange => "SELECT EXISTS(SELECT 1 FROM game_coin_exchange_receipts WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric)",
+            PlainUseReceipt::ConsumeTransform => "SELECT EXISTS(SELECT 1 FROM game_item_consume_transform_records WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric)",
+            PlainUseReceipt::Craft => "SELECT EXISTS(SELECT 1 FROM game_item_craft_records WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric)",
+            PlainUseReceipt::DromeCube => "SELECT EXISTS(SELECT 1 FROM game_item_use_records WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric AND cause_kind=578)",
+            PlainUseReceipt::Gourmet => "SELECT EXISTS(SELECT 1 FROM game_hireling_gourmet_receipts WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric)",
+            PlainUseReceipt::Hireling => "SELECT EXISTS(SELECT 1 FROM game_house_hireling_receipts WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric)",
+            PlainUseReceipt::HouseDecoration => "SELECT EXISTS(SELECT 1 FROM game_house_base_decoration_receipts WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric)",
+            PlainUseReceipt::KooldownAid => "SELECT EXISTS(SELECT 1 FROM game_item_use_records WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric AND cause_kind=527 AND source_definition_production_key='oteryn:item.tibia.i36723')",
+            PlainUseReceipt::MapHarvest => "SELECT EXISTS(SELECT 1 FROM game_terrain_tool_receipts WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric)",
+            PlainUseReceipt::QuestCarried(_) => "SELECT EXISTS(
+                SELECT 1 FROM game_quest_callback_consumptions WHERE character_id=encode($3,'hex')::uuid AND cause_id=encode($1,'hex')::uuid AND cause_ordinal=$2::text::numeric
+                UNION ALL SELECT 1 FROM game_quest_world_tool_reads WHERE character_id=encode($3,'hex')::uuid AND cause_id=encode($1,'hex')::uuid AND cause_ordinal=$2::text::numeric)",
+            PlainUseReceipt::Timed(_) => "SELECT EXISTS(SELECT 1 FROM game_item_timed_commands WHERE session_id=encode($1,'hex')::uuid AND transaction_id=$2::text::uuid)",
+        };
+        let key = match family {
+            PlainUseReceipt::Timed(transaction) => transaction.iter().map(|byte| format!("{byte:02x}")).collect(),
+            _ => command.command_id().get().to_string(),
+        };
+        let session = command.game_session_id();
+        let mut query = sqlx::query_scalar(sql).bind(session.as_bytes().as_slice()).bind(key);
+        if let PlainUseReceipt::QuestCarried(ref character) = family {
+            query = query.bind(character.as_bytes().as_slice());
+        }
+        self.read_gameplay_scalar(query, TokioInstant::now() + DB_PASS_DEADLINE).await
+    }
+
+    /// Route selection only. The mechanic owner still proves current custody, revision and fences.
+    pub async fn plain_use_item_definition(
+        &self,
+        item: [u8; 16],
+        world: crate::foundation::WorldId,
+        deadline: tokio::time::Instant,
+    ) -> Result<Option<crate::domain::item_definition::TypedDefinitionRef>, DurabilityError> {
+        let definition: Option<Vec<String>> = self.read_gameplay_scalar(
+            sqlx::query_scalar(
+                "SELECT (SELECT ARRAY[definition_family::text, definition_production_key::text, definition_revision_ref::text]
+                           FROM game_item_instances
+                          WHERE item_instance_id=encode($1,'hex')::uuid
+                            AND world_id=encode($2,'hex')::uuid AND lifecycle=1)",
+            )
+            .bind(item.as_slice())
+            .bind(world.as_bytes().as_slice()),
+            deadline,
+        ).await?;
+        definition.map(|parts| {
+            let [family, production_key, revision_ref] = parts.try_into()
+                .map_err(|_| DurabilityError::InvalidStoredState)?;
+            Ok(crate::domain::item_definition::TypedDefinitionRef { family, production_key, revision_ref })
+        }).transpose()
+    }
+
+    /// Exact historical evidence only. Positive keys still go through their owning replay.
+    pub async fn npc_talk_receipt_exists(
+        &self,
+        family: NpcTalkReceipt,
+        character: crate::domain::CharacterId,
+        command: crate::foundation::CommandRef,
+        deadline: TokioInstant,
+    ) -> Result<bool, DurabilityError> {
+        let sql = match family {
+            NpcTalkReceipt::BankRobberyReturn => "SELECT EXISTS(SELECT 1 FROM game_bank_robbery_returns WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric)",
+            NpcTalkReceipt::HirelingFood => "SELECT EXISTS(SELECT 1 FROM game_hireling_food_receipts WHERE character_id=encode($3,'hex')::uuid AND game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric)",
+            NpcTalkReceipt::HirelingPackage => "SELECT EXISTS(SELECT 1 FROM game_hireling_package_receipts p JOIN game_npc_trades t USING(transaction_id) WHERE t.character_id=encode($3,'hex')::uuid AND t.game_session_id=encode($1,'hex')::uuid AND t.command_id=$2::text::numeric)",
+            NpcTalkReceipt::Trade => "SELECT EXISTS(SELECT 1 FROM game_npc_trades WHERE character_id=encode($3,'hex')::uuid AND game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric)",
+        };
+        let session = command.game_session_id();
+        let mut query = sqlx::query_scalar(sql)
+            .bind(session.as_bytes().as_slice())
+            .bind(command.command_id().get().to_string());
+        if !matches!(family, NpcTalkReceipt::BankRobberyReturn) {
+            query = query.bind(character.as_bytes().as_slice());
+        }
+        self.read_gameplay_scalar(query, deadline).await
+    }
+
+    pub(super) async fn read_gameplay_scalar<T>(
+        &self,
+        query: sqlx::query::QueryScalar<'_, Postgres, T, sqlx::postgres::PgArguments>,
+        deadline: tokio::time::Instant,
+    ) -> Result<T, DurabilityError>
+    where
+        T: Send + Unpin + for<'r> sqlx::Decode<'r, Postgres> + sqlx::Type<Postgres>,
+    {
+        let pool = self.retained_receipt_publisher_pool()?;
+        let mut connection = tokio::time::timeout_at(deadline, pool.acquire())
+            .await
+            .map_err(|_| DurabilityError::RootPassDeadlineExceeded)??;
+        match tokio::time::timeout_at(deadline, query.fetch_one(&mut *connection))
+        .await
+        {
+            Ok(result) => result.map_err(Into::into),
+            Err(_) => {
+                connection.close_on_drop();
+                Err(DurabilityError::RootPassDeadlineExceeded)
+            }
+        }
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -2117,6 +2263,24 @@ pub async fn begin_semantic_transaction<'a>(
     deadline: TokioInstant,
 ) -> Result<Transaction<'a, Postgres>, DurabilityError> {
     begin_transaction(holder, deadline, None).await
+}
+
+/// Scheduled owners can defer on a contended PostgreSQL lock and free the holder
+/// for admission. The same transaction keeps its ordinary budget on a player turn.
+pub(super) async fn begin_background_sensitive_transaction<'a>(
+    holder: &'a mut PoolConnection<Postgres>,
+    deadline: TokioInstant,
+) -> Result<Transaction<'a, Postgres>, DurabilityError> {
+    let begin = begin_semantic_transaction(holder, deadline);
+    if is_background_holder() {
+        PERIODIC_LOCK_BUDGET.scope((), begin).await
+    } else {
+        begin.await
+    }
+}
+
+pub(super) fn is_background_holder() -> bool {
+    holder_queue::is_background()
 }
 
 /// Advisory observations use one consistent snapshot and cannot acquire mutation locks.

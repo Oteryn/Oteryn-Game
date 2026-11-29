@@ -7,9 +7,8 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     authority: &A,
     admitted: &AdmittedSession,
     command: ClientCommandView<'_>,
-) -> Option<Dispatch> {
-    Some(
-        match authority
+) -> Dispatch {
+    match authority
             .daily_boost_command(
                 *admitted,
                 command.command_id,

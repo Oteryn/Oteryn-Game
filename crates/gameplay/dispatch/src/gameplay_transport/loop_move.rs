@@ -114,6 +114,12 @@ impl ItemLoopContent for NativeItemWeights<'_> {
             revision_ref: revision.into(),
         })
     }
+    fn loop_definition_ref(&self, key: &str) -> Option<u32> {
+        let index = self.0.item_index()?;
+        index
+            .definition_ref("Item", key, index.revision(key)?)
+            .map(NonZeroU32::get)
+    }
     fn is_quiver(&self, definition: &TypedDefinitionRef) -> bool {
         definition.family == "Item"
             && matches!(
@@ -742,25 +748,25 @@ impl LoopGroundCache {
 /// A view may overlap the same connection's inventory refresh on the bounded
 /// durability holder. Retry only that temporary resource refusal, within one
 /// deadline; stored-state and authority errors still close the view.
-async fn projection_read<T, E, F, Fut>(mut read: F, busy: impl Fn(&E) -> bool) -> Option<T>
-where
-    F: FnMut() -> Fut,
-    Fut: std::future::Future<Output = Result<T, E>>,
-{
-    tokio::time::timeout(std::time::Duration::from_secs(10), async {
-        loop {
-            match read().await {
-                Ok(value) => return Some(value),
-                Err(error) if busy(&error) => {
-                    tokio::time::sleep(std::time::Duration::from_millis(5)).await
-                }
-                Err(_) => return None,
-            }
-        }
-    })
-    .await
-    .ok()
-    .flatten()
+pub(super) async fn projection_read<T, E>(
+    root: &super::DurabilityRoot,
+    read: impl AsyncFnMut() -> Result<T, E>,
+    busy: impl Fn(&E) -> bool,
+) -> Option<T> {
+    let budget =
+        super::AdmissionRetryBudget::for_holder_window(root, std::time::Duration::from_secs(10));
+    projection_read_with_budget(&budget, read, busy).await
+}
+
+async fn projection_read_with_budget<T, E>(
+    budget: &super::AdmissionRetryBudget<'_>,
+    read: impl AsyncFnMut() -> Result<T, E>,
+    busy: impl Fn(&E) -> bool,
+) -> Option<T> {
+    tokio::time::timeout_at(budget.deadline, budget.retry_holder(read, busy))
+        .await
+        .ok()?
+        .ok()
 }
 
 /// Movement shares the runtime's static collision index with Ground USE-WITH.
@@ -801,14 +807,18 @@ pub(super) async fn reconcile_cask_collision(
         pin
     };
     let retired = projection_read(
-        || {
-            admission.root.read_retired_map_cask_placements(
-                world_id,
-                channel_id,
-                pin.bundle,
-                pin.reset_epoch,
-                base.entry_count(),
-            )
+        admission.root,
+        async || {
+            admission
+                .root
+                .read_retired_map_cask_placements(
+                    world_id,
+                    channel_id,
+                    pin.bundle,
+                    pin.reset_epoch,
+                    base.entry_count(),
+                )
+                .await
         },
         |error| {
             matches!(
@@ -884,14 +894,18 @@ pub async fn loop_ground(
     } = scope
     {
         projection_read(
-            || {
-                admission.root.read_map_item_mint_placement_states(
-                    world_id,
-                    channel_id,
-                    base.digest(),
-                    admission.reset_epoch,
-                    base.entry_count(),
-                )
+            admission.root,
+            async || {
+                admission
+                    .root
+                    .read_map_item_mint_placement_states(
+                        world_id,
+                        channel_id,
+                        base.digest(),
+                        admission.reset_epoch,
+                        base.entry_count(),
+                    )
+                    .await
             },
             |error| {
                 matches!(
@@ -1746,8 +1760,43 @@ pub(super) async fn observe_container_with_house_capacity(
             fence,
             target,
             house_capacity_v2,
+            None,
         ))
         .await
+        .ok()
+        .flatten()
+}
+
+#[cfg(test)]
+#[derive(Default)]
+pub(super) struct CarriedUseReadBarrier {
+    pub(super) ready: tokio::sync::Notify,
+    pub(super) held: tokio::sync::Notify,
+    pub(super) refused: tokio::sync::Notify,
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static CARRIED_USE_READ_BARRIER: std::sync::Arc<CarriedUseReadBarrier>;
+}
+
+pub(super) async fn observe_container_for_use(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    fence: Option<CurrentCharacterItemFence>,
+    target: ItemKey,
+    house_capacity_v2: bool,
+) -> Result<Option<ContainerObservation>, crate::durability::DurabilityError> {
+    let budget = super::AdmissionRetryBudget::for_command(admission.root);
+    observe_container_with_house_capacity_inner(
+        admission,
+        actor,
+        fence,
+        target,
+        house_capacity_v2,
+        Some(&budget),
+    )
+    .await
 }
 
 async fn observe_container_with_house_capacity_inner(
@@ -1756,7 +1805,10 @@ async fn observe_container_with_house_capacity_inner(
     fence: Option<CurrentCharacterItemFence>,
     target: ItemKey,
     house_capacity_v2: bool,
-) -> Option<ContainerObservation> {
+    budget: Option<&super::AdmissionRetryBudget<'_>>,
+) -> Result<Option<ContainerObservation>, crate::durability::DurabilityError> {
+    use crate::durability::DurabilityError;
+
     let named_house = if let Some(current) = fence.filter(|current| {
         matches!(
             current.runtime_scope,
@@ -1773,48 +1825,115 @@ async fn observe_container_with_house_capacity_inner(
         false
     };
     if named_house {
-        return house_container::observe(admission, actor, fence, target, house_capacity_v2).await;
+        return Ok(
+            house_container::observe(admission, actor, fence, target, house_capacity_v2).await,
+        );
     }
     if matches!(target, ItemKey::BrowseField { .. }) {
-        return super::browse_field::observe(admission, actor, fence, target).await;
+        return Ok(super::browse_field::observe(admission, actor, fence, target).await);
     }
     if matches!(target, ItemKey::MapBase { .. }) {
-        return map_sources::observe(admission, actor, fence, target).await;
+        return Ok(map_sources::observe(admission, actor, fence, target, house_capacity_v2).await);
     }
-    let ItemKey::Instance(container) = target else {
-        return None;
+    let (ItemKey::Instance(container), Some(fence)) = (target, fence) else {
+        return Ok(None);
     };
-    let fence = fence?;
+    let carried_present = if let Some(budget) = budget {
+        admission
+            .root
+            .item_loop_carried_present(fence.character_id, container, budget.deadline)
+            .await?
+    } else {
+        true
+    };
     // Retain the Channel lane across current position and durable custody reads.
     // The resulting view is historical data, never permission for a later write.
-    let _permit = admission.spell_lane_permit().await?;
-    if admission
+    let permit = if let Some(budget) = budget {
+        tokio::time::timeout_at(budget.deadline, admission.spell_lane_permit())
+            .await
+            .map_err(|_| DurabilityError::RootPassDeadlineExceeded)?
+    } else {
+        admission.spell_lane_permit().await
+    };
+    let _permit = permit.ok_or(DurabilityError::RootUnavailable)?;
+    if !admission
         .runtime
         .lock()
         .await
         .player_control_facts(actor, fence.game_session_id)
-        .is_err()
+        .is_ok_and(|facts| budget.is_none() || facts.control_loss.is_none())
     {
-        return Some(ContainerObservation::Gone);
+        return Ok(Some(ContainerObservation::Gone));
     }
-    let index = pinned_index(
+    let Some(index) = pinned_index(
         &*admission.runtime.lock().await,
         admission.active_generation,
-    )?;
-    let native = admission.active_generation?.native_gameplay()?;
-    let carried = admission
-        .root
-        .read_item_loop_container(admission.character, fence.character_id, container)
-        .await
-        .ok()?;
+    ) else {
+        return Ok(None);
+    };
+    let Some(native) = admission
+        .active_generation
+        .and_then(|generation| generation.native_gameplay())
+    else {
+        return Ok(None);
+    };
+    let carried = if !carried_present {
+        None
+    } else if let Some(budget) = budget {
+        #[cfg(test)]
+        let barrier = CARRIED_USE_READ_BARRIER
+            .try_with(std::sync::Arc::clone)
+            .ok();
+        #[cfg(test)]
+        if let Some(barrier) = &barrier {
+            barrier.ready.notify_one();
+            barrier.held.notified().await;
+        }
+        budget
+            .retry_command_guard(async || {
+                let result = admission
+                    .root
+                    .read_current_item_loop_container(
+                        admission.character,
+                        admission.holder,
+                        fence,
+                        container,
+                        budget.deadline,
+                    )
+                    .await;
+                #[cfg(test)]
+                if matches!(result, Err(DurabilityError::RootUnavailable))
+                    && let Some(barrier) = &barrier
+                {
+                    barrier.refused.notify_one();
+                }
+                result
+            })
+            .await?
+    } else {
+        admission
+            .root
+            .read_item_loop_container(admission.character, fence.character_id, container)
+            .await?
+    };
+    Ok(project_container_view(admission, actor, fence, container, index, native, carried).await)
+}
+
+async fn project_container_view(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    fence: CurrentCharacterItemFence,
+    container: [u8; 16],
+    index: &ItemDefinitionIndex,
+    native: &crate::content::native_gameplay::NativeGameplayState,
+    carried: Option<crate::durability::item_loop_move::LoopContainer>,
+) -> Option<ContainerObservation> {
     let is_carried = carried.is_some();
     let mut browse_parent = None;
     let (read, reachable) = if let Some(read) = carried {
         (read, true)
     } else {
-        // Carried views use the Character owner's custody read, including for
-        // sessions admitted without a fresh-admission receipt. Only the new
-        // Ground path needs the fresh-session proof for external reach.
+        // External Ground reach needs a fresh-session proof before resolving the map.
         let current = super::FreshAdmissionStore::from_root(admission.root.clone())
             .current_session_at(fence.game_session_id)
             .await
@@ -2123,37 +2242,49 @@ mod tests {
     #[test]
     fn projection_retries_only_temporary_holder_refusal() -> Result<(), Box<dyn std::error::Error>>
     {
+        use crate::durability::DurabilityError;
+
+        let mut session_bytes = [1; 16];
+        session_bytes[6] = 0x70;
+        session_bytes[8] = 0x80;
+        let session = crate::foundation::GameSessionId::decode(&session_bytes)
+            .map_err(|error| format!("{error:?}"))?;
         tokio::runtime::Builder::new_current_thread()
             .enable_all()
+            .start_paused(true)
             .build()?
             .block_on(async {
+                let budget = super::super::AdmissionRetryBudget::new(&session);
                 let attempts = std::cell::Cell::new(0);
-                let result = projection_read(
-                    || {
-                        let attempt = attempts.get() + 1;
-                        attempts.set(attempt);
-                        std::future::ready(if attempt < 3 { Err(true) } else { Ok(42) })
+                let result = projection_read_with_budget(
+                    &budget,
+                    async || {
+                        attempts.set(attempts.get() + 1);
+                        if attempts.get() < 3 {
+                            Err(DurabilityError::RootUnavailable)
+                        } else {
+                            Ok(42)
+                        }
                     },
-                    |temporary| *temporary,
+                    super::super::root_holder_busy,
                 )
                 .await;
                 assert_eq!(result, Some(42));
                 assert_eq!(attempts.get(), 3);
-                let attempts = std::cell::Cell::new(0);
-                let result = projection_read(
-                    || {
+
+                let budget = super::super::AdmissionRetryBudget::new(&session);
+                attempts.set(0);
+                let result = projection_read_with_budget(
+                    &budget,
+                    async || {
                         attempts.set(attempts.get() + 1);
-                        std::future::ready(Err::<u8, _>(false))
+                        Err::<u8, _>(DurabilityError::CommitRejected)
                     },
-                    |temporary| *temporary,
+                    super::super::root_holder_busy,
                 )
                 .await;
                 assert_eq!(result, None);
-                assert_eq!(
-                    attempts.get(),
-                    1,
-                    "an authority or stored-state refusal is never retried as resource contention"
-                );
+                assert_eq!(attempts.get(), 1);
             });
         Ok(())
     }

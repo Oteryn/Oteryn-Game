@@ -3,6 +3,7 @@
 use crate::gameplay_transport::connection::{
     AchievementNoticeObservation, SelectedCapabilities, UseCommand,
 };
+use crate::gameplay_transport::item_ref_admission::UseSourceHint;
 use crate::gameplay_transport::item_view::ItemKey;
 use crate::gameplay_transport::*;
 
@@ -252,7 +253,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     }
     async fn activity_scope_snapshot(
         &self,
-        admitted: AdmittedSession,
+        admitted: &mut AdmittedSession,
     ) -> Result<Option<Vec<u8>>, ()> {
         self.project_activity_scope(admitted).await
     }
@@ -974,6 +975,17 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         .await
     }
 
+    async fn observe_container_for_use(
+        &self,
+        actor: ExactActorRef,
+        fence: Option<crate::durability::item_transfer::CurrentCharacterItemFence>,
+        target: item_view::ItemKey,
+        house_capacity_v2: bool,
+    ) -> Result<Option<container_view::ContainerObservation>, crate::durability::DurabilityError>
+    {
+        loop_move::observe_container_for_use(self, actor, fence, target, house_capacity_v2).await
+    }
+
     /// VIS-3: the Channel's players, live creatures and (NPC-LOAD-1) NPC actors, read in one
     /// owner work item, and (MAP-ITEM-REF-1 Part B) its bound corpses as objects in the same
     /// read.
@@ -1351,16 +1363,16 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         if let Some(outcome) = self.use_coin(actor, command, item, false).await {
             return outcome;
         }
-        if let Some(outcome) = self.use_reward_bag(actor, command, item).await {
+        if let Some(outcome) = self.use_reward_bag(actor, command, &source).await {
             return outcome;
         }
-        if let Some(outcome) = self.use_lottery_ticket(actor, command, item).await {
+        if let Some(outcome) = self.use_lottery_ticket(actor, command, &source).await {
             return outcome;
         }
-        if let Some(outcome) = self.use_converter_item(actor, command, item).await {
+        if let Some(outcome) = self.use_converter_item(actor, command, &source).await {
             return outcome;
         }
-        if let Some(outcome) = self.use_timed_item(actor, command, item).await {
+        if let Some(outcome) = self.use_timed_item(actor, command, &source).await {
             return outcome;
         }
         Some(self.use_item(actor, command, item).await)
@@ -1401,7 +1413,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             && intent.use_with_position.is_none()
         {
             return self
-                .use_carried_item_disguise(actor, command, &intent, source)
+                .use_carried_item_disguise(actor, command, &intent, &UseSourceHint::new(source))
                 .await;
         }
         let corpse = match target {
@@ -1411,7 +1423,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             _ => None,
         };
         if let Some(outcome) = self
-            .use_carried_quest_item(actor, command, &intent, source, corpse)
+            .use_carried_quest_item(actor, command, &intent, &UseSourceHint::new(source), corpse)
             .await?
         {
             return Ok(Some(outcome));
@@ -1463,31 +1475,32 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         {
             return Ok(Some(outcome));
         }
+        let source = UseSourceHint::new(source);
         if let Some(outcome) = self
-            .use_reward_bag_intent(actor, command, &intent, source)
+            .use_reward_bag_intent(actor, command, &intent, &source)
             .await?
         {
             return Ok(Some(outcome));
         }
         if let Some(outcome) = self
-            .use_carried_item_disguise(actor, command, &intent, source)
+            .use_carried_item_disguise(actor, command, &intent, &source)
             .await?
         {
             return Ok(Some(outcome));
         }
         if let Some(outcome) = self
-            .use_carried_quest_item(actor, command, &intent, source, None)
+            .use_carried_quest_item(actor, command, &intent, &source, None)
             .await?
         {
             return Ok(Some(outcome));
         }
         if let Some(outcome) = self
-            .use_cosmetic_item_impl(actor, command, intent.clone(), source)
+            .use_cosmetic_item_impl(actor, command, intent.clone(), &source)
             .await?
         {
             return Ok(Some(outcome));
         }
-        self.use_event_item_impl(actor, command, intent, source, visible_target)
+        self.use_event_item_impl(actor, command, intent, &source, visible_target)
             .await
     }
 
@@ -1552,6 +1565,13 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         source: Option<item_view::ItemKey>,
         target: Option<item_view::ItemKey>,
     ) -> Result<Option<UseOutcome>, ()> {
+        use oteryn_protocol_oteryn::world_object::UseTarget;
+        if !matches!(
+            intent.target,
+            UseTarget::Item(_) | UseTarget::ItemByDefinition(_)
+        ) {
+            return Ok(None);
+        }
         if let Some(outcome) = self
             .use_arbaziloth_rod(actor, command, &intent, source)
             .await

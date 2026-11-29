@@ -181,38 +181,38 @@ async fn legal_player_at(
     if runtime.actor_staff_visibility(actor).is_ok_and(|f| f.0)
         || runtime.actor_staff_visibility(target).is_ok_and(|f| f.0)
     {
-        return Err(reject());
+        return Err(reject("staff_visibility"));
     }
     if runtime.is_tibiadrome(actor) || runtime.is_tibiadrome(target) {
-        return Err(reject());
+        return Err(reject("tibiadrome"));
     }
     let source = states
         .get(runtime, actor, authority.game_session_id())
-        .ok_or_else(reject)?;
+        .ok_or_else(|| reject("missing_player_state"))?;
     let (_, session, state) = states
         .actors
         .iter()
         .find(|(a, s, _)| *a == target && states.get(runtime, *a, *s).is_some())
-        .ok_or_else(reject)?;
+        .ok_or_else(|| reject("missing_player_state"))?;
     if actor == target
         || states.is_dead(actor)
         || states.is_dead(target)
         || state.vitals().health == 0
     {
-        return Err(reject());
+        return Err(reject("invalid_player_target"));
     }
     let from = runtime
         .read_actor_position(actor)
-        .map_err(|_| reject())?
+        .map_err(|_| reject("attacker_position"))?
         .position();
     let to = field_destination.unwrap_or(
         runtime
             .read_actor_position(target)
-            .map_err(|_| reject())?
+            .map_err(|_| reject("target_position"))?
             .position(),
     );
     if field_destination.is_none() && !super::attack::sees(from, to) {
-        return Err(reject());
+        return Err(reject("target_not_visible"));
     }
     let source_tile = crate::spell::world_execution::qualified_combat_tile_in_transaction(
         tx, authority, room, runtime, objects, from,
@@ -577,6 +577,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         target,
                         modes,
                         PvpDamage::Swing,
+                        None,
                     )
                     .await
                     {

@@ -176,6 +176,15 @@ fn public_enabled(material: &Material) -> bool {
 }
 
 #[allow(clippy::too_many_arguments)] // one-shot capture takes the fenced root, authority, node proof, assignment and map revision; bundling them adds a type with one caller
+fn public_enabled(material: &Material) -> bool {
+    material
+        .config
+        .platform
+        .public_projections
+        .as_ref()
+        .is_some_and(|p| p.enabled)
+}
+
 async fn capture_once(
     root: &DurabilityRoot,
     authority: &ReconciledCharacterAuthority<'_, '_>,
