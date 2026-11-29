@@ -545,7 +545,7 @@ impl ExchangeProof {
         let reply = talk(client, actor, "yes").await?;
         require_dialogue(&reply, actor, expected)?;
         let published_capacity = self.check_publications(client, usize::from(!unchanged_coins))?;
-        let changed_weight = self.coins.iter().sum::<u64>() != coins.iter().sum();
+        let changed_weight = self.coins.iter().sum::<u64>() != coins.iter().sum::<u64>();
         if changed_weight && !published_capacity {
             // Await the resulting capacity publication before any later command can explain it.
             let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
