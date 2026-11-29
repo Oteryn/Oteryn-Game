@@ -10,11 +10,11 @@ use crate::content::bosses::activity_template::{
     PinnedActivitySourceRoom as Room, captured_boss_levers,
 };
 use crate::foundation::{
-    CommandId, CommandRef, ExactActorRef, MovementLocalPosition, OwnerDamageCommand,
+    CommandId, CommandRef, ExactActorRef, GameSessionId, MovementLocalPosition, OwnerDamageCommand,
     RuntimeScopeRefV1,
 };
 use crate::gameplay_transport::connection::AdmittedSession;
-use crate::gameplay_transport::kill_reward::DrainOutcome;
+use crate::gameplay_transport::kill_reward::{DrainOutcome, KillSink, record_creature_kill};
 use oteryn_gameplay_encounters::bosses::goshnars_greed as greed;
 use oteryn_gameplay_quests::quest::{rotten_blood as rotten, world_callbacks::Position};
 use oteryn_protocol_oteryn::{CommandStatus, boss_encounter as wire};
@@ -565,16 +565,55 @@ async fn defeat_phase_creature(
             .ok_or_else(|| format!("{key}: lethal phase hit needs a current player contributor"))?;
         assert_eq!(contributor.actor, player, "{key}");
         assert_eq!(contributor.session, session, "{key}");
-        let receipt = runtime
-            .borrow_combat_death()
-            .committed_lethal_receipt(actor)
-            .map_err(debug)?;
-        runtime
-            .borrow_combat_death()
-            .project_committed_lethal(receipt)
-            .map_err(debug)?;
+        if key == ASPECT {
+            // The Aspect has a native corpse row and this hit gives it player credit.
+            // Its copied death needs the ordinary kill entry to own the corpse.
+            let states = view.states.spell_states.try_lock().map_err(debug)?;
+            let attack = view.states.attack.try_lock().map_err(debug)?;
+            let activity = attack.shared_experience_cells();
+            record_creature_kill(
+                &mut runtime,
+                KillSink {
+                    prey: Some(&states),
+                    activity: &activity,
+                    queue: attack.kills(),
+                    rewards: view.reward_table(),
+                    charms: Some(view.imported_charms),
+                },
+                actor,
+                crate::combat::CapturedRewardPrincipal {
+                    character: contributor.character,
+                    lease_generation: contributor.lease_generation,
+                    session,
+                    actor: player,
+                },
+                now.get() / 1_000,
+                Some(now),
+            );
+            assert!(attack.kills().has_session(session), "{key}: actual lethal reward entry");
+        } else {
+            let receipt = runtime
+                .borrow_combat_death()
+                .committed_lethal_receipt(actor)
+                .map_err(debug)?;
+            runtime
+                .borrow_combat_death()
+                .project_committed_lethal(receipt)
+                .map_err(debug)?;
+        }
+        let head = runtime
+            .next_source_creature_death()
+            .map_err(debug)?
+            .ok_or("copied phase-creature death")?;
+        assert_eq!(head.actor(), actor);
     }
-    settle_phase_death(view, actor, now).await
+    let clock = NativeOwnerClock::new(view);
+    clock.set(now.get());
+    if key == ASPECT {
+        settle_credited_death(view, session, actor, key).await
+    } else {
+        settle_phase_death(view, actor).await
+    }
 }
 
 async fn defeat(
@@ -583,7 +622,6 @@ async fn defeat(
     key: &str,
     combat_id: u64,
 ) -> TestResult {
-    use crate::gameplay_transport::kill_reward::{KillSink, record_creature_kill};
     let boss = await_creature(view, key).await?;
     super::srx3_activity_source_fixture::drive_native_cycle(view).await?;
     let native = view
@@ -662,6 +700,15 @@ async fn defeat(
             "only this boss should have a queued death"
         );
     }
+    settle_credited_death(view, session, boss, key).await
+}
+
+async fn settle_credited_death(
+    view: &ComposedFreshAdmission<'_, '_, '_>,
+    session: GameSessionId,
+    actor: ExactActorRef,
+    key: &str,
+) -> TestResult {
     // The production reward drain owns the credited death, including the
     // copied callbacks it must finish before taking the queued reward.
     let drained = await_reward_drain(
@@ -678,7 +725,7 @@ async fn defeat(
         let runtime = view.runtime.lock().await;
         assert!(!runtime.has_pending_source_creature_deaths(), "{key}");
         assert!(
-            !runtime.corpse_projection_pinned(boss),
+            !runtime.corpse_projection_pinned(actor),
             "{key}: the reward drain must acknowledge the exact corpse"
         );
     }
@@ -717,19 +764,8 @@ async fn await_reward_drain(
 async fn settle_phase_death(
     view: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
-    now: oteryn_simulation_determinism::SemanticTimeMicros,
 ) -> TestResult {
-    let clock = NativeOwnerClock::new(view);
-    clock.set(now.get());
     tokio::time::timeout(NATIVE_TURN_TIMEOUT, async {
-        let head = view
-            .runtime
-            .lock()
-            .await
-            .next_source_creature_death()
-            .map_err(debug)?
-            .ok_or("copied phase-creature death")?;
-        assert_eq!(head.actor(), actor);
         view.root.await_ready().await?;
         assert!(
             view.drive_head_source_death().await,
@@ -844,7 +880,8 @@ async fn claim_soul_reward(
         floor: chest.floor,
     };
     use crate::map::view::{EntrySource, MapFacts, compose_tile};
-    // Tibia Fandom archive, Brass-Shod Chest: itemid 23740.
+    // Crystal registers this reward by position. The published tile
+    // uses the stone block at base ordinal 1 as its interaction target.
     let tile = compose_tile(&map.overlay, &map.facts, tile)
         .map_err(debug)?
         .ok_or("published Soul War chest tile")?;
@@ -852,12 +889,14 @@ async fn claim_soul_reward(
         .entries
         .iter()
         .find_map(|entry| match entry.source {
-            EntrySource::Base { placement_key, .. } if entry.facts.appearance_id == 23740 => {
-                Some(placement_key)
-            }
+            EntrySource::Base {
+                ordinal: 1,
+                placement_key,
+                ..
+            } if entry.facts.appearance_id == 15487 => Some(placement_key),
             _ => None,
         })
-        .ok_or("published Brass-Shod Chest placement")?;
+        .ok_or("published Soul War reward placement")?;
     let expected_revision = map.facts.object_revision(key);
     let mut placement = map.overlay.base().digest().to_vec();
     placement.extend_from_slice(&key.to_be_bytes());

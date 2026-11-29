@@ -388,7 +388,8 @@ async fn claim_soul_reward(
     })
     .await?;
     use crate::map::view::{EntrySource, MapFacts, compose_tile};
-    // Tibia Fandom archive, Brass-Shod Chest: itemid 23740.
+    // Crystal registers this reward by position. The published tile
+    // uses the stone block at base ordinal 1 as its interaction target.
     let tile = compose_tile(world.overlay(), world.facts(), chest)
         .map_err(|error| format!("published Soul War chest tile: {error:?}"))?
         .ok_or("published Soul War chest tile missing")?;
@@ -396,12 +397,14 @@ async fn claim_soul_reward(
         .entries
         .iter()
         .find_map(|entry| match entry.source {
-            EntrySource::Base { placement_key, .. } if entry.facts.appearance_id == 23740 => {
-                Some(placement_key)
-            }
+            EntrySource::Base {
+                ordinal: 1,
+                placement_key,
+                ..
+            } if entry.facts.appearance_id == 15487 => Some(placement_key),
             _ => None,
         })
-        .ok_or("published Brass-Shod Chest placement")?;
+        .ok_or("published Soul War reward placement")?;
     let revision = world.facts().object_revision(key);
     let mut placement = world.base().digest().to_vec();
     placement.extend_from_slice(&key.to_be_bytes());
