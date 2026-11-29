@@ -1,6 +1,8 @@
 //! W01b live journey and original inbound frame capture.
 use super::full_row_w01b::{
-    RAT_CORPSE_ID, RESPAWN_INTERVAL_MS, SPAWN, assert_saved_position, authored_spawn_cells, is_rat, logout, rat_corpse, rat_points, take_hunt_events, walk_first_attempt,
+    HUNTER_ENTRY, RAT_CORPSE_ID, RESPAWN_INTERVAL_MS, SPAWN, assert_saved_position,
+    authored_spawn_cells, is_rat, logout, rat_corpse, rat_points, seed_hunter_placement,
+    take_hunt_events, walk_first_attempt,
 };
 use super::*;
 use oteryn_dev_client::{
@@ -85,58 +87,6 @@ fn creature_at(client: &DevClientSession, at: TilePos) -> Option<WorldSpatialEnt
     })
 }
 
-// Stage only the dedicated hunter's initial position in the disposable node-boot database.
-// The two real admissions and the final saved position still come from Game.
-async fn seed_client_placement(
-    clients: &SeamClients<'_>,
-    world: &BundleWorld,
-    entry: TilePos,
-) -> TestResult {
-    use sqlx::Connection as _;
-
-    let frame_digest = world.frame_binding_digest(WorldId::decode(&clients.world)?);
-    let map_digest = world.map_revision_digest();
-    let mut database = sqlx::PgConnection::connect(clients.url).await?;
-    let seeded = sqlx::query(
-        "INSERT INTO game_character_last_positions (
-             character_id, world_id, tile_x, tile_y, tile_floor, coordinate_frame_digest,
-             map_revision_digest, server_artifact_digest, character_lease_generation, write_sequence
-         )
-         SELECT r.character_id, r.world_id, $4, $5, $6, $7, $8,
-                a.server_artifact_digest, 1, 1
-         FROM game_character_roots r
-         CROSS JOIN LATERAL (
-             SELECT server_artifact_digest
-             FROM game_content_activations
-             WHERE world_id = r.world_id AND channel_id = encode($3, 'hex')::uuid
-             ORDER BY activation_sequence DESC LIMIT 1
-         ) a
-         WHERE r.character_id = encode($1, 'hex')::uuid
-           AND r.world_id = encode($2, 'hex')::uuid
-           AND r.account_id = $9::uuid
-           AND NOT EXISTS (
-               SELECT 1 FROM game_durability_reconnect_sessions previous
-               WHERE previous.character_id = r.character_id
-           )",
-    )
-    .bind(clients.characters[0].as_slice())
-    .bind(clients.world.as_slice())
-    .bind(clients.channel.as_slice())
-    .bind(i32::from(entry.x))
-    .bind(i32::from(entry.y))
-    .bind(-i16::from(entry.floor))
-    .bind(frame_digest.as_slice())
-    .bind(map_digest.as_slice())
-    .bind(&clients.accounts[0])
-    .execute(&mut database)
-    .await?;
-    if seeded.rows_affected() != 1 {
-        return Err("W01b fixture did not place the dedicated hunter exactly once".into());
-    }
-    evidence(&format!("FIXTURE_PLACEMENT row=W01b.client position={entry:?}"));
-    Ok(())
-}
-
 // Keep the existing observation budget. Local time only bounds the diagnostic wait.
 async fn observe_respawn_outside_sight(
     client: &mut DevClientSession,
@@ -191,7 +141,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
-    let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_W01B_CLIENT_ACCOUNT").await?;
+    let dedicated =
+        character_prep::dedicated_character(clients, "NODE_BOOT_W01B_CLIENT_ACCOUNT").await?;
     let clients = &dedicated.clients(clients);
     let spawn = SPAWN;
     let mut points = rat_points(&metadata.spawns).filter(|(point, _)| *point == spawn);
@@ -201,11 +152,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
     let spawn_cells = authored_spawn_cells(&metadata.spawns);
     let available = |at| !spawn_cells.contains(&at);
-    let entry = TilePos {
-        x: 32467,
-        y: 32169,
-        floor: -7,
-    };
+    let entry = HUNTER_ENTRY;
     if tile_distance(entry, spawn) < 20
         || !available(entry)
         || !world
@@ -217,7 +164,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             "W01b fixture entry is not a walkable authored ground cell outside Rat interest".into(),
         );
     }
-    seed_client_placement(clients, world, entry).await?;
+    seed_hunter_placement("W01b.client", clients, world, entry).await?;
     let mut client = character_prep::w01b_rat_hunter("W01b.client", clients, 0x0c).await?;
     let joined_position = client.world_spatial().actor_position;
     let initial_position = tile(joined_position)?;
@@ -260,7 +207,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err(format!("W01b expected a full-health Rat before attack: {target:?}").into());
     }
 
-    let corpse_reference = provisioning::item_reference(&provisioning::item_index()?, RAT_CORPSE_ID)?.get();
+    let corpse_reference =
+        provisioning::item_reference(&provisioning::item_index()?, RAT_CORPSE_ID)?.get();
     let prior_corpses: Vec<_> = client
         .world_entities()
         .ok_or("W01b entity view absent")?
@@ -309,7 +257,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
                         return Err("W01b duplicate removal of the killed Rat".into());
                     }
                     corpse = Some(rat_corpse(
-                        &delta.value.enter, last, &prior_corpses, corpse_reference,
+                        &delta.value.enter,
+                        last,
+                        &prior_corpses,
+                        corpse_reference,
                     )?);
                 }
             }
@@ -436,11 +387,13 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
         verdict::observe(async {
             let (outcome, frames) =
                 oteryn_dev_client::native_session::capture_server_frames(journey(clients)).await;
-            let expected = outcome?;
             use sha2::{Digest as _, Sha256};
 
+            if let Some(frames) = &frames {
+                capture("w01b-server-frames.bin", frames)?;
+            }
+            let expected = outcome?;
             let frames = frames.ok_or("W01b server frame capture overflowed")?;
-            capture("w01b-server-frames.bin", &frames)?;
             capture("w01b-expected.txt", expected.as_bytes())?;
             TestResult::Ok((
                 hex(&Sha256::digest(&frames)),

@@ -24,6 +24,12 @@ pub(super) const SPAWN: TilePos = TilePos {
     floor: -7,
 };
 
+pub(super) const HUNTER_ENTRY: TilePos = TilePos {
+    x: 32467,
+    y: 32169,
+    floor: -7,
+};
+
 // TibiaWiki Rat confirms an unblockable spawn. Crystal 201189f8 provides the
 // exact cell interval (data-global/world/world-monster.xml:40449) and corpse
 // item (data-global/monster/mammals/rat.lua:36).
@@ -149,9 +155,13 @@ pub(super) fn take_hunt_events(client: &mut DevClientSession) -> TestResult<Vec<
     for event in &events {
         if matches!(
             event,
-            SessionEvent::Inventory(_) | SessionEvent::ContainerViews(_) | SessionEvent::OpenContainer(_)
+            SessionEvent::Inventory(_)
+                | SessionEvent::ContainerViews(_)
+                | SessionEvent::OpenContainer(_)
         ) {
-            return Err(format!("W01b unexpected inventory or container publication: {event:?}").into());
+            return Err(
+                format!("W01b unexpected inventory or container publication: {event:?}").into(),
+            );
         }
     }
     Ok(events)
@@ -176,6 +186,35 @@ async fn wait_until(
     Ok(())
 }
 
+fn occupied_by_actor(entity: &WorldSpatialEntity) -> bool {
+    matches!(
+        entity.kind,
+        EntityKind::Creature | EntityKind::Player | EntityKind::Npc
+    )
+}
+
+fn plan_hunt_route(
+    client: &DevClientSession,
+    world: &BundleWorld,
+    from: TilePos,
+    goal: impl Fn(TilePos) -> bool,
+    available: impl Fn(TilePos) -> bool,
+) -> TestResult<Vec<StepDirection>> {
+    // Snapshot occupants once for the planned route. A new occupant on a
+    // later STEP is still a failure, so the journey never replans after refusal.
+    let occupied = client
+        .world_entities()
+        .ok_or("W01b route needs the admitted entity view")?
+        .iter()
+        .filter(|entity| occupied_by_actor(entity))
+        .map(|entity| tile(entity.position))
+        .collect::<TestResult<std::collections::BTreeSet<_>>>()?;
+    route_avoiding(world, from, goal, |at| {
+        available(at) && !occupied.contains(&at)
+    })
+    .ok_or_else(|| format!("W01b no route from {from:?} avoiding visible actors").into())
+}
+
 pub(super) async fn walk_first_attempt(
     client: &mut DevClientSession,
     world: &BundleWorld,
@@ -190,8 +229,7 @@ pub(super) async fn walk_first_attempt(
             client.world_entities().and_then(|view| {
                 view.iter()
                     .find(|entity| {
-                        matches!(entity.kind, EntityKind::Creature | EntityKind::Player | EntityKind::Npc)
-                            && tile(entity.position).ok() == Some(expected)
+                        occupied_by_actor(entity) && tile(entity.position).ok() == Some(expected)
                     })
                     .map(|entity| entity.entity)
             })
@@ -229,7 +267,10 @@ pub(super) async fn walk_first_attempt(
     Ok(())
 }
 
-pub(super) async fn assert_saved_position(clients: &SeamClients<'_>, position: TilePos) -> TestResult {
+pub(super) async fn assert_saved_position(
+    clients: &SeamClients<'_>,
+    position: TilePos,
+) -> TestResult {
     use sqlx::Connection as _;
     let mut db = sqlx::PgConnection::connect(clients.url).await?;
     let saved = sqlx::query_as::<_, (i32, i32, i16)>(
@@ -241,7 +282,11 @@ pub(super) async fn assert_saved_position(clients: &SeamClients<'_>, position: T
     .bind(clients.characters[0].as_slice())
     .fetch_one(&mut db)
     .await?;
-    let expected = (i32::from(position.x), i32::from(position.y), -i16::from(position.floor));
+    let expected = (
+        i32::from(position.x),
+        i32::from(position.y),
+        -i16::from(position.floor),
+    );
     if saved != expected {
         return Err(format!("W01b durable position={saved:?} expected={expected:?}").into());
     }
@@ -282,7 +327,9 @@ pub(super) async fn logout(
     .fetch_one(&mut db)
     .await?;
     if !released {
-        return Err(format!("W01b release absent at Accepted logout: {session_id:?} {reply:?}").into());
+        return Err(
+            format!("W01b release absent at Accepted logout: {session_id:?} {reply:?}").into(),
+        );
     }
     client.session_mut().drain_through_logout(reply).await?;
     take_hunt_events(client)?;
@@ -300,7 +347,9 @@ pub(super) fn rat_corpse(
             && entry.position == position
             && !prior.contains(&entry.entity)
     });
-    let corpse = corpses.next().ok_or("W01b Rat removal lacked a new corpse")?;
+    let corpse = corpses.next().ok_or_else(|| {
+        format!("W01b Rat removal lacked a new corpse at {position:?}: {entered:?}")
+    })?;
     if corpses.next().is_some()
         || !matches!(
             corpse.detail,
@@ -309,7 +358,9 @@ pub(super) fn rat_corpse(
                 if item_definition_ref == definition
         )
     {
-        return Err(format!("W01b duplicate or wrong Rat corpse at {position:?}: {entered:?}").into());
+        return Err(
+            format!("W01b duplicate or wrong Rat corpse at {position:?}: {entered:?}").into(),
+        );
     }
     Ok(*corpse)
 }
@@ -330,6 +381,59 @@ pub(super) fn authored_spawn_cells(
         .collect()
 }
 
+// Stage only the dedicated hunter's initial position in the disposable node-boot database.
+// The two real admissions and the final saved position still come from Game.
+pub(super) async fn seed_hunter_placement(
+    row: &str,
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    entry: TilePos,
+) -> TestResult {
+    use sqlx::Connection as _;
+
+    let frame_digest = world.frame_binding_digest(WorldId::decode(&clients.world)?);
+    let map_digest = world.map_revision_digest();
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let seeded = sqlx::query(
+        "INSERT INTO game_character_last_positions (
+             character_id, world_id, tile_x, tile_y, tile_floor, coordinate_frame_digest,
+             map_revision_digest, server_artifact_digest, character_lease_generation, write_sequence
+         )
+         SELECT r.character_id, r.world_id, $4, $5, $6, $7, $8,
+                a.server_artifact_digest, 1, 1
+         FROM game_character_roots r
+         CROSS JOIN LATERAL (
+             SELECT server_artifact_digest
+             FROM game_content_activations
+             WHERE world_id = r.world_id AND channel_id = encode($3, 'hex')::uuid
+             ORDER BY activation_sequence DESC LIMIT 1
+         ) a
+         WHERE r.character_id = encode($1, 'hex')::uuid
+           AND r.world_id = encode($2, 'hex')::uuid
+           AND r.account_id = $9::uuid
+           AND NOT EXISTS (
+               SELECT 1 FROM game_durability_reconnect_sessions previous
+               WHERE previous.character_id = r.character_id
+           )",
+    )
+    .bind(clients.characters[0].as_slice())
+    .bind(clients.world.as_slice())
+    .bind(clients.channel.as_slice())
+    .bind(i32::from(entry.x))
+    .bind(i32::from(entry.y))
+    .bind(-i16::from(entry.floor))
+    .bind(frame_digest.as_slice())
+    .bind(map_digest.as_slice())
+    .bind(&clients.accounts[0])
+    .execute(&mut database)
+    .await?;
+    if seeded.rows_affected() != 1 {
+        return Err("W01b fixture did not place the dedicated hunter exactly once".into());
+    }
+    evidence(&format!("FIXTURE_PLACEMENT row={row} position={entry:?}"));
+    Ok(())
+}
+
 async fn journey(clients: &SeamClients<'_>, progress: &mut Progress) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
@@ -343,8 +447,6 @@ async fn journey(clients: &SeamClients<'_>, progress: &mut Progress) -> TestResu
     progress.begin("admission");
     let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_W01B_ACCOUNT").await?;
     let clients = &dedicated.clients(clients);
-    let mut client = character_prep::w01b_rat_hunter("W01b.full", clients, 0xb1).await?;
-    progress.begin("initial-spawn");
     let spawn = SPAWN;
     let mut authored = rat_points(&metadata.spawns).filter(|(point, _)| *point == spawn);
     let (_, respawn_ms) = authored
@@ -357,8 +459,24 @@ async fn journey(clients: &SeamClients<'_>, progress: &mut Progress) -> TestResu
     // Compute each route once with these authored cells excluded before sending STEP.
     let spawn_cells = authored_spawn_cells(&metadata.spawns);
     let available = |at| !spawn_cells.contains(&at);
-    let entry = tile(client.world_spatial().actor_position)?;
-    let path = route_avoiding(
+    let entry = HUNTER_ENTRY;
+    if distance(entry, spawn) < 20
+        || !available(entry)
+        || !world
+            .base()
+            .tile(entry.x, entry.y, entry.floor)
+            .is_some_and(|cell| cell.walkable())
+    {
+        return Err("W01b initial fixture cell is not walkable ground outside spawn sight".into());
+    }
+    seed_hunter_placement("W01b.full", clients, world, entry).await?;
+    let mut client = character_prep::w01b_rat_hunter("W01b.full", clients, 0xb1).await?;
+    if tile(client.world_spatial().actor_position)? != entry {
+        return Err(format!("W01b fixture admission did not restore {entry:?}").into());
+    }
+    progress.begin("initial-spawn");
+    let path = plan_hunt_route(
+        &client,
         world,
         entry,
         |at| {
@@ -369,9 +487,10 @@ async fn journey(clients: &SeamClients<'_>, progress: &mut Progress) -> TestResu
                     .is_some_and(|cell| !cell.protection_zone())
         },
         available,
-    )
-    .filter(|path| !path.is_empty())
-    .ok_or("W01b has no distinct route from admission to its authored point")?;
+    )?;
+    if path.is_empty() {
+        return Err("W01b has no distinct route from admission to its authored point".into());
+    }
     walk_first_attempt(&mut client, world, &path).await?;
     let target = visible_rat_at(&client, spawn).ok_or("no live Rat on the authored spawn cell")?;
     let view = client
@@ -389,7 +508,8 @@ async fn journey(clients: &SeamClients<'_>, progress: &mut Progress) -> TestResu
     ) {
         return Err(format!("W01b Rat must start at full health: {pre_attack:?}").into());
     }
-    let corpse_reference = provisioning::item_reference(&provisioning::item_index()?, RAT_CORPSE_ID)?.get();
+    let corpse_reference =
+        provisioning::item_reference(&provisioning::item_index()?, RAT_CORPSE_ID)?.get();
     let prior_corpses: Vec<_> = view
         .iter()
         .filter(|entity| entity.kind == EntityKind::Corpse)
@@ -437,7 +557,9 @@ async fn journey(clients: &SeamClients<'_>, progress: &mut Progress) -> TestResu
                     return Err("W01b duplicate removal of the killed Rat".into());
                 }
                 removed = true;
-                corpse = Some(rat_corpse(&delta.value.enter, last, &prior_corpses, corpse_reference)?.entity);
+                corpse = Some(
+                    rat_corpse(&delta.value.enter, last, &prior_corpses, corpse_reference)?.entity,
+                );
             }
         }
         let view = client
@@ -509,8 +631,13 @@ async fn journey(clients: &SeamClients<'_>, progress: &mut Progress) -> TestResu
     if distance(from, spawn) >= 20 {
         return Err("W01b observer must start inside the leave-interest boundary".into());
     }
-    let away = route_avoiding(world, from, |at| distance(at, spawn) >= 20, available)
-        .ok_or("no legitimate walking route outside spawn interest")?;
+    let away = plan_hunt_route(
+        &client,
+        world,
+        from,
+        |at| distance(at, spawn) >= 20,
+        available,
+    )?;
     walk_first_attempt(&mut client, world, &away).await?;
     let outside = tile(client.world_spatial().actor_position)?;
     if distance(outside, spawn) < 20 {
@@ -530,8 +657,13 @@ async fn journey(clients: &SeamClients<'_>, progress: &mut Progress) -> TestResu
     if from != outside {
         return Err(format!("W01b observer moved while waiting outside: {from:?}").into());
     }
-    let back = route_avoiding(world, from, |at| distance(at, spawn) == 1, available)
-        .ok_or("no legitimate return route to rat spawn")?;
+    let back = plan_hunt_route(
+        &client,
+        world,
+        from,
+        |at| distance(at, spawn) == 1,
+        available,
+    )?;
     walk_first_attempt(&mut client, world, &back).await?;
     let returned = tile(client.world_spatial().actor_position)?;
     if distance(returned, spawn) != 1 {
@@ -569,10 +701,13 @@ async fn journey(clients: &SeamClients<'_>, progress: &mut Progress) -> TestResu
     }
     assert_saved_position(clients, saved).await?;
     progress.begin("fresh-admission-route");
-    let path = route(world, tile(fresh.world_spatial().actor_position)?, |at| {
-        distance(at, spawn) <= 1
-    })
-    .ok_or("fresh admission cannot route to rat spawn")?;
+    let path = plan_hunt_route(
+        &fresh,
+        world,
+        restored,
+        |at| distance(at, spawn) == 1,
+        available,
+    )?;
     walk_first_attempt(&mut fresh, world, &path).await?;
     progress.begin("fresh-admission-state");
     wait_until(
