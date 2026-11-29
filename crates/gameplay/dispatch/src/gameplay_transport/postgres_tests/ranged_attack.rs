@@ -749,7 +749,7 @@ fn ranged_scenario(
                             &snapshot.state.policy, 3, "earth", 0,
                         ).ok_or("rat poison damage response")?;
                     assert!(expected_damage > 0);
-                    let states = owner.states.spell_states.lock().await;
+                    let mut states = owner.states.spell_states.lock().await;
                     for (time, expected, pulse) in [
                         (applied + 3_999_999, 0, None),
                         (

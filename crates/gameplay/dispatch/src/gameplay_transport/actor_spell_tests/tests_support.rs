@@ -52,6 +52,49 @@ pub const FACTS: CharacterCastFacts = CharacterCastFacts {
     max_soul: 100,
 };
 
+#[cfg(test)]
+pub(crate) fn install_defense_prey(
+    states: &mut ChannelSpellStates,
+    runtime: &crate::foundation::ChannelRuntimeV1,
+    actor: ExactActorRef,
+    session: GameSessionId,
+    creature: &str,
+) {
+    use oteryn_gameplay_progression::prey::difficulty::PreyDefenseMode;
+    use oteryn_protocol_oteryn::prey as wire;
+
+    states.load_prey(
+        runtime,
+        actor,
+        session,
+        wire::Reply {
+            status: 0,
+            wildcard_balance: 0,
+            slots: vec![wire::Slot {
+                slot: 1,
+                state: 2,
+                creatures: vec![creature.into()],
+                selected: creature.into(),
+                bonus: 2,
+                grade: 10,
+                percent: 30,
+                hunting_seconds: 7200,
+                option: 0,
+                free_reroll_at: 0,
+                chosen_tier: 1,
+                allowed_tier: 5,
+                selection_epoch: 1,
+            }],
+            list_size: 9,
+            expansion_owned: false,
+            offered_today: Vec::new(),
+            offered_next: String::new(),
+        },
+        [true; 3],
+        PreyDefenseMode::DealtOrAttacked,
+    );
+}
+
 /// Test only: no damage owner exists yet, so a wounded actor is staged by writing its health.
 pub fn wound(
     states: &mut ChannelSpellStates,

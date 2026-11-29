@@ -591,9 +591,14 @@ impl PlayerBatchPreflight {
             Element::Death => Some("death"),
             _ => None,
         };
-        let player_caster = runtime
-            .player_control_facts(self.batch.caster, self.batch.command.game_session_id())
-            .is_ok();
+        let actor = self.batch.caster;
+        let session = self.batch.command.game_session_id();
+        let now = self
+            .batch
+            .now_us
+            .map(|now| now.get())
+            .unwrap_or_else(|| self.batch.now_ms.saturating_mul(1_000));
+        let player_caster = runtime.player_control_facts(actor, session).is_ok();
         let mut reflected = Vec::new();
         for effect in &self.batch.effects {
             let (magnitude, healing) = match &effect.change {
@@ -646,7 +651,7 @@ impl PlayerBatchPreflight {
                     lua_reflected.push((
                         u32::try_from(direct).map_err(|_| SpellCastDisposition::Rejected)?,
                         crate::player_lethal::PlayerHitKind::from_element(key),
-                        true,
+                        None,
                         // Lua attacker:addHealth invokes the nil-caster HP path.
                         None,
                     ));
@@ -654,17 +659,14 @@ impl PlayerBatchPreflight {
                 let Some(element) = key.filter(|_| !healing) else {
                     continue;
                 };
-                let encounter_percent = runtime
-                    .soul_war_reflection(effect.target, element)
-                    .map_err(|_| SpellCastDisposition::Rejected)?;
-                let type_percent = if player_caster && observed.is_some() {
-                    monster_reflection::percent(definition, element)
-                } else {
-                    0
-                };
-                let percent = encounter_percent
-                    .checked_add(type_percent)
-                    .ok_or(SpellCastDisposition::Rejected)?;
+                let percent = monster_reflection::percent(
+                    runtime,
+                    effect.target,
+                    definition,
+                    element,
+                    player_caster && observed.is_some(),
+                )
+                .map_err(|_| SpellCastDisposition::Rejected)?;
                 if percent == 0 || amount == 0 {
                     continue;
                 }
@@ -681,10 +683,13 @@ impl PlayerBatchPreflight {
                 if amount == 0 {
                     continue;
                 }
+                let prey = std::str::from_utf8(definition).ok().map_or(0, |race| {
+                    monster_reflection::defense_prey(runtime, states, (actor, session), race, now)
+                });
                 reflected.push((
                     amount,
                     crate::player_lethal::PlayerHitKind::from_element(Some(element)),
-                    false,
+                    Some(prey),
                     // Crystal game.cpp7398 reverses target/attacker for native
                     // reflection. Freeze the actual reflector, not the original caster.
                     super::native_public_death_cause(runtime, effect.target),
@@ -697,8 +702,6 @@ impl PlayerBatchPreflight {
         if reflected.is_empty() {
             return Ok(());
         }
-        let actor = self.batch.caster;
-        let session = self.batch.command.game_session_id();
         let index = states
             .index(actor, session)
             .ok_or(SpellCastDisposition::Rejected)?;
@@ -723,28 +726,24 @@ impl PlayerBatchPreflight {
             .iter_mut()
             .find(|replacement| replacement.index == index)
             .ok_or(SpellCastDisposition::Rejected)?;
-        let now = self
-            .batch
-            .now_us
-            .map(|now| now.get())
-            .unwrap_or_else(|| self.batch.now_ms.saturating_mul(1_000));
-        for (amount, kind, direct_lua, public_cause) in reflected {
+        for (amount, kind, prey, public_cause) in reflected {
             if replacement.next.vitals().health == 0 {
                 break;
             }
-            let (next, damage) = if direct_lua {
-                crate::spell::actor_conditions::stage_soul_war_lua_health_loss(
-                    &replacement.next,
-                    amount,
-                    now,
-                )?
-            } else {
-                crate::spell::actor_conditions::stage_typed_hit_in_world(
+            let (next, damage) = if let Some(prey) = prey {
+                monster_reflection::stage_hit(
                     runtime,
                     actor,
                     &replacement.next,
                     amount,
                     kind,
+                    now,
+                    prey,
+                )?
+            } else {
+                crate::spell::actor_conditions::stage_soul_war_lua_health_loss(
+                    &replacement.next,
+                    amount,
                     now,
                 )?
             };

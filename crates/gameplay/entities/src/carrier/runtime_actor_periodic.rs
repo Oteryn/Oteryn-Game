@@ -54,6 +54,9 @@ pub struct CreaturePeriodicImpact {
     pub element: Option<oteryn_gameplay_domain::domain::condition::DotElement>,
     pub damage: u64,
     pub healing: u64,
+    /// Typed damage after the creature's defenses and before health callbacks or
+    /// overkill clipping, available only for a currently qualified player source.
+    pub player_post_block_damage: i64,
 }
 impl ChannelRuntimeV1 {
     /// Install entry once per actual position successor, before its due HP
@@ -273,6 +276,7 @@ impl ChannelRuntimeV1 {
                 } => {
                     let mut healing = 0;
                     let mut dealt_percent = 100;
+                    let mut player_attacker = false;
                     let mut attributed = tick.clone();
                     if let Some(source) = tick.provenance.source {
                         if let Some(lineage) = &tick.provenance.lineage
@@ -333,7 +337,9 @@ impl ChannelRuntimeV1 {
                             }
                             Err(_) => {
                                 if let Some(ref mut lookup) = player_source {
-                                    lookup(self, source, now_us)?
+                                    let percent = lookup(self, source, now_us)?;
+                                    player_attacker = percent.is_some();
+                                    percent
                                 } else if !self.borrow_exact_actor_lookup().contains(source) {
                                     None
                                 } else {
@@ -403,6 +409,7 @@ impl ChannelRuntimeV1 {
                         now_us,
                         Some(received),
                     )?;
+                    let player_post_block_damage = if player_attacker { damage.max(0) } else { 0 };
                     // Source combatBlockHit heals before residual damage; each
                     // real tick caps independently, and lethal never resurrects.
                     let healing = if let Some(tag) = soulpit {
@@ -457,6 +464,7 @@ impl ChannelRuntimeV1 {
                             element: Some(element),
                             damage: u64::try_from(applied).unwrap_or(0),
                             healing: u64::try_from(healed).unwrap_or(0),
+                            player_post_block_damage,
                         });
                     }
                     health_after = health_after
@@ -524,6 +532,7 @@ impl ChannelRuntimeV1 {
                         element: None,
                         damage: u64::try_from(damage.min(health_after).max(0)).unwrap_or(0),
                         healing: 0,
+                        player_post_block_damage: 0,
                     });
                     health_after = health_after
                         .checked_sub(damage)

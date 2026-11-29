@@ -315,7 +315,19 @@ impl PlayerSpellState {
         shielding: u32,
         now_us: u64,
     ) -> Option<u32> {
-        let magnitude = self.after_player_baseline(magnitude, kind, shielding, now_us)?;
+        self.after_player_block_with_equipment(magnitude, kind, shielding, now_us, Some)
+    }
+
+    /// Inserts the equipment owner’s protection between baseline mitigation and Wheel defenses.
+    pub fn after_player_block_with_equipment(
+        &self,
+        magnitude: u32,
+        kind: crate::player_lethal::PlayerHitKind,
+        shielding: u32,
+        now_us: u64,
+        protect: impl FnOnce(u32) -> Option<u32>,
+    ) -> Option<u32> {
+        let magnitude = protect(self.after_player_baseline(magnitude, kind, shielding, now_us)?)?;
         self.after_wheel_block(magnitude, kind, now_us)
     }
 

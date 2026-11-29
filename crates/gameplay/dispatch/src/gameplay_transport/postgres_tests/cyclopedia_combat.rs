@@ -30,6 +30,9 @@ enum ElementalMeleeCase {
     AlphaCutoff,
     AlphaPrey,
     ResistedSecondaryTraining,
+    SpikyRecoil,
+    MenacingDefensePrey,
+    MenacingEquipmentProtection,
     SplitLethalAttribution,
 }
 
@@ -129,6 +132,25 @@ fn crystal_equipment_split_lethal_reports_primary_first_postgres() -> TestResult
     super::item_look_fixtures::large_stack(|| scenario(false, Some(ElementalMeleeCase::SplitLethalAttribution)))
 }
 
+#[test]
+fn world_reflector_spiky_carnivor_returns_auto_attack_damage_postgres() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(false, Some(ElementalMeleeCase::SpikyRecoil)))
+}
+
+#[test]
+fn capped_swing_recoil_uses_defense_prey_postgres() -> TestResult {
+    super::item_look_fixtures::large_stack(|| {
+        scenario(false, Some(ElementalMeleeCase::MenacingDefensePrey))
+    })
+}
+
+#[test]
+fn swing_recoil_uses_equipped_physical_protection_postgres() -> TestResult {
+    super::item_look_fixtures::large_stack(|| {
+        scenario(false, Some(ElementalMeleeCase::MenacingEquipmentProtection))
+    })
+}
+
 fn scenario(hand_defence_only: bool, elemental_melee: Option<ElementalMeleeCase>) -> TestResult {
     use super::cyclopedia_fixtures::support::exchange;
     use ElementalMeleeCase as Case;
@@ -202,6 +224,8 @@ fn scenario(hand_defence_only: bool, elemental_melee: Option<ElementalMeleeCase>
                 | ElementalMeleeCase::AlphaProficiency) => "oteryn:creature.elf_overseer",
             Some(Case::AlphaCutoff | Case::AlphaPrey | Case::PlainProficiencyAttackPoints | Case::ConvertedCritical) => "oteryn:creature.lizard_chosen",
             Some(Case::ResistedSecondaryTraining) => "oteryn:creature.mounted_thorn_knight",
+            Some(Case::SpikyRecoil) => "oteryn:creature.spiky_carnivor",
+            Some(Case::MenacingDefensePrey | Case::MenacingEquipmentProtection) => "oteryn:creature.menacing_carnivor",
             Some(Case::SplitLethalAttribution) => "oteryn:creature.rat",
             Some(ElementalMeleeCase::DamageHealing) => "oteryn:creature.mounted_thorn_knight",
             Some(ElementalMeleeCase::WandDamageHealing) => "oteryn:creature.lava_lurker",
@@ -422,6 +446,7 @@ fn scenario(hand_defence_only: bool, elemental_melee: Option<ElementalMeleeCase>
                 ).ok_or("analyser subscription")?;
             }
             let mut expected_damage = None;
+            let mut expected_recoil_health = None;
             let target_actor;
             {
                 let mut runtime = deps.runtime.lock().await;
@@ -446,6 +471,11 @@ fn scenario(hand_defence_only: bool, elemental_melee: Option<ElementalMeleeCase>
                         [true; 3], PreyDefenseMode::DealtOrAttacked,
                     );
                 }
+                if case == Case::MenacingDefensePrey {
+                    crate::gameplay_transport::actor_spell::tests::install_defense_prey(
+                        &mut states, &runtime, deps.actor, admitted.game_session_id, race,
+                    );
+                }
                 let state = states
                     .get_mut(&runtime, deps.actor, admitted.game_session_id)
                     .ok_or("player state")?;
@@ -465,6 +495,29 @@ fn scenario(hand_defence_only: bool, elemental_melee: Option<ElementalMeleeCase>
                     state.load_owned_build(&crate::durability::character_build::DurableBuildState::new(
                         "knight", (u16::try_from(state.facts.magic_level)?, 0), [(100, 0); 7],
                     ).map_err(debug)?).map_err(debug)?;
+                }
+                if matches!(case, Case::SpikyRecoil | Case::MenacingDefensePrey | Case::MenacingEquipmentProtection) {
+                    use crate::player_lethal::PlayerHitKind;
+                    state.install_equipped_offence(Default::default());
+                    state.facts.level = 2_000;
+                    state.facts.max_health = 4_000;
+                    let protection = case == Case::MenacingEquipmentProtection;
+                    if protection {
+                        state.install_equipped_physical_protection(Some(
+                            crate::content::ReferenceRationalPercent { numerator: 50, denominator: 1 },
+                        ));
+                    }
+                    state.restore_saved_vitals(if protection { 30 } else { 4_000 }, state.facts.max_mana);
+                    let shielding = state.wheel_battle_instinct(&runtime, deps.actor, now.get())
+                        .ok_or("player wheel snapshot")?.shielding;
+                    let blocked = state.after_player_block(40, PlayerHitKind::Physical, shielding, now.get())
+                        .ok_or("blocked recoil")?;
+                    let reduction = if case == Case::MenacingDefensePrey { 30 } else { 0 };
+                    let (_, expected) = crate::spell::actor_conditions::stage_preprocessed_player_hit(
+                        state, if protection { blocked - blocked / 2 } else { blocked - blocked * reduction / 100 }, now.get(),
+                    ).map_err(debug)?;
+                    assert!(expected.health_after < state.vitals().health);
+                    expected_recoil_health = Some(expected.health_after);
                 }
                 if alpha || matches!(case, Case::SplitCritical | Case::ConvertedCritical | Case::PlainProficiencyAttackPoints) {
                     use oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence;
@@ -505,6 +558,13 @@ fn scenario(hand_defence_only: bool, elemental_melee: Option<ElementalMeleeCase>
             let runtime = deps.runtime.lock().await;
             let creature = target_actor;
             let health = runtime.companion_snapshot_including_dead(creature).map_err(debug)?.health;
+            if let Some(expected) = expected_recoil_health {
+                assert!(starting_health - health >= 80, "the swing reaches the recoil cap");
+                let states = owner.states.spell_states.lock().await;
+                let state = states.get(&runtime, deps.actor, admitted.game_session_id)
+                    .ok_or("player state after reflecting swing")?;
+                assert_eq!(state.vitals().health, expected, "{race} swing recoil");
+            }
             if let Some(expected) = expected_damage {
                 assert_eq!(starting_health - health, expected, "rolled components settle through live creature defence");
             }
@@ -964,6 +1024,7 @@ async fn seed(h: &Harness, hand_defence_only: bool, elemental: Option<ElementalM
             ElementalMeleeCase::SecondaryImmuneTraining | ElementalMeleeCase::SplitCritical => "oteryn:item.tibia.i49523",
             Case::AlphaProficiency | Case::AlphaCutoff | Case::AlphaPrey | Case::PlainProficiencyAttackPoints | Case::ConvertedCritical => "oteryn:item.tibia.i52338",
             Case::SplitLethalAttribution => "oteryn:item.tibia.i49523",
+            Case::SpikyRecoil | Case::MenacingDefensePrey | Case::MenacingEquipmentProtection => "oteryn:item.tibia.i3264",
             // The Flail's physical attack floor guarantees a nonzero roll through the same
             // healing path and leaves a physical component to settle after the source heal.
             Case::DamageHealing | Case::ResistedSecondaryTraining => "oteryn:item.tibia.i49525",
