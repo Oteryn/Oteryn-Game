@@ -15,7 +15,6 @@ C13.full assertion at C13/summon-payment-spawn; required-actions-unproven-see-E2
 C16a.full assertion at C16a/acquire-magic-wall; required-actions-unproven-see-E2EF5_GAP
 C16b.full assertion at C16b/acquire-paralyze; required-actions-unproven-see-E2EF5_GAP
 C16c.full assertion at C16c/buy-convince; required-actions-unproven-see-E2EF5_GAP
-C16d.full assertion at C16d/buy-chameleon; required-actions-unproven-see-E2EF5_GAP
 C17a.full assertion at C17a/haste-cast; required-actions-unproven-see-E2EF5_GAP
 C17c.full assertion at C17c/cast-rat; required-actions-unproven-see-E2EF5_GAP
 C17d.full assertion at C17d/player-challenge-access; required-actions-unproven-see-E2EF5_GAP

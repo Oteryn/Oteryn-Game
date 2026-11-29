@@ -763,6 +763,7 @@ impl Row {
 /// state it starts from. No group currently consumes another group's state:
 /// each row owns its admissions and cleanup.
 const GROUPS: &[(&str, &[&str])] = &[
+    ("c16d_full", &[]),
     ("c19a", &[]),
     ("core", &[]),
     ("creature_sweep", &[]),

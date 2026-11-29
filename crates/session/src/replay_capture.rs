@@ -63,11 +63,7 @@ impl<S> Session<S> {
 
 pub(super) const C16C_FILES: [&str; 3] =
     ["c16c-snapshot.bin", "c16c-deltas.bin", "c16c-expected.txt"];
-pub(super) const C16D_FILES: [&str; 3] = [
-    "c16d-entities.bin",
-    "c16d-expected.txt",
-    "c16d-capabilities.bin",
-];
+pub(super) const C16D_FILES: [&str; 2] = ["c16d-entities.bin", "c16d-capabilities.bin"];
 pub(super) const P19_FILES: [&str; 3] = [
     "p19-appearance-snapshot.bin",
     "p19-appearance-deltas.bin",
@@ -112,36 +108,14 @@ impl<S: SessionStream> Session<S> {
         self.replay_files(C16C_FILES, summon, entity.kind as u8, false)
     }
 
-    /// Serialize the three C16d capture files as (file name, bytes) pairs.
-    /// Call after admission. `c16d-entities.bin` contains the retained snapshot and
-    /// `c16d-expected.txt` its own actor's decimal appearance reference and newline.
-    /// `c16d-capabilities.bin` contains OTR1 snapshot metadata, including negotiated
-    /// entity capabilities and any companion snapshots needed to admit it.
-    /// Returns `None` if the world snapshot or matching replay context is unavailable.
-    pub fn c16d_capture_files(&self) -> Option<[(&'static str, Vec<u8>); 3]> {
+    /// Retain the raw post-cast admission entity payload and its snapshot metadata.
+    pub fn c16d_capture_files(&self) -> Option<[(&'static str, Vec<u8>); 2]> {
         let world = self.replay.world_snapshot.as_deref()?;
         let context = self.replay_context(world, false)?;
-        let (snapshot, _) =
-            world_spatial_entities::decode_world_spatial_entities_snapshot_with_fields(
-                &world.payload,
-                world_spatial_entities::EntityFields::selected(&context.selected),
-            )
-            .ok()?;
-        let actor = snapshot
-            .entities
-            .iter()
-            .find(|entity| entity.entity.identity == snapshot.own_identity)?;
-        let (EntityDetail::Actor { appearance_ref, .. }
-        | EntityDetail::ActorWithIcons { appearance_ref, .. }) = actor.detail
-        else {
-            return None;
-        };
-
         Some([
             (C16D_FILES[0], world.payload.clone()),
-            (C16D_FILES[1], format!("{appearance_ref}\n").into_bytes()),
             (
-                C16D_FILES[2],
+                C16D_FILES[1],
                 context.transcript(self.replay.world_sequence, world.domain_id)?,
             ),
         ])

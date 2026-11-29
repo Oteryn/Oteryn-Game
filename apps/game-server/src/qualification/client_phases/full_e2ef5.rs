@@ -163,7 +163,6 @@ pub(super) async fn run(clients: &SeamClients<'_>, world: &BundleWorld) {
     rune_rows(clients, world).await;
     combat_rows(clients, world).await;
     companion_rows(clients, world).await;
-    tile_item_row(clients, world).await;
 }
 
 fn own_binding(client: &mut DevClientSession) -> TestResult<Binding> {
@@ -1535,6 +1534,12 @@ async fn rune_use(
         .map_err(|error| format!("rune refusal decode: {error:?}"))?;
     let disposition =
         wire::decode_use_result(payload).map_err(|error| format!("rune USE decode: {error:?}"))?;
+    if disposition != wire::UseDisposition::Committed || reply.status != CommandStatus::Accepted {
+        evidence(&format!(
+            "RUNE_REFUSAL command_id={} server_sequence={} status={:?} disposition={disposition:?}",
+            reply.command_id, reply.server_sequence, reply.status
+        ));
+    }
     if reply.status != CommandStatus::Accepted {
         return Err(format!(
             "native rune command status={:?} disposition={disposition:?}",
@@ -4358,38 +4363,6 @@ const TILE_ITEM_ACTIONS: &[&str] = &[
     "expiry-fresh-admission",
 ];
 
-async fn tile_item_row(clients: &SeamClients<'_>, world: &BundleWorld) {
-    let mut row = Row::new("C16d", TILE_ITEM_ACTIONS);
-    let watch = row.0.watch();
-    let result: TestResult = async {
-        let _row = watch.enter();
-        let mut client = admit_row(clients, 0xe0, 1).await?;
-        let mut completed = false;
-        let result = watch
-            .bound(
-                Duration::from_secs(400),
-                "C16d 400s journey deadline; required actions unproven",
-                async {
-                    let result = tile_items(&mut row, &mut client, clients, None).await;
-                    completed = true;
-                    result
-                },
-            )
-            .await;
-        if !completed {
-            return result;
-        }
-        let cleanup = rune_cleanup(&mut client, world).await;
-        if let Err(error) = &cleanup {
-            evidence(&format!("E2EF5_GAP C16d cleanup: {error}"));
-        }
-        result?;
-        cleanup
-    }
-    .await;
-    row.finish(result);
-}
-
 fn tile_item_duration(spell: &crate::spell::SpellDefinition) -> TestResult<Duration> {
     let crate::spell::Execution::NativeProfile(profile) = &spell.execution else {
         return Err("C16d Chameleon native profile absent".into());
@@ -4448,13 +4421,15 @@ async fn tile_item_frame(
                     .value
                     .tiles
                     .iter()
-                    .find(|tile| tile.position == at && !tile.more)
-                && tile
-                    .items
-                    .iter()
-                    .any(|item| item.definition == MapDefinition::Item(reference))
-                    == present
-            {
+                    .filter(|item| item.definition == MapDefinition::Item(reference))
+                    .count();
+                if tile.more || observed != usize::from(present) {
+                    return Err(format!(
+                        "C16d first target publication had {observed} rope entries at sequence {}",
+                        delta.server_sequence
+                    )
+                    .into());
+                }
                 return Ok((
                     delta.server_sequence,
                     tile.items
@@ -4469,26 +4444,6 @@ async fn tile_item_frame(
         }
         client.service_liveness(Duration::from_millis(20)).await?;
     }
-}
-
-async fn tile_item_rejoin(
-    client: &mut DevClientSession,
-    clients: &SeamClients<'_>,
-    tag: u8,
-    quantities: &[(std::num::NonZeroU32, u64)],
-) -> TestResult<u64> {
-    let before = client
-        .actor_vitals()
-        .copied()
-        .ok_or("C16d pre-logout vitals absent")?;
-    let sequence = rune_rejoin(client, clients, tag, quantities).await?;
-    if client
-        .actor_vitals()
-        .is_none_or(|after| after.mana != before.mana || after.soul != before.soul)
-    {
-        return Err("C16d fresh admission lost paid mana/soul".into());
-    }
-    Ok(sequence)
 }
 
 async fn tile_item_refusal(
@@ -4519,19 +4474,29 @@ async fn tile_item_refusal(
     Ok(sequence)
 }
 
+// Rope is movable in Global: https://tibia.fandom.com/wiki/Rope
 const C16D_CLIENT_TARGET: u32 = 3003;
+// Frozen representation of i3003 in the protocol's sorted Item key namespace.
+const C16D_ROPE_REF: u32 = 17_492;
 
-type C16dCapture = [(&'static str, Vec<u8>); 3];
+type C16dCapture = [(&'static str, Vec<u8>); 2];
 
-pub(super) async fn tile_item_client_capture(clients: &SeamClients<'_>) -> TestResult<C16dCapture> {
-    let own = character_prep::dedicated_character(clients, "NODE_BOOT_C16D_ACCOUNT").await?;
+pub(super) async fn tile_item_client_capture(
+    clients: &SeamClients<'_>,
+    scenario: &'static str,
+    account_env: &str,
+) -> TestResult<C16dCapture> {
+    let own = character_prep::dedicated_character(clients, account_env).await?;
     let scope = own.clients(clients);
     character_prep::declare_seeded(
-        "C16d.client",
+        scenario,
         "sorcerer-level-300,blank-runes,runes-3178-and-3197,movable-target-3003",
         "rune effects and retained appearance",
     );
     let mut client = admit_row(&scope, 0xe0, 0).await?;
+    evidence(&format!(
+        "FIXTURE row={scenario} profile=c16d-sorcerer level=300"
+    ));
     request_fixture_control(
         uuid_text(client.join_snapshot().game_session_id.as_bytes()),
         "--profile",
@@ -4542,41 +4507,26 @@ pub(super) async fn tile_item_client_capture(clients: &SeamClients<'_>) -> TestR
     let mut inventory = [0; 3];
     for (id, expected_quantity) in [3178, 3197, C16D_CLIENT_TARGET].into_iter().zip(&mut inventory) {
         let reference = provisioning::item_reference(&index, id)?;
-        *expected_quantity = rune_quantity(&client, reference)?.checked_add(2).ok_or("C16d fixture quantity overflow")?;
+        *expected_quantity = rune_quantity(&client, reference)?
+            .checked_add(2)
+            .ok_or("C16d fixture quantity overflow")?;
+        evidence(&format!("FIXTURE row={scenario} item={id} quantity=2"));
         character_prep::grant_item(&client, id, 2).await?;
     }
+    evidence(&format!("FIXTURE row={scenario} item=3147 quantity=8"));
     character_prep::grant_item(&client, 3147, 8).await?;
-    character_prep::grant_item(&client, 23373, 20).await?;
-    let initial = (client.inventory().cloned(), client.actor_vitals().copied(), client.world_spatial().actor_position);
-    let outcome = client.session_mut().logout().await?;
-    use oteryn_protocol_oteryn::logout::LogoutResult;
-    match outcome.result {
-        Some(LogoutResult::Accepted) => {}
-        Some(LogoutResult::Busy) => {
-            evidence(&format!("C16d.client fixture logout attempt=1 frame={outcome:?}"));
-            client.service_liveness(Duration::from_millis(250)).await?;
-            let observed = (client.inventory().cloned(), client.actor_vitals().copied(), client.world_spatial().actor_position);
-            if initial != observed {
-                return Err("C16d fixture logout Busy changed observed player state".into());
-            }
-            strict_tile_logout(&mut client).await?;
-        }
-        _ => return Err(format!("C16d fixture first logout refused: {outcome:?}").into()),
-    }
+    harness_support::asserted_logout(&mut client, scope.url).await?;
     client = admit_row(&scope, 0xe4, 0).await?;
     let stats = general_stats_payload(&mut client).await?;
     if level_from_stats(&stats, general_stats::selected(&client))? != 300 {
         return Err("C16d expected level 300 from fresh admission".into());
     }
-    let (health, mana, _) = oteryn_gameplay_characters::vitals::maxima(
-        "sorcerer",
-        300,
-        oteryn_protocol_oteryn::actor_spell::MAX_VITAL_POOL,
-        oteryn_protocol_oteryn::actor_spell::MAX_SOUL,
-    ).ok_or("C16d level-300 sorcerer source vitals absent")?;
-    if client.actor_vitals().is_none_or(|vitals| {
-        vitals.max_health != health || vitals.max_mana != mana
-    }) {
+    // Global Sorcerer gains 5 HP and 30 mana per level after level 8.
+    // https://tibia.fandom.com/wiki/Sorcerer
+    if client
+        .actor_vitals()
+        .is_none_or(|vitals| vitals.max_health != 1_645 || vitals.max_mana != 8_850)
+    {
         return Err(format!("C16d incorrect seeded vitals: {:?}", client.actor_vitals()).into());
     }
     let book = native_spell_book()?;
@@ -4590,7 +4540,14 @@ pub(super) async fn tile_item_client_capture(clients: &SeamClients<'_>) -> TestR
         spell_ready(&mut client, training).await?;
         player_spell(&mut client, book, words, oteryn_protocol_oteryn::actor_spell::SpellTarget::None, false).await?;
     }
-    strict_tile_rejoin(&mut client, &scope, 0xe5, &[(blank, blanks), (product, products)]).await?;
+    strict_tile_rejoin(
+        &mut client,
+        &scope,
+        0xe5,
+        &[(blank, blanks), (product, products)],
+        None,
+    )
+    .await?;
     let stats = general_stats_payload(&mut client).await?;
     level_from_stats(&stats, general_stats::selected(&client))?;
     let magic_level = u16::from_le_bytes(stats[13..15].try_into()?);
@@ -4598,49 +4555,13 @@ pub(super) async fn tile_item_client_capture(clients: &SeamClients<'_>) -> TestR
         return Err(format!("C16d fresh admission magic_level={magic_level} expected=4").into());
     }
     evidence("C16d.client training paid_mana=8000 fresh_magic_level=4");
-    refill_tile_caster(&mut client, provisioning::item_reference(&index, 23373)?).await?;
-    let mut row = Row::new("C16d.client", TILE_ITEM_ACTIONS);
-    let mut capture = None;
-    tile_items(&mut row, &mut client, &scope, Some((inventory, &mut capture))).await?;
+    let mut row = Row::new(scenario, TILE_ITEM_ACTIONS);
+    let capture = tile_items(&mut row, &mut client, &scope, inventory).await?;
     if !row.0.complete() {
         return Err("C16d required rune action evidence incomplete".into());
     }
-    strict_tile_logout(&mut client).await?;
-    capture.ok_or_else(|| "C16d verified relog capture absent".into())
-}
-
-async fn refill_tile_caster(client: &mut DevClientSession, potion: std::num::NonZeroU32) -> TestResult {
-    use oteryn_protocol_oteryn::world_object::UseDisposition;
-    for _ in 0..20 {
-        let before = client.actor_vitals().copied().ok_or("C16d refill vitals absent")?;
-        if before.mana == before.max_mana {
-            return Ok(());
-        }
-        let use_result = client.use_item(rune_handle(client, potion)?).await?;
-        if use_result.status != CommandStatus::Accepted || use_result.disposition != UseDisposition::Committed {
-            return Err(format!("C16d first mana-potion use refused: {use_result:?}").into());
-        }
-        let until = tokio::time::Instant::now() + Duration::from_secs(1);
-        while tokio::time::Instant::now() < until {
-            client.service_liveness(Duration::from_millis(25)).await?;
-        }
-        let minimum = before.mana.saturating_add(425).min(before.max_mana);
-        if client.actor_vitals().is_none_or(|after| after.mana < minimum) {
-            return Err(format!("C16d potion failed to restore at least the authored minimum: before={before:?} after={:?}", client.actor_vitals()).into());
-        }
-    }
-    if client.actor_vitals().is_none_or(|vitals| vitals.mana != vitals.max_mana) {
-        return Err("C16d twenty potions did not restore full mana".into());
-    }
-    Ok(())
-}
-
-async fn strict_tile_logout(client: &mut DevClientSession) -> TestResult {
-    let outcome = client.session_mut().logout().await?;
-    if outcome.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("C16d first logout refused: {outcome:?}").into());
-    }
-    Ok(())
+    harness_support::asserted_logout(&mut client, scope.url).await?;
+    Ok(capture)
 }
 
 async fn strict_tile_rejoin(
@@ -4648,25 +4569,135 @@ async fn strict_tile_rejoin(
     clients: &SeamClients<'_>,
     tag: u8,
     quantities: &[(std::num::NonZeroU32, u64)],
+    capture: Option<&oteryn_dev_client::ServerCapture>,
 ) -> TestResult {
+    use sqlx::Connection;
     let previous = client.join_snapshot().game_session_id;
     let position = client.world_spatial().actor_position;
     let before = client
         .actor_vitals()
         .copied()
         .ok_or("C16d pre-logout vitals absent")?;
-    strict_tile_logout(client).await?;
-    *client = admit_row(clients, tag, 0).await?;
+    let own = *client
+        .world_entities()
+        .ok_or("C16d own identity absent")?
+        .own_identity();
+    let look = client
+        .session_mut()
+        .visible_appearances()
+        .into_iter()
+        .find(|appearance| appearance.entity.entity.identity == own)
+        .and_then(|appearance| appearance.look)
+        .ok_or("C16d current own look absent")?;
+    let inventory_before = tile_inventory(client)?;
+    harness_support::asserted_logout(client, clients.url).await?;
+    *client = connect_character_recording(clients, tag, 0, capture.cloned()).await?;
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let character = clients
+        .characters
+        .first()
+        .ok_or("C16d dedicated character absent")?;
+    let saved: (i32, i32, i16, i32, i32) = sqlx::query_as(
+        "SELECT tile_x, tile_y, tile_floor, health, mana
+         FROM game_character_last_positions WHERE character_id = encode($1, 'hex')::uuid",
+    )
+    .bind(character.as_slice())
+    .fetch_one(&mut db)
+    .await?;
+    if saved
+        != (
+            position.x as i32,
+            position.y as i32,
+            i16::from(position.floor),
+            i32::try_from(before.health)?,
+            i32::try_from(before.mana)?,
+        )
+    {
+        return Err(
+            format!("C16d PostgreSQL position or vitals differ after logout: {saved:?}").into(),
+        );
+    }
+    evidence(&format!("C16d persisted position and vitals {saved:?}"));
+
     if previous == client.join_snapshot().game_session_id
         || client.world_spatial().actor_position != position
-        || client
-            .actor_vitals()
-            .is_none_or(|vitals| vitals.mana != before.mana || vitals.soul != before.soul)
+        || client.actor_vitals().is_none_or(|vitals| {
+            vitals.health != before.health
+                || vitals.mana != before.mana
+                || vitals.soul != before.soul
+        })
     {
         return Err("C16d relog did not retain position and paid vitals in a new session".into());
     }
+    if tile_inventory(client)? != inventory_before {
+        return Err(
+            "C16d fresh admission changed backpack, equipment, or carried item entries".into(),
+        );
+    }
+    let condition: Option<serde_json::Value> = sqlx::query_scalar(
+        "SELECT snapshot FROM game_character_condition_snapshots
+         WHERE character_id = encode($1, 'hex')::uuid",
+    )
+    .bind(character.as_slice())
+    .fetch_optional(&mut db)
+    .await?;
+    let item_conditions: Vec<_> = condition
+        .as_ref()
+        .and_then(|snapshot| snapshot["conditions"].as_array())
+        .into_iter()
+        .flatten()
+        .filter(|entry| entry["definition"]["item_appearance"].is_object())
+        .collect();
+    match (look, item_conditions.as_slice()) {
+        (
+            Look::Item {
+                definition_ref: C16D_ROPE_REF,
+            },
+            [item],
+        ) if item["definition"]["item_appearance"]["definition_key"]
+            == "oteryn:item.tibia.i3003"
+            && item["definition"]["item_appearance"]["revision_ref"] == "definition-r1"
+            && item["ends_at"]
+                .as_u64()
+                .zip(item["elapsed_before_start"].as_u64())
+                .is_some_and(|(remaining, elapsed)| {
+                    remaining > 0 && remaining.checked_add(elapsed) == Some(200_000_000)
+                }) => {}
+        (Look::Outfit { .. } | Look::EmptyOutfit, []) => {}
+        _ => {
+            return Err(format!(
+                "C16d wrong PostgreSQL item condition after fresh admission: {item_conditions:?}"
+            )
+            .into());
+        }
+    }
+    let index = provisioning::item_index()?;
     for &(reference, quantity) in quantities {
-        if rune_quantity(client, reference)? != quantity {
+        let (key, revision) = index
+            .definition_at(reference)
+            .ok_or("C16d durable item key absent")?;
+        let persisted: Vec<i64> = sqlx::query_scalar(
+            "SELECT i.quantity FROM game_item_instances i JOIN game_item_container_entries e
+             USING (item_instance_id, world_id)
+             WHERE e.character_id = encode($1, 'hex')::uuid AND i.lifecycle = 1
+               AND i.definition_production_key = $2 AND i.definition_revision_ref = $3
+             ORDER BY e.placement_ordinal",
+        )
+        .bind(character.as_slice())
+        .bind(key)
+        .bind(revision)
+        .fetch_all(&mut db)
+        .await?;
+        let projected: Vec<i64> = client
+            .inventory()
+            .ok_or("C16d admitted inventory absent")?
+            .entries
+            .iter()
+            .rev()
+            .filter(|entry| entry.item_definition_ref == reference)
+            .map(|entry| i64::from(entry.count.get()))
+            .collect();
+        if persisted != projected || rune_quantity(client, reference)? != quantity {
             return Err(format!(
                 "C16d relog inventory differs: definition={reference} expected={quantity}"
             )
@@ -4674,6 +4705,27 @@ async fn strict_tile_rejoin(
         }
     }
     Ok(())
+}
+
+fn tile_inventory(client: &DevClientSession) -> TestResult<oteryn_dev_client::CharacterInventory> {
+    let mut inventory = client.inventory().cloned().ok_or("C16d inventory absent")?;
+    // Item handles are scoped to an admission. Compare all other entry fields and positions.
+    for item in inventory
+        .main_backpack
+        .iter_mut()
+        .chain(inventory.entries.iter_mut())
+        .chain(
+            inventory
+                .equipment
+                .iter_mut()
+                .map(|equipped| &mut equipped.item),
+        )
+    {
+        item.handle =
+            oteryn_dev_client::ItemHandle::new(1).ok_or("C16d invalid comparison handle")?;
+        item.appearance_id = 0;
+    }
+    Ok(inventory)
 }
 
 async fn strict_tile_appearance_frame(
@@ -4714,63 +4766,90 @@ async fn strict_tile_appearance_frame(
     }
 }
 
+fn tile_rune_debit(
+    client: &DevClientSession,
+    reference: std::num::NonZeroU32,
+) -> TestResult<oteryn_dev_client::CharacterInventory> {
+    let handle = rune_handle(client, reference)?;
+    let mut expected = client
+        .inventory()
+        .cloned()
+        .ok_or("C16d rune inventory absent")?;
+    let index = expected
+        .entries
+        .iter()
+        .position(|item| item.handle == handle)
+        .ok_or("C16d rune handle missing from inventory")?;
+    let item = &mut expected.entries[index];
+    if let Some(count) = std::num::NonZeroU32::new(item.count.get() - 1) {
+        item.count = count;
+    } else {
+        expected.entries.remove(index);
+    }
+    Ok(expected)
+}
+
 async fn tile_items(
     row: &mut Row,
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
-    mut capture: Option<([u64; 3], &mut Option<C16dCapture>)>,
-) -> TestResult {
+    inventory: [u64; 3],
+) -> TestResult<C16dCapture> {
     use oteryn_protocol_oteryn::world_map::MapDefinition;
+    use sqlx::Connection;
     let book = native_spell_book()?;
     let chameleon = book.rune(3178).ok_or("C16d Chameleon rune absent")?;
     let disintegrate = book.rune(3197).ok_or("C16d Disintegrate rune absent")?;
+    // Using a rune consumes one charge. The listed mana and soul costs are for conjuring.
+    // https://tibia.fandom.com/wiki/Chameleon_Rune
+    // https://tibia.fandom.com/wiki/Disintegrate_Rune
+    for rune in [chameleon, disintegrate] {
+        if !matches!(rune.mana, crate::spell::ManaCost::Fixed(0)) || rune.soul != 0 {
+            return Err(
+                format!("C16d charge-only use has a mana or soul cost: {}", rune.key).into(),
+            );
+        }
+    }
     let duration = tile_item_duration(chameleon)?;
     let baseline = own_binding(client)?.look;
-    let strict = capture.is_some();
-    let (chameleon_ref, disintegrate_ref, target_ref) = if let Some((inventory, _)) = capture.as_ref() {
-        if duration != Duration::from_secs(200) {
-            return Err("C16d Chameleon must have a 200 second lifetime".into());
+    if duration != Duration::from_secs(200) {
+        return Err("C16d Chameleon must have a 200 second lifetime".into());
+    }
+    let index = provisioning::item_index()?;
+    let references =
+        [3178, 3197, C16D_CLIENT_TARGET].map(|id| provisioning::item_reference(&index, id));
+    let [chameleon_ref, disintegrate_ref, target_ref] = references;
+    let references = (chameleon_ref?, disintegrate_ref?, target_ref?);
+    if references.2.get() != C16D_ROPE_REF {
+        return Err("C16d pinned wire identity for Global rope (3003) changed".into());
+    }
+    for ((action, reference), expected_quantity) in [
+        ("seed-chameleon", references.0),
+        ("seed-disintegrate", references.1),
+        ("seed-movable-target", references.2),
+    ]
+    .into_iter()
+    .zip(inventory)
+    {
+        let observed = rune_quantity(client, reference)?;
+        if observed != expected_quantity {
+            return Err(format!("C16d fixture inventory differs: definition={reference} expected={expected_quantity} observed={observed}").into());
         }
-        let index = provisioning::item_index()?;
-        let references = [3178, 3197, C16D_CLIENT_TARGET].map(|id| provisioning::item_reference(&index, id));
-        let [chameleon_ref, disintegrate_ref, target_ref] = references;
-        let references = (chameleon_ref?, disintegrate_ref?, target_ref?);
-        for ((action, reference), expected_quantity) in [
-            ("seed-chameleon", references.0),
-            ("seed-disintegrate", references.1),
-            ("seed-movable-target", references.2),
-        ].into_iter().zip(inventory) {
-            let observed = rune_quantity(client, reference)?;
-            if observed != *expected_quantity {
-                return Err(format!("C16d fixture inventory differs: definition={reference} expected={expected_quantity} observed={observed}").into());
-            }
-            row.pass(action, client.last_server_sequence());
-        }
-        if baseline
-            == (Look::Item {
-                definition_ref: references.2.get(),
-            })
-        {
-            return Err("C16d already has the chosen item look before casting".into());
-        }
-        references
-    } else {
-        let (chameleon_ref, sequence) = seed_item_pair(client, clients, 3178).await?;
-        row.pass("seed-chameleon", sequence);
-        let (disintegrate_ref, sequence) = seed_item_pair(client, clients, 3197).await?;
-        row.pass("seed-disintegrate", sequence);
-        // Use a carried, player-dropped target so natural map-item decay cannot explain removal.
-        let (target_ref, sequence) = seed_item_pair(client, clients, 2854).await?;
-        row.pass("seed-movable-target", sequence);
-        let prepared = [
-            (chameleon_ref, rune_quantity(client, chameleon_ref)?),
-            (disintegrate_ref, rune_quantity(client, disintegrate_ref)?),
-            (target_ref, rune_quantity(client, target_ref)?),
-        ];
-        tile_item_rejoin(client, clients, 0xe4, &prepared).await?;
-        (chameleon_ref, disintegrate_ref, target_ref)
-    };
+        row.pass(action, client.last_server_sequence());
+    }
+    if baseline
+        == (Look::Item {
+            definition_ref: references.2.get(),
+        })
+    {
+        return Err("C16d already has the chosen item look before casting".into());
+    }
+    let (chameleon_ref, disintegrate_ref, target_ref) = references;
     let here = client.world_spatial().actor_position;
+    let planned = ActorPosition {
+        x: here.x.checked_add(1).ok_or("C16d east tile overflow")?,
+        ..here
+    };
     let map = client
         .session_mut()
         .world_map_snapshot()
@@ -4780,9 +4859,7 @@ async fn tile_items(
         .iter()
         .find(|tile| {
             let p = tile.position;
-            p.floor == here.floor
-                && p != here
-                && p.x.abs_diff(here.x).max(p.y.abs_diff(here.y)) <= 1
+            p == planned
                 && tile.ground_speed > 0
                 && !tile.more
                 && tile.items.len() == 1
@@ -4791,7 +4868,7 @@ async fn tile_items(
                     .is_some_and(|entities| !entities.iter().any(|entity| entity.position == p))
         })
         .map(|tile| tile.position)
-        .ok_or("C16d no fully visible adjacent empty ground tile for a player-dropped target")?;
+        .ok_or("C16d planned east tile is not fully visible and empty")?;
     let underlying = admission_tile_contents(client, at)?;
     let target_count = rune_quantity(client, target_ref)?;
     let handle = client
@@ -4804,47 +4881,71 @@ async fn tile_items(
         })
         .map(|entry| entry.handle)
         .ok_or("C16d seeded single target handle absent")?;
-    client.take_events();
+    let mut dropped_inventory = client
+        .inventory()
+        .cloned()
+        .ok_or("C16d drop inventory absent")?;
+    dropped_inventory
+        .entries
+        .retain(|entry| entry.handle != handle);
     let after = client.last_server_sequence();
-    if strict {
-        use oteryn_dev_client::client_runtime::inventory::MoveRequest;
-        let floor = at.floor.checked_abs().filter(|floor| *floor <= 15).ok_or("C16d invalid ground floor")?;
-        let moved = client.session_mut().move_item_counted(MoveRequest {
-            source: handle,
-            destination: oteryn_dev_client::ItemMoveDestination::Ground(
-                oteryn_protocol_oteryn::item_view::WorldTilePosition { x: at.x, y: at.y, floor },
-            ),
-            count: None,
-        }).await?;
-        if moved.outcome != oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved {
-            return Err(format!("C16d first target drop refused: {moved:?}").into());
-        }
-    } else {
+    use oteryn_dev_client::client_runtime::inventory::MoveRequest;
+    let floor = at
+        .floor
+        .checked_abs()
+        .filter(|floor| *floor <= 15)
+        .ok_or("C16d invalid ground floor")?;
+    let move_command = client.session_mut().next_command_id();
     let moved = client
-        .move_item(&oteryn_dev_client::ItemMoveIntent {
+        .session_mut()
+        .move_item_counted(MoveRequest {
             source: handle,
             destination: oteryn_dev_client::ItemMoveDestination::Ground(
                 oteryn_protocol_oteryn::item_view::WorldTilePosition {
                     x: at.x,
                     y: at.y,
-                    floor: at.floor,
+                    floor,
                 },
             ),
+            count: None,
         })
         .await?;
     if moved.outcome != oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved {
-        return Err(format!("C16d ordinary target drop refused: {moved:?}").into());
-    }
+        return Err(format!(
+            "C16d first target drop refused command_id={move_command} sequence={}: {moved:?}",
+            client.last_server_sequence()
+        )
+        .into());
     }
     let (sequence, placed) = tile_item_frame(client, at, target_ref, true, after).await?;
     level(client).await?;
-    if rune_quantity(client, target_ref)?.checked_add(1) != Some(target_count)
+    if client.inventory() != Some(&dropped_inventory)
+        || rune_quantity(client, target_ref)?.checked_add(1) != Some(target_count)
         || placed.len() != underlying.len() + 1
         || !placed.starts_with(&underlying)
         || placed.last() != Some(&(MapDefinition::Item(target_ref), 1, 0))
     {
         return Err("C16d drop lacks exact carried debit and single target map addition".into());
     }
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let (dropped_item,): (String,) = sqlx::query_as(
+        "SELECT l.item_instance_id::text FROM game_item_loop_move_receipts r
+         JOIN game_item_loop_move_lines l USING (transaction_id)
+         JOIN game_item_ground_locations g USING (item_instance_id)
+         WHERE r.game_session_id=encode($1,'hex')::uuid AND r.command_id=$2::text::numeric
+           AND r.operation=4 AND r.line_count=1 AND l.from_kind=1 AND l.to_kind=3
+           AND l.definition_production_key='oteryn:item.tibia.i3003'
+           AND l.quantity_before=1 AND l.quantity_after=1
+           AND g.world_id=r.world_id AND g.channel_id=r.channel_id
+           AND g.spatial_position=l.to_spatial_position",
+    )
+    .bind(client.join_snapshot().game_session_id.as_bytes().as_slice())
+    .bind(move_command.to_string())
+    .fetch_one(&mut db)
+    .await?;
+    evidence(&format!(
+        "C16d drop item={dropped_item} tile={at:?} command_id={move_command} sequence={sequence}"
+    ));
     row.pass("player-drop-target", sequence);
     row.pass(
         "chameleon-floor-refusal",
@@ -4859,41 +4960,30 @@ async fn tile_items(
         .actor_vitals()
         .copied()
         .ok_or("C16d Chameleon vitals absent")?;
-    let original_reference = own_reference(client)?;
+    let expected_chameleon_inventory = tile_rune_debit(client, chameleon_ref)?;
     let started = tokio::time::Instant::now();
     let (cast_sequence, chameleon_left) =
         cast_rune(client, chameleon, chameleon_ref, None, Some(at)).await?;
     let expected = Look::Item {
-        definition_ref: target_ref.get(),
+        definition_ref: C16D_ROPE_REF,
     };
-    let mut appearance_sequence = 0;
-    let mut messages = Vec::new();
-    let until = tokio::time::Instant::now() + Duration::from_secs(5);
-    let effect_time = if strict {
-        let (sequence, owner_time) =
-            strict_tile_appearance_frame(client, &expected, cast_sequence, until).await?;
-        appearance_sequence = sequence;
-        Some(owner_time)
-    } else {
-        while appearance_sequence <= cast_sequence || own_reference(client)? == original_reference {
-            pump(client, &mut appearance_sequence, &mut messages).await?;
-            if tokio::time::Instant::now() >= until {
-                return Err("C16d Chameleon cast lacks changed own-actor appearance frame".into());
-            }
-        }
-        None
-    };
+    let (appearance_sequence, effect_time) = strict_tile_appearance_frame(
+        client,
+        &expected,
+        cast_sequence,
+        started + Duration::from_secs(5),
+    )
+    .await?;
     paid_rune(client, chameleon_ref, chameleon_left, before, chameleon).await?;
+    if client.inventory() != Some(&expected_chameleon_inventory) {
+        return Err("C16d Chameleon changed items beyond its one rune debit".into());
+    }
     let mut quantities = [
         (chameleon_ref, chameleon_left),
         (disintegrate_ref, rune_quantity(client, disintegrate_ref)?),
         (target_ref, target_count - 1),
     ];
-    if strict {
-        strict_tile_rejoin(client, clients, 0xe1, &quantities).await?;
-    } else {
-        tile_item_rejoin(client, clients, 0xe1, &quantities).await?;
-    }
+    strict_tile_rejoin(client, clients, 0xe1, &quantities, None).await?;
     let binding = own_binding(client)?;
     if binding.look != expected
         || binding.condition_revision == 0
@@ -4915,10 +5005,14 @@ async fn tile_items(
         .actor_vitals()
         .copied()
         .ok_or("C16d Disintegrate vitals absent")?;
+    let expected_disintegrate_inventory = tile_rune_debit(client, disintegrate_ref)?;
     let (cast_sequence, remaining) =
         cast_rune(client, disintegrate, disintegrate_ref, None, Some(at)).await?;
     let (sequence, removed) = tile_item_frame(client, at, target_ref, false, cast_sequence).await?;
     paid_rune(client, disintegrate_ref, remaining, before, disintegrate).await?;
+    if client.inventory() != Some(&expected_disintegrate_inventory) {
+        return Err("C16d Disintegrate changed items beyond its one rune debit".into());
+    }
     if removed != underlying {
         return Err("C16d Disintegrate removed or changed underlying protected ground".into());
     }
@@ -4928,66 +5022,51 @@ async fn tile_items(
         .actor_vitals()
         .copied()
         .ok_or("C16d empty tile vitals absent")?;
+    let expected_empty_inventory = tile_rune_debit(client, disintegrate_ref)?;
     let (_, remaining) = cast_rune(client, disintegrate, disintegrate_ref, None, Some(at)).await?;
     let sequence = inventory_quantity(client, disintegrate_ref, remaining).await?;
     paid_rune(client, disintegrate_ref, remaining, before, disintegrate).await?;
+    if client.inventory() != Some(&expected_empty_inventory) {
+        return Err("C16d empty-tile Disintegrate changed items beyond its one rune debit".into());
+    }
     let empty_sequence = sequence;
     quantities[1].1 = remaining;
-    if strict {
-        strict_tile_rejoin(client, clients, 0xe2, &quantities).await?;
-    } else {
-        tile_item_rejoin(client, clients, 0xe2, &quantities).await?;
-    }
+    let live_wire = oteryn_dev_client::ServerCapture::default();
+    strict_tile_rejoin(client, clients, 0xe2, &quantities, Some(&live_wire)).await?;
     if admission_tile_contents(client, at)? != underlying || own_binding(client)?.look != expected {
         return Err(
             "C16d removal not durable or active item illusion lost after its source was destroyed"
                 .into(),
         );
     }
+    let durable: (i16, i64, bool) = sqlx::query_as(
+        "SELECT i.lifecycle, i.quantity, EXISTS (
+             SELECT 1 FROM game_item_ground_locations g
+             WHERE g.item_instance_id=i.item_instance_id
+         ) FROM game_item_instances i WHERE i.item_instance_id=$1::uuid",
+    )
+    .bind(&dropped_item)
+    .fetch_one(&mut db)
+    .await?;
+    if durable != (2, 0, false) {
+        return Err(format!("C16d Disintegrate left the exact dropped rope {dropped_item} in PostgreSQL: {durable:?}").into());
+    }
     row.pass("empty-tile-success", empty_sequence);
     row.pass("removal-fresh-admission", client.last_server_sequence());
-    if let Some((_, storage)) = capture.take() {
-        let mut files = client
-            .session_mut()
-            .c16d_capture_files()
-            .ok_or("C16d live relog capture unavailable")?;
-        files[1].1 = format!("item:{}\n", target_ref.get()).into_bytes();
-        *storage = Some(files);
-    }
+    let wire = live_wire.finish()?;
+    let character = clients.characters.first().ok_or("C16d character missing")?;
     let expiry_deadline = started + duration + Duration::from_secs(10);
-    let expiry_sequence = if let Some(effect_time) = effect_time {
-        verdict::Harness::global().bounded_wait(expiry_deadline, "chameleon-expiry");
-        let after = client.last_server_sequence();
-        let (sequence, expired_at) =
-            strict_tile_appearance_frame(client, &baseline, after, expiry_deadline).await?;
-        let elapsed = expired_at
-            .checked_sub(effect_time)
-            .ok_or("C16d expiry clock regressed")?;
-        if !(200_000_000..=210_000_000).contains(&elapsed) {
-            return Err(
-                format!("C16d server-timed Chameleon lifetime invalid: {elapsed}us").into(),
-            );
-        }
-        sequence
-    } else {
-        let active_reference = own_reference(client)?;
-        appearance_sequence = 0;
-        while own_reference(client)? == active_reference || appearance_sequence == 0 {
-            if tokio::time::Instant::now() >= expiry_deadline {
-                return Err("C16d Chameleon did not expire on real server clock".into());
-            }
-            pump(client, &mut appearance_sequence, &mut messages).await?;
-        }
-        if tokio::time::Instant::now() + Duration::from_secs(1) < started + duration {
-            return Err("C16d item illusion expired before its authored lifetime".into());
-        }
-        appearance_sequence
-    };
-    if strict {
-        strict_tile_rejoin(client, clients, 0xe3, &quantities).await?;
-    } else {
-        tile_item_rejoin(client, clients, 0xe3, &quantities).await?;
+    verdict::Harness::global().bounded_wait(expiry_deadline, "chameleon-expiry");
+    let after = client.last_server_sequence();
+    let (expiry_sequence, expired_at) =
+        strict_tile_appearance_frame(client, &baseline, after, expiry_deadline).await?;
+    let elapsed = expired_at
+        .checked_sub(effect_time)
+        .ok_or("C16d expiry clock regressed")?;
+    if !(200_000_000..=210_000_000).contains(&elapsed) {
+        return Err(format!("C16d server-timed Chameleon lifetime invalid: {elapsed}us").into());
     }
+    strict_tile_rejoin(client, clients, 0xe3, &quantities, None).await?;
     if own_binding(client)?.look != baseline || admission_tile_contents(client, at)? != underlying {
         return Err(
             "C16d expired item illusion or destroyed target returned on fresh admission".into(),
@@ -4995,7 +5074,10 @@ async fn tile_items(
     }
     row.pass("chameleon-natural-expiry", expiry_sequence);
     row.pass("expiry-fresh-admission", client.last_server_sequence());
-    Ok(())
+    Ok([
+        ("c16d-admission.bin", wire),
+        ("c16d-character.bin", character.to_vec()),
+    ])
 }
 
 #[cfg(test)]

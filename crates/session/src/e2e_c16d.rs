@@ -1,7 +1,6 @@
 //! C16d client replay.
 //!
 //! c16d-entities.bin is the exact retained domain-1 payload.
-//! c16d-expected.txt names the independently authored item definition as item:<reference>.
 //! c16d-capabilities.bin is the snapshot prefix of OTR1, ending after the last snapshot.
 //! After ASCII OTR1 come the u64 server sequence, two counted u32 lists (selected
 //! capabilities and appearance item references), and a u32 snapshot count. Each snapshot
@@ -25,40 +24,44 @@ use world_spatial_entities::{
 };
 
 #[test]
+#[ignore = "requires a fresh live C16d capture from node boot"]
 fn e2e_c16d_item_appearance_snapshot_replay() -> Result<(), BoxError> {
+    // Global Rope is item 3003. Its wire identity in the pinned Item namespace is 17492.
+    // https://tibia.fandom.com/wiki/Rope
+    const ROPE_REFERENCE: u32 = 17_492;
+    let path = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("C16d live capture required")?;
+    let path = std::path::Path::new(&path);
+    let wire = std::fs::read(path.join("c16d-admission.bin"))?;
+    let character = std::fs::read(path.join("c16d-character.bin"))?;
     block_on(async {
-        if let Some(path) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
-            let path = std::path::Path::new(&path);
-            let [payload, expected, metadata] =
-                C16D_FILES.map(|name| std::fs::read(path.join(name)));
-            let expected = expected?;
-            let item = std::str::from_utf8(&expected)?
-                .trim()
-                .strip_prefix("item:")
-                .ok_or("C16d live replay requires an independent item expectation")?
-                .parse()?;
-            let input = decode_transcript(&payload?, &metadata?)?;
-            assert_replay(input, ExpectedAppearance::Item(item)).await?;
-        } else {
-            let expected = 2_854;
-            let mut actor = own(at(0, 0));
-            actor.detail = EntityDetail::Actor {
-                direction: StepDirection::South,
-                appearance_ref: expected,
-                health_percent: 100,
-            };
-            let selected = vec![CAPABILITY_WORLD_SPATIAL_ENTITIES];
-            let world = world_fixture(actor, &selected, &EntityLights::new())?;
-            assert_replay(
-                SnapshotTranscript {
-                    sequence: 40,
-                    selected,
-                    refs: vec![],
-                    snapshots: vec![world],
-                },
-                ExpectedAppearance::Reference(expected),
-            )
-            .await?;
+        let mut incoming = wire.as_slice();
+        let mut sink = tokio::io::sink();
+        let session = Session::admit(
+            tokio::io::join(&mut incoming, &mut sink),
+            Admission {
+                appearance_items: None,
+                schema_revision: 1,
+                character_id: CharacterId::decode(&character)?,
+                admission_material: b"offline-replay",
+                client_build_id: "oteryn-dev-client/world-qualification",
+                supported_capabilities: CLIENT_SUPPORTED_CAPABILITIES,
+                deadline: Duration::from_secs(5),
+            },
+        )
+        .await?;
+        let own = session.world_entities().ok_or("C16d own actor missing")?;
+        let expected = appearance::Look::Item {
+            definition_ref: ROPE_REFERENCE,
+        };
+        if !session.visible_appearances().iter().any(|visible| {
+            &visible.entity.entity.identity == own.own_identity()
+                && visible.look.as_ref() == Some(&expected)
+        }) {
+            return Err("C16d post-cast actor did not replay as Global rope".into());
+        }
+        drop(session);
+        if !incoming.is_empty() {
+            return Err("C16d replay left unread server bytes".into());
         }
         Ok(())
     })?
@@ -112,10 +115,9 @@ fn e2e_c16d_capture_round_trip_with_negotiated_entity_fields() -> Result<(), Box
         let session = admit_snapshots(40, &selected, &snapshots, &[], CONTENT_GENERATION).await?;
         let files = session.c16d_capture_files().ok_or("C16d capture absent")?;
         assert_eq!(files.each_ref().map(|(name, _)| *name), C16D_FILES);
-        let [(_, payload), (_, reference), (_, metadata)] = files;
+        let [(_, payload), (_, metadata)] = files;
         assert_eq!(payload, snapshots[0].payload);
-        assert_eq!(reference, format!("{expected}\n").as_bytes());
-        let (input, reference) = decode_capture(&payload, &reference, &metadata)?;
+        let input = decode_transcript(&payload, &metadata)?;
         assert_eq!(input.selected, selected);
         assert_eq!(input.snapshots, snapshots);
         let wrong = assert_replay(input.clone(), ExpectedAppearance::Item(2854)).await;
@@ -126,7 +128,7 @@ fn e2e_c16d_capture_round_trip_with_negotiated_entity_fields() -> Result<(), Box
                 .to_string(),
             "C16d replayed own look differs from expected item 2854"
         );
-        assert_replay(input, ExpectedAppearance::Reference(reference)).await
+        assert_replay(input, ExpectedAppearance::Reference(expected)).await
     })?
 }
 
@@ -153,17 +155,6 @@ fn world_fixture(
         snapshot_type: SNAPSHOT_TYPE_WORLD_SPATIAL_ENTITIES_V2,
         payload,
     })
-}
-
-fn decode_capture(
-    payload: &[u8],
-    expected: &[u8],
-    metadata: &[u8],
-) -> Result<(SnapshotTranscript, u32), BoxError> {
-    Ok((
-        decode_transcript(payload, metadata)?,
-        std::str::from_utf8(expected)?.trim().parse()?,
-    ))
 }
 
 fn decode_transcript(payload: &[u8], mut metadata: &[u8]) -> Result<SnapshotTranscript, BoxError> {

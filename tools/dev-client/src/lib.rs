@@ -235,6 +235,14 @@ pub async fn connect_and_join(request: JoinRequest<'_>) -> Result<JoinSnapshot, 
 /// `connect_and_join`'s full join, but keeps the admitted connection: see
 /// `oteryn_session::Session` for the sequence, revision and liveness discipline it carries.
 pub async fn connect_session(request: JoinRequest<'_>) -> Result<DevClientSession, DevClientError> {
+    connect_session_recording(request, None).await
+}
+
+/// Retain server bytes on a qualification session without storing its grant.
+pub async fn connect_session_recording(
+    request: JoinRequest<'_>,
+    capture: Option<ServerCapture>,
+) -> Result<DevClientSession, DevClientError> {
     let started = Instant::now();
     let stream = oteryn_session_tcp::connect(TcpConnect {
         address: request.address,
@@ -245,7 +253,7 @@ pub async fn connect_session(request: JoinRequest<'_>) -> Result<DevClientSessio
     .await
     .map_err(|error| contextualize_transport(error, started))?;
     let session = Session::admit(
-        stream,
+        ObservedStream { stream, capture },
         Admission {
             appearance_items: None,
             schema_revision: request.schema_revision,
@@ -274,20 +282,113 @@ pub async fn resume_session(
     let stream = oteryn_session_tcp::connect(transport)
         .await
         .map_err(|error| contextualize_transport(error, started))?;
-    let session = Session::resume(stream, previous, recovery)
-        .await
-        .map_err(|error| contextualize_session(error, "resume", started, "unknown"))?;
+    let session = Session::resume(
+        ObservedStream {
+            stream,
+            capture: None,
+        },
+        previous,
+        recovery,
+    )
+    .await
+    .map_err(|error| contextualize_session(error, "resume", started, "unknown"))?;
     Ok(DevClientSession { session, started })
 }
 
 pub use oteryn_session::{Recovery, RecoveryState};
 pub use oteryn_session_tcp::TcpConnect as RecoveryTransport;
 
+/// Capture state shared with the qualification driver. Only inbound bytes are retained.
+#[derive(Clone)]
+pub struct ServerCapture(std::sync::Arc<std::sync::Mutex<Option<Vec<u8>>>>);
+
+impl Default for ServerCapture {
+    fn default() -> Self {
+        Self(std::sync::Arc::new(std::sync::Mutex::new(Some(Vec::new()))))
+    }
+}
+
+impl fmt::Debug for ServerCapture {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("ServerCapture")
+    }
+}
+
+impl ServerCapture {
+    pub fn finish(&self) -> std::io::Result<Vec<u8>> {
+        self.0
+            .lock()
+            .map_err(|_| std::io::Error::other("server capture lock poisoned"))?
+            .take()
+            .ok_or_else(|| std::io::Error::other("server capture already finished"))
+    }
+}
+
+#[derive(Debug)]
+pub struct ObservedStream {
+    stream: TcpTlsStream,
+    capture: Option<ServerCapture>,
+}
+
+impl tokio::io::AsyncRead for ObservedStream {
+    fn poll_read(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        let this = self.get_mut();
+        let start = buf.filled().len();
+        let result = std::pin::Pin::new(&mut this.stream).poll_read(cx, buf);
+        if matches!(result, std::task::Poll::Ready(Ok(())))
+            && let Some(capture) = &this.capture
+        {
+            let Ok(mut capture) = capture.0.lock() else {
+                return std::task::Poll::Ready(Err(std::io::Error::other(
+                    "server capture lock poisoned",
+                )));
+            };
+            let Some(bytes) = capture.as_mut() else {
+                return result;
+            };
+            let read = &buf.filled()[start..];
+            if bytes.len().saturating_add(read.len()) > 16 * 1024 * 1024 {
+                return std::task::Poll::Ready(Err(std::io::Error::other(
+                    "server capture exceeds 16 MiB",
+                )));
+            }
+            bytes.extend_from_slice(read);
+        }
+        result
+    }
+}
+
+impl tokio::io::AsyncWrite for ObservedStream {
+    fn poll_write(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        bytes: &[u8],
+    ) -> std::task::Poll<std::io::Result<usize>> {
+        std::pin::Pin::new(&mut self.get_mut().stream).poll_write(cx, bytes)
+    }
+    fn poll_flush(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.get_mut().stream).poll_flush(cx)
+    }
+    fn poll_shutdown(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.get_mut().stream).poll_shutdown(cx)
+    }
+}
+
 /// An admitted, joined game session over the TLS/TCP adapter: `oteryn_session::Session` with the
 /// dev client's error type. Dropping it closes the connection.
 #[derive(Debug)]
 pub struct DevClientSession {
-    session: Session<TcpTlsStream>,
+    session: Session<ObservedStream>,
     started: Instant,
 }
 
@@ -319,7 +420,7 @@ impl DevClientSession {
 
     /// The session used by the native feature adapters. Qualification code deliberately uses
     /// this instead of manufacturing command frames or decoding replies itself.
-    pub fn session_mut(&mut self) -> &mut Session<TcpTlsStream> {
+    pub fn session_mut(&mut self) -> &mut Session<ObservedStream> {
         &mut self.session
     }
 
