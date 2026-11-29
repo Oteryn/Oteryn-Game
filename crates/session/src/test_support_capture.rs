@@ -197,7 +197,7 @@ mod tests {
                 without_inbound_capture(read_frame(&mut Cursor::new(tail))).await?,
                 [42]
             );
-            Ok(())
+            Ok::<(), SessionError>(())
         })
         .await;
         result?;
