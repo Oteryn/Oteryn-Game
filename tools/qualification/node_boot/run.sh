@@ -1309,6 +1309,11 @@ stage() { # name prerequisite... -- function
       echo "NODE_BOOT_STAGE_FAILED $name rows=$new_rows"
     fi
     if [[ "$name" == seam_stages ]]; then
+      if [[ "${NODE_BOOT_E2E_ONLY:-}" == m05_full ]] &&
+        [[ "$(grep -c '^SEAM_EVIDENCE e2e_all scenario=M05[.]full status=PASS ' "$WORK/stage-$name.log")" != 1 ]]; then
+        STATUS[$name]="FAIL(rows)"
+        echo "NODE_BOOT_STAGE_FAILED $name row=M05.full required_status=PASS"
+      fi
       local row expected w19a
       w19a="$(w19a_rows)"
       for row in $w19a; do

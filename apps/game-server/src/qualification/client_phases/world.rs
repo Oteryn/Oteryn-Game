@@ -1090,6 +1090,13 @@ pub(super) async fn journeys(
         return Err(format!("first town entry logout refused: {logout}; attempts={attempts}; busy_timed_out={busy_timed_out}").into());
     }
     drop(client);
+    if groups.explicitly_runs("m05_full") {
+        verdict::indexed("M05.full", async {
+            client_row_m05::run_full_packet(packet_clients).await;
+            release_row_characters(packet_clients).await
+        })
+        .await;
+    }
     {
         let clients = packet_clients;
         // Default runs retain the ordinary packets alongside the indexed rows.

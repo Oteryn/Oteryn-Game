@@ -368,7 +368,94 @@ async fn assert_admission_capacity(
     Ok(capacity)
 }
 
-async fn journey(clients: &SeamClients<'_>) -> TestResult {
+async fn walk_to_door(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    approach: TilePos,
+    capacity: &mut CapacityAssertions,
+) -> TestResult {
+    // Exclude Gorn's authored placement when planning the route.
+    let gorn = TilePos {
+        x: 32377,
+        y: 32200,
+        floor: -7,
+    };
+    let mut planned = tile(client.world_spatial().actor_position)?;
+    let path = route_avoiding(world, planned, |at| at == approach, |at| at != gorn)
+        .ok_or_else(|| format!("M05 no fixed route to door approach {approach:?}"))?;
+    for direction in path {
+        planned = destination(world, planned, direction).ok_or("M05 missing route landing")?;
+        harness_support::route_step(client, direction, planned, StepDisposition::Moved).await?;
+        verdict::Harness::global().progress("m05-verified-walk");
+        check_collateral(client.take_events(), None, capacity)?;
+    }
+    if tile(client.world_spatial().actor_position)? != approach {
+        return Err("M05 route missed fixed approach".into());
+    }
+    Ok(())
+}
+
+async fn assert_locked_door(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    capacity: &mut CapacityAssertions,
+) -> TestResult {
+    // Bind the locked refusal to the authored placement. The pre-command appearance
+    // is compared only for preservation, while the expected reply is always Locked.
+    let at = TilePos {
+        x: 32396,
+        y: 32225,
+        floor: -7,
+    };
+    let ordinal = 2;
+    let appearance = world
+        .base()
+        .tile(at.x, at.y, at.floor)
+        .and_then(|tile| tile.appearance(ordinal))
+        .ok_or("M05 authored locked door missing")?;
+    let door = Door {
+        at,
+        ordinal,
+        appearance,
+    };
+    let approach = TilePos {
+        y: 32226,
+        ..door.at
+    };
+    walk_to_door(client, world, approach, capacity).await?;
+    let map = client
+        .session_mut()
+        .world_map_snapshot()
+        .ok_or("M05 locked door map absent")?;
+    let before = door_state(&map.tiles, door)?;
+    if before != (appearance, 0) {
+        return Err(
+            format!("M05 locked door did not match its authored placement: {before:?}").into(),
+        );
+    }
+    let result = client.use_object(&placement(world, door)?, 0).await?;
+    evidence(&format!(
+        "M05_LOCKED target={door_at:?} reply={result:?}",
+        door_at = door.at
+    ));
+    let map = client
+        .session_mut()
+        .world_map_snapshot()
+        .ok_or("M05 locked door map absent after use")?;
+    if result.disposition != UseDisposition::Locked
+        || result.world_spatial_delta.is_some()
+        || result.world_object_overlay_delta.is_some()
+        || tile(client.world_spatial().actor_position)? != approach
+        || door_state(&map.tiles, door)? != before
+    {
+        return Err(
+            format!("M05 locked door did not refuse without changing state: {result:?}").into(),
+        );
+    }
+    check_collateral(client.take_events(), Some((door, before)), capacity)
+}
+
+async fn journey(clients: &SeamClients<'_>, full: bool) -> TestResult {
     let database_url = required("NODE_BOOT_DATABASE_URL")?;
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
@@ -389,6 +476,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let (total, carried) = committed_capacity(&mut database, &character, &original_items).await?;
     let original_visible = visible_inventory(&client)?;
     let mut capacity = assert_admission_capacity(&mut client, total, carried).await?;
+    if full {
+        assert_locked_door(&mut client, world, &mut capacity).await?;
+    }
     // TibiaWiki/Fandom Door describes player-operated passage and locked
     // variants. Crystal 201189f8 supplies the numeric appearance pairs.
     for (appearance, opened, family, target, approach) in [
@@ -424,31 +514,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         ),
     ] {
         let enter = StepDirection::East;
-        let from = tile(client.world_spatial().actor_position)?;
         let door = fixed_door(&doors, target, appearance)
             .ok_or_else(|| format!("M05 authored {family} door missing at {target:?}"))?;
-        // Gorn's authored placement occupies the north approach from the shop.
-        // Exclude it before sending any step so the row can keep a fixed route.
-        let gorn = TilePos {
-            x: 32377,
-            y: 32200,
-            floor: -7,
-        };
-        let path = route_avoiding(world, from, |at| at == approach, |at| at != gorn)
-            .ok_or_else(|| format!("M05 no route to fixed {family} approach {approach:?}"))?;
-        for direction in path {
-            let before = tile(client.world_spatial().actor_position)?;
-            let landing =
-                destination(world, before, direction).ok_or("M05 missing route landing")?;
-            harness_support::route_step(&mut client, direction, landing, StepDisposition::Moved)
-                .await?;
-            verdict::Harness::global().progress("m05-verified-walk");
-            check_collateral(client.take_events(), None, &mut capacity)?;
-        }
-        let at = tile(client.world_spatial().actor_position)?;
-        if at != approach {
-            return Err("M05 route missed fixed approach".into());
-        }
+        walk_to_door(&mut client, world, approach, &mut capacity).await?;
+        let at = approach;
         require_empty_door(&client, door)?;
         harness_support::route_step(&mut client, enter, at, StepDisposition::Blocked).await?;
         check_collateral(
@@ -571,6 +640,20 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     Ok(())
 }
 
+pub(super) async fn run_full_packet(clients: &SeamClients<'_>) {
+    let started = std::time::Instant::now();
+    let result = verdict::observe(journey(clients, true)).await;
+    evidence(&format!(
+        "e2e_all scenario=M05.full status={} seconds={:.3}{}",
+        if result.is_ok() { "PASS" } else { "FAIL" },
+        started.elapsed().as_secs_f64(),
+        result
+            .err()
+            .map(|error| format!(" evidence={}", error.to_string().replace(' ', "-")))
+            .unwrap_or_default()
+    ));
+}
+
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
     let result: TestResult = verdict::observe(async {
@@ -582,7 +665,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
         let wire = std::fs::File::create_new(capture.join("m05.wire"))?;
         oteryn_dev_client::native_session::test_support::record_qualification_wire(
             wire,
-            journey(clients),
+            journey(clients, false),
         )
         .await?;
         let wire = Sha256::digest(std::fs::read(capture.join("m05.wire"))?);
