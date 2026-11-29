@@ -22,6 +22,12 @@ NODE_BOOT_WORLD=1 NODE_BOOT_SPELLS=0 \
 "$CARGO" test --offline --locked -p oteryn-client-runtime -p oteryn-client-domain -p oteryn-client-ui \
     -p oteryn-client -p oteryn-session -p oteryn-dev-client --lib --quiet 2>&1 | tee "$RUN/client.log" || client_status=$?
 
+# The regular unit suite excludes the live-only test. Run it explicitly whenever
+# the C14 client row was selected and emitted a verdict.
+if grep -q 'e2e_all scenario=C14.client status=' "$RUN/node.log"; then
+    bash tools/qualification/e2e_all/replay_c14.sh "$RUN/c14-replay.log" "$RUN/node.log" || client_status=$?
+fi
+
 python3 tools/qualification/e2e_all/report.py \
     --matrix apps/game-server/src/qualification/SCENARIO_MATRIX.md \
     --log "$RUN/node.log" --node-status "$node_status" --client-status "$client_status"

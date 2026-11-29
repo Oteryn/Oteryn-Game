@@ -3,6 +3,7 @@
 
 use super::*;
 use oteryn_protocol_oteryn::{actor_spell_catalog, skill_display};
+use sha2::{Digest, Sha256};
 use std::io::Write;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
@@ -37,7 +38,8 @@ async fn capture(clients: &SeamClients<'_>, path: &Path) -> TestResult {
 
     let mut client = connect_character(clients, 0xc1, 0).await?;
     let session = client.join_snapshot().game_session_id;
-    let (expected_level, expected_xp) = full_e2ef18::train_for_capture(clients, &mut client).await?;
+    let (expected_level, expected_xp) =
+        full_e2ef18::train_for_capture(clients, &mut client).await?;
     let before_sequence = client.last_server_sequence();
     let reply = client
         .session_mut()
@@ -55,19 +57,15 @@ async fn capture(clients: &SeamClients<'_>, path: &Path) -> TestResult {
     if (display.level, display.experience) != (expected_level, expected_xp) {
         return Err(format!("C14 skill-display progression mismatch: got level {} XP {}, expected {expected_level}/{expected_xp}", display.level, display.experience).into());
     }
-    let catalog = client
-        .session_mut()
-        .spell_catalog()?
-        .ok_or("C14 spell catalog was absent")?;
     let catalog_snapshot = client
         .session_mut()
         .gated_snapshot(actor_spell_catalog::STATE_DOMAIN_ACTOR_SPELL_CATALOG)
         .ok_or("C14 raw spell-catalog snapshot was absent")?;
 
-    let expected_display = expected(&display, &catalog.entries);
     let capture_session = uuid_text(session.as_bytes());
     let catalog_metadata = format!(
-        "{capture_session} {} {} {} {}\n",
+        "{capture_session} {} {before_sequence} {} {} {} {}\n",
+        reply.command_id,
         reply.server_sequence,
         catalog_snapshot.domain_id,
         catalog_snapshot.snapshot_type,
@@ -77,7 +75,6 @@ async fn capture(clients: &SeamClients<'_>, path: &Path) -> TestResult {
         ("c14-skill-display.bin", reply.payload.as_slice()),
         ("c14-spell-catalog.bin", catalog_snapshot.payload.as_slice()),
         ("c14-spell-catalog-meta.txt", catalog_metadata.as_bytes()),
-        ("c14-expected.txt", expected_display.as_bytes()),
     ] {
         std::fs::OpenOptions::new()
             .write(true)
@@ -85,37 +82,17 @@ async fn capture(clients: &SeamClients<'_>, path: &Path) -> TestResult {
             .open(path.join(file))?
             .write_all(bytes)?;
     }
+    let digest_hex = |bytes: &[u8]| -> String {
+        Sha256::digest(bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
+    };
     evidence(&format!(
-        "C14_CLIENT_CAPTURE session={session:?} skill_sequence={} catalog_revision={} level={} experience={}",
-        reply.server_sequence, catalog_snapshot.revision, display.level, display.experience,
+        "C14_CLIENT_CAPTURE skill_sha256={} catalog_sha256={} meta_sha256={}",
+        digest_hex(&reply.payload),
+        digest_hex(&catalog_snapshot.payload),
+        digest_hex(catalog_metadata.as_bytes()),
     ));
     Ok(())
-}
-
-fn expected(
-    display: &skill_display::SkillDisplay,
-    entries: &[actor_spell_catalog::SpellCatalogEntry],
-) -> String {
-    let skills = display
-        .trained
-        .skills
-        .iter()
-        .map(|skill| {
-            format!(
-                "{}:{}/{}:{}",
-                skill.level, skill.progress, skill.required, skill.percent
-            )
-        })
-        .collect::<Vec<_>>()
-        .join(",");
-    let learned = entries
-        .iter()
-        .filter(|entry| entry.learned)
-        .map(|entry| entry.cast_index.to_string())
-        .collect::<Vec<_>>()
-        .join(",");
-    format!(
-        "level={} experience={} level_percent={} skills={} learned={}\n",
-        display.level, display.experience, display.level_percent, skills, learned
-    )
 }

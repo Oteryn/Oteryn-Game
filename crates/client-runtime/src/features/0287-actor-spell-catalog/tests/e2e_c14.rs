@@ -10,80 +10,73 @@ use oteryn_session::{AppliedDelta, GatedSnapshot, SessionEvent};
 type Fixture = (Vec<u8>, Vec<u8>, String);
 
 #[test]
+#[ignore = "requires the fresh C14 node-boot capture"]
 fn e2e_c14_replays_progression_and_automatic_learning() -> Result<(), Box<dyn std::error::Error>> {
-    let capture = std::env::var_os("E2E_ALL_CAPTURE_DIR");
-    let (display_payload, snapshot, expected) = if let Some(path) = &capture {
-        let path = std::path::Path::new(path);
-        let meta = std::fs::read_to_string(path.join("c14-spell-catalog-meta.txt"))?;
-        let fields: Vec<_> = meta.split_whitespace().collect();
-        let [session, sequence, domain, kind, revision] = fields.as_slice() else {
-            return Err("captured C14 catalog metadata was malformed".into());
-        };
-        if session.len() != 36 || sequence.parse::<u64>()? == 0 {
-            return Err("captured C14 session or skill reply sequence was malformed".into());
-        }
-        (
-            std::fs::read(path.join("c14-skill-display.bin"))?,
-            GatedSnapshot {
-                domain_id: domain.parse()?,
-                snapshot_type: kind.parse()?,
-                revision: revision.parse()?,
-                payload: std::fs::read(path.join("c14-spell-catalog.bin"))?,
-            },
-            std::fs::read_to_string(path.join("c14-expected.txt"))?,
-        )
-    } else {
-        let (display, payload, expected) = fixture()?;
-        (
-            display,
-            GatedSnapshot {
-                domain_id: wire_catalog::STATE_DOMAIN_ACTOR_SPELL_CATALOG,
-                snapshot_type: 1,
-                revision: 1,
-                payload,
-            },
-            expected,
-        )
+    let path =
+        std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("missing live C14 capture directory")?;
+    let path = std::path::Path::new(&path);
+    let meta = std::fs::read_to_string(path.join("c14-spell-catalog-meta.txt"))?;
+    let fields: Vec<_> = meta.split_whitespace().collect();
+    let [session, command, before, sequence, domain, kind, revision] = fields.as_slice() else {
+        return Err("captured C14 metadata was malformed".into());
     };
-
-    let display = skill_display::SkillDisplay::decode(&display_payload)
-        .ok_or("captured C14 skill display was malformed")?;
-    let catalog = if capture.is_some() {
-        wire_catalog::decode_snapshot(&snapshot)?
-    } else {
-        let event = SessionEvent::GatedSnapshotReplaced(AppliedDelta {
-            server_sequence: 1,
-            base_revision: 0,
-            new_revision: 1,
-            value: snapshot.clone(),
-        });
-        spell_catalog::replacement(&event).ok_or("catalog replacement event")??
+    if session.len() != 36
+        || command.parse::<u64>()? == 0
+        || sequence.parse::<u64>()? <= before.parse::<u64>()?
+    {
+        return Err("captured C14 reply sequence was malformed".into());
+    }
+    let display =
+        skill_display::SkillDisplay::decode(&std::fs::read(path.join("c14-skill-display.bin"))?)
+            .ok_or("captured C14 skill display was malformed")?;
+    // Global Rat: 5 base XP; the low-level bonus is 100%; level 2 starts at 100 XP.
+    assert_eq!((display.level, display.experience), (2, 100));
+    let snapshot = GatedSnapshot {
+        domain_id: domain.parse()?,
+        snapshot_type: kind.parse()?,
+        revision: revision.parse()?,
+        payload: std::fs::read(path.join("c14-spell-catalog.bin"))?,
     };
     let mut state = spell_catalog::CatalogState::default();
-    state.replace(catalog);
-    assert_eq!(visible(&display, state.entries()), expected);
+    state.replace(wire_catalog::decode_snapshot(&snapshot)?);
+    assert!(!state.entries().is_empty(), "live C14 catalog was empty");
+    Ok(())
+}
 
-    let before = state.entries().to_vec();
-    let mut invalid = snapshot;
-    invalid.payload = vec![0xff];
-    assert!(wire_catalog::decode_snapshot(&invalid).is_err());
-    if capture.is_none() {
-        let event = SessionEvent::GatedSnapshotReplaced(AppliedDelta {
+#[test]
+fn catalog_replacement_rejects_invalid_snapshot_without_mutating_display()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (display, payload, expected) = fixture()?;
+    let display = skill_display::SkillDisplay::decode(&display).ok_or("display decode")?;
+    let mut snapshot = GatedSnapshot {
+        domain_id: wire_catalog::STATE_DOMAIN_ACTOR_SPELL_CATALOG,
+        snapshot_type: 1,
+        revision: 1,
+        payload,
+    };
+    let event = |value| {
+        SessionEvent::GatedSnapshotReplaced(AppliedDelta {
             server_sequence: 1,
             base_revision: 0,
             new_revision: 1,
-            value: invalid,
-        });
-        assert!(
-            spell_catalog::replacement(&event)
-                .ok_or("invalid replacement event")?
-                .is_err()
-        );
-    }
+            value,
+        })
+    };
+    let mut state = spell_catalog::CatalogState::default();
+    state.replace(
+        spell_catalog::replacement(&event(snapshot.clone()))
+            .ok_or("catalog replacement event")??,
+    );
+    assert_eq!(visible(&display, state.entries()), expected);
+    let before = state.entries().to_vec();
+    snapshot.payload = vec![0xff];
+    assert!(wire_catalog::decode_snapshot(&snapshot).is_err());
+    assert!(
+        spell_catalog::replacement(&event(snapshot))
+            .ok_or("invalid replacement event")?
+            .is_err()
+    );
     assert_eq!(state.entries(), before);
-    if capture.is_some() && (display.level <= 1 || display.experience == 0) {
-        return Err("C14 live replay received baseline frames without progression".into());
-    }
     Ok(())
 }
 

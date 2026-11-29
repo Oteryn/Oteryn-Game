@@ -200,28 +200,82 @@ async fn approach_rat(
     world: &BundleWorld,
     positions: &[TilePos],
 ) -> TestResult<oteryn_dev_client::WorldSpatialEntity> {
-    let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
-        world.base().tile(at.x, at.y, at.floor).is_some_and(|cell| !cell.protection_zone())
-            && positions.iter().any(|spawn| {
-                spawn.floor == at.floor && spawn.x.abs_diff(at.x).max(spawn.y.abs_diff(at.y)) <= 1
-            })
+    let start = tile(client.world_spatial().actor_position)?;
+    let adjacent = |at: TilePos, spawn: TilePos| {
+        spawn.floor == at.floor && spawn.x.abs_diff(at.x).max(spawn.y.abs_diff(at.y)) == 1
+    };
+    let path = route(world, start, |at| {
+        world
+            .base()
+            .tile(at.x, at.y, at.floor)
+            .is_some_and(|cell| !cell.protection_zone())
+            && positions.iter().any(|&spawn| adjacent(at, spawn))
     })
     .ok_or("step=walk-to-weak-spawn observed=no-route-within-160-tiles need=reachable-rat")?;
-    walk(client, world, &path).await?;
+    let landing = path.iter().try_fold(start, |at, &direction| {
+        destination(world, at, direction).ok_or("C14 planned step has no destination")
+    })?;
+    let spawn = positions.iter().copied().find(|&spawn| adjacent(landing, spawn))
+        .ok_or("C14 planned route has no adjacent Rat spawn")?;
+    for direction in path {
+        let before = tile(client.world_spatial().actor_position)?;
+        let expected =
+            destination(world, before, direction).ok_or("C14 planned step has no destination")?;
+        let reply = client.step(direction).await?;
+        let after = tile(client.world_spatial().actor_position)?;
+        if reply.status != CommandStatus::Accepted
+            || reply.disposition != StepDisposition::Moved
+            || reply.world_spatial_delta.is_none()
+            || after != expected
+        {
+            let occupants: Vec<_> = client
+                .world_entities()
+                .into_iter()
+                .flat_map(|view| view.iter())
+                .filter(|entry| tile(entry.position).ok() == Some(expected))
+                .map(|entry| entry.entity)
+                .collect();
+            return Err(format!("C14 route step from={before:?} expected={expected:?} actual={after:?} occupants={occupants:?} reply={reply:?}").into());
+        }
+        for event in client.take_events() {
+            reject_inventory_event(&event)?;
+        }
+        verdict::Harness::global().progress("C14 planned step");
+    }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
     loop {
         let here = client.world_spatial().actor_position;
-        if let Some(target) = client.world_entities().and_then(|entities| {
-            entities.iter().find(|entry| adjacent_rat(entry, here))
-        }) {
-            return Ok(*target);
+        if let Some(view) = client.world_entities() {
+            let mut matches = view.iter().filter(|entry| {
+                adjacent_rat(entry, here) && tile(entry.position).ok() == Some(spawn)
+            });
+            if let Some(target) = matches.next() {
+                if matches.next().is_some() {
+                    return Err(format!("C14 expected one Rat at {spawn:?}").into());
+                }
+                evidence(&format!("C14_ROUTE landing={landing:?} spawn={spawn:?} target={:?}", target.entity));
+                return Ok(*target);
+            }
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err("step=walk-to-weak-spawn observed=no-adjacent-creature-frame need=spawn-respawn".into());
+            return Err(
+                "step=walk-to-weak-spawn observed=no-adjacent-creature-frame need=spawn-respawn"
+                    .into(),
+            );
         }
         client.service_liveness(Duration::from_millis(100)).await?;
-        client.take_events();
+        for event in client.take_events() {
+            reject_inventory_event(&event)?;
+        }
     }
+}
+
+fn reject_inventory_event(event: &oteryn_dev_client::SessionEvent) -> TestResult {
+    use oteryn_dev_client::SessionEvent;
+    if matches!(event, SessionEvent::Inventory(_) | SessionEvent::ContainerViews(_) | SessionEvent::OpenContainer(_)) {
+        return Err(format!("unexpected inventory or container update in C14: {event:?}").into());
+    }
+    Ok(())
 }
 
 async fn kill(
@@ -241,6 +295,7 @@ async fn kill(
     loop {
         client.service_liveness(Duration::from_millis(50)).await?;
         for event in client.take_events() {
+            reject_inventory_event(&event)?;
             if let oteryn_dev_client::SessionEvent::WorldSpatialEntities(delta) = event {
                 damaged |= delta.value.update.iter().any(|entry| {
                     entry.entity == target.entity
@@ -300,10 +355,14 @@ async fn ordinary_logout(client: &mut DevClientSession) -> TestResult {
             return Err("step=logout observed=combat-lock-still-active need=natural-expiry".into());
         }
         client.service_liveness(remaining.min(Duration::from_millis(250))).await?;
-        client.take_events();
+        for event in client.take_events() {
+            reject_inventory_event(&event)?;
+        }
     }
     let reply = client.session_mut().logout().await?;
-    if reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+    if reply.status != CommandStatus::Accepted
+        || reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
+    {
         return Err(format!("step=logout observed={reply:?} need=accepted-after-lock").into());
     }
     Ok(())
@@ -323,9 +382,11 @@ async fn fixture_rat(
     scenario: &str,
 ) -> TestResult<oteryn_dev_client::WorldSpatialEntity> {
     let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
-    let answer = request_spawn(session.clone(), "oteryn:creature.rat".into()).await?;
-    let entity = parse_spawned_entity(&answer)?;
-    evidence(&format!("C14_FIXTURE scenario={scenario} session={session} species=oteryn:creature.rat response={answer}"));
+    let answer = request_spawn(session.clone(), "oteryn:creature.rat".into()).await;
+    evidence(&format!(
+        "FIXTURE_PLACEMENT scenario={scenario} session={session} species=oteryn:creature.rat response={answer:?}"
+    ));
+    let entity = parse_spawned_entity(&answer?)?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
     loop {
         let here = client.world_spatial().actor_position;
@@ -336,10 +397,17 @@ async fn fixture_rat(
         }
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
         if remaining.is_zero() {
-            return Err(format!("step=fixture-rat observed=not-adjacent target={entity:?} actor={here:?}").into());
+            return Err(format!(
+                "step=fixture-rat observed=not-adjacent target={entity:?} actor={here:?}"
+            )
+            .into());
         }
-        client.service_liveness(remaining.min(Duration::from_millis(100))).await?;
-        client.take_events();
+        client
+            .service_liveness(remaining.min(Duration::from_millis(100)))
+            .await?;
+        for event in client.take_events() {
+            reject_inventory_event(&event)?;
+        }
     }
 }
 
@@ -404,6 +472,10 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         .ok_or("step=non-attackable-refusal observed=own-entity-absent")?;
     let before_refusal_position = client.world_spatial().actor_position;
     let refusal = client.session_mut().attack_target(Some(&own.entity)).await?;
+    evidence(&format!(
+        "C14_REFUSAL command_id={} server_sequence={} disposition={:?}",
+        refusal.command_id, refusal.result_server_sequence, refusal.disposition,
+    ));
     let after_refusal = progress(&mut client).await?;
     if refusal.disposition != AttackIntentDisposition::TargetNotACreature
         || client.world_spatial().actor_position != before_refusal_position
@@ -436,15 +508,10 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         })
         .map(|spell| spell.name.as_str())
         .collect();
-    let next = spells_after.iter().filter(|spell| !spell.learned && spell.level > reached.stats.level).map(|spell| spell.level).min();
-    if spells_after
-        .iter()
-        .any(|spell| spell.level == reached.stats.level && !spell.learned)
-        && eligible.is_empty()
-    {
+    if eligible.is_empty() {
         return Err(format!("step=automatic-spell-learning observed=no-learned-level-{}-spell need=catalog-delta", reached.stats.level).into());
     }
-    row.pass("automatic-spell-learning", if eligible.is_empty() { format!("no-unlock-at-level-{} next-required-level={next:?}", reached.stats.level) } else { format!("new-level-spells={eligible:?}") });
+    row.pass("automatic-spell-learning", format!("new-level-spells={eligible:?}"));
 
     ordinary_logout(&mut client).await?;
     drop(client);
@@ -457,8 +524,41 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     {
         return Err(format!("step=fresh-admission-persistence observed={persisted:?} expected={reached:?} need=durable-xp-level-skills").into());
     }
+    use sqlx::Connection;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let character = clients.characters[0].as_slice();
+    let stored: (i64, i64) = sqlx::query_as(
+        "SELECT level, total_experience FROM game_character_progression_state
+         WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(character)
+    .fetch_one(&mut database)
+    .await?;
+    if stored != (2, 100) {
+        return Err(format!("C14 durable level and XP mismatch: {stored:?}").into());
+    }
+    let awards: Vec<(i64, i64, i64)> = sqlx::query_as(
+        "SELECT experience_before, experience_after, experience_awarded
+         FROM game_character_xp_receipts WHERE character_id=encode($1,'hex')::uuid
+         ORDER BY experience_before, reward_occurrence_id LIMIT 11",
+    )
+    .bind(character)
+    .fetch_all(&mut database)
+    .await?;
+    let expected: Vec<_> = (0..100).step_by(10).map(|xp| (xp, xp + 10, 10)).collect();
+    if awards != expected {
+        return Err(format!("C14 durable Rat XP receipts mismatch: {awards:?}").into());
+    }
     let persisted_spells = learned(&mut fresh)?;
-    if spells_after.iter().filter(|spell| spell.learned).any(|spell| !persisted_spells.iter().any(|saved| saved.cast_index == spell.cast_index && saved.learned)) {
+    let learned_ids = |spells: &[oteryn_protocol_oteryn::actor_spell_catalog::SpellCatalogEntry]| {
+        let mut ids: Vec<_> = spells.iter().filter(|spell| spell.learned).map(|spell| spell.cast_index).collect();
+        ids.sort_unstable();
+        ids
+    };
+    let learned_before_logout = learned_ids(&spells_after);
+    if learned_before_logout.windows(2).any(|ids| ids[0] == ids[1])
+        || learned_ids(&persisted_spells) != learned_before_logout
+    {
         return Err("step=fresh-admission-persistence observed=learned-spell-missing need=durable-known-spells".into());
     }
     row.pass("fresh-admission-persistence", format!("xp={} level={} skill-progress-retained", persisted.stats.experience, persisted.stats.level));
