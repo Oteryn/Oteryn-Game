@@ -1058,7 +1058,7 @@ async fn experience(client: &mut DevClientSession) -> TestResult<u64> {
         .gated_command(
             wire::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
             wire::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
-            &[1, 0, 0, 1],
+            &[1, 0, 0, 20],
         )
         .await?;
     general_stats::validate(&reply.payload, general_stats::selected(client))?;
@@ -1449,6 +1449,17 @@ async fn enable_chase(client: &mut DevClientSession) -> TestResult {
     Ok(())
 }
 
+async fn connect_replay_world(clients: &SeamClients<'_>, tag: u8) -> TestResult<DevClientSession> {
+    // The analyser journey does not enter an activity instance, query returner
+    // rewards or populate a server-info catalogue.
+    let capabilities: Vec<_> = oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES
+        .iter()
+        .copied()
+        .filter(|cap| !matches!(cap, 99 | 182 | 451 | 500))
+        .collect();
+    connect_character_with_capabilities(clients, tag, 1, &capabilities).await
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
@@ -1461,7 +1472,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     )?;
     let world = &generation.bundle;
     let mut database = <sqlx::PgConnection as sqlx::Connection>::connect(clients.url).await?;
-    let mut client = connect_world(clients, 0x35).await?;
+    let mut client = connect_replay_world(clients, 0x35).await?;
     let capacity = RatCapacity::read(&mut database, &clients.characters[1]).await?;
     await_capacity(&mut client).await?;
     capacity.check(&mut client, None)?;
@@ -1639,7 +1650,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
     drop(client);
 
-    let mut fresh = connect_world(clients, 0x36).await?;
+    let mut fresh = connect_replay_world(clients, 0x36).await?;
     let recovery_session = uuid_text(fresh.join_snapshot().game_session_id.as_bytes());
     let recovery = fresh
         .session_mut()

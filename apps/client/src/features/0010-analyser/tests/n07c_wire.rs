@@ -12,8 +12,10 @@ fn submit(link: &PlayLink, kind: u32, payload: &[u8], caps: &[u32]) -> Result<()
         world_spatial::COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT => {
             use crate::input::StepDir;
             use world_spatial::StepDirection::*;
-            PlayCommand::Step(
-                match world_spatial::decode_step_intent_selected(caps, payload)? {
+            link.request(
+                match world_spatial::decode_step_intent_selected(caps, payload)
+                    .map_err(|error| format!("N07c captured command {kind}: {error:?}"))?
+                {
                     North => StepDir::North,
                     East => StepDir::East,
                     South => StepDir::South,
@@ -23,20 +25,35 @@ fn submit(link: &PlayLink, kind: u32, payload: &[u8], caps: &[u32]) -> Result<()
                     SouthWest => StepDir::SouthWest,
                     NorthWest => StepDir::NorthWest,
                 },
-            )
+            );
+            return Ok(());
         }
-        attack::COMMAND_TYPE_FIGHT_MODES_INTENT => PlayCommand::Combat(CombatCommand::Modes(
-            attack::decode_fight_modes_intent(payload)?,
-        )),
-        attack::COMMAND_TYPE_ATTACK_TARGET_INTENT => PlayCommand::Combat(
-            attack::decode_attack_target_intent(payload)?
-                .map_or(CombatCommand::Stop, CombatCommand::Attack),
-        ),
-        actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT => PlayCommand::Combat(
-            CombatCommand::Cast(actor_spell::decode_spell_cast_intent(payload)?.spell),
-        ),
+        attack::COMMAND_TYPE_FIGHT_MODES_INTENT => {
+            link.request_combat(CombatCommand::Modes(
+                attack::decode_fight_modes_intent(payload)
+                    .map_err(|error| format!("N07c fight modes: {error:?}"))?,
+            ));
+            return Ok(());
+        }
+        attack::COMMAND_TYPE_ATTACK_TARGET_INTENT => {
+            link.request_combat(
+                attack::decode_attack_target_intent(payload)
+                    .map_err(|error| format!("N07c attack target: {error:?}"))?
+                    .map_or(CombatCommand::Stop, CombatCommand::Attack),
+            );
+            return Ok(());
+        }
+        actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT => {
+            link.request_combat(CombatCommand::Cast(
+                actor_spell::decode_spell_cast_intent(payload)
+                    .map_err(|error| format!("N07c spell: {error:?}"))?
+                    .spell,
+            ));
+            return Ok(());
+        }
         item_view::COMMAND_TYPE_ITEM_MOVE_INTENT => {
-            let intent = item_view::decode_item_move_intent(payload)?;
+            let intent = item_view::decode_item_move_intent(payload)
+                .map_err(|error| format!("N07c captured command {kind}: {error:?}"))?;
             if intent.destination != item_view::ItemMoveDestination::MainBackpack {
                 return Err("unexpected N07c move destination".into());
             }
@@ -77,7 +94,8 @@ fn submit(link: &PlayLink, kind: u32, payload: &[u8], caps: &[u32]) -> Result<()
         }
         world_object::COMMAND_TYPE_USE_INTENT => {
             use oteryn_client_runtime::world_interaction::{Action, Command, Target};
-            let intent = world_object::decode_use_intent_target(caps, payload)?;
+            let intent = world_object::decode_use_intent_target(caps, payload)
+                .map_err(|error| format!("N07c captured command {kind}: {error:?}"))?;
             let world_object::UseTarget::Item(handle) = intent.target else {
                 return Err("N07c expected corpse USE".into());
             };
@@ -88,11 +106,15 @@ fn submit(link: &PlayLink, kind: u32, payload: &[u8], caps: &[u32]) -> Result<()
             })
         }
         cyclopedia_character::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB => {
-            PlayCommand::Feature(oteryn_client_runtime::raw_feature::FeatureCommand {
-                capability: cyclopedia_character::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
-                kind,
-                payload: payload.to_vec(),
-            })
+            use oteryn_client_ui::cyclopedia_character::Intent;
+            if payload != [1, 0, 0, 20]
+                || !link.cyclopedia_character_request(Intent::SelectTab(
+                    cyclopedia_character::CharacterTab::GeneralStats,
+                ))
+            {
+                return Err("N07c General Stats control refused the captured request".into());
+            }
+            return Ok(());
         }
         _ => return Err(format!("unexpected N07c captured command {kind}").into()),
     };
