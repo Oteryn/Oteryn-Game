@@ -74,9 +74,13 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     row.finish(&result);
 }
 
-const BREAD: TilePos = TilePos { x: 32359, y: 32133, floor: -8 };
-const BREAD_WEIGHT: i64 = 500;
-const BREAD_DURATION_MS: i32 = 120_000;
+const BREAD: TilePos = TilePos { x: 32504, y: 32292, floor: -7 };
+// Global Brown Bread: 4.00 oz per item and 96 seconds of nutrition.
+const BREAD_ID: u32 = 3602;
+const BREAD_KEY: &str = "oteryn:item.tibia.i3602";
+const BREAD_STACK: u32 = 3;
+const BREAD_WEIGHT: i64 = 400;
+const BREAD_DURATION_MS: i32 = 96_000;
 // Global Newhaven announcement (news 8543), archived in tibia-source-archive.json.
 const FED_PERIOD_MS: u64 = 3_000;
 
@@ -123,7 +127,7 @@ async fn pick_up_bread(
     row: &mut Row,
 ) -> TestResult<oteryn_protocol_oteryn::item_view::ItemEntry> {
     use oteryn_protocol_oteryn::{item_view as items, world_map::{MapDefinition, MapOrigin}};
-    let reference = provisioning::item_reference(&provisioning::item_index()?, 3600)?;
+    let reference = provisioning::item_reference(&provisioning::item_index()?, BREAD_ID)?;
     let occupied = c08_visible_occupants(client);
     let path = route_avoiding(
         world,
@@ -139,8 +143,8 @@ async fn pick_up_bread(
                 if tile(cell.position)? != BREAD { continue; }
                 let mut matches = cell.items.into_iter().filter(|item| item.definition == MapDefinition::Item(reference));
                 if let Some(item) = matches.next() {
-                    if item.count != 1 || matches.next().is_some() {
-                        return Err("C08 map Bread is not one unique item".into());
+                    if item.count != BREAD_STACK || matches.next().is_some() {
+                        return Err("C08 map Bread is not the unique three-item stack".into());
                     }
                     break 'find item;
                 }
@@ -166,12 +170,12 @@ async fn pick_up_bread(
     if picked.status != CommandStatus::Accepted || picked.outcome != items::ItemMoveOutcome::Moved {
         return Err(format!("C08 Bread pickup {source}: {picked:?}").into());
     }
-    row.food_changes.push(food_inventory(client, picked.command_id, picked.result_server_sequence, BREAD_WEIGHT).await?);
+    row.food_changes.push(food_inventory(client, picked.command_id, picked.result_server_sequence, i64::from(BREAD_STACK) * BREAD_WEIGHT).await?);
     let mut after = client.inventory().ok_or("C08 inventory absent after Bread pickup")?.clone();
     let index = after.entries.iter().position(|entry| entry.item_definition_ref == reference)
         .ok_or("C08 Bread pickup did not issue a carried handle")?;
     let bread = after.entries.remove(index);
-    if bread.count.get() != 1 || bread.appearance_id != ground.appearance_id || after != before {
+    if bread.count.get() != BREAD_STACK || bread.appearance_id != ground.appearance_id || after != before {
         return Err("C08 Bread pickup changed unrelated carried items".into());
     }
     evidence(&format!("C08_BREAD_PICKUP tile={BREAD:?} ground_handle={source} carried={bread:?} {picked:?}"));
@@ -206,7 +210,7 @@ async fn eat_bread(
     let mut expected = client.inventory().ok_or("C08 inventory absent before eating")?.clone();
     let index = expected.entries.iter().position(|item| *item == bread)
         .ok_or("C08 carried Bread instance changed before consuming it")?;
-    expected.entries.remove(index);
+    expected.entries[index].count = (BREAD_STACK - 1).try_into()?;
     client.take_events();
     let used = client.use_item(bread.handle).await?;
     if used.status != CommandStatus::Accepted || used.disposition != UseDisposition::Committed {
@@ -228,7 +232,7 @@ async fn eat_bread(
     evidence(&format!("C08_FOOD_COMMIT {receipt}"));
     let food = bread_status(client, used.result_server_sequence).await?;
     if !(1..=BREAD_DURATION_MS).contains(&food) {
-        return Err(format!("C08 Bread did not establish the Global 120-second food timer: {food}ms").into());
+        return Err(format!("C08 Bread did not establish the Global 96-second food timer: {food}ms").into());
     }
     Ok(())
 }
@@ -687,18 +691,17 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         .map_err(|error| admission_error("initial-admission", error))?;
     c08_wait_first_capacity(&mut client).await?;
     let dedicated = account.clients(clients);
-    let original_items = c08_item_observation(&mut client)?;
     let durable_items = c08_durable_items(&account.clients(clients)).await?;
     let bread = pick_up_bread(&mut client, world, row).await?;
     let mut carried = c08_durable_items(&dedicated).await?;
     let records = carried.iter().enumerate().filter_map(|(index, record)| {
         let fields = serde_json::from_str::<serde_json::Value>(record).ok()?;
-        (fields[4].as_str() == Some("oteryn:item.tibia.i3600")).then_some((index, fields))
+        (fields[4].as_str() == Some(BREAD_KEY)).then_some((index, fields))
     }).collect::<Vec<_>>();
     let [(index, record)] = records.as_slice() else {
         return Err("C08 expected one durable Bread instance after pickup".into());
     };
-    if record[2].as_str() != Some("backpack-entry") || record[6].as_u64() != Some(1) {
+    if record[2].as_str() != Some("backpack-entry") || record[6].as_u64() != Some(u64::from(BREAD_STACK)) {
         return Err(format!("C08 unexpected durable Bread: {record}").into());
     }
     carried.remove(*index);
@@ -804,8 +807,19 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
 
     require_isolated_poison_site(&mut client, dispel_site, "regeneration")?;
     eat_bread(&mut client, bread, row).await?;
-    if c08_item_observation(&mut client)? != original_items || c08_durable_items(&dedicated).await? != durable_items {
-        return Err("C08 Bread did not restore the original carried inventory".into());
+    let items_after_food = c08_item_observation(&mut client)?;
+    let durable_after_food = c08_durable_items(&dedicated).await?;
+    let mut expected_food = record.clone();
+    expected_food[6] = serde_json::Value::from(BREAD_STACK - 1);
+    let mut expected_durable = carried.iter()
+        .map(|item| serde_json::from_str::<serde_json::Value>(item))
+        .collect::<Result<Vec<_>, _>>()?;
+    expected_durable.insert(*index, expected_food);
+    let actual_durable = durable_after_food.iter()
+        .map(|item| serde_json::from_str::<serde_json::Value>(item))
+        .collect::<Result<Vec<_>, _>>()?;
+    if actual_durable != expected_durable {
+        return Err("C08 eating Brown Bread did not debit exactly one item from the durable stack".into());
     }
     let health = fed_regeneration(&mut client).await?;
     require_isolated_poison_site(&mut client, dispel_site, "regeneration")?;
@@ -883,7 +897,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let tick = resumed_poison_tick(
         &mut client, saved_position, admission_sequence, restored_health, first_due, amount,
     ).await?;
-    if c08_item_observation(&mut client)? != original_items || c08_durable_items(&dedicated).await? != durable_items {
+    if c08_item_observation(&mut client)? != items_after_food || c08_durable_items(&dedicated).await? != durable_after_food {
         return Err("C08 fresh admission changed durable inventory".into());
     }
     wait_for_c08_logout(&mut client, None).await?;
