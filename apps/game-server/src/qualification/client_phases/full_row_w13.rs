@@ -219,7 +219,9 @@ async fn observe_spawn(client: &DevClientSession) -> TestResult<SpawnObservation
         trace,
     ] = fields.as_slice()
     else {
-        return Err(format!("W13 spawn observation refused: {answer:?}").into());
+        return Err(
+            format!("BLOCKER-SERVER spawn={BRAINDEATH_SOURCE} observation={answer:?}").into(),
+        );
     };
     if interval.parse::<u64>()? != BRAINDEATH_INTERVAL_US
         || effective.parse::<u64>()? != BOOSTED_BRAINDEATH_INTERVAL_US
@@ -560,9 +562,16 @@ async fn prepare_hunter(
     character_prep::grant_item(&initial, HUNTER_SWORD_ID, 1).await?;
     harness_support::asserted_logout(&mut initial, clients.url).await?;
     drop(initial);
+    let mut equipped = connect_character(clients, 0xd3, 0).await?;
+    equip_hunter_sword(&mut equipped).await?;
+    harness_support::asserted_logout(&mut equipped, clients.url).await?;
+    drop(equipped);
     stage_hunter(clients, approach).await?;
 
     let mut client = connect_character(clients, 0xd3, 0).await?;
+    if !hunter_sword_equipped(&client, hunter_sword_definition()?) {
+        return Err("W13 persisted sword is missing from the hunter's right hand".into());
+    }
     let admitted = tile(client.world_spatial().actor_position)?;
     if admitted != approach {
         return Err(format!("W13 fixture position {admitted:?}, expected {approach:?}").into());
@@ -602,7 +611,6 @@ async fn prepare_hunter(
         )
         .into());
     }
-    equip_hunter_sword(&mut client).await?;
     evidence(&format!(
         "FIXTURE row=W13.full level={level} sword_skill={sword_skill} weapon={HUNTER_SWORD_ID}"
     ));
@@ -611,21 +619,26 @@ async fn prepare_hunter(
     Ok(client)
 }
 
+fn hunter_sword_definition() -> TestResult<std::num::NonZeroU32> {
+    provisioning::item_reference(&provisioning::item_index()?, HUNTER_SWORD_ID)
+}
+
+fn hunter_sword_equipped(client: &DevClientSession, definition: std::num::NonZeroU32) -> bool {
+    use oteryn_protocol_oteryn::item_view::EquipmentSlot;
+    client.inventory().is_some_and(|inventory| {
+        inventory.equipment.iter().any(|entry| {
+            entry.slot == EquipmentSlot::RightHand && entry.item.item_definition_ref == definition
+        })
+    })
+}
+
 async fn equip_hunter_sword(client: &mut DevClientSession) -> TestResult {
     use oteryn_dev_client::ItemMoveDestination;
     use oteryn_dev_client::client_runtime::inventory::MoveRequest;
     use oteryn_protocol_oteryn::item_view::{EquipmentSlot, ItemMoveOutcome};
 
-    let index = provisioning::item_index()?;
-    let definition = provisioning::item_reference(&index, HUNTER_SWORD_ID)?;
-    let equipped = |client: &DevClientSession| {
-        client.inventory().is_some_and(|inventory| {
-            inventory.equipment.iter().any(|entry| {
-                entry.slot == EquipmentSlot::RightHand
-                    && entry.item.item_definition_ref == definition
-            })
-        })
-    };
+    let definition = hunter_sword_definition()?;
+    let equipped = |client: &DevClientSession| hunter_sword_equipped(client, definition);
     if equipped(client) {
         return Err("W13 fixture sword was already equipped before the equip command".into());
     }

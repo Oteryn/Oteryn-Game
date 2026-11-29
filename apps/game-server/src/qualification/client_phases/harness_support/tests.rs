@@ -450,7 +450,7 @@ fn migrated_w13_rows_keep_shared_assertions() {
     assert!(client.contains("harness_support::replay_production_path("));
 
     let full = include_str!("../full_row_w13.rs");
-    assert_eq!(full.matches("harness_support::asserted_logout(").count(), 3);
+    assert_eq!(full.matches("harness_support::asserted_logout(").count(), 4);
     assert!(!full.contains(".logout().await"));
 }
 

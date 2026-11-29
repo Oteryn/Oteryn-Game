@@ -3140,9 +3140,7 @@ async fn control_loop(
                         "{} {}",
                         qualification_fixture::inspect_w13_spawn(config, spawn, &request)
                             .await
-                            .unwrap_or_else(
-                                || "rejected reason=spawn_point_unavailable".to_owned()
-                            ),
+                            .unwrap_or_else(|reason| format!("rejected reason={reason}")),
                         connection.unwrap_or("no-trace"),
                     ),
                     "qualification_w13_spawn",

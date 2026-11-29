@@ -249,24 +249,41 @@ pub(super) async fn inspect_w13_spawn(
     config: &NodeConfig,
     owners: Option<SpawnOwners<'_>>,
     request: &[u8],
-) -> Option<String> {
+) -> Result<String, &'static str> {
     if !config.qualification_fixture {
-        return None;
+        return Err("not_qualification");
     }
     let session = request
-        .strip_prefix(b"inspect-w13-spawn ")?
-        .strip_suffix(b"\n")?;
-    let session = crate::foundation::GameSessionId::decode(&parse_operation_id(session)?).ok()?;
-    let runtime = owners?.runtime.lock().await;
-    runtime.positioned_player_for_session(session).ok()??;
-    let point = runtime.qualification_spawn_point(
-        crate::foundation::MovementLocalPosition {
-            x: 32075,
-            y: 31829,
-            floor: -9,
-        },
-        "oteryn:creature.braindeath",
-    )?;
+        .strip_prefix(b"inspect-w13-spawn ")
+        .and_then(|request| request.strip_suffix(b"\n"))
+        .ok_or("invalid_request")?;
+    let session = crate::foundation::GameSessionId::decode(
+        &parse_operation_id(session).ok_or("invalid_session_id")?,
+    )
+    .map_err(|_| "invalid_session_id")?;
+    let runtime = owners.ok_or("no_channel_owner")?.runtime.lock().await;
+    runtime
+        .positioned_player_for_session(session)
+        .map_err(|_| "session_owner_stale")?
+        .ok_or("session_not_positioned")?;
+    let home = crate::foundation::MovementLocalPosition {
+        x: 32075,
+        y: 31829,
+        floor: -9,
+    };
+    let point = runtime
+        .qualification_spawn_point(home, "oteryn:creature.braindeath")
+        .ok_or_else(|| {
+            if runtime
+                .spawn_point_creatures()
+                .iter()
+                .any(|(_, cell, _)| *cell == home)
+            {
+                "spawn_identity_or_clock_unavailable"
+            } else {
+                "authored_point_not_realized"
+            }
+        })?;
     let live = point.live.map_or_else(
         || "- 0".into(),
         |actor| {
@@ -288,7 +305,7 @@ pub(super) async fn inspect_w13_spawn(
         },
     );
     let time = |value: Option<u64>| value.map_or_else(|| "-".into(), |value| value.to_string());
-    Some(format!(
+    Ok(format!(
         "w13-spawn {} {} {} {} {} {live} {pending} {} {} {}",
         point.source,
         point.ordinal,
