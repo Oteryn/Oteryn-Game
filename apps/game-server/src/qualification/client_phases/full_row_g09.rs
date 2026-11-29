@@ -313,6 +313,7 @@ async fn read_time(
     // 150 real seconds. Add the protocol's 10-second publication pacing bound.
     let deadline =
         tokio::time::Instant::now() + Duration::from_millis(60 * GLOBAL_MINUTE_MS + 10_000);
+    verdict::Harness::global().bounded_wait(deadline, "watch-clock-publication");
     loop {
         observe_use(
             client,
@@ -336,6 +337,7 @@ async fn read_time(
     let wire = capture
         .map(oteryn_dev_client::WireCapture::snapshot)
         .transpose()?;
+    verdict::Harness::global().progress("watch-clock-publication");
     harness_support::asserted_logout(client, url).await?;
     observe_use(
         client,
