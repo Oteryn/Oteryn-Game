@@ -1,7 +1,10 @@
 //! Shared assertions for indexed qualification rows.
 
 use super::TestResult;
-use oteryn_dev_client::{DevClientSession, native_session::{LogoutOutcome, SessionError, read_frame}};
+use oteryn_dev_client::{
+    DevClientSession,
+    native_session::{LogoutOutcome, SessionError, read_frame},
+};
 use oteryn_protocol_oteryn::container_tree::STATE_DOMAIN_CONTAINER_VIEWS;
 use oteryn_protocol_oteryn::item_view::{
     STATE_DOMAIN_CHARACTER_INVENTORY, STATE_DOMAIN_OPEN_CONTAINER,

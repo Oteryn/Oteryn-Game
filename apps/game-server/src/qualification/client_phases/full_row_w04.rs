@@ -15,8 +15,8 @@
 //! 6. Log out, obtain a fresh admission for the same character, query again, and
 //!    expect exactly the completed durable projection observed before logout.
 use super::client_row_w04::{
-    RaidObservation, arm_badger_fixture, log_malformed_refusal, matches_malformed_query_refusal,
-    require_badger_fixture,
+    RaidObservation, arm_badger_fixture, assert_badger_slot, badger_slot, log_malformed_refusal,
+    matches_malformed_query_refusal, observe_query, require_badger_fixture,
 };
 use super::*;
 use oteryn_dev_client::DevClientSession;
@@ -168,13 +168,14 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     );
 
     observation.drain(&mut client)?;
+    let slot = badger_slot(clients).await?;
     arm_badger_fixture("W04.full")?;
     verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
     let mut running = None;
     let mut spawned = None;
     let completed = loop {
         observation.drain(&mut client)?;
-        let state = query(&mut client).await?;
+        let (_, state, _refusals) = observe_query(&mut client, &mut observation, deadline).await?;
         if state.running && running.is_none() {
             if state.raid_key != "raid:badger" {
                 return Err(
@@ -237,6 +238,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
 
     observation.drain(&mut client)?;
     require_badger_fixture("W04.full")?;
+    assert_badger_slot(clients, slot).await?;
     let session = client.join_snapshot().game_session_id;
     observation.logout(client, clients).await?;
     let mut fresh = admit_character(clients, 0xb5, 1).await?;
