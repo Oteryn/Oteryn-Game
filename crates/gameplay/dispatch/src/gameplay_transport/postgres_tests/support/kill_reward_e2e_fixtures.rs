@@ -130,6 +130,7 @@ pub(super) fn scenario_with_creature_charmed(
         settings,
         false,
         false,
+        None,
     )
 }
 
@@ -144,12 +145,22 @@ pub(super) fn analyser_scenario() -> TestResult {
         (None, None, None),
         true,
         false,
+        None,
     )
 }
 
+pub(super) fn scenario_with_logout_block(loot_corpse: bool) -> TestResult {
+    scenario_with_creature_observed(
+        None, false, None, false, false, false, (None, None, None), false, false, Some(loot_corpse),
+    )
+}
+
+#[path = "kill_reward_e2e/logout_block.rs"]
+mod logout_block;
+
 pub(super) fn scenario_with_blocked_bounty_read() -> TestResult {
     scenario_with_creature_observed(
-        None, false, None, false, false, false, (None, None, None), false, true,
+        None, false, None, false, false, false, (None, None, None), false, true, None,
     )
 }
 
@@ -167,6 +178,7 @@ fn scenario_with_creature_observed(
     settings: KillScenarioSettings<'_>,
     analyser: bool,
     blocked_bounty_read: bool,
+    logout_block: Option<bool>,
 ) -> TestResult {
     let (charm, boss_policy, daily_target) = settings;
     let holy_target =
@@ -608,7 +620,11 @@ fn scenario_with_creature_observed(
                 .map_err(debug)?;
         }
 
-        owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&room));
+        let check_logout_block = logout_block.is_some();
+        owner.rooms = crate::gameplay_transport::SeamRooms::new(
+            check_logout_block.then_some(&room),
+            Some(&room),
+        );
         // In the past, so the owner clock already stands well after the swing clock's origin.
         owner.clock_origin = std::time::Instant::now()
             .checked_sub(Duration::from_secs(60))
@@ -630,7 +646,7 @@ fn scenario_with_creature_observed(
                             // Level 50 overcomes the rat's defence and armor. A high-level
                             // attacker kills the real Radiant in bounded swings;
                             // its native HP, defence, loot and corpse facts stay unchanged.
-                            level: if settle_radiant {
+                            level: if settle_radiant || check_logout_block {
                                 1_000_000
                             } else if charm.is_some() {
                                 30
@@ -1107,6 +1123,9 @@ fn scenario_with_creature_observed(
         // ARCH-PROGRESSION-SOURCE-0 §1.5: the session's progression binding, formed by the
         // production admission step from the Character root's stored revisions.
         owner.admit_progression_session(&mut admitted).await;
+        if logout_block == Some(true) {
+            super::item_look_fixtures::seed_main_backpack(&harness, &[]).await?;
+        }
         if analyser {
             admitted.continuity.selected_capabilities =
                 crate::gameplay_transport::capabilities::SelectedCapabilities::select(
@@ -1288,10 +1307,15 @@ fn scenario_with_creature_observed(
         }
         super::w22a_loot_fixtures::before_kill(&owner, &harness, actor, session).await?;
         let mut swings = 0;
-        loop {
+        let lethal_swing_at = loop {
             // ATTACK-2: the swing weapon (here fists) is read from the equipment owner first.
             owner.refresh_attack_weapon(actor, session).await;
-            owner.drain_auto_attacks().await;
+            let now = owner.owner_now();
+            if check_logout_block {
+                owner.drain_auto_attacks_at(now).await;
+            } else {
+                owner.drain_auto_attacks().await;
+            }
             let queued = owner
                 .states
                 .attack
@@ -1300,7 +1324,10 @@ fn scenario_with_creature_observed(
                 .kills()
                 .has_session(session);
             if queued {
-                break;
+                if check_logout_block {
+                    assert_eq!(swings, 0, "the logout block case uses one aggression");
+                }
+                break now;
             }
             swings += 1;
             assert!(swings < 64, "{creature_key} dies to auto-attack swings");
@@ -1308,7 +1335,7 @@ fn scenario_with_creature_observed(
                 .clock_origin
                 .checked_sub(PASS)
                 .expect("a monotonic clock older than the passes");
-        }
+        };
         let mut daily_expected_loot = None;
         if let Some(target) = daily_target {
             let attack = owner.states.attack.lock().await;
@@ -1681,13 +1708,16 @@ fn scenario_with_creature_observed(
         } else {
             children
         };
-        let decay = match reconcile.filter(|_| !settle_radiant) {
-            Some(reconcile) => {
+        let decay = match (logout_block, reconcile.filter(|_| !settle_radiant)) {
+            (Some(loot_corpse), _) => {
+                logout_block::qualify(&owner, admitted, lethal_swing_at.get(), loot_corpse).await
+            }
+            (None, Some(reconcile)) => {
                 super::corpse_decay_fixtures::qualify(&mut owner, &harness, children, reconcile)
                     .await
                     .map_err(|error| format!("corpse decay qualification: {error}").into())
             }
-            None => Ok(()),
+            (None, None) => Ok(()),
         };
 
         drop(owner);
