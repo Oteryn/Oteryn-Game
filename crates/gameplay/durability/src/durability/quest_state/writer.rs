@@ -1730,6 +1730,9 @@ impl DurabilityRoot {
                         }
                         stored.insert(key, row.try_get("value")?);
                     }
+                    if quest == "oteryn:quest.spike_task" {
+                        super::storage::restore_spike_visits(&mut tx, character, &mut stored).await?;
+                    }
                     // Resolve World authority before planning lifecycle-driven
                     // Character resets. Receipt replay returned above this boundary.
                     let hive_progress = quest == oteryn_gameplay_quests::quest::shared_world_progress::HIVE_QUEST
