@@ -653,7 +653,7 @@ pub(super) fn require_exact_logout_lock(
             .map(|line| owner_number(line, "owner_us"))
             .collect::<TestResult<Vec<_>>>()?;
         let incoming = incoming.into_iter().filter(|at| *at <= owner_us).max();
-        let latest = aggression.max(incoming.unwrap_or(0));
+        let latest = incoming.iter().copied().fold(aggression, u64::max);
         evidence(&format!(
             "S15B_LOCK_SOURCE player_us={aggression} rat_us={incoming:?} effective_us={latest}"
         ));
