@@ -147,6 +147,7 @@ where
             ));
         }
     }
+    let refresh_capacity = inventory_capacity::reread_after_command(session, command, &dispatch);
     emit(
         stream,
         authority,
@@ -157,6 +158,9 @@ where
         outcome.training_logged_out,
     )
     .await?;
+    if refresh_capacity {
+        inventory_capacity::refresh(stream, authority, session).await?;
+    }
     super::analyser::emit(stream, authority, session).await
 }
 

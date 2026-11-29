@@ -966,7 +966,11 @@ async fn require_committed_publication(
             return Ok(());
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err("C11 command failed to publish its committed capacity or inventory".into());
+            return Err(format!(
+                "C11 command failed to publish committed state: capacity_pending={} inventory_pending={}",
+                change.is_some(),
+                inventory.is_some(),
+            ).into());
         }
         client.service_liveness(Duration::from_millis(20)).await?;
     }

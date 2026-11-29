@@ -43,12 +43,12 @@ where
 }
 
 /// INVCAP-1: a command of this connection that committed an item change (a move, a pickup or
-/// drop, a use, an NPC trade) makes the next visibility tick reread the capacity.
+/// drop, a use, an NPC trade) invalidates the prior capacity publication.
 pub(super) fn reread_after_command(
     session: &mut ServeState,
     command: oteryn_protocol_oteryn::ClientCommandView<'_>,
     dispatch: &Dispatch,
-) {
+) -> bool {
     use oteryn_protocol_oteryn::{mail, player_trade, wheel};
     let command_type = command.command_type;
     let committed_transfer = match dispatch {
@@ -64,9 +64,11 @@ pub(super) fn reread_after_command(
         }
         _ => false,
     };
-    if committed_transfer || changes_carried_weight(dispatch) {
+    let refresh = committed_transfer || changes_carried_weight(dispatch);
+    if refresh {
         session.inventory_capacity_refresh_at = None;
     }
+    refresh
 }
 
 pub(super) fn changes_carried_weight(dispatch: &Dispatch) -> bool {
