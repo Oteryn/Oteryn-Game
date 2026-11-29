@@ -848,6 +848,9 @@ fn e2e_i03_replays_original_look_results() -> TestResult {
         .create_new(true)
         .open(directory.join("i03.replayed"))?;
     let mut previous = (0, 0);
+    let (link, _, outbox) = play_channel();
+    assert!(link.look_message().is_none());
+    let mut last_receipt = 0;
     let mut state = ScreenMessages::default();
     for (file, expected) in [
         ("i03-self.json", "You see yourself (Level 1, sorcerer)."),
@@ -875,13 +878,20 @@ fn e2e_i03_replays_original_look_results() -> TestResult {
             return Err(format!("{file}: I03 envelope metadata mismatch").into());
         }
         let payload: Vec<u8> = serde_json::from_value(capture["payload"].clone())?;
-        state.observe_look(
-            &LookMessage {
-                receipt: sequence,
-                text: oteryn_client_runtime::world_interaction::project_look_result(&payload),
-            },
-            Duration::ZERO,
+        outbox.deliver_world_context(
+            oteryn_client_runtime::world_interaction::Action::Look,
+            Ok(oteryn_client_runtime::world_interaction::project_look_result(&payload)),
+        )?;
+        let message = link
+            .look_message()
+            .ok_or("I03 native LOOK delivery missing")?;
+        assert_eq!(
+            message.receipt,
+            last_receipt + 1,
+            "{file}: stale mailbox receipt"
         );
+        last_receipt = message.receipt;
+        state.observe_look(&message, Duration::ZERO);
         let mut text = Text::default();
         let mut colour = TextColor::default();
         project_text(

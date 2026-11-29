@@ -78,21 +78,29 @@ fn quantity(client: &DevClientSession, reference: std::num::NonZeroU32) -> TestR
 }
 
 async fn wait_quantity(client: &mut DevClientSession, reference: std::num::NonZeroU32, expected: u64) -> TestResult<u64> {
-    wait_quantities(client, &[(reference, expected)]).await
+    wait_quantities(client, &[(reference, expected)], false).await
 }
 
-async fn wait_quantities(client: &mut DevClientSession, expected: &[(std::num::NonZeroU32, u64)]) -> TestResult<u64> {
+async fn wait_quantities(client: &mut DevClientSession, expected: &[(std::num::NonZeroU32, u64)], require_first: bool) -> TestResult<u64> {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
+        let mut observed = None;
         for event in client.take_events() {
-            if let SessionEvent::Inventory(delta) = event
-                && quantities_match(expected, |id| delta.value.entries.iter()
+            if let SessionEvent::Inventory(delta) = event {
+                let matches = quantities_match(expected, |id| delta.value.entries.iter()
                     .filter(|item| item.item_definition_ref == id)
                     .map(|item| u64::from(item.count.get()))
-                    .sum())
-            {
-                return Ok(delta.server_sequence);
+                    .sum());
+                if require_first && (!matches || observed.is_some()) {
+                    return Err(format!("unexpected inventory publication for {expected:?}: {delta:?}").into());
+                }
+                if matches {
+                    observed = Some(delta.server_sequence);
+                }
             }
+        }
+        if let Some(sequence) = observed {
+            return Ok(sequence);
         }
         if tokio::time::Instant::now() >= deadline {
             return Err(format!("inventory delta timeout expected={expected:?} observed={:?}", quantities(client)?).into());
@@ -121,7 +129,7 @@ pub(super) async fn acquire_from(
     world: &BundleWorld,
     id: u32,
     amount: u32,
-    seller: Option<(&str, &str, TilePos, u64)>,
+    seller: Option<(&str, &str, TilePos, TilePos, u64)>,
 ) -> TestResult<u64> {
     use oteryn_dev_client::client_runtime::npc_shop as runtime;
     use oteryn_protocol_oteryn::npc_service as wire;
@@ -139,15 +147,19 @@ pub(super) async fn acquire_from(
     let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
     let here = tile(client.world_spatial().actor_position)?;
     let placed = |p: &oteryn_world_bundle::npc::Placement| {
-        seller.is_none_or(|(_, _, tile, _)| (p.x, p.y, p.floor) == (tile.x, tile.y, tile.floor))
+        seller.is_none_or(|(_, _, tile, _, _)| (p.x, p.y, p.floor) == (tile.x, tile.y, tile.floor))
     };
     let (npc, path) = metadata.npcs.npcs.iter().filter(|npc| {
-        sellers.contains(&npc.key) && seller.is_none_or(|(key, _, _, _)| npc.key == key)
+        sellers.contains(&npc.key) && seller.is_none_or(|(key, _, _, _, _)| npc.key == key)
     }).filter_map(|npc| {
         route(world, here, |at| npc.placements.iter().filter(|p| placed(p)).any(|p| {
-            p.floor == at.floor && at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)) <= 3
+            p.floor == at.floor && seller.map_or_else(
+                || at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)) <= 3,
+                |(_, _, _, approach, _)| at == approach
+                    && u32::from(at.x.abs_diff(p.x).max(at.y.abs_diff(p.y))) <= wire::TALK_RANGE_TILES,
+            )
         })).map(|path| (npc, path))
-    }).min_by_key(|(_, path)| path.len()).ok_or_else(|| format!("no walk route to seller for item {id}; sellers={sellers:?}"))?;
+    }).min_by_key(|(_, path)| path.len()).ok_or_else(|| format!("no walk route for item {id} from {here:?} to pinned seller/approach {seller:?}; sellers={sellers:?}"))?;
     if seller.is_some() {
         for direction in path {
             let before = tile(client.world_spatial().actor_position)?;
@@ -161,7 +173,7 @@ pub(super) async fn acquire_from(
         let entities = client.world_entities().ok_or("seller entity view absent")?;
         let mut actors = entities.iter().filter(|entity| {
             entity.kind == oteryn_dev_client::EntityKind::Npc
-                && seller.is_none_or(|(_, name, _, _)| entity.display_name.is_some_and(|value| value.as_str() == Ok(name)))
+                && seller.is_none_or(|(_, name, _, _, _)| entity.display_name.is_some_and(|value| value.as_str() == Ok(name)))
                 && npc.placements.iter().filter(|p| placed(p)).any(|p| {
                     entity.position.x == i32::from(p.x) && entity.position.y == i32::from(p.y)
                         && entity.position.floor == -i16::from(p.floor)
@@ -173,7 +185,7 @@ pub(super) async fn acquire_from(
         }
         actor
     };
-    let unit_price = seller.map(|(_, _, _, price)| price);
+    let unit_price = seller.map(|(_, _, _, _, price)| price);
     for text in ["hi", "trade"] {
         let reply = runtime::talk(client.session_mut(), &wire::NpcTalkIntent { npc_actor: actor, text: text.into() }).await?;
         if reply != wire::NpcIntentDisposition::Ok { return Err(format!("NPC {text} reply={reply:?}").into()); }
@@ -202,7 +214,7 @@ pub(super) async fn acquire_from(
     if reply != wire::NpcIntentDisposition::Ok { return Err(format!("buy item={id} reply={reply:?} price={} quantity={amount}", offer.unit_price).into()); }
     let expected = before + u64::from(offer.count) * u64::from(amount);
     if let Some(debit) = expected_gold {
-        wait_quantities(client, &[(reference, expected), (gold, debit)]).await
+        wait_quantities(client, &[(reference, expected), (gold, debit)], true).await
     } else {
         wait_quantity(client, reference, expected).await
     }
@@ -305,7 +317,7 @@ async fn refill_keg(
     if reply.status != CommandStatus::Accepted || disposition != UseDisposition::Committed {
         return Err(format!("keg-use status={:?} disposition={disposition:?}", reply.status).into());
     }
-    wait_quantities(client, &[(flask, flask_before - 1), (potion, potion_before + 1)]).await?;
+    wait_quantities(client, &[(flask, flask_before - 1), (potion, potion_before + 1)], false).await?;
     Ok(())
 }
 

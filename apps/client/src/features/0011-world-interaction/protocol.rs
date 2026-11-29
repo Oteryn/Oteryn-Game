@@ -29,6 +29,16 @@ impl Outbox {
         // are taken to the wire frame, inside the runtime send.
         let raw_wire = lock(&self.0).wire_frame() == crate::play::wire_frame::WireFrame::Raw;
         let result = session.world_context(command, raw_wire).await;
+        self.deliver_world_context(command.action, result)
+    }
+
+    pub(crate) fn deliver_world_context(
+        &self,
+        action: oteryn_client_runtime::world_interaction::Action,
+        result: Result<String, oteryn_session::SessionError>,
+    ) -> Result<(), oteryn_session::SessionError> {
+        #[cfg(not(bevy_shell))]
+        let _ = action;
         let mut mailbox = lock(&self.0);
         mailbox.world_context.pending = false;
         mailbox.use_with_pending = false;
@@ -39,7 +49,7 @@ impl Outbox {
                 #[cfg(bevy_shell)]
                 crate::play::feature_local_text_messages::view::record_look(
                     &mut mailbox,
-                    command.action,
+                    action,
                     &text,
                 );
                 mailbox

@@ -231,6 +231,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
                 y: 32222,
                 floor: -7,
             },
+            TilePos {
+                x: 32398,
+                y: 32226,
+                floor: -7,
+            },
             150,
         )),
     )
@@ -257,6 +262,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             TilePos {
                 x: 32377,
                 y: 32200,
+                floor: -7,
+            },
+            TilePos {
+                x: 32377,
+                y: 32204,
                 floor: -7,
             },
             8,
@@ -305,7 +315,7 @@ const SPELLBOOK_KEY: &str = "oteryn:item.tibia.i3059";
 const PARCHMENT_KEY: &str = "oteryn:item.tibia.i2814";
 const GOLD_KEY: &str = "oteryn:item.tibia.i3031";
 
-type DurableItem = (
+pub(super) type DurableItem = (
     String,
     String,
     i64,
@@ -316,8 +326,15 @@ type DurableItem = (
 );
 
 async fn durable_items(clients: &SeamClients<'_>) -> TestResult<Vec<DurableItem>> {
+    durable_items_for(clients.url, &clients.characters[0]).await
+}
+
+pub(super) async fn durable_items_for(
+    url: &str,
+    character: &[u8; 16],
+) -> TestResult<Vec<DurableItem>> {
     use sqlx::Connection as _;
-    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let mut database = sqlx::PgConnection::connect(url).await?;
     Ok(sqlx::query_as(
         "WITH RECURSIVE roots(id, slot) AS (
              SELECT item_instance_id, NULL::smallint FROM game_item_container_slots
@@ -341,7 +358,7 @@ async fn durable_items(clients: &SeamClients<'_>) -> TestResult<Vec<DurableItem>
          LEFT JOIN game_item_texts t ON t.item_instance_id = c.id
          WHERE i.lifecycle = 1 ORDER BY c.id",
     )
-    .bind(clients.characters[0].as_slice())
+    .bind(character.as_slice())
     .fetch_all(&mut database)
     .await?)
 }

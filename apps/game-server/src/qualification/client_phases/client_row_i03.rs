@@ -26,6 +26,62 @@ fn capture(
     Ok(())
 }
 
+async fn capacity_baseline(
+    clients: &SeamClients<'_>,
+    client: &DevClientSession,
+) -> TestResult<harness_support::CapacityAssertions> {
+    use oteryn_protocol_oteryn::inventory_capacity::{
+        CAPABILITY_INVENTORY_CAPACITY_V1, InventoryCapacity,
+    };
+    let capabilities = client.selected_capabilities();
+    if !capabilities.contains(&CAPABILITY_INVENTORY_CAPACITY_V1) {
+        return Err("I03.client inventory capacity capability missing".into());
+    }
+    let profiles: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../content/items/definitions/spell-native-profiles.json"
+    ))?;
+    let records = profiles["records"]
+        .as_array()
+        .ok_or("missing reference weights")?;
+    let committed =
+        super::full_row_i03::durable_items_for(clients.url, &clients.characters[1]).await?;
+    if committed.is_empty() {
+        return Err("missing committed starter inventory".into());
+    }
+    let mut carried = 0_u64;
+    for (_, key, quantity, ..) in committed {
+        let mut weights = records
+            .iter()
+            .filter(|record| record["production_definition"]["production_key"] == key);
+        let item = weights
+            .next()
+            .ok_or_else(|| format!("missing reference weight for {key}"))?;
+        if weights.next().is_some() {
+            return Err(format!("ambiguous reference weight for {key}").into());
+        }
+        let weight = item["semantics"]["physical"]["value"]["weight"]["value"]
+            .as_u64()
+            .ok_or_else(|| format!("unknown reference weight for {key}"))?;
+        carried = carried
+            .checked_add(
+                weight
+                    .checked_mul(u64::try_from(quantity)?)
+                    .ok_or("carried weight overflow")?,
+            )
+            .ok_or("carried weight overflow")?;
+    }
+    // Global Newhaven increased the level-one base capacity to 600 oz.
+    // docs/architecture/GAME-CHAR-01_STAGE_B_REFERENCE_EVIDENCE_RECONCILIATION.md:310
+    let expected =
+        InventoryCapacity::from_carried(60_000, carried).ok_or("invalid starter capacity")?;
+    harness_support::CapacityAssertions::new(
+        capabilities,
+        expected,
+        carried,
+        client.last_server_sequence() + 1,
+    )
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let directory = std::fs::canonicalize(required("E2E_ALL_CAPTURE_DIR")?)?;
     if directory
@@ -37,6 +93,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err("I03 replay requires an empty capture directory at journey start".into());
     }
     let mut client = connect_world(clients, 0x03).await?;
+    let mut capacity = capacity_baseline(clients, &client).await?;
     let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
     let entities = client
         .world_entities()
@@ -66,9 +123,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     {
         return Err("I03 negative handle is already present".into());
     }
-    let assert_unchanged = |client: &mut DevClientSession, step: &str| -> TestResult {
+    let assert_unchanged = |client: &mut DevClientSession,
+                            capacity: &mut harness_support::CapacityAssertions,
+                            step: &str|
+     -> TestResult {
         for event in client.take_events() {
             use oteryn_dev_client::native_session::SessionEvent;
+            if let SessionEvent::InventoryCapacity(delta) = event {
+                capacity.observe_capacity(delta.value, delta.server_sequence, &mut None)?;
+                continue;
+            }
             if matches!(
                 event,
                 SessionEvent::Inventory(_)
@@ -87,7 +151,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         }
         Ok(())
     };
-    client.take_events();
+    assert_unchanged(&mut client, &mut capacity, "at admission")?;
     let own_command = Command {
         action: Action::Look,
         target: Target::Creature(own),
@@ -102,7 +166,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     })
     .await?;
     let own_reply = own_result.ok_or("I03.client self LOOK did not dispatch")?;
-    assert_unchanged(&mut client, "self LOOK")?;
+    assert_unchanged(&mut client, &mut capacity, "self LOOK")?;
     let mut item_result = None;
     let item_command = Command {
         action: Action::Look,
@@ -114,7 +178,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     })
     .await?;
     let item_reply = item_result.ok_or("I03.client backpack LOOK did not dispatch")?;
-    assert_unchanged(&mut client, "backpack LOOK")?;
+    assert_unchanged(&mut client, &mut capacity, "backpack LOOK")?;
     let stale_command = Command {
         target: Target::Item(absent),
         ..item_command
@@ -130,7 +194,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         )
         .into());
     }
-    assert_unchanged(&mut client, "native stale LOOK")?;
+    assert_unchanged(&mut client, &mut capacity, "native stale LOOK")?;
     // The authored upper step on the west staircase is an ordinary map
     // item selection. This item has no native inspection policy.
     use oteryn_protocol_oteryn::world_map::{MapDefinition, MapOrigin};
@@ -216,7 +280,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             format!("I03.client west step LOOK: {decoded:?} feedback={refusal_text:?}").into(),
         );
     }
-    assert_unchanged(&mut client, "west step LOOK")?;
+    assert_unchanged(&mut client, &mut capacity, "west step LOOK")?;
     let expected_own = "You see yourself (Level 1, sorcerer).";
     let expected_item = "You see backpack (Vol:20).\nImbuement slots: 1.\nIt weighs 18.00 oz.";
     if own_text != expected_own || item_text != expected_item {
@@ -226,16 +290,22 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .into());
     }
     harness_support::asserted_logout(&mut client, clients.url).await?;
-    assert_unchanged(&mut client, "through asserted logout")?;
+    assert_unchanged(&mut client, &mut capacity, "through asserted logout")?;
+    capacity.require_initial()?;
     drop(client);
     let mut fresh = connect_world(clients, 0x03).await?;
     if uuid_text(fresh.join_snapshot().game_session_id.as_bytes()) == session {
         return Err("I03.client relog reused the LOOK session".into());
     }
-    fresh.take_events();
-    assert_unchanged(&mut fresh, "post-relog LOOK state")?;
+    let mut capacity = capacity_baseline(clients, &fresh).await?;
+    assert_unchanged(&mut fresh, &mut capacity, "post-relog LOOK state")?;
     harness_support::asserted_logout(&mut fresh, clients.url).await?;
-    assert_unchanged(&mut fresh, "through post-relog asserted logout")?;
+    assert_unchanged(
+        &mut fresh,
+        &mut capacity,
+        "through post-relog asserted logout",
+    )?;
+    capacity.require_initial()?;
     capture(&directory, "i03-self.json", &session, &own_reply)?;
     capture(&directory, "i03-item.json", &session, &item_reply)?;
     capture(&directory, "i03-refusal.json", &session, &refusal_reply)?;

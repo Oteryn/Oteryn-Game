@@ -350,6 +350,15 @@ impl CapacityAssertions {
         let Some(DeltaSidecar::InventoryCapacity(current)) = sidecar else {
             return Ok(());
         };
+        self.observe_capacity(current, sequence, expected_change)
+    }
+
+    pub(super) fn observe_capacity(
+        &mut self,
+        current: InventoryCapacity,
+        sequence: u64,
+        expected_change: &mut Option<CapacityChange>,
+    ) -> TestResult {
         match self.last {
             None => {
                 if current != self.committed_at_admission || sequence != self.initial_sequence {
@@ -391,6 +400,14 @@ impl CapacityAssertions {
         self.last = Some(current);
         Ok(())
     }
+
+    pub(super) fn require_initial(&self) -> TestResult {
+        if self.last.is_none() {
+            return Err("missing initial inventory capacity publication".into());
+        }
+        Ok(())
+    }
+
 }
 
 /// After the asserted reply and after sending LOGOUT, reads from the raw row
