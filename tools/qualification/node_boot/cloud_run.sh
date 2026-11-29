@@ -69,6 +69,14 @@ export OTERYN_AUTO_START=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
 unset RUNNER_TEMP
 docker info >/dev/null 2>&1 || blocked docker_unavailable
 
+# A host can run multiple disposable stacks. Do not share Platform's default
+# native TLS listener, which is separate from the internal HTTPS listener.
+if [[ -z "${GAME_PLATFORM_NATIVE_PORT:-}" ]]; then
+  GAME_PLATFORM_NATIVE_PORT=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])') \
+    || blocked platform_native_port_unavailable
+fi
+export GAME_PLATFORM_NATIVE_PORT
+
 script_dir=$(dirname -- "${BASH_SOURCE[0]}")
 cd -- "$script_dir/../../.." 2>/dev/null || blocked checkout_unavailable
 work_dir=$(mktemp -d /tmp/node-boot-cloud.XXXXXX 2>/dev/null) || blocked work_dir_unavailable

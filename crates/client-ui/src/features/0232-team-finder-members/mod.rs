@@ -4,7 +4,7 @@ mod protocol;
 mod state;
 mod view;
 pub use input::open_key;
-pub use protocol::{apply_result, leader, member, query};
+pub use protocol::{apply_result, apply_selected, leader, member, query};
 pub use state::{Panel, TeamFilter};
 pub use view::panel_text;
 #[cfg(test)]

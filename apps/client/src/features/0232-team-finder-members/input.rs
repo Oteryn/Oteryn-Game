@@ -149,9 +149,7 @@ impl PlayLink {
         leader: &oteryn_client_ui::team_finder_leader::Panel,
         action: TeamControl,
     ) -> bool {
-        use oteryn_client_ui::team_finder::{
-            MemberStatus, TeamFinderResult, leader as decide, member, query,
-        };
+        use oteryn_client_ui::team_finder::{apply_selected, leader as decide, query};
         let mut mailbox = lock(&self.mailbox);
         if !mailbox.discovery.teams.open {
             return false;
@@ -231,31 +229,7 @@ impl PlayLink {
             TeamControl::Browse(next) => query(panel, false, next),
             TeamControl::Applicants(next) => query(panel, true, next),
             TeamControl::Decide(action) => decide(panel, action),
-            TeamControl::Apply(cancel) => {
-                let Some(TeamFinderResult::Browse { listings, .. }) = &panel.result else {
-                    return false;
-                };
-                let Some(row) = panel
-                    .visible_indices()
-                    .get(panel.selected_row)
-                    .and_then(|index| listings.get(*index))
-                else {
-                    return false;
-                };
-                let allowed = if cancel {
-                    matches!(
-                        row.status,
-                        MemberStatus::Pending | MemberStatus::Invited | MemberStatus::Accepted
-                    )
-                } else {
-                    matches!(row.status, MemberStatus::None | MemberStatus::Denied)
-                        && row.occupied_slots < row.listing.slots
-                };
-                if !allowed {
-                    return false;
-                }
-                member(panel, cancel)
-            }
+            TeamControl::Apply(cancel) => apply_selected(panel, cancel),
             _ => return false,
         };
         let Some(command) = command else {

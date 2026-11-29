@@ -270,7 +270,7 @@ async fn drive(
                     "replay-select",
                     &members_panel,
                 )?;
-                members::member(&mut members_panel, matches!(step, Step::Cancel))
+                members::apply_selected(&mut members_panel, matches!(step, Step::Cancel))
             }
             Step::Publish => leader::protocol::request(&mut leader_panel, Some(listing)),
             Step::Remove => leader::protocol::request(&mut leader_panel, None),
@@ -303,15 +303,17 @@ async fn drive(
                     "replay-browse-exact",
                     &row,
                 )?;
-                let rendered = members::panel_text(&members_panel);
-                let expected = match status {
-                    Some(status) => format!(
-                        "Social — Join team\r\nPage received\r\n1 of 1 teams on this page\r\n{}: level 3–4321, 5 free, {status:?}",
-                        leader_profile.name,
-                    ),
-                    None => "Social — Join team\r\nPage received\r\n0 of 0 teams on this page\r\nNo teams match. Adjust filters or browse the next page.".to_owned(),
-                };
-                expect(rendered == expected, "replay-browse-render", &rendered)?;
+                let labels = members_panel.desktop_row_labels();
+                let expected: Vec<_> = status
+                    .into_iter()
+                    .map(|status| {
+                        format!(
+                            "> {} — 3–4321; 5 free; Boss(1); {status:?}",
+                            leader_profile.name
+                        )
+                    })
+                    .collect();
+                expect(labels == expected, "replay-desktop-browse", labels)?;
             }
             Step::Applicants(pending) => {
                 expect(
@@ -328,29 +330,23 @@ async fn drive(
                     "replay-applicants-exact",
                     &members_panel,
                 )?;
-                let mut expected = "Social — Assemble team\r\nPage received".to_owned();
+                let mut expected = Vec::new();
                 if let Some(pending) = pending {
-                    use std::fmt::Write;
-                    write!(
-                        expected,
-                        "\r\nAdvertisement: level 3–4321, vocations 63, 7 slots, target Boss(1), start {}\r\nOccupied: 2\r\n{}: level 625, vocation 1, Accepted",
-                        listing.timestamp, leader_profile.name,
-                    )?;
+                    expected.push(format!("> {} — level 625; Accepted", leader_profile.name));
                     if pending {
-                        write!(
-                            expected,
-                            "\r\n{}: level 20, vocation 3, Pending",
-                            member_profile.name
-                        )?;
+                        expected.push(format!("{} — level 20; Pending", member_profile.name));
                     }
-                } else {
-                    expected.push_str("\r\nNo active advertisement. Publish one to assemble a team.\r\nOccupied: 0");
                 }
-                let rendered = members::panel_text(&members_panel);
-                expect(rendered == expected, "replay-applicants-render", &rendered)?;
+                let labels = members_panel.desktop_row_labels();
+                expect(labels == expected, "replay-desktop-applicants", labels)?;
             }
             Step::Request | Step::Cancel => {
                 let page = members::apply_result(&mut members_panel, &reply);
+                expect(
+                    members_panel.desktop_row_labels().is_empty(),
+                    "replay-desktop-stale-rows",
+                    &members_panel,
+                )?;
                 let rendered = members::panel_text(&members_panel);
                 expect(
                     rendered

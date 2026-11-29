@@ -305,7 +305,7 @@ impl Page {
             }
         }
 
-        let names = panel.visible_names();
+        let names = panel.desktop_row_labels();
         let status = if !panel.selected {
             tr!("Team discovery is unavailable in this session")
         } else if panel.result.is_none() && panel.pending.is_none() {
@@ -336,16 +336,11 @@ impl Page {
         for (index, row) in self.rows.iter().enumerate() {
             let name = names.get(index);
             visibility(commands, row.entity, name.is_some());
-            let value = match name {
-                Some(name) if index == panel.selected_row => format!("> {name}"),
-                Some(name) => name.clone(),
-                None => String::new(),
-            };
             row.project(
                 commands,
                 key,
                 Kind::Select(index),
-                &value,
+                name.map_or("", String::as_str),
                 name.is_some() && panel.selected && panel.pending.is_none(),
             );
         }

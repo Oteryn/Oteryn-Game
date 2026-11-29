@@ -99,3 +99,14 @@ impl Panel {
         }
     }
 }
+
+impl Panel {
+    /// Labels used by the desktop row buttons, including the selection marker.
+    pub fn desktop_row_labels(&self) -> Vec<String> {
+        let mut labels = self.visible_names();
+        if let Some(selected) = labels.get_mut(self.selected_row) {
+            selected.insert_str(0, "> ");
+        }
+        labels
+    }
+}

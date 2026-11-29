@@ -95,3 +95,24 @@ pub fn apply_result(panel: &mut Panel, response: &ServerMechanicResponse) -> boo
     panel.feedback = tr!("Team Finder request refused or invalid reply; refresh").into();
     false
 }
+
+/// Handle the desktop Apply or Withdraw control for the current browse row.
+pub fn apply_selected(panel: &mut Panel, cancel: bool) -> Option<ServerMechanicCommand> {
+    let Some(TeamFinderResult::Browse { listings, .. }) = &panel.result else {
+        return None;
+    };
+    let row = listings.get(*panel.visible_indices().get(panel.selected_row)?)?;
+    let allowed = if cancel {
+        matches!(
+            row.status,
+            MemberStatus::Pending | MemberStatus::Invited | MemberStatus::Accepted
+        )
+    } else {
+        matches!(row.status, MemberStatus::None | MemberStatus::Denied)
+            && row.occupied_slots < row.listing.slots
+    };
+    if !allowed {
+        return None;
+    }
+    member(panel, cancel)
+}
