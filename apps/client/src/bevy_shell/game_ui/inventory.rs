@@ -10,6 +10,10 @@ mod amount;
 mod bulk;
 #[cfg(test)]
 mod bulk_tests;
+#[cfg(test)]
+pub(crate) use bulk_tests::{
+    rendered_browse_pickup, rendered_inventory, verify_rendered_browse_refresh,
+};
 mod dialogs;
 mod expiry;
 #[cfg(test)]

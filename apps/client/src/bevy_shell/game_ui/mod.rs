@@ -36,6 +36,10 @@ mod inventory;
 pub(super) use inventory::ItemPointerCapture;
 #[cfg(test)]
 pub(super) use inventory::initialize_item_pointer_test_state;
+#[cfg(test)]
+pub(crate) use inventory::{
+    rendered_browse_pickup, rendered_inventory, verify_rendered_browse_refresh,
+};
 pub(super) mod item_details;
 mod journal;
 pub(super) mod layout;

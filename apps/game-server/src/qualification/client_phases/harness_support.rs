@@ -376,6 +376,20 @@ pub(in crate::qualification) struct CapacityAssertions {
     initial_sequence: u64,
 }
 
+pub(super) fn capacity_baseline(
+    selected_capabilities: &[u32],
+    committed_at_admission: InventoryCapacity,
+    carried: u64,
+    initial_sequence: u64,
+) -> TestResult<CapacityAssertions> {
+    CapacityAssertions::new(
+        selected_capabilities,
+        committed_at_admission,
+        carried,
+        initial_sequence,
+    )
+}
+
 #[allow(dead_code)] // Row migrations are separate from the shared harness lane.
 impl CapacityAssertions {
     pub(in crate::qualification) fn new(

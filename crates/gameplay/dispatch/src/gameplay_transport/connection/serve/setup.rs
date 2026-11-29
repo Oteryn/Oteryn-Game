@@ -529,6 +529,7 @@ async fn live<A: FreshAdmissionAuthority>(
         guild_emblems: Vec::new(),
         inventory_capacity: None,
         inventory_capacity_refresh_at: None,
+        inventory_capacity_command: None,
         inventory_capacity_vitals_max: vitals_max,
         team_finder_view: Default::default(),
         market_revision: 1,

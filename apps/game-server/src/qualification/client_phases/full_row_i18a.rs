@@ -38,6 +38,7 @@ struct SpatialFrames {
     logout_wire: Option<Vec<u8>>,
     replay_frames: Option<Vec<Vec<u8>>>,
     replay_sent: Vec<u8>,
+    capture_commands: bool,
     fields: Option<EntityFields>,
     positions: std::collections::BTreeMap<u64, ActorPosition>,
 }
@@ -151,7 +152,7 @@ impl AsyncWrite for ObservedStream {
             .observed
             .lock()
             .map_err(|_| io::Error::other("browse observer lock poisoned"))?;
-        if observed.replay_frames.is_some() {
+        if observed.capture_commands {
             observed.replay_sent.extend_from_slice(&buf[..written]);
         }
         Poll::Ready(Ok(written))
@@ -176,6 +177,7 @@ impl AsyncWrite for ObservedStream {
 
 async fn connect_browse(
     clients: &SeamClients<'_>,
+    capture_replay: bool,
 ) -> TestResult<(BrowseSession, Arc<Mutex<SpatialFrames>>)> {
     let index = 1;
 
@@ -206,7 +208,7 @@ async fn connect_browse(
     )
     .await??;
     let stream = Arc::new(Mutex::new(stream));
-    let observed = Arc::new(Mutex::new(SpatialFrames::default()));
+    let observed = Arc::new(Mutex::new(SpatialFrames { replay_frames: capture_replay.then(Vec::new), ..Default::default() }));
     let mut session = Session::admit(
         ObservedStream {
             stream: Arc::clone(&stream),
@@ -228,12 +230,13 @@ async fn connect_browse(
         .lock()
         .map_err(|_| "browse observer lock poisoned")?
         .fields = Some(EntityFields::selected(session.selected_capabilities()));
+    observed.lock().map_err(|_| "browse observer lock poisoned")?.capture_commands = capture_replay;
     let initial_sequence = session.last_server_sequence() + 1;
     let (limit, carried) = committed_capacity(clients).await?;
     let expected = harness_support::capacity_from_weights(limit, carried)?;
     {
         let mut state = observed.lock().map_err(|_| "browse observer lock poisoned")?;
-        state.capacity_audit = Some(harness_support::CapacityAssertions::new(
+        state.capacity_audit = Some(harness_support::capacity_baseline(
             session.selected_capabilities(), expected, carried, initial_sequence,
         )?);
         state.committed_weight = carried;
@@ -309,14 +312,19 @@ async fn committed_capacity(clients: &SeamClients<'_>) -> TestResult<(u64, u64)>
 fn check_capacity_frames(
     observed: &Mutex<SpatialFrames>,
     change: &mut Option<harness_support::CapacityChange>,
-) -> TestResult<()> {
+) -> TestResult<Option<u64>> {
     let mut state = observed.lock().map_err(|_| "browse observer lock poisoned")?;
     let frames = std::mem::take(&mut state.capacity_frames);
     let audit = state.capacity_audit.as_mut().ok_or("missing capacity audit")?;
+    let mut attributed = None;
     for (sequence, value) in frames {
+        let was_pending = change.is_some();
         audit.observe_capacity(value, sequence, change)?;
+        if was_pending && change.is_none() {
+            attributed = Some(sequence);
+        }
     }
-    Ok(())
+    Ok(attributed)
 }
 
 async fn check_move_capacity(
@@ -340,16 +348,20 @@ async fn check_move_capacity(
         }).ok_or("missing live item move command result")?;
         Some(harness_support::CapacityChange::from_command(frame, command, weight_delta)?)
     };
-    tokio::time::timeout(Duration::from_secs(20), async {
+    let sequence = tokio::time::timeout(Duration::from_secs(20), async {
         loop {
-            check_capacity_frames(observed, &mut change)?;
-            if change.is_none() {
-                break;
+            if let Some(sequence) = check_capacity_frames(observed, &mut change)? {
+                return Ok::<_, Box<dyn std::error::Error>>(sequence);
             }
             client.service_liveness(Duration::from_millis(100)).await?;
         }
-        Ok::<(), Box<dyn std::error::Error>>(())
     }).await.map_err(|_| format!("command {command} missing committed capacity update"))??;
+    harness_support::wire_witness(
+        "CAPACITY_COMMAND_SEND",
+        client.join_snapshot().game_session_id.as_bytes(),
+        command,
+        sequence,
+    ).await?;
     observed.lock().map_err(|_| "browse observer lock poisoned")?.committed_weight = carried;
     Ok(())
 }
@@ -928,6 +940,11 @@ async fn take_entry(
     let target = field.browse.ok_or("step=take missing-browse-page")?.position;
     let position = tile(client.world_spatial().actor_position)?;
     let map = client.world_map_snapshot().ok_or("step=take missing map baseline")?;
+    let map_position = ActorPosition { x: target.x, y: target.y, floor: target.floor };
+    let mut expected_tile = map.tiles.iter().find(|tile| tile.position == map_position)
+        .ok_or("step=take missing target tile in map baseline")?.clone();
+    let stack_position = remove_pickup_map_item(&mut expected_tile, entry)?;
+    let mut map_removed = false;
     client.take_events();
     let moved = client
         .move_item(&ItemMoveIntent {
@@ -971,15 +988,30 @@ async fn take_entry(
                     verify_pickup_refresh(update.value, &refreshed)?;
                     emptied = true;
                 }
-                event => verify_pickup_collateral(&event, position, &map, target)?,
+                SessionEvent::WorldMap(update)
+                    if update.value.tiles.iter().any(|tile| tile.position == map_position) =>
+                {
+                    require_after_result(update.server_sequence, moved.result_server_sequence)?;
+                    let mut delta = update.value;
+                    let index = delta.tiles.iter().position(|tile| tile.position == map_position)
+                        .ok_or("step=take missing target update")?;
+                    if map_removed || delta.tiles.remove(index) != expected_tile {
+                        return Err(format!("step=take wrong map removal stack_position={stack_position} handle={}", entry.handle).into());
+                    }
+                    if map_changes_state(&map, &delta) {
+                        return Err("step=take observed=collateral-map-update".into());
+                    }
+                    map_removed = true;
+                }
+                event => verify_pickup_collateral(&event, position, &map)?,
             }
         }
-        if credited && emptied {
+        if credited && emptied && map_removed {
             return Ok(());
         }
         if tokio::time::Instant::now() >= deadline {
             return Err(format!(
-                "step=take observed=missing-pickup-effects credit={credited} empty-field={emptied}"
+                "step=take observed=missing-pickup-effects credit={credited} empty-field={emptied} map-removal={map_removed}"
             )
             .into());
         }
@@ -987,26 +1019,65 @@ async fn take_entry(
     }
 }
 
+fn remove_pickup_map_item(
+    tile: &mut oteryn_protocol_oteryn::world_map::MapTile,
+    entry: &ItemEntry,
+) -> TestResult<usize> {
+    use oteryn_protocol_oteryn::world_map::{MapDefinition, MapOrigin};
+    if tile.more {
+        return Err("step=take target map stack is truncated".into());
+    }
+    let stack_position = tile.items.iter().position(|item| {
+        item.origin == MapOrigin::Handle(entry.handle)
+            && item.definition == MapDefinition::Item(entry.item_definition_ref)
+            && item.count == entry.count.get()
+            && item.sub_type == entry.sub_type
+            && item.appearance_id == entry.appearance_id
+    }).ok_or("step=take missing exact pickup item in target map stack")?;
+    tile.items.remove(stack_position);
+    Ok(stack_position)
+}
+
+#[test]
+fn browse_audit_binds_pickup_map_item_and_position() -> TestResult {
+    use oteryn_protocol_oteryn::world_map::{MapDefinition, MapItem, MapOrigin, MapTile};
+    let entry = ItemEntry {
+        handle: 7.try_into()?,
+        item_definition_ref: 8.try_into()?,
+        count: 2.try_into()?,
+        sub_type: 0,
+        appearance_id: 10,
+    };
+    let picked = MapItem {
+        origin: MapOrigin::Handle(entry.handle),
+        definition: MapDefinition::Item(entry.item_definition_ref),
+        count: entry.count.get(),
+        sub_type: entry.sub_type,
+        appearance_id: entry.appearance_id,
+    };
+    let other = MapItem { origin: MapOrigin::Handle(9.try_into()?), ..picked };
+    let baseline = MapTile {
+        position: ActorPosition { x: 100, y: 100, floor: 7 },
+        items: vec![other, picked],
+        more: false,
+        ground_speed: 150,
+    };
+    let mut wrong_count = baseline.clone();
+    wrong_count.items[1].count = 1;
+    assert!(remove_pickup_map_item(&mut wrong_count, &entry).is_err());
+    let mut expected = baseline;
+    assert_eq!(remove_pickup_map_item(&mut expected, &entry)?, 1);
+    assert_eq!(expected.items, [other]);
+    Ok(())
+}
+
 fn verify_pickup_collateral(
     event: &SessionEvent,
     position: TilePos,
     map: &oteryn_protocol_oteryn::world_map::WorldMapViewSnapshot,
-    target: WorldTilePosition,
 ) -> TestResult {
-    let is_target = |at: ActorPosition| {
-        (at.x, at.y, at.floor) == (target.x, target.y, target.floor)
-    };
     let changed = match event {
-        SessionEvent::WorldMap(delta) => {
-            let delta = &delta.value;
-            delta.header != map.header
-                || delta.cleared.iter().any(|at| {
-                    !is_target(*at) && map.tiles.iter().any(|tile| tile.position == *at)
-                })
-                || delta.tiles.iter().any(|tile| {
-                    !is_target(tile.position) && !map.tiles.contains(tile)
-                })
-        }
+        SessionEvent::WorldMap(delta) => map_changes_state(map, &delta.value),
         SessionEvent::WorldSpatialEntities(_) => refusal_changed_state(event, position),
         SessionEvent::WorldSpatial(_)
         | SessionEvent::OpenContainer(_)
@@ -1148,6 +1219,7 @@ async fn unopened_view_barrier(client: &mut BrowseSession) -> TestResult {
 
 fn write_browse_replay(
     observed: &Mutex<SpatialFrames>,
+    character: &[u8; 16],
     selected: &[u32],
     open_id: u64,
     pickup_id: u64,
@@ -1156,6 +1228,7 @@ fn write_browse_replay(
         let mut observed = observed
             .lock()
             .map_err(|_| "browse observer lock poisoned")?;
+        observed.capture_commands = false;
         (
             observed
                 .replay_frames
@@ -1172,18 +1245,13 @@ fn write_browse_replay(
         .write(true)
         .create_new(true)
         .open(path)?;
+    file.write_all(character)?;
     for id in [open_id, pickup_id] {
         file.write_all(&id.to_be_bytes())?;
     }
-    for capability in [
-        12,
-        14,
-        11,
-        510,
-        66,
-        oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_APPEARANCE_V1,
-    ] {
-        file.write_all(&[u8::from(selected.contains(&capability))])?;
+    file.write_all(&u16::try_from(selected.len())?.to_be_bytes())?;
+    for capability in selected {
+        file.write_all(&capability.to_be_bytes())?;
     }
     file.write_all(&u32::try_from(sent.len())?.to_be_bytes())?;
     file.write_all(&sent)?;
@@ -1359,7 +1427,7 @@ async fn assert_durable_position(clients: &SeamClients<'_>, expected: TilePos) -
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let world = open_world(clients).await?;
     wait_character_released(clients, 1).await?;
-    let (mut client, observed) = connect_browse(clients).await?;
+    let (mut client, observed) = connect_browse(clients, false).await?;
     let t0 = tile(client.world_spatial().actor_position)?;
     let at = ground(&client);
     let empty = browse_open(&mut client, &observed, world, at, t0, false).await?;
@@ -1400,7 +1468,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err("drop changed unrelated durable custody or did not debit exactly two items".into());
     }
     logout(clients, &mut client, &observed, "drop-relog").await?;
-    let (mut client, observed) = connect_browse(clients).await?;
+    let (mut client, observed) = connect_browse(clients, true).await?;
     if persisted_inventory(inventory(&client)?) != persisted_inventory(&after_drop) {
         return Err("step=drop-relog observed=wrong-backpack-or-equipment".into());
     }
@@ -1505,10 +1573,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     {
         return Err(format!("step=browse-other-floor observed={refused:?};needed=TooFar-with-unchanged-position-inventory-views-and-map").into());
     }
-    observed
-        .lock()
-        .map_err(|_| "browse observer lock poisoned")?
-        .replay_frames = Some(Vec::new());
     let open_id = client.next_command_id();
     let view = browse_open(&mut client, &observed, world, at, t0, true).await?;
     let arrived = tile(client.world_spatial().actor_position)?;
@@ -1523,6 +1587,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     check_move_capacity(clients, &mut client, &observed, pickup_id, true).await?;
     write_browse_replay(
         &observed,
+        &clients.characters[1],
         client.selected_capabilities(),
         open_id,
         pickup_id,
@@ -1544,7 +1609,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err("step=restore observed=wrong-backpack-or-equipment".into());
     }
     logout(clients, &mut client, &observed, "pickup-relog").await?;
-    let (mut relogged, observed) = connect_browse(clients).await?;
+    let (mut relogged, observed) = connect_browse(clients, false).await?;
     if persisted_inventory(inventory(&relogged)?) != persisted_inventory(&initial) {
         return Err("step=pickup-relog observed=wrong-backpack-or-equipment".into());
     }
@@ -1945,7 +2010,6 @@ fn browse_audit_distinguishes_paired_advisory_frames_from_movement() -> TestResu
         &cleared,
         distant,
         &map,
-        WorldTilePosition { x: position.x, y: position.y, floor: position.floor },
     ).is_err());
     assert!(verify_browse_tail_events(vec![cleared], Default::default(), distant, &map, None).is_err());
     assert!(positions.is_empty());

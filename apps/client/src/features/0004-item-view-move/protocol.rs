@@ -84,10 +84,8 @@ macro_rules! dispatch {
                 }
             }
             Ok(crate::combat_input::PlayCommand::MoveItem(request)) => {
-                $outbox.target_walk_replaced();
-                match $session.move_item(request).await {
-                    Ok(response) => {
-                        $outbox.item_move_result(response);
+                match crate::play::feature_0004_item_view_move::protocol::send_item_move(&mut $session, &$outbox, request).await {
+                    Ok(_) => {
                         $publish(&mut $session, &$outbox, &mut $held);
                         continue;
                     }
@@ -124,4 +122,15 @@ impl crate::play::mailbox::Mailbox {
             }
         }
     }
+}
+
+pub(in crate::play) async fn send_item_move(
+    session: &mut impl crate::play::Stepper,
+    outbox: &Outbox,
+    request: oteryn_client_runtime::inventory::MoveRequest,
+) -> Result<Option<oteryn_client_runtime::inventory::MoveResponse>, oteryn_session::SessionError> {
+    outbox.target_walk_replaced();
+    let response = session.move_item(request).await?;
+    outbox.item_move_result(response);
+    Ok(response)
 }

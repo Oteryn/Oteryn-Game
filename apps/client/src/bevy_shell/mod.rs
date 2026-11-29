@@ -8,6 +8,10 @@ mod diagnostics;
 mod exit;
 mod frame_pacing;
 mod game_ui;
+#[cfg(test)]
+pub(crate) use game_ui::{
+    rendered_browse_pickup, rendered_inventory, verify_rendered_browse_refresh,
+};
 pub(crate) mod gameplay_dialogs;
 mod health_circle;
 mod hints;

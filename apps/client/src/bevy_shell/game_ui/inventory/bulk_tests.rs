@@ -33,7 +33,6 @@ fn views() -> std::result::Result<ContainerViews, Box<dyn std::error::Error>> {
     })
 }
 fn app() -> std::result::Result<Fixture, Box<dyn std::error::Error>> {
-    use bevy::asset::AssetPlugin;
     let (link, commands, outbox) = play_channel();
     PlayLink::bevy_items_fixture(
         &outbox,
@@ -42,6 +41,11 @@ fn app() -> std::result::Result<Fixture, Box<dyn std::error::Error>> {
         true,
         true,
     );
+    let app = rendered_inventory(link)?;
+    Ok((app, commands, outbox))
+}
+pub(crate) fn rendered_inventory(link: PlayLink) -> Result<App> {
+    use bevy::asset::AssetPlugin;
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
@@ -68,8 +72,55 @@ fn app() -> std::result::Result<Fixture, Box<dyn std::error::Error>> {
     super::super::modal::install(&mut app);
     install(&mut app);
     app.update();
-    Ok((app, commands, outbox))
+    Ok(app)
 }
+
+pub(crate) fn rendered_browse_pickup(app: &mut App, handle: oteryn_session::ItemHandle) -> Result {
+    use bevy::picking::{
+        backend::HitData,
+        events::{PointerDragDrop, PointerDragStart},
+        pointer::PointerButton,
+    };
+    assert!(has_text(app, "Browse Field (2/2)"));
+    let world = app.world_mut();
+    let mut slots = world.query::<(Entity, &Slot)>();
+    let source = slots
+        .iter(world)
+        .find(|(_, slot)| {
+            matches!(slot.location, Location::Container { .. })
+                && slot.item.is_some_and(|item| item.handle == handle)
+        })
+        .map(|(entity, _)| entity)
+        .ok_or("missing rendered Browse item")?;
+    let target = slots
+        .iter(world)
+        .find(|(_, slot)| {
+            slot.location == Location::Inventory
+                && slot.destination == Some(ItemMoveDestination::MainBackpack)
+        })
+        .map(|(entity, _)| entity)
+        .ok_or("missing rendered main backpack")?;
+    world.trigger(PointerDragStart {
+        entity: source,
+        pointer: tests::pointer(),
+        button: PointerButton::Primary,
+        hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
+    });
+    world.trigger(PointerDragDrop {
+        entity: target,
+        pointer: tests::pointer(),
+        button: PointerButton::Primary,
+        dropped: source,
+        hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
+    });
+    Ok(())
+}
+
+pub(crate) fn verify_rendered_browse_refresh(app: &mut App) {
+    assert!(has_text(app, "Browse Field (1/1)"));
+    assert!(!has_text(app, "Browse Field (2/2)"));
+}
+
 fn click(app: &mut App, name: &str) -> Result {
     let entity = app
         .world_mut()

@@ -49,3 +49,13 @@ pub(in crate::play) fn replace_views(
     }
     panel.views = views;
 }
+
+pub(in crate::play) async fn send_browse_open(
+    session: &mut impl crate::play::Stepper,
+    outbox: &Outbox,
+    command: &oteryn_client_runtime::server_mechanic::ServerMechanicCommand,
+) -> Result<oteryn_client_runtime::server_mechanic::ServerMechanicResponse, oteryn_session::SessionError> {
+    let response = session.server_mechanic(command).await?;
+    outbox.browse_field_result(&response);
+    Ok(response)
+}

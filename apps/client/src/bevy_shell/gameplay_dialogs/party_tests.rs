@@ -429,11 +429,21 @@ pub(crate) fn browse_context_payload(
     y: i32,
     floor: i16,
 ) -> std::result::Result<BrowseContextReplay, Box<dyn std::error::Error>> {
+    browse_context_payload_at(x, y, floor, ActorPosition { x: x + 1, y, floor })
+}
+
+pub(crate) fn browse_context_payload_at(
+    x: i32,
+    y: i32,
+    floor: i16,
+    actor: ActorPosition,
+) -> std::result::Result<BrowseContextReplay, Box<dyn std::error::Error>> {
     let (mut app, mut commands, outbox) = app()?;
     outbox.bevy_browse_field_supported();
     let tile = TileCoord::new(x, y);
     let mut owner = app.world_mut().non_send_mut::<HostOwner>();
-    owner.play.as_mut().ok_or("play")?.view = PlayView::new(TileCoord::new(x + 1, y), floor, &[])?;
+    owner.play.as_mut().ok_or("play")?.view =
+        PlayView::new(TileCoord::new(actor.x, actor.y), actor.floor, &[])?;
     owner.request_world_context(tile);
     app.update();
     choose(&mut app, "Browse Field")?;

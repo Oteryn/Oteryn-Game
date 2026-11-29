@@ -390,7 +390,7 @@ fn i18a_keeps_shared_logout_and_capacity_assertions() {
         1
     );
     assert!(source.contains("harness_support::drain_through_logout("));
-    assert!(source.contains("harness_support::CapacityAssertions::new("));
+    assert!(source.contains("harness_support::capacity_baseline("));
 }
 
 #[tokio::test]

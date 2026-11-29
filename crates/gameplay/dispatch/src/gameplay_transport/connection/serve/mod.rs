@@ -135,6 +135,7 @@ struct ServeState {
     inventory_capacity: Option<oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity>,
     inventory_capacity_refresh_at: Option<tokio::time::Instant>,
     /// INVCAP-1: the maximum health and mana last observed; a change rereads the capacity.
+    inventory_capacity_command: Option<u64>,
     inventory_capacity_vitals_max: Option<(u32, u32)>,
     party_view: crate::gameplay_transport::party_command::SessionPartyView,
     team_finder_view: crate::gameplay_transport::team_finder_members::SessionTeamFinderView,

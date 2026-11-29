@@ -31,6 +31,7 @@ where
         return Ok(());
     }
     session.inventory_capacity_refresh_at = Some(now + std::time::Duration::from_secs(5));
+    let command = session.inventory_capacity_command.take();
     let Some(capacity) = authority.observe_inventory_capacity(session.admitted).await else {
         return Ok(());
     };
@@ -38,6 +39,14 @@ where
         return Ok(());
     }
     super::sidecar::write(stream, session, &DeltaSidecar::InventoryCapacity(capacity)).await?;
+    if let Some(command) = command {
+        super::outbound::qualification_sequence_witness(
+            "CAPACITY_COMMAND_SEND",
+            session,
+            command,
+            session.sequence,
+        );
+    }
     session.inventory_capacity = Some(capacity);
     Ok(())
 }
@@ -46,6 +55,7 @@ where
 /// drop, a use, an NPC trade) makes the next visibility tick reread the capacity.
 pub(super) fn reread_after_command(
     session: &mut ServeState,
+    command_id: u64,
     command_type: u32,
     dispatch: &Dispatch,
 ) {
@@ -60,6 +70,7 @@ pub(super) fn reread_after_command(
         _ => false,
     };
     if committed_transfer || changes_carried_weight(dispatch) {
+        session.inventory_capacity_command = Some(command_id);
         session.inventory_capacity_refresh_at = None;
     }
 }

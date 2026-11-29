@@ -31,6 +31,18 @@ pub(super) fn qualification_witness(event: &str, session: &ServeState, command: 
     } else {
         return;
     };
+    qualification_sequence_witness(event, session, command, sequence);
+}
+
+pub(super) fn qualification_sequence_witness(
+    event: &str,
+    session: &ServeState,
+    command: u64,
+    sequence: u64,
+) {
+    if std::env::var_os("OTERYN_QUALIFICATION_LOGOUT_WITNESS").is_none() {
+        return;
+    }
     if let Ok(time) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
         eprintln!(
             "QUALIFICATION_{event} session={:02x?} command={command} sequence={sequence} unix_us={}",
