@@ -356,24 +356,34 @@ pub(super) async fn execute(
             } else {
                 wire::decode_inbox_query(payload).map(|after| (after, true))
             };
-            if let Some((after, paged)) = query {
-                let Some(page) = Box::pin(inbox::project(owner, admitted, after)).await else {
-                    return REJECTED;
-                };
-                if paged {
-                    wire::encode_inbox_page(&page)
+            let answer = async {
+                if let Some((after, paged)) = query {
+                    let page = Box::pin(inbox::project(owner, admitted, after)).await?;
+                    if paged {
+                        wire::encode_inbox_page(&page)
+                            .map_err(|error| claim::Refusal::caused_by("inbox-page-encode", error))
+                    } else {
+                        wire::encode_inbox_entries(&page.entries).map_err(|error| {
+                            claim::Refusal::caused_by("inbox-entries-encode", error)
+                        })
+                    }
                 } else {
-                    wire::encode_inbox_entries(&page.entries)
+                    let request = wire::decode_inbox_claim_request(payload).map_err(|error| {
+                        claim::Refusal::caused_by("claim-request-decode", error)
+                    })?;
+                    let receipt = claim::execute(owner, admitted, command_id, request).await?;
+                    wire::encode_claim_receipt(&receipt)
+                        .map_err(|error| claim::Refusal::caused_by("claim-receipt-encode", error))
                 }
-            } else {
-                let Ok(request) = wire::decode_inbox_claim_request(payload) else {
-                    return REJECTED;
-                };
-                let Some(receipt) = claim::execute(owner, admitted, command_id, request).await else {
-                    return REJECTED;
-                };
-                wire::encode_claim_receipt(&receipt)
             }
+            .await;
+            return match answer {
+                Ok(bytes) => (CommandStatus::Accepted, bytes),
+                Err(refusal) => {
+                    refusal.log(command_id);
+                    REJECTED
+                }
+            };
         }
         wire::COMMAND_TYPE_STORE_CATALOGUE_PAGE => {
             let Ok(request) = wire::decode_catalogue_request(payload) else {

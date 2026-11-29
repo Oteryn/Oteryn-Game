@@ -118,6 +118,7 @@ enum Case {
     LostAnswer,
     CrossCharacter,
     DeliveryContention,
+    ClaimContention,
 }
 
 #[test]
@@ -128,6 +129,96 @@ fn store_purchase_keeps_foreground_priority_through_delivery() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("store-delivery-contention", || {
         scenario_with_answer(Case::DeliveryContention)
     })
+}
+
+#[test]
+fn store_claim_keeps_foreground_priority_after_discovery() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("store-claim-contention", || {
+        scenario_with_answer(Case::ClaimContention)
+    })
+}
+
+async fn verify_foreground_claim(
+    harness: &Harness,
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: AdmittedSession,
+    ledger: Arc<SyncMutex<Ledger>>,
+    pin: &crate::content::NativeEntryContentPin,
+) -> TestResult {
+    ledger.lock().expect("ledger").advertise_claims = true;
+    let bought = purchase(owner, &mut admitted, purchase_request(80, SWORD, 25)?).await?;
+    assert_eq!(bought.code, wire::StorePurchaseCode::Accepted);
+    let operation = bought.operation_id.ok_or("Store delivery ID")?;
+    super::item_look_fixtures::seed_main_backpack(harness, &[]).await?;
+    sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4) ON CONFLICT DO NOTHING")
+        .bind(admitted.world_id.as_bytes().as_slice())
+        .bind(admitted.channel_id.as_bytes().as_slice())
+        .execute(&harness.pool).await?;
+    sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
+        .bind(admitted.world_id.as_bytes().as_slice())
+        .bind(admitted.channel_id.as_bytes().as_slice())
+        .bind(pin.identity().server_artifact_digest().as_slice())
+        .bind(pin.identity().client_artifact_digest().as_slice())
+        .bind(pin.frame_binding().digest().as_slice())
+        .execute(&harness.pool).await?;
+    assert_eq!(count(harness, "SELECT count(*) FROM game_store_claim_operations").await?, 0);
+
+    let (reached, discovery) = oneshot::channel();
+    let (resume, intent) = oneshot::channel();
+    let (finished, release_holder) = oneshot::channel();
+    owner.store = Some(Arc::new(tokio::sync::Mutex::new(StoreClient::new(
+        Box::new(PausedDelivery {
+            platform: FakePlatform(ledger.clone()),
+            barrier: Some((reached, intent)),
+        }),
+        "oteryn-game/store-consumer".into(),
+    ))));
+    let request = [(wire::COMMAND_TYPE_STORE_INBOX_CLAIM, wire::encode_inbox_claim_request(
+        &wire::StoreInboxClaimRequest { fulfilment_unit_id: uuid(&operation) },
+    ).map_err(debug)?)];
+    let claim = async {
+        let reply = crate::gameplay_transport::connection::with_connection_trace(
+            id(79), serve(owner, &mut admitted, &request),
+        ).await;
+        let _ = finished.send(());
+        reply
+    };
+    let contender = async {
+        tokio::time::timeout(Duration::from_secs(5), discovery).await??;
+        assert!(harness.root.is_ready(), "holder must be idle before the background attempt");
+        match harness.root.try_issue_background_semantic_pass() {
+            Ok(pass) => {
+                pass.run(move |holder, _| {
+                    Box::pin(async move {
+                        sqlx::query("SELECT 1").execute(&mut **holder).await?;
+                        resume.send(()).map_err(|_| DurabilityError::RootTaskFailed)?;
+                        release_holder.await.map_err(|_| DurabilityError::RootTaskFailed)
+                    })
+                }).await?;
+                Ok::<_, Box<dyn std::error::Error>>(true)
+            }
+            Err(DurabilityError::RootUnavailable) => {
+                resume.send(()).map_err(|_| "claim stopped before intent returned")?;
+                Ok(false)
+            }
+            Err(error) => Err(error.into()),
+        }
+    };
+    let (reply, background_acquired) = tokio::try_join!(claim, contender)?;
+    assert_eq!(reply.len(), 1);
+    assert_eq!(reply[0].0, CommandStatus::Accepted, "{reply:?}");
+    assert_eq!(
+        wire::decode_claim_receipt(&reply[0].1).map_err(debug)?.result,
+        wire::StoreClaimCode::Committed,
+    );
+    assert!(!background_acquired, "foreground claim must retain priority through the custody move");
+    assert_eq!(ledger.lock().expect("ledger").debits, [25]);
+    assert_eq!(count(harness, "SELECT count(*) FROM game_item_character_inbox_locations").await?, 0);
+    assert_eq!(count(harness, "SELECT count(*) FROM game_item_container_entries e JOIN store_delivery_receipts r USING (item_instance_id)").await?, 1);
+    Ok(())
 }
 
 struct PausedDelivery {
@@ -615,6 +706,14 @@ fn scenario_with_answer(case: Case) -> TestResult {
             &[wire::CAPABILITY_STORE_V1],
         )
         .ok_or("selection")?;
+
+        if matches!(case, Case::ClaimContention) {
+            verify_foreground_claim(&harness, &mut owner, admitted, ledger, &pin).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
 
         if matches!(case, Case::DeliveryContention) {
             let result = verify_foreground_delivery(&harness, &mut owner, admitted, ledger).await;

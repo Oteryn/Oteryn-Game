@@ -206,7 +206,7 @@ async fn journey(
         check_disconnect_debit(&mut fresh, order).await?;
         let inbox = read_inbox(&mut fresh).await?;
         let sword_id = expected.sword_item_id()?;
-        let deliveries: Vec<(Vec<u8>, String, sqlx::types::Uuid, String, i32)> = sqlx::query_as(
+        let deliveries: Vec<(Vec<u8>, String, sqlx::types::Uuid, String, i64)> = sqlx::query_as(
             "SELECT uuid_send(h.order_id), r.fulfilment_unit_id, i.item_instance_id,
                     d.definition_production_key, d.quantity
              FROM game_store_purchase_history h
@@ -282,13 +282,15 @@ async fn inspect_inbox_sword(
     }
     panel.fulfilment_unit_id = fulfilment.to_owned();
     let command = store_ui::claim(panel).ok_or("native Store did not issue the Sword claim")?;
-    let reply = super::send_reply(
+    let (reply, frame) = super::send_reply_with_frame(
         client,
         command.capability,
         command.command_type,
         &command.payload,
     )
     .await?;
+    let trace = super::trace(client);
+    super::log_reply("G22_CLAIM", command.command_type, 1, &reply, &frame, &trace);
     let receipt = store::decode_claim_receipt(&reply.payload)
         .map_err(|error| format!("Sword claim: {error:?}"))?;
     if reply.status != CommandStatus::Accepted
@@ -298,7 +300,21 @@ async fn inspect_inbox_sword(
         return Err("Store did not commit the verified Sword fulfilment claim".into());
     }
     store_ui::apply_result(panel, &reply);
-    let entries = carried(client)?;
+    // The claim result precedes the inventory push. Keep servicing the live
+    // stream until that push exposes the carried handle, without resending 186.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    verdict::Harness::global().bounded_wait(deadline, "G22-claimed-sword-inventory");
+    let entries = loop {
+        let entries = carried(client)?;
+        if !entries.is_empty() {
+            break entries;
+        }
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return Err("client never observed inventory for the committed Sword claim".into());
+        }
+        client.session_mut().wait_for_events(remaining).await?;
+    };
     let [sword] = entries.as_slice() else {
         return Err("claim did not give the client exactly one carried Sword".into());
     };

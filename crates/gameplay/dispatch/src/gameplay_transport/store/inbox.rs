@@ -1,19 +1,28 @@
 //! Project the admitted buyer's unclaimed Store Inbox items.
-use super::{ComposedFreshAdmission, gameplay_fence, uuid_bytes, wire};
+use super::{ComposedFreshAdmission, claim::Refusal, purchase_fence, uuid_bytes, wire};
 use crate::gameplay_transport::connection::AdmittedSession;
 
 pub(super) async fn project(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
     after: Option<[u8; 16]>,
-) -> Option<wire::StoreInboxPage> {
-    owner.store.as_ref()?;
-    let account = admitted.controller?.account_id;
-    let fence = gameplay_fence(owner, admitted).await?;
+) -> Result<wire::StoreInboxPage, Refusal> {
+    owner
+        .store
+        .as_ref()
+        .ok_or_else(|| Refusal::at("inbox-platform-missing"))?;
+    let account = admitted
+        .controller
+        .ok_or_else(|| Refusal::at("inbox-controller-missing"))?
+        .account_id;
+    let fence = purchase_fence(owner, admitted)
+        .await
+        .map_err(|error| Refusal::caused_by("inbox-gameplay-fence", error))?;
     let character = *fence.character_id.as_bytes();
     let world = *admitted.world_id.as_bytes();
-    let limit = i64::try_from(wire::MAX_INBOX_ENTRIES + 1).ok()?;
-    let rows: Vec<(sqlx::types::Uuid, String, String)> = owner.root.try_issue_semantic_pass().ok()?
+    let limit = i64::try_from(wire::MAX_INBOX_ENTRIES + 1)
+        .map_err(|_| Refusal::at("inbox-page-limit-invalid"))?;
+    let rows: Vec<(sqlx::types::Uuid, String, String)> = owner.root.try_issue_semantic_pass().map_err(|error| Refusal::caused_by("inbox-read-permit", error))?
         .run(move |holder, _deadline| Box::pin(async move {
             Ok(sqlx::query_as(
                 "SELECT r.operation_id, r.fulfilment_unit_id, i.definition_production_key
@@ -43,7 +52,7 @@ pub(super) async fn project(
             .await?)
         }))
         .await
-        .ok()?;
+        .map_err(|error| Refusal::caused_by("inbox-read", error))?;
     let next = (rows.len() > wire::MAX_INBOX_ENTRIES)
         .then(|| *rows[wire::MAX_INBOX_ENTRIES - 1].0.as_bytes());
     let claims_require_channel = !matches!(
@@ -84,5 +93,5 @@ pub(super) async fn project(
             page.lamp_definition = index.definition_ref("Item", lamp_key, revision);
         }
     }
-    Some(page)
+    Ok(page)
 }

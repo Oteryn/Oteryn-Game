@@ -238,18 +238,34 @@ async fn register_premium_delivery(
     .ok()
 }
 
-pub(super) async fn remember_claim(root: &DurabilityRoot, intent: &DeliveryIntent) -> Option<()> {
-    if intent.unit_kind != "ITEM" || intent.quantity != Some(1) {
-        return None;
+pub(super) async fn remember_claim(
+    root: &DurabilityRoot,
+    intent: &DeliveryIntent,
+) -> Result<(), super::claim::Refusal> {
+    use super::claim::Refusal;
+
+    if intent.unit_kind != "ITEM" {
+        return Err(Refusal::at("claim-intent-unit-kind-invalid"));
     }
+    if intent.quantity != Some(1) {
+        return Err(Refusal::at("claim-intent-quantity-invalid"));
+    }
+    let delivery = intent
+        .delivery_operation_id
+        .as_deref()
+        .ok_or_else(|| Refusal::at("claim-intent-delivery-id-missing"))?;
+    let delivery =
+        uuid_bytes(delivery).ok_or_else(|| Refusal::at("claim-intent-delivery-id-invalid"))?;
+    let claim =
+        uuid_bytes(&intent.operation_id).ok_or_else(|| Refusal::at("claim-intent-id-invalid"))?;
     root.remember_store_claim_operation(
-        uuid_bytes(intent.delivery_operation_id.as_deref()?)?,
-        uuid_bytes(&intent.operation_id)?,
+        delivery,
+        claim,
         intent.account_id.clone(),
         intent.entitlement_id.clone(),
     )
     .await
-    .ok()
+    .map_err(|error| Refusal::caused_by("claim-binding-write", error))
 }
 
 async fn publish_claim(
@@ -261,7 +277,7 @@ async fn publish_claim(
 ) -> Option<()> {
     let intent = client.read_intent(OperationKind::Claim, id).await.ok()?;
     if discover {
-        remember_claim(root, &intent).await?;
+        remember_claim(root, &intent).await.ok()?;
     }
     let delivery_id = uuid_bytes(intent.delivery_operation_id.as_deref()?)?;
     let Some((receipt, unit)) = root.read_store_claim_source(delivery_id).await.ok()? else {
