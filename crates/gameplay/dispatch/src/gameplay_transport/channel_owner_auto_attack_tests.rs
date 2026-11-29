@@ -2004,3 +2004,92 @@ fn floor_exhaust_pauses_due_attack_without_clearing_target_or_consuming_swing() 
     assert_eq!(entry.next_ordinal, 1);
     assert_eq!(entry.target_ref, Some(owner.rat));
 }
+
+#[test]
+fn momentum_periodic_turn_shortens_spell_and_secondary_deadlines() {
+    use crate::gameplay_transport::actor_spell::{ChannelSpellStates, tests::FACTS};
+    use oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence;
+    use oteryn_gameplay_spell_rules::cast::STAIRHOP_COOLDOWN_KEY;
+
+    let mut owner = owner();
+    let native = crate::content::qualified_native_gameplay_test_state(owner.room.compiled())
+        .expect("pinned spell book");
+    let book = native.spell_book();
+    let long = book.spells[0].key.as_str();
+    let short = book.spells[1].key.as_str();
+    let (actor, session) = (owner.player, owner.session);
+    let mut states = ChannelSpellStates::default();
+    states
+        .initialize(&owner.runtime, actor, session, FACTS, (0, 0), at(T0))
+        .expect("player state");
+    states
+        .get_mut(&owner.runtime, actor, session)
+        .expect("current player")
+        .install_equipped_offence(EquippedOffence {
+            helmet_tier: crate::domain::forge::ItemTier::MAX,
+            ..Default::default()
+        });
+    let tick = |states: &mut ChannelSpellStates, owner: &mut Owner, now| {
+        states.tick_momentum(
+            &mut owner.runtime,
+            owner.room.movement_cells(),
+            &owner.attack,
+            book,
+            (actor, session),
+            now,
+        )
+    };
+    let groups = [
+        "attack",
+        "healing",
+        "support",
+        "special",
+        "focus",
+        STAIRHOP_COOLDOWN_KEY,
+    ];
+    let now = (0..64)
+        .find_map(|window| {
+            let now = at(T0 + window * 2_000_000);
+            let deadline = at(now.get() + 5_000_000);
+            let state = states
+                .get_mut(&owner.runtime, actor, session)
+                .expect("current player");
+            state.cooldowns.spells.insert(long.into(), deadline);
+            state
+                .cooldowns
+                .spells
+                .insert(short.into(), at(now.get() + 1_000_000));
+            for group in groups {
+                state.cooldowns.groups.insert(group.into(), deadline);
+            }
+            owner
+                .attack
+                .record_hit_taken(&owner.runtime, actor, session, now);
+            tick(&mut states, &mut owner, now)?;
+            Some(now)
+        })
+        .expect("a winning deterministic Momentum draw");
+    let cooldowns = states
+        .get(&owner.runtime, actor, session)
+        .expect("current player")
+        .cooldowns
+        .clone();
+    assert_eq!(cooldowns.spells[long], at(now.get() + 3_000_000));
+    assert_eq!(cooldowns.spells[short], now);
+    for group in ["focus", "special"] {
+        assert_eq!(cooldowns.groups[group], at(now.get() + 3_000_000));
+    }
+    for group in ["attack", "healing", "support", STAIRHOP_COOLDOWN_KEY] {
+        assert_eq!(cooldowns.groups[group], at(now.get() + 5_000_000));
+    }
+    for repeated in [now, at(now.get() + 1_000_000)] {
+        assert_eq!(tick(&mut states, &mut owner, repeated), None);
+        assert_eq!(
+            states
+                .get(&owner.runtime, actor, session)
+                .expect("current player")
+                .cooldowns,
+            cooldowns
+        );
+    }
+}
