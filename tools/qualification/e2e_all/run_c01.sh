@@ -28,7 +28,7 @@ if grep -q 'scenario=C01.client status=FAIL' "$run/node.log"; then
     exit 1
 fi
 if [[ "$row" == C01.full ]]; then
-    grep -qx 'SEAM_EVIDENCE C01_FULL_READY' "$run/node.log"
+    [[ $(grep -cx 'SEAM_EVIDENCE C01_FULL_READY' "$run/node.log") == 1 ]]
     if grep -q 'scenario=C01.full status=FAIL' "$run/node.log"; then
         exit 1
     fi
