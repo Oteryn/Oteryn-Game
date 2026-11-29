@@ -1,5 +1,6 @@
 //! G25's real coin commands against the running Game and Platform owners.
 use super::*;
+use crate::durability::bank_audit::BANK_DEPOSIT_MAX;
 use crate::native_admission_source::coins::{Balance, CoinClient, History, Reply, Request};
 use oteryn_dev_client::DevClientSession;
 use oteryn_protocol_oteryn::{coin_market as market, coin_transfer as gift};
@@ -8,9 +9,16 @@ use sqlx::Connection;
 
 const AMOUNT: u64 = 25;
 const PRICE: u64 = 100;
-const GOLD: i64 = 16_000_000;
-// Exact boundary witnesses at 2%, with a 20 gp floor and 250,000 gp cap.
-const BUY_CASES: [(u64, u64); 4] = [(PRICE, 50), (20, 20), (42, 21), (600_000, 250_000)];
+const GOLD: i64 = 62_000_000;
+const FLOOR_PRICE: u64 = 20;
+const CAP_PRICE: u64 = 2_400_000;
+// The floor case would cost 10 gp and the cap case 1,200,000 gp without the bounds.
+const BUY_CASES: [(u64, u64); 4] = [
+    (PRICE, 50),
+    (FLOOR_PRICE, 20),
+    (42, 21),
+    (CAP_PRICE, 1_000_000),
+];
 
 struct BuyOffer {
     operation: [u8; 16],
@@ -20,6 +28,7 @@ struct BuyOffer {
     placement_start: String,
     placement_end: String,
     detail: Value,
+    frame: Vec<u8>,
 }
 
 struct BuyerJourney {
@@ -57,6 +66,22 @@ pub(super) async fn run(
         captures.join("g25-offer-id.txt"),
         &buyer.offers.first().ok_or("G25 primary offer missing")?.id,
     )?;
+    for (price, operation, reply) in [
+        (
+            FLOOR_PRICE,
+            "g25-floor-buy-operation.bin",
+            "g25-floor-buy.bin",
+        ),
+        (CAP_PRICE, "g25-cap-buy-operation.bin", "g25-cap-buy.bin"),
+    ] {
+        let offer = buyer
+            .offers
+            .iter()
+            .find(|offer| offer.price == price)
+            .ok_or("G25 fee boundary offer missing")?;
+        std::fs::write(captures.join(operation), offer.operation)?;
+        std::fs::write(captures.join(reply), &offer.frame)?;
+    }
     Ok(
         "platform-wallet;public-observer;exact-fees-and-escrow;gift-quote-durable;wallet-and-ledger-unchanged",
     )
@@ -117,7 +142,7 @@ async fn observe_public(clients: &SeamClients<'_>, buyer: &BuyerJourney) -> Test
         return Err("step=public-coin-listing observed=buyer-and-observer-listings-differ".into());
     }
     evidence(
-        "G25_CHECK step=market-public-listing status=PASS observer=second-account fees=50,20,21,250000",
+        "G25_CHECK step=market-public-listing status=PASS observer=second-account fees=50,20,21,1000000",
     );
     Ok(listing_frame)
 }
@@ -286,7 +311,7 @@ async fn place_buy(
     let operation = crate::node::operator_files::uuid_v7()?;
     let id = uuid_text(&operation);
     let placement_start = database_time(database).await?;
-    let (detail, _) = market_call(
+    let (detail, frame) = market_call(
         client,
         market::Request {
             action: 4,
@@ -315,6 +340,7 @@ async fn place_buy(
         placement_start,
         placement_end,
         detail,
+        frame,
     })
 }
 
@@ -606,6 +632,26 @@ async fn seed_bank_gold(
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
         .await?;
+    let deposit_limit = i64::try_from(BANK_DEPOSIT_MAX)?;
+    let mut running_balance = balance;
+    while running_balance < GOLD {
+        let deposit = (GOLD - running_balance).min(deposit_limit);
+        seed_bank_deposit(&mut tx, clients, running_balance, deposit).await?;
+        running_balance += deposit;
+    }
+    tx.commit().await?;
+    evidence(&format!(
+        "FIXTURE row=G25 purpose=starting-bank-gold amount={amount}"
+    ));
+    Ok(u64::try_from(GOLD)?)
+}
+
+async fn seed_bank_deposit(
+    database: &mut sqlx::PgConnection,
+    clients: &SeamClients<'_>,
+    balance: i64,
+    amount: i64,
+) -> TestResult {
     let result = sqlx::query(
         "WITH deposit AS (
            INSERT INTO game_account_bank_operations(
@@ -638,14 +684,10 @@ async fn seed_bank_gold(
     .bind(clients.channel.as_slice())
     .bind(amount)
     .bind(balance)
-    .execute(&mut *tx)
+    .execute(database)
     .await?;
     if result.rows_affected() != 1 {
         return Err("step=gold-fixture observed=bank-balance-changed".into());
     }
-    tx.commit().await?;
-    evidence(&format!(
-        "FIXTURE row=G25 purpose=starting-bank-gold amount={amount}"
-    ));
-    Ok(u64::try_from(GOLD)?)
+    Ok(())
 }

@@ -1,7 +1,7 @@
 #[test]
 fn g25_replays_market_and_gift_into_client_store() -> Result<(), Box<dyn std::error::Error>> {
     use oteryn_protocol_oteryn::{
-        Direction, MessageType, decode_command_result, decode_wire_envelope,
+        Direction, MessageType, coin_market, decode_command_result, decode_wire_envelope,
     };
     use oteryn_session::{CommandStatus, GatedCommandResult};
 
@@ -37,6 +37,57 @@ fn g25_replays_market_and_gift_into_client_store() -> Result<(), Box<dyn std::er
             .as_deref()
             .is_some_and(|s| { s.contains("Balance: 25\r\nReserved: 0\r\n") })
     );
+
+    for (price, fee, operation_file, reply_file) in [
+        (20, 20, "g25-floor-buy-operation.bin", "g25-floor-buy.bin"),
+        (
+            2_400_000,
+            1_000_000,
+            "g25-cap-buy-operation.bin",
+            "g25-cap-buy.bin",
+        ),
+    ] {
+        let fields = ["25".into(), price.to_string(), String::new()];
+        assert!(!link.coin_market_control(3, fields.clone()));
+        let review = link.market_panel().coins.feedback;
+        assert!(review.contains(&format!("fee {fee} gold;")), "{review}");
+        assert!(commands.try_recv().is_err());
+
+        // Restore the live request's identity so the reducer can reconcile its wire reply.
+        let operation: [u8; 16] = std::fs::read(captures.join(operation_file))?
+            .try_into()
+            .map_err(|_| "invalid captured buy operation id")?;
+        let command = {
+            let mut mailbox = crate::play::mailbox::lock(&outbox.0);
+            oteryn_client_ui::market::coin_control(
+                &mut mailbox.market.coins,
+                true,
+                6,
+                fields,
+                operation,
+            )
+            .ok_or("buy confirmation missing")?
+        };
+        let expected = coin_market::Request {
+            action: 4,
+            amount: 25,
+            price,
+            operation,
+            ..Default::default()
+        };
+        assert_eq!(
+            (command.capability, command.command_type),
+            (coin_market::CAPABILITY, coin_market::COMMAND)
+        );
+        assert_eq!(
+            coin_market::decode(&command.payload).map_err(|_| "invalid buy command")?,
+            expected
+        );
+        outbox.coin_market_result(&read_reply(reply_file)?);
+        let panel = link.market_panel().coins;
+        assert_eq!(panel.feedback, "Server confirmed");
+        assert!(panel.pending.is_none() && panel.confirmed.is_none());
+    }
 
     let offer = std::fs::read_to_string(captures.join("g25-offer-id.txt"))?;
     outbox.coin_market_result(&read_reply("g25-listing.bin")?);

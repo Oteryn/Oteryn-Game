@@ -5,7 +5,7 @@ pub const COMMAND: u32 = 6128;
 
 /// Gold charged for opening a coin offer, using the gross offer value.
 pub fn opening_fee(total: u64) -> u64 {
-    (total / 50).clamp(20, 250_000)
+    (total / 50).clamp(20, 1_000_000)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
