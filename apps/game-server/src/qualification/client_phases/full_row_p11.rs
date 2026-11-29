@@ -1495,7 +1495,7 @@ async fn prepare_knight(clients: &SeamClients<'_>, index: usize, leader: bool) -
     let session = uuid_text(initial.join_snapshot().game_session_id.as_bytes());
     request_fixture_control_at(
         "NODE_BOOT_CONTROL_SOCKET",
-        session.clone(),
+        session,
         "--profile",
         profile.to_owned(),
     )
@@ -1505,13 +1505,6 @@ async fn prepare_knight(clients: &SeamClients<'_>, index: usize, leader: bool) -
         uuid_text(&clients.characters[index])
     ));
     if leader {
-        request_fixture_control_at(
-            "NODE_BOOT_CONTROL_SOCKET",
-            session,
-            "--profile",
-            format!("item-{WEAPON_ID}-1"),
-        )
-        .await?;
         evidence(&format!(
             "FIXTURE_P11 character={} level={LEADER_LEVEL} weapon={WEAPON_ID} quantity=1 angry_demon_hp={ANGRY_DEMON_HP} deadline_ms={} hp_source=tibiawiki.com.br/wiki/Angry_Demon",
             uuid_text(&clients.characters[index]),

@@ -22,7 +22,7 @@ fn request(bytes: &[u8]) -> Option<([u8; 16], &str)> {
     let text = std::str::from_utf8(bytes).ok()?.trim_end_matches('\n');
     let (session, profile) = text.strip_prefix("qualify ")?.split_once(' ')?;
     let session = parse_operation_id(session.as_bytes())?;
-    if !matches!(profile, "i12" | "premium" | "item-28723-1") {
+    if !matches!(profile, "i12" | "premium") {
         spell_build(profile)?;
     }
     Some((session, profile))
@@ -804,12 +804,17 @@ async fn prepare_build(
     {
         return Err("qualification scope mismatch".into());
     }
-    if let Some(gear) = match profile {
-        "item-28723-1" => Some(&[(28723, 1)][..]),
-        "i12" => Some(&[(3456, 1), (10310, 1)][..]),
-        _ => None,
-    } {
-        return prepare_items(root, authority, proof, &current, native, deadline, gear).await;
+    if profile == "i12" {
+        return prepare_items(
+            root,
+            authority,
+            proof,
+            &current,
+            native,
+            deadline,
+            &[(3456, 1), (10310, 1)],
+        )
+        .await;
     }
     let character = crate::domain::CharacterId::from_bytes(
         *current.current_character_lease().character_id().as_bytes(),
@@ -881,6 +886,8 @@ async fn prepare_build(
         )
         .await?;
         &[(7434, 1), (3003, 1), (3457, 1)]
+    } else if profile == "p11-corridor-knight" {
+        &[(28723, 1), (3003, 1), (3457, 1)]
     } else if profile == "c16c-sorcerer" {
         &[(3276, 1), (3003, 1), (3457, 1), (3035, 4)]
     } else {
