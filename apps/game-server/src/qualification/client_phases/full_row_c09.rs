@@ -330,7 +330,7 @@ pub(super) async fn buy_meat(
     .await
 }
 
-async fn damage_and_spend_mana(
+pub(super) async fn damage_and_spend_mana(
     client: &mut DevClientSession,
     world: &BundleWorld,
 ) -> TestResult<(u32, u32, u32, u32)> {
