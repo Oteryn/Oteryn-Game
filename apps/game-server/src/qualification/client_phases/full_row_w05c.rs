@@ -917,6 +917,36 @@ fn fitzmaurice_at(
     Ok(Some(at))
 }
 
+fn fitzmaurice_step(
+    world: &BundleWorld,
+    from: TilePos,
+    occupied: &std::collections::BTreeSet<TilePos>,
+) -> Option<StepDirection> {
+    [StepDirection::North, StepDirection::East, StepDirection::South, StepDirection::West]
+        .into_iter()
+        .find(|&direction| destination(world, from, direction).is_some_and(|at| {
+            at != FITZMAURICE && rashid_wander_area(at, FITZMAURICE) && !occupied.contains(&at)
+        }))
+}
+
+fn fitzmaurice_staging_tile(world: &BundleWorld) -> TestResult<TilePos> {
+    (-3..=3)
+        .flat_map(|dy| (-3..=3).map(move |dx| (dx, dy)))
+        .find_map(|(dx, dy)| {
+            let at = TilePos {
+                x: FITZMAURICE.x.checked_add_signed(dx)?,
+                y: FITZMAURICE.y.checked_add_signed(dy)?,
+                ..FITZMAURICE
+            };
+            (at != FITZMAURICE
+                && world.base().tile(at.x, at.y, at.floor).is_some_and(|ground| ground.walkable())
+                && world.enterable(at)
+                && fitzmaurice_step(world, at, &Default::default()).is_some())
+            .then_some(at)
+        })
+        .ok_or_else(|| "step=Fitzmaurice-placement observed=no-connected-observer-tile".into())
+}
+
 async fn observe_day_night_transition(
     client: &mut DevClientSession,
     world: &BundleWorld,
@@ -927,6 +957,10 @@ async fn observe_day_night_transition(
 
     verdict::Harness::global().progress(DAY_NIGHT_ACTION);
     walk_to_anchor(client, world, FITZMAURICE).await?;
+    let here = tile(client.world_spatial().actor_position)?;
+    let direction = fitzmaurice_step(world, here, &live_occupied(client)?)
+        .ok_or("step=Fitzmaurice-approach observed=no-unoccupied-observer-step")?;
+    walk_once(client, world, &[direction]).await?;
     if ![
         CAPABILITY_WORLD_LIGHT_V1,
         CAPABILITY_WORLD_SPATIAL_ENTITIES_V2,
@@ -1049,7 +1083,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     if full_route(world, from, FITZMAURICE).is_none() {
         logout(&mut fresh).await?;
         drop(fresh);
-        fresh = admit_staged(clients, staging_tile(world, FITZMAURICE)?, FITZMAURICE, 0xe8).await?;
+        fresh = admit_staged(clients, fitzmaurice_staging_tile(world)?, FITZMAURICE, 0xe8).await?;
         if !recognized_trader(clients).await? || durable_items(clients).await? != items {
             return Err("step=Fitzmaurice-admission observed=quest-or-item-state-change".into());
         }
