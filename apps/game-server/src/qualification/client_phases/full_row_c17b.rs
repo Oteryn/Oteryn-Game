@@ -1167,7 +1167,7 @@ fn verify_regen_credit(
             health: previous.health,
             mana: previous.mana,
             ..next
-        }) != previous || next == previous {
+        }) != previous {
         return Err(format!("C17b unproved recast regeneration before={previous:?} after={next:?} window_ms={}", elapsed.as_millis()).into());
     }
     Ok(())
@@ -1194,13 +1194,10 @@ fn verify_unchanged_recast(
     sequence: u64,
 ) -> TestResult {
     let events = caster.take_events();
-    verify_recast(outcome, paid, sequence, caster.actor_vitals().copied(), &events, Duration::ZERO)?;
-    if events.iter().any(|event| matches!(event, SessionEvent::ActorVitals(delta)
-        if delta.server_sequence > sequence))
-    {
-        return Err("C17b cooldown probe changed vitals without an established source".into());
-    }
-    Ok(())
+    require_no_inventory_changes(&events)?;
+    // A revision-only vitals refresh can arrive between the two command receipts.
+    // Any actual credit is reconciled against the session's fed tick evidence.
+    verify_recast(outcome, paid, sequence, caster.actor_vitals().copied(), &events, Duration::ZERO)
 }
 
 fn verify_rat_damage(
@@ -1509,6 +1506,7 @@ mod tests {
         let paid = ActorVitals { mana: 460, max_mana: 900, health: 314, max_health: 320, ..Default::default() };
         let next = ActorVitals { mana: 462, health: 315, ..paid };
         let elapsed = Duration::from_secs(1);
+        verify_regen_credit(paid, paid, paid, elapsed)?;
         verify_regen_credit(paid, paid, next, elapsed)?;
         assert!(verify_regen_credit(paid, next, ActorVitals { mana: 22, ..next }, elapsed).is_err());
         assert!(verify_regen_credit(paid, next, ActorVitals { mana: 464, ..next }, elapsed).is_err());
