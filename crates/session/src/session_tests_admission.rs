@@ -251,6 +251,13 @@ pub(super) fn admission_with(supported: &'static [u32]) -> Result<Admission<'sta
 }
 
 #[test]
+fn advertised_capabilities_are_strictly_increasing() {
+    for pair in CLIENT_SUPPORTED_CAPABILITIES.windows(2) {
+        assert!(pair[0] < pair[1], "out-of-order capabilities: {pair:?}");
+    }
+}
+
+#[test]
 fn gap_cl1_advertises_existing_character_tab_capability() {
     assert!(CLIENT_SUPPORTED_CAPABILITIES.contains(&199));
     assert!(gated_routes().any(|(id, commands, _)| id == 199 && commands.contains(&388)));
