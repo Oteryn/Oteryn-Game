@@ -1253,9 +1253,13 @@ stage() { # name prerequisite... -- function
   if [[ $rc == 0 ]]; then
     STATUS[$name]=PASS
     if [[ -n "$row_capture_dir" ]]; then
-      E2E_ALL_CAPTURE_DIR="$row_capture_dir" python3 "$GAME_SOURCE/tools/qualification/node_boot/client_replay.py" \
-        --started "$capture_started" "$WORK/stage-$name.log" | tee -a "$WORK/stage-$name.log" ||
+      if ! E2E_ALL_CAPTURE_DIR="$row_capture_dir" python3 "$GAME_SOURCE/tools/qualification/node_boot/client_replay.py" \
+        --started "$capture_started" "$WORK/stage-$name.log" | tee -a "$WORK/stage-$name.log"; then
         STATUS[$name]="FAIL(row batch)"
+        if [[ -f ${node_log:-} && -n ${failed_node_log:-} && ! -f "$failed_node_log" ]]; then
+          cp "$node_log" "$failed_node_log"
+        fi
+      fi
     fi
     # A FAIL row fails its stage even when the stage process exits 0, unless the row is
     # listed in known_fail_rows.txt (debt that every run prints).
