@@ -49,15 +49,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let native = self.active_generation?.native_gameplay()?;
         let weights = NativeItemWeights(native).with_wheel(self.premium_coordinator);
-        let (capacity, carried) = self
-            .root
-            .read_inventory_capacity(
-                self.character,
-                self.holder,
-                fence,
-                self.resident_origin(admitted).await,
-                &weights,
-            )
+        let origin = self.resident_origin(admitted).await;
+        let (capacity, carried) = super::AdmissionRetryBudget::for_command(self.root)
+            .retry_durability("inventory_capacity", || async {
+                self.root
+                    .read_inventory_capacity(self.character, self.holder, fence, origin, &weights)
+                    .await
+                    .map_err(|error| super::periodic_read_contention("inventory_capacity", error))
+            })
             .await
             .ok()??;
         InventoryCapacity::from_carried(capacity, carried)
