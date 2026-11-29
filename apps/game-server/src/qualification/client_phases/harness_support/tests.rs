@@ -315,3 +315,131 @@ fn exact_actor_requires_identity_generation_kind_and_case_sensitive_name() -> Te
     assert!(exact_visible_actor([&npc, &npc], npc.entity, "Oressa").is_err());
     Ok(())
 }
+
+fn capacity_assertions() -> CapacityAssertions {
+    CapacityAssertions::new(
+        &[CAPABILITY_INVENTORY_CAPACITY_V1],
+        InventoryCapacity {
+            capacity: 600,
+            free: 500,
+        },
+    )
+}
+
+#[tokio::test]
+async fn drain_rejects_unexplained_capacity_change() -> TestResult {
+    use oteryn_dev_client::native_session::write_frame;
+
+    let frames = [
+        capacity_delta(2, 500)?,
+        capacity_delta(3, 500)?,
+        capacity_delta(4, 400)?,
+        logout_reply(5)?,
+    ];
+    let mut wire = Vec::new();
+    for frame in &frames {
+        write_frame(&mut wire, frame).await?;
+    }
+    let mut capacity = capacity_assertions();
+    let error = drain_through_logout(&mut wire.as_slice(), 9, &[], &mut capacity, None)
+        .await
+        .err()
+        .ok_or("accepted unexplained capacity change")?;
+    assert!(error.to_string().contains("unexplained capacity change"));
+
+    let expected = InventoryCapacity {
+        capacity: 600,
+        free: 400,
+    };
+    let mut capacity = capacity_assertions();
+    assert_eq!(
+        drain_through_logout(&mut wire.as_slice(), 9, &[], &mut capacity, Some(expected)).await?,
+        frames
+    );
+
+    let mut wire = Vec::new();
+    write_frame(&mut wire, &capacity_delta(2, 400)?).await?;
+    let error = drain_through_logout(
+        &mut wire.as_slice(),
+        9,
+        &[],
+        &mut capacity_assertions(),
+        Some(expected),
+    )
+    .await
+    .err()
+    .ok_or("accepted capacity differing from committed admission")?;
+    assert!(
+        error
+            .to_string()
+            .contains("differs from committed admission capacity")
+    );
+    Ok(())
+}
+
+fn capacity_delta(seq: u64, free: u32) -> TestResult<Vec<u8>> {
+    use oteryn_protocol_oteryn::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY;
+    use oteryn_protocol_oteryn::world_spatial_entities::{
+        DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2, DeltaSidecar,
+        encode_world_spatial_entities_sidecar_delta,
+    };
+    let payload = encode_world_spatial_entities_sidecar_delta(
+        [1; 32],
+        ActorPosition {
+            x: 7,
+            y: 5,
+            floor: 0,
+        },
+        &DeltaSidecar::InventoryCapacity(InventoryCapacity {
+            capacity: 600,
+            free,
+        }),
+    )
+    .map_err(|error| format!("{error:?}"))?;
+    Ok(encode_state_delta(
+        1,
+        seq,
+        STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
+        seq - 1,
+        seq,
+        DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2,
+        &payload,
+    )?)
+}
+
+#[test]
+fn route_occupant_rejects_empty_tile_and_unexpected_motion() -> TestResult {
+    let actor = EntityRef {
+        identity: [7; 16],
+        generation: 4,
+    };
+    assert!(route_occupant(true, []).is_err());
+    assert!(route_occupant(false, [actor]).is_err());
+    assert_eq!(route_occupant(true, [actor])?, actor);
+    Ok(())
+}
+
+#[test]
+fn migrated_rows_keep_shared_logout_and_route_assertions() {
+    for (source, expected) in [
+        (include_str!("../full_row_g01.rs"), 2),
+        (include_str!("../full_row_g07.rs"), 1),
+        (include_str!("../full_row_g17.rs"), 1),
+        (include_str!("../full_row_g27.rs"), 2),
+        (include_str!("../client_row_w10.rs"), 1),
+    ] {
+        assert_eq!(
+            source.matches("harness_support::asserted_logout(").count(),
+            expected
+        );
+        assert!(!source.contains(".logout().await"));
+    }
+    let world = include_str!("../world.rs");
+    let walk = world
+        .split("async fn walk_with_landing_budget(")
+        .nth(1)
+        .and_then(|body| body.split("async fn ").next())
+        .unwrap_or_default();
+    assert!(walk.contains("harness_support::route_occupant("));
+    assert!(!walk.contains("step_retrying("));
+}
