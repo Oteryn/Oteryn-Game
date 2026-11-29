@@ -113,6 +113,154 @@ async fn aid_daily_remainder(scope: &SeamClients<'_>) -> TestResult<u64> {
     Ok(u64::try_from(*remaining)?)
 }
 
+// Global Thais castle, center of the three stair tiles at (32311, 32177) on both floors.
+// https://tibiamaps.io/map#32311,32177,7:2
+const CASTLE_AUDIENCE: TilePos = TilePos {
+    x: 32311,
+    y: 32173,
+    floor: -6,
+};
+const CAST_TILE: TilePos = TilePos {
+    x: 32369,
+    y: 32238,
+    floor: -7,
+};
+const CASTLE_STAIR_FOOT: TilePos = TilePos {
+    x: 32311,
+    y: 32178,
+    floor: -7,
+};
+const CASTLE_STAIR_HEAD: TilePos = TilePos {
+    x: 32311,
+    y: 32176,
+    floor: -6,
+};
+
+// The east doorway into the lower stair hall.
+const CASTLE_DOOR: TilePos = TilePos {
+    x: 32314,
+    y: 32180,
+    floor: -7,
+};
+const CASTLE_DOOR_OUTSIDE: TilePos = TilePos {
+    y: 32181,
+    ..CASTLE_DOOR
+};
+const CASTLE_DOOR_INSIDE: TilePos = TilePos {
+    y: 32179,
+    ..CASTLE_DOOR
+};
+
+const CASTLE_DOOR_ORDINAL: u8 = 1;
+
+async fn toggle_castle_door(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    current_appearance: u16,
+    expected_revision: u64,
+) -> TestResult {
+    use oteryn_protocol_oteryn::world_map::MapOrigin;
+
+    let basis = spatial_basis::current(client)?;
+    let map = client
+        .session_mut()
+        .world_map_snapshot()
+        .ok_or("W09 missing live castle map")?;
+    let position = basis.position(CASTLE_DOOR);
+    let item = map
+        .tiles
+        .iter()
+        .find(|tile| tile.position == position)
+        .and_then(|tile| {
+            tile.items
+                .iter()
+                .find(|item| item.appearance_id == current_appearance)
+        })
+        .ok_or("W09 expected castle door pose missing in the live map")?;
+    let MapOrigin::BaseOrdinal {
+        ordinal,
+        object_revision,
+    } = item.origin
+    else {
+        return Err("W09 castle door has no base placement".into());
+    };
+    let key = crate::map::view::placement_key(CASTLE_DOOR, ordinal)
+        .ok_or("W09 invalid castle door placement")?;
+    if ordinal != CASTLE_DOOR_ORDINAL
+        || object_revision != expected_revision
+        || map.header.bundle_digest != world.base().digest()
+        || !world.facts().doors().contains(key)
+    {
+        return Err(format!("W09 castle door placement or revision mismatch: {item:?}").into());
+    }
+    let mut placement = map.header.bundle_digest.to_vec();
+    placement.extend_from_slice(&key.to_be_bytes());
+    let reply = client.use_object(&placement, expected_revision).await?;
+    if reply.status != CommandStatus::Accepted
+        || reply.disposition != wire::UseDisposition::Committed
+    {
+        return Err(format!("W09 castle door {CASTLE_DOOR:?} use failed: {reply:?}").into());
+    }
+    evidence(&format!(
+        "ROUTE row=W09.full door={CASTLE_DOOR:?} revision={expected_revision} reply={reply:?}"
+    ));
+    Ok(())
+}
+
+async fn walk_castle_floor(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    target: TilePos,
+) -> TestResult {
+    let from = tile(client.world_spatial().actor_position)?;
+    let plan = castle_floor_route(world, from, target)?;
+    let mut at = from;
+    for direction in plan {
+        at = destination_with_teleports(world, at, direction, false)
+            .ok_or("W09 planned walking hop lost its landing")?;
+        harness_support::route_step(client, direction, at).await?;
+    }
+    if tile(client.world_spatial().actor_position)? != target {
+        return Err(format!("W09 did not reach the planned castle waypoint {target:?}").into());
+    }
+    Ok(())
+}
+
+fn castle_floor_route(
+    world: &BundleWorld,
+    from: TilePos,
+    target: TilePos,
+) -> Result<Vec<StepDirection>, String> {
+    find_route(
+        from,
+        |at| at == target,
+        |at, step| {
+            destination_with_teleports(world, at, step, false)
+                .filter(|next| next.floor == from.floor)
+        },
+    )
+    .map_err(|visited| {
+        format!("W09 no same-floor route from {from:?} to {target:?}; visited={visited}")
+    })
+}
+
+async fn cross_castle_stair(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    direction: StepDirection,
+    from: TilePos,
+    to: TilePos,
+) -> TestResult {
+    if tile(client.world_spatial().actor_position)? != from
+        || destination_with_teleports(world, from, direction, false) != Some(to)
+    {
+        return Err(format!("W09 castle stair did not connect {from:?} to {to:?}").into());
+    }
+    harness_support::route_step(client, direction, to).await?;
+    evidence(&format!("ROUTE row=W09.full stair from={from:?} to={to:?}"));
+    Ok(())
+}
+
 async fn talk_once(
     client: &mut DevClientSession,
     npc: oteryn_dev_client::EntityRef,
@@ -773,7 +921,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         WorldId::decode(&scope.world)?,
         ChannelId::decode(&scope.channel)?,
     )?;
-    let cast_tile = tile(client.world_spatial().actor_position)?;
+    if tile(client.world_spatial().actor_position)? != CAST_TILE {
+        return Err("W09 admission was not at the planned casting tile".into());
+    }
     let placement = metadata
         .npcs
         .npcs
@@ -786,32 +936,26 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         y: placement.y,
         floor: placement.floor,
     };
-    let castle_tile = TilePos {
-        y: king_tile.y + 1,
-        ..king_tile
-    };
-    let outbound = find_route(
-        cast_tile,
-        |at| at == castle_tile,
-        |at, step| destination(world, at, step),
-    )
-    .map_err(|visited| {
-        format!("W09 no route from {cast_tile:?} to {castle_tile:?}; visited={visited}")
-    })?;
-    let inbound = find_route(
-        castle_tile,
-        |at| at == cast_tile,
-        |at, step| destination(world, at, step),
-    )
-    .map_err(|visited| {
-        format!("W09 no return route from {castle_tile:?} to {cast_tile:?}; visited={visited}")
-    })?;
-    if outbound.is_empty() || inbound.is_empty() {
-        return Err("W09 planned route was empty".into());
+    if king_tile.x != CASTLE_AUDIENCE.x
+        || king_tile.y.checked_add(1) != Some(CASTLE_AUDIENCE.y)
+        || king_tile.floor != CASTLE_AUDIENCE.floor
+    {
+        return Err("W09 King Tibianus placement differs from the planned audience tile".into());
     }
-    for direction in outbound {
-        harness_support::route_step(&mut client, world, direction).await?;
-    }
+    walk_castle_floor(&mut client, world, CASTLE_DOOR_OUTSIDE).await?;
+    toggle_castle_door(&mut client, world, 1632, 0).await?;
+    harness_support::route_step(&mut client, StepDirection::North, CASTLE_DOOR).await?;
+    harness_support::route_step(&mut client, StepDirection::North, CASTLE_DOOR_INSIDE).await?;
+    walk_castle_floor(&mut client, world, CASTLE_STAIR_FOOT).await?;
+    cross_castle_stair(
+        &mut client,
+        world,
+        StepDirection::North,
+        CASTLE_STAIR_FOOT,
+        CASTLE_STAIR_HEAD,
+    )
+    .await?;
+    walk_castle_floor(&mut client, world, CASTLE_AUDIENCE).await?;
     let king = {
         let entities = client.world_entities().ok_or("W09 NPC visibility absent")?;
         let mut matches = entities.iter().filter(|entry| {
@@ -846,9 +990,20 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if before.checked_sub(after) != Some(20_000) {
         return Err(format!("W09 promotion fee mismatch: {before} -> {after}").into());
     }
-    for direction in inbound {
-        harness_support::route_step(&mut client, world, direction).await?;
-    }
+    walk_castle_floor(&mut client, world, CASTLE_STAIR_HEAD).await?;
+    cross_castle_stair(
+        &mut client,
+        world,
+        StepDirection::South,
+        CASTLE_STAIR_HEAD,
+        CASTLE_STAIR_FOOT,
+    )
+    .await?;
+    walk_castle_floor(&mut client, world, CASTLE_DOOR_INSIDE).await?;
+    harness_support::route_step(&mut client, StepDirection::South, CASTLE_DOOR).await?;
+    harness_support::route_step(&mut client, StepDirection::South, CASTLE_DOOR_OUTSIDE).await?;
+    toggle_castle_door(&mut client, world, 1633, 1).await?;
+    walk_castle_floor(&mut client, world, CAST_TILE).await?;
     expected.extend([(cube, 4), (aid, 2)]);
     if quantities(&client)? != expected {
         return Err("W09 fresh admission did not serve exactly the seeded items".into());
@@ -1382,4 +1537,68 @@ mod tests {
         );
         Ok(())
     }
+}
+
+#[test]
+#[ignore = "requires compiled town qualification bundle and pin"]
+fn castle_route_crosses_authored_door_and_both_stair_landings() -> TestResult {
+    let bundle = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
+    let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
+    let world = load_world(
+        bundle,
+        &pin,
+        WorldId::decode(&v7(1, 2))?,
+        ChannelId::decode(&v7(1, 3))?,
+    )?;
+    let doors = world.facts().doors();
+    assert!(doors.blocks(CASTLE_DOOR));
+    let key = crate::map::view::placement_key(CASTLE_DOOR, CASTLE_DOOR_ORDINAL)
+        .ok_or("W09 castle door key")?;
+    assert!(doors.contains(key));
+    assert!(castle_floor_route(world, CAST_TILE, CASTLE_STAIR_FOOT).is_err());
+    for (from, to) in [
+        (CAST_TILE, CASTLE_DOOR_OUTSIDE),
+        (CASTLE_DOOR_INSIDE, CASTLE_STAIR_FOOT),
+        (CASTLE_STAIR_HEAD, CASTLE_AUDIENCE),
+        (CASTLE_AUDIENCE, CASTLE_STAIR_HEAD),
+        (CASTLE_STAIR_FOOT, CASTLE_DOOR_INSIDE),
+        (CASTLE_DOOR_OUTSIDE, CAST_TILE),
+    ] {
+        assert!(!castle_floor_route(world, from, to)?.is_empty());
+    }
+    use crate::map::door::DoorUse;
+    assert_eq!(
+        doors.toggle(key, 0, false, 300, false),
+        Some(DoorUse::Toggled {
+            revision: 1,
+            open: true
+        })
+    );
+    assert!(!doors.blocks(CASTLE_DOOR));
+    assert_eq!(
+        destination_with_teleports(world, CASTLE_DOOR_OUTSIDE, StepDirection::North, false),
+        Some(CASTLE_DOOR)
+    );
+    assert_eq!(
+        destination_with_teleports(world, CASTLE_DOOR_INSIDE, StepDirection::South, false),
+        Some(CASTLE_DOOR)
+    );
+    assert_eq!(
+        doors.toggle(key, 1, false, 300, false),
+        Some(DoorUse::Toggled {
+            revision: 2,
+            open: false
+        })
+    );
+    assert!(doors.blocks(CASTLE_DOOR));
+    for (from, direction, to) in [
+        (CASTLE_STAIR_FOOT, StepDirection::North, CASTLE_STAIR_HEAD),
+        (CASTLE_STAIR_HEAD, StepDirection::South, CASTLE_STAIR_FOOT),
+    ] {
+        assert_eq!(
+            destination_with_teleports(world, from, direction, false),
+            Some(to)
+        );
+    }
+    Ok(())
 }

@@ -589,13 +589,11 @@ pub(in crate::qualification) async fn replay_production_path<R>(
 /// Run exactly one planned step and reject any refusal or unexpected landing.
 pub(super) async fn route_step(
     client: &mut DevClientSession,
-    world: &super::BundleWorld,
     direction: super::StepDirection,
+    expected: super::TilePos,
 ) -> TestResult {
     let before = client.world_spatial().actor_position;
     let from = super::tile(before)?;
-    let expected = super::destination(world, from, direction)
-        .ok_or("planned route step has no static landing")?;
     let command_id = client.next_command_id();
     let reply = client.step(direction).await?;
     let after = client.world_spatial().actor_position;
@@ -629,5 +627,6 @@ pub(super) async fn route_step(
         super::evidence(&detail);
         return Err(detail.into());
     }
+    super::verdict::Harness::global().progress("route-step");
     Ok(())
 }
