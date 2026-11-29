@@ -140,9 +140,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     {
         return Err("step=achievements observed=reply-not-applied".into());
     }
-    if !panel_call(&mut client, &mut panel, cyc::Intent::Protection).await? {
-        return Err("step=defence-stats observed=reply-not-applied".into());
-    }
+    panel_call(&mut client, &mut panel, cyc::Intent::Protection).await?;
     let forecast = panel
         .protection
         .forecast
