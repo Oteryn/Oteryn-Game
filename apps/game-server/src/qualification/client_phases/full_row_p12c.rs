@@ -519,26 +519,36 @@ async fn buy_pvp_axe(
 }
 
 async fn equip_pvp_axe(client: &mut DevClientSession, item: std::num::NonZeroU32) -> TestResult {
-    use oteryn_protocol_oteryn::item_view::{EquipmentSlot, ItemMoveOutcome};
+    use oteryn_protocol_oteryn::item_view::{
+        EquipmentSlot, ItemMoveDestination, ItemMoveIntent, ItemMoveOutcome,
+    };
     let inventory = client.inventory().ok_or("missing attacker inventory")?;
-    let purchased_count: u64 = inventory
+    let mut copies = inventory
         .entries
         .iter()
-        .filter(|entry| entry.item_definition_ref == item)
-        .map(|entry| u64::from(entry.count.get()))
-        .sum();
-    if purchased_count != 1 {
+        .filter(|entry| entry.item_definition_ref == item);
+    let axe = copies
+        .next()
+        .ok_or("P12c purchased axe missing after relog")?;
+    if axe.count.get() != 1 || copies.next().is_some() {
         return Err("P12c purchase did not persist exactly one axe after relog".into());
     }
-    let reply = client.session_mut().equip_item_definition(item).await?;
+    let axe = *axe;
+    let reply = client
+        .move_item(&ItemMoveIntent {
+            source: axe.handle,
+            destination: ItemMoveDestination::Equipment(EquipmentSlot::RightHand),
+        })
+        .await?;
     if reply.status != CommandStatus::Accepted || reply.outcome != ItemMoveOutcome::Moved {
         return Err(format!("PvP axe equip refused: {reply:?}").into());
     }
     full_row_p05::wait_for_inventory(client, "p12c-equip-axe", |client| {
         client.inventory().is_some_and(|inventory| {
-            inventory.equipment.iter().any(|entry| {
-                entry.slot == EquipmentSlot::RightHand && entry.item.item_definition_ref == item
-            })
+            inventory
+                .equipment
+                .iter()
+                .any(|entry| entry.slot == EquipmentSlot::RightHand && entry.item == axe)
         })
     })
     .await
