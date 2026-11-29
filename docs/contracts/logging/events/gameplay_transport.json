@@ -77,6 +77,17 @@
       "note": "Merged quest mechanics owner refusal; pending obligations are retained."
     },
     {
+      "event": "boss_activity_unavailable",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "cause",
+        "stage"
+      ],
+      "codes": [],
+      "note": "#3547: boss activity command ended without a reply; stage names the closed exit site. Native handoff failures also include a fixed cause token. No player identifiers, payloads or raw errors."
+    },
+    {
       "event": "command_guard_deferred",
       "level": "info",
       "span": false,
@@ -99,6 +110,18 @@
       "fields": [],
       "codes": [],
       "note": "Seeded from current server code."
+    },
+    {
+      "event": "command_unavailable",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "stage",
+        "command_type",
+        "command_id"
+      ],
+      "codes": [],
+      "note": "#3547: command serve ended the connection; stage is the closed exit site (retained_npc_receipt_unknown). command_type and command_id are wire numbers. No player identifiers or payloads."
     },
     {
       "event": "connection_admit_failed",
@@ -343,14 +366,6 @@
       ],
       "codes": [],
       "note": "NBTRADE-1: a player trade offer, accept or look refused with Rejected; intent is offer, accept or look, cause names the refusal (refusal_*, durability_*, retry_budget_exhausted, native_gameplay_missing, book_poisoned, other). No player identifiers, payloads or raw errors."
-    },
-    {
-      "event": "qualification_taming_draw",
-      "level": "warn",
-      "span": false,
-      "fields": [],
-      "codes": [],
-      "note": "A disposable node-boot taming command consumed its one-use forced draw. Connection trace when available. No player identifiers or payloads."
     },
     {
       "event": "release_deferred",

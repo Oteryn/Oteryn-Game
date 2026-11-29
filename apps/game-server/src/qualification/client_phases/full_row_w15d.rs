@@ -64,7 +64,11 @@ pub(super) fn pilgrimage_index() -> TestResult<u32> {
     let lowered = loader::load_embedded_quest_state("s3b-content-1")
         .map_err(|error| format!("pilgrimage quest catalogue: {error:?}"))?;
     let journal = log::loader::load_embedded_quest_log(&lowered)?;
-    let index = journal.content.active().quests().iter()
+    let index = journal
+        .content
+        .active()
+        .quests()
+        .iter()
         .position(|quest| quest.key == monk_shrines::QUEST)
         .ok_or("pilgrimage absent from the quest catalogue")?;
     Ok(u32::try_from(index)?)
@@ -84,34 +88,54 @@ pub(super) async fn pilgrimage(
     honoured: bool,
 ) -> TestResult<JournalCapture> {
     client.service_liveness(Duration::from_millis(1050)).await?;
-    let command = journal::encode_quest_log_query(&journal::QuestLogQuery::Quest { quest_index: index })
-        .map_err(|error| format!("pilgrimage query: {error:?}"))?;
+    let command =
+        journal::encode_quest_log_query(&journal::QuestLogQuery::Quest { quest_index: index })
+            .map_err(|error| format!("pilgrimage query: {error:?}"))?;
     let reply = journal::send(client.session_mut(), &command).await?;
     if reply.status != CommandStatus::Accepted {
         return Err(format!("pilgrimage query reply={reply:?}").into());
     }
-    let delta = client.session_mut().read_gated_delta(journal::STATE_DOMAIN_QUEST_LOG, 1).await?;
-    let log = journal::decode_quest_log(&delta.payload).map_err(|error| format!("pilgrimage delta: {error:?}"))?;
+    let delta = client
+        .session_mut()
+        .read_gated_delta(journal::STATE_DOMAIN_QUEST_LOG, 1)
+        .await?;
+    let log = journal::decode_quest_log(&delta.payload)
+        .map_err(|error| format!("pilgrimage delta: {error:?}"))?;
     let Some(journal::QuestLogView::Line(line)) = log.view else {
         return Err("missing pilgrimage quest line".into());
     };
     let count = u8::from(honoured);
-    let expected = format!("Honour the ten mainland shrines in order. Completed shrines: {count}/10. Return to Enpa-Deia Pema after Eternity.");
-    let guidance = line.missions.iter().filter(|mission| mission.name == "Shrine of Guidance")
+    let expected = format!(
+        "Honour the ten mainland shrines in order. Completed shrines: {count}/10. Return to Enpa-Deia Pema after Eternity."
+    );
+    let guidance = line
+        .missions
+        .iter()
+        .filter(|mission| mission.name == "Shrine of Guidance")
         .collect::<Vec<_>>();
     let guidance_ok = match guidance.as_slice() {
         [] => !honoured,
         [mission] => honoured && mission.done,
         _ => false,
     };
-    if delta.server_sequence <= reply.server_sequence || line.quest_index != index || line.completed
+    if delta.server_sequence <= reply.server_sequence
+        || line.quest_index != index
+        || line.completed
         || !guidance_ok
-        || !line.missions.iter().any(|mission| mission.name == "The Three-Fold Path" && mission.text == expected)
+        || !line
+            .missions
+            .iter()
+            .any(|mission| mission.name == "The Three-Fold Path" && mission.text == expected)
     {
         return Err(format!("pilgrimage expected_guidance={honoured} observed={line:?}").into());
     }
-    Ok(JournalCapture { base: delta.base_revision, new: delta.new_revision,
-        sequence: delta.server_sequence, payload: delta.payload, line })
+    Ok(JournalCapture {
+        base: delta.base_revision,
+        new: delta.new_revision,
+        sequence: delta.server_sequence,
+        payload: delta.payload,
+        line,
+    })
 }
 
 pub(super) fn object_target(
@@ -147,7 +171,58 @@ pub(super) fn object_target(
     })
 }
 
-const GUILD_START: TilePos = TilePos { x: 32201, y: 32303, floor: -6 };
+pub(super) struct DedicatedCharacter {
+    accounts: [String; 1],
+    characters: [[u8; 16]; 1],
+}
+
+impl DedicatedCharacter {
+    pub(super) fn clients<'a>(&'a self, scope: &SeamClients<'a>) -> SeamClients<'a> {
+        SeamClients {
+            accounts: &self.accounts,
+            characters: &self.characters,
+            ..*scope
+        }
+    }
+}
+
+pub(super) async fn dedicated_character(
+    scope: &SeamClients<'_>,
+    account_env: &str,
+) -> TestResult<DedicatedCharacter> {
+    let account = required(account_env)?;
+    let account_id = crate::node::uuid_bytes(&account).ok_or("invalid preparation account")?;
+    if scope
+        .accounts
+        .iter()
+        .any(|existing| crate::node::uuid_bytes(existing) == Some(account_id))
+    {
+        return Err("preparation account overlaps a shared fixture".into());
+    }
+    let mut database = sqlx::PgConnection::connect(scope.url).await?;
+    let rows: Vec<Vec<u8>> = sqlx::query_scalar(
+        "SELECT uuid_send(character_id) FROM game_character_roots
+         WHERE account_id=$1::uuid AND world_id=encode($2,'hex')::uuid LIMIT 2",
+    )
+    .bind(&account)
+    .bind(scope.world.as_slice())
+    .fetch_all(&mut database)
+    .await?;
+    database.close().await?;
+    let [row] = rows.as_slice() else {
+        return Err("preparation account must have exactly one character in this world".into());
+    };
+    Ok(DedicatedCharacter {
+        accounts: [account],
+        characters: [row.as_slice().try_into()?],
+    })
+}
+
+const GUILD_START: TilePos = TilePos {
+    x: 32201,
+    y: 32303,
+    floor: -6,
+};
 
 async fn place_at_guild(scope: &SeamClients<'_>, from: TilePos) -> TestResult {
     wait_character_released(scope, 0).await?;
@@ -181,9 +256,14 @@ async fn place_at_guild(scope: &SeamClients<'_>, from: TilePos) -> TestResult {
     .await?;
     connection.close().await?;
     if placed.rows_affected() != 1 {
-        return Err("W15d placement requires one released dedicated character at its last observed tile".into());
+        return Err(
+            "W15d placement requires one released dedicated character at its last observed tile"
+                .into(),
+        );
     }
-    evidence(&format!("FIXTURE row=W15d input=guild-placement from={from:?} to={GUILD_START:?}"));
+    evidence(&format!(
+        "FIXTURE row=W15d input=guild-placement from={from:?} to={GUILD_START:?}"
+    ));
     Ok(())
 }
 
@@ -193,18 +273,27 @@ pub(super) async fn prepare(
     tag: u8,
 ) -> TestResult<oteryn_dev_client::DevClientSession> {
     use oteryn_protocol_oteryn::cyclopedia_character as stats;
-    character_prep::declare_seeded(row, "monk-level-6", "Guidance Shrine level gate");
+    evidence(&format!(
+        "FIXTURE row={row} input=monk-level-6 purpose=guidance-level-gate"
+    ));
     let mut client = connect_character(scope, tag, 0).await?;
     let session = client.join_snapshot().game_session_id;
-    request_fixture_control(uuid_text(session.as_bytes()), "--profile", "q_w15d".into()).await?;
+    request_fixture_control(
+        uuid_text(session.as_bytes()),
+        "--profile",
+        "q_w15d".to_owned(),
+    )
+    .await?;
     let from = tile(client.world_spatial().actor_position)?;
-    logout_once(&mut client).await?;
+    logout_once(&mut client, scope.url).await?;
     drop(client);
     place_at_guild(scope, from).await?;
     let mut client = connect_character(scope, tag, 0).await?;
     let placed = tile(client.world_spatial().actor_position)?;
     if placed != GUILD_START {
-        return Err(format!("W15d fixture admission at {placed:?}, expected {GUILD_START:?}").into());
+        return Err(
+            format!("W15d fixture admission at {placed:?}, expected {GUILD_START:?}").into(),
+        );
     }
     if client.join_snapshot().game_session_id == session {
         return Err("seeded stats require a fresh admission".into());
@@ -242,10 +331,16 @@ pub(super) async fn prepare(
     Ok(client)
 }
 
-pub(super) async fn logout_once(client: &mut oteryn_dev_client::DevClientSession) -> TestResult {
+pub(super) async fn logout_once(
+    client: &mut oteryn_dev_client::DevClientSession,
+    url: &str,
+) -> TestResult {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
     loop {
-        let state = client.session_mut().combat_state().ok_or("combat state absent before logout")?;
+        let state = client
+            .session_mut()
+            .combat_state()
+            .ok_or("combat state absent before logout")?;
         if !state.in_fight {
             break;
         }
@@ -253,13 +348,11 @@ pub(super) async fn logout_once(client: &mut oteryn_dev_client::DevClientSession
         if remaining.is_zero() {
             return Err(format!("combat lock still active before first logout: {state:?}").into());
         }
-        client.service_liveness(remaining.min(Duration::from_millis(250))).await?;
-        client.take_events();
+        client
+            .service_liveness(remaining.min(Duration::from_millis(250)))
+            .await?;
     }
-    let reply = client.session_mut().logout().await?;
-    if reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("first logout refused: {reply:?}").into());
-    }
+    harness_support::asserted_logout(client, url).await?;
     Ok(())
 }
 
@@ -280,36 +373,20 @@ async fn walk_to(
     for direction in path {
         let from = tile(client.world_spatial().actor_position)?;
         let expected = destination(world, from, direction).ok_or("planned step landing absent")?;
-        let mut moved = client.step(direction).await?;
+        let moved = client.step(direction).await?;
         if moved.disposition == StepDisposition::Blocked {
-            if tile(client.world_spatial().actor_position)? != from {
-                return Err(format!("blocked STEP changed position: {moved:?}").into());
-            }
-            let occupant = client.world_entities().and_then(|entities| {
-                entities.iter().find(|entry| {
-                    entry.kind == oteryn_dev_client::EntityKind::Creature
-                        && tile(entry.position).ok() == Some(expected)
+            let occupants = client.world_entities().into_iter().flat_map(|entities| {
+                entities.iter().filter_map(|entry| {
+                    (entry.kind == oteryn_dev_client::EntityKind::Creature
+                        && tile(entry.position).ok() == Some(expected))
+                    .then_some(entry.entity)
                 })
-            }).ok_or_else(|| format!("BLOCKER-SERVER unoccupied blocked STEP from={from:?} to={expected:?} result={moved:?}"))?.entity;
-            evidence(&format!("W15D_CREATURE_BLOCK id={occupant:?} tile={expected:?} first={moved:?}"));
-            let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-            loop {
-                let observed = client.world_entities().and_then(|entities| {
-                    entities.iter().find(|entry| entry.entity == occupant)
-                }).and_then(|entry| tile(entry.position).ok());
-                if let Some(observed) = observed
-                    && observed != expected
-                {
-                    evidence(&format!("W15D_CREATURE_MOVED id={occupant:?} tile={observed:?}"));
-                    break;
-                }
-                let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
-                if remaining.is_zero() {
-                    return Err(format!("creature {occupant:?} did not visibly leave {expected:?}").into());
-                }
-                client.service_liveness(remaining.min(Duration::from_millis(250))).await?;
-            }
-            moved = client.step(direction).await?;
+            });
+            let occupant = harness_support::route_occupant(
+                tile(client.world_spatial().actor_position)? == from,
+                occupants,
+            );
+            return Err(format!("planned STEP blocked: from={from:?} to={expected:?} occupant={occupant:?} reply={moved:?}").into());
         }
         let observed = tile(client.world_spatial().actor_position)?;
         if moved.disposition != StepDisposition::Moved
@@ -393,6 +470,9 @@ async fn start_pilgrimage(
         .and_then(|entities| {
             entities.iter().find(|entry| {
                 entry.kind == oteryn_dev_client::EntityKind::Npc
+                    && entry
+                        .display_name
+                        .is_some_and(|name| name.as_str() == Ok("Enpa-Deia Pema"))
                     && tile(entry.position).ok() == Some(pema)
             })
         })
@@ -489,13 +569,114 @@ pub(super) fn assert_guidance_reward(
     let items = provisioning::item_index()?;
     let boots = provisioning::item_reference(&items, 50267)?;
     let inventory = client.inventory().ok_or("Guidance inventory view absent")?;
-    let quantity = inventory.entries.iter()
+    let quantity = inventory
+        .entries
+        .iter()
         .chain(inventory.equipment.iter().map(|entry| &entry.item))
         .filter(|entry| entry.item_definition_ref == boots)
         .map(|entry| u64::from(entry.count.get()))
         .sum::<u64>();
     if quantity != expected {
-        return Err(format!("Boots of Enlightenment expected={expected} observed={quantity}").into());
+        return Err(
+            format!("Boots of Enlightenment expected={expected} observed={quantity}").into(),
+        );
+    }
+    Ok(())
+}
+
+pub(super) async fn first_guidance_inventory(
+    client: &mut oteryn_dev_client::DevClientSession,
+    before: &oteryn_protocol_oteryn::item_view::CharacterInventory,
+    use_sequence: u64,
+) -> TestResult<oteryn_protocol_oteryn::item_view::CharacterInventory> {
+    use oteryn_dev_client::SessionEvent;
+    let items = provisioning::item_index()?;
+    let boots = provisioning::item_reference(&items, 50267)?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let events = client.take_events();
+        let mut inventory = events.into_iter().filter_map(|event| match event {
+            SessionEvent::Inventory(delta) => Some(delta),
+            _ => None,
+        });
+        if let Some(delta) = inventory.next() {
+            let mut without_reward = delta.value.clone();
+            let mut reward = without_reward
+                .entries
+                .extract_if(.., |item| item.item_definition_ref == boots);
+            let exact_reward =
+                reward.next().is_some_and(|item| item.count.get() == 1) && reward.next().is_none();
+            drop(reward);
+            if !exact_reward
+                || &without_reward != before
+                || delta.server_sequence <= use_sequence
+                || inventory.next().is_some()
+            {
+                return Err(format!("first Guidance inventory publication differs from one new pair of boots: {delta:?}").into());
+            }
+            evidence(&format!(
+                "W15D_REWARD_PUBLICATION use_sequence={use_sequence} inventory_sequence={}",
+                delta.server_sequence
+            ));
+            return Ok(delta.value);
+        }
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return Err("Guidance USE did not publish inventory before the next command".into());
+        }
+        client
+            .service_liveness(remaining.min(Duration::from_millis(50)))
+            .await?;
+    }
+}
+
+pub(super) fn assert_no_late_inventory(
+    client: &mut oteryn_dev_client::DevClientSession,
+    expected: &oteryn_protocol_oteryn::item_view::CharacterInventory,
+) -> TestResult {
+    use oteryn_dev_client::SessionEvent;
+    for event in client.take_events() {
+        if let SessionEvent::Inventory(delta) = event
+            && delta.value != *expected
+        {
+            return Err(
+                format!("unexpected inventory publication through logout: {delta:?}").into(),
+            );
+        }
+    }
+    if client.inventory() != Some(expected) {
+        return Err("inventory changed after the Guidance reward publication".into());
+    }
+    Ok(())
+}
+
+pub(super) async fn assert_durable_guidance(scope: &SeamClients<'_>) -> TestResult {
+    let mut connection = sqlx::PgConnection::connect(scope.url).await?;
+    let guidance: i64 = sqlx::query_scalar(
+        "SELECT value FROM game_character_quest_tracks
+         WHERE character_id=encode($1,'hex')::uuid
+           AND track_key='oteryn:quest-progress/quest/u15_00/the_way_of_the_monk/main_shrines/guidance'",
+    )
+    .bind(scope.characters[0].as_slice())
+    .fetch_one(&mut connection)
+    .await?;
+    let boots: Vec<i64> = sqlx::query_scalar(
+        "SELECT i.quantity FROM game_item_container_entries e
+         JOIN game_item_container_slots bag USING (character_id, world_id)
+         JOIN game_item_instances i ON i.item_instance_id=e.item_instance_id AND i.world_id=e.world_id
+         WHERE e.character_id=encode($1,'hex')::uuid AND e.world_id=encode($2,'hex')::uuid
+           AND e.parent_item_instance_id=bag.item_instance_id
+           AND i.definition_family='Item' AND i.definition_production_key='oteryn:item.tibia.i50267'",
+    )
+    .bind(scope.characters[0].as_slice())
+    .bind(scope.world.as_slice())
+    .fetch_all(&mut connection)
+    .await?;
+    if guidance != 1 || boots != [1] {
+        return Err(format!(
+            "durable Guidance flag={guidance}, boots={boots:?}; expected one of each"
+        )
+        .into());
     }
     Ok(())
 }
@@ -505,19 +686,37 @@ pub(super) fn published_shrine_revision(
     target: &WorldObjectTarget,
 ) -> TestResult<u64> {
     use oteryn_protocol_oteryn::world_map::MapOrigin;
-    let key = u64::from_be_bytes(target.placement.get(32..40).ok_or("missing shrine placement key")?.try_into()?);
-    let (at, ordinal) = crate::map::view::placement_of(key).ok_or("invalid shrine placement key")?;
-    let map = client.session_mut().world_map_snapshot().ok_or("live shrine map view absent")?;
+    let key = u64::from_be_bytes(
+        target
+            .placement
+            .get(32..40)
+            .ok_or("missing shrine placement key")?
+            .try_into()?,
+    );
+    let (at, ordinal) =
+        crate::map::view::placement_of(key).ok_or("invalid shrine placement key")?;
+    let map = client
+        .session_mut()
+        .world_map_snapshot()
+        .ok_or("live shrine map view absent")?;
     if target.placement[..32] != map.header.bundle_digest || at != SHRINE {
         return Err("live shrine map binding mismatch".into());
     }
-    let revision = map.tiles.iter()
+    let revision = map
+        .tiles
+        .iter()
         .find(|entry| tile(entry.position).ok() == Some(at))
-        .and_then(|entry| entry.items.iter().find_map(|item| match item.origin {
-            MapOrigin::BaseOrdinal { ordinal: observed, object_revision }
-                if observed == ordinal && item.appearance_id == APPEARANCE => Some(object_revision),
-            _ => None,
-        }));
+        .and_then(|entry| {
+            entry.items.iter().find_map(|item| match item.origin {
+                MapOrigin::BaseOrdinal {
+                    ordinal: observed,
+                    object_revision,
+                } if observed == ordinal && item.appearance_id == APPEARANCE => {
+                    Some(object_revision)
+                }
+                _ => None,
+            })
+        });
     shrine_revision(target.expected_revision, revision)
 }
 
@@ -534,8 +733,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
-    let character =
-        character_prep::dedicated_character(clients, "NODE_BOOT_Q_W15D_ACCOUNT").await?;
+    let character = dedicated_character(clients, "NODE_BOOT_Q_W15D_ACCOUNT").await?;
     let scope = character.clients(clients);
     let mut client = prepare("W15d.full", &scope, 0xd4).await?;
     row.step = "walk-to-guidance-shrine";
@@ -546,17 +744,21 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let index = pilgrimage_index()?;
     pilgrimage(&mut client, index, false).await?;
     assert_guidance_reward(&client, 0)?;
+    let prior_inventory = client
+        .inventory()
+        .ok_or("Guidance inventory view absent")?
+        .clone();
+    client.take_events();
     let first = client
         .session_mut()
         .use_object(&target.placement, target.expected_revision)
         .await?;
     if first.status != CommandStatus::Accepted || first.disposition != UseDisposition::Committed {
-        return Err(format!(
-            "USE reply status={:?} disposition={:?}; server needs a player-reachable prerequisite path for questline=3,guidance=0,level>=6",
-            first.status, first.disposition
-        )
-        .into());
+        return Err(format!("first USE expected committed Guidance, outcome={first:?}").into());
     }
+    let inventory =
+        first_guidance_inventory(&mut client, &prior_inventory, first.result_server_sequence)
+            .await?;
     let after = pilgrimage(&mut client, index, true).await?.line;
     assert_guidance_reward(&client, 1)?;
 
@@ -566,6 +768,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         .session_mut()
         .use_object(&target.placement, revision)
         .await?;
+    evidence(&format!("W15D_REPEAT_USE outcome={second:?}"));
     if second.status != CommandStatus::Rejected || second.disposition != UseDisposition::Rejected {
         return Err(format!(
             "repeat USE status={:?} disposition={:?}",
@@ -580,14 +783,18 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     assert_guidance_reward(&client, 1)?;
     row.step = "logout-fresh-admission";
     let session = client.join_snapshot().game_session_id;
-    logout_once(&mut client).await?;
+    logout_once(&mut client, scope.url).await?;
+    assert_no_late_inventory(&mut client, &inventory)?;
     drop(client);
     let mut fresh = connect_character(&scope, 0xd5, 0).await?;
-    if fresh.join_snapshot().game_session_id == session || pilgrimage(&mut fresh, index, true).await?.line != after {
+    if fresh.join_snapshot().game_session_id == session
+        || pilgrimage(&mut fresh, index, true).await?.line != after
+    {
         return Err("fresh admission lost committed quest-log state".into());
     }
+    assert_durable_guidance(&scope).await?;
     assert_guidance_reward(&fresh, 1)?;
-    logout_once(&mut fresh).await?;
+    logout_once(&mut fresh, scope.url).await?;
     Ok(())
 }
 

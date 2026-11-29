@@ -14,7 +14,7 @@
 //!   the header.
 //! - **Handles.** The handle-bearing entries within the budget are the session handle table's
 //!   map view ([`SessionItemView::map_view`]); an entry that leaves it loses its handle. A movable
-//!   leaf, captured container or exercise dummy handle is bound to `(bundle_digest, placement_key, reset_epoch)`.
+//!   leaf or read-only captured container's handle is bound to `(bundle_digest, placement_key, reset_epoch)`.
 //! - **Targets.** [`resolve_map_target`] resolves the 40-byte `WorldObjectTargetV1` of a
 //!   `base_ordinal` entry (contract §4) and [`resolve_map_handle`] a handle-bearing entry. Command
 //!   9 from a base-entry handle is `ITEM_MOVE_OUTCOME_NOT_SUPPORTED` until MAP-PICKUP-1
@@ -115,8 +115,7 @@ impl From<WorldMapWireError> for MapViewError {
 struct PlannedEntry {
     source: EntrySource,
     item: MapItem,
-    /// An authored exercise dummy has an interaction handle without pickup eligibility.
-    exercise_dummy: bool,
+    handle_bearing: bool,
     /// Within `MAPW-RL-04`; only for handle-bearing entries.
     in_budget: bool,
 }
@@ -186,9 +185,8 @@ impl MapPlan {
                     EntrySource::Base {
                         ordinal,
                         placement_key,
-                        movable: false,
-                        openable_source: false,
-                    } if !entry.exercise_dummy => MapOrigin::BaseOrdinal {
+                        ..
+                    } if !entry.handle_bearing => MapOrigin::BaseOrdinal {
                         ordinal,
                         object_revision: source.facts.object_revision(placement_key),
                     },
@@ -280,7 +278,7 @@ fn plan_with<F: MapFacts>(
     actor: ActorPosition,
     buffers: PlanBuffers,
 ) -> Result<MapPlan, MapViewError> {
-    plan_with_house(source, actor, buffers, None)
+    plan_with_house(source, actor, buffers, None, &[])
 }
 
 fn plan_with_house<F: MapFacts>(
@@ -288,6 +286,7 @@ fn plan_with_house<F: MapFacts>(
     actor: ActorPosition,
     buffers: PlanBuffers,
     house: Option<&[HouseMapEntry]>,
+    training_statues: &[std::num::NonZeroU32],
 ) -> Result<MapPlan, MapViewError> {
     let mut house_tiles = std::collections::BTreeMap::<TilePos, Vec<&HouseMapEntry>>::new();
     let mut unique = std::collections::BTreeSet::new();
@@ -402,10 +401,13 @@ fn plan_with_house<F: MapFacts>(
         let start = entries.len();
         for stack_index in kept {
             let entry = &stack[stack_index];
-            let exercise_dummy = matches!(entry.source, EntrySource::Base { .. })
-                && matches!(entry.facts.definition, MapDefinition::Item(_))
-                && super::loop_training::is_exercise_dummy_appearance(entry.facts.appearance_id);
-            if entry.source.handle_bearing() || exercise_dummy {
+            // Command 66 addresses fixed training statues through the map handle table.
+            // Apply the usual handle budget without altering pickup or container policy.
+            let training_statue = matches!(entry.source, EntrySource::Base { .. })
+                && matches!(entry.facts.definition, MapDefinition::Item(reference)
+                    if training_statues.contains(&reference));
+            let handle_bearing = entry.source.handle_bearing() || training_statue;
+            if handle_bearing {
                 ranked.push((view::budget_key(at, pos, stack_index), entries.len()));
             }
             entries.push(PlannedEntry {
@@ -417,7 +419,7 @@ fn plan_with_house<F: MapFacts>(
                     origin: MapOrigin::DisplayOnly,
                     appearance_id: entry.facts.appearance_id,
                 },
-                exercise_dummy,
+                handle_bearing,
                 in_budget: false,
             });
         }
@@ -470,6 +472,7 @@ pub struct SessionMapView {
     revision: u64,
     sent: Option<SentView>,
     buffers: PlanBuffers,
+    training_statues_enabled: bool,
 }
 
 impl SessionMapView {
@@ -479,7 +482,17 @@ impl SessionMapView {
             revision: last,
             sent: None,
             buffers: PlanBuffers::default(),
+            training_statues_enabled: false,
         }
+    }
+
+    pub(super) fn with_training_statues(mut self, enabled: bool) -> Self {
+        self.training_statues_enabled = enabled;
+        self
+    }
+
+    pub(super) const fn training_statues_enabled(&self) -> bool {
+        self.training_statues_enabled
     }
 
     pub const fn revision(&self) -> u64 {
@@ -509,7 +522,23 @@ impl SessionMapView {
         source: &MapViewSource<'_, F>,
         actor: ActorPosition,
     ) -> Result<Option<MapUpdate>, MapViewError> {
-        let plan = plan_with(source, actor, std::mem::take(&mut self.buffers))?;
+        self.update_with_training_statues(items, source, actor, &[])
+    }
+
+    pub(super) fn update_with_training_statues<F: MapFacts>(
+        &mut self,
+        items: &mut SessionItemView,
+        source: &MapViewSource<'_, F>,
+        actor: ActorPosition,
+        training_statues: &[std::num::NonZeroU32],
+    ) -> Result<Option<MapUpdate>, MapViewError> {
+        let plan = plan_with_house(
+            source,
+            actor,
+            std::mem::take(&mut self.buffers),
+            None,
+            training_statues,
+        )?;
         self.update_plan(items, source, plan)
     }
 
@@ -534,6 +563,7 @@ impl SessionMapView {
             actor,
             std::mem::take(&mut self.buffers),
             Some(house),
+            &[],
         )?;
         self.update_plan(items, &source, plan)
     }
@@ -562,6 +592,7 @@ impl SessionMapView {
             Planned::Delta(payload) => {
                 let from = self.revision;
                 Some(MapUpdate::Delta(ItemViewDelta {
+                    npc_purchase_command_ids: Vec::new(),
                     domain_id: STATE_DOMAIN_WORLD_MAP_VIEW,
                     from,
                     to: advance(&mut self.revision)?,

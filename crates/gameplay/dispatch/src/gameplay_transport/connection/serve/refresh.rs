@@ -17,7 +17,11 @@ where
         authority.cast_refresh(session.admitted).await;
     }
     let changed = authority
-        .tick_vitals(session.actor, session.admitted.game_session_id)
+        .tick_vitals(
+            session.actor,
+            session.admitted.game_session_id,
+            &session.admitted.continuity,
+        )
         .await;
     if let Some(catalog) = &mut session.spell_catalog {
         catalog
@@ -34,6 +38,7 @@ where
     let current = authority
         .observe_vitals(session.actor, session.admitted.game_session_id)
         .await;
+    cooldowns::refresh(stream, authority, session).await?;
     let Some((to, value)) = current
         .filter(|(observed_revision, _)| {
             *observed_revision > session.admitted.continuity.vitals_revision
@@ -44,6 +49,14 @@ where
     else {
         return Ok(());
     };
+    // The tick can capture lethal vitals before the activity owner retires the
+    // actor. Recheck after the other awaited work, including for the fallback.
+    if !authority
+        .vitals_publication_current(session.actor, session.admitted)
+        .await
+    {
+        return Ok(());
+    }
     let Some((delta_sequence, delta)) = vitals_delta(
         session.generation,
         session.sequence,
@@ -620,10 +633,10 @@ where
 {
     sounds(stream, authority, session).await?;
     *step = "inventory_pending";
-    let inventory_refresh_pending = session
-        .item_view
-        .as_ref()
-        .is_some_and(|view| view.inventory_refresh_pending);
+    let item_deadline_epoch = authority.item_deadline_epoch();
+    let inventory_refresh_pending = session.item_view.as_ref().is_some_and(|view| {
+        view.inventory_refresh_pending || view.item_deadline_epoch != item_deadline_epoch
+    });
     super::native_cues::refresh(stream, authority, session).await?;
     if let Some(view) = session.item_view.as_mut()
         && inventory_refresh_pending
@@ -639,6 +652,8 @@ where
         )
         .await
         .ok_or(ServeEnd::Disconnected)?;
+        // The refresh retains its pending flag if the inventory projection is unavailable.
+        view.item_deadline_epoch = item_deadline_epoch;
     }
     *step = "newhaven_inventory";
     refresh_newhaven_inventory(

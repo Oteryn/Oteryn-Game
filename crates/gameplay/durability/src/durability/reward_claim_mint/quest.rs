@@ -13,6 +13,7 @@ use oteryn_gameplay_content::content::native_gameplay::NativeGameplayState;
 use oteryn_gameplay_quests::quest::reward_callbacks::{AccountReservation, RewardCallback};
 
 mod claim;
+mod twenty_miles_recovery;
 pub(crate) use claim::QuestMintClaim;
 
 pub(crate) fn prepare_achievement(
@@ -86,6 +87,7 @@ pub struct QuestCarriedUse {
 /// The runtime supplies its admitted generation and the normal wheel-aware capacity lookup.
 #[derive(Clone, Copy)]
 pub struct QuestRewardAdmission<'a> {
+    pub selected_fish: Option<[u8; 16]>,
     pub native: &'a NativeGameplayState,
     pub weights: &'a dyn super::super::item_transfer::ItemWeightLookup,
     pub fee_payment: Option<&'a QuestRewardFeePayment>,
@@ -126,6 +128,26 @@ pub(crate) async fn apply(
         }
         _ => return Ok(false),
     };
+    if callback.key == "oteryn:quest-reward/qc-twenty-miles-guardian-skulls-laid" {
+        use oteryn_gameplay_world_change::counter::{CounterKind, CounterState};
+        let state: Option<sqlx::types::Json<CounterState>> = sqlx::query_scalar(
+            "SELECT c.state FROM game_world_change_counters c
+             JOIN game_world_reset_active a USING (world_id,reset_epoch)
+             WHERE c.world_id=encode($1,'hex')::uuid AND c.change_key=$2 FOR SHARE OF c,a",
+        )
+        .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
+        .bind(CounterKind::FireFeathered.key())
+        .fetch_optional(&mut **tx)
+        .await?;
+        if let Some(sqlx::types::Json(counter)) = state {
+            counter
+                .validate(CounterKind::FireFeathered)
+                .map_err(|_| DurabilityError::InvalidStoredState)?;
+            if counter.stage == 3 && !counter.condition {
+                return Ok(false);
+            }
+        }
+    }
     if callback.carried_target.is_some()
         != admission
             .carried_use
@@ -188,16 +210,21 @@ pub(crate) async fn apply(
     // The Character root is locked by the caller. Receipts are immutable, so an
     // optional source reset cannot erase an earlier earned milestone.
     for requirement in &callback.required_receipts {
+        let alternate = oteryn_gameplay_quests::quest::world_callbacks::nomads_window_alternate_receipt(
+            &callback.quest, &requirement.transition, &requirement.track, requirement.value,
+        );
         let earned: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM game_character_quest_receipts \
              WHERE character_id=encode($1,'hex')::uuid AND quest_key=$2 \
-               AND transition_key=$3 AND values_after[array_position(track_keys,$4)]=$5)",
+               AND (transition_key=$3 OR transition_key=$6) \
+               AND values_after[array_position(track_keys,$4)]=$5)",
         )
         .bind(fence.character_id.as_bytes().as_slice())
         .bind(&callback.quest)
         .bind(&requirement.transition)
         .bind(&requirement.track)
         .bind(requirement.value)
+        .bind(alternate)
         .fetch_one(&mut **tx)
         .await?;
         if !earned {
@@ -227,10 +254,13 @@ pub(crate) async fn apply(
         }
         _ => return Ok(false),
     }
-    if callback
-        .cosmetic_targets()
-        .any(|reward| !outfit_compatible(admission.native, reward))
-    {
+    if callback.cosmetic_targets().any(|reward| {
+        !super::super::character_appearance::quest_grants::outfit_targets_compatible(
+            admission.native,
+            reward,
+            !callback.addon_only,
+        )
+    }) {
         return Ok(false);
     }
     if !callback.requires_actor_conditions.is_empty()
@@ -274,6 +304,7 @@ pub(crate) async fn apply(
             return Ok(false);
         }
     }
+    let mut achievement = achievement;
     if !callback.forbids_addons.is_empty()
         || !callback.forbids_outfits.is_empty()
         || callback.account_reservation.is_some()
@@ -318,6 +349,20 @@ pub(crate) async fn apply(
                         oteryn_gameplay_quests::quest::reward_callbacks::CreationSex::Male=>crate::domain::appearance::Sex::Male,
                     })
                     ).await? { return Ok(false); }
+            }
+        }
+        if callback.achievement_requires_full_outfit {
+            let outfit = callback.outfit.as_ref().ok_or(DurabilityError::InvalidStoredState)?;
+            if !super::super::character_appearance::cosmetic_owned_for_sex(
+                tx,
+                fence.character_id,
+                cosmetics,
+                EarnedCosmetic::Addon(&outfit.outfit, 3 - outfit.addons),
+                None,
+            )
+            .await?
+            {
+                achievement = None;
             }
         }
         if let Some(reservation) = &callback.account_reservation
@@ -434,14 +479,66 @@ pub(crate) async fn apply(
             .bind(&callback.key).bind(i64::try_from(fee.gold).map_err(|_|DurabilityError::InvalidStoredState)?)
             .bind(fee.include_bank).bind(committed.to_string()).execute(&mut **tx).await?;
     }
+    // Crystal trades the entire carried supply and rolls a second stack for
+    // each orb independently. Resolve the plan inside the fenced transaction
+    // so the input proof, mint and command receipt all use the same quantities.
+    let mut soul_exchange;
+    let callback = if callback.key == "oteryn:quest-reward/qc-friends-soul-orbs" {
+        let orbs: i64 = sqlx::query_scalar(
+            "SELECT coalesce(sum(i.quantity), 0)::bigint
+             FROM game_quest_callback_carried(encode($1,'hex')::uuid,encode($2,'hex')::uuid) c
+             JOIN game_item_instances i ON i.item_instance_id=c.item
+             WHERE i.lifecycle=1 AND i.definition_production_key='oteryn:item.tibia.i5944'",
+        )
+        .bind(fence.character_id.as_bytes().as_slice())
+        .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
+        .fetch_one(&mut **tx)
+        .await?;
+        if !(1..=i64::from(GAMEITEM01_CONTAINER_ENTRIES_MAX)).contains(&orbs) {
+            return Ok(false);
+        }
+        let bonus: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM generate_series(1, $1::bigint) WHERE random() < 0.01",
+        )
+        .bind(orbs)
+        .fetch_one(&mut **tx)
+        .await?;
+        if orbs + bonus > i64::from(GAMEITEM01_CONTAINER_ENTRIES_MAX) {
+            return Ok(false);
+        }
+        soul_exchange = callback.clone();
+        let [input] = soul_exchange.take.as_mut_slice() else {
+            return Err(DurabilityError::InvalidStoredState);
+        };
+        input.count = u16::try_from(orbs).map_err(|_| DurabilityError::InvalidStoredState)?;
+        let reward = soul_exchange
+            .give
+            .as_mut()
+            .ok_or(DurabilityError::InvalidStoredState)?;
+        let stack = oteryn_gameplay_quests::quest::reward_callbacks::ItemAmount {
+            item: reward.item.clone(),
+            count: reward.count,
+            fluid_subtype: None,
+        };
+        reward.additional = (1..orbs + bonus).map(|_| stack.clone()).collect();
+        &soul_exchange
+    } else {
+        callback
+    };
     if !super::super::quest_world_callback::consume_reward_inputs(
         tx,
         fence,
         request,
         callback,
         admission.carried_use,
+        admission.selected_fish,
     )
     .await?
+    {
+        return Ok(false);
+    }
+    if let Some(item) = callback.recovery_item()
+        && !twenty_miles_recovery::missing(tx, fence, callback, item).await?
     {
         return Ok(false);
     }
@@ -454,12 +551,13 @@ pub(crate) async fn apply(
         ))
         .map_err(|_| DurabilityError::InvalidStoredState)?;
         grant_keys.extend(
-            super::super::character_appearance::grant_content_outfit(
+            super::super::character_appearance::quest_grants::grant_content_outfit_targets(
                 tx,
                 fence.character_id,
                 &occurrence,
                 reward,
                 admission.native,
+                !callback.addon_only,
             )
             .await?,
         );
@@ -529,8 +627,16 @@ pub(crate) async fn apply(
     }
     sqlx::query("INSERT INTO game_quest_reward_sources(character_id,cause_id,cause_ordinal,transition_key,plan,mint_transaction_id,grant_keys) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::text::numeric,$4,$5,CASE WHEN $6::bytea IS NULL THEN NULL ELSE encode($6,'hex')::uuid END,$7)")
         .bind(fence.character_id.as_bytes().as_slice()).bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string()).bind(&request.transition_key).bind(plan).bind(minted.map(|i|i.to_vec())).bind(grant_keys).execute(&mut **tx).await?;
+    if callback.key == "oteryn:quest-reward/qc-friends-melt-gold" {
+        let transaction = minted.ok_or(DurabilityError::InvalidStoredState)?;
+        schedule_quest_item_expiry(tx, admission.native, "oteryn:item.tibia.i12804", transaction)
+            .await?;
+    }
     if callback.corpse_target.is_some() {
         let (Some(proof), Some(carried)) = (admission.creature_use, admission.carried_use) else {
+            return Ok(false);
+        };
+        let Some((_, _, permit)) = proof.corpse() else {
             return Ok(false);
         };
         if !super::quest_corpse::record(
@@ -540,6 +646,7 @@ pub(crate) async fn apply(
             callback,
             carried,
             proof,
+            permit,
             admission.native,
         )
         .await?
@@ -603,11 +710,12 @@ pub(crate) async fn give_world(
     // The deferred reward guard reconciles every BURN against this authored
     // cost list. Reusable tools are checked by the World callback owner.
     let mut take = callback.effects.carried_inputs.clone();
-    if let Some(input) = callback.item_on_target.as_ref().filter(|input| !input.reusable) {
+    if let Some(input) = &callback.item_on_target
+        && !input.reusable
+    {
         take.push(
             oteryn_gameplay_quests::quest::reward_callbacks::ItemAmount {
                 fluid_subtype: None,
-
                 item: input.item.clone(),
                 count: input.count,
             },
@@ -625,7 +733,55 @@ pub(crate) async fn give_world(
         .bind(fence.character_id.as_bytes().as_slice()).bind(command.game_session_id().as_bytes().as_slice())
         .bind(command.command_id().get().to_string()).bind(&request.transition_key).bind(plan)
         .bind(transaction.as_slice()).execute(&mut **tx).await?;
+    if reward.item == "oteryn:item.tibia.i4837" {
+        schedule_quest_item_expiry(tx, admission.native, &reward.item, transaction).await?;
+    }
     Ok(true)
+}
+
+async fn schedule_quest_item_expiry(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    native: &NativeGameplayState,
+    item: &str,
+    transaction: [u8; 16],
+) -> std::result::Result<(), DurabilityError> {
+    use oteryn_gameplay_content::content::{
+        ReferenceItemField::{Known, NotApplicable},
+        ReferenceItemTemporal, ReferenceMilliseconds, ReferenceTemporalMode,
+    };
+    let policy = native
+        .item_policy(item, "definition-r1")
+        .ok_or(DurabilityError::InvalidStoredState)?;
+    let Known(ReferenceItemTemporal {
+        consumption_mode: Known(ReferenceTemporalMode::DurableAbsoluteDeadline),
+        duration: Known(ReferenceMilliseconds(duration)),
+        decay_target: NotApplicable,
+        stop_duration: Known(false),
+    }) = &policy.record().semantics.temporal
+    else {
+        return Err(DurabilityError::InvalidStoredState);
+    };
+    let scheduled = sqlx::query(
+        "INSERT INTO game_spell_item_temporal_schedules(
+            item_instance_id,source_transaction_id,source_ordinal,duration_millis,
+            expires_at_unix_ms,definition_family,definition_production_key,
+            definition_revision,content_digest
+         )
+         SELECT i.item_instance_id,r.transaction_id,1,$2,r.occurred_at+$2,i.definition_family,
+                i.definition_production_key,i.definition_revision_ref,$3
+         FROM game_reward_claim_mint_receipts r JOIN game_item_instances i USING(item_instance_id)
+         WHERE r.transaction_id=$1 AND i.definition_production_key=$4",
+    )
+    .bind(sqlx::types::Uuid::from_bytes(transaction))
+    .bind(i64::try_from(*duration).map_err(|_| DurabilityError::InvalidStoredState)?)
+    .bind(native.source_digest().as_slice())
+    .bind(item)
+    .execute(&mut **tx)
+    .await?;
+    if scheduled.rows_affected() != 1 {
+        return Err(DurabilityError::InvalidStoredState);
+    }
+    Ok(())
 }
 
 #[allow(
@@ -953,7 +1109,6 @@ async fn mint_with_source(
     Ok(Some(reservation.transaction_id))
 }
 
-
 /// Serialize paid reservations with other appearance grants using the caller's
 /// account lock. The enclosing quest transaction rolls back on any refusal.
 async fn apply_account_reservation(
@@ -981,7 +1136,11 @@ async fn apply_account_reservation(
     .await?;
     let character = character.as_bytes().as_slice();
     match reservation {
-        AccountReservation::Start { track, pending_value, .. } => {
+        AccountReservation::Start {
+            track,
+            pending_value,
+            ..
+        } => {
             let inserted = sqlx::query(
                 "INSERT INTO game_quest_account_reservations
                  (account_id,reservation_key,character_id,pending_track,pending_value)

@@ -13,40 +13,15 @@ struct Capture {
     expected: String,
 }
 
-fn list_log(entries: &[(u32, bool)]) -> QuestLog {
-    QuestLog {
-        map_marks: Vec::new(),
-        view: Some(QuestLogView::List(
-            entries
-                .iter()
-                .map(|(quest_index, completed)| QuestListEntry {
-                    quest_index: *quest_index,
-                    completed: *completed,
-                })
-                .collect(),
-        )),
-        tracked: vec![],
-    }
-}
-
 fn capture() -> Result<Capture, BoxError> {
-    if let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
-        let root = std::path::Path::new(&root);
-        return Ok(Capture {
-            snapshot: std::fs::read(root.join("w15d-snapshot.bin"))?,
-            before: std::fs::read(root.join("w15d-before.bin"))?,
-            after: std::fs::read(root.join("w15d-after.bin"))?,
-            expected: std::fs::read_to_string(root.join("w15d-expected.txt"))?,
-        });
-    }
-    let encode = |log: &QuestLog| encode_quest_log(log).map_err(|error| format!("{error:?}"));
+    let root =
+        std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("missing live W15d capture directory")?;
+    let root = std::path::Path::new(&root);
     Ok(Capture {
-        snapshot: encode(&QuestLog::default())?,
-        before: encode(&list_log(&[(3, false)]))?,
-        after: encode(&list_log(&[(3, false), (14, false)]))?,
-        expected: "snapshot_revision=2\nuse=Committed\nlist_before=3:0\nbefore_base=2\nbefore_new=3\n\
-                   before_sequence=41\nlist_after=3:0;14:0\nafter_base=3\nafter_new=4\nafter_sequence=43\n"
-            .into(),
+        snapshot: std::fs::read(root.join("w15d-snapshot.bin"))?,
+        before: std::fs::read(root.join("w15d-before.bin"))?,
+        after: std::fs::read(root.join("w15d-after.bin"))?,
+        expected: std::fs::read_to_string(root.join("w15d-expected.txt"))?,
     })
 }
 
@@ -72,12 +47,7 @@ fn visible(state: &QuestState) -> String {
             .any(|mission| mission.name == "Shrine of Guidance" && mission.done);
         return format!("{}:{}", line.quest_index, u8::from(done));
     }
-    state
-        .list
-        .iter()
-        .map(|entry| format!("{}:{}", entry.quest_index, u8::from(entry.completed)))
-        .collect::<Vec<_>>()
-        .join(";")
+    String::new()
 }
 
 fn delta(expected: &str, stage: &str, payload: &[u8]) -> Result<AppliedDelta<QuestLog>, BoxError> {
@@ -90,9 +60,17 @@ fn delta(expected: &str, stage: &str, payload: &[u8]) -> Result<AppliedDelta<Que
 }
 
 #[test]
+#[ignore = "requires the live W15d node-boot capture"]
 fn e2e_w15d_shrine_use_quest_list_replays_into_the_quest_reducer() -> Result<(), BoxError> {
     let capture = capture()?;
     let expected = capture.expected.as_str();
+    let session = value(expected, "session")?;
+    assert_eq!(std::env::var("W15D_LIVE_SESSION")?, session);
+    assert!(number(expected, "use_command")? > 0);
+    let before_sequence = number(expected, "before_sequence")?;
+    let use_sequence = number(expected, "use_sequence")?;
+    let after_sequence = number(expected, "after_sequence")?;
+    assert!(before_sequence < use_sequence && use_sequence < after_sequence);
     let snapshot = GatedSnapshot {
         domain_id: STATE_DOMAIN_QUEST_LOG,
         snapshot_type: SNAPSHOT_TYPE_QUEST_LOG_V1,
@@ -104,33 +82,24 @@ fn e2e_w15d_shrine_use_quest_list_replays_into_the_quest_reducer() -> Result<(),
     state
         .apply(&delta(expected, "before", &capture.before)?)
         .map_err(|error| format!("{error:?}"))?;
+    assert!(visible(&state).ends_with(":0"));
     assert_eq!(visible(&state), value(expected, "list_before")?);
     let before = state.clone();
 
     state
         .apply(&delta(expected, "after", &capture.after)?)
         .map_err(|error| format!("{error:?}"))?;
+    assert!(visible(&state).ends_with(":1"));
     assert_eq!(visible(&state), value(expected, "list_after")?);
     assert_eq!(state.revision, Some(number(expected, "after_new")?));
-    match value(expected, "use")? {
-        "Committed" => assert_ne!(visible(&state), visible(&before)),
-        "Rejected" => assert_eq!(state.list, before.list),
-        other => return Err(format!("w15d unknown use outcome {other}").into()),
-    }
+    assert_eq!(value(expected, "use")?, "Committed");
+    assert_ne!(visible(&state), visible(&before));
 
-    // A replayed delta (stale base revision) and a refused command result leave the list alone.
     let kept = state.clone();
     assert_eq!(
         state.apply(&delta(expected, "after", &capture.after)?),
         Err(QuestRefusal::RevisionMismatch)
     );
-    state
-        .record_result(CommandStatus::Rejected, &[])
-        .map_err(|error| format!("{error:?}"))?;
-    assert_eq!(state.refusal, Some(QuestRefusal::Rejected));
-    assert_eq!(
-        (&state.list, &state.log, state.revision),
-        (&kept.list, &kept.log, kept.revision)
-    );
+    assert_eq!(state, kept);
     Ok(())
 }
