@@ -22,6 +22,9 @@ use sqlx::{Postgres, Row, Transaction};
 
 pub mod corpse_target;
 mod corpse_projection;
+mod corpse_transform;
+pub use corpse_transform::CorpseTransformCommit;
+use super::spell_item_temporal::{FieldChainSelection, drain_selected_field_chains};
 
 #[derive(Debug)]
 pub enum SpellItemError {
@@ -115,6 +118,34 @@ impl DurabilityRoot {
         scope: crate::foundation::RuntimeScopeRefV1,
         generation: u64,
     ) -> Result<usize> {
+        self.drain_selected_spell_item_deadlines(
+            permit, recovery, node, scope, generation, FieldChainSelection::All,
+        ).await
+    }
+
+    /// The periodic item sweep leaves corpse transforms to their due clock.
+    pub async fn drain_other_spell_item_deadlines(
+        &self,
+        permit: &SpellLanePermit,
+        recovery: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        scope: crate::foundation::RuntimeScopeRefV1,
+        generation: u64,
+    ) -> Result<usize> {
+        self.drain_selected_spell_item_deadlines(
+            permit, recovery, node, scope, generation, FieldChainSelection::Other,
+        ).await
+    }
+
+    async fn drain_selected_spell_item_deadlines(
+        &self,
+        permit: &SpellLanePermit,
+        recovery: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        scope: crate::foundation::RuntimeScopeRefV1,
+        generation: u64,
+        selection: FieldChainSelection,
+    ) -> Result<usize> {
         let record = recovery
             .record_for(self)
             .map_err(|_| SpellItemError::Rejected("due pass recovery authority"))?;
@@ -135,9 +166,9 @@ impl DurabilityRoot {
                             // Crystal 201189f data/items/items.xml:73328-73347:
                             // the Primal corpse has the same absolute source chain
                             // inside its exact Instance, never its origin Channel.
-                            return super::spell_item_temporal::drain_due_field_chains_in_transaction(
-                                &mut tx, &authority, 500,
-                            ).await;
+                            return Ok(drain_selected_field_chains(
+                                &mut tx, &authority, 500, selection,
+                            ).await?.changed);
                         }
                         let restarted =
                             super::field_removal::retire_restarted_fields(&mut tx, &authority, 500)
@@ -152,13 +183,14 @@ impl DurabilityRoot {
                         )
                         .await?;
                         let chained =
-                            super::spell_item_temporal::drain_due_field_chains_in_transaction(
+                            drain_selected_field_chains(
                                 &mut tx,
                                 &authority,
                                 500 - restarted - fields.len() - temporal,
+                                selection,
                             )
                             .await?;
-                        Ok(restarted + fields.len() + temporal + chained)
+                        Ok(restarted + fields.len() + temporal + chained.changed)
                     }
                     .await;
                     match outcome {

@@ -59,6 +59,7 @@ mod container_view;
 mod control_loss;
 mod control_loss_reconciliation;
 mod corpse_decay;
+mod corpse_transform_cycle;
 mod cosmetic_item_use;
 mod creature_field;
 mod dawnport_departure;
@@ -1389,9 +1390,20 @@ fn record_join_progress(phase: &str, first_entry: connection::FirstEntryOutcome)
     oteryn_error_codes::emit("oteryn-game-server", &line);
 }
 
+#[cfg(test)]
+tokio::task_local! {
+    static CORPSE_DECAY_EVENTS: tokio::sync::mpsc::UnboundedSender<String>;
+}
+
 /// One structured stderr event line for the operator, as the node's own events are written
 /// (OPS-NODE-BOOT-01 D6).
 fn operator_event(line: &str) {
+    #[cfg(test)]
+    if line.starts_with("event=corpse_decay_deferred ")
+        || line.starts_with("event=corpse_decay_committed ")
+    {
+        let _ = CORPSE_DECAY_EVENTS.try_with(|events| events.send(line.to_owned()));
+    }
     operator_event_with_trace(line, connection::diagnostic_connection_trace());
 }
 
