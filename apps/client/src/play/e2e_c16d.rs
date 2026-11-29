@@ -153,7 +153,11 @@ async fn replay(directory: &Path) -> TestResult {
                             floor: view.floor,
                         })));
                     } else if !link.inventory_select(row.handle)
-                        || !link.inventory_use_rune()
+                        || !(if action == "chameleon" {
+                            link.inventory_use_with()
+                        } else {
+                            link.inventory_use_rune()
+                        })
                         || !view.use_with_click(tile, &link)
                     {
                         return Err(
@@ -165,6 +169,23 @@ async fn replay(directory: &Path) -> TestResult {
                             outbox.item_move_run(&mut session, request).await?;
                         }
                         PlayCommand::WorldContext(command) if action != "drop" => {
+                            use oteryn_client_runtime::world_interaction::Target;
+                            if action == "chameleon" {
+                                use oteryn_session::world_map::MapOrigin;
+                                let Some(super::GroundItem::Map { item, .. }) =
+                                    view.item_drag_binding(tile)
+                                else {
+                                    return Err("C16d missing visible Chameleon item".into());
+                                };
+                                let MapOrigin::Handle(handle) = item.origin else {
+                                    return Err("C16d missing issued Chameleon item handle".into());
+                                };
+                                if item.definition != oteryn_session::world_map::MapDefinition::Item(
+                                    ROPE.try_into()?,
+                                ) || command.target != Target::Item(handle) {
+                                    return Err("C16d Chameleon did not use the visible rope handle".into());
+                                }
+                            }
                             outbox.world_context_run(&mut session, &command).await?;
                         }
                         _ => return Err("C16d shell submitted an unexpected command".into()),

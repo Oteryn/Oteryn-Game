@@ -1511,25 +1511,35 @@ async fn rune_use(
     creature: Option<oteryn_dev_client::EntityRef>,
     position: Option<ActorPosition>,
 ) -> TestResult<(oteryn_protocol_oteryn::world_object::UseDisposition, u64)> {
-    use oteryn_protocol_oteryn::{actor_spell::SpellTargetPosition, world_object as wire};
-    if !client
-        .selected_capabilities()
-        .contains(&wire::CAPABILITY_RUNE_USE_V1)
-    {
+    use oteryn_dev_client::client_runtime::world_interaction::Target;
+    let destination = creature.map(Target::Creature).or_else(|| position.map(Target::Position));
+    rune_use_on(client, reference, destination).await
+}
+
+async fn rune_use_on(
+    client: &mut DevClientSession,
+    reference: std::num::NonZeroU32,
+    destination: Option<oteryn_dev_client::client_runtime::world_interaction::Target>,
+) -> TestResult<(oteryn_protocol_oteryn::world_object::UseDisposition, u64)> {
+    use oteryn_dev_client::client_runtime::world_interaction::use_with_payload;
+    use oteryn_protocol_oteryn::world_object as wire;
+    if !client.selected_capabilities().contains(&wire::CAPABILITY_RUNE_USE_V1) {
         return Err("RUNE_USE_V1 not negotiated on admitted native client".into());
     }
-    let payload = wire::encode_item_use_intent(&wire::UseIntent {
-        target: wire::UseTarget::Item(rune_handle(client, reference)?),
-        use_with: creature,
-        use_with_map_item: None,
-        use_with_position: position.map(|at| SpellTargetPosition {
-            x: at.x,
-            y: at.y,
-            floor: at.floor,
-        }),
-    })
-    .map_err(|error| format!("rune USE encode: {error:?}"))?;
-    let reply = client.session_mut().world_context_use(&payload).await?;
+    let source = rune_handle(client, reference)?;
+    let payload = match destination {
+        Some(destination) => use_with_payload(source, &destination)?,
+        None => wire::encode_use_item_intent(source),
+    };
+    let intent = wire::decode_use_intent_target(client.selected_capabilities(), &payload)
+        .map_err(|error| format!("rune USE rejected by negotiated codec: {error:?}"))?;
+    let command_id = client.session_mut().next_command_id();
+    evidence(&format!("RUNE_USE command_id={command_id} intent={intent:?}"));
+    let reply = client.session_mut().world_context_use(&payload).await
+        .map_err(|error| verdict::context(
+            format!("rune USE command_id={command_id} intent={intent:?}: {error}"),
+            Box::new(error),
+        ))?;
     let (payload, _) = oteryn_protocol_oteryn::refusal_detail::split_refusal_detail(&reply.payload)
         .map_err(|error| format!("rune refusal decode: {error:?}"))?;
     let disposition =
@@ -4899,11 +4909,11 @@ fn tile_rune_debit(
 async fn c16d_cast(
     client: &mut DevClientSession,
     reference: std::num::NonZeroU32,
-    at: ActorPosition,
+    target: oteryn_dev_client::client_runtime::world_interaction::Target,
 ) -> TestResult<(u64, u64)> {
     let remaining = rune_quantity(client, reference)?
         .checked_sub(1).ok_or("C16d rune unavailable")?;
-    let (reply, sequence) = rune_use(client, reference, None, Some(at)).await?;
+    let (reply, sequence) = rune_use_on(client, reference, Some(target)).await?;
     if reply != oteryn_protocol_oteryn::world_object::UseDisposition::Committed {
         return Err(format!("C16d rune refused at sequence {sequence}: {reply:?}").into());
     }
@@ -5103,9 +5113,25 @@ async fn tile_items(
         .ok_or("C16d Chameleon vitals absent")?;
     let expected_chameleon_inventory = tile_rune_debit(client, chameleon_ref)?;
     let started = tokio::time::Instant::now();
+    use oteryn_dev_client::client_runtime::world_interaction::Target;
+    use oteryn_protocol_oteryn::world_map::MapOrigin;
+    // Global Chameleon uses the rune on a movable item.
+    // https://tibia.fandom.com/wiki/Chameleon_Rune
+    if admission_tile_contents(client, at)? != placed {
+        return Err("C16d fresh Chameleon admission lost the dropped rope".into());
+    }
+    let map = client.session_mut().world_map_snapshot().ok_or("C16d map absent")?;
+    let rope = map.tiles.iter().find(|tile| tile.position == at)
+        .and_then(|tile| tile.items.last())
+        .filter(|item| item.definition == MapDefinition::Item(target_ref) && item.count == 1)
+        .ok_or("C16d dropped rope is not the exact top item")?;
+    let MapOrigin::Handle(rope_handle) = rope.origin else {
+        return Err("C16d server did not issue a handle for the dropped rope").into());
+    };
+    evidence(&format!("C16d Chameleon item={dropped_item} handle={rope_handle} tile={at:?}"));
     let chameleon_boundary = chameleon_wire.received_len()?;
     let (cast_sequence, chameleon_left) =
-        c16d_cast(client, chameleon_ref, at).await?;
+        c16d_cast(client, chameleon_ref, Target::Item(rope_handle)).await?;
     let expected = Look::Item {
         definition_ref: C16D_ROPE_REF,
     };
@@ -5157,7 +5183,7 @@ async fn tile_items(
     let expected_disintegrate_inventory = tile_rune_debit(client, disintegrate_ref)?;
     let removal_boundary = removal_wire.received_len()?;
     let (cast_sequence, remaining) =
-        c16d_cast(client, disintegrate_ref, at).await?;
+        c16d_cast(client, disintegrate_ref, Target::Position(at)).await?;
     let (sequence, removed) = tile_item_frame(client, at, target_ref, false, cast_sequence).await?;
     if rune_quantity(client, disintegrate_ref)? != remaining {
         inventory_quantity(client, disintegrate_ref, remaining).await?;
