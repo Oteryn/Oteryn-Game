@@ -1,7 +1,7 @@
 //! Own PvP observation on command 155's explicit view=1 query. Empty queries retain icons.
 use super::*;
 pub const CAPABILITY_PVP_SITUATION_ID_V1: u32 = 616;
-pub const CAPABILITY_PVP_SITUATION_ATTACKER_V1: u32 = 672;
+pub const CAPABILITY_PVP_SITUATION_ATTACKER_V1: u32 = 674;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PvpSituation {

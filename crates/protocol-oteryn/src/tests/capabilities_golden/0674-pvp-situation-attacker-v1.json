@@ -1,5 +1,5 @@
 {
-  "id": 672,
+  "id": 674,
   "name": "PVP_SITUATION_ATTACKER_V1",
   "constant": "party_skull::CAPABILITY_PVP_SITUATION_ATTACKER_V1",
   "requires": [

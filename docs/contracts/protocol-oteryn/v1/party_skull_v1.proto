@@ -60,7 +60,7 @@ message PvpSituationV1 {
   // edge; replacement and renewal issue a new value even if the timer looks equal.
   // Treat as opaque equality evidence; gaps and ordering carry no client meaning.
   optional uint64 situation_id = 3;
-  // Capability 672. Present only on incoming entries when selected. The same
+  // Capability 674. Present only on incoming entries when selected. The same
   // opaque placement identity appears on attributed analyser damage receipts.
   optional bytes attacker_placement = 4; // exactly 16 bytes
 }
