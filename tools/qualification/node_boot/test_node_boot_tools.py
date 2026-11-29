@@ -731,6 +731,7 @@ class P04ReplayTests(unittest.TestCase):
             (marker, 1, None, 'replay-not-run', False),
             (marker, 0, None, 'replay-not-run', False),
             (marker, 1, 'p04-readmission.json', 'capture-missing', False),
+            (marker, 1, 'tamper', 'capture-missing', False),
             (marker.replace(';availability=01890f4c-3b2a-7c01-8d11-9a321b7c0008,2,11,813;carried=01890f4c-3b2a-7c01-8d11-9a321b7c0009,1,2;mixed=01890f4c-3b2a-7c01-8d11-9a321b7c0010,1,2,20;relock=2,11;locked=3,14', ''), 1, None, 'capture-missing', False),
             (marker * 2, 1, None, 'server-failed', False),
             ('', 1, None, 'replay-not-run', False),
@@ -747,6 +748,8 @@ class P04ReplayTests(unittest.TestCase):
                     for name in names if name != missing
                 )
                 log.write_text(evidence + files)
+                if missing == 'tamper':
+                    (work / 'p04-readmission.json').write_text('changed after capture')
                 cargo = work / 'cargo'
                 cargo.write_text(
                     '#!/bin/bash\n'

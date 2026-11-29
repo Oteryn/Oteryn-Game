@@ -11,11 +11,18 @@ use task_board::task_board::full::{
 };
 
 fn capture(name: &str, bytes: &[u8]) -> TestResult {
+    let root = required("E2E_ALL_CAPTURE_DIR")?;
+    write_capture(Path::new(&root), name, bytes, evidence)
+}
+
+fn write_capture(root: &Path, name: &str, bytes: &[u8], report: impl FnOnce(&str)) -> TestResult {
+    use sha2::{Digest, Sha256};
     use std::io::Write as _;
 
-    let root = required("E2E_ALL_CAPTURE_DIR")?;
-    let mut file = std::fs::File::create_new(Path::new(&root).join(name))?;
+    let mut file = std::fs::File::create_new(root.join(name))?;
     file.write_all(bytes)?;
+    let digest: String = Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect();
+    report(&format!("P04_CAPTURE_FILE name={name} sha256={digest}"));
     Ok(())
 }
 
@@ -127,7 +134,7 @@ async fn global_period(
     Ok(u64::try_from(period)?)
 }
 
-fn expected_shop() -> Vec<ShopOffer> {
+pub(super) fn expected_shop() -> Vec<ShopOffer> {
     // Crystal 201189f8 data/scripts/lib/task_board_shop.lua:33–248 and the
     // approved portable grappling-hook substitution. Values are fixture data.
     [
@@ -1148,6 +1155,29 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
 mod tests {
     use super::*;
     use task_board::task_board::full::{DeliveryTask, KillTask};
+
+    #[test]
+    fn p04_capture_reports_written_bytes_once() -> TestResult {
+        let root = std::env::temp_dir().join(format!(
+            "p04-capture-{}-{}", std::process::id(), now_seconds()?
+        ));
+        std::fs::create_dir(&root)?;
+        let result = (|| -> TestResult {
+            let mut reports = Vec::new();
+            write_capture(&root, "p04-query.json", b"abc", |line| reports.push(line.to_owned()))?;
+            assert_eq!(std::fs::read(root.join("p04-query.json"))?, b"abc");
+            assert!(write_capture(&root, "p04-query.json", b"other", |line| {
+                reports.push(line.to_owned());
+            }).is_err());
+            let expected = "P04_CAPTURE_FILE name=p04-query.json sha256=ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+            if reports != [expected] {
+                return Err(format!("unexpected capture evidence: {reports:?}").into());
+            }
+            Ok(())
+        })();
+        std::fs::remove_dir_all(root)?;
+        result
+    }
 
     #[test]
     fn p04_logout_proof_rejects_commit_after_server_write_and_wrong_binding() -> TestResult {
