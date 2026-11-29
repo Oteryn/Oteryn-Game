@@ -63,8 +63,8 @@ fn show_icons(panel: &mut Panel, icons: &[wire::PartyIcon]) {
 fn shield(value: u8) -> &'static str {
     [
         tr!("None"),
-        tr!("Invitation blue"),
         tr!("Invitation yellow"),
+        tr!("Invitation blue"),
         tr!("Member"),
         tr!("Leader"),
         tr!("Shared member"),

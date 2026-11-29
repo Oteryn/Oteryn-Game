@@ -132,7 +132,18 @@ async fn party(
     Ok(operation)
 }
 
-fn require_joined_roster(
+pub(super) fn live_player_name(client: &DevClientSession, entity: EntityRef) -> TestResult<String> {
+    Ok(client
+        .world_entities()
+        .and_then(|entities| entities.iter().find(|entry| entry.entity == entity))
+        .and_then(|entry| entry.display_name.as_ref())
+        .ok_or("S02 named player absent from the live world view")?
+        .as_str()
+        .map_err(|_| "S02 invalid player name in the live world view")?
+        .to_owned())
+}
+
+pub(super) fn require_joined_roster(
     operation: &runtime::party::PartyResult,
     leader: (EntityRef, &str),
     peer: (EntityRef, &str),
@@ -196,8 +207,8 @@ async fn icon(
     use std::fmt::Write as _;
     const SHIELDS: [&str; 12] = [
         "None",
-        "Invitation blue",
         "Invitation yellow",
+        "Invitation blue",
         "Member",
         "Leader",
         "Shared member",
@@ -370,19 +381,10 @@ async fn journey(clients: &SeamClients<'_>, captures: &Path) -> TestResult {
         .first()
         .ok_or("peer lacks the invitation")?
         .handle;
-    let live_name = |entity| {
-        leader
-            .world_entities()
-            .and_then(|entities| entities.iter().find(|entry| entry.entity == entity))
-            .and_then(|entry| entry.display_name.as_ref())
-            .ok_or("S02 named player absent from the live world view")?
-            .as_str()
-            .map(str::to_owned)
-            .map_err(|_| "S02 invalid player name in the live world view")
-    };
-    let leader_name = live_name(leader_ref)?;
-    let peer_name = live_name(peer_ref)?;
-    let joined = party(&mut peer, Some(PartyIntent::Accept(handle))).await?;
+    let leader_name = live_player_name(&leader, leader_ref)?;
+    let peer_name = live_player_name(&leader, peer_ref)?;
+    party(&mut peer, Some(PartyIntent::Accept(handle))).await?;
+    let joined = party(&mut peer, None).await?;
     require_joined_roster(&joined, (leader_ref, &leader_name), (peer_ref, &peer_name))?;
     let (member_bytes, peer_shield, peer_skull, member_rows, member_receipt) = icon(
         &mut leader,

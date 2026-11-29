@@ -12,11 +12,11 @@
 //!    `Rejected`/`AGGRESSION_CONFLICT` refusal, an unchanged non-member party view, and the
 //!    still-present invitation (the aggression join guard must not consume durable state).
 //! 5. After the player-visible combat/skull lock naturally expires, send PARTY Accept again.
-//!    Assert the accepted two-member roster, leader/member shields, and green party skull
-//!    exemption rather than a yellow aggression skull.
+//!    Assert exact membership and icons, then send a protected attack and check for HP loss.
 //! 6. Log both players out normally, freshly admit both characters, walk them back into
 //!    visibility, and re-query. Assert new game-session ids, no retained membership or invitations,
 //!    and neutral shields and skulls in both directions.
+//! 7. Form a new party and verify the explicit PARTY Leave result and both players’ cleanup.
 
 use super::*;
 use oteryn_dev_client::{DevClientSession, EntityKind, EntityRef, SessionEvent, StepOutcome};
@@ -30,6 +30,7 @@ const STEPS: &[&str] = &[
     "join-guard-refusal",
     "join-party-exemption",
     "fresh-admission-durable",
+    "explicit-leave",
 ];
 
 struct Row {
@@ -130,13 +131,48 @@ async fn icons(client: &mut DevClientSession) -> TestResult<Vec<party_skull::Par
         .map_err(|e| format!("S02 icon reply: {e:?}").into())
 }
 
-async fn icon(client: &mut DevClientSession, target: EntityRef) -> TestResult<(u8, u8)> {
-    icons(client)
-        .await?
-        .into_iter()
-        .find(|entry| entry.entity == target)
-        .map(|entry| (entry.shield, entry.skull))
-        .ok_or_else(|| format!("step icon-query missing visible target={target:?}").into())
+fn require_icons(
+    actual: &[party_skull::PartyIcon],
+    expected: [(EntityRef, u8, u8); 2],
+) -> TestResult {
+    if actual.len() != expected.len()
+        || !expected.into_iter().all(|(entity, shield, skull)| {
+            actual.contains(&party_skull::PartyIcon {
+                entity,
+                shield,
+                skull,
+            })
+        })
+    {
+        return Err(format!("S02 icons expected {expected:?}, observed {actual:?}").into());
+    }
+    Ok(())
+}
+
+fn invitation_handle(view: &PartyResult, inviter: &str) -> TestResult<u64> {
+    if let [invite] = view.invitations.as_slice()
+        && view.disposition == PartyDisposition::Ok
+        && view.members.is_empty()
+        && !view.shared_xp_enabled
+        && invite.name == inviter
+        && invite.handle != 0
+        && invite.expires_at != 0
+        && !invite.leader
+        && invite.list.is_empty()
+        && invite.channel.is_none()
+        && invite.party_spell_remaining_ms.is_none()
+    {
+        return Ok(invite.handle);
+    }
+    Err(format!("S02 expected one invitation from {inviter}: {view:?}").into())
+}
+
+// CipSoft's archived combat manual gives a normal 60-second battle lock.
+fn require_combat_lock(duration_us: i64) -> TestResult {
+    if duration_us < 60_000_000 {
+        return Err(format!("S02 combat lock shorter than 60 seconds: {duration_us}µs").into());
+    }
+    Ok(())
 }
 
 use oteryn_protocol_oteryn::inventory_capacity::{
@@ -632,6 +668,18 @@ fn require_unpartied(view: &PartyResult) -> TestResult {
     Ok(())
 }
 
+fn require_explicit_leave(
+    disposition: PartyDisposition,
+    departed: &PartyResult,
+    leader: &PartyResult,
+) -> TestResult {
+    if disposition != PartyDisposition::Ok {
+        return Err(format!("S02 leave disposition={disposition:?}").into());
+    }
+    require_unpartied(departed)?;
+    require_unpartied(leader)
+}
+
 fn invitation_retained(view: &PartyResult, handle: u64) -> bool {
     view.invitations.iter().any(|entry| entry.handle == handle)
 }
@@ -785,6 +833,108 @@ async fn prepare_fighter(
     Ok((fighter, expected))
 }
 
+async fn assert_party_protection(
+    attacker: &mut DevClientSession,
+    victim: &mut DevClientSession,
+    target: EntityRef,
+    clients: &SeamClients<'_>,
+    database: &mut sqlx::PgConnection,
+) -> TestResult<u64> {
+    use oteryn_protocol_oteryn::attack::{self, AttackIntentDisposition};
+
+    pump(attacker, victim).await?;
+    let initial_hp = victim
+        .actor_vitals()
+        .ok_or("S02 protected victim vitals absent")?
+        .health;
+    let mut hp_changes = Vec::new();
+    let payload = attack::encode_attack_target_intent(Some(&target))
+        .map_err(|error| format!("S02 protected attack encoding: {error:?}"))?;
+    let attack = attacker
+        .session_mut()
+        .gated_command(
+            attack::CAPABILITY_ATTACK_V1,
+            attack::COMMAND_TYPE_ATTACK_TARGET_INTENT,
+            &payload,
+        )
+        .await?;
+    // The wire has only a generic refusal for the party gate. Require its actual
+    // attack-result payload, then independently check for victim HP loss.
+    let expected = attack::encode_attack_intent_result(AttackIntentDisposition::Rejected);
+    if attack.status != CommandStatus::Rejected || attack.payload.as_slice() != expected {
+        return Err(format!("S02 protected attack intent: {attack:?}").into());
+    }
+    // The 2-second melee cadence gives the live owner multiple opportunities to swing.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        attacker.service_liveness(Duration::from_millis(25)).await?;
+        victim.service_liveness(Duration::from_millis(25)).await?;
+        check_pending_events(attacker)?;
+        inspect_pending_events(
+            victim,
+            |_| Err("S02 unexpected capacity publication during protected attack".into()),
+            |sequence, hp| {
+                if hp != initial_hp {
+                    hp_changes.push((sequence, hp));
+                }
+            },
+        )?;
+        if tokio::time::Instant::now() >= deadline {
+            break;
+        }
+    }
+    let stopped = attacker.session_mut().attack_target(None).await?;
+    if stopped.status != CommandStatus::Accepted
+        || stopped.disposition != AttackIntentDisposition::Ok
+    {
+        return Err(format!("S02 protected attack stop: {stopped:?}").into());
+    }
+    let damage: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(sum(damage),0) FROM game_character_pvp_harm
+          WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric
+            AND attacker=encode($3,'hex')::uuid AND victim=encode($4,'hex')::uuid",
+    )
+    .bind(
+        attacker
+            .join_snapshot()
+            .game_session_id
+            .as_bytes()
+            .as_slice(),
+    )
+    .bind(attack.command_id.to_string())
+    .bind(clients.characters[0].as_slice())
+    .bind(clients.characters[1].as_slice())
+    .fetch_one(database)
+    .await?;
+    victim.service_liveness(Duration::from_millis(25)).await?;
+    inspect_pending_events(
+        victim,
+        |_| Err("S02 unexpected capacity publication during protected attack".into()),
+        |sequence, hp| {
+            if hp != initial_hp {
+                hp_changes.push((sequence, hp));
+            }
+        },
+    )?;
+    require_no_party_damage(damage, &hp_changes)
+        .map_err(|error| format!("S02 attack={attack:?} exact_target={target:?}: {error}"))?;
+    evidence(&format!(
+        "S02_PARTY_PROTECTED target={target:?} command_id={} command_server_sequence={} stop_command_id={} committed_loss={damage} hp={initial_hp}",
+        attack.command_id, attack.server_sequence, stopped.command_id,
+    ));
+    Ok(attack.command_id)
+}
+
+fn require_no_party_damage(damage: i64, hp_changes: &[(u64, u32)]) -> TestResult {
+    if damage != 0 || !hp_changes.is_empty() {
+        return Err(format!(
+            "party member took damage: committed={damage}, HP events={hp_changes:?}"
+        )
+        .into());
+    }
+    Ok(())
+}
+
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
@@ -811,6 +961,13 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
     require_unpartied(&av)?;
     require_unpartied(&bv)?;
+    let a_ref = own(&a)?;
+    let b_ref = own(&b)?;
+    let neutral = [(a_ref, 0, 0), (b_ref, 0, 0)];
+    require_icons(&icons(&mut a).await?, neutral)?;
+    require_icons(&icons(&mut b).await?, neutral)?;
+    let leader_name = super::client_row_s02::live_player_name(&a, a_ref)?;
+    let peer_name = super::client_row_s02::live_player_name(&a, b_ref)?;
     let inventory_a = inventory_contents(&a)?;
     let inventory_b = inventory_contents(&b)?;
     let durable_inventory = carried_tree(clients).await?;
@@ -822,23 +979,16 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         ),
     );
 
-    let a_ref = own(&a)?;
-    let b_ref = own(&b)?;
     let (reply, _) = party(&mut a, Some(PartyIntent::Invite(b_ref))).await?;
     if reply != PartyDisposition::Ok {
         return Err(format!("step 2 invite reply={reply:?}").into());
     }
     let (_, invitation) = party(&mut b, None).await?;
-    let handle = invitation
-        .invitations
-        .first()
-        .ok_or("step 2 invite missing peer view delta")?
-        .handle;
-    let ai = icon(&mut a, b_ref).await?;
-    let bi = icon(&mut b, a_ref).await?;
-    if ai.0 != 2 || bi.0 != 1 {
-        return Err(format!("step 2 invitation shields attacker={ai:?} invitee={bi:?}").into());
-    }
+    let handle = invitation_handle(&invitation, &leader_name)?;
+    let ai = icons(&mut a).await?;
+    let bi = icons(&mut b).await?;
+    require_icons(&ai, [(a_ref, 4, 0), (b_ref, 2, 0)])?;
+    require_icons(&bi, [(a_ref, 1, 0), (b_ref, 0, 0)])?;
     row.pass("invite-shields", (reply, ai, bi));
 
     let immune_until = tokio::time::Instant::now() + Duration::from_secs(11);
@@ -926,7 +1076,8 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         b.service_liveness(Duration::from_millis(25)).await?;
         check_pending_events(&mut a)?;
     }
-    let observed = icon(&mut b, a_ref).await?;
+    let observed = icons(&mut b).await?;
+    require_icons(&observed, [(a_ref, 1, 3), (b_ref, 0, 0)])?;
     if observe_victim(&mut b)? != hits.len() {
         return Err(format!(
             "step 3 extra victim HP events for attack {attack:?}: {observed_hits:?}"
@@ -948,9 +1099,6 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
             "S02_DAMAGE attacker={attacker} victim={victim} victim_entity={b_ref:?} command_id={} command_server_sequence={} hit_sequence={ordinal} victim_server_sequence={sequence} committed_at={created_at:?} committed_loss={damage} observed_loss={observed_loss}",
             attack.command_id, attack.result_server_sequence,
         ));
-    }
-    if observed.1 != 3 {
-        return Err(format!("step 3 expected white skull observed={observed:?}").into());
     }
     row.pass(
         "aggression-white-skull",
@@ -1001,8 +1149,15 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     );
 
     // Observe the served aggression and skull expiry before sending another Accept.
-    let situation: i64 = sqlx::query_scalar(
-        "SELECT situation_id FROM game_character_pvp_aggression
+    let (situation, duration_us, last_hit, expires): (i64, i64, String, String) = sqlx::query_as(
+        "SELECT situation_id, (EXTRACT(EPOCH FROM (until_at - hit.created_at)) * 1000000)::bigint,
+                hit.created_at::text, until_at::text
+           FROM game_character_pvp_aggression
+           CROSS JOIN LATERAL (
+                SELECT max(created_at) AS created_at FROM game_character_pvp_harm
+                 WHERE game_session_id=encode($6,'hex')::uuid AND command_id=$7::text::numeric
+                   AND attacker=encode($1,'hex')::uuid AND victim=encode($2,'hex')::uuid
+           ) hit
           WHERE attacker=encode($1,'hex')::uuid AND target=encode($2,'hex')::uuid
             AND attacker_placement=$3 AND target_placement=$4
             AND scope_generation=$5::text::numeric",
@@ -1012,8 +1167,15 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     .bind(a_ref.identity.as_slice())
     .bind(b_ref.identity.as_slice())
     .bind(clients.scope_generation.to_string())
+    .bind(a.join_snapshot().game_session_id.as_bytes().as_slice())
+    .bind(attack.command_id.to_string())
     .fetch_one(&mut database)
     .await?;
+    require_combat_lock(duration_us)?;
+    evidence(&format!(
+        "S02_COMBAT_LOCK situation={situation} attack={} last_hit={last_hit:?} expires={expires:?} duration_us={duration_us}",
+        attack.command_id
+    ));
     let expected_situation = if a
         .session_mut()
         .is_selected(party_skull::CAPABILITY_PVP_SITUATION_ID_V1)
@@ -1062,15 +1224,16 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         )
         .into());
     }
-    if joined.members.len() != 2 {
-        return Err(format!("step 5 accepted roster={joined:?}").into());
-    }
-    let ai = icon(&mut a, b_ref).await?;
-    let bi = icon(&mut b, a_ref).await?;
-    if ai != (3, 2) || bi != (4, 2) {
-        return Err(format!("step 5 party icons leader-view={ai:?} member-view={bi:?}").into());
-    }
-    row.pass("join-party-exemption", (ai, bi));
+    use super::client_row_s02::require_joined_roster;
+    require_joined_roster(&joined, (a_ref, &leader_name), (b_ref, &peer_name))?;
+    let ai = icons(&mut a).await?;
+    let bi = icons(&mut b).await?;
+    let member_icons = [(a_ref, 4, 2), (b_ref, 3, 2)];
+    require_icons(&ai, member_icons)?;
+    require_icons(&bi, member_icons)?;
+    let protected_attack =
+        assert_party_protection(&mut a, &mut b, b_ref, clients, &mut database).await?;
+    row.pass("join-party-exemption", (ai, bi, protected_attack));
 
     let sessions = (
         a.join_snapshot().game_session_id,
@@ -1105,11 +1268,11 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     require_unpartied(&durable_b)?;
     let a_ref = own(&a)?;
     let b_ref = own(&b)?;
-    let ai = icon(&mut a, b_ref).await?;
-    let bi = icon(&mut b, a_ref).await?;
-    if ai != (0, 0) || bi != (0, 0) {
-        return Err(format!("step 6 expected neutral icons after logout: {ai:?}/{bi:?}").into());
-    }
+    let ai = icons(&mut a).await?;
+    let bi = icons(&mut b).await?;
+    let neutral = [(a_ref, 0, 0), (b_ref, 0, 0)];
+    require_icons(&ai, neutral)?;
+    require_icons(&bi, neutral)?;
     if inventory_contents(&a)? != inventory_a
         || inventory_contents(&b)? != inventory_b
         || carried_tree(clients).await? != durable_inventory
@@ -1117,6 +1280,24 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         return Err("S02 inventory changed across the party scenario and relog".into());
     }
     row.pass("fresh-admission-durable", (durable_a, durable_b, ai, bi));
+    let (invited, _) = party(&mut a, Some(PartyIntent::Invite(b_ref))).await?;
+    if invited != PartyDisposition::Ok {
+        return Err(format!("S02 explicit leave setup invite={invited:?}").into());
+    }
+    let (_, pending) = party(&mut b, None).await?;
+    let handle = invitation_handle(&pending, &leader_name)?;
+    let (accepted, joined) = party(&mut b, Some(PartyIntent::Accept(handle))).await?;
+    if accepted != PartyDisposition::Ok {
+        return Err(format!("S02 explicit leave setup accept={accepted:?}").into());
+    }
+    require_joined_roster(&joined, (a_ref, &leader_name), (b_ref, &peer_name))?;
+    let (command, left, departed) = party_with_receipt(&mut b, Some(PartyIntent::Leave)).await?;
+    let (_, leader_after_leave) = party(&mut a, None).await?;
+    require_explicit_leave(left, &departed, &leader_after_leave)
+        .map_err(|error| format!("S02 explicit leave command={command}: {error}"))?;
+    require_icons(&icons(&mut a).await?, neutral)?;
+    require_icons(&icons(&mut b).await?, neutral)?;
+    row.pass("explicit-leave", (command, departed, leader_after_leave));
     logout(&mut a, clients.url).await?;
     logout(&mut b, clients.url).await?;
     Ok(())
@@ -1164,6 +1345,62 @@ mod tests {
         };
         assert!(require_blocking_actor(None, landing).is_err());
         assert_eq!(require_blocking_actor(Some(actor), landing).unwrap(), actor);
+    }
+
+    #[test]
+    fn invitation_rejects_extra_entries_and_unexpected_skulls() {
+        let mut view = PartyResult::refused(PartyDisposition::Ok);
+        view.invitations
+            .push(oteryn_protocol_oteryn::party::PartyEntry {
+                handle: 1,
+                name: "Leader".into(),
+                leader: false,
+                list: Vec::new(),
+                expires_at: 2,
+                party_spell_remaining_ms: None,
+                channel: None,
+            });
+        assert_eq!(invitation_handle(&view, "Leader").unwrap(), 1);
+        assert!(invitation_handle(&view, "Wrong leader").is_err());
+        view.invitations.push(view.invitations[0].clone());
+        assert!(invitation_handle(&view, "Leader").is_err());
+
+        let leader = EntityRef {
+            identity: [1; 16],
+            generation: 1,
+        };
+        let peer = EntityRef {
+            identity: [2; 16],
+            generation: 2,
+        };
+        let expected = [(leader, 1, 0), (peer, 0, 0)];
+        let mut actual = vec![
+            party_skull::PartyIcon {
+                entity: leader,
+                shield: 1,
+                skull: 0,
+            },
+            party_skull::PartyIcon {
+                entity: peer,
+                shield: 0,
+                skull: 0,
+            },
+        ];
+        assert!(require_icons(&actual, expected).is_ok());
+        actual[0].skull = 3;
+        assert!(require_icons(&actual, expected).is_err());
+        actual[0].skull = 0;
+        actual.push(actual[0].clone());
+        assert!(require_icons(&actual, expected).is_err());
+    }
+
+    #[test]
+    fn combat_lock_and_party_exemption_require_independent_evidence() {
+        assert!(require_combat_lock(60_000_000).is_ok());
+        assert!(require_combat_lock(59_999_999).is_err());
+        assert!(require_no_party_damage(0, &[]).is_ok());
+        assert!(require_no_party_damage(1, &[]).is_err());
+        assert!(require_no_party_damage(0, &[(12, 99)]).is_err());
     }
 
     #[test]
@@ -1235,8 +1472,18 @@ mod tests {
     }
 
     #[test]
+    fn explicit_leave_rejects_refusal_or_retained_membership() {
+        let empty = PartyResult::refused(PartyDisposition::Ok);
+        let mut retained = empty.clone();
+        retained.shared_xp_enabled = true;
+        assert!(require_explicit_leave(PartyDisposition::Ok, &empty, &empty).is_ok());
+        assert!(require_explicit_leave(PartyDisposition::Rejected, &empty, &empty).is_err());
+        assert!(require_explicit_leave(PartyDisposition::Ok, &empty, &retained).is_err());
+    }
+
+    #[test]
     fn row_requires_every_numbered_step() {
-        assert_eq!(STEPS.len(), 6);
+        assert_eq!(STEPS.len(), 7);
         assert_eq!(
             STEPS.iter().copied().collect::<BTreeSet<_>>().len(),
             STEPS.len()

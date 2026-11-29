@@ -105,8 +105,8 @@ fn fixture() -> Result<Replay, Error> {
 
 const SHIELDS: [&str; 12] = [
     "None",
-    "Invitation blue",
     "Invitation yellow",
+    "Invitation blue",
     "Member",
     "Leader",
     "Shared member",

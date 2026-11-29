@@ -2365,7 +2365,7 @@ pub(super) async fn journeys(
                 })
                 .await;
             }
-            if e2e_row_selected(180) {
+            if e2e_row_selected(180) || e2e_row_selected(44) {
                 verdict::indexed("S02.client", async {
                     client_row_s02::run_packet(clients).await;
                     release_row_characters(clients).await
