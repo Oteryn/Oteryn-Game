@@ -1,7 +1,7 @@
 //! Live basic and unlocked key door transitions, followed by raw map frame replay.
 
 use super::*;
-use harness_support::{CapacityAssertions, asserted_logout, capacity_baseline, route_step};
+use harness_support::CapacityAssertions;
 use oteryn_dev_client::{DevClientSession, SessionEvent};
 use oteryn_protocol_oteryn::world_map::{MapOrigin, MapTile, WorldMapViewDelta};
 use oteryn_protocol_oteryn::world_object::UseDisposition;
@@ -247,7 +247,7 @@ async fn durable_items(
          LEFT JOIN game_character_equipment_slots equipment USING(item_instance_id)
          LEFT JOIN game_item_container_entries entry USING(item_instance_id)
          LEFT JOIN game_item_nested_entries nested USING(item_instance_id)
-         WHERE o.owner_character = $1::uuid",
+         WHERE o.owner_character = $1::uuid OR equipment.character_id = $1::uuid",
     )
     .bind(character)
     .fetch_one(database)
@@ -313,10 +313,14 @@ async fn assert_admission_capacity(
     total: u64,
     carried: u64,
 ) -> TestResult<CapacityAssertions> {
-    let mut capacity = capacity_baseline(client, total, carried)?;
+    let mut capacity = harness_support::capacity_baseline(client, total, carried)?;
     let events = client.wait_for_events(Duration::from_secs(5)).await?;
     check_collateral(events, None, &mut capacity)?;
     capacity.require_admission()?;
+    evidence(&format!(
+        "M05_CAPACITY capacity={total} carried={carried} free={}",
+        total - carried
+    ));
     Ok(capacity)
 }
 
@@ -384,7 +388,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             let before = tile(client.world_spatial().actor_position)?;
             let landing =
                 destination(world, before, direction).ok_or("M05 missing route landing")?;
-            route_step(&mut client, direction, landing, StepDisposition::Moved).await?;
+            harness_support::route_step(&mut client, direction, landing, StepDisposition::Moved)
+                .await?;
             verdict::Harness::global().progress("m05-verified-walk");
             check_collateral(client.take_events(), None, &mut capacity)?;
         }
@@ -393,7 +398,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             return Err("M05 route missed fixed approach".into());
         }
         require_empty_door(&client, door)?;
-        route_step(&mut client, enter, at, StepDisposition::Blocked).await?;
+        harness_support::route_step(&mut client, enter, at, StepDisposition::Blocked).await?;
         let id = *client.join_snapshot().game_session_id.as_bytes();
         let open = toggle(
             &mut client,
@@ -406,7 +411,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         )
         .await?;
         require_empty_door(&client, door)?;
-        route_step(&mut client, enter, target, StepDisposition::Moved).await?;
+        harness_support::route_step(&mut client, enter, target, StepDisposition::Moved).await?;
         let occupied = client.use_object(&placement(world, door)?, open.1).await?;
         evidence(&format!(
             "M05_OCCUPIED family={family} position={target:?} reply={occupied:?}"
@@ -417,7 +422,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         {
             return Err(format!("M05 {family} expected Occupied, got {occupied:?}").into());
         }
-        route_step(&mut client, StepDirection::West, at, StepDisposition::Moved).await?;
+        harness_support::route_step(&mut client, StepDirection::West, at, StepDisposition::Moved)
+            .await?;
         let close = toggle(
             &mut client,
             world,
@@ -429,7 +435,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         )
         .await?;
         require_empty_door(&client, door)?;
-        route_step(&mut client, enter, at, StepDisposition::Blocked).await?;
+        harness_support::route_step(&mut client, enter, at, StepDisposition::Blocked).await?;
         evidence(&format!(
             "M05_COLLISION family={family} before=Blocked open=Moved exit=Moved closed=Blocked"
         ));
@@ -440,7 +446,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         {
             return Err("M05 encountered an unrelated combat lock at logout".into());
         }
-        asserted_logout(&mut client, &database_url).await?;
+        harness_support::asserted_logout(&mut client, &database_url).await?;
         check_collateral(client.take_events(), Some((door, close)), &mut capacity)?;
         drop(client);
         if durable_items(&mut database, &character).await? != original_items {
@@ -479,7 +485,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         ));
         verdict::Harness::global().progress("m05-verified-relog");
     }
-    asserted_logout(&mut client, &database_url).await?;
+    harness_support::asserted_logout(&mut client, &database_url).await?;
     check_collateral(client.take_events(), None, &mut capacity)?;
     if durable_items(&mut database, &character).await? != original_items {
         return Err("M05 final relog changed durable inventory custody".into());

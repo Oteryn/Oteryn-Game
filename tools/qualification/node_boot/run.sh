@@ -1268,7 +1268,8 @@ stage() { # name prerequisite... -- function
   ) 2>&1 | tee "$WORK/stage-$name.log"
   local rc=${PIPESTATUS[0]}
   stop_runtime_diagnostics
-  if [[ $rc == 0 && -n "$row_capture_dir" && "$(m05_row_selected)" == M05.client ]]; then
+  if [[ $rc == 0 && -n "$row_capture_dir" && "$(m05_row_selected)" == M05.client ]] &&
+    ! grep -q '^SEAM_EVIDENCE e2e_all scenario=M05[.]client status=FAIL ' "$WORK/stage-$name.log"; then
     if ! m05_client_replay "$row_capture_dir" "$WORK/stage-$name.log" "$capture_started"; then
       rc=1
       printf '%s\n' 'SEAM_EVIDENCE e2e_all scenario=M05.client status=FAIL seconds=0.000 evidence=missing-or-failed-native-replay'
