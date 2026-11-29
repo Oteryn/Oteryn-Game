@@ -232,7 +232,16 @@ fn write_capture(directory: &std::path::Path, name: &str, bytes: &[u8]) -> TestR
     Ok(())
 }
 
-async fn run_replay(directory: &std::path::Path) -> TestResult {
+async fn run_replay(directory: &std::path::Path, expected: [(&str, &[u8]); 3]) -> TestResult {
+    let check_capture = || -> TestResult {
+        for (name, bytes) in expected {
+            if std::fs::read(directory.join(name))? != bytes {
+                return Err(format!("M07 capture changed after recording: {name}").into());
+            }
+        }
+        Ok(())
+    };
+    check_capture()?;
     const TEST: &str = "play::e2e_m07::m07_rope_ascent_native_replay";
     let binary = required("NODE_BOOT_M07_REPLAY_BIN")?;
     let capture = directory.to_path_buf();
@@ -243,6 +252,7 @@ async fn run_replay(directory: &std::path::Path) -> TestResult {
             .output()
     })
     .await??;
+    check_capture()?;
     let mut log = output.stdout;
     log.extend_from_slice(&output.stderr);
     write_capture(directory, "replay.log", &log)?;
@@ -483,19 +493,21 @@ async fn verify_ascent(clients: &SeamClients<'_>) -> TestResult {
         result.server_sequence,
         move_sequence,
     ));
-    write_capture(&capture_directory, "server.bin", &server)?;
-    write_capture(&capture_directory, "commands.bin", &commands)?;
-    write_capture(
-        &capture_directory,
-        "replay.json",
-        &serde_json::to_vec(&serde_json::json!({
-            "character": character,
-            "server_boundary": server_boundary,
-            "client_boundary": client_boundary,
-            "before_sequence": before_sequence,
-            "after_sequence": after_sequence,
-        }))?,
-    )?;
+    let metadata = serde_json::to_vec(&serde_json::json!({
+        "character": character,
+        "server_boundary": server_boundary,
+        "client_boundary": client_boundary,
+        "before_sequence": before_sequence,
+        "after_sequence": after_sequence,
+    }))?;
+    let files = [
+        ("server.bin", server.as_slice()),
+        ("commands.bin", commands.as_slice()),
+        ("replay.json", metadata.as_slice()),
+    ];
+    for (name, bytes) in files {
+        write_capture(&capture_directory, name, bytes)?;
+    }
     require_safe_position(&mut client, false).await?;
     harness_support::asserted_logout(&mut client, clients.url).await?;
     audit_ascent_events(
@@ -533,7 +545,7 @@ async fn verify_ascent(clients: &SeamClients<'_>) -> TestResult {
     require_safe_position(&mut relog, false).await?;
     harness_support::asserted_logout(&mut relog, clients.url).await?;
     relog_capacity.observe_unchanged_events(relog.take_events())?;
-    run_replay(&capture_directory).await
+    run_replay(&capture_directory, files).await
 }
 
 #[test]
@@ -604,6 +616,6 @@ fn m07_audit_journey_keeps_first_attempt_and_fixed_spot() -> TestResult {
     assert!(journey.contains(r#"required("E2E_ALL_CAPTURE_DIR")?"#));
     assert!(journey.contains("require_safe_position(&mut client, false).await?;"));
     assert!(journey.contains("require_safe_position(&mut relog, false).await?;"));
-    assert!(journey.contains("run_replay(&capture_directory).await"));
+    assert!(journey.contains("run_replay(&capture_directory, files).await"));
     Ok(())
 }
