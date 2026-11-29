@@ -99,7 +99,12 @@ pub async fn write_frame<S: AsyncWrite + Unpin>(
     stream.write_all(body).await?;
     stream.flush().await?;
     #[cfg(feature = "test-support")]
-    if decode_wire_envelope(body).is_ok_and(|frame| matches!(frame.message_type(), MessageType::ClientCommand | MessageType::LivenessAck | MessageType::ResyncRequest)) {
+    if decode_wire_envelope(body).is_ok_and(|frame| {
+        matches!(
+            frame.message_type(),
+            MessageType::ClientCommand | MessageType::LivenessAck | MessageType::ResyncRequest
+        )
+    }) {
         let _ = CLIENT_CAPTURE.try_with(|capture| {
             let mut capture = capture.borrow_mut();
             if let Some(frames) = capture.as_mut() {
@@ -218,12 +223,16 @@ tokio::task_local! {
 
 /// Capture live server and client frames. Bootstrap authentication material is excluded.
 #[cfg(feature = "test-support")]
-pub async fn capture_exchange<T>(future: impl Future<Output = T>) -> (T, Option<(Vec<u8>, Vec<u8>)>) {
-    CLIENT_CAPTURE.scope(std::cell::RefCell::new(Some(Vec::new())), async {
-        let (result, incoming) = capture_server_frames(future).await;
-        let outgoing = CLIENT_CAPTURE.with(|capture| capture.borrow_mut().take());
-        (result, incoming.zip(outgoing))
-    }).await
+pub async fn capture_exchange<T>(
+    future: impl Future<Output = T>,
+) -> (T, Option<(Vec<u8>, Vec<u8>)>) {
+    CLIENT_CAPTURE
+        .scope(std::cell::RefCell::new(Some(Vec::new())), async {
+            let (result, incoming) = capture_server_frames(future).await;
+            let outgoing = CLIENT_CAPTURE.with(|capture| capture.borrow_mut().take());
+            (result, incoming.zip(outgoing))
+        })
+        .await
 }
 
 pub(super) async fn read_frame_body<S: AsyncRead + Unpin>(

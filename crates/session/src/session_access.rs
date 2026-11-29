@@ -166,9 +166,12 @@ impl<S: SessionStream> Session<S> {
     pub async fn read_pushed_event(&mut self) -> Result<SessionEvent, SessionError> {
         self.ensure_usable()?;
         let outcome = async {
-            let (sequence, payload) = self.read_sequenced("pushed event", MessageType::StateDelta).await?;
+            let (sequence, payload) = self
+                .read_sequenced("pushed event", MessageType::StateDelta)
+                .await?;
             self.apply_state_delta(sequence, &payload)
-        }.await;
+        }
+        .await;
         self.poison_on_error(outcome)
     }
 

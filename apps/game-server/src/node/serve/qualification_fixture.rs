@@ -18,10 +18,23 @@ pub(crate) const W11_BOSS_LEVEL: u32 = if soul_war::MINIMUM_LEVEL > rotten_blood
     rotten_blood::REQUIRED_LEVEL
 };
 
+#[cfg(feature = "qualification-spawn")]
+fn e02_coin_fixture(profile: &str) -> Option<(u32, u32)> {
+    match profile {
+        "e02-gold" => Some((3031, 50)),
+        "e02-platinum" => Some((3035, 99)),
+        _ => None,
+    }
+}
+
 fn request(bytes: &[u8]) -> Option<([u8; 16], &str)> {
     let text = std::str::from_utf8(bytes).ok()?.trim_end_matches('\n');
     let (session, profile) = text.strip_prefix("qualify ")?.split_once(' ')?;
     let session = parse_operation_id(session.as_bytes())?;
+    #[cfg(feature = "qualification-spawn")]
+    if e02_coin_fixture(profile).is_some() {
+        return Some((session, profile));
+    }
     if !matches!(profile, "i12" | "premium") {
         spell_build(profile)?;
     }
@@ -802,6 +815,20 @@ async fn prepare_build(
     {
         return Err("qualification scope mismatch".into());
     }
+    #[cfg(feature = "qualification-spawn")]
+    if let Some(coins) = e02_coin_fixture(profile) {
+        return prepare_items(
+            root,
+            authority,
+            proof,
+            &current,
+            native,
+            deadline,
+            &[coins],
+            true,
+        )
+        .await;
+    }
     if profile == "i12" {
         return prepare_items(
             root,
@@ -811,6 +838,7 @@ async fn prepare_build(
             native,
             deadline,
             &[(3456, 1), (10310, 1)],
+            false,
         )
         .await;
     }
@@ -889,7 +917,10 @@ async fn prepare_build(
     } else {
         &[(3276, 1), (3003, 1), (3457, 1)]
     };
-    prepare_items(root, authority, proof, &current, native, deadline, gear).await
+    prepare_items(
+        root, authority, proof, &current, native, deadline, gear, false,
+    )
+    .await
 }
 
 pub(crate) fn fixture_build_spec<'a>(
@@ -941,6 +972,7 @@ async fn prepare_items(
     native: &NativeGameplayState,
     deadline: tokio::time::Instant,
     item_ids: &[(u32, u32)],
+    additive: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     use crate::durability::item_mint::TypedDefinitionRef;
     use crate::durability::item_transfer::CurrentCharacterItemFence;
@@ -977,6 +1009,9 @@ async fn prepare_items(
     };
     let mut inventory = read_inventory().await?;
     if inventory.backpack.is_none() {
+        if additive {
+            return Err("E02 coin fixture requires an admitted starter backpack".into());
+        }
         use crate::durability::starter_grant::{StarterGrantOutcome, StarterTemplate};
         let template = StarterTemplate {
             key: fixture_gear_claim(current.current_game_session_id(), "backpack"),
@@ -1023,11 +1058,12 @@ async fn prepare_items(
                 .ok_or("qualification Item absent")?
                 .into(),
         };
-        if inventory
-            .equipment
-            .iter()
-            .chain(bag.entries.iter().map(|entry| &entry.item))
-            .any(|existing| existing.definition == definition && existing.quantity >= quantity)
+        if !additive
+            && inventory
+                .equipment
+                .iter()
+                .chain(bag.entries.iter().map(|entry| &entry.item))
+                .any(|existing| existing.definition == definition && existing.quantity >= quantity)
         {
             continue;
         }
@@ -1039,7 +1075,14 @@ async fn prepare_items(
             // Reserved fixture ids cannot collide with the client's low command ids.
             command: crate::foundation::CommandRef::new(
                 current.current_game_session_id(),
-                crate::foundation::CommandId::new(u64::MAX - ordinal as u64)?,
+                crate::foundation::CommandId::new(
+                    u64::MAX
+                        - if additive {
+                            u64::from(id)
+                        } else {
+                            ordinal as u64
+                        },
+                )?,
             ),
             claim: TypedDefinitionRef {
                 family: "RewardClaim".into(),

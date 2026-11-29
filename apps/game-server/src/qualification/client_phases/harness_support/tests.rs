@@ -447,7 +447,10 @@ fn e02_rows_keep_shared_logout_and_route_assertions() {
     // This lane imports the helpers before the other indexed rows' migrations.
     let client = include_str!("../client_row_e02.rs");
     let full = include_str!("../full_e2ef20.rs");
-    assert_eq!(client.matches("harness_support::asserted_logout(").count(), 2);
+    assert_eq!(
+        client.matches("harness_support::asserted_logout(").count(),
+        2
+    );
     assert!(client.contains("harness_support::route_step("));
     for source in [client, full] {
         assert!(!source.contains(".logout().await"));

@@ -122,6 +122,7 @@ async fn e02_shipped_client_replay() -> TestResult {
         field("after_sequence=")?
     );
     assert_eq!(binding, std::env::var("E02_LIVE_CAPTURE_BINDING")?);
+    let before_logout: u64 = field("after_sequence=")?.parse()?;
     let hex = field("character=")?.replace('-', "");
     if hex.len() != 32 || !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err("invalid E02 character id".into());
@@ -245,6 +246,7 @@ async fn e02_shipped_client_replay() -> TestResult {
                             .inventory()
                             .cloned()
                             .ok_or("replay inventory missing")?;
+                        require_coin_appearances(&view, refs)?;
                         assert_eq!(
                             unrelated_inventory(view.clone(), refs, false),
                             baseline_inventory
@@ -284,11 +286,18 @@ async fn e02_shipped_client_replay() -> TestResult {
                             actual[denomination] += u64::from(coin.count.get());
                             assert!(inventory.select(coin.handle));
                             assert_eq!(inventory.selected_item(), Some(coin));
-                            assert!(inventory.text().contains(&format!("×{}", coin.count)));
+                            assert_eq!(
+                                inventory.text(),
+                                format!(
+                                    "Selected: {} ×{} (handle {}, subtype {})",
+                                    coin.item_definition_ref, coin.count, coin.handle, coin.sub_type
+                                )
+                            );
                         }
                         assert_eq!(actual, counts);
                     }
                     logout::COMMAND_TYPE_LOGOUT_INTENT => {
+                        assert_eq!(session.last_server_sequence(), before_logout);
                         harness_support::asserted_logout_replay(session).await?;
                         logout_seen = true;
                     }

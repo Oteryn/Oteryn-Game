@@ -350,14 +350,17 @@ async fn require_first_capacity(client: &mut DevClientSession, total: u64, carri
     use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
     let sequence = client.last_server_sequence() + 1;
     let expected = InventoryCapacity::from_carried(total, carried).ok_or("invalid E02 capacity")?;
-    match client.session_mut().read_pushed_event().await? {
-        SessionEvent::InventoryCapacity(delta)
-            if delta.server_sequence == sequence && delta.value == expected => {
-                evidence(&format!("E02_ADMISSION_CAPACITY sequence={sequence} total={} free={}", expected.capacity, expected.free));
-                Ok(())
-            }
-        observed => Err(format!("first E02 publication expected {expected:?} at {sequence}, got {observed:?}").into()),
-    }
+    let mut audit = harness_support::CapacityAssertions::new(
+        client.session_mut().selected_capabilities(), expected, carried, sequence,
+    )?;
+    let event = client.session_mut().read_pushed_event().await?;
+    let SessionEvent::InventoryCapacity(delta) = event else {
+        return Err(format!("first E02 publication expected capacity at {sequence}, got {event:?}").into());
+    };
+    audit.observe_capacity(delta.value, delta.server_sequence, &mut None)?;
+    audit.require_admission()?;
+    evidence(&format!("E02_ADMISSION_CAPACITY sequence={sequence} total={} free={}", expected.capacity, expected.free));
+    Ok(())
 }
 
 pub(super) async fn check_relog_capacity(client: &mut DevClientSession, clients: &SeamClients<'_>) -> TestResult {
@@ -695,27 +698,12 @@ pub(super) async fn seed_coin_profile(
     if before != [50, 0, 0] {
         return Err(format!("E02 starter gold expected [50, 0, 0], observed {before:?}").into());
     }
-    character_prep::declare_seeded(
-        row,
-        "100 carried gold coins",
-        "complete the 50-coin starter balance on the dedicated character",
-    );
-    // The fixture accepts at most 20 per ordinary named profile and replays
-    // identical claims in one session, so use three distinct grants totaling 50.
-    for count in [11, 19, 20] {
-        evidence(&format!("FIXTURE row={row} item={GOLD_ID} count={count}"));
-        character_prep::grant_item(&client, GOLD_ID, count).await?;
-    }
+    let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
+    evidence(&format!("FIXTURE row={row} item={GOLD_ID} count=50"));
+    request_fixture_control(session.clone(), "--profile", "e02-gold".to_owned()).await?;
     if row == "E02.full" {
-        character_prep::declare_seeded(
-            row,
-            "9900 gold in platinum denominations",
-            "fund the initial crystal purchase without seeding the crystal output",
-        );
-        for count in [9, 16, 17, 18, 19, 20] {
-            evidence(&format!("FIXTURE row={row} item={PLATINUM_ID} count={count}"));
-            character_prep::grant_item(&client, PLATINUM_ID, count).await?;
-        }
+        evidence(&format!("FIXTURE row={row} item={PLATINUM_ID} count=99"));
+        request_fixture_control(session, "--profile", "e02-platinum".to_owned()).await?;
     }
     harness_support::asserted_logout(&mut client, dedicated.url).await?;
     Ok(characters)
@@ -849,12 +837,12 @@ mod tests {
 
         let banker = Npc {
             key: BANKER.into(),
-            placements: vec![Placement { x: 10, y: 20, floor: 7, direction: Direction::North }],
+            placements: vec![Placement { x: 10, y: 20, floor: -7, direction: Direction::North }],
         };
         let mut actor = oteryn_dev_client::WorldSpatialEntity {
             entity: EntityRef { identity: [1; 16], generation: 1 },
             kind: EntityKind::Npc,
-            position: ActorPosition { x: 10, y: 20, floor: -7 },
+            position: ActorPosition { x: 10, y: 20, floor: 7 },
             motion: None,
             display_name: Some(EntityDisplayName::new("Kepar").map_err(|_| "invalid test name")?),
             detail: EntityDetail::Actor { direction: StepDirection::North, appearance_ref: 0, health_percent: 100 },

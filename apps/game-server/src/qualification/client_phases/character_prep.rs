@@ -1,4 +1,6 @@
 //! Disposable character preparation through the node control socket.
+//! Seeded rows use the disposable node's root-only control socket and then
+//! re-admit to read the durable state through the ordinary player path.
 use super::*;
 
 pub(super) async fn grant_premium(client: &oteryn_dev_client::DevClientSession) -> TestResult {
@@ -10,9 +12,6 @@ pub(super) async fn grant_premium(client: &oteryn_dev_client::DevClientSession) 
     .await?;
     Ok(())
 }
-//! Seeded rows use the disposable node's root-only control socket and then
-//! re-admit to read the durable state through the ordinary player path.
-use super::*;
 
 pub(super) fn declare_seeded(row: &str, prerequisites: &str, reason: &str) {
     evidence(&format!(
@@ -53,7 +52,7 @@ impl Seeded {
             socket_env,
             uuid_text(session.as_bytes()),
             "--profile",
-            self.profile.into(),
+            self.profile.to_owned(),
         )
         .await
         .map_err(|error| format!("character preparation {} refused: {error}", self.profile))?;
@@ -190,16 +189,6 @@ pub(super) async fn grant_item(
     )
     .await
     .map_err(|error| format!("backpack grant for item {id} x{count}: {error}"))?;
-    Ok(())
-}
-
-pub(super) async fn grant_premium(client: &oteryn_dev_client::DevClientSession) -> TestResult {
-    request_fixture_control(
-        uuid_text(client.join_snapshot().game_session_id.as_bytes()),
-        "--profile",
-        "premium".into(),
-    )
-    .await?;
     Ok(())
 }
 

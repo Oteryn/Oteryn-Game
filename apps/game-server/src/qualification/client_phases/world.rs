@@ -86,6 +86,8 @@ include!("client_row_n04_mount.rs");
 include!("client_row_c08_mount.rs");
 include!("client_row_c17c_mount.rs");
 include!("client_row_c19a_mount.rs");
+#[path = "harness_support.rs"]
+mod harness_support;
 include!("client_row_e02_mount.rs");
 include!("client_row_e03_mount.rs");
 include!("client_row_e05_mount.rs");
@@ -460,6 +462,56 @@ fn tile(position: ActorPosition) -> TestResult<TilePos> {
     })
 }
 
+/// Run map work while continuing to receive and answer server probes. Finish each
+/// liveness call so a cancellation at a frame boundary cannot lose its reply.
+async fn route_work<T: Send + 'static>(
+    client: &mut oteryn_dev_client::DevClientSession,
+    search: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> TestResult<T> {
+    let worker = tokio::task::spawn_blocking(search);
+    while !worker.is_finished() {
+        client.service_liveness(Duration::from_millis(50)).await?;
+    }
+    Ok(worker.await??)
+}
+
+async fn route_live(
+    client: &mut oteryn_dev_client::DevClientSession,
+    world: &BundleWorld,
+    goal: impl Fn(TilePos) -> bool + Send + 'static,
+) -> TestResult<Option<Vec<StepDirection>>> {
+    let start = tile(client.world_spatial().actor_position)?;
+    let world = world.clone();
+    route_work(client, move || Ok(route(&world, start, goal))).await
+}
+
+async fn npc_approach_path(
+    client: &mut oteryn_dev_client::DevClientSession,
+    world: &BundleWorld,
+    npc: &oteryn_world_bundle::npc::Npc,
+) -> TestResult<Option<Vec<StepDirection>>> {
+    if npc.placements.is_empty() {
+        return Ok(None);
+    }
+    let placements = npc.placements.clone();
+    route_live(client, world, move |at| {
+        placements.iter().any(|placement| {
+            placement.floor == at.floor
+                && at.x.abs_diff(placement.x).max(at.y.abs_diff(placement.y)) <= 3
+        })
+    })
+    .await
+}
+
+pub(super) fn hunt_progress(phase: &'static str) {
+    verdict::Harness::global().progress(phase);
+}
+
+pub(super) fn requires_platform_grant(account: &str) -> bool {
+    std::env::var("NODE_BOOT_PLATFORM_GRANT_ACCOUNTS")
+        .is_ok_and(|accounts| accounts.split(',').any(|required| required == account))
+}
+
 /// Plan from immutable production map facts; only replies to real STEP commands prove travel.
 fn route(
     world: &BundleWorld,
@@ -763,8 +815,17 @@ pub(crate) async fn request_fixture_control(
     operation: &'static str,
     argument: impl Into<Option<String>>,
 ) -> Result<String, String> {
+    request_fixture_control_at("NODE_BOOT_CONTROL_SOCKET", session, operation, argument).await
+}
+
+async fn request_fixture_control_at(
+    socket_env: &str,
+    session: String,
+    operation: &'static str,
+    argument: impl Into<Option<String>>,
+) -> Result<String, String> {
     let argument = argument.into();
-    let socket = required("NODE_BOOT_CONTROL_SOCKET").map_err(|error| error.to_string())?;
+    let socket = required(socket_env).map_err(|error| error.to_string())?;
     let script = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../tools/qualification/node_boot/provision.py");
     let output = tokio::task::spawn_blocking(move || {

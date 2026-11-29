@@ -4,7 +4,7 @@ include!("map_model.rs");
 pub(super) async fn run(
     client: &mut oteryn_dev_client::DevClientSession,
     world: &BundleWorld,
-    model: &MapModel<'_>,
+    model: &MapModel,
 ) -> TestResult {
     let start = tile(client.world_spatial().actor_position)?;
     let mut totals: BTreeMap<&str, [usize; 3]> = BTreeMap::new();
@@ -83,7 +83,7 @@ async fn walk_map_route(
 
 async fn check(
     client: &mut oteryn_dev_client::DevClientSession,
-    model: &MapModel<'_>,
+    model: &MapModel,
     sample: &Sample,
     bounds: TilePos,
 ) -> TestResult<Option<&'static str>> {
@@ -141,7 +141,7 @@ async fn check(
     let Some((path, at, direction, landing)) = approaches.first() else {
         return Ok(Some("no_reachable_approach_within_160_tile_2_floor_budget"));
     };
-    walk_map_route(client, model.world, path, bounds).await?;
+    walk_map_route(client, &model.world, path, bounds).await?;
     if tile(client.world_spatial().actor_position)? != *at {
         return Err("map approach did not end at predicted position".into());
     }

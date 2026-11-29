@@ -391,7 +391,7 @@ pub(super) fn encode(
     );
     let payload = fallback
         .as_ref()
-        .map_or(result_payload.as_slice(), |bytes| bytes.as_slice());
+        .map_or(result_payload.as_ref(), |bytes| bytes.as_slice());
     let result = if let Dispatch::Achievements(AccountAchievementsReply::Terminal(error))
     | Dispatch::Highscores(HighscoresReply::Terminal(error))
     | Dispatch::CharacterInfo(
