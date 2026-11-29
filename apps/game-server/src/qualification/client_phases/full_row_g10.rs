@@ -45,17 +45,28 @@ async fn send(
     client: &mut DevClientSession,
     operation: info::CharacterInfoOperation,
 ) -> TestResult<ServerMechanicResponse> {
+    command(
+        client,
+        info::CAPABILITY_CHARACTER_INFO_V1,
+        info::COMMAND_TYPE_CHARACTER_INFO,
+        &info::encode_operation(operation),
+    )
+    .await
+}
+
+async fn command(
+    client: &mut DevClientSession,
+    capability: u32,
+    kind: u32,
+    payload: &[u8],
+) -> TestResult<ServerMechanicResponse> {
     let reply = client
         .session_mut()
-        .gated_command(
-            info::CAPABILITY_CHARACTER_INFO_V1,
-            info::COMMAND_TYPE_CHARACTER_INFO,
-            &info::encode_operation(operation),
-        )
+        .gated_command(capability, kind, payload)
         .await?;
     if reply.status != CommandStatus::Accepted {
         evidence(&format!(
-            "G10_REFUSAL command_id={} server_sequence={} status={:?} payload={:?}",
+            "G10_REFUSAL kind={kind} command_id={} server_sequence={} status={:?} payload={:?}",
             reply.command_id, reply.server_sequence, reply.status, reply.payload
         ));
     }
@@ -65,8 +76,12 @@ async fn send(
 /// The earned title ids and the selected id of a QuerySelf reply.
 fn titles(operation: info::CharacterInfoOperation, bytes: &[u8]) -> TestResult<(Vec<u8>, u8)> {
     info::result_text(operation, bytes).ok_or("step=query;observed=malformed-client-reply")?;
-    if bytes[1..9] != 50i64.to_le_bytes() || bytes[65..69] != [0; 4] {
-        return Err("step=query;observed=unexpected-level-or-history".into());
+    // Global: https://tibia.fandom.com/wiki/Experience_Table
+    if bytes[1..9] != 50i64.to_le_bytes()
+        || bytes[9..17] != 1_847_300i64.to_le_bytes()
+        || bytes[65..69] != [0; 4]
+    {
+        return Err("step=query;observed=unexpected-level-experience-or-history".into());
     }
     let count = usize::from(bytes[69]);
     Ok((bytes[70..70 + count].to_vec(), bytes[70 + count]))
@@ -98,6 +113,7 @@ async fn audit_analyser(client: &mut DevClientSession) -> TestResult {
         (3031, "gold coin", 1),
         (3043, "crystal coin", 10_000),
         (3035, "platinum coin", 100),
+        (2854, "backpack", 0),
     ]
     .into_iter()
     .map(|(id, name, worth)| -> TestResult<wire::ItemInfo> {
@@ -109,14 +125,13 @@ async fn audit_analyser(client: &mut DevClientSession) -> TestResult {
     })
     .collect::<TestResult<Vec<_>>>()?;
     let requested: Vec<_> = expected.iter().map(|entry| entry.item_type).collect();
-    let reply = client
-        .session_mut()
-        .gated_command(
-            ANALYSER_CAPABILITY,
-            wire::COMMAND_TYPE_ANALYSER_ITEM_QUERY,
-            &wire::encode_request(&requested)?,
-        )
-        .await?;
+    let reply = command(
+        client,
+        ANALYSER_CAPABILITY,
+        wire::COMMAND_TYPE_ANALYSER_ITEM_QUERY,
+        &wire::encode_request(&requested)?,
+    )
+    .await?;
     if reply.status != CommandStatus::Accepted || wire::decode_reply(&reply.payload)? != expected {
         return Err(format!("step=analyser;observed={reply:?};expected={expected:?}").into());
     }
@@ -125,10 +140,7 @@ async fn audit_analyser(client: &mut DevClientSession) -> TestResult {
 
 async fn cooldown_snapshot(client: &mut DevClientSession) -> TestResult<boss::Snapshot> {
     let query = boss::query_taints("").ok_or("step=cooldowns;observed=encoder")?;
-    let reply = client
-        .session_mut()
-        .gated_command(query.capability, query.kind, &query.payload)
-        .await?;
+    let reply = command(client, query.capability, query.kind, &query.payload).await?;
     if reply.status != CommandStatus::Accepted {
         return Err(format!("step=cooldowns;observed={reply:?}").into());
     }
@@ -139,58 +151,43 @@ async fn boss_catalogue(client: &mut DevClientSession) -> TestResult {
     use oteryn_protocol_oteryn::boss_encounter as wire;
     // Global: https://tibia.fandom.com/wiki/Grand_Master_Oberon
     // Global: https://tibia.fandom.com/wiki/Bosstiary/Categories
-    let mut query = wire::catalogue::Query {
+    let query = wire::catalogue::Query {
         after: 0,
         category: 2,
         search: "Grand Master Oberon".into(),
     };
-    let mut found = false;
-    loop {
-        let payload = query
-            .encode()
-            .ok_or("step=boss-catalogue;observed=encoder")?;
-        let reply = client
-            .session_mut()
-            .gated_command(
-                wire::CAPABILITY_BOSS_ENCOUNTER_V1,
-                wire::COMMAND_TYPE_BOSS_COOLDOWNS,
-                &payload,
-            )
-            .await?;
-        if reply.status != CommandStatus::Accepted {
-            return Err(format!("step=boss-catalogue;observed={reply:?}").into());
-        }
-        let page = wire::catalogue::Page::decode(&reply.payload)
-            .ok_or("step=boss-catalogue;observed=malformed-page")?;
-        if page.points != 0 {
-            return Err(format!("step=boss-catalogue;observed=points-{}", page.points).into());
-        }
-        for entry in page.entries {
-            if found
-                || entry.key != "oteryn:creature.grand_master_oberon"
-                || entry.name != "Grand Master Oberon"
-                || entry.category != 2
-                || entry.kills != 0
-                || entry.thresholds != [5, 20, 60]
-                || entry.points != [10, 40, 100]
-                || entry.look == 0
-                || entry.object
-            {
-                return Err(format!("step=boss-catalogue;observed={entry:?}").into());
-            }
-            found = true;
-        }
-        match page.next {
-            Some(next) if next > query.after => query.after = next,
-            Some(next) => {
-                return Err(
-                    format!("step=boss-catalogue;observed=nonadvancing-cursor-{next}").into(),
-                );
-            }
-            None if found => return Ok(()),
-            None => return Err("step=boss-catalogue;observed=missing-grand-master-oberon".into()),
-        }
+    let payload = query
+        .encode()
+        .ok_or("step=boss-catalogue;observed=encoder")?;
+    let reply = command(
+        client,
+        wire::CAPABILITY_BOSS_ENCOUNTER_V1,
+        wire::COMMAND_TYPE_BOSS_COOLDOWNS,
+        &payload,
+    )
+    .await?;
+    if reply.status != CommandStatus::Accepted {
+        return Err(format!("step=boss-catalogue;observed={reply:?}").into());
     }
+    let page = wire::catalogue::Page::decode(&reply.payload)
+        .ok_or("step=boss-catalogue;observed=malformed-page")?;
+    let [entry] = page.entries.as_slice() else {
+        return Err(format!("step=boss-catalogue;observed={page:?}").into());
+    };
+    if page.points != 0
+        || page.next.is_some()
+        || entry.key != "oteryn:creature.grand_master_oberon"
+        || entry.name != "Grand Master Oberon"
+        || entry.category != 2
+        || entry.kills != 0
+        || entry.thresholds != [5, 20, 60]
+        || entry.points != [10, 40, 100]
+        || entry.look == 0
+        || entry.object
+    {
+        return Err(format!("step=boss-catalogue;observed={page:?}").into());
+    }
+    Ok(())
 }
 
 #[derive(sqlx::FromRow, PartialEq, Eq)]
@@ -422,6 +419,10 @@ async fn journey(clients: &SeamClients<'_>, replay_passed: &mut bool) -> TestRes
     {
         return Err(format!("step=refuse;needed=title-not-earned;observed={refused:?}").into());
     }
+    evidence(&format!(
+        "G10_CHECK refusal=title-not-earned command_id={} server_sequence={}",
+        refused.command_id, refused.server_sequence
+    ));
     if query(&mut client).await? != (earned.clone(), chosen) {
         return Err("step=refusal-state;observed=title-state-changed".into());
     }
@@ -531,7 +532,13 @@ async fn journey(clients: &SeamClients<'_>, replay_passed: &mut bool) -> TestRes
     let executable = std::env::var_os("NODE_BOOT_G10_REPLAY_BIN")
         .ok_or("step=minimap;needed=native-client-replay-binary")?;
     let child = tokio::process::Command::new(executable)
-        .args([MARKER_TEST, "--exact", "--ignored", "--nocapture"])
+        .args([
+            MARKER_TEST,
+            "--exact",
+            "--ignored",
+            "--nocapture",
+            "--test-threads=1",
+        ])
         .env("G10_REPLAY_DIR", &root)
         .env("G10_REPLAY_ENTRY_SHA256", entry_digest)
         .env("G10_REPLAY_RELOG_SHA256", relog_digest)
@@ -548,8 +555,10 @@ async fn journey(clients: &SeamClients<'_>, replay_passed: &mut bool) -> TestRes
         .output()
         .await?;
     let stdout = String::from_utf8(child.stdout)?;
+    let marker_prefix = format!("test {MARKER_TEST} ... ");
     let checks: Vec<_> = stdout
         .lines()
+        .filter_map(|line| line.strip_prefix(&marker_prefix))
         .filter(|line| line.starts_with("G10_MINIMAP_REPLAY "))
         .collect();
     std::fs::write(
@@ -597,6 +606,7 @@ mod tests {
         assert!(titles(operation, &[0; 10]).is_err());
         let mut reply = vec![0u8; 69];
         reply[1..9].copy_from_slice(&50i64.to_le_bytes());
+        reply[9..17].copy_from_slice(&1_847_300i64.to_le_bytes());
         reply.extend_from_slice(&[1, 7, 7]);
         assert_eq!(titles(operation, &reply).ok(), Some((vec![7], 7)));
         for tail in [&[2, 7, 7, 7][..], &[1, 255, 0], &[1, 7, 8]] {

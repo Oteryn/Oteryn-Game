@@ -1643,10 +1643,12 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
       WP5_S3B_FRESH_KEY_ID="$FRESH_KEY_ID" WP5_S3B_FRESH_KEY_SEED="$FRESH_SEED_HEX" \
       WP5_S3B_RECOVERY_KEY_ID="$RECOVERY_KEY_ID" WP5_S3B_RECOVERY_KEY_SEED="$RECOVERY_SEED_HEX" \
       "${test_command[@]}"
-  )
+  ) || return $?
   if [[ -n "$g10_capture_root" ]]; then
     local replay_log="$g10_capture_root/live/replay.log"
+    local replay_name='bevy_shell::game_ui::minimap::tests::e2e_g10::g10_replays_live_admissions_and_persists_exact_marker'
     [[ -s "$replay_log" ]] &&
+      grep -Fq "test $replay_name ... G10_MINIMAP_REPLAY " "$replay_log" &&
       grep -Eq '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$replay_log" ||
       fail "G10.client named replay did not pass in this invocation"
   fi

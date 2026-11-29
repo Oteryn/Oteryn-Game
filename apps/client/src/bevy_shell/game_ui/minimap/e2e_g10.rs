@@ -89,12 +89,15 @@ async fn admission(
 }
 
 fn click_marker_button(app: &mut App, caption: &str) -> Result<(), Error> {
-    let entity = app
-        .world_mut()
-        .query::<(&Text, &ChildOf)>()
+    let mut captions = app.world_mut().query::<(&Text, &ChildOf)>();
+    let mut buttons = captions
         .iter(app.world())
-        .find_map(|(text, parent)| (text.0 == caption).then_some(parent.parent()))
-        .ok_or("missing marker button")?;
+        .filter_map(|(text, parent)| (text.0 == caption).then_some(parent.parent()));
+    let entity = buttons.next().ok_or("missing marker button")?;
+    assert!(
+        buttons.next().is_none(),
+        "duplicate marker button: {caption}"
+    );
     let pointer = Pointer::new(
         PointerId::Mouse,
         Location {
@@ -133,6 +136,17 @@ fn click_marker_button(app: &mut App, caption: &str) -> Result<(), Error> {
     });
     app.update();
     Ok(())
+}
+
+fn assert_editor_closed(app: &mut App) {
+    assert!(
+        app.world_mut()
+            .query::<&bevy::text::EditableText>()
+            .iter(app.world())
+            .next()
+            .is_none(),
+        "marker editor remained visible"
+    );
 }
 
 async fn replay() -> Result<(), Error> {
@@ -275,6 +289,7 @@ async fn replay() -> Result<(), Error> {
             label
         );
         click_marker_button(&mut app, "Save mark")?;
+        assert_editor_closed(&mut app);
         assert_eq!(marks(&app)?, expected);
     }
 
@@ -298,6 +313,7 @@ async fn replay() -> Result<(), Error> {
         label
     );
     click_marker_button(&mut app, "Remove mark")?;
+    assert_editor_closed(&mut app);
     assert!(marks(&app)?.is_empty());
     drop(app);
     assert!(marks(&open(&relog)?)?.is_empty());
