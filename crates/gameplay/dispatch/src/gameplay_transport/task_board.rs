@@ -28,6 +28,7 @@ pub(crate) mod soulseals;
 pub enum TaskBoardReply {
     Rejected,
     Payload(Vec<u8>),
+    Delivered(Vec<u8>),
     Unavailable,
 }
 
@@ -247,6 +248,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             None
         };
         let programme_acceptance = matches!(action, TaskBoardAction::StartWeekly { .. });
+        let delivery = matches!(action, TaskBoardAction::Deliver { .. });
         let request = TaskBoardCommand {
             fee_change,
             cause: QuestCause::Command(CommandRef::new(admitted.game_session_id, command)),
@@ -297,7 +299,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .and_then(|reply| wire::full::encode_reply(&reply).ok())
         };
-        encoded.map_or(TaskBoardReply::Unavailable, TaskBoardReply::Payload)
+        encoded.map_or(TaskBoardReply::Unavailable, |payload| {
+            if delivery && result.refusal.is_none() {
+                TaskBoardReply::Delivered(payload)
+            } else {
+                TaskBoardReply::Payload(payload)
+            }
+        })
     }
 
     async fn commit_task_board(
