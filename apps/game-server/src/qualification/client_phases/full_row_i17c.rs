@@ -1,6 +1,6 @@
 //! I17c: hotkey hand displacement and ammunition transfer into the worn quiver.
 use super::*;
-use oteryn_dev_client::{DevClientSession, ItemMoveOutcome};
+use oteryn_dev_client::{CharacterInventory, DevClientSession, ItemMoveOutcome, SessionEvent};
 use oteryn_protocol_oteryn::container_tree::{ContainerViewIntent, ContainerViewOutcome, ContainerViews};
 use oteryn_protocol_oteryn::item_view::{EquipmentSlot, ItemHandle};
 use oteryn_protocol_oteryn::logout::LogoutResult;
@@ -10,6 +10,8 @@ const SHIELD: u32 = 3412;
 const BOW: u32 = 3350;
 const QUIVER: u32 = 35848;
 const ARROW: u32 = 3447;
+const STARTER_LEFT_HAND: u32 = 21400;
+const STARTER_RIGHT_HAND: u32 = 21348;
 const ARROWS: u32 = 10;
 const LEVEL: u32 = 100;
 const VOCATION: &str = "paladin";
@@ -93,7 +95,6 @@ async fn await_custody(
             return require_custody(client, definition, expected);
         }
         client.service_liveness(Duration::from_millis(20)).await?;
-        client.take_events();
     }
     Ok(())
 }
@@ -190,7 +191,7 @@ async fn prepared_character(clients: &SeamClients<'_>) -> TestResult<DevClientSe
     request_fixture_control(
         uuid_text(client.join_snapshot().game_session_id.as_bytes()),
         "--profile",
-        VOCATION.into(),
+        VOCATION.to_owned(),
     )
     .await?;
     for (id, count) in INPUTS {
@@ -260,8 +261,108 @@ async fn await_quiver_view(
             return result;
         }
         client.service_liveness(Duration::from_millis(20)).await?;
-        client.take_events();
     }
+}
+
+// Consume all sequenced inventory and container frames received during this step.
+fn check_step_frames(
+    client: &mut DevClientSession,
+    before: &CharacterInventory,
+    affected: &[std::num::NonZeroU32],
+    quiver: Option<(ItemHandle, std::num::NonZeroU32, &[u32])>,
+) -> TestResult {
+    let unaffected = |inventory: &CharacterInventory| {
+        let mut inventory = inventory.clone();
+        inventory.entries.retain(|entry| !affected.contains(&entry.item_definition_ref));
+        inventory.equipment.retain(|entry| !affected.contains(&entry.item.item_definition_ref));
+        inventory
+    };
+    let expected = unaffected(before);
+    let transfer_arrow = quiver
+        .filter(|(_, _, counts)| *counts == [0, ARROWS])
+        .map(|(_, arrow, _)| arrow);
+    let mut previous_ammo = None;
+    let mut quiver_progress = 0;
+    if !client.take_duplicate_outcomes().is_empty() {
+        return Err("I17c received a duplicate command outcome".into());
+    }
+    for event in client.take_events() {
+        match event {
+            SessionEvent::Inventory(delta) => {
+                let observed = unaffected(&delta.value);
+                if observed != expected {
+                    evidence(&format!(
+                        "I17C_INVENTORY_FRAME_MISMATCH sequence={} affected={affected:?} expected={expected:?} observed={observed:?}",
+                        delta.server_sequence
+                    ));
+                    return Err("I17c inventory frame changed unrelated custody".into());
+                }
+                for definition in affected {
+                    let count: u64 = delta.value.entries.iter()
+                        .chain(delta.value.equipment.iter().map(|entry| &entry.item))
+                        .filter(|entry| entry.item_definition_ref == *definition)
+                        .map(|entry| u64::from(entry.count.get())).sum();
+                    let prior: u64 = before.entries.iter()
+                        .chain(before.equipment.iter().map(|entry| &entry.item))
+                        .filter(|entry| entry.item_definition_ref == *definition)
+                        .map(|entry| u64::from(entry.count.get())).sum();
+                    if transfer_arrow == Some(*definition) {
+                        if (count != prior && count != 0)
+                            || previous_ammo.is_some_and(|previous| count > previous)
+                        {
+                            return Err("I17c inventory frame split or restored the transferred stack".into());
+                        }
+                        previous_ammo = Some(count);
+                    } else if count != prior {
+                        return Err("I17c inventory frame changed the total of an equipment input".into());
+                    }
+                }
+            }
+            SessionEvent::ContainerViews(delta) => {
+                let allowed = match quiver {
+                    None => delta.value.views.is_empty(),
+                    Some((handle, arrow, counts)) => {
+                        let next = counts.iter().enumerate().skip(quiver_progress).find(|(_, count)| {
+                            check_quiver_view(Some(&delta.value), handle, arrow, **count).is_ok()
+                        });
+                        if let Some((index, _)) = next {
+                            quiver_progress = index;
+                        }
+                        delta.value.views.len() == 1 && next.is_some()
+                    }
+                };
+                if !allowed {
+                    return Err("I17c unexpected container frame".into());
+                }
+            }
+            SessionEvent::OpenContainer(delta) if delta.value.container_handle.is_some()
+                || !delta.value.entries.is_empty() =>
+            {
+                return Err("I17c unexpected corpse container frame".into());
+            }
+            _ => {}
+        }
+    }
+    if client.inventory().is_none_or(|inventory| unaffected(inventory) != expected) {
+        return Err("I17c inventory snapshot changed unrelated custody".into());
+    }
+    Ok(())
+}
+
+fn inventory(client: &DevClientSession) -> TestResult<CharacterInventory> {
+    client.inventory().cloned().ok_or_else(|| "I17c inventory absent".into())
+}
+
+fn session_independent_inventory(mut inventory: CharacterInventory) -> CharacterInventory {
+    for item in inventory
+        .main_backpack
+        .iter_mut()
+        .chain(&mut inventory.entries)
+        .chain(inventory.equipment.iter_mut().map(|entry| &mut entry.item))
+    {
+        item.handle = ItemHandle::MIN;
+    }
+    inventory
 }
 
 // Independently verify durable custody for the tested character's equipped quiver.
@@ -297,7 +398,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         reference(QUIVER)?,
         reference(ARROW)?,
     ];
+    let starter_left = reference(STARTER_LEFT_HAND)?;
+    let starter_right = reference(STARTER_RIGHT_HAND)?;
     let mut client = prepared_character(clients).await?;
+    let mut baseline = inventory(&client)?;
+    check_step_frames(&mut client, &baseline, &[], None)?;
 
     let shield_carried = Custody {
         carried: 1,
@@ -320,11 +425,18 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         worn: None,
     };
 
+    require_custody(&client, starter_left, off_hand)?;
+    require_custody(&client, starter_right, weapon_hand)?;
     hotkey(&mut client, shield, Moved).await?;
     await_custody(&mut client, shield, off_hand).await?;
+    await_custody(&mut client, starter_left, shield_carried).await?;
+    check_step_frames(&mut client, &baseline, &[shield, starter_left], None)?;
+    baseline = inventory(&client)?;
     hotkey(&mut client, bow, Moved).await?;
     await_custody(&mut client, bow, weapon_hand).await?;
     await_custody(&mut client, shield, shield_carried).await?;
+    await_custody(&mut client, starter_right, shield_carried).await?;
+    check_step_frames(&mut client, &baseline, &[bow, shield, starter_right], None)?;
 
     let before = client
         .inventory()
@@ -334,6 +446,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if client.inventory() != Some(&before) {
         return Err("I17c ammo refusal changed inventory or equipment".into());
     }
+    check_step_frames(&mut client, &before, &[], None)?;
     require_custody(&client, quiver, shield_carried)?;
     hotkey(&mut client, quiver, Moved).await?;
     await_custody(&mut client, quiver, off_hand).await?;
@@ -341,36 +454,50 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     require_custody(&client, arrow, arrows_carried)?;
     let quiver_handle = open_quiver(&mut client, quiver).await?;
     await_quiver_view(&mut client, quiver_handle, arrow, 0).await?;
+    check_step_frames(&mut client, &before, &[quiver], Some((quiver_handle, arrow, &[0])))?;
     if quiver_arrows(clients).await? != 0 {
         return Err("I17c quiver already contained arrows".into());
     }
 
+    baseline = inventory(&client)?;
     hotkey(&mut client, arrow, Moved).await?;
     await_custody(&mut client, arrow, arrows_nested).await?;
     await_quiver_view(&mut client, quiver_handle, arrow, ARROWS).await?;
+    check_step_frames(&mut client, &baseline, &[arrow], Some((quiver_handle, arrow, &[0, ARROWS])))?;
     let credited = quiver_arrows(clients).await?;
     if credited != i64::from(ARROWS) {
         return Err(format!("I17c quiver credit observed={credited}; expected={ARROWS}").into());
     }
 
-    let mut client = relog(&mut client, clients).await?;
+    baseline = inventory(&client)?;
+    let mut fresh = relog(&mut client, clients).await?;
+    check_step_frames(&mut client, &baseline, &[], Some((quiver_handle, arrow, &[ARROWS])))?;
     for (item, expected) in [
         (shield, shield_carried),
         (bow, weapon_hand),
         (quiver, off_hand),
         (arrow, arrows_nested),
+        (starter_left, shield_carried),
+        (starter_right, shield_carried),
     ] {
-        require_custody(&client, item, expected)?;
+        require_custody(&fresh, item, expected)?;
     }
-    let quiver_handle = open_quiver(&mut client, quiver).await?;
-    await_quiver_view(&mut client, quiver_handle, arrow, ARROWS).await?;
+    let fresh_inventory = inventory(&fresh)?;
+    if session_independent_inventory(fresh_inventory.clone())
+        != session_independent_inventory(baseline)
+    {
+        return Err("I17c inventory changed across relog".into());
+    }
+    let quiver_handle = open_quiver(&mut fresh, quiver).await?;
+    await_quiver_view(&mut fresh, quiver_handle, arrow, ARROWS).await?;
     let reloaded = quiver_arrows(clients).await?;
     if reloaded != credited {
         return Err(
             format!("I17c reloaded quiver observed={reloaded}; expected={credited}").into(),
         );
     }
-    logout(&mut client).await?;
+    logout(&mut fresh).await?;
+    check_step_frames(&mut fresh, &fresh_inventory, &[], Some((quiver_handle, arrow, &[ARROWS])))?;
     Ok(format!(
         "shield-displaced;missing-quiver=SlotMismatch;quiver-wire-arrows={ARROWS};quiver-pg-arrows={reloaded};relog=verified"
     ))
