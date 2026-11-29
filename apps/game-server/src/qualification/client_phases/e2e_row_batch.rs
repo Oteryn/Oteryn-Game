@@ -1,7 +1,7 @@
 // One node-boot job cannot run every row journey inside its timeout (each row
 // needs about 80 s), so CI runs one batch per head. `OTERYN_E2E_ROW_BATCH` is
 // `start:len` over the row indices passed to `e2e_row_selected` in `journeys`;
-// `all` runs every row.
+// `all` runs every row. `c02` pairs the ranged journey with its client replay.
 const E2E_ROW_BATCH_DEFAULT: (usize, usize) = (0, 15);
 
 fn e2e_row_batch(value: Option<&str>) -> Option<(usize, usize)> {
@@ -17,6 +17,9 @@ fn e2e_row_batch(value: Option<&str>) -> Option<(usize, usize)> {
 
 fn e2e_row_selected(index: usize) -> bool {
     let value = std::env::var("OTERYN_E2E_ROW_BATCH").ok();
+    if value.as_deref() == Some("c02") {
+        return matches!(index, 5 | 89);
+    }
     let Some((start, len)) = e2e_row_batch(value.as_deref()) else {
         evidence("e2e_row_batch invalid OTERYN_E2E_ROW_BATCH; running no rows");
         return false;

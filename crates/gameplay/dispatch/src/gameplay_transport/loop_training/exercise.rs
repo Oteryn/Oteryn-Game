@@ -5,6 +5,7 @@ use crate::durability::exercise_training::{
     ExerciseCheckpoint, ExerciseCommitted, ExerciseDummyKey, TrainingWeapon,
 };
 use crate::durability::item_timed_state::TimedDefinitionFacts;
+use crate::gameplay_transport::AdmissionRetryBudget;
 use oteryn_protocol_oteryn::loop_training::{COMMAND_TYPE_EXERCISE_TRAINING, ExerciseIntent};
 
 pub(super) struct Run {

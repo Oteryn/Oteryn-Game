@@ -746,7 +746,7 @@ sleep() { :; }
         )
         script += "\n".join(fixture_accounts) + "\n"
         script += function("node_boot_row_selection") + "\n" + function("seam_stages")
-        script += "\nseam_stages\n"
+        script += '\nw11_rows="$(node_boot_row_selection w11)"\nseam_stages\n'
         with tempfile.TemporaryDirectory() as work:
             package = Path(work, "apps", "game-server")
             package.mkdir(parents=True)
@@ -759,6 +759,7 @@ sleep() { :; }
             executable.chmod(0o700)
             for batch, expected in (
                 ("+12:+1", "12:1"),
+                ("c02", "c02"),
                 ("0:18446744073709551615", "0:18446744073709551615"),
             ):
                 with self.subTest(batch=batch):

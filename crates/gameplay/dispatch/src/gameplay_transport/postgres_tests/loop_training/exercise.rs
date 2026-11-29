@@ -837,10 +837,10 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
         // The inventory fixture supplies the weapon. The map projection must issue
         // the dummy handle for the immovable entry before START can name it.
         let wh = items.table().handle(&weapon).ok_or("carried weapon handle")?;
-        let mut view = SessionMapView::for_session(
-            admitted.continuity.world_map_revision,
-            admitted.continuity.selected_capabilities,
-        );
+        let mut view = SessionMapView::starting_after(admitted.continuity.world_map_revision)
+            .with_training_statues(admitted.continuity.selected_capabilities.contains(
+                oteryn_protocol_oteryn::loop_training::CAPABILITY_TRAINING_V1,
+            ));
         let projected = {
             let mut runtime = owner.runtime.lock().await;
             crate::gameplay_transport::bundle_world_map(

@@ -38,6 +38,7 @@ PROFILES = (
     "sorcerer",
     "w10-primal",
     "w20b-light",
+    "w11-boss-chains",
 )
 CREATURE_KEY = re.compile(r"[A-Za-z0-9:._/-]{1,128}")
 NAMED_ITEM = re.compile(r"item-([1-9][0-9]{0,9})-(?:[1-9]|1[0-9]|20)")

@@ -8,6 +8,7 @@ use full_row_c02::{
 };
 use oteryn_dev_client::{DevClientSession, EntityKind, SessionEvent};
 use oteryn_protocol_oteryn::{attack::AttackIntentDisposition, item_view};
+use sha2::{Digest, Sha256};
 use std::{io::Write, num::NonZeroU32, path::PathBuf, process::Command};
 
 const BOW: u32 = 3350;
@@ -88,21 +89,30 @@ fn ammo(inventory: &item_view::CharacterInventory, arrow: NonZeroU32) -> Option<
     })
 }
 
+fn capture_digest(frame: &[u8]) -> String {
+    Sha256::digest(frame)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
 const REPLAY_TEST: &str = "qualification::client_world::client_row_c02::c02_live_ammunition_replay";
 
 fn write_capture(
     root: &std::path::Path,
     client: &mut DevClientSession,
     debit: &[u8],
+    command_id: u64,
     result_sequence: u64,
     debit_sequence: u64,
 ) -> TestResult<String> {
     let admission = uuid_text(client.join_snapshot().game_session_id.as_bytes());
     let session = client.session_mut();
     let metadata = format!(
-        "{admission} {} {result_sequence} {debit_sequence} {}",
+        "{admission} {} {command_id} {result_sequence} {debit_sequence} {} {}",
         session.admission_generation(),
         u8::from(session.is_selected(item_view::CAPABILITY_ITEM_APPEARANCE_V1)),
+        capture_digest(debit),
     );
     for (name, bytes) in [
         ("c02-debit.wire", debit),
@@ -170,6 +180,7 @@ fn c02_live_ammunition_replay() -> TestResult {
         .next()
         .ok_or("C02 replay generation absent")?
         .parse()?;
+    let command_id: u64 = fields.next().ok_or("C02 replay command absent")?.parse()?;
     let result: u64 = fields.next().ok_or("C02 replay result absent")?.parse()?;
     let sequence: u64 = fields.next().ok_or("C02 replay debit absent")?.parse()?;
     let appearances = match fields.next() {
@@ -177,7 +188,11 @@ fn c02_live_ammunition_replay() -> TestResult {
         Some("1") => true,
         _ => return Err("C02 replay appearance selection invalid".into()),
     };
+    let digest = fields.next().ok_or("C02 replay frame digest absent")?;
     let payload = std::fs::read(root.join("c02-debit.wire"))?;
+    if command_id == 0 || capture_digest(&payload) != digest {
+        return Err("C02 replay frame does not match the live command capture".into());
+    }
     let envelope = decode_wire_envelope(&payload)?;
     envelope.validate(Direction::ServerToClient, true)?;
     if fields.next().is_some()
@@ -198,37 +213,35 @@ fn c02_live_ammunition_replay() -> TestResult {
     let inventory =
         item_view::decode_character_inventory_with_appearances(delta.payload, true, appearances)
             .map_err(|error| format!("C02 replay inventory decode: {error:?}"))?;
-    let bow = reference(BOW)?;
-    if ammo(&inventory, reference(ARROW)?) != Some(1)
-        || !inventory.equipment.iter().any(|entry| {
-            entry.slot == item_view::EquipmentSlot::RightHand
-                && entry.item.item_definition_ref == bow
-                && entry.item.count.get() == 1
-        })
-    {
-        return Err("C02 live debit did not replay one arrow and the equipped bow".into());
-    }
     let rendered = oteryn_dev_client::client_ui::equipment::rows(Some(&inventory), true);
-    for (slot, text) in [
+    for (slot, id, label) in [
         (
             item_view::EquipmentSlot::RightHand,
-            format!("Right: {bow} ×1"),
+            reference(BOW)?,
+            "Right",
         ),
-        (
-            item_view::EquipmentSlot::Ammo,
-            format!("Ammo: {} ×1", reference(ARROW)?),
-        ),
+        (item_view::EquipmentSlot::Ammo, reference(ARROW)?, "Ammo"),
     ] {
-        let entry = rendered
+        let mut matching = rendered
             .iter()
-            .find(|entry| entry.destination == item_view::ItemMoveDestination::Equipment(slot))
+            .filter(|entry| entry.destination == item_view::ItemMoveDestination::Equipment(slot));
+        let entry = matching
+            .next()
             .ok_or("C02 rendered equipment slot missing")?;
-        if entry.text() != text {
-            return Err(format!(
-                "C02 rendered equipment mismatch: expected {text:?}, got {:?}",
-                entry.text()
-            )
-            .into());
+        let item = entry.item.ok_or("C02 rendered equipment item missing")?;
+        let drag = entry
+            .drag_item()
+            .ok_or("C02 rendered slot has no usable drag source")?;
+        if matching.next().is_some()
+            || item.item_definition_ref != id
+            || item.count.get() != 1
+            || (appearances && item.appearance_id == 0)
+            || drag.handle != item.handle
+            || drag.count != 1
+            || !drag.equipped
+            || entry.text() != format!("{label}: {id} ×1")
+        {
+            return Err(format!("C02 rendered equipment mismatch: {entry:?}").into());
         }
     }
     Ok(())
@@ -236,20 +249,25 @@ fn c02_live_ammunition_replay() -> TestResult {
 
 async fn first_debit(
     client: &mut DevClientSession,
-    arrow: NonZeroU32,
+    expected: &item_view::CharacterInventory,
     result_sequence: u64,
 ) -> TestResult<u64> {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(12);
     verdict::Harness::global().bounded_wait(deadline, "ammunition-debit");
     loop {
+        let mut debit_sequence = None;
         for event in client.take_events() {
             if let SessionEvent::Inventory(delta) = event {
-                if delta.server_sequence <= result_sequence || ammo(&delta.value, arrow) != Some(1)
+                if delta.server_sequence <= result_sequence
+                    || &delta.value != expected
+                    || debit_sequence.replace(delta.server_sequence).is_some()
                 {
-                    return Err(format!("C02 unexpected first inventory delta: {delta:?}").into());
+                    return Err(format!("C02 unexpected inventory delta: {delta:?}").into());
                 }
-                return Ok(delta.server_sequence);
             }
+        }
+        if let Some(sequence) = debit_sequence {
+            return Ok(sequence);
         }
         if tokio::time::Instant::now() >= deadline {
             return Err("C02 first attack emitted no inventory delta".into());
@@ -283,14 +301,16 @@ async fn observe_capacity(
 }
 
 #[derive(Debug, PartialEq, Eq, sqlx::FromRow)]
-struct PersistedEquipment {
+pub(super) struct PersistedEquipment {
     slot: i16,
     instance: String,
     definition: String,
     quantity: i64,
 }
 
-async fn persisted_equipment(clients: &SeamClients<'_>) -> TestResult<Vec<PersistedEquipment>> {
+pub(super) async fn persisted_equipment(
+    clients: &SeamClients<'_>,
+) -> TestResult<Vec<PersistedEquipment>> {
     let mut connection = sqlx::PgConnection::connect(clients.url).await?;
     Ok(sqlx::query_as(
         "SELECT s.slot, i.item_instance_id::text AS instance,
@@ -469,7 +489,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         client.join_snapshot().game_session_id.as_bytes(),
         reply.result_server_sequence,
     ));
-    let debit_sequence = first_debit(&mut client, arrow, reply.result_server_sequence).await?;
+    let debit_sequence = first_debit(&mut client, &expected, reply.result_server_sequence).await?;
     let after = client
         .session_mut()
         .take_inventory_replay_frame()
@@ -478,6 +498,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         &root,
         &mut client,
         &after,
+        reply.command_id,
         reply.result_server_sequence,
         debit_sequence,
     )?;

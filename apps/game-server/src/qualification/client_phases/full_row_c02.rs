@@ -8,10 +8,10 @@
 //!    from this character to that rat. Continue firing until all arrows are consumed, then send
 //!    ATTACK again and require the Ok intent reply but no damage presentation, mana debit, or
 //!    inventory change during a complete attack interval (the server's no-ammunition refusal).
-//! 3. Equip the Wand of Vortex, send ATTACK against a live rat, and require the Ok reply, an exact
-//!    two-mana debit, attributed energy-coloured damage without inventory consumption, and kill XP.
-//! 4. Buy a Snakebite Rod on a separate Druid, equip it, and send ATTACK. Require an exact
-//!    one-mana debit, attributed earth-coloured damage without inventory consumption, and kill XP.
+//! 3. Equip the Wand of Vortex, attack a live rat, and check the Ok reply, Global mana
+//!    behavior, attributed energy-coloured damage without item consumption, and kill XP.
+//! 4. Buy a Snakebite Rod on a separate Druid, equip it, and check the corresponding
+//!    earth-coloured damage, Global mana behavior, and kill XP.
 //! 5. Check each Character on fresh admission for new session identity and durable custody,
 //!    ammunition, mana, and kill XP.
 
@@ -29,8 +29,6 @@ const BOW: u32 = 3350;
 const ARROW: u32 = 3447;
 const WAND: u32 = 3074;
 const ROD: u32 = 3066;
-const WAND_MANA: u32 = 2;
-const ROD_MANA: u32 = 1;
 const FIXTURE_APPROACH_STEPS: usize = 8;
 
 // These packet callers use the local signer in world::connect_character.
@@ -250,21 +248,30 @@ pub(super) async fn walk_ranged_route(
         ));
         if step.disposition == StepDisposition::Blocked {
             let occupied = expected.ok_or("C02 blocked step has no compiled destination")?;
-            let entities = client.world_entities().ok_or("C02 occupancy view absent")?;
-            let occupants = entities
-                .iter()
-                .filter(|entity| {
-                    matches!(
-                        entity.kind,
-                        EntityKind::Creature | EntityKind::Npc | EntityKind::Player
-                    ) && &entity.entity.identity != entities.own_identity()
-                        && tile(entity.position).ok() == Some(occupied)
-                })
-                .map(|entity| entity.entity);
-            let occupant = harness_support::route_occupant(
-                arrived == from && step.world_spatial_delta.is_none(),
-                occupants,
-            ).map_err(|error| format!("C02 blocked route step: from={from:?} tile={occupied:?} reply={step:?}: {error}"))?;
+            let occupant = {
+                let entities = client.world_entities().ok_or("C02 occupancy view absent")?;
+                let mut occupants = entities
+                    .iter()
+                    .filter(|entity| {
+                        matches!(
+                            entity.kind,
+                            EntityKind::Creature | EntityKind::Npc | EntityKind::Player
+                        ) && &entity.entity.identity != entities.own_identity()
+                            && tile(entity.position).ok() == Some(occupied)
+                    })
+                    .map(|entity| entity.entity);
+                let occupant = harness_support::route_occupant(
+                    arrived == from && step.world_spatial_delta.is_none(),
+                    occupants.by_ref(),
+                ).map_err(|error| format!("C02 blocked route step: from={from:?} tile={occupied:?} reply={step:?}: {error}"))?;
+                if occupants.next().is_some() {
+                    return Err(format!(
+                        "C02 blocked route has ambiguous occupancy at {occupied:?}"
+                    )
+                    .into());
+                }
+                occupant
+            };
             evidence(&format!(
                 "C02_WALK_BLOCKED occupant={occupant:?} tile={occupied:?} reply={step:?}"
             ));
@@ -415,49 +422,25 @@ fn purchase_approach<'a>(
     here: TilePos,
     id: u32,
 ) -> TestResult<PurchaseApproach<'a>> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let catalog: serde_json::Value = serde_json::from_slice(&std::fs::read(
-        root.join("content/services/trade/trade-00000-00323.json"),
-    )?)?;
-    let item_key = format!("oteryn:item.tibia.i{id}");
-    let sellers: BTreeSet<String> = catalog["records"]
-        .as_array()
-        .ok_or("trade-records-absent")?
-        .iter()
-        .filter_map(|r| {
-            r["declaration"]["offers"]
-                .as_array()?
-                .iter()
-                .any(|o| o["direction"] == "SellToPlayer" && o["item"]["key"] == item_key)
-                .then(|| {
-                    r["declaration"]["identity"]["key"]
-                        .as_str()?
-                        .strip_prefix("oteryn:service.trade.")
-                        .map(|n| format!("oteryn:npc.{n}"))
-                })?
-        })
-        .collect();
-    let (seller, path) = npcs
+    // TibiaWiki lists Galuna for Bow and Arrow and Xodet for both starter implements in Thais.
+    let seller_key = match id {
+        BOW | ARROW => "oteryn:npc.galuna",
+        WAND | ROD => "oteryn:npc.xodet",
+        _ => return Err(format!("missing Global Thais merchant for C02 item {id}").into()),
+    };
+    let seller = npcs
         .npcs
         .iter()
-        .filter(|n| sellers.contains(&n.key))
-        .filter_map(|n| {
-            let approach = npc::TALK_RANGE_TILES
-                - if roaming_seller_name(&n.key).is_some() {
-                    2
-                } else {
-                    0
-                };
-            ranged_route(world, here, |at| {
-                n.placements.iter().any(|p| {
-                    p.floor == at.floor
-                        && u32::from(at.x.abs_diff(p.x).max(at.y.abs_diff(p.y))) <= approach
-                })
-            })
-            .map(|p| (n, p))
+        .find(|npc| npc.key == seller_key)
+        .ok_or_else(|| format!("C02 merchant not in the compiled town: {seller_key}"))?;
+    let path = ranged_route(world, here, |at| {
+        seller.placements.iter().any(|placement| {
+            placement.floor == at.floor
+                && u32::from(at.x.abs_diff(placement.x).max(at.y.abs_diff(placement.y)))
+                    <= npc::TALK_RANGE_TILES - 2
         })
-        .min_by_key(|(_, p)| p.len())
-        .ok_or_else(|| format!("reachable-seller-absent:item={id}"))?;
+    })
+    .ok_or_else(|| format!("C02 merchant unreachable: {seller_key} item={id}"))?;
     Ok(PurchaseApproach { seller, path })
 }
 
@@ -481,6 +464,7 @@ pub(super) async fn buy(
         )?,
     };
     walk_ranged_route(client, world, &path).await?;
+    let seller_name = roaming_seller_name(&seller.key).ok_or("C02 Global merchant name missing")?;
     let player = client.world_spatial().actor_position;
     let actor = client
         .world_entities()
@@ -496,10 +480,8 @@ pub(super) async fn buy(
                             floor: -i16::from(p.floor),
                         };
                         seller_position_matches(&seller.key, home, entity.position)
-                            && roaming_seller_name(&seller.key).is_none_or(|expected| {
-                                entity.display_name.is_some_and(|name| {
-                                    name.as_str().is_ok_and(|name| name == expected)
-                                })
+                            && entity.display_name.is_some_and(|name| {
+                                name.as_str().is_ok_and(|name| name == seller_name)
                             })
                     })
             });
@@ -534,12 +516,13 @@ pub(super) async fn buy(
         .contains(&oteryn_protocol_oteryn::trade_details::CAPABILITY_TRADE_DETAILS_V1);
     let window = npc::decode_npc_trade_window_for(&delta.payload, details)
         .map_err(|e| format!("trade-window:{e:?}"))?;
-    let (index, offer) = window
-        .offers
-        .iter()
-        .enumerate()
-        .find(|(_, o)| o.side == npc::NpcTradeSide::Buy && o.item_definition_ref == key.get())
-        .ok_or("live-offer-absent")?;
+    let mut offers = window.offers.iter().enumerate().filter(|(_, offer)| {
+        offer.side == npc::NpcTradeSide::Buy && offer.item_definition_ref == key.get()
+    });
+    let (index, offer) = offers.next().ok_or("live-offer-absent")?;
+    if offers.next().is_some() {
+        return Err(format!("duplicate live offer: seller={} item={id}", seller.key).into());
+    }
     // TibiaWiki Global NPC sale prices (Bow, Arrow, Wand of Vortex, Snakebite Rod).
     let unit_price = match id {
         BOW => 400,
@@ -778,6 +761,12 @@ fn target_health(client: &DevClientSession, target: oteryn_dev_client::EntityRef
         oteryn_dev_client::EntityDetail::Actor { health_percent, .. } => Some(health_percent),
         _ => None,
     }
+}
+
+// Vocation Adjustments 15.25.3a4a52 removed mana costs and added restoration.
+// https://www.tibiawiki.com.br/wiki/Updates/15.25.3a4a52
+fn global_mana_observation(before: u32, after: u32, maximum: u32) -> bool {
+    after <= maximum && (after > before || (after == before && after == maximum))
 }
 
 async fn attack_damage(
@@ -1234,49 +1223,6 @@ pub(super) async fn prepare_ranged_character<'a>(
     Ok((fresh, approach))
 }
 
-async fn prepare_bow_purchase<'a>(
-    client: DevClientSession,
-    clients: &SeamClients<'_>,
-    world: &BundleWorld,
-    npcs: &'a oteryn_world_bundle::npc::Table,
-) -> TestResult<(DevClientSession, PurchaseApproach<'a>)> {
-    let origin = tile(client.world_spatial().actor_position)?;
-    let mut approach = purchase_approach(world, npcs, origin, BOW)?;
-    let fixture_tile = fixture_route_start(world, origin, &mut approach.path)?;
-    if fixture_tile == origin {
-        return Ok((client, approach));
-    }
-    let fresh = readmit_at_fixture(client, clients, origin, fixture_tile).await?;
-    purchase_placement_evidence("C02.full", "bow-purchase", origin, fixture_tile, &approach);
-    Ok((fresh, approach))
-}
-
-async fn readmit_at_fixture(
-    mut client: DevClientSession,
-    clients: &SeamClients<'_>,
-    origin: TilePos,
-    fixture_tile: TilePos,
-) -> TestResult<DevClientSession> {
-    let old_session = client.join_snapshot().game_session_id;
-    let inventory = client
-        .inventory()
-        .ok_or("C02 inventory absent before placement")?
-        .clone();
-    logout(&mut client, clients.url).await?;
-    drop(client);
-    place_position_fixture(clients, origin, fixture_tile).await?;
-    let fresh = connect_character(clients, 0xc2, 0).await?;
-    if fresh.join_snapshot().game_session_id == old_session
-        || tile(fresh.world_spatial().actor_position)? != fixture_tile
-        || !fresh
-            .inventory()
-            .is_some_and(|actual| durable_inventory_matches(&inventory, actual))
-    {
-        return Err("C02 placement did not preserve the fresh session inventory".into());
-    }
-    Ok(fresh)
-}
-
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
@@ -1319,32 +1265,15 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     )
     .await
     .map_err(|error| format!("purchase-item-{WAND}: {error}"))?;
-    let (mut client, bow_approach) =
-        prepare_bow_purchase(client, &sorcerer_clients, world, &metadata.npcs).await?;
-    let bow_purchase = buy(
-        &mut client,
-        world,
-        &metadata.npcs,
-        BOW,
-        1,
-        Some(bow_approach),
-    )
-    .await
-    .map_err(|error| format!("purchase-item-{BOW}: {error}"))?;
+    let bow_purchase = buy(&mut client, world, &metadata.npcs, BOW, 1, None)
+        .await
+        .map_err(|error| format!("purchase-item-{BOW}: {error}"))?;
     let arrow_purchase = buy(&mut client, world, &metadata.npcs, ARROW, 10, None)
         .await
         .map_err(|error| format!("purchase-item-{ARROW}: {error}"))?;
     row.pass(1, (wand_purchase, bow_purchase, arrow_purchase));
     let origin = tile(client.world_spatial().actor_position)?;
-    let mut first_rat_approach = rat_approach(world, &metadata.spawns, origin, 1, false)?;
-    let fixture_tile = fixture_route_start(world, origin, &mut first_rat_approach)?;
-    if fixture_tile != origin {
-        client = readmit_at_fixture(client, &sorcerer_clients, origin, fixture_tile).await?;
-        evidence(&format!(
-            "FIXTURE_PLACEMENT row=C02.full purpose=initial-rat-approach from={origin:?} tile={fixture_tile:?} remaining_steps={}",
-            first_rat_approach.len(),
-        ));
-    }
+    let first_rat_approach = rat_approach(world, &metadata.spawns, origin, 1, false)?;
     let bow = reference(BOW)?;
     let arrow = reference(ARROW)?;
     let wand = reference(WAND)?;
@@ -1449,7 +1378,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     if refusal.disposition != AttackIntentDisposition::Ok {
         return Err(format!("no-ammo-intent-reply={refusal:?}").into());
     }
-    client.service_liveness(Duration::from_millis(2200)).await?;
+    client.service_liveness(Duration::from_secs(2)).await?;
     let attributed=client.take_events().iter().any(|e| matches!(e,SessionEvent::Presentation(d) if d.value.iter().any(|p| matches!(p.kind,PresentationEventKind::ValueText{attacker:Some(a),..} if a==refusal_attacker))));
     if attributed
         || target_health(&client, refusal_target) != Some(refusal_health)
@@ -1467,19 +1396,45 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let wand_count = count(&client, wand)?;
     let wand_xp_before = experience(&mut client).await?;
     let wand_hit = attack_damage(&mut client, Some(PresentationColor::Purple)).await?;
-    if wand_hit.1.checked_sub(WAND_MANA) != Some(wand_hit.2) || count(&client, wand)? != wand_count
+    let maximum = client
+        .actor_vitals()
+        .ok_or("C02 wand vitals absent")?
+        .max_mana;
+    if !global_mana_observation(wand_hit.1, wand_hit.2, maximum)
+        || count(&client, wand)? != wand_count
     {
-        return Err(format!("wand-cost-or-custody:observed={wand_hit:?}").into());
+        return Err(format!(
+            "C02_GLOBAL_MANA item={WAND} expected_cost=0 expected_restoration=true damage_sequence={} before={} after={} maximum={maximum}",
+            wand_hit.0, wand_hit.1, wand_hit.2,
+        ).into());
     }
     let wand_xp = finish_kill(&mut client, wand_xp_before, "wand").await?;
     row.pass(3, (wand_hit, wand_xp));
     retreat_from_combat(&mut client, world).await?;
     let old = client.join_snapshot().game_session_id;
-    logout(&mut client, clients.url).await?;
+    let expected_position = client.world_spatial().actor_position;
+    let inventory = client
+        .inventory()
+        .ok_or("C02 Sorcerer inventory absent at logout")?
+        .clone();
+    let equipment = super::client_row_c02::persisted_equipment(&sorcerer_clients).await?;
     let expected_mana = client.actor_vitals().ok_or("logout-vitals-absent")?.mana;
+    logout(&mut client, clients.url).await?;
+    if client.inventory() != Some(&inventory) {
+        return Err("C02 Sorcerer inventory changed through logout".into());
+    }
     drop(client);
     let mut fresh = connect_character(&sorcerer_clients, 0xc3, 0).await?;
     let admitted_xp = experience(&mut fresh).await?;
+    verify_durable_readback(
+        &sorcerer_clients,
+        &fresh,
+        &inventory,
+        equipment,
+        wand_xp,
+        expected_position,
+    )
+    .await?;
     if fresh.join_snapshot().game_session_id == old
         || !durable_rewards_match(wand_xp, admitted_xp)
         || count(&fresh, arrow)? != 0
@@ -1532,21 +1487,47 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let rod_count = count(&client, rod)?;
     let rod_xp_before = experience(&mut client).await?;
     let rod_hit = attack_damage(&mut client, Some(PresentationColor::LightGreen)).await?;
-    if rod_hit.1.checked_sub(ROD_MANA) != Some(rod_hit.2) || count(&client, rod)? != rod_count {
-        return Err(format!("rod-cost-or-custody:observed={rod_hit:?}").into());
+    let maximum = client
+        .actor_vitals()
+        .ok_or("C02 rod vitals absent")?
+        .max_mana;
+    if !global_mana_observation(rod_hit.1, rod_hit.2, maximum) || count(&client, rod)? != rod_count
+    {
+        return Err(format!(
+            "C02_GLOBAL_MANA item={ROD} expected_cost=0 expected_restoration=true damage_sequence={} before={} after={} maximum={maximum}",
+            rod_hit.0, rod_hit.1, rod_hit.2,
+        ).into());
     }
     let rod_xp = finish_kill(&mut client, rod_xp_before, "rod").await?;
     row.pass(4, (rod_hit, rod_xp));
     retreat_from_combat(&mut client, world).await?;
     let old = client.join_snapshot().game_session_id;
-    logout(&mut client, clients.url).await?;
+    let expected_position = client.world_spatial().actor_position;
+    let inventory = client
+        .inventory()
+        .ok_or("C02 Druid inventory absent at logout")?
+        .clone();
+    let equipment = super::client_row_c02::persisted_equipment(&druid_clients).await?;
     let expected_mana = client
         .actor_vitals()
         .ok_or("rod-logout-vitals-absent")?
         .mana;
+    logout(&mut client, clients.url).await?;
+    if client.inventory() != Some(&inventory) {
+        return Err("C02 Druid inventory changed through logout".into());
+    }
     drop(client);
     let mut fresh = connect_character(&druid_clients, 0xc5, 0).await?;
     let admitted_xp = experience(&mut fresh).await?;
+    verify_durable_readback(
+        &druid_clients,
+        &fresh,
+        &inventory,
+        equipment,
+        rod_xp,
+        expected_position,
+    )
+    .await?;
     if fresh.join_snapshot().game_session_id == old
         || !durable_rewards_match(rod_xp, admitted_xp)
         || count(&fresh, rod)? != rod_count
@@ -1559,6 +1540,45 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
     row.pass(5, (wand_xp, rod_xp, admitted_xp));
     logout(&mut fresh, clients.url).await
+}
+
+async fn verify_durable_readback(
+    clients: &SeamClients<'_>,
+    fresh: &DevClientSession,
+    expected_inventory: &items::CharacterInventory,
+    expected_equipment: Vec<super::client_row_c02::PersistedEquipment>,
+    expected_xp: u64,
+    expected_position: ActorPosition,
+) -> TestResult {
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let (xp, x, y, floor): (i64, i32, i32, i16) = sqlx::query_as(
+        "SELECT p.total_experience, l.tile_x, l.tile_y, l.tile_floor
+         FROM game_character_progression_state p
+         JOIN game_character_last_positions l USING (character_id)
+         WHERE p.character_id=encode($1,'hex')::uuid AND l.world_id=encode($2,'hex')::uuid",
+    )
+    .bind(clients.characters[0].as_slice())
+    .bind(clients.world.as_slice())
+    .fetch_one(&mut database)
+    .await?;
+    let position = ActorPosition { x, y, floor };
+    let equipment = super::client_row_c02::persisted_equipment(clients).await?;
+    if u64::try_from(xp)? != expected_xp
+        || equipment != expected_equipment
+        || position != expected_position
+        || fresh.world_spatial().actor_position != expected_position
+        || !fresh
+            .inventory()
+            .is_some_and(|inventory| durable_inventory_matches(expected_inventory, inventory))
+    {
+        return Err(format!(
+            "C02 durable readback mismatch: expected_xp={expected_xp} database_xp={xp} position={position:?} expected_position={expected_position:?} equipment={equipment:?} expected_equipment={expected_equipment:?}"
+        ).into());
+    }
+    evidence(&format!(
+        "C02_POSTGRES_READMISSION xp={xp} position={position:?} equipment={equipment:?}"
+    ));
+    Ok(())
 }
 
 async fn general_stats(client: &mut DevClientSession) -> TestResult<(Vec<u8>, u64)> {
@@ -1697,8 +1717,12 @@ mod tests {
 }
 
 #[test]
-fn c02_wand_and_rod_use_their_own_mana_costs() {
-    assert_eq!((WAND_MANA, ROD_MANA), (2, 1));
+fn c02_global_wand_and_rod_mana_requires_restoration_or_an_already_full_pool() {
+    assert!(global_mana_observation(89, 90, 90));
+    assert!(global_mana_observation(90, 90, 90));
+    assert!(!global_mana_observation(89, 89, 90));
+    assert!(!global_mana_observation(90, 88, 90));
+    assert!(!global_mana_observation(89, 91, 90));
 }
 
 #[test]

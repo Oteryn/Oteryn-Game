@@ -2,6 +2,7 @@
 """Gate node boot's selected client rows on their fresh Rust replays."""
 
 import argparse
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -43,7 +44,9 @@ def selected_rows(batch):
         if default is None:
             raise ValueError("missing E2E_ROW_BATCH_DEFAULT")
         batch = ":".join(default.groups())
-    if batch == "all":
+    if batch == "c02":
+        selected = (5, 89)
+    elif batch == "all":
         selected = range(2**64)
     elif re.fullmatch(r"\+?[0-9]+:\+?[0-9]+", batch):
         start, length = map(int, batch.split(":"))
@@ -142,6 +145,11 @@ def replay_cause(row, package, test, names, captures, started_ns, server, log):
     if not package or not server:
         return "replay-not-run"
     if test == C02_REPLAY:
+        binding = (captures / "c02-admission.txt").read_text()
+        digest = hashlib.sha256((captures / "c02-debit.wire").read_bytes()).hexdigest()
+        marker = f"SEAM_EVIDENCE C02_CLIENT_REPLAY status=PASS binding={binding}"
+        if not binding.endswith(f" {digest}") or log.read_text(errors="replace").splitlines().count(marker) != 1:
+            return "capture-stale"
         output = (captures / "c02-replay.log").read_text()
         if f"test {C02_REPLAY} ... ok" not in output.splitlines():
             return "replay-not-run"
@@ -203,6 +211,8 @@ def main(log, batch, validate=False, started=None):
     captures = Path(capture_dir or ".")
     targets = replay_targets()
     failed = False
+    if batch == "c02" and server_rows.get("C02.full") != [("e2e_all", "PASS")]:
+        failed = bool(batch_failure("server-failed", "C02.full"))
     for scenario in rows:
         row = scenario.removesuffix(".client")
         module = f"e2e_{row.lower()}"
