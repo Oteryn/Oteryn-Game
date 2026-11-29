@@ -184,7 +184,7 @@ async fn flow(clients: &SeamClients<'_>) -> TestResult<Observed> {
     .ok_or("step=walk no route beside the member")?;
     for direction in path {
         let (moved, serviced) = join(
-            walk(&mut caster, world, &[direction]),
+            full_e2ef7::party_step(&mut caster, world, direction),
             peer.service_liveness(Duration::from_millis(10)),
         )
         .await;

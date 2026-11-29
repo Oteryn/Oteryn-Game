@@ -1602,8 +1602,8 @@ const PARTY_GATE_ACTIONS: &[&str] = &[
     "invite-accept",
     "near-cast",
     "cooldown-refusal",
-    "range-36-cast",
-    "range-37-refusal",
+    "area-edge-cast",
+    "outside-area-refusal",
     "return-cast",
     "leave-refusal",
     "fresh-admission-mana",
@@ -1614,8 +1614,8 @@ const PARTY_COST_ACTIONS: &[&str] = &[
     "solo-zero-charge",
     "two-member-scaled-charge",
     "cooldown-zero-charge",
-    "range-36-same-charge",
-    "range-37-zero-charge",
+    "area-edge-same-charge",
+    "outside-area-zero-charge",
     "return-same-charge",
     "leave-zero-charge",
     "fresh-admission-mana",
@@ -1754,6 +1754,10 @@ async fn additional_rows(clients: &SeamClients<'_>) {
     drop(light);
     row.finish(&result);
 
+    party_rows(clients).await;
+}
+
+pub(super) async fn party_rows(clients: &SeamClients<'_>) {
     let mut gate = JourneyRow::new("S13a", PARTY_GATE_ACTIONS);
     let mut cost = JourneyRow::new("S13b", PARTY_COST_ACTIONS);
     cost.actions = cost.actions.sharing(&gate.actions);
@@ -1799,13 +1803,15 @@ async fn additional_rows(clients: &SeamClients<'_>) {
                         at == start
                     })
                     .ok_or("party cleanup original-position route unavailable")?;
-                    walk(client, world, &path).await?;
+                    for direction in path {
+                        party_step(client, world, direction).await?;
+                    }
                 }
                 Ok(())
             }
             .await;
             // Always attempt release even if restoring a route fails.
-            let released = logout(client).await;
+            let released = super::client_row_s13c::logout_once(client).await;
             restore.and(released)
         };
         match tokio::time::timeout(Duration::from_secs(60), cleanup).await {
@@ -2714,6 +2720,29 @@ fn pair_mut(
         peer.as_mut().ok_or("party peer admission absent")?,
     ))
 }
+pub(super) async fn party_step(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    direction: StepDirection,
+) -> TestResult {
+    let from = tile(client.world_spatial().actor_position)?;
+    let expected = destination(world, from, direction).ok_or("party route has no destination")?;
+    let outcome = client.step(direction).await?;
+    let actual = tile(client.world_spatial().actor_position)?;
+    if outcome.status != CommandStatus::Accepted
+        || outcome.disposition != StepDisposition::Moved
+        || actual != expected
+    {
+        return Err(format!(
+            "party step from={from:?} expected={expected:?} actual={actual:?} outcome={outcome:?}"
+        ).into());
+    }
+    if outcome.step_wait_ms > 0 {
+        client.service_liveness(Duration::from_millis(u64::from(outcome.step_wait_ms))).await?;
+    }
+    Ok(())
+}
+
 async fn party_walk(
     caster: &mut DevClientSession,
     peer: &mut DevClientSession,
@@ -2723,7 +2752,7 @@ async fn party_walk(
     for direction in path {
         // Both sockets remain serviced on every real movement step.
         let (moved, serviced) = join(
-            walk(caster, world, &[*direction]),
+            party_step(caster, world, *direction),
             peer.service_liveness(Duration::from_millis(10)),
         )
         .await;
@@ -2970,17 +2999,17 @@ async fn party_spell_journey(
     cost.pass("cooldown-zero-charge");
     party_cooldown(caster, peer, spell).await?;
     let origin = tile(peer.world_spatial().actor_position)?;
-    // Range admission is 3D Chebyshev <=36, independent of the rendered area.
-    // Use the player's actual path and demand the endpoint frame exactly.
+    // Probe the cardinal edge of the seven-tile party spell area and its next tile.
     for (distance, action, fee_action) in [
-        (36, "range-36-cast", "range-36-same-charge"),
-        (37, "range-37-refusal", "range-37-zero-charge"),
+        (3, "area-edge-cast", "area-edge-same-charge"),
+        (4, "outside-area-refusal", "outside-area-zero-charge"),
     ] {
         let from = tile(caster.world_spatial().actor_position)?;
         let path = route(world, from, |at| {
             at != origin
                 && at.floor == origin.floor
-                && at.x.abs_diff(origin.x).max(at.y.abs_diff(origin.y)) == distance
+                && ((at.x == origin.x && at.y.abs_diff(origin.y) == distance)
+                    || (at.y == origin.y && at.x.abs_diff(origin.x) == distance))
         })
         .ok_or_else(|| {
             format!(
@@ -2990,11 +3019,12 @@ async fn party_spell_journey(
         party_walk(caster, peer, world, &path).await?;
         let at = tile(caster.world_spatial().actor_position)?;
         if at.floor != origin.floor
-            || at.x.abs_diff(origin.x).max(at.y.abs_diff(origin.y)) != distance
+            || !((at.x == origin.x && at.y.abs_diff(origin.y) == distance)
+                || (at.y == origin.y && at.x.abs_diff(origin.x) == distance))
         {
             return Err("party range endpoint frame mismatch".into());
         }
-        if distance == 36 {
+        if distance == 3 {
             party_paid_cast(caster, index, charge).await?;
         } else {
             party_free_refusal(caster, index, casts::SpellCastDisposition::Rejected).await?;
@@ -3039,7 +3069,9 @@ async fn party_spell_journey(
         at == caster_start
     })
     .ok_or("party origin restoration unavailable")?;
-    walk(caster, world, &path).await?;
+    for direction in path {
+        party_step(caster, world, direction).await?;
+    }
     let saved = [
         caster
             .actor_vitals()

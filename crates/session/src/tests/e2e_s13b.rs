@@ -1,9 +1,4 @@
-//! S13b client replay: the party spell's mana cost. The server-observed vitals before and after
-//! the in-party cast (`s13b-expected.txt`, two lines `health max_health mana max_mana soul harmony
-//! serene`) are sent through the production `encode_actor_vitals` (the session keeps decoded
-//! vitals, not raw bytes). `Session::exchange_cast` (`session_exchange.rs`) must claim the
-//! `ACTOR_VITALS` delta of the `Cast` result and `Session::actor_vitals` must show the spent mana;
-//! a delta with a stale base revision is refused and leaves the vitals unchanged.
+//! Synthetic session regression for applying a cast vitals delta.
 use super::e2e_s13a::{intent, join_with_vitals};
 use super::*;
 use oteryn_protocol_oteryn::actor_spell::{self, ActorVitals, SpellCastDisposition, SpellTarget};
@@ -37,13 +32,13 @@ fn parse(text: &str) -> Result<Vec<ActorVitals>, BoxError> {
 
 #[test]
 fn e2e_s13b_party_spell_mana_cost_replay() -> Result<(), BoxError> {
-    let text = match std::env::var_os("E2E_ALL_CAPTURE_DIR") {
-        Some(root) => {
-            std::fs::read_to_string(std::path::Path::new(&root).join("s13b-expected.txt"))?
-        }
-        None => FIXTURE.to_owned(),
-    };
-    let vitals = parse(&text)?;
+    if std::env::var_os("E2E_ALL_CAPTURE_DIR").is_some() {
+        return Err(
+            "S13b qualification requires live wire frames; decoded vitals cannot be replayed"
+                .into(),
+        );
+    }
+    let vitals = parse(FIXTURE)?;
     let [before, after] = vitals.as_slice() else {
         return Err("S13b needs the before and after vitals".into());
     };
