@@ -47,6 +47,12 @@ async fn journey(clients: &SeamClients<'_>, capture_dir: &Path) -> TestResult<St
         ChannelId::decode(&clients.channel)?,
     )?;
     let mut client = connect_character(clients, 0x64, 1).await?;
+    let mut durability = tokio::time::timeout(
+        Duration::from_secs(3),
+        sqlx::PgConnection::connect(clients.url),
+    )
+    .await??;
+    let durable_before = durable_inventory(&mut durability, clients).await?;
     let inventory = client
         .inventory()
         .ok_or("step=setup missing inventory")?
@@ -202,11 +208,6 @@ async fn journey(clients: &SeamClients<'_>, capture_dir: &Path) -> TestResult<St
     if saved_position == initial_position {
         return Err("step=logout-cleanup saved position equals the admission position".into());
     }
-    let mut durability = tokio::time::timeout(
-        Duration::from_secs(3),
-        sqlx::PgConnection::connect(clients.url),
-    )
-    .await??;
     const ACTIVE: i16 = 2;
     const TERMINAL: i16 = 3;
     let before_logout = observe_logout_session(&mut durability, session_id.as_bytes()).await?;
@@ -261,6 +262,9 @@ async fn journey(clients: &SeamClients<'_>, capture_dir: &Path) -> TestResult<St
     evidence(&format!(
         "S15B_CLIENT_CHECK relog=new-session exact-saved-position={saved_position:?}"
     ));
+    if durable_inventory(&mut durability, clients).await? != durable_before {
+        return Err("step=relog durable inventory or nested containment changed".into());
+    }
     let cleanup = fresh.session_mut().logout().await?;
     if cleanup.result != Some(LogoutResult::Accepted) {
         return Err(format!("step=relog-cleanup observed {cleanup:?}").into());
@@ -292,6 +296,50 @@ async fn journey(clients: &SeamClients<'_>, capture_dir: &Path) -> TestResult<St
             .write_all(bytes)?;
     }
     Ok(manifest.split_whitespace().collect::<Vec<_>>().join(","))
+}
+
+/// Snapshot exact item instances and placement edges, including unopened nested containers.
+pub(super) async fn durable_inventory(
+    connection: &mut sqlx::PgConnection,
+    clients: &SeamClients<'_>,
+) -> TestResult<Vec<String>> {
+    let rows = tokio::time::timeout(
+        Duration::from_secs(3),
+        sqlx::query_scalar::<_, String>(
+            r#"WITH RECURSIVE edges AS NOT MATERIALIZED (
+                SELECT item_instance_id, NULL::uuid AS parent, 'backpack'::text AS location,
+                       '0'::text AS position FROM game_item_container_slots
+                 WHERE character_id = encode($1,'hex')::uuid AND world_id = encode($2,'hex')::uuid
+                UNION ALL
+                SELECT item_instance_id, NULL, 'equipment', slot::text
+                  FROM game_character_equipment_slots
+                 WHERE character_id = encode($1,'hex')::uuid AND world_id = encode($2,'hex')::uuid
+                UNION ALL
+                SELECT item_instance_id, parent_item_instance_id, 'main', placement_ordinal::text
+                  FROM game_item_container_entries
+                 WHERE character_id = encode($1,'hex')::uuid AND world_id = encode($2,'hex')::uuid
+                UNION ALL
+                SELECT item_instance_id, parent_item_instance_id, 'nested', placement_ordinal::text
+                  FROM game_item_nested_entries WHERE world_id = encode($2,'hex')::uuid
+            ), carried AS (
+                SELECT * FROM edges WHERE parent IS NULL OR location = 'main'
+                UNION
+                SELECT e.* FROM edges e JOIN carried c ON e.parent = c.item_instance_id
+            )
+            SELECT jsonb_build_array(c.parent,c.location,c.position,to_jsonb(i))::text
+              FROM carried c JOIN game_item_instances i USING (item_instance_id)
+             WHERE i.world_id = encode($2,'hex')::uuid
+             ORDER BY c.item_instance_id,c.parent,c.location,c.position"#,
+        )
+        .bind(clients.characters[1].as_slice())
+        .bind(clients.world.as_slice())
+        .fetch_all(connection),
+    )
+    .await??;
+    if rows.is_empty() {
+        return Err("missing durable inventory baseline".into());
+    }
+    Ok(rows)
 }
 
 fn same_inventory(

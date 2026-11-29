@@ -89,6 +89,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     )?;
     let mut client = connect_world(clients, 0x8b).await?;
     stow_equipment(&mut client).await?;
+    let mut durability = tokio::time::timeout(
+        Duration::from_secs(3),
+        sqlx::PgConnection::connect(clients.url),
+    )
+    .await??;
+    let durable_before = client_row_s15b::durable_inventory(&mut durability, clients).await?;
     let (monster, approach) = approach_rat(&mut client, world).await?;
     require_attribution(&client)?;
     client
@@ -168,6 +174,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .is_some_and(|view| view.equipment.is_empty())
     {
         return Err("step=5 fresh-login need=unarmoured-fixture-retained-on-relog".into());
+    }
+    if client_row_s15b::durable_inventory(&mut durability, clients).await? != durable_before {
+        return Err("step=5 fresh-login durable inventory or nested containment changed".into());
     }
     // The commit is between the request start and the joined-session receipt.
     // Demand silence only through the earliest possible expiry.
