@@ -7,7 +7,7 @@ use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAut
 use oteryn_protocol_oteryn::{CommandStatus, decode_command_result};
 use oteryn_protocol_oteryn::character_info::{
     CAPABILITY_CHARACTER_INFO_V1, CAPABILITY_TITLE_SELECTION_REFUSAL_V1,
-    COMMAND_TYPE_CHARACTER_INFO, CharacterTitle, decode_ineligible_title,
+    COMMAND_TYPE_CHARACTER_INFO, CharacterInfoOperation, CharacterTitle, decode_ineligible_title,
 };
 
 #[test]
@@ -87,17 +87,15 @@ fn character_info_select_distinguishes_ineligibility_from_stale_authority() -> T
                 ..fence
             },
         );
-        assert_eq!(
-            exchange_result_body(
-                &owner,
-                &mut admitted,
-                3,
-                COMMAND_TYPE_CHARACTER_INFO,
-                &request
-            )
-            .await?,
-            [0x08, 3, 0x10, 2, 0x2a, 0]
-        );
+        // A forged fence is disconnected by the transport guard before dispatch.
+        // Exercise the actual title owner separately to verify the stale lease refusal.
+        let stale = owner
+            .character_info(admitted, CharacterInfoOperation::Select(title))
+            .await;
+        assert!(matches!(
+            stale,
+            crate::gameplay_transport::character_info::CharacterInfoReply::Rejected
+        ));
         Ok(())
     })
 }
