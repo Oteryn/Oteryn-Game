@@ -154,10 +154,22 @@ pub(super) async fn committed_capacity(
     } else {
         47_000 + 2_500 * level
     })?;
+    // Item weights in hundredths of an ounce, from the individual TibiaWiki item pages.
     let carried = inventory.iter().try_fold(0_u64, |carried, item| {
         let weight = match item.definition.as_str() {
             "oteryn:item.tibia.i2854" | "oteryn:item.tibia.i3003" => 1_800,
             "oteryn:item.tibia.i3276" | "oteryn:item.tibia.i3457" => 3_500,
+            "oteryn:item.tibia.i266" | "oteryn:item.tibia.i268" => 270,
+            // Global reduced Gold Coin weight to 0.01 oz on 2025-10-21.
+            "oteryn:item.tibia.i3031" => 1,
+            "oteryn:item.tibia.i3272" => 1_500,
+            "oteryn:item.tibia.i3355" => 2_200,
+            "oteryn:item.tibia.i34017" => 500,
+            "oteryn:item.tibia.i3412" => 4_000,
+            "oteryn:item.tibia.i3552" => 900,
+            "oteryn:item.tibia.i3559" => 1_800,
+            "oteryn:item.tibia.i3561" => 2_400,
+            "oteryn:item.tibia.i3578" => 520,
             "oteryn:item.tibia.i3051" | "oteryn:item.tibia.i3088" => 80,
             _ => return Err(format!("i05-no-global-weight-for:{}", item.definition).into()),
         };
@@ -179,38 +191,18 @@ pub(super) async fn prepare_loot_character(
     ));
     request_fixture_control(session, "--profile", "knight".into()).await?;
     harness_support::asserted_logout(&mut client, clients.url).await?;
-    let mut client = connect_character(clients, tag + 1, 0).await?;
-    let hatchet = provisioning::item_reference(&provisioning::item_index()?, 3276)?;
+    let client = connect_character(clients, tag + 1, 0).await?;
+    let rapier = provisioning::item_reference(&provisioning::item_index()?, 3272)?;
     let inventory = client.inventory().ok_or("i05-fixture-inventory-missing")?;
-    let mut carried = inventory
-        .entries
+    let mut weapons = inventory
+        .equipment
         .iter()
-        .filter(|item| item.item_definition_ref == hatchet);
-    let source = carried
-        .next()
-        .filter(|item| item.count.get() == 1)
-        .ok_or("i05-fixture-hatchet-missing")?
-        .handle;
-    if carried.next().is_some()
-        || inventory
-            .equipment
-            .iter()
-            .any(|slot| slot.slot == items::EquipmentSlot::RightHand)
+        .filter(|slot| slot.slot == items::EquipmentSlot::RightHand);
+    if !weapons.next().is_some_and(|slot| {
+        slot.item.item_definition_ref == rapier && slot.item.count.get() == 1
+    }) || weapons.next().is_some()
     {
-        return Err("i05-fixture-hatchet-custody-mismatch".into());
-    }
-    let moved = move_ring(
-        client.session_mut(),
-        source,
-        items::ItemMoveDestination::Equipment(items::EquipmentSlot::RightHand),
-    )
-    .await?;
-    if !moved.value.equipment.iter().any(|slot| {
-        slot.slot == items::EquipmentSlot::RightHand
-            && slot.item.handle == source
-            && slot.item.item_definition_ref == hatchet
-    }) {
-        return Err("i05-fixture-hatchet-equip-mismatch".into());
+        return Err(format!("i05-starter-rapier-custody-mismatch:{inventory:?}").into());
     }
     Ok(client)
 }
