@@ -182,3 +182,189 @@ fn first_map_pick_summons_at_the_admission_actor_position_without_a_map() -> Res
     })?;
     thread.join().map_err(|_| "hireling test thread panicked")?
 }
+
+type Exchange = (u32, Vec<u8>, CommandStatus, Vec<u8>);
+
+pub(super) async fn wire_session(
+    capabilities: &'static [u32],
+    exchanges: Vec<Exchange>,
+) -> Result<
+    (
+        PlayLink,
+        tokio::task::JoinHandle<()>,
+        tokio::task::JoinHandle<Result<(), Error>>,
+    ),
+    Error,
+> {
+    use oteryn_session::test_support::wire;
+    use oteryn_session::{Admission, Session, read_frame, write_frame};
+
+    fn id(last: u8) -> [u8; 16] {
+        [1, 2, 3, 4, 5, 6, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, last]
+    }
+
+    let (client, mut server) = tokio::io::duplex(64 * 1024);
+    let peer = tokio::spawn(async move {
+        let bootstrap = read_frame(&mut server).await?;
+        assert_eq!(
+            wire::decode_wire_envelope(&bootstrap)?
+                .client_bootstrap()?
+                .supported_capabilities,
+            capabilities
+        );
+        write_frame(
+            &mut server,
+            &wire::encode_server_accepted(&wire::ServerAcceptedValue {
+                game_session_id: wire::GameSessionId::decode(&id(1))?,
+                world_id: wire::WorldId::decode(&id(2))?,
+                channel_id: wire::ChannelId::decode(&id(3))?,
+                connection_generation: 1,
+                current_server_sequence: 0,
+                next_command_id: 1,
+                schema_revision: 1,
+                selected_capabilities: capabilities,
+            })?,
+        )
+        .await?;
+        use wire::world_spatial::{self, ActorPosition, WorldSpatialObservation};
+        let spatial = world_spatial::encode_world_spatial(&WorldSpatialObservation {
+            content_generation: [1; 32],
+            actor_position: ActorPosition {
+                x: 7,
+                y: 9,
+                floor: 1,
+            },
+        });
+        use wire::world_object;
+        let overlay = world_object::encode_world_object_overlay_snapshot(&[])
+            .map_err(|error| format!("overlay: {error:?}"))?;
+        for frame in wire::encode_single_chunk_snapshot(
+            1,
+            1,
+            2,
+            &[
+                wire::DomainSnapshot {
+                    domain_id: world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
+                    revision: 1,
+                    snapshot_type: world_spatial::SNAPSHOT_TYPE_WORLD_SPATIAL_V1,
+                    payload: &spatial,
+                },
+                wire::DomainSnapshot {
+                    domain_id: world_object::STATE_DOMAIN_WORLD_OBJECT_OVERLAY,
+                    revision: 1,
+                    snapshot_type: world_object::SNAPSHOT_TYPE_WORLD_OBJECT_OVERLAY_V1,
+                    payload: &overlay,
+                },
+            ],
+        )? {
+            write_frame(&mut server, &frame).await?;
+        }
+        for (index, (kind, payload, status, reply)) in exchanges.into_iter().enumerate() {
+            let frame = read_frame(&mut server).await?;
+            let command = wire::decode_wire_envelope(&frame)?.client_command(1)?;
+            let id = u64::try_from(index)? + 1;
+            assert_eq!(command.command_id, id);
+            assert_eq!(
+                (command.command_type, command.payload),
+                (kind, payload.as_slice())
+            );
+            write_frame(
+                &mut server,
+                &wire::encode_command_result(1, id + 2, id, status, &reply)?,
+            )
+            .await?;
+        }
+        // Keep the transport available until the play loop shuts down.
+        let mut byte = [0];
+        use tokio::io::AsyncReadExt;
+        assert_eq!(server.read(&mut byte).await?, 0);
+        Ok(())
+    });
+    let session = Session::admit(
+        client,
+        Admission {
+            appearance_items: None,
+            schema_revision: 1,
+            character_id: wire::CharacterId::decode(&id(4))?,
+            admission_material: b"hireling-test",
+            client_build_id: "hireling-play-test",
+            supported_capabilities: capabilities,
+            deadline: SESSION_WAIT,
+        },
+    )
+    .await?;
+    let (link, commands, outbox) = play_channel();
+    let task = tokio::spawn(run_session(session, commands, outbox));
+    ready(&link, &task, "wire admission").await?;
+    if capabilities.contains(&hireling::management::CAPABILITY_HIRELING_MANAGEMENT_V1) {
+        tokio::time::timeout(SESSION_WAIT, async {
+            while !link.hireling_management_panel().selected {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await?;
+    }
+    Ok((link, task, peer))
+}
+
+pub(super) fn native_form(link: &PlayLink, title: &str) -> Result<crate::play::FeatureForm, Error> {
+    crate::play::FeatureForm::all()
+        .iter()
+        .copied()
+        .find(|form| form.title(link) == title)
+        .ok_or_else(|| format!("missing native form {title}").into())
+}
+
+#[test]
+fn refused_summon_is_not_shown_as_dismissal() -> Result<(), Error> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            oteryn_client_runtime::ClientRuntime::new()?.block_on(async {
+                let summon = hireling::Request::Summon {
+                    x: 7,
+                    y: 9,
+                    floor: 1,
+                };
+                let (link, task, peer) = wire_session(
+                    &[3, 51, 165],
+                    vec![
+                        (
+                            220,
+                            hireling::Request::Query.encode(),
+                            CommandStatus::Accepted,
+                            vec![0],
+                        ),
+                        // Older servers report both no eligible lamp and ambiguous lamp selection
+                        // as Accepted + false. The corrected route uses Rejected + the same byte.
+                        (220, summon.encode(), CommandStatus::Accepted, vec![0]),
+                        (220, summon.encode(), CommandStatus::Rejected, vec![0]),
+                    ],
+                )
+                .await?;
+                crate::play::mailbox::lock(&link.mailbox).hireling.open = true;
+                let form = native_form(&link, "Banker Hireling")?;
+                link.feature_form_submit(form, 2, Vec::new());
+                ready(&link, &task, "initial query").await?;
+                assert_eq!(link.hireling_panel().active, Some(false));
+                link.hireling_target(7, 9, 1);
+                for phase in ["old server refusal", "server refusal"] {
+                    link.feature_form_submit(form, 0, Vec::new());
+                    ready(&link, &task, phase).await?;
+                    let shown = link.feature_form_view(form).text;
+                    assert!(
+                        shown.contains("The server refused the hireling request"),
+                        "{phase}: {shown}"
+                    );
+                    assert!(!shown.contains("dismissed"), "{phase}: {shown}");
+                    assert_eq!(link.hireling_panel().active, Some(false));
+                }
+                drop(link);
+                stop(task).await?;
+                peer.await??;
+                Ok::<(), Error>(())
+            })?
+        })?
+        .join()
+        .map_err(|_| "summon refusal test thread panicked")?
+}

@@ -41,13 +41,17 @@ pub fn request(p: &mut Panel, intent: Intent) -> Option<FeatureCommand> {
     }
     let action = match intent {
         Intent::List => wire::Request::List,
-        Intent::Return | Intent::Outfit { .. } => {
-            let Some(entry) = p.entries.iter().find(|e| Some(e.hireling) == p.identity) else {
+        Intent::Return | Intent::ReturnToLamp { .. } | Intent::Outfit { .. } => {
+            let identity = match intent {
+                Intent::ReturnToLamp { hireling } => Some(hireling),
+                _ => p.identity,
+            };
+            let Some(entry) = p.entries.iter().find(|e| Some(e.hireling) == identity) else {
                 p.feedback = Some(tr!("Select an owned hireling"));
                 return None;
             };
             match intent {
-                Intent::Return => wire::Request::ReturnToLamp {
+                Intent::Return | Intent::ReturnToLamp { .. } => wire::Request::ReturnToLamp {
                     hireling: entry.hireling,
                 },
                 Intent::Outfit { look_type, colors } => {
