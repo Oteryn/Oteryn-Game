@@ -237,6 +237,7 @@ async fn walk_rat_route(
     client: &mut DevClientSession,
     world: &BundleWorld,
     path: &[StepDirection],
+    spawn_exclusions: &std::collections::BTreeSet<TilePos>,
     mut drain: impl FnMut(&mut DevClientSession) -> TestResult,
 ) -> TestResult {
     let center = tile(client.world_spatial().actor_position)?;
@@ -294,7 +295,7 @@ async fn walk_rat_route(
                 center,
                 expected,
                 &path,
-                |at| !blocked.contains(&at),
+                |at| !blocked.contains(&at) && !spawn_exclusions.contains(&at),
                 |at, direction| destination(world, at, direction),
             ) {
                 path = detour.into();
@@ -330,10 +331,10 @@ async fn travel_to_rat(
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
     aggressors: &mut Vec<EntityRef>,
-) -> TestResult {
+) -> TestResult<std::collections::BTreeSet<TilePos>> {
     let from = tile(client.world_spatial().actor_position)?;
     let mut rats = Vec::new();
-    let mut occupied = std::collections::BTreeSet::new();
+    let mut spawn_exclusions = std::collections::BTreeSet::new();
     for source in &spawns.sources {
         for point in &source.points {
             let position = TilePos {
@@ -358,7 +359,7 @@ async fn travel_to_rat(
                             position.x.checked_add_signed(dx),
                             position.y.checked_add_signed(dy),
                         ) {
-                            occupied.insert(TilePos {
+                            spawn_exclusions.insert(TilePos {
                                 x,
                                 y,
                                 floor: position.floor,
@@ -381,14 +382,15 @@ async fn travel_to_rat(
                     at.floor == rat.floor && at.x.abs_diff(rat.x).max(at.y.abs_diff(rat.y)) <= 1
                 })
         },
-        |at| !occupied.contains(&at),
+        |at| !spawn_exclusions.contains(&at),
     )
     .ok_or("no reachable Rat spawn outside neighboring spawn tiles")?;
     evidence(&format!("N07C_RAT_ROUTE steps={}", path.len()));
-    walk_rat_route(client, world, &path, |client| {
+    walk_rat_route(client, world, &path, &spawn_exclusions, |client| {
         drain_aggressors(client, aggressors)
     })
-    .await
+    .await?;
+    Ok(spawn_exclusions)
 }
 
 async fn retreat_for_logout(
@@ -397,6 +399,7 @@ async fn retreat_for_logout(
     aggressors: &mut Vec<EntityRef>,
     inventory_before: &CharacterInventory,
     corpse: &OpenContainer,
+    spawn_exclusions: &std::collections::BTreeSet<TilePos>,
 ) -> TestResult {
     let Some(attacker) = live_aggressor(client, aggressors)? else {
         return Ok(());
@@ -414,14 +417,14 @@ async fn retreat_for_logout(
         world,
         from,
         |at| is_logout_rest_tile(world, at),
-        |at| !occupied.contains(&at),
+        |at| !occupied.contains(&at) && !spawn_exclusions.contains(&at),
     )
     .ok_or("Rat retreat has no reachable protection zone")?;
     evidence(&format!(
         "N07C_RAT_RETREAT attacker={attacker:?} steps={}",
         path.len()
     ));
-    walk_rat_route(client, world, &path, |client| {
+    walk_rat_route(client, world, &path, spawn_exclusions, |client| {
         drain_rat_tail(client, aggressors, inventory_before, corpse)
     })
     .await
@@ -728,7 +731,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err("Rat corpse proof requires the native container tree capability".into());
     }
     let mut aggressors = Vec::new();
-    travel_to_rat(&mut client, world, &metadata.spawns, &mut aggressors).await?;
+    let spawn_exclusions =
+        travel_to_rat(&mut client, world, &metadata.spawns, &mut aggressors).await?;
     verdict::Harness::global().progress("rat-attack");
     let attribution_selected = client
         .selected_capabilities()
@@ -816,6 +820,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         &mut aggressors,
         &inventory_before,
         &corpse,
+        &spawn_exclusions,
     )
     .await?;
     let saved_position = client.world_spatial().actor_position;
