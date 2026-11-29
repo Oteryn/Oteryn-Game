@@ -528,8 +528,9 @@ impl NpcTalkBook {
         // Chip buys wood at the Fields of Glory clearing (TibiaWiki 76247, rev 893906).
         // Stan's February prices are from Dia das Máscaras, rev 419853.
         const EVENT_TRADE: &str = include_str!("../../../../content/npcs/event-trade.json");
+        // Malformed authored offers admit no event trade, as for the journal keys below.
         let event_offers: HashMap<String, Vec<ProjectV2ServiceOffer>> =
-            serde_json::from_str(EVENT_TRADE).expect("authored event trade offers");
+            serde_json::from_str(EVENT_TRADE).unwrap_or_default();
         let journal_npcs = world_change_journals::npc_keys(source).unwrap_or_default();
         let mut book = Self {
             catalogue_revision: revision_of(&format!(
