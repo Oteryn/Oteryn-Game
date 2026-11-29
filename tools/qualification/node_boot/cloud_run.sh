@@ -95,9 +95,9 @@ w24_playback() {
   local test=play::feature_0023_presentation::state::output::tests::w24_ambient_capture_reaches_native_mixer
   OTERYN_ASSET_DIR="${OTERYN_ASSET_DIR:-$PWD}" E2E_ALL_W24_MODE="$mode" E2E_ALL_W24_PLAYBACK_DIR="$capture_dir" cargo +1.100.0 test --locked -p oteryn-client \
     --features native-audio --lib "$test" \
-    -- --exact --nocapture > "$playback_log" 2>&1 || return 1
+    -- --exact --ignored --nocapture > "$playback_log" 2>&1 || return 1
   grep -Fxq 'W24_PRODUCTION_AUDIO_PLAYBACK_VERIFIED' "$playback_log" &&
-    grep -Eq '^test .*::w24_ambient_capture_reaches_native_mixer \.\.\. ok$' "$playback_log" &&
+    grep -Fxq "test $test ... ok" "$playback_log" &&
     grep -q '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$playback_log"
 }
 
@@ -112,7 +112,7 @@ w24_client_replay() {
   local test=tests::e2e_w24::e2e_w24_ambient_zone_sound_replay
   [[ $(grep -c "^SEAM_EVIDENCE e2e_capture scenario=W24[.]${mode} status=CAPTURED " "$log") == 1 ]] || return 1
   E2E_ALL_W24_MODE="$mode" E2E_ALL_CAPTURE_DIR="$capture_dir" cargo +1.100.0 test --locked -p oteryn-session --lib \
-    "$test" -- --exact --nocapture > "$replay_log" 2>&1 || return 1
+    "$test" -- --exact --ignored --nocapture > "$replay_log" 2>&1 || return 1
   grep -Fx "test $test ... ok" "$replay_log" >/dev/null &&
     grep -q '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$replay_log"
 }

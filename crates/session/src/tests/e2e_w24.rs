@@ -497,10 +497,16 @@ fn w24_logout_rejects_an_open_peer_and_trailing_data() -> Result<(), BoxError> {
 }
 
 #[test]
+#[ignore = "requires fresh live capture"]
 fn e2e_w24_ambient_zone_sound_replay() -> Result<(), BoxError> {
-    if let Some(path) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
-        return block_on(replay_live(std::path::Path::new(&path)))?;
-    }
+    let path = std::env::var_os("E2E_ALL_CAPTURE_DIR")
+        .filter(|path| !path.is_empty())
+        .ok_or("W24 Session replay requires a fresh live capture directory")?;
+    block_on(replay_live(std::path::Path::new(&path)))?
+}
+
+#[test]
+fn w24_ambient_sound_codec_regression() -> Result<(), BoxError> {
     block_on(async {
         let capture = fixture()?;
         let expected = capture.expected.as_str();

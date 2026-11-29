@@ -99,6 +99,7 @@ impl desktop_driver::Output for ObservedOutput {
 }
 
 #[test]
+#[ignore = "requires fresh live capture and production sound catalogue"]
 fn w24_ambient_capture_reaches_native_mixer() -> Result<(), Box<dyn std::error::Error>> {
     use crate::play::{PlayView, Pushed, feature_0023_presentation::protocol::presentation};
     use oteryn_protocol_oteryn::logout::{LogoutResult, decode_logout_result};
@@ -111,10 +112,9 @@ fn w24_ambient_capture_reaches_native_mixer() -> Result<(), Box<dyn std::error::
     };
     use oteryn_session::{AppliedDelta, PresentationEventKind};
 
-    let Some(root) = std::env::var_os("E2E_ALL_W24_PLAYBACK_DIR") else {
-        // The cloud verdict requires the live marker below.
-        return Ok(());
-    };
+    let root = std::env::var_os("E2E_ALL_W24_PLAYBACK_DIR")
+        .filter(|path| !path.is_empty())
+        .ok_or("W24 desktop playback requires a fresh live capture directory")?;
     let catalog = AudioOutput::configured_catalog()?;
     let day = catalog
         .read_channel(25, 0, true)?

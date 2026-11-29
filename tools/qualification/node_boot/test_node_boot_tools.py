@@ -686,7 +686,7 @@ class CloudRunSummaryTests(unittest.TestCase):
             if w24_client_replay "$capture_dir" "$log"; then exit 1; fi
             cargo() {
                 [[ $E2E_ALL_CAPTURE_DIR == "$capture_dir" ]] || return 1
-                [[ $* == '+1.100.0 test --locked -p oteryn-session --lib tests::e2e_w24::e2e_w24_ambient_zone_sound_replay -- --exact --nocapture' ]] || return 1
+                [[ $* == '+1.100.0 test --locked -p oteryn-session --lib tests::e2e_w24::e2e_w24_ambient_zone_sound_replay -- --exact --ignored --nocapture' ]] || return 1
                 echo 'test tests::e2e_w24::e2e_w24_ambient_zone_sound_replay ... ok'
                 echo 'test result: ok. 1 passed; 0 failed; 0 ignored;'
             }
@@ -758,12 +758,14 @@ class CloudRunSummaryTests(unittest.TestCase):
             if w24_playback "$capture" "$mode"; then exit 1; fi
             cargo() {
                 [[ $E2E_ALL_W24_PLAYBACK_DIR == "$capture" && $E2E_ALL_W24_MODE == "$mode" ]] || return 1
-                echo 'test output::tests::w24_ambient_capture_reaches_native_mixer ... ok'
+                echo "test ${name:-output::tests::w24_ambient_capture_reaches_native_mixer} ... ok"
                 echo 'test result: ok. 1 passed; 0 failed; 0 ignored;'
                 if [[ ${proof:-} == verified ]]; then echo W24_PRODUCTION_AUDIO_PLAYBACK_VERIFIED; fi
             }
             if w24_playback "$capture" "$mode"; then exit 1; fi
             proof=verified
+            if w24_playback "$capture" "$mode"; then exit 1; fi
+            name=play::feature_0023_presentation::state::output::tests::w24_ambient_capture_reaches_native_mixer
             w24_playback "$capture" "$mode"
             """)
         with tempfile.TemporaryDirectory() as temp:
