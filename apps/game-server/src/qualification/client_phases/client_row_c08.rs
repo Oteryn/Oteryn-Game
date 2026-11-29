@@ -218,8 +218,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Replay> {
     if poison_status(&mut client).await? {
         return Err("C08 initial character already poisoned".into());
     }
-    let spider = travel_to_poison_spider(&mut client, world, &metadata.spawns).await?;
-    // Both nearby authored pack members can approach this same player tile.
+    // Resolve both authored neighbors while the player is still in the safe
+    // starting area. Once the encounter begins, the client stays on the wire.
     let south = c08_spider_at(
         &mut client,
         &metadata.spawns,
@@ -230,6 +230,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Replay> {
         &metadata.spawns,
         TilePos { x: 32468, y: 32223, floor: -7 },
     ).await?;
+    let spider = travel_to_poison_spider(&mut client, world, &metadata.spawns).await?;
     if south == spider || northeast == spider || south == northeast {
         return Err("C08 authored pack members share a runtime identity".into());
     }
