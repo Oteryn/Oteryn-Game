@@ -249,6 +249,8 @@ pub(super) async fn prepare_level_fixture(
 
 const ROTATION_SECONDS: u32 = oteryn_gameplay_durability::durability::tibiadrome::ROTATION_SECONDS;
 const OBSERVATION_WINDOW: Duration = Duration::from_secs(120);
+// Leave ten seconds inside the observation window for the post-boundary replies.
+const OBSERVATION_START_LEAD_MS: i64 = 110_000;
 
 async fn server_now_ms(database: &mut sqlx::PgConnection) -> TestResult<i64> {
     Ok(
@@ -279,10 +281,10 @@ async fn wait_for_observation_window(
         if tokio::time::Instant::now() >= deadline {
             return Err("P12a timed out waiting for the rotation observation window".into());
         }
-        if remaining < i64::try_from(OBSERVATION_WINDOW.as_millis())? {
+        if remaining <= OBSERVATION_START_LEAD_MS {
             return Ok(());
         }
-        let service_ms = u64::try_from(remaining - 119_000)?.min(60_000);
+        let service_ms = u64::try_from(remaining - OBSERVATION_START_LEAD_MS)?.min(60_000);
         client
             .service_liveness(Duration::from_millis(service_ms))
             .await?;
