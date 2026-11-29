@@ -174,13 +174,13 @@ fn replays_i17c_native_hotkeys_from_live_capture() -> Result<(), Box<dyn std::er
         loop {
             let panel = link.hotkey_equip_panel();
             if !panel.pending && dispatched.load(Ordering::Acquire) == 1 {
-                assert_eq!(panel.outcome, Some(outcome));
+                assert_eq!(panel.outcome, Some(expected));
                 assert!(panel.feedback.is_none());
                 break;
             }
             if std::time::Instant::now() >= deadline {
                 return Err(format!(
-                    "native replay step {} definition {definition}: expected {outcome:?}, dispatched={}, panel={panel:?}",
+                    "native replay step {} definition {definition}: expected {expected:?}, dispatched={}, panel={panel:?}",
                     index + 1, dispatched.load(Ordering::Acquire),
                 ).into());
             }
