@@ -1,4 +1,4 @@
-//! I17a: hotkey equip, a worn item by definition id from the backpack and from a loot pouch.
+//! I17a: hotkey equip, a worn item by definition id from the backpack and from a nested ordinary Bag.
 //! Prepares a dedicated character with its starter leather helmet (3355) and buys a Bag (2853) with starter gold,
 //! equips the helmet from the backpack (Moved, Head slot, backpack debit), toggles it back,
 //! then moves it into the bag and equips from there: with capability 180 (carried selection)
@@ -17,7 +17,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
         Ok(Ok(detail)) => (
             "FAIL",
             token(&format!(
-                "{detail} mandatory I17a.client replay unavailable"
+                "{detail} mandatory I17a.client replay and live Store Inbox loot-pouch coverage unavailable"
             )),
         ),
         Ok(Err(error)) => ("FAIL", token(&error.to_string())),
@@ -64,7 +64,7 @@ async fn buy_bag(
     client: &mut DevClientSession,
     world: &BundleWorld,
     bag: std::num::NonZeroU32,
-) -> TestResult {
+) -> TestResult<u64> {
     use oteryn_dev_client::client_runtime::npc_shop;
     use oteryn_protocol_oteryn::npc_service as wire;
 
@@ -151,20 +151,9 @@ async fn buy_bag(
             }
         }
     }
-    let mut expected = quantities(&baseline);
-    if expected.contains_key(&bag.get()) {
-        return Err("I17a: Bag present before purchase".into());
-    }
-    let paid = expected
-        .get_mut(&gold.get())
-        .ok_or("I17a: starter gold absent")?;
-    *paid = paid
+    let expected_gold = quantity(client, gold)?
         .checked_sub(price)
         .ok_or("I17a: insufficient starter gold")?;
-    if *paid == 0 {
-        expected.remove(&gold.get());
-    }
-    expected.insert(bag.get(), 1);
     let reply = npc_shop::buy(
         client.session_mut(),
         &wire::NpcTradeIntent {
@@ -185,28 +174,72 @@ async fn buy_bag(
         let mut seen = false;
         for event in client.take_events() {
             if let oteryn_dev_client::SessionEvent::Inventory(delta) = event {
-                let actual = quantities(&delta.value);
-                if seen
-                    || actual != expected
-                    || delta.value.equipment != baseline.equipment
-                    || delta.value.main_backpack != baseline.main_backpack
-                {
+                if seen || !purchase_matches(&baseline, &delta.value, bag, gold, price) {
                     return Err(format!(
-                        "I17a: unexpected purchase inventory at sequence {} expected={expected:?} observed={actual:?}",
-                        delta.server_sequence
-                    ).into());
+                        "I17a: unexpected purchase inventory at sequence {}: {:?}",
+                        delta.server_sequence, delta.value
+                    )
+                    .into());
                 }
                 seen = true;
             }
         }
         if seen {
-            return Ok(());
+            return Ok(expected_gold);
         }
         if tokio::time::Instant::now() >= deadline {
             return Err("I17a: purchase inventory was not published".into());
         }
         client.service_liveness(Duration::from_millis(20)).await?;
     }
+}
+
+fn purchase_matches(
+    before: &oteryn_dev_client::CharacterInventory,
+    after: &oteryn_dev_client::CharacterInventory,
+    bag: std::num::NonZeroU32,
+    gold: std::num::NonZeroU32,
+    price: u64,
+) -> bool {
+    let mut expected = before.clone();
+    let Some(stack) = expected
+        .entries
+        .iter_mut()
+        .find(|item| item.item_definition_ref == gold)
+    else {
+        return false;
+    };
+    let Some(count) = u64::from(stack.count.get())
+        .checked_sub(price)
+        .and_then(|n| u32::try_from(n).ok())
+        .and_then(std::num::NonZeroU32::new)
+    else {
+        return false;
+    };
+    stack.count = count;
+    let mut actual = after.clone();
+    let mut bags = actual
+        .entries
+        .iter()
+        .filter(|item| item.item_definition_ref == bag);
+    let Some(entry) = bags.next() else {
+        return false;
+    };
+    if bags.next().is_some()
+        || entry.count.get() != 1
+        || entry.appearance_id != 2853
+        || entry.sub_type != 0
+        || before
+            .entries
+            .iter()
+            .any(|item| item.handle == entry.handle)
+    {
+        return false;
+    }
+    actual
+        .entries
+        .retain(|item| item.item_definition_ref != bag);
+    actual == expected
 }
 
 async fn open_world(clients: &SeamClients<'_>) -> TestResult<&'static BundleWorld> {
@@ -288,14 +321,28 @@ async fn expect_custody(
     step: &str,
     in_head: bool,
     in_backpack: bool,
+    bag: Option<(
+        oteryn_dev_client::ItemHandle,
+        &[oteryn_dev_client::ItemEntry],
+        u64,
+    )>,
 ) -> TestResult {
     use oteryn_dev_client::SessionEvent;
     use oteryn_protocol_oteryn::item_view::EquipmentSlot;
 
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let mut seen = false;
+    let mut seen_bag = false;
     loop {
-        let mut seen = false;
         for event in client.take_events() {
+            if let SessionEvent::OpenContainer(ref delta) = event {
+                let (handle, contents, after) = bag.ok_or("unexpected Bag publication")?;
+                if seen_bag || delta.server_sequence <= after {
+                    return Err(format!("step={step} stale or duplicate Bag publication").into());
+                }
+                check_bag_publication(&delta.value, handle, contents)?;
+                seen_bag = true;
+            }
             if let SessionEvent::Inventory(delta) = event {
                 let mut unrelated = delta.value;
                 let backpack = unrelated
@@ -336,7 +383,7 @@ async fn expect_custody(
                 seen = true;
             }
         }
-        if seen {
+        if seen && (bag.is_none() || seen_bag) {
             return Ok(());
         }
         if tokio::time::Instant::now() >= deadline {
@@ -377,7 +424,7 @@ async fn expect(
     if outcome != oteryn_dev_client::ItemMoveOutcome::Moved {
         return Err(format!("step={step} observed={outcome:?};needed=Moved").into());
     }
-    expect_custody(client, helmet, before, step, in_head, !in_head).await
+    expect_custody(client, helmet, before, step, in_head, !in_head, None).await
 }
 
 async fn relog(
@@ -441,36 +488,49 @@ async fn durable_custody(
     Ok((bag.0.clone(), helmet.0.clone(), gold.3))
 }
 
-async fn expect_bag_helmet(
+fn check_bag_publication(
+    view: &oteryn_dev_client::OpenContainer,
+    bag: oteryn_dev_client::ItemHandle,
+    contents: &[oteryn_dev_client::ItemEntry],
+) -> TestResult {
+    if view.container_handle != Some(bag) || view.entries != contents {
+        return Err(format!(
+            "I17a: first Bag publication expected handle={bag} entries={contents:?}; got {view:?}"
+        )
+        .into());
+    }
+    Ok(())
+}
+
+async fn expect_bag_publication(
     client: &mut DevClientSession,
-    bag: oteryn_protocol_oteryn::item_view::ItemHandle,
-    helmet: std::num::NonZeroU32,
-    expected: bool,
+    bag: oteryn_dev_client::ItemHandle,
+    contents: &[oteryn_dev_client::ItemEntry],
+    after: u64,
 ) -> TestResult {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
-        if let Some(view) = client
-            .open_container()
-            .filter(|view| view.container_handle == Some(bag))
-        {
-            let matches = if expected {
-                matches!(view.entries.as_slice(), [item] if item.item_definition_ref == helmet && item.count.get() == 1)
-            } else {
-                view.entries.is_empty()
-            };
-            if matches {
-                return Ok(());
+        let mut seen = false;
+        for event in client.take_events() {
+            if let oteryn_dev_client::SessionEvent::OpenContainer(delta) = event {
+                if seen || delta.server_sequence <= after {
+                    return Err(format!(
+                        "I17a: stale or duplicate Bag publication sequence={}",
+                        delta.server_sequence
+                    )
+                    .into());
+                }
+                check_bag_publication(&delta.value, bag, contents)?;
+                seen = true;
             }
         }
-        if tokio::time::Instant::now() >= deadline {
-            return Err(format!(
-                "step=bag-contents needed=helmet:{expected};observed={:?}",
-                client.open_container()
-            )
-            .into());
+        if seen {
+            return Ok(());
         }
-        client.service_liveness(Duration::from_millis(50)).await?;
-        client.take_events();
+        if tokio::time::Instant::now() >= deadline {
+            return Err("I17a: first Bag publication absent".into());
+        }
+        client.service_liveness(Duration::from_millis(20)).await?;
     }
 }
 
@@ -481,7 +541,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let helmet = reference(3355)?;
     let bag = reference(2853)?;
     let mut client = connect_character(clients, 0xe1, 0).await?;
-    buy_bag(&mut client, open_world(clients).await?, bag).await?;
+    let expected_gold = buy_bag(&mut client, open_world(clients).await?, bag).await?;
+    let purchased = durable_custody(clients, "head").await?;
+    if u64::try_from(purchased.2)? != expected_gold {
+        return Err("I17a: durable debit differs from the purchase oracle".into());
+    }
     let spare = quantity(&client, helmet)?;
     if spare != 0
         || worn(&client, helmet).as_deref() != Some("Head")
@@ -507,6 +571,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         "prepare-helmet",
         false,
         true,
+        None,
     )
     .await?;
     expect(&mut client, worn_helmet, "equip-from-backpack", true).await?;
@@ -521,13 +586,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         })
         .map(|item| item.handle)
         .ok_or("step=bag observed=no-bag-handle")?;
+    let before_open = client.last_server_sequence();
     let used = client.use_item(bag_handle).await?;
     if used.status != oteryn_protocol_oteryn::CommandStatus::Accepted
         || used.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed
     {
         return Err(format!("step=open-bag observed={used:?}").into());
     }
-    expect_bag_helmet(&mut client, bag_handle, helmet, false).await?;
+    expect_bag_publication(&mut client, bag_handle, &[], before_open).await?;
     let helmet_handle = unique_helmet(&client, helmet, false)?.handle;
     let before = unrelated_inventory(&client, helmet)?;
     let moved = client
@@ -537,50 +603,70 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         })
         .await?;
     if moved.outcome != Out::Moved {
-        return Err(format!("step=into-pouch observed={:?};needed=Moved", moved.outcome).into());
+        return Err(format!("step=into-bag observed={:?};needed=Moved", moved.outcome).into());
     }
     expect_custody(
         &mut client,
         worn_helmet,
         before.clone(),
-        "into-pouch",
+        "into-bag",
         false,
         false,
+        Some((
+            bag_handle,
+            std::slice::from_ref(&worn_helmet),
+            moved.result_server_sequence,
+        )),
     )
     .await?;
-    expect_bag_helmet(&mut client, bag_handle, helmet, true).await?;
+    let before_equip = client.last_server_sequence();
     let carried = client.selected_capabilities().contains(&180);
-    let outcome = hotkey(&mut client, helmet, "equip-from-pouch").await?;
+    let outcome = hotkey(&mut client, helmet, "equip-from-bag").await?;
     if !carried {
         if outcome != Out::NotSupported
             || worn(&client, helmet).is_some()
             || quantity(&client, helmet)? != 0
         {
             return Err(format!(
-                "step=pouch-refusal observed={outcome:?};needed=NotSupported-and-unchanged"
+                "step=nested-bag-refusal observed={outcome:?};needed=NotSupported-and-unchanged"
             )
             .into());
         }
-        expect_bag_helmet(&mut client, bag_handle, helmet, true).await?;
+        for event in client.take_events() {
+            if matches!(
+                event,
+                oteryn_dev_client::SessionEvent::Inventory(_)
+                    | oteryn_dev_client::SessionEvent::OpenContainer(_)
+            ) {
+                return Err("I17a: refused equip published an inventory or Bag change".into());
+            }
+        }
+        check_bag_publication(
+            client
+                .open_container()
+                .ok_or("Bag view missing after refusal")?,
+            bag_handle,
+            std::slice::from_ref(&worn_helmet),
+        )?;
         harness_support::asserted_logout(&mut client, clients.url).await?;
-        return Err(format!("step=equip-from-pouch observed={outcome:?};unchanged=true;needed:capability-180-carried-selection").into());
+        return Err(format!("step=equip-from-bag observed={outcome:?};unchanged=true;needed:capability-180-carried-selection").into());
     }
     if outcome != Out::Moved {
-        return Err(format!("step=equip-from-pouch observed={outcome:?};needed=Moved").into());
+        return Err(format!("step=equip-from-bag observed={outcome:?};needed=Moved").into());
     }
     expect_custody(
         &mut client,
         worn_helmet,
         before,
-        "equip-from-pouch",
+        "equip-from-bag",
         true,
         false,
+        Some((bag_handle, &[], before_equip)),
     )
     .await?;
     if worn(&client, helmet).as_deref() != Some("Head") || quantity(&client, helmet)? != 0 {
-        return Err("step=equip-from-pouch observed=wrong-helmet-custody".into());
+        return Err("step=equip-from-bag observed=wrong-helmet-custody".into());
     }
-    expect_bag_helmet(&mut client, bag_handle, helmet, false).await?;
     let session = client.join_snapshot().game_session_id;
     let mut client = relog(&mut client, clients, 0xe1).await?;
     if client.join_snapshot().game_session_id == session {
@@ -592,7 +678,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let fresh_helmet = unique_helmet(&client, helmet, true)?;
     let durable = durable_custody(clients, "head").await?;
     let gold = reference(3031)?;
-    if quantity(&client, bag)? != 1 || quantity(&client, gold)? != u64::try_from(durable.2)? {
+    if durable != purchased
+        || quantity(&client, bag)? != 1
+        || quantity(&client, gold)? != expected_gold
+    {
         return Err("I17a: first fresh admission inventory differs from PostgreSQL".into());
     }
     expect(&mut client, fresh_helmet, "restore", false).await?;
@@ -607,10 +696,73 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     unique_helmet(&client, helmet, false)?;
     if durable_custody(clients, "backpack").await? != durable
         || quantity(&client, bag)? != 1
-        || quantity(&client, gold)? != u64::try_from(durable.2)?
+        || quantity(&client, gold)? != expected_gold
     {
         return Err("I17a: final item identities, custody or gold differ after relog".into());
     }
     harness_support::asserted_logout(&mut client, clients.url).await?;
-    Ok("equipped-from-backpack-and-pouch-and-durable".to_owned())
+    Ok("equipped-from-backpack-and-nested-bag-and-durable".to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use oteryn_dev_client::{CharacterInventory, ItemEntry, OpenContainer};
+
+    fn item(definition: u32, handle: u64, count: u32) -> TestResult<ItemEntry> {
+        Ok(ItemEntry {
+            appearance_id: u16::try_from(definition)?,
+            handle: handle.try_into()?,
+            item_definition_ref: definition.try_into()?,
+            count: count.try_into()?,
+            sub_type: 0,
+        })
+    }
+
+    #[test]
+    fn purchase_rejects_same_totals_with_replaced_item_handles() -> TestResult {
+        let gold = item(3031, 1, 50)?;
+        let unrelated = item(3355, 2, 1)?;
+        let bag = item(2853, 3, 1)?;
+        let before = CharacterInventory {
+            entries: vec![gold, unrelated],
+            ..Default::default()
+        };
+        let mut after = CharacterInventory {
+            entries: vec![bag, item(3031, 1, 46)?, unrelated],
+            ..Default::default()
+        };
+        let matches = |inventory: &CharacterInventory| {
+            purchase_matches(
+                &before,
+                inventory,
+                bag.item_definition_ref,
+                gold.item_definition_ref,
+                4,
+            )
+        };
+        assert!(matches(&after));
+        after.entries[2].handle = 4_u64.try_into()?;
+        assert!(!matches(&after));
+        after.entries[2] = unrelated;
+        after.entries[1].count = 47_u32.try_into()?;
+        assert!(!matches(&after));
+        Ok(())
+    }
+
+    #[test]
+    fn bag_publication_rejects_wrong_first_contents_and_substituted_handle() -> TestResult {
+        let bag = item(2853, 1, 1)?;
+        let helmet = item(3355, 2, 1)?;
+        let mut first = OpenContainer {
+            container_handle: Some(bag.handle),
+            entries: vec![],
+        };
+        assert!(check_bag_publication(&first, bag.handle, &[helmet]).is_err());
+        first.entries = vec![item(3355, 3, 1)?];
+        assert!(check_bag_publication(&first, bag.handle, &[helmet]).is_err());
+        first.entries = vec![helmet];
+        check_bag_publication(&first, bag.handle, &[helmet])?;
+        Ok(())
+    }
 }
