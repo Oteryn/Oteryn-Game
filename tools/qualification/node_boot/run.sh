@@ -1206,8 +1206,9 @@ else:
     groups = env_text(raw_groups, "").strip()
     if not groups or "rows" in (group.strip() for group in groups.split(",")):
         # Indices passed to e2e_row_selected in the Rust journeys.
-        if mode == "g17":
-            if start <= 249 and 249 - start < length:
+        if mode in ("g17", "g17_full"):
+            indices = (249, 306) if mode == "g17" else (249,)
+            if any(start <= i and i - start < length for i in indices):
                 print("G17.full")
             sys.exit(0)
         for index, row in ((12, "W19a.full"), (216, "W19a.client")):
@@ -1262,9 +1263,47 @@ stage() { # name prerequisite... -- function
   if [[ "$name" == seam_stages && ${STATUS[pvp_world_ready]:-} == PASS ]]; then
     start_runtime_diagnostics "${name}_pvp" "$WORK/pvp-node.log"
   fi
+  local g17_capture_dir=""
+  if [[ "$name" == seam_stages && "$NODE_BOOT_WORLD" == 1 &&
+        "${NODE_BOOT_D150_LEGACY:-0}" == 0 &&
+        "$(node_boot_row_selection g17)" == G17.full ]]; then
+    g17_capture_dir=$(mktemp -d "${RUNNER_TEMP:-$WORK}/g17-capture.XXXXXX") || return 1
+    evidence "row=G17.client capture_dir=$g17_capture_dir"
+  fi
   set +e
-  ( set -Eeuo pipefail; source "$VARS"; "$@" ) 2>&1 | tee "$WORK/stage-$name.log"
+  (
+    set -Eeuo pipefail
+    source "$VARS"
+    export NODE_BOOT_G17_CAPTURE_DIR="$g17_capture_dir"
+    "$@"
+  ) 2>&1 | tee "$WORK/stage-$name.log"
   local rc=${PIPESTATUS[0]}
+  if [[ -n "$g17_capture_dir" ]]; then
+    local replay_log="$g17_capture_dir/replay.log"
+    local replay_test=play::tests::feature_0182_daily_reward::returner::e2e_g17_returner_live_replay
+    local replay_started=$SECONDS
+    local replay_digests="$g17_capture_dir/frames.sha256"
+    if [[ $rc == 0 ]] &&
+      ! grep -qE 'e2e_all scenario=G17[.](full|client) status=FAIL( |$)' "$WORK/stage-$name.log" &&
+      [[ $(grep -c '^SEAM_EVIDENCE e2e_capture scenario=G17.client status=CAPTURED$' "$WORK/stage-$name.log") == 1 ]] &&
+      (cd "$g17_capture_dir" && sha256sum query.frame refresh.frame claim.frame) > "$replay_digests" &&
+      (cd "$GAME_SOURCE" && NODE_BOOT_G17_CAPTURE_DIR="$g17_capture_dir" cargo +1.100.0 test --locked -p oteryn-client --lib \
+        "$replay_test" -- --ignored --exact --nocapture) > "$replay_log" 2>&1 &&
+      [[ $(grep -Fxc "test $replay_test ... ok" "$replay_log") == 1 ]] &&
+      (cd "$g17_capture_dir" && sha256sum --status -c "$replay_digests") &&
+      [[ $(grep -c '^test result: ok[.] 1 passed; 0 failed; 0 ignored;' "$replay_log") == 1 ]]; then
+      echo "SEAM_EVIDENCE e2e_all scenario=G17.client status=PASS seconds=$((SECONDS - replay_started)) capture=$g17_capture_dir replay_log=$replay_log" | tee -a "$WORK/stage-$name.log"
+      if [[ "$(node_boot_row_selection g17_full)" == G17.full ]]; then
+        echo "SEAM_EVIDENCE e2e_all scenario=G17.full status=PASS seconds=$((SECONDS - replay_started)) evidence=reward-durable-and-client-replayed" | tee -a "$WORK/stage-$name.log"
+      fi
+    else
+      echo "SEAM_EVIDENCE e2e_all scenario=G17.client status=FAIL seconds=$((SECONDS - replay_started)) evidence=missing-or-failed-live-replay" | tee -a "$WORK/stage-$name.log"
+      if [[ "$(node_boot_row_selection g17_full)" == G17.full ]] &&
+        ! grep -q 'e2e_all scenario=G17[.]full status=FAIL' "$WORK/stage-$name.log"; then
+        echo "SEAM_EVIDENCE e2e_all scenario=G17.full status=FAIL seconds=$((SECONDS - replay_started)) evidence=required-client-replay-failed" | tee -a "$WORK/stage-$name.log"
+      fi
+    fi
+  fi
   stop_runtime_diagnostics
   pg_observability_dump "$name" "$rc"
   set -e
@@ -1288,7 +1327,7 @@ stage() { # name prerequisite... -- function
     fi
     if [[ "$name" == seam_stages ]]; then
       if [[ "$NODE_BOOT_WORLD" == 1 && "${NODE_BOOT_D150_LEGACY:-0}" == 0 &&
-            "$(node_boot_row_selection g17)" == G17.full ]]; then
+            "$(node_boot_row_selection g17_full)" == G17.full ]]; then
         local g17_verdicts
         g17_verdicts="$(grep -cE '(^| )e2e_all scenario=G17[.]full status=PASS( |$)' "$WORK/stage-$name.log" || true)"
         if [[ "$g17_verdicts" != 1 ]]; then

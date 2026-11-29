@@ -39,7 +39,13 @@ impl<S: SessionStream> Session<S> {
             });
         }
         let server_sequence = self.next_sequence(&envelope)?;
-        Ok((message_type, server_sequence, envelope.payload().to_vec()))
+        let payload = envelope.payload().to_vec();
+        if message_type == MessageType::CommandResult
+            && std::mem::take(&mut self.replay.capture_command_result)
+        {
+            self.replay.command_result = Some(frame);
+        }
+        Ok((message_type, server_sequence, payload))
     }
 
     /// Requires `envelope`'s `server_sequence` to be exactly the last applied one plus one and

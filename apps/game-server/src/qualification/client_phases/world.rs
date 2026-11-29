@@ -2811,10 +2811,16 @@ pub(super) async fn journeys(
                 })
                 .await;
             }
+            let mut g17_full_selected = false;
             if e2e_row_selected(249) {
+                g17_full_selected = true;
                 verdict::indexed("G17.full", async {
-                    full_row_g17::run_packet(clients).await;
-                    release_row_characters(clients).await
+                    let captured = full_row_g17::run_packet(clients, "G17.full").await;
+                    release_row_characters(clients).await?;
+                    if captured {
+                        evidence("e2e_capture scenario=G17.client status=CAPTURED");
+                    }
+                    Ok(())
                 })
                 .await;
             }
@@ -3207,6 +3213,19 @@ pub(super) async fn journeys(
                 verdict::indexed("G38.full", async {
                     full_row_g38::run_packet(clients).await;
                     release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(306) {
+                verdict::indexed("G17.client", async {
+                    if !g17_full_selected {
+                        let captured = full_row_g17::run_packet(clients, "G17.client").await;
+                        release_row_characters(clients).await?;
+                        if captured {
+                            evidence("e2e_capture scenario=G17.client status=CAPTURED");
+                        }
+                    }
+                    Ok(())
                 })
                 .await;
             }

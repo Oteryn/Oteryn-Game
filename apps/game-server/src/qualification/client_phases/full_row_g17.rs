@@ -16,19 +16,23 @@ use oteryn_protocol_oteryn::CommandStatus;
 use oteryn_protocol_oteryn::daily_reward::{self as daily, returner};
 use sqlx::Connection;
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>) {
+pub(super) async fn run_packet(clients: &SeamClients<'_>, scenario: &str) -> bool {
     let started = std::time::Instant::now();
     let result =
         verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients))).await;
     let (status, detail) = match result {
-        Ok(Ok(())) => ("PASS", "returner-reward-claimed-receipt-durable".to_owned()),
+        Ok(Ok(())) => (
+            "CAPTURED",
+            "returner-reward-claimed-receipt-durable".to_owned(),
+        ),
         Ok(Err(error)) => ("FAIL", compact(&error.to_string())),
         Err(_) => ("FAIL", "step=journey-observed=timeout".to_owned()),
     };
     evidence(&format!(
-        "e2e_all scenario=G17.full status={status} seconds={:.3} evidence={detail}",
+        "e2e_all scenario={scenario} status={status} seconds={:.3} evidence={detail}",
         started.elapsed().as_secs_f64()
     ));
+    status == "CAPTURED"
 }
 
 fn compact(value: &str) -> String {
@@ -127,6 +131,7 @@ struct ClaimedReward {
     item_instance: String,
     inbox: Vec<InboxItem>,
     possession: Vec<(String, String)>,
+    frames: [Vec<u8>; 3],
 }
 
 /// Read the unique claim and verify the exact item and its recipient's inbox location.
@@ -191,7 +196,12 @@ async fn body(
 ) -> TestResult<ClaimedReward> {
     let before = inbox(clients).await?;
     let before_possession = possession(clients).await?;
+    client.session_mut().capture_next_command_result();
     let initial = state(client).await?;
+    let query_frame = client
+        .session_mut()
+        .take_captured_command_result()
+        .ok_or("missing live returner query frame")?;
     let inventory = client.inventory().cloned();
     match (initial.state, initial.id) {
         (1, Some(id)) => {
@@ -211,7 +221,12 @@ async fn body(
                 return Err("step=pre-claim observed=existing-claim".into());
             }
             let (status, reply) = send(client, CAPABILITY, returner::CLAIM, &BOGUS).await?;
+            client.session_mut().capture_next_command_result();
             let still_available = state(client).await?;
+            let refresh_frame = client
+                .session_mut()
+                .take_captured_command_result()
+                .ok_or("missing live returner refresh frame")?;
             if status != CommandStatus::Rejected
                 || !claim_reply_matches(&reply, 3, None)
                 || still_available.state != 1
@@ -224,7 +239,12 @@ async fn body(
                 return Err("step=bogus-claim observed=entitlement-or-inventory-changed".into());
             }
             evidence("G17_CHECK step=history-entitlement status=PASS");
+            client.session_mut().capture_next_command_result();
             let (status, reply) = send(client, CAPABILITY, returner::CLAIM, &id).await?;
+            let claim_frame = client
+                .session_mut()
+                .take_captured_command_result()
+                .ok_or("missing live returner claim frame")?;
             if status != CommandStatus::Accepted {
                 return Err(format!(
                     "step=returner-claim observed=status:{status:?},payload:{reply:?}"
@@ -271,6 +291,7 @@ async fn body(
                 item_instance,
                 inbox: delivered,
                 possession: after_possession,
+                frames: [query_frame, refresh_frame, claim_frame],
             })
         }
         (0, _) => {
@@ -377,6 +398,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     check_collateral_frames(&mut fresh)?;
     if possession(clients).await? != data.possession {
         return Err("step=logout observed=late-possession-change".into());
+    }
+    let root = required("NODE_BOOT_G17_CAPTURE_DIR")?;
+    for (name, frame) in ["query.frame", "refresh.frame", "claim.frame"]
+        .into_iter()
+        .zip(data.frames)
+    {
+        use std::io::Write;
+        std::fs::File::create_new(std::path::Path::new(&root).join(name))?.write_all(&frame)?;
     }
     Ok(())
 }

@@ -173,3 +173,142 @@ async fn review_recovered_play_entry_queries_returner_after_scope_presentation()
     }
     Ok(())
 }
+
+struct CapturedReturner {
+    results: std::collections::VecDeque<(u32, Vec<u8>, oteryn_session::GatedCommandResult)>,
+    consumed: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl Stepper for CapturedReturner {
+    fn daily_reward_selected(&self) -> bool {
+        true
+    }
+
+    async fn feature(
+        &mut self,
+        command: &oteryn_client_runtime::raw_feature::FeatureCommand,
+    ) -> Result<oteryn_session::GatedCommandResult, SessionError> {
+        let (kind, payload, result) = self
+            .results
+            .pop_front()
+            .ok_or(SessionError::SessionUnusable)?;
+        assert_eq!((command.capability, command.kind), (182, kind));
+        assert_eq!(command.payload, payload);
+        self.consumed
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Ok(result)
+    }
+
+    async fn serve(&mut self, duration: Duration) -> Result<(), SessionError> {
+        tokio::time::sleep(duration).await;
+        Ok(())
+    }
+
+    fn drain(&mut self) -> Vec<SessionEvent> {
+        Vec::new()
+    }
+
+    async fn step(&mut self, _: StepDirection) -> Result<StepOutcome, SessionError> {
+        Err(SessionError::SessionUnusable)
+    }
+
+    async fn combat(&mut self, _: CombatCommand) -> Result<CombatReport, SessionError> {
+        Err(SessionError::SessionUnusable)
+    }
+
+    async fn logout(&mut self) -> Result<Option<LogoutResult>, SessionError> {
+        Err(SessionError::SessionUnusable)
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires fresh G17 live captures from node boot"]
+async fn e2e_g17_returner_live_replay() -> Result<(), Error> {
+    use daily_reward::returner::{CLAIM, QUERY, Reply};
+    use oteryn_protocol_oteryn::{
+        Direction, MessageType, decode_command_result, decode_wire_envelope,
+    };
+
+    let root = std::path::PathBuf::from(
+        std::env::var_os("NODE_BOOT_G17_CAPTURE_DIR")
+            .ok_or("missing live G17 capture directory")?,
+    );
+    let read = |name: &str| -> Result<_, Error> {
+        let bytes = std::fs::read(root.join(name))?;
+        let frame = decode_wire_envelope(&bytes)?;
+        frame.validate(Direction::ServerToClient, true)?;
+        assert_eq!(frame.message_type(), MessageType::CommandResult);
+        let result = decode_command_result(frame.payload())?;
+        assert_eq!(result.status, CommandStatus::Accepted);
+        Ok((
+            frame.connection_generation(),
+            oteryn_session::GatedCommandResult {
+                command_id: result.command_id,
+                status: result.status,
+                server_sequence: frame.server_sequence(),
+                payload: result.payload.to_vec(),
+            },
+        ))
+    };
+    let (generation, query) = read("query.frame")?;
+    let (refresh_generation, refresh) = read("refresh.frame")?;
+    assert_eq!(generation, refresh_generation);
+    assert_eq!(query.payload, refresh.payload);
+    let (claim_generation, claim) = read("claim.frame")?;
+    assert_eq!(generation, claim_generation);
+    assert!(query.command_id < refresh.command_id && refresh.command_id < claim.command_id);
+    assert!(
+        query.server_sequence < refresh.server_sequence
+            && refresh.server_sequence < claim.server_sequence
+    );
+    let offer = Reply::decode(&query.payload)?;
+    assert_eq!(offer.state, 1);
+    let id = offer.id.ok_or("missing live offer identity")?;
+    let mut exact_claim = vec![8, 1, 18, 16];
+    exact_claim.extend_from_slice(&id);
+    assert_eq!(claim.payload, exact_claim);
+
+    let (link, commands, outbox) = play_channel();
+    let form = crate::play::FeatureForm::all()
+        .iter()
+        .copied()
+        .find(|form| form.title(&link) == "Welcome-back reward")
+        .ok_or("native returner form missing")?;
+    let consumed = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let task = tokio::spawn(run_session(
+        CapturedReturner {
+            results: [
+                (QUERY, Vec::new(), query),
+                (QUERY, Vec::new(), refresh),
+                (CLAIM, id.to_vec(), claim),
+            ]
+            .into(),
+            consumed: Arc::clone(&consumed),
+        },
+        commands,
+        outbox,
+    ));
+    let result = tokio::time::timeout(Duration::from_secs(3), async {
+        while link.daily_reward_panel().returner_notified != Some(id) {
+            tokio::task::yield_now().await;
+        }
+        link.open_returner_reward();
+        while link.feature_form_view(form).pending {
+            tokio::task::yield_now().await;
+        }
+        let view = link.feature_form_view(form);
+        assert!(view.open);
+        assert!(view.text.ends_with("\nReturner reward available"));
+        assert_eq!(view.buttons.get(1), Some(&"Claim gift"));
+        link.feature_form_submit(form, 1, vec![]);
+        while !link.feature_form_view(form).text.ends_with("\nClaimed") {
+            tokio::task::yield_now().await;
+        }
+        assert!(!link.feature_form_view(form).pending);
+        assert_eq!(consumed.load(std::sync::atomic::Ordering::SeqCst), 3);
+    })
+    .await;
+    task.abort();
+    result?;
+    Ok(())
+}
