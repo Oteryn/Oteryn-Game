@@ -456,6 +456,27 @@ fn native_sidebar_rejects_malformed_visibility_and_consents() {
     }
 }
 
+#[test]
+fn native_sidebar_rejects_group_ids_outside_the_custom_catalog() {
+    for id in [0, 1, 2, 3, 9, 255] {
+        let view = serde_json::json!({
+            "entries": [],
+            "groups": [{"group": id, "name": "Invalid custom group"}],
+            "next_entry": 0,
+            "shown": true,
+            "consents": [],
+        });
+        let panel = VipPanel {
+            view: Some(view.to_string()),
+            ..VipPanel::default()
+        };
+        assert!(
+            checked_sidebar(&panel).is_err(),
+            "accepted custom group {id}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn native_refresh_transport_rejects_wrong_cursor() -> Result<(), Box<dyn std::error::Error>> {
     let payload = vip::encode_result(1, 1, 0, 0, "").map_err(|err| format!("{err:?}"))?;
