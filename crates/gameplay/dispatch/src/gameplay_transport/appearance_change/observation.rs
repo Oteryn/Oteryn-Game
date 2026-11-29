@@ -17,13 +17,15 @@ pub struct Observation {
     pub skipped: Vec<wire::EntityRef>,
 }
 
-/// A busy observation can defer an established observer's refresh.
+/// Some observation refusals can defer an established observer's refresh.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ObservationError {
     HolderBusy,
     /// A Character between a durable death and its respawn placement: its appearance state
     /// is fenced until the placement consumes the pending respawn. Not a lost observer.
     RespawnPending,
+    /// A visible creature's object look has no pinned Item definition.
+    ObjectLookUnavailable,
     Unavailable,
 }
 
@@ -32,6 +34,7 @@ pub(super) enum ReadFailure {
     Durable(crate::durability::DurabilityError),
     HouseAccessBusy,
     RespawnPending,
+    ObjectLookUnavailable,
 }
 
 pub(in crate::gameplay_transport) async fn observe(
@@ -95,6 +98,9 @@ pub(in crate::gameplay_transport) async fn observe_result(
                 Some(ReadFailure::Durable(error)) => Err(error),
                 Some(ReadFailure::HouseAccessBusy) => Ok(Err(ObservationError::HolderBusy)),
                 Some(ReadFailure::RespawnPending) => Ok(Err(ObservationError::RespawnPending)),
+                Some(ReadFailure::ObjectLookUnavailable) => {
+                    Ok(Err(ObservationError::ObjectLookUnavailable))
+                }
                 None => Ok(observation.ok_or(ObservationError::Unavailable)),
             }
         })
@@ -283,12 +289,15 @@ async fn observe_once(
                 )?;
                 let source_id =
                     note_none(creature.state.object_look_type, "content reason=object_look_missing")?;
+                let Some(definition_ref) = native.object_look_item_ref(source_id) else {
+                    operator_event(
+                        "event=appearance_observation_failed class=content reason=object_look_item_ref",
+                    );
+                    *failure = Some(ReadFailure::ObjectLookUnavailable);
+                    return None;
+                };
                 wire::Look::Item {
-                    definition_ref: note_none(
-                        native.object_look_item_ref(source_id),
-                        "content reason=object_look_item_ref",
-                    )?
-                    .get(),
+                    definition_ref: definition_ref.get(),
                 }
             };
             bindings.push(wire::Binding {
