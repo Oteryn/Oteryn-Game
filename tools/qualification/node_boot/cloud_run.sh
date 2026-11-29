@@ -110,6 +110,28 @@ interrupt_run() {
 trap 'interrupt_run 130' INT
 trap 'interrupt_run 143' TERM
 
+n01_selected() {
+  [[ "$1" == rows ]] || return 1
+  python3 - "${OTERYN_E2E_ROW_BATCH-0:15}" <<'PY_N01'
+import re
+import struct
+import sys
+
+batch = sys.argv[1]
+if batch == "all":
+    sys.exit(0)
+match = re.fullmatch(r"\+?([0-9]+):\+?([0-9]+)", batch)
+if not match:
+    sys.exit(1)
+digits = tuple(part.lstrip("0") or "0" for part in match.groups())
+limit = (1 << (8 * struct.calcsize("P"))) - 1
+if any(len(part) > len(str(limit)) for part in digits):
+    sys.exit(1)
+start, length = map(int, digits)
+sys.exit(not (max(start, length) <= limit and start <= 140 < start + length))
+PY_N01
+}
+
 failed=0
 index=0
 for group in "$@"; do
@@ -117,11 +139,21 @@ for group in "$@"; do
   log="$work_dir/$index-$group.log"
   started=$SECONDS
   status=0
-  NODE_BOOT_UNPRIVILEGED=1 NODE_BOOT_E2E_ONLY="$group" \
+  capture_env=()
+  captures=
+  if n01_selected "$group"; then
+    captures="$work_dir/$index-n01-captures"
+    mkdir -- "$captures" || blocked capture_dir_unavailable
+    capture_env=("E2E_ALL_CAPTURE_DIR=$captures")
+  fi
+  env "${capture_env[@]}" NODE_BOOT_UNPRIVILEGED=1 NODE_BOOT_E2E_ONLY="$group" \
     bash tools/qualification/node_boot/run.sh > "$log" 2>&1 &
   child_pid=$!
   wait "$child_pid" || status=$?
   child_pid=
+  if [[ "$status" == 0 && -n "$captures" ]]; then
+    bash tools/qualification/node_boot/n01.sh "$log" "$captures" || status=$?
+  fi
   summarize "$log" "$group" "$((SECONDS - started))" "$status" || failed=1
   [[ "$status" == 0 ]] || failed=1
 done

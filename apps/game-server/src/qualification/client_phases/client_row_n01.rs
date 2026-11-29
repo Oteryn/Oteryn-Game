@@ -15,10 +15,15 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-fn capture(name: &str, bytes: &[u8]) -> TestResult {
-    let root = required("E2E_ALL_CAPTURE_DIR")?;
-    std::fs::write(Path::new(&root).join(name), bytes)?;
-    Ok(())
+type Reply = oteryn_dev_client::client_runtime::server_mechanic::ServerMechanicResponse;
+
+fn capture_reply(reply: &Reply) -> serde_json::Value {
+    serde_json::json!({
+        "command_id": reply.command_id,
+        "server_sequence": reply.server_sequence,
+        "status": reply.status as u32,
+        "payload": hex(&reply.payload),
+    })
 }
 
 async fn send(
@@ -43,7 +48,9 @@ async fn observed_exchange(
     ));
     let reply = send(client, command).await?;
     evidence(&format!(
-        "N01_WIRE direction=reply capability={capability} command={kind} status={:?} payload={}",
+        "N01_WIRE direction=reply capability={capability} command={kind} id={} sequence={} status={:?} payload={}",
+        reply.command_id,
+        reply.server_sequence,
         reply.status,
         hex(&reply.payload)
     ));
@@ -78,7 +85,7 @@ async fn guests(
         },
     )
     .map_err(|error| format!("guest list query encode {error}"))?;
-    let reply = send(client, request).await?;
+    let reply = observed_exchange(client, request).await?;
     if reply.status != CommandStatus::Accepted {
         return Err(format!("guest list query status {:?}", reply.status).into());
     }
@@ -90,16 +97,33 @@ async fn catalogue_page(
     client: &mut DevClientSession,
     world: [u8; 16],
     cursor: Option<&str>,
-) -> TestResult<(house::Page, Vec<u8>)> {
+) -> TestResult<(house::Page, serde_json::Value)> {
     let request =
         house::query(world, TOWN_KEY, cursor).map_err(|error| format!("query encode {error}"))?;
+    let request_bytes = hex(&request.payload);
     let reply = observed_exchange(client, request).await?;
     if reply.status != CommandStatus::Accepted {
         return Err(format!("catalogue status {:?}", reply.status).into());
     }
     let page = house::page(&reply.payload).map_err(|error| format!("catalogue decode {error}"))?;
     observe_page(wire::COMMAND_TYPE_HOUSE_QUERY, &page);
-    Ok((page, reply.payload))
+    if page.rows.is_empty()
+        || page
+            .rows
+            .windows(2)
+            .any(|pair| pair[0].house >= pair[1].house)
+        || cursor.is_some_and(|cursor| page.rows[0].house.as_str() <= cursor)
+        || page
+            .cursor
+            .as_ref()
+            .is_some_and(|cursor| page.rows.last().is_none_or(|row| &row.house != cursor))
+    {
+        return Err("invalid N01 catalogue order or page boundary".into());
+    }
+    Ok((
+        page,
+        serde_json::json!({"request": request_bytes, "reply": capture_reply(&reply)}),
+    ))
 }
 
 fn entrance(key: &str) -> TestResult<TilePos> {
@@ -123,6 +147,23 @@ fn entrance(key: &str) -> TestResult<TilePos> {
         }
     }
     Err(format!("House catalogue missing {key}").into())
+}
+
+async fn other_acl(
+    database: &mut sqlx::PgConnection,
+    world: &[u8; 16],
+    house: &str,
+) -> TestResult<Vec<(String, Vec<u8>)>> {
+    Ok(sqlx::query_as(
+        "SELECT list_key, uuid_send(character_id)
+         FROM game_house_acl_entries
+         WHERE world_id = encode($1,'hex')::uuid AND house_key = $2 AND list_key <> 'guest'
+         ORDER BY list_key, character_id",
+    )
+    .bind(world.as_slice())
+    .bind(house)
+    .fetch_all(database)
+    .await?)
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
@@ -233,8 +274,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
     let (private, path) =
         chosen.ok_or("no reachable vacant private house in six catalogue pages")?;
-    walk(&mut client, world, &path).await?;
-    let maximum = private.price.max(private.rent).max(1);
+    let mut at = from;
+    for direction in path {
+        let expected = destination(world, at, direction).ok_or("missing planned landing")?;
+        at = harness_support::route_step(&mut client, direction, expected).await?;
+        verdict::Harness::global().progress("walk");
+    }
+    // Global House auction rules let the bidder choose a maximum bounded by bank funds.
+    // https://tibia.fandom.com/wiki/House#Auction
+    let maximum = 50_000;
     let bid = house::mutation(
         world_bytes,
         &private.house,
@@ -249,7 +297,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let bid_reply = observed_exchange(&mut client, bid).await?;
     let (bid_disposition, _) = house::result(&bid_reply.payload)
         .map_err(|error| format!("bid decode {error}; status {:?}", bid_reply.status))?;
-    if bid_reply.status != CommandStatus::Accepted || bid_disposition != 1 {
+    if bid_reply.status != CommandStatus::Accepted
+        || bid_disposition != wire::HouseDisposition::Ok as u64
+    {
         return Err(format!(
             "bid disposition {bid_disposition} status {:?}",
             bid_reply.status
@@ -267,9 +317,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if !current.owned {
         return Err("bid has not settled into house ownership".into());
     }
+    use sqlx::Connection;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let unrelated_acl = other_acl(&mut database, &world_bytes, &private.house).await?;
     let guest = clients.characters[1];
+    let inventory_before = client.inventory().cloned();
+    let container_before = client.open_container().cloned();
+    client.take_events();
     let before = guests(&mut client, world_bytes, &private.house).await?;
-    if before.revision != current.acl_revision || before.members.contains(&guest) {
+    if before.revision != current.acl_revision || !before.members.is_empty() {
         return Err("guest-list pre-state diverges from the owned catalogue page".into());
     }
     let acl = house::mutation(
@@ -280,12 +336,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     )
     .map_err(|error| format!("acl encode {error}"))?;
     let acl_request = acl.payload.clone();
-    let acl_reply = send(&mut client, acl.clone()).await?;
+    let acl_reply = observed_exchange(&mut client, acl.clone()).await?;
     let (acl_disposition, acl_revision) = house::result(&acl_reply.payload)
         .map_err(|error| format!("acl decode {error}; status {:?}", acl_reply.status))?;
     if acl_reply.status != CommandStatus::Accepted
-        || acl_disposition != 1
-        || acl_revision <= current.acl_revision
+        || acl_disposition != wire::HouseDisposition::Ok as u64
+        || Some(acl_revision) != current.acl_revision.checked_add(1)
     {
         return Err(format!("acl reply d={acl_disposition} revision={acl_revision}").into());
     }
@@ -293,10 +349,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if committed.revision != acl_revision || committed.members != [guest] {
         return Err("accepted guest edit did not persist the exact guest list".into());
     }
-    let stale_reply = send(&mut client, acl).await?;
-    let (stale_disposition, _) = house::result(&stale_reply.payload)
+    let stale_reply = observed_exchange(&mut client, acl).await?;
+    let (stale_disposition, stale_revision) = house::result(&stale_reply.payload)
         .map_err(|error| format!("stale decode {error}; status {:?}", stale_reply.status))?;
-    if stale_reply.status != CommandStatus::Accepted || stale_disposition != 3 {
+    if stale_reply.status != CommandStatus::Accepted
+        || stale_disposition != wire::HouseDisposition::Conflict as u64
+        || stale_revision != 0
+    {
         return Err(format!("stale reply d={stale_disposition}").into());
     }
 
@@ -304,32 +363,101 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if after_stale != committed {
         return Err("stale guest edit changed the guest list".into());
     }
-    let logout = client.session_mut().logout().await?;
-    if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("N01 logout refused: {logout:?}").into());
+    let client_session = client.join_snapshot().game_session_id;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
+    if client.inventory() != inventory_before.as_ref()
+        || client.open_container() != container_before.as_ref()
+        || client.take_events().iter().any(|event| {
+            matches!(
+                event.domain_id(),
+                oteryn_protocol_oteryn::item_view::STATE_DOMAIN_CHARACTER_INVENTORY
+                    | oteryn_protocol_oteryn::item_view::STATE_DOMAIN_OPEN_CONTAINER
+                    | oteryn_protocol_oteryn::container_tree::STATE_DOMAIN_CONTAINER_VIEWS
+            )
+        })
+    {
+        return Err("unexpected item or container publication during ACL edits".into());
     }
     drop(client);
     let mut fresh = connect_character(clients, 0xac, 0).await?;
-    if guests(&mut fresh, world_bytes, &private.house).await? != committed {
+    if fresh.join_snapshot().game_session_id == client_session
+        || guests(&mut fresh, world_bytes, &private.house).await? != committed
+    {
         return Err("guest list after relog differs from the committed list".into());
     }
-    let expected = format!(
-        "world={}\nhouse={}\nmember={}\npage_acl_revision={}\npreceding_pages={}\nacl_disposition={acl_disposition}\n\
-         acl_revision={acl_revision}\nstale_disposition={stale_disposition}\n",
-        hex(&world_bytes),
-        private.house,
-        hex(&guest),
-        current.acl_revision,
-        preceding_pages.len(),
-    );
-    for (index, bytes) in preceding_pages.iter().enumerate() {
-        capture(&format!("n01-preceding-{index}.bin"), bytes)?;
+    let durable: (Vec<u8>, String, Vec<Vec<u8>>) = sqlx::query_as(
+        "SELECT uuid_send(p.owner_character_id), p.acl_revision::text,
+                ARRAY(SELECT uuid_send(e.character_id)
+                      FROM game_house_acl_entries e
+                      WHERE (e.world_id, e.house_key) = (p.world_id, p.house_key)
+                        AND e.list_key = 'guest' ORDER BY e.character_id)
+         FROM game_house_properties p
+         WHERE p.world_id = encode($1,'hex')::uuid AND p.house_key = $2",
+    )
+    .bind(world_bytes.as_slice())
+    .bind(&private.house)
+    .fetch_one(&mut database)
+    .await?;
+    if durable
+        != (
+            clients.characters[0].to_vec(),
+            acl_revision.to_string(),
+            vec![guest.to_vec()],
+        )
+    {
+        return Err("PostgreSQL owner, ACL revision or guest identities differ after relog".into());
     }
-    capture("n01-page.bin", &page_bytes)?;
-    capture("n01-acl-request.bin", &acl_request)?;
-    capture("n01-acl.bin", &acl_reply.payload)?;
-    capture("n01-stale.bin", &stale_reply.payload)?;
-    capture("n01-expected.txt", expected.as_bytes())?;
+    let receipts: Vec<(String, Vec<u8>, String, String)> = sqlx::query_as(
+        "SELECT command_id::text, uuid_send(character_id), list_key, result_revision::text
+         FROM game_house_management_receipts
+         WHERE game_session_id = encode($1,'hex')::uuid
+           AND world_id = encode($2,'hex')::uuid AND house_key = $3
+         ORDER BY command_id",
+    )
+    .bind(client_session.as_bytes().as_slice())
+    .bind(world_bytes.as_slice())
+    .bind(&private.house)
+    .fetch_all(&mut database)
+    .await?;
+    if receipts
+        != [(
+            acl_reply.command_id.to_string(),
+            clients.characters[0].to_vec(),
+            "guest".into(),
+            acl_revision.to_string(),
+        )]
+        || other_acl(&mut database, &world_bytes, &private.house).await? != unrelated_acl
+    {
+        return Err("duplicate ACL receipt or unexpected non-guest ACL change".into());
+    }
+    harness_support::asserted_logout(&mut fresh, clients.url).await?;
+    preceding_pages.push(page_bytes);
+    let capture = serde_json::json!({
+        "session": hex(client_session.as_bytes()),
+        "world": hex(&world_bytes),
+        "house": private.house,
+        "member": hex(&guest),
+        "pages": preceding_pages,
+        "request": hex(&acl_request),
+        "acl": capture_reply(&acl_reply),
+        "stale": capture_reply(&stale_reply),
+        "page_acl_revision": current.acl_revision,
+        "acl_revision": acl_revision,
+    });
+    use sha2::{Digest, Sha256};
+    use std::io::Write;
+    let bytes = serde_json::to_vec(&capture)?;
+    let root = required("E2E_ALL_CAPTURE_DIR")?;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(Path::new(&root).join("n01-capture.json"))?
+        .write_all(&bytes)?;
+    evidence(&format!(
+        "N01_CAPTURE session={} sha256={}",
+        hex(client_session.as_bytes()),
+        hex(&Sha256::digest(&bytes))
+    ));
     drop(fresh);
     Ok(format!(
         "house={}|acl_revision={}->{acl_revision}|stale={stale_disposition}",
