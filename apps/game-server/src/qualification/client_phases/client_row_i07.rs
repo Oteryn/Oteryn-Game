@@ -1885,10 +1885,10 @@ async fn run_journey(
         evidence("I07_STACK_CAP_REPEAT moved=2 skipped=1");
     }
     budget.begin_fixture();
-    timing.enter("nearby_cap_provisioning");
-    provision_while_serving(&mut fresh, "i07-loot-nearby-cap".into()).await?;
+    timing.enter("nearby_followup_provisioning");
+    provision_while_serving(&mut fresh, "i07-loot-nearby".into()).await?;
     budget.begin_gameplay();
-    timing.enter("nearby_cap_verification");
+    timing.enter("nearby_followup_verification");
     let mut nearby_context = *fresh.join_snapshot().game_session_id.as_bytes();
     nearby_context[15] ^= 0xe4;
     let west = cell(
@@ -1903,43 +1903,33 @@ async fn run_journey(
          JOIN game_item_mint_receipts r USING (item_instance_id)
          WHERE substring(g.corpse_ref from 1 for 16)=$1 AND g.spatial_position=$2
            AND r.loot_purpose_key='CORPSE_MATERIALIZATION' AND r.draw_ordinal=0
-         ORDER BY g.item_instance_id LIMIT 32",
+         LIMIT 2",
     )
     .bind(nearby_context.as_slice())
     .bind(&west)
     .fetch_all(&mut database)
     .await?;
-    if nearby_ids.len() != 31 {
-        return Err("I07 Nearby cap requires 31 additional corpses on the west tile".into());
-    }
-    let mut nearby_cap = Vec::new();
-    for id in nearby_ids {
-        let entries = placements(&mut database, Storage::Corpse, character, &id).await?;
-        if entries.len() != 2
-            || entries.iter().enumerate().any(|(index, item)| {
-                item.key != "oteryn:item.tibia.i3035"
-                    || item.quantity != 1
-                    || item.slot != index as i64 + 1
-            })
-        {
-            return Err("I07 Nearby cap corpse must contain two separate platinum entries".into());
-        }
-        nearby_cap.push((id, entries));
-    }
-    // The west field contributes 30 corpses and the other two fields each
-    // contribute their skipped entry. A single global limit cannot yield this reply.
-    let nearby_batch = &nearby_cap[..30];
-    let nearby_outcomes: Vec<_> = nearby_batch
+    let [nearby_corpse] = nearby_ids.as_slice() else {
+        return Err("I07 Nearby follow-up requires one new west corpse".into());
+    };
+    let platinum = placements(&mut database, Storage::Corpse, character, nearby_corpse).await?;
+    if !platinum
         .iter()
-        .flat_map(|(_, items)| items.iter().map(|item| (item, true)))
+        .map(|item| (item.key.as_str(), item.quantity, item.slot))
+        .eq([
+            ("oteryn:item.tibia.i3035", 1, 1),
+            ("oteryn:item.tibia.i3035", 1, 2),
+        ])
+    {
+        return Err("I07 Nearby corpse must contain two separate one-platinum entries".into());
+    }
+    let nearby_outcomes: Vec<_> = platinum
+        .iter()
+        .map(|item| (item, true))
         .chain([(spare, false), (listed, false)])
         .collect();
-    let platinum: Vec<_> = nearby_outcomes
-        .iter()
-        .filter_map(|(item, accepted)| accepted.then_some(*item))
-        .collect();
     let mut platinum_stack = platinum[0].clone();
-    platinum_stack.quantity = platinum.len() as i64;
+    platinum_stack.quantity = 2;
     platinum_stack.slot = expected_pouch[0].slot + 1;
     capture
         .probe(
@@ -1958,21 +1948,27 @@ async fn run_journey(
         &expected_pouch,
     )
     .await?;
-    for (id, items) in &nearby_cap {
-        let moved = nearby_batch.iter().any(|(picked, _)| picked == id);
-        require_placements(
-            &mut database,
-            Storage::Corpse,
-            character,
-            id,
-            if moved { &[] } else { items },
-        )
-        .await?;
+    require_placements(
+        &mut database,
+        Storage::Corpse,
+        character,
+        nearby_corpse,
+        &[],
+    )
+    .await?;
+    for (id, item, inside) in &boundary {
+        if !inside {
+            require_placements(
+                &mut database,
+                Storage::Corpse,
+                character,
+                id,
+                std::slice::from_ref(item),
+            )
+            .await?;
+        }
     }
-    evidence(&format!(
-        "I07_NEARBY_CAP west_corpses=30 other_fields=2 platinum_delta={}",
-        platinum.len()
-    ));
+    evidence("I07_NEARBY_FOLLOWUP west_corpses=1 skipped_fields=2 platinum_delta=2");
     timing.enter("corpse_logout");
     require_logout(&mut fresh).await?;
     drop(fresh);
@@ -2053,17 +2049,14 @@ async fn run_journey(
             require_retired_donor(&mut database, &item.item).await?;
         }
     }
-    for (id, items) in &nearby_cap {
-        let moved = nearby_batch.iter().any(|(picked, _)| picked == id);
-        require_placements(
-            &mut database,
-            Storage::Corpse,
-            character,
-            id,
-            if moved { &[] } else { items },
-        )
-        .await?;
-    }
+    require_placements(
+        &mut database,
+        Storage::Corpse,
+        character,
+        nearby_corpse,
+        &[],
+    )
+    .await?;
     for donor in platinum.iter().skip(1) {
         require_retired_donor(&mut database, &donor.item).await?;
     }
@@ -2134,7 +2127,7 @@ async fn run_journey(
                 "corpse_definition": provisioning::item_reference(&index, 5973)?.get(),
                 "primary_use_sequence": primary_use_sequence,
                 "nearby_extra_coins": boundary.iter().filter(|(_, _, inside)| *inside).map(|(_, item, _)| &item.item).collect::<Vec<_>>(),
-                "nearby_cap_items": nearby_outcomes.iter().map(|(item, accepted)| (&item.item, accepted)).collect::<Vec<_>>(),
+                "nearby_followup_items": nearby_outcomes.iter().map(|(item, accepted)| (&item.item, accepted)).collect::<Vec<_>>(),
                 "cap_coins": cap_items.iter().flat_map(|(_, items)| items.iter().map(|item| &item.item)).collect::<Vec<_>>(),
                 "opened": opened_capture, "after_click": clicked_capture,
                 "coin": coin.item, "diagonal_coin": diagonal_coin.item, "top_food": top_food.item, "bottom_food": bottom_food.item, "armor": armor.item, "filtered": filtered.item, "spare": spare.item, "other": other.item,

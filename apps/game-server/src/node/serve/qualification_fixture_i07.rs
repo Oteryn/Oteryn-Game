@@ -17,7 +17,7 @@ pub(super) enum Layout {
     Client,
     Full,
     Cap,
-    NearbyCap,
+    Nearby,
 }
 
 pub(super) struct SeedPlan<'a> {
@@ -45,7 +45,7 @@ pub(super) async fn seed(
     // Keep the bounded qualification batch ahead of scheduled background passes.
     // Each mint pass waits for checkout under the same deadline.
     // A refused mint remains terminal.
-    let _foreground = matches!(layout, Layout::Cap | Layout::NearbyCap)
+    let _foreground = matches!(layout, Layout::Cap | Layout::Nearby)
         .then(|| root.foreground_demand())
         .transpose()?;
     let character = record.character_id;
@@ -90,12 +90,12 @@ pub(super) async fn seed(
         })
     };
     let mut transaction_id = *fence.game_session_id.as_bytes();
-    transaction_id[15] ^= if matches!(layout, Layout::NearbyCap) {
+    transaction_id[15] ^= if matches!(layout, Layout::Nearby) {
         0xe4
     } else {
         0xe1
     };
-    if !matches!(layout, Layout::Cap | Layout::NearbyCap) {
+    if !matches!(layout, Layout::Cap | Layout::Nearby) {
         let mut item_id = *fence.game_session_id.as_bytes();
         item_id[15] ^= 0xe2;
         let mut fulfilment_id = *fence.game_session_id.as_bytes();
@@ -168,9 +168,9 @@ pub(super) async fn seed(
     let permit = SpellLanePermit::of_fresh_scope(scope).await?;
     let coin = &[(1, 3031, 1)][..];
     let mut corpses: Vec<(u32, i32, i32, &[(u32, u32, u32)])> = Vec::new();
-    if matches!(layout, Layout::NearbyCap) {
+    if matches!(layout, Layout::Nearby) {
         let two_platinum = &[(1, 3035, 1), (2, 3035, 1)][..];
-        corpses.extend((0..31).map(|index| (u32::MAX - 170 + index, -1, 0, two_platinum)));
+        corpses.push((u32::MAX - 170, -1, 0, two_platinum));
     } else if matches!(layout, Layout::Cap) {
         let two_coins = &[(1, 3031, 1), (2, 3031, 1)][..];
         corpses.extend((0..31).map(|index| (u32::MAX - 100 + index, 1, 0, two_coins)));

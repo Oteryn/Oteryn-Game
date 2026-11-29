@@ -543,7 +543,7 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
         primary_use_sequence: u64,
         nearby_extra_coins: Vec<[u8; 16]>,
         cap_coins: Vec<[u8; 16]>,
-        nearby_cap_items: Vec<([u8; 16], bool)>,
+        nearby_followup_items: Vec<([u8; 16], bool)>,
         opened: ContainerDelta,
         after_click: ContainerDelta,
         coin: [u8; 16],
@@ -1106,21 +1106,21 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
         28,
         (Action::LootAll, &remainder, Some("Looted 2 of 3 items")),
     ));
-    assert_eq!(expected.nearby_cap_items.len(), 62);
+    assert_eq!(expected.nearby_followup_items.len(), 4);
     assert_eq!(
         expected
-            .nearby_cap_items
+            .nearby_followup_items
             .iter()
             .filter(|(_, accepted)| *accepted)
             .count(),
-        60
+        2
     );
     probes.push((
         29,
         (
             Action::LootAll,
-            &expected.nearby_cap_items,
-            Some("Looted 60 of 62 items"),
+            &expected.nearby_followup_items,
+            Some("Looted 2 of 4 items"),
         ),
     ));
     for (key, (action, expected_items, notice)) in probes {

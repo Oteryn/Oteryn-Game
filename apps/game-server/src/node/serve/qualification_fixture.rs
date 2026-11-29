@@ -93,7 +93,7 @@ fn request(bytes: &[u8]) -> Option<([u8; 16], &str)> {
                 | "i07-loot"
                 | "i07-loot-cap"
                 | "i07-loot-full"
-                | "i07-loot-nearby-cap"
+                | "i07-loot-nearby"
                 | "premium"
         );
     allowed.then_some((session, profile))
@@ -822,7 +822,7 @@ async fn prepare_build(
     #[cfg(feature = "qualification-spawn")]
     if matches!(
         profile,
-        "i07-loot" | "i07-loot-cap" | "i07-loot-full" | "i07-loot-nearby-cap"
+        "i07-loot" | "i07-loot-cap" | "i07-loot-full" | "i07-loot-nearby"
     ) {
         let character = crate::domain::CharacterId::from_bytes(
             *current.current_character_lease().character_id().as_bytes(),
@@ -855,7 +855,7 @@ async fn prepare_build(
         let layout = match profile {
             "i07-loot-cap" => i07::Layout::Cap,
             "i07-loot-full" => i07::Layout::Full,
-            "i07-loot-nearby-cap" => i07::Layout::NearbyCap,
+            "i07-loot-nearby" => i07::Layout::Nearby,
             _ => i07::Layout::Client,
         };
         return DurabilityRoot::with_qualification_item_mint_checkouts(
