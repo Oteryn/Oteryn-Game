@@ -414,16 +414,22 @@ async fn require_routes(
 // The level-2 and level-3 no-vocation anchors come from the Global client
 // observations recorded in ITEM-LOOP-1, decision D1230l6226522623. The
 // TibiaWiki Rookgaard formula describes a different starting profile.
-fn i07_maximum_capacity(level: i64, vocation: &str) -> Option<u32> {
-    let level = u32::try_from(level).ok().filter(|level| *level > 0)?;
-    let (gain, base) = match vocation {
+fn i07_capacity_coefficients(level: i64, vocation: &str) -> Option<(u32, u32)> {
+    // Profession curves use the pinned Global Formulae revision 1205374 with
+    // the 200 oz Newhaven offset recorded in ITEM-LOOP-1.
+    Some(match vocation {
         "none" => (2_000_u32, 56_000_u32),
         "sorcerer" | "druid" => (1_000, 59_000),
         "paladin" if level >= 8 => (2_000, 51_000),
         "knight" | "monk" if level >= 8 => (2_500, 47_000),
         "paladin" | "knight" | "monk" => (1_000, 59_000),
         _ => return None,
-    };
+    })
+}
+
+fn i07_maximum_capacity(level: i64, vocation: &str) -> Option<u32> {
+    let (gain, base) = i07_capacity_coefficients(level, vocation)?;
+    let level = u32::try_from(level).ok().filter(|level| *level > 0)?;
     gain.checked_mul(level)?.checked_add(base)
 }
 
@@ -442,11 +448,16 @@ async fn i07_committed_maximum_capacity(
     .await?;
     let maximum = i07_maximum_capacity(level, &vocation)
         .ok_or_else(|| format!("I07 invalid capacity oracle level={level} vocation={vocation}"))?;
-    if vocation == "none" {
-        evidence(&format!(
-            "I07_CAPACITY_ORACLE source=Global_GUI_D1230l6226522623 vocation={vocation} level={level} formula_centi_oz=56000+2000*level expected_centi_oz={maximum}"
-        ));
-    }
+    let (gain, base) = i07_capacity_coefficients(level, &vocation)
+        .ok_or("I07 missing capacity coefficients")?;
+    let source = if vocation == "none" {
+        "Global_GUI_D1230l6226522623"
+    } else {
+        "Fandom_Formulae_rev1205374+Newhaven_offset_ITEM-LOOP-1"
+    };
+    evidence(&format!(
+        "I07_CAPACITY_ORACLE source={source} vocation={vocation} level={level} formula_centi_oz={base}+{gain}*level expected_centi_oz={maximum}"
+    ));
     Ok(maximum)
 }
 
@@ -720,6 +731,7 @@ fn i07_capacity_oracle_covers_vocation_and_rookie_boundary() {
     assert_eq!(i07_maximum_capacity(1, "none"), Some(58_000));
     assert_eq!(i07_maximum_capacity(2, "none"), Some(60_000));
     assert_eq!(i07_maximum_capacity(3, "none"), Some(62_000));
+    assert_eq!(i07_maximum_capacity(1, "sorcerer"), Some(60_000));
     assert_eq!(i07_maximum_capacity(8, "sorcerer"), Some(67_000));
     assert_eq!(i07_maximum_capacity(7, "paladin"), Some(66_000));
     assert_eq!(i07_maximum_capacity(8, "paladin"), Some(67_000));
