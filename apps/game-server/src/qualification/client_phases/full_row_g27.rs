@@ -28,6 +28,40 @@ fn token(value: &str) -> String {
     value.split_whitespace().collect::<Vec<_>>().join("-")
 }
 
+fn check_capacity(
+    value: oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity,
+) -> TestResult {
+    // Level-one sorcerer with the pinned Newhaven starter kit (222.70 oz carried).
+    if (value.capacity, value.free) != (60_000, 60_000 - 22_270) {
+        return Err(format!("step=logout observed=incorrect-starter-capacity:{value:?}").into());
+    }
+    Ok(())
+}
+
+#[test]
+fn g27_rejects_one_wrong_capacity_frame() -> TestResult {
+    use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
+    check_capacity(InventoryCapacity {
+        capacity: 60_000,
+        free: 37_730,
+    })?;
+    assert!(
+        check_capacity(InventoryCapacity {
+            capacity: 60_000,
+            free: 37_731
+        })
+        .is_err()
+    );
+    assert!(
+        check_capacity(InventoryCapacity {
+            capacity: 60_001,
+            free: 37_730
+        })
+        .is_err()
+    );
+    Ok(())
+}
+
 async fn logout(client: &mut DevClientSession) -> TestResult {
     if client
         .session_mut()
@@ -43,17 +77,10 @@ async fn logout(client: &mut DevClientSession) -> TestResult {
     if !duplicates.is_empty() {
         return Err(format!("step=logout observed=duplicate-outcomes:{duplicates:?}").into());
     }
-    let mut capacity = None;
     for event in session.take_events() {
         use oteryn_dev_client::SessionEvent;
-        // The visibility loop publishes its initial advisory capacity asynchronously.
         if let SessionEvent::InventoryCapacity(delta) = &event {
-            if capacity
-                .replace(delta.value)
-                .is_some_and(|previous| previous != delta.value)
-            {
-                return Err(format!("step=logout observed=capacity-changed:{delta:?}").into());
-            }
+            check_capacity(delta.value)?;
         }
         if matches!(
             event,
@@ -85,8 +112,14 @@ use oteryn_dev_client::client_ui::cyclopedia_character as cyc;
 use oteryn_dev_client::client_ui::vip as vip_panel;
 use oteryn_protocol_oteryn::{character_info, vip};
 
-fn capture(step: &str, request: &[u8], reply: &raw_feature::GatedCommandResult) -> TestResult {
+fn capture(
+    client: &DevClientSession,
+    step: &str,
+    request: &[u8],
+    reply: &raw_feature::GatedCommandResult,
+) -> TestResult {
     if let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
+        let run = std::env::var("G27_CAPTURE_RUN")?;
         let path = std::path::Path::new(&root).join(format!("g27-{step}.json"));
         let file = std::fs::OpenOptions::new()
             .write(true)
@@ -95,6 +128,8 @@ fn capture(step: &str, request: &[u8], reply: &raw_feature::GatedCommandResult) 
         serde_json::to_writer(
             file,
             &(
+                run,
+                client.join_snapshot().game_session_id.as_bytes(),
                 request,
                 reply.command_id,
                 reply.status as u32,
@@ -127,36 +162,58 @@ async fn friends(
         _ => return Err(format!("unexpected G27 VIP operation {operation:?}").into()),
     };
     let command = vip_panel::request(&mut panel, intent).ok_or("G27 VIP panel refused intent")?;
-    let response = client
-        .session_mut()
-        .gated_command(vip::CAPABILITY_VIP_V1, command.kind, &command.payload)
-        .await?;
-    if let Some(step) = evidence_step {
-        capture(step, &command.payload, &response)?;
-    }
-    if response.status != CommandStatus::Accepted {
-        return Err(format!(
-            "step=vip-{operation:?} observed=status:{:?}",
-            response.status
-        )
-        .into());
-    }
-    let result = vip::decode_result(&response.payload)
-        .map_err(|error| format!("step=vip-decode observed={error:?}"))?;
+    use oteryn_dev_client::client_runtime::vip::{VipResponse, send_with_refresh};
+    let mut exchange = (client, None, operation, evidence_step);
+    let (_, displayed) = send_with_refresh(&mut exchange, &command, |state, request| {
+        Box::pin(async move {
+            let (client, first, operation, evidence_step) = state;
+            let response = client
+                .session_mut()
+                .gated_command(vip::CAPABILITY_VIP_V1, request.kind, &request.payload)
+                .await?;
+            if response.status != CommandStatus::Accepted {
+                return Err(format!(
+                    "step=vip-{operation:?} observed=status:{:?}",
+                    response.status
+                )
+                .into());
+            }
+            let result = vip::decode_result(&response.payload)
+                .map_err(|error| format!("step=vip-decode observed={error:?}"))?;
+            if first.is_none() && !operation.is_query() && !result.view.is_empty() {
+                return Err(
+                    format!("step=vip-{operation:?} observed=unexpected-write-view").into(),
+                );
+            }
+            if let Some(step) = evidence_step {
+                let step = if first.is_some() {
+                    format!("{step}-refresh")
+                } else {
+                    step.to_owned()
+                };
+                capture(client, &step, &request.payload, &response)?;
+            }
+            let decoded = VipResponse {
+                status: response.status,
+                result,
+            };
+            if first.is_none() {
+                *first = Some(decoded.result.clone());
+            } else if decoded.result.code != 1 || decoded.result.view.is_empty() {
+                return Err("Social refresh did not return a successful view".into());
+            }
+            Ok::<_, Box<dyn std::error::Error>>(decoded)
+        })
+    })
+    .await?;
+    vip_panel::apply_result(&mut panel, &displayed);
+    let result = exchange.1.ok_or("missing Social action result")?;
     let view = if result.view.is_empty() {
         serde_json::Value::Null
     } else {
         serde_json::from_str(&result.view)?
     };
-    let code = result.code;
-    vip_panel::apply_result(
-        &mut panel,
-        &vip_panel::VipResponse {
-            status: response.status,
-            result,
-        },
-    );
-    Ok((code, view))
+    Ok((result.code, view))
 }
 
 async fn panel_call(
@@ -176,7 +233,7 @@ async fn panel_call(
         .gated_command(command.capability, command.kind, &command.payload)
         .await?;
     if let Some(step) = evidence_step {
-        capture(step, &command.payload, &reply)?;
+        capture(client, step, &command.payload, &reply)?;
     }
     if let cyc::Intent::SetBadgeVisibility { badge, public } = intent
         && !badge_set_acknowledged(&reply, badge, public)
@@ -259,9 +316,10 @@ async fn expect_friends(
         0,
         "",
         match step {
-            "accepted-view-invitee" | "revoked-after-relog-invitee" | "incoming-after-relog" => {
-                Some(step)
-            }
+            "accepted-view-invitee"
+            | "accepted-after-relog-invitee"
+            | "revoked-after-relog-invitee"
+            | "incoming-after-relog" => Some(step),
             _ => None,
         },
     )
@@ -405,7 +463,7 @@ async fn peer_profile(
         .gated_command(command.capability, command.kind, &command.payload)
         .await
         .map_err(|error| format!("step={step} {error}"))?;
-    capture(step, &command.payload, &reply)?;
+    capture(peer, step, &command.payload, &reply)?;
     let applied = cyc::apply_result(&mut panel, &reply);
     if applied != (reply.status == CommandStatus::Accepted) {
         return Err(format!("step={step} observed=profile-panel-disagrees-with-reply").into());
@@ -550,9 +608,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             }
         }
     }
-    for (client, name) in [(&mut a, name_a.as_str()), (&mut b, name_b.as_str())] {
-        expect_friends(client, "social-pre-state", None, None).await?;
-        let (code, _) = friends(client, vip::Operation::MainCharacter, 0, "", None).await?;
+    for (client, name, step) in [
+        (&mut a, name_a.as_str(), "main-a"),
+        (&mut b, name_b.as_str(), "main-b"),
+    ] {
+        let (code, _) = friends(client, vip::Operation::MainCharacter, 0, "", Some(step)).await?;
         if code != 1 {
             return Err(format!("step=main-character observed=code:{code};needed=1").into());
         }

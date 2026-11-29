@@ -17,6 +17,25 @@ impl Stepper for Peer {
     async fn vip(&mut self, command: &VipCommand) -> Result<VipResponse, SessionError> {
         let request = vip::decode_request(command.kind, &command.payload)
             .map_err(|_| SessionError::SessionUnusable)?;
+        if matches!(
+            request.operation,
+            vip::Operation::MainCharacter | vip::Operation::FriendsQuery
+        ) {
+            let view = if request.operation == vip::Operation::MainCharacter {
+                self.added = true;
+                ""
+            } else {
+                assert!(self.added, "Social refresh must follow the write");
+                assert_eq!(request.number, 0);
+                r#"{"account_friends":[],"main_character":"Alice","next_friend":0}"#
+            };
+            let payload =
+                vip::encode_result(1, 0, 0, 0, view).map_err(|_| SessionError::SessionUnusable)?;
+            return Ok(VipResponse {
+                status: CommandStatus::Accepted,
+                result: vip::decode_result(&payload).map_err(|_| SessionError::SessionUnusable)?,
+            });
+        }
         if request.operation == vip::Operation::Add {
             assert_eq!(request.text, "Alice");
             self.added = true;
@@ -183,6 +202,32 @@ fn vip_refreshes_only_successful_mutations_and_gates_pending_requests()
     oteryn_client_ui::vip::apply_result(&mut panel, &response);
     assert!(!panel.pending);
     assert!(panel_text(&panel).contains("VIP list is full"));
+    Ok(())
+}
+
+#[test]
+fn social_main_character_write_publishes_the_shipped_refresh()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::play::{feature_0043_vip::protocol::send_vip, play_channel};
+
+    let (link, _incoming, outbox) = play_channel();
+    let mut panel = oteryn_client_ui::vip::VipPanel {
+        selected: true,
+        ..Default::default()
+    };
+    let command = oteryn_client_ui::vip::request(&mut panel, Intent::MainCharacter)
+        .ok_or("main-character command")?;
+    let mut peer = Peer { added: false };
+    oteryn_client_runtime::ClientRuntime::new()?
+        .block_on(send_vip(&mut peer, &outbox, &command))??;
+    let panel = link.vip_panel();
+    let view: serde_json::Value = serde_json::from_str(
+        panel
+            .account_view
+            .as_deref()
+            .ok_or("missing refreshed view")?,
+    )?;
+    assert_eq!(view["main_character"], "Alice");
     Ok(())
 }
 

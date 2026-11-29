@@ -5,6 +5,8 @@ cd "$(dirname "$0")/../../.."
 umask 077
 run="$(mktemp -d "${RUNNER_TEMP:-/tmp}/g27.XXXXXX")"
 export E2E_ALL_CAPTURE_DIR="$run/captures"
+export G27_CAPTURE_RUN="$(openssl rand -hex 32)"
+export NODE_BOOT_PROFILE=sorcerer
 mkdir "$E2E_ALL_CAPTURE_DIR"
 printf 'G27 evidence: %s\n' "$run"
 export NODE_BOOT_WORLD=1 NODE_BOOT_SPELLS=0 NODE_BOOT_E2E_ONLY=rows OTERYN_E2E_ROW_BATCH=259:1
