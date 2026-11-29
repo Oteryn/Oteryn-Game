@@ -259,7 +259,7 @@ async fn walk_path(
     client: &mut DevClientSession,
     world: &BundleWorld,
     path: Vec<StepDirection>,
-    sanctuary: bool,
+    returning: bool,
 ) -> TestResult<(
     Option<oteryn_dev_client::WorldSpatialEntity>,
     Vec<oteryn_dev_client::StepOutcome>,
@@ -331,7 +331,7 @@ async fn walk_path(
             "walk",
             (expected, &outcome),
         )?;
-        if sanctuary {
+        if returning {
             route_wait_ms += u64::from(outcome.step_wait_ms);
             let confirmed = attempts.len() + 1;
             let elapsed = route_started.elapsed().as_secs_f64();
@@ -1117,54 +1117,41 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
             .await?;
     }
     let from = tile(client.world_spatial().actor_position)?;
-    // Both live journeys encountered the same snake in this corridor. Choose
-    // the route before issuing any step, and keep every issued step asserted.
-    const SNAKE_CORRIDOR: TilePos = TilePos {
-        x: 32471,
-        y: 32220,
-        floor: -7,
-    };
-    let path = route_avoiding(
-        world,
-        from,
-        |at| is_logout_rest_tile(world, at),
-        |at| at != SNAKE_CORRIDOR,
-    )
-    .ok_or("no protection-zone route outside the snake corridor")?;
+    let path = route(world, from, |at| at == STAGING_TILE)
+        .ok_or("no return route from the rat spawn to the staging road")?;
     evidence(&format!(
-        "p22d sanctuary-route from={from:?} steps={}",
+        "p22d return-route from={from:?} to={STAGING_TILE:?} steps={}",
         path.len()
     ));
     walk_path(&mut client, world, path, true).await?;
-    let sanctuary = tile(client.world_spatial().actor_position)?;
+    let rest_tile = tile(client.world_spatial().actor_position)?;
     expect(
-        is_logout_rest_tile(world, sanctuary),
-        "post-combat-protection-zone",
-        sanctuary,
+        rest_tile == STAGING_TILE,
+        "post-combat-rest-tile",
+        rest_tile,
     )?;
-    // The wire does not expose each monster's chosen target. Require the
-    // stronger condition that no live creature is visible from the safe tile.
+    // Require a creature-free view before measuring the idle combat expiry.
     let visible_creatures: Vec<_> = client
         .world_entities()
-        .ok_or("missing sanctuary creature view")?
+        .ok_or("missing rest-tile creature view")?
         .iter()
         .filter(|entity| entity.kind == EntityKind::Creature)
         .map(|entity| entity.entity)
         .collect();
     expect(
         visible_creatures.is_empty(),
-        "sanctuary-no-visible-attacker",
+        "rest-tile-no-visible-attacker",
         visible_creatures,
     )?;
     evidence(&format!(
-        "p22d sanctuary-clear idle_tile={sanctuary:?} sequence={}",
+        "p22d rest-tile-clear idle_tile={rest_tile:?} sequence={}",
         client.last_server_sequence(),
     ));
     wait_combat_clear(&mut client, &cast_log, aggression_start, server_ts).await?;
     expect(
-        tile(client.world_spatial().actor_position)? == sanctuary,
+        tile(client.world_spatial().actor_position)? == rest_tile,
         "combat-lock-idle-tile",
-        sanctuary,
+        rest_tile,
     )?;
     reject_tracker_pushes(&mut client, "tracker-before-logout")?;
     let original_session = client.join_snapshot().game_session_id;
