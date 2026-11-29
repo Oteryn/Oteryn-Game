@@ -52,7 +52,7 @@ async fn prepare_player(
         profile,
         reason: "Open PvP minimum level",
     }
-    .connect_at(clients, tag, index, "NODE_BOOT_PVP_CONTROL_SOCKET")
+    .connect_once_at(clients, tag, index, "NODE_BOOT_PVP_CONTROL_SOCKET")
     .await?;
     let level = full_e2ef7::player_level(&mut client).await?;
     let vitals = client
@@ -281,6 +281,11 @@ async fn flow(clients: &SeamClients<'_>) -> TestResult<(Vec<u8>, String)> {
         equipped(&attacker),
         equipped(&victim),
     ));
+    let attack_started_us: i64 = sqlx::query_scalar(
+        "SELECT (extract(epoch FROM clock_timestamp()) * 1000000)::bigint",
+    )
+    .fetch_one(&mut database)
+    .await?;
     let attack = attacker
         .session_mut()
         .attack_target(Some(&victim_ref))
@@ -309,6 +314,7 @@ async fn flow(clients: &SeamClients<'_>) -> TestResult<(Vec<u8>, String)> {
     if cancelled.disposition != attacks::AttackIntentDisposition::Ok {
         return Err(format!("step=cancel-attack {cancelled:?}").into());
     }
+    assert_combat_deadlines(&mut database, clients, &attacker, attack_started_us).await?;
     let SkullObservation { payload, icon, command_id, server_sequence, status } =
         query_icon(&mut victim, attacker_ref).await?;
     if icon.skull != 3 {
@@ -404,6 +410,47 @@ async fn adventurer_forfeited(
     .await?)
 }
 
+// TibiaWiki Logout Block and Skull System: a nonlethal player attack blocks
+// logout for 60 seconds, and the white skull expires with the logout block.
+async fn assert_combat_deadlines(
+    database: &mut sqlx::PgConnection,
+    clients: &SeamClients<'_>,
+    attacker: &DevClientSession,
+    attack_started_us: i64,
+) -> TestResult {
+    let (valid, evidence_times): (bool, String) = sqlx::query_as(
+        "WITH hit AS (
+             SELECT max(created_at) AS at FROM game_character_pvp_harm
+             WHERE game_session_id=encode($1,'hex')::uuid
+               AND attacker=encode($2,'hex')::uuid AND victim=encode($3,'hex')::uuid
+               AND unjustified
+         )
+         SELECT COALESCE(
+             a.logout_block_until = a.white_skull_until
+             AND a.logout_block_until = a.pz_block_until
+             AND LEAST(a.logout_block_until, v.logout_block_until)
+                 >= timestamptz 'epoch' + $4 * interval '1 microsecond' + interval '60 seconds'
+             AND GREATEST(a.logout_block_until, v.logout_block_until) <= hit.at + interval '60 seconds'
+             AND LEAST(a.logout_block_until, v.logout_block_until) > clock_timestamp(), false),
+             format('hit=%s attacker_logout=%s victim_logout=%s pz=%s white_skull=%s',
+                 hit.at, a.logout_block_until, v.logout_block_until, a.pz_block_until, a.white_skull_until)
+         FROM hit
+         JOIN game_character_pvp_state a ON a.character_id=encode($2,'hex')::uuid
+         JOIN game_character_pvp_state v ON v.character_id=encode($3,'hex')::uuid",
+    )
+    .bind(attacker.join_snapshot().game_session_id.as_bytes().as_slice())
+    .bind(clients.characters[1].as_slice())
+    .bind(clients.characters[0].as_slice())
+    .bind(attack_started_us)
+    .fetch_one(database)
+    .await?;
+    evidence(&format!("S08_COMBAT_DEADLINES valid={valid} {evidence_times}"));
+    if !valid {
+        return Err(format!("step=combat-deadlines expected 60 seconds: {evidence_times}").into());
+    }
+    Ok(())
+}
+
 async fn release(
     client: &mut DevClientSession,
     peer: &mut DevClientSession,
@@ -412,7 +459,7 @@ async fn release(
 ) -> TestResult {
     use oteryn_protocol_oteryn::logout::LogoutResult;
 
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(70);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
     verdict::Harness::global().bounded_wait(deadline, "S08 combat logout lock");
     loop {
         let locked: bool = sqlx::query_scalar(

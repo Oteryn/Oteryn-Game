@@ -31,6 +31,27 @@ impl Seeded {
         index: usize,
         socket_env: &str,
     ) -> TestResult<oteryn_dev_client::DevClientSession> {
+        self.connect_with_logout(clients, tag, index, socket_env, false).await
+    }
+
+    pub(super) async fn connect_once_at(
+        &self,
+        clients: &SeamClients<'_>,
+        tag: u8,
+        index: usize,
+        socket_env: &str,
+    ) -> TestResult<oteryn_dev_client::DevClientSession> {
+        self.connect_with_logout(clients, tag, index, socket_env, true).await
+    }
+
+    async fn connect_with_logout(
+        &self,
+        clients: &SeamClients<'_>,
+        tag: u8,
+        index: usize,
+        socket_env: &str,
+        single_logout: bool,
+    ) -> TestResult<oteryn_dev_client::DevClientSession> {
         evidence(&format!(
             "character_preparation mode=Seeded profile={} reason={:?}",
             self.profile, self.reason
@@ -80,9 +101,18 @@ impl Seeded {
                 ));
             }
         }
-        let (result, detail, _, _) = logout_retrying_busy(&mut client).await?;
-        if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-            return Err(format!("character preparation logout refused: {detail}").into());
+        use oteryn_protocol_oteryn::logout::LogoutResult;
+        if single_logout {
+            let reply = client.session_mut().logout().await?;
+            evidence(&format!("FIXTURE_LOGOUT profile={} reply={reply:?}", self.profile));
+            if (reply.status, reply.result) != (CommandStatus::Accepted, Some(LogoutResult::Accepted)) {
+                return Err(format!("character preparation logout refused: {reply:?}").into());
+            }
+        } else {
+            let (result, detail, _, _) = logout_retrying_busy(&mut client).await?;
+            if result != Some(LogoutResult::Accepted) {
+                return Err(format!("character preparation logout refused: {detail}").into());
+            }
         }
         drop(client);
         let fresh = connect_character(clients, tag, index).await?;
