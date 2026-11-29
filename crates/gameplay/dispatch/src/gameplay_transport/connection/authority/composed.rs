@@ -958,6 +958,16 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         .await
     }
 
+    async fn observe_requested_container(
+        &self,
+        actor: ExactActorRef,
+        fence: Option<crate::durability::item_transfer::CurrentCharacterItemFence>,
+        target: item_view::ItemKey,
+        house_capacity_v2: bool,
+    ) -> Option<container_view::ContainerObservation> {
+        loop_move::observe_requested_container(self, actor, fence, target, house_capacity_v2).await
+    }
+
     /// VIS-3: the Channel's players, live creatures and (NPC-LOAD-1) NPC actors, read in one
     /// owner work item, and (MAP-ITEM-REF-1 Part B) its bound corpses as objects in the same
     /// read.

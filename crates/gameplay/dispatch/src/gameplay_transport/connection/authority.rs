@@ -1240,6 +1240,17 @@ pub trait FreshAdmissionAuthority {
         self.observe_container(actor, fence, target)
     }
 
+    /// A container observation requested by a client command.
+    fn observe_requested_container(
+        &self,
+        actor: ExactActorRef,
+        fence: Option<CurrentCharacterItemFence>,
+        target: ItemKey,
+        house_capacity_v2: bool,
+    ) -> impl Future<Output = Option<ContainerObservation>> {
+        self.observe_container_with_house_capacity(actor, fence, target, house_capacity_v2)
+    }
+
     /// Current observer-relative icons. Unavailable facts produce no update.
     fn observe_party_icons(
         &self,

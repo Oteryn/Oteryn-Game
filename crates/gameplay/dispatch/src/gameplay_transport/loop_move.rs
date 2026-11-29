@@ -1755,8 +1755,27 @@ pub(super) async fn observe_container_with_house_capacity(
             fence,
             target,
             house_capacity_v2,
+            false,
         ))
         .await
+}
+
+pub(super) async fn observe_requested_container(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    fence: Option<CurrentCharacterItemFence>,
+    target: ItemKey,
+    house_capacity_v2: bool,
+) -> Option<ContainerObservation> {
+    observe_container_with_house_capacity_inner(
+        admission,
+        actor,
+        fence,
+        target,
+        house_capacity_v2,
+        true,
+    )
+    .await
 }
 
 async fn observe_container_with_house_capacity_inner(
@@ -1765,6 +1784,7 @@ async fn observe_container_with_house_capacity_inner(
     fence: Option<CurrentCharacterItemFence>,
     target: ItemKey,
     house_capacity_v2: bool,
+    requested: bool,
 ) -> Option<ContainerObservation> {
     let named_house = if let Some(current) = fence.filter(|current| {
         matches!(
@@ -1811,11 +1831,31 @@ async fn observe_container_with_house_capacity_inner(
         admission.active_generation,
     )?;
     let native = admission.active_generation?.native_gameplay()?;
-    let carried = admission
-        .root
-        .read_item_loop_container(admission.character, fence.character_id, container)
-        .await
-        .ok()?;
+    let read_carried = async || {
+        admission
+            .root
+            .read_item_loop_container(admission.character, fence.character_id, container)
+            .await
+    };
+    let carried = if requested {
+        let mut attempted = false;
+        projection_read(
+            admission.root,
+            async || {
+                if attempted {
+                    super::transport_diagnostic(
+                        "container_view Retry substep=carried_container_read reason=holder_busy",
+                    );
+                }
+                attempted = true;
+                read_carried().await
+            },
+            super::root_holder_busy,
+        )
+        .await?
+    } else {
+        read_carried().await.ok()?
+    };
     let is_carried = carried.is_some();
     let mut browse_parent = None;
     let (read, reachable) = if let Some(read) = carried {
