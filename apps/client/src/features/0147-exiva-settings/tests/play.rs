@@ -217,11 +217,12 @@ fn e2e_p17_replays_live_exiva_results() -> Result<(), Error> {
         digest.update((bytes.len() as u64).to_be_bytes());
         digest.update(bytes);
     }
-    assert_eq!(
-        format!("{:x}", digest.finalize()),
-        seal,
-        "capture changed after publication"
-    );
+    let actual_seal: String = digest
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    assert_eq!(actual_seal, seal, "capture changed after publication");
     let fields: Vec<_> = binding.split(':').collect();
     let [original, deny, allow, refuse, relog, retain, remove] = fields.as_slice() else {
         return Err("expected two sessions and five server sequences".into());

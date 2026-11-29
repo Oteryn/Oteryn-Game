@@ -26,7 +26,12 @@ pub(super) fn seal_capture(root: &Path, binding: &str) -> TestResult<String> {
         digest.update((bytes.len() as u64).to_be_bytes());
         digest.update(&bytes);
     }
-    Ok(format!("{binding}:{:x}", digest.finalize()))
+    let seal: String = digest
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    Ok(format!("{binding}:{seal}"))
 }
 
 async fn settings(
