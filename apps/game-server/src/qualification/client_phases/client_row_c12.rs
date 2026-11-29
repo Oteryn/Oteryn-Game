@@ -1427,6 +1427,53 @@ fn c12_wire_proficiency_rejects_stale_xp_or_missing_perks() -> TestResult {
     require_fists_browse_row(&row, [None; 4])
 }
 
+pub(super) async fn wait_logout_mana<S: SessionStream>(
+    session: &mut Session<S>,
+    mut check_events: impl FnMut(&[SessionEvent]) -> TestResult,
+) -> TestResult<u32> {
+    let prior = session
+        .actor_vitals()
+        .ok_or("C12 pre-logout vitals absent")?
+        .mana;
+    let marker = session.last_server_sequence();
+    let until = tokio::time::Instant::now() + Duration::from_secs(12);
+    loop {
+        let remaining = until.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return Err(format!(
+                "C12 fed actor received no mana regeneration after sequence {marker}"
+            )
+            .into());
+        }
+        let events = session.wait_for_events(remaining).await?;
+        harness_support::reject_logout_collateral(&events)?;
+        check_events(&events)?;
+        let mut regenerated = None;
+        for event in &events {
+            let SessionEvent::ActorVitals(delta) = event else {
+                continue;
+            };
+            if delta.server_sequence <= marker || delta.value.mana == prior {
+                continue;
+            }
+            if regenerated.is_some() || !matches!(delta.value.mana.checked_sub(prior), Some(1 | 2))
+            {
+                return Err(format!(
+                    "C12 unexpected mana regeneration after sequence {marker}: {delta:?}"
+                )
+                .into());
+            }
+            regenerated = Some((delta.server_sequence, delta.value.mana));
+        }
+        if let Some((sequence, mana)) = regenerated {
+            evidence(&format!(
+                "C12_MANA_REGEN sequence={sequence} mana={prior}->{mana}"
+            ));
+            return Ok(mana);
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn verify_post_cast_relog<S: SessionStream>(
     mut session: Session<S>,
@@ -1457,25 +1504,10 @@ async fn verify_post_cast_relog<S: SessionStream>(
         session.service_liveness(Duration::from_millis(250)).await?;
         collect_hits(&session.take_events(), own, target, spell, &mut cast.hits)?;
     }
-    let prior_mana = session
-        .actor_vitals()
-        .ok_or("C12 pre-logout vitals absent")?
-        .mana;
-    let until = tokio::time::Instant::now() + Duration::from_secs(12);
-    let mana = loop {
-        session.service_liveness(Duration::from_millis(50)).await?;
-        collect_hits(&session.take_events(), own, target, spell, &mut cast.hits)?;
-        let mana = session
-            .actor_vitals()
-            .ok_or("C12 logout regen vitals absent")?
-            .mana;
-        if matches!(mana.checked_sub(prior_mana), Some(1 | 2)) {
-            break mana;
-        }
-        if mana != prior_mana || tokio::time::Instant::now() >= until {
-            return Err(format!("C12 expected one final mana tick: {prior_mana} -> {mana}").into());
-        }
-    };
+    let mana = wait_logout_mana(&mut session, |events| {
+        collect_hits(events, own, target, spell, &mut cast.hits)
+    })
+    .await?;
     let logout_start = wire_boundary(received)?;
     let logout_sequence = session.last_server_sequence();
     harness_support::asserted_logout(&mut session, clients.url).await?;

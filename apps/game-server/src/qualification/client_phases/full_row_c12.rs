@@ -1000,6 +1000,77 @@ pub(super) async fn wait_combat_target(
     Ok(())
 }
 
+// Global food funds natural mana regeneration. Frodo sells meat for 5 gp,
+// and each meat provides 180 seconds.
+// https://tibia.fandom.com/wiki/Food
+// https://tibia.fandom.com/wiki/Meat
+async fn buy_logout_food(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    balance: u64,
+    count: u32,
+) -> TestResult<u64> {
+    let definition = provisioning::item_reference(&provisioning::item_index()?, 3577)?;
+    let home = tile(client.world_spatial().actor_position)?;
+    let before = full_e2ef7::units(client, definition);
+    super::full_row_c09::buy_meat(client, world, definition, count).await?;
+    let expected = balance
+        .checked_sub(5 * u64::from(count))
+        .ok_or("C12 meat cost exceeds balance")?;
+    if full_e2ef7::units(client, definition) != before + u64::from(count)
+        || full_e2ef7::player_gold(client).await? != expected
+    {
+        return Err("C12 Frodo purchase failed exact meat count or gold debit".into());
+    }
+    walk_authored_return(client, world, home).await?;
+    Ok(expected)
+}
+
+async fn eat_logout_food(client: &mut DevClientSession) -> TestResult {
+    let definition = provisioning::item_reference(&provisioning::item_index()?, 3577)?;
+    let before = full_e2ef7::units(client, definition);
+    let handle = client
+        .inventory()
+        .and_then(|inventory| {
+            inventory
+                .entries
+                .iter()
+                .chain(inventory.main_backpack.iter())
+                .find(|entry| entry.item_definition_ref == definition)
+        })
+        .ok_or("C12 purchased meat absent")?
+        .handle;
+    client.take_events();
+    let used = client.use_item(handle).await?;
+    if used.status != CommandStatus::Accepted
+        || used.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed
+        || full_e2ef7::units(client, definition).checked_add(1) != Some(before)
+    {
+        return Err(format!("C12 meat use did not consume exactly one unit: {used:?}").into());
+    }
+    let fed =
+        super::full_row_c09::food_remaining(client, Some(used.result_server_sequence)).await?;
+    if fed <= 0 {
+        return Err("C12 meat use did not publish active food regeneration".into());
+    }
+    let mut debit_seen = false;
+    for event in client.take_events() {
+        if let SessionEvent::Inventory(delta) = &event {
+            if debit_seen || delta.server_sequence <= used.result_server_sequence {
+                return Err(format!("C12 unexpected food inventory frame: {delta:?}").into());
+            }
+            debit_seen = true;
+        } else {
+            harness_support::reject_logout_collateral(std::slice::from_ref(&event))?;
+        }
+    }
+    if !debit_seen {
+        return Err("C12 meat use omitted its inventory frame".into());
+    }
+    evidence(&format!("C12_FED receipt={used:?} remaining_ms={fed}"));
+    Ok(())
+}
+
 pub(super) async fn logout(
     client: &mut DevClientSession,
     url: &str,
@@ -1036,36 +1107,14 @@ pub(super) async fn logout(
         client.service_liveness(Duration::from_millis(250)).await?;
     }
     verdict::Harness::global().progress("c12-logout");
-    let mut mana = client
-        .actor_vitals()
-        .ok_or("C12 pre-logout vitals absent")?
-        .mana;
-    if prove_mana {
-        // Observe the next wire regeneration tick just before the one logout request.
-        // This makes the tested value distinct from an older below-max save as well as max mana.
-        let prior = mana;
-        let until = tokio::time::Instant::now() + Duration::from_secs(12);
-        while mana == prior {
-            if tokio::time::Instant::now() >= until {
-                return Err("C12 mana regeneration did not publish before logout".into());
-            }
-            client.service_liveness(Duration::from_millis(50)).await?;
-            mana = client
-                .actor_vitals()
-                .ok_or("C12 observed mana tick missing")?
-                .mana;
-        }
-        // The seeded Monk receives 1.5 mana units per tick, with fractional carry.
-        if !matches!(mana.checked_sub(prior), Some(1 | 2)) {
-            return Err(format!(
-                "C12 expected one regeneration tick before logout, observed {prior}->{mana}"
-            )
-            .into());
-        }
-    }
-    if prove_mana {
-        harness_support::reject_logout_collateral(&client.take_events())?;
-    }
+    let mana = if prove_mana {
+        super::client_row_c12::wait_logout_mana(client.session_mut(), |_| Ok(())).await?
+    } else {
+        client
+            .actor_vitals()
+            .ok_or("C12 pre-logout vitals absent")?
+            .mana
+    };
     harness_support::asserted_logout(client.session_mut(), url).await?;
     if prove_mana {
         harness_support::reject_logout_collateral(&client.take_events())?;
@@ -2440,12 +2489,14 @@ pub(super) async fn prepare_client_capture(
     let purchase_balance =
         acquire_pema(&mut client, world, &metadata.npcs, definition, portals).await?;
     leave_guild(&mut client, world, &metadata.npcs, dedicated_clients).await?;
+    let purchase_balance = buy_logout_food(&mut client, world, purchase_balance, 1).await?;
     let offset = std::fs::metadata(&use_log)?.len();
     select_fists_damage_perks(&mut client, dedicated_clients, definition).await?;
     require_no_use_holder_wait(&use_log, offset, "catalyst_")?;
     equip_right(&mut client, definition).await?;
 
     prove_authored_hunt(&mut client, world, &metadata.spawns, AUGMENT_BPS, false).await?;
+    eat_logout_food(&mut client).await?;
     let purchased_instance = durable_purchase(dedicated_clients, purchase_balance).await?;
     let previous = client.join_snapshot().game_session_id;
     let position = tile(client.world_spatial().actor_position)?;
@@ -2703,6 +2754,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         .into());
     }
     leave_guild(&mut client, world, &metadata.npcs, clients).await?;
+    let purchase_balance = buy_logout_food(&mut client, world, purchase_balance, 2).await?;
     let offset = std::fs::metadata(&use_log)?.len();
     select_fists_damage_perks(&mut client, clients, definition).await?;
     require_no_use_holder_wait(&use_log, offset, "catalyst_")?;
@@ -2750,6 +2802,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     equip_right(&mut client, definition).await?;
     let purchased_instance = durable_purchase(clients, purchase_balance).await?;
     let old_session = client.join_snapshot().game_session_id;
+    eat_logout_food(&mut client).await?;
     let pre_logout_mana = logout(&mut client, clients.url, true).await?;
     drop(client);
     let durable_mana = saved_mana(clients).await?;
@@ -2793,6 +2846,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     row.record_cast("fresh-admission", &replay, weapon(&fresh)?);
     let previous = fresh.join_snapshot().game_session_id;
     let position = tile(fresh.world_spatial().actor_position)?;
+    eat_logout_food(&mut fresh).await?;
     logout(&mut fresh, clients.url, false).await?;
     drop(fresh);
     super::client_row_c12::capture_full(
