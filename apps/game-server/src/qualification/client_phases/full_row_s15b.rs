@@ -13,8 +13,8 @@
 //! 4. After the window, require a new monster-attributed damage frame and HP loss. Then send
 //!    LOGOUT while in fight and require the server's refusal; wait for the ordinary combat
 //!    lock to expire and require an accepted logout on the first request.
-//! 5. Freshly admit, return to the same Rat approach with STEP, and check that the
-//!    fresh-login protection suppresses monster damage, then require damage after its
+//! 5. Freshly admit at the saved tile, observe the stationary login window, then
+//!    return to the exact Rat and require damage after its
 //!    expiry. This re-check proves that logout did not durably retain or extend the reconnect
 //!    epoch; only the separately owned fresh-admission window applies.
 use super::*;
@@ -94,6 +94,26 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         ChannelId::decode(&clients.channel)?,
     )?;
     let mut client = connect_world(clients, 0x8b).await?;
+    let pending_landing = destination(
+        world,
+        tile(client.world_spatial().actor_position)?,
+        StepDirection::West,
+    )
+    .ok_or("step=2 pending STEP requires a real landing")?;
+    client = client_disconnect_resume::recover(
+        client,
+        clients,
+        Some(ActorPosition {
+            x: i32::from(pending_landing.x),
+            y: i32::from(pending_landing.y),
+            floor: -i16::from(pending_landing.floor),
+        }),
+    )
+    .await?;
+    let mut pending_collateral = Collateral::default();
+    logout_checked(&mut pending_collateral, &mut client).await?;
+    drop(client);
+    let mut client = connect_world(clients, 0x8d).await?;
     stow_equipment(&mut client).await?;
     // Establish the baseline after the deliberate setup moves.
     client.take_events();
@@ -104,7 +124,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     )
     .await??;
     let durable_before = client_row_s15b::durable_inventory(&mut durability, clients).await?;
-    let (monster, approach) = approach_rat(&mut collateral, &mut client, world).await?;
+    let (monster, _) = approach_rat(&mut collateral, &mut client, world).await?;
     require_attribution(&client)?;
     client
         .service_liveness(fresh_quiet_budget(Duration::ZERO))
@@ -130,6 +150,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             )
         })?;
     client = recovered;
+    let protected_hp = health(&client)?;
     require_attribution(&client)?;
     evidence("S15B_CHECK step=2 committed-reconnect PASS");
 
@@ -140,7 +161,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     )
     .await?;
 
-    require_owner_protection_evidence(
+    let reentry_expiry = require_owner_protection_evidence(
         &mut collateral,
         &mut client,
         monster,
@@ -149,11 +170,20 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         "reentry_protection",
         4_000_000,
         false,
+        protected_hp,
     )
     .await?;
     evidence("S15B_CHECK step=3 reentry-refusal-and-monster-suppression PASS");
 
     player_commands(&mut client, monster, AttackIntentDisposition::Ok).await?;
+    require_damage(
+        &mut collateral,
+        &mut client,
+        monster,
+        Duration::from_secs(20),
+        "step=4 post-expiry client damage",
+    )
+    .await?;
     let refused = client.session_mut().logout().await?;
     let Some(oteryn_protocol_oteryn::logout::LogoutResult::InFight { retry_after_ms }) =
         refused.result
@@ -162,12 +192,32 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             format!("step=4 combat logout refusal observed={refused:?} need=InFight").into(),
         );
     };
-    client_row_s15b::require_exact_logout_lock(
-        client.join_snapshot().game_session_id.as_bytes(),
+    let resumed_session = client.join_snapshot().game_session_id;
+    let lock = client_row_s15b::require_exact_logout_lock(
+        resumed_session.as_bytes(),
         retry_after_ms,
         None,
     )?;
-    retreat_and_logout(&mut collateral, &mut client, world).await?;
+    require_post_expiry_lock(resumed_session.as_bytes(), monster, reentry_expiry, lock)?;
+    retreat(&mut collateral, &mut client, world).await?;
+    wait_combat_clear(&mut client).await?;
+    let outside = route(world, tile(client.world_spatial().actor_position)?, |at| {
+        world
+            .base()
+            .tile(at.x, at.y, at.floor)
+            .is_some_and(|tile| !tile.protection_zone() && !tile.no_logout())
+    })
+    .ok_or("step=4 no ordinary logout tile outside protection")?;
+    walk_s15b(&mut collateral, &mut client, world, &outside).await?;
+    let saved_position = client.world_spatial().actor_position;
+    logout_checked(&mut collateral, &mut client).await?;
+    require_outside_expiry(resumed_session.as_bytes(), lock)?;
+    let released =
+        client_row_s15b::observe_logout_session(&mut durability, resumed_session.as_bytes())
+            .await?;
+    if released.0 != 3 || released.1 {
+        return Err(format!("step=4 accepted logout lacks terminal release: {released:?}").into());
+    }
     evidence("S15B_CHECK step=4 expiry-damage-and-logout-refusal PASS");
     drop(client);
 
@@ -186,50 +236,162 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if client_row_s15b::durable_inventory(&mut durability, clients).await? != durable_before {
         return Err("step=5 fresh-login durable inventory or nested containment changed".into());
     }
-    // The commit is between the request start and the joined-session receipt.
-    // Demand silence only through the earliest possible expiry.
+    let fresh_session = fresh.join_snapshot().game_session_id;
+    let fresh_owner =
+        client_row_s15b::observe_logout_session(&mut durability, fresh_session.as_bytes()).await?;
+    if fresh_session == resumed_session
+        || fresh.world_spatial().actor_position != saved_position
+        || fresh_owner != (2, true, false)
+    {
+        return Err(format!(
+            "step=5 fresh identity, exact saved tile or loss epoch mismatch: {fresh_owner:?}"
+        )
+        .into());
+    }
+    require_fresh_owner_epoch(fresh_session.as_bytes())?;
     if admitted_at.duration_since(admission_started) >= fresh_quiet_budget(Duration::ZERO) {
-        return Err(
-            "step=5 fresh-login need=observable-admission-commit-window-before-protection-expires"
-                .into(),
-        );
+        return Err("step=5 missing observable fresh-login protection window".into());
     }
     require_attribution(&fresh)?;
-    walk_during_fresh_protection(
-        &mut collateral,
-        &mut fresh,
-        world,
-        approach,
-        admission_started,
-    )
-    .await?;
-    let remaining = fresh_quiet_budget(admission_started.elapsed());
-    if remaining.is_zero() {
-        return Err(
-            "step=5 fresh-login need=reachable-rat-within-admission-protection-window".into(),
-        );
-    }
     require_quiet(
         &mut collateral,
         &mut fresh,
         monster,
-        remaining,
-        "step=5 fresh-login protection",
+        fresh_quiet_budget(admission_started.elapsed()),
+        "step=5 stationary fresh-login protection",
     )
     .await?;
-    require_owner_protection_evidence(
+    fresh
+        .service_liveness(fresh_quiet_budget(admitted_at.elapsed()))
+        .await?;
+    collateral.take_checked_events(&mut fresh)?;
+    approach_exact_rat(&mut collateral, &mut fresh, world, monster).await?;
+    require_damage(
         &mut collateral,
         &mut fresh,
         monster,
-        world,
-        admitted_at + fresh_quiet_budget(Duration::ZERO),
-        "fresh_login_protection",
-        oteryn_gameplay_entities::carrier::runtime_actor_reentry::FRESH_LOGIN_PROTECTION_MICROS,
-        true,
+        Duration::from_secs(20),
+        "step=5 fresh-login post-expiry client damage",
     )
     .await?;
     evidence("S15B_CHECK step=5 fresh-admission-window-not-reentry-epoch PASS");
     retreat_and_logout(&mut collateral, &mut fresh, world).await
+}
+
+fn require_fresh_owner_epoch(session: &[u8; 16]) -> TestResult {
+    use client_row_s15b::{owner_field as field, read_owner_log};
+    let log = read_owner_log()?;
+    let session = uuid_text(session);
+    let mut fresh = None;
+    for line in log
+        .lines()
+        .filter(|line| field(line, "session") == Some(&session))
+    {
+        match field(line, "event") {
+            Some("reentry_protection") => {
+                return Err(format!("step=5 stale reentry interval: {line}").into());
+            }
+            Some("fresh_login_protection") if fresh.is_none() => fresh = Some(line),
+            Some("fresh_login_protection") => {
+                return Err("step=5 duplicate fresh protection interval".into());
+            }
+            _ => {}
+        }
+    }
+    let line = fresh.ok_or("step=5 missing fresh owner interval")?;
+    let start: u64 = field(line, "start_us")
+        .ok_or("missing fresh start")?
+        .parse()?;
+    let expiry: u64 = field(line, "expiry_us")
+        .ok_or("missing fresh expiry")?
+        .parse()?;
+    if expiry.checked_sub(start) != Some(10_000_000) {
+        return Err(format!("step=5 incorrect fresh owner interval: {line}").into());
+    }
+    evidence(&format!("S15B_FRESH_OWNER {line}"));
+    Ok(())
+}
+
+fn require_outside_expiry(session: &[u8; 16], lock: u64) -> TestResult {
+    use client_row_s15b::{owner_field as field, read_owner_log};
+    let log = read_owner_log()?;
+    let session = uuid_text(session);
+    let mut decisions = log.lines().filter(|line| {
+        field(line, "session") == Some(&session)
+            && field(line, "event") == Some("logout_outside_clear")
+    });
+    let line = decisions
+        .next()
+        .ok_or("step=4 missing outside-zone logout decision")?;
+    let at: u64 = field(line, "owner_us")
+        .ok_or("missing outside logout timestamp")?
+        .parse()?;
+    if decisions.next().is_some() || at < lock {
+        return Err(
+            format!("step=4 logout before ordinary expiry or duplicate decision: {line}").into(),
+        );
+    }
+    evidence(&format!(
+        "S15B_OUTSIDE_EXPIRY previous_lock_us={lock} {line}"
+    ));
+    Ok(())
+}
+
+fn lock_matches_post_expiry(expiry: u64, hit: Option<u64>, swing: Option<u64>, lock: u64) -> bool {
+    hit.is_some_and(|at| at >= expiry && Some(at) <= swing)
+        && swing.and_then(|at| at.checked_add(60_000_000)) == Some(lock)
+}
+
+fn require_post_expiry_lock(
+    session: &[u8; 16],
+    rat: EntityRef,
+    expiry: u64,
+    lock: u64,
+) -> TestResult {
+    use client_row_s15b::{owner_field as field, read_owner_log};
+    let log = read_owner_log()?;
+    let session = uuid_text(session);
+    let rat_id = uuid_text(&rat.identity);
+    let generation = rat.generation.to_string();
+    let mut last_swing = None;
+    let mut post_expiry_hit = None;
+    let decision = log
+        .lines()
+        .find(|line| {
+            field(line, "session") == Some(&session)
+                && field(line, "event") == Some("logout_pve_lock")
+        })
+        .ok_or("step=4 missing lock decision")?;
+    let decided: u64 = field(decision, "owner_us")
+        .ok_or("missing lock timestamp")?
+        .parse()?;
+    for line in log.lines().filter(|line| {
+        field(line, "session") == Some(&session)
+            && field(line, "attacker") == Some(&rat_id)
+            && field(line, "generation") == Some(&generation)
+            && field(line, "event") == Some("monster_melee_swing")
+    }) {
+        let at: u64 = field(line, "owner_us")
+            .ok_or("missing swing timestamp")?
+            .parse()?;
+        if at >= expiry && at <= decided {
+            match field(line, "outcome") {
+                Some("hit") => {
+                    post_expiry_hit = post_expiry_hit.max(Some(at));
+                    last_swing = last_swing.max(Some(at));
+                }
+                Some("zero_roll" | "blocked_or_miss") => last_swing = last_swing.max(Some(at)),
+                _ => {}
+            }
+        }
+    }
+    if !lock_matches_post_expiry(expiry, post_expiry_hit, last_swing, lock) {
+        return Err(format!("step=4 lock lacks post-expiry Rat damage or is stale: {decision} last_swing={last_swing:?}").into());
+    }
+    evidence(&format!(
+        "S15B_POST_EXPIRY_LOCK last_swing={last_swing:?} {decision}"
+    ));
+    Ok(())
 }
 
 async fn require_owner_protection_evidence(
@@ -241,7 +403,8 @@ async fn require_owner_protection_evidence(
     protection_event: &str,
     duration_us: u64,
     expiry_inclusive: bool,
-) -> TestResult {
+    protected_hp: u32,
+) -> TestResult<u64> {
     let path = required("NODE_BOOT_CAST_EVIDENCE_LOG")?;
     let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
     let attacker = uuid_text(&rat.identity);
@@ -252,7 +415,7 @@ async fn require_owner_protection_evidence(
             .find_map(|(key, value)| (key == name).then_some(value))
     }
     loop {
-        collateral.take_checked_events(client)?;
+        let events = collateral.take_checked_events(client)?;
         let log = std::fs::read_to_string(&path)?;
         let lines = || {
             log.lines()
@@ -311,6 +474,14 @@ async fn require_owner_protection_evidence(
             }
         };
         let first = attempts.first().copied();
+        if first.is_none()
+            && (health(client)? < protected_hp
+                || events
+                    .iter()
+                    .any(|event| incoming_damage(event, Some(rat)) > 0))
+        {
+            return Err("step=3 client observed damage without a post-protection Rat swing".into());
+        }
         if let Some((owner_us, swing)) = first
             && (owner_us < expiry || (expiry_inclusive && owner_us == expiry))
         {
@@ -385,7 +556,7 @@ async fn require_owner_protection_evidence(
                 evidence(&format!(
                     "S15B_RAT_EXPIRY session={session} attacker={attacker} generation={generation} expiry_us={expiry} distance={distance} steps={steps} bound_us={bound_us} frame={baseline}"
                 ));
-                return Ok(());
+                return Ok(expiry);
             }
         }
         // One extra sampling interval lets the owner furnish a frame beyond the
@@ -553,54 +724,7 @@ fn unprotected(world: &BundleWorld, at: TilePos) -> bool {
         .is_some_and(|tile| !tile.protection_zone())
 }
 
-async fn walk_during_fresh_protection(
-    collateral: &mut Collateral,
-    client: &mut DevClientSession,
-    world: &BundleWorld,
-    approach: TilePos,
-    admitted_at: tokio::time::Instant,
-) -> TestResult {
-    let here = tile(client.world_spatial().actor_position)?;
-    let path = route(world, here, |at| at == approach)
-        .ok_or("step=5 fresh-login need=walkable-route-to-rat")?;
-    let before = health(client)?;
-    for direction in path {
-        if fresh_quiet_budget(admitted_at.elapsed()).is_zero() {
-            return Err("step=5 fresh-login route exceeded the protection window".into());
-        }
-        let expected = destination(
-            world,
-            tile(client.world_spatial().actor_position)?,
-            direction,
-        );
-        let outcome = client.step(direction).await?;
-        if outcome.disposition != StepDisposition::Moved
-            || outcome.world_spatial_delta.is_none()
-            || Some(tile(client.world_spatial().actor_position)?) != expected
-        {
-            return Err(format!(
-                "step=5 fresh-login STEP did not reach the rat route: {outcome:?}"
-            )
-            .into());
-        }
-        let lost_health = health(client)? < before;
-        let saw_damage = collateral
-            .take_checked_events(client)?
-            .iter()
-            .any(|event| incoming_damage(event, None) > 0);
-        if lost_health || saw_damage {
-            return Err("step=5 fresh-login observed=damage-during-route-to-rat".into());
-        }
-        if outcome.step_wait_ms != 0 {
-            client
-                .service_liveness(Duration::from_millis(u64::from(outcome.step_wait_ms)))
-                .await?;
-        }
-    }
-    Ok(())
-}
-
-async fn retreat_and_logout(
+async fn retreat(
     collateral: &mut Collateral,
     client: &mut DevClientSession,
     world: &BundleWorld,
@@ -613,8 +737,17 @@ async fn retreat_and_logout(
             .is_some_and(|tile| tile.protection_zone())
     })
     .ok_or("step=logout-lock need=walkable-protection-zone-to-break-rat-aggro")?;
-    walk_s15b(collateral, client, world, &refuge).await?;
-    logout_after_combat(collateral, client).await
+    walk_s15b(collateral, client, world, &refuge).await
+}
+
+async fn retreat_and_logout(
+    collateral: &mut Collateral,
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+) -> TestResult {
+    retreat(collateral, client, world).await?;
+    wait_combat_clear(client).await?;
+    logout_checked(collateral, client).await
 }
 
 fn require_attribution(client: &DevClientSession) -> TestResult {
@@ -799,10 +932,7 @@ async fn require_damage(
     ).into())
 }
 
-async fn logout_after_combat(
-    collateral: &mut Collateral,
-    client: &mut DevClientSession,
-) -> TestResult {
+async fn wait_combat_clear(client: &mut DevClientSession) -> TestResult {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(70);
     while !client
         .session_mut()
@@ -817,6 +947,10 @@ async fn logout_after_combat(
             .service_liveness(remaining.min(Duration::from_millis(100)))
             .await?;
     }
+    Ok(())
+}
+
+async fn logout_checked(collateral: &mut Collateral, client: &mut DevClientSession) -> TestResult {
     let reply = client.session_mut().logout().await?;
     if reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(
@@ -834,6 +968,29 @@ async fn logout_after_combat(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn post_expiry_lock_requires_new_damage_and_rejects_a_carried_deadline() {
+        assert!(lock_matches_post_expiry(
+            100,
+            Some(120),
+            Some(130),
+            60_000_130
+        ));
+        assert!(!lock_matches_post_expiry(
+            100,
+            Some(90),
+            Some(130),
+            60_000_130
+        ));
+        assert!(!lock_matches_post_expiry(
+            100,
+            Some(120),
+            Some(130),
+            60_000_090
+        ));
+        assert!(!lock_matches_post_expiry(100, None, Some(130), 60_000_130));
+    }
 
     #[test]
     fn walking_time_does_not_extend_fresh_login_protection() {

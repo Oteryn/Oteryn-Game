@@ -1875,7 +1875,7 @@ parts = [value.lstrip("0") or "0" for value in match.groups()]
 if any(len(value) > 20 for value in parts):
     sys.exit(1)
 start, count = map(int, parts)
-sys.exit(not (count < 2**64 and start <= 202 < start + count))
+sys.exit(not (count < 2**64 and any(start <= row < start + count for row in (27, 202))))
 PY_S15B_BATCH
 }
 

@@ -301,6 +301,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ));
         }
         #[cfg(feature = "qualification-cast-evidence")]
+        if in_protection_zone == Some(false) && retry.is_none() {
+            let session = super::format_connection_trace(*session.as_bytes());
+            operator_event(&format!(
+                "event=logout_outside_clear session={session} owner_us={owner_us} source={}:{}",
+                file!(),
+                line!(),
+            ));
+        }
+        #[cfg(feature = "qualification-cast-evidence")]
         if in_protection_zone == Some(true) && retry.is_none() {
             let session = super::format_connection_trace(*session.as_bytes());
             let until_us = until_us.unwrap_or(0);

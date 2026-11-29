@@ -632,7 +632,7 @@ pub(super) fn require_exact_logout_lock(
     Ok(until_us)
 }
 
-fn owner_field<'a>(line: &'a str, name: &str) -> Option<&'a str> {
+pub(super) fn owner_field<'a>(line: &'a str, name: &str) -> Option<&'a str> {
     line.split_whitespace()
         .filter_map(|token| token.split_once('='))
         .find_map(|(key, value)| (key == name).then_some(value))
@@ -642,7 +642,7 @@ fn owner_number(line: &str, key: &str) -> TestResult<u64> {
     Ok(owner_field(line, key).ok_or(key)?.parse()?)
 }
 
-fn read_owner_log() -> TestResult<String> {
+pub(super) fn read_owner_log() -> TestResult<String> {
     Ok(std::fs::read_to_string(required(
         "NODE_BOOT_CAST_EVIDENCE_LOG",
     )?)?)
@@ -776,7 +776,7 @@ fn a_fresh_pve_lock_rejects_a_shortened_or_stale_deadline() {
 
 // Observe the same admission before and after LOGOUT. A grace release requires a
 // control-loss epoch, which terminal release retains in the original session row.
-async fn observe_logout_session(
+pub(super) async fn observe_logout_session(
     connection: &mut sqlx::PgConnection,
     session: &[u8],
 ) -> TestResult<(i16, bool, bool)> {
