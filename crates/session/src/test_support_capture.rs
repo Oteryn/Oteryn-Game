@@ -99,10 +99,14 @@ pub async fn replay_vitals_with_events(
     while (session.stream.reader().position() as usize) < recording.len() {
         let body = read_frame(&mut session.stream).await?;
         let frame = decode_wire_envelope(&body)?;
-        frame.validate(Direction::ServerToClient, true)?;
         if frame.message_type() == MessageType::ServerAccepted && checkpoints.peek().is_none() {
+            frame.validate(Direction::ServerToClient, false)?;
+            if decode_server_accepted(frame.payload())?.game_session_id == game_session_id {
+                return Err("replay captured the same session for the fresh admission".into());
+            }
             break;
         }
+        frame.validate(Direction::ServerToClient, true)?;
         session.check_generation(&frame)?;
         let sequence = match frame.message_type() {
             MessageType::LivenessProbe => continue,
