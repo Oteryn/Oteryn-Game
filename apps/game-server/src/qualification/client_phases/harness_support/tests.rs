@@ -443,7 +443,7 @@ fn route_occupant_rejects_empty_tile_and_unexpected_motion() -> TestResult {
 #[test]
 fn migrated_rows_keep_shared_logout_and_route_assertions() {
     for (source, expected) in [
-        (include_str!("../full_row_c01.rs"), 2),
+        (include_str!("../full_row_c01.rs"), 3),
         (include_str!("../full_row_g27.rs"), 2),
     ] {
         assert_eq!(

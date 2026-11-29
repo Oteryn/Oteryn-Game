@@ -22,7 +22,7 @@ fn request(bytes: &[u8]) -> Option<([u8; 16], &str)> {
     let text = std::str::from_utf8(bytes).ok()?.trim_end_matches('\n');
     let (session, profile) = text.strip_prefix("qualify ")?.split_once(' ')?;
     let session = parse_operation_id(session.as_bytes())?;
-    if !matches!(profile, "i12" | "premium") {
+    if !matches!(profile, "c01-gold" | "i12" | "premium") {
         spell_build(profile)?;
     }
     Some((session, profile))
@@ -811,6 +811,7 @@ async fn prepare_build(
             native,
             deadline,
             &[(3456, 1), (10310, 1)],
+            true,
         )
         .await;
     }
@@ -818,6 +819,30 @@ async fn prepare_build(
         *current.current_character_lease().character_id().as_bytes(),
     )
     .map_err(|error| format!("qualification character: {error:?}"))?;
+    if profile == "c01-gold" {
+        let record = qualification_build::retry_holder(
+            Some(root),
+            deadline,
+            qualification_build::authority_busy,
+            async || root.read_current_character(authority, character).await,
+        )
+        .await
+        .map_err(qualification_build::debug)?;
+        if uuid_text(record.account_id.as_bytes()) != "01934f10-7c00-7000-8000-00000000001f" {
+            return Err("qualification gold requires the C01 account".into());
+        }
+        return prepare_items(
+            root,
+            authority,
+            proof,
+            &current,
+            native,
+            deadline,
+            &[(3035, 2), (3031, 5)],
+            false,
+        )
+        .await;
+    }
     if profile == "premium" {
         #[cfg(feature = "qualification-spawn")]
         {
@@ -889,7 +914,10 @@ async fn prepare_build(
     } else {
         &[(3276, 1), (3003, 1), (3457, 1)]
     };
-    prepare_items(root, authority, proof, &current, native, deadline, gear).await
+    prepare_items(
+        root, authority, proof, &current, native, deadline, gear, true,
+    )
+    .await
 }
 
 pub(crate) fn fixture_build_spec<'a>(
@@ -941,6 +969,7 @@ async fn prepare_items(
     native: &NativeGameplayState,
     deadline: tokio::time::Instant,
     item_ids: &[(u32, u32)],
+    ensure_gear: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     use crate::durability::item_mint::TypedDefinitionRef;
     use crate::durability::item_transfer::CurrentCharacterItemFence;
@@ -976,7 +1005,7 @@ async fn prepare_items(
         .map_err(|error| format!("qualification inventory: {error:?}"))
     };
     let mut inventory = read_inventory().await?;
-    if inventory.backpack.is_none() {
+    if ensure_gear && inventory.backpack.is_none() {
         use crate::durability::starter_grant::{StarterGrantOutcome, StarterTemplate};
         let template = StarterTemplate {
             key: fixture_gear_claim(current.current_game_session_id(), "backpack"),
@@ -1023,11 +1052,12 @@ async fn prepare_items(
                 .ok_or("qualification Item absent")?
                 .into(),
         };
-        if inventory
-            .equipment
-            .iter()
-            .chain(bag.entries.iter().map(|entry| &entry.item))
-            .any(|existing| existing.definition == definition && existing.quantity >= quantity)
+        if ensure_gear
+            && inventory
+                .equipment
+                .iter()
+                .chain(bag.entries.iter().map(|entry| &entry.item))
+                .any(|existing| existing.definition == definition && existing.quantity >= quantity)
         {
             continue;
         }

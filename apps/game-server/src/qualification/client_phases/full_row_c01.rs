@@ -481,7 +481,24 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     // Sam's Global sell prices: https://www.tibiawiki.com.br/wiki/Club
     // and https://www.tibiawiki.com.br/wiki/Chain_Armor.
     const PRICES: [u32; 2] = [5, 200];
-    full_e2ef7::earn_gold(&mut client, world, u64::from(PRICES.iter().sum::<u32>())).await?;
+    let before_gold = full_e2ef7::player_gold(&mut client).await?;
+    let setup_session = client.join_snapshot().game_session_id;
+    evidence("FIXTURE row=C01.full profile=c01-gold delta_gold=205 platinum_coins=2 gold_coins=5 purpose=sam-equipment");
+    request_fixture_control(
+        uuid_text(setup_session.as_bytes()),
+        "--profile",
+        "c01-gold".to_owned(),
+    )
+    .await?;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
+    let mut client = connect_world(clients, 0xc3)
+        .await
+        .map_err(|error| admission_error("fixture-readback", error))?;
+    if client.join_snapshot().game_session_id == setup_session
+        || full_e2ef7::player_gold(&mut client).await? != before_gold + 205
+    {
+        return Err("C01 gold fixture did not publish exactly 205 additional gold on fresh admission".into());
+    }
     let sam = metadata
         .npcs
         .npcs
