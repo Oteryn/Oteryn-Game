@@ -300,6 +300,7 @@ struct AuditedClient {
     client: DevClientSession,
     expected_capacity: InventoryCapacity,
     observed_capacity: Option<InventoryCapacity>,
+    admission_capacity_sequence: Option<u64>,
     events: Vec<SessionEvent>,
 }
 
@@ -320,6 +321,13 @@ impl std::ops::DerefMut for AuditedClient {
 impl AuditedClient {
     fn collect_frames(&mut self) -> TestResult<()> {
         for event in self.client.take_events() {
+            if let Some(expected) = self.admission_capacity_sequence {
+                let SessionEvent::InventoryCapacity(delta) = &event else {
+                    return Err(format!("I17c expected capacity at first post-snapshot sequence={expected}, received domain={}", event.domain_id()).into());
+                };
+                require_admission_sequence(expected, delta.server_sequence)?;
+                self.admission_capacity_sequence = None;
+            }
             if let SessionEvent::InventoryCapacity(delta) = &event {
                 require_capacity(self.expected_capacity, delta.value)
                     .map_err(|error| format!("sequence={}: {error}", delta.server_sequence))?;
@@ -352,6 +360,13 @@ impl AuditedClient {
                 .await?;
         }
     }
+}
+
+fn require_admission_sequence(expected: u64, observed: u64) -> TestResult<()> {
+    if observed != expected {
+        return Err(format!("I17c expected capacity immediately after snapshot: sequence={expected}, observed={observed}").into());
+    }
+    Ok(())
 }
 
 fn require_drop_cell(expected: &[u8], observed: Option<&[u8]>) -> TestResult<()> {
@@ -458,13 +473,19 @@ async fn expected_capacity(clients: &SeamClients<'_>) -> TestResult<InventoryCap
 }
 
 async fn audit_admission(
-    client: DevClientSession,
+    mut client: DevClientSession,
     clients: &SeamClients<'_>,
 ) -> TestResult<AuditedClient> {
+    let first_sequence = client
+        .session_mut()
+        .last_server_sequence()
+        .checked_add(1)
+        .ok_or("I17c admission sequence overflow")?;
     let mut audited = AuditedClient {
         client,
         expected_capacity: expected_capacity(clients).await?,
         observed_capacity: None,
+        admission_capacity_sequence: Some(first_sequence),
         events: Vec::new(),
     };
     audited.await_capacity("admission").await?;
@@ -1730,6 +1751,13 @@ mod tests {
         });
         check_busy_frames(&[frame(2, before)], None, &before)?;
         assert!(check_busy_frames(&[late, frame(4, before)], None, &before).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn admission_capacity_must_be_the_next_sequence() -> TestResult {
+        require_admission_sequence(8, 8)?;
+        assert!(require_admission_sequence(8, 9).is_err());
         Ok(())
     }
 
