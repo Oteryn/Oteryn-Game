@@ -9,12 +9,30 @@ mod m01_replay;
 type ReplayResult<T> = Result<T, Box<dyn std::error::Error>>;
 
 #[test]
-fn rejects_inconsistent_m01_receipt() -> ReplayResult<()> {
-    let bytes = b"real-session 7 1 20\n\x08\x03";
+#[ignore = "requires fresh node-boot captures"]
+fn replays_live_m01_receipts() -> ReplayResult<()> {
+    let root = std::path::PathBuf::from(std::env::var("E2E_ALL_CAPTURE_DIR")?);
+    let run = std::env::var("M01_CAPTURE_RUN")?;
+    let batch = std::env::var("OTERYN_E2E_ROW_BATCH")?;
+    let header = std::fs::read_to_string(root.join("m01-run"))?;
+    let [_, _, _, session] = header.split_ascii_whitespace().collect::<Vec<_>>()[..] else {
+        return Err("malformed M01 capture identity".into());
+    };
+    m01_replay::replay(&root, &run, &batch, session)
+}
+
+#[test]
+fn rejects_inconsistent_m01_receipt() {
+    let bytes = b"real-session\n\x08\x03";
     assert!(m01_replay::read_result(bytes, "other-session").is_err());
-    let result = m01_replay::read_result(bytes, "real-session")?;
+    assert!(m01_replay::read_result(bytes, "real-session").is_err());
+    let result = GatedCommandResult {
+        command_id: 7,
+        status: CommandStatus::Accepted,
+        server_sequence: 20,
+        payload: vec![8, 3],
+    };
     assert!(project(&result).is_err());
-    Ok(())
 }
 
 #[test]

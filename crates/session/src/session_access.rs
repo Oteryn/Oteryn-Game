@@ -290,6 +290,17 @@ impl<S: SessionStream> Session<S> {
         std::mem::take(&mut self.duplicates)
     }
 
+    /// Retains the exact reply frame for the next command until it is taken.
+    pub fn capture_command_result(&mut self) {
+        self.command_result_capture = Some(Vec::new());
+    }
+
+    pub fn take_command_result_capture(&mut self) -> Option<Vec<u8>> {
+        self.command_result_capture
+            .take()
+            .filter(|frame| !frame.is_empty())
+    }
+
     /// Returns (and clears) the pushed deltas applied since the last call, in order.
     pub fn take_events(&mut self) -> Vec<SessionEvent> {
         std::mem::take(&mut self.events)

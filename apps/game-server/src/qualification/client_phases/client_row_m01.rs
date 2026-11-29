@@ -9,9 +9,7 @@ mod m01_replay;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     match verdict::observe(journey(clients)).await {
-        Ok(()) => evidence(
-            "e2e_all scenario=M01.client status=PASS evidence=movement-relog-and-native-replay",
-        ),
+        Ok(()) => evidence("M01_CAPTURE_READY"),
         Err(error) => {
             evidence(&format!("M01_CLIENT_CAPTURE_GAP {error}"));
             evidence(
@@ -66,11 +64,9 @@ impl Capture {
         Ok(())
     }
 
-    fn verify(self) -> TestResult {
+    fn finish(self) -> TestResult {
         self.write("complete", b"M01.client\n")?;
-        m01_replay::replay(&self.root, &self.run, &self.batch, &self.session)?;
-        evidence(&format!("M01_CHECK replay PASS session={}", self.session));
-        Ok(())
+        m01_replay::replay(&self.root, &self.run, &self.batch, &self.session)
     }
 
     async fn command(
@@ -79,16 +75,25 @@ impl Capture {
         name: &str,
         intent: TargetMoveIntent,
     ) -> TestResult<u64> {
-        let payload = encode_target_move_intent(intent)
-            .map_err(|error| format!("M01 {name} encode: {error:?}"))?;
-        let result = client
-            .session_mut()
-            .gated_command(
-                CAPABILITY_TARGET_MOVE_V1,
-                COMMAND_TYPE_TARGET_MOVE_INTENT,
-                &payload,
-            )
-            .await?;
+        client.session_mut().capture_command_result();
+        let result = match intent {
+            TargetMoveIntent::Walk(position) => client.session_mut().target_walk(position).await?,
+            intent => {
+                let payload = encode_target_move_intent(intent)
+                    .map_err(|error| format!("M01 {name} encode: {error:?}"))?;
+                client
+                    .session_mut()
+                    .gated_command(
+                        CAPABILITY_TARGET_MOVE_V1,
+                        COMMAND_TYPE_TARGET_MOVE_INTENT,
+                        &payload,
+                    )
+                    .await?
+            }
+        };
+        if !client.session_mut().take_duplicate_outcomes().is_empty() {
+            return Err(format!("M01 {name}: duplicate command reply").into());
+        }
         let response = project(&result)?;
         let expected = WalkResponse {
             status: CommandStatus::Accepted,
@@ -97,12 +102,12 @@ impl Capture {
         if response != expected {
             return Err(format!("M01 {name} observed {response:?}, expected {expected:?}").into());
         }
-        let mut bytes = format!(
-            "{} {} {} {}\n",
-            self.session, result.command_id, result.status as u32, result.server_sequence
-        )
-        .into_bytes();
-        bytes.extend(&result.payload);
+        let frame = client
+            .session_mut()
+            .take_command_result_capture()
+            .ok_or("M01 command result frame was not retained")?;
+        let mut bytes = format!("{}\n", self.session).into_bytes();
+        bytes.extend(frame);
         self.write(name, &bytes)?;
         Ok(result.server_sequence)
     }
@@ -145,9 +150,8 @@ async fn step_once(
         StepDirection::West => 3,
         _ => return Err("M01 requires a cardinal STEP".into()),
     };
-    let forecast = own_motion(client)
-        .ok_or("M01 STEP forecast absent")?
-        .prewalk_ms[forecast_index];
+    let before = own_motion(client).ok_or("M01 STEP forecast absent")?;
+    let forecast = before.prewalk_ms[forecast_index];
     let outcome = client.step(direction).await?;
     if outcome.disposition != StepDisposition::Moved || position(client) != expected {
         return Err(format!(
@@ -158,7 +162,11 @@ async fn step_once(
         .into());
     }
     let committed = own_motion(client).ok_or("M01 STEP motion absent")?;
-    if forecast == 0 || outcome.step_wait_ms != forecast || committed.step_duration_ms != forecast {
+    if forecast == 0
+        || outcome.step_wait_ms != forecast
+        || committed.step_duration_ms != forecast
+        || before.translation_revision.checked_add(1) != Some(committed.translation_revision)
+    {
         return Err(format!(
             "M01 STEP pacing forecast={forecast} receipt={} motion={}",
             outcome.step_wait_ms, committed.step_duration_ms
@@ -279,12 +287,33 @@ fn assert_stationary(
     facing: Option<StepDirection>,
 ) -> TestResult {
     use oteryn_dev_client::native_session::SessionEvent;
+    use oteryn_protocol_oteryn::{container_tree, item_view, npc_service, quest_log};
+    if !client.session_mut().take_duplicate_outcomes().is_empty() {
+        return Err(format!("M01 {label}: duplicate command reply").into());
+    }
     let own = client
         .world_entities()
         .map(|entities| *entities.own_identity());
     for event in client.take_events() {
         if is_no_way(&event) {
             return Err(format!("M01 {label}: There is no way.").into());
+        }
+        match event.domain_id() {
+            item_view::STATE_DOMAIN_CHARACTER_INVENTORY
+            | item_view::STATE_DOMAIN_OPEN_CONTAINER
+            | container_tree::STATE_DOMAIN_CONTAINER_VIEWS
+            | quest_log::STATE_DOMAIN_QUEST_LOG
+            | npc_service::STATE_DOMAIN_NPC_CONVERSATION
+            | npc_service::STATE_DOMAIN_NPC_TRADE_WINDOW => {
+                return Err(format!("M01 {label}: unexpected domain {}", event.domain_id()).into());
+            }
+            _ => {}
+        }
+        if matches!(
+            event,
+            SessionEvent::AchievementEarned(_) | SessionEvent::InventoryCapacity(_)
+        ) {
+            return Err(format!("M01 {label}: unexpected grant or capacity change").into());
         }
         let at = match event {
             SessionEvent::WorldSpatial(delta) => delta.value.actor_position,
@@ -443,16 +472,17 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err(format!("M01 town entry {:?}", position(&client)).into());
     }
     step_once(&mut client, StepDirection::North, temple(1)).await?;
-    evidence("M01_CHECK step PASS landed=32369,32237,7");
+    step_once(&mut client, StepDirection::North, temple(2)).await?;
+    evidence("M01_CHECK step PASS landed=32369,32237,7 then 32369,32236,7");
     let receipt_sequence = capture
         .command(&mut client, "autowalk", TargetMoveIntent::Walk(temple(6)))
         .await?;
     expect_path(
         &mut client,
         "autowalk arrival",
-        temple(1),
+        temple(2),
         receipt_sequence,
-        &[temple(2), temple(3), temple(4), temple(5), temple(6)],
+        &[temple(3), temple(4), temple(5), temple(6)],
         None,
     )
     .await?;
@@ -625,6 +655,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .into());
     }
     let client_session = client.join_snapshot().game_session_id;
+    let inventory = client
+        .inventory()
+        .ok_or("M01 pre-logout inventory absent")?
+        .clone();
     let mut database =
         tokio::time::timeout(LANDING_DEADLINE, sqlx::PgConnection::connect(clients.url))
             .await
@@ -653,8 +687,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if relog.join_snapshot().game_session_id == client_session || position(&relog) != saved {
         return Err(format!("M01 relog expected {saved:?}, got {:?}", position(&relog)).into());
     }
+    if relog.inventory() != Some(&inventory) {
+        return Err("M01 inventory changed across logout and relog".into());
+    }
     evidence(&format!("M01_CHECK relog PASS position={saved:?}"));
-    capture.verify()
+    capture.finish()
 }
 
 #[test]

@@ -197,6 +197,7 @@ impl<S: SessionStream> Session<S> {
             unusable: false,
             last_refusal_detail: None,
             duplicates: Vec::new(),
+            command_result_capture: None,
             last_probe_id: 0,
             selected_capabilities,
             gated_snapshots,

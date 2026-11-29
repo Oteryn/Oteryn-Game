@@ -324,6 +324,30 @@ pub struct GatedCommandResult {
     pub payload: Vec<u8>,
 }
 
+impl GatedCommandResult {
+    /// Decodes a retained, post-admission CommandResult envelope.
+    pub fn decode_wire_frame(frame: &[u8]) -> Result<(u64, Self), SessionError> {
+        let envelope = decode_wire_envelope(frame)?;
+        envelope.validate(Direction::ServerToClient, true)?;
+        if envelope.message_type() != MessageType::CommandResult {
+            return Err(SessionError::UnexpectedMessage {
+                expected: MessageType::CommandResult,
+                actual: envelope.message_type(),
+            });
+        }
+        let reply = decode_command_result(envelope.payload())?;
+        Ok((
+            envelope.connection_generation(),
+            Self {
+                command_id: reply.command_id,
+                status: reply.status,
+                server_sequence: envelope.server_sequence(),
+                payload: reply.payload.to_vec(),
+            },
+        ))
+    }
+}
+
 /// A `StateDelta` of a selected capability's domain, payload undecoded; its revision is applied.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GatedDelta {
@@ -390,6 +414,7 @@ pub struct Session<S> {
     last_refusal_detail: Option<item_movement::RefusalDetail>,
     first_command_id: u64,
     duplicates: Vec<DuplicateOutcome>,
+    command_result_capture: Option<Vec<u8>>,
     last_probe_id: u64,
     selected_capabilities: Vec<u32>,
     gated_snapshots: Vec<GatedSnapshot>,

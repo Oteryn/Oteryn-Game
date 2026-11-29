@@ -17,32 +17,15 @@ pub(super) fn selects_m01(batch: &str) -> bool {
 
 type ReplayResult<T> = Result<T, Box<dyn std::error::Error>>;
 
-pub(super) fn read_result(bytes: &[u8], session: &str) -> ReplayResult<GatedCommandResult> {
+pub(super) fn read_result(bytes: &[u8], session: &str) -> ReplayResult<(u64, GatedCommandResult)> {
     let split = bytes
         .iter()
         .position(|&byte| byte == b'\n')
         .ok_or("missing M01 receipt header")?;
-    let header = std::str::from_utf8(&bytes[..split])?;
-    let fields: Vec<_> = header.split_ascii_whitespace().collect();
-    let [recorded_session, command_id, status, sequence] = fields.as_slice() else {
-        return Err("malformed M01 receipt header".into());
-    };
-    if *recorded_session != session {
+    if &bytes[..split] != session.as_bytes() {
         return Err("M01 receipt session mismatch".into());
     }
-    let status = match *status {
-        "1" => CommandStatus::Accepted,
-        "2" => CommandStatus::Rejected,
-        "3" => CommandStatus::DuplicateReplay,
-        "4" => CommandStatus::DuplicateOutcomeExpired,
-        _ => return Err("unknown M01 status".into()),
-    };
-    Ok(GatedCommandResult {
-        command_id: command_id.parse()?,
-        status,
-        server_sequence: sequence.parse()?,
-        payload: bytes[split + 1..].to_vec(),
-    })
+    Ok(GatedCommandResult::decode_wire_frame(&bytes[split + 1..])?)
 }
 
 pub(super) fn replay(root: &Path, run: &str, batch: &str, session: &str) -> ReplayResult<()> {
@@ -59,6 +42,7 @@ pub(super) fn replay(root: &Path, run: &str, batch: &str, session: &str) -> Repl
     }
     let mut previous_id = 0;
     let mut previous_sequence = 0;
+    let mut generation = None;
     for name in [
         "autowalk",
         "return-walk",
@@ -71,7 +55,11 @@ pub(super) fn replay(root: &Path, run: &str, batch: &str, session: &str) -> Repl
         "follow",
         "stop-follow",
     ] {
-        let result = read_result(&std::fs::read(root.join(format!("m01-{name}")))?, session)?;
+        let (frame_generation, result) =
+            read_result(&std::fs::read(root.join(format!("m01-{name}")))?, session)?;
+        if *generation.get_or_insert(frame_generation) != frame_generation {
+            return Err(format!("M01 {name} changed connection generation").into());
+        }
         if result.command_id <= previous_id || result.server_sequence <= previous_sequence {
             return Err(
                 format!("M01 {name} did not advance command identity and server sequence").into(),

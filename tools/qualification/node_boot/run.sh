@@ -1599,6 +1599,23 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
     test_dir="$GAME_SOURCE/apps/game-server"
     test_command=("$NODE_BOOT_LIBTEST" "qualification::$qualification" --ignored --exact --nocapture)
   fi
+  local seam_output=/dev/null batch="${OTERYN_E2E_ROW_BATCH:-}" m01_selected=0
+  local groups="${NODE_BOOT_E2E_ONLY:-}"
+  if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
+    seam_output="$WORK/$qualification-output.log"
+    if [[ -z "${groups//[[:space:]]/}" || ",${groups//[[:space:]]/}," == *,rows,* ]] && {
+      [[ "$batch" == all ]] || {
+        [[ "$batch" =~ ^([0-9]{1,3}):([0-9]{1,3})$ ]] \
+          && (( 10#${BASH_REMATCH[1]} <= 128 && 128 - 10#${BASH_REMATCH[1]} < 10#${BASH_REMATCH[2]} ))
+      }
+    }; then
+      m01_selected=1
+      export E2E_ALL_CAPTURE_DIR
+      E2E_ALL_CAPTURE_DIR="$(mktemp -d "${E2E_ALL_CAPTURE_DIR:-$WORK}/m01-live.XXXXXX")"
+      export M01_CAPTURE_RUN
+      M01_CAPTURE_RUN="$(git -C "$GAME_SOURCE" rev-parse HEAD)-${E2E_ALL_CAPTURE_DIR##*/}"
+    fi
+  fi
   (
     cd "$test_dir"
     env "${NODE_GAMEPLAY_ENV[@]}" "${test_env[@]}" \
@@ -1616,7 +1633,25 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
       WP5_S3B_FRESH_KEY_ID="$FRESH_KEY_ID" WP5_S3B_FRESH_KEY_SEED="$FRESH_SEED_HEX" \
       WP5_S3B_RECOVERY_KEY_ID="$RECOVERY_KEY_ID" WP5_S3B_RECOVERY_KEY_SEED="$RECOVERY_SEED_HEX" \
       "${test_command[@]}"
-  )
+  ) | tee "$seam_output"
+  if [[ "$m01_selected" == 1 ]] || grep -q '^SEAM_EVIDENCE M01_CAPTURE_READY$' "$seam_output"; then
+    local replay_test=e2e_m01::replays_live_m01_receipts
+    local replay_log="$WORK/m01-client-replay.log"
+    if [[ $(grep -c '^SEAM_EVIDENCE M01_CAPTURE_READY$' "$seam_output") == 1 ]] \
+      && ! grep -q '^SEAM_EVIDENCE e2e_all scenario=M01\.client status=FAIL' "$seam_output" \
+      && cargo +1.100.0 test --locked -p oteryn-client-runtime --lib "$replay_test" \
+      -- --ignored --exact >"$replay_log" 2>&1 \
+      && [[ $(grep -c '^test result:' "$replay_log") == 1 ]] \
+      && grep -q '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$replay_log" \
+      && grep -Fxq "test $replay_test ... ok" "$replay_log"; then
+      cat "$replay_log"
+      echo "SEAM_EVIDENCE e2e_all scenario=M01.client status=PASS seconds=0 evidence=replay:$replay_test"
+    else
+      [[ ! -f "$replay_log" ]] || cat "$replay_log"
+      echo "SEAM_EVIDENCE e2e_all scenario=M01.client status=FAIL seconds=0 evidence=replay:$replay_test cause=assertion root=M01.client/replay"
+      return 1
+    fi
+  fi
 }
 
 graceful_shutdown() { # ready=false first, socket removed
