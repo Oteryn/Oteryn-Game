@@ -2,6 +2,7 @@
 use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::durability::item_mint::*;
+use crate::durability::item_transfer::ItemWeightLookup;
 use crate::foundation::{CommandStatus, MovementLocalPosition};
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{
@@ -420,7 +421,11 @@ fn scenario_with_pouch(pouch: bool) -> TestResult {
                 wire_requests(&owner, &mut admitted, &[(5, assign)]).await?[0].0,
                 CommandStatus::Accepted
             );
-            fixture_overload_pouch(&harness.pool, true).await?;
+            let weights = crate::gameplay_transport::item_ref_admission::NativeItemWeights(
+                generation.native_gameplay().ok_or("native gameplay")?,
+            );
+            let coin_weight = weights.weight_of(&typed("oteryn:item.tibia.i3031")).map_err(debug)?;
+            fixture_overload_pouch(&harness.pool, Some(coin_weight)).await?;
             let heavy = wire_requests(&owner, &mut admitted, &[(6, all)]).await?;
             assert_eq!(heavy[0].0, CommandStatus::Accepted);
             assert_eq!(heavy[0].1.items.len(), items.len());
@@ -428,7 +433,7 @@ fn scenario_with_pouch(pouch: bool) -> TestResult {
                 heavy[0].1.items.iter().all(|item| !item.accepted),
                 "coin pouch contents still count against capacity"
             );
-            fixture_overload_pouch(&harness.pool, false).await?;
+            fixture_overload_pouch(&harness.pool, None).await?;
         }
         let assignment_id = admitted.continuity.next_command_id;
         let loot_id = assignment_id + 1;
@@ -955,19 +960,21 @@ async fn equip_quiver_via_wire(
     Ok(())
 }
 
-async fn fixture_overload_pouch(pool: &sqlx::PgPool, add: bool) -> TestResult {
+async fn fixture_overload_pouch(pool: &sqlx::PgPool, coin_weight: Option<u32>) -> TestResult {
     let mut tx = pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
         .await?;
-    if add {
+    if let Some(coin_weight) = coin_weight {
         let (level,vocation):(i64,Option<String>)=sqlx::query_as("SELECT p.level,b.vocation FROM game_character_progression_state p LEFT JOIN game_character_build_state b USING(character_id) WHERE p.character_id=encode($1,'hex')::uuid").bind(id(41).as_slice()).fetch_one(&mut *tx).await?;
         let capacity = oteryn_gameplay_items::item_capacity::project_global_capacity_centi_oz(
             u32::try_from(level)?,
             vocation.as_deref().unwrap_or("none"),
         )
         .map_err(debug)?;
-        let rows = i64::try_from(capacity / 1000 + 1)?;
+        let stack_weight = 100 * u64::from(coin_weight);
+        let full_stacks = capacity.checked_div(stack_weight).ok_or("zero coin weight")?;
+        let rows = i64::try_from(full_stacks + 1)?;
         assert!(rows < 50_000, "bounded fixture capacity");
         sqlx::query("WITH minted AS (INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) SELECT game_character_uuid_v7(),encode($1,'hex')::uuid,'Item','oteryn:item.tibia.i3031','definition-r1',100,1,game_character_uuid_v7() FROM generate_series(1,$3::bigint) RETURNING item_instance_id) INSERT INTO game_item_nested_entries(item_instance_id,world_id,parent_item_instance_id,placement_ordinal,placed_transaction_id) SELECT item_instance_id,encode($1,'hex')::uuid,encode($2,'hex')::uuid,1000+row_number() OVER(),item_instance_id FROM minted").bind(id(42).as_slice()).bind(id(71).as_slice()).bind(rows).execute(&mut *tx).await?;
     } else {
