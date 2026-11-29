@@ -9,8 +9,11 @@ test(=gameplay_transport::monk_save::postgres_tests::qc_chests::qc_skull_of_rath
 '''
 slow-timeout = { period = "120s", terminate-after = 9 }
 
+# The Top of the City case walks the whole Iriana story from the NPC chain to the cellar crate;
+# it passes in 293s on the PostgreSQL workstation and exceeded 480s once on a hosted runner.
 [[profile.default.overrides]]
 filter = '''
+test(=gameplay_transport::monk_save::postgres_tests::qh_authored_cases::qh_top_of_the_city_npc_chain_and_cellar_crate_postgres) |
 test(=gameplay_transport::monk_save::postgres_tests::quest_catalogue_chests::quest_catalogue_chests_every_supported_source_placement_use_replay_and_refusal_slice_20_of_24) |
 test(=gameplay_transport::monk_save::postgres_tests::quest_catalogue_chests::quest_catalogue_chests_every_supported_source_placement_use_replay_and_refusal_slice_22_of_24) |
 test(=gameplay_transport::monk_save::postgres_tests::quest_catalogue_chests_qchk3::quest_catalogue_chests_qchk3_explorer_society_use_replay_and_refusal)
