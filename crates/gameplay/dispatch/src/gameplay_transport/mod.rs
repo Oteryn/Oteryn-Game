@@ -1389,6 +1389,28 @@ fn record_join_progress(phase: &str, first_entry: connection::FirstEntryOutcome)
     oteryn_error_codes::emit("oteryn-game-server", &line);
 }
 
+#[cfg(feature = "qualification-cast-evidence")]
+pub(crate) fn qualification_tile_commit(
+    session: GameSessionId,
+    snapshot: crate::foundation::MovementPositionSnapshot,
+    duration: std::time::Duration,
+) {
+    static CLOCK_ORIGIN: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    let at_micros = CLOCK_ORIGIN
+        .get_or_init(std::time::Instant::now)
+        .elapsed()
+        .as_micros();
+    let at = snapshot.position();
+    operator_event(&format!(
+        "event=qualification_tile_commit session={} at_us={at_micros} duration_us={} x={} y={} floor={}",
+        format_connection_trace(*session.as_bytes()),
+        duration.as_micros(),
+        at.x,
+        at.y,
+        at.floor,
+    ));
+}
+
 /// One structured stderr event line for the operator, as the node's own events are written
 /// (OPS-NODE-BOOT-01 D6).
 fn operator_event(line: &str) {

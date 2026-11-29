@@ -141,6 +141,22 @@ fn own_motion(client: &Client) -> Option<oteryn_protocol_oteryn::actor_motion::A
         .motion
 }
 
+// Global's fastest possible tile interval (TibiaWiki Speed Breakpoints).
+const MIN_TILE_INTERVAL: Duration = Duration::from_millis(50);
+
+fn verify_step_duration(forecast: u32, receipt: u32, motion: u32) -> TestResult {
+    if Duration::from_millis(u64::from(forecast)) < MIN_TILE_INTERVAL
+        || receipt != forecast
+        || motion != forecast
+    {
+        return Err(format!(
+            "M01 STEP pacing forecast={forecast} receipt={receipt} motion={motion}"
+        )
+        .into());
+    }
+    Ok(())
+}
+
 async fn step_once(
     client: &mut Client,
     direction: StepDirection,
@@ -169,17 +185,11 @@ async fn step_once(
         .into());
     }
     let committed = own_motion(client).ok_or("M01 STEP motion absent")?;
-    if forecast == 0
-        || outcome.step_wait_ms != forecast
-        || committed.step_duration_ms != forecast
-        || committed.translation_revision <= before.translation_revision
-    {
+    verify_step_duration(forecast, outcome.step_wait_ms, committed.step_duration_ms)?;
+    if committed.translation_revision <= before.translation_revision {
         return Err(format!(
-            "M01 STEP pacing forecast={forecast} receipt={} motion={} translation_revision={}->{}",
-            outcome.step_wait_ms,
-            committed.step_duration_ms,
-            before.translation_revision,
-            committed.translation_revision
+            "M01 STEP translation revision did not advance: {}->{}",
+            before.translation_revision, committed.translation_revision
         )
         .into());
     }
@@ -587,7 +597,7 @@ fn server_evidence_fields<'a>(line: &'a str, event: &str) -> Option<&'a str> {
 fn verify_commit_pacing(log: &str, session: &str, landings: &[i32]) -> TestResult {
     let session = format!("session={session}");
     let mut commits = log.lines().filter_map(|line| {
-        let fields = server_evidence_fields(line, "event=qualification_movement_commit")?;
+        let fields = server_evidence_fields(line, "event=qualification_tile_commit")?;
         fields.strip_prefix(&session)?.strip_prefix(' ')
     });
     let mut previous = None;
@@ -609,8 +619,11 @@ fn verify_commit_pacing(log: &str, session: &str, landings: &[i32]) -> TestResul
             .strip_prefix("duration_us=")
             .ok_or("M01 missing committed duration")?
             .parse()?;
-        if duration == 0 {
-            return Err("M01 zero committed movement duration".into());
+        if Duration::from_micros(duration) < MIN_TILE_INTERVAL {
+            return Err(format!(
+                "M01 committed duration {duration} us is below Global tile minimum"
+            )
+            .into());
         }
         if let Some((last, delay)) = previous
             && at.checked_sub(last).is_none_or(|elapsed| elapsed < delay)
@@ -915,11 +928,45 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
 }
 
 #[test]
+fn m01_rejects_matching_but_impossible_duration() -> TestResult {
+    verify_step_duration(50, 50, 50)?;
+    assert!(verify_step_duration(1, 1, 1).is_err());
+    assert!(verify_step_duration(550, 550, 1).is_err());
+    let commits = |duration| {
+        format!(
+            "event=qualification_tile_commit session=ours at_us=0 duration_us={duration} x=32369 y=32237 floor=7\n\
+         event=qualification_tile_commit session=ours at_us={duration} duration_us={duration} x=32369 y=32236 floor=7"
+        )
+    };
+    verify_commit_pacing(&commits(50_000), "ours", &[32237, 32236])?;
+    assert!(verify_commit_pacing(&commits(1_000), "ours", &[32237, 32236]).is_err());
+    Ok(())
+}
+
+#[test]
+fn m01_rejects_commit_hidden_by_delayed_handler_completion() -> TestResult {
+    let log = concat!(
+        "event=qualification_tile_commit session=ours at_us=0 duration_us=550000 x=32369 y=32237 floor=7\n",
+        "event=qualification_movement_commit session=ours at_us=0 duration_us=550000 x=32369 y=32237 floor=7\n",
+        "event=qualification_tile_commit session=ours at_us=500000 duration_us=550000 x=32369 y=32236 floor=7\n",
+        "event=qualification_movement_commit session=ours at_us=550000 duration_us=550000 x=32369 y=32236 floor=7",
+    );
+    assert!(verify_commit_pacing(log, "ours", &[32237, 32236]).is_err());
+    let completion_only = log
+        .lines()
+        .filter(|line| line.contains("event=qualification_movement_commit "))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(verify_commit_pacing(&completion_only, "ours", &[32237, 32236]).is_err());
+    Ok(())
+}
+
+#[test]
 fn m01_rejects_immediate_step_and_burst_autowalk_commits() -> TestResult {
     let landings = [32237, 32236, 32235, 32234, 32233, 32232];
     let evidence = |times: [u64; 6]| {
         landings.into_iter().zip(times).map(|(y, at)| format!(
-            "event=qualification_movement_commit trace=connection session=ours at_us={at} duration_us=550000 x=32369 y={y} floor=7"
+            "event=qualification_tile_commit trace=connection session=ours at_us={at} duration_us=550000 x=32369 y={y} floor=7"
         )).collect::<Vec<_>>().join("\n")
     };
     verify_commit_pacing(

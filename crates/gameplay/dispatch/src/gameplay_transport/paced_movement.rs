@@ -369,25 +369,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         match outcome {
             Ok((snapshot, duration)) => {
-                #[cfg(feature = "qualification-cast-evidence")]
-                {
-                    static CLOCK_ORIGIN: std::sync::OnceLock<std::time::Instant> =
-                        std::sync::OnceLock::new();
-                    let at_micros = CLOCK_ORIGIN
-                        .get_or_init(std::time::Instant::now)
-                        .elapsed()
-                        .as_micros();
-                    let at = snapshot.position();
-                    operator_event(&format!(
-                        "event=qualification_movement_commit session={} at_us={at_micros} duration_us={} x={} y={} floor={}",
-                        format_connection_trace(*session.as_bytes()),
-                        duration.as_micros(),
-                        at.x,
-                        at.y,
-                        at.floor,
-                    ));
-                }
-
                 // Crystal hazard_primal.lua:23-55: actual accepted STEP consumes
                 // the exact physical pod, with HP owned by this same player turn.
                 super::primal_pods::step(

@@ -442,6 +442,10 @@ pub fn step_in_channel_with_source_step(
         equipment_delta,
         prepared_source_step,
     )?;
+    // The inner owner has just committed the tile synchronously. Record it here,
+    // before field effects or asynchronous transaction cleanup can delay the caller.
+    #[cfg(feature = "qualification-cast-evidence")]
+    crate::gameplay_transport::qualification_tile_commit(session, result.0, result.1);
     if let Some(cooldowns) = cooldowns
         && let Some(state) = states.get_mut(runtime, actor, session)
     {
