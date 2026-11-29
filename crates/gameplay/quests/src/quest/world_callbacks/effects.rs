@@ -1064,6 +1064,25 @@ pub(super) fn valid(callback: &Callback) -> bool {
                 && (encounter.room_min.x..=encounter.room_max.x).contains(&p.x)
                 && (encounter.room_min.y..=encounter.room_max.y).contains(&p.y)
         };
+        // Crystal's spectator rectangle excludes the pirate arrival tile and
+        // both Horned Fox placements (movements_boss.lua:344-365).
+        let valid_placement = |p: Position| {
+            in_room(p)
+                || matches!(
+                    (callback.key.as_str(), p.x, p.y, p.floor),
+                    (
+                        "oteryn:quest-callback/hunting-tasks/pirates/boss-entry",
+                        31976,
+                        32896,
+                        0
+                    ) | (
+                        "oteryn:quest-callback/hunting-tasks/minotaurs/boss-entry",
+                        32458,
+                        31994 | 32005,
+                        -9
+                    )
+                )
+        };
         let unique_from: BTreeSet<_> = encounter.players.iter().map(|p| p.from).collect();
         let unique_to: BTreeSet<_> = encounter.players.iter().map(|p| p.to).collect();
         let unique_monsters: BTreeSet<_> = encounter.monsters.iter().map(|p| p.position).collect();
@@ -1112,12 +1131,12 @@ pub(super) fn valid(callback: &Callback) -> bool {
             || encounter.players.iter().any(|p| {
                 !pos(p.from)
                     || !pos(p.to)
-                    || !in_room(p.to)
+                    || !valid_placement(p.to)
                     || (in_room(p.from) && callback.personal_room_entry() != Some(p.from))
             })
             || encounter.monsters.iter().any(|m| {
                 !pos(m.position)
-                    || !in_room(m.position)
+                    || !valid_placement(m.position)
                     || !super::super::valid_quest_key(&m.creature)
                     || (!m.alternatives.is_empty()
                         && (!personal_encounter

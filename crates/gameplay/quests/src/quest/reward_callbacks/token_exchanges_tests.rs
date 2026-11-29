@@ -325,6 +325,37 @@ fn gnomally_confirms_the_quoted_quantity_and_recalculates_rank() -> Result<(), S
         assert!(plan.track_changes.is_empty());
         assert_eq!(plan.inventory_after.items.get(&token), Some(&2));
     }
+    for (message, renown) in [
+        ("50001", "250005"),
+        ("9007199254740991", "45035996273704955"),
+    ] {
+        let quote = source
+            .plan_item_exchange(&NpcRuleInput {
+                message,
+                topic: 122,
+                ..input
+            })
+            .map_err(|e| e.to_string())?
+            .ok_or("large quote")?;
+        assert_eq!(
+            quote.reply,
+            [format!(
+                "Do you really want to trade {message} minor tokens for {renown} renown?"
+            )]
+        );
+        let refused = source
+            .plan_item_exchange(&NpcRuleInput {
+                message: "yes",
+                topic: quote.next_topic,
+                ..input
+            })
+            .map_err(|e| e.to_string())?
+            .ok_or("large quote confirmation")?;
+        assert_eq!(refused.reply, ["You don't have these many tokens."]);
+        assert_eq!(refused.next_topic, 0);
+        assert!(refused.track_changes.is_empty());
+        assert_eq!(refused.inventory_after, inventory);
+    }
     let confirm = NpcRuleInput {
         message: "yes",
         topic,

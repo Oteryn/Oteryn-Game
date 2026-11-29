@@ -958,6 +958,32 @@ fn grizzly_real_quest_log_shows_live_counts() -> Result<(), String> {
 }
 
 #[test]
+fn hunting_boss_spectator_rectangles_match_crystal() -> Result<(), String> {
+    let callbacks = crate::quest::world_callbacks::load()?;
+    for (task, x, y, floor, dx, dy) in [
+        ("necromancers", 33028, 32424, -12, 6, 5),
+        ("minotaurs", 32450, 31400, -9, 5, 8),
+        ("pirates", 31982, 32897, 0, 5, 8),
+    ] {
+        let key = format!("oteryn:quest-callback/hunting-tasks/{task}/boss-entry");
+        let room = callbacks
+            .iter()
+            .find(|cb| cb.key == key)
+            .and_then(|cb| cb.effects.encounter.as_ref())
+            .ok_or(key)?;
+        assert_eq!(
+            (room.room_min.x, room.room_min.y, room.room_min.floor),
+            (x - dx, y - dy, floor)
+        );
+        assert_eq!(
+            (room.room_max.x, room.room_max.y, room.room_max.floor),
+            (x + dx, y + dy, floor)
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn regional_boss_handoffs_require_quota_and_consume_one_entry() -> Result<(), String> {
     use crate::quest::reward_callbacks::{load_for, offered_for};
     let loaded = crate::quest::loader::load_embedded_quest_state("regional-boss-partial")

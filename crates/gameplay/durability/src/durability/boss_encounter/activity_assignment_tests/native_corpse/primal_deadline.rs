@@ -25,7 +25,7 @@ fn primal_ordeal_instance_corpse_postgres_deadline_and_scope_fences() -> TestRes
     })
 }
 
-async fn ready_instance(h: &fixture::Harness) -> TestResult<RuntimeScopeRefV1> {
+pub(super) async fn ready_instance(h: &fixture::Harness) -> TestResult<RuntimeScopeRefV1> {
     let world = fixture::fence(1)?.runtime_scope.world_id();
     let scope = RuntimeScopeRefV1::instance(world, id(88)).map_err(fixture::debug)?;
     sqlx::query("INSERT INTO game_control_activity_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,1)")
