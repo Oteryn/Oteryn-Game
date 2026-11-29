@@ -144,8 +144,9 @@ fn own_motion(client: &Client) -> Option<oteryn_protocol_oteryn::actor_motion::A
         .motion
 }
 
-// TibiaWiki White Marble Floor (friction 100) and Speed Breakpoints give a
-// 400 ms cardinal step for the two unmodified starting characters in this row.
+// The archived Tibia 15.30 appearances give ground speed 100 for IDs 409/410.
+// Starting speeds 110/111 map to 278/280 in the pacing table. Both quotient
+// durations round up to 400 ms on the 50 ms beat.
 const MARBLE_STEP_MS: u32 = 400;
 
 fn verify_step_duration(forecast: u32, receipt: u32, motion: u32) -> TestResult {
@@ -673,16 +674,20 @@ fn server_evidence_fields<'a>(line: &'a str, event: &str) -> Option<&'a str> {
 // cannot distinguish paced landings from a burst of already committed moves.
 fn verify_commit_pacing(log: &str, session: &str, landings: &[i32]) -> TestResult {
     let session = format!("session={session}");
-    if let Some(refusal) = log.lines().find(|line| {
-        server_evidence_fields(line, "event=qualification_target_step_refused").is_some_and(
-            |fields| {
-                fields
-                    .strip_prefix(&session)
-                    .is_some_and(|rest| rest.starts_with(' '))
-            },
-        )
+    if let Some(failure) = log.lines().find(|line| {
+        [
+            "event=qualification_target_step_refused",
+            "event=qualification_target_replan",
+        ]
+        .into_iter()
+        .filter_map(|event| server_evidence_fields(line, event))
+        .any(|fields| {
+            fields
+                .strip_prefix(&session)
+                .is_some_and(|rest| rest.starts_with(' '))
+        })
     }) {
-        return Err(format!("M01 internal target step refused: {refusal}").into());
+        return Err(format!("M01 internal target step refused or replanned: {failure}").into());
     }
     let mut commits = log.lines().filter_map(|line| {
         let fields = server_evidence_fields(line, "event=qualification_tile_commit")?;
@@ -994,30 +999,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if client.inventory() != Some(&inventory) {
         return Err("M01 movement changed the inventory".into());
     }
-    let logout = client.session_mut().logout().await?;
-    if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!(
-            "M01 logout refused: {:?} command_id={} server_sequence={}",
-            logout.result, logout.command_id, logout.result_server_sequence
-        )
-        .into());
-    }
-    assert_stationary(&mut client, "through logout receipt", saved, None)?;
-    let terminal_without_loss = tokio::time::timeout(LANDING_DEADLINE, sqlx::query_scalar::<_, bool>(
-        "SELECT session_state=3 AND current_transport_ref IS NULL AND control_loss_epoch IS NULL
-         FROM game_durability_reconnect_sessions WHERE game_session_id=encode($1,'hex')::uuid",
-    )
-    .bind(client_session.as_bytes().as_slice())
-    .fetch_optional(&mut database))
-    .await
-    .map_err(|_| "M01 logout terminal state read deadline")??;
-    require_logout_commit(terminal_without_loss)?;
     tokio::time::timeout(
         LANDING_DEADLINE,
-        client.session_mut().drain_through_logout(&logout),
+        harness_support::asserted_logout(&mut client, clients.url),
     )
     .await
-    .map_err(|_| "M01 logout TLS close deadline")??;
+    .map_err(|_| "M01 asserted logout deadline")??;
+    assert_stationary(&mut client, "through logout receipt", saved, None)?;
     drop(client);
     evidence(
         "M01_CHECK logout-commit PASS terminal_before_local_close=true control_loss=false tls_close_notify=true trailing_frames=0",
@@ -1059,16 +1047,18 @@ fn m01_rejects_hidden_internal_step_refusals() -> TestResult {
         "event=qualification_tile_commit session=ours at_us=800000 duration_us=400000 x=32369 y=32235 floor=7",
     );
     verify_commit_pacing(commits, "ours", &[32237, 32236, 32235])?;
-    for (target, disposition) in [("autowalk", "Blocked"), ("follow", "Rejected")] {
-        let refusal = format!(
-            "event=qualification_target_step_refused trace=connection session=ours command_id=3 server_sequence=20 target={target} direction=North from_x=32369 from_y=32236 floor=7 disposition={disposition}"
-        );
-        let log = format!("{refusal}\n{commits}");
+    for event in [
+        "event=qualification_target_step_refused trace=connection session=ours command_id=3 server_sequence=20 target=autowalk direction=North from_x=32369 from_y=32236 floor=7 disposition=Blocked",
+        "event=qualification_target_step_refused trace=connection session=ours command_id=3 server_sequence=20 target=follow direction=North from_x=32369 from_y=32236 floor=7 disposition=Rejected",
+        "event=qualification_target_replan trace=connection session=ours command_id=3 server_sequence=20 reason=deferred_route",
+        "event=qualification_target_replan trace=connection session=ours command_id=3 server_sequence=20 reason=missing_follow_continuation",
+    ] {
+        let log = format!("{event}\n{commits}");
         let error = verify_commit_pacing(&log, "ours", &[32237, 32236, 32235])
             .err()
-            .ok_or("M01 accepted a hidden internal step refusal")?;
-        assert!(error.to_string().contains(&refusal));
-        let other = refusal.replace("session=ours ", "session=ours-other ");
+            .ok_or("M01 accepted a hidden internal step refusal or replan")?;
+        assert!(error.to_string().contains(event));
+        let other = event.replace("session=ours ", "session=ours-other ");
         verify_commit_pacing(
             &format!("{other}\n{commits}"),
             "ours",
@@ -1196,13 +1186,6 @@ fn m01_follow_state_rejects_ended_route_and_noop_stop() -> TestResult {
     verify_follow_state(&inactive, None)
 }
 
-fn require_logout_commit(terminal_without_loss: Option<bool>) -> TestResult {
-    if terminal_without_loss != Some(true) {
-        return Err("M01 Accepted logout without a terminal session free of control loss".into());
-    }
-    Ok(())
-}
-
 #[test]
 fn m01_rejects_facing_reversion_and_uncommitted_logout() -> TestResult {
     assert!(
@@ -1213,7 +1196,7 @@ fn m01_rejects_facing_reversion_and_uncommitted_logout() -> TestResult {
         )
         .is_err()
     );
-    assert!(require_logout_commit(None).is_err());
-    assert!(require_logout_commit(Some(false)).is_err());
-    require_logout_commit(Some(true))
+    assert!(harness_support::require_logout_commit(None).is_err());
+    assert!(harness_support::require_logout_commit(Some(false)).is_err());
+    harness_support::require_logout_commit(Some(true))
 }

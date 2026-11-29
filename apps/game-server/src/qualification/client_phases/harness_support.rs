@@ -47,17 +47,15 @@ pub(super) async fn asserted_logout(
         if outcome.status != CommandStatus::Accepted || outcome.result != Some(LogoutResult::Accepted) {
             return Err(format!("asserted logout refused: {outcome:?}").into());
         }
-        let released: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM game_durability_reconnect_sessions
-             WHERE game_session_id=encode($1,'hex')::uuid AND session_state=3
-               AND current_transport_ref IS NULL AND control_loss_epoch IS NULL)",
+        let released: Option<bool> = sqlx::query_scalar(
+            "SELECT session_state=3 AND current_transport_ref IS NULL AND control_loss_epoch IS NULL
+             FROM game_durability_reconnect_sessions WHERE game_session_id=encode($1,'hex')::uuid",
         )
         .bind(session.as_bytes().as_slice())
-        .fetch_one(&mut database)
+        .fetch_optional(&mut database)
         .await?;
-        if !released {
-            return Err(format!("release absent at Accepted logout: session={session:?} {outcome:?}").into());
-        }
+        require_logout_commit(released)
+            .map_err(|error| format!("{error}: session={session:?} {outcome:?}"))?;
         client.session_mut().drain_through_logout(&outcome).await?;
         super::evidence(&format!("ASSERTED_LOGOUT session={session:?} command_id={} server_sequence={} tls=close_notify release=observed", outcome.command_id, outcome.result_server_sequence));
         if let Some(path) = std::env::var_os("NODE_BOOT_ASSERTED_LOGOUT_LOG").filter(|path| !path.is_empty()) {
@@ -73,6 +71,13 @@ pub(super) async fn asserted_logout(
         }
         Ok(outcome)
     }).await
+}
+
+pub(super) fn require_logout_commit(terminal_without_loss: Option<bool>) -> TestResult {
+    if terminal_without_loss != Some(true) {
+        return Err("Accepted logout without a terminal session free of control loss".into());
+    }
+    Ok(())
 }
 
 fn logout_recovery_trace<'a>(line: &'a str, session: &str) -> Option<&'a str> {
@@ -180,6 +185,7 @@ async fn retry_busy_observed(
 }
 
 /// A stationary Blocked step can detour only around an identified live occupant.
+#[allow(dead_code)] // M01 asserts an unobstructed route and permits no detour.
 pub(super) fn route_occupant(
     stationary: bool,
     occupants: impl IntoIterator<Item = EntityRef>,
