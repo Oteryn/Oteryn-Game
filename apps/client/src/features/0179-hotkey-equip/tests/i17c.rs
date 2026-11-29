@@ -40,7 +40,12 @@ impl Stepper for ReplayPeer {
     }
 
     fn server_mechanic_selected(&self, capability: u32) -> bool {
-        capability == 179 || (capability == 485 && self.tiered)
+        capability == 179
+    }
+
+    fn feature_selected(&self, capability: u32) -> bool {
+        capability == oteryn_session::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_UPGRADE_TIER_V1
+            && self.tiered
     }
 
     async fn server_mechanic(
@@ -150,7 +155,10 @@ fn replays_i17c_native_hotkeys_from_live_capture() -> Result<(), Box<dyn std::er
                 break;
             }
             if std::time::Instant::now() >= deadline {
-                return Err("native session did not dispatch or present the live result".into());
+                return Err(format!(
+                    "native replay step {} definition {definition}: expected {outcome:?}, dispatched={}, panel={panel:?}",
+                    index + 1, dispatched.load(Ordering::Acquire),
+                ).into());
             }
             std::thread::sleep(Duration::from_millis(5));
         }
