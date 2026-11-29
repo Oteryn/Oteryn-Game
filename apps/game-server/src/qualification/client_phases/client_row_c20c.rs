@@ -25,7 +25,7 @@ const TWIST: &str = "oteryn:blessing.twist_of_fate";
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     character_prep::declare_seeded(
         ROW,
-        "level-21-sorcerer,level-100-knight,purchase-gold,vendor-and-arena-placement",
+        "level-21-sorcerer,level-625-knight,purchase-gold,vendor-and-arena-placement",
         "isolate Twist consumption on a legal Open PvP death",
     );
     match verdict::indexed_timeout(
@@ -262,7 +262,7 @@ async fn journey(core: &SeamClients<'_>) -> TestResult<String> {
         ),
     )
     .await?;
-    assert_build(&mut attacker, 100, 1565, 550).await?;
+    assert_build(&mut attacker, 625, 9440, 3175).await?;
     let sword = provisioning::item_reference(&item_index, STARTER_SWORD)?;
     let inventory = attacker
         .inventory()
