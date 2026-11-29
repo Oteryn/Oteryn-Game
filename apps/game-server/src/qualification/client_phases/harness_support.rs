@@ -571,3 +571,18 @@ pub(in crate::qualification) async fn replay_production_path<R>(
     }
     Ok(rendered)
 }
+
+#[allow(dead_code)]
+pub(super) fn route_occupant(
+    stationary: bool,
+    occupants: impl IntoIterator<Item = EntityRef>,
+) -> TestResult<EntityRef> {
+    if !stationary {
+        return Err("Blocked route step changed actor position".into());
+    }
+    occupants
+        .into_iter()
+        .next()
+        .ok_or_else(|| "Blocked route tile has no visible occupant".into())
+}
+
