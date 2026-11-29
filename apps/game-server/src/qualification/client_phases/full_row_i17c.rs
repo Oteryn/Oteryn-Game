@@ -401,9 +401,10 @@ async fn prepared_character(clients: &SeamClients<'_>) -> TestResult<DevClientSe
     let occupied: i64 = sqlx::query_scalar(
         "SELECT count(*)
          FROM game_item_container_slots s
-         JOIN game_item_nested_entries e
+         JOIN game_item_container_entries e
            ON e.parent_item_instance_id = s.item_instance_id AND e.world_id = s.world_id
-         WHERE s.character_id = $1::uuid",
+         JOIN game_item_instances i ON i.item_instance_id = e.item_instance_id AND i.world_id = e.world_id
+         WHERE s.character_id = $1::uuid AND i.lifecycle = 1",
     )
     .bind(uuid_text(&clients.characters[0]))
     .fetch_one(&mut connection)
@@ -839,11 +840,29 @@ async fn move_quiver_filler(
     )
     .await?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    while client.session_mut().container_views() != Some(&views) {
+    loop {
+        let observed = client.session_mut().container_views();
+        // The source can leave the inventory projection before the new quiver
+        // projection is published. Bind only that filler to its new view handle.
+        if into_quiver
+            && let Some(actual) = observed.and_then(|views| views.views.first())
+            && let Some(moved) = actual.entries.first()
+            && moved.item_definition_ref == definition
+            && actual
+                .entries
+                .iter()
+                .filter(|entry| entry.handle == moved.handle)
+                .count()
+                == 1
+        {
+            views.views[0].entries[0].handle = moved.handle;
+        }
+        if observed == Some(&views) {
+            break;
+        }
         if tokio::time::Instant::now() >= deadline {
             return Err(format!(
-                "I17c filler MOVE view mismatch: expected={views:?}; observed={:?}",
-                client.session_mut().container_views()
+                "I17c filler MOVE view mismatch: expected={views:?}; observed={observed:?}"
             )
             .into());
         }
