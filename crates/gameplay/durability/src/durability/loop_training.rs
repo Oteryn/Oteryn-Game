@@ -17,7 +17,10 @@ use oteryn_gameplay_content::content::{
     character_progression_content::CharacterProgressionContent,
     training_formula::CompiledTrainingFormula,
 };
-use oteryn_gameplay_progression::loop_training::{TrainingRates, add_gain, plan_offline};
+use oteryn_gameplay_foundation::scheduled_events::skill_percent_micros;
+use oteryn_gameplay_progression::loop_training::{
+    BASE_TRAINING_SECOND, OFFLINE_TRAINING_DELAY_SECONDS, TrainingRates, add_gain, plan_offline,
+};
 use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Row, Transaction};
 use std::sync::Arc;
@@ -202,6 +205,49 @@ async fn write_build(
     })
 }
 
+fn settle_offline_gain(
+    before: &DurableBuildState,
+    context: &TrainingContext,
+    family: usize,
+    logged_out_at: i64,
+    training_seconds: u32,
+) -> Result<DurableBuildState, DurabilityError> {
+    // The delay and time beyond the available pool earn no skill progress.
+    let delay = i64::try_from(OFFLINE_TRAINING_DELAY_SECONDS).map_err(unavailable)? * 1_000_000;
+    let start = logged_out_at.checked_add(delay).ok_or(DurabilityError::InvalidStoredState)?;
+    let end = start.checked_add(i64::from(training_seconds) * 1_000_000)
+        .ok_or(DurabilityError::InvalidStoredState)?;
+    let weighted = skill_percent_micros(start, end);
+    let gain = context.rates.offline_gain_at_rate(before.vocation(), family, training_seconds, weighted)
+        .map_err(unavailable)?;
+    if gain == 0 {
+        return Ok(before.clone());
+    }
+
+    let mut after = add_gain(before, &context.formula, family, gain).map_err(unavailable)?;
+    let progress = |build: &DurableBuildState| {
+        if family == 0 { build.magic() } else { build.skills()[family - 1] }
+    };
+    let percent = |(level, tries): (u16, u64)| -> Result<u128, DurabilityError> {
+        let required = context.formula.required(before.vocation(), family, level + 1)
+            .ok_or(DurabilityError::Unavailable)?;
+        Ok(u128::from(tries) * u128::from(context.rates.percent_scale) / u128::from(required.max(1)))
+    };
+    let old = progress(before);
+    let new = progress(&after);
+    let shielding = weighted / (BASE_TRAINING_SECOND * u128::from(context.rates.offline_divisors[6]));
+    if shielding > 0 && (old.0 != new.0 || percent(old)? != percent(new)?) {
+        after = add_gain(
+            &after,
+            &context.formula,
+            6,
+            u64::try_from(shielding).map_err(unavailable)?,
+        )
+        .map_err(unavailable)?;
+    }
+    Ok(after)
+}
+
 impl DurabilityRoot {
     /// Historical completion only; this receipt never reacquires session authority.
     pub async fn read_training_logout(
@@ -256,7 +302,7 @@ impl DurabilityRoot {
             let offline=offline_training_state::load(&mut tx,fence.character_id.as_bytes()).await?;
             // The immediate predecessor is an explicit immutable DB-stamped session relation.
             // The latest build-carrying receipt must be that predecessor's logout marker.
-            let elapsed:Option<i64>=sqlx::query_scalar("SELECT greatest(0,(s.training_created_at_us-m.committed_at_us)/1000000)::bigint FROM \
+            let interval:Option<(i64,i64)>=sqlx::query_as("SELECT m.committed_at_us,(s.training_created_at_us-m.committed_at_us)/1000000 FROM \
                      game_durability_reconnect_sessions s JOIN game_durability_reconnect_sessions p ON \
                      p.game_session_id=s.training_predecessor_session JOIN game_character_training_markers m ON \
                      m.game_session_id=p.game_session_id AND m.character_id=p.character_id AND \
@@ -266,23 +312,12 @@ impl DurabilityRoot {
                      s.training_created_at_us IS NOT NULL AND p.session_state=3 AND p.world_id=s.world_id AND \
                      m.committed_at_us<=s.training_created_at_us")
                 .bind(fence.game_session_id.as_bytes().as_slice()).bind(fence.character_id.as_bytes().as_slice()).fetch_optional(&mut *tx).await?;
-            let elapsed=u64::try_from(elapsed.unwrap_or(0)).map_err(unavailable)?;
+            let (logged_out_at, elapsed)=interval.unwrap_or_default();
+            let elapsed=u64::try_from(elapsed).map_err(unavailable)?;
             let plan=plan_offline(offline.pool_seconds,offline.skill,elapsed).map_err(unavailable)?;
             let mut after=before.clone();
             if let Some(family)=offline.skill.filter(|_| plan.training_seconds>=60) {
-                let gain=context.rates.offline_gain(before.vocation(),family,plan.training_seconds).map_err(unavailable)?;
-                if gain>0 {
-                    after=add_gain(&before,&context.formula,family,gain).map_err(unavailable)?;
-                    let old=if family==0 { before.magic() } else { before.skills()[family-1] };
-                    let new=if family==0 { after.magic() } else { after.skills()[family-1] };
-                    let percent=|pair:(u16,u64)| -> Result<u64,DurabilityError> {
-                        let required=context.formula.required(before.vocation(),family,pair.0+1).ok_or(DurabilityError::Unavailable)?;
-                        u64::try_from(u128::from(pair.1)*u128::from(context.rates.percent_scale)/u128::from(required.max(1))).map_err(unavailable)
-                    };
-                    if old.0!=new.0 || percent(old)?!=percent(new)? {
-                        after=add_gain(&after,&context.formula,6,u64::from(plan.training_seconds/context.rates.offline_divisors[6])).map_err(unavailable)?;
-                    }
-                }
+                after=settle_offline_gain(&before,&context,family,logged_out_at,plan.training_seconds)?;
             }
             let stamina=oteryn_gameplay_characters::stamina::regenerate_stamina_minutes(u32::from(offline.stamina_minutes),elapsed).map_err(unavailable)?;
             let after_offline=OfflineTrainingState { stamina_minutes:u16::try_from(stamina).map_err(unavailable)?, pool_seconds:plan.pool_after,skill:None };
@@ -403,3 +438,8 @@ impl super::fresh_admission::TerminalReleaseParticipant for TrainingLogout {
         Box::pin(TrainingLogout::prepare(self, tx))
     }
 }
+
+
+#[cfg(test)]
+#[path = "loop_training/scheduled_skill_tests.rs"]
+mod scheduled_skill_tests;

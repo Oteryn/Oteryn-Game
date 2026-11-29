@@ -8,15 +8,19 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
+#[path = "screenshot_pvp.rs"]
+mod pvp;
+pub(crate) use pvp::PvpHitFrames;
+
 #[derive(Default)]
 pub(in super::super) struct ScreenshotRuntime {
     readback_epoch: u64,
     frames: VecDeque<(Instant, Arc<Pixels>)>,
     last_frame: Option<Instant>,
     last_pvp_query: Option<Instant>,
-    incoming_situations: Option<Vec<u64>>,
-    incoming_ids: Option<Vec<u64>>,
-    last_pvp_observation: Option<Instant>,
+    pvp: pvp::Engagements,
+    placed_pvp: pvp::PlacedEngagements,
+    pvp_pending: usize,
     last_bestiary_query: Option<Instant>,
     activity: Option<u64>,
     previous: Option<Signals>,
@@ -54,7 +58,30 @@ impl Signals {
 pub(crate) enum CaptureAction {
     Idle,
     Buffer,
+    PvpHitFrame,
+    PvpSituation,
     Save,
+}
+
+pub(crate) struct SituationCapture {
+    pub(crate) id: u64,
+    directory: String,
+    candidate: Option<Arc<Pixels>>,
+}
+
+impl SituationCapture {
+    #[cfg(bevy_shell)]
+    pub(crate) fn into_cached(self) -> Option<(u64, Arc<Pixels>, String)> {
+        Some((self.id, self.candidate?, self.directory))
+    }
+
+    pub(crate) fn save(&self, fresh: impl FnOnce() -> io::Result<Pixels>) -> io::Result<PathBuf> {
+        if let Some(candidate) = &self.candidate {
+            candidate.save(&self.directory)
+        } else {
+            fresh()?.save(&self.directory)
+        }
+    }
 }
 
 pub(crate) struct ScreenshotBatch {
@@ -97,6 +124,10 @@ impl SettingsState {
             if previous[i] != next[i] {
                 runtime.trigger_revisions[i] = runtime.trigger_revisions[i].wrapping_add(1);
                 runtime.automatic_pending[i] = false;
+                if i == 3 {
+                    runtime.pvp_pending = 0;
+                    runtime.placed_pvp.cancel();
+                }
                 if let Some(options) = &mut runtime.options {
                     options[i] = false;
                 }
@@ -112,8 +143,17 @@ impl SettingsState {
         })
     }
     pub fn cancel_screenshot(&mut self) {
+        self.screenshot_runtime.pvp_pending = 0;
         self.screenshot_runtime.automatic_pending = [false; 13];
         self.screenshot_requested = false;
+    }
+
+    fn consume_screenshot(&mut self, now: Instant, pvp: bool) {
+        let remaining = self.screenshot_runtime.pvp_pending.saturating_sub(usize::from(pvp));
+        self.cancel_screenshot();
+        self.screenshot_runtime.last_frame = Some(now);
+        self.screenshot_runtime.pvp_pending = remaining;
+        self.screenshot_runtime.automatic_pending[3] = remaining != 0;
     }
     #[cfg(bevy_shell)]
     pub(crate) fn screenshot_readback_epoch(&self) -> u64 {
@@ -138,13 +178,26 @@ impl SettingsState {
                 self.buffer_screenshot(now, source.capture(game_only)?);
                 Ok(Vec::new())
             }
+            CaptureAction::PvpHitFrame => {
+                let pixels = source.capture(game_only)?;
+                let hits = self.take_pvp_hit_frames();
+                self.buffer_pvp_hit_frames(now, hits, pixels);
+                Ok(Vec::new())
+            }
+            CaptureAction::PvpSituation => {
+                let Some(capture) = self.pvp_situation_capture() else {
+                    return Ok(Vec::new());
+                };
+                let path = capture.save(|| source.capture(game_only))?;
+                self.complete_pvp_situation(capture.id);
+                Ok(vec![path])
+            }
             CaptureAction::Save => {
                 let current = source.capture(game_only)?;
                 let batch = self.take_screenshot_batch();
                 match batch.save(&current) {
                     Ok(paths) => {
-                        self.screenshot_runtime.last_frame = Some(now);
-                        self.cancel_screenshot();
+                        self.consume_screenshot(now, true);
                         Ok(paths)
                     }
                     Err(error) => {
@@ -192,7 +245,13 @@ impl SettingsState {
             || runtime.game_only != Some(preferences.game_only)
             || runtime.activity != activity
         {
+            let placed_pvp = (link.is_some() && runtime.activity == activity)
+                .then(|| std::mem::take(&mut runtime.placed_pvp));
             runtime.invalidate();
+            if let Some(mut placed_pvp) = placed_pvp {
+                placed_pvp.discard_frames();
+                runtime.placed_pvp = placed_pvp;
+            }
             runtime.game_only = Some(preferences.game_only);
             runtime.activity = activity;
         }
@@ -225,54 +284,47 @@ impl SettingsState {
                 runtime.stages_at_request.clone_from(&signals.bestiary);
                 runtime.last_bestiary_query = Some(now);
             }
-            if preferences.on_player_attacking && !preferences.automatic_disabled {
+            {
                 let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
+                let mailbox = &mut *mailbox;
                 let panel = &mailbox.properties.party_skull;
-                if runtime.last_pvp_query.is_none() {
-                    runtime.last_pvp_observation = panel.status_received_at;
+                let hits = &mut mailbox.capture_player_hits.pending;
+                if preferences.on_player_attacking && !preferences.automatic_disabled {
+                    if runtime.last_pvp_query.is_none() {
+                        // Establish the baseline from a fresh poll after enabling capture.
+                        runtime.pvp.ignore_current_status(panel);
+                    }
+                    if panel.situation_attacker {
+                        runtime.placed_pvp.observe(now, panel, hits.drain(..), enabled[3]);
+                    } else {
+                        let enabled = enabled[3] && runtime.previous.is_some();
+                        let started = runtime.pvp.observe(panel, hits.drain(..), enabled);
+                        runtime.pvp_pending = runtime.pvp_pending.saturating_add(started);
+                        runtime.automatic_pending[3] = runtime.pvp_pending != 0;
+                    }
+                    if panel.selected
+                        && !panel.pending
+                        && runtime.last_pvp_query.is_none_or(|last| {
+                            now.saturating_duration_since(last) >= pvp::POLL_INTERVAL
+                        })
+                    {
+                        crate::play::feature_0134_party_skull::input::submit(
+                            mailbox,
+                            &link.commands,
+                            oteryn_client_ui::party_skull::Intent::PvpStatus,
+                        );
+                        let panel = &mut mailbox.properties.party_skull;
+                        if panel.pending && panel.situation_attacker {
+                            panel.pending_requested_at = Some(now);
+                        }
+                        runtime.last_pvp_query = Some(now);
+                    }
+                } else {
+                    hits.clear();
+                    runtime.pvp = Default::default();
+                    runtime.placed_pvp.cancel();
+                    runtime.last_pvp_query = None;
                 }
-                if panel.status_received_at != runtime.last_pvp_observation
-                    && let Some(incoming) = &panel.incoming_situations
-                {
-                    runtime.last_pvp_observation = panel.status_received_at;
-                    let old_ids =
-                        std::mem::replace(&mut runtime.incoming_ids, panel.incoming_ids.clone());
-                    let legacy_change = runtime
-                        .incoming_situations
-                        .replace(incoming.clone())
-                        .is_some_and(|old| {
-                            incoming.len() > old.len()
-                                || incoming
-                                    .iter()
-                                    .zip(old)
-                                    .any(|(current, previous)| *current > previous)
-                        });
-                    runtime.automatic_pending[3] |= enabled[3]
-                        && match (&panel.incoming_ids, old_ids) {
-                            (Some(current), Some(previous)) => {
-                                oteryn_client_ui::pvp_situation_id::renewed(current, &previous)
-                            }
-                            _ => legacy_change,
-                        };
-                }
-                if panel.selected
-                    && !panel.pending
-                    && runtime.last_pvp_query.is_none_or(|last| {
-                        now.saturating_duration_since(last) >= Duration::from_secs(2)
-                    })
-                {
-                    crate::play::feature_0134_party_skull::input::submit(
-                        &mut mailbox,
-                        &link.commands,
-                        oteryn_client_ui::party_skull::Intent::PvpStatus,
-                    );
-                    runtime.last_pvp_query = Some(now);
-                }
-            } else {
-                runtime.incoming_situations = None;
-                runtime.incoming_ids = None;
-                runtime.last_pvp_query = None;
-                runtime.last_pvp_observation = None;
             }
             let (boss_baseline, boss_advanced) = if signals.events.personal_boss_events {
                 (
@@ -321,7 +373,6 @@ impl SettingsState {
                         signals.events.tracked_loot > previous.events.tracked_loot,
                     ),
                     (7, signals.events.low_health > previous.events.low_health),
-                    (3, signals.combat.player_hits > previous.combat.player_hits),
                     (4, records[0]),
                     (5, records[1]),
                     (
@@ -366,6 +417,10 @@ impl SettingsState {
         }
         if self.screenshot_requested || runtime.automatic_pending.contains(&true) {
             CaptureAction::Save
+        } else if runtime.placed_pvp.pending().is_some() {
+            CaptureAction::PvpSituation
+        } else if runtime.placed_pvp.has_hits() {
+            CaptureAction::PvpHitFrame
         } else if link.is_some()
             && limit > 0
             && runtime
@@ -376,6 +431,30 @@ impl SettingsState {
         } else {
             CaptureAction::Idle
         }
+    }
+
+    pub(crate) fn take_pvp_hit_frames(&mut self) -> PvpHitFrames {
+        self.screenshot_runtime.placed_pvp.take_hits()
+    }
+
+    pub(crate) fn buffer_pvp_hit_frames(&mut self, now: Instant, hits: PvpHitFrames, pixels: Pixels) {
+        let preferences = self.preferences.screenshots.effective();
+        if preferences.on_player_attacking && !preferences.automatic_disabled {
+            self.screenshot_runtime.placed_pvp.buffer_hits(now, hits, pixels);
+        }
+    }
+
+    pub(crate) fn pvp_situation_capture(&self) -> Option<SituationCapture> {
+        let (id, candidate) = self.screenshot_runtime.placed_pvp.pending()?;
+        Some(SituationCapture {
+            id: *id,
+            directory: self.preferences.screenshots.effective().directory,
+            candidate: candidate.clone(),
+        })
+    }
+
+    pub(crate) fn complete_pvp_situation(&mut self, id: u64) {
+        self.screenshot_runtime.placed_pvp.complete(id);
     }
 
     pub(crate) fn take_screenshot_batch(&mut self) -> ScreenshotBatch {
@@ -406,9 +485,8 @@ impl SettingsState {
     }
 
     #[cfg(bevy_shell)]
-    pub(crate) fn submit_screenshot(&mut self, now: Instant) -> ScreenshotBatch {
-        self.screenshot_runtime.last_frame = Some(now);
-        self.cancel_screenshot();
+    pub(crate) fn submit_screenshot(&mut self, now: Instant, pvp: bool) -> ScreenshotBatch {
+        self.consume_screenshot(now, pvp);
         self.take_screenshot_batch()
     }
 
