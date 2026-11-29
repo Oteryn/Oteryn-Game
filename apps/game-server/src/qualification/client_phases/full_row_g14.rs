@@ -405,6 +405,134 @@ async fn bed_receipts(
     .await?)
 }
 
+async fn assert_house_transfer(
+    client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+    house: &str,
+) -> TestResult {
+    use oteryn_dev_client::client_runtime::house_transfer as transfer;
+    use sqlx::Connection as _;
+
+    let source = *client.join_snapshot().game_session_id.as_bytes();
+    let character = &clients.characters[1];
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let baseline: (String, i64) = sqlx::query_as(
+        "SELECT g.lease_generation::text,
+                (SELECT count(*) FROM game_house_transfer_receipts
+                 WHERE source_game_session_id = g.holder_game_session_id)
+         FROM game_durability_admission_character_guards g
+         JOIN game_durability_reconnect_sessions s
+           ON s.game_session_id = g.holder_game_session_id
+         WHERE g.character_id = $1::uuid AND g.holder_game_session_id = $2::uuid
+           AND s.world_id = $3::uuid AND s.runtime_scope_channel_id = $4::uuid
+           AND s.session_state = 2",
+    )
+    .bind(uuid_text(character))
+    .bind(uuid_text(&source))
+    .bind(uuid_text(&clients.world))
+    .bind(uuid_text(&clients.channel))
+    .fetch_one(&mut db)
+    .await?;
+    if baseline.1 != 0 {
+        return Err("G14 source already has a house-transfer receipt".into());
+    }
+    let next_lease = baseline
+        .0
+        .parse::<u64>()?
+        .checked_add(1)
+        .ok_or("G14 lease overflow")?;
+    let payload = transfer::encode_house_transfer_intent(&transfer::HouseTransferIntent {
+        exit: false,
+        house: house.to_owned(),
+    })
+    .map_err(|error| format!("G14 house-transfer intent: {error:?}"))?;
+    gate(client, transfer::CAPABILITY_HOUSE_TRANSFER_V1)?;
+    let reply = client
+        .session_mut()
+        .gated_command(
+            transfer::CAPABILITY_HOUSE_TRANSFER_V1,
+            transfer::COMMAND_TYPE_HOUSE_TRANSFER,
+            &payload,
+        )
+        .await?;
+    if reply.status != CommandStatus::Accepted {
+        return Err(format!(
+            "G14 house-transfer refusal command={} sequence={} status={:?} payload={:?}",
+            reply.command_id, reply.server_sequence, reply.status, reply.payload
+        )
+        .into());
+    }
+    let ack = transfer::decode_house_transfer_ack(&reply.payload)
+        .map_err(|error| format!("G14 house-transfer acknowledgement: {error:?}"))?;
+    let position = client.world_spatial().actor_position;
+    if ack.house.as_deref() != Some(house)
+        || ack.world != clients.world
+        || ack.channel != clients.channel
+        || ack.session == source
+        || &ack.session != client.join_snapshot().game_session_id.as_bytes()
+        || ack.lease_generation != next_lease
+        || ack.connection_generation != 1
+        || ack.position != [position.x, position.y, i32::from(position.floor)]
+    {
+        return Err(format!(
+            "G14 house-transfer acknowledgement does not bind the expected handoff: {ack:?}"
+        )
+        .into());
+    }
+
+    let receipts: (i64, i64) = sqlx::query_as(
+        "SELECT count(*), count(*) FILTER (WHERE
+            r.direction=1 AND r.state=2 AND r.command_id=$2::text::numeric
+            AND r.transfer_id=$3::uuid AND r.destination_game_session_id=$4::uuid
+            AND r.house_key=$5 AND r.acknowledgement=$6 AND r.character_id=$7::uuid
+            AND r.world_id=$8::uuid AND r.origin_channel_id=$9::uuid
+            AND r.source_character_lease_generation=$10::text::numeric
+            AND s.character_id=r.character_id AND s.account_id=r.account_id
+            AND s.session_state=3 AND s.current_transport_ref IS NULL
+            AND d.character_id=r.character_id AND d.account_id=r.account_id
+            AND d.runtime_scope_house_key=r.house_key AND d.runtime_scope_world_id=r.world_id
+            AND d.scope_ownership_generation=r.destination_scope_generation
+            AND d.character_lease_generation=$11::text::numeric AND d.session_state=2
+            AND d.current_generation=1 AND d.current_transport_ref IS NOT NULL
+            AND r.tile_x=$12 AND r.tile_y=$13 AND r.tile_floor=$14
+            AND g.holder_game_session_id=d.game_session_id AND g.lease_generation=d.character_lease_generation)
+         FROM game_house_transfer_receipts r
+         JOIN game_durability_reconnect_sessions s ON s.game_session_id=r.source_game_session_id
+         LEFT JOIN game_durability_reconnect_sessions d ON d.game_session_id=r.destination_game_session_id
+         LEFT JOIN game_durability_admission_character_guards g ON g.character_id=r.character_id
+         WHERE r.source_game_session_id=$1::uuid",
+    )
+    .bind(uuid_text(&source))
+    .bind(reply.command_id.to_string())
+    .bind(uuid_text(&ack.transfer))
+    .bind(uuid_text(&ack.session))
+    .bind(house)
+    .bind(&reply.payload)
+    .bind(uuid_text(character))
+    .bind(uuid_text(&clients.world))
+    .bind(uuid_text(&clients.channel))
+    .bind(&baseline.0)
+    .bind(next_lease.to_string())
+    .bind(position.x)
+    .bind(position.y)
+    .bind(position.floor)
+    .fetch_one(&mut db)
+    .await?;
+    if receipts != (1, 1) {
+        return Err(format!(
+            "G14 expected one committed transfer and a matching durable owner, got {receipts:?}"
+        )
+        .into());
+    }
+    evidence(&format!(
+        "G14_TRANSFER command={} sequence={} transfer={} lease={next_lease}",
+        reply.command_id,
+        reply.server_sequence,
+        uuid_text(&ack.transfer)
+    ));
+    Ok(())
+}
+
 async fn bed_modal(
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
@@ -415,8 +543,21 @@ async fn bed_modal(
     use oteryn_protocol_oteryn::world_map::{MapDefinition, MapOrigin};
     use sqlx::Connection as _;
 
+    let captures = std::path::PathBuf::from(required("E2E_ALL_CAPTURE_DIR")?);
+    let probe = captures.join("g14-capture-setup");
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&probe)?;
+    drop(file);
+    std::fs::remove_file(probe)?;
+    evidence("G14_CAPTURE_SETUP status=READY");
+
     walk_exact(client, world, path, |at| at == plan.entrance).await?;
-    full_row_c10::enter_bed_house(client, &plan.key).await?;
+    if let Err(error) = assert_house_transfer(client, clients, &plan.key).await {
+        evidence("e2e_all scenario=G14.client status=FAIL cause=house-transfer");
+        return Err(format!("step=house-transfer {error}").into());
+    }
     let from = tile(client.world_spatial().actor_position)?;
     let in_house = |at| world.facts().house_id(at) == Some(plan.house);
     if !in_house(from) {
@@ -438,7 +579,6 @@ async fn bed_modal(
     })
     .await?;
     require_modal_capabilities(client)?;
-    let captures = std::path::PathBuf::from(required("E2E_ALL_CAPTURE_DIR")?);
     let opt_in = captured_modal(
         client,
         &captures,

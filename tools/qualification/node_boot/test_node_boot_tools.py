@@ -789,6 +789,19 @@ class CloudRunSummaryTests(unittest.TestCase):
         self.assertIn('async fn fixture_logout_retrying_busy_observed(', source)
         self.assertIn('FIXTURE_RETRY step=logout reason=busy', source)
 
+    def test_g14_transfer_failure_is_distinct_from_missing_capture(self):
+        replay = load('client_replay')
+        with tempfile.TemporaryDirectory() as tmp:
+            captures = Path(tmp)
+            log = captures / 'run.log'
+            log.write_text('SEAM_EVIDENCE e2e_all scenario=G14.full status=FAIL\n'
+                           'SEAM_EVIDENCE e2e_all scenario=G14.client status=FAIL cause=house-transfer\n')
+            verdicts = replay.read_verdicts(log)
+            code = replay.replay_cause
+            args = ('G14', 'oteryn-client', 'test', {'g14-bed.bin'}, captures)
+            self.assertEqual(code(*args, verdicts['G14.client'], log), 'house-transfer')
+            self.assertEqual(code(*args, [('e2e_capture', 'CAPTURED')], log), 'capture-missing')
+
     def test_selected_batch_requires_its_own_unique_verdict(self):
         cases = [
             ('0:0', '', 'empty-batch'),

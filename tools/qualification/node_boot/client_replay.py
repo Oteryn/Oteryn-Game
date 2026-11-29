@@ -77,6 +77,8 @@ def read_verdicts(log):
     for line in log.read_text(errors="replace").splitlines():
         if match := SERVER_ROW.match(line):
             kind, scenario, status = match.groups()
+            if line == "SEAM_EVIDENCE e2e_all scenario=G14.client status=FAIL cause=house-transfer":
+                kind = "house-transfer"
             if kind == "e2e_capture" and (not scenario.endswith(".client") or status != "CAPTURED"):
                 continue
             if kind == "e2e_all" and status == "CAPTURED":
@@ -102,7 +104,8 @@ def validate_rows(selected, registered, verdicts):
         if scenario.endswith(".client"):
             allowed.add(("e2e_capture", "CAPTURED"))
         if reports[0] not in allowed:
-            failed = batch_failure("nonpassing-verdict", scenario)
+            cause = "house-transfer" if reports[0] == ("house-transfer", "FAIL") else "nonpassing-verdict"
+            failed = batch_failure(cause, scenario)
     # A rows-only run has no other journey groups supplying indexed verdicts.
     if os.environ.get("NODE_BOOT_E2E_ONLY", "").strip() == "rows":
         for scenario in sorted((verdicts.keys() & registered) - selected):
@@ -139,6 +142,8 @@ def replay_targets():
 
 
 def replay_cause(row, package, test, names, captures, server, log):
+    if row == "G14" and server == [("house-transfer", "FAIL")]:
+        return "house-transfer"
     # Some replays construct filenames from a prefix. Those replays check the
     # individual reads themselves, but still need at least one row-owned file.
     files = {path.name for path in captures.glob(f"{row.lower()}[-_.]*")
