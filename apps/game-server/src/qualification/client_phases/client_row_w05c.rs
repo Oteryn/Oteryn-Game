@@ -178,7 +178,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         );
     }
     let actor = super::full_row_w05c::approach(&mut fresh, world, target).await?;
-    let reopened = super::full_row_w05c::open_trade(&mut fresh, actor).await?;
+    let reopened = super::full_row_w05c::open_trade(clients, &mut fresh, actor).await?;
     assert_global_offers(&reopened)?;
     super::full_row_w05c::logout(&mut fresh).await?;
     wait_character_released(clients, 0).await?;

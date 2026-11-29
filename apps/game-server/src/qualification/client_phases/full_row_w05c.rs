@@ -347,14 +347,23 @@ fn report_detour(
     step: &str,
     from: TilePos,
     occupied: &std::collections::BTreeSet<TilePos>,
-    unrestricted: Option<StepDirection>,
+    unrestricted: &[StepDirection],
     chosen: StepDirection,
 ) {
-    if let Some(blocked) = unrestricted.and_then(|step| destination(world, from, step))
-        && occupied.contains(&blocked)
-        && let Some(landing) = destination(world, from, chosen)
-    {
-        evidence(&format!("W05c_DETOUR step={step} from={from:?} occupied={blocked:?} planned={landing:?}"));
+    if unrestricted.first().is_none_or(|&direct| direct == chosen) {
+        return;
+    }
+    let blocked = unrestricted
+        .iter()
+        .scan(from, |at, &direction| {
+            *at = destination(world, *at, direction)?;
+            Some(*at)
+        })
+        .find(|landing| occupied.contains(landing));
+    if let (Some(blocked), Some(landing)) = (blocked, destination(world, from, chosen)) {
+        evidence(&format!(
+            "W05c_DETOUR step={step} from={from:?} occupied={blocked:?} planned={landing:?}"
+        ));
     }
 }
 
@@ -374,14 +383,15 @@ async fn walk_to_anchor(
         }
         let occupied = live_occupied(client)?;
         let goal = |at| rashid_wander_area(at, target);
-        let direct = route_avoiding(world, here, goal, |at| !visited.contains(&at))
-            .and_then(|path| path.first().copied());
+        let direct = route_avoiding(world, here, goal, |at| !visited.contains(&at));
         let direction = route_avoiding(world, here, goal, |at| {
             !visited.contains(&at) && !occupied.contains(&at)
         })
         .and_then(|path| path.first().copied())
         .ok_or_else(|| format!("W05c no unoccupied route from {here:?} to {target:?}"))?;
-        report_detour(world, "weekday-anchor", here, &occupied, direct, direction);
+        if let Some(direct) = direct {
+            report_detour(world, "weekday-anchor", here, &occupied, &direct, direction);
+        }
         walk_once(client, world, &[direction]).await?;
     }
 }
@@ -435,9 +445,9 @@ pub(super) async fn approach(
         let direction = path
             .first()
             .ok_or("step=approach-Rashid observed=no-approach-step")?;
-        let direct = route(world, here, |cell| rashid_wander_area(cell, at))
-            .and_then(|path| path.first().copied());
-        report_detour(world, "approach-Rashid", here, &occupied, direct, *direction);
+        if let Some(direct) = route(world, here, |cell| rashid_wander_area(cell, at)) {
+            report_detour(world, "approach-Rashid", here, &occupied, &direct, *direction);
+        }
         walk_once(client, world, &[*direction]).await?;
     }
     Err("step=approach-Rashid observed=actor-remained-out-of-talk-range".into())
@@ -473,7 +483,11 @@ pub(super) async fn talk(client: &mut DevClientSession, actor: EntityRef, text: 
     Ok(reply.server_sequence)
 }
 
-pub(super) async fn open_trade(client: &mut DevClientSession, actor: EntityRef) -> TestResult<npc::NpcTradeWindow> {
+pub(super) async fn open_trade(
+    clients: &SeamClients<'_>,
+    client: &mut DevClientSession,
+    actor: EntityRef,
+) -> TestResult<npc::NpcTradeWindow> {
     let greeting = talk(client, actor, "hi").await?;
     let delta = client
         .session_mut()
@@ -481,14 +495,11 @@ pub(super) async fn open_trade(client: &mut DevClientSession, actor: EntityRef) 
         .await?;
     let conversation = npc::decode_npc_conversation(&delta.payload)
         .map_err(|error| format!("conversation delta: {error:?}"))?;
-    if delta.server_sequence <= greeting || conversation.open.map(|open| open.0) != Some(actor)
-        || conversation.lines.is_empty()
-    {
-        return Err(format!(
-            "step=talk-hi observed=conversation:{conversation:?} need=new-open-conversation-delta"
-        )
-        .into());
+    if delta.server_sequence <= greeting {
+        return Err("step=Rashid-greeting observed=stale-publication".into());
     }
+    assert_global_greeting(clients, actor, &conversation).await?;
+    check_events(client, None)?;
     trade_window(client, actor).await
 }
 
@@ -1191,7 +1202,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     if !recognized_trader(clients).await? {
         return Err("step=Rashid-quest-access observed=recognition-missing-after-relog".into());
     }
-    open_trade(&mut fresh, actor).await?;
+    open_trade(clients, &mut fresh, actor).await?;
     row.pass("fresh-admission-weekday-trade");
     // The qualification bundle serves separate regional extracts. Stage the observer
     // offline when the weekday extract has no walking connection to Bounac.
