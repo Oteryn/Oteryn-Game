@@ -36,7 +36,7 @@ const CORPSE_ITEM: u32 = 5964;
 // Rat has one Bestiary star, so the first Warden kill awards two major Charm Points.
 const POINTS: u32 = 2;
 const READ_ATTEMPTS: u8 = 3;
-// Crystal data-global/lib/core/echo_warden.lua:30,234-241. The qualification override selects the minimum.
+// Interim Crystal qualification until Server unit b45-ewgl lands.
 const COMPANIONS: usize = 7;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
@@ -149,6 +149,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if client.world_spatial().actor_position != site {
         return Err("W06 fresh hunt admission did not restore the hunt position".into());
     }
+    if !client
+        .selected_capabilities()
+        .contains(&oteryn_protocol_oteryn::appearance::CAPABILITY_FORGE_CREATURE_V1)
+    {
+        return Err("W06 creature appearance capability absent from admission".into());
+    }
     let session = client.join_snapshot().game_session_id;
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
     let character = clients.characters[CHARACTER];
@@ -156,11 +162,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let fields = oteryn_protocol_oteryn::world_spatial_entities::EntityFields::selected(
         client.selected_capabilities(),
     );
+    verdict::Harness::global().progress("W06 initial progression read");
     check_reward(&mut client, race, false, 0).await?;
     if portal_position(&client, portal).is_some() {
         return Err("W06 portal already present before the qualifying kill".into());
     }
     let existing = creature_ids(&client);
+    verdict::Harness::global().progress("W06 trigger Rat spawn");
     let rat = parse_spawned_entity(
         &request_spawn(uuid_text(session.as_bytes()), SPECIES.to_owned()).await?,
     )?;
@@ -175,14 +183,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         },
     )
     .await?;
-    wait(
-        &mut client,
-        "trigger appearance",
-        Duration::from_secs(5),
-        |client| outfit(client, rat).is_some(),
-    )
-    .await?;
-    let trigger_look = outfit(&client, rat).ok_or("W06 trigger outfit absent")?;
     let placed = client
         .world_entities()
         .and_then(|entries| entries.get(&rat))
@@ -191,6 +191,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         "FIXTURE_PLACEMENT row=W06 rat={rat:?} position={:?}",
         placed.position
     ));
+    wait(
+        &mut client,
+        "trigger appearance",
+        Duration::from_secs(5),
+        |client| outfit(client, rat).is_some(),
+    )
+    .await?;
+    let trigger_look = outfit(&client, rat).ok_or("W06 trigger outfit absent")?;
     if client
         .set_fight_modes(&FightModes {
             fight_mode: FightMode::Offensive,
@@ -608,13 +616,32 @@ async fn kill_and_read<S: SessionStream>(
         let dead = entities.get(&corpse_ref)?;
         exact_mapped_corpse(dead, &client.world_map_snapshot()?, corpse)
     };
-    wait(
+    if let Err(error) = wait(
         client,
         "exact Rat removal and mapped corpse",
         Duration::from_secs(25),
         |client| observed_corpse(client).is_some(),
     )
-    .await?;
+    .await
+    {
+        if let Some(dead) = client
+            .world_entities()
+            .and_then(|entities| entities.get(&corpse_ref))
+            && let Some(map) = client.world_map_snapshot()
+        {
+            let handles: Vec<_> = map
+                .tiles
+                .iter()
+                .filter(|tile| tile.position == dead.position)
+                .flat_map(|tile| mapped_corpses(tile, corpse))
+                .collect();
+            evidence(&format!(
+                "W06_CORPSE_BINDING target={target:?} corpse={corpse_ref:?} spatial_handle={:?} map_handles={handles:?}",
+                corpse_handle(dead)
+            ));
+        }
+        return Err(error);
+    }
     let (position, map_handle) = observed_corpse(client).ok_or("W06 exact corpse disappeared")?;
     wait_kill_settlement(client, database, character, target).await?;
     let reward = client.next_command_id();

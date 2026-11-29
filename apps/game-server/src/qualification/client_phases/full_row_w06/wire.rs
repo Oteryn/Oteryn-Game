@@ -6,7 +6,6 @@ use std::{pin::Pin, sync::Mutex, task::Context};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
 pub(super) const CAPABILITIES: &[u32] = &[
-    oteryn_protocol_oteryn::appearance::CAPABILITY_APPEARANCE_V1,
     oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_VIEW_MOVE_V1,
     oteryn_protocol_oteryn::world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
     oteryn_protocol_oteryn::world_interaction::CAPABILITY_WORLD_INTERACTION_V1,
@@ -15,10 +14,30 @@ pub(super) const CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::attack::CAPABILITY_ATTACK_V1,
     oteryn_protocol_oteryn::world_map::CAPABILITY_WORLD_MAP_VIEW_V1,
     oteryn_protocol_oteryn::logout::CAPABILITY_LOGOUT_V1,
+    oteryn_protocol_oteryn::appearance::CAPABILITY_APPEARANCE_V1,
     oteryn_protocol_oteryn::capability_tables::CAPABILITY_WORLD_SPATIAL_FIELDS,
     charm::CAPABILITY_BESTIARY_CHARM_PROGRESSION_V1,
+    // Creature outfit mappings require the Forge Creature capability.
+    oteryn_protocol_oteryn::appearance::CAPABILITY_FORGE_CREATURE_V1,
     oteryn_protocol_oteryn::entity_names::CAPABILITY_WORLD_SPATIAL_ENTITIES_V2,
 ];
+
+#[test]
+fn w06_capabilities_encode_for_live_admission() -> TestResult {
+    use oteryn_protocol_oteryn::{ClientBootstrapValue, encode_client_bootstrap};
+
+    let mut character = [1; 16];
+    character[6] = 0x70;
+    character[8] = 0x80;
+    encode_client_bootstrap(&ClientBootstrapValue {
+        schema_revision: 1,
+        character_id: CharacterId::decode(&character)?,
+        admission_material: b"qualification",
+        client_build_id: "w06-bootstrap-test",
+        supported_capabilities: CAPABILITIES,
+    })?;
+    Ok(())
+}
 
 const INITIAL: &str = "w06-initial.bin";
 const RELOG: &str = "w06-relog.bin";
