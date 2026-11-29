@@ -1640,10 +1640,11 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
       "${test_command[@]}"
   ) | tee "$w17_seam_log"
   if [[ -n "$w17_capture" ]]; then
-    local captured_session
+    local captured_session captured_digest
     captured_session="$(sed -nE 's/^SEAM_EVIDENCE e2e_capture scenario=W17\.client status=CAPTURED evidence=session=([0-9a-f-]{36}) .*/\1/p' "$w17_seam_log")"
-    if [[ "$captured_session" =~ ^[0-9a-f-]{36}$ ]] &&
-       E2E_ALL_CAPTURE_DIR="$w17_capture" OTERYN_W17_CAPTURE_SESSION="$captured_session" \
+    captured_digest="$(sed -nE 's/^SEAM_EVIDENCE e2e_capture scenario=W17[.]client status=CAPTURED evidence=session=[0-9a-f-]{36} digest=([0-9a-f]{64}) .*/\1/p' "$w17_seam_log")"
+    if [[ "$captured_session" =~ ^[0-9a-f-]{36}$ && "$captured_digest" =~ ^[0-9a-f]{64}$ ]] &&
+       E2E_ALL_CAPTURE_DIR="$w17_capture" OTERYN_W17_CAPTURE_SESSION="$captured_session" OTERYN_W17_CAPTURE_DIGEST="$captured_digest" \
          cargo +1.100.0 test --locked -p oteryn-client-ui --lib \
            arena::e2e_w17::e2e_w17_arena_replies_replay_into_the_arena_panel -- --ignored --exact --nocapture \
            >"$WORK/w17-replay.log" 2>&1 &&

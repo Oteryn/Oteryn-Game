@@ -20,9 +20,34 @@ struct Capture {
     expected: String,
 }
 
+fn capture_digest(root: &std::path::Path) -> Result<String, Box<dyn std::error::Error>> {
+    use sha2::{Digest, Sha256};
+    let mut digest = Sha256::new();
+    for name in [
+        "w17-advance.bin",
+        "w17-catalogue.bin",
+        "w17-drome-after-refusal.bin",
+        "w17-drome-enter.bin",
+        "w17-drome-status.bin",
+        "w17-expected.txt",
+        "w17-relog-drome.bin",
+        "w17-relog-status.bin",
+        "w17-status.bin",
+        "w17-status-after-refusal.bin",
+    ] {
+        let bytes = std::fs::read(root.join(name))?;
+        digest.update((bytes.len() as u64).to_be_bytes());
+        digest.update(bytes);
+    }
+    Ok(format!("{:x}", digest.finalize()))
+}
+
 fn capture() -> Result<Capture, BoxError> {
     if let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
         let root = std::path::Path::new(&root);
+        if capture_digest(root)? != std::env::var("OTERYN_W17_CAPTURE_DIGEST")? {
+            return Err("W17 live capture digest mismatch".into());
+        }
         let expected_session = std::env::var("OTERYN_W17_CAPTURE_SESSION")?.replace('-', "");
         let mut previous = None;
         let mut read = |step| -> Result<GatedCommandResult, BoxError> {

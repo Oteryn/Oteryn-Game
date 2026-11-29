@@ -9,6 +9,28 @@ use oteryn_protocol_oteryn::arena::{
     self as wire, ArenaAction, ArenaDisposition, DromeAction, DromeResult,
 };
 
+fn capture_digest(root: &std::path::Path) -> Result<String, Box<dyn std::error::Error>> {
+    use sha2::{Digest, Sha256};
+    let mut digest = Sha256::new();
+    for name in [
+        "w17-advance.bin",
+        "w17-catalogue.bin",
+        "w17-drome-after-refusal.bin",
+        "w17-drome-enter.bin",
+        "w17-drome-status.bin",
+        "w17-expected.txt",
+        "w17-relog-drome.bin",
+        "w17-relog-status.bin",
+        "w17-status.bin",
+        "w17-status-after-refusal.bin",
+    ] {
+        let bytes = std::fs::read(root.join(name))?;
+        digest.update((bytes.len() as u64).to_be_bytes());
+        digest.update(bytes);
+    }
+    Ok(format!("{:x}", digest.finalize()))
+}
+
 fn capture(name: &str, bytes: &[u8]) -> TestResult {
     use std::io::Write;
     let root = required("E2E_ALL_CAPTURE_DIR")?;
@@ -265,8 +287,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         uuid_text(relog_session.as_bytes())
     ));
     capture("w17-expected.txt", expected.as_bytes())?;
+    let digest = capture_digest(Path::new(&required("E2E_ALL_CAPTURE_DIR")?))?;
     Ok(format!(
-        "session={} advance={:?} drome_enter={}",
+        "session={} digest={digest} advance={:?} drome_enter={}",
         uuid_text(session.as_bytes()),
         refused.disposition,
         entered.disposition
