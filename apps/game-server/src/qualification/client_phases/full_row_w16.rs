@@ -465,7 +465,7 @@ pub(super) async fn approach(
 ) -> TestResult<DevClientSession> {
     let ((x, y), direction) = match (key, npc.x, npc.y, npc.floor) {
         ("oteryn:npc.mayor_pocaro", 34073, 32504, 6) => ((34075, 32502), StepDirection::West),
-        ("oteryn:npc.wayland_smythers", 32961, 32076, 6) => ((32959, 32076), StepDirection::East),
+        ("oteryn:npc.wayland_smythers", 32960, 32075, 6) => ((32959, 32076), StepDirection::North),
         ("oteryn:npc.wayland_smythers", 33955, 32642, 6) => ((33955, 32644), StepDirection::North),
         _ => return Err(format!("W16 unexpected authored placement {key} at {npc:?}").into()),
     };

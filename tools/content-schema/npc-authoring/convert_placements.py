@@ -111,6 +111,37 @@ def apply_placement_overrides(candidates: dict, scope: dict) -> dict:
     return result
 
 
+def apply_wiki_br_corrections(candidates: dict, scope: dict) -> None:
+    """Replace only the donor cell identified by an explicit Global cross-check."""
+    corrections = scope.get("wiki_br_corrections", [])
+    if not corrections:
+        return
+    report = json.loads((HERE / "samples/tibiawiki-br-crosscheck-v1.json").read_text())
+    rows = {row["npc"]: row for row in report["npcs"]}
+    for key in corrections:
+        if key not in scope["npcs"]:
+            raise ValueError(f"{key}: unscoped placement correction")
+        row = rows[key]
+        position = row["position"]
+        candidate = candidates[key]
+        [placement] = [
+            placement for placement in candidate["placements"]
+            if cell_of(placement["position"]) == tuple(position["ours"])
+        ]
+        corrected = dict(zip(("x", "y", "z"), position["br"], strict=True))
+        cell_of(corrected)
+        placement.update(position=corrected, direction=None, origin="native_wiki_br")
+        page = row["br"]
+        candidate["native_provenance"] = {
+            "origin": "wiki",
+            "repository": "www.tibiawiki.com.br",
+            "pageid": page["pageid"],
+            "revid": page["revid"],
+            "url": f"https://www.tibiawiki.com.br/wiki/{page['title'].replace(' ', '_')}",
+            "direction_note": "No direction in the source. North is the engine default.",
+        }
+
+
 def apply_authored_placements(candidates: dict, scope: dict, admitted: set[str], root: Path = ROOT) -> dict:
     """Add explicit recipe NPC cells without relabelling or replacing donor evidence."""
     result = copy.deepcopy(candidates)
@@ -210,6 +241,7 @@ def convert() -> dict[str, str]:
         raise ValueError("native_contacts names an unscoped NPC")
     candidates.update(native)
     candidates = apply_placement_overrides(candidates, scope)
+    apply_wiki_br_corrections(candidates, scope)
     admitted = admitted_keys()
     candidates = apply_authored_placements(candidates, scope, admitted)
     npcs = sorted(scope["npcs"])

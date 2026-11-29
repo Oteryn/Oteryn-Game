@@ -221,7 +221,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     .bind(initial.world.as_slice())
     .fetch_one(&mut database)
     .await?;
-    if saved != (LANDING.x, LANDING.y, -LANDING.floor) {
+    if saved != (LANDING.x, LANDING.y, LANDING.floor) {
         return Err(format!("W16 committed landing mismatch: {saved:?}").into());
     }
     let mut fresh = connect_character(initial, 0x8a, 0).await?;
