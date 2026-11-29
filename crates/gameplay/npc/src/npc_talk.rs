@@ -682,6 +682,16 @@ impl NpcTalkBook {
                     None,
                     Vec::new(),
                 )
+            } else if reference.key == "oteryn:npc.xodet" {
+                // Qualify the pinned merchant's focus and ordinary trade only.
+                // The canonical service owner supplies offers and commits payment.
+                let Some(dialogue) = &npc.bank_dialogue else {
+                    continue;
+                };
+                let ([greet], [farewell]) = (dialogue.greet.as_slice(), dialogue.farewell.as_slice()) else {
+                    continue;
+                };
+                (greet.clone(), farewell.clone(), None, Vec::new())
             } else if matches!(
                 reference.key.as_str(),
                 "oteryn:npc.frodo" | MORDECAI | "oteryn:npc.sinatuki"
@@ -991,6 +1001,7 @@ impl NpcTalkBook {
                             reference.key.as_str(),
                             "oteryn:npc.al_dee"
                                 | "oteryn:npc.frodo"
+                                | "oteryn:npc.xodet"
                                 | MORDECAI
                                 | "oteryn:npc.seymour"
                                 | "oteryn:npc.sinatuki"
@@ -1585,7 +1596,7 @@ mod tests {
     }
 
     #[test]
-    fn frodo_and_mordecai_trade_offers_reach_production_talk_book() -> Result<(), String> {
+    fn pinned_merchant_offers_reach_production_talk_book() -> Result<(), String> {
         let catalogue = crate::content::NpcDataCatalogue::load(
             std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../content")),
             std::ffi::OsStr::new("world"),
@@ -1598,6 +1609,7 @@ mod tests {
         let book = NpcTalkBook::from_model(&model);
         for (key, items) in [
             ("oteryn:npc.frodo", &[3577][..]),
+            ("oteryn:npc.xodet", &[3147][..]),
             (
                 "oteryn:npc.mordecai",
                 &[3180, 3165, 3174, 3152, 3177, 3178][..],

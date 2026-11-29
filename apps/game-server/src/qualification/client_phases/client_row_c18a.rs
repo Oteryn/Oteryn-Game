@@ -905,6 +905,20 @@ async fn capture(
     if result.result != Some(LogoutResult::Accepted) {
         return Err(format!("C18a first logout returned {:?}", result.result).into());
     }
+    let released = tokio::time::timeout(Duration::from_secs(10), async {
+        use sqlx::Connection;
+        let mut connection = sqlx::PgConnection::connect(clients.url).await?;
+        sqlx::query_scalar::<_, bool>(
+            "SELECT session_state = 3 AND current_transport_ref IS NULL \
+             FROM game_durability_reconnect_sessions WHERE game_session_id = encode($1, 'hex')::uuid",
+        )
+        .bind(session.as_bytes().as_slice())
+        .fetch_one(&mut connection)
+        .await
+    }).await??;
+    if !released {
+        return Err("C18a accepted logout before the durable release was visible".into());
+    }
     let mut inbound = logout_wire.inbound.as_slice();
     // The expected rune change was asserted before sending logout. Any further
     // inventory or container publication in this exchange must fail.
