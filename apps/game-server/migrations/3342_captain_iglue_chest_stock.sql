@@ -4,6 +4,8 @@ CREATE TABLE game_captain_iglue_chest_stock (
     world_id UUID NOT NULL CHECK (game_node_is_uuid_v7(world_id)),
     channel_id UUID NOT NULL CHECK (game_node_is_uuid_v7(channel_id)),
     collected_at BIGINT NOT NULL CHECK (collected_at >= 0),
+    letter_available BOOLEAN NOT NULL DEFAULT FALSE,
+    salmon_available BOOLEAN NOT NULL DEFAULT FALSE,
     PRIMARY KEY (world_id, channel_id)
 );
 REVOKE ALL ON game_captain_iglue_chest_stock FROM PUBLIC;
@@ -15,6 +17,7 @@ GRANT SELECT ON game_captain_iglue_chest_stock TO oteryn_game_control;
 CREATE FUNCTION game_captain_iglue_collect_stock() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER AS $$
 DECLARE
+    collected_item TEXT;
     stock_world UUID;
     stock_channel UUID;
 BEGIN
@@ -25,8 +28,9 @@ BEGIN
         RAISE EXCEPTION 'invalid Captain Iglue collection receipt' USING ERRCODE='23514';
     END IF;
 
-    SELECT v.world_id, v.channel_id INTO STRICT stock_world, stock_channel
+    SELECT v.world_id, v.channel_id, i.definition_production_key INTO STRICT stock_world, stock_channel, collected_item
     FROM game_reward_claim_mint_receipts m
+    JOIN game_item_instances i USING (item_instance_id)
     JOIN game_reward_claim_mint_reservations v USING (transaction_id, game_session_id, command_id, character_id)
     JOIN game_durability_reconnect_sessions s ON s.game_session_id=m.game_session_id
       AND s.character_id=m.character_id AND s.world_id=v.world_id
@@ -45,10 +49,18 @@ BEGIN
       AND a.state=1 AND a.ownership_generation=s.scope_ownership_generation
     FOR SHARE OF s,c,a;
 
-    INSERT INTO game_captain_iglue_chest_stock AS stock(world_id, channel_id, collected_at)
-    VALUES (stock_world, stock_channel, greatest(NEW.values_after[1], 1))
+    IF collected_item NOT IN ('oteryn:item.tibia.i3506','oteryn:item.tibia.i3579') THEN
+        RAISE EXCEPTION 'invalid Captain Iglue mint' USING ERRCODE='23514';
+    END IF;
+    INSERT INTO game_captain_iglue_chest_stock AS stock(world_id, channel_id, collected_at, letter_available, salmon_available)
+    VALUES (stock_world, stock_channel, greatest(NEW.values_after[1], 1),
+        collected_item <> 'oteryn:item.tibia.i3506', collected_item <> 'oteryn:item.tibia.i3579')
     ON CONFLICT (world_id, channel_id) DO UPDATE SET collected_at=EXCLUDED.collected_at
-      WHERE stock.collected_at = 0;
+          , letter_available=(stock.collected_at=0 OR stock.letter_available) AND EXCLUDED.letter_available
+        , salmon_available=(stock.collected_at=0 OR stock.salmon_available) AND EXCLUDED.salmon_available
+      WHERE stock.collected_at = 0 OR
+        (stock.letter_available AND NOT EXCLUDED.letter_available) OR
+        (stock.salmon_available AND NOT EXCLUDED.salmon_available);
     IF NOT FOUND THEN
         RAISE EXCEPTION 'Captain Iglue chest already collected' USING ERRCODE='23514',
             CONSTRAINT='game_captain_iglue_stock_available';
@@ -67,6 +79,7 @@ EXECUTE FUNCTION game_captain_iglue_collect_stock();
 CREATE FUNCTION game_captain_iglue_reset_stock() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER AS $$
 BEGIN
+    IF TG_OP = 'UPDATE' AND OLD.reset_epoch = NEW.reset_epoch THEN RETURN NEW; END IF;
     UPDATE game_captain_iglue_chest_stock SET collected_at=0
     WHERE world_id=NEW.world_id AND collected_at<>0;
     RETURN NEW;
@@ -75,6 +88,6 @@ DO $$ BEGIN
     EXECUTE format('ALTER FUNCTION game_captain_iglue_reset_stock() SET search_path=pg_catalog,%I,pg_temp', current_schema());
 END $$;
 REVOKE ALL ON FUNCTION game_captain_iglue_reset_stock() FROM PUBLIC;
-CREATE TRIGGER game_captain_iglue_reset_stock AFTER UPDATE OF phase ON game_world_reset_jobs
-FOR EACH ROW WHEN (OLD.phase <> 'ACTIVATED' AND NEW.phase = 'ACTIVATED')
+CREATE TRIGGER game_captain_iglue_reset_stock AFTER INSERT OR UPDATE ON game_world_reset_active
+FOR EACH ROW
 EXECUTE FUNCTION game_captain_iglue_reset_stock();

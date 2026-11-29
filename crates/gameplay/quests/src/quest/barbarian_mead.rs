@@ -92,7 +92,7 @@ pub fn apply(mut state: [i64; 4], roll: u8) -> Result<[i64; 4], QuestRefusal> {
     } else if state[3] > 20 {
         state[0] = 1;
         state[1] = 1;
-    } else if state[0] < 3 {
+    } else if state[0] < 3 && !(state[0] == 1 && state[3] >= 20) {
         return Err(QuestRefusal::StageMismatch);
     }
     Ok(state)
@@ -298,6 +298,7 @@ mod tests {
             assert_eq!(apply([2, 2, -1, 0], roll), Ok([2, 2, 0, 1]));
             assert_eq!(apply([2, 2, 8, 18], roll), Ok([3, 3, 9, 18]));
         }
+        assert_eq!(apply([1, 1, 0, 20], 5), Ok([1, 1, 0, 20]));
         assert!(apply([1, 1, 0, 0], 5).is_err());
         assert!(apply([2, 2, 0, 0], 0).is_err());
         assert!(apply([2, 2, 0, 0], 6).is_err());

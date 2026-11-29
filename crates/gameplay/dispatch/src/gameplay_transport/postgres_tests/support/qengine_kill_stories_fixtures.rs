@@ -997,13 +997,14 @@ async fn spike_surveys(
          WHERE lifecycle=1 AND definition_production_key='oteryn:item.tibia.i19205'",
     ).fetch_one(&h.pool).await?;
     let character = admitted.item_fence.ok_or("fence")?.character_id;
+    let last_report = count(h, "oteryn:quest-progress/spike/tracking/reported_at").await?;
     let actor = admitted.runtime_actor.ok_or("actor")?;
     let rows = oteryn_gameplay_quests::quest::reward_callbacks::load()?;
     for phase in 1..=3 {
         let key = format!("oteryn:quest-reward/l12-spike-tracking-survey-{phase}");
         let survey = rows.iter().find(|row| row.key == key)
             .and_then(|row| row.survey.as_ref()).ok_or("survey")?;
-        let (x, y, floor) = survey.presence(character.as_bytes(), 0).ok_or("presence")?;
+        let (x, y, floor) = survey.presence(character.as_bytes(), last_report).ok_or("presence")?;
         assert!((32171..=32352).contains(&x) && (32512..=32671).contains(&y));
         if phase == 1 {
             use oteryn_protocol_oteryn::world_object::{UseIntent, UseTarget, encode_item_use_intent};
@@ -1029,7 +1030,7 @@ async fn spike_surveys(
             assert_eq!(count(h, TRACK).await?, 1);
         }
         let at = MovementLocalPosition { x, y, floor };
-        assert!(survey.clue(character.as_bytes(), 0, 0, x, y, floor).is_none());
+        assert!(survey.clue(character.as_bytes(), last_report, 0, x, y, floor).is_none());
         {
             let mut runtime = owner.runtime.lock().await;
             let before = runtime.read_actor_position(actor).map_err(debug)?;

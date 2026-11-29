@@ -2998,6 +2998,29 @@ mod tests {
             assert!(thermometer.clue(&player, 0, 1, 32263, 32481, 13).is_some());
             assert_eq!(thermometer.clue(&player, 0, 1, 32163, 32558, 13), None);
         }
+        let areas: Vec<SelfTarget> = serde_json::from_value(
+            serde_json::to_value(thermometer).map_err(|e| e.to_string())?["areas"].clone(),
+        )
+        .map_err(|e| e.to_string())?;
+        for pool_draw in [0, 1] {
+            let mut hot = 0;
+            for area in &areas {
+                let point = area.minimum;
+                let read = |id| {
+                    thermometer.clue(
+                        &id,
+                        0,
+                        pool_draw,
+                        point.x.into(),
+                        point.y.into(),
+                        -i16::from(point.floor),
+                    )
+                };
+                assert_eq!(read([0; 16]), read([1; 16]));
+                hot += usize::from(read([0; 16]).is_none());
+            }
+            assert_eq!(hot, 1);
+        }
         let ghost = readings
             .iter()
             .filter(|row| row.carried_item.as_deref() == Some("oteryn:item.tibia.i19205"))

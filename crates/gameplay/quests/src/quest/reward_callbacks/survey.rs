@@ -115,6 +115,40 @@ impl Survey {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use crate::quest::world_callbacks::Position;
+
+    #[test]
+    fn ghost_clue_preserves_bearing_distance_and_depth() {
+        let point = Position {
+            x: 32197,
+            y: 32527,
+            floor: -8,
+        };
+        let survey = Survey {
+            selection: Selection::Personal,
+            areas: vec![SelfTarget {
+                minimum: point,
+                maximum: point,
+            }],
+        };
+        assert_eq!(
+            survey.clue(&[0; 16], 0, 0, 32197, 32517, 8).as_deref(),
+            Some("The detector points to the south.")
+        );
+        assert_eq!(
+            survey.clue(&[0; 16], 0, 0, 32197, 32517, 7).as_deref(),
+            Some("The detector points on a lower level to the south.")
+        );
+        assert_eq!(
+            survey.clue(&[0; 16], 0, 0, 32497, 32527, 9).as_deref(),
+            Some("The detector points very far to the west.")
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
     #[test]
     fn renewed_spike_commission_can_be_reported_from_a_native_site() -> Result<(), String> {
         let survey = super::super::load()?

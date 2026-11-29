@@ -1871,7 +1871,7 @@ impl DurabilityRoot {
                         Some(u8::try_from(draw).map_err(|_| DurabilityError::InvalidStoredState)?)
                     } else { None };
                     // Keep the real personal before/after values for the collection receipt.
-                    // The receipt trigger checks the stock interval under its Channel key.
+                    // The receipt trigger checks stock for the active reset epoch under its Channel key.
                     let shared_chest = callback.as_ref().is_some_and(|world|
                         world.key == "oteryn:quest-callback/captain-iglues-left-chest");
                     let mut collection;
@@ -2059,9 +2059,18 @@ impl DurabilityRoot {
                         }
                         if context.as_ref().is_none_or(|(_, world, _)| world.content_revision != revision)
                             || admission.weights.generation_digest() != admission.native.source_digest()
-                            || super::super::reward_claim_mint::quest::mint(&mut tx,tuple,&node,fence,command,&world.key,claim,reward,admission,legacy_world_claim).await?.is_none()
-
                         { tx.rollback().await?; return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch))); }
+                        let minted = if shared_chest {
+                            super::super::reward_claim_mint::quest::captain_stock::collect(
+                                &mut tx,tuple,&node,fence,command,&world.key,reward,admission
+                            ).await?
+                        } else {
+                            super::super::reward_claim_mint::quest::mint(&mut tx,tuple,&node,fence,command,&world.key,claim,reward,admission,legacy_world_claim).await?.is_some()
+                        };
+                        if !minted {
+                            tx.rollback().await?;
+                            return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
+                        }
                     }
                     if matches!(&native, Some(super::native_events::NativeQuestEvent::Death(death))
                         if oteryn_gameplay_quests::quest::source_deaths::is_arbaziloth_first_clear(&death.transition))

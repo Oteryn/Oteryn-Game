@@ -272,7 +272,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .survey_allows_use(actor, command, callback.survey.as_ref())
             .await?
         {
-            return Ok(Some(outcome(UseDisposition::NotPossible)));
+            return Ok(Some(outcome(UseDisposition::Committed)));
         }
         let peer = if callback.peer_requires.is_some() {
             match self.quest_peer_use(actor, command, intent).await {

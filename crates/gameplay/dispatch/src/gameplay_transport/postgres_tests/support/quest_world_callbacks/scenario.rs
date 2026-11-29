@@ -2430,7 +2430,7 @@ fn scenario_case(
             "qready1-bewitched-contribution" | "qready1-threatened-raven-herb" | "captain-iglues-left-chest"
         ) {
             Box::pin(super::super::qready1_world_clocks_fixtures::exercise(
-                &owner,
+                &mut owner,
                 &mut admitted,
                 &h,
                 &callback,
