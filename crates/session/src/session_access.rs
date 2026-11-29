@@ -24,6 +24,25 @@ impl<S: SessionStream> Session<S> {
         }
     }
 
+    /// Read through the next domain publication and return without reading ahead.
+    pub async fn wait_for_publication(
+        &mut self,
+        deadline: Duration,
+    ) -> Result<Vec<SessionEvent>, SessionError> {
+        let until = tokio::time::Instant::now() + deadline;
+        loop {
+            if !self.events.is_empty() {
+                return Ok(self.take_events());
+            }
+            if tokio::time::Instant::now() >= until {
+                return Err(SessionError::Timeout("pushed domain event"));
+            }
+            self.ensure_usable()?;
+            let outcome = self.serve_liveness_until(until, false, true).await;
+            self.poison_on_error(outcome)?;
+        }
+    }
+
     /// Admits over the established `stream` with `admission` and decodes the join snapshot the
     /// server sends right after `ServerAccepted` (`SnapshotBegin`, `SnapshotChunk`,
     /// `SnapshotCommit` - FND-02 section 16), keeping the admitted connection: the returned
@@ -359,7 +378,9 @@ impl<S: SessionStream> Session<S> {
     ) -> Result<(), SessionError> {
         self.ensure_usable()?;
         let until = tokio::time::Instant::now() + duration;
-        let outcome = self.serve_liveness_until(until, discard_events).await;
+        let outcome = self
+            .serve_liveness_until(until, discard_events, false)
+            .await;
         self.poison_on_error(outcome)
     }
 
@@ -367,6 +388,7 @@ impl<S: SessionStream> Session<S> {
         &mut self,
         until: tokio::time::Instant,
         discard_events: bool,
+        stop_at_event: bool,
     ) -> Result<(), SessionError> {
         loop {
             if discard_events {
@@ -416,6 +438,9 @@ impl<S: SessionStream> Session<S> {
                     let server_sequence = self.next_sequence(&envelope)?;
                     let event = self.apply_state_delta(server_sequence, envelope.payload())?;
                     self.queue_event(event)?;
+                    if stop_at_event && !self.events.is_empty() {
+                        return Ok(());
+                    }
                 }
                 actual => {
                     return Err(SessionError::UnexpectedMessage {
