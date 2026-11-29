@@ -37,29 +37,28 @@ fn capacity_baseline(
     if !capabilities.contains(&CAPABILITY_INVENTORY_CAPACITY_V1) {
         return Err("I03.client inventory capacity capability missing".into());
     }
-    let profiles: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../../content/items/definitions/spell-native-profiles.json"
-    ))?;
-    let records = profiles["records"]
-        .as_array()
-        .ok_or("missing reference weights")?;
     if committed.is_empty() {
         return Err("missing committed starter inventory".into());
     }
     let mut carried = 0_u64;
     for (_, key, quantity, ..) in committed {
-        let mut weights = records
-            .iter()
-            .filter(|record| record["production_definition"]["production_key"] == key.as_str());
-        let item = weights
-            .next()
-            .ok_or_else(|| format!("missing reference weight for {key}"))?;
-        if weights.next().is_some() {
-            return Err(format!("ambiguous reference weight for {key}").into());
-        }
-        let weight = item["semantics"]["physical"]["value"]["weight"]["value"]
-            .as_u64()
-            .ok_or_else(|| format!("unknown reference weight for {key}"))?;
+        // Hundredths of an ounce from the named TibiaWiki/Fandom articles.
+        // Scorcher uses Crystal 201189f8 data/items/items.xml (no Global weight found).
+        let weight: u64 = match key.as_str() {
+            "oteryn:item.tibia.i266" | "oteryn:item.tibia.i268" => 270, // Health and Mana Potion
+            "oteryn:item.tibia.i2854" => 1_800,                         // Backpack
+            "oteryn:item.tibia.i3031" => 1,                             // Gold Coin
+            "oteryn:item.tibia.i3355" => 2_200,                         // Leather Helmet
+            "oteryn:item.tibia.i3552" => 900,                           // Leather Boots
+            "oteryn:item.tibia.i3559" => 1_800,                         // Leather Legs
+            "oteryn:item.tibia.i3561" => 2_400,                         // Jacket
+            "oteryn:item.tibia.i3578" => 520,                           // Fish
+            "oteryn:item.tibia.i21348" => 1_500,                        // Scorcher
+            "oteryn:item.tibia.i21351" => 210,                          // Light Stone Shower Rune
+            "oteryn:item.tibia.i21400" => 1_400,                        // Spellbook of the Novice
+            "oteryn:item.tibia.i34017" => 500,                          // Lit Torch
+            _ => return Err(format!("missing reference weight for {key}").into()),
+        };
         carried = carried
             .checked_add(
                 weight
