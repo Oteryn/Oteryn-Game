@@ -137,16 +137,6 @@ fn matches_relog(expected: &wire::MapResult, actual: &wire::MapResult) -> bool {
         && actual.visible == expected.visible
 }
 
-async fn logout(
-    client: &mut CheckedClient,
-    clients: &SeamClients<'_>,
-    step: u8,
-) -> Result<(), Box<Failure>> {
-    client_row_w12::logout_once(client, clients)
-        .await
-        .map_err(|error| Failure::new(step, error.to_string()))
-}
-
 fn qualification_world(clients: &SeamClients<'_>) -> TestResult<&'static BundleWorld> {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
@@ -287,6 +277,59 @@ async fn wallet(clients: &SeamClients<'_>, step: u8) -> Result<Wallet, Box<Failu
     read(clients)
         .await
         .map_err(|error| Failure::new(step, error.to_string()))
+}
+
+async fn verify_funding_receipt(
+    clients: &SeamClients<'_>,
+    session: &[u8],
+    command: u64,
+    area: u32,
+) -> Result<(), Box<Failure>> {
+    async fn read(
+        clients: &SeamClients<'_>,
+        session: &[u8],
+        command: u64,
+        area: u32,
+    ) -> TestResult<()> {
+        let mut db = sqlx::PgConnection::connect(clients.url).await?;
+        let (occurrence, donation, pool_before, pool_after, fee_recorded, result):
+            (String, i64, i64, i64, bool, Vec<u8>) = sqlx::query_as(
+                "SELECT occurrence::text, donation, pool_before, pool_after,
+                        fee_transaction_id IS NOT NULL, result
+                 FROM game_character_cyclopedia_receipts
+                 WHERE character_id = encode($1,'hex')::uuid
+                   AND world_id = encode($2,'hex')::uuid
+                   AND command_session_id = encode($3,'hex')::uuid
+                   AND command_id = $4::text::numeric AND area_id = $5",
+            )
+            .bind(clients.characters[0].as_slice())
+            .bind(WorldId::decode(&clients.world)?.as_bytes().as_slice())
+            .bind(session)
+            .bind(command.to_string())
+            .bind(i64::from(area))
+            .fetch_one(&mut db)
+            .await?;
+        let goal = i64::from(client_row_w12::DONATION_GOAL);
+        let result = wire::decode_retained_result(&result)
+            .map_err(|error| format!("invalid funding receipt result: {error:?}"))?;
+        if (donation, pool_before, pool_after, fee_recorded) != (goal, 1, goal + 1, true)
+            || result.code != 0
+            || result.pool != u64::try_from(goal + 1)?
+            || result.improved
+        {
+            return Err(format!(
+                "W12 funding receipt {occurrence}: donation={donation} pool={pool_before}->{pool_after} fee={fee_recorded} result={result:?}"
+            ).into());
+        }
+        evidence(&format!(
+            "W12_FUNDING_RECEIPT occurrence={occurrence} command_id={command} area={area} donation={donation} pool_before={pool_before} pool_after={pool_after} improved=false"
+        ));
+        Ok(())
+    }
+
+    read(clients, session, command, area)
+        .await
+        .map_err(|error| Failure::new(5, error.to_string()))
 }
 
 fn coin_value(item: &ItemEntry) -> u64 {
@@ -491,6 +534,7 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), Box<Failure>> {
         "W12_DONATION coins_before={} coins_after={} bank_before={} bank_after={} pool={}",
         before_wallet.coins, goal_wallet.coins, before_wallet.bank, goal_wallet.bank, goal.pool
     ));
+    verify_funding_receipt(clients, first_session.as_bytes(), donate_goal_id, area).await?;
     let donated_wait = paced_probe(&mut client, direction, basis.position(neighbour), 5).await?;
     paced_probe(&mut client, reverse, basis.position(origin), 5).await?;
     let donated_speed = discovery_speed(&mut client, 5).await?;
@@ -591,7 +635,12 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), Box<Failure>> {
             ),
         ));
     }
-    logout(&mut client, clients, 7).await?;
+    log_command_send(&mut client, oteryn_protocol_oteryn::logout::COMMAND_TYPE_LOGOUT_INTENT);
+    harness_support::asserted_logout(&mut client, clients.url)
+        .await
+        .map_err(|error| Failure::new(7, error.to_string()))?;
+    client_row_w12::check_closed_session_events(&mut client)
+        .map_err(|error| Failure::new(7, error.to_string()))?;
     drop(client);
 
     let mut fresh = CheckedClient::admit(clients, 0xb9).await.map_err(|error| {
@@ -658,7 +707,12 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), Box<Failure>> {
         7,
     )
     .await?;
-    logout(&mut fresh, clients, 7).await?;
+    log_command_send(&mut fresh, oteryn_protocol_oteryn::logout::COMMAND_TYPE_LOGOUT_INTENT);
+    harness_support::asserted_logout(&mut fresh, clients.url)
+        .await
+        .map_err(|error| Failure::new(7, error.to_string()))?;
+    client_row_w12::check_closed_session_events(&mut fresh)
+        .map_err(|error| Failure::new(7, error.to_string()))?;
     evidence(&format!(
         "W12_SPEED initial={initial_speed} completed={speed} after_donation={donated_speed} outside={outside_speed} relog={fresh_speed} step_wait_ms_initial={baseline_wait} step_wait_ms_completed={completed_wait} step_wait_ms_after_donation={donated_wait} durable_pool={saved_pool}"
     ));

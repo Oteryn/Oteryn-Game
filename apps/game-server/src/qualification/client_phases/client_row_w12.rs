@@ -252,11 +252,15 @@ pub(super) async fn staged_character(
             .await?;
         let after = observe_inventory_change(&mut initial).await?;
         check_funding_inventory(&before, &after)?;
-        logout_once(&mut initial, &scope).await?;
+        log_command_send(&mut initial, oteryn_protocol_oteryn::logout::COMMAND_TYPE_LOGOUT_INTENT);
+        harness_support::asserted_logout(&mut initial, scope.url).await?;
+        check_closed_session_events(&mut initial)?;
         check_funding_custody(&committed_before, &funding_custody(&scope).await?)?;
         evidence("FIXTURE row=W12 profile=w12-donation crystal_stacks=10 stack_size=100");
     } else {
-        logout_once(&mut initial, &scope).await?;
+        log_command_send(&mut initial, oteryn_protocol_oteryn::logout::COMMAND_TYPE_LOGOUT_INTENT);
+        harness_support::asserted_logout(&mut initial, scope.url).await?;
+        check_closed_session_events(&mut initial)?;
     }
     drop(initial);
     wait_character_released(&scope, 0).await?;
@@ -461,15 +465,7 @@ fn drain_events(
     Ok(())
 }
 
-pub(super) async fn logout_once(
-    client: &mut CheckedClient,
-    clients: &SeamClients<'_>,
-) -> TestResult {
-    log_command_send(
-        client,
-        oteryn_protocol_oteryn::logout::COMMAND_TYPE_LOGOUT_INTENT,
-    );
-    harness_support::asserted_logout(client, clients.url).await?;
+pub(super) fn check_closed_session_events(client: &mut CheckedClient) -> TestResult {
     check_events(client)?;
     if client.capacity_change_pending() {
         return Err("W12 logout left an unobserved capacity change".into());
@@ -864,7 +860,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
     let session = client.join_snapshot().game_session_id;
     let saved_position = tile(client.world_spatial().actor_position)?;
-    logout_once(&mut client, clients).await?;
+    log_command_send(&mut client, oteryn_protocol_oteryn::logout::COMMAND_TYPE_LOGOUT_INTENT);
+    harness_support::asserted_logout(&mut client, clients.url).await?;
+    check_closed_session_events(&mut client)?;
     drop(client);
     let mut fresh = CheckedClient::admit(clients, 0xfd).await?;
     fresh.session_mut().enable_command_capture();
@@ -906,7 +904,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
     capture_reply(&mut fresh, &root, "w12-relog-speed.bin", &speed)?;
 
-    logout_once(&mut fresh, clients).await?;
+    log_command_send(&mut fresh, oteryn_protocol_oteryn::logout::COMMAND_TYPE_LOGOUT_INTENT);
+    harness_support::asserted_logout(&mut fresh, clients.url).await?;
+    check_closed_session_events(&mut fresh)?;
     let expected = format!(
         "{}{}{}{}{}{}",
         describe("query", &query),
