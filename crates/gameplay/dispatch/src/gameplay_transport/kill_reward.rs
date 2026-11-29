@@ -4604,7 +4604,7 @@ impl DurableKillSettle<'_, '_, '_, '_> {
         };
         if let Ok(outcome) = &outcome {
             admission
-                .analyser_loot(&entry, &outcome.rewards.committed_loot)
+                .analyser_loot(&permit, &entry, &outcome.rewards.committed_loot)
                 .await;
             if !party_was_settled && let Ok(xp) = &outcome.rewards.xp {
                 let award = match xp {
@@ -5023,3 +5023,191 @@ fn apply_talisman_loot_bonus(
 #[cfg(test)]
 #[path = "kill_reward_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod party_loot_tests {
+    use super::*;
+    use crate::combat::LootDefinitionRef;
+    use crate::content::item_ref::ItemDefinitionIndex;
+    use crate::domain::currency::Coin;
+    use crate::foundation::{CharacterId, CharacterLease, MovementLocalPosition};
+    use crate::gameplay_transport::{
+        actor_spell::tests::runtime_with_capacity,
+        analyser::{AnalyserStreams, DeathReceipts, race},
+    };
+    use oteryn_gameplay_entities::{PartyMemberSnapshot, PartyPresence, PartySnapshot};
+    use oteryn_protocol_oteryn::analyser::{
+        AnalyserFact, AnalyserItemCount, decode_analyser_facts,
+    };
+    use std::num::NonZeroU16;
+
+    #[test]
+    fn party_kill_loot_notice_reaches_members() {
+        check_party_kill_loot(false);
+    }
+
+    #[test]
+    fn party_kill_loot_does_not_change_a_peers_personal_totals() {
+        check_party_kill_loot(true);
+    }
+
+    #[allow(
+        clippy::expect_used,
+        reason = "fixture and wire assertions name the failed step"
+    )]
+    fn check_party_kill_loot(accounting: bool) {
+        use crate::gameplay_transport::raid_notices::ServerMessageHub;
+        use oteryn_protocol_oteryn::zones_nologout::ServerMessage;
+        let messages = ServerMessageHub::default();
+        let tags = [31, 32, 33, 34];
+        let (mut runtime, principal_actor, principal_session) =
+            runtime_with_capacity(tags[0], tags.len());
+        let id = |tag| [0, 0, 0, 0, 0, tag, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, tag];
+        let streams = AnalyserStreams::default();
+        let players = tags.map(|tag| {
+            let (actor, session) = if tag == tags[0] {
+                (principal_actor, principal_session)
+            } else {
+                let session = GameSessionId::decode(&id(tag)).expect("session");
+                let reservation = runtime.reserve_fresh_session(session).expect("reserve");
+                (
+                    runtime.commit_fresh_session(reservation).expect("actor"),
+                    session,
+                )
+            };
+            let character = CharacterId::decode(&id(tag)).expect("character");
+            runtime
+                .bind_attacker_lease(
+                    actor,
+                    session,
+                    CharacterLease::new(character, 1).expect("lease"),
+                )
+                .expect("bind");
+            runtime
+                .initialize_pinned_test_position(
+                    actor,
+                    MovementLocalPosition {
+                        x: 100,
+                        y: 100,
+                        floor: 7,
+                    },
+                )
+                .expect("position");
+            assert_eq!(streams.snapshot(actor, session, 1, None), Some(false));
+            assert!(messages.join(session, 1));
+            (actor, session, character)
+        });
+        let [(actor, session, character), member, other_member, outsider] = players;
+        let party = PartySnapshot {
+            world: *runtime.binding().world_id().as_bytes(),
+            character: *character.as_bytes(),
+            party_id: Some(id(35)),
+            revision: Some(1),
+            leader: Some(*character.as_bytes()),
+            shared_xp_enabled: false,
+            members: [character, member.2, other_member.2]
+                .into_iter()
+                .zip(1..)
+                .map(|(character, invitation_order)| PartyMemberSnapshot {
+                    character: *character.as_bytes(),
+                    invitation_order,
+                    presence_revision: 1,
+                    presence: PartyPresence::Channel,
+                    channel: runtime
+                        .binding()
+                        .channel_id()
+                        .map(|channel| *channel.as_bytes()),
+                })
+                .collect(),
+            observed_database_micros: 1,
+        };
+        assert!(party.is_well_formed());
+        let index = ItemDefinitionIndex::decode(include_bytes!(
+            "../../../../../tools/content-schema/native-gameplay/item-keys.json"
+        ))
+        .expect("item index");
+        let coin = Coin::Gold;
+        let key = coin.production_key();
+        let revision = index.revision(key).expect("coin revision");
+        let definition = LootDefinitionRef::new("Item", key, revision);
+        let committed = [(
+            crate::durability::item_mint::CommittedItemMint {
+                transaction_id: id(36),
+                event_id: id(37),
+                item_instance_id: id(38),
+                occurred_at_unix_ms: 1,
+                envelope_sha256: [31; 32],
+            },
+            definition,
+            1,
+        )];
+        let principal = CapturedRewardPrincipal {
+            character,
+            lease_generation: 1,
+            session,
+            actor,
+        };
+        let receipts = Mutex::new(DeathReceipts::default());
+        let creature = "oteryn:creature.rat";
+        let publish = || {
+            streams.publish_kill_loot(
+                &runtime,
+                &receipts,
+                &index,
+                (&principal, creature),
+                Some((&messages, &party, None)),
+                &committed,
+            )
+        };
+        let expected = vec![AnalyserFact::KillLoot {
+            race: race(creature),
+            corpse_items: vec![AnalyserItemCount {
+                item_type: index
+                    .definition_ref("Item", key, revision)
+                    .expect("coin type"),
+                count: NonZeroU16::MIN,
+            }],
+            gold: coin.worth(),
+        }];
+
+        if accounting {
+            // The peer has its own loot awaiting delivery when the party member kills.
+            streams.push(member.0, member.1, expected[0].clone());
+        }
+        publish();
+        let bytes = streams
+            .next(actor, session, 1)
+            .expect("owner's committed loot");
+        assert_eq!(
+            decode_analyser_facts(&bytes).expect("kill loot fact"),
+            expected
+        );
+        if accounting {
+            let bytes = streams
+                .next(member.0, member.1, 1)
+                .expect("peer's own loot");
+            assert_eq!(
+                decode_analyser_facts(&bytes).expect("peer's loot facts"),
+                expected
+            );
+        }
+        for (actor, session, _) in [member, other_member] {
+            assert!(streams.next(actor, session, 1).is_none());
+        }
+        for (_, session, _) in [players[0], member, other_member] {
+            assert_eq!(
+                messages.take(session, 1),
+                Some(ServerMessage::StatusText(format!(
+                    "Loot of {creature}: 1 {key}."
+                )))
+            );
+        }
+        assert!(streams.next(outsider.0, outsider.1, 1).is_none());
+        assert!(messages.take(outsider.1, 1).is_none());
+        publish();
+        for (actor, session, _) in players {
+            assert!(streams.next(actor, session, 1).is_none(), "replayed mint");
+            assert!(messages.take(session, 1).is_none(), "replayed loot notice");
+        }
+    }
+}
