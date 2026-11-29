@@ -298,6 +298,25 @@ impl<S: SessionStream> Session<S> {
         self.poison_on_error(outcome)
     }
 
+    /// Hands off the terminal LOGOUT exchange to a qualification wire observer.
+    #[cfg(feature = "test-support")]
+    pub async fn logout_for_wire_drain(&mut self) -> Result<(&mut S, u64), SessionError> {
+        self.ensure_usable()?;
+        if !self.is_selected(logout::CAPABILITY_LOGOUT_V1) {
+            return Err(SessionError::CapabilityNotSelected {
+                capability: logout::CAPABILITY_LOGOUT_V1,
+            });
+        }
+        self.unusable = true;
+        let command_id = self
+            .write_next_command(
+                logout::COMMAND_TYPE_LOGOUT_INTENT,
+                &logout::encode_logout_intent(),
+            )
+            .await?;
+        Ok((&mut self.stream, command_id))
+    }
+
     pub(super) async fn exchange_logout(&mut self) -> Result<LogoutOutcome, SessionError> {
         let result = self
             .send_and_read_result(

@@ -1,4 +1,4 @@
-//! C20b client inventory capture for the separate session replay.
+//! C20b live death custody checks and inventory capture for the shipped client replay.
 //!
 //! A fresh admission supplies the exact inventory snapshot bytes consumed by
 //! `crates/session/src/snapshot_state.rs::SnapshotState::install_domains`; subsequent inventory
@@ -14,19 +14,32 @@ mod journey {
         clients: &SeamClients<'_>,
         world: &BundleWorld,
         spawns: &oteryn_world_bundle::spawn::Table,
+        npcs: &oteryn_world_bundle::npc::Table,
     ) -> TestResult {
         use oteryn_protocol_oteryn::{CommandStatus, cyclopedia_character as stats};
         character_prep::declare_seeded(
             "C20b.client",
-            "sorcerer level 9",
-            "eligible for death item loss",
+            "sorcerer level 9 and 50,000 gold",
+            "eligible for death item loss and the ordinary Amulet of Loss purchase",
         );
-        let mut client = character_prep::Seeded {
-            profile: "magic-rope",
-            reason: "eligible for death item loss",
-        }
-        .connect(clients, 0xcb, 0)
+        let mut client = connect_character(clients, 0xcb, 0).await?;
+        let fixture_session = client.join_snapshot().game_session_id;
+        request_fixture_control(
+            uuid_text(fixture_session.as_bytes()),
+            "--profile",
+            "magic-rope".to_owned(),
+        )
         .await?;
+        character_prep::grant_item(&client, 3043, 5).await?;
+        let (result, detail, _, _) = logout_once(&mut client).await?;
+        if result != Some(LogoutResult::Accepted) {
+            return Err(format!("C20b setup logout refused: {detail}").into());
+        }
+        drop(client);
+        let mut client = connect_character(clients, 0xcc, 0).await?;
+        if client.join_snapshot().game_session_id == fixture_session {
+            return Err("C20b setup reused the fixture session".into());
+        }
         let stats_reply = client
             .session_mut()
             .gated_command(
@@ -46,24 +59,25 @@ mod journey {
             )
             .into());
         }
-        let replacement = provisioning::item_reference(&provisioning::item_index()?, 2853)?;
-        let initial = client
-            .inventory()
-            .ok_or("C20b pre-death inventory absent")?;
-        let original = initial
-            .main_backpack
-            .as_ref()
-            .ok_or("C20b requires a pre-death backpack")?;
-        if original.item_definition_ref == replacement || initial.entries.is_empty() {
-            return Err("C20b pre-state must contain a distinct, nonempty backpack".into());
+        use oteryn_protocol_oteryn::item_view as items;
+        let equipment = client.inventory().ok_or("C20b setup inventory absent")?.equipment.clone();
+        for item in equipment {
+            let outcome = client.move_item(&items::ItemMoveIntent {
+                source: item.item.handle,
+                destination: items::ItemMoveDestination::MainBackpack,
+            }).await?;
+            if outcome.status != CommandStatus::Accepted || outcome.outcome != items::ItemMoveOutcome::Moved {
+                return Err(format!("C20b setup unequip refused: {outcome:?}").into());
+            }
+            death_custody::wait_inventory(
+                &mut client,
+                |inventory| inventory.equipment.iter().all(|entry| entry.slot != item.slot),
+                "C20b unequip produced no matching inventory delta",
+            ).await?;
         }
-        let effects = |inventory: &oteryn_dev_client::CharacterInventory| {
-            inventory.entries.is_empty()
-                && inventory.main_backpack.as_ref().is_some_and(|bag| {
-                    bag.item_definition_ref == replacement && bag.count.get() == 1
-                })
-        };
-
+        if client.inventory().is_none_or(|inventory| !inventory.equipment.is_empty()) {
+            return Err("C20b setup left equipment outside the backpack".into());
+        }
         let home = world
             .base()
             .subareas
@@ -76,126 +90,46 @@ mod journey {
             y: home.y,
             floor: home.floor,
         });
-        let attacker = approach_poison_spider(&mut client, world, spawns).await?;
-        let encounter = client.world_spatial().actor_position;
-        if encounter == temple {
-            return Err("C20b lethal encounter coincides with temple".into());
+        client = protected_death(client, clients, world, spawns, npcs, temple).await?;
+        let replacement = provisioning::item_reference(&provisioning::item_index()?, 2853)?;
+        let initial = client
+            .inventory()
+            .ok_or("C20b pre-death inventory absent")?;
+        let original = initial
+            .main_backpack
+            .as_ref()
+            .ok_or("C20b requires a pre-death backpack")?;
+        if original.item_definition_ref == replacement || initial.entries.is_empty() {
+            return Err("C20b pre-state must contain a distinct, nonempty backpack".into());
         }
-        let health = client
-            .actor_vitals()
-            .ok_or("C20b encounter vitals missing")?
-            .health;
-        client.take_events();
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(180);
-        verdict::Harness::global().bounded_wait(deadline, "C20b lethal encounter");
-        let mut damaged = false;
-        let mut encounter_creatures: std::collections::BTreeSet<_> = client
-            .world_entities()
-            .ok_or("C20b encounter entity projection missing")?
-            .iter()
-            .filter(|entity| entity.kind == oteryn_dev_client::EntityKind::Creature)
-            .map(|entity| entity.entity)
-            .collect();
-        let mut attributed = false;
-        let mut replacement_seen = false;
-        loop {
-            client.service_liveness(Duration::from_millis(100)).await?;
-            for event in client.take_events() {
-                match event {
-                    oteryn_dev_client::SessionEvent::ActorVitals(delta) => {
-                        if delta.value.health < health || damaged {
-                            evidence(&format!(
-                                "C20b vitals sequence={} revision={} health={} max_health={}",
-                                delta.server_sequence,
-                                delta.new_revision,
-                                delta.value.health,
-                                delta.value.max_health
-                            ));
-                        }
-                        damaged |= delta.value.health < health;
-                    }
-                    oteryn_dev_client::SessionEvent::WorldSpatialEntities(delta) => {
-                        encounter_creatures.extend(
-                            delta
-                                .value
-                                .enter
-                                .iter()
-                                .chain(&delta.value.update)
-                                .filter(|entity| {
-                                    entity.kind == oteryn_dev_client::EntityKind::Creature
-                                })
-                                .map(|entity| entity.entity),
-                        );
-                    }
-                    oteryn_dev_client::SessionEvent::AnalyserAttributedFacts(delta) => {
-                        for fact in delta.value {
-                            if let Some(source) = fact.attacker {
-                                if !encounter_creatures.contains(&source) {
-                                    return Err(format!(
-                                        "C20b attacker not bound to a visible creature {source:?} at sequence {}",
-                                        delta.server_sequence
-                                    ).into());
-                                }
-                                attributed |= source == attacker;
-                                evidence(&format!(
-                                    "C20b damage sequence={} attacker={source:?} fact={:?}",
-                                    delta.server_sequence, fact.fact
-                                ));
-                            }
-                        }
-                    }
-                    oteryn_dev_client::SessionEvent::Inventory(delta) => {
-                        if replacement_seen || !effects(&delta.value) {
-                            return Err(format!(
-                                "C20b unexpected death inventory delta: {delta:?}"
-                            )
-                            .into());
-                        }
-                        replacement_seen = true;
-                        evidence(&format!(
-                            "C20b inventory sequence={} revision={} backpack={:?} entries={}",
-                            delta.server_sequence,
-                            delta.new_revision,
-                            delta.value.main_backpack,
-                            delta.value.entries.len()
-                        ));
-                    }
-                    _ => {}
-                }
-            }
-            if damaged
-                && attributed
-                && replacement_seen
-                && client.world_spatial().actor_position == temple
-                && client
-                    .actor_vitals()
-                    .is_some_and(|v| v.health > 0 && v.health == v.max_health)
-                && client.inventory().is_some_and(effects)
-            {
-                break;
-            }
-            if tokio::time::Instant::now() >= deadline {
-                match tokio::time::timeout(Duration::from_secs(5), report_durable_death(clients))
-                    .await
-                {
-                    Ok(Ok(())) => {}
-                    Ok(Err(error)) => evidence(&format!("C20b death diagnostic failed: {error}")),
-                    Err(_) => evidence("C20b death diagnostic timed out"),
-                }
-                return Err(format!(
-                    "C20b death outcome missing: damaged={damaged} attributed={attributed} position={:?} inventory={:?}",
-                    client.world_spatial().actor_position,
-                    client.inventory()
-                )
-                .into());
-            }
+        let mut database = sqlx::PgConnection::connect(clients.url).await?;
+        let original_bag: String = sqlx::query_scalar(
+            "SELECT item_instance_id::text FROM game_item_container_slots
+             WHERE character_id = encode($1, 'hex')::uuid",
+        )
+        .bind(clients.characters[0].as_slice())
+        .fetch_one(&mut database)
+        .await?;
+        let contents = bag_contents(&mut database, &original_bag).await?;
+        if contents.iter().filter(|entry| entry.1 == original_bag).count()
+            != initial.entries.len()
+        {
+            return Err("C20b live backpack and durable contents disagree".into());
         }
+        let effects = |inventory: &oteryn_dev_client::CharacterInventory| {
+            inventory.entries.is_empty()
+                && inventory.equipment.is_empty()
+                && inventory.main_backpack.as_ref().is_some_and(|bag| {
+                    bag.item_definition_ref == replacement && bag.count.get() == 1
+                })
+        };
 
+        observe_death(&mut client, clients, world, spawns, temple, effects).await?;
         let settled = client
             .inventory()
             .ok_or("C20b respawn inventory missing")?
             .clone();
-        open_empty_replacement(&mut client).await?;
+        open_backpack(&mut client, &[]).await?;
         let previous = client.join_snapshot().game_session_id;
         drain_through_logout(&mut client, &settled).await?;
         drop(client);
@@ -206,7 +140,9 @@ mod journey {
                 "C20b relog did not establish a fresh session at the respawn temple".into(),
             );
         }
-        open_empty_replacement(&mut client).await?;
+        verify_corpse(&mut database, clients, &original_bag, &contents).await?;
+        database.close().await?;
+        open_backpack(&mut client, &[]).await?;
         let client_session = client.session_mut();
         let (sequence, revision, payload) = client_session
             .raw_inventory_snapshot()
@@ -243,6 +179,288 @@ mod journey {
             inventory,
             client_session.selected_capabilities(),
         )
+    }
+
+    async fn protected_death(
+        mut client: oteryn_dev_client::DevClientSession,
+        clients: &SeamClients<'_>,
+        world: &BundleWorld,
+        spawns: &oteryn_world_bundle::spawn::Table,
+        npcs: &oteryn_world_bundle::npc::Table,
+        temple: ActorPosition,
+    ) -> TestResult<oteryn_dev_client::DevClientSession> {
+        use oteryn_protocol_oteryn::item_view as items;
+
+        let seller = npcs.npcs.iter().find(|npc| npc.key == "oteryn:npc.eremo")
+            .and_then(|npc| npc.placements.first())
+            .ok_or("C20b authored Eremo placement missing")?;
+        let adjacent = [(0, -1), (1, 0), (0, 1), (-1, 0)]
+            .into_iter()
+            .filter_map(|(dx, dy)| Some(TilePos {
+                x: seller.x.checked_add_signed(dx)?,
+                y: seller.y.checked_add_signed(dy)?,
+                floor: seller.floor,
+            }))
+            .find(|at| world.enterable(*at))
+            .ok_or("C20b Eremo has no walkable adjacent tile")?;
+        let hunt_start = tile(client.world_spatial().actor_position)?;
+        client = relocate_setup(client, clients, adjacent, 0xd8, "eremo").await?;
+        let npc = {
+            let actors = client.world_entities().ok_or("C20b Eremo visibility missing")?;
+            let mut matches = actors.iter().filter(|actor| {
+                actor.kind == oteryn_dev_client::EntityKind::Npc
+                    && actor.display_name.is_some_and(|name| name.as_str() == Ok("Eremo"))
+            });
+            let npc = matches.next().ok_or("C20b exact Eremo actor missing")?.entity;
+            if matches.next().is_some() {
+                return Err("C20b Eremo actor is ambiguous".into());
+            }
+            harness_support::exact_visible_actor(actors.iter(), npc, "Eremo")?;
+            npc
+        };
+
+        let index = provisioning::item_index()?;
+        let amulet = provisioning::item_reference(&index, 3057)?;
+        let denominations = [(3031, 1), (3035, 100), (3043, 10_000)]
+            .map(|(id, value)| provisioning::item_reference(&index, id).map(|reference| (reference, value)))
+            .into_iter().collect::<TestResult<Vec<_>>>()?;
+        let gold = |inventory: &oteryn_dev_client::CharacterInventory| {
+            inventory.entries.iter().filter_map(|item| {
+                denominations.iter().find(|(reference, _)| *reference == item.item_definition_ref)
+                    .map(|(_, value)| u64::from(item.count.get()) * value)
+            }).sum::<u64>()
+        };
+        let before = gold(client.inventory().ok_or("C20b inventory absent before purchase")?);
+        death_custody::buy_amulet(&mut client, npc, amulet).await?;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        let source = loop {
+            let inventory = client.inventory().ok_or("C20b purchase inventory absent")?;
+            if let Some(item) = inventory.entries.iter().find(|item| item.item_definition_ref == amulet) {
+                if item.count.get() != 1 || before.checked_sub(gold(inventory)) != Some(50_000) {
+                    return Err("C20b Amulet of Loss purchase did not debit exactly 50,000 gold".into());
+                }
+                break item.handle;
+            }
+            if tokio::time::Instant::now() >= deadline {
+                return Err("C20b purchased Amulet of Loss never arrived".into());
+            }
+            client.service_liveness(Duration::from_millis(50)).await?;
+        };
+        let equip = client.move_item(&items::ItemMoveIntent {
+            source,
+            destination: items::ItemMoveDestination::Equipment(items::EquipmentSlot::Necklace),
+        }).await?;
+        if equip.status != oteryn_protocol_oteryn::CommandStatus::Accepted
+            || equip.outcome != items::ItemMoveOutcome::Moved {
+            return Err(format!("C20b Amulet of Loss equip refused: {equip:?}").into());
+        }
+        let equipped_once = |inventory: &oteryn_dev_client::CharacterInventory| {
+            matches!(inventory.equipment.as_slice(), [entry]
+                if entry.slot == items::EquipmentSlot::Necklace
+                    && entry.item.item_definition_ref == amulet
+                    && entry.item.count.get() == 1)
+        };
+        let mut expected = death_custody::wait_inventory(
+            &mut client,
+            equipped_once,
+            "C20b necklace slot did not receive the purchased Amulet of Loss",
+        ).await?;
+        let equipped_custody = death_custody::custody(&expected);
+        client = relocate_setup(client, clients, hunt_start, 0xd9, "spider-approach").await?;
+        if client.inventory().is_none_or(|inventory| death_custody::custody(inventory) != equipped_custody) {
+            return Err("C20b equipped custody changed on encounter admission".into());
+        }
+        expected.equipment.retain(|item| item.slot != items::EquipmentSlot::Necklace);
+        let expected = death_custody::custody(&expected);
+        let effects = |inventory: &oteryn_dev_client::CharacterInventory| {
+            death_custody::custody(inventory) == expected
+        };
+        let mut database = sqlx::PgConnection::connect(clients.url).await?;
+        let amulet_instance: String = sqlx::query_scalar(
+            "SELECT s.item_instance_id::text FROM game_character_equipment_slots s
+             JOIN game_item_instances i USING (item_instance_id)
+             WHERE s.character_id = encode($1, 'hex')::uuid AND s.slot = 7
+                AND i.definition_production_key = 'oteryn:item.tibia.i3057'
+                AND i.lifecycle = 1 AND i.quantity = 1",
+        )
+        .bind(clients.characters[0].as_slice())
+        .fetch_one(&mut database)
+        .await?;
+        observe_death(&mut client, clients, world, spawns, temple, effects).await?;
+        let settled = client.inventory().ok_or("C20b protected respawn inventory missing")?.clone();
+        open_backpack(&mut client, &settled.entries).await?;
+        let previous = client.join_snapshot().game_session_id;
+        drain_through_logout(&mut client, &settled).await?;
+        drop(client);
+        let mut fresh = connect_character(clients, 0xcd, 0).await?;
+        if fresh.join_snapshot().game_session_id == previous
+            || fresh.world_spatial().actor_position != temple
+            || !fresh.inventory().is_some_and(&effects)
+        {
+            return Err("C20b protected relog did not preserve custody after amulet consumption".into());
+        }
+        let burned: Vec<String> = sqlx::query_scalar(
+            "SELECT r.item_instance_id::text FROM game_player_death_item_records r
+             JOIN game_item_instances i USING (item_instance_id)
+             WHERE r.death_occurrence_id = (
+                SELECT death_occurrence_id FROM game_player_death_item_records
+                WHERE item_instance_id = $1::uuid AND operation = 2 AND source_slot = 7
+             ) AND r.operation = 2 AND r.destination_corpse_id IS NULL
+                AND i.lifecycle = 2 AND i.quantity = 0
+                AND NOT EXISTS (
+                    SELECT 1 FROM game_player_death_item_records sibling
+                    WHERE sibling.death_occurrence_id = r.death_occurrence_id
+                       AND sibling.item_instance_id <> r.item_instance_id
+                )
+             LIMIT 2",
+        )
+        .bind(&amulet_instance)
+        .fetch_all(&mut database)
+        .await?;
+        if burned.as_slice() != [amulet_instance.as_str()] {
+            return Err("C20b protected death did not durably burn only the exact worn amulet".into());
+        }
+        database.close().await?;
+        let entries = fresh.inventory().ok_or("C20b protected relog inventory missing")?.entries.clone();
+        open_backpack(&mut fresh, &entries).await?;
+        evidence(&format!("C20b protected death consumed the equipped amulet and retained {expected:?}"));
+        Ok(fresh)
+    }
+
+    async fn relocate_setup(
+        mut client: oteryn_dev_client::DevClientSession,
+        clients: &SeamClients<'_>,
+        at: TilePos,
+        tag: u8,
+        purpose: &str,
+    ) -> TestResult<oteryn_dev_client::DevClientSession> {
+        let previous = client.join_snapshot().game_session_id;
+        let (result, detail, _, _) = logout_once(&mut client).await?;
+        if result != Some(LogoutResult::Accepted) {
+            return Err(format!("C20b placement setup logout refused: {detail}").into());
+        }
+        drop(client);
+        client_row_c16c::place_released_character(clients, 0, at, "C20b", purpose).await?;
+        let fresh = connect_character(clients, tag, 0).await?;
+        if fresh.join_snapshot().game_session_id == previous
+            || tile(fresh.world_spatial().actor_position)? != at
+        {
+            return Err(format!("C20b fresh admission did not restore the {purpose} placement").into());
+        }
+        Ok(fresh)
+    }
+
+    async fn observe_death(
+        client: &mut oteryn_dev_client::DevClientSession,
+        clients: &SeamClients<'_>,
+        world: &BundleWorld,
+        spawns: &oteryn_world_bundle::spawn::Table,
+        temple: ActorPosition,
+        effects: impl Fn(&oteryn_dev_client::CharacterInventory) -> bool,
+    ) -> TestResult {
+        let attacker = approach_poison_spider(client, world, spawns).await?;
+        let encounter = client.world_spatial().actor_position;
+        if encounter == temple {
+            return Err("C20b lethal encounter coincides with temple".into());
+        }
+        let health = client
+            .actor_vitals()
+            .ok_or("C20b encounter vitals missing")?
+            .health;
+        client.take_events();
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(180);
+        verdict::Harness::global().bounded_wait(deadline, "C20b lethal encounter");
+        let mut damaged = false;
+        let mut damage = 0_u32;
+        let mut replacement_seen = false;
+        loop {
+            client.service_liveness(Duration::from_millis(100)).await?;
+            for event in client.take_events() {
+                match event {
+                    oteryn_dev_client::SessionEvent::ActorVitals(delta) => {
+                        if delta.value.health < health || damaged {
+                            evidence(&format!(
+                                "C20b vitals sequence={} revision={} health={} max_health={}",
+                                delta.server_sequence,
+                                delta.new_revision,
+                                delta.value.health,
+                                delta.value.max_health
+                            ));
+                        }
+                        damaged |= delta.value.health < health;
+                    }
+                    oteryn_dev_client::SessionEvent::AnalyserAttributedFacts(delta) => {
+                        use oteryn_protocol_oteryn::analyser::{AnalyserDamageSource, AnalyserFact};
+                        for fact in delta.value {
+                            match fact.fact {
+                                AnalyserFact::DamageInput { value, element, source }
+                                    if fact.attacker == Some(attacker)
+                                        && matches!(source, AnalyserDamageSource::Creature(_)) =>
+                                {
+                                    damage = damage.checked_add(value.get()).ok_or("C20b damage overflow")?;
+                                    if damage > health {
+                                        return Err(format!("C20b exact damage {damage} exceeds starting health {health}").into());
+                                    }
+                                    evidence(&format!(
+                                        "C20b damage sequence={} attacker={attacker:?} value={value} element={element:?}",
+                                        delta.server_sequence
+                                    ));
+                                }
+                                AnalyserFact::DamageInput { .. } | AnalyserFact::Dropped(_) => {
+                                    return Err(format!("C20b unexpected damage attribution: {fact:?}").into());
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                    oteryn_dev_client::SessionEvent::Inventory(delta) => {
+                        if replacement_seen || !effects(&delta.value) {
+                            return Err(format!(
+                                "C20b unexpected death inventory delta: {delta:?}"
+                            )
+                            .into());
+                        }
+                        replacement_seen = true;
+                        evidence(&format!(
+                            "C20b inventory sequence={} revision={} backpack={:?} entries={}",
+                            delta.server_sequence,
+                            delta.new_revision,
+                            delta.value.main_backpack,
+                            delta.value.entries.len()
+                        ));
+                    }
+                    _ => {}
+                }
+            }
+            if damaged
+                && damage == health
+                && replacement_seen
+                && client.world_spatial().actor_position == temple
+                && client
+                    .actor_vitals()
+                    .is_some_and(|v| v.health > 0 && v.health == v.max_health)
+                && client.inventory().is_some_and(&effects)
+            {
+                break;
+            }
+            if tokio::time::Instant::now() >= deadline {
+                match tokio::time::timeout(Duration::from_secs(5), report_durable_death(clients))
+                    .await
+                {
+                    Ok(Ok(())) => {}
+                    Ok(Err(error)) => evidence(&format!("C20b death diagnostic failed: {error}")),
+                    Err(_) => evidence("C20b death diagnostic timed out"),
+                }
+                return Err(format!(
+                    "C20b death outcome missing: damaged={damaged} damage={damage}/{health} position={:?} inventory={:?}",
+                    client.world_spatial().actor_position,
+                    client.inventory()
+                )
+                .into());
+            }
+        }
+
+        Ok(())
     }
 
     async fn approach_poison_spider(
@@ -350,8 +568,9 @@ mod journey {
         Ok(())
     }
 
-    async fn open_empty_replacement(
+    async fn open_backpack(
         client: &mut oteryn_dev_client::DevClientSession,
+        entries: &[oteryn_protocol_oteryn::item_view::ItemEntry],
     ) -> TestResult {
         use oteryn_protocol_oteryn::container_tree::{ContainerViewIntent, ContainerViewOutcome};
         let handle = client
@@ -375,10 +594,10 @@ mod journey {
                 && let [view] = views.views.as_slice()
                 && view.container_handle == handle
             {
-                if view.parent_handle.is_some() || view.browse.is_some() || !view.entries.is_empty()
+                if view.parent_handle.is_some() || view.browse.is_some() || view.entries != entries
                 {
                     return Err(format!(
-                        "C20b replacement tree differs from an empty root: {view:?}"
+                        "C20b backpack tree differs from the expected root: {view:?}"
                     )
                     .into());
                 }
@@ -396,7 +615,7 @@ mod journey {
         settled: &oteryn_dev_client::CharacterInventory,
     ) -> TestResult {
         use oteryn_dev_client::SessionEvent;
-        use oteryn_protocol_oteryn::{CommandStatus, logout::LogoutResult};
+        use oteryn_protocol_oteryn::decode_wire_envelope;
 
         let expected = client
             .session_mut()
@@ -448,15 +667,107 @@ mod journey {
             }
             client.service_liveness(Duration::from_millis(100)).await?;
         }
-        let logout = client.session_mut().logout().await?;
-        if logout.status != CommandStatus::Accepted || logout.result != Some(LogoutResult::Accepted)
-        {
-            return Err(format!("C20b first logout refused: {logout:?}").into());
+        let preceding_sequence = client.last_server_sequence();
+        let (stream, command_id) = client.session_mut().logout_for_wire_drain().await?;
+        let frames = harness_support::drain_through_logout(stream, command_id, &[]).await?;
+        let mut sequences = frames
+            .iter()
+            .map(|frame| decode_wire_envelope(frame).map(|envelope| envelope.server_sequence()))
+            .collect::<Result<Vec<_>, _>>()?
+            .into_iter()
+            .filter(|&sequence| sequence != 0);
+        let first = sequences.next().ok_or("C20b logout reply did not carry a sequence")?;
+        if preceding_sequence.checked_add(1) != Some(first) {
+            return Err(format!("C20b logout drain sequence gap: {preceding_sequence} -> {first}").into());
         }
-        check_frames(client)?;
+        let final_sequence = sequences.last().unwrap_or(first);
+        evidence(&format!("C20b drained through logout sequence={final_sequence}"));
+        Ok(())
+    }
+
+    type BagContent = (String, String, String, String, String, i64);
+
+    async fn bag_contents(
+        database: &mut sqlx::PgConnection,
+        bag: &str,
+    ) -> TestResult<Vec<BagContent>> {
+        let entries = sqlx::query_as(
+            "WITH direct AS (
+                SELECT item_instance_id, parent_item_instance_id, placement_ordinal
+                FROM game_item_container_entries WHERE parent_item_instance_id = $1::uuid
+             ), contents AS (
+                SELECT * FROM direct
+                UNION ALL
+                SELECT n.item_instance_id, n.parent_item_instance_id, n.placement_ordinal
+                FROM game_item_nested_entries n
+                JOIN direct d ON d.item_instance_id = n.parent_item_instance_id
+             )
+             SELECT i.item_instance_id::text, c.parent_item_instance_id::text,
+                    c.placement_ordinal::text, i.definition_production_key,
+                    i.definition_revision_ref, i.quantity
+             FROM contents c JOIN game_item_instances i USING (item_instance_id)
+             WHERE i.lifecycle = 1
+             ORDER BY c.parent_item_instance_id, c.placement_ordinal LIMIT 257",
+        )
+        .bind(bag)
+        .fetch_all(database)
+        .await?;
+        if entries.len() == 257 {
+            return Err("C20b backpack custody exceeded the inspection bound".into());
+        }
+        Ok(entries)
+    }
+
+    async fn verify_corpse(
+        database: &mut sqlx::PgConnection,
+        clients: &SeamClients<'_>,
+        bag: &str,
+        expected: &[BagContent],
+    ) -> TestResult {
+        let records: Vec<(String, String)> = sqlx::query_as(
+            "SELECT r.destination_corpse_id::text, r.replacement_bag_id::text
+             FROM game_player_death_item_records r
+             JOIN game_item_corpse_container_entries c
+               ON c.item_instance_id = r.item_instance_id
+              AND c.parent_item_instance_id = r.destination_corpse_id
+              AND c.placement_ordinal = r.destination_ordinal
+             JOIN game_item_ground_locations g ON g.item_instance_id = c.parent_item_instance_id
+             JOIN game_character_death_receipts d USING (death_occurrence_id)
+             JOIN game_item_container_slots s ON s.character_id = r.character_id
+                AND s.item_instance_id = r.replacement_bag_id
+             WHERE r.character_id = encode($1, 'hex')::uuid
+               AND r.world_id = encode($2, 'hex')::uuid
+               AND r.channel_id = encode($3, 'hex')::uuid
+               AND g.world_id = r.world_id AND g.channel_id = r.channel_id
+               AND g.spatial_position = d.death_spatial_position
+               AND r.item_instance_id = $4::uuid AND r.source_slot = 9 AND r.operation = 1
+             LIMIT 2",
+        )
+        .bind(clients.characters[0].as_slice())
+        .bind(clients.world.as_slice())
+        .bind(clients.channel.as_slice())
+        .bind(bag)
+        .fetch_all(&mut *database)
+        .await?;
+        let [(corpse, replacement)] = records.as_slice() else {
+            return Err("C20b exact corpse and replacement bag custody missing after relog".into());
+        };
+        let children: Vec<String> = sqlx::query_scalar(
+            "SELECT item_instance_id::text FROM game_item_corpse_container_entries
+             WHERE parent_item_instance_id = $1::uuid ORDER BY placement_ordinal LIMIT 2",
+        )
+        .bind(corpse)
+        .fetch_all(&mut *database)
+        .await?;
+        if children.as_slice() != [bag] {
+            return Err(format!("C20b corpse contained unexpected direct children: {children:?}").into());
+        }
+        let actual = bag_contents(database, bag).await?;
+        if actual != expected {
+            return Err(format!("C20b nested corpse custody differs: {actual:?} != {expected:?}").into());
+        }
         evidence(&format!(
-            "C20b drained through logout sequence={}",
-            logout.result_server_sequence
+            "C20b durable corpse={corpse} original_bag={bag} replacement_bag={replacement} contents={actual:?}"
         ));
         Ok(())
     }
@@ -544,6 +855,7 @@ pub(super) async fn run_packet(
     clients: &SeamClients<'_>,
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
+    npcs: &oteryn_world_bundle::npc::Table,
 ) {
     if std::env::var_os("E2E_ALL_CAPTURE_DIR").is_none() {
         evidence(
@@ -554,7 +866,7 @@ pub(super) async fn run_packet(
     let started = std::time::Instant::now();
     let result = verdict::indexed_timeout(
         Duration::from_secs(480),
-        journey::run_and_capture(clients, world, spawns),
+        journey::run_and_capture(clients, world, spawns, npcs),
     )
     .await
     .map_err(|_| "C20b client capture timed out".into())

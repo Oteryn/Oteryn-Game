@@ -5,6 +5,8 @@ use super::TestResult;
 // Preserve those callers and apply the first-attempt mechanic assertion.
 pub(super) use super::logout_once as logout_retrying_busy;
 use oteryn_dev_client::native_session::{SessionError, read_frame};
+use oteryn_protocol_oteryn::achievement_notices::STATE_DOMAIN_ACCOUNT_ACHIEVEMENT_NOTICES;
+use oteryn_protocol_oteryn::activity_scope::STATE_DOMAIN_ACTIVITY_SCOPE;
 use oteryn_protocol_oteryn::container_tree::STATE_DOMAIN_CONTAINER_VIEWS;
 use oteryn_protocol_oteryn::item_view::{
     STATE_DOMAIN_CHARACTER_INVENTORY, STATE_DOMAIN_OPEN_CONTAINER,
@@ -144,7 +146,9 @@ pub(in crate::qualification) async fn drain_through_logout(
                         STATE_DOMAIN_CHARACTER_INVENTORY
                         | STATE_DOMAIN_CONTAINER_VIEWS
                         | STATE_DOMAIN_OPEN_CONTAINER
-                        | STATE_DOMAIN_QUEST_LOG => {
+                        | STATE_DOMAIN_QUEST_LOG
+                        | STATE_DOMAIN_ACCOUNT_ACHIEVEMENT_NOTICES
+                        | STATE_DOMAIN_ACTIVITY_SCOPE => {
                             let Some(index) = allow.iter().position(|expected| {
                                 expected.domain == delta.domain_id
                                     && expected.delta_type == delta.delta_type

@@ -8,6 +8,9 @@ use std::path::Path;
 #[path = "full_e2ef3.rs"]
 mod full_e2ef3;
 
+#[path = "death_custody.rs"]
+mod death_custody;
+
 #[path = "general_stats.rs"]
 mod general_stats;
 
@@ -2006,7 +2009,8 @@ pub(super) async fn journeys(
             }
             if e2e_row_selected(110) {
                 verdict::indexed("C20b.client", async {
-                    client_row_c20b::run_packet(clients, world, &metadata.spawns).await;
+                    client_row_c20b::run_packet(clients, world, &metadata.spawns, &metadata.npcs)
+                        .await;
                     release_row_characters(clients).await
                 })
                 .await;

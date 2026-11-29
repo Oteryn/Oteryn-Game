@@ -103,8 +103,9 @@ class ClassARowWiringTests(unittest.TestCase):
             self.assertEqual(accounts[int(indices[row][0])], f'NODE_BOOT_{row}_ACCOUNT_ID')
         self.assertLess(world.index('client_row_c16c::run_packet'),
                         world.index('client_row_w10::run_packet'))
-        self.assertIn('clients.characters[C16C_CHARACTER]',
-                      (self.phases / 'client_row_c16c.rs').read_text())
+        c16c = (self.phases / 'client_row_c16c.rs').read_text()
+        self.assertRegex(c16c, r'place_released_character\(\s*clients,\s*C16C_CHARACTER,')
+        self.assertIn('clients.characters[index]', c16c)
         for row in ('client_row_w10.rs', 'full_row_w10.rs'):
             self.assertIn(', W10_CHARACTER)', (self.phases / row).read_text())
         self.assertIn('"$C10_CLIENT_ACCOUNT" "$W10_ACCOUNT_ID" "$C16C_ACCOUNT_ID")', RUN_TEXT)

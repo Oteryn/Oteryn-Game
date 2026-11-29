@@ -1,5 +1,6 @@
 //! Starter-backpack, temple-respawn and first-vocation journeys on the ordinary Character.
 //! No provisioning: all assertions consume native admission, command or delta frames.
+use super::death_custody::{buy_amulet, custody, wait_inventory};
 use super::starter_inventory::{check_starter, newhaven_loadout};
 use super::*;
 use oteryn_dev_client::client_runtime::inventory;
@@ -1519,48 +1520,6 @@ fn death_frame(payload: &[u8]) -> TestResult<Vec<(i64, String)>> {
     Ok(entries)
 }
 
-// Handles are admission-local. Compare exact definitions/counts/subtypes and slots.
-fn custody(inventory: &CharacterInventory) -> Vec<(u8, u32, u32, u32)> {
-    let item = |slot, entry: &items::ItemEntry| {
-        (
-            slot,
-            entry.item_definition_ref.get(),
-            entry.count.get(),
-            entry.sub_type,
-        )
-    };
-    let mut result = Vec::new();
-    if let Some(bag) = &inventory.main_backpack {
-        result.push(item(0, bag));
-    }
-    result.extend(inventory.entries.iter().map(|entry| item(255, entry)));
-    result.extend(
-        inventory
-            .equipment
-            .iter()
-            .map(|entry| item(entry.slot as u8, &entry.item)),
-    );
-    result.sort();
-    result
-}
-
-async fn wait_inventory(
-    client: &mut DevClientSession,
-    matches: impl Fn(&CharacterInventory) -> bool,
-    blocker: &str,
-) -> TestResult<CharacterInventory> {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    loop {
-        if let Some(view) = client.inventory().filter(|view| matches(view)) {
-            return Ok(view.clone());
-        }
-        if tokio::time::Instant::now() >= deadline {
-            return Err(format!("{blocker}; observed={:?}", client.inventory()).into());
-        }
-        client.service_liveness(Duration::from_millis(50)).await?;
-    }
-}
-
 async fn return_and_release(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
     let restore: TestResult = async {
         client.session_mut().attack_target(None).await?;
@@ -1995,62 +1954,6 @@ async fn ground_entries(
         }
         return Ok(view.entries.clone());
     }
-}
-
-async fn buy_amulet(
-    client: &mut DevClientSession,
-    npc: oteryn_dev_client::EntityRef,
-    definition: NonZeroU32,
-) -> TestResult {
-    use oteryn_dev_client::client_runtime::npc_shop;
-    use oteryn_protocol_oteryn::npc_service as wire;
-    service_talk(client, npc, "hi").await?;
-    // trade opens its own domain; do not wait for a conversation on this command.
-    let disposition = npc_shop::talk(
-        client.session_mut(),
-        &wire::NpcTalkIntent {
-            npc_actor: npc,
-            text: "trade".into(),
-        },
-    )
-    .await?;
-    if disposition != wire::NpcIntentDisposition::Ok {
-        return Err(
-            format!("Amulet of Loss prerequisite blocked: trade refused {disposition:?}").into(),
-        );
-    }
-    let delta = client
-        .session_mut()
-        .read_gated_delta(wire::STATE_DOMAIN_NPC_TRADE_WINDOW, 1)
-        .await?;
-    let window = wire::decode_npc_trade_window(&delta.payload)
-        .map_err(|error| format!("amulet shop window: {error:?}"))?;
-    let (_, revision) = window
-        .open
-        .filter(|(actor, _)| *actor == npc)
-        .ok_or("Amulet of Loss shop did not open for approached NPC")?;
-    let (offer_index, offer) = window.offers.iter().enumerate().find(|(_, offer)| offer.side == wire::NpcTradeSide::Buy && offer.item_definition_ref == definition.get())
-        .ok_or("Amulet of Loss prerequisite blocked: Eremo's real trade window has no oteryn:item.tibia.i3057 buy offer")?;
-    let disposition = npc_shop::buy(
-        client.session_mut(),
-        &wire::NpcTradeIntent {
-            npc_actor: npc,
-            catalogue_revision: revision,
-            offer_index: u32::try_from(offer_index)?,
-            side: offer.side,
-            quantity: 1,
-            expected_unit_price: offer.unit_price,
-        },
-    )
-    .await?;
-    if disposition != wire::NpcIntentDisposition::Ok {
-        return Err(format!(
-            "Amulet of Loss prerequisite blocked: actual purchase price={} server={disposition:?}",
-            offer.unit_price
-        )
-        .into());
-    }
-    Ok(())
 }
 
 async fn item_loss(

@@ -184,12 +184,11 @@ impl<S: SessionStream> Session<S> {
         })
     }
 
-    /// Sends one command under the next `CommandId` and reads its correlated `CommandResult`.
-    pub(super) async fn send_and_read_result(
+    pub(super) async fn write_next_command(
         &mut self,
         command_type: u32,
         payload: &[u8],
-    ) -> Result<ReceivedResult, SessionError> {
+    ) -> Result<u64, SessionError> {
         let command_id = self.next_command_id;
         // Consumed before the write: an attempted (possibly half-written) command's id is never
         // reused.
@@ -207,6 +206,17 @@ impl<S: SessionStream> Session<S> {
             write_frame(&mut self.stream, &frame),
         )
         .await?;
+
+        Ok(command_id)
+    }
+
+    /// Sends one command under the next `CommandId` and reads its correlated `CommandResult`.
+    pub(super) async fn send_and_read_result(
+        &mut self,
+        command_type: u32,
+        payload: &[u8],
+    ) -> Result<ReceivedResult, SessionError> {
+        let command_id = self.write_next_command(command_type, payload).await?;
 
         loop {
             let (message_type, server_sequence, result_payload) =
