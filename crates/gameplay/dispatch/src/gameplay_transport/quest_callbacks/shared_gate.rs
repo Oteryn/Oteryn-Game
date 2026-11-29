@@ -70,7 +70,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             pending.context.get_or_insert_with(|| context.clone());
             pending.gate_admitted.then_some(step)
         };
-        let started = self.owner_now().get();
         let result = self
             .root
             .read_shared_switch_count(
@@ -94,7 +93,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let remaining = observed
                     .next_change_unix_ms?
                     .checked_sub(observed.observed_at_unix_ms)?;
-                let due = started.checked_add(u64::try_from(remaining).ok()?.checked_mul(1000)?)?;
+                let owner_now = self.owner_now().get();
+                let remaining = std::time::Duration::from_millis(u64::try_from(remaining).ok()?)
+                    .saturating_sub(observed.statement_started.elapsed());
+                let due = owner_now.checked_add(u64::try_from(remaining.as_micros()).ok()?)?;
                 Some(GateObservation::OpenUntil(due))
             }
             Ok(_) => Some(GateObservation::Closed),

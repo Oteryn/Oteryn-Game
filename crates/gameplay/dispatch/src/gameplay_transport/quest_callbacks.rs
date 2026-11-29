@@ -1200,6 +1200,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }))
     }
 
+    fn release_unadmitted_gate(
+        &self,
+        session: GameSessionId,
+        actor: ExactActorRef,
+        expected: MovementPositionSnapshot,
+        callback: &Callback,
+        cause: QuestCause,
+        object: (u64, u64),
+    ) {
+        if oteryn_gameplay_quests::quest::shared_switches::gate(&callback.key).is_some()
+            && let Ok(mut records) = self.states.quest_callbacks.records.lock()
+            && records.get(&session).is_some_and(|pending| {
+                !pending.gate_admitted
+                    && pending.actor == actor
+                    && pending.expected == expected
+                    && pending.cause == cause
+                    && (pending.key, pending.revision) == object
+                    && pending.callback == callback.key
+            })
+        {
+            records.remove(&session);
+        }
+    }
+
     /// Before further player input, reconcile an interrupted commit with its original cause.
     /// The Channel's existing input gate closes a connection if a result is still unknown.
     pub(super) async fn reconcile_quest_callbacks(&self, session: GameSessionId) -> bool {
@@ -1294,6 +1318,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 Err(disposition) => disposition,
             };
+            if result == UseDisposition::Rejected {
+                self.release_unadmitted_gate(
+                    session,
+                    pending.actor,
+                    pending.expected,
+                    callback,
+                    pending.cause,
+                    (pending.key, pending.revision),
+                );
+            }
             if result != UseDisposition::Committed {
                 if self.has_pending_quest_callback(pending.session) {
                     return false;
@@ -2137,6 +2171,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 Err(disposition) => disposition,
             };
+            if result == UseDisposition::Rejected {
+                self.release_unadmitted_gate(
+                    session,
+                    actor,
+                    entered,
+                    callback,
+                    cause,
+                    (*key, revision),
+                );
+            }
             (result, optional_pvp, final_position)
         };
         match tokio::time::timeout(std::time::Duration::from_secs(10), operation).await {
