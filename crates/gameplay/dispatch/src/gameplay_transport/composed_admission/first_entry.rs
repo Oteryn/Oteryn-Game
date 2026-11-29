@@ -359,11 +359,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !first_entry_authority_is_current(&expected, current, character.as_ref()) {
             return (FirstEntryOutcome::RefusedStaleAuthority, None, None);
         }
+        let rebase_us = self.owner_now().get() / 1_000 * 1_000;
         let Some(prepared_conditions) = super::super::condition_persistence::prepare(
             saved_conditions.as_ref(),
             current.current_character_lease().generation(),
             runtime.content_pin().server_artifact_digest(),
-            self.owner_now().get(),
+            rebase_us,
         ) else {
             return (FirstEntryOutcome::RefusedUnavailable, None, None);
         };
@@ -460,7 +461,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             #[cfg(feature = "qualification-cast-evidence")]
             if state.owned_conditions().outfit_at(restore_us).is_some() {
                 eprintln!(
-                    "SEAM_EVIDENCE condition_outfit_restored session={} restore_us={restore_us}",
+                    "SEAM_EVIDENCE condition_outfit_restored session={} rebase_us={rebase_us}",
                     crate::gameplay_transport::format_connection_trace(*game_session_id.as_bytes())
                 );
             }

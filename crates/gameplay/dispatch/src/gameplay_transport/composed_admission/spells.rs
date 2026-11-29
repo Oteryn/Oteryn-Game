@@ -349,7 +349,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         use oteryn_protocol_oteryn::actor_spell::SpellCastDisposition;
         let (disposition, wait_seconds) = match outcome.disposition {
             SpellCastDisposition::Cast => (ChatDisposition::Ok, 0),
-            SpellCastDisposition::CoolingDown => {
+            SpellCastDisposition::CoolingDown
+                if super::super::parameter_cast::native_key(spoken.spell)
+                    == "creature_appearance" =>
+            {
                 let runtime = self.runtime.lock().await;
                 let states = self.states.spell_states.lock().await;
                 let state = states.get(&runtime, actor, session)?;

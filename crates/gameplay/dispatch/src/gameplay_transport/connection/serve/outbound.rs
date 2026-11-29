@@ -493,7 +493,19 @@ where
                         .contains(oteryn_protocol_oteryn::appearance::CAPABILITY_APPEARANCE_V1)
                 {
                     // Spoken transformations reach the same scene as the mana debit.
+                    #[cfg(feature = "qualification-cast-evidence")]
+                    let after = session.sequence;
                     Box::pin(refresh::visibility(stream, authority, session)).await?;
+                    #[cfg(feature = "qualification-cast-evidence")]
+                    eprintln!(
+                        "SEAM_EVIDENCE spoken_spell_visibility session={} command={} after={} through={}",
+                        crate::gameplay_transport::format_connection_trace(
+                            *session.admitted.game_session_id.as_bytes()
+                        ),
+                        command.command_id,
+                        after,
+                        session.sequence
+                    );
                 }
             }
             if let Some(rooms) = authority.chat_rooms_changed_bound(session.admitted).await {

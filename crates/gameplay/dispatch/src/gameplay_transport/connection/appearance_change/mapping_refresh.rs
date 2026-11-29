@@ -86,6 +86,19 @@ impl SessionAppearance {
             }
             other => other?,
         };
+        #[cfg(feature = "qualification-cast-evidence")]
+        if let Some(binding) = observation.bindings.iter().find(|binding| {
+            binding.entity.identity == actor.placement_identity()
+                && binding.entity.generation == actor.actor_local_generation()
+        }) {
+            eprintln!(
+                "SEAM_EVIDENCE appearance_owner_observed session={} owner_us={}",
+                crate::gameplay_transport::format_connection_trace(
+                    *admitted.game_session_id.as_bytes()
+                ),
+                binding.owner_time_us
+            );
+        }
         player_refs.retain(|entity| !observation.skipped.contains(entity));
         if !observation.skipped.is_empty() {
             let mut channel = channel.clone();
