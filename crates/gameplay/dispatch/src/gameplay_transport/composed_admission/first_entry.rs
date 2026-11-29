@@ -342,7 +342,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         // Hold the lane through installation; the equipment reader runs before runtime locks.
         phase.set("equipment_effects");
-        let Ok(equipment_effects) = self.read_admission_effects(game_session_id).await else {
+        let Ok(equipment_effects) = self
+            .read_admission_effects_within(
+                game_session_id,
+                Some((budget, position_fence.item_fence())),
+            )
+            .await
+        else {
             return (FirstEntryOutcome::RefusedUnavailable, None, None);
         };
         // One Channel-owner lock covers the binding comparison and the write.
