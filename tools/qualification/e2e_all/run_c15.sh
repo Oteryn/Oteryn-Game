@@ -44,7 +44,7 @@ fi
 
 touch "$run/capture-start"
 boot 100:1 "$run/client.log"
-[[ $(grep -c '^SEAM_EVIDENCE e2e_all scenario=C15.client status=CAPTURED$' "$run/client.log") == 1 ]]
+[[ $(grep -c '^SEAM_EVIDENCE e2e_capture scenario=C15.client status=CAPTURED$' "$run/client.log") == 1 ]]
 if grep -q '^SEAM_EVIDENCE e2e_all scenario=C15.client status=FAIL' "$run/client.log"; then exit 1; fi
 files=(c15-before.bin c15-after.bin c15-recovered.bin c15-expected.txt)
 for name in c15-{before,after,recovered}.bin; do files+=("$name.result" "$name.selection"); done
