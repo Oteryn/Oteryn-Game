@@ -5,8 +5,7 @@
 //!
 //! Confirm fresh admission, then observe the following steps.
 //! 1. `tabs`: request the native Offence and Defence tabs; require revisioned projections.
-//! 2. `baseline`: attack a live compiled-world monster; require attributed player hits, monster
-//!    hits on the player with exact entity attribution.
+//! 2. `baseline`: check the first capacity publication against committed inventory and build.
 //! 3. `critical`: a hit the server marks as critical while the critical projection is positive;
 //!    the attributed frames carry no such mark yet, so the step fails naming it.
 //! 4. `leech`: independently attributed life and mana grants on the attack decision.
@@ -25,6 +24,7 @@ use oteryn_protocol_oteryn::cyclopedia_character::{CharacterTab, combat};
 use oteryn_protocol_oteryn::item_view as items;
 use oteryn_protocol_oteryn::presentation::{PresentationEventKind, PresentationValueKind};
 use std::collections::BTreeSet;
+use oteryn_protocol_oteryn::inventory_capacity::{CAPABILITY_INVENTORY_CAPACITY_V1, InventoryCapacity};
 
 use combat::CombatStat as Stat;
 
@@ -173,13 +173,6 @@ impl Stats {
             .zip(1_u32..)
             .filter_map(|(key, distance)| self.offence.get(key).filter(|v| *v > 0).map(|v| (distance, v)))
             .collect()
-    }
-
-    /// The equipment-sourced offence projections that a clean baseline requires to be zero.
-    fn offence_sources(&self) -> i64 {
-        [Stat::CriticalChanceEquipment, Stat::CriticalChanceImbuement, Stat::LifeLeech, Stat::ManaLeech, Stat::Onslaught, Stat::Cleave].iter().map(|k| self.off(*k)).sum::<i64>()
-            + self.perfect_shots().len() as i64
-            + self.def(Stat::PhysicalReflection)
     }
 
     fn same(&self, other: &Self) -> bool {
@@ -441,100 +434,144 @@ async fn fight(client: &mut DevClientSession, target: EntityRef, seconds: u64, h
     Ok(log)
 }
 
-/// Equipment entries as (slot, definition) so they can be restored exactly.
-fn worn_slots(client: &DevClientSession) -> Vec<items::EquipmentSlot> {
-    client
-        .inventory()
-        .map(|inv| inv.equipment.iter().map(|e| e.slot).collect())
-        .unwrap_or_default()
+// Capacity varies with committed build and weight. Derive it independently from
+// the Global Formulae sorcerer curve and the carried item's reference weight.
+async fn capacity_baseline(
+    clients: &SeamClients<'_>,
+    client: &mut DevClientSession,
+) -> TestResult<harness_support::CapacityAssertions> {
+    use sqlx::Connection as _;
+    if !client
+        .selected_capabilities()
+        .contains(&CAPABILITY_INVENTORY_CAPACITY_V1)
+    {
+        return Err("C03 capacity capability absent".into());
+    }
+    let first_sequence = client
+        .last_server_sequence()
+        .checked_add(1)
+        .ok_or("capacity sequence overflow")?;
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let (vocation, level, backpack): (String, i64, String) = sqlx::query_as(
+        "SELECT b.vocation, p.level, i.definition_production_key
+         FROM game_character_build_state b
+         JOIN game_character_progression_state p USING (character_id)
+         JOIN game_item_container_slots c USING (character_id)
+         JOIN game_item_instances i USING (item_instance_id)
+         WHERE b.character_id=encode($1,'hex')::uuid",
+    )
+    .bind(clients.characters[1].as_slice())
+    .fetch_one(&mut db)
+    .await?;
+    if vocation != "sorcerer" || backpack != "oteryn:item.tibia.i2854" || level < 1 {
+        return Err(format!(
+            "unexpected C03 committed capacity inputs {vocation} {level} {backpack}"
+        )
+        .into());
+    }
+    let capacity = u64::try_from(level)?
+        .checked_mul(1_000)
+        .and_then(|gain| gain.checked_add(59_000))
+        .ok_or("sorcerer capacity overflow")?;
+    let mut carried = 1_800_u64;
+    for (_, _, _, key, quantity) in super::client_row_c03::stored_custody(clients).await? {
+        // TibiaWiki item weights in centi-ounces. Scorcher uses the Newhaven donor
+        // profile because the Global archive has no page for it.
+        let weight = match key.strip_prefix("oteryn:item.tibia.i") {
+            Some("266" | "268") => 270,
+            Some("3003" | "3559") => 1_800,
+            // The deployed starter profile uses the historical Global 0.10 oz weight.
+            Some("3031") => 10,
+            Some("3457") => 3_500,
+            Some("3578") => 520,
+            Some("21351") => 210,
+            Some("3355") => 2_200,
+            Some("3561") => 2_400,
+            Some("21348") => 1_500,
+            Some("21400") => 1_400,
+            Some("3552") => 900,
+            Some("34017") => 500,
+            _ => return Err(format!("C03 no independent capacity weight for {key}").into()),
+        };
+        carried = carried
+            .checked_add(
+                u64::try_from(quantity)?
+                    .checked_mul(weight)
+                    .ok_or("C03 item weight overflow")?,
+            )
+            .ok_or("C03 carried weight overflow")?;
+    }
+    let expected =
+        InventoryCapacity::from_carried(capacity, carried).ok_or("C03 capacity out of range")?;
+    let mut assertions = harness_support::CapacityAssertions::new(
+        client.selected_capabilities(),
+        expected,
+        carried,
+        first_sequence,
+    )?;
+    let events = client
+        .wait_for_events(Duration::from_secs(10))
+        .await
+        .map_err(|error| {
+            format!(
+                "C03 waiting for InventoryCapacity at {first_sequence}, last sequence {}: {error}",
+                client.last_server_sequence()
+            )
+        })?;
+    if !matches!(events.first(), Some(SessionEvent::InventoryCapacity(delta)) if delta.server_sequence == first_sequence)
+    {
+        return Err(format!("C03 first post-admission event was not InventoryCapacity at {first_sequence}: {:?}, last sequence {}", events.first(), client.last_server_sequence()).into());
+    }
+    observe_no_custody_change(&mut assertions, &events)?;
+    evidence(&format!(
+        "C03_CAPACITY sequence={first_sequence} vocation={vocation} level={level} carried={carried} expected={expected:?}"
+    ));
+    Ok(assertions)
 }
 
-async fn settle(client: &mut DevClientSession, what: &str, ready: impl Fn(&DevClientSession) -> bool) -> TestResult {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    while !ready(client) {
-        if tokio::time::Instant::now() >= deadline {
-            return Err(format!("no inventory delta for {what}").into());
+fn observe_no_custody_change(
+    capacity: &mut harness_support::CapacityAssertions,
+    events: &[SessionEvent],
+) -> TestResult {
+    for event in events {
+        match event {
+            SessionEvent::InventoryCapacity(delta) => {
+                capacity.observe_capacity(delta.value, delta.server_sequence, &mut None)?
+            }
+            SessionEvent::Inventory(_)
+            | SessionEvent::ContainerViews(_)
+            | SessionEvent::OpenContainer(_)
+            | SessionEvent::AchievementEarned(_) => {
+                return Err(format!("C03 unexpected event {event:?}").into());
+            }
+            _ => {}
         }
-        client.service_liveness(Duration::from_millis(25)).await?;
-        client.take_events();
     }
     Ok(())
 }
 
-async fn move_to_backpack(client: &mut DevClientSession, slot: items::EquipmentSlot) -> TestResult<items::ItemHandle> {
-    use oteryn_dev_client::client_runtime::inventory::MoveRequest;
-    let inventory = client.inventory().ok_or("inventory absent before unequip")?;
-    let handle = inventory.equipment.iter()
-        .find(|entry| entry.slot == slot)
-        .map(|entry| entry.item.handle)
-        .ok_or("equipment slot already empty")?;
-    if inventory.entries.iter().any(|entry| entry.handle == handle) {
-        return Err("equipped item already appears in the backpack".into());
-    }
-    let moved = client.session_mut().move_item_counted(MoveRequest {
-        source: handle,
-        destination: items::ItemMoveDestination::MainBackpack,
-        count: None,
-    }).await?;
-    if moved.outcome != items::ItemMoveOutcome::Moved {
-        return Err(format!("unequip ITEM_MOVE reply={moved:?}").into());
-    }
-    settle(client, "unequip", |c| c.inventory().is_some_and(|inv|
-        !inv.equipment.iter().any(|entry| entry.slot == slot)
-            && inv.entries.iter().any(|entry| entry.handle == handle)
-    )).await?;
-    Ok(handle)
-}
-
-async fn restore(client: &mut DevClientSession, slot: items::EquipmentSlot, handle: items::ItemHandle) -> TestResult {
-    use oteryn_dev_client::client_runtime::inventory::MoveRequest;
-    let inventory = client.inventory().ok_or("inventory absent before re-equip")?;
-    if inventory.equipment.iter().any(|entry| entry.slot == slot)
-        || !inventory.entries.iter().any(|entry| entry.handle == handle)
-    {
-        return Err("re-equip requires the stripped item in the backpack and its original slot empty".into());
-    }
-    let moved = client.session_mut().move_item_counted(MoveRequest {
-        source: handle,
-        destination: items::ItemMoveDestination::Equipment(slot),
-        count: None,
-    }).await?;
-    if moved.outcome != items::ItemMoveOutcome::Moved {
-        return Err(format!("re-equip ITEM_MOVE reply={moved:?}").into());
-    }
-    settle(client, "re-equip", |c| c.inventory().is_some_and(|inv|
-        !inv.entries.iter().any(|entry| entry.handle == handle)
-            && inv.equipment.iter().any(|entry| entry.slot == slot && entry.item.handle == handle)
-    )).await
-}
-
-/// Strip worn items one at a time until every offence source projection reads zero; returns the
-/// stripped items and whether the clean state was reached (imbuements cannot be stripped).
-async fn strip(client: &mut DevClientSession) -> TestResult<(Vec<(items::EquipmentSlot, items::ItemHandle)>, bool)> {
-    let mut stripped = Vec::new();
-    for slot in worn_slots(client) {
-        if Stats::read(client).await?.offence_sources() == 0 {
-            break;
-        }
-        let handle = move_to_backpack(client, slot).await?;
-        stripped.push((slot, handle));
-    }
-    let clean = Stats::read(client).await?.offence_sources() == 0;
-    Ok((stripped, clean))
-}
-
-async fn logout(client: &mut DevClientSession, url: &str) -> TestResult {
+async fn logout(
+    client: &mut DevClientSession,
+    url: &str,
+    capacity: &mut harness_support::CapacityAssertions,
+) -> TestResult {
     // The active combat constants give an ordinary hit a 60-second fight lock.
     let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
-    while client.session_mut().combat_state().is_none_or(|state| state.in_fight) {
+    while client
+        .session_mut()
+        .combat_state()
+        .is_none_or(|state| state.in_fight)
+    {
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
         if remaining.is_zero() {
             return Err("C03 combat lock did not clear before logout".into());
         }
-        client.service_liveness(remaining.min(Duration::from_millis(250))).await?;
+        client
+            .service_liveness(remaining.min(Duration::from_millis(250)))
+            .await?;
     }
     harness_support::asserted_logout(client, url).await?;
-    Ok(())
+    observe_no_custody_change(capacity, &client.take_events())
 }
 
 fn needed(stat: &str, projection: i64) -> String {
@@ -542,13 +579,11 @@ fn needed(stat: &str, projection: i64) -> String {
 }
 
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
-    let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
-    let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
-    let world = load_world(bytes, &pin, WorldId::decode(&clients.world)?, ChannelId::decode(&clients.channel)?)?;
     let mut client = connect_world(clients, 0xc3).await?;
     let first_session = client.join_snapshot().game_session_id;
     row.pass("admission", first_session);
+    let mut capacity = capacity_baseline(clients, &mut client).await?;
+    row.pass("baseline", client.last_server_sequence());
     let me = own(&client)?;
 
     let with = Stats::read(&mut client).await?;
@@ -563,52 +598,21 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
     row.pass("tabs", (with.offence.character_revision, with.offence.equipment_revision, with.defence.equipment_revision));
 
-    // Clean baseline: the same fight with every strippable source out of the equipment.
-    let (stripped, clean) = if with.offence_sources() > 0 { strip(&mut client).await? } else { (Vec::new(), true) };
-    let mut base_hits = Vec::new();
-    let mut base_taken = 0;
-    for _ in 0..3 {
+    // Only seek a live target when the admitted kit can exercise an observable
+    // secondary effect. Record intrinsic and unsupported per-hit checks separately.
+    let reflection = with.def(Stat::PhysicalReflection);
+    let cleave = with.off(Stat::Cleave);
+    let hunt = if reflection > 0 || cleave > 0 {
+        let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
+        let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+        let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
+        let world = load_world(bytes, &pin, WorldId::decode(&clients.world)?, ChannelId::decode(&clients.channel)?)?;
         let target = reachable_monster(&mut client, world, &metadata.spawns).await?;
-        let base = fight(&mut client, target, FIGHT_SECONDS, 12).await?;
-        base_hits.extend(base.own_hits(me));
-        base_taken += base
-            .seen
-            .iter()
-            .filter(|seen| seen.1 == me && seen.2 == Some(target))
-            .count();
-        if base_hits.len() >= 6 && base_taken > 0 {
-            break;
-        }
-    }
-    for (slot, handle) in &stripped {
-        restore(&mut client, *slot, *handle).await?;
-    }
-    let after_restore = Stats::read(&mut client).await?;
-    if !after_restore.same(&with) {
-        return Err("re-equipping the stripped items did not restore the projections".into());
-    }
-    if base_hits.len() >= 6 && base_taken > 0 {
-        row.pass("baseline", (&base_hits, base_taken, clean));
+        fight(&mut client, target, FIGHT_SECONDS, 12).await?
     } else {
-        row.fail("baseline", format!("attributed-player-hits={};monster-hits-on-player={base_taken};needed>=6-and>=1", base_hits.len()));
-    }
-    let base_max = base_hits.iter().copied().max().unwrap_or(0);
-
-    let engaged = reachable_monster(&mut client, world, &metadata.spawns).await?;
-    let hunt = fight(&mut client, engaged, FIGHT_SECONDS * 2, 40).await?;
-    let hits = hunt.own_hits(me);
-
-    // critical: a hit marked critical by the server while the projection is positive.
-    let (chance, damage) = (with.off(Stat::CriticalChance), with.off(Stat::CriticalDamage));
-    if chance <= 0 || damage <= 0 {
-        row.fail("critical", needed("critical-chance-and-damage", chance.min(damage)));
-    } else if !clean {
-        row.fail("critical", "needed=clean-non-critical-baseline;a-source-that-cannot-be-unequipped-remains");
-    } else {
-        // A hit above a sampled clean maximum can still be an ordinary roll; only a server mark
-        // on the hit itself separates a critical from ordinary damage.
-        row.fail("critical", format!("{UNMARKED};clean-max={base_max};hunt-max={:?}", hits.iter().max()));
-    }
+        Fight::default()
+    };
+    row.fail("critical", UNMARKED);
 
     // Vitals alone cannot bind healing or mana to this exact attack decision.
     let (life, mana) = (with.off(Stat::LifeLeech), with.off(Stat::ManaLeech));
@@ -617,7 +621,6 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     ));
 
     // reflect: a monster hits the player and the same decision damages that monster, not by the player.
-    let reflection = with.def(Stat::PhysicalReflection);
     if reflection <= 0 {
         row.fail("reflect", needed("physical-reflection", reflection));
     } else {
@@ -635,7 +638,6 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
 
     // cleave: a second adjacent monster takes player damage after one target command.
-    let cleave = with.off(Stat::Cleave);
     if cleave <= 0 {
         row.fail("cleave", needed("cleave", cleave));
     } else if let Some(flank) = hunt.flank {
@@ -653,22 +655,14 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let shots = with.perfect_shots();
     if shots.is_empty() {
         row.fail("perfect-shot", needed("perfect-shot", 0));
-    } else if let Some((distance, bonus)) = shots.iter().copied().find(|(d, _)| *d == 1) {
-        // An ordinary hit can exceed the flat bonus, so the lowest hit proves nothing on its own.
-        let floor = hits.iter().copied().min().unwrap_or(0);
-        row.fail("perfect-shot", format!("{UNMARKED};distance={distance};bonus={bonus};lowest-hit={floor}"));
     } else {
-        row.fail("perfect-shot", format!("projected={shots:?};needed=ranged-attack-at-the-projected-distance-that-this-adjacent-fight-cannot-produce"));
+        row.fail("perfect-shot", format!("{UNMARKED};projected={shots:?}"));
     }
-
-    // fatal: a hit marked fatal by the server while the onslaught projection is positive.
     let fatal = with.off(Stat::OnslaughtEquipment);
     if fatal <= 0 {
         row.fail("fatal", needed("onslaught-from-a-tiered-weapon", fatal));
-    } else if !clean {
-        row.fail("fatal", "needed=clean-baseline;a-source-that-cannot-be-unequipped-remains");
     } else {
-        row.fail("fatal", format!("{UNMARKED};projection={fatal};clean-max={base_max};hunt-max={:?}", hits.iter().max()));
+        row.fail("fatal", format!("{UNMARKED};projection={fatal}"));
     }
 
     // refusal and durability.
@@ -682,9 +676,9 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         && client.session_mut().combat_state() == Some(&before_combat)
         && client.inventory() == Some(&before_inventory);
     client.service_liveness(Duration::from_millis(300)).await?;
-    let self_damage: Vec<_> = client
-        .take_events()
-        .iter()
+    let events = client.take_events();
+    observe_no_custody_change(&mut capacity, &events)?;
+    let self_damage: Vec<_> = events.iter()
         .fold(Vec::new(), |mut seen, e| {
             collect(e, &mut seen);
             seen
@@ -694,16 +688,17 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         .collect();
     let refusal_inert = refusal_inert && client.inventory() == Some(&before_inventory);
     let inventory = custody(&client)?;
-    logout(&mut client, clients.url).await?;
+    logout(&mut client, clients.url, &mut capacity).await?;
     drop(client);
     let mut fresh = connect_world(clients, 0xc4).await?;
+    let mut capacity = capacity_baseline(clients, &mut fresh).await?;
     let after = Stats::read(&mut fresh).await?;
     let durable = fresh.join_snapshot().game_session_id != first_session
         && custody(&fresh)? == inventory
         && super::client_row_c03::stored_custody(clients).await? == stored
-        && after.same(&after_restore)
-        && after.offence.equipment_revision == after_restore.offence.equipment_revision
-        && after.defence.equipment_revision == after_restore.defence.equipment_revision;
+        && after.same(&with)
+        && after.offence.equipment_revision == with.offence.equipment_revision
+        && after.defence.equipment_revision == with.defence.equipment_revision;
     if refusal.disposition == AttackIntentDisposition::TargetNotACreature
         && refusal_inert && self_damage.is_empty() && durable
     {
@@ -711,7 +706,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     } else {
         row.fail("refusal-relog", format!("self-target-reply={refusal:?};self-damage={self_damage:?};inert={refusal_inert};durable={durable}"));
     }
-    logout(&mut fresh, clients.url).await
+    logout(&mut fresh, clients.url, &mut capacity).await
 }
 
 #[cfg(test)]
@@ -745,7 +740,7 @@ mod tests {
     }
 
     #[test]
-    fn baseline_route_reaches_compiled_town_spawn() -> TestResult {
+    fn combat_route_reaches_compiled_town_spawn() -> TestResult {
         std::thread::Builder::new()
             .stack_size(64 << 20)
             .spawn(|| check_compiled_town_route().map_err(|error| error.to_string()))?

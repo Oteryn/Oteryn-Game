@@ -599,12 +599,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     .fetch_one(&mut db)
     .await?;
     db.close().await?;
+    // The durable equipment slot number differs from the wire discriminant.
+    const STORED_TORSO_SLOT: i16 = 2;
     let jacket = expected_custody
         .iter_mut()
-        .find(|item| item.1 == Some(items::EquipmentSlot::Armor as i16))
+        .find(|item| item.1 == Some(STORED_TORSO_SLOT))
         .ok_or("C03 stored armour absent")?;
     if jacket.3 != "oteryn:item.tibia.i3561" || jacket.4 != 1 {
-        return Err("C03 stored starter armour definition or count mismatch".into());
+        return Err(format!(
+            "C03 stored jacket expected slot={STORED_TORSO_SLOT} definition=oteryn:item.tibia.i3561 quantity=1, observed {jacket:?}"
+        ).into());
     }
     jacket.1 = None;
     jacket.2 = Some(backpack);
