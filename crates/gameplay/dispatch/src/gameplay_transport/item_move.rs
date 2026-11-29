@@ -362,7 +362,15 @@ async fn item_move_inner<A: FreshAdmissionAuthority>(
         Some(EquipmentMoveReplay::Conflicting) => {
             return ItemMoveStep::Result(ItemMoveOutcome::Rejected, Vec::new());
         }
-        None => return ItemMoveStep::Disconnect,
+        None => {
+            super::operator_event(&format!(
+                "event=item_move_unavailable stage=equipment_receipt command_id={} source={}:{}",
+                command.command_id,
+                file!(),
+                line!(),
+            ));
+            return ItemMoveStep::Disconnect;
+        }
     }
     match authority.committed_loop_move(actor, command).await {
         Some(LoopMoveReplay::Moved) => return moved(authority, actor, command, view).await,
@@ -370,7 +378,15 @@ async fn item_move_inner<A: FreshAdmissionAuthority>(
         Some(LoopMoveReplay::Conflicting) => {
             return ItemMoveStep::Result(ItemMoveOutcome::Rejected, Vec::new());
         }
-        None => return ItemMoveStep::Disconnect,
+        None => {
+            super::operator_event(&format!(
+                "event=item_move_unavailable stage=loop_receipt command_id={} source={}:{}",
+                command.command_id,
+                file!(),
+                line!(),
+            ));
+            return ItemMoveStep::Disconnect;
+        }
     }
     let Some(source) = view.resolve(intent.source) else {
         return ItemMoveStep::Result(ItemMoveOutcome::Stale, Vec::new());
@@ -592,9 +608,21 @@ pub(super) async fn moved<A: FreshAdmissionAuthority>(
 ) -> ItemMoveStep {
     let Some(inventory) = observe_inventory(authority, actor, command.game_session_id, view).await
     else {
+        super::operator_event(&format!(
+            "event=item_move_unavailable stage=inventory command_id={} source={}:{}",
+            command.command_id,
+            file!(),
+            line!(),
+        ));
         return ItemMoveStep::Disconnect;
     };
     let Ok(inventory_delta) = view.inventory_committed(inventory) else {
+        super::operator_event(&format!(
+            "event=item_move_unavailable stage=inventory_delta command_id={} source={}:{}",
+            command.command_id,
+            file!(),
+            line!(),
+        ));
         return ItemMoveStep::Disconnect;
     };
     let mut deltas = Vec::new();
