@@ -243,7 +243,7 @@ pub(super) async fn assert_stored_selection(
     index: usize,
     expected: &appearance::Change,
     committed: u64,
-) -> TestResult {
+) -> TestResult<u64> {
     let character = crate::domain::CharacterId::from_bytes(clients.characters[index])
         .map_err(|error| format!("invalid appearance character: {error:?}"))?;
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
@@ -260,7 +260,16 @@ pub(super) async fn assert_stored_selection(
     {
         return Err(format!("step=relog PostgreSQL appearance mismatch: {stored:?}").into());
     }
-    Ok(())
+    // The selection keeps its commit revision even when a subsequent durable
+    // character write advances the root published on fresh admission.
+    let root: String = sqlx::query_scalar(
+        "SELECT character_revision::text FROM game_character_roots
+         WHERE character_id=encode($1,'hex')::uuid AND lifecycle=1",
+    )
+    .bind(character.as_bytes().as_slice())
+    .fetch_one(&mut database)
+    .await?;
+    Ok(root.parse()?)
 }
 
 fn exact_relog_root(committed: u64, catalogue: u64, binding: u64) -> bool {
@@ -839,7 +848,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         "logout",
     )?;
     let mut fresh = connect_character(clients, 0xb7, 0).await?;
-    assert_stored_selection(clients, 0, &request, committed).await?;
+    let durable_root = assert_stored_selection(clients, 0, &request, committed).await?;
     let persisted = snapshot(&mut fresh)?;
     let persisted_binding = own_binding(&fresh, &persisted)?;
     let item_index = provisioning::item_index()?;
@@ -864,7 +873,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
             outfit.key == mounted.outfit_key && outfit.permitted_addons == mounted.addons
         })
         || !exact_relog_root(
-            committed,
+            durable_root,
             persisted.catalogue.root_revision,
             persisted_binding.root_revision,
         )
@@ -878,7 +887,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
             .iter()
             .find(|outfit| outfit.key == mounted.outfit_key);
         return Err(format!(
-            "step=fresh-admission observed=new-session-{}-selected-{:?}-outfit-{:?}-mount-owned-{}-catalogue-root-{}-binding-root-{}-binding-selection-{:?}-look-{:?} need=mount-{mount}-exact-root-{committed}-selection-{selected_revision}",
+            "step=fresh-admission observed=new-session-{}-selected-{:?}-outfit-{:?}-mount-owned-{}-catalogue-root-{}-binding-root-{}-binding-selection-{:?}-look-{:?} need=mount-{mount}-exact-root-{durable_root}-selection-{selected_revision}",
             fresh.join_snapshot().game_session_id != previous,
             persisted.catalogue.selected,
             option,

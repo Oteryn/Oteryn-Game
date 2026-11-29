@@ -555,15 +555,23 @@ async fn flow(clients: &SeamClients<'_>) -> TestResult<Observed> {
     harness_support::asserted_logout(&mut client, clients.url).await?;
     require_unchanged_actor(&mut client, &after, &control_binding, "logout")?;
     let mut fresh = connect_world(clients, 0x6a).await?;
-    full_row_s06::assert_stored_selection(clients, 1, &control, after.catalogue.root_revision)
-        .await?;
+    let durable_root =
+        full_row_s06::assert_stored_selection(clients, 1, &control, selected_revision).await?;
+    let mut expected_catalogue = after.catalogue;
+    expected_catalogue.root_revision = durable_root;
     let (_, persisted) = raw_snapshot(&mut fresh)?;
-    if fresh.join_snapshot().game_session_id == session || persisted.catalogue != after.catalogue {
-        return Err("appearance selection did not persist across fresh admission".into());
+    if fresh.join_snapshot().game_session_id == session || persisted.catalogue != expected_catalogue
+    {
+        return Err(format!(
+            "step=relog new_session={} expected={expected_catalogue:?} observed={:?}",
+            fresh.join_snapshot().game_session_id != session,
+            persisted.catalogue,
+        )
+        .into());
     }
     citizen(&persisted.catalogue)?;
     let persisted_binding = own_binding(&fresh, &persisted)?;
-    if persisted_binding.root_revision != after.catalogue.root_revision {
+    if persisted_binding.root_revision != durable_root {
         return Err("step=relog visible binding has an unexpected root revision".into());
     }
     require_committed_binding(persisted_binding, &control_look, selected_revision)
