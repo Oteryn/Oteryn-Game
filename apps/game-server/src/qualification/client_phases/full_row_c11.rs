@@ -20,8 +20,9 @@ use oteryn_dev_client::DevClientSession;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 use std::collections::BTreeSet;
 
+// The floor tile west of the shrine furniture is clear and within Oressa's talk range.
 const DAWNPORT_ENTRY: TilePos = TilePos {
-    x: 32063,
+    x: 32062,
     y: 31892,
     floor: -6,
 };
