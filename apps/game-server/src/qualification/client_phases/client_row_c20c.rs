@@ -147,11 +147,9 @@ async fn journey(core: &SeamClients<'_>) -> TestResult<String> {
         return Err("C20c must hold both regular and Twist protections before the kill".into());
     }
 
-    let mut attacker = full_e2ef6::while_keeping_alive(
-        &mut victim,
-        prepare_build(clients, 0xc4, 0, "knight"),
-    )
-    .await?;
+    let mut attacker =
+        full_e2ef6::while_keeping_alive(&mut victim, prepare_build(clients, 0xc4, 0, "knight"))
+            .await?;
     assert_build(&mut attacker, 100, 1565, 550).await?;
     let axe = provisioning::item_reference(&item_index, ATTACKER_AXE)?;
     full_e2ef6::while_keeping_alive(&mut victim, equip_weapon(&mut attacker, axe)).await?;
@@ -239,19 +237,28 @@ pub(super) async fn recent_deaths(client: &mut DevClientSession) -> TestResult<V
         },
         ..Default::default()
     };
-    let command = panel::request(&mut view, panel::Intent::SelectTab(wire::CharacterTab::RecentDeaths))
-        .ok_or("C20c death-history request missing")?;
+    let command = panel::request(
+        &mut view,
+        panel::Intent::SelectTab(wire::CharacterTab::RecentDeaths),
+    )
+    .ok_or("C20c death-history request missing")?;
     let reply = client
         .session_mut()
         .gated_command(command.capability, command.kind, &command.payload)
         .await?;
     if reply.status != CommandStatus::Accepted || !panel::apply_result(&mut view, &reply) {
-        return Err(format!("C20c detailed death history unavailable: {:?}", view.feedback).into());
+        return Err(format!(
+            "C20c detailed death history unavailable: {:?}",
+            view.feedback
+        )
+        .into());
     }
     view.history
         .into_iter()
         .map(|row| {
-            let detail = row.death.ok_or("C20c RecentDeaths row omitted negotiated details")?;
+            let detail = row
+                .death
+                .ok_or("C20c RecentDeaths row omitted negotiated details")?;
             if detail.killer != "Arena One" || detail.most_damage != "Arena One" {
                 return Err(format!("C20c RecentDeaths attribution differs: {detail:?}").into());
             }
@@ -337,7 +344,10 @@ async fn equip_weapon(client: &mut DevClientSession, definition: NonZeroU32) -> 
         return Err("C20c attacker already wielded the fixture axe".into());
     }
 
-    let outcome = client.session_mut().equip_item_definition(definition).await?;
+    let outcome = client
+        .session_mut()
+        .equip_item_definition(definition)
+        .await?;
     if outcome.status != CommandStatus::Accepted || outcome.outcome != ItemMoveOutcome::Moved {
         return Err(format!("C20c first axe equip refused: {outcome:?}").into());
     }
@@ -352,9 +362,15 @@ async fn equip_weapon(client: &mut DevClientSession, definition: NonZeroU32) -> 
                         entry.slot == EquipmentSlot::RightHand
                             && entry.item.item_definition_ref == definition
                     })
-                    && delta.value.entries.iter().all(|entry| entry.handle != handle)
+                    && delta
+                        .value
+                        .entries
+                        .iter()
+                        .all(|entry| entry.handle != handle)
             }) {
-                evidence(&format!("C20c_CHECK attacker-axe-equipped PASS definition={definition}"));
+                evidence(&format!(
+                    "C20c_CHECK attacker-axe-equipped PASS definition={definition}"
+                ));
                 return TestResult::Ok(());
             }
             client.service_liveness(Duration::from_millis(25)).await?;
@@ -389,7 +405,11 @@ async fn stow_armour(client: &mut DevClientSession) -> TestResult {
                         return false;
                     };
                     delta.server_sequence > reply.result_server_sequence
-                        && delta.value.equipment.iter().all(|entry| entry.slot != worn.slot)
+                        && delta
+                            .value
+                            .equipment
+                            .iter()
+                            .all(|entry| entry.slot != worn.slot)
                         && delta.value.entries.iter().any(|entry| {
                             entry.item_definition_ref == worn.item.item_definition_ref
                                 && entry.count == worn.item.count
@@ -403,7 +423,10 @@ async fn stow_armour(client: &mut DevClientSession) -> TestResult {
         .await
         .map_err(|_| "C20c victim equipment stow did not publish the backpack change")??;
     }
-    if client.inventory().is_none_or(|inventory| !inventory.equipment.is_empty()) {
+    if client
+        .inventory()
+        .is_none_or(|inventory| !inventory.equipment.is_empty())
+    {
         return Err("C20c victim must enter the fight without equipped armour".into());
     }
     Ok(())
@@ -466,22 +489,24 @@ async fn buy(
         floor: basis.floor(placement.floor),
     };
     let npc = {
-    let entities = client.world_entities().ok_or("C20c NPC visibility missing")?;
-    let mut matches = entities.iter().filter(|entity| {
-        entity.kind == oteryn_dev_client::EntityKind::Npc
-            && entity.position == npc_position
-            && entity
-                .display_name
-                .is_some_and(|label| label.as_str() == Ok(display_name))
-    });
-    let entity_ref = matches
-        .next()
-        .map(|entity| entity.entity)
-        .ok_or_else(|| format!("C20c {seller} is absent at its authored placement"))?;
-    if matches.next().is_some() {
-        return Err(format!("C20c {seller} visibility is ambiguous").into());
-    }
-        entity_ref
+        let entities = client
+            .world_entities()
+            .ok_or("C20c NPC visibility missing")?;
+        let mut matches = entities.iter().filter(|entity| {
+            entity.kind == oteryn_dev_client::EntityKind::Npc
+                && entity.position == npc_position
+                && entity
+                    .display_name
+                    .is_some_and(|label| label.as_str() == Ok(display_name))
+        });
+        let entity_ref = matches
+            .next()
+            .map(|entity| entity.entity)
+            .ok_or_else(|| format!("C20c {seller} is absent at its authored placement"))?;
+        if matches.next().is_some() {
+            return Err(format!("C20c {seller} visibility is ambiguous").into());
+        }
+        harness_support::exact_visible_actor(entities.iter(), entity_ref, display_name)?.entity
     };
     client_row_p20::talk(client, npc, "hi").await?;
     let (_, quote) = client_row_p20::talk(client, npc, name).await?;
