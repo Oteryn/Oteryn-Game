@@ -3,6 +3,7 @@
 //! delta through the production session domain dispatcher.
 use super::*;
 use oteryn_dev_client::SessionEvent;
+use sha2::{Digest, Sha256};
 use oteryn_protocol_oteryn::server_save_countdown as wire;
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
@@ -48,9 +49,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     {
         return Err(format!("step=local-route-refusal observed={refusal:?}").into());
     }
-    evidence(
-        "W05a_CHECK step=player-reset-boundary observed=local-ownership-refusal wire_submission=false command-and-sequence=unchanged countdown-and-position=unchanged",
-    );
+    evidence(&format!(
+        "W05a_CHECK step=player-reset-boundary observed=local-ownership-refusal wire_submission=false command-and-sequence=unchanged countdown-and-position=unchanged next_command_id={next_command} server_sequence={sequence}",
+    ));
 
     client.take_events();
     client.session_mut().capture_server_save_frame();
@@ -65,8 +66,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .ok_or("step=countdown observed=no-live-domain-40-delta")?;
     if delta.base_revision != snapshot.revision
         || delta.base_revision.checked_add(1) != Some(delta.new_revision)
-        || delta.value.ending_epoch == 0
-        || !(1..=wire::SERVER_SAVE_COUNTDOWN_MAX_MINUTES).contains(&delta.value.minutes_remaining)
+        || delta.value.minutes_remaining != 5
     {
         return Err(format!("invalid countdown delta {delta:?}").into());
     }
@@ -74,20 +74,38 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .session_mut()
         .take_server_save_frame()
         .ok_or("countdown frame missing")?;
+    write_capture(&client, &snapshot.payload, &frame, sequence, next_command)
+}
+
+fn sha256_text(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+pub(super) fn write_capture(
+    client: &oteryn_dev_client::DevClientSession,
+    snapshot: &[u8],
+    frame: &[u8],
+    sequence: u64,
+    next_command: u64,
+) -> TestResult<String> {
+    let envelope = oteryn_protocol_oteryn::decode_wire_envelope(frame)?;
+    if envelope.server_sequence() <= sequence {
+        return Err("countdown frame predates the ownership check".into());
+    }
     let root = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("capture directory missing")?;
     let directory = Path::new(&root).join("W05a.client");
     std::fs::create_dir(&directory)?;
     let session = u128::from_be_bytes(*client.join_snapshot().game_session_id.as_bytes());
     let expected = format!(
-        "snapshot_revision={}\ncountdown=present\nbase_revision={}\nnew_revision={}\nending_epoch={}\nminutes_remaining={}\nserver_sequence={}\nsession={session:032x}\n",
-        snapshot.revision,
-        delta.base_revision,
-        delta.new_revision,
-        delta.value.ending_epoch,
-        delta.value.minutes_remaining,
-        delta.server_sequence
+        "session={session:032x}\nnext_command_id={next_command}\nprior_server_sequence={sequence}\nserver_sequence={}\nsnapshot_sha256={}\nframe_sha256={}\n",
+        envelope.server_sequence(),
+        sha256_text(snapshot),
+        sha256_text(frame),
     );
-    std::fs::write(directory.join("w05a-snapshot.bin"), snapshot.payload)?;
+    std::fs::write(directory.join("w05a-snapshot.bin"), snapshot)?;
     std::fs::write(directory.join("w05a-countdown.bin"), frame)?;
     std::fs::write(directory.join("w05a-expected.txt"), expected.as_bytes())?;
     Ok(expected.replace('\n', ";"))

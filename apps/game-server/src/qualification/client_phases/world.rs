@@ -2442,7 +2442,7 @@ pub(super) async fn journeys(
                 })
                 .await;
             }
-            if e2e_row_selected(191) {
+            if e2e_row_selected(191) && !e2e_row_selected(23) {
                 verdict::indexed("W05a.client", async {
                     client_row_w05a::run_packet(clients).await;
                     release_row_characters(clients).await

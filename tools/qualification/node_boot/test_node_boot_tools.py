@@ -14,6 +14,7 @@ import textwrap
 import time
 import tomllib
 import unittest
+import hashlib
 
 HERE = Path(__file__).resolve().parent
 # NODE_BOOT_RUN_SH runs the run.sh tests against another copy (a saved baseline).
@@ -683,24 +684,30 @@ class PgObserveTests(unittest.TestCase):
 
 class ClientReplayTests(unittest.TestCase):
     def test_w05a_requires_current_capture_binding(self):
-        for recorded_session in ("new", "old", None):
+        for recorded_session in ("new", "old", "tampered", None):
             with self.subTest(recorded_session=recorded_session), tempfile.TemporaryDirectory() as temp:
                 work = Path(temp)
                 capture = work / "W05a.client"
                 capture.mkdir()
+                for name in ("snapshot", "countdown"):
+                    (capture / f"w05a-{name}.bin").write_bytes(b"capture")
+                digest = hashlib.sha256(b"capture").hexdigest()
                 if recorded_session is not None:
                     (capture / "w05a-expected.txt").write_text(
-                        f"session={recorded_session}\nserver_sequence=42\n"
+                        f"session={'new' if recorded_session == 'tampered' else recorded_session}\nserver_sequence=42\n"
+                        f"snapshot_sha256={digest}\nframe_sha256={digest}\n"
                     )
+                if recorded_session == "tampered":
+                    (capture / "w05a-countdown.bin").write_bytes(b"edited")
                 (work / "node.log").write_text(
                     "SEAM_EVIDENCE e2e_capture scenario=W05a.client status=CAPTURED "
-                    "evidence=session=new;server_sequence=42;\n"
+                    f"evidence=session=new;server_sequence=42;snapshot_sha256={digest};frame_sha256={digest};\n"
                 )
                 cargo = work / "cargo"
                 cargo.write_text(
                     '#!/bin/sh\n'
                     'test "$*" = "test --locked -p oteryn-session --lib '
-                    'e2e_w05a_countdown_delta_replay" || exit 2\n'
+                    'tests::e2e_w05a::e2e_w05a_countdown_delta_replay -- --ignored --exact" || exit 2\n'
                     'echo invocation >> invoked\n'
                     'echo "test result: ok. 1 passed; 0 failed; 0 ignored;"\n'
                 )
@@ -708,7 +715,7 @@ class ClientReplayTests(unittest.TestCase):
                 result = bash(
                     'source "$REPLAY_HELPER"; node_boot_client_replays node.log',
                     {"REPLAY_HELPER": str(HERE / "client_replay.sh"), "CARGO": str(cargo),
-                     "E2E_ALL_CAPTURE_DIR": str(work), "OTERYN_E2E_ROW_BATCH": "191:1"},
+                     "E2E_ALL_CAPTURE_DIR": str(work), "OTERYN_E2E_ROW_BATCH": "23:1"},
                     cwd=work,
                 )
                 if recorded_session == "new":

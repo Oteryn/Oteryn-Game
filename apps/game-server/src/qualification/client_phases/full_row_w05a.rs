@@ -21,7 +21,7 @@
 use super::*;
 use oteryn_dev_client::{AppliedDelta, DevClientError, DevClientSession, SessionEvent};
 use oteryn_protocol_oteryn::server_save_countdown::{
-    CAPABILITY_SERVER_SAVE_COUNTDOWN_V1, SERVER_SAVE_COUNTDOWN_MAX_MINUTES,
+    CAPABILITY_SERVER_SAVE_COUNTDOWN_V1,
     SERVER_SAVE_COUNTDOWN_SNAPSHOT, STATE_DOMAIN_SERVER_SAVE_COUNTDOWN, ServerSaveCountdown,
 };
 use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
@@ -56,11 +56,20 @@ enum Outcome {
 
 fn countdowns(
     events: Vec<SessionEvent>,
-) -> impl Iterator<Item = AppliedDelta<ServerSaveCountdown>> {
-    events.into_iter().filter_map(|event| match event {
-        SessionEvent::ServerSaveCountdown(delta) => Some(delta),
-        _ => None,
-    })
+) -> TestResult<impl Iterator<Item = AppliedDelta<ServerSaveCountdown>>> {
+    let mut notices = Vec::new();
+    for event in events {
+        match event {
+            SessionEvent::ServerSaveCountdown(delta) => notices.push(delta),
+            SessionEvent::Inventory(_)
+            | SessionEvent::ContainerViews(_)
+            | SessionEvent::OpenContainer(_) => {
+                return Err(format!("unexpected countdown collateral: {event:?}").into());
+            }
+            _ => {}
+        }
+    }
+    Ok(notices.into_iter())
 }
 
 fn proves_reset(initial_epoch: u64, ending_epoch: u64, admitted_epoch: u64) -> bool {
@@ -68,18 +77,23 @@ fn proves_reset(initial_epoch: u64, ending_epoch: u64, admitted_epoch: u64) -> b
 }
 
 fn follows(previous: Option<ServerSaveCountdown>, notice: ServerSaveCountdown) -> bool {
-    (1..=SERVER_SAVE_COUNTDOWN_MAX_MINUTES).contains(&notice.minutes_remaining)
-        && previous.is_none_or(|before| {
+    // Global Server Save transcript: https://www.tibiawiki.com.br/wiki/Server_Save
+    match previous {
+        None => notice.minutes_remaining == 5,
+        Some(before) => {
             notice.ending_epoch == before.ending_epoch
-                && before.minutes_remaining.checked_sub(1) == Some(notice.minutes_remaining)
-        })
+                && matches!((before.minutes_remaining, notice.minutes_remaining), (5, 3) | (3, 1))
+        }
+    }
 }
 
 fn closed_transport(error: &DevClientError) -> bool {
     match error {
         DevClientError::Context { source, .. } => closed_transport(source),
         DevClientError::Session(oteryn_dev_client::SessionError::Io(error)) => {
-            error.kind() == std::io::ErrorKind::UnexpectedEof
+            // The idle reader maps a clean zero-byte read to a bare EOF.
+            // Rustls wraps a missing close_notify in an EOF with an error payload.
+            error.kind() == std::io::ErrorKind::UnexpectedEof && error.get_ref().is_none()
         }
         _ => false,
     }
@@ -97,7 +111,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Outcome> {
     let snapshot = client
         .session_mut()
         .gated_snapshot(STATE_DOMAIN_SERVER_SAVE_COUNTDOWN)
-        .ok_or("step=admission observed=domain-40-snapshot-missing")?;
+        .ok_or("step=admission observed=domain-40-snapshot-missing")?
+        .clone();
     if snapshot.revision != 0 || snapshot.payload != SERVER_SAVE_COUNTDOWN_SNAPSHOT {
         return Err(format!("step=admission observed=countdown-snapshot-{snapshot:?}").into());
     }
@@ -158,13 +173,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Outcome> {
     {
         return Err(format!("step=local-route-refusal observed={refusal:?}").into());
     }
-    evidence(
-        "W05a_CHECK step=player-reset-boundary observed=local-ownership-refusal wire_submission=false command-and-sequence=unchanged countdown-and-position=unchanged",
-    );
+    evidence(&format!(
+        "W05a_CHECK step=player-reset-boundary observed=local-ownership-refusal wire_submission=false command-and-sequence=unchanged countdown-and-position=unchanged next_command_id={next_command} server_sequence={sequence}",
+    ));
 
+    client.session_mut().capture_server_save_frame();
     let first_notice_deadline = tokio::time::Instant::now() + Duration::from_secs(70);
     verdict::Harness::global().bounded_wait(first_notice_deadline, "first-reset-countdown");
-    let mut notices = countdowns(client.take_events());
+    let mut notices = countdowns(client.take_events())?;
     let first_notice = loop {
         if let Some(delta) = notices.next() {
             break Some(delta);
@@ -177,15 +193,19 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Outcome> {
         client
             .service_liveness(remaining.min(Duration::from_millis(250)))
             .await?;
-        notices = countdowns(client.take_events());
+        notices = countdowns(client.take_events())?;
     };
     if let Some(delta) = first_notice {
         let noticed = tokio::time::Instant::now();
-        if delta.base_revision.checked_add(1) != Some(delta.new_revision)
+        if delta.base_revision != snapshot.revision
+            || delta.base_revision.checked_add(1) != Some(delta.new_revision)
             || !follows(None, delta.value)
         {
             return Err(format!("step=countdown observed=invalid-delta-{delta:?}").into());
         }
+        let frame = client.session_mut().take_server_save_frame().ok_or("countdown frame missing")?;
+        let observed = super::client_row_w05a::write_capture(&client, &snapshot.payload, &frame, sequence, next_command)?;
+        evidence(&format!("e2e_all scenario=W05a.client status=CAPTURED evidence={observed}"));
         let initial_epoch = super::full_row_w13::query(&mut client, 4)
             .await?
             .reset_epoch;
@@ -202,15 +222,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Outcome> {
         // and corroborate the reset with the epoch after fresh admission.
         let minutes = u64::from(delta.value.minutes_remaining);
         let earliest =
-            Duration::from_secs((minutes - 1) * 60).saturating_sub(Duration::from_secs(5));
-        let latest = Duration::from_secs(minutes * 60 + 30);
+            Duration::from_secs((minutes - 1) * 60);
+        let latest = Duration::from_secs(minutes * 60);
         verdict::Harness::global().bounded_wait(noticed + latest, "reset-countdown");
         let mut revision = delta.new_revision;
         let mut prior = delta.value;
         let deadline = noticed + latest;
         let mut outcome = Ok(());
         let close = loop {
-            for delta in notices.by_ref().chain(countdowns(client.take_events())) {
+            for delta in notices.by_ref().chain(countdowns(client.take_events())?) {
                 if delta.base_revision != revision
                     || revision.checked_add(1) != Some(delta.new_revision)
                     || !follows(Some(prior), delta.value)
@@ -242,8 +262,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Outcome> {
                 .await;
         };
         let elapsed = noticed.elapsed();
-        if elapsed < earliest {
-            return Err(format!("step=reset-close observed=closed-after-{}s-before-the-{minutes}-minute-window error={close:?}", elapsed.as_secs()).into());
+        if elapsed < earliest || elapsed > latest {
+            return Err(format!("step=reset-close observed=closed-after-{}s-outside-the-{minutes}-minute-window error={close:?}", elapsed.as_secs()).into());
         }
         evidence(&format!(
             "W05a_CHECK step=reset-close after={}s reply={close:?}",
@@ -268,6 +288,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Outcome> {
         evidence(&format!(
             "W05a_CHECK step=post-reset-epoch observed={admitted_epoch}"
         ));
+        check_durable_position(clients, saved).await?;
         evidence("W05a_CHECK step=post-reset-admission durable-position=retained");
         let cleanup = client.session_mut().logout().await?;
         if cleanup.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
@@ -282,6 +303,27 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Outcome> {
         "W05a_GAP step=countdown observed=no-domain-40-delta-within-70s need=admission-near-planned-reset-window source=crates/gameplay/dispatch/src/gameplay_transport/server_save_countdown.rs:90",
     );
     Ok(Outcome::ResetNotScheduled)
+}
+
+async fn check_durable_position(clients: &SeamClients<'_>, saved: ActorPosition) -> TestResult {
+    use sqlx::Connection;
+    // connect_world admits the second provisioned character.
+    let character = clients.characters.get(1).ok_or("W05a character missing")?;
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let stored: (i32, i32, i16) = sqlx::query_as(
+        "SELECT tile_x, tile_y, tile_floor FROM game_character_last_positions
+         WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid",
+    )
+    .bind(character.as_slice())
+    .bind(clients.world.as_slice())
+    .fetch_one(&mut db)
+    .await?;
+    // The node-boot world bundle stores Global z, the same floor as the wire.
+    let expected = (saved.x, saved.y, saved.floor);
+    if stored != expected {
+        return Err(format!("W05a durable position expected={expected:?} observed={stored:?}").into());
+    }
+    Ok(())
 }
 
 async fn relog_and_check(
@@ -305,6 +347,7 @@ async fn relog_and_check(
         )
         .into());
     }
+    check_durable_position(clients, saved).await?;
     evidence("W05a_CHECK step=fresh-admission durable-position=retained");
     let cleanup = client.session_mut().logout().await?;
     if cleanup.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
@@ -326,7 +369,7 @@ mod tests {
     }
 
     #[test]
-    fn initial_read_retains_each_countdown_in_sequence() {
+    fn initial_read_retains_each_countdown_in_sequence() -> TestResult {
         let frame = |base_revision, minutes_remaining| {
             SessionEvent::ServerSaveCountdown(AppliedDelta {
                 server_sequence: base_revision + 10,
@@ -338,30 +381,32 @@ mod tests {
                 },
             })
         };
-        let mut buffered = countdowns(vec![frame(0, 5), frame(1, 4)]);
+        let mut buffered = countdowns(vec![frame(0, 5), frame(1, 3)])?;
         assert_eq!(
             buffered.next().map(|frame| frame.value.minutes_remaining),
             Some(5)
         );
         assert_eq!(
             buffered.next().map(|frame| frame.value.minutes_remaining),
-            Some(4)
+            Some(3)
         );
         assert_eq!(buffered.next(), None);
+        Ok(())
     }
 
     #[test]
-    fn review_countdown_requires_every_remaining_minute_of_the_same_epoch() {
+    fn review_countdown_requires_global_cadence_in_the_same_epoch() {
         let notice = |ending_epoch, minutes_remaining| ServerSaveCountdown {
             ending_epoch,
             minutes_remaining,
         };
         assert!(follows(None, notice(7, 5)));
-        assert!(follows(None, notice(7, 4)));
-        assert!(follows(None, notice(7, 1)));
+        assert!(!follows(None, notice(7, 4)));
+        assert!(!follows(None, notice(7, 1)));
         assert!(!follows(None, notice(7, 6)));
-        assert!(follows(Some(notice(7, 5)), notice(7, 4)));
-        assert!(!follows(Some(notice(7, 5)), notice(7, 3)));
+        assert!(!follows(Some(notice(7, 5)), notice(7, 4)));
+        assert!(follows(Some(notice(7, 5)), notice(7, 3)));
+        assert!(follows(Some(notice(7, 3)), notice(7, 1)));
         assert!(!follows(Some(notice(7, 5)), notice(8, 4)));
         assert!(!follows(Some(notice(7, 1)), notice(7, 0)));
     }

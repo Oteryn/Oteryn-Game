@@ -1,6 +1,7 @@
 replay_client() {
   local log=$1 captures=$2 row=$3 package=$4 case_name=$5 started=$SECONDS
   local status=FAIL
+  local -a replay_args=()
   # The journey owns its failure verdict. A second result would invalidate
   # the evidence consumed by e2e_all's duplicate-scenario check.
   if grep -qF "e2e_all scenario=$row status=FAIL " "$log"; then
@@ -9,7 +10,12 @@ replay_client() {
   # W05a binds the replay manifest to this journey's session and sequence.
   if [[ "$row" == W05a.client ]]; then
     local manifest="$captures/$row/w05a-expected.txt" binding=''
-    if [[ -f "$manifest" ]]; then
+    local snapshot_hash frame_hash
+    snapshot_hash=$(sha256sum -- "$captures/$row/w05a-snapshot.bin" 2>/dev/null) || snapshot_hash=''
+    frame_hash=$(sha256sum -- "$captures/$row/w05a-countdown.bin" 2>/dev/null) || frame_hash=''
+    if [[ -n "$snapshot_hash" && -n "$frame_hash" && -f "$manifest" ]] &&
+      grep -Fxq "snapshot_sha256=${snapshot_hash%% *}" "$manifest" &&
+      grep -Fxq "frame_sha256=${frame_hash%% *}" "$manifest"; then
       binding=$(tr '\n' ';' < "$manifest")
     fi
     if [[ -z "${binding:-}" ]] ||
@@ -18,10 +24,12 @@ replay_client() {
         "$row" "$((SECONDS - started))"
       return 1
     fi
+    case_name="tests::e2e_w05a::$case_name"
+    replay_args=(-- --ignored --exact)
   fi
   # The live journey and the exact client replay must both reach their assertions.
   if [[ $(grep -cF "e2e_capture scenario=$row status=CAPTURED " "$log") == 1 ]] \
-    && E2E_ALL_CAPTURE_DIR="$captures" "${CARGO:-cargo}" test --locked -p "$package" --lib "$case_name" \
+    && E2E_ALL_CAPTURE_DIR="$captures" "${CARGO:-cargo}" test --locked -p "$package" --lib "$case_name" "${replay_args[@]}" \
       > "$captures/$row.replay.log" 2>&1 \
     && grep -qE '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$captures/$row.replay.log"; then
     status=PASS
@@ -44,7 +52,8 @@ selected_client_replays() {
     return 0
   fi
   while read -r index row package case_name; do
-    if (( index >= start && index - start < length )); then
+    if (( index >= start && index - start < length )) ||
+      { [[ "$row" == W05a.client ]] && (( start <= 23 && 23 - start < length )); }; then
       printf '%s %s %s\n' "$row" "$package" "$case_name"
     fi
   done <<'REPLAYS'
