@@ -4,6 +4,7 @@ use oteryn_dev_client::{DevClientSession, SessionEvent};
 use oteryn_gameplay_items::concoctions::Concoction;
 use oteryn_gameplay_items::drome_cube::DROME_CUBE_KEY;
 use oteryn_protocol_oteryn::actor_spell::{SpellCastDisposition, SpellTarget};
+use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
 use oteryn_protocol_oteryn::presentation::{self, ActorCooldown, ActorCooldownKind};
 use oteryn_protocol_oteryn::{tutorial_notices::TutorialNotice, world_object as wire};
 use std::collections::BTreeMap;
@@ -207,7 +208,45 @@ async fn toggle_castle_door(
     Ok(())
 }
 
-fn check_route_events(events: Vec<SessionEvent>) -> TestResult {
+// Global Sorcerer capacity in centi-oz: 600 oz at level 1, 10 oz for each level.
+// https://www.tibiawiki.com.br/wiki/Capacidade
+const W09_CAPACITY: u64 = (600 + (300 - 1) * 10) * 100;
+// Global centi-oz weights of the fixed Sorcerer starter kit and W09 grants.
+// The Gold Coin correction is recorded in docs/reference/content-prep/item-cyclopedia-capture-1/weight-change-audit.md.
+// https://www.tibiawiki.com.br/wiki/Drome_Cube
+// https://www.tibiawiki.com.br/wiki/Kooldown-Aid
+// https://www.tibiawiki.com.br/wiki/Crystal_Coin
+const FUNDED_WEIGHT: u64 = 1800 + 2200 + 500           // Rope, Leather Helmet, Lit Torch
+    + 4 * 4500 + 2 * 210 + 2 * 10 // Drome Cubes, Kooldown Aids, Crystal Coins
+    + 3500 + 2400 + 10 * 270    // Shovel, Jacket, Mana Potions
+    + 1800 + 2 * 270 + 900      // Leather Legs, Health Potions, Leather Boots
+    + 1500 + 50 * 10 + 1400     // Scorcher, Gold Coins, Spellbook of the Novice
+    + 520 + 210 + 1800; // Fish, Light Stone Shower Rune, Backpack
+
+fn admission_route_capacity(
+    capabilities: &[u32],
+    events: Vec<SessionEvent>,
+) -> TestResult<harness_support::CapacityAssertions> {
+    let baseline =
+        InventoryCapacity::from_carried(W09_CAPACITY, FUNDED_WEIGHT).ok_or("W09 capacity range")?;
+    let mut capacity =
+        harness_support::CapacityAssertions::new(capabilities, baseline, FUNDED_WEIGHT, 1)?;
+    let mut seen = false;
+    for event in events {
+        if let SessionEvent::InventoryCapacity(delta) = event {
+            capacity.observe_capacity(delta.value, delta.server_sequence, &mut None)?;
+            seen = true;
+        } else {
+            check_route_events(std::iter::once(event))?;
+        }
+    }
+    if !seen {
+        return Err("W09 admission capacity frame was absent".into());
+    }
+    Ok(capacity)
+}
+
+fn check_route_events(events: impl IntoIterator<Item = SessionEvent>) -> TestResult {
     for event in events {
         if matches!(
             event,
@@ -296,7 +335,7 @@ async fn talk_once(
     npc: oteryn_dev_client::EntityRef,
     text: &str,
     expected: &str,
-) -> TestResult {
+) -> TestResult<oteryn_dev_client::native_session::GatedCommandResult> {
     use oteryn_protocol_oteryn::npc_service as npc_wire;
     let payload = npc_wire::encode_npc_talk_intent(&npc_wire::NpcTalkIntent {
         npc_actor: npc,
@@ -314,7 +353,9 @@ async fn talk_once(
         .await?;
     let disposition = npc_wire::decode_npc_intent_result(&reply.payload)
         .map_err(|error| format!("W09 NPC result: {error:?} {reply:?}"))?;
-    if reply.status != CommandStatus::Accepted || disposition != npc_wire::NpcIntentDisposition::Ok
+    if reply.command_id != command_id
+        || reply.status != CommandStatus::Accepted
+        || disposition != npc_wire::NpcIntentDisposition::Ok
     {
         let detail = format!(
             "W09 NPC first refusal command_id={command_id} server_sequence={} text={text:?} reply={reply:?} disposition={disposition:?}",
@@ -338,7 +379,7 @@ async fn talk_once(
         )
         .into());
     }
-    Ok(())
+    Ok(reply)
 }
 
 async fn carried_gold(client: &mut DevClientSession) -> TestResult<u64> {
@@ -981,6 +1022,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     {
         return Err("W09 King Tibianus placement differs from the planned audience tile".into());
     }
+    let capabilities = client.selected_capabilities().to_vec();
+    let mut capacity = admission_route_capacity(&capabilities, client.take_events())?;
     walk_castle_floor(&mut client, world, CASTLE_DOOR_OUTSIDE).await?;
     toggle_castle_door(&mut client, world, 1632, 0).await?;
     checked_castle_step(&mut client, StepDirection::North, CASTLE_DOOR).await?;
@@ -1024,18 +1067,41 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         "Do you want to be promoted for 20000 gold coins?",
     )
     .await?;
-    talk_once(&mut client, king, "yes", "You are now promoted.").await?;
+    let promotion_command = client.next_command_id();
+    let promotion = talk_once(&mut client, king, "yes", "You are now promoted.").await?;
+    let mut promotion_weight = Some(harness_support::CapacityChange::from_gated_command(
+        &promotion,
+        promotion_command,
+        -20,
+    )?);
     let after = carried_gold(&mut client).await?;
     if before.checked_sub(after) != Some(20_000) {
         return Err(format!("W09 promotion fee mismatch: {before} -> {after}").into());
     }
     wait_inventory(&mut client, &expected).await?;
-    for event in client.take_events() {
-        match event {
-            SessionEvent::Inventory(delta) if Some(&delta.value) == client.inventory() => {}
-            SessionEvent::InventoryCapacity(_) | SessionEvent::NpcConversation(_) => {}
-            event => check_route_events(vec![event])?,
+    let capacity_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        for event in client.take_events() {
+            match event {
+                SessionEvent::Inventory(delta) if Some(&delta.value) == client.inventory() => {}
+                SessionEvent::InventoryCapacity(delta) => {
+                    capacity.observe_capacity(
+                        delta.value,
+                        delta.server_sequence,
+                        &mut promotion_weight,
+                    )?;
+                }
+                SessionEvent::NpcConversation(_) => {}
+                event => check_route_events(std::iter::once(event))?,
+            }
         }
+        if promotion_weight.is_none() {
+            break;
+        }
+        if tokio::time::Instant::now() >= capacity_deadline {
+            return Err("W09 promotion did not publish the committed capacity change".into());
+        }
+        client.service_liveness(Duration::from_millis(50)).await?;
     }
     walk_castle_floor(&mut client, world, CASTLE_STAIR_HEAD).await?;
     cross_castle_stair(
@@ -1585,6 +1651,27 @@ mod tests {
             },
         });
         assert!(check_route_events(vec![capacity]).is_err());
+    }
+
+    #[test]
+    fn castle_route_requires_exact_first_capacity_frame() {
+        use oteryn_dev_client::native_session::AppliedDelta;
+
+        let frame = |server_sequence, free| {
+            SessionEvent::InventoryCapacity(AppliedDelta {
+                server_sequence,
+                base_revision: 1,
+                new_revision: 2,
+                value: InventoryCapacity {
+                    capacity: 359_000,
+                    free,
+                },
+            })
+        };
+        assert!(admission_route_capacity(&[], vec![frame(1, 318_290)]).is_ok());
+        assert!(admission_route_capacity(&[], vec![frame(2, 318_290)]).is_err());
+        assert!(admission_route_capacity(&[], vec![frame(1, 318_291)]).is_err());
+        assert!(admission_route_capacity(&[], Vec::new()).is_err());
     }
 
     #[test]

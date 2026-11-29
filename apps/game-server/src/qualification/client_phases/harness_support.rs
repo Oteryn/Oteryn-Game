@@ -240,6 +240,24 @@ impl CapacityChange {
         })
     }
 
+    pub(in crate::qualification) fn from_gated_command(
+        reply: &oteryn_dev_client::native_session::GatedCommandResult,
+        command_id: u64,
+        weight_delta: i64,
+    ) -> TestResult<Self> {
+        if reply.status != CommandStatus::Accepted || reply.command_id != command_id {
+            return Err(format!(
+                "capacity effect requires the accepted command {command_id}: {reply:?}"
+            )
+            .into());
+        }
+        Ok(Self {
+            after_sequence: reply.server_sequence,
+            weight_delta,
+            command_id: Some(command_id),
+        })
+    }
+
     pub(in crate::qualification) fn from_fixture(
         name: &str,
         after_sequence: u64,
@@ -311,6 +329,15 @@ impl CapacityAssertions {
         let Some(DeltaSidecar::InventoryCapacity(current)) = sidecar else {
             return Ok(());
         };
+        self.observe_capacity(current, sequence, expected_change)
+    }
+
+    pub(in crate::qualification) fn observe_capacity(
+        &mut self,
+        current: InventoryCapacity,
+        sequence: u64,
+        expected_change: &mut Option<CapacityChange>,
+    ) -> TestResult<()> {
         match self.last {
             None => {
                 if current != self.committed_at_admission || sequence != self.initial_sequence {
