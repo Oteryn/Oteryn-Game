@@ -117,6 +117,56 @@ pub(crate) async fn epoch(
     command: Option<Command>,
     subsequent: Vec<Vec<u8>>,
 ) -> Result<Epoch, Error> {
+    epoch_inner(metadata, character, initial, command, subsequent, None).await
+}
+
+pub(crate) async fn captured_epoch(
+    character: [u8; 16],
+    accepted: Vec<u8>,
+    initial: Vec<Vec<u8>>,
+    command: Command,
+    subsequent: Vec<Vec<u8>>,
+) -> Result<Epoch, Error> {
+    let envelope = wire::decode_wire_envelope(&accepted)?;
+    if envelope.message_type() != wire::MessageType::ServerAccepted {
+        return Err("captured epoch does not start with ServerAccepted".into());
+    }
+    let fields = wire::decode_server_accepted(envelope.payload())?;
+    let encode = |bytes: &[u8]| {
+        bytes
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>()
+    };
+    let metadata = serde_json::json!({
+        "game_session_id": encode(fields.game_session_id.as_bytes()),
+        "world_id": encode(fields.world_id.as_bytes()),
+        "channel_id": encode(fields.channel_id.as_bytes()),
+        "connection_generation": fields.connection_generation,
+        "current_server_sequence": fields.current_server_sequence,
+        "next_command_id": fields.next_command_id,
+        "schema_revision": fields.schema_revision,
+        "selected_capabilities": fields.selected_capabilities,
+    });
+    epoch_inner(
+        metadata,
+        character,
+        initial,
+        Some(command),
+        subsequent,
+        Some(accepted),
+    )
+    .await
+}
+
+async fn epoch_inner(
+    metadata: Value,
+    character: [u8; 16],
+    initial: Vec<Vec<u8>>,
+    command: Option<Command>,
+    subsequent: Vec<Vec<u8>>,
+    captured_accepted: Option<Vec<u8>>,
+) -> Result<Epoch, Error> {
     let capabilities = metadata["selected_capabilities"]
         .as_array()
         .ok_or("actual selected capabilities")?
@@ -127,16 +177,20 @@ pub(crate) async fn epoch(
     let generation = number(&metadata, "connection_generation")?;
     let command_id = number(&metadata, "next_command_id")?;
     let actual_session_id = hex(&metadata["game_session_id"])?;
-    let accepted = wire::encode_server_accepted(&wire::ServerAcceptedValue {
-        game_session_id: wire::GameSessionId::decode(&actual_session_id)?,
-        world_id: wire::WorldId::decode(&hex(&metadata["world_id"])?)?,
-        channel_id: wire::ChannelId::decode(&hex(&metadata["channel_id"])?)?,
-        connection_generation: generation,
-        current_server_sequence: number(&metadata, "current_server_sequence")?,
-        next_command_id: command_id,
-        schema_revision: u32::try_from(number(&metadata, "schema_revision")?)?,
-        selected_capabilities: &capabilities,
-    })?;
+    let accepted = if let Some(raw) = captured_accepted {
+        raw
+    } else {
+        wire::encode_server_accepted(&wire::ServerAcceptedValue {
+            game_session_id: wire::GameSessionId::decode(&actual_session_id)?,
+            world_id: wire::WorldId::decode(&hex(&metadata["world_id"])?)?,
+            channel_id: wire::ChannelId::decode(&hex(&metadata["channel_id"])?)?,
+            connection_generation: generation,
+            current_server_sequence: number(&metadata, "current_server_sequence")?,
+            next_command_id: command_id,
+            schema_revision: u32::try_from(number(&metadata, "schema_revision")?)?,
+            selected_capabilities: &capabilities,
+        })?
+    };
     let (client, mut server) = tokio::io::duplex(4 * 1024 * 1024);
     let (trigger, mut control) = tokio::sync::mpsc::channel(1);
     let (scope_contract, admitted_scope) = tokio::sync::oneshot::channel();

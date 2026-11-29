@@ -163,6 +163,7 @@ case "$NODE_BOOT_D150_LEGACY" in
   *) blocked invalid_d150_mode ;;
 esac
 NODE_BOOT_WORLD_PROFILE="${NODE_BOOT_WORLD_PROFILE:-town}"
+G36_SELECTED=0
 case "$NODE_BOOT_WORLD_PROFILE" in
   # Real Thais/town outskirts and the default-start and seller regions.
   town)
@@ -186,6 +187,7 @@ sys.exit(not (0 <= start <= 268 and 268 - start < length < 2**64))
 PY_G36_REGION
         then
           WORLD_REGIONS+=";126,121"
+          G36_SELECTED=1
         fi
         ;;&
       ,,|*,rows,*) WORLD_REGIONS+=";131,122" ;;
@@ -1563,6 +1565,13 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
   # The bootstrap evidence ages past five seconds, so each admission fetches its own.
   sleep 6
   local qualification=node_boot_seam_against_running_node
+  local g36_capture_dir=
+  if [[ "$NODE_BOOT_WORLD" == 1 && "$G36_SELECTED" == 1 ]]; then
+    g36_capture_dir="$(mktemp -d "${NODE_BOOT_G36_ARTIFACT_DIR:-$WORK}/g36-capture.XXXXXX")" || return 1
+    export NODE_BOOT_G36_CAPTURE="$g36_capture_dir/entry.json"
+    export NODE_BOOT_G36_RUN="${g36_capture_dir##*/}"
+    test_env+=("NODE_BOOT_ASSERTED_LOGOUT_LOG=$node_log")
+  fi
   local test_env=()
   if [[ "${NODE_BOOT_D150_LEGACY:-0}" == 1 ]]; then
     test_env+=("NODE_BOOT_D150_LEGACY=1")
@@ -1612,6 +1621,7 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
     test_dir="$GAME_SOURCE/apps/game-server"
     test_command=("$NODE_BOOT_LIBTEST" "qualification::$qualification" --ignored --exact --nocapture)
   fi
+  local seam_result=0
   (
     cd "$test_dir"
     env "${NODE_GAMEPLAY_ENV[@]}" "${test_env[@]}" \
@@ -1629,7 +1639,30 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
       WP5_S3B_FRESH_KEY_ID="$FRESH_KEY_ID" WP5_S3B_FRESH_KEY_SEED="$FRESH_SEED_HEX" \
       WP5_S3B_RECOVERY_KEY_ID="$RECOVERY_KEY_ID" WP5_S3B_RECOVERY_KEY_SEED="$RECOVERY_SEED_HEX" \
       "${test_command[@]}"
-  )
+  ) || seam_result=$?
+  if [[ -n "$g36_capture_dir" ]]; then
+    local g36_replay_log="$g36_capture_dir/replay.log" g36_replay_started=$SECONDS
+    if [[ ! -s "$NODE_BOOT_G36_CAPTURE" ]]; then
+      printf '%s\n' 'SEAM_EVIDENCE e2e_all scenario=G36.client status=FAIL seconds=0 evidence=missing-live-entry-capture'
+      seam_result=1
+    elif sha256sum "$NODE_BOOT_G36_CAPTURE" >"$g36_capture_dir/entry.sha256" \
+      && cargo +1.100.0 test --locked -p oteryn-client --lib \
+        play::tests::feature_0015_item_use::activity_scope::actual_capture::g36_client_replays_live_soulpit_entry \
+        -- --ignored --exact --nocapture >"$g36_replay_log" 2>&1 \
+      && sha256sum --check --status "$g36_capture_dir/entry.sha256" \
+      && grep -qx 'G36_NATIVE_REPLAY_COMPLETE' "$g36_replay_log" \
+      && grep -q '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$g36_replay_log"; then
+      cat "$g36_replay_log"
+      printf 'SEAM_EVIDENCE e2e_all scenario=G36.client status=PASS seconds=%s evidence=run:%s,capture:%s,replay:%s\n' \
+        "$((SECONDS - g36_replay_started))" "$NODE_BOOT_G36_RUN" "$NODE_BOOT_G36_CAPTURE" "$g36_replay_log"
+    else
+      cat "$g36_replay_log"
+      printf 'SEAM_EVIDENCE e2e_all scenario=G36.client status=FAIL seconds=%s evidence=native-replay-verdict-missing-or-failed\n' \
+        "$((SECONDS - g36_replay_started))"
+      seam_result=1
+    fi
+  fi
+  return "$seam_result"
 }
 
 graceful_shutdown() { # ready=false first, socket removed

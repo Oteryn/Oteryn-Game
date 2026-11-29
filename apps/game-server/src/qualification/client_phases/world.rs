@@ -286,6 +286,8 @@ include!("full_row_g32_mount.rs");
 include!("full_row_g33_mount.rs");
 include!("full_row_g34_mount.rs");
 include!("full_row_g35_mount.rs");
+#[path = "harness_support.rs"]
+mod harness_support;
 include!("full_row_g36_mount.rs");
 include!("full_row_g37_mount.rs");
 include!("full_row_g38_mount.rs");
@@ -3501,6 +3503,15 @@ pub(super) async fn connect_character(
     tag: u8,
     index: usize,
 ) -> TestResult<oteryn_dev_client::DevClientSession> {
+    connect_character_recording(clients, tag, index, None).await
+}
+
+async fn connect_character_recording(
+    clients: &SeamClients<'_>,
+    tag: u8,
+    index: usize,
+    capture: Option<std::sync::Arc<std::sync::Mutex<oteryn_dev_client::QualificationCapture>>>,
+) -> TestResult<oteryn_dev_client::DevClientSession> {
     wait_character_released(clients, index).await?;
     let token = if requires_platform_grant(&clients.accounts[index]) {
         platform_row_grant(clients, index).await?
@@ -3521,7 +3532,7 @@ pub(super) async fn connect_character(
         };
         sign_grant(&grant, now_seconds()?)
     };
-    let client = oteryn_dev_client::connect_session(oteryn_dev_client::JoinRequest {
+    let request = oteryn_dev_client::JoinRequest {
         address: clients.address,
         server_name: "localhost",
         root_certificate: clients.certificate,
@@ -3530,8 +3541,11 @@ pub(super) async fn connect_character(
         admission_material: token.as_bytes(),
         client_build_id: "oteryn-dev-client/world-qualification",
         deadline: Duration::from_secs(20),
-    })
-    .await?;
+    };
+    let client = match capture {
+        Some(bytes) => oteryn_dev_client::connect_session_recording(request, bytes).await?,
+        None => oteryn_dev_client::connect_session(request).await?,
+    };
     verdict::Harness::global().progress("admission");
     Ok(client)
 }

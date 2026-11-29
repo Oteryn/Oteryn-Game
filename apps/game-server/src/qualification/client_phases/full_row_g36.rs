@@ -73,23 +73,6 @@ fn obelisk_ordinal(bytes: &[u8]) -> TestResult<Option<u8>> {
     Ok(found)
 }
 
-async fn logout(client: &mut DevClientSession) -> TestResult {
-    let session = client.join_snapshot().game_session_id;
-    let reply = client.session_mut().logout().await?;
-    if reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!(
-            "step=logout;status={:?};result={:?};session={};command={};server_sequence={}",
-            reply.status,
-            reply.result,
-            uuid_text(session.as_bytes()),
-            reply.command_id,
-            reply.result_server_sequence
-        )
-        .into());
-    }
-    Ok(())
-}
-
 fn position(client: &DevClientSession) -> TestResult<(u16, u16, i8)> {
     let at = tile(client.world_spatial().actor_position)?;
     Ok((at.x, at.y, at.floor))
@@ -114,29 +97,6 @@ async fn obelisk_use(
 ) -> TestResult {
     let session = client.join_snapshot().game_session_id;
     let response = client.session_mut().world_context_use(payload).await?;
-    if let Some(directory) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
-        use std::io::Write as _;
-        let directory = Path::new(&directory);
-        let stem = format!("g36-{expected:?}");
-        let mut packet = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(directory.join(format!("{stem}.bin")))?;
-        packet.write_all(&response.payload)?;
-        let mut metadata = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(directory.join(format!("{stem}.json")))?;
-        serde_json::to_writer(
-            &mut metadata,
-            &serde_json::json!({
-                "session": uuid_text(session.as_bytes()),
-                "command_id": response.command_id,
-                "server_sequence": response.server_sequence,
-                "status": format!("{:?}", response.status),
-            }),
-        )?;
-    }
     let (body, detail) = split_refusal_detail(&response.payload)
         .map_err(|error| format!("step=use;observed=refusal-detail:{error:?}"))?;
     let disposition = world_object::decode_use_result(body).map_err(|error| {
@@ -145,6 +105,13 @@ async fn obelisk_use(
             response.status
         )
     })?;
+    evidence(&format!(
+        "row=G36.full operation=obelisk session={} command={} server_sequence={} status={:?} disposition={disposition:?} detail={detail:?}",
+        uuid_text(session.as_bytes()),
+        response.command_id,
+        response.server_sequence,
+        response.status
+    ));
     let expected_detail = (expected == UseDisposition::TooFar).then_some(RefusalDetail::TooFarAway);
     if response.status != CommandStatus::Accepted
         || disposition != expected
@@ -209,7 +176,7 @@ async fn stage_position(clients: &SeamClients<'_>) -> TestResult {
             format!("step=fixture-placement;observed=updated-{affected}-saved-positions").into(),
         );
     }
-    evidence("row=G36.full fixture=q_g36 input=entry-slot position=32375,31158,8");
+    evidence("row=G36.full FIXTURE_PLACEMENT input=entry-slot position=32375,31158,8");
     Ok(())
 }
 
@@ -280,6 +247,10 @@ async fn provision_instance(clients: &SeamClients<'_>, client: &DevClientSession
     .await?;
     database.close().await?;
 
+    evidence(&format!(
+        "row=G36.full FIXTURE input=control-grant instance={INSTANCE} operation=1"
+    ));
+
     let mut config = crate::node::config::OpsConfig::parse(&std::fs::read(required(
         "NODE_BOOT_G36_CONTROL_CONFIG",
     )?)?)?
@@ -325,12 +296,67 @@ async fn provision_instance(clients: &SeamClients<'_>, client: &DevClientSession
     )
     .await?;
     evidence(&format!(
-        "row=G36.full fixture=q_g36 input=ready-instance instance={INSTANCE} generation=1"
+        "row=G36.full FIXTURE input=ready-instance instance={INSTANCE} generation=1"
     ));
     Ok(())
 }
 
+async fn assert_durable_entry(
+    clients: &SeamClients<'_>,
+    source: &[u8; 16],
+    core_instance: &str,
+) -> TestResult {
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let rows: Vec<(String, i64, i16, i32, i32, i16)> = sqlx::query_as(
+        "SELECT i.item_instance_id::text, i.quantity, i.lifecycle,
+                p.tile_x, p.tile_y, p.tile_floor
+           FROM game_item_craft_records r
+           JOIN game_item_instances i ON i.item_instance_id=r.source_item_instance_id
+           JOIN game_character_last_positions p
+             ON p.character_id=r.character_id AND p.world_id=i.world_id
+          WHERE r.character_id=encode($1,'hex')::uuid
+            AND r.game_session_id=encode($2,'hex')::uuid AND r.command_id=1
+            AND i.definition_production_key='oteryn:item.tibia.i47381'",
+    )
+    .bind(clients.characters[0].as_slice())
+    .bind(source.as_slice())
+    .fetch_all(&mut db)
+    .await?;
+    let expected = (
+        core_instance.to_owned(),
+        0,
+        2,
+        i32::from(LOBBY_RETURN.0),
+        i32::from(LOBBY_RETURN.1),
+        -i16::from(LOBBY_RETURN.2),
+    );
+    if rows.as_slice() != [expected] {
+        return Err(format!("G36 persisted debit or position mismatch: {rows:?}").into());
+    }
+    Ok(())
+}
+
+async fn carried_core_instance(clients: &SeamClients<'_>) -> TestResult<String> {
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let rows: Vec<String> = sqlx::query_scalar(
+        "SELECT i.item_instance_id::text
+           FROM game_item_container_entries e JOIN game_item_instances i USING(item_instance_id)
+          WHERE e.character_id=encode($1,'hex')::uuid AND i.world_id=encode($2,'hex')::uuid
+            AND i.definition_production_key='oteryn:item.tibia.i47381' AND i.quantity=1 AND i.lifecycle=1",
+    )
+    .bind(clients.characters[0].as_slice())
+    .bind(clients.world.as_slice())
+    .fetch_all(&mut db)
+    .await?;
+    let [instance] = rows.as_slice() else {
+        return Err(format!("G36 expected one carried Core instance: {rows:?}").into());
+    };
+    Ok(instance.clone())
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
+    let capture_path = required("NODE_BOOT_G36_CAPTURE")?;
+    let capture_run = required("NODE_BOOT_G36_RUN")?;
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let ordinal = obelisk_ordinal(&bytes)?.ok_or("step=bundle;needed=obelisk-i47367-on-map")?;
@@ -345,7 +371,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     placement.extend_from_slice(&key.to_be_bytes());
     let index = provisioning::item_index()?;
     let definition = provisioning::item_reference(&index, CORE)?;
-    let payload = world_object::encode_item_use_intent(&UseIntent {
+    let intent = UseIntent {
         target: UseTarget::ItemByDefinition(definition),
         use_with: None,
         use_with_map_item: Some(MapUseTarget::Object(WorldObjectTarget {
@@ -353,14 +379,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             expected_revision: 0,
         })),
         use_with_position: None,
-    })
-    .map_err(|error| format!("step=encode;observed={error:?}"))?;
+    };
+    let payload = world_object::encode_item_use_intent(&intent)
+        .map_err(|error| format!("step=encode;observed={error:?}"))?;
 
     let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_G36_ACCOUNT").await?;
     let clients = dedicated.clients(clients);
     let mut client = connect_character(&clients, 0xe7, 0).await?;
     require_refusal(&mut client, &payload, definition, false).await?;
-    logout(&mut client).await?;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
     drop(client);
 
     stage_position(&clients).await?;
@@ -368,11 +395,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     require_refusal(&mut client, &payload, definition, true).await?;
     provision_instance(&clients, &client).await?;
     character_prep::grant_item(&client, CORE, 1).await?;
-    evidence("row=G36.full fixture=q_g36 input=soul-core item=47381 count=1");
-    logout(&mut client).await?;
+    evidence("row=G36.full FIXTURE input=soul-core item=47381 count=1");
+    harness_support::asserted_logout(&mut client, clients.url).await?;
     drop(client);
 
-    let mut client = connect_character(&clients, 0xe7, 0).await?;
+    let capture = std::sync::Arc::new(std::sync::Mutex::new(
+        oteryn_dev_client::QualificationCapture::default(),
+    ));
+    let mut client = connect_character_recording(&clients, 0xe7, 0, Some(capture.clone())).await?;
     let channel = client.join_snapshot().game_session_id;
     if position(&client)? != ENTRY_SLOT || core_count(&client, definition)? != 1 {
         return Err(format!(
@@ -383,14 +413,30 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .into());
     }
     report_entry_inputs(&clients, &client).await?;
+    let core_instance = carried_core_instance(&clients).await?;
+    let handle = client
+        .inventory()
+        .ok_or("G36 inventory missing")?
+        .entries
+        .iter()
+        .find(|item| item.item_definition_ref == definition && item.count.get() == 1)
+        .ok_or("G36 sole Core has no displayed inventory handle")?
+        .handle;
+    let payload = world_object::encode_item_use_intent(&UseIntent {
+        target: UseTarget::Item(handle),
+        ..intent
+    })
+    .map_err(|error| format!("step=encode-core-handle;observed={error:?}"))?;
     obelisk_use(&mut client, &payload, UseDisposition::Committed).await?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    while client.join_snapshot().game_session_id == channel || core_count(&client, definition)? != 0
-    {
+    while client.join_snapshot().game_session_id == channel {
         if tokio::time::Instant::now() >= deadline {
             return Err("step=entry;observed=missing-instance-transition-or-core-debit".into());
         }
         client.service_liveness(Duration::from_millis(25)).await?;
+    }
+    if core_count(&client, definition)? != 0 {
+        return Err("step=entry;observed=committed-transition-still-carries-core".into());
     }
     let instance = client.join_snapshot().game_session_id;
     let scope = client
@@ -408,8 +454,36 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     {
         return Err("step=entry;observed=wrong-instance-or-arrival".into());
     }
+    let frames = std::mem::take(&mut *capture.lock().map_err(|_| "G36 capture lock poisoned")?);
+    let encode = |bytes: &[u8]| {
+        bytes
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>()
+    };
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&capture_path)?;
+    serde_json::to_writer(
+        file,
+        &serde_json::json!({
+            "schema": "OTERYN_G36_ENTRY/v1",
+            "run": capture_run,
+            "character_id": encode(&clients.characters[0]),
+            "session_id": encode(channel.as_bytes()),
+            "destination_session_id": encode(instance.as_bytes()),
+            "core_definition": definition.get(),
+            "client_stream": encode(&frames.client),
+            "server_stream": encode(&frames.server),
+        }),
+    )?;
+    evidence(&format!(
+        "row=G36.full capture={capture_path} session={}",
+        uuid_text(channel.as_bytes())
+    ));
     evidence("row=G36.full entry=instance position=32373,31151,8 core_count=0");
-    logout(&mut client).await?;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
     drop(client);
 
     let mut fresh = connect_character(&clients, 0xe7, 0).await?;
@@ -426,8 +500,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         )
         .into());
     }
+    assert_durable_entry(&clients, channel.as_bytes(), &core_instance).await?;
     evidence("row=G36.full relog=verified position=32373,31158,8 core_count=0");
-    logout(&mut fresh).await
+    harness_support::asserted_logout(&mut fresh, clients.url).await
 }
 
 #[cfg(test)]
