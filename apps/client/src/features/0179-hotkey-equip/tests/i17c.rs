@@ -27,6 +27,7 @@ struct Receipt {
     wire: Vec<(bool, Vec<u8>)>,
     equipment: Vec<(u32, u32, u32)>,
     full_quiver: Option<Vec<(u32, u32)>>,
+    displayed_equipment: Option<Vec<(u32, u32, u32)>>,
     command_id: u64,
     server_sequence: u64,
     status: u32,
@@ -235,12 +236,12 @@ impl Stepper for HotkeySession {
     }
 
     fn server_mechanic_selected(&self, capability: u32) -> bool {
-        capability == 179 && self.0.is_selected(capability)
+        capability == 179 && Stepper::server_mechanic_selected(&self.0, capability)
     }
 
     fn feature_selected(&self, capability: u32) -> bool {
         capability == oteryn_session::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_UPGRADE_TIER_V1
-            && self.0.is_selected(capability)
+            && Stepper::feature_selected(&self.0, capability)
     }
 
     async fn server_mechanic(
@@ -404,6 +405,8 @@ fn replays_i17c_native_hotkeys_from_live_capture() -> Result<(), Box<dyn std::er
             assert!(require_full_quiver(&inventory, &stale, expected).is_err());
         }
         let (link, commands, outbox) = play_channel();
+        let tiered = native
+            .is_selected(oteryn_session::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_UPGRADE_TIER_V1);
         runtime.spawn(run_session(HotkeySession(native), commands, outbox))?;
         let deadline = std::time::Instant::now() + Duration::from_secs(3);
         while !link.hotkey_equip_panel().items.contains(&definition) {
@@ -412,14 +415,57 @@ fn replays_i17c_native_hotkeys_from_live_capture() -> Result<(), Box<dyn std::er
             }
             std::thread::sleep(Duration::from_millis(5));
         }
+        let panel = link.hotkey_equip_panel();
+        assert!(
+            panel.selected,
+            "production adapter disabled negotiated hotkey equip"
+        );
+        assert_eq!(
+            panel.tiered, tiered,
+            "production tier selection differs from wire"
+        );
         assert!(link.hotkey_equip_assign(0, definition));
         assert!(!link.hotkey_equip_input(std::slice::from_ref(&wrong_key)));
         assert!(!link.hotkey_equip_panel().pending);
+        let displayed_equipment = || {
+            link.inventory_panel().inventory.map(|inventory| {
+                let mut slots: Vec<_> = inventory
+                    .equipment
+                    .iter()
+                    .map(|entry| {
+                        (
+                            entry.slot as u32,
+                            entry.item.item_definition_ref.get(),
+                            entry.item.count.get(),
+                        )
+                    })
+                    .collect();
+                slots.sort_unstable();
+                slots
+            })
+        };
+        let mut expected_display = receipt.displayed_equipment;
+        assert_eq!(expected_display.is_some(), index == 2);
+        if let Some(expected) = expected_display.as_mut() {
+            expected.sort_unstable();
+            let mut before = receipt.equipment.clone();
+            before.sort_unstable();
+            assert_eq!(displayed_equipment().as_ref(), Some(&before));
+            assert_ne!(
+                &before, expected,
+                "stale equipment must fail the display oracle"
+            );
+        }
         assert!(link.hotkey_equip_input(std::slice::from_ref(&event)));
         let deadline = std::time::Instant::now() + Duration::from_secs(3);
         loop {
             let panel = link.hotkey_equip_panel();
-            if !panel.pending && dispatched.load(Ordering::Acquire) == setup_commands + 1 {
+            if !panel.pending
+                && dispatched.load(Ordering::Acquire) == setup_commands + 1
+                && expected_display
+                    .as_ref()
+                    .is_none_or(|expected| displayed_equipment().as_ref() == Some(expected))
+            {
                 assert_eq!(panel.outcome, Some(expected));
                 assert!(panel.feedback.is_none());
                 break;

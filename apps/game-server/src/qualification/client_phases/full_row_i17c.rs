@@ -205,6 +205,7 @@ pub(super) struct HotkeyReceipt {
     wire: Vec<(bool, Vec<u8>)>,
     equipment: Vec<(u32, u32, u32)>,
     full_quiver: Option<Vec<(u32, u32)>>,
+    displayed_equipment: Option<Vec<(u32, u32, u32)>>,
     command_id: u64,
     server_sequence: u64,
     status: u32,
@@ -271,6 +272,7 @@ async fn hotkey(
             .try_with(|trace| trace.borrow().clone())?,
         equipment,
         full_quiver: None,
+        displayed_equipment: None,
         command_id: response.command_id,
         server_sequence: response.server_sequence,
         status: response.status as u32,
@@ -1383,16 +1385,29 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<(String, Vec<HotkeyRec
     await_custody(&mut client, halberd, weapon_hand).await?;
     await_custody(&mut client, shield, shield_carried).await?;
     await_custody(&mut client, starter_right, shield_carried).await?;
-    check_step_frames(
-        &mut client,
-        &baseline,
-        &[
-            (halberd, Hand(RightHand)),
-            (shield, Backpack),
-            (starter_right, Backpack),
-        ],
-        None,
-    )?;
+    let halberd_moves = [
+        (halberd, Hand(RightHand)),
+        (shield, Backpack),
+        (starter_right, Backpack),
+    ];
+    check_step_frames(&mut client, &baseline, &halberd_moves, None)?;
+    let predicted = expected_inventory(&baseline, &halberd_moves)?;
+    let receipt = capture.last_mut().ok_or("missing Halberd receipt")?;
+    receipt.displayed_equipment = Some(
+        predicted
+            .equipment
+            .iter()
+            .map(|entry| {
+                (
+                    entry.slot as u32,
+                    entry.item.item_definition_ref.get(),
+                    entry.item.count.get(),
+                )
+            })
+            .collect(),
+    );
+    receipt.wire = oteryn_dev_client::native_session::QUALIFICATION_WIRE
+        .try_with(|trace| trace.borrow().clone())?;
 
     baseline = inventory(&client)?;
     let armed = relog(&mut client, clients).await?;
@@ -1499,6 +1514,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<(String, Vec<HotkeyRec
         &[(arrow, Quiver)],
         Some(QuiverFrames::Arrow(quiver_handle, arrow, &[0, ARROWS])),
     )?;
+    move_quiver_filler(&mut client, quiver_handle, arrow, false).await?;
+    if quiver_arrows(clients).await? != 0 {
+        return Err("I17c pre-relog arrow handle did not remove the durable stack".into());
+    }
+    move_quiver_filler(&mut client, quiver_handle, arrow, true).await?;
+    await_quiver_view(&mut client, quiver_handle, arrow, ARROWS).await?;
     verify_full_quiver_refusal(&mut client, quiver_handle, arrow, &mut capture).await?;
     let credited = quiver_arrows(clients).await?;
     if credited != i64::from(ARROWS) {
