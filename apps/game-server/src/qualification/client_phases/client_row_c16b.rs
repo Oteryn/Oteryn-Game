@@ -146,23 +146,44 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
         return Err("C16b fixture must supply exactly one Paralyze rune".into());
     }
     full_row_s02::set_open_attack(&mut caster).await?;
-    let target = character_prep::Seeded {
-        profile: "s08-knight",
-        reason: "meet Open PvP protection level for the real Paralyze target",
-    };
-    let target = full_e2ef5::with_observer_liveness(
-        &mut caster,
-        target.connect_at(clients, 0x17, 0, "NODE_BOOT_PVP_CONTROL_SOCKET"),
-    )
+    let target = full_e2ef5::with_observer_liveness(&mut caster, async {
+        let mut target = connect_character(clients, 0x17, 0).await?;
+        let previous = target.join_snapshot().game_session_id;
+        request_fixture_control_at(
+            "NODE_BOOT_PVP_CONTROL_SOCKET",
+            uuid_text(previous.as_bytes()),
+            "--profile",
+            "s08-knight".into(),
+        )
+        .await?;
+        evidence("FIXTURE row=C16b.client target_profile=s08-knight");
+        logout_once(&mut target).await?;
+        let target = connect_character(clients, 0x17, 0).await?;
+        if target.join_snapshot().game_session_id == previous {
+            return Err("C16b target preparation reused its original session".into());
+        }
+        Ok(target)
+    })
     .await?;
     capture(&mut caster, target, world, reference, capture_dir).await?;
     let cast_session = caster.join_snapshot().game_session_id;
-    return_and_logout(&mut caster, world).await?;
+    let from = tile(caster.world_spatial().actor_position)?;
+    let path = route(world, from, |at| at == TOWN).ok_or("C16b caster town route absent")?;
+    walk_once_per_tile(&mut caster, world, &path).await?;
+    let mana = caster
+        .actor_vitals()
+        .ok_or("C16b caster logout vitals absent")?
+        .mana;
+    logout_once(&mut caster).await?;
     let mut fresh = connect_character(&scoped, 0x16, 0).await?;
     if fresh.join_snapshot().game_session_id == cast_session
+        || tile(fresh.world_spatial().actor_position)? != TOWN
         || full_e2ef5::rune_quantity(&fresh, reference)? != 0
+        || fresh
+            .actor_vitals()
+            .is_none_or(|vitals| vitals.mana != mana)
     {
-        return Err("C16b rune debit did not survive fresh admission".into());
+        return Err("C16b rune custody, mana or position differs on fresh admission".into());
     }
     logout_once(&mut fresh).await
 }

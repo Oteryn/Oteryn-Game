@@ -115,25 +115,27 @@ replay_c16b() {
   local log=$1 capture=$2 replay=$3 verdict=FAIL evidence=missing-live-capture digest
   digest=$(sed -nE 's/^SEAM_EVIDENCE C16B_CAPTURE sha256=([a-f0-9]{64})$/\1/p' "$log")
   if [[ "$digest" =~ ^[a-f0-9]{64}$ ]] && [[ $(awk '$1 == "SEAM_EVIDENCE" && $2 == "e2e_all" &&
-      $3 == "scenario=C16b.client" && $4 == "status=CAPTURED" { count++ }
-      END { print count + 0 }' "$log") == 1 ]] &&
+      $3 == "scenario=C16b.client" { total++; if ($4 == "status=CAPTURED") captured++ }
+      END { print (total == 1 && captured == 1) ? 1 : 0 }' "$log") == 1 ]] &&
     [[ -s "$capture/c16b-condition.bin" ]]; then
     evidence=client-replay-failed
-    if E2E_ALL_CAPTURE_DIR="$capture" OTERYN_C16B_CAPTURE_SHA256="$digest" cargo test --locked -p oteryn-client-ui --lib \
-      replay_paralyze_condition_payload -- --ignored > "$replay" 2>&1 &&
-      grep -qE '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$replay"; then
+    if E2E_ALL_CAPTURE_DIR="$capture" OTERYN_C16B_CAPTURE_SHA256="$digest" cargo test --locked -p oteryn-client --lib \
+      replay_paralyze_condition_payload -- --ignored --nocapture > "$replay" 2>&1 &&
+      grep -qE '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$replay" &&
+      grep -Fxq "C16B_NATIVE_REPLAY sha256=$digest" "$replay" &&
+      awk '$1 == "SEAM_EVIDENCE" && $2 == "e2e_all" && $3 == "scenario=C16b.full" {
+        total++; if ($4 == "status=PASS") passed++
+      } END { exit !(total == 1 && passed == 1) }' "$log" &&
+      ! grep -Eq '^SEAM_EVIDENCE e2e_all scenario=C16b[.]client status=FAIL([[:space:]]|$)' "$log"; then
       verdict=PASS
       evidence=live-condition-replay
     fi
   fi
   printf 'C16B_REPLAY status=%s capture=%s log=%s\n' "$verdict" "$capture" "$replay" >> "$log"
-  if [[ "$verdict" == PASS ]]; then
-    evidence=native-client-path-unverified
+  if ! grep -Eq '^SEAM_EVIDENCE e2e_all scenario=C16b[.]client status=FAIL([[:space:]]|$)' "$log"; then
+    printf 'SEAM_EVIDENCE e2e_all scenario=C16b.client status=%s evidence=%s\n' "$verdict" "$evidence" >> "$log"
   fi
-  if ! grep -q '^SEAM_EVIDENCE e2e_all scenario=C16b.client status=FAIL ' "$log"; then
-    printf 'SEAM_EVIDENCE e2e_all scenario=C16b.client status=FAIL evidence=%s\n' "$evidence" >> "$log"
-  fi
-  return 1
+  [[ "$verdict" == PASS ]]
 }
 
 failed=0
@@ -147,13 +149,13 @@ for group in "$@"; do
   batch=${OTERYN_E2E_ROW_BATCH:-0:15}
   if [[ "$group" == rows ]]; then
     if [[ "$batch" == all ]] ||
-      { [[ "$batch" =~ ^([0-9]{1,9}):([0-9]{1,9})$ ]] &&
+      { [[ "$batch" =~ ^\+?([0-9]{1,9}):\+?([0-9]{1,9})$ ]] &&
         (( 10#${BASH_REMATCH[1]} <= 102 && 102 - 10#${BASH_REMATCH[1]} < 10#${BASH_REMATCH[2]} )); }; then
       capture=$(mktemp -d "$work_dir/c16b.XXXXXX") || blocked capture_dir_unavailable
     fi
   fi
   (
-    [[ -z "$capture" ]] || export OTERYN_C16B_CAPTURE_DIR="$capture"
+    [[ -z "$capture" ]] || export OTERYN_C16B_CAPTURE_DIR="$capture" OTERYN_STEP_WAIT_RECEIPTS=1
     exec env NODE_BOOT_UNPRIVILEGED=1 NODE_BOOT_E2E_ONLY="$group" \
       bash tools/qualification/node_boot/run.sh
   ) > "$log" 2>&1 &

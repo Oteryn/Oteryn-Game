@@ -13,7 +13,6 @@ C11.full assertion at C11.full/admission; step=player-monk-choice-observed=Oress
 C12.full transport at C12.full/admission; step:baseline-cast;observed:transport-I/O-failed:-Broken-pipe--os-error-32-;not-run:acquire-50271,augmented-cast,unequip,unequipped-cast,fre
 C13.full assertion at C13/summon-payment-spawn; required-actions-unproven-see-E2EF5_GAP
 C16a.full assertion at C16a/acquire-magic-wall; required-actions-unproven-see-E2EF5_GAP
-C16b.full assertion at C16b/acquire-paralyze; required-actions-unproven-see-E2EF5_GAP
 C16c.full assertion at C16c/buy-convince; required-actions-unproven-see-E2EF5_GAP
 C16d.full assertion at C16d/buy-chameleon; required-actions-unproven-see-E2EF5_GAP
 C17a.full assertion at C17a/haste-cast; required-actions-unproven-see-E2EF5_GAP

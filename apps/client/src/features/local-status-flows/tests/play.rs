@@ -9,11 +9,15 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use tokio::sync::Notify;
+#[path = "e2e_c16b.rs"]
+mod e2e_c16b;
+
 type Error = Box<dyn std::error::Error + Send + Sync>;
 struct Peer {
     selected: bool,
     capability: u32,
     kind: u32,
+    capture: Option<GatedCommandResult>,
     replies: VecDeque<(CommandStatus, Vec<u8>)>,
     calls: Arc<Mutex<usize>>,
     release: Arc<Notify>,
@@ -39,6 +43,9 @@ impl Stepper for Peer {
         };
         if id == 1 {
             self.release.notified().await;
+        }
+        if let Some(reply) = self.capture.take() {
+            return Ok(reply);
         }
         let (status, payload) = self
             .replies
@@ -91,6 +98,7 @@ macro_rules! flow {
                         let calls = Arc::new(Mutex::new(0));
                         let release = Arc::new(Notify::new());
                         let peer = Peer {
+                            capture: None,
                             selected: true,
                             capability: $cap,
                             kind: $cmd,
@@ -150,6 +158,7 @@ macro_rules! flow {
                         let served = Arc::new(Notify::new());
                         let calls = Arc::new(Mutex::new(0));
                         let peer = Peer {
+                            capture: None,
                             selected: false,
                             capability: $cap,
                             kind: $cmd,
@@ -318,6 +327,7 @@ fn nx7_complete_skills_native_play_queue_decode_and_display() -> Result<(), Erro
                 };
                 let release = Arc::new(Notify::new());
                 let peer = Peer {
+                    capture: None,
                     selected: true,
                     capability: 370,
                     kind: 640,

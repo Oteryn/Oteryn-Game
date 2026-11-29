@@ -1883,8 +1883,13 @@ async fn paralyze(
             async {
                 let previous = client.join_snapshot().game_session_id;
                 let position = client.world_spatial().actor_position;
+                let mana = client.actor_vitals().ok_or("C16b caster logout vitals absent")?.mana;
                 super::client_row_c16b::logout_once(client).await?;
-                rune_admit_again(client, clients, 0xb2, &[(reference, remaining)], previous, position).await
+                let sequence = rune_admit_again(client, clients, 0xb2, &[(reference, remaining)], previous, position).await?;
+                if client.actor_vitals().is_none_or(|vitals| vitals.mana != mana) {
+                    return Err("C16b caster mana differs on fresh admission".into());
+                }
+                Ok(sequence)
             }).await?);
         Ok(())
     }).await.map_err(|_| {

@@ -698,35 +698,50 @@ class CloudRunSummaryTests(unittest.TestCase):
             "fn barrier_parameters", 1)[0]
         self.assertEqual(client.count("client.step(direction).await?"), 1)
         self.assertEqual(client.count("client.session_mut().logout().await?"), 1)
+        prepare = client.split("target_profile=s08-knight", 1)[1].split("capture(&mut caster", 1)[0]
+        self.assertLess(prepare.index("logout_once(&mut target).await?"),
+                        prepare.index("connect_character(clients, 0x17, 0).await?"))
+        self.assertNotIn(".connect_at(", client)
         for path in (client, full):
             for retry in ("step_retrying(", "logout_retrying_busy(", "rune_cleanup(", "rune_rejoin(",
                           "player_logout(", "seed_item_pair(", " walk("):
                 self.assertNotIn(retry, path)
 
-    def test_paralyze_replay_never_qualifies_missing_capture_or_panel_only_evidence(self):
+    def test_paralyze_replay_requires_native_evidence_and_full_pass(self):
         cloud = (HERE / "cloud_run.sh").read_text()
         helper = cloud[cloud.index("replay_c16b()"):cloud.index("\nfailed=0")]
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            for have_capture, expected in (
-                (False, "missing-live-capture"),
-                (True, "native-client-path-unverified"),
+            for have_capture, full, native, count, expected in (
+                (False, "PASS", True, 1, "FAIL"),
+                (True, "FAIL", True, 1, "FAIL"),
+                (True, "PASS", False, 1, "FAIL"),
+                (True, "PASS", True, 0, "FAIL"),
+                (True, "PASS", True, 1, "PASS"),
             ):
-                with self.subTest(have_capture=have_capture):
+                with self.subTest(have_capture=have_capture, full=full, native=native, count=count):
                     log = root / "node.log"
-                    log.write_text("SEAM_EVIDENCE e2e_all scenario=C16b.client status=CAPTURED evidence=live\n")
+                    log.write_text(
+                        f"SEAM_EVIDENCE e2e_all scenario=C16b.full status={full} evidence=full\n"
+                        "SEAM_EVIDENCE e2e_all scenario=C16b.client status=CAPTURED evidence=live\n"
+                    )
                     if have_capture:
                         (root / "c16b-condition.bin").write_bytes(b"fixture")
                         with log.open("a") as stream:
                             stream.write("SEAM_EVIDENCE C16B_CAPTURE sha256=" + "a" * 64 + "\n")
                     command = helper + textwrap.dedent("""
-                        cargo() { printf '%s\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; }
+                        cargo() {
+                            [[ "$native" == True ]] && printf '%s\n' "C16B_NATIVE_REPLAY sha256=$OTERYN_C16B_CAPTURE_SHA256"
+                            printf 'test result: ok. %s passed; 0 failed; 0 ignored;\n' "$count"
+                        }
+                        native=$2 count=$3
                         replay_c16b "$1/node.log" "$1" "$1/replay.log"
                         """)
-                    result = subprocess.run(["bash", "-c", command, "test", temp],
+                    result = subprocess.run(["bash", "-c", command, "test", temp, str(native), str(count)],
                                             capture_output=True, text=True)
-                    self.assertEqual(result.returncode, 1)
-                    self.assertIn(f"scenario=C16b.client status=FAIL evidence={expected}", log.read_text())
+                    self.assertEqual(result.returncode, 0 if expected == "PASS" else 1)
+                    self.assertIn(f"scenario=C16b.client status={expected} evidence=", log.read_text())
+        self.assertNotIn("C16b.full ", (HERE / "known_fail_rows.txt").read_text())
 
     def test_summary_includes_client_verdicts_and_limits_filtered_diagnostics(self):
         result = subprocess.run(
