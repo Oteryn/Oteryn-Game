@@ -62,7 +62,10 @@ pub(super) async fn observe(
 }
 
 async fn current(admission: &ComposedFreshAdmission<'_, '_, '_>, fence: CurrentCharacterItemFence) -> Option<bool> {
-    let session = super::FreshAdmissionStore::from_root(admission.root.clone())
-        .current_session_at(fence.game_session_id).await.ok()?.0;
+    let store = super::FreshAdmissionStore::from_root(admission.root.clone());
+    let (session, _) = super::AdmissionRetryBudget::for_command(admission.root)
+        .retry_command_guard(async || store.current_session_at(fence.game_session_id).await)
+        .await
+        .ok()?;
     Some(session.session_state() == super::GameSessionState::Active && super::item_fence_of(session) == Some(fence))
 }

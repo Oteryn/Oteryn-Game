@@ -165,6 +165,21 @@ pub(super) fn dwarf_letter_scenario(creature: &str) -> TestResult {
 enum CorpseDecayCheck {
     RatTransform { drag: bool, successor: bool },
     Retirement(bool),
+    FirstCorpseOpen,
+}
+
+pub(super) fn scenario_with_first_corpse_open() -> TestResult {
+    scenario_with_creature_observed(
+        Some(CorpseDecayCheck::FirstCorpseOpen),
+        false,
+        None,
+        false,
+        false,
+        false,
+        (None, None, None),
+        false,
+        None,
+    )
 }
 
 pub(super) fn scenario_with_rat_transform() -> TestResult {
@@ -1737,6 +1752,9 @@ fn scenario_with_creature_observed(
                     if drag { Some(open_player) } else { None },
                     successor,
                 ).await
+            }
+            Some(CorpseDecayCheck::FirstCorpseOpen) => {
+                super::corpse_decay_fixtures::qualify_first_corpse_open(&owner, admitted, children).await
             }
             Some(CorpseDecayCheck::Retirement(reconcile)) => {
                 super::corpse_decay_fixtures::qualify(&mut owner, &harness, children, reconcile)

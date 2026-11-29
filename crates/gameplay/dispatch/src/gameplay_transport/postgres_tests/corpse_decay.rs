@@ -12,3 +12,11 @@ fn corpse_decay_real_kill_timer_retires_contents_preserves_ordinary_ground() -> 
 fn corpse_decay_timer_reconciles_retired_corpse_after_missed_runtime_update() -> TestResult {
     scenario_thread::run("corpse-decay-reconcile", || scenario_with_decay(Some(true)))
 }
+
+#[test]
+fn corpse_use_recovers_initial_durable_read_failure_postgres() -> TestResult {
+    scenario_thread::run(
+        "corpse-use-first-durable-read",
+        super::kill_reward_e2e_fixtures::scenario_with_first_corpse_open,
+    )
+}

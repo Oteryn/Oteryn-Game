@@ -79,7 +79,19 @@ impl AsyncRead for ObservedStream {
                 .map_err(|_| io::Error::other("browse TLS lock poisoned"))?;
             std::task::ready!(Pin::new(&mut *stream).poll_read(cx, buf))?;
         }
-        self.pending.extend_from_slice(&buf.filled()[start..]);
+        let bytes = &buf.filled()[start..];
+        {
+            let mut observed = self.observed
+                .lock()
+                .map_err(|_| io::Error::other("browse observer lock poisoned"))?;
+            if let Some(wire) = &mut observed.logout_wire {
+                if wire.is_empty() {
+                    wire.extend_from_slice(&self.pending);
+                }
+                wire.extend_from_slice(bytes);
+            }
+        }
+        self.pending.extend_from_slice(bytes);
         while self.pending.len() >= 4 {
             let length = FrameLength::from_prefix(&self.pending[..4])
                 .map_err(io::Error::other)?
@@ -88,15 +100,10 @@ impl AsyncRead for ObservedStream {
             if self.pending.len() < length {
                 break;
             }
-            {
-                let mut observed = self.observed
-                    .lock()
-                    .map_err(|_| io::Error::other("browse observer lock poisoned"))?;
-                if let Some(wire) = &mut observed.logout_wire {
-                    wire.extend_from_slice(&self.pending[..length]);
-                }
-                observed.observe(&self.pending[4..length]);
-            }
+            self.observed
+                .lock()
+                .map_err(|_| io::Error::other("browse observer lock poisoned"))?
+                .observe(&self.pending[4..length]);
             self.pending.drain(..length);
         }
         Poll::Ready(Ok(()))
@@ -270,6 +277,9 @@ async fn wait_inventory(
         for event in client.take_events() {
             match event {
                 SessionEvent::Inventory(delta) => {
+                    if checked {
+                        return Err("step=drop observed=duplicate-inventory-delta".into());
+                    }
                     verify_inventory_effect(&delta, result, expected)?;
                     checked = true;
                 }
@@ -296,15 +306,26 @@ async fn logout(
     phase: &str,
 ) -> TestResult {
     let before = inventory(client)?.clone();
-    observed.lock().map_err(|_| "browse observer lock poisoned")?.logout_wire = Some(Vec::new());
+    observed
+        .lock()
+        .map_err(|_| "browse observer lock poisoned")?
+        .logout_wire = Some(Vec::new());
     let outcome = client.logout().await?;
     let command_id = outcome.command_id;
     require_logout(phase, outcome)?;
-    let wire = observed.lock().map_err(|_| "browse observer lock poisoned")?
-        .logout_wire.take().ok_or("logout wire capture missing")?;
-    harness_support::drain_through_logout(&mut wire.as_slice(), command_id, &[])
+    let wire = observed
+        .lock()
+        .map_err(|_| "browse observer lock poisoned")?
+        .logout_wire
+        .take()
+        .ok_or("logout wire capture missing")?;
+    let mut tail = wire.as_slice();
+    harness_support::drain_through_logout(&mut tail, command_id, &[])
         .await
         .map_err(|error| format!("step=logout phase={phase} {error}"))?;
+    if !tail.is_empty() {
+        return Err(format!("step=logout phase={phase} observed=frames-after-accepted").into());
+    }
     if !client.take_duplicate_outcomes().is_empty()
         || client.take_events().iter().any(|event| match event {
             SessionEvent::Inventory(delta) => delta.value != before,
@@ -495,6 +516,7 @@ fn invalid_open_event(event: &SessionEvent) -> bool {
         event,
         SessionEvent::GatedSnapshotReplaced(_)
             | SessionEvent::ContainerViews(_)
+            | SessionEvent::Inventory(_)
             | SessionEvent::PartyIcons(_)
             | SessionEvent::GuildEmblems(_)
             | SessionEvent::InventoryCapacity(_)
@@ -596,16 +618,16 @@ fn exact_field(
     views: tree::ContainerViews,
     at: WorldTilePosition,
 ) -> TestResult<tree::ContainerView> {
-    let mut browse_views = views.views.into_iter().filter(|view| view.browse.is_some());
-    let field = browse_views
+    let mut all_views = views.views.into_iter();
+    let field = all_views
         .next()
         .filter(|view| {
             view.browse
                 .is_some_and(|page| page.position == at && page.index == 0)
         })
         .ok_or("step=browse-open observed=missing-exact-field")?;
-    if browse_views.next().is_some() {
-        return Err("step=browse-open observed=unexpected-extra-browse-view".into());
+    if all_views.next().is_some() {
+        return Err("step=browse-open observed=unexpected-extra-container-view".into());
     }
     Ok(field)
 }
@@ -720,6 +742,9 @@ async fn take_entry(
                     return Err("step=take observed=replacement-snapshot".into());
                 }
                 SessionEvent::Inventory(delta) => {
+                    if credited {
+                        return Err("step=take observed=duplicate-inventory-credit".into());
+                    }
                     let mut delta = delta;
                     // A moved item can be assigned a new backpack handle. Preserve every
                     // unaffected handle and check all properties of the newly placed stack.
@@ -733,6 +758,9 @@ async fn take_entry(
                     credited = true;
                 }
                 SessionEvent::ContainerViews(update) => {
+                    if emptied {
+                        return Err("step=take observed=duplicate-field-refresh".into());
+                    }
                     require_after_result(update.server_sequence, moved.result_server_sequence)?;
                     verify_pickup_refresh(update.value, at, field.view_id)?;
                     emptied = true;

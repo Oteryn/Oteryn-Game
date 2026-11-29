@@ -201,10 +201,21 @@ pub(super) async fn observe_item_target(
             target: UseItemTarget::Gone,
         });
     };
-    let Some(entries) = admission
-        .root
-        .read_corpse_contents(admission.character, corpse.item.item_instance_id)
+    let Some(entries) = super::AdmissionRetryBudget::for_command(admission.root)
+        .retry_command_guard(async || {
+            match admission
+                .root
+                .read_corpse_contents(admission.character, corpse.item.item_instance_id)
+                .await
+            {
+                Err(crate::durability::item_transfer::ItemTransferError::Unavailable(error)) => {
+                    Err(error)
+                }
+                result => Ok(result),
+            }
+        })
         .await
+        .ok()?
         .ok()?
     else {
         return Some(ItemTargetObservation {

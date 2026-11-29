@@ -791,7 +791,7 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| ItemTransferError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?
+        let contents = self.try_issue_semantic_pass()?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -852,8 +852,29 @@ impl DurabilityRoot {
                     Ok(Ok(Some(entries)))
                 })
             })
-            .await?
+            .await?;
+        #[cfg(any(test, feature = "test-support"))]
+        if contents.is_ok()
+            && matches!(REFUSE_FIRST_CORPSE_READ.try_with(|fault| fault.replace(false)), Ok(true))
+        {
+            return Err(DurabilityError::RootUnavailable.into());
+        }
+        contents
     }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+tokio::task_local! {
+    static REFUSE_FIRST_CORPSE_READ: std::cell::Cell<bool>;
+}
+
+/// Inject one retryable failure after a real read completed on the test connection.
+#[cfg(any(test, feature = "test-support"))]
+pub async fn with_refused_first_corpse_read<F: std::future::Future>(work: F) -> (F::Output, bool) {
+    REFUSE_FIRST_CORPSE_READ.scope(std::cell::Cell::new(true), async {
+        let output = work.await;
+        (output, !REFUSE_FIRST_CORPSE_READ.with(std::cell::Cell::get))
+    }).await
 }
 
 /// The durable reservation row of one CommandRef.
