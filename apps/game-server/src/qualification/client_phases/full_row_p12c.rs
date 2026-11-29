@@ -521,6 +521,8 @@ async fn buy_pvp_axe(
 async fn equip_pvp_axe(client: &mut DevClientSession, item: std::num::NonZeroU32) -> TestResult {
     use oteryn_dev_client::client_runtime::inventory::MoveRequest;
     use oteryn_protocol_oteryn::item_view::{EquipmentSlot, ItemMoveDestination, ItemMoveOutcome};
+    // Battle Axe claims both hands. A direct item move only swaps the target slot.
+    stow_equipment(client, |slot| slot == EquipmentSlot::LeftHand).await?;
     let inventory = client.inventory().ok_or("missing attacker inventory")?;
     let mut copies = inventory
         .entries
@@ -556,6 +558,13 @@ async fn equip_pvp_axe(client: &mut DevClientSession, item: std::num::NonZeroU32
 }
 
 pub(super) async fn stow_combat_equipment(client: &mut DevClientSession) -> TestResult {
+    stow_equipment(client, |_| true).await
+}
+
+async fn stow_equipment(
+    client: &mut DevClientSession,
+    selected: impl Fn(oteryn_protocol_oteryn::item_view::EquipmentSlot) -> bool,
+) -> TestResult {
     use oteryn_dev_client::client_runtime::inventory::MoveRequest;
     use oteryn_dev_client::{ItemMoveDestination, ItemMoveOutcome};
     let inventory = client
@@ -567,7 +576,7 @@ pub(super) async fn stow_combat_equipment(client: &mut DevClientSession) -> Test
     let mut expected = full_row_w19a::quantities(client)?;
     let open = client.open_container().cloned();
     let views = client.session_mut().container_views().cloned();
-    for entry in equipment {
+    for entry in equipment.into_iter().filter(|entry| selected(entry.slot)) {
         *expected
             .entry(entry.item.item_definition_ref.get())
             .or_default() += u64::from(entry.item.count.get());
