@@ -70,11 +70,14 @@ async fn e2e_w20b_light_spell_replay() -> TestResult {
     session_stepper::publish(&mut session, &outbox, &mut held);
     view.tick(&link)
         .map_err(|end| format!("W20b initial scene: {end:?}"))?;
-    let initial_mana = view.actor_vitals().ok_or("W20b initial mana absent")?.mana;
-    let expected_mana = initial_mana
-        .checked_sub(20)
-        .ok_or("W20b insufficient mana")?;
-
+    let initial_vitals = *view.actor_vitals().ok_or("W20b initial vitals absent")?;
+    let expected_vitals = oteryn_session::ActorVitals {
+        mana: initial_vitals
+            .mana
+            .checked_sub(20)
+            .ok_or("W20b insufficient mana")?,
+        ..initial_vitals
+    };
     let has_light = |view: &PlayView| {
         let scene = view.scene();
         let tile_px = scene.view().tile_px() as f32;
@@ -119,7 +122,7 @@ async fn e2e_w20b_light_spell_replay() -> TestResult {
                 .iter()
                 .filter_map(oteryn_session::SessionEvent::actor_vitals)
             {
-                if delta.value.mana != expected_mana {
+                if delta.value != expected_vitals {
                     return Err(format!("W20b incorrect mana publication: {delta:?}").into());
                 }
             }
@@ -140,11 +143,7 @@ async fn e2e_w20b_light_spell_replay() -> TestResult {
             {
                 return Err("W20b first caster light did not render the expected point".into());
             }
-            if caster.light == Some((6, 215))
-                && view
-                    .actor_vitals()
-                    .is_some_and(|vitals| vitals.mana == expected_mana)
-            {
+            if caster.light == Some((6, 215)) && view.actor_vitals() == Some(&expected_vitals) {
                 return Ok::<_, Box<dyn std::error::Error>>(());
             }
             session.service_next_push(Duration::from_secs(3)).await?;
@@ -160,6 +159,9 @@ async fn e2e_w20b_light_spell_replay() -> TestResult {
     if !remaining.is_empty() || sent != commands {
         return Err("W20b replay frame chain differs from this journey".into());
     }
-    println!("W20B_REPLAY run_id={run_id} status=PASS light=6:215 rendered_mana={expected_mana}");
+    println!(
+        "W20B_REPLAY run_id={run_id} status=PASS light=6:215 rendered_mana={}",
+        expected_vitals.mana,
+    );
     Ok(())
 }

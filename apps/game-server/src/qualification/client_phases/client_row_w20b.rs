@@ -1,8 +1,8 @@
 use super::*;
-use oteryn_dev_client::native_session::{Session, capture_framed_traffic};
 use oteryn_dev_client::SessionEvent;
+use oteryn_dev_client::native_session::{Session, capture_framed_traffic};
 use oteryn_dev_client::{ChatDisposition, ChatIntent, ChatSpeechMode};
-use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
+use oteryn_protocol_oteryn::{actor_spell::ActorVitals, inventory_capacity::InventoryCapacity};
 use sha2::{Digest, Sha256};
 use sqlx::Connection;
 use std::io::Write as _;
@@ -123,17 +123,21 @@ where
         .ok_or_else(|| "W20b exact caster absent".into())
 }
 
-async fn cast_light<S>(session: &mut Session<S>) -> TestResult<u32>
+async fn cast_light<S>(session: &mut Session<S>) -> TestResult<ActorVitals>
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
 {
     if own_light(session)?.is_some() {
         return Err("W20b caster already carried Light before cast".into());
     }
-    let mana = session.actor_vitals().ok_or("W20b vitals absent")?.mana;
-    let expected = mana
-        .checked_sub(20)
-        .ok_or("W20b caster cannot pay 20 mana")?;
+    let before = *session.actor_vitals().ok_or("W20b vitals absent")?;
+    let expected = ActorVitals {
+        mana: before
+            .mana
+            .checked_sub(20)
+            .ok_or("W20b caster cannot pay 20 mana")?,
+        ..before
+    };
     let reply = session
         .chat(&ChatIntent::Say {
             mode: ChatSpeechMode::Say,
@@ -147,9 +151,7 @@ where
         return Err(format!("W20b cast refused: {reply:?}").into());
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
-    while own_light(session)?.is_none()
-        || session.actor_vitals().map(|vitals| vitals.mana) == Some(mana)
-    {
+    while own_light(session)?.is_none() || session.actor_vitals() == Some(&before) {
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
         if remaining.is_zero() {
             return Err(format!("W20b Light or mana publication missing after {reply:?}").into());
@@ -160,13 +162,11 @@ where
     Ok(expected)
 }
 
-fn assert_cast_projection<S>(session: &Session<S>, paid: u32) -> TestResult
+fn assert_cast_projection<S>(session: &Session<S>, expected: ActorVitals) -> TestResult
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
 {
-    if own_light(session)? != Some(EXPECTED_LIGHT)
-        || session.actor_vitals().map(|vitals| vitals.mana) != Some(paid)
-    {
+    if own_light(session)? != Some(EXPECTED_LIGHT) || session.actor_vitals() != Some(&expected) {
         return Err(format!(
             "W20b Light or mana publication differs: light={:?} vitals={:?}",
             own_light(session)?,
@@ -262,7 +262,7 @@ fn assert_inventory_frames(
     client: &mut oteryn_dev_client::DevClientSession,
     (expected, carried): (InventoryCapacity, u64),
     admission_sequence: u64,
-    expected_mana: u32,
+    expected_vitals: ActorVitals,
     expected_mana_frames: usize,
 ) -> TestResult {
     let index = provisioning::item_index()?;
@@ -322,7 +322,7 @@ fn assert_inventory_frames(
     for event in client.take_events() {
         if let Some(delta) = event.actor_vitals() {
             mana_frames += 1;
-            if delta.value.mana != expected_mana || mana_frames > expected_mana_frames {
+            if delta.value != expected_vitals || mana_frames > expected_mana_frames {
                 return Err(format!("W20b unexpected vitals frame: {delta:?}").into());
             }
         }
@@ -345,7 +345,9 @@ fn assert_inventory_frames(
         }
     }
     if mana_frames != expected_mana_frames {
-        return Err(format!("W20b expected {expected_mana_frames} mana frames, got {mana_frames}").into());
+        return Err(
+            format!("W20b expected {expected_mana_frames} mana frames, got {mana_frames}").into(),
+        );
     }
     capacity.require_admission_frame()
 }
@@ -436,14 +438,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     })
     .await;
     let (cast_session, paid) = result?;
-    let elapsed = durable_light(&mut db, character, paid, true).await?;
+    let elapsed = durable_light(&mut db, character, paid.mana, true).await?;
     let mut fresh = connect_character(clients, 0x99, LIGHT_CHARACTER).await?;
     let admission_sequence = fresh.last_server_sequence() + 1;
     if fresh.join_snapshot().game_session_id == cast_session {
         return Err("W20b fresh admission reused the cast session".into());
     }
     assert_cast_projection(fresh.session_mut(), paid)?;
-    durable_light(&mut db, character, paid, true).await?;
+    durable_light(&mut db, character, paid.mana, true).await?;
     if capacity_baseline(&mut db, character).await? != expected_capacity {
         return Err("W20b committed inventory or capacity changed across relog".into());
     }
@@ -486,7 +488,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
     harness_support::asserted_logout(&mut fresh, clients.url).await?;
     assert_inventory_frames(&mut fresh, expected_capacity, admission_sequence, paid, 0)?;
-    durable_light(&mut db, character, paid, false).await?;
+    durable_light(&mut db, character, paid.mana, false).await?;
 
     capture("server.wire", &wire.server)?;
     capture("client.wire", &wire.commands)?;
