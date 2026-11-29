@@ -53,6 +53,7 @@ use super::{ComposedFreshAdmission, operator_event};
 mod boss_reward_contribution;
 #[path = "boss_reward_settlement.rs"]
 mod boss_reward_settlement;
+mod orc_sam_backpack;
 pub(super) use boss_reward_settlement::personal_death_id;
 
 #[cfg(test)]
@@ -1644,6 +1645,7 @@ impl KillSettlementQueue {
         let loot_mints = entry.row.as_ref().map_or(0, |row| {
             loot_table_mint_ceiling(
                 entry.facts.death,
+                &entry.creature,
                 row,
                 if entry.boss_reward.is_none() {
                     event_rates.loot
@@ -1797,13 +1799,15 @@ impl KillSettlementQueue {
     }
 }
 
-// SV09: Double Loot adds complete independent sets, including guaranteed and nested drops.
+// SV09: Double Loot adds complete independent sets of ordinary loot, including nested drops.
 // Crystal ff7ede59 data/libs/functions/monstertype.lua:4-10,123-124 gives each call its own
 // uniqueness set. DailyBoosted already domain-separates rolls and their durable MINT ordinals.
 fn apply_scheduled_loot_rate(
     table: &mut oteryn_gameplay_items::loot_plan::LootTableDefinition,
     rate: u32,
+    creature: &str,
 ) {
+    let backpack = orc_sam_backpack::take(creature, table);
     if rate >= 200 && rate.is_multiple_of(100) {
         let multiplier = u8::try_from(rate / 100).unwrap_or(u8::MAX);
         let (rolls, boosted_entries) = match table.algorithm {
@@ -1826,10 +1830,12 @@ fn apply_scheduled_loot_rate(
     } else {
         oteryn_gameplay_items::loot_plan::apply_configured_loot_rate(table, rate);
     }
+    table.entries.extend(backpack);
 }
 
 fn loot_table_mint_ceiling(
     death: CreatureDeathOccurrenceKey,
+    creature: &str,
     row: &CreatureRewardRow,
     event_loot_rate: u32,
 ) -> Option<usize> {
@@ -1849,7 +1855,10 @@ fn loot_table_mint_ceiling(
     let mut table = row.loot_table.clone();
     guarantee(&mut table.entries);
     if event_loot_rate >= 200 && event_loot_rate.is_multiple_of(100) {
-        apply_scheduled_loot_rate(&mut table, event_loot_rate);
+        apply_scheduled_loot_rate(&mut table, event_loot_rate, creature);
+    } else {
+        let backpack = orc_sam_backpack::take(creature, &mut table);
+        table.entries.extend(backpack);
     }
     let Some(reference) = &row.loot_table_ref else {
         return table.entries.is_empty().then_some(0);
@@ -2578,7 +2587,10 @@ pub fn record_creature_kill(
         let entropy = u64::from_be_bytes(facts.occurrence[..8].try_into().unwrap_or_default());
         let draw = crate::domain::uniform_draw::uniform_draw(entropy, 0, 100) as u32;
         for _ in 0..effects.extra_loot_rolls(draw) {
-            let extra = row.loot_table.entries.clone();
+            let extra: Vec<_> =
+                orc_sam_backpack::ordinary_entries(&creature, &row.loot_table.entries)
+                    .cloned()
+                    .collect();
             Arc::make_mut(&mut row).loot_table.entries.extend(extra);
         }
     }
@@ -2613,10 +2625,9 @@ pub fn record_creature_kill(
         let value = u64::from_be_bytes(roll[..8].try_into().unwrap_or([0; 8]));
         let draw = ((u128::from(value) * 100) >> 64) as u8;
         if draw < percent {
-            Arc::make_mut(&mut row)
-                .loot_table
-                .entries
-                .extend(base.loot_table.entries.iter().cloned());
+            Arc::make_mut(&mut row).loot_table.entries.extend(
+                orc_sam_backpack::ordinary_entries(&creature, &base.loot_table.entries).cloned(),
+            );
         }
     }
     let activity_at_death = match super::party_xp::capture_activity_at_death(
@@ -3859,7 +3870,10 @@ impl DurableKillSettle<'_, '_, '_, '_> {
         let rolls = oteryn_gameplay_items::loot_plan::wealth_duplex_extra_rolls(1, draw);
         let mut extended = loot_table.clone();
         for _ in 0..rolls {
-            let mut extra = base.loot_table.entries.clone();
+            let mut extra: Vec<_> =
+                orc_sam_backpack::ordinary_entries(&entry.creature, &base.loot_table.entries)
+                    .cloned()
+                    .collect();
             apply_gut_to_loot(&mut extra, 0);
             extended.entries.extend(extra);
         }
@@ -4393,7 +4407,7 @@ impl DurableKillSettle<'_, '_, '_, '_> {
             }
             // SV09: two full rolls for Double Loot; Reward System loot is excluded.
             if entry.boss_reward.is_none() {
-                apply_scheduled_loot_rate(&mut loot_table, self.event_rates.loot);
+                apply_scheduled_loot_rate(&mut loot_table, self.event_rates.loot, &entry.creature);
             }
             if !loot_table.entries.is_empty() {
                 let Ok(active) = admission
