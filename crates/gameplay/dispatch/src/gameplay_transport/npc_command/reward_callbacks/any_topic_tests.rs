@@ -60,8 +60,11 @@ fn quest_transcripts_match_the_published_offer_and_settlement_topics() -> Result
         );
     }
     for (npc, topic, word) in [
-        ("gnomilly", 1, "kill"),
-        ("gnombold", 1, "kill"),
+        ("gnomilly", 1, "killing"),
+        ("gnomilly", 1, "tracking"),
+        ("gnomilly", 1, "release"),
+        ("gnomargery", 1, "delivery"),
+        ("gnombold", 1, "killing"),
         ("dedoras", 3, "epaulette"),
         ("vanys", 8, "pomegranate"),
         ("undal", 8, "shield"),
@@ -72,6 +75,20 @@ fn quest_transcripts_match_the_published_offer_and_settlement_topics() -> Result
                 && row.topic == topic
                 && matches_reward_keyword(row, word)),
             "{npc} {word}"
+        );
+    }
+    for (npc, request) in [
+        ("gnomilly", "kill"),
+        ("gnomilly", "track"),
+        ("gnomilly", "releasing"),
+        ("gnomargery", "deliver"),
+        ("gnombold", "kill"),
+    ] {
+        let name = format!("oteryn:npc.{npc}");
+        assert!(
+            !callbacks.iter().any(|row| row.npc == name
+                && row.topic == 1
+                && matches_reward_keyword(row, request))
         );
     }
     Ok(())

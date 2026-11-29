@@ -761,8 +761,7 @@
       "quest": "oteryn:quest.spike_task",
       "npc": "oteryn:npc.gnombold",
       "keywords": [
-        "killing",
-        "kill"
+        "killing"
       ],
       "topic": 1,
       "next_topic": 0,
@@ -1258,8 +1257,7 @@
       "quest": "oteryn:quest.spike_task",
       "npc": "oteryn:npc.gnomargery",
       "keywords": [
-        "delivery",
-        "deliver"
+        "delivery"
       ],
       "topic": 1,
       "next_topic": 0,
@@ -1390,8 +1388,7 @@
       "quest": "oteryn:quest.spike_task",
       "npc": "oteryn:npc.gnomilly",
       "keywords": [
-        "release",
-        "releasing"
+        "release"
       ],
       "topic": 1,
       "next_topic": 0,
@@ -1745,7 +1742,6 @@
       "quest": "oteryn:quest.spike_task",
       "npc": "oteryn:npc.gnomilly",
       "keywords": [
-        "track",
         "tracking"
       ],
       "topic": 1,
@@ -2056,8 +2052,7 @@
       "quest": "oteryn:quest.spike_task",
       "npc": "oteryn:npc.gnomilly",
       "keywords": [
-        "killing",
-        "kill"
+        "killing"
       ],
       "topic": 1,
       "next_topic": 0,
@@ -2635,7 +2630,8 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/sven.lua:96-105:sha256:885076bfc128330b5ab9c41599bc6e604e710927b75367f9945d5cd3034bbe95"
-      ]
+      ],
+      "requires_premium": true
     },
     {
       "key": "oteryn:quest-reward/sven-honeycomb",
@@ -2686,7 +2682,8 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/sven.lua:144-152:sha256:885076bfc128330b5ab9c41599bc6e604e710927b75367f9945d5cd3034bbe95"
-      ]
+      ],
+      "requires_premium": true
     },
     {
       "key": "oteryn:quest-reward/sven-mammoth-report",
@@ -2729,7 +2726,8 @@
             }
           ]
         }
-      ]
+      ],
+      "requires_premium": true
     },
     {
       "key": "oteryn:quest-reward/sven-mead-report",
@@ -2768,7 +2766,8 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/sven.lua:84-94:sha256:885076bfc128330b5ab9c41599bc6e604e710927b75367f9945d5cd3034bbe95"
-      ]
+      ],
+      "requires_premium": true
     },
     {
       "key": "oteryn:quest-reward/sven-start",
@@ -2808,7 +2807,8 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/sven.lua:129-143:sha256:885076bfc128330b5ab9c41599bc6e604e710927b75367f9945d5cd3034bbe95"
-      ]
+      ],
+      "requires_premium": true
     }
   ]
 }
