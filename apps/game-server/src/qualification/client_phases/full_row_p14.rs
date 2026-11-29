@@ -125,6 +125,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if training_receipt(clients.url, character, before_session.as_bytes()).await?.is_some() {
         return Err("P14 statue session already had a training logout receipt".into());
     }
+    let position = client.world_spatial().actor_position;
     begin_statue_exchange(&mut client)?;
     let selected = training(&mut client, statue, CommandStatus::Accepted).await?;
     if selected == TrainingResult::REFUSED {
@@ -147,7 +148,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         )
         .into());
     }
-    let ended = verify_statue_close(&mut client).await?;
+    let ended = verify_statue_close(&mut client, position).await?;
     evidence(&format!(
         "P14_CHECK step=3 status=PASS observed=walked,statue-handle-{},disposition-3,revision-{},pool-seconds-{},server-ended-session-{ended}",
         statue.get(),
@@ -156,9 +157,31 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     ));
 
     let mut fresh = connect_character(&scope, 0xb5, 0).await?;
-    let fresh_pool = general_stats(&mut fresh).await?;
+    let (fresh_pool, _) = verify_training_relog(
+        &mut fresh, clients.url, character, *before_session.as_bytes(), selected,
+    ).await?;
+    evidence(&format!(
+        "P14_CHECK step=4 status=PASS observed=fresh-session,durable-pool-minutes-{fresh_pool}"
+    ));
+    let book = probe_training_book(&mut fresh, world, &bytes, &index).await;
+    if fresh.session_mut().logout().await?.result
+        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
+    {
+        return Err("step=final-logout observed=refused need=accepted-ordinary-logout".into());
+    }
+    book
+}
+
+pub(super) async fn verify_training_relog(
+    fresh: &mut DevClientSession,
+    database_url: &str,
+    character: &[u8; 16],
+    before_session: [u8; 16],
+    selected: TrainingResult,
+) -> TestResult<(u16, i16)> {
+    let fresh_pool = general_stats(fresh).await?;
     let (revision, pool_seconds, before_skill, selected_skill, after_skill) =
-        training_receipt(clients.url, character, before_session.as_bytes())
+        training_receipt(database_url, character, &before_session)
             .await?
             .ok_or("P14 training logout receipt absent after relog")?;
     if revision.parse::<u64>()? != selected.revision
@@ -172,7 +195,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         ).into());
     }
 
-    if fresh.join_snapshot().game_session_id == before_session
+    if fresh.join_snapshot().game_session_id.as_bytes() == &before_session
         || !matches_short_offline_pool(selected.pool_seconds, fresh_pool)
     {
         return Err(format!(
@@ -182,21 +205,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         )
         .into());
     }
-    evidence(&format!(
-        "P14_CHECK step=4 status=PASS observed=fresh-session,durable-pool-minutes-{fresh_pool}"
-    ));
-    let book = probe_training_book(&mut fresh, world, &bytes, &index).await;
-    if fresh.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("step=final-logout observed=refused need=accepted-ordinary-logout".into());
-    }
-    book
+    Ok((fresh_pool, selected_skill))
 }
 
 type TrainingReceipt = (String, i32, i16, i16, i16);
 
-async fn training_receipt(
+pub(super) async fn training_receipt(
     database_url: &str,
     character: &[u8; 16],
     session: &[u8; 16],
@@ -313,7 +327,10 @@ pub(super) fn begin_statue_exchange(client: &mut DevClientSession) -> TestResult
     Ok(())
 }
 
-pub(super) async fn verify_statue_close(client: &mut DevClientSession) -> TestResult<String> {
+pub(super) async fn verify_statue_close(
+    client: &mut DevClientSession,
+    position: ActorPosition,
+) -> TestResult<String> {
     let ended = match client.service_liveness(Duration::from_secs(5)).await {
         Err(error) if server_closed_transport(&error) => error.to_string(),
         observed => {
@@ -323,22 +340,34 @@ pub(super) async fn verify_statue_close(client: &mut DevClientSession) -> TestRe
             .into());
         }
     };
+    verify_no_training_collateral(client, position)?;
+    Ok(ended)
+}
+
+pub(super) fn verify_no_training_collateral(
+    client: &mut DevClientSession,
+    position: ActorPosition,
+) -> TestResult {
     use oteryn_dev_client::native_session::SessionEvent;
     for event in client.take_events() {
-        if matches!(
-            event,
+        let changed = match &event {
+            SessionEvent::WorldSpatial(delta) => delta.value.actor_position != position,
+            SessionEvent::WorldSpatialEntities(delta) => delta.value.actor_position != position,
             SessionEvent::Inventory(_)
-                | SessionEvent::OpenContainer(_)
-                | SessionEvent::ContainerViews(_)
-                | SessionEvent::AchievementEarned(_)
-        ) {
-            return Err(format!("P14 statue selection changed unrelated state: {event:?}").into());
+            | SessionEvent::InventoryCapacity(_)
+            | SessionEvent::OpenContainer(_)
+            | SessionEvent::ContainerViews(_)
+            | SessionEvent::AchievementEarned(_) => true,
+            _ => false,
+        };
+        if changed {
+            return Err(format!("P14 statue exchange changed unrelated state: {event:?}").into());
         }
     }
-    if !client.take_duplicate_outcomes().is_empty() {
-        return Err("P14 received a duplicate command outcome before statue logout".into());
+    if client.world_spatial().actor_position != position || !client.take_duplicate_outcomes().is_empty() {
+        return Err("P14 statue exchange changed position or received a duplicate outcome".into());
     }
-    Ok(ended)
+    Ok(())
 }
 
 pub(super) async fn walk_first_attempt(
@@ -403,7 +432,7 @@ async fn training(
     })
 }
 
-fn offline_payload(target: ItemHandle) -> Vec<u8> {
+pub(super) fn offline_payload(target: ItemHandle) -> Vec<u8> {
     let mut payload = vec![8];
     push_varint(&mut payload, target.get());
     payload
