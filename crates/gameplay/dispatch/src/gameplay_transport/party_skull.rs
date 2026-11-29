@@ -1,5 +1,7 @@
 //! Observer-relative party icons, read under the existing Channel and World owners.
-use super::{ComposedFreshAdmission, connection::AdmittedSession};
+use super::{
+    AdmissionRefusal, AdmissionRetryBudget, ComposedFreshAdmission, connection::AdmittedSession,
+};
 use crate::durability::{DurabilityError, spell_item_transaction as item_tx, world_party};
 use crate::foundation::PartySnapshot;
 use oteryn_protocol_oteryn::{party_skull::PartyIcon, world_spatial_entities::EntityRef};
@@ -74,7 +76,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn observe_party_skull(
         &self,
         admitted: AdmittedSession,
-    ) -> Option<Vec<PartyIcon>> {
+    ) -> Result<Vec<PartyIcon>, DurabilityError> {
+        self.read_party_skull(admitted, None).await
+    }
+
+    pub(super) async fn query_party_skull(
+        &self,
+        admitted: AdmittedSession,
+    ) -> Result<Vec<PartyIcon>, DurabilityError> {
+        let budget = AdmissionRetryBudget::for_foreground_command(self.root)?;
+        self.read_party_skull(admitted, Some(&budget)).await
+    }
+
+    async fn read_party_skull(
+        &self,
+        admitted: AdmittedSession,
+        budget: Option<&AdmissionRetryBudget<'_>>,
+    ) -> Result<Vec<PartyIcon>, DurabilityError> {
         use oteryn_protocol_oteryn::party_skull::CAPABILITY_PARTY_SKULL_V1;
         if !admitted
             .continuity
@@ -89,37 +107,65 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .selected_capabilities
                 .contains(oteryn_protocol_oteryn::party::CAPABILITY_PARTY_LIST_V1)
         {
-            return None;
+            return Err(DurabilityError::Unavailable);
         }
-        let actor = admitted.runtime_actor?;
-        let fence = admitted.item_fence?;
+        let actor = admitted.runtime_actor.ok_or(DurabilityError::Unavailable)?;
+        let fence = admitted.item_fence.ok_or(DurabilityError::Unavailable)?;
         if fence.game_session_id != admitted.game_session_id
             || fence.connection_generation.get() != admitted.continuity.connection_generation
         {
-            return None;
+            return Err(DurabilityError::Unavailable);
         }
-        let permit = self.spell_lane_permit().await?;
-        let runtime = self.runtime.lock().await;
-        runtime.assert_actor_spell_unreserved(actor).ok()?;
-        let lease = runtime
-            .bound_attacker_lease(actor, admitted.game_session_id)
-            .ok()?;
-        if lease.character_id().as_bytes() != fence.character_id.as_bytes()
-            || lease.generation() != fence.character_lease_generation
-        {
-            return None;
-        }
-        if runtime
-            .player_control_facts(actor, admitted.game_session_id)
-            .ok()?
-            .control_loss
-            .is_some()
-        {
-            return None;
-        }
-        let states = self.states.spell_states.lock().await;
-        let attack = self.states.attack.lock().await;
-        let pass = self.root.try_issue_semantic_pass().ok()?;
+        let (pass, permit, runtime, states, attack) = loop {
+            let permit = self
+                .spell_lane_permit()
+                .await
+                .ok_or(DurabilityError::Unavailable)?;
+            let runtime = self.runtime.lock().await;
+            runtime
+                .assert_actor_spell_unreserved(actor)
+                .map_err(|_| DurabilityError::Unavailable)?;
+            let lease = runtime
+                .bound_attacker_lease(actor, admitted.game_session_id)
+                .map_err(|_| DurabilityError::Unavailable)?;
+            if lease.character_id().as_bytes() != fence.character_id.as_bytes()
+                || lease.generation() != fence.character_lease_generation
+            {
+                return Err(DurabilityError::Unavailable);
+            }
+            if runtime
+                .player_control_facts(actor, admitted.game_session_id)
+                .map_err(|_| DurabilityError::Unavailable)?
+                .control_loss
+                .is_some()
+            {
+                return Err(DurabilityError::Unavailable);
+            }
+            let states = self.states.spell_states.lock().await;
+            let attack = self.states.attack.lock().await;
+            let issued = match budget {
+                Some(budget) => self.root.try_issue_semantic_pass_by(budget.deadline),
+                None => self.root.try_issue_semantic_pass(),
+            };
+            match issued {
+                Ok(pass) => break (pass, permit, runtime, states, attack),
+                Err(error) => {
+                    drop((attack, states, runtime, permit));
+                    if matches!(
+                        error,
+                        DurabilityError::RootUnavailable
+                            | DurabilityError::RootPassDeadlineExceeded
+                    ) && let Some(budget) = budget
+                        && budget
+                            .retries_unavailable(AdmissionRefusal::Unavailable)
+                            .await
+                    {
+                        continue;
+                    }
+                    return Err(error);
+                }
+            }
+        };
         let mut context = (self, &*runtime, &*states, &*attack, &permit);
         let result = pass.run_with_context(&mut context, move |holder, deadline, ctx| {
             Box::pin(async move {
@@ -173,7 +219,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if let Err(error) = &result {
             eprintln!("PARTY-SKULL-1 observation unavailable: {error:?}");
         }
-        result.ok()
+        // Once issued, the read's own failures are ordinary command refusals.
+        match result {
+            Err(DurabilityError::RootUnavailable | DurabilityError::RootPassDeadlineExceeded)
+                if budget.is_some() =>
+            {
+                Err(DurabilityError::Unavailable)
+            }
+            result => result,
+        }
     }
 }
 
