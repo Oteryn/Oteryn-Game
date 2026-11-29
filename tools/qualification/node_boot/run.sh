@@ -1968,10 +1968,10 @@ if [[ "${E2E_ALL_CAPTURE_DIR:-}" == "$WORK/s04a-captures" ]]; then
   if grep -Fxq S04a.full <<< "$s04a_rows"; then
     if [[ ${STATUS[s04a_client_replay]} == PASS && ${STATUS[seam_stages]:-} == PASS ]] &&
       [[ $(grep -c '^SEAM_EVIDENCE e2e_capture scenario=S04a.full status=CAPTURED ' "$WORK/stage-seam_stages.log") == 1 ]]; then
-      evidence "e2e_all scenario=S04a.full status=PASS evidence=full-lifecycle-and-registered-client-replay"
+      printf '%s\n' "SEAM_EVIDENCE e2e_all scenario=S04a.full status=PASS evidence=full-lifecycle-and-registered-client-replay"
     else
       STATUS[s04a_client_replay]="FAIL(full lifecycle or replay)"
-      evidence "e2e_all scenario=S04a.full status=FAIL evidence=missing-full-lifecycle-or-registered-client-replay"
+      printf '%s\n' "SEAM_EVIDENCE e2e_all scenario=S04a.full status=FAIL evidence=missing-full-lifecycle-or-registered-client-replay"
     fi
   fi
 fi
