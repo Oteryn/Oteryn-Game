@@ -1237,6 +1237,8 @@ async fn wait_combat_clear(
                         )?;
                         deadline = tokio::time::Instant::now()
                             + Duration::from_micros(unix_cutoff.saturating_sub(now_unix));
+                        verdict::Harness::global()
+                            .bounded_wait(deadline, "p22d-combat-lock-expiry");
                         anchored_expiry = Some(expiry);
                     }
                 }
@@ -1257,7 +1259,8 @@ async fn wait_combat_clear(
                 .duration_since(std::time::UNIX_EPOCH)?
                 .as_micros();
             evidence(&format!(
-                "p22d combat watchdog fired session={session:032x} unix_us={unix_us} last_server_sample_us={last_sample:?} lock={lock:?}"
+                "p22d combat watchdog fired session={session:032x} unix_us={unix_us} last_server_sample_us={last_sample:?} lock={lock:?} client_sequence={}",
+                client.last_server_sequence()
             ));
             return Err("combat-lock sample transport deadline".into());
         }

@@ -494,6 +494,16 @@ where
     if write_frame(stream, &frame).await.is_err() {
         return Err(ServeEnd::Disconnected);
     }
+    #[cfg(feature = "qualification-cast-evidence")]
+    if !state.in_fight {
+        let session_id = u128::from_be_bytes(*session.admitted.game_session_id.as_bytes());
+        let unix_us = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_micros());
+        eprintln!(
+            "SEAM_EVIDENCE qualified_combat_published session={session_id:032x} in_fight=false server_sequence={delta_sequence} unix_us={unix_us}"
+        );
+    }
     Ok(())
 }
 
