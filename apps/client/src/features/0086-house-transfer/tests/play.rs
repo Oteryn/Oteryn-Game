@@ -301,3 +301,75 @@ impl<T, E: std::fmt::Debug> Checked<T> for Result<T, E> {
         self.map_err(|error| format!("{error:?}").into())
     }
 }
+
+#[test]
+fn house_transfer_shows_typed_refusal_reason() -> Result<(), Error> {
+    use crate::play::feature_0086_house_transfer::protocol::refusal_peer;
+    use oteryn_session::test_support::wire::{decode_wire_envelope, encode_command_result};
+    use wire::{CAPABILITY_HOUSE_TRANSFER_V1, COMMAND_TYPE_HOUSE_TRANSFER, HouseTransferRefusal};
+
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(async {
+                    tokio::time::timeout(refusal_peer::DEADLINE, async {
+                        let (session, mut peer) =
+                            refusal_peer::admit(&[CAPABILITY_HOUSE_TRANSFER_V1], &[]).await?;
+                        let (link, incoming, outbox) = play_channel();
+                        let task = tokio::spawn(run_session(session, incoming, outbox));
+                        ready(&link).await?;
+                        link.house_transfer_open();
+                        let form = crate::play::FeatureForm::all()
+                            .iter()
+                            .copied()
+                            .find(|form| form.title(&link) == "House transfer")
+                            .ok_or("house transfer form missing")?;
+                        let house = "oteryn:content.house.test";
+                        let cases = [
+                            (
+                                HouseTransferRefusal::NotAtEntrance.encode().to_vec(),
+                                "You must be at the house entrance to enter.",
+                            ),
+                            (
+                                HouseTransferRefusal::InCombat.encode().to_vec(),
+                                "You cannot transfer while in combat.",
+                            ),
+                            (vec![], "The server refused the request"),
+                        ];
+                        for (index, (payload, expected)) in (1..).zip(cases) {
+                            link.feature_form_submit(form, 0, vec![house.into()]);
+                            assert!(link.feature_form_view(form).pending);
+
+                            let frame = oteryn_session::read_frame(&mut peer).await?;
+                            let command = decode_wire_envelope(&frame)?.client_command(1)?;
+                            assert_eq!(command.command_type, COMMAND_TYPE_HOUSE_TRANSFER);
+                            assert_eq!(command.command_id, index);
+                            let request = wire::decode_house_transfer_intent(command.payload)
+                                .map_err(|error| format!("{error:?}"))?;
+                            assert_eq!(request.house, house);
+                            assert!(!request.exit);
+                            let result = encode_command_result(
+                                1,
+                                index,
+                                index,
+                                CommandStatus::Rejected,
+                                &payload,
+                            )?;
+                            oteryn_session::write_frame(&mut peer, &result).await?;
+                            ready(&link).await?;
+                            let view = link.feature_form_view(form);
+                            assert!(view.open);
+                            assert_eq!(view.text.lines().last(), Some(expected));
+                        }
+                        task.abort();
+                        Ok::<(), Error>(())
+                    })
+                    .await?
+                })
+        })?
+        .join()
+        .map_err(|_| "house transfer refusal thread failed")?
+}
