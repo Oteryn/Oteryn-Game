@@ -330,23 +330,15 @@ mod journey {
 
         let index = provisioning::item_index()?;
         let amulet = provisioning::item_reference(&index, 3057)?;
-        let denominations = [(3031, 1), (3035, 100), (3043, 10_000)]
-            .map(|(id, value)| provisioning::item_reference(&index, id).map(|reference| (reference, value)))
-            .into_iter().collect::<TestResult<Vec<_>>>()?;
-        let gold = |inventory: &oteryn_dev_client::CharacterInventory| {
-            inventory.entries.iter().filter_map(|item| {
-                denominations.iter().find(|(reference, _)| *reference == item.item_definition_ref)
-                    .map(|(_, value)| u64::from(item.count.get()) * value)
-            }).sum::<u64>()
-        };
-        let before = gold(client.inventory().ok_or("C20b inventory absent before purchase")?);
+        let mut database = sqlx::PgConnection::connect(clients.url).await?;
+        assert_purchase_balance(&mut database, clients, &client, [50, 0, 5]).await?;
         death_custody::buy_amulet(&mut client, npc, amulet).await?;
         let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
         let source = loop {
             let inventory = client.inventory().ok_or("C20b purchase inventory absent")?;
             if let Some(item) = inventory.entries.iter().find(|item| item.item_definition_ref == amulet) {
-                if item.count.get() != 1 || before.checked_sub(gold(inventory)) != Some(50_000) {
-                    return Err("C20b Amulet of Loss purchase did not debit exactly 50,000 gold".into());
+                if item.count.get() != 1 {
+                    return Err("C20b purchase returned the wrong amulet count".into());
                 }
                 break item.handle;
             }
@@ -355,6 +347,7 @@ mod journey {
             }
             client.service_liveness(Duration::from_millis(50)).await?;
         };
+        assert_purchase_balance(&mut database, clients, &client, [50, 0, 0]).await?;
         use oteryn_dev_client::client_runtime::inventory as inventory_action;
         let equip = inventory_action::send(
             client.session_mut(),
@@ -392,7 +385,7 @@ mod journey {
         let effects = |inventory: &oteryn_dev_client::CharacterInventory| {
             death_custody::custody(inventory) == expected
         };
-        let mut database = sqlx::PgConnection::connect(clients.url).await?;
+        assert_purchase_balance(&mut database, clients, &client, [50, 0, 0]).await?;
         let protected_bag = current_bag(&mut database, clients).await?;
         let protected_contents = bag_contents(&mut database, &protected_bag).await?;
         let amulet_instance: String = sqlx::query_scalar(
@@ -448,6 +441,7 @@ mod journey {
         {
             return Err("C20b protected death changed durable backpack identity or contents".into());
         }
+        assert_purchase_balance(&mut database, clients, &fresh, [50, 0, 0]).await?;
         database.close().await?;
         let entries = fresh.inventory().ok_or("C20b protected relog inventory missing")?.entries.clone();
         open_backpack(&mut fresh, &entries).await?;
@@ -918,6 +912,40 @@ mod journey {
         }
         harness_support::asserted_logout(client, url).await?;
         check_frames(client)?;
+        Ok(())
+    }
+
+    async fn assert_purchase_balance(
+        database: &mut sqlx::PgConnection,
+        clients: &SeamClients<'_>,
+        client: &oteryn_dev_client::DevClientSession,
+        expected: [i64; 3],
+    ) -> TestResult {
+        let bag = current_bag(database, clients).await?;
+        let durable = bag_contents(database, &bag).await?;
+        let wire = client.inventory().ok_or("C20b balance inventory missing")?;
+        let index = provisioning::item_index()?;
+        for (id, count) in [3031, 3035, 3043].into_iter().zip(expected) {
+            let reference = provisioning::item_reference(&index, id)?;
+            let key = format!("oteryn:item.tibia.i{id}");
+            let wire_count: i64 = wire.entries.iter()
+                .filter(|entry| entry.item_definition_ref == reference)
+                .map(|entry| i64::from(entry.count.get()))
+                .sum();
+            let stored_count: i64 = durable.iter()
+                .filter(|entry| entry.3 == key)
+                .map(|entry| entry.5)
+                .sum();
+            if wire_count != count || stored_count != count {
+                return Err(format!(
+                    "C20b balance item={id} expected={count} wire={wire_count} postgres={stored_count}"
+                ).into());
+            }
+        }
+        evidence(&format!(
+            "C20b purchase balance session={:?} wire_and_postgres={expected:?}",
+            client.join_snapshot().game_session_id
+        ));
         Ok(())
     }
 
