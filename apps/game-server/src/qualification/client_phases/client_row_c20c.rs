@@ -604,8 +604,8 @@ async fn prepare_nested_basket(
     basket: NonZeroU32,
     rope: NonZeroU32,
 ) -> TestResult<ContainerView> {
-    use oteryn_dev_client::client_runtime::npc_shop;
-    use oteryn_protocol_oteryn::item_view::{ItemMoveDestination, ItemMoveIntent, ItemMoveOutcome};
+    use oteryn_dev_client::client_runtime::{inventory, npc_shop};
+    use oteryn_protocol_oteryn::item_view::{ItemMoveDestination, ItemMoveOutcome};
     use oteryn_protocol_oteryn::npc_service as wire;
 
     let npc = approach_vendor(client, world, npcs, spawns, "oteryn:npc.gorn", "Gorn").await?;
@@ -694,13 +694,18 @@ async fn prepare_nested_basket(
     if !view.entries.is_empty() {
         return Err("C20c purchased basket was not empty".into());
     }
-    let reply = client
-        .move_item(&ItemMoveIntent {
+    verdict::Harness::global().progress("nested-container-move");
+    let reply = inventory::send(
+        client.session_mut(),
+        inventory::MoveRequest {
             source: rope_handle,
             destination: ItemMoveDestination::Container(view.container_handle, None),
-        })
-        .await?;
-    if reply.status != CommandStatus::Accepted || reply.outcome != ItemMoveOutcome::Moved {
+            count: None,
+        },
+    )
+    .await?
+    .ok_or("C20c nested rope move capability unavailable")?;
+    if reply.outcome != ItemMoveOutcome::Moved || reply.detail.is_some() {
         return Err(format!("C20c nested rope move refused: {reply:?}").into());
     }
     tokio::time::timeout(Duration::from_secs(5), async {
