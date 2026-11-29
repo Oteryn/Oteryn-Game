@@ -161,6 +161,39 @@ pub(super) async fn reach_rat(
     }
 }
 
+async fn require_combat_publication(
+    client: &mut DevClientSession,
+    after: u64,
+    matches: impl FnOnce(oteryn_protocol_oteryn::attack::ActorCombatState) -> bool,
+) -> TestResult {
+    use oteryn_dev_client::SessionEvent;
+    let next = after
+        .checked_add(1)
+        .ok_or("C15 combat sequence exhausted")?;
+    full_row_c15::check_hunt_events(client)?;
+    let events = client.wait_for_events(Duration::from_secs(5)).await?;
+    let mut first = None;
+    for event in events {
+        full_row_c15::check_hunt_event(&event)?;
+        if let SessionEvent::ActorCombatState(delta) = event
+            && delta.server_sequence >= next
+        {
+            if first.is_some() {
+                return Err(format!("C15 duplicate combat publication: {delta:?}").into());
+            }
+            first = Some(delta);
+        }
+    }
+    let first = first.ok_or("C15 missing first combat-state publication")?;
+    if first.server_sequence != next || !matches(first.value) {
+        return Err(format!(
+            "C15 first combat publication mismatch: expected sequence {next}, got {first:?}"
+        )
+        .into());
+    }
+    Ok(())
+}
+
 pub(super) async fn hunt(
     client: &mut DevClientSession,
     world: &BundleWorld,
@@ -175,13 +208,13 @@ pub(super) async fn hunt(
     let mode_reply = client.session_mut().set_fight_modes(&modes).await?;
     if mode_reply.status != CommandStatus::Accepted
         || mode_reply.disposition != AttackIntentDisposition::Ok
-        || client
-            .session_mut()
-            .combat_state()
-            .is_none_or(|state| state.modes != modes)
     {
-        return Err(format!("C15 offensive chase was not published: {mode_reply:?}").into());
+        return Err(format!("C15 offensive chase refused: {mode_reply:?}").into());
     }
+    require_combat_publication(client, mode_reply.result_server_sequence, |state| {
+        state.modes == modes && state.target.is_none()
+    })
+    .await?;
     let attack = client
         .session_mut()
         .attack_target(Some(&target.entity))
@@ -190,15 +223,10 @@ pub(super) async fn hunt(
     {
         return Err(format!("C15 client ATTACK refused: {attack:?}").into());
     }
-    if client
-        .session_mut()
-        .combat_state()
-        .is_none_or(|state| state.target != Some(target.entity))
-    {
-        return Err(
-            format!("C15 accepted ATTACK did not publish its exact target: {attack:?}").into(),
-        );
-    }
+    require_combat_publication(client, attack.result_server_sequence, |state| {
+        state.modes == modes && state.target == Some(target.entity)
+    })
+    .await?;
     evidence(&format!("C15_ATTACK target={:?} {attack:?}", target.entity));
     let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
     loop {

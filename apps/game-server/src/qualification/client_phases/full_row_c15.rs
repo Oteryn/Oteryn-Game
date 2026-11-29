@@ -55,18 +55,23 @@ pub(super) fn adjacent_hunt_target(
             .is_some_and(|name| name == "Rat")
 }
 
+pub(super) fn check_hunt_event(event: &oteryn_dev_client::SessionEvent) -> TestResult {
+    use oteryn_dev_client::SessionEvent;
+    if matches!(
+        event,
+        SessionEvent::Inventory(_)
+            | SessionEvent::ContainerViews(_)
+            | SessionEvent::OpenContainer(_)
+            | SessionEvent::AchievementEarned(_)
+    ) {
+        return Err(format!("C15 unexpected collateral publication: {event:?}").into());
+    }
+    Ok(())
+}
+
 pub(super) fn check_hunt_events(client: &mut DevClientSession) -> TestResult {
-    use oteryn_dev_client::native_session::SessionEvent;
     for event in client.take_events() {
-        if matches!(
-            event,
-            SessionEvent::Inventory(_)
-                | SessionEvent::ContainerViews(_)
-                | SessionEvent::OpenContainer(_)
-                | SessionEvent::AchievementEarned(_)
-        ) {
-            return Err(format!("C15 unexpected collateral publication: {event:?}").into());
-        }
+        check_hunt_event(&event)?;
     }
     let duplicates = client.take_duplicate_outcomes();
     if !duplicates.is_empty() {
