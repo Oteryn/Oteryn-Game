@@ -482,9 +482,16 @@ async fn fight(
     if pause.disposition != AttackIntentDisposition::Ok {
         return Err(format!("Rat hold-fire command refused: {pause:?}").into());
     }
-    while target_state.received == 0 {
+    // Match the production Stop control's settlement barrier. Its Accepted
+    // reply can precede the combat-state delta that clears the selected Rat.
+    while target_state.received == 0
+        || client
+            .session_mut()
+            .combat_state()
+            .is_none_or(|state| state.target.is_some())
+    {
         if tokio::time::Instant::now() >= first_hit_deadline {
-            return Err("N07c provoked Rat never landed a live hit".into());
+            return Err("N07c hold-fire did not clear the target and observe a live hit".into());
         }
         client.service_liveness(Duration::from_millis(100)).await?;
         collect(
