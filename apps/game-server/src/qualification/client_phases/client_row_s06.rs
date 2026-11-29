@@ -835,7 +835,7 @@ fn s06_refusal_rejects_a_transient_peer_look() -> TestResult {
 
     let spatial = |appearance_ref| {
         use oteryn_protocol_oteryn::world_spatial_entities as spatial;
-        let position = oteryn_dev_client::ActorPosition {
+        let position = ActorPosition {
             x: 1,
             y: 1,
             floor: 7,
