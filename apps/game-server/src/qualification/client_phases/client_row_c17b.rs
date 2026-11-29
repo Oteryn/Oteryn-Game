@@ -120,6 +120,7 @@ async fn journey(clients: &SeamClients<'_>, caster_capture: &oteryn_session::tes
     full_row_c17b::Staging::new(world, &metadata.spawns)
         .encounter(&mut caster, &mut observer, capture)
         .await?;
+    let food = full_row_c17b::feed_caster(&mut caster).await?;
     let rat = full_row_c17b::place_rat(&mut caster).await?;
     super::mp::observations::while_servicing_liveness(
         full_row_c17b::wait_for_rat_hit(&mut caster, rat),
@@ -228,6 +229,9 @@ async fn journey(clients: &SeamClients<'_>, caster_capture: &oteryn_session::tes
     let light_committed_us = full_row_c17b::server_clock(
         &caster_session, light_cast.command_id, "c17b_light_clock", "committed_us",
     )?;
+    full_row_c17b::reconcile_fed_vitals(
+        &caster_session, committed_us, Some(light_committed_us), paid.value, light_before,
+    )?;
     if light_committed_us < committed_us.checked_add(2_000_000).ok_or("C17b cooldown deadline overflow")? {
         return Err("C17b Light committed before the exact Support cooldown deadline".into());
     }
@@ -268,10 +272,10 @@ async fn journey(clients: &SeamClients<'_>, caster_capture: &oteryn_session::tes
         capture.observe(full_e2ef5::with_observer_liveness(&mut observer, caster_capture.observe(async {
             let vitals = caster.actor_vitals().ok_or("C17b logout vitals absent")?;
             let durable = *vitals;
-            if durable != light_paid.value {
-                return Err(format!("C17b pre-logout mana/Soul differed from paid cast: expected={:?} actual={durable:?}", light_paid.value).into());
-            }
-            full_row_c17b::logout_with_capacity(&mut caster, clients.url).await?;
+            full_row_c17b::reconcile_fed_vitals(
+                &caster_session, light_committed_us, None, light_paid.value, durable,
+            )?;
+            full_row_c17b::logout_with_capacity(&mut caster, clients.url, Some(food)).await?;
             verify_no_rat_hit(&caster.take_events(), rat, cast.result_server_sequence)?;
             let sequence = caster.last_server_sequence();
             if sequence <= before_sequence {
@@ -316,8 +320,8 @@ async fn journey(clients: &SeamClients<'_>, caster_capture: &oteryn_session::tes
         "C17B_CLIENT_RELOG fresh_session=true paid_mana={} invisible_before_ms={initial} remaining_ms={remaining}",
         paid.value.mana
     ));
-    full_row_c17b::logout_with_capacity(&mut caster, clients.url).await?;
-    full_row_c17b::logout_with_capacity(&mut observer, clients.url).await?;
+    full_row_c17b::logout_with_capacity(&mut caster, clients.url, None).await?;
+    full_row_c17b::logout_with_capacity(&mut observer, clients.url, None).await?;
     Ok(())
 }
 

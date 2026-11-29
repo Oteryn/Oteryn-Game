@@ -455,7 +455,7 @@ fn migrated_rows_keep_shared_logout_and_route_assertions() {
         .and_then(|body| body.split("fn verify_capacity").next())
         .expect("C17b capacity-aware logout wrapper");
     assert!(logout.contains("harness_support::asserted_logout("));
-    assert!(logout.contains("verify_capacity(client)"));
+    assert!(logout.contains("verify_capacity(client, change)"));
     let walk = include_str!("../full_row_c17b.rs")
         .split("async fn walk(")
         .nth(1)

@@ -389,10 +389,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let state = states.get(&runtime, actor, session)?;
         if !crate::spell::actor_conditions::has_periodic_damage(state) {
             #[cfg(feature = "qualification-cast-evidence")]
-            let before = (state.vitals().mana, state.owned_conditions().instances().iter().any(|condition| {
-                condition.definition().condition_type() ==
-                    oteryn_gameplay_domain::domain::condition::ConditionType::FoodRegeneration
-            }));
+            let before = (
+                state.vitals(),
+                state.owned_conditions().active_at(
+                    oteryn_gameplay_domain::domain::condition::ConflictKey::FoodRegeneration,
+                    now.get(),
+                ).is_some(),
+            );
             let update = states.tick_in_environment(
                 &mut runtime,
                 self.movement_cells(),
@@ -402,11 +405,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             );
             #[cfg(feature = "qualification-cast-evidence")]
             if let Some((_, vitals)) = &update
-                && vitals.mana > before.0
+                && (vitals.mana != before.0.mana || vitals.health != before.0.health)
             {
                 let session = u128::from_be_bytes(*session.as_bytes());
-                eprintln!("SEAM_EVIDENCE c17b_periodic_mana session={session:032x} now_us={} food={} mana_before={} mana_after={}",
-                    now.get(), before.1, before.0, vitals.mana);
+                eprintln!("SEAM_EVIDENCE c17b_periodic_mana session={session:032x} now_us={} food={} mana_before={} mana_after={} health_before={} health_after={}",
+                    now.get(), before.1, before.0.mana, vitals.mana, before.0.health, vitals.health);
             }
             return update;
         }

@@ -242,7 +242,7 @@ pub(super) async fn connect_with_capacity(
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
         if client.session_mut().capacity_audit().is_some_and(|(_, records)| !records.is_empty()) {
-            verify_capacity(&mut client)?;
+            verify_capacity(&mut client, None)?;
             return Ok(client);
         }
         if tokio::time::Instant::now() >= deadline {
@@ -252,12 +252,19 @@ pub(super) async fn connect_with_capacity(
     }
 }
 
-pub(super) async fn logout_with_capacity(client: &mut DevClientSession, url: &str) -> TestResult {
+pub(super) async fn logout_with_capacity(
+    client: &mut DevClientSession,
+    url: &str,
+    change: Option<harness_support::CapacityChange>,
+) -> TestResult {
     harness_support::asserted_logout(client, url).await?;
-    verify_capacity(client)
+    verify_capacity(client, change)
 }
 
-fn verify_capacity(client: &mut DevClientSession) -> TestResult {
+fn verify_capacity(
+    client: &mut DevClientSession,
+    mut change: Option<harness_support::CapacityChange>,
+) -> TestResult {
     use harness_support::CapacityAssertions;
     use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
     let session = u128::from_be_bytes(*client.join_snapshot().game_session_id.as_bytes());
@@ -280,7 +287,10 @@ fn verify_capacity(client: &mut DevClientSession) -> TestResult {
         session.selected_capabilities(), committed, carried, admission.checked_add(1).ok_or("capacity sequence overflow")?,
     )?;
     for &(sequence, capacity) in records {
-        assertions.observe_capacity(capacity, sequence, &mut None)?;
+        assertions.observe_capacity(capacity, sequence, &mut change)?;
+    }
+    if change.is_some() {
+        return Err("C17b committed food consumption did not publish capacity".into());
     }
     evidence(&format!("C17B_CAPACITY admission={admission} records={records:?}"));
     Ok(())
@@ -348,7 +358,12 @@ pub(super) async fn persisted_invisibility(
         ).into());
     }
     let entries = snapshot["conditions"].as_array().ok_or("C17b invalid persisted conditions")?;
-    let expected_count = 1 + usize::from(light_expected);
+    let expected_count = 2 + usize::from(light_expected);
+    let food = entries.iter().find(|entry| entry["definition"]["values"].get("FoodRegeneration").is_some())
+        .ok_or("C17b missing persisted fed condition")?;
+    if food["definition"]["values"]["FoodRegeneration"]["added_ms"] != 144_000 {
+        return Err(format!("C17b wrong persisted fish duration: {food}").into());
+    }
     if entries.len() != expected_count {
         return Err(format!("C17b expected {expected_count} persisted conditions, got {}", entries.len()).into());
     }
@@ -416,7 +431,7 @@ async fn prepare_caster(
             uuid_text(previous.as_bytes())
         ));
     }
-    logout_with_capacity(&mut initial, clients.url).await?;
+    logout_with_capacity(&mut initial, clients.url, None).await?;
     drop(initial);
     let connect = connect_with_capacity(clients, tag, 0);
     let mut caster = match admission_capture {
@@ -458,7 +473,7 @@ async fn prepare_caster(
 async fn require_equipment_move(
     caster: &mut DevClientSession,
     result: oteryn_dev_client::native_session::ItemMoveOutcomeResult,
-    mut expected: oteryn_protocol_oteryn::item_view::CharacterInventory,
+    expected: oteryn_protocol_oteryn::item_view::CharacterInventory,
 ) -> TestResult {
     use oteryn_protocol_oteryn::{CommandStatus, item_view::ItemMoveOutcome};
     evidence(&format!("FIXTURE C17b equipment move command={} sequence={} outcome={result:?}",
@@ -466,6 +481,14 @@ async fn require_equipment_move(
     if result.status != CommandStatus::Accepted || result.outcome != ItemMoveOutcome::Moved {
         return Err(format!("C17b equipment move refused: {result:?}").into());
     }
+    require_inventory_publication(caster, result.result_server_sequence, expected).await
+}
+
+async fn require_inventory_publication(
+    caster: &mut DevClientSession,
+    result_sequence: u64,
+    mut expected: oteryn_protocol_oteryn::item_view::CharacterInventory,
+) -> TestResult {
     expected.entries.sort_unstable_by_key(|item| item.handle);
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
@@ -474,23 +497,127 @@ async fn require_equipment_move(
             match event {
                 SessionEvent::Inventory(mut delta) => {
                     delta.value.entries.sort_unstable_by_key(|item| item.handle);
-                    if delta.server_sequence <= result.result_server_sequence
+                    if delta.server_sequence <= result_sequence
                         || delta.value != expected || publication.replace(delta.server_sequence).is_some()
                     {
-                        return Err(format!("C17b incorrect or duplicate equipment publication: {delta:?}; expected {expected:?}").into());
+                        return Err(format!("C17b incorrect or duplicate inventory publication: {delta:?}; expected {expected:?}").into());
                     }
                 }
                 event => require_no_inventory_changes(&[event])?,
             }
         }
         if publication.is_some() {
+            evidence(&format!("C17B_INVENTORY_PUBLICATION result_sequence={result_sequence} frame_sequence={publication:?}"));
             return Ok(());
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err(format!("C17b missing first equipment publication for {result:?}").into());
+            return Err(format!("C17b missing first inventory publication for command result sequence {result_sequence}").into());
         }
         caster.service_liveness(Duration::from_millis(25)).await?;
     }
+}
+
+/// Consume the one fish already supplied by ordinary starter admission.
+/// Global Fish (3578) supplies 144 seconds of food and weighs 5.20 oz.
+pub(super) async fn feed_caster(caster: &mut DevClientSession) -> TestResult<harness_support::CapacityChange> {
+    use oteryn_dev_client::native_session::test_support::capture_command_results;
+    use oteryn_protocol_oteryn::{CommandStatus, rest_status as wire, world_object::UseDisposition};
+    let fish = provisioning::item_reference(&provisioning::item_index()?, 3578)?;
+    require_no_inventory_changes(&caster.take_events())?;
+    let mut expected = caster.inventory().cloned().ok_or("C17b fish inventory absent")?;
+    let mut matches = expected.entries.iter().enumerate().filter(|(_, item)| item.item_definition_ref == fish);
+    let (index, item) = matches.next().ok_or("C17b starter fish absent")?;
+    if item.count.get() != 1 || matches.next().is_some() {
+        return Err("C17b expected exactly one starter fish".into());
+    }
+    let handle = expected.entries.remove(index).handle;
+    let (used, receipts) = capture_command_results(caster.use_item(handle)).await;
+    let used = used?;
+    if used.status != CommandStatus::Accepted || used.disposition != UseDisposition::Committed {
+        return Err(format!("C17b fish USE refused: {used:?}").into());
+    }
+    let [receipt] = receipts.as_slice() else {
+        return Err("C17b fish USE requires exactly one command receipt".into());
+    };
+    let capacity = harness_support::CapacityChange::from_command(receipt, used.command_id, -520)?;
+    require_inventory_publication(caster, used.result_server_sequence, expected).await?;
+    let reply = caster.session_mut().gated_command(
+        wire::CAPABILITY_REST_STATUS_V1, wire::COMMAND_TYPE_REST_STATUS_QUERY, &[],
+    ).await?;
+    require_mechanic_acceptance(reply.status, "C17b fed status")?;
+    let fed = wire::RestStatus::decode(&reply.payload).ok_or("C17b malformed fed status")?;
+    if reply.server_sequence <= used.result_server_sequence || !(1..=144_000).contains(&fed.food_remaining_ms) {
+        return Err(format!("C17b fish did not establish fed state: {fed:?}").into());
+    }
+    evidence(&format!("C17B_FOOD item=3578 handle={handle} command={} sequence={} fed_ms={}",
+        used.command_id, used.result_server_sequence, fed.food_remaining_ms));
+    Ok(capacity)
+}
+
+/// Fold the authoritative, session-bound tick stream over the asserted cast debit.
+/// Global Sorcerer credits are one HP per 12 seconds and two mana per 3 seconds.
+pub(super) fn reconcile_fed_vitals(
+    session: &str,
+    cast_us: u64,
+    next_cast_us: Option<u64>,
+    mut expected: oteryn_protocol_oteryn::actor_spell::ActorVitals,
+    observed: oteryn_protocol_oteryn::actor_spell::ActorVitals,
+) -> TestResult {
+    let session = session.replace('-', "");
+    let prefix = format!("SEAM_EVIDENCE c17b_periodic_mana session={session} now_us=");
+    let log = std::fs::read_to_string(required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?;
+    let mut last_tick = cast_us;
+    let mut last_mana = None::<u64>;
+    let mut last_health = None::<u64>;
+    let mut count = 0;
+    for record in log.lines().filter_map(|line| line.strip_prefix(&prefix)) {
+        let mut fields = record.split_ascii_whitespace();
+        let tick_us = fields.next().ok_or("C17b missing tick clock")?.parse::<u64>()?;
+        if tick_us <= cast_us || next_cast_us.is_some_and(|end| tick_us >= end) {
+            continue;
+        }
+        if fields.next() != Some("food=true") || tick_us <= last_tick {
+            return Err(format!("C17b unordered or unfed resource tick: {record}").into());
+        }
+        let mut read = |key: &str| -> TestResult<u32> {
+            Ok(fields.next().and_then(|field| field.strip_prefix(key))
+                .ok_or_else(|| format!("C17b missing tick field {key}: {record}"))?.parse()?)
+        };
+        let mana_before = read("mana_before=")?;
+        let mana_after = read("mana_after=")?;
+        let health_before = read("health_before=")?;
+        let health_after = read("health_after=")?;
+        if fields.next().is_some() || (mana_before, health_before) != (expected.mana, expected.health)
+            || (mana_before, health_before) == (mana_after, health_after)
+        {
+            return Err(format!("C17b discontinuous fed tick: {record}; expected {expected:?}").into());
+        }
+        if mana_after != mana_before {
+            if mana_after != mana_before.saturating_add(2).min(expected.max_mana)
+                || last_mana.is_some_and(|prior| tick_us - prior < 3_000_000)
+            {
+                return Err(format!("C17b incorrect fed mana credit: {record}").into());
+            }
+            last_mana = Some(tick_us);
+        }
+        if health_after != health_before {
+            if health_after != health_before.saturating_add(1).min(expected.max_health)
+                || last_health.is_some_and(|prior| tick_us - prior < 12_000_000)
+            {
+                return Err(format!("C17b incorrect fed health credit: {record}").into());
+            }
+            last_health = Some(tick_us);
+        }
+        expected.mana = mana_after;
+        expected.health = health_after;
+        last_tick = tick_us;
+        count += 1;
+    }
+    if expected != observed {
+        return Err(format!("C17b unexplained vitals after {count} fed ticks: expected {expected:?}, got {observed:?}").into());
+    }
+    evidence(&format!("C17B_FED_VITALS session={session} cast_us={cast_us} ticks={count} last_tick_us={last_tick} vitals={observed:?}"));
+    Ok(())
 }
 
 // Plan with occupancy before sending STEP. An unsuccessful STEP ends the
@@ -1144,6 +1271,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let capture = oteryn_dev_client::native_session::test_support::WireCapture::default();
     staging.encounter(&mut caster, &mut observer, &capture).await?;
     drop(capture);
+    let food = feed_caster(&mut caster).await?;
     let rat = spawn_rat(&caster, defence).await?;
     let caster_ref = own(&caster)?;
     let pre_damage =
@@ -1321,10 +1449,12 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let position = caster.world_spatial().actor_position;
     let vitals = caster.actor_vitals().ok_or("C17b pre-logout vitals missing")?;
     let durable_vitals = *vitals;
-    if durable_vitals != paid.value {
-        return Err(format!("C17b pre-logout resources disagree with paid cast: mana={} soul={}", durable_vitals.mana, durable_vitals.soul).into());
-    }
-    full_e2ef5::with_observer_liveness(&mut observer, logout_with_capacity(&mut caster, clients.url)).await?;
+    let session_text = uuid_text(session.as_bytes());
+    let committed_us = server_clock(&session_text, cast.command_id, "c17b_cast_clock", "committed_us")?;
+    reconcile_fed_vitals(&session_text, committed_us, None, paid.value, durable_vitals)?;
+    require_no_inventory_changes(&caster.take_events())?;
+    full_e2ef5::with_observer_liveness(&mut observer, logout_with_capacity(&mut caster, clients.url, Some(food))).await?;
+    require_no_inventory_changes(&caster.take_events())?;
     let committed_timer = persisted_invisibility(&caster_clients, position, durable_vitals, false).await?;
     wait_visible(&mut observer, caster_ref, false).await?;
     full_e2ef5::with_observer_liveness(&mut observer, async {
@@ -1364,9 +1494,9 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let enter_sequence = wait_visible(&mut observer, fresh_ref, true).await?;
     row.pass("fresh-admission-condition", enter_sequence)?;
     provisioning::with_peer_liveness(&mut observer, staging.return_to_town(&mut caster)).await?;
-    logout_with_capacity(&mut caster, clients.url).await?;
+    logout_with_capacity(&mut caster, clients.url, None).await?;
     staging.return_to_town(&mut observer).await?;
-    logout_with_capacity(&mut observer, clients.url).await?;
+    logout_with_capacity(&mut observer, clients.url, None).await?;
     Ok(())
 }
 
