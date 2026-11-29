@@ -87,7 +87,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(map) = self.bundle_map() else {
             return Ok(());
         };
-        let mut runtime = self.runtime.lock().await;
+        let runtime = self.runtime.lock().await;
         runtime
             .owner_fence()
             .map_err(|_| DurabilityError::Unavailable)?;
@@ -108,15 +108,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Ok(());
         }
+        let binding = runtime.binding();
+        let pin = runtime.content_pin();
+        let content = (pin.activation_sequence(), pin.server_artifact_digest());
+        let epoch = self.reset_epoch;
+        drop(runtime);
         // Small qualification worlds with no eligible pools have no boosted mechanic.
         let pools = self.daily_boost_pools();
         if pools.0.is_empty() || pools.1.is_empty() {
             return Ok(());
         }
-        drop(runtime);
         let permit = self.try_spell_lane_permit().await?;
-        runtime = self.runtime.lock().await;
-        let binding = runtime.binding();
         let selection = self
             .root
             .prepare_daily_boost(
@@ -127,11 +129,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     scope: binding.runtime_scope(),
                     generation: binding.scope_generation().get(),
                     bundle: map.overlay.base().digest(),
-                    epoch: self.reset_epoch,
+                    epoch,
                 },
                 pools,
             )
             .await?;
+        let mut runtime = self.runtime.lock().await;
+        let pin = runtime.content_pin();
+        if runtime.binding() != binding
+            || (pin.activation_sequence(), pin.server_artifact_digest()) != content
+            || selection.reset_epoch != epoch
+            || runtime
+                .daily_boost()
+                .is_some_and(|current| current.reset_epoch > epoch)
+        {
+            return Err(DurabilityError::Unavailable);
+        }
         runtime
             .install_daily_boost(selection)
             .map_err(|_| DurabilityError::Unavailable)

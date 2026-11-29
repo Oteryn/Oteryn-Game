@@ -127,10 +127,34 @@ async fn pre_admission_case(
     use oteryn_protocol_oteryn::daily_boost::login;
     let request = login::encode_request(*world.as_bytes());
     // The World respawn owner commits this independently of player admission.
-    owner
-        .initialize_daily_boost()
-        .await
-        .map_err(|()| "boost init")?;
+    let mut blocker = pool.begin().await?;
+    let blocker_pid: i32 = sqlx::query_scalar(
+        "SELECT pg_backend_pid() FROM game_world_reset_active
+         WHERE world_id=encode($1,'hex')::uuid FOR UPDATE",
+    )
+    .bind(world.as_bytes().as_slice())
+    .fetch_one(&mut *blocker)
+    .await?;
+    let initialize = owner.initialize_daily_boost();
+    tokio::pin!(initialize);
+    let runtime_available = tokio::select! {
+        result = &mut initialize => return Err(format!("boost init finished before the reset lock wait: {result:?}").into()),
+        available = async {
+            loop {
+                let blocked: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
+                                   AND $1=ANY(pg_blocking_pids(pid)))",
+                ).bind(blocker_pid).fetch_one(pool).await?;
+                if blocked {
+                    return Ok::<_, sqlx::Error>(owner.runtime.try_lock().is_ok());
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+            }
+        } => available?,
+    };
+    blocker.rollback().await?;
+    initialize.await.map_err(|()| "boost init")?;
+    assert!(runtime_available, "the reset row lock must leave the Channel runtime available");
     let (mut stream, mut peer) = tokio::io::duplex(8192);
     assert!(crate::gameplay_transport::world_login_info::route(&mut stream, &request, owner).await);
     drop(stream);

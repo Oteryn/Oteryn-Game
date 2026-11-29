@@ -16,15 +16,26 @@ pub fn catalogue_cards(panel: &BossEncounterPanel) -> Vec<&Entry> {
                 && e.name.to_lowercase().contains(&search)
                 && match panel.browser_category {
                     BossCategory::Progress => e.kills > 0,
-                    BossCategory::Cooldown => panel
-                        .snapshot
-                        .as_ref()
-                        .is_some_and(|p| p.cooldowns.iter().any(|(key, _)| key == &e.key)),
+                    BossCategory::Cooldown => cooldown_key(panel, &e.key).is_some(),
                     _ => true,
                 }
         })
         .collect()
 }
+
+pub(super) fn cooldown_key<'a>(panel: &'a BossEncounterPanel, creature: &str) -> Option<&'a str> {
+    let suffix = creature.strip_prefix("oteryn:creature.");
+    panel
+        .snapshot
+        .as_ref()?
+        .cooldowns
+        .iter()
+        .find_map(|(key, _)| {
+            (key == creature || suffix.is_some() && suffix == key.strip_prefix("oteryn:boss."))
+                .then_some(key.as_str())
+        })
+}
+
 pub(super) fn records(panel: &BossEncounterPanel) -> Vec<&str> {
     catalogue_cards(panel)
         .into_iter()

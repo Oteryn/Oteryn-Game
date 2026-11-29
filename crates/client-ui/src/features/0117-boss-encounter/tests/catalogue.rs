@@ -197,3 +197,66 @@ fn boss_cooldown_refresh_after_gallery_updates_snapshot_and_clock() -> Result<()
     assert!(panel.cooldown_received_at.is_some());
     Ok(())
 }
+
+#[test]
+fn boss_gallery_cooldown_filter_keeps_room_key_for_admission() -> Result<(), &'static str> {
+    use oteryn_client_runtime::boss_encounter::{
+        BossCooldownEntry, decode_boss_key, encode_bosstiary_list,
+    };
+    let creature = "oteryn:creature.arbaziloth";
+    let room = "oteryn:boss.arbaziloth";
+    let mut panel = BossEncounterPanel {
+        selected: true,
+        browser_category: BossCategory::Cooldown,
+        ..Default::default()
+    };
+    let result = |id, payload| GatedCommandResult {
+        command_id: id,
+        server_sequence: id,
+        status: CommandStatus::Accepted,
+        payload,
+    };
+    request(&mut panel, Intent::Catalogue).ok_or("gallery request")?;
+    let page = Page {
+        next: None,
+        points: 0,
+        entries: vec![Entry {
+            key: creature.into(),
+            name: "Arbaziloth".into(),
+            category: 2,
+            kills: 0,
+            thresholds: [5, 20, 60],
+            points: [10, 40, 100],
+            look: 0,
+            object: false,
+        }],
+    };
+    assert!(apply_result(
+        &mut panel,
+        &result(1, page.encode().ok_or("page")?)
+    ));
+    request(&mut panel, Intent::Refresh).ok_or("cooldown request")?;
+    let payload = encode_bosstiary_list(
+        100,
+        &[BossCooldownEntry {
+            boss_key: room.into(),
+            available_at_unix_ms: 200,
+        }],
+        false,
+        &[],
+        0,
+        false,
+    )
+    .map_err(|_| "cooldown page")?;
+    assert!(apply_result(&mut panel, &result(2, payload)));
+    assert_eq!(boss_records(&panel), [creature]);
+    assert!(select_boss(&mut panel, true));
+    let enter = request(&mut panel, Intent::Enter).ok_or("enter request")?;
+    assert_eq!(
+        decode_boss_key(&enter.payload)
+            .map_err(|_| "enter payload")?
+            .boss_key,
+        room
+    );
+    Ok(())
+}
