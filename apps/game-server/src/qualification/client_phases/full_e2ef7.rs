@@ -2715,7 +2715,7 @@ async fn party_logout_once(client: &mut DevClientSession) -> TestResult {
     Ok(())
 }
 
-async fn party_walk(
+pub(super) async fn party_walk(
     caster: &mut DevClientSession,
     mut peer: Option<&mut DevClientSession>,
     world: &BundleWorld,

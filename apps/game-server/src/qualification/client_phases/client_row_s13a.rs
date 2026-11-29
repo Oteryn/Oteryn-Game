@@ -1,30 +1,62 @@
-//! S13a client replay capture: the party gate. The shared observation (`client_row_s13c`) casts the
-//! caster's party spell while solo (refused, no vitals change), then in the party, then again during
-//! the cooldown (refused). `Session::cast_spell` decodes the cast result into `SpellCastOutcome`
-//! and does not retain the raw bytes, so `s13a-expected.txt` records the server-observed dispositions
-//! and the replay encodes them with the production spell-cast encoder.
+//! S13a party-gate observation. The disposition summary is diagnostic evidence.
 use super::*;
+use std::io::Write;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    if std::env::var_os("E2E_ALL_CAPTURE_DIR").is_none() {
-        evidence("e2e_all scenario=S13a.client status=FAIL evidence=missing_capture_directory");
-        return;
+    let started = tokio::time::Instant::now();
+    let result = match std::env::var_os("E2E_ALL_CAPTURE_DIR") {
+        Some(root) => observe_and_write(clients, Path::new(&root)).await,
+        None => Err("missing_capture_directory".into()),
+    };
+    let seconds = started.elapsed().as_secs_f64();
+    match result {
+        Ok(()) => evidence(&format!(
+            "e2e_all scenario=S13a.client status=CAPTURED seconds={seconds:.3} evidence=disposition_summary"
+        )),
+        Err(error) => {
+            let reason = error.to_string().split_whitespace().collect::<Vec<_>>().join("_");
+            evidence(&format!(
+                "e2e_all scenario=S13a.client status=FAIL seconds={seconds:.3} evidence={reason}"
+            ));
+        }
     }
-    let observed = super::client_row_s13c::observed(clients).await;
-    if let Ok(value) = observed {
-        super::client_row_s13c::capture(
-            "s13a-expected.txt",
-            format!(
-                "solo\tstatus={:?}\tdisposition={:?}\nrefusal\tstatus={:?}\tdisposition={:?}\n",
-                value.solo_status,
-                value.solo_disposition,
-                value.refusal_status,
-                value.refusal_disposition
-            )
-            .as_bytes(),
-        );
-    }
-    super::client_row_s13c::report("S13a", observed, |value| {
-        format!("solo={:?} refusal={:?}", value.solo_disposition, value.refusal_disposition)
-    });
+}
+
+async fn observe_and_write(clients: &SeamClients<'_>, root: &Path) -> TestResult {
+    let observed = verdict::indexed_timeout(
+        Duration::from_secs(420),
+        super::client_row_s13c::flow(clients),
+    )
+    .await
+    .map_err(|_| "party observation timed out")??;
+    let summary = format!(
+        "solo\tstatus={:?}\tdisposition={:?}\nrefusal\tstatus={:?}\tdisposition={:?}\n",
+        observed.solo_status,
+        observed.solo_disposition,
+        observed.refusal_status,
+        observed.refusal_disposition
+    );
+    write_summary(root, summary.as_bytes())?;
+    Ok(())
+}
+
+fn write_summary(root: &Path, summary: &[u8]) -> std::io::Result<()> {
+    let mut file = std::fs::File::create_new(root.join("s13a-expected.txt"))?;
+    file.write_all(summary)?;
+    file.sync_all()
+}
+
+#[test]
+fn s13a_summary_write_rejects_missing_directory_and_existing_capture() -> TestResult {
+    let directory = std::env::temp_dir().join(format!("oteryn-s13a-capture-{}", std::process::id()));
+    std::fs::create_dir(&directory)?;
+    let checked = (|| -> TestResult {
+        assert_eq!(write_summary(&directory.join("missing"), b"data").unwrap_err().kind(), std::io::ErrorKind::NotFound);
+        write_summary(&directory, b"first")?;
+        assert_eq!(write_summary(&directory, b"second").unwrap_err().kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read(directory.join("s13a-expected.txt"))?, b"first");
+        Ok(())
+    })();
+    std::fs::remove_dir_all(directory)?;
+    checked
 }

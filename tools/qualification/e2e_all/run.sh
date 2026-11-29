@@ -29,7 +29,7 @@ if grep -qF 'scenario=S13a.client status=CAPTURED ' "$RUN/node.log"; then
         tests::e2e_s13a::e2e_s13a_party_gate_and_cooldown_refusals_replay -- --exact \
         2>&1 | tee "$RUN/s13a-replay.log" || replay_status=$?
     if [[ "$replay_status" != 0 ]] || ! grep -q '^test result: ok. 1 passed; 0 failed; 0 ignored;' "$RUN/s13a-replay.log"; then
-        printf '%s\n' 'SEAM_EVIDENCE e2e_all scenario=S13a.client status=FAIL evidence=mandatory_live_replay_failed' | tee -a "$RUN/node.log"
+        printf '%s\n' 'SEAM_EVIDENCE e2e_all scenario=S13a.client status=FAIL seconds=0.000 evidence=mandatory_live_replay_failed' | tee -a "$RUN/node.log"
         client_status=1
     fi
 fi

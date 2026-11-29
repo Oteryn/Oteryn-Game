@@ -126,7 +126,7 @@ fn spell_index(words: &str) -> TestResult<std::num::NonZeroU32> {
         .ok_or_else(|| format!("compiled spell has no index: {words}").into())
 }
 
-async fn flow(clients: &SeamClients<'_>) -> TestResult<Observed> {
+pub(super) async fn flow(clients: &SeamClients<'_>) -> TestResult<Observed> {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
@@ -140,6 +140,9 @@ async fn flow(clients: &SeamClients<'_>) -> TestResult<Observed> {
     for client in [&mut caster, &mut peer] {
         if !party(client, None).await?.members.is_empty() {
             party(client, Some(parties::PartyIntent::Leave)).await?;
+            if !party(client, None).await?.members.is_empty() {
+                return Err("step=setup party roster remains populated after Leave".into());
+            }
         }
     }
     use crate::spell::Vocation;
@@ -171,17 +174,7 @@ async fn flow(clients: &SeamClients<'_>) -> TestResult<Observed> {
             && at.x.abs_diff(peer_start.x).max(at.y.abs_diff(peer_start.y)) <= 1
     })
     .ok_or("step=walk no route beside the member")?;
-    for direction in path {
-        let (moved, serviced) = join(
-            walk(&mut caster, world, &[direction]),
-            peer.service_liveness(Duration::from_millis(10)),
-        )
-        .await;
-        moved?;
-        serviced?;
-        caster.take_events();
-        peer.take_events();
-    }
+    full_e2ef7::party_walk(&mut caster, Some(&mut peer), world, &path).await?;
     caster.service_liveness(Duration::from_millis(100)).await?;
     peer.service_liveness(Duration::from_millis(100)).await?;
     party(&mut caster, Some(parties::PartyIntent::Invite(own_ref(&peer)?))).await?;
@@ -189,8 +182,30 @@ async fn flow(clients: &SeamClients<'_>) -> TestResult<Observed> {
     let [invitation] = invitations.as_slice() else {
         return Err(format!("step=invite expected one invitation, got {invitations:?}").into());
     };
-    let invitation = invitation.handle;
-    party(&mut peer, Some(parties::PartyIntent::Accept(invitation))).await?;
+    let caster_ref = own_ref(&caster)?;
+    let inviter_name = peer.world_entities()
+        .and_then(|view| view.iter().find(|entry| entry.entity == caster_ref))
+        .and_then(|entry| entry.display_name)
+        .ok_or("step=invite caster has no exact visible identity and name")?;
+    if invitation.handle == 0 || invitation.name != inviter_name.as_str().map_err(|error| format!("step=invite invalid caster name: {error:?}"))? {
+        return Err(format!("step=invite wrong inviter: {invitation:?}").into());
+    }
+    party(&mut peer, Some(parties::PartyIntent::Accept(invitation.handle))).await?;
+    let peer_ref = own_ref(&peer)?;
+    for client in [&mut caster, &mut peer] {
+        let roster = party(client, None).await?;
+        if roster.members.len() != 2 || !roster.invitations.is_empty() {
+            return Err(format!("step=accept wrong roster: {roster:?}").into());
+        }
+        for (expected, leader) in [(caster_ref, true), (peer_ref, false)] {
+            if roster.members.iter().filter(|member| {
+                member.leader == leader && member.list.first().is_some_and(|entry|
+                    entry.entity.identity == expected.identity && !entry.summon)
+            }).count() != 1 {
+                return Err(format!("step=accept missing exact member {expected:?}: {roster:?}").into());
+            }
+        }
+    }
 
     let before = caster.actor_vitals().copied().ok_or("caster vitals absent")?;
     let cast = caster.cast_spell(index, casts::SpellTarget::None, false).await?;
@@ -207,13 +222,50 @@ async fn flow(clients: &SeamClients<'_>) -> TestResult<Observed> {
     {
         return Err(format!("step=cooldown observed {refused:?}").into());
     }
+    party(&mut peer, Some(parties::PartyIntent::Leave)).await?;
+    if !party(&mut peer, None).await?.members.is_empty() {
+        return Err("step=leave departing member still has a roster".into());
+    }
+    let remaining = party(&mut caster, None).await?;
+    if remaining.members.len() > 1 || remaining.members.iter().any(|member|
+        !member.leader || !member.list.first().is_some_and(|entry| entry.entity.identity == caster_ref.identity))
+    {
+        return Err(format!("step=leave wrong remaining roster: {remaining:?}").into());
+    }
+    if !remaining.members.is_empty() {
+        party(&mut caster, Some(parties::PartyIntent::Leave)).await?;
+    }
+    let mut saved = Vec::with_capacity(2);
     for client in [&mut peer, &mut caster] {
-        party(client, Some(parties::PartyIntent::Leave)).await?;
+        if !party(client, None).await?.members.is_empty() {
+            return Err("step=logout nonempty post-leave roster".into());
+        }
+        saved.push((
+            client.join_snapshot().game_session_id,
+            *client.actor_vitals().ok_or("step=logout missing saved vitals")?,
+        ));
         let outcome = client.session_mut().logout().await?;
         if outcome.status != CommandStatus::Accepted
             || outcome.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
         {
             return Err(format!("step=logout expected Accepted on first request, got {outcome:?}").into());
+        }
+    }
+    drop(peer);
+    drop(caster);
+    for (index, (previous, vitals)) in saved.into_iter().enumerate() {
+        let mut client = connect_character(clients, 0x67 + u8::try_from(index)?, index).await?;
+        if client.join_snapshot().game_session_id == previous
+            || client.actor_vitals() != Some(&vitals)
+            || !party(&mut client, None).await?.members.is_empty()
+        {
+            return Err(format!("step=relog wrong persisted vitals/party for slot {index}").into());
+        }
+        let outcome = client.session_mut().logout().await?;
+        if outcome.status != CommandStatus::Accepted
+            || outcome.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
+        {
+            return Err(format!("step=relog logout refused: {outcome:?}").into());
         }
     }
     Ok(Observed {
