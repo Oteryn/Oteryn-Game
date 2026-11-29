@@ -112,7 +112,7 @@ async fn open_new_chest(
     let handle = chest.handle;
     let reply = client.use_item(handle).await?;
     if reply.status != CommandStatus::Accepted
-        || reply.disposition != native::world_object::UseDisposition::Committed
+        || reply.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed
     {
         return Err(format!("Forge chest USE refused: {reply:?}").into());
     }
