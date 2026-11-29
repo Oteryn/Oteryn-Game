@@ -536,10 +536,10 @@ async fn committed_capacity(
     .bind(character.as_slice())
     .fetch_one(&mut *database)
     .await?;
-    // Global GUI baseline for this level-2 unassigned fixture (ITEM-LOOP-1, D1230l).
-    if level != 2 || vocation != "none" {
+    // Global common rookie baseline of 600 oz (ITEM-LOOP-1, D1199; Formulae 1205374).
+    if level != 1 || vocation != "sorcerer" {
         return Err(format!(
-            "I09 capacity fixture must be level 2 and unassigned, got {level}/{vocation}"
+            "I09 capacity fixture must be a level-1 Sorcerer, got {level}/{vocation}"
         )
         .into());
     }
