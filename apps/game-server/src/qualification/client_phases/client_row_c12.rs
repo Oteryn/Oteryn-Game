@@ -221,6 +221,70 @@ async fn capture_cast(
     )
     .await?;
 
+    let CheckedCast {
+        command,
+        sequence,
+        result_sequence,
+        vitals,
+        mana_before: before,
+        damage,
+        damage_before,
+        damage_augmented,
+        damage_critical,
+        ..
+    } = cast;
+    let session_id = hex_bytes(id.as_bytes());
+    let target_identity = hex_bytes(&target.identity);
+    let earlier = hex_bytes(previous.as_bytes());
+    let traveled = if traveled.is_empty() { "-" } else { &traveled };
+    let expected = format!(
+        "{}\n{session_id} {earlier} {command} {result_sequence} {sequence} {attack_id} {spell} {target_identity} {target_generation} {definition} {before} {health} {max_health} {mana} {max_mana} {soul} {harmony} {serene} {damage} {damage_before} {damage_augmented} {damage_critical} {before_sequence} {before_bytes} {builder} {builder_damage} {builder_start} {builder_sequence} {clear_start} {clear_sequence} {logout_start} {logout_sequence} {traveled} {x} {y} {floor}\n",
+        root.display(),
+        target_generation = target.generation,
+        health = vitals.health,
+        max_health = vitals.max_health,
+        mana = vitals.mana,
+        max_mana = vitals.max_mana,
+        soul = vitals.soul,
+        harmony = vitals.harmony,
+        serene = u8::from(vitals.serene),
+        x = position.x,
+        y = position.y,
+        floor = position.floor,
+    );
+    let frames = frame_capture::envelopes(&bytes, id)
+        .map_err(|error| error as Box<dyn std::error::Error>)?;
+    let frames = serde_json::to_vec(&frames)?;
+    use sha2::{Digest, Sha256};
+    let item_dictionary = serde_json::to_vec(&item_pin)?;
+    let sent = sent
+        .lock()
+        .map_err(|_| "C12 outgoing capture lock unavailable")?;
+    let commands = frame_capture::command_frames(&sent)
+        .map_err(|error| error as Box<dyn std::error::Error>)?
+        .concat();
+    let status =
+        serde_json::to_vec(&serde_json::json!({"scenario": scenario, "status": "CAPTURED"}))?;
+    for (name, data) in [
+        ("c12-item-dictionary.json", item_dictionary.as_slice()),
+        ("c12-wire.bin", bytes.as_slice()),
+        ("c12-client-wire.bin", commands.as_slice()),
+        ("c12-frames.json", frames.as_slice()),
+        ("c12-expected.txt", expected.as_bytes()),
+        ("c12-capture-status.json", status.as_slice()),
+    ] {
+        write_packet(&root, name, data)?;
+        let digest = Sha256::digest(data);
+        evidence(&format!(
+            "C12_CAPTURE_FILE scenario={scenario} name={name} sha256={}",
+            hex_bytes(&digest)
+        ));
+    }
+    evidence(&format!(
+        "C12_CAPTURE session={session_id} command={command} result_sequence={result_sequence} delta_sequence={sequence}"
+    ));
+
+    evidence("C12_CAPTURE_STAGE durable_controls");
     if !frame_capture::equipped(
         fresh.inventory().ok_or("C12 successor inventory absent")?,
         definition,
@@ -269,9 +333,13 @@ async fn capture_cast(
     )
     .await?;
     // Once the two-second attack group ends, the eight-second spell cooldown still applies.
-    fresh.service_liveness(Duration::from_secs(2)).await?;
+    fresh
+        .service_liveness(cooldown_remaining(durable_cast.cast_at_us, 2_000)?)
+        .await?;
     require_cooldown(fresh.session_mut(), fresh_spell).await?;
-    fresh.service_liveness(Duration::from_secs(8)).await?;
+    fresh
+        .service_liveness(cooldown_remaining(durable_cast.cast_at_us, 8_000)?)
+        .await?;
     collect_hits(
         &fresh.take_events(),
         fresh_own,
@@ -338,7 +406,9 @@ async fn capture_cast(
         0,
     )
     .await?;
-    fresh.service_liveness(Duration::from_secs(8)).await?;
+    fresh
+        .service_liveness(cooldown_remaining(baseline.cast_at_us, 8_000)?)
+        .await?;
     collect_hits(
         &fresh.take_events(),
         fresh_own,
@@ -365,69 +435,14 @@ async fn capture_cast(
     .await?;
     full_row_c12::logout(&mut fresh, clients.url, false).await?;
 
-    let CheckedCast {
-        command,
-        sequence,
-        result_sequence,
-        vitals,
-        mana_before: before,
-        damage,
-        damage_before,
-        damage_augmented,
-        damage_critical,
-        ..
-    } = cast;
-    let session_id = hex_bytes(id.as_bytes());
-    let target_identity = hex_bytes(&target.identity);
-    let earlier = hex_bytes(previous.as_bytes());
-    let traveled = if traveled.is_empty() { "-" } else { &traveled };
-    let expected = format!(
-        "{}\n{session_id} {earlier} {command} {result_sequence} {sequence} {attack_id} {spell} {target_identity} {target_generation} {definition} {before} {health} {max_health} {mana} {max_mana} {soul} {harmony} {serene} {damage} {damage_before} {damage_augmented} {damage_critical} {before_sequence} {before_bytes} {builder} {builder_damage} {builder_start} {builder_sequence} {clear_start} {clear_sequence} {logout_start} {logout_sequence} {traveled} {x} {y} {floor}\n",
-        root.display(),
-        target_generation = target.generation,
-        health = vitals.health,
-        max_health = vitals.max_health,
-        mana = vitals.mana,
-        max_mana = vitals.max_mana,
-        soul = vitals.soul,
-        harmony = vitals.harmony,
-        serene = u8::from(vitals.serene),
-        x = position.x,
-        y = position.y,
-        floor = position.floor,
-    );
-    let frames = frame_capture::envelopes(&bytes, id)
-        .map_err(|error| error as Box<dyn std::error::Error>)?;
-    let frames = serde_json::to_vec(&frames)?;
-    use sha2::{Digest, Sha256};
-    let item_dictionary = serde_json::to_vec(&item_pin)?;
-    let sent = sent
-        .lock()
-        .map_err(|_| "C12 outgoing capture lock unavailable")?;
-    let commands = frame_capture::command_frames(&sent)
-        .map_err(|error| error as Box<dyn std::error::Error>)?
-        .concat();
-    let status =
-        serde_json::to_vec(&serde_json::json!({"scenario": scenario, "status": "CAPTURED"}))?;
-    for (name, data) in [
-        ("c12-item-dictionary.json", item_dictionary.as_slice()),
-        ("c12-wire.bin", bytes.as_slice()),
-        ("c12-client-wire.bin", commands.as_slice()),
-        ("c12-frames.json", frames.as_slice()),
-        ("c12-expected.txt", expected.as_bytes()),
-        ("c12-capture-status.json", status.as_slice()),
-    ] {
-        write_packet(&root, name, data)?;
-        let digest = Sha256::digest(data);
-        evidence(&format!(
-            "C12_CAPTURE_FILE scenario={scenario} name={name} sha256={}",
-            hex_bytes(&digest)
-        ));
-    }
-    evidence(&format!(
-        "C12_CAPTURE session={session_id} command={command} result_sequence={result_sequence} delta_sequence={sequence}"
-    ));
     Ok(())
+}
+
+pub(super) fn cooldown_remaining(cast_at_us: u64, cooldown_ms: u64) -> TestResult<Duration> {
+    // Node and harness share the host epoch. Natural expiry emits no clear frame.
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?;
+    let expires = Duration::from_millis(cast_at_us.div_ceil(1_000) + cooldown_ms);
+    Ok(expires.saturating_sub(now))
 }
 
 fn wire_boundary(received: &Mutex<Vec<u8>>) -> TestResult<usize> {
@@ -572,7 +587,9 @@ pub(super) async fn verify_individual_perks(
             bps,
         )
         .await?;
-        fresh.service_liveness(Duration::from_secs(8)).await?;
+        fresh
+            .service_liveness(cooldown_remaining(control.cast_at_us, 8_000)?)
+            .await?;
         collect_hits(&fresh.take_events(), own, target, spell, &mut control.hits)?;
         control.verify_hits()?;
         evidence(&format!(
@@ -721,9 +738,11 @@ pub(super) async fn build_harmony<S: SessionStream>(
         require_cooldown(session, spell).await?;
     }
     // Swift Jab's authored attack-group cooldown is two seconds.
-    session.service_liveness(Duration::from_secs(2)).await?;
-    let trailing = session.take_events();
     let cast_at_us = owner_cast_clock(session, &path, offset, reply.command_id)?;
+    session
+        .service_liveness(cooldown_remaining(cast_at_us, 2_000)?)
+        .await?;
+    let trailing = session.take_events();
     if !(validate_client_cast_timers(session, &events, spell, 2_000, cast_at_us)?
         | validate_client_cast_timers(session, &trailing, spell, 2_000, cast_at_us)?)
     {
@@ -1132,6 +1151,7 @@ pub(super) async fn require_cooldown<S: SessionStream>(
 }
 
 struct CheckedCast {
+    cast_at_us: u64,
     target: EntityRef,
     command: u64,
     result_sequence: u64,
@@ -1227,6 +1247,7 @@ async fn cast_checked<S: SessionStream>(
         collect_hits(&trailing, own, target, spell, &mut hits)?;
     }
     let cast = CheckedCast {
+        cast_at_us,
         target,
         command: reply.command_id,
         result_sequence: reply.result_server_sequence,

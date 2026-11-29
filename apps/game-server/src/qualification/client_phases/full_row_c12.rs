@@ -479,9 +479,12 @@ impl Hunt {
         // shared attack-group gate independently of Greater Tiger Clash's timer.
         let builder = spell_by_words(client, "exori infir pug")?;
         super::client_row_c12::require_cooldown(client.session_mut(), builder).await?;
-        client.service_liveness(Duration::from_secs(2)).await?;
+        use super::client_row_c12::cooldown_remaining;
+        client
+            .service_liveness(cooldown_remaining(cast_at_us, 2_000)?)
+            .await?;
         super::client_row_c12::require_cooldown(client.session_mut(), spell).await?;
-        let window = tokio::time::Instant::now() + Duration::from_secs(8);
+        let window = tokio::time::Instant::now() + cooldown_remaining(cast_at_us, 8_000)?;
         while let Some(remaining) = window.checked_duration_since(tokio::time::Instant::now()) {
             client
                 .service_liveness(remaining.min(Duration::from_millis(250)))
@@ -2250,45 +2253,58 @@ fn c12_return_occupant_matches_tile_and_preserves_generation() {
     );
 }
 
-async fn wait_for_return_clear(
-    client: &mut DevClientSession,
-    at: TilePos,
-    initial: Vec<oteryn_dev_client::EntityRef>,
-) -> TestResult {
-    let mut occupants = initial;
-    let deadline = tokio::time::Instant::now() + COMMAND_BUDGET;
-    while !occupants.is_empty() {
-        evidence(&format!(
-            "C12_RETURN_OCCUPIED tile={at:?} occupants={occupants:?}"
-        ));
-        loop {
-            if tokio::time::Instant::now() >= deadline {
-                return Err(format!("C12 return occupants stayed on {at:?}: {occupants:?}").into());
-            }
-            client.service_liveness(Duration::from_millis(100)).await?;
-            let latest = return_occupants(client, at)?;
-            if latest != occupants {
-                occupants = latest;
-                break;
-            }
-        }
-    }
-    Ok(())
-}
-
 async fn walk_authored_return(
     client: &mut DevClientSession,
     world: &BundleWorld,
-    path: &[StepDirection],
+    home: TilePos,
 ) -> TestResult {
-    for &direction in path {
+    let mut visited = std::collections::HashSet::new();
+    loop {
         let from = tile(client.world_spatial().actor_position)?;
-        let at = destination(world, from, direction).ok_or("C12 return STEP has no landing")?;
-        let occupants = return_occupants(client, at)?;
-        wait_for_return_clear(client, at, occupants).await?;
+        if from == home {
+            return Ok(());
+        }
+        visited.insert(from);
+        let entities = client
+            .session_mut()
+            .world_entities()
+            .ok_or("C12 return entity view absent")?;
+        let mut occupied = std::collections::HashMap::new();
+        for entity in entities.others() {
+            let at = tile(entity.position)?;
+            if let Some(reference) = return_occupant(entity.kind, entity.entity, at, at) {
+                occupied.entry(at).or_insert_with(Vec::new).push(reference);
+            }
+        }
+        let available = |at| !visited.contains(&at) && !occupied.contains_key(&at);
+        let nominal = route_avoiding(world, from, |at| at == home, |at| !visited.contains(&at))
+            .ok_or("C12 no surface return route from the current tile")?;
+        let path = if nominal
+            .iter()
+            .try_fold(from, |at, &direction| {
+                destination(world, at, direction).filter(|&landing| available(landing))
+            })
+            .is_some()
+        {
+            nominal
+        } else {
+            let mut at = from;
+            for direction in nominal {
+                at = destination(world, at, direction).ok_or("C12 return step has no landing")?;
+                if let Some(occupants) = occupied.get(&at) {
+                    let occupant =
+                        harness_support::route_occupant(true, occupants.iter().copied())?;
+                    evidence(&format!(
+                        "C12_RETURN_OCCUPIED tile={at:?} occupant={occupant:?}"
+                    ));
+                }
+            }
+            route_avoiding(world, from, |at| at == home, available)
+                .ok_or("C12 no unoccupied surface return route to the authored endpoint")?
+        };
+        let direction = *path.first().ok_or("C12 surface return route is empty")?;
         walk_exact_route(client, world, &[direction]).await?;
     }
-    Ok(())
 }
 
 async fn prove_authored_hunt(
@@ -2365,9 +2381,7 @@ async fn prove_authored_hunt(
         return Err(format!("C12 Magic Rope landed at {landing:?}, expected {upstairs:?}").into());
     }
     evidence("C12_AUTHORED_RETURN rope=32296,32334,-8 landing=32296,32335,-7");
-    let back = route(world, upstairs, |at| at == home)
-        .ok_or("C12 no surface return route from the authored rope exit")?;
-    walk_authored_return(client, world, &back).await?;
+    walk_authored_return(client, world, home).await?;
     Ok(())
 }
 
