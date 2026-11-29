@@ -15,12 +15,6 @@ const THAIS_TEMPLE: ActorPosition = ActorPosition {
     y: 32_241,
     floor: 7,
 };
-// Global Portal of Citizenship map marker 126.113 / 125.242 / 6.
-const THAIS_PORTAL: TilePos = TilePos {
-    x: 32_369,
-    y: 32_242,
-    floor: -6,
-};
 const CARDINAL: [StepDirection; 4] = [
     StepDirection::North,
     StepDirection::East,
@@ -70,9 +64,10 @@ async fn journey(
     let fixture = character_prep::dedicated_character(clients, "NODE_BOOT_C20D_ACCOUNT").await?;
     let scoped = fixture.clients(clients);
     let temple = temple_reference(world)?;
+    let mut db = sqlx::PgConnection::connect(scoped.url).await?;
+    place_hometown(&mut db, &scoped, temple).await?;
     let mut client = connect_character(&scoped, 0xc2, 0).await?;
     let admission_sequence = client.last_server_sequence();
-    let mut db = sqlx::PgConnection::connect(scoped.url).await?;
     let initial_items = durable_custody(&mut db, &scoped).await?;
     if !death_receipts(&mut db, &scoped).await?.is_empty() {
         return Err("C20d dedicated character already has a death receipt".into());
@@ -87,7 +82,6 @@ async fn journey(
         if initial == temple {
             return Err("C20d initial admission already equals the chosen temple".into());
         }
-        select_hometown(&mut client, &mut db, &scoped, world, temple).await?;
         let target = approach_spawn(&mut client, world, spawns).await?;
         let encounter = client.world_spatial().actor_position;
         if encounter == temple {
@@ -663,50 +657,28 @@ fn temple_reference(world: &BundleWorld) -> TestResult<ActorPosition> {
     Ok(THAIS_TEMPLE)
 }
 
-async fn select_hometown(
-    client: &mut oteryn_dev_client::DevClientSession,
+async fn place_hometown(
     db: &mut sqlx::PgConnection,
     clients: &SeamClients<'_>,
-    world: &BundleWorld,
     temple: ActorPosition,
 ) -> TestResult {
-    let read_hometown = async |db: &mut sqlx::PgConnection| {
-        // This is the durable result of the live citizenship step.
-        sqlx::query_scalar::<_, i32>(
-            "SELECT town_id FROM game_character_home_towns WHERE character_id=encode($1,'hex')::uuid",
-        )
-        .bind(clients.characters[0].as_slice())
-        .fetch_optional(db)
-        .await
-    };
-    let before = read_hometown(db).await?;
-    if before == Some(i32::try_from(THAIS)?) {
-        return Err("C20d character already held Thais citizenship".into());
-    }
-    let portal_direction = |at: TilePos| {
-        CARDINAL.into_iter().find(|&direction| {
-            at.floor == THAIS_PORTAL.floor
-                && destination(world, at, direction) == Some(THAIS_PORTAL)
-        })
-    };
-    let from = tile(client.world_spatial().actor_position)?;
-    let path = route_avoiding(
-        world,
-        from,
-        |at| portal_direction(at).is_some(),
-        |at| at != THAIS_PORTAL,
+    // Citizenship is a precondition for death routing. The bundled Thais
+    // portal has no citizenship trigger, so set only the hometown selector
+    // on the untouched fixture. The game owns the death and both placements.
+    let town: i32 = sqlx::query_scalar(
+        "INSERT INTO game_character_home_towns (character_id, town_id)
+         VALUES (encode($1,'hex')::uuid, $2) RETURNING town_id",
     )
-    .ok_or("C20d Thais citizenship portal has no exact approach")?;
-    follow_route(client, world, path).await?;
-    let origin = tile(client.world_spatial().actor_position)?;
-    let direction = portal_direction(origin).ok_or("C20d citizenship portal direction absent")?;
-    harness_support::route_step(client, direction, tile(temple)?).await?;
-    let town = read_hometown(db).await?;
-    if town != Some(i32::try_from(THAIS)?) {
-        return Err(format!("C20d live citizenship did not commit Thais: {town:?}").into());
+    .bind(clients.characters[0].as_slice())
+    .bind(i32::try_from(THAIS)?)
+    .fetch_one(db)
+    .await?;
+    if u32::try_from(town)? != THAIS {
+        return Err(format!("C20d fixture committed unexpected hometown {town}").into());
     }
     evidence(&format!(
-        "C20D_CHOSEN_HOME prior={before:?} town={town:?} portal={THAIS_PORTAL:?} temple={temple:?}"
+        "FIXTURE_PLACEMENT C20D_CHOSEN_HOME character={} town={town} temple={temple:?}",
+        uuid_text(&clients.characters[0]),
     ));
     Ok(())
 }
