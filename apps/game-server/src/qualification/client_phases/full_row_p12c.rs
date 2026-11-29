@@ -480,12 +480,19 @@ async fn equip_pvp_axe(client: &mut DevClientSession, item: std::num::NonZeroU32
 pub(super) async fn stow_combat_equipment(client: &mut DevClientSession) -> TestResult {
     use oteryn_dev_client::client_runtime::inventory::MoveRequest;
     use oteryn_dev_client::{ItemMoveDestination, ItemMoveOutcome};
-    let equipment = client
+    let inventory = client
         .inventory()
-        .ok_or("missing combat participant inventory")?
-        .equipment
-        .clone();
+        .ok_or("missing combat participant inventory")?;
+    let backpack = inventory.main_backpack;
+    let equipment = inventory.equipment.clone();
+    let mut expected_equipment = equipment.clone();
+    let mut expected = full_row_w19a::quantities(client)?;
+    let open = client.open_container().cloned();
+    let views = client.session_mut().container_views().cloned();
     for entry in equipment {
+        *expected.entry(entry.item.item_definition_ref.get()).or_default() +=
+            u64::from(entry.item.count.get());
+        expected_equipment.retain(|equipped| equipped.slot != entry.slot);
         let reply = client
             .session_mut()
             .move_item_counted(MoveRequest {
@@ -497,13 +504,24 @@ pub(super) async fn stow_combat_equipment(client: &mut DevClientSession) -> Test
         if reply.outcome != ItemMoveOutcome::Moved {
             return Err(format!("P12c combat participant could not stow {:?}: {reply:?}", entry.slot).into());
         }
+        full_row_p05::wait_for_inventory(client, "p12c-stowed-combat-equipment", |client| {
+            client.inventory().is_some_and(|inventory| {
+                inventory.main_backpack == backpack
+                    && inventory.equipment == expected_equipment
+            }) && full_row_w19a::quantities(client).is_ok_and(|actual| actual == expected)
+        })
+        .await?;
+        if client.open_container() != open.as_ref()
+            || client.session_mut().container_views() != views.as_ref()
+        {
+            return Err("P12c stowing gear changed container views".into());
+        }
+        let duplicates = client.take_duplicate_outcomes();
+        if !duplicates.is_empty() {
+            return Err(format!("P12c stow received duplicate outcomes {duplicates:?}").into());
+        }
     }
-    full_row_p05::wait_for_inventory(client, "p12c-stowed-combat-equipment", |client| {
-        client
-            .inventory()
-            .is_some_and(|inventory| inventory.equipment.is_empty())
-    })
-    .await
+    Ok(())
 }
 
 use oteryn_dev_client::client_ui::cyclopedia_character as panel;
@@ -1063,78 +1081,6 @@ fn validate_kill_pages(first: Page, offset_one: Page) -> TestResult {
     Ok(())
 }
 
-async fn approach_poison_spider(
-    client: &mut DevClientSession,
-    world: &BundleWorld,
-    spawns: &oteryn_world_bundle::spawn::Table,
-) -> TestResult {
-    let from = tile(client.world_spatial().actor_position)?;
-    let points: Vec<_> = spawns
-        .sources
-        .iter()
-        .flat_map(|source| {
-            source.points.iter().filter_map(|point| {
-                let creature = spawns.creatures.get(point.creature as usize)?;
-                (creature.key == "oteryn:creature.poison_spider").then_some((source.floor, point))
-            })
-        })
-        .collect();
-    let route_to_spawn = route(world, from, |at| {
-        world
-            .base()
-            .tile(at.x, at.y, at.floor)
-            .is_some_and(|cell| !cell.protection_zone())
-            && points.iter().any(|(floor, point)| {
-                at.floor == *floor && at.x.abs_diff(point.x) <= 1 && at.y.abs_diff(point.y) <= 1
-            })
-    })
-    .ok_or("P12c authored poison spider spawn is unreachable")?;
-    walk_first_attempt(client, world, &route_to_spawn).await?;
-    let from = tile(client.world_spatial().actor_position)?;
-    let spider = client
-        .world_entities()
-        .and_then(|view| {
-            view.iter().find(|entry| {
-                entry.kind == oteryn_dev_client::EntityKind::Creature
-                    && tile(entry.position).is_ok_and(|at| at.floor == from.floor)
-                    && entry
-                        .display_name
-                        .as_ref()
-                        .and_then(|name| name.as_str().ok())
-                        .is_some_and(|name| name.eq_ignore_ascii_case("Poison Spider"))
-            })
-        })
-        .copied()
-        .ok_or("P12c authored encounter has no visible Poison Spider")?;
-    let target = tile(spider.position)?;
-    let approach = route(world, from, |at| {
-        at.floor == target.floor && at.x.abs_diff(target.x).max(at.y.abs_diff(target.y)) <= 1
-    })
-    .ok_or("P12c exact Poison Spider is unreachable")?;
-    walk_first_attempt(client, world, &approach).await?;
-    let end = tile(client.world_spatial().actor_position)?;
-    let still_adjacent = client.world_entities().is_some_and(|view| {
-        view.iter().any(|entry| {
-            entry.entity == spider.entity
-                && tile(entry.position).is_ok_and(|at| {
-                    end.floor == at.floor && end.x.abs_diff(at.x).max(end.y.abs_diff(at.y)) == 1
-                })
-        })
-    });
-    if !still_adjacent {
-        return Err(format!(
-            "P12c exact Poison Spider {:?} moved away during approach",
-            spider.entity
-        )
-        .into());
-    }
-    evidence(&format!(
-        "P12C_ENCOUNTER creature=Poison_Spider entity={:?}",
-        spider.entity
-    ));
-    Ok(())
-}
-
 pub(super) async fn die_to_isolated_spider(
     client: &mut DevClientSession,
     world: &BundleWorld,
@@ -1191,16 +1137,6 @@ pub(super) async fn die_to_isolated_spider(
     evidence(&format!(
         "P12C_ENCOUNTER creature=Poison_Spider entity={spider:?} lure={lure:?} distance={distance}"
     ));
-    observe_temple_respawn(client, temple).await
-}
-
-pub(super) async fn die_to_spider(
-    client: &mut DevClientSession,
-    world: &BundleWorld,
-    spawns: &oteryn_world_bundle::spawn::Table,
-    temple: TilePos,
-) -> TestResult {
-    approach_poison_spider(client, world, spawns).await?;
     observe_temple_respawn(client, temple).await
 }
 
@@ -1279,7 +1215,8 @@ async fn journey(core: &SeamClients<'_>) -> TestResult {
     }
 
     let temple = expected_home_temple(clients, world, clients.characters[0]).await?;
-    die_to_spider(&mut client, world, &metadata.spawns, temple).await?;
+    stow_combat_equipment(&mut client).await?;
+    die_to_isolated_spider(&mut client, world, temple).await?;
     let after = query(&mut client, 0, 50).await?;
     if !one_pve_death(baseline, after) {
         return Err(format!("step 4 history delta: before={baseline:?} after={after:?}; need one death and retained PvP kill").into());
