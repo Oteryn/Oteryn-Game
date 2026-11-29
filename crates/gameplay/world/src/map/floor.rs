@@ -544,7 +544,8 @@ pub fn table_of(cells: &NativeEntryMovementCells) -> Option<&FloorTable> {
     }
 }
 
-fn current_teleport(cells: &NativeEntryMovementCells, at: TilePos) -> Option<TilePos> {
+/// The current authored destination, accounting for hidden and transformed sources.
+pub fn current_teleport(cells: &NativeEntryMovementCells, at: TilePos) -> Option<TilePos> {
     let NativeMovementCollisionIndex::Bundle(index) = cells.index() else {
         return None;
     };

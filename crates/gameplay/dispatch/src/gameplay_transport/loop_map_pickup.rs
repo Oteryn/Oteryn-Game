@@ -50,7 +50,7 @@ pub(super) async fn move_map_item(
         return refused(LoopMoveRefusal::NotSupported);
     };
     let actor_at = (at.at.x, at.at.y, at.at.floor);
-    let mut teleport = None;
+    let mut teleport_hops = Vec::new();
     let destination = match request.target {
         LoopTarget::MainBackpack => LoopDestination::MainBackpack,
         LoopTarget::Container(ItemKey::Instance(id)) => LoopDestination::Container(id),
@@ -60,9 +60,9 @@ pub(super) async fn move_map_item(
                 Some(origin) => origin.drop_cell(base, to),
                 None => {
                     ground_teleport::drop_position(base, admission.movement_cells(), actor_at, to)
-                        .map(|landed| {
-                            teleport = (landed != to).then_some((to, landed));
-                            ground_cell(landed.x, landed.y, landed.floor)
+                        .map(|hops| {
+                            teleport_hops = hops;
+                            ground_cell(to.x, to.y, to.floor)
                         })
                 }
             };
@@ -190,8 +190,9 @@ pub(super) async fn move_map_item(
     {
         return refused(LoopMoveRefusal::NoRoom);
     }
-    if let Some(route) = teleport
-        && !ground_teleport::current(admission, actor, fence, actor_at, route).await
+    if let LoopTarget::Ground(entry) = request.target
+        && !teleport_hops.is_empty()
+        && !ground_teleport::current(admission, actor, fence, actor_at, entry, &teleport_hops).await
     {
         return stale;
     }
@@ -301,14 +302,28 @@ pub(super) async fn move_map_item(
         )),
         destination,
     };
-    if let Some(route) = teleport
-        && !ground_teleport::current(admission, actor, fence, actor_at, route).await
+    if let LoopTarget::Ground(entry) = request.target
+        && !teleport_hops.is_empty()
+        && !ground_teleport::current(admission, actor, fence, actor_at, entry, &teleport_hops).await
     {
         return stale;
     }
     let weights = NativeItemWeights(native).with_wheel(admission.premium_coordinator);
     // Capability 510: the picked-up entry takes the requested container slot.
     let result = match request.slot {
+        slot if !teleport_hops.is_empty() => {
+            ground_teleport::commit(
+                admission,
+                permit,
+                &fence,
+                candidate.request().command,
+                &weights,
+                pickup,
+                slot,
+                &teleport_hops,
+            )
+            .await
+        }
         Some(slot) => {
             admission
                 .root

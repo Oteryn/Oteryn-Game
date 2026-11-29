@@ -2,46 +2,81 @@ use super::*;
 use crate::content::bundle_spell_tiles::tile_pos;
 use crate::content::native_cell_lookup::NativeMovementCollisionIndex;
 use crate::content::{LogicalCell, NativeEntryMovementCells};
+use crate::durability::item_loop_move::LoopMoveReceipt;
+use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::map::boot::BundleCollisionIndexExt;
+
+const MAX_TELEPORT_HOPS: usize = 16;
 
 pub(super) fn drop_position(
     base: &WorldBase,
     cells: &NativeEntryMovementCells,
     actor: (i32, i32, i16),
     to: WorldTilePosition,
-) -> Result<WorldTilePosition, LoopMoveResult> {
+) -> Result<Vec<WorldTilePosition>, LoopMoveResult> {
     drop_cell(base, actor, to)?;
-    Ok(landing(cells, to).unwrap_or(to))
+    route(cells, to)
 }
 
-pub(super) fn landing(
+pub(super) fn route(
+    cells: &NativeEntryMovementCells,
+    entry: WorldTilePosition,
+) -> Result<Vec<WorldTilePosition>, LoopMoveResult> {
+    let mut hops = Vec::new();
+    let mut from = entry;
+    for _ in 0..MAX_TELEPORT_HOPS {
+        let Some(to) = landing(cells, from)? else {
+            break;
+        };
+        if to == entry || hops.contains(&to) {
+            break;
+        }
+        hops.push(to);
+        from = to;
+    }
+    Ok(hops)
+}
+
+fn landing(
     cells: &NativeEntryMovementCells,
     to: WorldTilePosition,
-) -> Option<WorldTilePosition> {
+) -> Result<Option<WorldTilePosition>, LoopMoveResult> {
     let NativeMovementCollisionIndex::Bundle(index) = cells.index() else {
-        return None;
+        return Ok(None);
     };
+    let blocked = LoopMoveResult::Refused(LoopMoveRefusal::Blocked);
     let source = LogicalCell {
         x: to.x,
         y: to.y,
         z: -i32::from(to.floor),
     };
-    let target = crate::map::floor::resolve_teleport_arrival(cells, source).ok()?;
-    cells.index().lookup(cells.scope(), source).ok()?;
+    let from = tile_pos(source).ok_or(blocked)?;
+    let Some(destination) = crate::map::floor::current_teleport(cells, from) else {
+        return Ok(None);
+    };
+    let target = if destination == from {
+        source
+    } else {
+        crate::map::floor::resolve_teleport_arrival(cells, source).map_err(|_| blocked)?
+    };
+    cells
+        .index()
+        .lookup(cells.scope(), source)
+        .map_err(|_| blocked)?;
     let map = index.map();
-    let at = tile_pos(target)?;
+    let at = tile_pos(target).ok_or(blocked)?;
     // Ground custody stays with this bundle's item owner.
-    if map.facts.house_id(tile_pos(source)?).is_some()
+    if map.facts.house_id(from).is_some()
         || map.facts.house_id(at).is_some()
         || map.overlay.base().tile(at.x, at.y, at.floor).is_none()
     {
-        return None;
+        return Err(blocked);
     }
-    Some(WorldTilePosition {
+    Ok(Some(WorldTilePosition {
         x: target.x,
         y: target.y,
         floor: i16::from(at.floor),
-    })
+    }))
 }
 
 pub(super) async fn current(
@@ -49,7 +84,8 @@ pub(super) async fn current(
     actor: ExactActorRef,
     fence: CurrentCharacterItemFence,
     origin: (i32, i32, i16),
-    route: (WorldTilePosition, WorldTilePosition),
+    entry: WorldTilePosition,
+    hops: &[WorldTilePosition],
 ) -> bool {
     let mut runtime = admission.runtime.lock().await;
     runtime.owner_fence().is_ok()
@@ -60,12 +96,46 @@ pub(super) async fn current(
             .is_ok_and(|facts| facts.control_loss.is_none())
         && super::super::bundle_map_position(&mut runtime, admission.movement_cells(), actor)
             .is_some_and(|at| (at.at.x, at.at.y, at.at.floor) == origin)
-        && landing(admission.movement_cells(), route.0) == Some(route.1)
+        && route(admission.movement_cells(), entry).is_ok_and(|route| route == hops)
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "forward the fenced move and qualified hops"
+)]
+pub(super) async fn commit(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    permit: &SpellLanePermit,
+    fence: &CurrentCharacterItemFence,
+    command: CommandRef,
+    weights: &impl ItemLoopContent,
+    request: LoopMoveRequest,
+    slot: Option<u32>,
+    hops: &[WorldTilePosition],
+) -> Result<Result<LoopMoveReceipt, LoopMoveRefusal>, crate::durability::DurabilityError> {
+    let hops: Vec<_> = hops
+        .iter()
+        .map(|at| ground_cell(at.x, at.y, at.floor))
+        .collect();
+    admission
+        .root
+        .commit_item_loop_teleport(
+            permit,
+            admission.character,
+            admission.holder,
+            fence,
+            command,
+            weights,
+            request,
+            slot,
+            &hops,
+        )
+        .await
 }
 
 #[cfg(test)]
 #[test]
-fn ground_teleport_drop_uses_landing_without_extending_reach() {
+fn ground_teleport_drop_uses_landing_without_extending_reach() -> Result<(), String> {
     use crate::map::boot::{
         boot,
         tests::{floor_items, floor_pins, teleport_bundle},
@@ -73,22 +143,32 @@ fn ground_teleport_drop_uses_landing_without_extending_reach() {
 
     let (runtime, _, _) = super::super::actor_spell::tests::runtime_with_player(0xbd);
     let world = runtime.binding().world_id();
-    let channel = runtime.binding().channel_id().expect("channel fixture");
-    let room = crate::content::qualify_native_entry_room(world).expect("entry room");
+    let channel = runtime.binding().channel_id().ok_or("channel fixture")?;
+    let room =
+        crate::content::qualify_native_entry_room(world).map_err(|error| format!("{error:?}"))?;
     let (bytes, pins) = teleport_bundle();
-    let map =
-        boot(&bytes, &floor_pins(pins), world, channel, floor_items).expect("teleport bundle");
+    let map = boot(&bytes, &floor_pins(pins), world, channel, floor_items)
+        .map_err(|error| format!("{error:?}"))?;
     let cells = map
         .movement_cells(room.movement_cells())
-        .expect("bundle cells");
+        .map_err(|error| format!("{error:?}"))?;
     let base = map.base();
     let at = |x| WorldTilePosition { x, y: 1, floor: -8 };
 
-    assert_eq!(drop_position(base, &cells, (0, 0, -8), at(0)), Ok(at(5)));
+    assert_eq!(
+        drop_position(base, &cells, (0, 0, -8), at(0)),
+        Ok(vec![at(5)])
+    );
     assert_eq!(
         drop_position(base, &cells, (0, 0, -8), at(3)),
         Err(LoopMoveResult::TooFar)
     );
-    assert_eq!(drop_position(base, &cells, (3, 1, -8), at(3)), Ok(at(3)));
-    assert_eq!(drop_position(base, &cells, (4, 1, -8), at(4)), Ok(at(4)));
+    assert_eq!(drop_position(base, &cells, (5, 1, -8), at(5)), Ok(vec![]));
+    for x in [3, 4] {
+        assert_eq!(
+            drop_position(base, &cells, (x, 1, -8), at(x)),
+            Err(LoopMoveResult::Refused(LoopMoveRefusal::Blocked)),
+        );
+    }
+    Ok(())
 }

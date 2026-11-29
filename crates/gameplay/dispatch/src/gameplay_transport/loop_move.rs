@@ -1194,7 +1194,7 @@ pub(super) async fn move_loop_item_with_house_capacity(
         (Some(_), _) => return LoopMoveResult::TooFar,
         (None, _) => None,
     };
-    let mut teleport_landing = None;
+    let mut teleport_hops = Vec::new();
     let destination = match request.target {
         LoopTarget::MainBackpack => LoopDestination::MainBackpack,
         LoopTarget::Container(ItemKey::Instance(container)) => {
@@ -1224,19 +1224,19 @@ pub(super) async fn move_loop_item_with_house_capacity(
                     return refused(LoopMoveRefusal::Blocked);
                 }
                 source_drop_cell(base, *at, to)
-                    .map(|_| ground_teleport::landing(admission.movement_cells(), to).unwrap_or(to))
+                    .and_then(|_| ground_teleport::route(admission.movement_cells(), to))
             } else {
                 ground_teleport::drop_position(base, admission.movement_cells(), *at, to)
             };
-            let landed = match position {
-                Ok(landed) => landed,
+            teleport_hops = match position {
+                Ok(hops) => hops,
                 Err(result) => return result,
             };
-            if landed != to {
-                if !ground_teleport::current(admission, actor, fence, *at, (to, landed)).await {
+            if !teleport_hops.is_empty() {
+                if !ground_teleport::current(admission, actor, fence, *at, to, &teleport_hops).await
+                {
                     return refused(LoopMoveRefusal::Stale);
                 }
-                teleport_landing = Some(landed);
             } else if !rat_corpse
                 && let Some(mailbox) = mailbox
                 && let Some(posted) =
@@ -1247,7 +1247,7 @@ pub(super) async fn move_loop_item_with_house_capacity(
                 return posted;
             }
             LoopDestination::Ground(LoopGround {
-                spatial_position: ground_cell(landed.x, landed.y, landed.floor),
+                spatial_position: ground_cell(to.x, to.y, to.floor),
                 map_revision: map_revision(base),
                 content_revision: content_revision.clone(),
                 placement_context: placement_context.clone(),
@@ -1265,8 +1265,7 @@ pub(super) async fn move_loop_item_with_house_capacity(
     };
     let command_ref = CommandRef::new(command.game_session_id, command_id);
     // Native tile teleports take precedence over the entry tile's AddItem scripts.
-    // The landing itself is a relocation child and triggers no further arrival.
-    let (ring_target, seed_target, assembly_target) = if teleport_landing.is_some() {
+    let (ring_target, seed_target, assembly_target) = if !teleport_hops.is_empty() {
         (None, None, None)
     } else {
         (ring_target, seed_target, assembly_target)
@@ -1294,7 +1293,7 @@ pub(super) async fn move_loop_item_with_house_capacity(
     } else {
         None
     };
-    let elemental_result = if teleport_landing.is_none() {
+    let elemental_result = if teleport_hops.is_empty() {
         admission
             .commit_elemental_arrival(
                 &mut permit,
@@ -1377,6 +1376,19 @@ pub(super) async fn move_loop_item_with_house_capacity(
                 )
                 .await
         }
+        Ok(None) if !teleport_hops.is_empty() => {
+            ground_teleport::commit(
+                admission,
+                &permit,
+                &fence,
+                command_ref,
+                &NativeItemWeights(native).with_wheel(admission.premium_coordinator),
+                loop_request,
+                request.slot,
+                &teleport_hops,
+            )
+            .await
+        }
         // Capability 510: the placed entry takes the requested slot in the same transaction.
         Ok(None) => match request.slot {
             Some(slot) => {
@@ -1443,11 +1455,17 @@ pub(super) async fn move_loop_item_with_house_capacity(
     }
     // Publish the tile-order event while the same Channel lane still excludes
     // observers. Even pickup + re-drop between two view polls must append the item.
-    let ground_position = match request.target {
-        LoopTarget::Ground(to) => Some(teleport_landing.unwrap_or(to)),
+    let ground_position = match (request.target, &committed) {
+        (LoopTarget::Ground(to), Ok(Ok(receipt))) => Some(
+            receipt
+                .teleport_landing
+                .map_or(to, |(x, y, floor)| WorldTilePosition { x, y, floor }),
+        ),
         _ => None,
     };
-    if touches_ground && matches!(committed, Ok(Ok(_))) {
+    if touches_ground
+        && matches!(&committed, Ok(Ok(receipt)) if teleport_hops.is_empty() || !receipt.replayed)
+    {
         admission
             .states
             .browse_fields

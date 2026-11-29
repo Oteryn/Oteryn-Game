@@ -146,6 +146,17 @@ pub async fn check_ground_cell_root_insert_in_transaction(
     ground: &GroundPlacement,
     item_instance_id: &[u8; 16],
 ) -> Result<(), GroundCellAdmissionError> {
+    check_ground_cell_root_insert_or_keep(tx, authority, ground, item_instance_id, false).await
+}
+
+/// A fenced relocation can retain its verified source root without increasing occupancy.
+pub(super) async fn check_ground_cell_root_insert_or_keep(
+    tx: &mut Transaction<'_, Postgres>,
+    authority: &SpellItemScopeAuthority,
+    ground: &GroundPlacement,
+    item_instance_id: &[u8; 16],
+    keep_existing: bool,
+) -> Result<(), GroundCellAdmissionError> {
     let target = SpellGroundTarget {
         item_profile_source: None,
         spatial_position: ground.spatial_position.clone(),
@@ -155,15 +166,18 @@ pub async fn check_ground_cell_root_insert_in_transaction(
     };
     let remaining =
         check_ground_cell_root_admission_in_transaction(tx, authority, &target, &[]).await?;
+    let present = remaining
+        .iter()
+        .any(|item| &item.item_instance_id == item_instance_id);
+    if keep_existing && present {
+        return Ok(());
+    }
     if remaining.len() >= GROUND_CELL_ROOT_LIMIT {
         return Err(GroundCellAdmissionError::Limit(
             GroundCellLimitError::NotEnoughRoom,
         ));
     }
-    if remaining
-        .iter()
-        .any(|item| &item.item_instance_id == item_instance_id)
-    {
+    if present {
         return Err(GroundCellAdmissionError::Limit(
             GroundCellLimitError::IncompatibleInput,
         ));

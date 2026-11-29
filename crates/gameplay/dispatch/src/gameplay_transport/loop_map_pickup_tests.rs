@@ -18,7 +18,7 @@ use crate::gameplay_transport::world_map::{MapUpdate, SessionMapView};
 use crate::map::boot::{BootPins, boot, tests as bundle_fixture};
 use crate::map::facts::ItemDefinition;
 use oteryn_protocol_oteryn::item_view::{
-    ItemMoveDestination, ItemMoveIntent, ItemMoveOutcome, ItemMoveSelection,
+    ItemMoveDestination, ItemMoveIntent, ItemMoveOutcome, ItemMoveSelection, WorldTilePosition,
     encode_item_move_intent_for,
 };
 
@@ -31,20 +31,42 @@ const SELECTION: ItemMoveSelection = ItemMoveSelection {
 
 #[test]
 fn map_pickup_dispatch_mints_moves_rehides_resends_and_replays_after_a_crash() -> TestResult {
-    scenario(true, false, 0)
+    scenario(true, false, 0, None)
 }
 
 #[test]
 fn map_pickup_dispatch_refusals_write_nothing_and_preserve_the_handle() -> TestResult {
-    scenario(false, true, 0)
+    scenario(false, true, 0, None)
 }
 
 #[test]
 fn map_pickup_dispatch_to_main_backpack_resends_its_tile() -> TestResult {
-    scenario(false, false, 0)
+    scenario(false, false, 0, None)
 }
 
-fn scenario(crash: bool, full: bool, epoch: u64) -> TestResult {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Teleport {
+    Chain,
+    Full,
+    Blocked,
+}
+
+#[test]
+fn item_teleport_chain_commits_and_replays() -> TestResult {
+    scenario(false, false, 0, Some(Teleport::Chain))
+}
+
+#[test]
+fn item_teleport_full_landing_keeps_the_entry() -> TestResult {
+    scenario(false, false, 0, Some(Teleport::Full))
+}
+
+#[test]
+fn item_teleport_blocked_landing_writes_nothing() -> TestResult {
+    scenario(false, false, 0, Some(Teleport::Blocked))
+}
+
+fn scenario(crash: bool, full: bool, epoch: u64, teleport: Option<Teleport>) -> TestResult {
     // These three full database bootstraps share the test cluster. Serialize this fixture's
     // setup/teardown so concurrent migrations cannot exhaust the owner's fixed DB deadlines.
     static DATABASE_BOOT: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -112,10 +134,62 @@ fn scenario(crash: bool, full: bool, epoch: u64) -> TestResult {
             .ok_or("coin id")?
             .get()
             - 1;
-        let (bytes, bundle_pins) = bundle_fixture::bundle_with_item_ids(
+        let (mut bytes, mut bundle_pins) = bundle_fixture::bundle_with_item_ids(
             (&backpack_definition.production_key, box_id),
             (&coin_definition.production_key, coin_id),
         );
+        if teleport.is_some() {
+            let mut bundle = oteryn_world_bundle::bundle::read(&bytes).map_err(debug)?;
+            bundle.manifest.palette[0].key = "oteryn:terrain.tibia.i100".into();
+            let portal = "oteryn:item.tibia.i37001";
+            let palette = u32::try_from(bundle.manifest.palette.len())?;
+            bundle
+                .manifest
+                .palette
+                .push(oteryn_world_bundle::writer::PaletteEntry {
+                    key: portal.into(),
+                    family: oteryn_world_bundle::writer::Family::Item,
+                    id: index
+                        .definition_ref("Item", portal, "definition-r1")
+                        .ok_or("portal ref")?
+                        .get()
+                        - 1,
+                    terrain: None,
+                });
+            let tiles = &mut bundle.sectors[0].tiles;
+            let mut plain = tiles
+                .iter()
+                .find(|tile| tile.x == 7)
+                .ok_or("grass tile")?
+                .clone();
+            plain.items.truncate(1);
+            tiles.retain(|tile| tile.x != 6);
+            for (x, to) in [(6, Some(11)), (8, Some(9)), (9, Some(10)), (10, None)] {
+                let mut tile = plain.clone();
+                tile.x = x;
+                if let Some(to) = to {
+                    tile.items.push(oteryn_world_bundle::sector::Item {
+                        palette,
+                        depth: 0,
+                        attrs: oteryn_world_bundle::sector::Attrs {
+                            teleport: Some((to, 0, (-7_i8).to_ne_bytes()[0])),
+                            ..Default::default()
+                        },
+                    });
+                }
+                tiles.push(tile);
+            }
+            tiles.sort_by_key(|tile| (tile.y, tile.x));
+            bytes = oteryn_world_bundle::writer::write(
+                &bundle.manifest,
+                &bundle.sectors,
+                &bundle.spawns,
+            )
+            .map_err(debug)?;
+            bundle_pins.digest = oteryn_world_bundle::bundle::read(&bytes)
+                .map_err(debug)?
+                .digest;
+        }
         let base = crate::map::load(&bytes, &bundle_pins).map_err(debug)?;
         let world = boot(
             &bytes,
@@ -351,6 +425,96 @@ fn scenario(crash: bool, full: bool, epoch: u64) -> TestResult {
             .ok_or("key")?,
             reset_epoch: epoch,
         };
+        if let Some(teleport) = teleport {
+            use crate::durability::map_item_mint_audit::map_item_spatial_position as cell;
+            if teleport == Teleport::Full {
+                let revision = format!(
+                    "sha256:{}",
+                    native
+                        .source_digest()
+                        .iter()
+                        .map(|byte| format!("{byte:02x}"))
+                        .collect::<String>()
+                );
+                let mut tx = harness.pool.begin().await?;
+                sqlx::query("SET LOCAL session_replication_role = replica")
+                    .execute(&mut *tx)
+                    .await?;
+                sqlx::query("WITH roots AS (
+                    INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id)
+                    SELECT game_character_uuid_v7(),encode($1,'hex')::uuid,'Item',$2,'definition-r1',1,1,game_character_uuid_v7()
+                    FROM generate_series(1,$3) RETURNING item_instance_id,world_id
+                ) INSERT INTO game_item_ground_locations(item_instance_id,world_id,channel_id,runtime_scope_ownership_generation,spatial_position,corpse_ref,map_revision,content_revision,native_room_placement_context,stack_ordinal)
+                  SELECT item_instance_id,world_id,encode($4,'hex')::uuid,1,$5,convert_to('fixture','UTF8'),$6,$7,$8,nextval('game_item_ground_stack_ordinal_seq') FROM roots")
+                    .bind(id(42).as_slice()).bind(&coin_definition.production_key)
+                    .bind(i32::try_from(crate::durability::ground_cell_limit::GROUND_CELL_ROOT_LIMIT)?)
+                    .bind(id(43).as_slice()).bind(cell(9,0,-7)).bind(world.map_revision())
+                    .bind(revision).bind(activated_pin.frame_binding().digest().as_slice()).execute(&mut *tx).await?;
+                tx.commit().await?;
+            }
+            let before = footprint(&harness.pool).await?;
+            for (command_id, source) in [
+                (20, ItemKey::Instance(carried.ok_or("carried bag")?)),
+                (21, key),
+            ] {
+                let command = UseCommand {
+                    game_session_id: session,
+                    command_id,
+                    item_fence: Some(fence),
+                };
+                let x = if teleport == Teleport::Blocked { 6 } else { 8 };
+                let payload = encode_item_move_intent_for(
+                    &ItemMoveIntent {
+                        source: items.table().handle(&source).ok_or("source handle")?,
+                        destination: ItemMoveDestination::Ground(WorldTilePosition {
+                            x,
+                            y: 0,
+                            floor: 7,
+                        }),
+                    },
+                    SELECTION,
+                )
+                .map_err(debug)?;
+                let mut replay = SessionItemView::resume(ItemViewContinuity::default());
+                for view in [&mut items, &mut replay] {
+                    super::maintain_ready(owner.root).await?;
+                    let result = item_move(
+                        &owner, deps.actor, command, &payload, SELECTION, false, view,
+                    )
+                    .await;
+                    if teleport == Teleport::Blocked {
+                        assert!(
+                            matches!(
+                                result,
+                                ItemMoveStep::Result(ItemMoveOutcome::Blocked, _)
+                                    | ItemMoveStep::Refused(ItemMoveOutcome::Blocked, _)
+                            ),
+                            "{result:?}"
+                        );
+                        assert_eq!(footprint(&harness.pool).await?, before);
+                        break;
+                    }
+                    assert!(
+                        matches!(result, ItemMoveStep::Result(ItemMoveOutcome::Moved, _)),
+                        "{result:?}"
+                    );
+                    let positions: Vec<Vec<u8>> = sqlx::query_scalar(
+                        "SELECT g.spatial_position FROM game_item_loop_move_receipts r
+                         JOIN game_item_loop_move_lines l USING(transaction_id)
+                         JOIN game_item_ground_locations g USING(item_instance_id)
+                         WHERE r.command_id=$1::bigint AND l.to_spatial_position=g.spatial_position",
+                    ).bind(i64::try_from(command_id)?).fetch_all(&harness.pool).await?;
+                    assert_eq!(
+                        positions,
+                        [cell(if teleport == Teleport::Full { 8 } else { 10 }, 0, -7)]
+                    );
+                }
+            }
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
         let handle = items.table().handle(&key).ok_or("map handle")?;
         if epoch != 0 {
             assert!(matches!(
