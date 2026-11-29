@@ -76,6 +76,12 @@ fn track_aggressors(event: &SessionEvent, aggressors: &mut Vec<EntityRef>) -> Te
 
 fn drain_aggressors(client: &mut DevClientSession, aggressors: &mut Vec<EntityRef>) -> TestResult {
     for event in client.take_events() {
+        if matches!(
+            event,
+            SessionEvent::AnalyserFacts(_) | SessionEvent::AnalyserAttributedFacts(_)
+        ) {
+            return Err("unexpected analyser batch during the Rat approach".into());
+        }
         track_aggressors(&event, aggressors)?;
     }
     Ok(())
@@ -106,6 +112,9 @@ struct RatObservation<'a> {
     last_position: ActorPosition,
     inventory_before: &'a CharacterInventory,
     corpse: Option<OpenContainer>,
+    health: u32,
+    received: u64,
+    recovered: u64,
 }
 
 fn check_collateral(
@@ -184,6 +193,17 @@ fn collect(
             }
             SessionEvent::AnalyserFacts(_) | SessionEvent::AnalyserAttributedFacts(_) => {
                 return Err("analyser event disagrees with negotiated attribution".into());
+            }
+            SessionEvent::ActorVitals(delta) => {
+                let next = delta.value.health;
+                target_state.received += u64::from(target_state.health.saturating_sub(next));
+                target_state.recovered += u64::from(next.saturating_sub(target_state.health));
+                evidence(&format!(
+                    "N07C_COMBAT_VITALS sequence={} before={} after={next}",
+                    delta.server_sequence, target_state.health
+                ));
+                target_state.health = next;
+                continue;
             }
             SessionEvent::ActorCombatState(delta) => {
                 target_state.target_selected |= delta.value.target == Some(target);
@@ -462,6 +482,11 @@ async fn fight(
         let handle = candidates.next()?;
         candidates.next().is_none().then_some(handle)
     };
+    let health = client
+        .session_mut()
+        .actor_vitals()
+        .ok_or("Rat fight initial server vitals missing")?
+        .health;
     let attack = client
         .session_mut()
         .attack_target(Some(&target.entity))
@@ -475,6 +500,9 @@ async fn fight(
         last_position: target.position,
         inventory_before,
         corpse: None,
+        health,
+        received: 0,
+        recovered: 0,
     };
     let mut facts = Vec::new();
     let mut events = Vec::new();
@@ -564,6 +592,26 @@ async fn fight(
             aggressors,
         )?;
     }
+    let received: u64 = facts
+        .iter()
+        .filter_map(|fact| match fact {
+            AnalyserFact::DamageInput { value, .. } => Some(u64::from(value.get())),
+            _ => None,
+        })
+        .sum();
+    let healing: u64 = facts
+        .iter()
+        .filter_map(|fact| match fact {
+            AnalyserFact::Impact(AnalyserImpact::Healing(value)) => Some(u64::from(value.get())),
+            _ => None,
+        })
+        .sum();
+    if received != target_state.received || healing != 0 {
+        return Err(format!(
+            "Rat analyser combat totals received={received} expected_received={} healing={healing} expected_healing=0 passive_recovery={}",
+            target_state.received, target_state.recovered
+        ).into());
+    }
     let counts = |items: Vec<(u32, u32)>| {
         let mut counts = BTreeMap::<u32, u64>::new();
         for (id, count) in items {
@@ -606,12 +654,18 @@ async fn fight(
             _ => None,
         })
         .sum();
-    if actual_gold != reported_gold || !(1..=4).contains(&actual_gold) || actual_cheese > 1 {
+    if reported_gold != 0 {
+        return Err(format!(
+            "BLOCKER-SERVER N07c uncollected corpse gold reported as loot before inventory move handle={handle} analyser_gold={reported_gold} session={}",
+            uuid_text(client.join_snapshot().game_session_id.as_bytes())
+        ).into());
+    }
+    if !(1..=4).contains(&actual_gold) || actual_cheese > 1 {
         return Err(format!("Rat corpse totals gold={actual_gold} cheese={actual_cheese} analyser_gold={reported_gold}").into());
     }
-    if actual != reported {
+    if !reported.is_empty() {
         return Err(format!(
-            "Rat corpse loot differs from analyser facts actual={actual:?} reported={reported:?}"
+            "Rat uncollected corpse items reported as loot actual={actual:?} reported={reported:?}"
         )
         .into());
     }

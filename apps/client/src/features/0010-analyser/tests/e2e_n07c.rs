@@ -134,6 +134,7 @@ fn e2e_n07c_replays_kill_facts_into_the_analyser_selector() -> Result<(), Error>
     };
     let damage = total("damage ")?;
     let received = total("received ")?;
+    let healing = total("healing ")?;
     assert_eq!((kills, raw, gained, damage), ("1", "5", "10", 20));
     assert!(gold.parse::<u64>()? > 0 && items.parse::<u64>()? > 0);
 
@@ -151,6 +152,7 @@ fn e2e_n07c_replays_kill_facts_into_the_analyser_selector() -> Result<(), Error>
     assert_eq!(panel.dropped, dropped);
     assert_eq!(panel.damage, damage);
     assert_eq!(panel.received, received);
+    assert_eq!(panel.healing, healing);
 
     let select = |tool: Tool| {
         assert!(link.analyser_select(tool.key()));
