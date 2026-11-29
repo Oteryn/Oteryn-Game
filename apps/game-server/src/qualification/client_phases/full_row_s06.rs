@@ -415,10 +415,26 @@ pub(super) async fn loot_hunter(
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
     let mut removed = false;
+    let health = |detail| match detail {
+        EntityDetail::Actor { health_percent, .. }
+        | EntityDetail::ActorWithIcons { health_percent, .. } => Some(health_percent),
+        _ => None,
+    };
+    let mut last_health = health(target.detail);
+    let mut damage_receipts = 0;
     let mut last_position = target.position;
     let corpse = loop {
-        client.service_liveness(Duration::from_millis(100)).await?;
-        for event in client.take_events() {
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        let events = match client.session_mut().wait_for_events(remaining).await {
+            Ok(events) => events,
+            Err(error) => {
+                return Err(format!(
+                    "hunt event wait failed: attack_command_id={command_id} target={:?} damage_receipts={damage_receipts} removed={removed}: {error}",
+                    target.entity
+                ).into());
+            }
+        };
+        for event in events {
             if observe_hunt
                 && let oteryn_dev_client::SessionEvent::Presentation(delta) = &event
             {
@@ -429,6 +445,7 @@ pub(super) async fn loot_hunter(
                     } = receipt.kind
                         && victim == target.entity
                     {
+                        damage_receipts += 1;
                         evidence(&format!(
                             "W05c_HUNTER_DAMAGE attack_command_id={command_id} server_sequence={} receipt={receipt:?}",
                             delta.server_sequence
@@ -445,34 +462,54 @@ pub(super) async fn loot_hunter(
                     .find(|entry| entry.entity == target.entity)
                 {
                     last_position = updated.position;
+                    let current_health = health(updated.detail);
+                    if observe_hunt && current_health != last_health {
+                        evidence(&format!(
+                            "W05c_HUNTER_HEALTH attack_command_id={command_id} target={:?} server_sequence={} before={last_health:?} after={current_health:?}",
+                            target.entity, delta.server_sequence
+                        ));
+                    }
+                    last_health = current_health;
                 }
-                removed |= delta.value.leave.contains(&target.entity);
+                if !removed && delta.value.leave.contains(&target.entity) {
+                    removed = true;
+                    if observe_hunt {
+                        evidence(&format!(
+                            "W05c_HUNTER_REMOVED attack_command_id={command_id} target={:?} server_sequence={}",
+                            target.entity, delta.server_sequence
+                        ));
+                        verdict::Harness::global().progress("Hunter target removal");
+                    }
+                }
             }
         }
-        if let Some(corpse) = client
-            .world_entities()
-            .and_then(|entities| {
-                entities.iter().find(|entry| {
-                    entry.kind == EntityKind::Corpse
-                        && expected_corpse.is_none_or(|identity| entry.entity.identity == identity)
-                        && entry.position == last_position
-                        && !corpses_before.contains(&entry.entity)
+        if removed
+            && let Some(corpse) = client
+                .world_entities()
+                .and_then(|entities| {
+                    entities.iter().find(|entry| {
+                        entry.kind == EntityKind::Corpse
+                            && expected_corpse
+                                .is_none_or(|identity| entry.entity.identity == identity)
+                            && entry.position == last_position
+                            && !corpses_before.contains(&entry.entity)
+                    })
                 })
-            })
-            .copied()
+                .copied()
         {
             break corpse;
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err("hunt produced no corpse before deadline".into());
+            return Err(format!(
+                "hunt produced no corpse before deadline: attack_command_id={command_id} damage_receipts={damage_receipts} removed={removed}"
+            ).into());
         }
     };
-    if !removed
-        || client
-            .world_entities()
-            .is_some_and(|entities| entities.get(&target.entity).is_some())
+    if client
+        .world_entities()
+        .is_some_and(|entities| entities.get(&target.entity).is_some())
     {
-        return Err("hunt did not observe damage and target removal".into());
+        return Err("hunt target reappeared before corpse use".into());
     }
     let EntityDetail::Object {
         item_handle: Some(handle),
