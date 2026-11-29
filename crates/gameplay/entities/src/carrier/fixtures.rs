@@ -74,6 +74,73 @@ impl ChannelRuntimeV1 {
         )
     }
 
+    /// Run a single qualification spawn using a free slot that satisfies a draw precondition.
+    /// The callback must use the normal qualification realization path, which rolls back on error.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn with_qualification_spawn_slot<T, E>(
+        &mut self,
+        mut accept: impl FnMut(u32, u64) -> bool,
+        spawn: impl FnOnce(&mut Self) -> Result<T, E>,
+        no_slot: impl FnOnce() -> E,
+    ) -> Result<T, E> {
+        let head = self.carrier.free_head;
+        let mut cursor = head;
+        let mut previous: Option<u32> = None;
+        // Bound qualification planning independently of channel capacity.
+        for _ in 0..64 {
+            let Some(index) = cursor else { break };
+            let Slot::VacantReusable {
+                generation,
+                next_free,
+            } = self.carrier.slots[index as usize]
+            else {
+                unreachable!("qualification free list must contain reusable slots");
+            };
+            if generation
+                .checked_add(1)
+                .is_some_and(|generation| accept(index + 1, generation))
+            {
+                let Some(previous) = previous else {
+                    return spawn(self);
+                };
+                let Slot::VacantReusable {
+                    next_free: prev_next,
+                    ..
+                } = &mut self.carrier.slots[previous as usize]
+                else {
+                    unreachable!("previous qualification slot must be reusable");
+                };
+                *prev_next = next_free;
+                self.carrier.slots[index as usize] = Slot::VacantReusable {
+                    generation,
+                    next_free: head,
+                };
+                self.carrier.free_head = Some(index);
+                let result = spawn(self);
+                // The normal spawn owner rolls back a refused placement.
+                if result.is_err() {
+                    self.carrier.free_head = head;
+                    self.carrier.slots[index as usize] = Slot::VacantReusable {
+                        generation,
+                        next_free,
+                    };
+                    let Slot::VacantReusable {
+                        next_free: prev_next,
+                        ..
+                    } = &mut self.carrier.slots[previous as usize]
+                    else {
+                        unreachable!("previous qualification slot must be reusable after rollback");
+                    };
+                    *prev_next = Some(index);
+                }
+                return result;
+            }
+            previous = Some(index);
+            cursor = next_free;
+        }
+        Err(no_slot())
+    }
+
     /// The same qualified test admission with an explicit source identity for
     /// scenarios that capture several distinct native deaths. Existing source,
     /// capacity, pin, policy and collision checks stay with the spawn owner.

@@ -499,11 +499,18 @@ async fn place(
         },
         None => placement,
     };
+    let gold_rat = request.key == "oteryn:qualification.n07c-gold-rat";
+    #[cfg(feature = "qualification-spawn")]
+    if gold_rat && request.forge.is_some() {
+        return Err(wild_spawn::SpawnRefusal::UnknownCreature);
+    }
     let key = request.key;
     // W10 needs a real lethal swing in the wire budget. The PostgreSQL Primal
     // cutoff case likewise stages positive HP before the ordinary attack.
     let (key, starting_health) = if key == "oteryn:qualification.w10-primal" {
         ("oteryn:creature.the_primal_menace", Some(1_000))
+    } else if gold_rat {
+        ("oteryn:creature.rat", None)
     } else {
         (key, None)
     };
@@ -572,8 +579,11 @@ async fn place(
                     .take()
                     .ok_or_else(|| fence("missing qualification spawn plan".into()))?;
                 let tiles = publication_candidates(fresh, std::mem::take(&mut eligible));
-                let mut creature =
-                    wild_spawn::publish_spawn(&mut runtime, plan, source, key, &tiles)?;
+                let mut creature = if gold_rat {
+                    wild_spawn::publish_gold_rat(&mut runtime, plan, source, &tiles, native)?
+                } else {
+                    wild_spawn::publish_spawn(&mut runtime, plan, source, key, &tiles)?
+                };
                 if let Some(health) = starting_health {
                     runtime
                         .set_test_creature_health(creature.actor, health)

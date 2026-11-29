@@ -386,7 +386,7 @@ async fn move_to_encounter_tile(
 async fn place_rat(client: &mut DevClientSession) -> TestResult<EntityRef> {
     let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
     let answer = full_e2ef5::with_observer_liveness(client, async {
-        request_spawn(session, "oteryn:creature.rat".into())
+        request_spawn(session, "oteryn:qualification.n07c-gold-rat".into())
             .await
             .map_err(Into::into)
     })

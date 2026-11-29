@@ -377,6 +377,61 @@ pub(crate) fn publish_spawn(
     place_first(runtime, &plan.pin, source, key, eligible)
 }
 
+/// Choose a free actor identity whose ordinary Rat loot plan includes a gold coin.
+#[cfg(any(test, feature = "qualification-spawn"))]
+pub(crate) fn publish_gold_rat(
+    runtime: &mut ChannelRuntimeV1,
+    plan: SpawnPlan,
+    source: u16,
+    eligible: &[MovementLocalPosition],
+    native: &NativeGameplayState,
+) -> Result<CompanionSnapshot, SpawnRefusal> {
+    use crate::combat::{LootPlanDeathKey, plan_creature_loot};
+    use crate::foundation::RuntimeScopeRefV1;
+
+    let key = "oteryn:creature.rat";
+    let RuntimeScopeRefV1::Channel {
+        world_id,
+        channel_id,
+    } = plan.scope
+    else {
+        return Err(SpawnRefusal::Fence(
+            "N07c Rat requires a Channel scope".into(),
+        ));
+    };
+    let row = native
+        .reward_table()
+        .row(key)
+        .map_err(|error| SpawnRefusal::Fence(format!("N07c Rat reward row: {error:?}")))?;
+    let reference = row
+        .loot_table_ref
+        .as_ref()
+        .ok_or_else(|| SpawnRefusal::Fence("N07c Rat loot table missing".into()))?;
+    let scope_generation = plan.scope_generation;
+    runtime.with_qualification_spawn_slot(
+        |id, generation| {
+            let seed = LootPlanDeathKey::new(
+                *world_id.as_bytes(),
+                *channel_id.as_bytes(),
+                scope_generation,
+                id,
+                generation,
+            );
+            plan_creature_loot(seed, reference, &row.loot_table).is_ok_and(|loot| {
+                loot.entries.iter().any(|entry| {
+                    entry.parent.is_none() && entry.item.production_key == "oteryn:item.tibia.i3031"
+                })
+            })
+        },
+        |runtime| publish_spawn(runtime, plan, source, key, eligible),
+        || {
+            SpawnRefusal::Fence(
+                "N07c Rat precondition has no gold-producing slot in the bounded scan".into(),
+            )
+        },
+    )
+}
+
 /// The qualified tile and source-metadata rules of one spawn cell.
 fn static_cell_refusal(
     room: &QualifiedNativeEntryRoom,
@@ -547,6 +602,42 @@ mod tests {
             first.actor.placement_identity(),
             second.actor.placement_identity()
         );
+    }
+
+    #[test]
+    fn qualification_spawn_selects_a_matching_slot_without_consuming_other_slots() {
+        let (mut runtime, pin, _) = runtime_with_player();
+        let cells = adjacent_cells(PLAYER_AT);
+        let no_slot = || SpawnRefusal::NoFreeTile("no matching slot".into());
+        assert!(
+            runtime
+                .with_qualification_spawn_slot(
+                    |_, _| false,
+                    |_| panic!("no qualifying slot must not spawn a creature"),
+                    no_slot,
+                )
+                .map(|_: CompanionSnapshot| ())
+                .is_err()
+        );
+        assert!(
+            runtime
+                .with_qualification_spawn_slot(
+                    |id, _| id == 3,
+                    |runtime| place_first(runtime, &pin, 40_000, SPIDER, &[PLAYER_AT]),
+                    no_slot,
+                )
+                .is_err()
+        );
+        let chosen = runtime
+            .with_qualification_spawn_slot(
+                |id, generation| id == 3 && generation == 1,
+                |runtime| place_first(runtime, &pin, 40_000, SPIDER, &cells),
+                || SpawnRefusal::NoFreeTile("no matching slot".into()),
+            )
+            .unwrap();
+        assert_eq!(chosen.actor.actor_local_id(), 3);
+        let ordinary = place_first(&mut runtime, &pin, 40_001, SPIDER, &cells).unwrap();
+        assert_eq!(ordinary.actor.actor_local_id(), 2);
     }
 
     #[test]
