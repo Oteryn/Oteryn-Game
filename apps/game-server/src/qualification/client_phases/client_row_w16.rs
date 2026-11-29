@@ -8,7 +8,7 @@ use oteryn_protocol_oteryn::npc_service as wire;
 const NPC: &str = "oteryn:npc.wayland_smythers";
 const NAME: &str = "Wayland Smythers";
 // TibiaWiki's Venore placement, independent of the compiled bundle.
-const VENORE: ActorPosition = ActorPosition {
+pub(super) const VENORE: ActorPosition = ActorPosition {
     x: 32960,
     y: 32075,
     floor: 6,
@@ -24,7 +24,11 @@ const LANDING: ActorPosition = ActorPosition {
     floor: 6,
 };
 
-const STEPS: [(&str, &str); 4] = [
+// The first two exchanges appear in the Global Make Believe Quest transcript:
+// https://tibia.fandom.com/wiki/Make_Believe_Quest/Spoiler
+// The roleplay name and farewell are absent there; Crystal 201189f8 has both:
+// https://github.com/zimbadev/crystalserver/blob/201189f8/data-global/npc/wayland_smythers.lua
+pub(super) const STEPS: [(&str, &str); 4] = [
     (
         "hi",
         "Ah, a visitor. Allow me to introduce myself. Wayland Smythers, in service of science. I am here in search of esteemed heroes, such as yourself, to avert a grave {danger}.",
@@ -77,58 +81,7 @@ type Session<S> = oteryn_dev_client::native_session::Session<S>;
 async fn drive<S: oteryn_dev_client::native_session::SessionStream>(
     session: &mut Session<S>,
 ) -> TestResult {
-    use oteryn_dev_client::{client_runtime::npc_dialogue, client_ui::npc_dialogue::DialoguePanel};
-    expect_position(
-        "walk-approach",
-        session.world_spatial().actor_position,
-        APPROACH,
-    )?;
-    use oteryn_dev_client::{client_runtime, client_ui::target_move};
-    let mut walk = target_move::WalkState {
-        selected: true,
-        ..Default::default()
-    };
-    let goal = target_move::request(&mut walk, LANDING).ok_or("W16 walk control unavailable")?;
-    let command = session.next_command_id();
-    let reply = client_runtime::target_move::send(session, goal).await?;
-    target_move::apply(&mut walk, reply);
-    if reply.status != CommandStatus::Accepted
-        || reply.disposition != Some(target_move::WalkDisposition::Accepted)
-    {
-        return Err(format!(
-            "W16 walk command_id={command} server_sequence={} result={reply:?}",
-            session.last_server_sequence()
-        )
-        .into());
-    }
-    tokio::time::timeout(Duration::from_secs(30), async {
-        while session.world_spatial().actor_position == APPROACH {
-            for event in session
-                .wait_for_publication(Duration::from_secs(30))
-                .await?
-            {
-                if let SessionEvent::WorldSpatial(delta) = event {
-                    let next = delta.value.actor_position;
-                    if next != APPROACH && next != LANDING {
-                        return Err(format!("W16 unexpected route tile {next:?}").into());
-                    }
-                    target_move::progress(
-                        &mut walk,
-                        next,
-                        Duration::ZERO,
-                        std::time::Instant::now(),
-                    );
-                }
-            }
-        }
-        Ok::<_, Box<dyn std::error::Error>>(())
-    })
-    .await??;
-    expect_position(
-        "target-walk-landing",
-        session.world_spatial().actor_position,
-        LANDING,
-    )?;
+    walk_exact(session, APPROACH, LANDING).await?;
     let mut actors = session
         .world_entities()
         .ok_or("W16 entity snapshot absent")?
@@ -148,16 +101,94 @@ async fn drive<S: oteryn_dev_client::native_session::SessionStream>(
         return Err("W16 ambiguous Wayland identity".into());
     }
     drop(actors);
-    let mut panel = DialoguePanel {
+    drive_dialogue(session, actor, NAME, VENORE, LANDING, &STEPS).await
+}
+
+pub(super) async fn walk_exact<S: oteryn_dev_client::native_session::SessionStream>(
+    session: &mut Session<S>,
+    approach: ActorPosition,
+    landing: ActorPosition,
+) -> TestResult {
+    use oteryn_dev_client::{client_runtime, client_ui::target_move};
+    expect_position(
+        "walk-approach",
+        session.world_spatial().actor_position,
+        approach,
+    )?;
+    let mut walk = target_move::WalkState {
         selected: true,
         ..Default::default()
     };
-    for step in STEPS {
+    let goal = target_move::request(&mut walk, landing).ok_or("W16 walk control unavailable")?;
+    let command = session.next_command_id();
+    let reply = client_runtime::target_move::send(session, goal).await?;
+    target_move::apply(&mut walk, reply);
+    let sequence = session.last_server_sequence();
+    if reply.status != CommandStatus::Accepted
+        || reply.disposition != Some(target_move::WalkDisposition::Accepted)
+    {
+        return Err(format!(
+            "W16 walk command_id={command} server_sequence={sequence} reply={reply:?}"
+        )
+        .into());
+    }
+    tokio::time::timeout(Duration::from_secs(30), async {
+        let mut moved = false;
+        while !moved {
+            for event in session.wait_for_publication(Duration::from_secs(5)).await? {
+                check_collateral(&event)?;
+                if let Some((published, position)) = spatial_position(&event) {
+                    if published <= sequence {
+                        expect_position("before-walk-reply", position, approach)?;
+                    } else if position != approach || moved {
+                        expect_position("walk-route", position, landing)?;
+                        target_move::progress(
+                            &mut walk,
+                            position,
+                            Duration::ZERO,
+                            std::time::Instant::now(),
+                        );
+                        moved = true;
+                    }
+                }
+            }
+        }
+        Ok::<_, Box<dyn std::error::Error>>(())
+    })
+    .await??;
+    if walk.pending || walk.goal.is_some() || walk.response != Some(reply) {
+        return Err(format!("W16 rendered walk state did not terminate: {walk:?}").into());
+    }
+    expect_position(
+        "target-walk-landing",
+        session.world_spatial().actor_position,
+        landing,
+    )
+}
+
+pub(super) async fn drive_dialogue<S: oteryn_dev_client::native_session::SessionStream>(
+    session: &mut Session<S>,
+    actor: EntityRef,
+    name: &str,
+    target: ActorPosition,
+    landing: ActorPosition,
+    steps: &[(&str, &str)],
+) -> TestResult {
+    use oteryn_dev_client::{client_runtime::npc_dialogue, client_ui::npc_dialogue as ui};
+    let mut panel = ui::DialoguePanel {
+        selected: true,
+        ..Default::default()
+    };
+    for &step in steps {
         tokio::time::sleep(Duration::from_millis(260)).await;
+        let roster = session.world_entities().ok_or("W16 lost NPC roster")?;
+        let entry = harness_support::exact_visible_actor(roster.iter(), actor, name)?;
+        if entry.kind != EntityKind::Npc || entry.position != target {
+            return Err(format!("W16 actor {actor:?} moved or changed kind: {entry:?}").into());
+        }
         let command = session.next_command_id();
-        let intent = panel
-            .request(actor, step.0)
-            .ok_or("W16 talk control unavailable")?;
+        let intent =
+            ui::request(&mut panel, actor, step.0).ok_or("W16 talk control unavailable")?;
         let disposition = npc_dialogue::send_talk(session, &intent).await?;
         panel.result(disposition);
         let sequence = session.last_server_sequence();
@@ -179,18 +210,12 @@ async fn drive<S: oteryn_dev_client::native_session::SessionStream>(
                                 return Err("W16 late or duplicate dialogue publication".into());
                             }
                         }
-                        SessionEvent::Inventory(_)
-                        | SessionEvent::ContainerViews(_)
-                        | SessionEvent::OpenContainer(_)
-                        | SessionEvent::NpcTradeWindow(_) => {
-                            return Err("W16 collateral inventory or trade publication".into());
+                        other => {
+                            check_collateral(&other)?;
+                            if let Some((_, position)) = spatial_position(&other) {
+                                expect_position("during-dialogue", position, landing)?;
+                            }
                         }
-                        SessionEvent::WorldSpatial(delta)
-                            if delta.value.actor_position != LANDING =>
-                        {
-                            return Err("W16 unexpected movement during dialogue".into());
-                        }
-                        _ => {}
                     }
                 }
                 if let Some(answer) = answer {
@@ -201,10 +226,57 @@ async fn drive<S: oteryn_dev_client::native_session::SessionStream>(
         .await??;
         validate_reply(actor, step, &conversation)?;
         panel.apply(conversation);
-        if !panel.visible() || panel.text() != step.1 || panel.open != (step.0 != "bye") {
+        if !panel.visible()
+            || ui::panel_text(&panel) != step.1
+            || panel.pending
+            || panel.target != (step.0 != "bye").then_some(actor)
+            || panel.open != (step.0 != "bye")
+        {
             return Err(format!("W16 rendered dialogue mismatch: {panel:?}").into());
         }
-        expect_position(step.0, session.world_spatial().actor_position, LANDING)?;
+        expect_position(step.0, session.world_spatial().actor_position, landing)?;
+    }
+    Ok(())
+}
+
+fn spatial_position(event: &SessionEvent) -> Option<(u64, ActorPosition)> {
+    match event {
+        SessionEvent::WorldSpatial(delta) => {
+            Some((delta.server_sequence, delta.value.actor_position))
+        }
+        SessionEvent::WorldSpatialEntities(delta) => {
+            Some((delta.server_sequence, delta.value.actor_position))
+        }
+        _ => None,
+    }
+}
+
+fn check_collateral(event: &SessionEvent) -> TestResult {
+    if matches!(
+        event,
+        SessionEvent::Inventory(_)
+            | SessionEvent::ContainerViews(_)
+            | SessionEvent::OpenContainer(_)
+            | SessionEvent::PlayerTrade(_)
+            | SessionEvent::NpcTradeWindow(_)
+            | SessionEvent::NpcConversation(_)
+            | SessionEvent::QuestLog(_)
+            | SessionEvent::AchievementEarned(_)
+    ) {
+        return Err(format!("W16 unexpected publication: {event:?}").into());
+    }
+    Ok(())
+}
+
+pub(super) fn check_logout_tail<S: oteryn_dev_client::native_session::SessionStream>(
+    session: &mut Session<S>,
+    landing: ActorPosition,
+) -> TestResult {
+    for event in session.take_events() {
+        check_collateral(&event)?;
+        if let Some((_, position)) = spatial_position(&event) {
+            expect_position("through-logout", position, landing)?;
+        }
     }
     Ok(())
 }
@@ -227,34 +299,21 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     .await?;
     let session = client.join_snapshot().game_session_id;
     let inventory = client.inventory().cloned();
+    let containers = client.session_mut().container_views().cloned();
+    let stored_inventory = durable_inventory(initial).await?;
     drive(client.session_mut()).await?;
     harness_support::asserted_logout(&mut client, initial.url).await?;
+    check_logout_tail(client.session_mut(), LANDING)?;
     if client.inventory() != inventory.as_ref()
-        || client.take_events().iter().any(|event| {
-            matches!(
-                event,
-                SessionEvent::Inventory(_)
-                    | SessionEvent::ContainerViews(_)
-                    | SessionEvent::OpenContainer(_)
-                    | SessionEvent::NpcConversation(_)
-            )
-        })
+        || client.session_mut().container_views() != containers.as_ref()
     {
-        return Err("W16 unexpected inventory, container, or dialogue publication".into());
+        return Err("W16 inventory changed during the live journey".into());
     }
     drop(client);
     let (server, commands) = capture.into_bytes()?;
-    let mut database = sqlx::PgConnection::connect(initial.url).await?;
-    let saved: (i32, i32, i16) = sqlx::query_as(
-        "SELECT tile_x, tile_y, tile_floor FROM game_character_last_positions
-         WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid",
-    )
-    .bind(initial.characters[0].as_slice())
-    .bind(initial.world.as_slice())
-    .fetch_one(&mut database)
-    .await?;
-    if saved != (LANDING.x, LANDING.y, LANDING.floor) {
-        return Err(format!("W16 committed landing mismatch: {saved:?}").into());
+    require_committed_position(initial, LANDING).await?;
+    if durable_inventory(initial).await? != stored_inventory {
+        return Err("W16 committed inventory or nested placement changed".into());
     }
     let mut fresh = connect_character(initial, 0x8a, 0).await?;
     if fresh.join_snapshot().game_session_id == session {
@@ -266,7 +325,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         LANDING,
     )?;
     harness_support::asserted_logout(&mut fresh, initial.url).await?;
-    if fresh.inventory() != inventory.as_ref() {
+    if fresh.inventory() != inventory.as_ref()
+        || fresh.session_mut().container_views() != containers.as_ref()
+        || durable_inventory(initial).await? != stored_inventory
+    {
         return Err("W16 relog inventory mismatch".into());
     }
     let directory = Path::new(&required("NODE_BOOT_W16_CAPTURE_DIR")?).join("w16");
@@ -284,6 +346,62 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             .write_all(bytes)?;
     }
     Ok(format!("live-capture={}", directory.display()))
+}
+
+pub(super) async fn durable_inventory(
+    clients: &SeamClients<'_>,
+) -> TestResult<Vec<serde_json::Value>> {
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    Ok(sqlx::query_scalar(
+        "WITH RECURSIVE placements AS (
+            SELECT item_instance_id, to_jsonb(s) AS placement FROM game_character_equipment_slots s
+             WHERE character_id=encode($1,'hex')::uuid
+            UNION ALL
+            SELECT item_instance_id, to_jsonb(s) FROM game_item_container_slots s
+             WHERE character_id=encode($1,'hex')::uuid
+            UNION ALL
+            SELECT item_instance_id, to_jsonb(s) FROM game_item_character_inbox_locations s
+             WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid
+        ), edges AS (
+            SELECT item_instance_id, parent_item_instance_id, to_jsonb(e) AS placement
+             FROM game_item_container_entries e
+             WHERE character_id=encode($1,'hex')::uuid
+            UNION ALL
+            SELECT item_instance_id, parent_item_instance_id, to_jsonb(e)
+             FROM game_item_nested_entries e WHERE world_id=encode($2,'hex')::uuid
+        ), held AS (
+            SELECT item_instance_id, placement FROM placements
+            UNION
+            SELECT e.item_instance_id, e.placement FROM edges e
+             JOIN held h ON h.item_instance_id=e.parent_item_instance_id
+        )
+        SELECT jsonb_build_object('item', to_jsonb(i), 'placement', h.placement)
+         FROM held h JOIN game_item_instances i USING (item_instance_id)
+         ORDER BY i.item_instance_id, h.placement",
+    )
+    .bind(clients.characters[0].as_slice())
+    .bind(clients.world.as_slice())
+    .fetch_all(&mut database)
+    .await?)
+}
+
+pub(super) async fn require_committed_position(
+    clients: &SeamClients<'_>,
+    landing: ActorPosition,
+) -> TestResult {
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let saved: (i32, i32, i16) = sqlx::query_as(
+        "SELECT tile_x, tile_y, tile_floor FROM game_character_last_positions
+         WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid",
+    )
+    .bind(clients.characters[0].as_slice())
+    .bind(clients.world.as_slice())
+    .fetch_one(&mut database)
+    .await?;
+    if saved != (landing.x, landing.y, landing.floor) {
+        return Err(format!("W16 committed landing expected={landing:?} actual={saved:?}").into());
+    }
+    Ok(())
 }
 
 #[test]
@@ -311,7 +429,8 @@ fn w16_native_dialogue_replay() -> TestResult {
             },
             async |session| {
                 drive(session).await?;
-                harness_support::asserted_replay_logout(session).await
+                harness_support::asserted_replay_logout(session).await?;
+                check_logout_tail(session, LANDING)
             },
         ))
 }
