@@ -1985,11 +1985,7 @@ pub(super) async fn run_item_loss(
     custody.finish(result);
 }
 
-async fn relog_item_loss(
-    client: &mut DevClientSession,
-    clients: &SeamClients<'_>,
-    tag: u8,
-) -> TestResult {
+async fn logout_item_loss(client: &mut DevClientSession, url: &str) -> TestResult {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(70);
     while !client
         .session_mut()
@@ -1997,15 +1993,38 @@ async fn relog_item_loss(
         .is_some_and(|state| !state.in_fight)
     {
         if tokio::time::Instant::now() >= deadline {
-            return Err("C20b.full combat lock did not clear before relog".into());
+            return Err("C20b.full combat lock did not clear before logout".into());
         }
         client.service_liveness(Duration::from_millis(100)).await?;
     }
+    harness_support::asserted_logout(client, url).await?;
+    Ok(())
+}
+
+async fn relog_item_loss(
+    client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+    tag: u8,
+) -> TestResult {
     let previous = client.join_snapshot().game_session_id;
-    harness_support::asserted_logout(client, clients.url).await?;
+    logout_item_loss(client, clients.url).await?;
     *client = connect_world(clients, tag).await?;
     if client.join_snapshot().game_session_id == previous {
         return Err("C20b.full relog reused the preceding GameSession".into());
+    }
+    Ok(())
+}
+
+async fn walk_item_loss(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    path: &[StepDirection],
+) -> TestResult {
+    let mut position = tile(client.world_spatial().actor_position)?;
+    for &direction in path {
+        position = destination(world, position, direction)
+            .ok_or("C20b.full planned route has no destination")?;
+        harness_support::route_step(client, direction, position).await?;
     }
     Ok(())
 }
@@ -2113,7 +2132,7 @@ async fn item_loss(
         row.pass("protected-relog-custody", &expected);
         let destination = tile(protected_position)?;
         let path = bundle_route(world, tile(client.world_spatial().actor_position)?, |at| at == destination).ok_or("protected death ground return route unavailable")?;
-        walk(&mut client, world, &path).await?;
+        walk_item_loss(&mut client, world, &path).await?;
         let after_ground = custody(&CharacterInventory { entries: ground_entries(&mut client, protected_position).await?, ..Default::default() });
         if after_ground != ground_signature { return Err(format!("protected death changed ground custody: before={ground_signature:?} after={after_ground:?}").into()); }
         row.pass("protected-ground-unchanged", after_ground);
@@ -2138,7 +2157,7 @@ async fn item_loss(
         let destination = tile(encounter)?;
         let path = bundle_route(world, tile(client.world_spatial().actor_position)?, |at| at == destination)
             .ok_or("no real return route to death ground")?;
-        walk(&mut client, world, &path).await?;
+        walk_item_loss(&mut client, world, &path).await?;
         let ground = ground_entries(&mut client, encounter).await?;
         let dead_human = provisioning::item_reference(&index, 4240)?;
         let corpses = ground.iter().filter(|entry| entry.item_definition_ref == dead_human)
@@ -2192,8 +2211,17 @@ async fn item_loss(
         row.pass("ground-original-bag-contents", (corpse_id, replacement_id, &observed.entries));
         Ok(())
     }.await;
-    let cleanup = return_and_release(&mut client, world).await;
-    result.and(cleanup)
+    let restore: TestResult = async {
+        client.session_mut().attack_target(None).await?;
+        let path = bundle_route(world, tile(client.world_spatial().actor_position)?, |at| {
+            at == TOWN
+        })
+        .ok_or("C20b.full has no walking route back to entry")?;
+        walk_item_loss(&mut client, world, &path).await
+    }
+    .await;
+    let released = logout_item_loss(&mut client, clients.url).await;
+    result.and(restore).and(released)
 }
 
 // Consumption is a death outcome, not an NPC command acknowledgement.
