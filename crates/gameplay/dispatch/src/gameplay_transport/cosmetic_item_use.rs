@@ -445,6 +445,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .map_err(|_| ())?
             {
                 if matches && intent.use_with_map_item.is_some() {
+                    self.states.loop_ground.invalidate();
                     self.refresh_quest_session(command.game_session_id, false)
                         .await;
                 }
@@ -503,6 +504,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .iter()
             .flat_map(|bag| bag.entries.iter().map(|entry| &entry.item))
             .chain(inventory.nested.iter().map(|(_, entry)| &entry.item))
+            .chain(inventory.equipment.iter().filter(|item| {
+                matches!(
+                    intent.target,
+                    oteryn_protocol_oteryn::world_object::UseTarget::ItemByDefinition(_)
+                ) && intent.use_with_map_item.is_some()
+                    && item.definition.production_key == "oteryn:item.tibia.i7532"
+            }))
             .find(|item| item.item_instance_id == source)
         else {
             return Ok(None);
@@ -877,7 +885,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .active_generation
             .and_then(|g| g.native_gameplay())
             .ok_or(())?;
-        let Ok(creature) = super::quest_tool_use::CreatureTurn::acquire(
+        let creature = match super::quest_tool_use::CreatureTurn::acquire(
             self,
             actor,
             fence,
@@ -892,8 +900,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             &permit,
         )
         .await
-        else {
-            return Ok(Some(outcome(UseDisposition::Rejected)));
+        {
+            Ok(turn) => turn,
+            Err(disposition) => return Ok(Some(outcome(disposition))),
         };
         let weights = NativeItemWeights(native).with_wheel(self.premium_coordinator);
         let use_ = QuestCarriedUse {

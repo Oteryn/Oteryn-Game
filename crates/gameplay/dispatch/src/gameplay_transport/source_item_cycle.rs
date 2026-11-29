@@ -106,6 +106,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.states
                     .quest_callbacks
                     .finish_cancelled_ground_uses(&mut runtime);
+                for participants in self
+                    .states
+                    .quest_participant_cleanup
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .drain(..)
+                {
+                    participants.release_if_current(&mut runtime);
+                }
                 if runtime.owner_fence().is_err() {
                     return;
                 }
