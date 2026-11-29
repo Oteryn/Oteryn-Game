@@ -86,14 +86,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         phase.set("resolve_session");
         let store = FreshAdmissionStore::from_root(self.root.clone());
         let current = match store.observe_committed_admission(request.operation()).await {
-            Ok(FreshReconciliation::Committed(snapshot)) => snapshot.current_session,
-            Ok(_) => return (FirstEntryOutcome::RefusedStaleAuthority, None, None),
+            Ok(Some(current)) => current,
+            Ok(None) => return (FirstEntryOutcome::RefusedStaleAuthority, None, None),
             Err(_) => return (FirstEntryOutcome::RefusedUnavailable, None, None),
         };
         #[cfg(test)]
         if let Ok(barrier) = FRESH_ENTRY_BARRIER.try_with(std::sync::Arc::clone) {
             barrier.finished_resolving.notify_one();
             barrier.writer_released.notified().await;
+            // Keep the release signal available if first entry retries later.
             barrier.writer_released.notify_one();
         }
         phase.set("reserve_precondition");
@@ -281,8 +282,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         phase.set("revalidate_session");
         let current = match store.observe_committed_admission(request.operation()).await {
-            Ok(FreshReconciliation::Committed(snapshot)) => snapshot.current_session,
-            Ok(_) => return (FirstEntryOutcome::RefusedStaleAuthority, None, None),
+            Ok(Some(current)) => current,
+            Ok(None) => return (FirstEntryOutcome::RefusedStaleAuthority, None, None),
             Err(_) => return (FirstEntryOutcome::RefusedUnavailable, None, None),
         };
         if current.commit().character_id().as_bytes() != character_id.as_bytes() {

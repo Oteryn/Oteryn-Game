@@ -1,10 +1,8 @@
 use super::fixture::{Harness, debug, id, run};
-use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session};
+use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session_request};
 use super::{Dependencies, TestResult};
 use crate::durability::fresh_admission::FreshAdmissionStore;
-use crate::foundation::{
-    AuthenticatedTransportRefV1, CharacterId, GameSessionId, GameSessionState,
-};
+use crate::foundation::{AuthenticatedTransportRefV1, GameSessionId, GameSessionState};
 use crate::gameplay_transport::composed_admission::{FRESH_ENTRY_BARRIER, FreshEntryBarrier};
 use crate::gameplay_transport::connection::{
     ConnectionIdentifiers, LivenessPolicy, admit_frame, serve_admitted,
@@ -56,28 +54,24 @@ fn p11_first_entry_after_release_reaches_live_start_postgres() -> TestResult {
                 .collect();
             format!("{error}; entry trace: {entry_trace:?}")
         })?;
-        assert!(
-            lines
-                .iter()
-                .any(|line| line.contains("event=connection_live_started")),
-            "first entry did not reach live start"
-        );
+        if !lines
+            .iter()
+            .any(|line| line.contains("event=connection_live_started"))
+        {
+            return Err("first entry did not reach live start".into());
+        }
         Ok::<(), Box<dyn std::error::Error>>(())
     })
 }
 
 async fn scenario(harness: &Harness) -> TestResult {
     let recovery = RecoverySource::start(harness).await?;
-    prepare_owned_session(harness).await?;
-    let previous = Dependencies::new()?.admitted.game_session_id;
+    let prior = prepare_owned_session_request(harness).await?;
+    let binding = prior.binding();
+    let previous = binding.candidate_session;
     let store = FreshAdmissionStore::from_root(harness.root.clone());
-    let controller = AuthenticatedTransportRefV1::decode(&[9; 16]).map_err(debug)?;
     store
-        .release_logout_session(
-            previous,
-            &crate::gameplay_transport::canonical_uuid(&id(40)),
-            controller,
-        )
+        .release_logout_session(previous, &binding.account_id, binding.transport)
         .await?;
     assert_eq!(
         store.current_session_at(previous).await?.0.session_state(),
@@ -96,7 +90,7 @@ async fn scenario(harness: &Harness) -> TestResult {
     let token = RecoverySource::fresh_token(91)?;
     let frame = encode_client_bootstrap(&ClientBootstrapValue {
         schema_revision: 1,
-        character_id: CharacterId::decode(&id(41)).map_err(debug)?,
+        character_id: binding.initial_commit().map_err(debug)?.character_id(),
         admission_material: token.as_bytes(),
         client_build_id: "p11-first-entry",
         supported_capabilities: &[],
@@ -104,19 +98,23 @@ async fn scenario(harness: &Harness) -> TestResult {
 
     let barrier = Arc::new(FreshEntryBarrier::default());
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
-    let mut writer = harness.pool.begin().await?;
     let admission = async {
         let result = FRESH_ENTRY_BARRIER
             .scope(
                 barrier.clone(),
-                admit_frame(&mut server, &frame, &owner, &FreshIds),
+                Box::pin(admit_frame(&mut server, &frame, &owner, &FreshIds)),
             )
             .await;
+        // On the refusal path the read never signals success. Release the writer
+        // after admission returns so the server can still send the held-entry error.
         barrier.finished_resolving.notify_one();
         admit_result(result)
     };
     let block_writer = async {
         barrier.resolving.notified().await;
+        let mut writer = harness.pool.begin().await?;
+        // A writer on an unrelated admission relation conflicts with the old
+        // reconciliation lock, while the committed-session reads can proceed.
         sqlx::query("LOCK TABLE game_durability_reconnect_attempts IN ROW EXCLUSIVE MODE")
             .execute(&mut *writer)
             .await?;
@@ -129,11 +127,12 @@ async fn scenario(harness: &Harness) -> TestResult {
     let (admitted, ()) = tokio::time::timeout(Duration::from_secs(35), async {
         tokio::try_join!(admission, block_writer)
     })
-    .await??;
+    .await
+    .map_err(|_| "first admission or writer synchronization timed out")??;
     assert_ne!(admitted.game_session_id, previous);
 
     let serving = async {
-        let end = serve_admitted(
+        let end = Box::pin(serve_admitted(
             &mut server,
             admitted,
             &owner,
@@ -141,7 +140,7 @@ async fn scenario(harness: &Harness) -> TestResult {
                 interval: Duration::from_millis(100),
                 missed_limit: 3,
             },
-        )
+        ))
         .await;
         drop(server);
         end
@@ -167,7 +166,8 @@ async fn scenario(harness: &Harness) -> TestResult {
     let (_, entry) = tokio::time::timeout(Duration::from_secs(10), async {
         tokio::join!(serving, entering)
     })
-    .await?;
+    .await
+    .map_err(|_| "first connection did not finish serving the join")?;
     entry
 }
 

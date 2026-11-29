@@ -21,12 +21,13 @@ impl FreshAdmissionStore {
             .await
     }
 
-    /// Recheck an already committed admission in one read-only snapshot.
-    /// An ambiguous commit still needs the writer exclusion in [`Self::reconcile`].
+    /// Observe the current session of a known committed admission without
+    /// excluding writers. The receipt, session and guard reads share one
+    /// snapshot. Use [`Self::reconcile`] to resolve an ambiguous commit.
     pub async fn observe_committed_admission(
         &self,
         original: &FreshAdmissionOperationV1,
-    ) -> Result<FreshReconciliation> {
+    ) -> Result<Option<GameSessionAuthoritySnapshot<AuthenticatedTransportRefV1>>> {
         let store = self.clone();
         let original = original.clone();
         let backend = self.guards.backend.clone();
@@ -44,9 +45,12 @@ impl FreshAdmissionStore {
                         )
                         .await?,
                     };
-                    let result = store.reconcile_locked(&mut tx, &original).await?;
+                    let current = match store.reconcile_locked(&mut tx, &original).await? {
+                        FreshReconciliation::Committed(snapshot) => Some(snapshot.current_session),
+                        FreshReconciliation::Absent | FreshReconciliation::Conflict => None,
+                    };
                     super::admission_journal::commit_pass_read(tx, deadline).await?;
-                    Ok(result)
+                    Ok(current)
                 })
             })
             .await
