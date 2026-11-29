@@ -570,7 +570,7 @@ async fn journey(row: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
         let instance = durable_ring(&carried_inventory, ENERGY_RING, false)?.id.clone();
         let slot = items::ItemMoveDestination::Equipment(items::EquipmentSlot::Ring);
         let (live, frames, commands) = oteryn_dev_client::native_session::test_support::capture_exchange(async {
-            let mut joined = connect_character(clients, 0xaf, 0).await?;
+            let mut joined = super::client_row_i05::connect_equip_capture(clients, 0xaf).await?;
             let first_capacity_sequence = joined.last_server_sequence() + 1;
             let carried = ring_custody(inventory(&joined)?, base, active, false)?;
             row.passed(2, "fresh-admission+one-inactive-ring+empty-ring-slot");

@@ -78,10 +78,13 @@ async fn replay() -> TestResult {
     let session = admission?;
     assert_eq!(session.join_snapshot().game_session_id, session_id);
     let command = wire::decode_wire_envelope(&captured_command)?;
-    if command.client_command_session_id()? != Some(session_id.as_bytes().as_slice()) {
+    let command_session = session
+        .activity_scope()
+        .map(|_| session_id.as_bytes().as_slice());
+    if command.client_command_session_id()? != command_session {
         return Err("I05 command belongs to a different session".into());
     }
-    let expected_inventory = captured_inventory(
+    let (expected_inventory, command_id, inventory_sequence) = captured_inventory(
         wire_bytes,
         generation,
         session.last_server_sequence(),
@@ -199,7 +202,7 @@ async fn replay() -> TestResult {
     );
     assert!(link.inventory_panel().selected_item().is_none());
     println!(
-        "I05_REPLAY status=PASS session={session_id:?} handle={}",
+        "I05_REPLAY status=PASS session={session_id:?} command_id={command_id} inventory_sequence={inventory_sequence} handle={}",
         source.handle
     );
     player.abort();
@@ -211,7 +214,7 @@ async fn captured_inventory(
     generation: u64,
     mut sequence: u64,
     command: &wire::WireEnvelopeView<'_>,
-) -> TestResult<item_view::CharacterInventory> {
+) -> TestResult<(item_view::CharacterInventory, u64, u64)> {
     let command = command.client_command(generation)?;
     assert_eq!(
         command.command_type,
@@ -221,10 +224,13 @@ async fn captured_inventory(
     while !bytes.is_empty() {
         let raw = oteryn_session::read_frame(&mut bytes).await?;
         let frame = wire::decode_wire_envelope(&raw)?;
+        assert_eq!(frame.connection_generation(), generation);
+        if frame.message_type() == wire::MessageType::LivenessProbe {
+            continue;
+        }
         sequence = sequence
             .checked_add(1)
             .ok_or("I05 server sequence overflow")?;
-        assert_eq!(frame.connection_generation(), generation);
         assert_eq!(frame.server_sequence(), sequence);
         match frame.message_type() {
             wire::MessageType::CommandResult => {
@@ -233,7 +239,8 @@ async fn captured_inventory(
                 assert_eq!(reply.command_id, command.command_id);
                 assert_eq!(reply.status, wire::CommandStatus::Accepted);
                 assert_eq!(
-                    item_view::decode_item_move_result(reply.payload)?,
+                    item_view::decode_item_move_result(reply.payload)
+                        .map_err(|error| format!("I05 invalid move result: {error:?}"))?,
                     item_view::ItemMoveOutcome::Moved
                 );
             }
@@ -253,11 +260,13 @@ async fn captured_inventory(
                         bytes.is_empty(),
                         "I05 replay has trailing frames after inventory publication"
                     );
-                    return Ok(item_view::decode_character_inventory_with_appearances(
+                    let inventory = item_view::decode_character_inventory_with_appearances(
                         delta.payload,
                         true,
                         true,
-                    )?);
+                    )
+                    .map_err(|error| format!("I05 invalid inventory delta: {error:?}"))?;
+                    return Ok((inventory, command.command_id, sequence));
                 }
             }
             _ => {}

@@ -174,9 +174,11 @@ pub mod world_reset;
 // End sorted module declarations.
 
 pub use admission_journal::AdmissionReconnectJournal;
+#[cfg(any(test, feature = "test-support"))]
+pub use db::with_stalled_commit_response;
 pub use db::{
     DB_PASS_DEADLINE, DurabilityRoot, DurabilityRootConfig, ForegroundDemand, HolderWaiter,
-    IssuedSemanticPass, ROOT_RECOVERY_WINDOW, observe_refused_checkout, with_holder_trace,
+    IssuedSemanticPass, ROOT_RECOVERY_WINDOW, with_holder_trace,
 };
 pub use schema::{MigrationExecutor, SchemaCompatibility};
 
@@ -310,7 +312,6 @@ pub enum DurabilityError {
     SchemaIncompatible(SchemaCompatibility),
     InvalidConfiguration,
     RootUnavailable,
-    HolderBusy,
     RootPassDeadlineExceeded,
     CommitRejected,
     CommitTransactionTimeout,
@@ -348,15 +349,15 @@ impl Display for DurabilityError {
                 formatter.write_str("game durability root configuration is invalid")
             }
             Self::RootUnavailable => formatter.write_str("game durability root is not ready"),
-            Self::HolderBusy => formatter.write_str("durability holder checkout timed out"),
             Self::RootPassDeadlineExceeded => {
                 formatter.write_str("game durability semantic pass deadline expired")
             }
             Self::CommitRejected => {
                 formatter.write_str("PostgreSQL rejected durability transaction commit")
             }
-            Self::CommitTransactionTimeout => formatter
-                .write_str("PostgreSQL terminated the durability transaction during commit"),
+            Self::CommitTransactionTimeout => {
+                formatter.write_str("PostgreSQL terminated the durability transaction during commit")
+            }
             Self::CommitOutcomeUnknown => {
                 formatter.write_str("game durability commit outcome is unknown")
             }
@@ -554,7 +555,7 @@ impl AdmissionReconnectJournalV2 {
             if !replacement_receipt_matches(&mut transaction, authorization, record).await? {
                 return Err(DurabilityError::InvalidStoredState);
             }
-            admission_journal::commit_pass_transaction(transaction, deadline).await?;
+            admission_journal::commit_pass_read(transaction, deadline).await?;
             return Ok(ReplacementPassResult::ReplayReceipt);
         }
 
@@ -589,7 +590,7 @@ impl AdmissionReconnectJournalV2 {
             if candidate_session_exists(&mut transaction, candidate_session_id.as_slice()).await?
                 && replacement_receipt_matches(&mut transaction, authorization, record).await?
             {
-                admission_journal::commit_pass_transaction(transaction, deadline).await?;
+                admission_journal::commit_pass_read(transaction, deadline).await?;
                 return Ok(ReplacementPassResult::ReplayReceipt);
             }
             return Err(DurabilityError::InvalidStoredState);
@@ -1014,7 +1015,7 @@ impl AdmissionReconnectJournalV2 {
                         return Err(DurabilityError::InvalidStoredState);
                     }
                     let state = row.try_get("state").map_err(DurabilityError::from)?;
-                    admission_journal::commit_pass_transaction(transaction, deadline).await?;
+                    admission_journal::commit_pass_read(transaction, deadline).await?;
                     Ok(state)
                 })
             })
@@ -1217,12 +1218,7 @@ async fn insert_candidate_session_v2(
     )
     .bind(retained_attempt_count)
     .bind(V2_RECONNECTABLE)
-    .bind(
-        record
-            .compatibility()
-            .account_security_generation()
-            .to_string(),
-    )
+    .bind(record.compatibility().account_security_generation().to_string())
     .execute(&mut **transaction)
     .await?;
     if inserted.rows_affected() != 1 {

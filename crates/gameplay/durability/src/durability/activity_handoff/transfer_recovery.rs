@@ -2,6 +2,7 @@
 //! Discovery and retained placement are data, never authority to attach a controller.
 //! A real first command closes this path before its effect. Ordinary reconnect
 //! remains the owner of any session with an independently recorded control loss.
+use crate::durability::db::commit_semantic_read;
 use super::super::fresh_admission::{CurrentCapabilityCheck, has_owning_loss_receipt};
 use super::super::recovery_evidence_composition::{
     RecoveryEvidenceSubject, decide_with_registered_recovery,
@@ -91,7 +92,7 @@ impl ActivityHandoffOwner {
                     let mut tx = begin_semantic_transaction(pass, deadline).await?;
                     lock_admission_relations(&mut tx).await?;
                     let candidate = load(&mut tx, &root, session).await?;
-                    commit_semantic_transaction(tx, deadline).await?;
+                    commit_semantic_read(tx, deadline).await?;
                     Ok(candidate)
                 })
             })
@@ -108,24 +109,9 @@ impl ActivityHandoffOwner {
         fence: CurrentCharacterItemFence,
         transport: AuthenticatedTransportRefV1,
     ) -> Result<()> {
-        self.note_transfer_input_until(node, fence, transport, None)
-            .await
-    }
-
-    pub async fn note_transfer_input_until(
-        &self,
-        node: &NodeIncarnationProof,
-        fence: CurrentCharacterItemFence,
-        transport: AuthenticatedTransportRefV1,
-        checkout_deadline: Option<tokio::time::Instant>,
-    ) -> Result<()> {
         let root = self.root.clone();
         let node = node.clone();
-        let pass = match checkout_deadline {
-            Some(deadline) => self.root.issue_foreground_pass_until(deadline).await?,
-            None => self.root.try_issue_semantic_pass()?,
-        };
-        pass.run(move |pass, deadline| Box::pin(async move {
+        self.root.try_issue_semantic_pass()?.run(move |pass, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(pass, deadline).await?;
             lock_admission_relations(&mut tx).await?;
             let activity: bool = sqlx::query_scalar(

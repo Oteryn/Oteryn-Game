@@ -43,7 +43,7 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         .id
         .clone();
     let (live, frames, commands) = native::test_support::capture_exchange(async {
-        let mut client = connect_character(clients, 0xb3, 0).await?;
+        let mut client = connect_equip_capture(clients, 0xb3).await?;
         let first_capacity_sequence = client.last_server_sequence() + 1;
         let handle = ring_custody(
             client.inventory().ok_or("i05-grant-inventory-missing")?,
@@ -180,6 +180,33 @@ pub(super) async fn committed_capacity(
     Ok((committed, carried))
 }
 
+/// Negotiate a live inventory session without unrelated startup queries
+/// that the shipping client would otherwise issue before the drag.
+pub(super) async fn connect_equip_capture(
+    clients: &SeamClients<'_>,
+    tag: u8,
+) -> TestResult<oteryn_dev_client::DevClientSession> {
+    use oteryn_protocol_oteryn::{
+        daily_reward::{CAPABILITY_DAILY_REWARD_V1, CAPABILITY_DAILY_REWARD_V2},
+        personal_map_marks::CAPABILITY_PERSONAL_MAP_MARKS_V1,
+        server_info::CAPABILITY_SERVER_INFO_V1,
+    };
+    let capabilities = oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES
+        .iter()
+        .copied()
+        .filter(|capability| {
+            !matches!(
+                *capability,
+                CAPABILITY_DAILY_REWARD_V1
+                    | CAPABILITY_DAILY_REWARD_V2
+                    | CAPABILITY_PERSONAL_MAP_MARKS_V1
+                    | CAPABILITY_SERVER_INFO_V1
+            )
+        })
+        .collect::<Vec<_>>();
+    connect_character_with_capabilities(clients, tag, 0, &capabilities).await
+}
+
 pub(super) async fn prepare_loot_character(
     clients: &SeamClients<'_>,
     tag: u8,
@@ -189,7 +216,7 @@ pub(super) async fn prepare_loot_character(
     evidence(&format!(
         "FIXTURE row=I05 session={session} vocation=knight level=625 weapon=starter_rapier"
     ));
-    request_fixture_control(session, "--profile", "i05-loot-knight".into()).await?;
+    request_fixture_control(session, "--profile", "i05-loot-knight".to_owned()).await?;
     harness_support::asserted_logout(&mut client, clients.url).await?;
     let client = connect_character(clients, tag + 1, 0).await?;
     let rapier = provisioning::item_reference(&provisioning::item_index()?, 3272)?;
@@ -198,9 +225,10 @@ pub(super) async fn prepare_loot_character(
         .equipment
         .iter()
         .filter(|slot| slot.slot == items::EquipmentSlot::RightHand);
-    if !weapons.next().is_some_and(|slot| {
-        slot.item.item_definition_ref == rapier && slot.item.count.get() == 1
-    }) || weapons.next().is_some()
+    if !weapons
+        .next()
+        .is_some_and(|slot| slot.item.item_definition_ref == rapier && slot.item.count.get() == 1)
+        || weapons.next().is_some()
     {
         return Err(format!("i05-starter-rapier-custody-mismatch:{inventory:?}").into());
     }
@@ -304,11 +332,14 @@ pub(super) async fn acquire_ring(
         return Err(format!("i05-loot-attack-refused:{attack:?}").into());
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
-    while let Some(entity) = client.world_entities().and_then(|entities| entities.get(&target)) {
+    while let Some(entity) = client
+        .world_entities()
+        .and_then(|entities| entities.get(&target))
+    {
         let last_seen = *entity;
-        loot_frame(client, deadline).await.map_err(|error| {
-            format!("i05-loot-kill:target={last_seen:?}:error={error}")
-        })?;
+        loot_frame(client, deadline)
+            .await
+            .map_err(|error| format!("i05-loot-kill:target={last_seen:?}:error={error}"))?;
         check_item_events(client.take_events(), None)?;
     }
     let receipt = committed_hunt_death_observed(
