@@ -180,7 +180,8 @@ def required_with_loot_scope(root, creatures):
             raise ValueError("QUEST_CORPSE_RABBIT_SOURCE")
         roots.add(6017)
     required_roots = roots | loot_roots
-    if len(required_roots) > MAX_ROOTS + CLASSIC_ROOTS:
+    renegade_orc_root = int(6001 in required_roots)
+    if len(required_roots) > MAX_ROOTS + CLASSIC_ROOTS + renegade_orc_root:
         raise ValueError("QUEST_CORPSE_ROOT_BOUNDS")
     return required_roots, loot_roots - roots
 
@@ -229,7 +230,9 @@ def decay_closure(roots, xml):
         selected.update(chain)
     # The Koshei quest provider adds a disjoint five-stage chain.
     koshei_stages = 5 if 7535 in roots else 0
-    if len(selected) > MAX_ITEMS + CLASSIC_STAGES + koshei_stages:
+    # The Renegade Orc adds the four-stage dead orc chain.
+    renegade_orc_stages = 4 if 6001 in roots else 0
+    if len(selected) > MAX_ITEMS + CLASSIC_STAGES + koshei_stages + renegade_orc_stages:
         raise ValueError("QUEST_CORPSE_CLOSURE_BOUNDS")
     return selected
 
