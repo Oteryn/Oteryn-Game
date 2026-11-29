@@ -168,7 +168,7 @@ fn expected_views(rows: &str) -> Result<BTreeMap<&str, ExpectedView<'_>>, Error>
 fn e2e_s02_replays_party_shields_and_skulls() -> Result<(), Error> {
     let root =
         std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("S02 live capture directory absent")?;
-    replay_party_shields_and_skulls(&load_capture(Path::new(&root))?)
+    replay_party_shields_and_skulls(&load_capture(Path::new(&root))?, true)
 }
 
 #[test]
@@ -180,10 +180,12 @@ fn e2e_s02_replays_two_icons_from_capture_files() -> Result<(), Error> {
     fs::write(root.join("s02-member.bin"), fixture.member)?;
     fs::write(root.join("s02-leader.bin"), fixture.leader)?;
     fs::write(root.join("s02-expected.txt"), fixture.expected)?;
-    replay_party_shields_and_skulls(&load_capture(root)?)
+    let capture = load_capture(root)?;
+    assert!(replay_party_shields_and_skulls(&capture, true).is_err());
+    replay_party_shields_and_skulls(&capture, false)
 }
 
-fn replay_party_shields_and_skulls(replay: &Replay) -> Result<(), Error> {
+fn replay_party_shields_and_skulls(replay: &Replay, live: bool) -> Result<(), Error> {
     let (roles, rows) = replay
         .expected
         .split_once("\n\n")
@@ -258,16 +260,33 @@ fn replay_party_shields_and_skulls(replay: &Replay) -> Result<(), Error> {
             (query.capability, query.kind, query.payload.as_slice()),
             (134, 155, [].as_slice())
         );
-        let outbox = Outbox(mailbox.clone());
-        outbox.properties_result(
-            &query,
-            &GatedCommandResult {
+        let result = if live {
+            use oteryn_protocol_oteryn::{
+                Direction, MessageType, decode_command_result, decode_wire_envelope,
+            };
+
+            let frame = decode_wire_envelope(bytes)?;
+            frame.validate(Direction::ServerToClient, true)?;
+            assert_eq!(frame.message_type(), MessageType::CommandResult);
+            assert_eq!(frame.server_sequence(), server_sequence);
+            let result = decode_command_result(frame.payload())?;
+            assert_eq!(result.command_id, command_id);
+            assert_eq!(result.status, CommandStatus::Accepted);
+            GatedCommandResult {
+                command_id: result.command_id,
+                server_sequence: frame.server_sequence(),
+                status: result.status,
+                payload: result.payload.to_vec(),
+            }
+        } else {
+            GatedCommandResult {
                 command_id,
                 server_sequence,
                 status: CommandStatus::Accepted,
                 payload: bytes.to_vec(),
-            },
-        );
+            }
+        };
+        Outbox(mailbox.clone()).properties_result(&query, &result);
         let shared = lock(mailbox);
         let panel = &shared.properties.party_skull;
         assert!(!panel.pending);

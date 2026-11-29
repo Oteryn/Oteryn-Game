@@ -4,7 +4,7 @@ use crate::gameplay_transport::{
     connection::{AdmissionRefusal, FirstEntryOutcome, FreshAdmissionAttempt, SessionContinuity},
 };
 use oteryn_protocol_oteryn::party_skull::PvpStatus;
-struct Authority(std::cell::Cell<usize>);
+struct Authority(std::cell::Cell<usize>, bool);
 impl FreshAdmissionAuthority for Authority {
     async fn admit(
         &self,
@@ -12,9 +12,15 @@ impl FreshAdmissionAuthority for Authority {
     ) -> Result<AdmittedSession, AdmissionRefusal> {
         Err(AdmissionRefusal::Unavailable)
     }
-    async fn observe_pvp_status(&self, _: AdmittedSession) -> Option<PvpStatus> {
+    async fn observe_pvp_status(
+        &self,
+        _: AdmittedSession,
+    ) -> Result<PvpStatus, crate::durability::DurabilityError> {
         self.0.set(self.0.get() + 1);
-        Some(PvpStatus {
+        if self.1 {
+            return Err(crate::durability::DurabilityError::RootUnavailable);
+        }
+        Ok(PvpStatus {
             points_milli: [500, 1500, 2500],
             red_limits_milli: [3000, 5000, 10000],
             black_limits_milli: [6000, 10000, 20000],
@@ -45,7 +51,7 @@ fn own_pvp_route_preserves_legacy_query_and_gates_current_status()
                         continuity: SessionContinuity::FRESH,
                         item_fence: None,
                     };
-                    let authority = Authority(std::cell::Cell::new(0));
+                    let authority = Authority(std::cell::Cell::new(0), false);
                     assert!(matches!(
                         route(&authority, admitted, &[8, 1], None).await,
                         Dispatch::Unregistered
@@ -76,6 +82,13 @@ fn own_pvp_route_preserves_legacy_query_and_gates_current_status()
                     assert_eq!(status.skull, 3);
                     assert_eq!(status.remaining_ms, 899999);
                     assert_eq!(authority.0.get(), 1);
+                    let busy = Authority(std::cell::Cell::new(0), true);
+                    assert!(matches!(
+                        route(&busy, admitted, &[8, 1], None).await,
+                        Dispatch::Reply(crate::foundation::CommandStatus::Rejected, payload)
+                            if payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
+                    ));
+                    assert_eq!(busy.0.get(), 1);
                     Ok(())
                 })
         })?

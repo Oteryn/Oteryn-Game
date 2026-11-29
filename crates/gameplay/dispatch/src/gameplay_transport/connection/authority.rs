@@ -1267,8 +1267,13 @@ pub trait FreshAdmissionAuthority {
     fn observe_pvp_status(
         &self,
         _admitted: AdmittedSession,
-    ) -> impl Future<Output = Option<oteryn_protocol_oteryn::party_skull::PvpStatus>> {
-        std::future::ready(None)
+    ) -> impl Future<
+        Output = Result<
+            oteryn_protocol_oteryn::party_skull::PvpStatus,
+            crate::durability::DurabilityError,
+        >,
+    > {
+        std::future::ready(Err(crate::durability::DurabilityError::Unavailable))
     }
 
     /// PARTY-1: basic session-fenced membership commands and own-state query.

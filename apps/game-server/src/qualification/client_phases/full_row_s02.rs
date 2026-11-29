@@ -18,10 +18,11 @@
 //!    and neutral shields and skulls in both directions.
 //! 7. Form a new party and verify the explicit PARTY Leave result and both players’ cleanup.
 
+use super::harness_support::{self, DamageKey, DamageValue, ServerDamageEvidence};
 use super::*;
 use oteryn_dev_client::{DevClientSession, EntityKind, EntityRef, SessionEvent, StepOutcome};
 use oteryn_protocol_oteryn::{CommandStatus, party_skull};
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::BTreeSet;
 
 const STEPS: &[&str] = &[
     "admit-walk-neutral",
@@ -149,7 +150,7 @@ fn require_icons(
     Ok(())
 }
 
-fn invitation_handle(view: &PartyResult, inviter: &str) -> TestResult<u64> {
+pub(super) fn invitation_handle(view: &PartyResult, inviter: &str) -> TestResult<u64> {
     if let [invite] = view.invitations.as_slice()
         && view.disposition == PartyDisposition::Ok
         && view.members.is_empty()
@@ -169,8 +170,8 @@ fn invitation_handle(view: &PartyResult, inviter: &str) -> TestResult<u64> {
 
 // CipSoft's archived combat manual gives a normal 60-second battle lock.
 fn require_combat_lock(duration_us: i64) -> TestResult {
-    if duration_us < 60_000_000 {
-        return Err(format!("S02 combat lock shorter than 60 seconds: {duration_us}µs").into());
+    if duration_us != 60_000_000 {
+        return Err(format!("S02 combat lock differs from 60 seconds: {duration_us}µs").into());
     }
     Ok(())
 }
@@ -182,14 +183,14 @@ use oteryn_protocol_oteryn::inventory_capacity::{
 pub(super) fn check_pending_events(client: &mut DevClientSession) -> TestResult {
     inspect_pending_events(
         client,
-        |_| Err("S02 unexpected capacity publication".into()),
+        |_, _| Err("S02 unexpected capacity publication".into()),
         |_, _| {},
     )
 }
 
 fn inspect_pending_events(
     client: &mut DevClientSession,
-    mut capacity: impl FnMut(InventoryCapacity) -> TestResult,
+    mut capacity: impl FnMut(u64, InventoryCapacity) -> TestResult,
     mut health: impl FnMut(u64, u32),
 ) -> TestResult {
     let duplicates = client.session_mut().take_duplicate_outcomes();
@@ -198,7 +199,7 @@ fn inspect_pending_events(
     }
     for event in client.take_events() {
         if let SessionEvent::InventoryCapacity(delta) = &event {
-            capacity(delta.value).map_err(|error| format!("{error}: {delta:?}"))?;
+            capacity(delta.server_sequence, delta.value).map_err(|error| format!("{error}: {delta:?}"))?;
         } else if let SessionEvent::ActorVitals(delta) = &event {
             health(delta.server_sequence, delta.value.health);
         } else if matches!(
@@ -215,11 +216,13 @@ fn inspect_pending_events(
 }
 
 /// Consume exactly one capacity publication at a known fixture or admission boundary.
-pub(super) async fn observe_capacity(
+async fn observe_capacity(
     client: &mut DevClientSession,
     player: usize,
     boundary: &str,
+    expected_admission: Option<InventoryCapacity>,
 ) -> TestResult<InventoryCapacity> {
+    let admission_sequence = client.last_server_sequence();
     let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
     if !client
         .session_mut()
@@ -234,20 +237,30 @@ pub(super) async fn observe_capacity(
     loop {
         inspect_pending_events(
             client,
-            |value| {
-                if observed.replace(value).is_some() {
+            |sequence, value| {
+                if observed.replace((sequence, value)).is_some() {
                     return Err("S02 duplicate capacity baseline".into());
                 }
                 Ok(())
             },
             |_, _| {},
         )?;
-        if let Some(value) = observed {
+        if let Some((sequence, value)) = observed {
+            if let Some(expected) = expected_admission {
+                harness_support::capacity_baseline(
+                    client,
+                    expected,
+                    value,
+                    admission_sequence,
+                    sequence,
+                )
+                .map_err(|error| {
+                    format!("S02 player={player} boundary={boundary} session={session}: {error}")
+                })?;
+            }
             evidence(&format!(
                 "S02_CAPACITY player={player} boundary={boundary} session={session} capacity={} free={} server_sequence={}",
-                value.capacity,
-                value.free,
-                client.last_server_sequence(),
+                value.capacity, value.free, sequence,
             ));
             return Ok(value);
         }
@@ -262,6 +275,23 @@ pub(super) async fn observe_capacity(
             .service_liveness(remaining.min(Duration::from_millis(25)))
             .await?;
     }
+}
+
+// Starter loadouts have fixed carried weights in hundredths of an ounce.
+pub(super) fn starter_capacity(knight: bool) -> InventoryCapacity {
+    InventoryCapacity {
+        capacity: 60_000,
+        free: if knight { 35_340 } else { 37_730 },
+    }
+}
+
+pub(super) async fn admission_capacity(
+    client: &mut DevClientSession,
+    player: usize,
+    boundary: &str,
+    expected: InventoryCapacity,
+) -> TestResult<InventoryCapacity> {
+    observe_capacity(client, player, boundary, Some(expected)).await
 }
 
 pub(super) fn require_capacity(
@@ -368,7 +398,8 @@ fn visible_actor_at(client: &DevClientSession, landing: TilePos) -> Option<Entit
 }
 
 fn require_blocking_actor(actor: Option<EntityRef>, landing: TilePos) -> TestResult<EntityRef> {
-    actor.ok_or_else(|| format!("S02 blocked on an empty landing {landing:?}").into())
+    harness_support::route_occupant(true, actor)
+        .map_err(|error| format!("S02 landing {landing:?}: {error}").into())
 }
 
 pub(super) async fn walk_s02(
@@ -377,9 +408,8 @@ pub(super) async fn walk_s02(
     path: &[StepDirection],
 ) -> TestResult<Vec<StepOutcome>> {
     const MAX_MOVEMENT_RECOVERIES: usize = 3;
-    const MAX_EXTRA_STEPS: usize = 8;
 
-    let mut remaining = VecDeque::from_iter(path.iter().copied());
+    let mut remaining = std::collections::VecDeque::from_iter(path.iter().copied());
     let mut recoveries = 0;
     let mut attempts = Vec::new();
     while let Some(direction) = remaining.pop_front() {
@@ -393,35 +423,25 @@ pub(super) async fn walk_s02(
             let reply = client.step(direction).await?;
             let actual = tile(client.world_spatial().actor_position)?;
             attempts.push(reply.clone());
-            if reply.status == CommandStatus::Accepted
-                && reply.disposition == StepDisposition::Moved
-                && reply.world_spatial_delta.is_some()
-                && actual == expected
-            {
-                check_pending_events(client)?;
+            let movement = harness_support::route_step(&reply, actual == from, actual == expected);
+            if !matches!(movement, Ok(true)) {
+                evidence(&format!(
+                    "S02_MOVE refusal direction={direction:?} from={from:?} landing={expected:?} reply={reply:?}"
+                ));
+            }
+            check_pending_events(client)?;
+            if movement? {
                 verdict::Harness::global().progress("walk");
                 tokio::time::sleep(Duration::from_millis(u64::from(reply.step_wait_ms))).await;
                 continue;
             }
-
-            evidence(&format!(
-                "S02_MOVE refusal direction={direction:?} from={from:?} landing={expected:?} reply={reply:?}"
-            ));
-            check_pending_events(client)?;
-            if reply.status != CommandStatus::Accepted
-                || reply.disposition != StepDisposition::Blocked
-                || actual != from
-                || reply.world_spatial_delta.is_some()
-                || reply.world_object_overlay_delta.is_some()
-            {
-                return Err(format!(
-                    "S02 unexpected step outcome actual={actual:?} reply={reply:?}"
-                )
-                .into());
-            }
             client.service_liveness(Duration::from_millis(100)).await?;
             check_pending_events(client)?;
-            require_blocking_actor(visible_actor_at(client, expected), expected)?
+            let actor = require_blocking_actor(visible_actor_at(client, expected), expected)?;
+            return Err(format!(
+                "S02 first asserted step was blocked by {actor:?} at {expected:?}"
+            )
+            .into());
         };
 
         recoveries += 1;
@@ -431,35 +451,32 @@ pub(super) async fn walk_s02(
             )
             .into());
         }
-        let occupied: BTreeSet<_> = client
-            .world_entities()
-            .into_iter()
-            .flat_map(|view| view.others())
-            .filter(|entry| occupies_movement_tile(entry.kind))
-            .filter_map(|entry| tile(entry.position).ok())
-            .collect();
-        let detour = route_around_occupant(
-            from,
-            expected,
-            &remaining,
-            |at| !occupied.contains(&at),
-            |at, step| destination(world, at, step),
-        );
-        if let Some(detour) = detour.filter(|path| path.len() <= remaining.len() + MAX_EXTRA_STEPS)
-        {
-            evidence(&format!(
-                "S02_MOVE detour actor={blocker:?} landing={expected:?} recovery={recoveries}/{MAX_MOVEMENT_RECOVERIES} path={detour:?}"
-            ));
-            remaining = detour.into();
-        } else {
-            wait_for_actor_to_clear(client, blocker, expected).await?;
-            if tile(client.world_spatial().actor_position)? != from {
-                return Err("S02 player moved while waiting for the blocker".into());
-            }
-            remaining.push_front(direction);
+        wait_for_actor_to_clear(client, blocker, expected).await?;
+        if tile(client.world_spatial().actor_position)? != from {
+            return Err("S02 player moved while waiting for the blocker".into());
         }
+        remaining.push_front(direction);
     }
     Ok(attempts)
+}
+
+pub(super) fn plan_s02_route(
+    client: &DevClientSession,
+    world: &BundleWorld,
+    goal: impl Fn(TilePos) -> bool,
+) -> TestResult<Vec<StepDirection>> {
+    let occupied: BTreeSet<_> = client
+        .world_entities()
+        .into_iter()
+        .flat_map(|view| view.others())
+        .filter(|entry| occupies_movement_tile(entry.kind))
+        .filter_map(|entry| tile(entry.position).ok())
+        .collect();
+    let from = tile(client.world_spatial().actor_position)?;
+    let path = route_avoiding(world, from, goal, |at| !occupied.contains(&at))
+        .ok_or("S02 exact route unavailable")?;
+    evidence(&format!("S02_MOVEMENT_PLAN start={from:?} path={path:?}"));
+    Ok(path)
 }
 
 async fn place_pair(
@@ -467,7 +484,8 @@ async fn place_pair(
     b: &mut DevClientSession,
     world: &BundleWorld,
 ) -> TestResult {
-    let path = route(world, tile(a.world_spatial().actor_position)?, |at| {
+    pump(a, b).await?;
+    let path = plan_s02_route(a, world, |at| {
         world
             .base()
             .tile(at.x, at.y, at.floor)
@@ -487,19 +505,18 @@ async fn place_pair(
                         .is_some_and(|t| !t.protection_zone())
                 })
             })
-    })
-    .ok_or("step walk-a: no reachable unprotected pair")?;
+    })?;
     service_peer_during(b, walk_s02(a, world, &path)).await?;
     let target = tile(a.world_spatial().actor_position)?;
-    let path = route(world, tile(b.world_spatial().actor_position)?, |at| {
+    pump(a, b).await?;
+    let path = plan_s02_route(b, world, |at| {
         at != target
             && distance(at, target) <= 1
             && world
                 .base()
                 .tile(at.x, at.y, at.floor)
                 .is_some_and(|t| !t.protection_zone())
-    })
-    .ok_or("step walk-b: no reachable adjacent unprotected tile")?;
+    })?;
     service_peer_during(a, walk_s02(b, world, &path)).await?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(12);
     while tokio::time::Instant::now() < deadline {
@@ -542,37 +559,8 @@ async fn set_open_attack(client: &mut DevClientSession) -> TestResult {
 
 pub(super) async fn logout(client: &mut DevClientSession, database_url: &str) -> TestResult {
     check_pending_events(client)?;
-    let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
-    let mut db = sqlx::PgConnection::connect(database_url).await?;
-    let reply = client
-        .session_mut()
-        .drain_through_logout(Duration::from_secs(5))
-        .await
-        .map_err(|error| format!("step logout session={session} close check failed: {error}"))?;
-    check_pending_events(client)?;
-    if reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!(
-            "step logout session={} observed reply={reply:?}",
-            uuid_text(client.join_snapshot().game_session_id.as_bytes())
-        )
-        .into());
-    }
-    let terminal: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM game_durability_reconnect_sessions WHERE game_session_id = $1::uuid AND session_state = 3)",
-    )
-    .bind(&session)
-    .fetch_one(&mut db)
-    .await?;
-    if !terminal {
-        return Err(
-            format!("step logout session={session} accepted without terminal release").into(),
-        );
-    }
-    evidence(&format!(
-        "S02_LOGOUT session={session} close_notify=verified trailing_bytes=0 terminal=true command_id={} server_sequence={}",
-        reply.command_id, reply.result_server_sequence
-    ));
-    Ok(())
+    harness_support::asserted_logout(client, database_url).await?;
+    check_pending_events(client)
 }
 
 async fn pvp_status(client: &mut DevClientSession) -> TestResult<party_skull::PvpStatus> {
@@ -585,7 +573,7 @@ async fn pvp_status(client: &mut DevClientSession) -> TestResult<party_skull::Pv
         )
         .await?;
     if reply.status != CommandStatus::Accepted {
-        return Err(format!("S02 PvP status refused: {:?}", reply.status).into());
+        return Err(format!("S02 PvP status refused: {reply:?}").into());
     }
     party_skull::PvpStatus::decode(&reply.payload)
         .map_err(|error| format!("S02 PvP status malformed: {error:?}").into())
@@ -655,6 +643,23 @@ pub(super) async fn carried_tree(clients: &SeamClients<'_>) -> TestResult<Vec<se
     .bind(clients.characters[1].as_slice())
     .fetch_all(&mut db)
     .await?)
+}
+
+pub(super) async fn require_durable_unpartied(clients: &SeamClients<'_>) -> TestResult {
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let state: Vec<(bool, bool)> = sqlx::query_as(
+        "SELECT EXISTS (SELECT 1 FROM game_party_members WHERE character_id=actor),
+                EXISTS (SELECT 1 FROM game_party_invitations WHERE invitee=actor)
+           FROM (VALUES (encode($1,'hex')::uuid), (encode($2,'hex')::uuid)) exact(actor)",
+    )
+    .bind(clients.characters[0].as_slice())
+    .bind(clients.characters[1].as_slice())
+    .fetch_all(&mut db)
+    .await?;
+    if state.as_slice() != [(false, false), (false, false)] {
+        return Err(format!("S02 committed party state after relog: {state:?}").into());
+    }
+    Ok(())
 }
 
 fn require_unpartied(view: &PartyResult) -> TestResult {
@@ -748,7 +753,13 @@ async fn prepare_fighter(
 
     let mut initial = connect_character(clients, tag, index).await?;
     let session = initial.join_snapshot().game_session_id;
-    let before = observe_capacity(&mut initial, index, "before-seed").await?;
+    let before = admission_capacity(
+        &mut initial,
+        index,
+        "before-seed",
+        starter_capacity(index == 0),
+    )
+    .await?;
     let inventory_before = inventory_contents(&initial)?;
     let carried = before
         .capacity
@@ -784,7 +795,7 @@ async fn prepare_fighter(
         uuid_text(session.as_bytes())
     ));
     require_capacity(
-        observe_capacity(&mut initial, index, "after-seed").await?,
+        observe_capacity(&mut initial, index, "after-seed", None).await?,
         expected,
     )?;
     if inventory_contents(&initial)? != inventory_before {
@@ -826,11 +837,37 @@ async fn prepare_fighter(
     evidence(&format!(
         "S02_CHECK step=seeded-level status=PASS player={index} level={level} vitals={vitals:?}"
     ));
-    require_capacity(
-        observe_capacity(&mut fighter, index, "seeded-admission").await?,
-        expected,
-    )?;
+    admission_capacity(&mut fighter, index, "seeded-admission", expected).await?;
     Ok((fighter, expected))
+}
+
+fn validate_party_refusal(
+    log: &str,
+    session: &str,
+    command_id: u64,
+    target: EntityRef,
+) -> TestResult<String> {
+    let command_id = command_id.to_string();
+    let target_id = uuid_text(&target.identity);
+    let generation = target.generation.to_string();
+    let relevant = |line: &str| {
+        let fields: Vec<_> = line.split_ascii_whitespace().collect();
+        let has = |name, value| {
+            fields
+                .iter()
+                .any(|field| field.split_once('=') == Some((name, value)))
+        };
+        has("event", "pvp_target_refused")
+            && has("game_session_id", session)
+            && has("command_id", command_id.as_str())
+            && has("target", target_id.as_str())
+            && has("target_generation", generation.as_str())
+    };
+    let mut matches = log.lines().filter(|line| relevant(line));
+    match (matches.next(), matches.next()) {
+        (Some(line), None) if line.split_ascii_whitespace().any(|word| word == "reason=PartyMember") => Ok(line.to_owned()),
+        (first, second) => Err(format!("S02 expected exactly one PartyMember refusal session={session} command={command_id} target={target:?}, observed {first:?}/{second:?}").into()),
+    }
 }
 
 async fn assert_party_protection(
@@ -864,6 +901,10 @@ async fn assert_party_protection(
     if attack.status != CommandStatus::Rejected || attack.payload.as_slice() != expected {
         return Err(format!("S02 protected attack intent: {attack:?}").into());
     }
+    let session = uuid_text(attacker.join_snapshot().game_session_id.as_bytes());
+    let log = tokio::fs::read_to_string(required("NODE_BOOT_PVP_LOG")?).await?;
+    let protection = validate_party_refusal(&log, &session, attack.command_id, target)?;
+    evidence(&format!("S02_PARTY_REFUSAL {protection}"));
     // The 2-second melee cadence gives the live owner multiple opportunities to swing.
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
@@ -872,7 +913,7 @@ async fn assert_party_protection(
         check_pending_events(attacker)?;
         inspect_pending_events(
             victim,
-            |_| Err("S02 unexpected capacity publication during protected attack".into()),
+            |_, _| Err("S02 unexpected capacity publication during protected attack".into()),
             |sequence, hp| {
                 if hp != initial_hp {
                     hp_changes.push((sequence, hp));
@@ -909,7 +950,7 @@ async fn assert_party_protection(
     victim.service_liveness(Duration::from_millis(25)).await?;
     inspect_pending_events(
         victim,
-        |_| Err("S02 unexpected capacity publication during protected attack".into()),
+        |_, _| Err("S02 unexpected capacity publication during protected attack".into()),
         |sequence, hp| {
             if hp != initial_hp {
                 hp_changes.push((sequence, hp));
@@ -987,8 +1028,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let handle = invitation_handle(&invitation, &leader_name)?;
     let ai = icons(&mut a).await?;
     let bi = icons(&mut b).await?;
-    // The pending party already contains its leader. The invited peer remains unmarked.
-    require_icons(&ai, [(a_ref, 4, 2), (b_ref, 2, 0)])?;
+    require_icons(&ai, [(a_ref, 4, 0), (b_ref, 2, 0)])?;
     require_icons(&bi, [(a_ref, 1, 0), (b_ref, 0, 0)])?;
     row.pass("invite-shields", (reply, ai, bi));
 
@@ -1009,7 +1049,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let mut observe_victim = |client: &mut DevClientSession| {
         inspect_pending_events(
             client,
-            |_| Err("S02 unexpected capacity publication during combat".into()),
+            |_, _| Err("S02 unexpected capacity publication during combat".into()),
             |sequence, health| {
                 if health != victim_health {
                     observed_hits.push((sequence, i64::from(victim_health) - i64::from(health)));
@@ -1090,7 +1130,20 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     for ((sequence, observed_loss), (ordinal, damage, _, created_at)) in
         observed_hits.iter().zip(hits)
     {
-        if *sequence <= victim_sequence || *observed_loss != i64::from(*damage) {
+        let key = DamageKey {
+            target: b_ref,
+            command_id: attack.command_id,
+            server_sequence: *sequence,
+        };
+        harness_support::server_damage_oracle(
+            key,
+            DamageValue::Hit(u64::try_from(*observed_loss)?),
+            &[ServerDamageEvidence {
+                key,
+                value: DamageValue::Hit(u64::try_from(*damage)?),
+            }],
+        )?;
+        if *sequence <= victim_sequence {
             return Err(format!(
                 "step 3 hit mismatch attack={attack:?} victim={victim} swing={ordinal} victim_sequence={sequence} committed_loss={damage} observed_loss={observed_loss}",
             ).into());
@@ -1195,6 +1248,27 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
             format!("step 5 expected one outgoing white-skull situation: {active:?}").into(),
         );
     }
+    let in_fight = a.session_mut().logout().await?;
+    if in_fight.status != CommandStatus::Rejected
+        || !matches!(
+            in_fight.result,
+            Some(oteryn_protocol_oteryn::logout::LogoutResult::InFight { .. })
+        )
+    {
+        return Err(format!("S02 locked logout expected InFight, observed {in_fight:?}").into());
+    }
+    let still_live: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM game_durability_reconnect_sessions
+          WHERE game_session_id=encode($1,'hex')::uuid AND session_state=1
+            AND current_transport_ref IS NOT NULL)",
+    )
+    .bind(a.join_snapshot().game_session_id.as_bytes().as_slice())
+    .fetch_one(&mut database)
+    .await?;
+    if !still_live {
+        return Err(format!("S02 locked logout changed the live lease: {in_fight:?}").into());
+    }
+    evidence(&format!("S02_LOGOUT_LOCK refusal={in_fight:?} live=true"));
     let deadline = tokio::time::Instant::now() + Duration::from_secs(90);
     verdict::Harness::global().bounded_wait(deadline, "PvP aggression expiry");
     loop {
@@ -1229,7 +1303,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     require_joined_roster(&joined, (a_ref, &leader_name), (b_ref, &peer_name))?;
     let ai = icons(&mut a).await?;
     let bi = icons(&mut b).await?;
-    let member_icons = [(a_ref, 4, 2), (b_ref, 3, 2)];
+    let member_icons = [(a_ref, 4, 0), (b_ref, 3, 0)];
     require_icons(&ai, member_icons)?;
     require_icons(&bi, member_icons)?;
     let protected_attack =
@@ -1244,16 +1318,10 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     logout(&mut b, clients.url).await?;
     drop((a, b));
     let mut a = connect_character(clients, 0xb2, 0).await?;
-    require_capacity(
-        observe_capacity(&mut a, 0, "gameplay-relog").await?,
-        capacity_a,
-    )?;
+    admission_capacity(&mut a, 0, "gameplay-relog", capacity_a).await?;
     let mut b = service_peer_during(&mut a, async {
         let mut peer = connect_character(clients, 0xb3, 1).await?;
-        require_capacity(
-            observe_capacity(&mut peer, 1, "gameplay-relog").await?,
-            capacity_b,
-        )?;
+        admission_capacity(&mut peer, 1, "gameplay-relog", capacity_b).await?;
         Ok(peer)
     })
     .await?;
@@ -1267,6 +1335,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let (_, durable_b) = party(&mut b, None).await?;
     require_unpartied(&durable_a)?;
     require_unpartied(&durable_b)?;
+    require_durable_unpartied(clients).await?;
     let a_ref = own(&a)?;
     let b_ref = own(&b)?;
     let ai = icons(&mut a).await?;
@@ -1399,6 +1468,7 @@ mod tests {
     fn combat_lock_and_party_exemption_require_independent_evidence() {
         assert!(require_combat_lock(60_000_000).is_ok());
         assert!(require_combat_lock(59_999_999).is_err());
+        assert!(require_combat_lock(60_000_001).is_err());
         assert!(require_no_party_damage(0, &[]).is_ok());
         assert!(require_no_party_damage(1, &[]).is_err());
         assert!(require_no_party_damage(0, &[(12, 99)]).is_err());
@@ -1470,6 +1540,32 @@ mod tests {
         assert!(require_unpartied(&view).is_err());
         view.invitations = std::mem::take(&mut view.members);
         assert!(require_unpartied(&view).is_err());
+    }
+
+    #[test]
+    fn wrong_reason_or_unrelated_party_refusal_fails() {
+        let target = EntityRef {
+            identity: [1; 16],
+            generation: 2,
+        };
+        let record = format!(
+            "event=pvp_target_refused reason=PartyMember game_session_id=exact command_id=17 target={} target_generation=2",
+            uuid_text(&target.identity),
+        );
+        assert!(validate_party_refusal(&record, "exact", 17, target).is_ok());
+        assert!(validate_party_refusal(&record, "exact", 18, target).is_err());
+        assert!(
+            validate_party_refusal(
+                &record.replace("PartyMember", "SecureMode"),
+                "exact",
+                17,
+                target
+            )
+            .is_err()
+        );
+        assert!(
+            validate_party_refusal(&format!("{record}\n{record}"), "exact", 17, target).is_err()
+        );
     }
 
     #[test]

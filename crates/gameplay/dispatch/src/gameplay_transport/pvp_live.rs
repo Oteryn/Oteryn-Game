@@ -119,7 +119,13 @@ async fn legal_player_at(
     field_destination: Option<crate::foundation::MovementLocalPosition>,
 ) -> Result<storage::LivePvpFacts, SpellCastDisposition> {
     let reject = |reason: &str| {
-        super::operator_event(&format!("event=pvp_target_refused reason={reason}"));
+        super::operator_event(&format!(
+            "event=pvp_target_refused reason={reason} game_session_id={} command_id={} target={} target_generation={}",
+            super::format_connection_trace(*authority.game_session_id().as_bytes()),
+            authority.command().command_id().get(),
+            super::format_connection_trace(target.placement_identity()),
+            target.actor_local_generation(),
+        ));
         SpellCastDisposition::TargetIllegal
     };
     if runtime.actor_staff_visibility(actor).is_ok_and(|f| f.0)

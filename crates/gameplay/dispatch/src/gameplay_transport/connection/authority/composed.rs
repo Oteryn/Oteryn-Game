@@ -332,7 +332,8 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     async fn observe_pvp_status(
         &self,
         admitted: connection::AdmittedSession,
-    ) -> Option<oteryn_protocol_oteryn::party_skull::PvpStatus> {
+    ) -> Result<oteryn_protocol_oteryn::party_skull::PvpStatus, crate::durability::DurabilityError>
+    {
         self.observe_own_pvp(admitted).await
     }
 

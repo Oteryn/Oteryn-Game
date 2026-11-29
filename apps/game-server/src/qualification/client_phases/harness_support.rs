@@ -62,7 +62,7 @@ pub(super) async fn asserted_logout(
         if !released {
             return Err(format!("release absent at Accepted logout: session={session:?} {outcome:?}").into());
         }
-        client.session_mut().drain_through_logout(outcome).await?;
+        client.session_mut().finish_logout(outcome, Duration::from_secs(5)).await?;
         super::evidence(&format!("ASSERTED_LOGOUT session={session:?} command_id={} server_sequence={} tls=close_notify release=observed", outcome.command_id, outcome.result_server_sequence));
         if let Some(path) = std::env::var_os("NODE_BOOT_ASSERTED_LOGOUT_LOG").filter(|path| !path.is_empty()) {
             use tokio::io::AsyncBufReadExt;
@@ -183,6 +183,34 @@ async fn retry_busy_observed(
     }
 }
 
+/// A planned step must reach its exact landing, or make no change with a typed Blocked result.
+pub(super) fn route_step(
+    reply: &oteryn_dev_client::StepOutcome,
+    stayed_put: bool,
+    reached_landing: bool,
+) -> TestResult<bool> {
+    use oteryn_protocol_oteryn::world_spatial::StepDisposition;
+
+    match reply.disposition {
+        StepDisposition::Moved
+            if reply.status == CommandStatus::Accepted
+                && reply.world_spatial_delta.is_some()
+                && reached_landing =>
+        {
+            Ok(true)
+        }
+        StepDisposition::Blocked
+            if reply.status == CommandStatus::Accepted
+                && stayed_put
+                && reply.world_spatial_delta.is_none()
+                && reply.world_object_overlay_delta.is_none() =>
+        {
+            Ok(false)
+        }
+        _ => Err(format!("unexpected exact route result: {reply:?}").into()),
+    }
+}
+
 /// A stationary Blocked step can detour only around an identified live occupant.
 pub(super) fn route_occupant(
     stationary: bool,
@@ -195,6 +223,29 @@ pub(super) fn route_occupant(
         .into_iter()
         .next()
         .ok_or_else(|| "Blocked route tile has no visible occupant".into())
+}
+
+/// Confirm the first publication against independently specified admission facts.
+pub(super) fn capacity_baseline(
+    client: &mut DevClientSession,
+    expected: InventoryCapacity,
+    actual: InventoryCapacity,
+    admission_sequence: u64,
+    publication_sequence: u64,
+) -> TestResult<()> {
+    let carried = expected
+        .capacity
+        .checked_sub(expected.free)
+        .ok_or("invalid expected capacity")?;
+    let mut assertions = CapacityAssertions::new(
+        client.session_mut().selected_capabilities(),
+        expected,
+        u64::from(carried),
+        admission_sequence
+            .checked_add(1)
+            .ok_or("capacity sequence overflow")?,
+    )?;
+    assertions.observe_capacity(actual, publication_sequence, &mut None)
 }
 
 /// A publication the row explicitly permits once in the logout tail.
@@ -311,6 +362,15 @@ impl CapacityAssertions {
         let Some(DeltaSidecar::InventoryCapacity(current)) = sidecar else {
             return Ok(());
         };
+        self.observe_capacity(current, sequence, expected_change)
+    }
+
+    pub(super) fn observe_capacity(
+        &mut self,
+        current: InventoryCapacity,
+        sequence: u64,
+        expected_change: &mut Option<CapacityChange>,
+    ) -> TestResult<()> {
         match self.last {
             None => {
                 if current != self.committed_at_admission || sequence != self.initial_sequence {
@@ -489,6 +549,7 @@ pub(in crate::qualification) fn exact_visible_actor<'a>(
 }
 
 #[cfg(test)]
+#[path = "harness_support/tests.rs"]
 mod tests;
 
 /// Correlation for one asserted hit in a live capture. EntityRef includes the incarnation.

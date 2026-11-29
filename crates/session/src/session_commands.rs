@@ -307,22 +307,41 @@ impl<S: SessionStream> Session<S> {
     ) -> Result<LogoutOutcome, SessionError> {
         let outcome = self.logout().await?;
         if outcome.result == Some(LogoutResult::Accepted) {
-            let mut trailing = [0_u8; 1];
-            let received = bounded(
-                close_deadline,
-                "logout stream close",
-                self.stream.read(&mut trailing),
-            )
-            .await?;
-            if received != 0 {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "trailing data after accepted logout",
-                )
-                .into());
-            }
+            self.finish_logout(outcome, close_deadline).await?;
         }
         Ok(outcome)
+    }
+
+    /// Checks the TLS close after the caller has verified the accepted release.
+    pub async fn finish_logout(
+        &mut self,
+        outcome: LogoutOutcome,
+        close_deadline: Duration,
+    ) -> Result<(), SessionError> {
+        if !self.unusable
+            || outcome.status != CommandStatus::Accepted
+            || outcome.result != Some(LogoutResult::Accepted)
+            || outcome.result_server_sequence != self.last_server_sequence
+        {
+            return Err(
+                io::Error::other("logout drain requires the accepted terminal reply").into(),
+            );
+        }
+        let mut trailing = [0_u8; 1];
+        let received = bounded(
+            close_deadline,
+            "logout stream close",
+            self.stream.read(&mut trailing),
+        )
+        .await?;
+        if received != 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "trailing data after accepted logout",
+            )
+            .into());
+        }
+        Ok(())
     }
 
     pub(super) async fn exchange_logout(&mut self) -> Result<LogoutOutcome, SessionError> {

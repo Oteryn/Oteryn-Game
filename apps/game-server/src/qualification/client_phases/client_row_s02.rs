@@ -220,9 +220,9 @@ async fn icon(
         "Outsider gray",
     ];
     const SKULLS: [&str; 7] = ["None", "Yellow", "Green", "White", "Red", "Black", "Orange"];
-    let reply = client
+    let (reply, frame) = client
         .session_mut()
-        .gated_command(
+        .gated_command_with_frame(
             party_skull::CAPABILITY_PARTY_SKULL_V1,
             party_skull::COMMAND_TYPE_PARTY_SKULL_QUERY,
             &[],
@@ -268,7 +268,7 @@ async fn icon(
         reply.server_sequence,
         reply.status as u32,
     );
-    Ok((reply.payload, found.shield, found.skull, rows, receipt))
+    Ok((frame, found.shield, found.skull, rows, receipt))
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -317,15 +317,17 @@ async fn journey(clients: &SeamClients<'_>, captures: &Path) -> TestResult {
         ChannelId::decode(&clients.channel)?,
     )?;
     use full_row_s02::{
-        carried_tree, check_pending_events, inventory_contents, logout, observe_capacity,
-        require_capacity, service_peer_during, walk_s02,
+        admission_capacity, carried_tree, check_pending_events, inventory_contents, logout,
+        plan_s02_route, service_peer_during, starter_capacity, walk_s02,
     };
 
     let mut leader = connect_character(clients, 0x49, 0).await?;
-    let leader_capacity = observe_capacity(&mut leader, 0, "client-admission").await?;
+    let leader_capacity =
+        admission_capacity(&mut leader, 0, "client-admission", starter_capacity(false)).await?;
     let (mut peer, peer_capacity) = service_peer_during(&mut leader, async {
         let mut peer = connect_character(clients, 0x4a, 1).await?;
-        let capacity = observe_capacity(&mut peer, 1, "client-admission").await?;
+        let capacity =
+            admission_capacity(&mut peer, 1, "client-admission", starter_capacity(false)).await?;
         Ok((peer, capacity))
     })
     .await?;
@@ -333,12 +335,11 @@ async fn journey(clients: &SeamClients<'_>, captures: &Path) -> TestResult {
     let peer_inventory = inventory_contents(&peer)?;
     let durable_inventory = carried_tree(clients).await?;
     let other = tile(peer.world_spatial().actor_position)?;
-    let path = route(world, tile(leader.world_spatial().actor_position)?, |at| {
+    let path = plan_s02_route(&leader, world, |at| {
         at != other
             && at.floor == other.floor
             && u32::from(at.x.abs_diff(other.x)) + u32::from(at.y.abs_diff(other.y)) == 1
-    })
-    .ok_or("peer approach route unavailable")?;
+    })?;
     service_peer_during(&mut peer, walk_s02(&mut leader, world, &path)).await?;
     let (leader_ref, peer_ref) = (own(&leader)?, own(&peer)?);
     wait_for_pair_visibility(&mut leader, &mut peer, leader_ref, peer_ref).await?;
@@ -373,16 +374,9 @@ async fn journey(clients: &SeamClients<'_>, captures: &Path) -> TestResult {
     std::fs::write(captures.join(CAPTURES[0]), invited_bytes)?;
 
     let state = party(&mut peer, None).await?;
-    if state.invitations.len() != 1 || !state.members.is_empty() {
-        return Err(format!("S02 expected one pending invitation: {state:?}").into());
-    }
-    let handle = state
-        .invitations
-        .first()
-        .ok_or("peer lacks the invitation")?
-        .handle;
     let leader_name = live_player_name(&leader, leader_ref)?;
     let peer_name = live_player_name(&leader, peer_ref)?;
+    let handle = super::full_row_s02::invitation_handle(&state, &leader_name)?;
     party(&mut peer, Some(PartyIntent::Accept(handle))).await?;
     let joined = party(&mut peer, None).await?;
     require_joined_roster(&joined, (leader_ref, &leader_name), (peer_ref, &peer_name))?;
@@ -424,16 +418,10 @@ async fn journey(clients: &SeamClients<'_>, captures: &Path) -> TestResult {
     logout(&mut peer, clients.url).await?;
     drop((leader, peer));
     let mut leader = connect_character(clients, 0x4b, 0).await?;
-    require_capacity(
-        observe_capacity(&mut leader, 0, "client-relog").await?,
-        leader_capacity,
-    )?;
+    admission_capacity(&mut leader, 0, "client-relog", leader_capacity).await?;
     let mut peer = service_peer_during(&mut leader, async {
         let mut peer = connect_character(clients, 0x4c, 1).await?;
-        require_capacity(
-            observe_capacity(&mut peer, 1, "client-relog").await?,
-            peer_capacity,
-        )?;
+        admission_capacity(&mut peer, 1, "client-relog", peer_capacity).await?;
         Ok(peer)
     })
     .await?;
@@ -462,6 +450,7 @@ async fn journey(clients: &SeamClients<'_>, captures: &Path) -> TestResult {
     .await?;
     check_pending_events(&mut leader)?;
     check_pending_events(&mut peer)?;
+    super::full_row_s02::require_durable_unpartied(clients).await?;
     if inventory_contents(&leader)? != leader_inventory
         || inventory_contents(&peer)? != peer_inventory
         || carried_tree(clients).await? != durable_inventory

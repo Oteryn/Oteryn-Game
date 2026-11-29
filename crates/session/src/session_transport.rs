@@ -26,6 +26,14 @@ impl<S: SessionStream> Session<S> {
         &mut self,
         label: &'static str,
     ) -> Result<(MessageType, u64, Vec<u8>), SessionError> {
+        let (kind, sequence, payload, _) = self.read_sequenced_push_frame(label).await?;
+        Ok((kind, sequence, payload))
+    }
+
+    pub(super) async fn read_sequenced_push_frame(
+        &mut self,
+        label: &'static str,
+    ) -> Result<(MessageType, u64, Vec<u8>, Vec<u8>), SessionError> {
         let frame = self.read_post_admission(label).await?;
         let envelope = decode_wire_envelope(&frame)?;
         let message_type = envelope.message_type();
@@ -39,7 +47,12 @@ impl<S: SessionStream> Session<S> {
             });
         }
         let server_sequence = self.next_sequence(&envelope)?;
-        Ok((message_type, server_sequence, envelope.payload().to_vec()))
+        Ok((
+            message_type,
+            server_sequence,
+            envelope.payload().to_vec(),
+            frame,
+        ))
     }
 
     /// Requires `envelope`'s `server_sequence` to be exactly the last applied one plus one and

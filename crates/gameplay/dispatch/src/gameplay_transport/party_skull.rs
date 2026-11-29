@@ -209,7 +209,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         if member.invited_by_observer { shield=2; }
                         else if member.invites_observer { shield=1; }
                     }
-                    let skull = if !open { 0 } else if member.skull!=0 { member.skull } else if member.revenge { 6 } else if same { 2 } else if member.aggression { 1 } else { 0 };
+                    let skull = if !open { 0 } else if member.skull!=0 { member.skull } else if member.revenge { 6 } else if !same && member.aggression { 1 } else { 0 };
                     // The wire child applies the session's actual interest set before sending.
                     icons.push(PartyIcon { entity:member.entity,shield,skull });
                 }
