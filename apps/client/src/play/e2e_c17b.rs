@@ -262,13 +262,14 @@ fn replay_live(directory: &std::path::Path) -> Result<(), BoxError> {
                 .map_err(|error| format!("{error:?}"))?;
             let (link, mut inbox, outbox) = play_channel();
             let mut held = Vec::new();
-            super::session_initialize::initialize(&session, &outbox)?;
             publish(&mut session, &outbox, &mut held);
             for (index, direction) in directions.into_iter().enumerate() {
                 view.arrow(direction);
                 let direction = loop {
-                    view.tick(&link)
-                        .map_err(|end| format!("C17b movement ended: {end:?}"))?;
+                    view.apply_session_delivery(&link)
+                        .map_err(|end| format!("C17b movement delivery ended: {end:?}"))?;
+                    view.pump_chronological_input(&link)
+                        .map_err(|end| format!("C17b movement dispatch ended: {end:?}"))?;
                     match inbox.try_recv() {
                         Ok(PlayCommand::Step(direction)) => break direction,
                         Ok(other) => {
@@ -281,7 +282,7 @@ fn replay_live(directory: &std::path::Path) -> Result<(), BoxError> {
                     }
                 };
                 dispatch_step(&mut session, &outbox, &mut held, direction).await?;
-                view.tick(&link)
+                view.apply_session_delivery(&link)
                     .map_err(|end| format!("C17b movement ended: {end:?}"))?;
                 let receipt = view.step_receipt().ok_or("C17b missing step receipt")?;
                 assert_eq!(receipt.reply_count, index as u64 + 1);
@@ -295,7 +296,7 @@ fn replay_live(directory: &std::path::Path) -> Result<(), BoxError> {
             while session.last_server_sequence() < last_sequence {
                 session.serve(Duration::from_millis(5)).await?;
                 publish(&mut session, &outbox, &mut held);
-                view.tick(&link)
+                view.apply_session_delivery(&link)
                     .map_err(|end| format!("C17b visibility ended: {end:?}"))?;
             }
             assert_eq!(session.last_server_sequence(), last_sequence);
