@@ -1093,7 +1093,8 @@ pub(super) async fn journeys(
         )
         .into());
     }
-    if groups.runs("rows") && e2e_row_selected(96) {
+    const C11_CLIENT_INDEX: usize = 96;
+    if groups.runs("rows") && e2e_row_selected(C11_CLIENT_INDEX) {
         harness_support::asserted_logout(&mut client, clients.url).await?;
     } else {
         let (result, logout, attempts, busy_timed_out) = logout_retrying_busy(&mut client).await?;
