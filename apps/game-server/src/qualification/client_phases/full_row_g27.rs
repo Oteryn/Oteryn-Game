@@ -135,6 +135,7 @@ fn capture(
                 reply.status as u32,
                 reply.server_sequence,
                 &reply.payload,
+                step,
             ),
         )?;
     }
@@ -602,6 +603,7 @@ async fn expect_badge_preference(clients: &SeamClients<'_>, badge: u8, public: b
 
 fn complete_vip_view_excludes(view: &serde_json::Value, target: &str) -> bool {
     view["next_entry"].as_u64() == Some(0)
+        && view["consents"].as_array().is_some_and(Vec::is_empty)
         && view["entries"].as_array().is_some_and(|entries| {
             entries
                 .iter()
@@ -614,15 +616,18 @@ fn complete_vip_view_excludes(view: &serde_json::Value, target: &str) -> bool {
 fn vip_exclusion_rejects_truncated_or_malformed_views() {
     use serde_json::json;
     assert!(complete_vip_view_excludes(
-        &json!({"next_entry": 0, "entries": [{"name": "Other"}]}),
+        &json!({"next_entry": 0, "entries": [{"name": "Other"}], "consents": []}),
         "Owner"
     ));
     for view in [
-        json!({"next_entry": 25, "entries": [{"name": "Other"}]}),
-        json!({"entries": []}),
-        json!({"next_entry": "0", "entries": []}),
-        json!({"next_entry": 0, "entries": [{"name": "Owner"}]}),
-        json!({"next_entry": 0, "entries": [{}]}),
+        json!({"next_entry": 25, "entries": [{"name": "Other"}], "consents": []}),
+        json!({"entries": [], "consents": []}),
+        json!({"next_entry": "0", "entries": [], "consents": []}),
+        json!({"next_entry": 0, "entries": [{"name": "Owner"}], "consents": []}),
+        json!({"next_entry": 0, "entries": [{}], "consents": []}),
+        json!({"next_entry": 0, "entries": []}),
+        json!({"next_entry": 0, "entries": [], "consents": [{"inviter": "Owner", "accepted": true}]}),
+        json!({"next_entry": 0, "entries": [], "consents": {}}),
     ] {
         assert!(!complete_vip_view_excludes(&view, "Owner"));
     }
@@ -742,8 +747,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         friends(&mut b, vip::Operation::Query, 0, "", Some("vip-exclusion")).await?;
     if query != 1 || !complete_vip_view_excludes(&view, &name_a) {
         return Err(format!(
-            "step=friend-profile-without-vip observed=code:{query},next-entry:{},entries:{}",
-            view["next_entry"], view["entries"]
+            "step=friend-profile-without-vip observed=code:{query},next-entry:{},entries:{},consents:{}",
+            view["next_entry"], view["entries"], view["consents"]
         )
         .into());
     }

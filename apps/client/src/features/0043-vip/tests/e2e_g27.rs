@@ -35,11 +35,14 @@ fn g27_rejects_stale_or_unbound_capture() -> TestResult {
 }
 
 fn exchange(root: &Path, step: &str) -> TestResult<([u8; 16], Vec<u8>, GatedCommandResult)> {
-    let (run, session, request, command_id, status, server_sequence, payload) =
-        serde_json::from_slice::<(String, [u8; 16], Vec<u8>, u64, u32, u64, Vec<u8>)>(
+    let (run, session, request, command_id, status, server_sequence, payload, captured_step) =
+        serde_json::from_slice::<(String, [u8; 16], Vec<u8>, u64, u32, u64, Vec<u8>, String)>(
             &std::fs::read(root.join(format!("g27-{step}.json")))?,
         )?;
     require_provenance(&run, &std::env::var("G27_CAPTURE_RUN")?, session)?;
+    if captured_step != step {
+        return Err(format!("step {step} contains the capture for {captured_step}").into());
+    }
     let status = match status {
         1 => CommandStatus::Accepted,
         2 => CommandStatus::Rejected,
@@ -57,6 +60,27 @@ fn exchange(root: &Path, step: &str) -> TestResult<([u8; 16], Vec<u8>, GatedComm
             payload,
         },
     ))
+}
+
+fn check_frame_order(
+    previous: &mut Option<([u8; 16], u64, u64)>,
+    session: [u8; 16],
+    reply: &GatedCommandResult,
+    step: &str,
+) {
+    if let Some((last_session, command, sequence)) = *previous
+        && last_session == session
+    {
+        assert!(
+            reply.command_id > command,
+            "{step}: command did not advance"
+        );
+        assert!(
+            reply.server_sequence > sequence,
+            "{step}: server sequence did not advance"
+        );
+    }
+    *previous = Some((session, reply.command_id, reply.server_sequence));
 }
 
 struct CapturedVip(VecDeque<(VipCommand, VipResponse)>);
@@ -161,7 +185,10 @@ async fn replay() -> TestResult {
     let mut main_a = None;
     let mut main_b = None;
     let mut initial_sessions = [[0; 16]; 2];
+    let mut pending_a_session = [0; 16];
     let mut pending_b_session = [0; 16];
+    let mut revoke_session = [0; 16];
+    let mut revoked_b_session = [0; 16];
     let mut accepted_b_session = [0; 16];
     let mut inviter = None;
     for (step, operation, expected) in [
@@ -236,6 +263,10 @@ async fn replay() -> TestResult {
         let result = vip::decode_result(&reply.payload)
             .map_err(|error| format!("{step} reply: {error:?}"))?;
         assert_eq!(result.code, expected, "{step}");
+        if step == "self-accept" {
+            assert_ne!(session, initial_sessions[0]);
+            pending_a_session = session;
+        }
         let action = VipResponse {
             status: reply.status,
             result,
@@ -345,6 +376,7 @@ async fn replay() -> TestResult {
                     assert_eq!(entries[0]["main_character"].as_str(), main_a.as_deref());
                 }
                 "revoke" => {
+                    revoke_session = session;
                     assert_eq!(Some(name), main_a.as_deref());
                     assert!(entries.is_empty());
                 }
@@ -420,6 +452,7 @@ async fn replay() -> TestResult {
                     assert_eq!(entries[0]["main_character"].as_str(), inviter.as_deref());
                 }
                 _ => {
+                    revoked_b_session = session;
                     assert_ne!(session, accepted_b_session);
                     assert_ne!(session, pending_b_session);
                     assert_ne!(session, initial_sessions[1]);
@@ -434,6 +467,11 @@ async fn replay() -> TestResult {
                     .ok_or("VIP panel has no character view")?,
             )?;
             assert_eq!(view["next_entry"], 0);
+            assert_eq!(
+                view["consents"].as_array().map(Vec::len),
+                Some(0),
+                "{step}: unexpected VIP consents"
+            );
             assert!(
                 view["entries"]
                     .as_array()
@@ -445,6 +483,8 @@ async fn replay() -> TestResult {
             );
         }
     }
+    let mut hidden_owner_session = [0; 16];
+    let mut last_owner_frame = None;
     for (step, intent, hidden) in [
         ("badge-initial", Intent::Badges, false),
         (
@@ -466,7 +506,31 @@ async fn replay() -> TestResult {
         ),
         ("badge-restore-after-relog", Intent::Badges, false),
     ] {
-        let (_, bytes, reply) = exchange(root, step)?;
+        let (session, bytes, reply) = exchange(root, step)?;
+        match step {
+            "badge-initial" | "badge-set-private" => {
+                assert_eq!(session, pending_a_session, "{step}: owner session")
+            }
+            "badge-hide-after-relog" => {
+                assert_ne!(session, pending_a_session, "{step}: owner must relog");
+                assert_ne!(session, initial_sessions[0], "{step}: owner session reused");
+                hidden_owner_session = session;
+            }
+            "badge-set-public" => {
+                assert_eq!(session, hidden_owner_session, "{step}: owner session")
+            }
+            "badge-restore-after-relog" => {
+                assert_eq!(
+                    session, revoke_session,
+                    "{step}: owner session before revoke"
+                );
+                assert_ne!(session, hidden_owner_session, "{step}: owner must relog");
+                assert_ne!(session, pending_a_session, "{step}: owner session reused");
+                assert_ne!(session, initial_sessions[0], "{step}: owner session reused");
+            }
+            _ => return Err("unknown badge replay step".into()),
+        }
+        check_frame_order(&mut last_owner_frame, session, &reply, step);
         if step.ends_with("after-relog") {
             owner = CyclopediaCharacterPanel {
                 selected: true,
@@ -495,6 +559,7 @@ async fn replay() -> TestResult {
             "{step}"
         );
     }
+    let mut last_peer_frame = None;
     for (step, public) in [
         ("pending-peer-profile-after-relog", None),
         ("peer-public", Some(true)),
@@ -503,7 +568,14 @@ async fn replay() -> TestResult {
         ("revoked-peer-profile", None),
         ("revoked-peer-profile-after-relog", None),
     ] {
-        let (_, bytes, reply) = exchange(root, step)?;
+        let (session, bytes, reply) = exchange(root, step)?;
+        let expected_session = match step {
+            "revoked-peer-profile" => accepted_b_session,
+            "revoked-peer-profile-after-relog" => revoked_b_session,
+            _ => pending_b_session,
+        };
+        assert_eq!(session, expected_session, "{step}: peer session");
+        check_frame_order(&mut last_peer_frame, session, &reply, step);
         let target = oteryn_client_runtime::cyclopedia_character::profile::decode_request(&bytes)
             .map_err(|error| format!("{step} request: {error:?}"))?
             .ok_or("missing peer target")?;
