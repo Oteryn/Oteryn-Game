@@ -513,3 +513,98 @@ pub(in crate::qualification) fn exact_visible_actor<'a>(
 
 #[cfg(test)]
 mod tests;
+
+/// Correlation for one asserted hit in a live capture. EntityRef includes the incarnation.
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::qualification) struct DamageKey {
+    pub target: EntityRef,
+    pub command_id: u64,
+    pub server_sequence: u64,
+}
+
+/// Exact integer HP values as reported by the authoritative source.
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::qualification) enum DamageValue {
+    Hit(u64),
+    Hp { before: u64, after: u64 },
+}
+
+/// One record decoded from the server hit/HP log or committed readback by the caller.
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug)]
+pub(in crate::qualification) struct ServerDamageEvidence {
+    pub key: DamageKey,
+    pub value: DamageValue,
+}
+
+/// Require exactly one matching authoritative record. Pass the assertion's correlation
+/// separately from evidence decoded from the server source.
+#[allow(dead_code)]
+pub(in crate::qualification) fn server_damage_oracle(
+    key: DamageKey,
+    asserted: DamageValue,
+    evidence: &[ServerDamageEvidence],
+) -> TestResult<()> {
+    if key.command_id == 0 || key.server_sequence == 0 {
+        return Err("damage evidence requires a nonzero command ID and sequence".into());
+    }
+    let mut matching = evidence.iter().filter(|record| record.key == key);
+    let record = matching
+        .next()
+        .ok_or_else(|| format!("missing authoritative damage evidence for {key:?}"))?;
+    if matching.next().is_some() {
+        return Err(format!("ambiguous authoritative damage evidence for {key:?}").into());
+    }
+    if record.value != asserted {
+        return Err(format!(
+            "damage evidence mismatch for {key:?}: asserted {asserted:?}, server {:?}",
+            record.value
+        )
+        .into());
+    }
+    Ok(())
+}
+
+#[allow(dead_code)]
+pub(in crate::qualification) type ReplaySession<'a, 'wire> =
+    oteryn_dev_client::native_session::Session<
+        tokio::io::Join<&'a mut &'wire [u8], &'a mut Vec<u8>>,
+    >;
+
+/// Admit over the captured wire bytes using the production decoder and Session. The row
+/// supplies the shipped UI driver and its rendered result. Use original capture admission
+/// parameters and exclude the sensitive ClientBootstrap bytes from `expected_commands`.
+#[allow(dead_code)]
+pub(in crate::qualification) async fn replay_production_path<R>(
+    server_wire: &[u8],
+    expected_commands: &[u8],
+    admission: oteryn_dev_client::native_session::Admission<'_>,
+    drive_ui: impl AsyncFnOnce(&mut ReplaySession<'_, '_>) -> TestResult<R>,
+) -> TestResult<R> {
+    if server_wire.is_empty() || expected_commands.is_empty() {
+        return Err("production replay requires captured server frames and client commands".into());
+    }
+    let mut unread = server_wire;
+    let mut outgoing = Vec::new();
+    let rendered = {
+        let transport = tokio::io::join(&mut unread, &mut outgoing);
+        let mut session =
+            oteryn_dev_client::native_session::Session::admit(transport, admission).await?;
+        drive_ui(&mut session).await?
+    };
+    if !unread.is_empty() {
+        return Err(format!(
+            "production replay left {} unread server bytes",
+            unread.len()
+        )
+        .into());
+    }
+    let mut sent = outgoing.as_slice();
+    read_frame(&mut sent).await?; // Session's ClientBootstrap.
+    if sent != expected_commands {
+        return Err("production replay client commands differ from the capture".into());
+    }
+    Ok(rendered)
+}
