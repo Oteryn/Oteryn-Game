@@ -1,3 +1,6 @@
+#[path = "e2e_g27.rs"]
+mod e2e_g27;
+
 use crate::combat_input::{CombatCommand, CombatReport};
 use crate::play::Stepper;
 use oteryn_client_runtime::vip::{VipCommand, VipResponse, vip};

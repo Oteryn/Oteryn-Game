@@ -20,8 +20,10 @@ if [[ ! -s "$E2E_ALL_CAPTURE_DIR/g27-invite.json" ]]; then
     printf 'G27.client FAIL: live captures missing\n' >&2
     exit 1
 fi
-test_name=cyclopedia_character::e2e_g27::g27_live_social_replay
-cargo test --locked -p oteryn-client-ui --lib "$test_name" -- --exact --ignored \
+trap 'rm -f -- "$run/g27-replay.ready"' EXIT
+printf '%s\n%s\n' "$G27_CAPTURE_RUN" "$(realpath "$E2E_ALL_CAPTURE_DIR")" >"$run/g27-replay.ready"
+test_name=play::tests::feature_0043_vip::e2e_g27::g27_live_social_replay
+cargo test --locked -p oteryn-client --lib "$test_name" -- --exact --ignored \
     2>&1 | tee "$run/client.log"
 rg '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$run/client.log"
 printf 'G27.client PASS\n'

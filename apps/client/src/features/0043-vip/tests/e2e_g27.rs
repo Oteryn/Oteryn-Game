@@ -1,7 +1,16 @@
-use super::{CyclopediaCharacterPanel, Intent, apply_result, request};
-use crate::vip::{self, VipPanel, VipResponse};
+use crate::combat_input::{CombatCommand, CombatReport, PlayCommand};
+use crate::play::{Stepper, feature_0043_vip::protocol::send_vip, play_channel};
+use oteryn_client_runtime::vip::{VipCommand, VipResponse, vip};
 use oteryn_client_runtime::{CommandStatus, raw_feature::GatedCommandResult};
-use std::path::Path;
+use oteryn_client_ui::cyclopedia_character::{
+    CyclopediaCharacterPanel, Intent, apply_result, request,
+};
+use oteryn_session::{LogoutResult, SessionError, SessionEvent, StepDirection, StepOutcome};
+use std::{
+    collections::{HashMap, VecDeque},
+    path::Path,
+    time::Duration,
+};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
@@ -50,7 +59,58 @@ fn exchange(root: &Path, step: &str) -> TestResult<([u8; 16], Vec<u8>, GatedComm
     ))
 }
 
-fn assert_social_reply(operation: vip::vip::Operation, response: &VipResponse) -> TestResult {
+struct CapturedVip(VecDeque<(VipCommand, VipResponse)>);
+
+impl Stepper for CapturedVip {
+    async fn vip(&mut self, command: &VipCommand) -> Result<VipResponse, SessionError> {
+        let (expected, response) = self.0.pop_front().ok_or(SessionError::SessionUnusable)?;
+        assert_eq!(
+            command, &expected,
+            "shipped Social command does not match live capture"
+        );
+        Ok(response)
+    }
+
+    async fn serve(&mut self, _: Duration) -> Result<(), SessionError> {
+        Err(SessionError::SessionUnusable)
+    }
+
+    fn drain(&mut self) -> Vec<SessionEvent> {
+        vec![]
+    }
+
+    async fn step(&mut self, _: StepDirection) -> Result<StepOutcome, SessionError> {
+        Err(SessionError::SessionUnusable)
+    }
+
+    async fn combat(&mut self, _: CombatCommand) -> Result<CombatReport, SessionError> {
+        Err(SessionError::SessionUnusable)
+    }
+
+    async fn logout(&mut self) -> Result<Option<LogoutResult>, SessionError> {
+        Err(SessionError::SessionUnusable)
+    }
+}
+
+fn claim_replay(root: &Path) -> TestResult {
+    let ticket = root
+        .parent()
+        .ok_or("missing live run directory")?
+        .join("g27-replay.ready");
+    let expected = format!(
+        "{}\n{}\n",
+        std::env::var("G27_CAPTURE_RUN")?,
+        root.display()
+    );
+    if std::fs::read_to_string(&ticket)? != expected {
+        return Err("G27 replay ticket does not match this run and capture directory".into());
+    }
+    // A second process can read the same ticket, but only one can consume it.
+    std::fs::remove_file(ticket)?;
+    Ok(())
+}
+
+fn assert_social_reply(operation: vip::Operation, response: &VipResponse) -> TestResult {
     if !operation.is_query() && !response.result.view.is_empty() {
         return Err("unexpected Social write view".into());
     }
@@ -61,7 +121,7 @@ fn assert_social_reply(operation: vip::vip::Operation, response: &VipResponse) -
 fn g27_rejects_view_on_refused_self_accept() -> TestResult {
     let response = VipResponse {
         status: CommandStatus::Accepted,
-        result: vip::vip::ResultView {
+        result: vip::ResultView {
             code: 10,
             revision: 0,
             number: 0,
@@ -69,7 +129,7 @@ fn g27_rejects_view_on_refused_self_accept() -> TestResult {
             view: "{\"account_friends\":[]}".into(),
         },
     };
-    assert!(assert_social_reply(vip::vip::Operation::FriendAccept, &response).is_err());
+    assert!(assert_social_reply(vip::Operation::FriendAccept, &response).is_err());
     Ok(())
 }
 
@@ -82,18 +142,12 @@ fn g27_live_social_replay() -> TestResult {
 async fn replay() -> TestResult {
     let root =
         std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("missing live G27 capture directory")?;
-    let root = Path::new(&root);
+    let root = std::fs::canonicalize(root)?;
+    let root = root.as_path();
     exchange(root, "main-a")?;
-    // A completed or in-flight attempt cannot qualify this capture directory again.
-    std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(root.join("g27-replay.claim"))?;
+    claim_replay(root)?;
 
-    let mut social = VipPanel {
-        selected: true,
-        ..Default::default()
-    };
+    let mut sessions = HashMap::new();
     let mut owner = CyclopediaCharacterPanel {
         selected: true,
         ..Default::default()
@@ -111,57 +165,75 @@ async fn replay() -> TestResult {
     let mut accepted_b_session = [0; 16];
     let mut inviter = None;
     for (step, operation, expected) in [
-        ("main-a", vip::vip::Operation::MainCharacter, 1),
-        ("main-b", vip::vip::Operation::MainCharacter, 1),
-        ("invite", vip::vip::Operation::FriendInvite, 1),
-        ("incoming-after-relog", vip::vip::Operation::FriendsQuery, 1),
-        ("self-accept", vip::vip::Operation::FriendAccept, 10),
-        ("accept", vip::vip::Operation::FriendAccept, 1),
-        (
-            "accepted-view-invitee",
-            vip::vip::Operation::FriendsQuery,
-            1,
-        ),
+        ("main-a-before", vip::Operation::FriendsQuery, 1),
+        ("main-a", vip::Operation::MainCharacter, 1),
+        ("main-b-before", vip::Operation::FriendsQuery, 1),
+        ("main-b", vip::Operation::MainCharacter, 1),
+        ("invite", vip::Operation::FriendInvite, 1),
+        ("incoming-after-relog", vip::Operation::FriendsQuery, 1),
+        ("self-accept", vip::Operation::FriendAccept, 10),
+        ("accept", vip::Operation::FriendAccept, 1),
+        ("accepted-view-invitee", vip::Operation::FriendsQuery, 1),
         (
             "accepted-after-relog-invitee",
-            vip::vip::Operation::FriendsQuery,
+            vip::Operation::FriendsQuery,
             1,
         ),
-        ("vip-exclusion", vip::vip::Operation::Query, 1),
-        ("revoke", vip::vip::Operation::FriendRevoke, 1),
+        ("vip-exclusion", vip::Operation::Query, 1),
+        ("revoke", vip::Operation::FriendRevoke, 1),
         (
             "revoked-after-relog-invitee",
-            vip::vip::Operation::FriendsQuery,
+            vip::Operation::FriendsQuery,
             1,
         ),
     ] {
         let (session, bytes, reply) = exchange(root, step)?;
         let kind = match operation {
-            vip::vip::Operation::FriendAccept => vip::vip::COMMAND_TYPE_VIP_CONSENT,
-            vip::vip::Operation::FriendsQuery | vip::vip::Operation::Query => {
-                vip::vip::COMMAND_TYPE_VIP_QUERY
-            }
-            _ => vip::vip::COMMAND_TYPE_VIP_LIST,
+            vip::Operation::FriendAccept => vip::COMMAND_TYPE_VIP_CONSENT,
+            vip::Operation::FriendsQuery | vip::Operation::Query => vip::COMMAND_TYPE_VIP_QUERY,
+            _ => vip::COMMAND_TYPE_VIP_LIST,
         };
-        let decoded = vip::vip::decode_request(kind, &bytes)
+        let decoded = vip::decode_request(kind, &bytes)
             .map_err(|error| format!("{step} request: {error:?}"))?;
         assert_eq!(decoded.operation, operation, "{step}");
-        let intent = match operation {
-            vip::vip::Operation::MainCharacter => vip::Intent::MainCharacter,
-            vip::vip::Operation::FriendInvite => {
+        let (link, commands, outbox) = sessions.entry(session).or_insert_with(|| {
+            let (link, commands, outbox) = play_channel();
+            outbox.vip_initialize(true);
+            (link, commands, outbox)
+        });
+        let ui_action = match operation {
+            vip::Operation::MainCharacter => 1,
+            vip::Operation::FriendInvite => {
                 target_name = Some(decoded.text.clone());
-                vip::Intent::FriendInvite(decoded.text)
+                2
             }
-            vip::vip::Operation::FriendAccept => vip::Intent::FriendAccept(decoded.number),
-            vip::vip::Operation::FriendRevoke => vip::Intent::FriendRevoke(decoded.number),
-            vip::vip::Operation::FriendsQuery => vip::Intent::FriendsQuery(decoded.number),
-            vip::vip::Operation::Query => vip::Intent::Query(decoded.number),
+            vip::Operation::FriendAccept => 3,
+            vip::Operation::FriendRevoke => 4,
+            vip::Operation::FriendsQuery => 0,
+            vip::Operation::Query => {
+                link.vip_request(oteryn_client_ui::vip::Intent::Query(decoded.number));
+                0
+            }
             _ => return Err("unexpected VIP replay operation".into()),
         };
-        let command = vip::request(&mut social, intent).ok_or("VIP panel request refused")?;
-        assert_eq!(command.payload, bytes, "{step}");
+        if operation == vip::Operation::FriendsQuery {
+            link.account_friends_open();
+        } else if operation != vip::Operation::Query {
+            link.account_friends_control(ui_action, [decoded.text, decoded.number.to_string()]);
+        }
+        let PlayCommand::Vip(command) = commands.try_recv()? else {
+            return Err("Social UI did not enqueue a VIP command".into());
+        };
+        assert_eq!(
+            command,
+            VipCommand {
+                kind,
+                payload: bytes
+            },
+            "{step}"
+        );
         assert_eq!(reply.status, CommandStatus::Accepted, "{step}");
-        let result = vip::vip::decode_result(&reply.payload)
+        let result = vip::decode_result(&reply.payload)
             .map_err(|error| format!("{step} reply: {error:?}"))?;
         assert_eq!(result.code, expected, "{step}");
         let action = VipResponse {
@@ -169,59 +241,55 @@ async fn replay() -> TestResult {
             result,
         };
         assert_social_reply(operation, &action)?;
-        let mut state = (0, root, step, &command, &action, session, &reply);
-        let (_, displayed) = oteryn_client_runtime::vip::send_with_refresh(
-            &mut state,
-            &command,
-            |state, request| {
-                Box::pin(async move {
-                    let (calls, root, step, command, action, session, reply) = state;
-                    *calls += 1;
-                    if *calls == 1 {
-                        assert_eq!(request, *command);
-                        return Ok::<_, Box<dyn std::error::Error>>(action.clone());
-                    }
-                    let (refresh_session, captured, refresh) =
-                        exchange(root, &format!("{step}-refresh"))?;
-                    assert_eq!(refresh_session, *session, "{step}: refresh session");
-                    assert_eq!(
-                        refresh.command_id,
-                        reply.command_id + 1,
-                        "{step}: refresh command"
-                    );
-                    assert!(
-                        refresh.server_sequence > reply.server_sequence,
-                        "{step}: refresh sequence"
-                    );
-                    assert_eq!(request.kind, vip::vip::COMMAND_TYPE_VIP_QUERY);
-                    assert_eq!(request.payload, captured);
-                    let request = vip::vip::decode_request(request.kind, &request.payload)
-                        .map_err(|error| format!("{step}: {error:?}"))?;
-                    assert_eq!(request.operation, vip::vip::Operation::FriendsQuery);
-                    assert_eq!(request.number, 0);
-                    assert_eq!(refresh.status, CommandStatus::Accepted);
-                    let result = vip::vip::decode_result(&refresh.payload)
-                        .map_err(|error| format!("{step}: {error:?}"))?;
-                    assert_eq!(result.code, 1);
-                    Ok(VipResponse {
-                        status: refresh.status,
-                        result,
-                    })
-                })
-            },
-        )
-        .await?;
+        let mut captured = VecDeque::from([(command.clone(), action)]);
         let should_refresh = !operation.is_query() && expected == 1;
-        // The action result has no view. Only the shipped exchange can supply the refresh.
         if should_refresh {
-            assert!(
-                !displayed.result.view.is_empty(),
-                "{step}: missing shipped refresh"
+            let (refresh_session, payload, refresh) = exchange(root, &format!("{step}-refresh"))?;
+            assert_eq!(refresh_session, session, "{step}: refresh session");
+            assert_eq!(
+                refresh.command_id,
+                reply.command_id + 1,
+                "{step}: refresh command"
             );
-        } else {
-            assert_eq!(displayed, action, "{step}: unexpected shipped refresh");
+            assert!(
+                refresh.server_sequence > reply.server_sequence,
+                "{step}: refresh sequence"
+            );
+            let kind = vip::COMMAND_TYPE_VIP_QUERY;
+            let query = vip::decode_request(kind, &payload)
+                .map_err(|error| format!("{step}: {error:?}"))?;
+            assert_eq!(query.operation, vip::Operation::FriendsQuery);
+            assert_eq!(query.number, 0);
+            assert_eq!(refresh.status, CommandStatus::Accepted);
+            let result = vip::decode_result(&refresh.payload)
+                .map_err(|error| format!("{step}: {error:?}"))?;
+            assert_eq!(result.code, 1);
+            captured.push_back((
+                VipCommand { kind, payload },
+                VipResponse {
+                    status: refresh.status,
+                    result,
+                },
+            ));
         }
-        vip::apply_result(&mut social, &displayed);
+        let expected_view = captured
+            .back()
+            .ok_or("missing captured reply")?
+            .1
+            .result
+            .view
+            .clone();
+        let mut peer = CapturedVip(captured);
+        send_vip(&mut peer, outbox, &command).await?;
+        assert!(peer.0.is_empty(), "{step}: shipped handler omitted refresh");
+        let social = link.vip_panel();
+        if should_refresh || operation == vip::Operation::FriendsQuery {
+            assert_eq!(
+                social.account_view.as_deref(),
+                Some(expected_view.as_str()),
+                "{step}: Social view was not published"
+            );
+        }
         if should_refresh {
             let view: serde_json::Value = serde_json::from_str(
                 social
@@ -240,12 +308,12 @@ async fn replay() -> TestResult {
             match step {
                 "main-a" => {
                     main_a = Some(name.to_owned());
-                    initial_sessions[0] = session;
+                    assert_eq!(initial_sessions[0], session);
                     assert!(entries.is_empty());
                 }
                 "main-b" => {
                     main_b = Some(name.to_owned());
-                    initial_sessions[1] = session;
+                    assert_eq!(initial_sessions[1], session);
                     assert_ne!(session, initial_sessions[0]);
                     assert!(entries.is_empty());
                 }
@@ -253,6 +321,12 @@ async fn replay() -> TestResult {
                     assert_eq!(session, initial_sessions[0]);
                     assert_eq!(Some(name), main_a.as_deref());
                     assert_eq!(entries.len(), 1);
+                    assert!(
+                        entries[0]["handle"]
+                            .as_u64()
+                            .is_some_and(|handle| handle > 0),
+                        "{step}: unusable friend handle"
+                    );
                     assert_eq!(entries[0]["state"], "outgoing");
                     assert_eq!(entries[0]["name"].as_str(), main_b.as_deref());
                     assert!(entries[0]["main_character"].is_null());
@@ -261,6 +335,12 @@ async fn replay() -> TestResult {
                     assert_eq!(session, pending_b_session);
                     assert_eq!(Some(name), main_b.as_deref());
                     assert_eq!(entries.len(), 1);
+                    assert!(
+                        entries[0]["handle"]
+                            .as_u64()
+                            .is_some_and(|handle| handle > 0),
+                        "{step}: unusable friend handle"
+                    );
                     assert_eq!(entries[0]["state"], "friend");
                     assert_eq!(entries[0]["main_character"].as_str(), main_a.as_deref());
                 }
@@ -273,25 +353,44 @@ async fn replay() -> TestResult {
         }
         assert!(!social.pending, "{step}");
         assert_eq!(social.feedback.is_some(), expected != 1, "{step}");
-        if operation == vip::vip::Operation::FriendsQuery {
+        if operation == vip::Operation::FriendsQuery {
             let view: serde_json::Value = serde_json::from_str(
                 social
                     .account_view
                     .as_deref()
                     .ok_or("VIP panel has no account view")?,
             )?;
-            assert_eq!(
-                view["main_character"].as_str(),
-                target_name.as_deref(),
-                "{step}"
-            );
+            let before = matches!(step, "main-a-before" | "main-b-before");
+            if before {
+                assert_eq!(
+                    view.get("main_character"),
+                    Some(&serde_json::Value::Null),
+                    "{step}: main already selected"
+                );
+            } else {
+                assert_eq!(
+                    view["main_character"].as_str(),
+                    target_name.as_deref(),
+                    "{step}"
+                );
+            }
             assert_eq!(view["next_friend"], 0, "{step}");
             let entries = view["account_friends"]
                 .as_array()
                 .ok_or("missing friends")?;
             match step {
+                "main-a-before" | "main-b-before" => {
+                    initial_sessions[usize::from(step == "main-b-before")] = session;
+                    assert!(entries.is_empty(), "{step}");
+                }
                 "incoming-after-relog" => {
                     assert_eq!(entries.len(), 1);
+                    assert!(
+                        entries[0]["handle"]
+                            .as_u64()
+                            .is_some_and(|handle| handle > 0),
+                        "{step}: unusable friend handle"
+                    );
                     assert_eq!(entries[0]["state"], "incoming");
                     assert!(entries[0]["main_character"].is_null());
                     assert_ne!(session, initial_sessions[1]);
@@ -310,6 +409,12 @@ async fn replay() -> TestResult {
                         accepted_b_session = session;
                     }
                     assert_eq!(entries.len(), 1);
+                    assert!(
+                        entries[0]["handle"]
+                            .as_u64()
+                            .is_some_and(|handle| handle > 0),
+                        "{step}: unusable friend handle"
+                    );
                     assert_eq!(entries[0]["state"], "friend");
                     assert_eq!(entries[0]["name"].as_str(), inviter.as_deref());
                     assert_eq!(entries[0]["main_character"].as_str(), inviter.as_deref());
@@ -321,7 +426,7 @@ async fn replay() -> TestResult {
                     assert!(entries.is_empty(), "{step}");
                 }
             }
-        } else if operation == vip::vip::Operation::Query {
+        } else if operation == vip::Operation::Query {
             let view: serde_json::Value = serde_json::from_str(
                 social
                     .view

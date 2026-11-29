@@ -208,10 +208,10 @@ async fn friends(
     .await?;
     vip_panel::apply_result(&mut panel, &displayed);
     let result = exchange.1.ok_or("missing Social action result")?;
-    let view = if result.view.is_empty() {
+    let view = if displayed.result.view.is_empty() {
         serde_json::Value::Null
     } else {
-        serde_json::from_str(&result.view)?
+        serde_json::from_str(&displayed.result.view)?
     };
     Ok((result.code, view))
 }
@@ -316,7 +316,9 @@ async fn expect_friends(
         0,
         "",
         match step {
-            "accepted-view-invitee"
+            "main-a-before"
+            | "main-b-before"
+            | "accepted-view-invitee"
             | "accepted-after-relog-invitee"
             | "revoked-after-relog-invitee"
             | "incoming-after-relog" => Some(step),
@@ -324,6 +326,16 @@ async fn expect_friends(
         },
     )
     .await?;
+    check_friend_view(step, code, &view, main, peer)
+}
+
+fn check_friend_view(
+    step: &str,
+    code: u8,
+    view: &serde_json::Value,
+    main: Option<&str>,
+    peer: Option<(&str, &str, Option<&str>)>,
+) -> TestResult<Option<u64>> {
     let handle = view["account_friends"][0]["handle"].as_u64();
     let expected = match peer {
         Some((name, state, peer_main)) => {
@@ -345,6 +357,30 @@ async fn expect_friends(
         return Err(format!("step={step} observed=code:{code},view:{view};needed=main:{expected_main},friends:{expected}").into());
     }
     Ok(handle)
+}
+
+#[test]
+fn g27_rejects_preselected_main_and_unusable_refresh_handle() -> TestResult {
+    let pre = serde_json::json!({
+        "main_character": null, "next_friend": 0, "account_friends": []
+    });
+    check_friend_view("main-a-before", 1, &pre, None, None)?;
+    let mut preselected = pre;
+    preselected["main_character"] = "Alice".into();
+    assert!(check_friend_view("main-a-before", 1, &preselected, None, None).is_err());
+
+    let mut refreshed = serde_json::json!({
+        "main_character": "Alice", "next_friend": 0,
+        "account_friends": [{"handle": 1, "name": "Bob", "state": "outgoing", "main_character": null}]
+    });
+    let outgoing = Some(("Bob", "outgoing", None));
+    assert_eq!(
+        check_friend_view("invite-refresh", 1, &refreshed, Some("Alice"), outgoing)?,
+        Some(1)
+    );
+    refreshed["account_friends"][0]["handle"] = 0.into();
+    assert!(check_friend_view("invite-refresh", 1, &refreshed, Some("Alice"), outgoing).is_err());
+    Ok(())
 }
 
 // Item handles are scoped to a GameSession. Compare the durable item identities and
@@ -616,13 +652,18 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         (&mut a, name_a.as_str(), "main-a"),
         (&mut b, name_b.as_str(), "main-b"),
     ] {
-        let (code, _) = friends(client, vip::Operation::MainCharacter, 0, "", Some(step)).await?;
-        if code != 1 {
-            return Err(format!("step=main-character observed=code:{code};needed=1").into());
-        }
+        let before = if step == "main-a" {
+            "main-a-before"
+        } else {
+            "main-b-before"
+        };
+        expect_friends(client, before, None, None).await?;
+        let (code, refresh) =
+            friends(client, vip::Operation::MainCharacter, 0, "", Some(step)).await?;
+        check_friend_view(step, code, &refresh, Some(name), None)?;
         expect_friends(client, "main-character", Some(name), None).await?;
     }
-    let (code, _) = friends(
+    let (code, refresh) = friends(
         &mut a,
         vip::Operation::FriendInvite,
         0,
@@ -637,7 +678,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let incoming = Some((name_a.as_str(), "incoming", None));
     let a_main = Some(name_a.as_str());
     let b_main = Some(name_b.as_str());
-    expect_friends(&mut a, "outgoing", a_main, outgoing).await?;
+    let shown_handle = check_friend_view("invite-refresh", code, &refresh, a_main, outgoing)?;
+    let queried_handle = expect_friends(&mut a, "outgoing", a_main, outgoing).await?;
+    if shown_handle != queried_handle {
+        return Err("step=invite-refresh observed=handle-differs-from-query".into());
+    }
     expect_friends(&mut b, "incoming", b_main, incoming).await?;
     a = relog(clients, a, 0xd7, 0).await?;
     b = relog(clients, b, 0xd8, 1).await?;
@@ -671,7 +716,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if a_after != Some(outgoing_handle) || b_after != Some(incoming_handle) {
         return Err("step=self-accept observed=handles-changed".into());
     }
-    let (code, _) = friends(
+    let (code, refresh) = friends(
         &mut b,
         vip::Operation::FriendAccept,
         incoming_handle,
@@ -685,7 +730,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let a_friend = Some((name_b.as_str(), "friend", b_main));
     let b_friend = Some((name_a.as_str(), "friend", a_main));
     expect_friends(&mut a, "accepted-view-inviter", a_main, a_friend).await?;
-    expect_friends(&mut b, "accepted-view-invitee", b_main, b_friend).await?;
+    let shown_handle = check_friend_view("accept-refresh", code, &refresh, b_main, b_friend)?;
+    let queried_handle = expect_friends(&mut b, "accepted-view-invitee", b_main, b_friend).await?;
+    if shown_handle != queried_handle {
+        return Err("step=accept-refresh observed=handle-differs-from-query".into());
+    }
 
     // Account friendship must be sufficient for the Social profile route.
     // Verify the peer cannot fall through to character VIP authorization.
@@ -753,7 +802,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .ok_or("step=accepted-after-relog-inviter observed=no-handle")?;
     expect_friends(&mut b, "accepted-after-relog-invitee", b_main, b_friend).await?;
 
-    let (code, _) = friends(
+    let (code, refresh) = friends(
         &mut a,
         vip::Operation::FriendRevoke,
         accepted_handle,
@@ -764,6 +813,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if code != 1 {
         return Err(format!("step=revoke observed=code:{code};needed=1").into());
     }
+    check_friend_view("revoke-refresh", code, &refresh, a_main, None)?;
     expect_friends(&mut a, "revoked-inviter", a_main, None).await?;
     expect_friends(&mut b, "revoked-invitee", b_main, None).await?;
     expect_peer_profile_refused(&mut b, clients.characters[0], "revoked-peer-profile").await?;
