@@ -23,9 +23,11 @@ pub(super) fn ready_input(
     )
 }
 
+type Readiness<'a> = Pin<Box<dyn Future<Output = Result<(), DurabilityError>> + 'a>>;
+
 struct ReadyInput<'a, R> {
     input: R,
-    readiness: Option<Pin<Box<dyn Future<Output = Result<(), DurabilityError>> + 'a>>>,
+    readiness: Option<Readiness<'a>>,
 }
 
 impl<R: AsyncRead + Unpin> AsyncRead for ReadyInput<'_, R> {
