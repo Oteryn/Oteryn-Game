@@ -57,6 +57,7 @@ impl FreshAdmissionAuthority for SlowSerene {
         &self,
         _actor: ExactActorRef,
         _session: GameSessionId,
+        _continuity: &SessionContinuity,
     ) -> Option<(u64, actor_spell::ActorVitals)> {
         self.serene_ticks.set(self.serene_ticks.get() + 1);
         // Paused time models an owner read longer than its existing one-second cadence.

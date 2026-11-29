@@ -1,4 +1,4 @@
-//! W19b carries out Crystal’s ice flower seed USE on a carried empty pot.
+//! W19b qualifies ice flower seed USE on a carried empty pot.
 use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_protocol_oteryn::world_object as use_wire;
@@ -10,7 +10,9 @@ const PROBES: [(&str, u32); 2] = [
     ("ice flower seeds", ICE_FLOWER_SEEDS),
     ("empty pot", EMPTY_POT),
 ];
-const PLANTED_POT: u32 = 14031;
+// Global starts at Growing; Growing Dry (14031) is a later stage.
+// https://tibia.fandom.com/wiki/Flower_Pot_(Winterblossom,_Growing)
+const PLANTED_POT: u32 = 14030;
 const NEEDED: &str = "needed:ice-flower-seeds-13844-in-inventory;only-source=thawing-day-ice-flower-harvest-25pct-roll(crates/gameplay/items/src/event_planting.rs:200)";
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
@@ -58,14 +60,15 @@ fn quantities(client: &DevClientSession) -> TestResult<BTreeMap<u32, u64>> {
     Ok(result)
 }
 
-async fn use_by_definition(
+async fn use_item(
     client: &mut DevClientSession,
-    reference: std::num::NonZeroU32,
+    target: use_wire::UseTarget,
+    use_with_map_item: Option<use_wire::MapUseTarget>,
 ) -> TestResult<(CommandStatus, use_wire::UseDisposition)> {
     let payload = use_wire::encode_item_use_intent(&use_wire::UseIntent {
-        target: use_wire::UseTarget::ItemByDefinition(reference),
+        target,
         use_with: None,
-        use_with_map_item: None,
+        use_with_map_item,
         use_with_position: None,
     })
     .map_err(|error| format!("step=use observed=encode-{error:?}"))?;
@@ -74,6 +77,13 @@ async fn use_by_definition(
         .map_err(|error| format!("step=refused-use observed=refusal-detail-{error:?}"))?;
     let disposition = use_wire::decode_use_result(body)
         .map_err(|error| format!("step=refused-use observed=decode-{error:?}"))?;
+    if (reply.status, disposition) != (CommandStatus::Accepted, use_wire::UseDisposition::Committed)
+    {
+        evidence(&format!(
+            "W19B_USE command_id={:?} server_sequence={:?} status={:?} disposition={disposition:?}",
+            reply.command_id, reply.server_sequence, reply.status,
+        ));
+    }
     Ok((reply.status, disposition))
 }
 
@@ -115,25 +125,35 @@ async fn verify_decay(clients: &SeamClients<'_>, planting_session: &[u8; 16]) ->
           WHERE r.game_session_id = encode($1,'hex')::uuid
             AND r.character_id = encode($2,'hex')::uuid
             AND r.recipe = 'oteryn:planting.ice-flower'
-          ORDER BY s.source_stage LIMIT 3",
+          ORDER BY s.source_stage LIMIT 4",
     )
     .bind(planting_session.as_slice())
     .bind(clients.characters[1].as_slice())
     .fetch_all(&mut database)
     .await?;
     database.close().await?;
+    // Global establishes the stage order. Crystal's pinned items.xml supplies the
+    // exact unattended decay durations, which the Global reference does not list.
+    // https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L32366-L32384
     let expected = [
         (
             1,
             72_000_000,
             72_000_000,
+            "oteryn:item.tibia.i14030".into(),
             "oteryn:item.tibia.i14031".into(),
-            "oteryn:item.tibia.i14032".into(),
         ),
         (
             2,
             72_000_000,
             144_000_000,
+            "oteryn:item.tibia.i14031".into(),
+            "oteryn:item.tibia.i14032".into(),
+        ),
+        (
+            3,
+            72_000_000,
+            216_000_000,
             "oteryn:item.tibia.i14032".into(),
             "oteryn:item.tibia.i306".into(),
         ),
@@ -163,7 +183,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         if before.contains_key(&reference.get()) {
             return Err(format!("step=refused-use observed=unexpected-carried-{label}").into());
         }
-        let (status, disposition) = use_by_definition(&mut client, reference).await?;
+        let (status, disposition) = use_item(
+            &mut client,
+            use_wire::UseTarget::ItemByDefinition(reference),
+            None,
+        )
+        .await?;
         if (status, disposition)
             != (
                 CommandStatus::Accepted,
@@ -181,7 +206,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     character_prep::grant_item(&client, ICE_FLOWER_SEEDS, 1)
         .await
         .map_err(|error| format!("{NEEDED} {error}"))?;
+    evidence("FIXTURE row=W19b item=13844 count=1");
     character_prep::grant_item(&client, EMPTY_POT, 1).await?;
+    evidence("FIXTURE row=W19b item=306 count=1");
     logout(&mut client).await?;
     drop(client);
 
@@ -193,21 +220,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err("step=prepare expected=only-one-seed-and-one-empty-pot-added".into());
     }
     let planting_session = *client.join_snapshot().game_session_id.as_bytes();
-    let payload = use_wire::encode_item_use_intent(&use_wire::UseIntent {
-        target: use_wire::UseTarget::Item(item_handle(&client, seed)?),
-        use_with: None,
-        use_with_map_item: Some(use_wire::MapUseTarget::Item(item_handle(&client, pot)?)),
-        use_with_position: None,
-    })
-    .map_err(|error| format!("step=plant observed=encode-{error:?}"))?;
-    let reply = client.session_mut().world_context_use(&payload).await?;
-    let (body, _) = oteryn_protocol_oteryn::refusal_detail::split_refusal_detail(&reply.payload)
-        .map_err(|error| format!("step=plant observed=refusal-detail-{error:?}"))?;
-    let disposition = use_wire::decode_use_result(body)
-        .map_err(|error| format!("step=plant observed=decode-{error:?}"))?;
-    if reply.status != CommandStatus::Accepted || disposition != use_wire::UseDisposition::Committed
-    {
-        return Err(format!("step=plant observed={:?}/{disposition:?}", reply.status).into());
+    let seed_handle = item_handle(&client, seed)?;
+    let pot_handle = item_handle(&client, pot)?;
+    let (status, disposition) = use_item(
+        &mut client,
+        use_wire::UseTarget::Item(seed_handle),
+        Some(use_wire::MapUseTarget::Item(pot_handle)),
+    )
+    .await?;
+    if (status, disposition) != (CommandStatus::Accepted, use_wire::UseDisposition::Committed) {
+        return Err(format!("step=plant observed={status:?}/{disposition:?}").into());
     }
     logout(&mut client).await?;
     drop(client);
@@ -222,7 +244,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     logout(&mut client).await?;
     verify_decay(clients, &planting_session).await?;
     evidence(
-        "W19B_CHECK empty_pot_consumed=1 seed_consumed=1 planted_pot=14031 relog=true decay_stages=2",
+        "W19B_CHECK empty_pot_consumed=1 seed_consumed=1 planted_pot=14030 relog=true decay_stages=3",
     );
     Ok(())
 }
