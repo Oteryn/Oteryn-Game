@@ -1066,70 +1066,30 @@ pub(super) struct InvisibleCastAttempt {
 pub(super) async fn cast_invisible(
     caster: &mut DevClientSession,
     spell: std::num::NonZeroU32,
-) -> TestResult<Vec<InvisibleCastAttempt>> {
+) -> TestResult<InvisibleCastAttempt> {
     use oteryn_protocol_oteryn::{CommandStatus, decode_command_result, decode_wire_envelope};
-    const MAX_ATTEMPTS: u32 = 3;
-    let baseline = caster.actor_vitals().copied().ok_or("C17b pre-cast vitals absent")?;
-    let inventory = caster.inventory().cloned();
-    let combat = caster.session_mut().combat_state().cloned();
-    let session = uuid_text(caster.join_snapshot().game_session_id.as_bytes()).replace('-', "");
-    let mut attempts = Vec::<InvisibleCastAttempt>::new();
-    for attempt in 1..=MAX_ATTEMPTS {
-        let (outcome, frames) = oteryn_dev_client::native_session::test_support::capture_command_results(
-            caster.cast_spell(spell, SpellTarget::None, false),
-        ).await;
-        let outcome = outcome?;
-        if outcome.disposition != SpellCastDisposition::Cast || outcome.status != CommandStatus::Accepted {
-            let raw = frames.iter().map(|frame| frame.iter().map(|byte| format!("{byte:02x}")).collect::<String>()).collect::<Vec<_>>();
-            evidence(&format!("C17B_CAST_REFUSAL attempt={attempt} command={} sequence={} outcome={:?} frames={raw:?}",
-                outcome.command_id, outcome.result_server_sequence, outcome.disposition));
-        }
-        let [frame] = frames.as_slice() else { return Err("C17b expected exactly one cast result".into()) };
-        let envelope = decode_wire_envelope(frame)?;
-        let reply = decode_command_result(envelope.payload())?;
-        if envelope.server_sequence() != outcome.result_server_sequence
-            || reply.command_id != outcome.command_id || reply.status != outcome.status
-            || reply.payload.is_empty()
-            || attempts.last().is_some_and(|last| last.outcome.command_id >= outcome.command_id)
-        {
-            return Err("C17b cast receipt or fresh command ID mismatch".into());
-        }
-        if outcome.status == CommandStatus::Accepted && outcome.disposition == SpellCastDisposition::Cast {
-            attempts.push(InvisibleCastAttempt { outcome, frames });
-            return Ok(attempts);
-        }
-        if outcome.status != CommandStatus::Rejected || outcome.disposition != SpellCastDisposition::Rejected {
-            return Err(format!("C17b cast returned unexpected refusal {outcome:?}").into());
-        }
-        let path = required("NODE_BOOT_CAST_EVIDENCE_LOG")?;
-        let prefix = format!("SEAM_EVIDENCE c17b_cast_unstarted session={session} command={} server_us=", outcome.command_id);
-        let log = std::fs::read_to_string(path)?;
-        let mut records = log.lines().filter_map(|line| line.strip_prefix(&prefix));
-        let stamp: u64 = records.next().ok_or("C17b Rejected lacks a not-started marker")?.parse()?;
-        if stamp == 0 || records.next().is_some() {
-            return Err("C17b invalid or duplicate not-started marker".into());
-        }
-        if outcome.actor_vitals_delta.is_some()
-            || caster.actor_vitals() != Some(&baseline)
-            || caster.inventory() != inventory.as_ref()
-            || caster.session_mut().combat_state() != combat.as_ref()
-            || caster.take_events().iter().any(|event| matches!(event,
-                SessionEvent::ActorVitals(_) | SessionEvent::ActorCooldowns(_)
-                | SessionEvent::ActorCombatState(_) | SessionEvent::Inventory(_)
-                | SessionEvent::InventoryCapacity(_) | SessionEvent::ContainerViews(_)
-                | SessionEvent::OpenContainer(_) | SessionEvent::GatedSnapshotReplaced(_)))
-        {
-            return Err("C17b state changed across not-started cast refusal".into());
-        }
-        evidence(&format!("C17B_CAST_NOT_STARTED attempt={attempt} command={} sequence={} server_us={stamp}",
+    let (outcome, frames) = oteryn_dev_client::native_session::test_support::capture_command_results(
+        caster.cast_spell(spell, SpellTarget::None, false),
+    )
+    .await;
+    let outcome = outcome?;
+    if outcome.disposition != SpellCastDisposition::Cast || outcome.status != CommandStatus::Accepted {
+        let raw = frames.iter().map(|frame| frame.iter().map(|byte| format!("{byte:02x}")).collect::<String>()).collect::<Vec<_>>();
+        evidence(&format!("C17B_CAST_REFUSAL attempt=1 command={} sequence={} outcome={outcome:?} frames={raw:?}",
             outcome.command_id, outcome.result_server_sequence));
-        attempts.push(InvisibleCastAttempt { outcome, frames });
-        if attempt < MAX_ATTEMPTS {
-            evidence(&format!("C17B_CAST_RETRY after_attempt={attempt} server_us={stamp}"));
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        }
+        require_mechanic_acceptance(outcome.status, "C17b Invisibility")?;
+        return Err(format!("C17b expected a committed Invisibility cast, got {outcome:?}").into());
     }
-    Err("C17b exhausted three cast attempts without a successful Cast".into())
+    let [frame] = frames.as_slice() else { return Err("C17b expected exactly one cast result".into()) };
+    let envelope = decode_wire_envelope(frame)?;
+    let reply = decode_command_result(envelope.payload())?;
+    if envelope.server_sequence() != outcome.result_server_sequence
+        || reply.command_id != outcome.command_id || reply.status != outcome.status
+        || reply.payload.is_empty()
+    {
+        return Err("C17b cast receipt mismatch".into());
+    }
+    Ok(InvisibleCastAttempt { outcome, frames })
 }
 
 // https://tibia.fandom.com/wiki/Sorcerer#Regeneration
@@ -1312,8 +1272,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     if before.mana < 460 {
         return Err("C17b lacks mana for the 20-mana Support cooldown probe".into());
     }
-    let attempts = cast_invisible(&mut caster, invisible).await?;
-    let accepted = attempts.last().ok_or("C17b missing accepted cast attempt")?;
+    let accepted = cast_invisible(&mut caster, invisible).await?;
     let cast = &accepted.outcome;
     require_mechanic_acceptance(cast.status, "C17b.full Invisibility")?;
     let session_text = uuid_text(caster.join_snapshot().game_session_id.as_bytes());

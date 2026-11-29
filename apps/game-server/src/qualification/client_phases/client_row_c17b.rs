@@ -155,9 +155,8 @@ async fn journey(clients: &SeamClients<'_>, caster_capture: &oteryn_session::tes
     }
     let cast_wire = oteryn_session::test_support::WireCapture::default();
     let caster_before_sequence = caster.last_server_sequence();
-    let attempts = cast_wire.observe(full_row_c17b::cast_invisible(&mut caster, spell)).await?;
+    let accepted = cast_wire.observe(full_row_c17b::cast_invisible(&mut caster, spell)).await?;
     let (caster_frames, caster_commands) = cast_wire.take();
-    let accepted = attempts.last().ok_or("C17b missing accepted cast attempt")?;
     let cast = &accepted.outcome;
     require_mechanic_acceptance(cast.status, "C17b.client Invisibility")?;
     if cast.disposition != SpellCastDisposition::Cast {

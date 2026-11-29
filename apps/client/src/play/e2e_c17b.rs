@@ -84,9 +84,9 @@ fn replay_live(directory: &std::path::Path) -> Result<(), BoxError> {
             Ok::<_, BoxError>(command)
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let command = cast_commands
-        .last()
-        .ok_or("missing original cast command")?;
+    let [command] = cast_commands.as_slice() else {
+        return Err("C17b capture must contain exactly one cast command".into());
+    };
     assert_eq!(command.command_id, reply.command_id);
     assert_eq!(
         command.command_type,
