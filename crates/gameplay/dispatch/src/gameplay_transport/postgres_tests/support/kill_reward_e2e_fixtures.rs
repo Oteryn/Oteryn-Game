@@ -1739,9 +1739,12 @@ fn scenario_with_creature_observed(
                 ).await
             }
             Some(CorpseDecayCheck::Retirement(reconcile)) => {
-                super::corpse_decay_fixtures::qualify(&mut owner, &harness, children, reconcile)
-                    .await
-                    .map_err(|error| format!("corpse decay qualification: {error}").into())
+                let first_open = (!reconcile && !capacity).then_some(admitted);
+                super::corpse_decay_fixtures::qualify(
+                    &mut owner, &harness, first_open, children, reconcile,
+                )
+                .await
+                .map_err(|error| format!("corpse decay qualification: {error}").into())
             }
             None => Ok(()),
         };

@@ -11,7 +11,8 @@ use crate::durability::item_mint::{
 };
 
 use crate::gameplay_transport::{
-    ComposedFreshAdmission, source_item_cycle::SOURCE_OWNER_SWEEP_COMPLETE,
+    ComposedFreshAdmission, connection::AdmittedSession,
+    source_item_cycle::SOURCE_OWNER_SWEEP_COMPLETE,
 };
 
 use std::{sync::Arc, time::Duration};
@@ -19,6 +20,7 @@ use std::{sync::Arc, time::Duration};
 pub(super) async fn qualify(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     h: &Harness,
+    first_open: Option<AdmittedSession>,
     children: i64,
     reconcile: bool,
 ) -> TestResult {
@@ -30,6 +32,9 @@ pub(super) async fn qualify(
         .into_iter()
         .next()
         .ok_or("the committed kill has a visible corpse")?;
+    if let Some(admitted) = first_open {
+        assert_first_corpse_open(owner, admitted, corpse.identity, usize::try_from(children)?).await?;
+    }
     let generation = owner
         .runtime
         .lock()
@@ -798,4 +803,120 @@ async fn replace_channel_owner(
     )
     .map_err(debug)?;
     Ok(peer)
+}
+
+pub(super) async fn assert_first_corpse_open(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: AdmittedSession,
+    identity: [u8; 16],
+    children: usize,
+) -> TestResult {
+    use super::autowalk_fixtures::{read, send};
+    use crate::durability::item_transfer::with_refused_first_corpse_read;
+    use crate::gameplay_transport::{
+        capabilities::SelectedCapabilities,
+        connection::{
+            ConnectionEnd, FirstEntryOutcome, FreshAdmissionAuthority, IDLE_LIVENESS, serve_admitted,
+        },
+    };
+    use oteryn_protocol_oteryn::{
+        CommandStatus, MessageType, decode_command_result, decode_snapshot_chunk,
+        decode_state_delta, decode_wire_envelope,
+        item_view::{CAPABILITY_ITEM_VIEW_MOVE_V1, STATE_DOMAIN_OPEN_CONTAINER, decode_open_container},
+        world_object::{
+            COMMAND_TYPE_USE_INTENT, UseDisposition, decode_use_result, encode_use_item_intent,
+        },
+        world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
+        world_spatial_entities::{
+            CAPABILITY_WORLD_SPATIAL_ENTITIES, EntityDetail,
+            decode_world_spatial_entities_snapshot_with_item_handles,
+        },
+    };
+    use tokio::io::AsyncWriteExt;
+
+    admitted.first_entry = FirstEntryOutcome::Positioned;
+    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+        owner.offered_capabilities(),
+        &[CAPABILITY_ITEM_VIEW_MOVE_V1, CAPABILITY_WORLD_SPATIAL_ENTITIES],
+    )
+    .ok_or("corpse view capabilities")?;
+    let command_id = admitted.continuity.next_command_id;
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let drive = async {
+        let mut handle = None;
+        loop {
+            let frame = read(&mut client).await?;
+            let envelope = decode_wire_envelope(&frame)?;
+            match envelope.message_type() {
+                MessageType::SnapshotChunk => {
+                    for domain in decode_snapshot_chunk(envelope.payload())?.1 {
+                        if domain.domain_id == STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY {
+                            let snapshot = decode_world_spatial_entities_snapshot_with_item_handles(
+                                domain.payload,
+                            )
+                            .map_err(debug)?;
+                            handle = snapshot.entities.iter().find_map(|entry| match entry.detail {
+                                EntityDetail::Object { item_handle, .. }
+                                    if entry.entity.identity == identity =>
+                                {
+                                    item_handle
+                                }
+                                _ => None,
+                            });
+                        }
+                    }
+                }
+                MessageType::SnapshotCommit => break,
+                _ => {}
+            }
+        }
+        let handle = handle.ok_or("published corpse handle")?;
+        send(
+            &mut client,
+            command_id,
+            COMMAND_TYPE_USE_INTENT,
+            &encode_use_item_intent(handle),
+        )
+        .await?;
+        loop {
+            let frame = read(&mut client).await?;
+            let envelope = decode_wire_envelope(&frame)?;
+            if envelope.message_type() == MessageType::CommandResult {
+                let reply = decode_command_result(envelope.payload())?;
+                assert_eq!(reply.command_id, command_id);
+                assert_eq!(reply.status, CommandStatus::Accepted);
+                assert_eq!(
+                    decode_use_result(reply.payload).map_err(debug)?,
+                    UseDisposition::Committed,
+                    "the first USE must open the corpse"
+                );
+                break;
+            }
+        }
+        loop {
+            let frame = read(&mut client).await?;
+            let envelope = decode_wire_envelope(&frame)?;
+            if envelope.message_type() == MessageType::StateDelta {
+                let delta = decode_state_delta(envelope.payload())?;
+                if delta.domain_id == STATE_DOMAIN_OPEN_CONTAINER {
+                    let opened = decode_open_container(delta.payload).map_err(debug)?;
+                    assert_eq!(opened.container_handle, Some(handle));
+                    assert_eq!(opened.entries.len(), children);
+                    break;
+                }
+            }
+        }
+        client.shutdown().await?;
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    let serving = with_refused_first_corpse_read(Box::pin(serve_admitted(
+        &mut server, admitted, owner, IDLE_LIVENESS,
+    )));
+    let ((end, injected), result) =
+        tokio::time::timeout(Duration::from_secs(30), super::fixture::join_two(serving, drive))
+            .await?;
+    result?;
+    assert!(matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)));
+    assert!(injected, "the first issued corpse read returned the transient failure");
+    Ok(())
 }

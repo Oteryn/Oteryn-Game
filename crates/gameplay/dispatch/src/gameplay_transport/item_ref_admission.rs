@@ -201,9 +201,23 @@ pub(super) async fn observe_item_target(
             target: UseItemTarget::Gone,
         });
     };
-    let Some(entries) = admission
-        .root
-        .read_corpse_contents(admission.character, corpse.item.item_instance_id)
+    use super::connection::AdmissionRefusal::{Rejected, Unavailable};
+    use crate::durability::DurabilityError;
+
+    let Some(entries) = super::AdmissionRetryBudget::for_command(admission.root)
+        .retry_unavailable(async || {
+            admission
+                .root
+                .read_corpse_contents(admission.character, corpse.item.item_instance_id)
+                .await
+                .map_err(|error| match error {
+                    ItemTransferError::Unavailable(
+                        DurabilityError::RootUnavailable
+                        | DurabilityError::RootPassDeadlineExceeded,
+                    ) => Unavailable,
+                    _ => Rejected,
+                })
+        })
         .await
         .ok()?
     else {
