@@ -221,7 +221,8 @@ if [[ "$NODE_BOOT_UNPRIVILEGED" == 1 ]]; then
   ancestor="$work_parent"
   while :; do
     owner="$(stat -c %u -- "$ancestor")" || blocked unprivileged_work_ancestor_not_owned
-    [[ "$owner" == 0 || "$owner" == "$EUID" ]] || blocked unprivileged_work_ancestor_not_owned
+    [[ "$owner" == 0 || "$owner" == "$EUID" || ( "$ancestor" == / && "$owner" == 65534 ) ]] \
+      || blocked unprivileged_work_ancestor_not_owned
     [[ "$ancestor" != / ]] || break
     ancestor="${ancestor%/*}"
     ancestor="${ancestor:-/}"
@@ -1145,6 +1146,54 @@ stage_rows() { grep -oE "e2e_all scenario=[^ ]+ status=$2( |$)" "$1" | sed -E 's
 # Row ids listed in the known-failure file (first field, comments skipped); a missing file lists none.
 known_rows() { [[ -f $1 ]] && grep -vE '^[[:space:]]*(#|$)' "$1" | awk '{print $1}' || true; }
 
+selected_p15_replay() {
+  local groups=",${NODE_BOOT_E2E_ONLY:-}," batch=${OTERYN_E2E_ROW_BATCH-0:15}
+  groups=${groups//[[:space:]]/}
+  [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_D150_LEGACY" == 0 ]] &&
+    [[ "$groups" == ,, || "$groups" == *,rows,* ]] || return 1
+  # Match Rust's usize parser, including a leading plus and leading zeroes.
+  python3 - "$batch" <<'PY_P15'
+import re
+import struct
+import sys
+
+batch = sys.argv[1]
+if batch == "all":
+    sys.exit(0)
+parts = re.fullmatch(r"\+?([0-9]+):\+?([0-9]+)", batch)
+if not parts:
+    sys.exit(1)
+digits = [part.lstrip("0") or "0" for part in parts.groups()]
+limit = (1 << (8 * struct.calcsize("P"))) - 1
+if any(len(part) > len(str(limit)) for part in digits):
+    sys.exit(1)
+start, length = map(int, digits)
+sys.exit(not (max(start, length) <= limit and
+              0 <= 171 - start < length))
+PY_P15
+}
+
+replay_p15_capture() {
+  local log=$1 capture_dir=$2 replay_log=$3 status=$4
+  local test=play::feature_0054_training::protocol::e2e_p15::e2e_p15_replays_exercise_training_replies
+  local started=$SECONDS
+  if [[ "$status" == 0 ]] &&
+    [[ $(grep -c '^SEAM_EVIDENCE e2e_capture scenario=P15\.client status=CAPTURED ' "$log") == 1 ]] &&
+    ! grep -q '^SEAM_EVIDENCE e2e_all scenario=P15\.client status=FAIL ' "$log" &&
+    [[ -d "$capture_dir" ]] &&
+    E2E_ALL_CAPTURE_DIR="$capture_dir" cargo +1.100.0 test --locked -p oteryn-client --lib "$test" -- --ignored --exact >"$replay_log" 2>&1 &&
+    grep -Fqx "test $test ... ok" "$replay_log" &&
+    grep -Eq '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$replay_log"; then
+    evidence "e2e_all scenario=P15.client status=PASS seconds=$((SECONDS - started)) evidence=live-capture-replayed"
+    return 0
+  fi
+  [[ ! -f "$replay_log" ]] || cat "$replay_log"
+  if ! grep -q '^SEAM_EVIDENCE e2e_all scenario=P15\.client status=FAIL ' "$log"; then
+    evidence "e2e_all scenario=P15.client status=FAIL seconds=$((SECONDS - started)) evidence=client-replay-failed"
+  fi
+  return 1
+}
+
 row_capture_directory() {
   local requested=$1
   if [[ -z "$requested" ]]; then
@@ -1187,8 +1236,28 @@ stage() { # name prerequisite... -- function
     start_runtime_diagnostics "${name}_pvp" "$WORK/pvp-node.log"
   fi
   set +e
-  ( set -Eeuo pipefail; source "$VARS"; "$@" ) 2>&1 | tee "$WORK/stage-$name.log"
-  local rc=${PIPESTATUS[0]}
+  local rc
+  if [[ "$name" == seam_stages ]] && selected_p15_replay; then
+    local p15_capture
+    if p15_capture=$(row_capture_directory "${E2E_ALL_CAPTURE_DIR:-}"); then
+      evidence "P15_REPLAY capture_dir=$p15_capture replay_log=$WORK/p15-replay.log"
+      ( set -Eeuo pipefail; source "$VARS"; export E2E_ALL_CAPTURE_DIR="$p15_capture"; "$@" ) \
+        2>&1 | tee "$WORK/p15-live.log"
+      rc=${PIPESTATUS[0]}
+      if ! replay_p15_capture "$WORK/p15-live.log" "$p15_capture" "$WORK/p15-replay.log" "$rc"; then
+        rc=1
+      fi
+      # Preserve the server's row failures for the stage accounting below.
+      cp "$WORK/p15-live.log" "$WORK/stage-$name.log"
+    else
+      evidence "e2e_all scenario=P15.client status=FAIL evidence=capture-directory-not-fresh"
+      : > "$WORK/stage-$name.log"
+      rc=1
+    fi
+  else
+    ( set -Eeuo pipefail; source "$VARS"; "$@" ) 2>&1 | tee "$WORK/stage-$name.log"
+    rc=${PIPESTATUS[0]}
+  fi
   stop_runtime_diagnostics
   pg_observability_dump "$name" "$rc"
   set -e
