@@ -386,9 +386,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut waited_for_pass = false;
         let started = tokio::time::Instant::now();
         let step = loop {
-            let step = self
-                .release_attempt(&admitted, &store, release, &mut hold, &mut progress)
-                .await;
+            let step = Box::pin(self.release_attempt(&admitted, &store, release, &mut hold, &mut progress)).await;
             let ReleaseAttempt::Retry(stage) = step else {
                 break step;
             };
