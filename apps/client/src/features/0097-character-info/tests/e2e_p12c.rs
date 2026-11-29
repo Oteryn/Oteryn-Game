@@ -1,7 +1,9 @@
 //! P12c replay: server CHARACTER_INFO replies (full and paged QuerySelf, then the refused
-//! QueryVisible of another character) applied by the production `command` and `apply` in
-//! `protocol.rs`.
+//! QueryVisible of another character) driven through the production input and reply handlers.
 use super::*;
+use crate::combat_input::PlayCommand;
+use crate::play::feature_0097_character_info::input::{edit, submit};
+use crate::play::mailbox::Mailbox;
 use oteryn_client_runtime::raw_feature::{CommandStatus, GatedCommandResult};
 
 type Error = Box<dyn std::error::Error>;
@@ -141,10 +143,15 @@ fn visible(entry: &str) -> Result<String, Error> {
 }
 
 fn pend(panel: &mut Panel, intent: Intent) -> Result<FeatureCommand, Error> {
-    let command = command(panel, intent)?;
-    panel.pending = true;
-    panel.pending_kind = command.kind;
-    Ok(command)
+    let mut mailbox = Mailbox::default();
+    mailbox.properties.character_info = std::mem::take(panel);
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    submit(&mut mailbox, &tx, intent);
+    *panel = mailbox.properties.character_info;
+    match rx.try_recv()? {
+        PlayCommand::Feature(command) => Ok(command),
+        _ => Err("Character Info submitted an unexpected command".into()),
+    }
 }
 
 fn result(status: CommandStatus, payload: &[u8]) -> GatedCommandResult {
@@ -250,8 +257,8 @@ fn replay(captured: Captured) -> Result<(), Error> {
     let full = visible(value(e, "query")?)?;
     assert_eq!(panel.summary, full);
 
-    panel.fields[0] = "1".into();
-    panel.fields[1] = "1".into();
+    edit(&mut panel, 0, "1".into());
+    edit(&mut panel, 1, "1".into());
     let paged = pend(&mut panel, Intent::Query)?;
     assert_eq!(paged.payload, [0, 1, 0, 1]);
     apply(&mut panel, &paged, &captured.paged);
@@ -261,8 +268,8 @@ fn replay(captured: Captured) -> Result<(), Error> {
     assert_eq!(panel.summary, confirmed);
 
     // Another character's summary is refused without consent: typed denial, summary unchanged.
-    panel.fields[0] = "0".into();
-    panel.fields[2] = value(e, "visible_target")?.to_owned();
+    edit(&mut panel, 0, "0".into());
+    edit(&mut panel, 2, value(e, "visible_target")?.to_owned());
     let visible_query = pend(&mut panel, Intent::Visible)?;
     let mut expected_payload = vec![1];
     for at in 0..16 {
@@ -311,7 +318,7 @@ fn p12c_reducer_rejects_history_over_the_requested_limit() -> Result<(), Error> 
     let previous = panel.summary.clone();
     assert_eq!(panel.feedback, "Character information updated");
 
-    panel.fields[1] = "1".into();
+    edit(&mut panel, 1, "1".into());
     let paged = pend(&mut panel, Intent::Query)?;
     let mut over_limit = captured.paged;
     over_limit.payload[65..67].copy_from_slice(&2_u16.to_le_bytes());
