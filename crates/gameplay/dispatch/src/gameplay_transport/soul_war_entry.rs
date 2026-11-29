@@ -3,10 +3,22 @@ use super::{ComposedFreshAdmission, connection::AdmittedSession};
 use crate::content::bosses::activity_template::{
     PinnedActivitySourceRoom as Room, QualifiedActivityRoomTemplate,
 };
+use crate::durability::DurabilityError;
 use crate::durability::activity_handoff::{
     ActivityHandoffOwner, ActivityRefusal, boss_room::BossRoomDefinition,
 };
-use crate::foundation::MovementLocalPosition;
+use crate::foundation::{ChannelContentPin, MovementLocalPosition};
+
+pub(super) enum SoulWarCatalogueError {
+    Refused(ActivityRefusal),
+    Outstanding,
+}
+
+impl From<ActivityRefusal> for SoulWarCatalogueError {
+    fn from(reason: ActivityRefusal) -> Self {
+        Self::Refused(reason)
+    }
+}
 
 pub(super) fn is_soul_war(key: &str) -> Option<&'static str> {
     Some(match key {
@@ -89,7 +101,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         admitted: AdmittedSession,
         key: &str,
-    ) -> Result<(), ActivityRefusal> {
+    ) -> Result<(), SoulWarCatalogueError> {
         let template = self.soul_war_template(key)?;
         let active = self
             .active_generation
@@ -98,15 +110,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .effective_rooms()
             .gate_field_step_ingress()
             .ok_or(ActivityRefusal::ContentUnavailable)?;
-        // Both accepted paths authenticate the real current map, never raw XYZ.
-        let runtime = self.runtime.lock().await;
-        let qualified = origin.pinned_activity_source_room() == source(key)
-            || active
-                .qualify_published_world_context(origin, runtime.content_pin())
-                .is_some();
-        drop(runtime);
+        // Bind the publication to the carrier's map. The private template
+        // still supplies the destination and its separate runtime pin.
+        let origin_pin = {
+            let runtime = self.runtime.lock().await;
+            let pin = runtime.content_pin();
+            let start = pin.entry_start();
+            ChannelContentPin::from_activation(
+                pin.world_id(),
+                pin.activation_sequence(),
+                pin.server_artifact_digest(),
+                pin.client_artifact_digest(),
+                pin.frame_binding_digest(),
+                pin.map_revision_digest(),
+                (start.x, start.y, start.floor),
+            )
+        };
+        let world_origin = active.qualify_published_world_context(origin, &origin_pin);
+        let qualified =
+            origin.pinned_activity_source_room() == source(key) || world_origin.is_some();
         if !qualified {
-            return Err(ActivityRefusal::ContentUnavailable);
+            return Err(ActivityRefusal::ContentUnavailable.into());
         }
         let fence = admitted
             .item_fence
@@ -116,17 +140,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 eprintln!("PR3056_SOUL_WAR_ENTRY stage=source_fence refusal=AuthorityRejected");
             })?;
         if !ActivityHandoffOwner::new(self.root.clone())
-            .activate_soul_war_boss_catalogue(self.character, self.holder, fence, active, &template)
+            .activate_soul_war_boss_catalogue(
+                self.character,
+                self.holder,
+                fence,
+                active,
+                &template,
+                world_origin.as_ref().map(|_| (origin, &origin_pin)),
+            )
             .await
-            .map_err(|_error| {
+            .map_err(|error| {
                 #[cfg(test)]
-                eprintln!("PR3056_SOUL_WAR_ENTRY stage=catalogue_activation refusal={_error:?}");
-                ActivityRefusal::AuthorityRejected
+                eprintln!("PR3056_SOUL_WAR_ENTRY stage=catalogue_activation error={error:?}");
+                match error {
+                    DurabilityError::Unavailable | DurabilityError::SessionUseAuthorization(_) => {
+                        ActivityRefusal::AuthorityRejected.into()
+                    }
+                    // Publication and activation can both lose their COMMIT response.
+                    // Only a definite refusal can be written as a terminal result.
+                    _ => SoulWarCatalogueError::Outstanding,
+                }
             })?
         {
             #[cfg(test)]
             eprintln!("PR3056_SOUL_WAR_ENTRY stage=catalogue_activation refusal=ContentChanged");
-            return Err(ActivityRefusal::ContentChanged);
+            return Err(ActivityRefusal::ContentChanged.into());
         }
         Ok(())
     }

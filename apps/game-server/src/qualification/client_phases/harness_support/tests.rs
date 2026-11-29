@@ -445,7 +445,10 @@ fn route_occupant_rejects_empty_tile_and_unexpected_motion() -> TestResult {
 #[test]
 fn e07_keeps_shared_logout_route_and_capacity_assertions() {
     let source = include_str!("../client_row_e07.rs");
-    assert_eq!(source.matches("harness_support::asserted_logout(").count(), 2);
+    assert_eq!(
+        source.matches("harness_support::asserted_logout(").count(),
+        2
+    );
     assert!(source.contains("harness_support::route_occupant("));
     assert!(source.contains("CapacityAssertions::new("));
     assert!(!source.contains(".logout().await"));
