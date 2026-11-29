@@ -258,8 +258,14 @@ impl DurabilityRoot {
                         firing_id: candidate.firing_id, bundle_digest: request.bundle_digest,
                     }
                 };
-                let planned = before.plan(request.world, &candidate.key, definition, action)
-                    .map_err(|_| DurabilityError::InvalidStoredState)?;
+                // Reserve randomly selected raids ahead of the first wave.
+                // Calendar and scripted fixed starts follow their source clocks.
+                let planned = if matches!(definition.policy, RaidPolicy::Random { .. })
+                    || candidate.lua.is_some() {
+                    before.plan_with_advance_warning(request.world, &candidate.key, definition, action)
+                } else {
+                    before.plan(request.world, &candidate.key, definition, action)
+                }.map_err(|_| DurabilityError::InvalidStoredState)?;
                 if planned.after() == planned.before() { continue; }
                 storage::write_transition(&mut tx, request.world, &candidate.key, &planned).await
                     .map_err(|_| DurabilityError::Unavailable)?;

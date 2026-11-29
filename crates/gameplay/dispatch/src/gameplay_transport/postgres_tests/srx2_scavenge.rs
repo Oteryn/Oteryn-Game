@@ -19,7 +19,7 @@ fn srx2_scavenge_production_use_minted_corpse_atomic_replay_postgres() -> TestRe
     let started = std::time::Instant::now();
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(|| scenario(false).map_err(|e| e.to_string()))?
+        .spawn(|| scenario(Case::Scavenge).map_err(|e| e.to_string()))?
         .join()
         .map_err(|_| "scavenge PG panic")??;
     eprintln!(
@@ -37,7 +37,7 @@ fn rottin_rabbit_skinning_uses_mature_corpse_and_keeps_decay_postgres() -> TestR
     drop(admin);
     let started = std::time::Instant::now();
     eprintln!("POSTGRES_CASE_STARTED rottin-rabbit-skinning");
-    let result = scenario_thread::run("rottin-rabbit-skinning", || scenario(true));
+    let result = scenario_thread::run("rottin-rabbit-skinning", || scenario(Case::Rabbit));
     eprintln!(
         "POSTGRES_CASE_COMPLETED rottin-rabbit-skinning duration={:?} success={}",
         started.elapsed(),
@@ -46,12 +46,31 @@ fn rottin_rabbit_skinning_uses_mature_corpse_and_keeps_decay_postgres() -> TestR
     result
 }
 
-fn scenario(rabbit: bool) -> TestResult {
+#[test]
+fn item_use_stale_fence_rejects_crusher_and_skinning() -> TestResult {
+    if std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL").is_err() {
+        return Ok(());
+    }
+    scenario_thread::run("item-use-stale-fence", || scenario(Case::StaleFence))
+}
+
+enum Case {
+    Scavenge,
+    Rabbit,
+    StaleFence,
+}
+
+fn scenario(case: Case) -> TestResult {
+    let rabbit = matches!(case, Case::Rabbit);
+    let stale_fence = matches!(case, Case::StaleFence);
     run(async move |admin| {
         let harness =
             Harness::create_with_admission_seed(admin, "srx2_scavenge", true, false).await?;
         super::reset();
         prepare_current_session(&harness).await?;
+        if stale_fence {
+            super::atelier_fixtures::fixture::eligible(&harness.pool).await?;
+        }
         let seal = harness.recovery.seal_current().map_err(debug)?;
         let authority = harness
             .root
@@ -163,7 +182,10 @@ fn scenario(rabbit: bool) -> TestResult {
         deps.runtime = tokio::sync::Mutex::new(runtime);
         let mut owner = deps.owner(&harness, &authority);
         owner.active_generation = Some(active);
-        owner.movement_cells = (&cells).into();
+        // The entry-room route reaches skinning without the bundle rope preflight.
+        if !stale_fence {
+            owner.movement_cells = (&cells).into();
+        }
         deps.initialize(&owner).await;
         let current = crate::durability::fresh_admission::FreshAdmissionStore::from_root(
             harness.root.clone(),
@@ -184,11 +206,17 @@ fn scenario(rabbit: bool) -> TestResult {
             ("oteryn:item.tibia.i9594", 1),
             ("oteryn:item.tibia.i9598", 1),
         ];
-        super::item_look_fixtures::seed_main_backpack(
-            &harness,
-            if rabbit { &tools } else { &tools[..2] },
-        )
-        .await?;
+        let stale_tools = [
+            (tool, 1),
+            ("oteryn:item.tibia.i46627", 1),
+            ("oteryn:item.tibia.i44608", 2),
+        ];
+        let entries = match case {
+            Case::Scavenge => &tools[..2],
+            Case::Rabbit => &tools,
+            Case::StaleFence => &stale_tools,
+        };
+        super::item_look_fixtures::seed_main_backpack(&harness, entries).await?;
 
         if rabbit {
             let mut admitted = deps.admitted;
@@ -219,6 +247,13 @@ fn scenario(rabbit: bool) -> TestResult {
             .ok_or("minotaur race")?;
         let corpse = mint_corpse(&owner, &harness, native, 5969, Some(race), 900).await?;
         assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_corpse_source_races WHERE item_instance_id=encode($1,'hex')::uuid").bind(corpse.as_slice()).fetch_one(&harness.pool).await?,1);
+        if stale_fence {
+            let result = reject_stale_uses(&owner, &harness, deps.actor, fence, corpse).await;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return result.and(harness.cleanup().await);
+        }
         let intent = UseIntent {
             target: UseTarget::Item(std::num::NonZeroU64::MIN),
             use_with: None,
@@ -867,6 +902,89 @@ async fn refusals(
 
 async fn full_footprint(h: &Harness) -> TestResult<serde_json::Value> {
     Ok(sqlx::query_scalar("SELECT jsonb_build_object('items',(SELECT jsonb_agg(to_jsonb(i) ORDER BY item_instance_id) FROM game_item_instances i),'ground',(SELECT jsonb_agg(to_jsonb(g) ORDER BY item_instance_id) FROM game_item_ground_locations g),'bag',(SELECT jsonb_agg(to_jsonb(e) ORDER BY item_instance_id) FROM game_item_container_entries e),'craft',(SELECT count(*) FROM game_item_craft_records),'skinning',(SELECT count(*) FROM game_corpse_skinning_records),'source',(SELECT jsonb_agg(to_jsonb(p) ORDER BY item_instance_id) FROM game_corpse_source_races p),'audit',(SELECT count(*) FROM game_item_audit_outbox))").fetch_one(&h.pool).await?)
+}
+
+async fn reject_stale_uses(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    actor: crate::foundation::ExactActorRef,
+    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+    corpse: [u8; 16],
+) -> TestResult {
+    use crate::gameplay_transport::item_view::SessionItemView;
+    use crate::gameplay_transport::mining::dispatch_map_use;
+
+    let crusher_id = id(72);
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "INSERT INTO game_item_timed_states(item_instance_id,charges,state_revision)
+         VALUES(encode($1,'hex')::uuid,2,1)",
+    )
+    .bind(crusher_id.as_slice())
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    let timed_state = || {
+        sqlx::query_scalar::<_, serde_json::Value>(
+            "SELECT to_jsonb(t) FROM game_item_timed_states t WHERE item_instance_id=encode($1,'hex')::uuid",
+        )
+        .bind(crusher_id.as_slice())
+        .fetch_one(&h.pool)
+    };
+
+    let [knife, crusher, gem] = [71, 72, 73].map(|seed| ItemKey::Instance(id(seed)));
+    let corpse = ItemKey::Instance(corpse);
+    let mut view = SessionItemView::resume(Default::default()).with_map_view();
+    view.tree_delta(&[knife, crusher, gem], |_| Ok(Vec::new()))
+        .map_err(debug)?;
+    view.map_view(&[corpse], |_| Ok(())).map_err(debug)?;
+    let handle = |item| view.table().handle(&item).ok_or("item USE handle");
+    let stale = crate::durability::item_transfer::CurrentCharacterItemFence {
+        character_lease_generation: fence.character_lease_generation + 1,
+        ..fence
+    };
+
+    for (name, command_id, source, target) in
+        [("Crusher", 1, crusher, gem), ("skinning", 2, knife, corpse)]
+    {
+        let intent = UseIntent {
+            target: UseTarget::Item(handle(source)?),
+            use_with: None,
+            use_with_map_item: Some(MapUseTarget::Item(handle(target)?)),
+            use_with_position: None,
+        };
+        let command = UseCommand {
+            game_session_id: fence.game_session_id,
+            command_id,
+            item_fence: Some(stale),
+        };
+        let before = (full_footprint(h).await?, timed_state().await?);
+        let rejected = dispatch_map_use(owner, actor, command, intent.clone(), Some(&view)).await;
+        assert_eq!(
+            rejected.map(|outcome| outcome.disposition),
+            Some(UseDisposition::Rejected),
+            "{name} must return a terminal rejection for the stale lease"
+        );
+        assert_eq!(
+            (full_footprint(h).await?, timed_state().await?),
+            before,
+            "{name} must leave items, receipts, audit, and Crusher charges unchanged"
+        );
+        let current = UseCommand {
+            item_fence: Some(fence),
+            ..command
+        };
+        let accepted = dispatch_map_use(owner, actor, current, intent, Some(&view)).await;
+        assert_eq!(
+            accepted.map(|outcome| outcome.disposition),
+            Some(UseDisposition::Committed),
+            "{name} must reach its real writer with the current lease"
+        );
+    }
+    Ok(())
 }
 
 async fn entity_target(

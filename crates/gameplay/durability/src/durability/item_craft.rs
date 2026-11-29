@@ -29,6 +29,7 @@ use sha2::{Digest, Sha256};
 use sqlx::Row;
 
 pub(crate) mod audit;
+mod crusher;
 mod elemental_energy;
 mod enchanting;
 mod event_containers;
@@ -37,6 +38,7 @@ pub(crate) mod marriage;
 mod sculpture;
 mod skinning;
 pub mod soulpit;
+pub use crusher::CRUSHER_KEY;
 pub use enchanting::EnchantingCraft;
 pub use event_containers::{BLUE_PRESENT, EventContainerReplaySource, REWARD_BAG_INSTANCE_INTENT_TAG};
 pub use harvest::{MapHarvestOperand, MapHarvestRequest, MapHarvestResult};
@@ -353,12 +355,15 @@ async fn write<C: ItemLoopContent>(
     let source = sqlx::query("SELECT to_jsonb(i) AS before_item,i.definition_family,i.definition_production_key,i.definition_revision_ref,i.quantity,uuid_send(e.parent_item_instance_id) AS parent,e.placement_ordinal::text AS ordinal,NULL::jsonb AS nested_source FROM game_item_instances i JOIN game_item_container_entries e USING(item_instance_id) JOIN game_item_container_slots b ON b.character_id=e.character_id AND b.item_instance_id=e.parent_item_instance_id WHERE i.item_instance_id=encode($1,'hex')::uuid AND e.character_id=encode($2,'hex')::uuid AND i.world_id=encode($3,'hex')::uuid AND i.lifecycle=1 AND e.world_id=i.world_id AND b.world_id=i.world_id FOR UPDATE OF i")
         .bind(request.source.as_slice()).bind(fence.character_id.as_bytes().as_slice()).bind(world.as_bytes().as_slice()).fetch_optional(&mut ***tx).await?;
     let sculpture_target = request.station.as_ref().and_then(source_item_id);
+    let crushing = request.tool.is_some()
+        && request.station.as_ref().is_some_and(|station| station.production_key == CRUSHER_KEY);
     let source = match source {
         Some(source) => Some(source),
-        None if request.tool.is_none()
-            && ((request.station.is_none() && request.gathering.is_none())
-                || ((request.ingredient.is_some() || request.gathering.is_some())
-                    && sculpture_target.is_some_and(|target| fishing::is_sculpture(5908, target)))) =>
+        None if crushing
+            || (request.tool.is_none()
+                && ((request.station.is_none() && request.gathering.is_none())
+                    || ((request.ingredient.is_some() || request.gathering.is_some())
+                        && sculpture_target.is_some_and(|target| fishing::is_sculpture(5908, target))))) =>
         {
             event_containers::nested_source(tx, fence, request.source, *world.as_bytes()).await?
         }
@@ -376,10 +381,11 @@ async fn write<C: ItemLoopContent>(
     let sculpture_station = source_item_id(&definition)
         .zip(sculpture_target)
         .is_some_and(|(tool, target)| fishing::is_sculpture(tool, target));
-    if nested_source.is_some() && !sculpture_station && request.station.is_some() {
+    if nested_source.is_some() && !crushing && !sculpture_station && request.station.is_some() {
         return Ok(UseDisposition::StaleState);
     }
     if nested_source.is_some()
+        && !crushing
         && !sculpture_station
         && skinning.is_none()
         && oteryn_gameplay_items::reward_bag::event_containers::legacy_conversion_rule(
@@ -425,7 +431,16 @@ async fn write<C: ItemLoopContent>(
     let mut ingredient_consumed = None;
     let mut carried_attempt = None;
     let mut ingredient_location: Option<Value> = None;
-    let conversion = if let Some(prepared) = &skinning {
+    let mut crusher_charge = None;
+    let conversion = if crushing {
+        match crusher::prepare(tx, fence, request, native, &definition).await? {
+            Ok((charge, conversion)) => {
+                crusher_charge = Some(charge);
+                Some(conversion)
+            }
+            Err(disposition) => return Ok(disposition),
+        }
+    } else if let Some(prepared) = &skinning {
         Some(oteryn_gameplay_items::item_craft::CookingConversion {
             recipe: prepared.conversion.recipe.clone(),
             outputs: prepared.conversion.outputs.clone(),
@@ -665,6 +680,7 @@ async fn write<C: ItemLoopContent>(
     };
     let retires_source = consumes_source && quantity == consumed_quantity;
     let frees_output_slot = retires_source && nested_source.is_none();
+    let retires_crusher = crusher_charge.as_ref().is_some_and(crusher::Charge::retires);
     let retires_ingredient = ingredient_consumed
         .as_ref()
         .is_some_and(|(_, retires)| *retires);
@@ -693,10 +709,10 @@ async fn write<C: ItemLoopContent>(
             .is_none_or(|ctx| ctx.operand.target.is_none());
     let output_count =
         i64::try_from(conversion.outputs.len()).map_err(|_| DurabilityError::InvalidStoredState)?;
-    let tree_full = tree_count + output_count
+    let tree_after = tree_count + output_count
         - i64::from(retires_source)
         - i64::from(retired_carried_ingredient)
-        > 500;
+        - i64::from(retires_crusher);
     let bag = sqlx::query("SELECT definition_family,definition_production_key,definition_revision_ref FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid AND lifecycle=1 FOR UPDATE")
         .bind(&parent).fetch_one(&mut ***tx).await?;
     let bag_definition = TypedDefinitionRef {
@@ -709,10 +725,21 @@ async fn write<C: ItemLoopContent>(
         .and_then(|f| f.container_capacity)
         .unwrap_or(0)
         .min(20);
-    let bag_full = occupied + output_count
+    let bag_after = occupied + output_count
         - i64::from(frees_output_slot)
-        - i64::from(retired_carried_ingredient && ingredient_location.is_none())
-        > i64::from(capacity);
+        - i64::from(crusher_charge.as_ref().is_some_and(crusher::Charge::frees_output_slot))
+        - i64::from(retired_carried_ingredient && ingredient_location.is_none());
+    let stack_output = if crusher_charge.is_some()
+        && (tree_after > 500 || bag_after > i64::from(capacity))
+        && let [(output, count)] = conversion.outputs.as_slice()
+    {
+        crusher::stack_output(tx, &fence, &parent, output, *count, content).await?
+    } else {
+        None
+    };
+    let stack_slots = i64::from(stack_output.is_some());
+    let tree_full = tree_after - stack_slots > 500;
+    let bag_full = bag_after - stack_slots > i64::from(capacity);
     let nested_destination = if marble_yield
         && !tree_full
         && let [(output, _)] = conversion.outputs.as_slice()
@@ -788,6 +815,14 @@ async fn write<C: ItemLoopContent>(
             _ => 0,
         };
         let capacity = read_derived_transfer_capacity_centi_oz(tx, fence.character_id, content).await?;
+        let crusher_weight = if retires_crusher {
+            let Some(weight) = request.station.as_ref().and_then(|definition| content.loop_facts(definition)).and_then(|facts| facts.weight) else {
+                return Ok(UseDisposition::NotPossible);
+            };
+            u64::from(weight)
+        } else {
+            0
+        };
         carried
             .checked_sub(if consumes_source {
                 u64::from(used_weight)
@@ -796,7 +831,7 @@ async fn write<C: ItemLoopContent>(
             } else {
                 0
             })
-            .and_then(|w| w.checked_sub(ingredient_weight))
+            .and_then(|w| w.checked_sub(ingredient_weight + crusher_weight))
             .and_then(|w| w.checked_add(output_weight))
             .is_none_or(|w| w > capacity)
     } else {
@@ -826,6 +861,10 @@ async fn write<C: ItemLoopContent>(
     };
     let mut outputs = Vec::new();
     for (position, (definition, count)) in conversion.outputs.iter().enumerate() {
+        if let Some(output) = &stack_output {
+            outputs.push(output.clone());
+            break;
+        }
         let item: String = sqlx::query_scalar("SELECT game_character_uuid_v7()::text")
             .fetch_one(&mut ***tx)
             .await?;
@@ -881,7 +920,15 @@ async fn write<C: ItemLoopContent>(
         None => None,
     };
     let tuple = tx.tuple();
-    let envelope = if let Some(prepared) = &skinning {
+    let envelope = if let Some(charge) = &crusher_charge {
+        let proof = serde_json::to_vec(&json!({
+            "recipe": conversion.recipe, "intent": request.intent, "character": fence.character_id.as_bytes(),
+            "before": before, "gem_location": nested_source, "crusher": charge.proof(), "outputs": outputs,
+            "content_digest": native.source_digest(), "scope_generation": fence.scope_ownership_generation.get(),
+            "lease_generation": fence.character_lease_generation,
+        })).map_err(|_| DurabilityError::InvalidStoredState)?;
+        audit::encode_proof(fence, request.command, proof, &transaction, &event, occurred, tuple.tuple())?
+    } else if let Some(prepared) = &skinning {
         audit::encode_map_harvest(
             fence,
             request.command,
@@ -963,6 +1010,9 @@ async fn write<C: ItemLoopContent>(
             .execute(&mut ***tx)
             .await?;
     }
+    if let Some(charge) = crusher_charge {
+        charge.spend(tx, fence, &transaction, occurred).await?;
+    }
     let gathering_award = request
         .gathering
         .as_ref()
@@ -991,6 +1041,15 @@ async fn write<C: ItemLoopContent>(
         None
     };
     for output in outputs {
+        if output.get("stack_before").is_some() {
+            sqlx::query(
+                "UPDATE game_item_instances SET quantity=quantity+($1->>'count')::bigint,
+                    last_transaction_id=$2::uuid
+                 WHERE item_instance_id=($1->>'item')::uuid",
+            )
+            .bind(&output).bind(&transaction).execute(&mut ***tx).await?;
+            continue;
+        }
         if let (Some(ctx), Some(placement)) = (&ground, &ground_output)
             && let Err(disposition) = ctx.check_room(tx, permit, fence, placement, &output).await?
         {
