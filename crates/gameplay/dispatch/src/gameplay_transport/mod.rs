@@ -136,6 +136,8 @@ mod monster_profile_cycle;
 )]
 mod monster_quest_death;
 mod mount_taming;
+#[cfg(feature = "qualification-taming")]
+pub use mount_taming::arm_qualification_taming_draw;
 mod native_activity;
 mod native_activity_return;
 mod native_claim_reward;
@@ -1314,10 +1316,9 @@ fn achievement_earned(
     )
 }
 
-/// Crystal `src/creatures/players/achievement/player_achievement.cpp:27-42` sends this
-/// advance text only for newly unlocked achievements (line 38 has no name quotes).
+/// Tibia Global achievement status text: https://tibia.fandom.com/wiki/Achievements
 fn achievement_notification_text(name: &str) -> String {
-    format!("Congratulations! You earned the achievement {name}.")
+    format!("Congratulations! You earned the achievement \"{name}\".")
 }
 
 fn achievement_notification(notice: &connection::EarnedNotice) -> Option<String> {
@@ -1686,7 +1687,7 @@ impl<'r> AdmissionRetryBudget<'r> {
     }
 
     /// Retries errors that prove the operation could not acquire a holder.
-    async fn retry_holder<T, E>(
+    async fn retry_borrowing_holder<T, E>(
         &self,
         mut step: impl AsyncFnMut() -> Result<T, E>,
         busy: impl Fn(&E) -> bool,

@@ -112,7 +112,7 @@ async fn journey(core: &SeamClients<'_>) -> TestResult<String> {
         socket,
         uuid_text(victim.join_snapshot().game_session_id.as_bytes()),
         "--profile",
-        "item-3043-1".into(),
+        "c20c-gold".to_owned(),
     )
     .await?;
     relog(&mut victim, clients, 0xc3, 1).await?;
@@ -313,7 +313,7 @@ async fn prepare_build(
         "NODE_BOOT_PVP_CONTROL_SOCKET",
         uuid_text(client.join_snapshot().game_session_id.as_bytes()),
         "--profile",
-        profile.into(),
+        profile.to_owned(),
     )
     .await?;
     relog(&mut client, clients, tag, index).await?;

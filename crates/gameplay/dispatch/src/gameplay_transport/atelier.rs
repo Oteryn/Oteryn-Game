@@ -534,7 +534,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             ),
             GemBuildCommand::Wheel(request) => GemBuildOutcome::Wheel(Box::new(
                 budget
-                    .retry_holder(
+                    .retry_borrowing_holder(
                         async || {
                             slot.commit_wheel_with_admission(
                                 self.root,

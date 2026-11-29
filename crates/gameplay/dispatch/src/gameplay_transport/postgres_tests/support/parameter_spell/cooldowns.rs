@@ -5,6 +5,10 @@ use crate::gameplay_transport::connection::{ConnectionEnd, ControlLossResult, Re
 use oteryn_protocol_oteryn::{decode_snapshot_chunk, decode_state_delta, presentation as wire};
 use oteryn_simulation_determinism::SemanticTimeMicros;
 use std::num::NonZeroU32;
+use std::sync::{
+    Arc,
+    atomic::{AtomicU64, Ordering},
+};
 use tokio::io::DuplexStream;
 
 const LEGACY: [u32; 4] = [4, 6, 7, wire::CAPABILITY_PRESENTATION_V1];
@@ -34,7 +38,7 @@ pub(super) async fn exercise(
             wire::CAPABILITY_PRESENTATION_V1,
             wire::CAPABILITY_ACTOR_COOLDOWN_DELTAS_V1,
         ][..]
-    } else if case == 107 {
+    } else if matches!(case, 107 | LATE_COOLDOWN_PUBLICATION_CASE) {
         &LEGACY[..]
     } else {
         &SPARSE[..]
@@ -56,10 +60,10 @@ pub(super) async fn exercise(
             .continuity
             .selected_capabilities
             .contains(wire::CAPABILITY_ACTOR_COOLDOWN_DELTAS_V1),
-        case != 107,
+        !matches!(case, 107 | LATE_COOLDOWN_PUBLICATION_CASE),
     );
-    if matches!(case, 107 | 108) {
-        return two_casts(owner, admitted, book, &clock, case == 108).await;
+    if matches!(case, 107 | 108 | LATE_COOLDOWN_PUBLICATION_CASE) {
+        return two_casts(owner, admitted, book, &clock, case).await;
     }
     if case == 105 {
         // Seed the persistent condition's owner value before admission.
@@ -281,8 +285,12 @@ async fn two_casts(
     admitted: AdmittedSession,
     book: &crate::spell::SpellBook,
     clock: &NativeOwnerClock<'_>,
-    sparse: bool,
+    case: u8,
 ) -> TestResult {
+    use crate::gameplay_transport::spell_cooldowns::TEST_PUBLICATION_DELAY_US;
+
+    let sparse = case == 108;
+    let delayed = case == LATE_COOLDOWN_PUBLICATION_CASE;
     let cast_index = |words| -> TestResult<NonZeroU32> {
         let key = &book
             .spoken(words)
@@ -299,12 +307,17 @@ async fn two_casts(
     };
     let shield = cast_index("utamo vita")?;
     let light = cast_index("utevo lux")?;
+    let spells = if delayed { [light, shield] } else { [shield, light] };
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
-    let serving = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS);
+    let publication_delay = Arc::new(AtomicU64::new(0));
+    let serving = TEST_PUBLICATION_DELAY_US.scope(
+        Arc::clone(&publication_delay),
+        serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS),
+    );
     let driving = async {
         let (_, mut view) = join_cooldowns(&mut client).await?;
         assert!(view.entries.is_empty());
-        for (command_id, spell) in [(1, shield), (2, light)] {
+        for (command_id, spell) in [(1, spells[0]), (2, spells[1])] {
             let cast = actor_spell::encode_spell_cast_intent(&actor_spell::SpellCastIntent {
                 spell,
                 target: actor_spell::SpellTarget::None,
@@ -354,24 +367,38 @@ async fn two_casts(
                         && entry.id == spell.get()
                         && entry.expires_at_ms > view.server_now_ms)
             );
+            let support = view.entries.iter().find(|entry| {
+                entry.kind == wire::ActorCooldownKind::Group && entry.id == 3
+            });
+            assert!(support.is_some(), "cast {command_id} omitted its Support cooldown");
+            let support = support.ok_or("Support cooldown")?;
             if command_id == 1 {
-                let support = view
-                    .entries
-                    .iter()
-                    .find(|entry| entry.kind == wire::ActorCooldownKind::Group)
-                    .ok_or("missing support cooldown")?;
-                clock.set(1_000_000 + (support.expires_at_ms - view.server_now_ms) * 1000);
+                let duration = (support.expires_at_ms - view.server_now_ms) * 1000;
+                assert!(duration > 0);
+                clock.set(1_000_000 + duration);
+                if delayed {
+                    publication_delay.store(duration, Ordering::Relaxed);
+                }
+            } else if delayed {
+                assert_eq!(
+                    support.expires_at_ms, view.server_now_ms,
+                    "a late publication must preserve the original deadline"
+                );
+            } else {
+                assert!(support.expires_at_ms > view.server_now_ms);
             }
         }
-        assert_eq!(
-            view.entries
-                .iter()
-                .any(|entry| entry.kind == wire::ActorCooldownKind::Spell
-                    && entry.id == shield.get()
-                    && (sparse || entry.expires_at_ms > view.server_now_ms)),
-            !sparse,
-            "Magic Shield must stay active in the legacy view and be omitted from the sparse delta",
-        );
+        if !delayed {
+            assert_eq!(
+                view.entries
+                    .iter()
+                    .any(|entry| entry.kind == wire::ActorCooldownKind::Spell
+                        && entry.id == shield.get()
+                        && (sparse || entry.expires_at_ms > view.server_now_ms)),
+                !sparse,
+                "Magic Shield must stay active in the legacy view and be omitted from the sparse delta",
+            );
+        }
         client.shutdown().await?;
         Ok(())
     };

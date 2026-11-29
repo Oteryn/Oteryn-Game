@@ -265,6 +265,12 @@ where
     let mut require_session_binding = false;
     let mut handoff_effect_start = None;
     loop {
+        crate::durability::set_holder_session_generations(
+            admitted.continuity.connection_generation,
+            admitted
+                .item_fence
+                .map(|fence| fence.character_lease_generation),
+        );
         let authority = scoped_authority.as_ref().unwrap_or(root_authority);
         match authority.resolve_native_scope(admitted).await {
             Ok(Some(next)) => scoped_authority = Some(next),
