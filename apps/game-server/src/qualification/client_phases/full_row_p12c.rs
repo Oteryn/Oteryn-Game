@@ -477,12 +477,12 @@ async fn equip_pvp_axe(client: &mut DevClientSession, item: std::num::NonZeroU32
     .await
 }
 
-async fn stow_victim_equipment(client: &mut DevClientSession) -> TestResult {
+pub(super) async fn stow_combat_equipment(client: &mut DevClientSession) -> TestResult {
     use oteryn_dev_client::client_runtime::inventory::MoveRequest;
     use oteryn_dev_client::{ItemMoveDestination, ItemMoveOutcome};
     let equipment = client
         .inventory()
-        .ok_or("missing victim inventory")?
+        .ok_or("missing combat participant inventory")?
         .equipment
         .clone();
     for entry in equipment {
@@ -495,10 +495,10 @@ async fn stow_victim_equipment(client: &mut DevClientSession) -> TestResult {
             })
             .await?;
         if reply.outcome != ItemMoveOutcome::Moved {
-            return Err(format!("PvP victim could not stow {:?}: {reply:?}", entry.slot).into());
+            return Err(format!("P12c combat participant could not stow {:?}: {reply:?}", entry.slot).into());
         }
     }
-    full_row_p05::wait_for_inventory(client, "p12c-victim-equipment", |client| {
+    full_row_p05::wait_for_inventory(client, "p12c-stowed-combat-equipment", |client| {
         client
             .inventory()
             .is_some_and(|inventory| inventory.equipment.is_empty())
@@ -544,6 +544,15 @@ async fn cyclopedia_rows(
     Ok(panel::history_rows(&view).into_iter().cloned().collect())
 }
 
+pub(super) async fn verify_spider_death(client: &mut DevClientSession, at: i64) -> TestResult {
+    require_death(
+        &cyclopedia_rows(client, history::CharacterTab::RecentDeaths, 0, 1).await?,
+        at,
+        "Poison Spider",
+        false,
+    )
+}
+
 pub(super) async fn expected_home_temple(
     clients: &SeamClients<'_>,
     world: &BundleWorld,
@@ -577,7 +586,7 @@ pub(super) async fn expected_home_temple(
     Ok(expected)
 }
 
-async fn death_timestamp(clients: &SeamClients<'_>, character: [u8; 16]) -> TestResult<i64> {
+pub(super) async fn death_timestamp(clients: &SeamClients<'_>, character: [u8; 16]) -> TestResult<i64> {
     let mut db = sqlx::PgConnection::connect(clients.url).await?;
     let at = sqlx::query_scalar(
         "SELECT committed_at FROM game_character_death_receipts
@@ -697,7 +706,7 @@ async fn earn_pvp_kill(
         return Err("P12c victim fixture did not enter the temple".into());
     }
     let victim_temple = expected_home_temple(clients, world, clients.characters[1]).await?;
-    stow_victim_equipment(&mut victim).await?;
+    stow_combat_equipment(&mut victim).await?;
     let unprotected = |at: TilePos| {
         world
             .base()
@@ -1205,12 +1214,7 @@ async fn journey(core: &SeamClients<'_>) -> TestResult {
         return Err(format!("step 4 history delta: before={baseline:?} after={after:?}; need one death and retained PvP kill").into());
     }
     let death_at = death_timestamp(clients, clients.characters[0]).await?;
-    require_death(
-        &cyclopedia_rows(&mut client, history::CharacterTab::RecentDeaths, 0, 1).await?,
-        death_at,
-        "Poison Spider",
-        false,
-    )?;
+    verify_spider_death(&mut client, death_at).await?;
     let old_session = client.join_snapshot().game_session_id;
     logout(&mut client).await?;
     client = connect_p12c(clients, 0xcb, 0).await?;
@@ -1221,12 +1225,7 @@ async fn journey(core: &SeamClients<'_>) -> TestResult {
     if durable != after {
         return Err(format!("step 5 durable recheck: before-logout={after:?} fresh={durable:?}; need identical summary/history counts").into());
     }
-    require_death(
-        &cyclopedia_rows(&mut client, history::CharacterTab::RecentDeaths, 0, 1).await?,
-        death_at,
-        "Poison Spider",
-        false,
-    )?;
+    verify_spider_death(&mut client, death_at).await?;
     let durable_kills =
         cyclopedia_rows(&mut client, history::CharacterTab::RecentPvpKills, 0, 1).await?;
     if durable_kills != kills {
