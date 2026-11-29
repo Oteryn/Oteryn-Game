@@ -398,6 +398,14 @@ def apply_monk_attack_parity(catalog):
                     del effect["mitigated_by"]
 
 
+def apply_animate_dead_rune_policy(spell):
+    if spell["identity"]["key"] != "candidate:spell/rune/animate_dead_rune":
+        return False
+    # S27 1e.4: the Global Animate Dead rule permits use in a protection zone.
+    spell["targeting"]["aggressive"] = False
+    return True
+
+
 def apply_owner_decisions(catalog):
     # PKG1R2, owner 2026-10-30; Global revs 1189762 / 1182654.
     # Keep donor provenance, with the accepted viewport/LOS rule in compiler input.
@@ -426,6 +434,13 @@ def apply_owner_decisions(catalog):
 
     for entry in catalog["bundles"]:
         _apply_c18b_entry(entry)
+        if apply_animate_dead_rune_policy(entry["bundle"]["spell"]):
+            for row in entry["manifest"]["entries"]:
+                if row.get("destination") == "/spell/spell/targeting/aggressive":
+                    row["status"] = "resolved_native_behavior"
+                    row["resolution"] = (
+                        "S27 1e.4: Animate Dead rune use is non-aggressive and works in a protection zone."
+                    )
     apply_monk_attack_parity(catalog)
     return catalog
 
