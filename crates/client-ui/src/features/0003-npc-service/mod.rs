@@ -61,16 +61,9 @@ impl DialoguePanel {
     pub fn keywords(&self) -> Vec<&str> {
         let mut words = Vec::new();
         for line in &self.lines {
-            for part in line.split('{').skip(1) {
-                if let Some((word, _)) = part.split_once('}') {
-                    let word = word.trim();
-                    if !word.is_empty()
-                        && !words.contains(&word)
-                        && word.len() <= npc_service::MAX_TALK_TEXT_BYTES
-                        && !word.chars().any(char::is_control)
-                    {
-                        words.push(word);
-                    }
+            for (_, word) in keyword_spans(line) {
+                if !words.contains(&word) {
+                    words.push(word);
                 }
             }
         }
@@ -83,6 +76,19 @@ impl DialoguePanel {
         }
         text
     }
+}
+/// Crystal 201189f8, captain_bluebear.lua:103-109 encloses dialogue keywords in braces.
+pub(crate) fn keyword_spans(line: &str) -> impl Iterator<Item = (std::ops::Range<usize>, &str)> {
+    line.match_indices('{').filter_map(|(start, _)| {
+        let rest = &line[start + '{'.len_utf8()..];
+        let end = rest.find(['{', '}'])?;
+        let word = rest[..end].trim();
+        (rest[end..].starts_with('}')
+            && !word.is_empty()
+            && word.len() <= npc_service::MAX_TALK_TEXT_BYTES
+            && !word.chars().any(char::is_control))
+        .then_some((start..start + '{'.len_utf8() + end + '}'.len_utf8(), word))
+    })
 }
 #[cfg(test)]
 #[path = "tests/e2e_p16.rs"]
