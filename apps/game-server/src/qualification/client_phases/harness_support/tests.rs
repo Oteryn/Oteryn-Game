@@ -1,5 +1,6 @@
 use super::*;
 use oteryn_protocol_oteryn::entity_names::EntityDisplayName;
+use oteryn_protocol_oteryn::inventory_capacity::CAPABILITY_INVENTORY_CAPACITY_V1;
 use oteryn_protocol_oteryn::world_spatial::{ActorPosition, StepDirection};
 use oteryn_protocol_oteryn::world_spatial_entities::EntityDetail;
 use oteryn_protocol_oteryn::{encode_command_result, encode_state_delta, logout};
@@ -124,7 +125,9 @@ async fn drain_keeps_every_frame_through_logout() -> TestResult {
                 domain: STATE_DOMAIN_CHARACTER_INVENTORY,
                 delta_type: 1,
                 payload: b"expected",
-            }]
+            }],
+            &mut capacity_assertions(),
+            None,
         )
         .await?,
         frames
@@ -188,7 +191,14 @@ async fn drain_rejects_extra_deltas_late_replies_and_missing_logout() -> TestRes
         for frame in &frames {
             oteryn_dev_client::native_session::write_frame(&mut wire, frame).await?;
         }
-        let result = drain_through_logout(&mut wire.as_slice(), 9, &allowed).await;
+        let result = drain_through_logout(
+            &mut wire.as_slice(),
+            9,
+            &allowed,
+            &mut capacity_assertions(),
+            None,
+        )
+        .await;
         let error = result.err().ok_or("accepted invalid logout tail")?;
         assert!(error.to_string().contains(cause), "{error}");
     }
@@ -254,4 +264,95 @@ fn exact_actor_requires_identity_generation_kind_and_case_sensitive_name() -> Te
     assert!(exact_visible_actor([&nameless], npc.entity, "Oressa").is_err());
     assert!(exact_visible_actor([&npc, &npc], npc.entity, "Oressa").is_err());
     Ok(())
+}
+
+fn capacity_assertions() -> CapacityAssertions {
+    CapacityAssertions::new(
+        &[CAPABILITY_INVENTORY_CAPACITY_V1],
+        InventoryCapacity {
+            capacity: 600,
+            free: 500,
+        },
+    )
+}
+
+#[tokio::test]
+async fn drain_rejects_unexplained_capacity_change() -> TestResult {
+    use oteryn_dev_client::native_session::write_frame;
+
+    let frames = [
+        capacity_delta(2, 500)?,
+        capacity_delta(3, 500)?,
+        capacity_delta(4, 400)?,
+        logout_reply(5)?,
+    ];
+    let mut wire = Vec::new();
+    for frame in &frames {
+        write_frame(&mut wire, frame).await?;
+    }
+    let mut capacity = capacity_assertions();
+    let error = drain_through_logout(&mut wire.as_slice(), 9, &[], &mut capacity, None)
+        .await
+        .err()
+        .ok_or("accepted unexplained capacity change")?;
+    assert!(error.to_string().contains("unexplained capacity change"));
+
+    let expected = InventoryCapacity {
+        capacity: 600,
+        free: 400,
+    };
+    let mut capacity = capacity_assertions();
+    assert_eq!(
+        drain_through_logout(&mut wire.as_slice(), 9, &[], &mut capacity, Some(expected)).await?,
+        frames
+    );
+
+    let mut wire = Vec::new();
+    write_frame(&mut wire, &capacity_delta(2, 400)?).await?;
+    let error = drain_through_logout(
+        &mut wire.as_slice(),
+        9,
+        &[],
+        &mut capacity_assertions(),
+        Some(expected),
+    )
+    .await
+    .err()
+    .ok_or("accepted capacity differing from committed admission")?;
+    assert!(
+        error
+            .to_string()
+            .contains("differs from committed admission capacity")
+    );
+    Ok(())
+}
+
+fn capacity_delta(seq: u64, free: u32) -> TestResult<Vec<u8>> {
+    use oteryn_protocol_oteryn::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY;
+    use oteryn_protocol_oteryn::world_spatial_entities::{
+        DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2, DeltaSidecar,
+        encode_world_spatial_entities_sidecar_delta,
+    };
+    let payload = encode_world_spatial_entities_sidecar_delta(
+        [1; 32],
+        ActorPosition {
+            x: 7,
+            y: 5,
+            floor: 0,
+        },
+        &DeltaSidecar::InventoryCapacity(InventoryCapacity {
+            capacity: 600,
+            free,
+        }),
+    )
+    .map_err(|error| format!("{error:?}"))?;
+    Ok(encode_state_delta(
+        1,
+        seq,
+        STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
+        seq - 1,
+        seq,
+        DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2,
+        &payload,
+    )?)
 }
