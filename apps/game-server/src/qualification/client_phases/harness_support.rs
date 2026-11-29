@@ -29,3 +29,31 @@ pub(super) async fn asserted_logout(client: &mut DevClientSession, url: &str) ->
     client.session_mut().drain_through_logout(reply).await?;
     Ok(())
 }
+
+tokio::task_local! {
+    pub(super) static STRICT_ROUTE: ();
+}
+
+pub(super) async fn route_step(
+    client: &mut DevClientSession,
+    direction: StepDirection,
+    expected: TilePos,
+) -> TestResult {
+    let outcome = client.step(direction).await?;
+    if outcome.status != CommandStatus::Accepted
+        || outcome.disposition != StepDisposition::Moved
+        || outcome.world_spatial_delta.is_none()
+        || tile(client.world_spatial().actor_position)? != expected
+    {
+        return Err(format!(
+            "route STEP {direction:?} expected {expected:?}, observed {outcome:?}"
+        )
+        .into());
+    }
+    verdict::Harness::global().progress("walk");
+    client
+        .session_mut()
+        .service_liveness_discarding_events(Duration::from_millis(u64::from(outcome.step_wait_ms)))
+        .await?;
+    Ok(())
+}

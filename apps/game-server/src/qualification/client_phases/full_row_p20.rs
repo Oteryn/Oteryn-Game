@@ -369,7 +369,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let mut row = Row {
         completed: BTreeSet::new(),
     };
-    let result: TestResult = verdict::indexed_timeout(Duration::from_secs(660), async {
+    let result: TestResult = verdict::indexed_timeout(Duration::from_secs(660), harness_support::STRICT_ROUTE.scope((), async {
         let candidate = character_prep::dedicated_named_character(
             clients,
             "NODE_BOOT_C11_UNASSIGNED_ACCOUNT",
@@ -517,7 +517,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
         .await;
         let cleanup = harness_support::asserted_logout(&mut client, clients.url).await;
         result.and(cleanup)
-    })
+    }))
     .await
     .unwrap_or_else(|_| Err("P20 journey deadline after native mechanic commands".into()));
 

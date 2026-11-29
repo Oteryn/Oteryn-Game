@@ -839,6 +839,21 @@ async fn walk_with_landing_budget(
     landing: impl Fn(TilePos, StepDirection) -> Option<TilePos>,
     step_budget: Option<Duration>,
 ) -> TestResult {
+    if harness_support::STRICT_ROUTE.try_with(|()| ()).is_ok() {
+        for &direction in path {
+            let from = tile(client.world_spatial().actor_position)?;
+            let expected = landing(from, direction)
+                .ok_or_else(|| format!("route has no planned landing: {from:?} {direction:?}"))?;
+            let step = harness_support::route_step(client, direction, expected);
+            match step_budget {
+                Some(budget) => tokio::time::timeout(budget, step).await.map_err(|_| {
+                    format!("route STEP deadline: {from:?} {direction:?}")
+                })??,
+                None => step.await?,
+            }
+        }
+        return Ok(());
+    }
     let mut path = VecDeque::from(path.to_vec());
     let mut blocked = std::collections::BTreeSet::new();
     while let Some(direction) = path.pop_front() {

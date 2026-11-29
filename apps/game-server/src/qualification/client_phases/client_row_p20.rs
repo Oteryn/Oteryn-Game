@@ -135,30 +135,6 @@ pub(super) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-async fn step_to(
-    client: &mut DevClientSession,
-    direction: StepDirection,
-    expected: TilePos,
-) -> TestResult {
-    let outcome = client.step(direction).await?;
-    if outcome.status != CommandStatus::Accepted
-        || outcome.disposition != StepDisposition::Moved
-        || outcome.world_spatial_delta.is_none()
-        || tile(client.world_spatial().actor_position)? != expected
-    {
-        return Err(format!(
-            "P20 castle step {direction:?} expected {expected:?}, observed {outcome:?}"
-        )
-        .into());
-    }
-    verdict::Harness::global().progress("walk");
-    client
-        .session_mut()
-        .service_liveness_discarding_events(Duration::from_millis(u64::from(outcome.step_wait_ms)))
-        .await?;
-    Ok(())
-}
-
 async fn walk_castle(
     client: &mut DevClientSession,
     world: &BundleWorld,
@@ -168,7 +144,7 @@ async fn walk_castle(
         let from = tile(client.world_spatial().actor_position)?;
         let expected =
             destination(world, from, direction).ok_or("P20 castle route lost its landing")?;
-        step_to(client, direction, expected).await?;
+        harness_support::route_step(client, direction, expected).await?;
     }
     Ok(())
 }
@@ -264,7 +240,7 @@ async fn approach_king(
         revision + 1,
     )
     .await?;
-    step_to(client, StepDirection::North, DOOR).await?;
+    harness_support::route_step(client, StepDirection::North, DOOR).await?;
     walk_castle(client, world, &stairs).await?;
     client
         .world_entities()
