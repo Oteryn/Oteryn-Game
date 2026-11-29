@@ -1,4 +1,6 @@
 use super::*;
+use crate::domain::CharacterId;
+use oteryn_gameplay_progression::wheel::WHEEL_LEVEL_OFFSET;
 
 mod house;
 
@@ -82,6 +84,53 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         state.install_wheel_effects(bonuses);
         true
+    }
+
+    /// Read qualified Wheel bonuses before restoring a cold actor's pools. The admission
+    /// caller revalidates the Character revision and current custody after these reads.
+    /// Normal Wheel admission still owns reset, initialization and session publication.
+    pub(in crate::gameplay_transport) async fn admission_wheel_vital_bonuses(
+        &self,
+        character: CharacterId,
+        account: Option<[u8; 16]>,
+        vocation: &str,
+        level: u32,
+    ) -> Option<(u32, u32)> {
+        let ruleset = self.wheel_ruleset.as_ref()?;
+        let account = account?;
+        if level <= WHEEL_LEVEL_OFFSET || !self.premium_gate(account).await.premium_current() {
+            return None;
+        }
+        let promoted = self
+            .root
+            .read_character_promotion(self.character, character)
+            .await
+            .ok()?;
+        if !promoted {
+            return None;
+        }
+        let allocation = self
+            .root
+            .read_character_wheel(self.character, character, std::sync::Arc::clone(ruleset))
+            .await
+            .ok()?;
+        if !allocation.current {
+            return None;
+        }
+        let atelier = self
+            .root
+            .read_character_atelier(self.character, character)
+            .await
+            .ok()
+            .flatten();
+        let bonuses = super::super::spell_access_facts::project_wheel_effects(
+            &allocation,
+            atelier.as_ref(),
+            vocation,
+            level,
+            promoted,
+        )?;
+        Some((bonuses.max_health, bonuses.max_mana))
     }
 
     fn state_wheel_bonuses(

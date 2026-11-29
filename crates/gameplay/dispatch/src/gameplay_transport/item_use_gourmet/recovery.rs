@@ -86,6 +86,14 @@ pub(in crate::gameplay_transport) async fn restore_house(
         .read_house_admission_effects(actor, session, fence)
         .await
         .ok()?;
+    let wheel_bonus = owner
+        .admission_wheel_vital_bonuses(
+            character,
+            Some(admitted.controller?.account_id),
+            build.vocation(),
+            facts.level,
+        )
+        .await;
     let latest = owner
         .root
         .read_current_character(owner.character, character)
@@ -117,9 +125,7 @@ pub(in crate::gameplay_transport) async fn restore_house(
     let mut prepared = crate::spell::cast::PlayerSpellState::new(facts, monk.0, monk.1)?;
     prepared.install_learned_spells(learned);
     prepared.make_playable(now).ok()?;
-    if let Some(vitals) = saved.vitals {
-        prepared.restore_saved_vitals(vitals.health(), vitals.mana());
-    }
+    prepared.restore_admitted_vitals(saved.vitals.map(|v| (v.health(), v.mana())), wheel_bonus);
     if let Some(rest) = saved.rest {
         prepared.restore_bed_rest(rest, now.get())?;
     }

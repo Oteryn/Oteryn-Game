@@ -956,15 +956,16 @@ impl ChannelSpellStates {
         now: SemanticTimeMicros,
         saved: Option<(u32, u32)>,
         rest: Option<[u32; 4]>,
+        wheel_bonus: Option<(u32, u32)>,
     ) -> Option<&PlayerSpellState> {
         let created = self.index(actor, game_session_id).is_none();
         self.initialize(runtime, actor, game_session_id, facts, monk, now)?;
         let index = self.index(actor, game_session_id)?;
-        if created && let Some((health, mana)) = saved {
+        if created {
             self.actors
                 .get_mut(index)?
                 .2
-                .restore_saved_vitals(health, mana);
+                .restore_admitted_vitals(saved, wheel_bonus);
         }
         if created
             && let Some(rest) = rest

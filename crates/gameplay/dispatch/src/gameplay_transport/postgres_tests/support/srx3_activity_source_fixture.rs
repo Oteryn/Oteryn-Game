@@ -380,6 +380,7 @@ pub(super) async fn prepare_player_with_operation(
                 owner.owner_now(),
                 None,
                 None,
+                None,
             )
             .ok_or("native Player admission")?;
     }

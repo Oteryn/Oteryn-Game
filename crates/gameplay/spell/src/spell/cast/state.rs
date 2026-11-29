@@ -18,15 +18,8 @@ impl PlayerSpellState {
         health_bonus: u32,
         mana_bonus: u32,
     ) -> Result<bool, SpellCastDisposition> {
-        let max_health = self
-            .base_max_health
-            .checked_add(health_bonus)
-            .filter(|value| *value <= MAX_VITAL_POOL)
-            .ok_or(SpellCastDisposition::Rejected)?;
-        let max_mana = self
-            .base_max_mana
-            .checked_add(mana_bonus)
-            .filter(|value| *value <= MAX_VITAL_POOL)
+        let (max_health, max_mana) = self
+            .wheel_maxima(health_bonus, mana_bonus)
             .ok_or(SpellCastDisposition::Rejected)?;
         let changed = (self.facts.max_health, self.facts.max_mana) != (max_health, max_mana);
         if changed {
@@ -41,6 +34,33 @@ impl PlayerSpellState {
             self.revision = revision;
         }
         Ok(changed)
+    }
+
+    fn wheel_maxima(&self, health_bonus: u32, mana_bonus: u32) -> Option<(u32, u32)> {
+        let health = self.base_max_health.checked_add(health_bonus)?;
+        let mana = self.base_max_mana.checked_add(mana_bonus)?;
+        (health <= MAX_VITAL_POOL && mana <= MAX_VITAL_POOL).then_some((health, mana))
+    }
+
+    /// Initialize a cold actor's pools against the qualified Wheel maxima.
+    /// A missing saved pair represents full pools. This is initial state, so it
+    /// does not advance the actor's vitals revision.
+    pub fn restore_admitted_vitals(
+        &mut self,
+        saved: Option<(u32, u32)>,
+        wheel_bonus: Option<(u32, u32)>,
+    ) {
+        if let Some((health, mana)) =
+            wheel_bonus.and_then(|(health, mana)| self.wheel_maxima(health, mana))
+        {
+            self.facts.max_health = health;
+            self.facts.max_mana = mana;
+            self.health = health;
+            self.mana = mana;
+        }
+        if let Some((health, mana)) = saved {
+            self.restore_saved_vitals(health, mana);
+        }
     }
 
     /// Knowledge supplied by the fenced durable Character owner, never by client intent.

@@ -1173,6 +1173,92 @@ fn scenario(case: Case) -> TestResult {
         );
         assert_eq!(footprint(&h).await?, unchanged);
         assert_eq!(scope_footprint(&h).await?, unchanged_custody);
+        if matches!(case, Case::GradeUp) {
+            let live = restarted
+                .observe_actor_vitals(deps.actor, session)
+                .await
+                .ok_or("graded vitals")?
+                .1;
+            let fence = restarted
+                .current_quest_fence(session)
+                .await
+                .map_err(debug)?
+                .ok_or("graded character fence")?;
+            let crate::gameplay_transport::CastFactsLoad::Ready { facts, .. } =
+                crate::gameplay_transport::load_character_cast_facts(
+                    &h.root,
+                    &authority,
+                    fence.character_id,
+                )
+                .await
+            else {
+                return Err("graded Character base vitals".into());
+            };
+            assert_eq!(
+                (live.max_health, live.max_mana),
+                (facts.max_health + 5, facts.max_mana + 5),
+            );
+            let mut restored = Vec::new();
+            for saved in [Some((live.max_health - 1, live.max_mana - 1)), None] {
+                let (mut checkpoint, pin) = {
+                    let runtime = deps.runtime.lock().await;
+                    let cell = runtime
+                        .read_actor_position(deps.actor)
+                        .map_err(debug)?
+                        .position();
+                    (
+                        restarted.placed_record(&runtime, cell),
+                        runtime.content_pin().clone(),
+                    )
+                };
+                if let Some((health, mana)) = saved {
+                    checkpoint.record.vitals = Some(
+                        crate::durability::character_last_position::LastVitals::new(health, mana)
+                            .ok_or("valid saved pools")?,
+                    );
+                }
+                assert_eq!(
+                    h.root
+                        .write_character_last_position(
+                            &authority,
+                            &h.node,
+                            fence,
+                            checkpoint.write_sequence,
+                            checkpoint.record,
+                        )
+                        .await?,
+                    crate::durability::character_last_position::LastPositionWrite::Written,
+                );
+                let cold_deps = Dependencies::with_content(
+                    pin,
+                    deps.room.clone(),
+                    crate::spell::cast::v1_spell_book().map_err(debug)?,
+                )?;
+                let mut cold = cold_deps.owner(&h, &authority);
+                cold.active_generation = generation.active();
+                cold.wheel_ruleset = restarted.wheel_ruleset.clone();
+                cold.premium_coordinator = Some(&gate);
+                super::super::tutorial_vitals_fixture::admit(&cold, &cold_deps, &admission_request)
+                    .await?;
+                cold.admit_premium(id(40), session);
+                cold.admit_wheel_session(session).await;
+                let vitals = cold
+                    .observe_actor_vitals(cold_deps.actor, session)
+                    .await
+                    .ok_or("cold Channel vitals")?
+                    .1;
+                restored.push((vitals.health, vitals.mana));
+            }
+            assert_eq!(
+                restored,
+                [
+                    (live.max_health - 1, live.max_mana - 1),
+                    (live.max_health, live.max_mana),
+                ],
+                "cold admission restores both explicit pools and NULL full pools at graded maxima",
+            );
+            eprintln!("WHEEL_COLD_VITALS POSTGRES_CASE_COMPLETED");
+        }
         drop(restarted);
         drop(owner);
         drop(authority);

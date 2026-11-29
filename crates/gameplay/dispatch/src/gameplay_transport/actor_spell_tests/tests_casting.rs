@@ -98,6 +98,7 @@ fn an_admitted_actor_restores_its_saved_vitals_only_when_created() {
             now(0),
             Some((40, 500)),
             None,
+            None,
         )
         .expect("created")
         .clone();
@@ -125,16 +126,20 @@ fn an_admitted_actor_restores_its_saved_vitals_only_when_created() {
             now(0),
             Some((7, 7)),
             None,
+            Some((5, 5)),
         )
         .expect("kept")
         .clone();
-    assert_eq!((kept.vitals().health, kept.vitals().mana), (50, 90));
+    assert_eq!(kept.vitals().health, 50);
+    assert_eq!(kept.vitals().mana, 90);
+    assert_eq!(kept.vitals().max_health, FACTS.max_health);
+    assert_eq!(kept.vitals().max_mana, FACTS.max_mana);
 
     for (seed, saved) in [(0x7b, None), (0x7c, Some((0, 10)))] {
         let (runtime, actor, session) = runtime_with_player(seed);
         let mut states = ChannelSpellStates::default();
         let fresh = states
-            .initialize_admitted(&runtime, actor, session, FACTS, (0, 0), now(0), saved, None)
+            .initialize_admitted(&runtime, actor, session, FACTS, (0, 0), now(0), saved, None, None)
             .expect("created")
             .clone();
         assert_eq!(

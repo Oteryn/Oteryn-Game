@@ -257,6 +257,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         // Character facts, monk and stance loads are data reads, never current session authority.
         // Reject a changed root and resolve session, guard and assignment again after them.
+        let account = super::super::store::uuid_bytes(&request.binding().account_id);
+        let wheel_bonus = self
+            .admission_wheel_vital_bonuses(character_id, account, build.vocation(), facts.level)
+            .await;
         phase.set("revalidate_character");
         let Ok(latest_character) = self
             .root
@@ -322,7 +326,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return (FirstEntryOutcome::RefusedUnavailable, None, None);
         };
         // P20: Crystal's login check (`login.lua:8-15`) runs before the owner places the actor.
-        let account = super::super::store::uuid_bytes(&request.binding().account_id);
         phase.set("premium_temple");
         let temple = match account {
             Some(account) => self.premium_ended_temple(account, game_session_id).await,
@@ -426,6 +429,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.owner_now(),
                 saved_vitals,
                 admitted_rest,
+                wheel_bonus,
             )
             .is_none()
         {

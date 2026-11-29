@@ -1133,6 +1133,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .read_admission_effects(admitted.game_session_id)
             .await
             .ok()?;
+        let wheel_bonus = self
+            .admission_wheel_vital_bonuses(
+                character,
+                Some(admitted.controller?.account_id),
+                build.vocation(),
+                facts.level,
+            )
+            .await;
         let latest = self
             .root
             .read_current_character(self.character, character)
@@ -1164,6 +1172,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.owner_now(),
             saved.vitals.map(|v| (v.health(), v.mana())),
             saved.rest,
+            wheel_bonus,
         )?;
         if gourmet_created {
             let state = states.get_mut(&runtime, actor, admitted.game_session_id)?;
