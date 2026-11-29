@@ -2,7 +2,7 @@
 use super::{
     ComposedFreshAdmission,
     connection::{UseCommand, UseOutcome},
-    item_ref_admission::{NativeItemWeights, UseSourceHint},
+    item_ref_admission::NativeItemWeights,
     item_view::ItemKey,
 };
 use crate::foundation::{ChannelRuntimeV1, CommandId, CommandRef, ExactActorRef};
@@ -24,30 +24,6 @@ impl Drop for CreatureTurn<'_> {
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(super) async fn probe_carried_quest_receipt(
-        &self,
-        character: crate::domain::CharacterId,
-        command: CommandRef,
-        intent: &[u8],
-    ) -> Result<Option<bool>, &'static str> {
-        use crate::durability::PlainUseReceipt;
-        let exists = self
-            .probe_plain_use_receipt(PlainUseReceipt::QuestCarried(character), command)
-            .await
-            .map_err(|_| "quest_carried_existence")?;
-        if !exists {
-            return Ok(None);
-        }
-        let budget = super::AdmissionRetryBudget::for_command(self.root);
-        budget.retry_command_guard(async || {
-            match self.root.reconcile_quest_carried_use(self.character, character, command, intent.to_vec()).await {
-                Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(error)) => Err(error),
-                result => Ok(result),
-            }
-        }).await.map_err(|_| "quest_carried_replay")?
-            .map_err(|_| "quest_carried_replay")
-    }
-
     /// Ordinary carried quest tools borrow the same fenced quest/value owner as
     /// NPC exchanges. The selected instance and ingress remain in its input proof.
     pub(super) async fn use_carried_quest_item(
@@ -55,7 +31,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         command: UseCommand,
         intent: &UseIntent,
-        source: &UseSourceHint,
+        source: Option<ItemKey>,
         corpse: Option<[u8; 16]>,
     ) -> Result<Option<UseOutcome>, ()> {
         use crate::durability::quest_state::{
@@ -82,50 +58,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             disposition,
             ..UseOutcome::rejected()
         };
-        match self
-            .probe_carried_quest_receipt(item_fence.character_id, command_ref, &encoded)
+        if let Some(matches) = self
+            .root
+            .reconcile_quest_carried_use(
+                self.character,
+                item_fence.character_id,
+                command_ref,
+                encoded.clone(),
+            )
             .await
+            .map_err(|_| ())?
         {
-            Ok(Some(matches)) => {
-                return Ok(Some(outcome(if matches {
-                    UseDisposition::Committed
-                } else {
-                    UseDisposition::Rejected
-                })));
-            }
-            Ok(None) => {}
-            Err(stage) => return Ok(Some(super::use_receipt_refused(command, stage))),
+            return Ok(Some(outcome(if matches {
+                UseDisposition::Committed
+            } else {
+                UseDisposition::Rejected
+            })));
         }
-        let Some(catalogue) = self.quest_catalogue.as_deref() else {
+        let Some(ItemKey::Instance(source)) = source else {
             return Ok(None);
         };
-        let callbacks = reward_callbacks::load_for(catalogue).map_err(|_| ())?;
-        match source
-            .candidate(self, command, "quest_carried_candidate", |definition| {
-                callbacks.iter().any(|callback| {
-                    callback.carried_item.as_deref() == Some(&definition.production_key)
-                        && callback.carried_target.is_none()
-                        && !callback.fresh_corpse
-                        && callback.corpse_target.is_some() == corpse.is_some()
-                })
-            })
+        let Ok(inventory) = self
+            .root
+            .read_item_use_inventory(self.character, self.holder, item_fence)
             .await
-        {
-            Ok(true) => {}
-            Ok(false) => return Ok(None),
-            Err(refusal) => return Ok(Some(refusal.into())),
-        }
-        let Some(ItemKey::Instance(source)) = source.key else {
+        else {
             return Ok(None);
-        };
-        let inventory = match self.read_use_inventory(item_fence).await {
-            Ok(inventory) => inventory,
-            Err(_) => {
-                return Ok(Some(super::use_receipt_refused(
-                    command,
-                    "quest_carried_inventory",
-                )));
-            }
         };
         let Some(item) = inventory
             .backpack
@@ -136,6 +94,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return Ok(None);
         };
+        let Some(catalogue) = self.quest_catalogue.as_deref() else {
+            return Ok(None);
+        };
+        let callbacks = reward_callbacks::load_for(catalogue).map_err(|_| ())?;
         let bound = callbacks
             .iter()
             .filter(|c| c.carried_item.as_deref() == Some(&item.definition.production_key))

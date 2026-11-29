@@ -21,6 +21,9 @@ const GOLD: u32 = 3031;
 const WATCH: u32 = 2906;
 const PRICE: u32 = 20;
 const PURCHASE_FUNDING: u32 = PRICE - 1;
+// Tibia Global Cyclopedia capture, items 2906 and 3031, in centi-ounces.
+const WATCH_WEIGHT: i64 = 50;
+const GOLD_WEIGHT: i64 = 1;
 // Pinned Lubo behavior in content/behaviors/behaviors-02500-02999.json.
 const LUBO_WANDER_RADIUS: u16 = 2;
 // Walkable southeast approach in the pinned Thais/Lubo bundle.
@@ -34,6 +37,7 @@ pub(super) struct WatchCapture {
     wire: Vec<u8>,
     before_command: usize,
     character: [u8; 16],
+    session: [u8; 16],
     command: u64,
     utc_ms: u64,
     watch_definition: u32,
@@ -49,6 +53,9 @@ pub(super) fn publish_capture(capture: Option<WatchCapture>) -> TestResult {
     let directory =
         std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("missing G09 capture directory")?;
     let directory = std::path::Path::new(&directory);
+    let run = directory.file_name().and_then(std::ffi::OsStr::to_str)
+        .filter(|name| name.starts_with("captures."))
+        .ok_or("G09 capture directory lacks a fresh runner identity")?;
     let mut wire = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -68,8 +75,10 @@ pub(super) fn publish_capture(capture: Option<WatchCapture>) -> TestResult {
     serde_json::to_writer(
         &mut metadata,
         &serde_json::json!({
+            "run": run,
             "before_command": capture.before_command,
             "character": capture.character,
+            "session": capture.session,
             "command": capture.command,
             "utc_ms": capture.utc_ms,
             "watch_definition": capture.watch_definition,
@@ -700,7 +709,7 @@ async fn buy_watch(
     gold: std::num::NonZeroU32,
     funded_gold: u64,
     remaining_gold: u64,
-) -> TestResult<(CharacterInventory, NpcEvidence)> {
+) -> TestResult<(CharacterInventory, NpcEvidence, u64)> {
     let mut npc_state = NpcEvidence::default();
     let before = client
         .inventory()
@@ -916,7 +925,7 @@ async fn buy_watch(
             evidence(&format!(
                 "G09_CHECK step=buy status=PASS watch={WATCH} price={PRICE} gold_before={funded_gold} gold_after={remaining_gold}"
             ));
-            return Ok((purchased, npc_state));
+            return Ok((purchased, npc_state, purchase_command_id));
         }
         if tokio::time::Instant::now() >= deadline {
             return Err("step=buy observed=missing-exact-watch-credit-and-gold-debit".into());
@@ -974,6 +983,47 @@ async fn durable_items(clients: &SeamClients<'_>) -> TestResult<Vec<DurableItem>
     Ok(rows)
 }
 
+async fn committed_capacity(clients: &SeamClients<'_>, items: &[DurableItem]) -> TestResult<(u64, u64)> {
+    use sqlx::Connection;
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let (level, vocation): (i64, String) = sqlx::query_as(
+        "SELECT p.level, COALESCE(b.vocation, 'none') FROM game_character_progression_state p
+         LEFT JOIN game_character_build_state b USING (character_id)
+         WHERE p.character_id = encode($1,'hex')::uuid",
+    )
+    .bind(clients.characters[0].as_slice())
+    .fetch_one(&mut db)
+    .await?;
+    // Global Newhaven capacity and TibiaWiki Formulae for the default Sorcerer.
+    let capacity = match vocation.as_str() {
+        "none" => 56_000 + 2_000 * level,
+        "sorcerer" => 59_000 + 1_000 * level,
+        _ => return Err(format!("step=capacity unexpected G09 vocation {vocation}").into()),
+    };
+    let mut carried = 0;
+    // docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl, by item ID.
+    for item in items {
+        let weight = match character_prep::item_id(&item.definition)? {
+            GOLD => GOLD_WEIGHT,
+            WATCH => WATCH_WEIGHT,
+            266 | 268 => 270,
+            2854 | 3003 | 3559 => 1_800,
+            3276 | 3457 => 3_500,
+            3355 => 2_200,
+            3552 => 900,
+            3561 => 2_400,
+            3578 => 520,
+            21348 => 1_500,
+            21351 => 210,
+            21400 => 1_400,
+            34017 => 500,
+            id => return Err(format!("step=capacity missing Global weight for carried item {id}").into()),
+        };
+        carried += weight * item.count;
+    }
+    Ok((u64::try_from(capacity)?, u64::try_from(carried)?))
+}
+
 fn assert_durable_purchase(
     before: &[DurableItem],
     after: &[DurableItem],
@@ -1015,6 +1065,57 @@ fn assert_durable_purchase(
     Ok(())
 }
 
+async fn assert_relogged_purchase(
+    clients: &SeamClients<'_>,
+    original_session: &[u8; 16],
+    original_command: u64,
+    items: &[DurableItem],
+) -> TestResult {
+    use sqlx::Connection;
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let position: (i32, i32, i16) = sqlx::query_as(
+        "SELECT tile_x, tile_y, tile_floor FROM game_character_last_positions
+         WHERE character_id = encode($1,'hex')::uuid AND world_id = encode($2,'hex')::uuid",
+    )
+    .bind(clients.characters[0].as_slice())
+    .bind(clients.world.as_slice())
+    .fetch_one(&mut db)
+    .await?;
+    let expected_position = (
+        i32::from(LUBO_APPROACH.x),
+        i32::from(LUBO_APPROACH.y),
+        i16::from(LUBO_APPROACH.floor),
+    );
+    if position != expected_position {
+        return Err(format!("step=fresh stored position {position:?}, expected {expected_position:?}").into());
+    }
+    let receipts: Vec<(String, String, bool)> = sqlx::query_as(
+        "SELECT item_instance_id::text, backpack_item_instance_id::text,
+                game_session_id = encode($2,'hex')::uuid AND command_id = $3::text::numeric
+                AND world_id = encode($4,'hex')::uuid AND channel_id = encode($5,'hex')::uuid
+                AND npc_key = 'oteryn:npc.lubo' AND side = 1 AND quantity = 1 AND item_units = 1
+                AND item_definition_production_key = 'oteryn:item.tibia.i2906'
+                AND unit_price = $6 AND total_gold_units = $6
+                AND burned_gold_units - minted_gold_units = $6
+         FROM game_npc_trades WHERE character_id = encode($1,'hex')::uuid LIMIT 2",
+    )
+    .bind(clients.characters[0].as_slice())
+    .bind(original_session.as_slice())
+    .bind(original_command.to_string())
+    .bind(clients.world.as_slice())
+    .bind(clients.channel.as_slice())
+    .bind(i64::from(PRICE))
+    .fetch_all(&mut db)
+    .await?;
+    let [(watch, backpack, true)] = receipts.as_slice() else {
+        return Err("step=fresh expected one receipt for the exact Lubo watch purchase".into());
+    };
+    if !items.iter().any(|item| &item.id == watch && item.location.starts_with(&format!("{backpack}/"))) {
+        return Err("step=fresh receipt watch is absent from its original backpack".into());
+    }
+    Ok(())
+}
+
 fn assert_clock_snapshot(client: &mut DevClientSession) -> TestResult {
     use oteryn_protocol_oteryn::world_clock::{STATE_DOMAIN_WORLD_CLOCK, decode_world_clock};
     let snapshot = client
@@ -1047,7 +1148,8 @@ async fn journey(clients: &SeamClients<'_>, capture: bool) -> TestResult<Option<
     let index = provisioning::item_index()?;
     let definition = provisioning::item_reference(&index, WATCH)?;
     let gold = provisioning::item_reference(&index, GOLD)?;
-    let mut client = connect_character(clients, 0xcd, 0).await?;
+    let funding_wire = oteryn_dev_client::WireCapture::new();
+    let mut client = connect_character_with_capture(clients, 0xcd, 0, Some(funding_wire.clone())).await?;
     if !carried(&client, definition).is_empty() {
         return Err("step=fixture observed=watch-already-present".into());
     }
@@ -1056,17 +1158,26 @@ async fn journey(clients: &SeamClients<'_>, capture: bool) -> TestResult<Option<
     let remaining_gold = funded_gold
         .checked_sub(u64::from(PRICE))
         .ok_or("step=fixture observed=no-starter-coin-for-purchase")?;
+    let (capacity, carried_weight) = committed_capacity(clients, &durable_items(clients).await?).await?;
+    let funding = harness_support::CapacityChange::from_fixture(
+        "G09 purchase funding", client.last_server_sequence(), i64::from(PURCHASE_FUNDING) * GOLD_WEIGHT,
+    )?;
     character_prep::grant_item(&client, GOLD, PURCHASE_FUNDING).await?;
     harness_support::asserted_logout(&mut client, clients.url).await?;
+    harness_support::capacity_baseline(
+        &funding_wire.snapshot()?, client.selected_capabilities(), capacity, carried_weight, Some(funding), None,
+    ).await?;
     drop(client);
 
-    let mut client = connect_character(clients, 0xce, 0).await?;
+    let purchase_wire = oteryn_dev_client::WireCapture::new();
+    let mut client = connect_character_with_capture(clients, 0xce, 0, Some(purchase_wire.clone())).await?;
     if !carried(&client, definition).is_empty() || gold_balance(&client, gold) != funded_gold {
         return Err("step=fixture observed=expected-only-purchase-gold".into());
     }
     assert_clock_snapshot(&mut client)?;
     let durable_before = durable_items(clients).await?;
-    let (purchased_inventory, npc_state) = buy_watch(
+    let (capacity, carried_weight) = committed_capacity(clients, &durable_before).await?;
+    let (purchased_inventory, npc_state, purchase) = buy_watch(
         &mut client,
         clients,
         definition,
@@ -1091,13 +1202,18 @@ async fn journey(clients: &SeamClients<'_>, capture: bool) -> TestResult<Option<
         None,
     )
     .await?;
+    harness_support::capacity_baseline(
+        &purchase_wire.snapshot()?, client.selected_capabilities(), capacity, carried_weight, None,
+        Some((purchase, WATCH_WEIGHT - i64::from(PRICE) * GOLD_WEIGHT)),
+    ).await?;
     if carried(&client, definition) != inventory {
         return Err("step=consume observed=watch-consumed;needed=clock-read-keeps-item".into());
     }
     let previous_session = client.join_snapshot().game_session_id;
     drop(client);
-    let recording = capture.then(oteryn_dev_client::WireCapture::new);
-    let mut fresh = connect_character_with_capture(clients, 0xcf, 0, recording.clone()).await?;
+    let fresh_wire = oteryn_dev_client::WireCapture::new();
+    let recording = capture.then_some(&fresh_wire);
+    let mut fresh = connect_character_with_capture(clients, 0xcf, 0, Some(fresh_wire.clone())).await?;
     if fresh.join_snapshot().game_session_id == previous_session
         || gold_balance(&fresh, gold) != remaining_gold
     {
@@ -1107,6 +1223,7 @@ async fn journey(clients: &SeamClients<'_>, capture: bool) -> TestResult<Option<
     if durable_items(clients).await? != durable_purchase {
         return Err("step=fresh observed=postgres-inventory-changed-since-purchase".into());
     }
+    assert_relogged_purchase(clients, previous_session.as_bytes(), purchase, &durable_purchase).await?;
     assert_clock_snapshot(&mut fresh)?;
     let fresh_inventory = fresh
         .inventory()
@@ -1130,10 +1247,14 @@ async fn journey(clients: &SeamClients<'_>, capture: bool) -> TestResult<Option<
         &fresh_inventory,
         &NpcEvidence::default(),
         clients.url,
-        recording.as_ref(),
+        recording,
     )
     .await
     .map_err(|error| verdict::context("step=fresh-clock".into(), error))?;
+    let (capacity, carried_weight) = committed_capacity(clients, &durable_purchase).await?;
+    harness_support::capacity_baseline(
+        &fresh_wire.snapshot()?, fresh.selected_capabilities(), capacity, carried_weight, None, None,
+    ).await?;
     let after = carried(&fresh, definition);
     if second_utc_ms / GLOBAL_MINUTE_MS <= first_utc_ms / GLOBAL_MINUTE_MS {
         return Err("step=fresh observed=clock-did-not-advance".into());
@@ -1149,6 +1270,7 @@ async fn journey(clients: &SeamClients<'_>, capture: bool) -> TestResult<Option<
                 wire,
                 before_command,
                 character: clients.characters[0],
+                session: *fresh.join_snapshot().game_session_id.as_bytes(),
                 command,
                 utc_ms: second_utc_ms,
                 watch_definition: definition.get(),

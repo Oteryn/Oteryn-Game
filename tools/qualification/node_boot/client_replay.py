@@ -12,7 +12,7 @@ PHASES = ROOT / "apps/game-server/src/qualification/client_phases"
 SCENARIO = r"[A-Za-z0-9_.-]+\.(?:full|client)"
 ROW_SELECTOR = re.compile(r"\be2e_row_selected\s*\(\s*(\d+)\s*\)")
 ROW_REPORTER = re.compile(
-    rf'\s*\{{\s*(?:verdict::indexed\s*\(\s*"({SCENARIO})"\s*,'
+    rf'\s*\{{\s*(?://[^\n]*\n\s*)*(?:verdict::indexed\s*\(\s*"({SCENARIO})"\s*,'
     r'|(\w+::\w+)\s*\(\s*clients\s*[,\)])'
 )
 # These older indexed call sites invoke their reporters directly.
@@ -142,6 +142,8 @@ def replay_cause(row, package, test, names, captures, server, log):
 
     flags = ["--ignored", "--exact"] if row == "G09" else []
     if row == "G09":
+        if server != [("e2e_capture", "CAPTURED")]:
+            return "server-failed"
         test_filter = f"play::e2e_g09::{test}"
     else:
         test_filter = test
@@ -186,6 +188,8 @@ def main(log, batch, validate=False):
 
     if "G09.full" in selected and "G09.client" not in selected:
         return batch_failure("required-client-replay-missing", "G09.client")
+    if "G09.client" in selected and "G09.full" not in selected:
+        return batch_failure("required-live-journey-missing", "G09.full")
 
     rows = sorted(scenario for scenario in selected if scenario.endswith(".client"))
     if not rows:

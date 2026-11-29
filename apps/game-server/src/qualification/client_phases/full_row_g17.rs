@@ -284,63 +284,20 @@ pub(crate) fn setup_pending(initial: returner::Reply) -> TestResult<Option<[u8; 
     }
 }
 
-/// Age the dedicated character's real terminal predecessor, keeping admission and end
-/// evidence from the normal session owner. This transaction changes timestamps only.
-async fn seed_history(clients: &SeamClients<'_>, session: &[u8; 16]) -> TestResult {
-    let mut database = sqlx::PgConnection::connect(clients.url).await?;
-    let mut tx = sqlx::Connection::begin(&mut database).await?;
-    sqlx::raw_sql(
-        "SET LOCAL lock_timeout = '5s';
-         SET CONSTRAINTS ALL IMMEDIATE;
-         ALTER TABLE game_durability_reconnect_sessions DISABLE TRIGGER game_training_session_clock;
-         ALTER TABLE game_character_session_ends DISABLE TRIGGER game_character_session_ends_immutable",
-    )
-    .execute(&mut *tx)
-    .await?;
-    let updated = sqlx::query(
-        "WITH predecessor AS (
-            UPDATE game_durability_reconnect_sessions
-            SET training_created_at_us =
-                extract(epoch FROM (clock_timestamp() - interval '13 months 1 day'))::bigint*1000000
-            WHERE game_session_id=encode($1,'hex')::uuid AND character_id=encode($2,'hex')::uuid
-              AND world_id=encode($3,'hex')::uuid AND account_id=$4::text::uuid
-              AND session_state=3 AND training_predecessor_session IS NULL
-            RETURNING game_session_id,character_id,training_created_at_us
-         )
-         UPDATE game_character_session_ends e
-         SET ended_at_us=p.training_created_at_us+1000000
-         FROM predecessor p WHERE p.game_session_id=e.game_session_id AND p.character_id=e.character_id",
-    )
-    .bind(session.as_slice())
-    .bind(clients.characters[0].as_slice())
-    .bind(clients.world.as_slice())
-    .bind(&clients.accounts[0])
-    .execute(&mut *tx)
-    .await?;
-    if updated.rows_affected() != 1 {
-        return Err("G17 expected one terminal predecessor and its real session end".into());
-    }
-    sqlx::raw_sql(
-        "ALTER TABLE game_character_session_ends ENABLE TRIGGER game_character_session_ends_immutable;
-         ALTER TABLE game_durability_reconnect_sessions ENABLE TRIGGER game_training_session_clock",
-    )
-    .execute(&mut *tx)
-    .await?;
-    tx.commit().await?;
-    Ok(())
-}
-
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
-    let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_G17_ACCOUNT").await?;
-    let clients = &dedicated.clients(clients);
+    let accounts = [required("NODE_BOOT_G17_ACCOUNT")?];
+    let characters = [full_row_g01::fixture_character(clients, &accounts[0]).await?];
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
     let mut predecessor = connect_character(clients, 0x7c, 0).await?;
     let previous = *predecessor.join_snapshot().game_session_id.as_bytes();
-    if state(&mut predecessor).await?.state != 0 {
-        return Err("G17 unused account already reads a returner entitlement".into());
-    }
+    let pending = setup_pending(state(&mut predecessor).await?)?;
     finish(&mut predecessor).await?;
     drop(predecessor);
-    seed_history(clients, &previous).await?;
+    seed_history(clients, &previous, pending).await?;
     let mut client = connect_character(clients, 0x7c, 0).await?;
     let outcome = verdict::observe(body(&mut client, clients)).await;
     let closed = verdict::observe(finish(&mut client)).await;

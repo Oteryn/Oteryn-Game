@@ -30,7 +30,7 @@ pub use ground::{GroundActionContext, GroundActionSource};
 #[path = "consume_transform_house.rs"]
 mod house;
 pub(super) use house::house_action_current_in_transaction;
-pub use house::{HouseActionContext, HouseDecorationBaseItem, house_decoration_use_candidate};
+pub use house::{HouseActionContext, HouseDecorationBaseItem};
 
 const SECRET_AGENT_JAM: &str = "oteryn:tool.secret-agent-jam";
 

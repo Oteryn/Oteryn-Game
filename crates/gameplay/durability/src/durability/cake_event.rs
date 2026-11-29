@@ -320,6 +320,7 @@ impl DurabilityRoot {
         command: CommandRef,
         intent: Vec<u8>,
         content: [u8; 32],
+        candidate: bool,
     ) -> Result<Option<UseDisposition>, DurabilityError> {
         if command.game_session_id() != fence.game_session_id {
             return Ok(Some(UseDisposition::StaleState));

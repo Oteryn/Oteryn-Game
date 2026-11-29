@@ -1,7 +1,7 @@
 //! Ordinary USE -> the shared consume/transform receipt -> existing condition and chat owners.
 use super::ComposedFreshAdmission;
 use super::connection::{UseCommand, UseOutcome};
-use super::item_ref_admission::{NativeItemWeights, UseSourceHint};
+use super::item_ref_admission::NativeItemWeights;
 use super::item_view::ItemKey;
 use crate::durability::consume_transform::{ConsumeTransformRequest, ConsumeTransformResult};
 use crate::durability::item_transfer::CurrentCharacterItemFence;
@@ -26,10 +26,6 @@ pub(super) struct PendingItemEffect {
     pub death: Option<super::actor_spell::PlayerDeath>,
 }
 
-fn is_watch(key: &str) -> bool {
-    matches!(key, "oteryn:item.tibia.i2906" | "oteryn:item.tibia.i6091")
-}
-
 fn outcome(disposition: UseDisposition) -> UseOutcome {
     UseOutcome {
         disposition,
@@ -44,20 +40,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         command: UseCommand,
         intent: UseIntent,
-        source: &UseSourceHint,
+        source: Option<ItemKey>,
         visible_target: bool,
     ) -> Result<Option<UseOutcome>, ()> {
         if intent.use_with.is_none()
             && intent.use_with_map_item.is_none()
             && intent.use_with_position.is_none()
             && let Some(outcome) = self
-                .use_shared_callback_handle(actor, command, source.key, None)
+                .use_shared_callback_handle(actor, command, source, None)
                 .await
         {
             return Ok(Some(outcome));
         }
         if let Some(outcome) = self
-            .use_map_harvest_handle(actor, command, &intent, source.key)
+            .use_map_harvest_handle(actor, command, &intent, source)
             .await?
         {
             return Ok(Some(outcome));
@@ -89,10 +85,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 })
                 .map(|memo| memo.request.source)
         };
-        let retained = pending_source.map(|id| UseSourceHint::new(Some(ItemKey::Instance(id))));
-        let source = retained.as_ref().unwrap_or(source);
         let id = pending_source
-            .or(match source.key {
+            .or(match source {
                 Some(ItemKey::Instance(id)) => Some(id),
                 _ => None,
             })
@@ -103,74 +97,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             target: None,
             intent: encoded,
         };
-        let historical = match self
-            .probe_plain_use_receipt(
-                crate::durability::PlainUseReceipt::ConsumeTransform,
-                command_ref,
+        let permit = self.spell_lane_permit().await.ok_or(())?;
+        let content = NativeItemWeights(native).with_wheel(self.premium_coordinator);
+        // The original bounded USE bytes identify history even when both item and view handle
+        // have retired. No current inventory or target read may precede this probe.
+        let replay = self
+            .root
+            .consume_transform_detailed(
+                &permit,
+                self.character,
+                self.holder,
+                fence,
+                request.clone(),
+                native,
+                &content,
+                true,
             )
             .await
-        {
-            Ok(present) => present,
-            Err(_) => {
-                return Ok(Some(super::use_receipt_refused(
-                    command,
-                    "event_item_existence",
-                )));
-            }
-        };
-        if !historical && pending_source.is_none() {
-            match source
-                .candidate(self, command, "event_item_candidate", |definition| {
-                    let key = &definition.production_key;
-                    novelty_items::is_novelty(key)
-                        || novelty_items::is_ground_action(key)
-                        || is_watch(key)
-                })
-                .await
-            {
-                Ok(true) => {}
-                Ok(false) => return Ok(None),
-                Err(refusal) => return Ok(Some(refusal.into())),
-            }
-        }
-        let Some(permit) = self.spell_lane_permit().await else {
-            return Ok(Some(super::use_receipt_refused(
-                command,
-                "event_item_permit",
-            )));
-        };
-        let content = NativeItemWeights(native).with_wheel(self.premium_coordinator);
-        let replay = if historical || pending_source.is_some() {
-            let budget = super::AdmissionRetryBudget::for_command(self.root);
-            match budget
-                .retry_command_guard(async || {
-                    self.root
-                        .consume_transform_detailed(
-                            &permit,
-                            self.character,
-                            self.holder,
-                            fence,
-                            request.clone(),
-                            native,
-                            &content,
-                            true,
-                        )
-                        .await
-                })
-                .await
-            {
-                Ok(Some(replay)) => Some(replay),
-                Ok(None) if !historical => None,
-                _ => {
-                    return Ok(Some(super::use_receipt_refused(
-                        command,
-                        "event_item_replay",
-                    )));
-                }
-            }
-        } else {
-            None
-        };
+            .map_err(|_| ())?;
         if let Some(receipt) = replay.as_ref() {
             if receipt.disposition == UseDisposition::Committed {
                 if serde_json::from_value::<NoveltyEffects>(receipt.effects.clone()).is_ok() {
@@ -188,43 +132,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             return Ok(None);
         }
-        match source
-            .candidate(self, command, "event_ground_candidate", |definition| {
-                novelty_items::is_ground_action(&definition.production_key)
-            })
-            .await
+        if let Some(outcome) = self
+            .use_ground_event_item(actor, command, &intent, &request, &permit)
+            .await?
         {
-            Ok(true) => {
-                if let Some(outcome) = self
-                    .use_ground_event_item(actor, command, &intent, &request, &permit)
-                    .await?
-                {
-                    return Ok(Some(outcome));
-                }
-            }
-            Ok(false) => {}
-            Err(refusal) => return Ok(Some(refusal.into())),
+            return Ok(Some(outcome));
         }
-        match source
-            .candidate(self, command, "event_carried_candidate", |definition| {
-                novelty_items::is_novelty(&definition.production_key)
-                    || is_watch(&definition.production_key)
-            })
+        let inventory = self
+            .root
+            .read_item_use_inventory(self.character, self.holder, fence)
             .await
-        {
-            Ok(true) => {}
-            Ok(false) => return Ok(None),
-            Err(refusal) => return Ok(Some(refusal.into())),
-        }
-        let inventory = match self.read_use_inventory(fence).await {
-            Ok(inventory) => inventory,
-            Err(_) => {
-                return Ok(Some(super::use_receipt_refused(
-                    command,
-                    "event_item_inventory",
-                )));
-            }
-        };
+            .map_err(|_| ())?;
         let carried = inventory
             .backpack
             .iter()
@@ -238,7 +156,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Crystal 201189f8 data/scripts/actions/tools/watch.lua:3-8 and
         // data/libs/functions/functions.lua:42-50. Watches read the same World
         // clock as the connection's CLOCK-1 projection; they never consume an item.
-        if is_watch(&item.definition.production_key) {
+        if matches!(
+            item.definition.production_key.as_str(),
+            "oteryn:item.tibia.i2906" | "oteryn:item.tibia.i6091"
+        ) {
             if intent.use_with.is_some()
                 || intent.use_with_map_item.is_some()
                 || intent.use_with_position.is_some()
@@ -260,16 +181,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return Ok(Some(outcome(UseDisposition::Rejected)));
             }
-            let clock = crate::world_clock::WorldClockSource::new(
+            let now =
+                super::connection::FreshAdmissionAuthority::world_clock_utc_ms(self).ok_or(())?;
+            let minute = crate::world_clock::WorldClockSource::new(
                 crate::world_clock::DEFAULT_WORLD_CLOCK_EPOCH_UTC_MS,
-            );
-            let Some((now, minute)) =
-                super::connection::FreshAdmissionAuthority::world_clock_utc_ms(self)
-                    .and_then(|now| Some((now, clock.tibian_minute(now)?)))
-            else {
-                return Ok(Some(super::use_receipt_refused(command, "watch_clock")));
-            };
-            if cfg!(feature = "qualification-cast-evidence") {
+            )
+            .tibian_minute(now)
+            .ok_or(())?;
+            if cfg!(feature = "qualification-clock") {
                 super::operator_event(&format!(
                     "event=qualification_watch_clock session={} command_id={} utc_ms={now}",
                     super::format_connection_trace(*command.game_session_id.as_bytes()),

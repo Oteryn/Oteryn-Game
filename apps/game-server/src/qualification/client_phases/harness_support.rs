@@ -378,6 +378,75 @@ impl CapacityAssertions {
     }
 }
 
+/// Verify a captured fresh admission and every subsequent capacity sidecar.
+pub(super) async fn capacity_baseline(
+    mut frames: &[u8],
+    capabilities: &[u32],
+    total: u64,
+    carried: u64,
+    mut expected_change: Option<CapacityChange>,
+    purchase: Option<(u64, i64)>,
+) -> TestResult {
+    use oteryn_protocol_oteryn::decode_snapshot_begin;
+
+    let committed = InventoryCapacity::from_carried(total, carried)
+        .ok_or("committed capacity exceeds the wire range")?;
+    let mut audit = None;
+    let mut seen_purchase = false;
+    while !frames.is_empty() {
+        let frame = read_frame(&mut frames).await?;
+        let envelope = decode_wire_envelope(&frame)?;
+        match envelope.message_type() {
+            MessageType::SnapshotBegin => {
+                if audit.is_some() {
+                    return Err("unexpected replacement snapshot in capacity capture".into());
+                }
+                let snapshot = decode_snapshot_begin(envelope.payload())?;
+                let first = snapshot
+                    .target_server_sequence
+                    .checked_add(1)
+                    .ok_or("initial capacity sequence overflow")?;
+                audit = Some(CapacityAssertions::new(
+                    capabilities,
+                    committed,
+                    carried,
+                    first,
+                )?);
+            }
+            MessageType::CommandResult => {
+                let Some((id, weight)) = purchase else {
+                    continue;
+                };
+                if decode_command_result(envelope.payload())?.command_id == id {
+                    if seen_purchase || expected_change.is_some() {
+                        return Err("duplicate or overlapping capacity adjustment".into());
+                    }
+                    expected_change = Some(CapacityChange::from_command(&frame, id, weight)?);
+                    seen_purchase = true;
+                }
+            }
+            MessageType::StateDelta => {
+                audit
+                    .as_mut()
+                    .ok_or("capacity frame preceded admission")?
+                    .observe_delta(
+                        decode_state_delta(envelope.payload())?,
+                        envelope.server_sequence(),
+                        &mut expected_change,
+                    )?;
+            }
+            _ => {}
+        }
+    }
+    if audit.and_then(|audit| audit.last).is_none() {
+        return Err("missing initial capacity frame".into());
+    }
+    if purchase.is_some() && (!seen_purchase || expected_change.is_some()) {
+        return Err("missing command-attributed capacity publication".into());
+    }
+    Ok(())
+}
+
 /// After the asserted reply and after sending LOGOUT, reads from the raw row
 /// transport through the accepted reply for `logout_command_id`. The returned
 /// frame bodies are in wire order, including unsequenced control frames.

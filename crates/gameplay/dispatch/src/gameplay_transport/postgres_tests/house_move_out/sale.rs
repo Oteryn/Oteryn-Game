@@ -233,32 +233,6 @@ async fn prove_buyer_premium(
     );
 }
 
-async fn first_transfer(
-    h: &Harness,
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    seller: &mut AdmittedSession,
-    buyer: &mut AdmittedSession,
-    page: sale::HouseSaleReply,
-) -> TestResult {
-    let mut offer = action(3, &page.rows[0]);
-    offer.due_at_unix_ms = page.now_unix_ms + 2 * 86_400_000;
-    offer.recipient = "House Recipient".into();
-    offer.price = 200;
-    let offered = send(owner, seller, &offer).await?;
-    assert_eq!(offered.rows[0].transfer_state, 1, "seller's first offer is recorded");
-    assert_eq!(setup::balance(h, setup::account()).await?, 1000);
-
-    let incoming = send(owner, buyer, &sale::HouseSaleRequest::catalogue(String::new())).await?;
-    let row = &incoming.rows[0];
-    assert_eq!((row.due_at_unix_ms, row.price, row.rent), (offer.due_at_unix_ms, 200, 50));
-    let accepted = send(owner, buyer, &action(5, row)).await?;
-    assert_eq!(accepted.rows[0].transfer_state, 2);
-    assert_eq!(setup::balance(h, setup::account()).await?, 750);
-    owner.drain_source_house_dispositions().await.map_err(debug)?;
-    assert_eq!(setup::balance(h, id(40)).await?, 100, "seller is paid only at execution");
-    Ok(())
-}
-
 async fn mutations(
     h: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,

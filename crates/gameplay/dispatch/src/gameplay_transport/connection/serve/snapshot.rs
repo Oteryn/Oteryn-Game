@@ -663,7 +663,7 @@ pub(super) async fn world<A: FreshAdmissionAuthority>(
         let Ok(payload) = encode_world_clock(reading) else {
             return Err(ServeEnd::Disconnected);
         };
-        if cfg!(feature = "qualification-cast-evidence") {
+        if cfg!(feature = "qualification-clock") {
             crate::gameplay_transport::operator_event(&format!(
                 "event=qualification_clock_snapshot session={} utc_ms={now}",
                 crate::gameplay_transport::format_connection_trace(

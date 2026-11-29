@@ -22,22 +22,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(fence) = command.item_fence else {
             return Ok(None);
         };
-        let source = match crate::gameplay_transport::AdmissionRetryBudget::for_command(self.root)
-            .retry_command_guard(async || {
-                self.root
-                    .read_ground_action_source(self.character, fence, request.source)
-                    .await
-            })
+        let Some(source) = self
+            .root
+            .read_ground_action_source(self.character, fence, request.source)
             .await
-        {
-            Ok(Some(source)) => source,
-            Ok(None) => return Ok(None),
-            Err(_) => {
-                return Ok(Some(super::super::use_receipt_refused(
-                    command,
-                    "event_item_ground_source",
-                )));
-            }
+            .map_err(|_| ())?
+        else {
+            return Ok(None);
         };
         if !novelty_items::is_ground_action(&source.definition().production_key) {
             return Ok(None);

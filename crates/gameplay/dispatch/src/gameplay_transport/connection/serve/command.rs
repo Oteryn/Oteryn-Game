@@ -4,31 +4,6 @@ use super::*;
 use crate::gameplay_transport::hotkey_equip::RejectionStage;
 use oteryn_protocol_oteryn::chat::{COMMAND_TYPE_CHAT_INTENT, ChatDisposition};
 
-pub(super) fn disconnect(
-    command: oteryn_protocol_oteryn::ClientCommandView<'_>,
-    stage: &'static str,
-    kind: impl std::fmt::Debug,
-) -> ServeEnd {
-    operator_event(&format!(
-        "event=command_disconnected command_type={} command_id={} stage={stage} kind={kind:?}",
-        command.command_type, command.command_id,
-    ));
-    ServeEnd::Disconnected
-}
-
-pub(super) fn disconnect_at(
-    command: oteryn_protocol_oteryn::ClientCommandView<'_>,
-    stage: &'static str,
-    kind: &'static str,
-    end: ServeEnd,
-) -> ServeEnd {
-    if matches!(end, ServeEnd::Disconnected) {
-        disconnect(command, stage, kind)
-    } else {
-        end
-    }
-}
-
 pub(super) struct CommandOutcome {
     pub(super) second_logout: bool,
     pub(super) lost_while_logging_out: bool,
@@ -120,8 +95,8 @@ where
         Ok(crate::gameplay_transport::session_ingress::CommandAction::Replay(frame)) => {
             session.sequence += 1; // begin checked the successor before encoding the replay.
             session.admitted.continuity.server_sequence = session.sequence;
-            if let Err(error) = write_frame(stream, &frame).await {
-                return Err(disconnect(command, "ingress_replay_write", error.kind()));
+            if write_frame(stream, &frame).await.is_err() {
+                return Err(ServeEnd::Disconnected);
             }
             return Ok(());
         }
@@ -144,7 +119,7 @@ where
         session.sequence = session
             .sequence
             .checked_add(1)
-            .ok_or_else(|| disconnect(command, "throttle_sequence", "sequence_overflow"))?;
+            .ok_or(ServeEnd::Disconnected)?;
         session.admitted.continuity.server_sequence = session.sequence;
         let result = result::encode(session, command, &mut dispatch)?;
         return outbound::finish(
@@ -171,8 +146,7 @@ where
         command,
         tokio::time::Instant::now().saturating_duration_since(received_at),
     )
-    .await
-    .map_err(|end| disconnect_at(command, "hotkey_preflight", "input_or_refresh", end))?;
+    .await?;
     let mut input_permit = authority
         .enter_input(session.admitted.game_session_id)
         .await;
@@ -216,18 +190,12 @@ where
             .command_selected(command.command_type)
     {
         return super::house_transfer::execute(stream, authority, session, command, input_permit)
-            .await
-            .map_err(|end| disconnect_at(command, "house_transfer", "transfer_unavailable", end));
+            .await;
     }
     if input_permit.is_none() && session.reconcile_original_bank {
         // No current input grant: do not run money work, and do not falsely terminate an
         // accepted original command whose retained Bank status has not been classified.
-        log_preflight_use_failure(command, "retained_npc_input_unavailable");
-        return Err(disconnect(
-            command,
-            "retained_npc_input_unavailable",
-            "input_permit_unavailable",
-        ));
+        return Err(ServeEnd::Disconnected);
     }
     let retained_bank = if input_permit.is_some() && session.reconcile_original_bank {
         let outcome = authority
@@ -274,12 +242,7 @@ where
             .training_activity(session.admitted, command.command_type)
             .await
     {
-        log_preflight_use_failure(command, "training_activity_unresolved");
-        return Err(disconnect(
-            command,
-            "training_activity_unresolved",
-            "training_checkpoint_unavailable",
-        ));
+        return Err(ServeEnd::Disconnected);
     }
     let mut outcome = CommandOutcome {
         second_logout,
@@ -326,31 +289,6 @@ where
             },
             outcome.inventory_changed,
         )
-    } else if guard_deferred
-        && command.command_type == oteryn_protocol_oteryn::npc_service::COMMAND_TYPE_NPC_TALK_INTENT
-        && session
-            .selected_capabilities
-            .command_selected(command.command_type)
-    {
-        Dispatch::Npc(
-            NpcIntentDisposition::RateLimited,
-            NpcUpdate::default(),
-            false,
-        )
-    } else if input_permit.is_none()
-        && command.command_type == oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT
-        && session
-            .selected_capabilities
-            .command_selected(command.command_type)
-    {
-        routing::refuse_use(
-            command,
-            if guard_deferred {
-                "input_guard_deferred"
-            } else {
-                "input_unavailable"
-            },
-        )
     } else if input_permit.is_none()
         || !session
             .admitted
@@ -375,7 +313,7 @@ where
                 session
                     .commands
                     .buffer_step(command)
-                    .ok_or_else(|| disconnect(command, "step_buffer", "reservation_missing"))?;
+                    .ok_or(ServeEnd::Disconnected)?;
                 // Pacing throttled this input; the buffered original is charged only once.
                 session
                     .integrity
@@ -420,9 +358,7 @@ where
         // Pacing waits must not hold shutdown's player-input permit. The walk takes one
         // permit per actual step, and the original action reacquires one before its retry.
         drop(input_permit.take());
-        let walked = Box::pin(autowalk::walk(stream, authority, session, command, target))
-            .await
-            .map_err(|end| disconnect_at(command, "approach_walk", "walk_interrupted", end))?;
+        let walked = Box::pin(autowalk::walk(stream, authority, session, command, target)).await?;
         input_permit = authority
             .enter_input(session.admitted.game_session_id)
             .await;
@@ -466,20 +402,15 @@ where
             .quest_callback_unresolved(session.admitted.game_session_id)
             .await
     {
-        routing::log_unresolved_use(command, "quest_use_callback");
-        return Err(disconnect(command, "quest_use_callback", "unknown_receipt"));
+        return Err(ServeEnd::Disconnected);
     }
-    dispatch = bank_inventory(authority, session, command, dispatch).await?;
+    dispatch = bank_inventory(authority, session, dispatch).await?;
     drop(input_permit);
     if matches!(dispatch, Dispatch::Appearance(None) | Dispatch::House(None)) {
-        return Err(disconnect(
-            command,
-            "appearance_or_house_result",
-            "owner_unavailable",
-        ));
+        return Err(ServeEnd::Disconnected);
     }
     if matches!(dispatch, Dispatch::Vip(None)) {
-        return Err(disconnect(command, "vip_result", "owner_unavailable"));
+        return Err(ServeEnd::Disconnected);
     }
     let cast_revision = match &dispatch {
         Dispatch::Spell(cast) | Dispatch::ParameterSpell(cast, _) => {
@@ -495,7 +426,7 @@ where
     )?;
     session.sequence = session.admitted.continuity.server_sequence;
     let Some(result_sequence) = session.sequence.checked_add(1) else {
-        return Err(disconnect(command, "result_sequence", "sequence_overflow"));
+        return Err(ServeEnd::Disconnected);
     };
     session.sequence = result_sequence;
     session.admitted.continuity.server_sequence = session.sequence;
@@ -552,24 +483,14 @@ where
             &TutorialNotice::StatusText("There is no way.".into()),
         )
         .await
-        .ok_or_else(|| disconnect(command, "approach_notice", "projection_or_write_failed"))?;
+        .ok_or(ServeEnd::Disconnected)?;
     }
     Ok(())
-}
-
-fn log_preflight_use_failure(
-    command: oteryn_protocol_oteryn::ClientCommandView<'_>,
-    path: &'static str,
-) {
-    if command.command_type == oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT {
-        routing::log_unresolved_use(command, path);
-    }
 }
 
 async fn bank_inventory<A>(
     authority: &A,
     session: &mut ServeState,
-    command: oteryn_protocol_oteryn::ClientCommandView<'_>,
     dispatch: Dispatch,
 ) -> Result<Dispatch, ServeEnd>
 where
@@ -590,15 +511,11 @@ where
                     )
                     .await
                     else {
-                        return Err(disconnect(
-                            command,
-                            "npc_inventory_read",
-                            "inventory_unavailable",
-                        ));
+                        return Err(ServeEnd::Disconnected);
                     };
-                    let delta = view
-                        .inventory_committed(inventory)
-                        .map_err(|error| disconnect(command, "npc_inventory_delta", error))?;
+                    let Ok(delta) = view.inventory_committed(inventory) else {
+                        return Err(ServeEnd::Disconnected);
+                    };
                     session.admitted.continuity.item_view = view.continuity();
                     deltas.extend(delta);
                 }
@@ -611,31 +528,6 @@ where
 
 /// Keep holder contention distinct from lost authority in both command loops.
 pub(super) async fn guards<A: FreshAdmissionAuthority>(
-    authority: &A,
-    admitted: &mut AdmittedSession,
-    command: oteryn_protocol_oteryn::ClientCommandView<'_>,
-) -> Result<bool, ServeEnd> {
-    let generation = admitted.continuity.connection_generation;
-    let logout = command.command_type == COMMAND_TYPE_LOGOUT_INTENT
-        && admitted
-            .continuity
-            .selected_capabilities
-            .command_selected(command.command_type)
-        && decode_logout_intent(command.payload).is_ok();
-    let guards = input_guards(authority, admitted, command);
-    if logout {
-        crate::gameplay_transport::logout::with_logout_command(
-            generation,
-            command.command_id,
-            guards,
-        )
-        .await
-    } else {
-        guards.await
-    }
-}
-
-async fn input_guards<A: FreshAdmissionAuthority>(
     authority: &A,
     admitted: &mut AdmittedSession,
     command: oteryn_protocol_oteryn::ClientCommandView<'_>,
@@ -669,7 +561,7 @@ async fn input_guards<A: FreshAdmissionAuthority>(
                 "event=command_guard_failed guard={guard} command_type={} command_id={}",
                 command.command_type, command.command_id,
             ));
-            return Err(disconnect(command, guard, error));
+            return Err(ServeEnd::Disconnected);
         }
     };
     operator_event(&format!(

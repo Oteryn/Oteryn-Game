@@ -212,7 +212,7 @@ pub trait FreshAdmissionAuthority {
     }
     fn activity_scope_snapshot(
         &self,
-        _admitted: &mut AdmittedSession,
+        _admitted: AdmittedSession,
     ) -> impl Future<Output = Result<Option<Vec<u8>>, ()>> {
         async { Ok(None) }
     }
@@ -1248,22 +1248,6 @@ pub trait FreshAdmissionAuthority {
         _house_capacity_v2: bool,
     ) -> impl Future<Output = Option<ContainerObservation>> {
         self.observe_container(actor, fence, target)
-    }
-
-    /// Foreground USE keeps an unavailable carried observation distinct from proven absence.
-    fn observe_container_for_use(
-        &self,
-        actor: ExactActorRef,
-        fence: Option<CurrentCharacterItemFence>,
-        target: ItemKey,
-        house_capacity_v2: bool,
-    ) -> impl Future<Output = Result<Option<ContainerObservation>, crate::durability::DurabilityError>>
-    {
-        async move {
-            Ok(self
-                .observe_container_with_house_capacity(actor, fence, target, house_capacity_v2)
-                .await)
-        }
     }
 
     /// Current observer-relative icons. Unavailable facts produce no update.
