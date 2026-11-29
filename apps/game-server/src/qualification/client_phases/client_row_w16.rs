@@ -115,6 +115,7 @@ async fn drive<S: oteryn_dev_client::native_session::SessionStream>(
     if actors.next().is_some() {
         return Err("W16 ambiguous Wayland identity".into());
     }
+    drop(actors);
     let mut panel = DialoguePanel {
         selected: true,
         ..Default::default()
