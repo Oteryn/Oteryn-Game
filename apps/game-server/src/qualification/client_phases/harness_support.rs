@@ -45,48 +45,75 @@ async fn mechanic_logout_once(
     Ok((outcome.result, detail, 1, false))
 }
 
-/// A decoded reply and the row's observation of whether it changed state.
-// Row migrations are separate from the shared harness lane.
-#[allow(dead_code)]
-pub(in crate::qualification) struct RetryAttempt<T> {
-    pub reply: T,
+/// A raw command result and the row's independent observation of collateral state.
+#[allow(dead_code)] // Row migrations are separate from the shared harness lane.
+pub(in crate::qualification) struct RetryAttempt {
+    pub frame: Vec<u8>,
     pub state_unchanged: bool,
     pub server_ts: u64,
 }
 
-/// Runs at most five attempts, logging the server timestamp supplied with each reply.
-/// The closure owns command-specific decoding and any wait required before the next attempt.
-// Row migrations are separate from the shared harness lane.
-#[allow(dead_code)]
-pub(in crate::qualification) async fn retry_busy<T>(
+/// The sender must use the supplied command ID. The returned attempts are in wire order.
+#[allow(dead_code)] // Row migrations are separate from the shared harness lane.
+pub(in crate::qualification) async fn retry_busy(
     step: &str,
-    is_busy: impl Fn(&T) -> bool,
-    attempt: impl AsyncFnMut() -> TestResult<RetryAttempt<T>>,
-) -> TestResult<T> {
-    retry_busy_observed(step, is_busy, attempt, |line| println!("{line}")).await
+    command_type: u32,
+    first_command_id: u64,
+    send: impl AsyncFnMut(u64) -> TestResult<RetryAttempt>,
+) -> TestResult<Vec<RetryAttempt>> {
+    retry_busy_observed(step, command_type, first_command_id, send, |line| {
+        println!("{line}")
+    })
+    .await
 }
 
-async fn retry_busy_observed<T>(
+async fn retry_busy_observed(
     step: &str,
-    is_busy: impl Fn(&T) -> bool,
-    mut attempt: impl AsyncFnMut() -> TestResult<RetryAttempt<T>>,
+    command_type: u32,
+    first_command_id: u64,
+    mut send: impl AsyncFnMut(u64) -> TestResult<RetryAttempt>,
     mut log: impl FnMut(&str),
-) -> TestResult<T> {
+) -> TestResult<Vec<RetryAttempt>> {
     const MAX_ATTEMPTS: usize = 5;
-    let mut number = 1;
+    let mut attempts = Vec::with_capacity(MAX_ATTEMPTS);
+    let mut command_id = first_command_id;
+    if command_id == 0 {
+        return Err("busy retry requires a nonzero command ID".into());
+    }
     loop {
-        let RetryAttempt {
-            reply,
-            state_unchanged,
-            server_ts,
-        } = attempt().await?;
-        log(&format!(
-            "RETRY step={step} attempt={number} server_ts={server_ts}"
-        ));
-        if !is_busy(&reply) || !state_unchanged || number == MAX_ATTEMPTS {
-            return Ok(reply);
+        let attempt = send(command_id).await?;
+        let envelope = decode_wire_envelope(&attempt.frame)?;
+        envelope.validate(Direction::ServerToClient, true)?;
+        if envelope.message_type() != MessageType::CommandResult {
+            return Err("busy retry expected a command result frame".into());
         }
-        number += 1;
+        let result = decode_command_result(envelope.payload())?;
+        if result.command_id != command_id {
+            return Err(format!(
+                "busy retry expected command {command_id}, got {}",
+                result.command_id
+            )
+            .into());
+        }
+        if result.status != CommandStatus::Accepted {
+            log(&format!(
+                "RETRY step={step} attempt={} command_id={command_id} server_sequence={} server_ts={} refusal={result:?}",
+                attempts.len() + 1,
+                envelope.server_sequence(),
+                attempt.server_ts,
+            ));
+        }
+        let retry = command_type != oteryn_protocol_oteryn::logout::COMMAND_TYPE_LOGOUT_INTENT
+            && result.status == CommandStatus::Rejected
+            && result.payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
+            && attempt.state_unchanged;
+        attempts.push(attempt);
+        if !retry || attempts.len() == MAX_ATTEMPTS {
+            return Ok(attempts);
+        }
+        command_id = command_id
+            .checked_add(1)
+            .ok_or("busy retry command ID exhausted")?;
     }
 }
 
