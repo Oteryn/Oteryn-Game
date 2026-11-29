@@ -2043,6 +2043,20 @@
     "carpet": false
   },
   {
+    "key": "oteryn:service.travel.lorek/banuta",
+    "keyword": "banuta",
+    "price": 30,
+    "premium": false,
+    "x": 32826,
+    "y": 32631,
+    "floor": 7,
+    "postman": false,
+    "held": false,
+    "carpet": false,
+    "native_addition": true,
+    "quest_tracks": [{"track": "oteryn:quest-progress/storage/2500", "minimum": 20}]
+  },
+  {
     "key": "oteryn:service.travel.lorek/center",
     "keyword": "center",
     "price": 7,
@@ -2067,16 +2081,32 @@
     "carpet": false
   },
   {
+    "key": "oteryn:service.travel.lorek/chor",
+    "keyword": "chor",
+    "price": 30,
+    "premium": false,
+    "x": 32968,
+    "y": 32799,
+    "floor": 7,
+    "postman": false,
+    "held": false,
+    "carpet": false,
+    "native_addition": true,
+    "quest_tracks": [{"track": "oteryn:quest-progress/storage/2500", "minimum": 20}]
+  },
+  {
     "key": "oteryn:service.travel.lorek/darama",
     "keyword": "darama",
+    "aliases": ["mountain", "mountain pass"],
     "price": 30,
     "premium": false,
     "x": 32987,
     "y": 32729,
     "floor": 7,
     "postman": false,
-    "held": true,
-    "carpet": false
+    "held": false,
+    "carpet": false,
+    "quest_tracks": [{"track": "oteryn:quest-progress/storage/2500", "minimum": 20}]
   },
   {
     "key": "oteryn:service.travel.lorek/west",
