@@ -72,7 +72,7 @@ mod journey {
             y: home.y,
             floor: home.floor,
         });
-        let (mut client, protected_site) =
+        let (mut client, protected_encounter) =
             protected_death(client, clients, world, spawns, npcs, temple).await?;
         require_level(&mut client, 10).await?;
         let replacement = provisioning::item_reference(&provisioning::item_index()?, 2853)?;
@@ -109,7 +109,7 @@ mod journey {
         };
 
         observe_death(
-            &mut client, clients, world, spawns, temple, Some(protected_site), effects,
+            &mut client, clients, world, spawns, temple, Some(protected_encounter), effects,
         ).await?;
         let settled = client
             .inventory()
@@ -201,7 +201,7 @@ mod journey {
         spawns: &oteryn_world_bundle::spawn::Table,
         npcs: &oteryn_world_bundle::npc::Table,
         temple: ActorPosition,
-    ) -> TestResult<(oteryn_dev_client::DevClientSession, TilePos)> {
+    ) -> TestResult<(oteryn_dev_client::DevClientSession, Encounter)> {
         use oteryn_protocol_oteryn::item_view as items;
 
         let seller = npcs.npcs.iter().find(|npc| npc.key == "oteryn:npc.eremo")
@@ -307,7 +307,7 @@ mod journey {
         .bind(clients.characters[0].as_slice())
         .fetch_one(&mut database)
         .await?;
-        let site = observe_death(&mut client, clients, world, spawns, temple, None, effects).await?;
+        let encounter = observe_death(&mut client, clients, world, spawns, temple, None, effects).await?;
         let settled = client.inventory().ok_or("C20b protected respawn inventory missing")?.clone();
         open_backpack(&mut client, &settled.entries).await?;
         let previous = client.join_snapshot().game_session_id;
@@ -345,7 +345,7 @@ mod journey {
         let entries = fresh.inventory().ok_or("C20b protected relog inventory missing")?.entries.clone();
         open_backpack(&mut fresh, &entries).await?;
         evidence(&format!("C20b protected death consumed the equipped amulet and retained {expected:?}"));
-        Ok((fresh, site))
+        Ok((fresh, encounter))
     }
 
     async fn relocate_setup(
@@ -371,35 +371,52 @@ mod journey {
         Ok(fresh)
     }
 
+    #[derive(Clone, Copy)]
+    struct Encounter {
+        site: TilePos,
+        attacker: oteryn_dev_client::EntityRef,
+    }
+
     async fn observe_death(
         client: &mut oteryn_dev_client::DevClientSession,
         clients: &SeamClients<'_>,
         world: &BundleWorld,
         spawns: &oteryn_world_bundle::spawn::Table,
         temple: ActorPosition,
-        previous_site: Option<TilePos>,
+        previous: Option<Encounter>,
         effects: impl Fn(&oteryn_dev_client::CharacterInventory) -> bool,
-    ) -> TestResult<TilePos> {
-        let site = approach_encounter(client, world, spawns, previous_site).await?;
-        let encounter = client.world_spatial().actor_position;
-        if encounter == temple {
-            return Err("C20b lethal encounter coincides with temple".into());
-        }
+    ) -> TestResult<Encounter> {
         let health = client
             .actor_vitals()
             .ok_or("C20b encounter vitals missing")?
             .health;
         client.take_events();
-        let attacker = parse_spawned_entity(
-            &request_spawn(
-                uuid_text(client.join_snapshot().game_session_id.as_bytes()),
-                "oteryn:creature.cyclops".to_owned(),
-            ).await?,
-        )?;
+        let encounter = if let Some(previous) = previous {
+            return_to_attacker(client, world, previous).await?;
+            previous
+        } else {
+            let site = approach_encounter(client, world, spawns).await?;
+            if client.actor_vitals().is_none_or(|vitals| vitals.health != health) {
+                return Err("C20b health changed before the isolated creature spawned".into());
+            }
+            client.take_events();
+            let attacker = parse_spawned_entity(
+                &request_spawn(
+                    uuid_text(client.join_snapshot().game_session_id.as_bytes()),
+                    "oteryn:creature.cyclops".to_owned(),
+                ).await?,
+            )?;
+            Encounter { site, attacker }
+        };
+        if client.world_spatial().actor_position == temple {
+            return Err("C20b lethal encounter coincides with temple".into());
+        }
+        let attacker = encounter.attacker;
         let mut visible_attacker = false;
         let deadline = tokio::time::Instant::now() + Duration::from_secs(180);
         verdict::Harness::global().bounded_wait(deadline, "C20b lethal encounter");
-        let mut damaged = false;
+        let mut last_health = health;
+        let mut health_lost = 0_u32;
         let mut damage = 0_u32;
         let mut replacement_seen = false;
         loop {
@@ -413,7 +430,7 @@ mod journey {
             for event in client.take_events() {
                 match event {
                     oteryn_dev_client::SessionEvent::ActorVitals(delta) => {
-                        if delta.value.health < health || damaged {
+                        if delta.value.health != last_health || health_lost != 0 {
                             evidence(&format!(
                                 "C20b vitals sequence={} revision={} health={} max_health={}",
                                 delta.server_sequence,
@@ -422,22 +439,34 @@ mod journey {
                                 delta.value.max_health
                             ));
                         }
-                        damaged |= delta.value.health < health;
+                        // Vitals can publish natural regeneration between melee hits.
+                        // Health zero is terminal for this ledger; respawn starts a new life.
+                        if last_health != 0 {
+                            if delta.value.health.saturating_sub(last_health) > 1 {
+                                return Err(format!("C20b unexpected healing at sequence {}: {last_health} -> {}",
+                                    delta.server_sequence, delta.value.health).into());
+                            }
+                            health_lost = health_lost
+                                .checked_add(last_health.saturating_sub(delta.value.health))
+                                .ok_or("C20b observed health loss overflow")?;
+                            last_health = delta.value.health;
+                        }
                     }
                     oteryn_dev_client::SessionEvent::AnalyserAttributedFacts(delta) => {
                         use oteryn_protocol_oteryn::analyser::{AnalyserDamageSource, AnalyserFact};
                         for fact in delta.value {
                             match fact.fact {
-                                AnalyserFact::DamageInput { value, element, source }
+                                AnalyserFact::DamageInput {
+                                    value,
+                                    element: oteryn_protocol_oteryn::damage_element::DamageElement::Physical,
+                                    source,
+                                }
                                     if fact.attacker == Some(attacker)
                                         && matches!(source, AnalyserDamageSource::Creature(_)) =>
                                 {
                                     damage = damage.checked_add(value.get()).ok_or("C20b damage overflow")?;
-                                    if damage > health {
-                                        return Err(format!("C20b exact damage {damage} exceeds starting health {health}").into());
-                                    }
                                     evidence(&format!(
-                                        "C20b damage sequence={} attacker={attacker:?} value={value} element={element:?}",
+                                        "C20b damage sequence={} attacker={attacker:?} value={value} element=Physical",
                                         delta.server_sequence
                                     ));
                                 }
@@ -467,9 +496,9 @@ mod journey {
                     _ => {}
                 }
             }
-            if damaged
+            if last_health == 0
                 && visible_attacker
-                && damage == health
+                && damage == health_lost
                 && replacement_seen
                 && client.world_spatial().actor_position == temple
                 && client
@@ -488,7 +517,7 @@ mod journey {
                     Err(_) => evidence("C20b death diagnostic timed out"),
                 }
                 return Err(format!(
-                    "C20b death outcome missing: damaged={damaged} damage={damage}/{health} position={:?} inventory={:?}",
+                    "C20b death outcome missing: last_combat_health={last_health} damage={damage}/{health_lost} position={:?} inventory={:?}",
                     client.world_spatial().actor_position,
                     client.inventory()
                 )
@@ -496,14 +525,42 @@ mod journey {
             }
         }
 
-        Ok(site)
+        Ok(encounter)
+    }
+
+    async fn return_to_attacker(
+        client: &mut oteryn_dev_client::DevClientSession,
+        world: &BundleWorld,
+        previous: Encounter,
+    ) -> TestResult {
+        for _ in 0..32 {
+            let from = tile(client.world_spatial().actor_position)?;
+            let entities = client.world_entities().ok_or("C20b encounter entity projection missing")?;
+            let target = entities.get(&previous.attacker).map(|_| {
+                harness_support::exact_visible_actor(entities.iter(), previous.attacker, "Cyclops")
+                    .and_then(|actor| tile(actor.position))
+            }).transpose()?;
+            let near = target.unwrap_or(previous.site);
+            let route = route_avoiding(world, from, |at| {
+                at.floor == near.floor
+                    && at.x.abs_diff(near.x).max(at.y.abs_diff(near.y)) <= 1
+                    && world.base().tile(at.x, at.y, at.floor)
+                        .is_some_and(|tile| !tile.protection_zone())
+            }, |at| Some(at) != target)
+            .ok_or("C20b previous Cyclops is unreachable from the temple")?;
+            let Some(&direction) = route.first() else {
+                evidence(&format!("C20b returned to Cyclops {:?} from the temple", previous.attacker));
+                return Ok(());
+            };
+            encounter_step(client, world, direction).await?;
+        }
+        Err("C20b previous Cyclops exceeded the approach budget".into())
     }
 
     async fn approach_encounter(
         client: &mut oteryn_dev_client::DevClientSession,
         world: &BundleWorld,
         spawns: &oteryn_world_bundle::spawn::Table,
-        previous_site: Option<TilePos>,
     ) -> TestResult<TilePos> {
         let start = tile(client.world_spatial().actor_position)?;
         let outside_protection = |at: TilePos| {
@@ -515,7 +572,6 @@ mod journey {
         let path = route(world, start, |at| {
             at != start
                 && outside_protection(at)
-                && previous_site.is_none_or(|previous| !near(at, previous))
                 && [(0, -1), (1, 0), (0, 1), (-1, 0)].into_iter().any(|(dx, dy)| {
                     at.x.checked_add_signed(dx).zip(at.y.checked_add_signed(dy)).is_some_and(|(x, y)| {
                         let neighbor = TilePos { x, y, floor: at.floor };
@@ -563,7 +619,6 @@ mod journey {
                 .service_liveness(Duration::from_millis(u64::from(outcome.step_wait_ms)))
                 .await?;
         }
-        client.take_events();
         Ok(())
     }
 
