@@ -27,7 +27,7 @@ SOURCE_PINS = {
     "crystal": ("zimbadev/crystalserver", "ff7ede593c69d4c658b382c97443e8155926924a"),
 }
 
-C18B_SOURCE = {
+CRYSTAL_201189F8 = {
     "repository": "zimbadev/crystalserver",
     "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
 }
@@ -157,9 +157,9 @@ def _apply_c18b_entry(entry):
         _bind_manifest(entry)
         return
     manifest = entry["manifest"]
-    if C18B_SOURCE not in manifest["sources"]:
-        manifest["sources"].append(C18B_SOURCE.copy())
-    source_index = manifest["sources"].index(C18B_SOURCE)
+    if CRYSTAL_201189F8 not in manifest["sources"]:
+        manifest["sources"].append(CRYSTAL_201189F8.copy())
+    source_index = manifest["sources"].index(CRYSTAL_201189F8)
     path = f"data/scripts/spells/attack/{slug}.lua"
     for pointer, _, field, line, decision in C18B_HEADERS.get(slug, ()):
         destination = "/spell/spell/" + "/".join(pointer)
@@ -195,6 +195,52 @@ def _bind_manifest(entry):
     for identity in entry["source_identities"]:
         identity["sources"] = manifest["sources"]
         identity["manifest_sha256"] = digest
+
+
+def _apply_forked_special_group(entry):
+    spell = entry["bundle"]["spell"]
+    slug = spell["identity"]["key"].removeprefix("candidate:spell/")
+    if slug not in {"forked_glacier", "forked_thorns"}:
+        return
+
+    path = f"data/scripts/spells/attack/{slug}.lua"
+    special = {"group": "special", "cooldown_ms": 2000}  # groupCooldown, line 49
+    groups = spell["groups"]
+    if len(groups) == 1 and groups[0]["group"] == "attack":
+        groups.append(special)
+    elif len(groups) != 2 or groups[0]["group"] != "attack" or groups[1] != special:
+        raise ValueError(f"unexpected cooldown groups for {slug}")
+
+    manifest = entry["manifest"]
+    if CRYSTAL_201189F8 not in manifest["sources"]:
+        manifest["sources"].append(CRYSTAL_201189F8.copy())
+    source_index = manifest["sources"].index(CRYSTAL_201189F8)
+    manifest["entries"] = [
+        row
+        for row in manifest["entries"]
+        if not (
+            row["source_file"] == path
+            and row["source_field"] == "group"
+            and row["status"] == "approved_omission"
+        )
+    ]
+    for member, source_field, line in (
+        ("group", "group", 35),
+        ("cooldown_ms", "groupCooldown", 49),
+    ):
+        mapping = {
+            "destination": f"/spell/spell/groups/1/{member}",
+            "kind": "field",
+            "resolution": "Pinned Crystal secondary Special registration.",
+            "source_field": source_field,
+            "source_file": path,
+            "source_index": source_index,
+            "source_line": line,
+            "status": "mapped",
+        }
+        if mapping not in manifest["entries"]:
+            manifest["entries"].append(mapping)
+    _bind_manifest(entry)
 
 
 def _record_crystal_formula(entry, slug, path, source_index):
@@ -426,6 +472,7 @@ def apply_owner_decisions(catalog):
 
     for entry in catalog["bundles"]:
         _apply_c18b_entry(entry)
+        _apply_forked_special_group(entry)
     apply_monk_attack_parity(catalog)
     return catalog
 

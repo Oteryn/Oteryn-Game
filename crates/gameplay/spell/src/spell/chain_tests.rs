@@ -234,6 +234,106 @@ fn damage(effects: &[ResolvedEffect]) -> i64 {
 }
 
 #[test]
+fn forked_spells_share_the_special_cooldown() {
+    use super::cast::{
+        CharacterCastFacts, PlayerSpellState, prepare_ordinary_owner_cast_with_caster,
+    };
+    use oteryn_protocol_oteryn::actor_spell::SpellCastDisposition;
+
+    let catalog: Value = serde_json::from_str(include_str!(
+        "../../../../../content/abilities/definitions/player-spells.json"
+    ))
+    .expect("registered spell catalog");
+    let spells = ["Forked Glacier", "Forked Thorns", "Strong Ice Strike"].map(|name| {
+        let entry = catalog["bundles"]
+            .as_array()
+            .expect("catalog bundles")
+            .iter()
+            .find(|entry| entry["bundle"]["spell"]["name"] == name)
+            .expect("registered spell");
+        spell_from_bundle(&entry["bundle"], &entry["dependencies"]).expect("castable spell")
+    });
+    let book = SpellBook::canonical(spells.to_vec()).expect("distinct spell keys");
+    let [glacier, thorns, strike] = &spells;
+    let world = Grid::new().with(2, at(1, 0));
+    let operational = OperationalCastFacts {
+        caster_position: at(0, 0),
+        target_position: Some(at(1, 0)),
+        target: Some(CastTarget {
+            caster: CASTER,
+            creature: 2,
+            actor: "actor:2".into(),
+            master: None,
+        }),
+        line_of_sight_clear: Some(true),
+        direction_available: true,
+        wheel_unlocked: None,
+        in_protection_zone: false,
+        target_tile_solid: Some(false),
+        target_tile_creature: Some(true),
+    };
+    let mut caster = sorcerer();
+    caster.vocation = Vocation::Druid;
+    let mut state = PlayerSpellState::new(
+        CharacterCastFacts {
+            vocation: caster.vocation,
+            level: caster.level,
+            magic_level: caster.magic_level,
+            max_health: 100,
+            max_mana: caster.max_mana,
+            max_soul: caster.soul,
+        },
+        0,
+        0,
+    )
+    .expect("valid actor");
+    let now = SemanticTimeMicros::from_micros(0);
+    state.make_playable(now).expect("playable actor");
+    let cast = |spell: &SpellDefinition, state: &PlayerSpellState, time| {
+        let caster = CasterState {
+            mana: state.mana,
+            ..caster.clone()
+        };
+        prepare_ordinary_owner_cast_with_caster(
+            &book,
+            state,
+            spell,
+            &operational,
+            time,
+            &caster,
+            None,
+            Some((&world, attacked(2))),
+            &mut lowest,
+        )
+    };
+    let prior = cast(strike, &state, now).expect("Strong Ice Strike succeeds");
+    let cooldowns = &prior.resolution.cooldowns;
+    let attack_ready = cooldowns.group_ready_at("attack").expect("Attack deadline");
+    let special_ready = cooldowns
+        .group_ready_at("special")
+        .expect("Special deadline");
+    assert!(attack_ready < special_ready);
+    for spell in [glacier, thorns] {
+        assert_eq!(
+            cast(spell, &prior.next, attack_ready).err(),
+            Some(SpellCastDisposition::CoolingDown),
+            "{} must wait for Special after Attack expires",
+            spell.name,
+        );
+        let paid = cast(spell, &prior.next, special_ready).expect("Special has expired");
+        // Crystal 201189f8, forked_glacier.lua and forked_thorns.lua, lines 35 and 49.
+        assert_eq!(
+            paid.resolution.cooldowns.group_ready_at("special"),
+            Some(SemanticTimeMicros::from_micros(
+                special_ready.get() + 2_000_000
+            )),
+            "{} must rearm Special for two seconds",
+            spell.name,
+        );
+    }
+}
+
+#[test]
 fn every_accepted_chain_is_admitted_with_its_values() {
     for (name, max_targets, range, initial, shape, step) in [
         ("chained penance", 4, 4, 4, ChainShape::Sequential, -5),
