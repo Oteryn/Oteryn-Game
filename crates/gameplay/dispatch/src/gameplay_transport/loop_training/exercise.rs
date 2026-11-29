@@ -450,6 +450,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let mut sessions = self.states.training.sessions.lock().await;
             let state = sessions.entry(admitted.game_session_id).or_default();
             if now < state.ready_at_us {
+                #[cfg(feature = "qualification-cast-evidence")]
+                crate::gameplay_transport::operator_event(&format!(
+                    "event=exercise_cooldown_refused session={} command_id={} reason=cooldown attempted_us={now}",
+                    crate::gameplay_transport::format_connection_trace(
+                        *admitted.game_session_id.as_bytes()
+                    ),
+                    command.command_id,
+                ));
                 return Some(TrainingResult::REFUSED);
             }
             let Some(fence) = self.training_fence(item).await else {

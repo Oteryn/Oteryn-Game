@@ -211,6 +211,7 @@ async fn refused_at(
     weapon: ItemHandle,
     dummy: ItemHandle,
     reason: &str,
+    cooldown_started_us: Option<u64>,
 ) -> TestResult<Vec<u8>> {
     use CommandStatus::{Accepted, Rejected};
 
@@ -245,11 +246,16 @@ async fn refused_at(
     let command = format!("command_id={command_id}");
     let reason = format!("reason={reason}");
     let log = std::fs::read_to_string(required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?;
+    let event = if cooldown_started_us.is_some() {
+        "event=exercise_cooldown_refused"
+    } else {
+        "event=exercise_target_refused"
+    };
     let lines = log
         .lines()
         .filter(|line| {
             let fields = || line.split(|ch: char| ch.is_ascii_whitespace() || ch == '"');
-            ["event=exercise_target_refused", &session, &command, &reason]
+            [event, &session, &command, &reason]
                 .iter()
                 .all(|expected| fields().any(|field| field == *expected))
         })
@@ -260,6 +266,14 @@ async fn refused_at(
         )
         .into());
     };
+    if let Some(started) = cooldown_started_us {
+        let attempted = line
+            .split(|ch: char| ch.is_ascii_whitespace() || ch == '"')
+            .find_map(|field| field.strip_prefix("attempted_us="))
+            .ok_or("missing server timestamp for cooldown refusal")?
+            .parse()?;
+        verify_early_restart_window(started, attempted)?;
+    }
     evidence(line);
     Ok(bytes)
 }
@@ -425,11 +439,27 @@ fn verify_charge_cadence(session: &[u8; 16], weapon: &str, command_id: u64) -> T
     Ok(started)
 }
 
+const RESTART_COOLDOWN_US: u64 = 30_000_000;
+
+fn verify_early_restart_window(started: u64, attempted: u64) -> TestResult {
+    // The lower bound excludes a refusal from the shipped ten-second gate.
+    if !attempted
+        .checked_sub(started)
+        .is_some_and(|elapsed| (10_000_000..RESTART_COOLDOWN_US).contains(&elapsed))
+    {
+        return Err(format!(
+            "cooldown probe missed the discriminating window: {started} -> {attempted}"
+        )
+        .into());
+    }
+    Ok(())
+}
+
 fn verify_restart_cooldown(started: u64, resumed: u64) -> TestResult {
     // EXERCISE0-RL-02 measures the same-dummy cooldown from the admitted START.
     if resumed
         .checked_sub(started)
-        .is_none_or(|elapsed| elapsed < 30_000_000)
+        .is_none_or(|elapsed| elapsed < RESTART_COOLDOWN_US)
     {
         return Err(
             format!("same-dummy START admitted during cooldown: {started} -> {resumed}").into(),
@@ -578,7 +608,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if dummy != in_range_dummy || dummy_distance(outside, target) != Some(range + 1) {
         return Err("range probe did not retain the live dummy handle at exactly range + 1".into());
     }
-    let range_bytes = refused_at(&mut client, weapon, dummy, "out_of_range").await?;
+    let range_bytes = refused_at(&mut client, weapon, dummy, "out_of_range", None).await?;
     capture(root, "p15-range-refused.json", &range_bytes)?;
     evidence(&format!(
         "P15_CLIENT_CHECK range_refused distance={} limit={range} position={outside:?} dummy={target:?}",
@@ -594,7 +624,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if dummy != in_range_dummy {
         return Err("protection probe changed the target handle".into());
     }
-    let bytes = refused_at(&mut client, weapon, dummy, "outside_protection_zone").await?;
+    let bytes = refused_at(&mut client, weapon, dummy, "outside_protection_zone", None).await?;
     capture(root, "p15-protection-refused.json", &bytes)?;
     evidence(&format!(
         "P15_CLIENT_CHECK protection_refused distance={range} position={position:?} dummy={target:?}"
@@ -618,6 +648,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if running.disposition != 1 || running.revision == 0 || running.charges != full {
         return Err(format!("START reply={running:?}").into());
     }
+    let start_acknowledged = tokio::time::Instant::now();
     capture(root, "p15-running.json", &running_bytes)?;
     observe_autonomous_charges(&mut client).await?;
     let (stopped_bytes, stopped) =
@@ -645,6 +676,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     ));
 
     let session = client.join_snapshot().game_session_id;
+    let first_start_us =
+        verify_charge_cadence(session.as_bytes(), weapon_identity, start_command_id)?;
+    let refused_online =
+        refused_at(&mut client, weapon, dummy, "cooldown", Some(first_start_us)).await?;
+    capture(root, "p15-cooldown-online.json", &refused_online)?;
     let position = client.world_spatial().actor_position;
     harness_support::asserted_logout(&mut client, clients.url).await?;
     view.finish(&mut client)?;
@@ -658,8 +694,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if durable_inventory(clients).await? != durable_before {
         return Err("exercise changed durable carried items or container placement".into());
     }
-    let first_start_us =
-        verify_charge_cadence(session.as_bytes(), weapon_identity, start_command_id)?;
+
     let durable_weapon = durable_training(clients, session.as_bytes(), gained).await?;
     if &durable_weapon != weapon_identity {
         return Err(format!(
@@ -680,6 +715,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let (weapon, _, _) = carried_weapon(&client)?;
     let mut view = DummyView::admitted(&mut client, target)?;
     let dummy = view.handle(&mut client).await?;
+    let refused_relog =
+        refused_at(&mut client, weapon, dummy, "cooldown", Some(first_start_us)).await?;
+    capture(root, "p15-cooldown-relog.json", &refused_relog)?;
+    let restart_at = start_acknowledged + Duration::from_micros(RESTART_COOLDOWN_US);
+    while let Some(remaining) = restart_at.checked_duration_since(tokio::time::Instant::now()) {
+        client
+            .service_liveness(remaining.min(Duration::from_millis(100)))
+            .await?;
+    }
     let resume_command = client.next_command_id();
     let (resumed_bytes, resumed) = exercise(
         &mut client,
@@ -769,7 +813,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         "p15-protection-refused.json",
         "p15-running.json",
         "p15-stopped.json",
+        "p15-cooldown-online.json",
         "p15-relogged.json",
+        "p15-cooldown-relog.json",
         "p15-resumed.json",
         "p15-interrupted.json",
     ] {
@@ -817,6 +863,14 @@ mod tests {
         .ok()
         .and_then(|encoded| training_reply(&encoded));
         assert_eq!(decoded.map(|reply| reply.charges), Some(495));
+    }
+
+    #[test]
+    fn early_restart_probe_rejects_a_missed_window() -> TestResult {
+        assert!(verify_early_restart_window(500, 10_000_499).is_err());
+        assert!(verify_early_restart_window(500, 30_000_500).is_err());
+        verify_early_restart_window(500, 10_000_500)?;
+        verify_early_restart_window(500, 30_000_499)
     }
 
     #[test]

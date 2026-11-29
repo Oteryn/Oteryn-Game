@@ -209,11 +209,25 @@ fn e2e_p15_replays_exercise_training_replies() -> Result<(), Box<dyn std::error:
             "Exercise training stopped or settled",
         ),
         (
+            "p15-cooldown-online.json",
+            Intent::Start,
+            CommandStatus::Rejected,
+            495,
+            "The server refused the training request",
+        ),
+        (
             "p15-relogged.json",
             Intent::Status,
             CommandStatus::Accepted,
             0,
             "Exercise training stopped or settled",
+        ),
+        (
+            "p15-cooldown-relog.json",
+            Intent::Start,
+            CommandStatus::Rejected,
+            0,
+            "The server refused the training request",
         ),
         (
             "p15-resumed.json",

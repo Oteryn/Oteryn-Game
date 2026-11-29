@@ -218,6 +218,19 @@
       "note": "Disposable qualification exercise cadence. The scheduled tick and the owner clock at which it was processed."
     },
     {
+      "event": "exercise_cooldown_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "session",
+        "command_id",
+        "reason",
+        "attempted_us"
+      ],
+      "codes": [],
+      "note": "Disposable qualification exercise START refused by the cooldown gate, timestamped by the Channel owner."
+    },
+    {
       "event": "exercise_started",
       "level": "warn",
       "span": false,
