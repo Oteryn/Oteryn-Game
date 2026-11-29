@@ -781,15 +781,17 @@ set -Eeuo pipefail
 GAME_SOURCE=$PWD; NODE_BOOT_LIBTEST=$1
 export OTERYN_E2E_ROW_BATCH=$2
 NODE_BOOT_WORLD=1; NODE_BOOT_SPELLS=0; NODE_BOOT_LIFECYCLE=native_reference
-BASE=/x; MAP_REVISION=m; WP5_PKI=/x; ADMIN_URL=u; WORLD_ID=w; CHANNEL_ID=c; WP5_PORT=1
-ACCOUNT_ID=a; SECOND_ACCOUNT_ID=b; FRESH_KEY_ID=f; FRESH_SEED_HEX=s
+BASE=/x; WORK=/x; node_log=/x/node.log; MAP_REVISION=m; WP5_PKI=/x; ADMIN_URL=u; WORLD_ID=w; CHANNEL_ID=c; WP5_PORT=1
+FRESH_KEY_ID=f; FRESH_SEED_HEX=s
 RECOVERY_KEY_ID=r; RECOVERY_SEED_HEX=t
-PACKET_ACCOUNT_ID=p; SECOND_PACKET_ACCOUNT_ID=q; LIGHT_ACCOUNT_ID=l
-W10_ACCOUNT_ID=w10; C16C_ACCOUNT_ID=c16c; G17_ACCOUNT=g17; G01_ACCOUNT=g01
-EXTRA_WORLD_ACCOUNTS=(e); NODE_GAMEPLAY_ENV=(); NODE_CLOCK_FEATURES=(); NODE_SPAWN_FEATURES=()
+NODE_GAMEPLAY_ENV=(); NODE_CLOCK_FEATURES=(); NODE_SPAWN_FEATURES=()
 declare -A STATUS=()
 sleep() { :; }
 """
+        account_declarations = re.findall(
+            r"^readonly [A-Z0-9_]*ACCOUNT[A-Z0-9_]*=.*$", TEXT, re.MULTILINE
+        )
+        script += "\n".join(account_declarations) + "\n"
         script += function("node_boot_row_selection") + "\n" + function("seam_stages")
         script += "\nseam_stages\n"
         with tempfile.TemporaryDirectory() as work:
