@@ -141,8 +141,8 @@ async fn durable_inventory(clients: &SeamClients<'_>) -> TestResult<Vec<String>>
              UNION ALL
              SELECT item_instance_id, parent_item_instance_id, to_jsonb(e)
                FROM game_item_nested_entries e
-         ), owned(item_instance_id, location) AS (
-             (SELECT item_instance_id, to_jsonb(s) FROM game_item_container_slots s
+         ), roots(item_instance_id, location) AS (
+              SELECT item_instance_id, to_jsonb(s) FROM game_item_container_slots s
                WHERE character_id=encode($1,'hex')::uuid
               UNION ALL
               SELECT item_instance_id, to_jsonb(s) FROM game_character_equipment_slots s
@@ -152,7 +152,9 @@ async fn durable_inventory(clients: &SeamClients<'_>) -> TestResult<Vec<String>>
                 JOIN game_item_instances pouch USING(item_instance_id)
                 JOIN game_item_nested_entries n ON n.parent_item_instance_id=x.item_instance_id
                WHERE x.character_id=encode($1,'hex')::uuid
-                 AND pouch.definition_production_key='oteryn:item.tibia.i23721')
+                 AND pouch.definition_production_key='oteryn:item.tibia.i23721'
+         ), owned(item_instance_id, location) AS (
+             SELECT item_instance_id, location FROM roots
              UNION ALL
              SELECT c.item_instance_id, c.location FROM owned p JOIN children c
                ON c.parent_item_instance_id=p.item_instance_id
