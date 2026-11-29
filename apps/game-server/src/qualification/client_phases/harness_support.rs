@@ -3,8 +3,12 @@
 use super::TestResult;
 // The merged fixture split removed this name while newer rows still import it.
 // Preserve those callers and apply the first-attempt mechanic assertion.
-pub(super) use super::logout_once as logout_retrying_busy;
-use oteryn_dev_client::native_session::{SessionError, read_frame};
+
+use oteryn_dev_client::DevClientSession;
+use oteryn_dev_client::native_session::{LogoutOutcome, SessionError, read_frame};
+use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
+use oteryn_protocol_oteryn::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY;
+use oteryn_protocol_oteryn::world_spatial_entities::{DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2, DeltaSidecar, EntityFields, decode_world_spatial_entities_delta_with_sidecar};
 use oteryn_protocol_oteryn::container_tree::STATE_DOMAIN_CONTAINER_VIEWS;
 use oteryn_protocol_oteryn::item_view::{
     STATE_DOMAIN_CHARACTER_INVENTORY, STATE_DOMAIN_OPEN_CONTAINER,
@@ -16,11 +20,97 @@ use oteryn_protocol_oteryn::npc_service::{
 use oteryn_protocol_oteryn::quest_log::STATE_DOMAIN_QUEST_LOG;
 use oteryn_protocol_oteryn::world_spatial_entities::{EntityKind, EntityRef, WorldSpatialEntity};
 use oteryn_protocol_oteryn::{
-    CommandStatus, Direction, MessageType, decode_command_result, decode_state_delta,
+    CommandStatus, Direction, MessageType, StateDeltaView, decode_command_result, decode_state_delta,
     decode_wire_envelope,
 };
 use std::time::Duration;
 use tokio::io::AsyncRead;
+
+type MechanicLogoutReport = (Option<LogoutResult>, String, usize, bool);
+
+/// Indexed rows retain this entry point for mechanic assertions. Send one request.
+pub(super) async fn logout_retrying_busy(
+    client: &mut DevClientSession,
+) -> TestResult<MechanicLogoutReport> {
+    mechanic_logout_once(async || Ok(client.session_mut().logout().await?)).await
+}
+
+/// Assert the first logout, read the release once, and finish the TLS exchange.
+pub(super) async fn asserted_logout(
+    client: &mut DevClientSession,
+    url: &str,
+) -> TestResult<MechanicLogoutReport> {
+    use sqlx::Connection;
+    let mut database = sqlx::PgConnection::connect(url).await?;
+    let session = client.join_snapshot().game_session_id;
+    mechanic_logout_once(async || {
+        let outcome = client.session_mut().logout().await?;
+        let duplicates = client.session_mut().take_duplicate_outcomes();
+        if !duplicates.is_empty() {
+            return Err(format!("duplicate outcomes through logout: {duplicates:?}").into());
+        }
+        if outcome.status != CommandStatus::Accepted || outcome.result != Some(LogoutResult::Accepted) {
+            return Err(format!("asserted logout refused: {outcome:?}").into());
+        }
+        let released: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM game_durability_reconnect_sessions
+             WHERE game_session_id=encode($1,'hex')::uuid AND session_state=3
+               AND current_transport_ref IS NULL)",
+        )
+        .bind(session.as_bytes().as_slice())
+        .fetch_one(&mut database)
+        .await?;
+        if !released {
+            return Err(format!("release absent at Accepted logout: session={session:?} {outcome:?}").into());
+        }
+        client.session_mut().drain_through_logout(outcome).await?;
+        super::evidence(&format!("ASSERTED_LOGOUT session={session:?} command_id={} server_sequence={} tls=close_notify release=observed", outcome.command_id, outcome.result_server_sequence));
+        if let Some(path) = std::env::var_os("NODE_BOOT_ASSERTED_LOGOUT_LOG").filter(|path| !path.is_empty()) {
+            use tokio::io::AsyncBufReadExt;
+            let mut lines = tokio::io::BufReader::new(tokio::fs::File::open(path).await?).lines();
+            let session = super::uuid_text(session.as_bytes());
+            while let Some(line) = lines.next_line().await? {
+                if let Some(trace) = logout_recovery_trace(&line, &session) {
+                    super::evidence(&format!("ASSERTED_LOGOUT_RECOVERY event=logout_fence_recovered session={session} trace={trace}"));
+                    break;
+                }
+            }
+        }
+        Ok(outcome)
+    }).await
+}
+
+fn logout_recovery_trace<'a>(line: &'a str, session: &str) -> Option<&'a str> {
+    let fields = || line.split(|ch: char| ch.is_ascii_whitespace() || ch == '"');
+    if !fields().any(|word| word == "event=logout_fence_recovered")
+        || !fields().any(|word| {
+            word.strip_prefix("session=")
+                .or_else(|| word.strip_prefix("game_session_id="))
+                == Some(session)
+        })
+    {
+        return None;
+    }
+    fields().find_map(|word| {
+        word.strip_prefix("trace=").filter(|trace| {
+            !trace.is_empty()
+                && trace
+                    .bytes()
+                    .all(|byte| byte.is_ascii_hexdigit() || byte == b'-')
+        })
+    })
+}
+
+async fn mechanic_logout_once(
+    send: impl AsyncFnOnce() -> TestResult<LogoutOutcome>,
+) -> TestResult<MechanicLogoutReport> {
+    let outcome = send().await?;
+    let detail = format!("{outcome:?}");
+    if outcome.result == Some(LogoutResult::Busy) {
+        return Err(format!("mechanic logout refused Busy on first attempt: {detail}").into());
+    }
+    Ok((outcome.result, detail, 1, false))
+}
 
 /// A decoded reply and the row's observation of whether it changed state.
 // Row migrations are separate from the shared harness lane.
@@ -76,6 +166,154 @@ pub(in crate::qualification) struct AllowedDelta<'a> {
     pub payload: &'a [u8],
 }
 
+/// A committed weight change with a wire sequence barrier.
+#[allow(dead_code)] // Row migrations are separate from the shared harness lane.
+pub(in crate::qualification) struct CapacityChange {
+    after_sequence: u64,
+    weight_delta: i64,
+    command_id: Option<u64>,
+}
+
+#[allow(dead_code)] // Row migrations are separate from the shared harness lane.
+impl CapacityChange {
+    pub(in crate::qualification) fn from_command(
+        frame: &[u8],
+        command_id: u64,
+        weight_delta: i64,
+    ) -> TestResult<Self> {
+        let envelope = decode_wire_envelope(frame)?;
+        envelope.validate(Direction::ServerToClient, true)?;
+        if envelope.message_type() != MessageType::CommandResult {
+            return Err("capacity effect requires a command result".into());
+        }
+        let result = decode_command_result(envelope.payload())?;
+        if result.status != CommandStatus::Accepted || result.command_id != command_id {
+            return Err(format!(
+                "capacity effect requires the accepted command {command_id}: {result:?}"
+            )
+            .into());
+        }
+        Ok(Self {
+            after_sequence: envelope.server_sequence(),
+            weight_delta,
+            command_id: Some(command_id),
+        })
+    }
+
+    pub(in crate::qualification) fn from_fixture(
+        name: &str,
+        after_sequence: u64,
+        weight_delta: i64,
+    ) -> TestResult<Self> {
+        if name.trim().is_empty() {
+            return Err("capacity fixture requires an evidence label".into());
+        }
+        super::evidence(&format!(
+            "FIXTURE capacity name={name:?} after_sequence={after_sequence} weight_delta={weight_delta}"
+        ));
+        Ok(Self {
+            after_sequence,
+            weight_delta,
+            command_id: None,
+        })
+    }
+}
+
+/// Checks capacity sidecars in wire order from admission through logout.
+#[allow(dead_code)] // Row migrations are separate from the shared harness lane.
+pub(in crate::qualification) struct CapacityAssertions {
+    fields: EntityFields,
+    committed_at_admission: InventoryCapacity,
+    last: Option<InventoryCapacity>,
+    carried: u64,
+    initial_sequence: u64,
+}
+
+#[allow(dead_code)] // Row migrations are separate from the shared harness lane.
+impl CapacityAssertions {
+    pub(in crate::qualification) fn new(
+        selected_capabilities: &[u32],
+        committed_at_admission: InventoryCapacity,
+        carried: u64,
+        initial_sequence: u64,
+    ) -> TestResult<Self> {
+        if InventoryCapacity::from_carried(u64::from(committed_at_admission.capacity), carried)
+            != Some(committed_at_admission)
+        {
+            return Err("admission capacity disagrees with committed weight".into());
+        }
+        Ok(Self {
+            fields: EntityFields::selected(selected_capabilities),
+            committed_at_admission,
+            last: None,
+            carried,
+            initial_sequence,
+        })
+    }
+
+    /// The row supplies the committed result of an asserted command as a
+    /// one-use explanation. It cannot explain the admission publication.
+    pub(in crate::qualification) fn observe_delta(
+        &mut self,
+        delta: StateDeltaView<'_>,
+        sequence: u64,
+        expected_change: &mut Option<CapacityChange>,
+    ) -> TestResult<()> {
+        if delta.domain_id != STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY
+            || delta.delta_type != DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2
+        {
+            return Ok(());
+        }
+        let (_, _, sidecar) =
+            decode_world_spatial_entities_delta_with_sidecar(delta.payload, self.fields).map_err(
+                |error| format!("invalid spatial delta while checking capacity: {error:?}"),
+            )?;
+        let Some(DeltaSidecar::InventoryCapacity(current)) = sidecar else {
+            return Ok(());
+        };
+        match self.last {
+            None => {
+                if current != self.committed_at_admission || sequence != self.initial_sequence {
+                    return Err(format!(
+                        "first capacity frame {current:?} at {sequence} differs from committed admission capacity {:?} at {}",
+                        self.committed_at_admission, self.initial_sequence
+                    ).into());
+                }
+            }
+            Some(previous)
+                if current != previous
+                    || expected_change
+                        .as_ref()
+                        .is_some_and(|change| change.after_sequence < sequence) =>
+            {
+                let change = expected_change
+                    .as_ref()
+                    .filter(|change| change.after_sequence < sequence)
+                    .ok_or_else(|| {
+                        format!(
+                            "unexplained capacity change {previous:?} -> {current:?} at {sequence}"
+                        )
+                    })?;
+                let carried = self
+                    .carried
+                    .checked_add_signed(change.weight_delta)
+                    .ok_or("capacity weight delta overflow")?;
+                let expected =
+                    InventoryCapacity::from_carried(u64::from(previous.capacity), carried)
+                        .ok_or("capacity expected value out of range")?;
+                if current != expected {
+                    return Err(format!("capacity command={:?} after_sequence={} expected {expected:?}, got {current:?}", change.command_id, change.after_sequence).into());
+                }
+                self.carried = carried;
+                *expected_change = None;
+            }
+            _ => {}
+        }
+        self.last = Some(current);
+        Ok(())
+    }
+}
+
 /// After the asserted reply and after sending LOGOUT, reads from the raw row
 /// transport through the accepted reply for `logout_command_id`. The returned
 /// frame bodies are in wire order, including unsequenced control frames.
@@ -87,6 +325,8 @@ pub(in crate::qualification) async fn drain_through_logout(
     stream: &mut (impl AsyncRead + Unpin),
     logout_command_id: u64,
     allow: &[AllowedDelta<'_>],
+    capacity: &mut CapacityAssertions,
+    mut expected_capacity_change: Option<CapacityChange>,
 ) -> TestResult<Vec<Vec<u8>>> {
     tokio::time::timeout(Duration::from_secs(10), async {
         let mut frames = Vec::new();
@@ -130,11 +370,15 @@ pub(in crate::qualification) async fn drain_through_logout(
                     {
                         return Err("logout was not accepted".into());
                     }
+                    if capacity.fields.inventory_capacity && capacity.last.is_none() {
+                        return Err("missing admission capacity frame before logout".into());
+                    }
                     frames.push(frame);
                     return Ok(frames);
                 }
                 MessageType::StateDelta => {
                     let delta = decode_state_delta(envelope.payload())?;
+                    capacity.observe_delta(delta, sequence, &mut expected_capacity_change)?;
                     match delta.domain_id {
                         STATE_DOMAIN_NPC_CONVERSATION | STATE_DOMAIN_NPC_TRADE_WINDOW => {
                             return Err(
