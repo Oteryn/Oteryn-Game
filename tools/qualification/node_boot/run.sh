@@ -183,7 +183,7 @@ case "$NODE_BOOT_WORLD_PROFILE" in
           { [[ "$w05c_batch" =~ ^([0-9]{1,7}):([0-9]{1,7})$ ]] &&
             (( (10#${BASH_REMATCH[1]} <= 37 && 37 - 10#${BASH_REMATCH[1]} < 10#${BASH_REMATCH[2]})
              || (10#${BASH_REMATCH[1]} <= 192 && 192 - 10#${BASH_REMATCH[1]} < 10#${BASH_REMATCH[2]}) )); }; then
-          WORLD_REGIONS+=";125,121;126,124;126,128;129,128"
+          WORLD_REGIONS+=";125,121;126,124;126,128;127,123;127,124;127,125;129,128"
         fi
         ;;
     esac

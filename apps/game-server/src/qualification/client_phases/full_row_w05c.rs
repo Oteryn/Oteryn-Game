@@ -258,9 +258,9 @@ pub(super) async fn admit_weekday(
     let mut initial = connect_character(clients, tag, 0).await?;
     logout(&mut initial).await?;
     drop(initial);
-    seed_trader_final_mission_precondition(clients).await?;
     let client = admit_staged(clients, staging_tile(world, target)?, target, tag).await?;
     character_prep::grant_premium(&client).await?;
+    evidence(&format!("W05c_FIXTURE profile=premium session={:?}", client.join_snapshot().game_session_id));
     Ok(client)
 }
 
@@ -444,8 +444,14 @@ pub(super) async fn talk(client: &mut DevClientSession, actor: EntityRef, text: 
             &payload,
         )
         .await?;
-    let disposition = npc::decode_npc_intent_result(&reply.payload)
-        .map_err(|error| format!("NPC intent reply: {error:?}"))?;
+    let disposition = npc::decode_npc_intent_result(&reply.payload);
+    if !matches!(&disposition, Ok(value) if accepted_talk(reply.status, *value)) {
+        evidence(&format!(
+            "W05c_TALK_FAILURE keyword={text:?} command_id={} server_sequence={} status={:?} disposition={disposition:?}",
+            reply.command_id, reply.server_sequence, reply.status
+        ));
+    }
+    let disposition = disposition.map_err(|error| format!("NPC intent reply: {error:?}"))?;
     if !accepted_talk(reply.status, disposition) {
         return Err(format!(
             "step=talk-{text} observed=status:{:?},reply:{disposition:?} need=Accepted/Ok",
@@ -779,6 +785,10 @@ pub(super) async fn recognize_trader(
     client: &mut DevClientSession,
     actor: EntityRef,
 ) -> TestResult {
+    let stage = trader_stage(clients).await?;
+    if stage != 12 {
+        return Err(format!("step=Travelling-Trader-final stage={stage} expected=12 from live prior missions").into());
+    }
     const GLOBAL_RECOGNITION: &str = "Ah, right. <ahem> I hereby declare you - one of my recognised traders! Feel free to offer me your wares, just ask me for a trade!";
     tokio::time::sleep(Duration::from_millis(260)).await;
     let result = talk(client, actor, "mission").await?;
@@ -818,93 +828,51 @@ pub(super) async fn recognize_trader(
     Ok(())
 }
 
-/// Stage the six earlier missions as complete. Only live dialogue can grant recognition.
-async fn seed_trader_final_mission_precondition(clients: &SeamClients<'_>) -> TestResult {
-    use oteryn_gameplay_content::content::npc_catalogue::quest_access;
-    use oteryn_gameplay_quests::quest::loader::load_embedded_quest_state;
-    use sqlx::Connection as _;
-
-    wait_character_released(clients, 0).await?;
-    let rule = quest_access::rule(oteryn_gameplay_entities::rashid_schedule::RASHID_NPC_KEY)?
-        .ok_or("W05c Rashid has no native service access rule")?;
-    let revision = super::super::SERVED_CONTENT_REVISION;
-    let lowered = load_embedded_quest_state(revision)
-        .map_err(|error| format!("W05c quest catalogue: {error:?}"))?;
-    let hash = lowered.catalogue().definition_hash(&rule.quest)
-        .ok_or("W05c Travelling Trader definition absent")?;
-    let track = lowered.catalogue().track(&rule.track)
-        .ok_or("W05c Travelling Trader stage absent")?;
+async fn trader_stage(clients: &SeamClients<'_>) -> TestResult<i64> {
     let mut db = sqlx::PgConnection::connect(clients.url).await?;
-    let mut tx = db.begin().await?;
-    let inserted: i64 = sqlx::query_scalar(
-        "WITH root AS (
-             UPDATE game_character_roots AS c SET character_revision=c.character_revision+1
-             WHERE c.character_id=encode($1,'hex')::uuid AND c.world_id=encode($2,'hex')::uuid
-               AND c.content_revision=$3
-               AND NOT EXISTS (
-                   SELECT 1 FROM game_durability_reconnect_sessions AS s
-                   WHERE s.character_id=c.character_id AND s.world_id=c.world_id AND s.session_state<>3
-               )
-             RETURNING c.character_id, c.character_revision
-         ), progression AS (
-             UPDATE game_character_progression_state AS p
-             SET character_revision=root.character_revision
-             FROM root WHERE p.character_id=root.character_id
-               AND p.character_revision=root.character_revision-1
-             RETURNING p.*
-         ), receipt AS (
-             INSERT INTO game_character_quest_receipts (
-                 character_id,cause_kind,cause_id,cause_ordinal,transition_key,quest_key,
-                 request_binding,pinned_content_revision,definition_hash,completes,
-                 track_keys,values_before,values_after,
-                 original_character_revision,committed_character_revision,
-                 level_before,level_after,experience_before,experience_after,
-                 profile_revision,ruleset_revision,content_revision,simulation_revision,
-                 evidence_revision,declaration_revision,policy_revision,reward_revision,committed_at
-             )
-             SELECT character_id,'command',uuidv7(),1,'oteryn:quest-transition/fixture/w05c-prior-missions',
-                    $4,convert_to('w05c-prior-missions','UTF8'),$3,$5::bytea,false,
-                    ARRAY[$6::text],ARRAY[$8::bigint],ARRAY[$7::bigint],
-                    character_revision-1,character_revision,level,level,total_experience,total_experience,
-                    profile_revision,ruleset_revision,content_revision,simulation_revision,
-                    evidence_revision,declaration_revision,policy_revision,reward_revision,
-                    floor(extract(epoch FROM statement_timestamp())*1000)::bigint
-             FROM progression RETURNING character_id,committed_character_revision
-         ), completion AS (
-             INSERT INTO game_character_quest_states
-                 (character_id,quest_key,pinned_content_revision,definition_hash,
-                  started_character_revision,completed_character_revision,committed_character_revision)
-             SELECT character_id,$4,$3,$5::bytea,committed_character_revision,
-                    NULL,committed_character_revision
-             FROM receipt RETURNING character_id,committed_character_revision
-         ), stage AS (
-             INSERT INTO game_character_quest_tracks
-                 (character_id,track_key,quest_key,value,committed_character_revision)
-             SELECT character_id,$6,$4,$7,committed_character_revision FROM completion
-             RETURNING character_id
-         ) SELECT count(*) FROM stage",
+    Ok(sqlx::query_scalar(
+        "SELECT value FROM game_character_quest_tracks
+         WHERE character_id=encode($1,'hex')::uuid
+           AND track_key='oteryn:quest-progress/chosen/travelling-trader/stage'",
     )
     .bind(clients.characters[0].as_slice())
-    .bind(clients.world.as_slice())
-    .bind(revision)
-    .bind(&rule.quest)
-    .bind(hash.as_slice())
-    .bind(&rule.track)
-    .bind(12_i64)
-    .bind(track.initial)
-    .fetch_one(&mut *tx)
-    .await?;
-    if inserted != 1 {
-        return Err("W05c shop precondition requires exactly one offline Character".into());
+    .fetch_optional(&mut db)
+    .await?
+    .unwrap_or(-1))
+}
+
+pub(super) async fn start_trader_missions(
+    clients: &SeamClients<'_>,
+    client: &mut DevClientSession,
+    actor: EntityRef,
+) -> TestResult {
+    if trader_stage(clients).await? != -1 {
+        return Err("step=Travelling-Trader-start expected no prior quest progress".into());
     }
-    tx.commit().await?;
-    if recognized_trader(clients).await?
-        || recognition_receipts(clients).await? != 0
-        || recognition_achievements(clients).await? != 0
-    {
-        return Err("W05c fixture must leave recognition unearned".into());
+    for keyword in ["mission", "yes"] {
+        tokio::time::sleep(Duration::from_millis(260)).await;
+        let sequence = talk(client, actor, keyword).await?;
+        let delta = client.session_mut()
+            .read_gated_delta(npc::STATE_DOMAIN_NPC_CONVERSATION, 1).await?;
+        let conversation = npc::decode_npc_conversation(&delta.payload)
+            .map_err(|error| format!("Travelling Trader {keyword} dialogue: {error:?}"))?;
+        if delta.server_sequence <= sequence
+            || conversation.open != Some((actor, npc::NpcConversationState::Open))
+            || conversation.lines.is_empty()
+        {
+            return Err(format!("step=Travelling-Trader-{keyword} result_sequence={sequence} observed={conversation:?}").into());
+        }
+        let stage = trader_stage(clients).await?;
+        let expected = if keyword == "yes" { 1 } else { -1 };
+        if stage != expected
+            || (keyword == "yes" && conversation.lines.as_slice() != ["Your trading mission is recorded."])
+        {
+            return Err(format!(
+                "step=Travelling-Trader-{keyword} result_sequence={sequence} stage={stage} expected={expected} dialogue={:?}",
+                conversation.lines,
+            ).into());
+        }
     }
-    evidence(&format!("W05c_FIXTURE step=prior-missions quest={} stage=12 complete=false", rule.quest));
     Ok(())
 }
 
@@ -1159,6 +1127,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     check_events(&mut client, None)?;
     assert_unrecognized_refusal(clients, &mut client, actor).await?;
     row.pass("unrecognized-trader-refusal");
+    start_trader_missions(clients, &mut client, actor).await?;
     recognize_trader(clients, &mut client, actor).await?;
     let first_session = client.join_snapshot().game_session_id;
     let (window_sequence, bytes) = client_row_w05c::talk(

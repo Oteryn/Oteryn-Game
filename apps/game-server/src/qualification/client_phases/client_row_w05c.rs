@@ -159,6 +159,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     super::full_row_w05c::assert_global_greeting(clients, actor, &conversation).await?;
     super::full_row_w05c::check_events(&mut client, None)?;
     super::full_row_w05c::assert_unrecognized_refusal(clients, &mut client, actor).await?;
+    super::full_row_w05c::start_trader_missions(clients, &mut client, actor).await?;
     super::full_row_w05c::recognize_trader(clients, &mut client, actor).await?;
     let (window_sequence, window_bytes) = talk(
         &mut client,
