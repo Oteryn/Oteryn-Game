@@ -190,5 +190,5 @@ fn m07_rope_ascent_native_replay() -> TestResult {
                 .block_on(async { tokio::time::timeout(TIMEOUT, replay()).await? })
         })?
         .join()
-        .map_err(|_| "M07 native replay thread panicked")?
+        .map_err(|_| "M07 native replay thread panicked")??
 }
