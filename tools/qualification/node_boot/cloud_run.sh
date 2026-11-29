@@ -41,7 +41,7 @@ summarize() {
 
   rows=$(awk '
     $1 == "SEAM_EVIDENCE" && $2 == "e2e_all" &&
-      $3 ~ /^scenario=[[:alnum:]_.-]+\.full$/ && $4 ~ /^status=(PASS|FAIL)$/ {
+      $3 ~ /^scenario=[[:alnum:]_.-]+\.full$|^scenario=W16[.]client$/ && $4 ~ /^status=(PASS|FAIL)$/ {
       row = $3
       sub(/^scenario=/, "", row)
       sub(/\.full$/, "", row)
@@ -97,6 +97,41 @@ script_dir=$(dirname -- "${BASH_SOURCE[0]}")
 cd -- "$script_dir/../../.." 2>/dev/null || blocked checkout_unavailable
 work_dir=$(mktemp -d "$RUNNER_TEMP/node-boot-cloud.XXXXXX" 2>/dev/null) || blocked work_dir_unavailable
 printf 'Node boot logs are in %s\n' "$work_dir" >&2
+
+# Cloud invocations share the host network, including the Platform listeners.
+# Keep allocation independent of the disposable stack's filesystem location.
+allocate_ports() {
+  python3 - <<'PY_PORTS'
+import os
+import socket
+
+names = (
+    "NODE_BOOT_PG_PORT", "NODE_BOOT_PLATFORM_PORT", "NODE_BOOT_GAME_PORT",
+    "GAME_PLATFORM_PLATFORM_PG_PORT", "GAME_PLATFORM_HTTP_PORT",
+    "GAME_PLATFORM_INTERNAL_PORT", "GAME_PLATFORM_ADMISSION_PORT",
+    "GAME_PLATFORM_GATEWAY_PORT", "GAME_PLATFORM_CALLBACK_PORT",
+    "GAME_PLATFORM_NATIVE_PORT",
+)
+explicit = {int(os.environ[name]) for name in names if os.environ.get(name, "").isdigit()}
+reserved = []
+for name in names:
+    if name in os.environ:
+        continue
+    while True:
+        sock = socket.socket()
+        sock.bind(("127.0.0.1", 0))
+        reserved.append(sock)
+        port = sock.getsockname()[1]
+        if port not in explicit:
+            print(f"{name}={port}")
+            break
+PY_PORTS
+}
+
+port_settings="$(allocate_ports)" || blocked port_allocation_failed
+if [[ -n "$port_settings" ]]; then
+  while IFS= read -r setting; do export "$setting"; done <<< "$port_settings"
+fi
 
 child_pid=
 interrupt_run() {
