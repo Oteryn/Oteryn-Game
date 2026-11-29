@@ -325,9 +325,6 @@ async fn refill_keg(
 fn quantities_match(expected: &[(std::num::NonZeroU32, u64)], count: impl Fn(std::num::NonZeroU32) -> u64) -> bool {
     expected.iter().all(|&(id, units)| count(id) == units)
 }
-fn quantities_match(expected: &[(std::num::NonZeroU32, u64)], count: impl Fn(std::num::NonZeroU32) -> u64) -> bool {
-    expected.iter().all(|&(id, units)| count(id) == units)
-}
 #[cfg(test)]
 mod tests {
     use super::*;
