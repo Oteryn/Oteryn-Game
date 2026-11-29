@@ -72,13 +72,23 @@ class S03ReplayTests(unittest.TestCase):
 
     def test_only_one_named_replay_and_one_row_pass_qualify(self):
         row = 'SEAM_EVIDENCE e2e_all scenario=S03.client status=PASS evidence=guild\n'
-        replay = (
-            'SEAM_EVIDENCE S03_CLIENT_REPLAY status=PASS tests=1 '
-            'test=guild::e2e_s03::guild_replay_found_summary_roster_and_invitation log=replay.log\n'
-        )
-        cases = (('', 1), (row, 1), (replay, 1), (row + replay, 0),
-                 (row + replay + replay, 1), (row + replay.replace('tests=1', 'tests=0'), 1))
         with tempfile.TemporaryDirectory() as directory:
+            capture_root = Path(directory, 's03-capture-current')
+            capture_root.mkdir()
+            replay_log = capture_root / 'replay.log'
+            replay_log.write_text('test result: ok. 1 passed; 0 failed; 0 ignored;\n')
+            capture = f'SEAM_EVIDENCE S03_CLIENT_CAPTURE directory={capture_root}\n'
+            replay = (
+                'SEAM_EVIDENCE S03_CLIENT_REPLAY status=PASS tests=1 '
+                'test=guild::e2e_s03::guild_replay_found_summary_roster_and_invitation '
+                f'log={replay_log}\n'
+            )
+            cases = (('', 1), (row, 1), (replay, 1), (row + replay, 1),
+                     (capture + replay + row, 0), (capture + capture + replay + row, 1),
+                     (capture + replay + replay + row, 1),
+                     (capture + replay.replace('tests=1', 'tests=0') + row, 1),
+                     (capture + replay.replace(str(replay_log), '/tmp/replay.log') + row, 1),
+                     (capture + replay + row.replace('PASS', 'FAIL') + row, 1))
             log = Path(directory, 'stage.log')
             for evidence, expected in cases:
                 with self.subTest(evidence=evidence):

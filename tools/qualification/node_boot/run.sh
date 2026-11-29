@@ -1158,11 +1158,16 @@ s03_selected() {
 }
 
 s03_evidence() {
-  local log=$1 passes replays
-  passes=$(grep -cE 'e2e_all scenario=S03\.client status=PASS( |$)' "$log" || true)
-  replays=$(grep -cF 'S03_CLIENT_REPLAY status=PASS tests=1 test=guild::e2e_s03::guild_replay_found_summary_roster_and_invitation ' "$log" || true)
-  if [[ $passes != 1 || $replays != 1 ]]; then
-    echo "NODE_BOOT_STAGE_FAILED seam_stages rows=S03.client passes=$passes replays=$replays"
+  local log=$1 passes failures test=guild::e2e_s03::guild_replay_found_summary_roster_and_invitation
+  local -a captures replay_logs
+  passes=$(grep -cE '^SEAM_EVIDENCE e2e_all scenario=S03\.client status=PASS( |$)' "$log" || true)
+  failures=$(grep -cE '^SEAM_EVIDENCE e2e_all scenario=S03\.client status=FAIL( |$)' "$log" || true)
+  mapfile -t captures < <(sed -n 's/^SEAM_EVIDENCE S03_CLIENT_CAPTURE directory=//p' "$log")
+  mapfile -t replay_logs < <(sed -n "s/^SEAM_EVIDENCE S03_CLIENT_REPLAY status=PASS tests=1 test=$test log=//p" "$log")
+  if [[ $passes != 1 || $failures != 0 || ${#captures[@]} != 1 || ${#replay_logs[@]} != 1 \
+    || ${captures[0]:-} != /* || ${replay_logs[0]:-} != "${captures[0]:-}/replay.log" \
+    || ! -s ${replay_logs[0]:-} ]]; then
+    echo "NODE_BOOT_STAGE_FAILED seam_stages rows=S03.client passes=$passes failures=$failures captures=${#captures[@]} replays=${#replay_logs[@]}"
     return 1
   fi
 }
