@@ -270,12 +270,14 @@ async fn durable_inventory(
 ) -> TestResult<Vec<(String, String, i32, String)>> {
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
     let rows = sqlx::query_as(
-        "WITH RECURSIVE carried(item, location) AS (
+        "WITH RECURSIVE roots(item, location) AS (
             SELECT item_instance_id, to_jsonb(s)::text
               FROM game_item_container_slots s WHERE character_id=encode($1,'hex')::uuid
             UNION ALL
             SELECT item_instance_id, to_jsonb(s)::text
               FROM game_character_equipment_slots s WHERE character_id=encode($1,'hex')::uuid
+        ), carried(item, location) AS (
+            SELECT item, location FROM roots
             UNION ALL
             SELECT e.item, e.location FROM carried c JOIN (
                 SELECT item_instance_id AS item, parent_item_instance_id AS parent, to_jsonb(e)::text AS location
@@ -781,6 +783,20 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
 mod tests {
     use super::*;
     use skill_progress::SkillProgress;
+
+    #[test]
+    fn training_reply_decoder_rejects_missing_fields() {
+        assert_eq!(training_reply(&[8, 2]), None);
+        let decoded = wire::encode_training_result(wire::TrainingResult {
+            disposition: 2,
+            revision: 7,
+            pool_seconds: 0,
+            charges: 495,
+        })
+        .ok()
+        .and_then(|encoded| training_reply(&encoded));
+        assert_eq!(decoded.map(|reply| reply.charges), Some(495));
+    }
 
     #[test]
     fn sword_gain_rejects_no_gain_wrong_family_and_wrong_amount() -> TestResult {

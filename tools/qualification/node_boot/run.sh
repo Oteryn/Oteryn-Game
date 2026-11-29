@@ -1152,7 +1152,7 @@ selected_p15_replay() {
   [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_D150_LEGACY" == 0 ]] &&
     [[ "$groups" == ,, || "$groups" == *,rows,* ]] || return 1
   # Match Rust's usize parser, including a leading plus and leading zeroes.
-  python3 - "$batch" <<'PY_P15'
+  python3 - "$batch" "${@:-171}" <<'PY_P15'
 import re
 import struct
 import sys
@@ -1169,7 +1169,7 @@ if any(len(part) > len(str(limit)) for part in digits):
     sys.exit(1)
 start, length = map(int, digits)
 sys.exit(not (max(start, length) <= limit and
-              0 <= 171 - start < length))
+              any(0 <= int(index) - start < length for index in sys.argv[2:])))
 PY_P15
 }
 
@@ -1190,12 +1190,12 @@ replay_p15_capture() {
     grep -Fqx "test $test ... ok" "$replay_log" &&
     grep -Eq '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$replay_log"; then
     grep -E "^(test $test |test result:)" "$replay_log"
-    evidence "e2e_all scenario=P15.client status=PASS seconds=$((SECONDS - started)) evidence=live-capture-replayed"
+    printf 'SEAM_EVIDENCE e2e_all scenario=P15.client status=PASS seconds=%s evidence=live-capture-replayed\n' "$((SECONDS - started))"
     return 0
   fi
   [[ ! -f "$replay_log" ]] || cat "$replay_log"
   if ! grep -q '^SEAM_EVIDENCE e2e_all scenario=P15\.client status=FAIL ' "$log"; then
-    evidence "e2e_all scenario=P15.client status=FAIL seconds=$((SECONDS - started)) evidence=client-replay-failed"
+    printf 'SEAM_EVIDENCE e2e_all scenario=P15.client status=FAIL seconds=%s evidence=client-replay-failed\n' "$((SECONDS - started))"
   fi
   return 1
 }
@@ -1243,22 +1243,27 @@ stage() { # name prerequisite... -- function
   fi
   set +e
   local rc
-  if [[ "$name" == seam_stages ]] && selected_p15_replay; then
-    local p15_capture
+  if [[ "$name" == seam_stages ]] && selected_p15_replay 49 171; then
+    local p15_capture full_verdict=FAIL
     if p15_capture=$(row_capture_directory "${E2E_ALL_CAPTURE_DIR:-}"); then
       evidence "P15_REPLAY capture_dir=$p15_capture replay_log=$WORK/p15-replay.log"
       ( set -Eeuo pipefail; source "$VARS"; export E2E_ALL_CAPTURE_DIR="$p15_capture"; "$@" ) \
         2>&1 | tee "$WORK/p15-live.log"
       rc=${PIPESTATUS[0]}
-      if ! replay_p15_capture "$WORK/p15-live.log" "$p15_capture" "$WORK/p15-replay.log" "$rc"; then
+      if replay_p15_capture "$WORK/p15-live.log" "$p15_capture" "$WORK/p15-replay.log" "$rc"; then
+        full_verdict=PASS
+      else
         rc=1
       fi
       # Preserve the server's row failures for the stage accounting below.
       cp "$WORK/p15-live.log" "$WORK/stage-$name.log"
     else
-      evidence "e2e_all scenario=P15.client status=FAIL evidence=capture-directory-not-fresh"
+      printf 'SEAM_EVIDENCE e2e_all scenario=P15.client status=FAIL evidence=capture-directory-not-fresh\n'
       : > "$WORK/stage-$name.log"
       rc=1
+    fi
+    if selected_p15_replay 49; then
+      printf 'SEAM_EVIDENCE e2e_all scenario=P15.full status=%s evidence=requires-P15.client\n' "$full_verdict"
     fi
   else
     ( set -Eeuo pipefail; source "$VARS"; "$@" ) 2>&1 | tee "$WORK/stage-$name.log"
@@ -1270,6 +1275,9 @@ stage() { # name prerequisite... -- function
   if [[ "$name" == seam_stages && "$NODE_BOOT_WORLD" == 1 && -n "${NODE_BOOT_ROW_LOG_DIR:-}" ]]; then
     mkdir -p -- "$NODE_BOOT_ROW_LOG_DIR"
     cp -- "$node_log" "$NODE_BOOT_ROW_LOG_DIR/node.log"
+    if [[ -f "$WORK/p15-replay.log" ]]; then
+      cp -- "$WORK/p15-replay.log" "$NODE_BOOT_ROW_LOG_DIR/p15-replay.log"
+    fi
   fi
   evidence "stage=$name state=finish world_bundle=$NODE_BOOT_WORLD exit=$rc"
   echo "::endgroup::"
