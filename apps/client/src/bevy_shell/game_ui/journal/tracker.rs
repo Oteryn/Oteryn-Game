@@ -26,6 +26,7 @@ struct Windows {
     generation: Option<u64>,
     slots: [bool; 8],
     lines: Vec<(String, QuestLine)>,
+    mission_count: Option<String>,
     full: bool,
     automation: Option<(bool, bool)>,
 }
@@ -61,6 +62,10 @@ fn project(
         .as_ref()
         .filter(|p| p.state.selected)
         .map(|p| (p.tracker.auto_add, p.tracker.auto_remove));
+    let mission_count = panel
+        .as_ref()
+        .filter(|p| p.state.mission_tracking)
+        .map(oteryn_client_ui::quest_log::mission_tracking_summary);
     let lines = panel
         .as_ref()
         .map(|panel| {
@@ -77,8 +82,10 @@ fn project(
         })
         .unwrap_or_default();
     let full = !windows.slots.contains(&false);
-    let changed =
-        windows.lines != lines || windows.full != full || windows.automation != automation;
+    let changed = windows.lines != lines
+        || windows.full != full
+        || windows.automation != automation
+        || windows.mission_count != mission_count;
     windows.automation = automation;
     windows.full = full;
     let mut mounted = [None; 8];
@@ -90,6 +97,7 @@ fn project(
         }
     }
     windows.lines = lines;
+    windows.mission_count = mission_count;
     let Some(generation) = generation else {
         return;
     };
@@ -172,6 +180,12 @@ fn project(
             button(&mut commands, Control::Add, "New tracker window");
         }
         button(&mut commands, Control::Close, "Close tracker");
+        if let Some(count) = &windows.mission_count {
+            let text = commands
+                .spawn(source::text(count, source::font(skins.font.clone(), false)))
+                .id();
+            commands.entity(root).add_child(text);
+        }
         for (title, line) in &windows.lines {
             let heading = commands
                 .spawn(source::text(title, source::font(skins.font.clone(), true)))

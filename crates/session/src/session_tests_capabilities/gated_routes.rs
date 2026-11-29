@@ -11,6 +11,8 @@ fn derived_gated_routes_match_previous_table() -> Result<(), &'static str> {
         (17, &[11, 12, 740], &[10]),
         // WU26 retires picker commands 6122/6123; their numbers remain reserved.
         (182, &[354, 355, 738, 6124, 6125], &[]),
+        // B09 Daily Reward access adds remote claim, remote query, and reset details.
+        (580, &[6321, 6322, 6323], &[]),
         (49, &[56, 57, 6129], &[]),
         (51, &[60, 61], &[]),
         // P-C06 routes existing timed-item, cyclopedia-map and party-skull queries/intents.
@@ -40,6 +42,8 @@ fn derived_gated_routes_match_previous_table() -> Result<(), &'static str> {
         (68, &[85], &[]),
         (72, &[89, 6120], &[]),
         (75, &[], &[40]),
+        // B13: Player Report retains its legacy submission command.
+        (76, &[93], &[]),
         (81, &[97], &[]),
         (82, &[98], &[]),
         // P-C03 routes the existing character-info and raid-schedule commands.
@@ -58,6 +62,8 @@ fn derived_gated_routes_match_previous_table() -> Result<(), &'static str> {
         (140, &[160], &[]),
         (165, &[220], &[]),
         (16, &[22], &[16]),
+        // B06: native quest mission tracking uses command 6318.
+        (577, &[6318], &[]),
         (18, &[], &[17]),
         (19, &[], &[18]),
         (23, &[], &[19, 20]),
@@ -75,6 +81,10 @@ fn derived_gated_routes_match_previous_table() -> Result<(), &'static str> {
         (8, &[], &[13]),
         (9, &[14], &[]),
         (10, &[734, 735], &[15]),
+        // B21 Analyser: shared party intervals, party valuation and NPC mean buy prices.
+        (597, &[6357, 6358], &[]),
+        (598, &[6359], &[]),
+        (599, &[6360], &[]),
         // C12 enables the existing world-interaction and item-look command routes.
         (11, &[15, 31], &[]),
         (28, &[30], &[]),
@@ -91,7 +101,10 @@ fn derived_gated_routes_match_previous_table() -> Result<(), &'static str> {
         (497, &[6240], &[]),
         (512, &[6247, 6248, 6251], &[]),
         (513, &[], &[]),
+        // B22: player status and actor live-state queries use their gated routes.
+        (600, &[6363], &[]),
         (604, &[6369, 6370], &[]),
+        (605, &[6371, 6372], &[]),
         (500, &[6241], &[]),
         (502, &[6242], &[]),
         (150, &[174, 175, 176, 739], &[]),
@@ -126,11 +139,15 @@ fn derived_gated_routes_match_previous_table() -> Result<(), &'static str> {
         (463, &[6147], &[]),
         (470, &[], &[]),
         (474, &[6172, 6174], &[]),
+        // B07: Task Board daily bounty token claim.
+        (578, &[6319], &[]),
         (449, &[733], &[]),
         (207, &[402], &[]),
         (445, &[730], &[]),
         (446, &[], &[]),
         (447, &[731], &[]),
+        // B10: imbuement shrine protection and affordability.
+        (582, &[6327, 6328], &[]),
         // CL25J: native feature adapters now use these existing gated wire routes.
         (151, &[177], &[]),
         (152, &[181, 668, 6116], &[]),
@@ -152,6 +169,25 @@ fn derived_gated_routes_match_previous_table() -> Result<(), &'static str> {
         (87, &[103], &[52]),
         (507, &[6244, 6245], &[]),
         (511, &[6246], &[]),
+        // B27: native Animus Mastery and Bestiary XP queries.
+        (613, &[6388, 6389], &[]),
+        // B20: Item inscription attribution.
+        (596, &[6356], &[]),
+        // B14: Store Home and Character Name Change syntax validation.
+        (586, &[6335, 6336], &[]),
+        (587, &[6337], &[]),
+        // B13: named rule violations and report conversation requests.
+        (585, &[6333, 6334], &[]),
+        // Character Reports: blessing holdings, death reports, and combat occurrences.
+        (584, &[6330, 6331], &[]),
+        (595, &[6352, 6354], &[]),
+        // B11: Highscores BattlEye catalogue (command 6329).
+        (583, &[6329], &[]),
+        // B04: house guild ACL and auction ordering use their gated command routes.
+        (515, &[6252], &[]),
+        (614, &[6390], &[]),
+        // B03: Container Pages uses the gated seek command.
+        (606, &[6375], &[]),
     ];
     let expected: std::collections::BTreeSet<_> = expected.iter().copied().collect();
     let derived: std::collections::BTreeSet<_> = gated_routes().collect();

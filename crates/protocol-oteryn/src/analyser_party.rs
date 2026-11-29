@@ -34,6 +34,26 @@ pub enum HuntRequest {
 }
 
 impl HuntRequest {
+    pub fn encode(&self) -> Result<(u32, Vec<u8>), &'static str> {
+        Ok(match self {
+            Self::Legacy(prices) => (COMMAND_TYPE_ANALYSER_PARTY_QUERY, encode_request(prices)?),
+            Self::Interval => (COMMAND_TYPE_ANALYSER_PARTY_INTERVAL, Vec::new()),
+            Self::Reset => (COMMAND_TYPE_ANALYSER_PARTY_RESET, Vec::new()),
+            Self::Valuation(ValuationSource::Leader, prices) => {
+                let mut payload = vec![ValuationSource::Leader as u8];
+                payload.extend(encode_request(prices)?);
+                (COMMAND_TYPE_ANALYSER_PARTY_VALUATION, payload)
+            }
+            Self::Valuation(ValuationSource::Market, prices) if prices.is_empty() => (
+                COMMAND_TYPE_ANALYSER_PARTY_VALUATION,
+                vec![ValuationSource::Market as u8],
+            ),
+            Self::Valuation(ValuationSource::Market, _) => {
+                return Err("market valuations do not carry custom prices");
+            }
+        })
+    }
+
     pub fn decode(command_type: u32, payload: &[u8]) -> Result<Self, &'static str> {
         match command_type {
             COMMAND_TYPE_ANALYSER_PARTY_QUERY => Ok(Self::Legacy(decode_request(payload)?)),

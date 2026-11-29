@@ -30,7 +30,8 @@ use oteryn_protocol_oteryn::browse_field::{
 };
 use oteryn_protocol_oteryn::container_tree::{
     ContainerPage, ContainerSeek, ContainerView, ContainerViewIntent, ContainerViewOutcome,
-    ContainerViews, MAX_CONTAINER_VIEWS, encode_container_views_with_appearances,
+    ContainerViews, MAX_CONTAINER_VIEW_ENTRIES, MAX_CONTAINER_VIEWS,
+    encode_container_views_with_appearances,
 };
 use oteryn_protocol_oteryn::item_view::ItemEntry;
 use oteryn_protocol_oteryn::item_view::WorldTilePosition;
@@ -81,6 +82,8 @@ struct OpenView {
     browse: Option<BrowseFieldPage>,
     browse_lease: Option<browse_cache::BrowseLease>,
     page: Option<(u16, u8)>,
+    // Rows already returned by a contiguous, full-width rack scan.
+    scanned_rows: Vec<ViewItem>,
 }
 
 impl OpenView {
@@ -245,6 +248,14 @@ impl ContainerViewState {
                 observation.and_then(|o| self.observed_view(view.container, o))
             {
                 refreshed.keep_browse_order(view);
+                refreshed
+                    .scanned_rows
+                    .extend(view.scanned_rows.iter().copied().filter(|seen| {
+                        refreshed
+                            .entries
+                            .iter()
+                            .any(|current| current.key == seen.key)
+                    }));
                 if let Some((offset, width)) = view.page
                     && refreshed.browse.is_none()
                     && width <= refreshed.capacity
@@ -285,6 +296,7 @@ impl ContainerViewState {
                 browse: None,
                 browse_lease: None,
                 page: None,
+                scanned_rows: Vec::new(),
             }),
             ContainerObservation::BrowseField {
                 position,
@@ -302,6 +314,7 @@ impl ContainerViewState {
                 }),
                 browse_lease: lease.clone(),
                 page: None,
+                scanned_rows: Vec::new(),
             }),
             _ => None,
         }
@@ -357,6 +370,25 @@ impl ContainerViewState {
             return Ok(None);
         }
         view.page = Some((seek.offset, seek.page_size));
+        if self.house_capacity_v2
+            && usize::from(seek.page_size) == MAX_CONTAINER_VIEW_ENTRIES
+            && total > u16::from(seek.page_size)
+            && total <= u16::from(view.capacity)
+        {
+            let start = usize::from(seek.offset);
+            let end = (start + usize::from(seek.page_size)).min(view.entries.len());
+            if seek.offset == 0 {
+                view.scanned_rows.extend_from_slice(&view.entries[..end]);
+            } else if let Some(previous) = self.views.get(&seek.view_id)
+                && previous.page == Some((seek.offset - u16::from(seek.page_size), seek.page_size))
+                && !previous.scanned_rows.is_empty()
+            {
+                if previous.scanned_rows != view.entries[..start] {
+                    return Ok(None);
+                }
+                view.scanned_rows.extend_from_slice(&view.entries[..end]);
+            }
+        }
         let mut next = self.views.clone();
         next.insert(seek.view_id, view);
         let page = ContainerPage {
@@ -547,6 +579,7 @@ impl ContainerViewState {
                             .filter(|p| matches!(p, ItemKey::BrowseField { .. })),
                     )
                     .chain(view.page_entries().iter().map(|e| e.key))
+                    .chain(view.scanned_rows.iter().map(|e| e.key))
             })
             .collect();
         let appearances = item_view.appearances();

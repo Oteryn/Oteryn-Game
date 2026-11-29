@@ -1,4 +1,4 @@
-//! Exact Crystal source rows. Pages preserve source order and never truncate a category.
+//! Crystal source rows with Global exercise offers. Pages preserve source order and never truncate a category.
 use super::Skill;
 
 /// Commented Crystal placeholders are reported, never converted into invented item ids.
@@ -131,7 +131,7 @@ mod tests {
     }
 
     #[test]
-    fn all_categories_and_packages_retain_the_pinned_source_counts() {
+    fn all_categories_and_packages_match_the_qualified_counts() {
         let counts: Vec<_> = (0..CATEGORIES.len())
             .map(|i| {
                 ROWS.iter()
@@ -139,21 +139,47 @@ mod tests {
                     .count()
             })
             .collect();
-        assert_eq!(counts, vec![109, 21, 53, 24, 9, 9, 15, 34, 4, 18, 3, 1376]);
-        assert_eq!(ROWS.len(), 1675);
+        assert_eq!(counts, vec![109, 24, 53, 24, 9, 9, 15, 34, 4, 18, 3, 1376]);
+        assert_eq!(ROWS.len(), 1678);
         assert_eq!(DISABLED_ROWS.map(|row| row.source_line), [1468, 1630]);
         assert_eq!(
             ROWS.iter().filter(|row| row.category == 11).count() + DISABLED_ROWS.len(),
             1378
         );
         assert_eq!(PACKAGES.len(), 23);
-        assert_eq!(ROWS.iter().filter(|row| row.sub_type != 0).count(), 24);
+        assert_eq!(ROWS.iter().filter(|row| row.sub_type != 0).count(), 27);
         assert!(
             PACKAGES
                 .iter()
                 .all(|p| p.gold > 0 && p.items.iter().all(|(_, n)| *n > 0))
         );
         assert_eq!(SOURCE_SHA256.len(), 64);
+    }
+
+    #[test]
+    fn exercise_shields_are_offered_at_global_prices_with_full_charges() {
+        let exercise = category("exercise weapons").unwrap_or(u8::MAX);
+        let page = page(exercise, 0, 1024).unwrap_or_default();
+        let shields: Vec<_> = page
+            .iter()
+            .filter_map(|offer| {
+                let row = &ROWS[offer.row];
+                (44065..=44067).contains(&row.item_id).then_some((
+                    row.item_id,
+                    offer.side,
+                    offer.price,
+                    row.sub_type,
+                ))
+            })
+            .collect();
+        assert_eq!(
+            shields,
+            [
+                (44065, Side::Buy, 434_028, 500),
+                (44066, Side::Buy, 1_562_500, 1_800),
+                (44067, Side::Buy, 12_500_000, 14_400),
+            ]
+        );
     }
 
     #[test]

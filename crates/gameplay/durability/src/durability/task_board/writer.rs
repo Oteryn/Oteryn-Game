@@ -7,8 +7,14 @@ use super::super::runtime_scope_assignment::NodeIncarnationProof;
 use super::super::spell_owner_commit::SpellLanePermit;
 use super::super::{DurabilityError, DurabilityRoot};
 use super::*;
-use oteryn_gameplay_quests::quest::task_board::full::{TaskBoardContext, apply_action};
+use oteryn_gameplay_quests::quest::task_board::full::{
+    TaskBoardContext, TaskBoardEffects, apply_action,
+};
 use sha2::{Digest, Sha256};
+
+#[cfg(test)]
+#[path = "writer_tests.rs"]
+mod tests;
 
 pub(super) type Error = CharacterProgressionError;
 
@@ -137,11 +143,10 @@ impl DurabilityRoot {
                 reroll_tokens: view.reroll_tokens, has_vocation };
             let seed: Vec<u8> = sqlx::query_scalar("SELECT uuid_send(game_character_uuid_v7())")
                 .fetch_one(&mut **tx).await?;
-            let mut draw = Draw { seed, ordinal: 0 };
             let applied = if inactive_kill {
-                Ok(oteryn_gameplay_quests::quest::task_board::full::TaskBoardEffects::default())
+                Ok(TaskBoardEffects::default())
             } else {
-                apply_action(&mut view.data, &mut view.balances, &request.action, &ctx, &mut |n| draw.below(n))
+                apply_seeded_action(&mut view, &request.action, &ctx, seed)
             };
             let mut effects = match applied {
                 Ok(effects) => effects,
@@ -216,6 +221,22 @@ impl DurabilityRoot {
             Ok(Ok(outcome))
         })).await?
     }
+}
+
+fn apply_seeded_action(
+    view: &mut TaskBoardView,
+    action: &TaskBoardAction,
+    context: &TaskBoardContext<'_>,
+    seed: Vec<u8>,
+) -> Result<TaskBoardEffects, RuleRefusal> {
+    let mut draw = Draw { seed, ordinal: 0 };
+    apply_action(
+        &mut view.data,
+        &mut view.balances,
+        action,
+        context,
+        &mut |n| draw.below(n),
+    )
 }
 
 /// Rejection sampling avoids modulo bias; the database provides the seed only

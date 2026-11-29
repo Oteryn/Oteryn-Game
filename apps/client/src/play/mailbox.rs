@@ -216,7 +216,9 @@ pub(super) struct Mailbox {
     /// Tibia Global's Manual Sort Mode of this session (capability 510).
     pub(super) container_manual_sort: oteryn_client_ui::container_manual_sort::ManualSort,
     pub(super) equipment_selected: bool,
+    pub(super) actor_live_state: oteryn_client_ui::actor_live_state::state::ActorLiveState,
     pub(super) battle: oteryn_client_ui::battle::BattlePanel,
+    pub(super) player_status: oteryn_client_ui::player_status::state::PlayerStatusState,
     pub(super) death: super::feature_local_death_respawn::protocol::DeathState,
     pub(super) death_reset_commands: bool,
     pub(super) server_modal: super::feature_0450_server_modal::protocol::SharedModal,

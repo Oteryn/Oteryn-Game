@@ -7,6 +7,13 @@ pub(super) use measurements::HOUR_SECONDS;
 pub use measurements::{Clock, Series, chart_values, eta_seconds, per_hour};
 mod report;
 pub use report::Report;
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Capabilities {
+    pub party_interval: bool,
+    pub party_valuation: bool,
+    pub npc_prices: bool,
+}
+
 // Measurements continue while the window is closed; charts retain at most 60 minute buckets.
 #[derive(Debug, Clone, Default)]
 pub struct Panel {
@@ -22,6 +29,8 @@ pub struct Panel {
     pub boss_drops: std::collections::VecDeque<super::bosses::Drop>,
     pub boss_drops_truncated: bool,
     pub tool: Tool,
+    pub capabilities: Capabilities,
+    pub party_interval: Option<super::party::Interval>,
     pub party: Vec<oteryn_client_runtime::analyser::party::Member>,
     pub party_adjustments: super::party::Adjustments,
     pub party_pending: bool,
@@ -57,6 +66,8 @@ pub struct Panel {
     pub omitted_supplies: u64,
     pub item_info: std::collections::BTreeMap<u32, oteryn_client_runtime::analyser::ItemInfo>,
     pub catalogue_pending: Vec<u32>,
+    pub npc_prices: std::sync::Arc<std::collections::BTreeMap<u32, Option<u64>>>,
+    pub npc_prices_pending: Vec<u32>,
     pub loot_sources: std::collections::BTreeMap<u32, super::PriceSource>,
     pub loot_prices: std::sync::Arc<std::collections::BTreeMap<u32, u64>>,
     pub price_input: [String; 2],

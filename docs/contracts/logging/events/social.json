@@ -46,6 +46,20 @@
       "note": "Platform stream page applied."
     },
     {
+      "event": "premium_snapshot_pull_failed",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "pull_error",
+        "account",
+        "attempt",
+        "status",
+        "retry_ms"
+      ],
+      "codes": [],
+      "note": "Retryable Premium snapshot pull failure with a bounded kind. Account is the first eight hex digits. The first attempt is zero. Status is zero for transport, timeout or nonce failures."
+    },
+    {
       "event": "profile_b_alarm",
       "level": "warn",
       "span": false,

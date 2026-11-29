@@ -11,7 +11,7 @@ impl PlayLink {
         &self,
         revision: u64,
         expected: &oteryn_client_ui::house::Panel,
-        drafts: [String; 7],
+        drafts: [String; 8],
     ) -> Vec<oteryn_client_ui::house::MapHouse> {
         let mut mailbox = lock(&self.mailbox);
         let panel = &mut mailbox.properties.house;

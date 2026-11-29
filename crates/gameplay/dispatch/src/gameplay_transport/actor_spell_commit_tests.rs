@@ -842,6 +842,30 @@ fn healing_dispels_actual_paralysis_atomically_and_replay_preserves_successor() 
 }
 
 #[test]
+fn direct_spell_heal_cures_paralysis_without_a_separate_effect() -> Result<(), String> {
+    let mut f = fixture_with_paralysis()?;
+    f.batch
+        .effects
+        .retain(|effect| effect.change != OwnerCombatChange::DispelParalysis);
+    let staged = f
+        .runtime
+        .stage_spell_batch(&f.batch)
+        .map_err(|e| format!("{e:?}"))?;
+    let proof = stage_player_batch(&f.runtime, &f.states, &f.batch, Some(f.next))
+        .map_err(|e| format!("{e:?}"))?;
+    let receipt = commit_owner_batch(&mut f.runtime, &mut f.states, staged, Some(proof))
+        .map_err(|e| format!("{e:?}"))?;
+    assert!(receipt.applied);
+    let after = f
+        .states
+        .get(&f.runtime, f.caster, f.session)
+        .ok_or("healed player")?;
+    assert_eq!(after.vitals().health, 29);
+    assert_eq!(after.owned_conditions().speed_delta(), 0);
+    Ok(())
+}
+
+#[test]
 fn refused_healing_preserves_paralysis_hp_and_payment() -> Result<(), String> {
     let mut f = fixture_with_paralysis()?;
     if let OwnerCombatChange::Heal { target_atom, .. } = &mut f.batch.effects[1].change {

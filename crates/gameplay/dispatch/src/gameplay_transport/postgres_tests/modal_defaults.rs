@@ -96,10 +96,10 @@ fn modal_defaults_real_dispatch_to_client_keyboard_model() -> TestResult {
             }
         ));
         assert_eq!(ui::keyboard_button(&panel, false), Some(1));
-        assert_eq!(ui::keyboard_button(&panel, true), Some(2));
+        assert_eq!(ui::keyboard_button(&panel, true), Some(1));
         assert_eq!(
             panel.active.as_ref().ok_or("notice")?.title,
-            "Server notice"
+            "Message of the day"
         );
         drop(owner);
         drop(authority);

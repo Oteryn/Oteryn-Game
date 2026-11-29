@@ -20,6 +20,7 @@ pub(super) enum Tab {
     General,
     Character(CharacterTab),
     Items,
+    KillCredits,
     Familiars,
     Badges,
 }
@@ -46,6 +47,9 @@ impl Tab {
             Self::Character(CharacterTab::Inspection) => Intent::ProfileInspection,
             Self::Character(tab) => Intent::SelectTab(tab),
             Self::Items => Intent::Items,
+            Self::KillCredits => {
+                Intent::KillCredits(oteryn_client_ui::combat_occurrences::Page::First)
+            }
             Self::Badges => Intent::Badges,
         }
     }
@@ -62,6 +66,7 @@ impl Tab {
             Self::Character(CharacterTab::StoreSummary) => "Store summary",
             Self::Character(CharacterTab::Inspection) => "Character profile",
             Self::Items => "Item summary",
+            Self::KillCredits => "Player kill credits",
             Self::Familiars => "Familiars",
             Self::Badges => "Badges",
         }
@@ -88,10 +93,14 @@ impl Tab {
                 }
             });
         }
+        if self == Self::KillCredits {
+            return panel.kill_credits.can_page(credit_page(next));
+        }
         self.page(next).is_some()
     }
     fn page(self, next: bool) -> Option<Intent> {
         Some(match self {
+            Self::KillCredits => Intent::KillCredits(credit_page(next)),
             Self::Items => {
                 if next {
                     Intent::ItemsNext
@@ -117,6 +126,11 @@ impl Tab {
         })
     }
 }
+fn credit_page(next: bool) -> oteryn_client_ui::combat_occurrences::Page {
+    use oteryn_client_ui::combat_occurrences::Page;
+    if next { Page::Next } else { Page::Previous }
+}
+
 #[derive(Clone, Copy, Component)]
 pub(super) struct Control {
     generation: u64,
@@ -391,13 +405,21 @@ fn perform(
         Kind::GallerySource(source) => Intent::GallerySource(source),
         Kind::Refresh => state.tab.intent(),
         Kind::Previous => {
-            let Some(intent) = state.tab.page(false) else {
+            let Some(intent) = state
+                .tab
+                .page(false)
+                .filter(|_| state.tab != Tab::KillCredits || state.tab.can_page(false, &panel))
+            else {
                 return;
             };
             intent
         }
         Kind::Next => {
-            let Some(intent) = state.tab.page(true) else {
+            let Some(intent) = state
+                .tab
+                .page(true)
+                .filter(|_| state.tab != Tab::KillCredits || state.tab.can_page(true, &panel))
+            else {
                 return;
             };
             intent
