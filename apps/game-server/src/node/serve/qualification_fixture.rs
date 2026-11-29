@@ -900,7 +900,17 @@ async fn prepare_build(
     }
     #[cfg(feature = "qualification-spawn")]
     if let Some(item) = named_item(profile) {
-        return prepare_items(root, authority, proof, &current, native, deadline, &[item]).await;
+        return prepare_items(
+            root,
+            authority,
+            proof,
+            &current,
+            native,
+            deadline,
+            &[],
+            Some(item),
+        )
+        .await;
     }
     if profile == "i12" {
         return prepare_items(
@@ -911,6 +921,7 @@ async fn prepare_build(
             native,
             deadline,
             &[(3456, 1), (10310, 1)],
+            None,
         )
         .await;
     }
@@ -992,7 +1003,10 @@ async fn prepare_build(
     } else {
         &[(3276, 1), (3003, 1), (3457, 1)]
     };
-    prepare_items(root, authority, proof, &current, native, deadline, gear).await
+    prepare_items(
+        root, authority, proof, &current, native, deadline, gear, None,
+    )
+    .await
 }
 
 pub(crate) fn fixture_build_spec<'a>(
@@ -1044,6 +1058,7 @@ async fn prepare_items(
     native: &NativeGameplayState,
     deadline: tokio::time::Instant,
     item_ids: &[(u32, u32)],
+    named: Option<(u32, u32)>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     use crate::durability::item_mint::TypedDefinitionRef;
     use crate::durability::item_transfer::CurrentCharacterItemFence;
@@ -1116,7 +1131,7 @@ async fn prepare_items(
     let index = native
         .item_index()
         .ok_or("qualification Item index missing")?;
-    for (ordinal, &(id, quantity)) in item_ids.iter().enumerate() {
+    for (ordinal, &(id, quantity)) in item_ids.iter().chain(named.as_slice()).enumerate() {
         let key = format!("oteryn:item.tibia.i{id}");
         let definition = TypedDefinitionRef {
             family: "Item".into(),
@@ -1126,30 +1141,36 @@ async fn prepare_items(
                 .ok_or("qualification Item absent")?
                 .into(),
         };
-        if inventory
-            .equipment
-            .iter()
-            .chain(bag.entries.iter().map(|entry| &entry.item))
-            .any(|existing| existing.definition == definition && existing.quantity >= quantity)
+        if named.is_none()
+            && inventory
+                .equipment
+                .iter()
+                .chain(bag.entries.iter().map(|entry| &entry.item))
+                .any(|existing| existing.definition == definition && existing.quantity >= quantity)
         {
             continue;
         }
         let item = generation_item_facts(native, &definition)
             .map_err(|error| format!("qualification Item {key}: {error:?}"))?;
+        let offset = named.map_or(ordinal as u64, |(id, count)| {
+            (u64::from(id) << 7) | u64::from(count)
+        });
+        let claim_key = if named.is_some() {
+            format!("named-i{id}-{quantity}")
+        } else {
+            format!("i{id}")
+        };
         let request = RewardClaimMintRequest {
             backpack_outputs: false,
             additional_items: Vec::new(),
             // Reserved fixture ids cannot collide with the client's low command ids.
             command: crate::foundation::CommandRef::new(
                 current.current_game_session_id(),
-                crate::foundation::CommandId::new(u64::MAX - ordinal as u64)?,
+                crate::foundation::CommandId::new(u64::MAX - offset)?,
             ),
             claim: TypedDefinitionRef {
                 family: "RewardClaim".into(),
-                production_key: fixture_gear_claim(
-                    current.current_game_session_id(),
-                    &format!("i{id}"),
-                ),
+                production_key: fixture_gear_claim(current.current_game_session_id(), &claim_key),
                 revision_ref: "qualification-v1".into(),
             },
             source_placement: "oteryn:qualification.node-boot".into(),
