@@ -28,7 +28,10 @@ mod native;
 mod reward;
 pub(in crate::durability) mod storage;
 mod terminal;
-pub use native::{apply_soul_war_kill_in_transaction, soul_war_experience_in_transaction};
+pub use native::{
+    apply_soul_war_kill_in_transaction, soul_war_experience_for_shares_in_transaction,
+    soul_war_experience_in_transaction,
+};
 pub(crate) use reward::confirm_soul_war_reward_in_transaction;
 pub use reward::{
     PendingSoulWarReward, SOUL_WAR_REWARD_CLAIM, SOUL_WAR_REWARD_PLACEMENT,

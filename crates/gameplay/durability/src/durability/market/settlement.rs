@@ -193,7 +193,7 @@ fn visible_offset(action: u8, page: u32) -> Option<i64> {
 }
 
 /// History settles the full owner batch due at its cutoff. Placement caps open
-/// offers at 100 per Character. Lock books in key order before writing any escrow.
+/// offers at 100 per Character. The expiry writer locks each book in key order.
 async fn expire_owner_history(
     tx: &mut Transaction<'_, Postgres>,
     world: crate::foundation::WorldId,
@@ -201,11 +201,10 @@ async fn expire_owner_history(
 ) -> Result<()> {
     let offers: Vec<String> = sqlx::query_scalar(
         "SELECT o.offer_id::text FROM game_market_offers o
-         JOIN game_market_books b USING(world_id, definition_key)
          WHERE o.world_id=encode($1,'hex')::uuid AND o.character_id=encode($2,'hex')::uuid
            AND o.state=1 AND o.expires_at_us<=floor(extract(epoch FROM statement_timestamp())*1000000)::bigint
-         ORDER BY b.definition_key, o.offer_id
-         LIMIT 100 FOR UPDATE OF b",
+         ORDER BY o.definition_key, o.offer_id
+         LIMIT 100",
     )
     .bind(world.as_bytes().as_slice())
     .bind(character.as_bytes().as_slice())

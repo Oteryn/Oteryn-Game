@@ -199,6 +199,26 @@ fn personal_expiry_scenario(replay: bool, three_offers: bool) -> TestResult {
         }
         seed.commit().await?;
 
+        if replay {
+            let mut connection = h.root.try_acquire_ready()?;
+            sqlx::query("SET ROLE oteryn_game_runtime")
+                .execute(&mut *connection)
+                .await?;
+            let role: String = sqlx::query_scalar("SELECT current_user")
+                .fetch_one(&mut *connection)
+                .await?;
+            assert_eq!(role, "oteryn_game_runtime");
+            let returned = connection
+                .return_to_pool_observed_until(
+                    std::time::Instant::now() + std::time::Duration::from_secs(5),
+                )
+                .await;
+            assert!(matches!(
+                returned,
+                sqlx::pool::PoolConnectionReturnDisposition::ReturnedToIdle
+            ));
+        }
+
         let request = MarketRequest {
             action: if replay { 4 } else { 3 },
             definition: 0,
@@ -257,12 +277,18 @@ fn personal_expiry_scenario(replay: bool, three_offers: bool) -> TestResult {
         );
         if replay {
             let settled = snapshot(&h).await?;
+            let mut blocker = h.pool.begin().await?;
+            sqlx::query("SELECT 1 FROM game_market_books FOR UPDATE")
+                .execute(&mut *blocker)
+                .await?;
             let again = read().await?;
+            blocker.rollback().await?;
             assert_eq!(again, first);
             assert_eq!(snapshot(&h).await?, settled);
             let receipts: i64 = sqlx::query_scalar("SELECT count(*) FROM game_market_operations WHERE transaction_id=game_market_identity(encode($1,'hex')::uuid,'expire')")
                 .bind(offer.as_slice()).fetch_one(&h.pool).await?;
             assert_eq!(receipts, 1);
+            eprintln!("MARKET_HISTORY_RUNTIME_ASSERTIONS_COMPLETED due_offers={}", first.len());
         }
         drop(authority);
         drop(seal);

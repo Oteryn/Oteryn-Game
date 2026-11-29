@@ -100,3 +100,11 @@ fn scheduled_experience_and_store_boost_are_additive() {
         Ok(250)
     );
 }
+
+#[test]
+fn store_boost_uses_the_rounded_event_neutral_party_share() {
+    assert_eq!(
+        hunting_experience_for_shares(7, 4, 0, 50, 2000, false, 1),
+        Ok(16)
+    );
+}

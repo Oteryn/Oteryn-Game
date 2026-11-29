@@ -514,16 +514,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     if source.is_some_and(|source| !source.contains_all_killers(&participants)) {
                         return Err(DurabilityError::Unavailable);
                     }
+                    let mut event_neutral_shares = Vec::with_capacity(members.len());
                     for (request, current) in members.iter_mut().zip(&current.members) {
-                        let amount = match crate::durability::quest_state::soul_war::soul_war_experience_in_transaction(
-                            &mut tx, request.fence.character_id, &entry.creature, current.share,
+                        let [amount, event_neutral_share] = match crate::durability::quest_state::soul_war::soul_war_experience_for_shares_in_transaction(
+                            &mut tx, request.fence.character_id, &entry.creature,
+                            [current.share, current.event_neutral_share],
                         ).await {
                             Ok(amount) => amount,
                             Err(error) => return Ok(Err(error)),
                         };
+                        event_neutral_shares.push(event_neutral_share);
                         request.request.amount =
                             oteryn_simulation_determinism::ExactI64::new(amount);
-                        request.live_stamina = if current.share > 0 {
+                        request.live_stamina = if current.share > 0 || current.event_neutral_share > 0 {
                             states.stamina_after_experience(
                                 current.actor,
                                 current.session,
@@ -588,7 +591,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             party_revision: current.source.revision,
                             members,
                         },
-                        entry.event_experience_rate(),
+                        Some((entry.event_experience_rate(), &event_neutral_shares)),
                     )
                     .await
                     {
@@ -785,7 +788,7 @@ fn publish_stamina(
         return;
     };
     for member in &plan.members {
-        if member.share > 0
+        if (member.share > 0 || member.event_neutral_share > 0)
             && awards
                 .iter()
                 .any(|award| award.character == member.character)

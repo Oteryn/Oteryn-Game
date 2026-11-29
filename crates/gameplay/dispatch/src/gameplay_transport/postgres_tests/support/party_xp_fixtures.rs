@@ -81,6 +81,7 @@ pub(super) enum Case {
     ForgeBoostedExhausted,
     ForgeBoostedExhaustedDoubleLoot,
     ForgeDuplexRetry,
+    DoubleExperience,
 }
 
 impl Case {
@@ -191,18 +192,20 @@ async fn scenario(
     let forge_boosted_exhausted = matches!(
         case, Case::ForgeBoostedExhausted | Case::ForgeBoostedExhaustedDoubleLoot
     );
-    let loot_rate = match case {
-        Case::ForgeDoubleLoot | Case::ForgeBoostedExhaustedDoubleLoot => Some(200),
-        Case::ForgeReducedLoot => Some(1),
+    let double_experience = matches!(case, Case::DoubleExperience);
+    let event_rate = match case {
+        Case::DoubleExperience => Some(("exprate", 200)),
+        Case::ForgeDoubleLoot | Case::ForgeBoostedExhaustedDoubleLoot => Some(("lootrate", 200)),
+        Case::ForgeReducedLoot => Some(("lootrate", 1)),
         _ => None,
     };
-    let _forge_clock = loot_rate
-        .map(|rate| {
+    let _event_clock = event_rate
+        .map(|(kind, rate)| {
             use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
 
             let schedule = Schedule::parse(&format!(
-                r#"{{"events":[{{"name":"forge-loot","startdate":"01/01/2030",
-                    "enddate":"01/02/2030","ingame":{{"lootrate":{rate}}}}}]}}"#
+                r#"{{"events":[{{"name":"party-xp-test","startdate":"01/01/2030",
+                    "enddate":"01/02/2030","ingame":{{"{kind}":{rate}}}}}]}}"#
             ))
             .map_err(debug)?;
             Ok::<_, String>(test_clock::set(schedule, 1_893_456_000))
@@ -214,7 +217,7 @@ async fn scenario(
         | Case::ForgeBoostedExhausted
         | Case::ForgeBoostedExhaustedDoubleLoot
         | Case::ForgeDuplexRetry => Case::ForgeReplay,
-        Case::T94 => Case::Shared,
+        Case::T94 | Case::DoubleExperience => Case::Shared,
         Case::CharmCarnage
         | Case::TaskBoardParty
         | Case::TaskBoardUnbound
@@ -1659,7 +1662,9 @@ async fn scenario(
         .map(|r| r.1)
         .sum::<i64>();
     // Every Character here is level 1: the Global low-level bonus (+100%) doubles each award.
-    if matches!(case, Case::Inactive) {
+    if double_experience {
+        assert_eq!((first_award, second_award), (14, 14));
+    } else if matches!(case, Case::Inactive) {
         assert_eq!((first_award, second_award), (10, 0));
     } else if matches!(case, Case::Concurrent) {
         assert_eq!((first_award, second_award), (22, 22));
