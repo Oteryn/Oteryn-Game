@@ -135,19 +135,28 @@ fn reaudit_title_predicates_expired_award_can_be_earned_again() -> TestResult {
 
 #[test]
 fn reaudit_title_predicates_native_weapon_mastery() -> TestResult {
+    run_mastery(false)
+}
+
+#[test]
+fn reaudit_title_predicates_ink_sword_mastery() -> TestResult {
+    run_mastery(true)
+}
+
+fn run_mastery(ink_sword: bool) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(|| mastery_scenario().map_err(|error| error.to_string()))?
+        .spawn(move || mastery_scenario(ink_sword).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "title mastery scenario panicked")??;
     Ok(())
 }
 
-fn mastery_scenario() -> TestResult {
-    run(async |admin| {
+fn mastery_scenario(ink_sword: bool) -> TestResult {
+    run(async move |admin| {
         let started = std::time::Instant::now();
         let h = Harness::create_with_admission_seed(admin, "reaudit_title_mastery", true, false)
             .await?;
@@ -166,7 +175,11 @@ fn mastery_scenario() -> TestResult {
             .open_character_authority(&seal)
             .await
             .map_err(debug)?;
-        seed_mastery(&h).await?;
+        if ink_sword {
+            super::reaudit_title_predicates_fixtures::seed_ink_sword_mastery(&h).await?;
+        } else {
+            seed_mastery(&h).await?;
+        }
         assert!(
             h.root
                 .qualify_and_unlock_character_title(
@@ -186,7 +199,7 @@ fn mastery_scenario() -> TestResult {
         drop(seal);
         h.cleanup().await?;
         eprintln!(
-            "POSTGRES_COMPLETED reaudit_title_predicates_mastery {:?}",
+            "POSTGRES_COMPLETED reaudit_title_predicates_mastery ink_sword={ink_sword} {:?}",
             started.elapsed()
         );
         Ok(())

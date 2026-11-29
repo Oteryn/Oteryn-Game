@@ -1100,12 +1100,17 @@ mod connection {
                         MessageType, decode_state_delta, decode_wire_envelope,
                     };
 
-                    for (tomb, completed, notices) in [(1, 1, 1), (3, 2, 1), (1, 0, 0)] {
+                    for (tomb, completed, notices, tracked) in [
+                        (1, 1, 1, &[RATS_INDEX, TOMB_INDEX][..]),
+                        (3, 2, 1, &[RATS_INDEX, TOMB_INDEX][..]),
+                        (1, 0, 0, &[RATS_INDEX, TOMB_INDEX][..]),
+                        (1, 0, 1, &[][..]),
+                    ] {
                         let before =
                             Facts::with(&[(RATS_START, 1), (RATS_STAGE, 1), (TOMB_START, 1)]);
                         let mut committed = before.clone();
                         committed.tracks.insert(TOMB_START.into(), tomb);
-                        if completed != 0 {
+                        if completed != 0 || tracked.is_empty() {
                             committed.tracks.insert(RATS_STAGE.into(), 2);
                         } else {
                             committed.tracks.insert(RATS_START.into(), 2);
@@ -1116,8 +1121,7 @@ mod connection {
                         *authority.settled.borrow_mut() = Some(settled);
                         let continuity = SessionContinuity {
                             quest_log: QuestLogContinuity {
-                                tracked: TrackedQuests::new(&[RATS_INDEX, TOMB_INDEX])
-                                    .ok_or("tracked")?,
+                                tracked: TrackedQuests::new(tracked).ok_or("tracked")?,
                                 ..QuestLogContinuity::FRESH
                             },
                             ..selected(&[CAPABILITY_QUEST_LOG_V1, CAPABILITY_ZONES_NOLOGOUT_V1])
@@ -1257,7 +1261,7 @@ fn tracker_list_only_does_not_change_the_visible_line_or_continuity() {
     let before = continuity;
     let sent = state.sent.clone();
     let view = state.view;
-    let version = state.version;
+    let version = state.version();
     let bytes = QuestLogState::list_only(changed(facts.clone(), 2), false).expect("list");
     let log = decode_quest_log(&bytes).expect("valid");
     assert!(
@@ -1267,7 +1271,7 @@ fn tracker_list_only_does_not_change_the_visible_line_or_continuity() {
     assert_eq!(continuity, before);
     assert_eq!(state.sent, sent);
     assert_eq!(state.view, view);
-    assert_eq!(state.version, version);
+    assert_eq!(state.version(), version);
     assert!(
         state
             .refresh(&mut continuity, changed(facts, 2))

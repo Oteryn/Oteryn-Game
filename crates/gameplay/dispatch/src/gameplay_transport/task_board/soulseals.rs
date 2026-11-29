@@ -59,11 +59,10 @@ fn retain_qualified_fights(
                 let ProjectV2AuthoringProfileData::Creature(profile) = &r.profile.data else {
                     return false;
                 };
-                profile
-                    .bestiary
-                    .as_ref()
-                    .and_then(|bestiary| bestiary.occurrence.as_deref())
-                    == Some("common")
+                matches!(
+                    profile.bestiary.as_ref().and_then(|bestiary| bestiary.occurrence.as_deref()),
+                    Some("common" | "uncommon")
+                )
                     && crate::ai_think::CreatureAiTable::qualify_soulpit_creature(
                         runtime,
                         native,
@@ -377,7 +376,7 @@ mod tests;
 
 #[cfg(test)]
 #[test]
-fn soulseal_fights_require_common_occurrence() -> Result<(), String> {
+fn soulseal_fights_admit_common_and_uncommon_occurrences() -> Result<(), String> {
     use crate::foundation::{ChannelId, NodeId, WorldId};
 
     fn id(tag: u8) -> [u8; 16] {
@@ -422,10 +421,17 @@ fn soulseal_fights_require_common_occurrence() -> Result<(), String> {
                 .ok_or("native Black Sheep fight")?
                 .race;
 
+            let rare = fights
+                .iter()
+                .find(|fight| fight.species == "oteryn:creature.cake_golem")
+                .ok_or("native Cake Golem fight")?
+                .race;
+
             retain_qualified_fights(&mut fights, &runtime, native);
             assert!(fights.iter().any(|fight| fight.species == "oteryn:creature.rat"));
-            let offered = fights.iter().any(|fight| fight.race == sheep);
-            let refused = match select_fight(fights, sheep) {
+            assert!(select_fight(fights.clone(), sheep).is_ok());
+            let offered = fights.iter().any(|fight| fight.race == rare);
+            let refused = match select_fight(fights, rare) {
                 Err(TaskBoardReply::Payload(bytes)) => {
                     wire::Reply::decode(&bytes).map_err(debug)?.status == wire::Status::Refused
                 }
@@ -434,7 +440,7 @@ fn soulseal_fights_require_common_occurrence() -> Result<(), String> {
             assert_eq!(
                 (offered, refused),
                 (false, true),
-                "the uncommon Black Sheep must be absent from the catalogue and refused at entry"
+                "the very rare Cake Golem must be absent from the catalogue and refused at entry"
             );
             Ok(())
         })

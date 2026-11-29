@@ -78,8 +78,9 @@ async fn scenario_inner(admin: String, case: u8, world_type: Option<i16>) -> Tes
         None
     };
     h.seed_pvp_target().await?;
+    let find_fiend_case = matches!(case, 19 | 20);
     let cooldown_cast_replay_case = matches!(case, COOLDOWN_CASE | COOLDOWN_WITHOUT_PRESENTATION_CASE);
-    let has_observer = !matches!(case, 1 | 5 | 6) && !cooldown_cast_replay_case;
+    let has_observer = !matches!(case, 1 | 5 | 6) && !find_fiend_case && !cooldown_cast_replay_case;
     if has_observer {
         observer::admit(&h).await?;
     }
@@ -122,7 +123,7 @@ async fn scenario_inner(admin: String, case: u8, world_type: Option<i16>) -> Tes
         cp,
         room.clone(),
         native.spell_book().clone(),
-        if matches!(case, 5 | 6) { 4 } else { 2 },
+        if matches!(case, 5 | 6) || find_fiend_case { 4 } else { 2 },
     )?;
     deps.combat_room = Some(room);
     let mut owner = deps.owner(&h, &authority);
@@ -160,7 +161,7 @@ async fn scenario_inner(admin: String, case: u8, world_type: Option<i16>) -> Tes
             current_fence(&owner, session).await?,
             ExperienceAwardRequest {
                 occurrence: ExperienceRewardOccurrence::from_bytes(id(91)).map_err(debug)?,
-                amount: oteryn_simulation_determinism::ExactI64::new(98_800),
+                amount: oteryn_simulation_determinism::ExactI64::new(if find_fiend_case { 204_800 } else { 98_800 }),
                 context: progression.context.clone(),
                 policy_revision: progression.policy_revision.clone(),
                 reward_revision: progression.reward_revision.clone(),
@@ -231,7 +232,7 @@ async fn scenario_inner(admin: String, case: u8, world_type: Option<i16>) -> Tes
                     actor,
                     session,
                     crate::spell::cast::CharacterCastFacts {
-                        level: 20,
+                        level: if find_fiend_case { 25 } else { 20 },
                         ..crate::gameplay_transport::actor_spell::tests::FACTS
                     },
                     (0, 0),
@@ -385,6 +386,14 @@ async fn scenario_inner(admin: String, case: u8, world_type: Option<i16>) -> Tes
     }
     if case == UNSAVED_PARTY_CASE {
         let result = exiva_settings::unsaved_party(&h, &owner, admitted).await;
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        h.cleanup().await?;
+        return result;
+    }
+    if find_fiend_case {
+        let result = find_fiend(&owner, &mut admitted, native, case == 19).await;
         drop(owner);
         drop(authority);
         drop(seal);
@@ -642,6 +651,106 @@ async fn scenario_inner(admin: String, case: u8, world_type: Option<i16>) -> Tes
             .ok_or("unequipped")?;
         assert!(vitals.health < 100, "unequipped healing {vitals:?}");
     }
+    Ok(())
+}
+
+async fn find_fiend(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    native: &crate::content::native_gameplay::NativeGameplayState,
+    spoken: bool,
+) -> TestResult {
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 7])
+            .ok_or("ordinary cast and chat capabilities")?;
+    {
+        let mut runtime = owner.runtime.lock().await;
+        runtime
+            .install_companion_policies(native.policies().clone())
+            .map_err(debug)?;
+        let position = runtime
+            .read_actor_position(admitted.runtime_actor.ok_or("caster")?)
+            .map_err(debug)?
+            .position();
+        let key = "oteryn:creature.rat";
+        let health = u64::try_from(runtime.companion_policy(key).map_err(debug)?.maximum_health)?;
+        runtime
+            .begin_activation_spawn_sources(vec![(
+                vec![(
+                    (position.x + 1, position.y, position.floor),
+                    60_000,
+                    key.into(),
+                    health,
+                    false,
+                )],
+                5_000,
+            )])
+            .map_err(debug)?;
+        runtime.realize_activation_spawn_window(0).map_err(debug)?;
+        // Activation leaves player headroom and schedules the first Forge turn later.
+        let now = owner.owner_now().get() + u64::try_from(Duration::from_mins(1).as_micros())?;
+        owner.states.test_owner_time.store(
+            now + 1,
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        runtime
+            .drive_spawn_respawns(now, |_, _| false)
+            .map_err(debug)?;
+        assert!(runtime.nearest_fiendish(position, now).is_some());
+    }
+    let command = if spoken {
+        (
+            chat::COMMAND_TYPE_CHAT_INTENT,
+            chat::encode_chat_intent(&chat::ChatIntent::Say {
+                mode: chat::ChatSpeechMode::Say,
+                text: "exiva moe res".into(),
+            })
+            .map_err(debug)?,
+        )
+    } else {
+        let spell = (1..=owner.spells.source_len())
+            .filter_map(|i| u32::try_from(i).ok().and_then(std::num::NonZeroU32::new))
+            .find(|i| {
+                owner
+                    .spells
+                    .indexed(*i)
+                    .is_some_and(|s| s.name == "Find Fiend")
+            })
+            .ok_or("Find Fiend index")?;
+        (
+            actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT,
+            actor_spell::encode_spell_cast_intent(&actor_spell::SpellCastIntent {
+                spell,
+                target: actor_spell::SpellTarget::None,
+                aim_at_target: false,
+            }),
+        )
+    };
+    let (results, feedback) = exchange(owner, admitted, &[command], false, true).await?;
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0].0, CommandStatus::Accepted);
+    if spoken {
+        assert_eq!(
+            chat::decode_chat_intent_result(&results[0].1)
+                .map_err(debug)?
+                .disposition,
+            chat::ChatDisposition::Ok
+        );
+    } else {
+        assert_eq!(
+            actor_spell::decode_spell_cast_result(&results[0].1).map_err(debug)?,
+            actor_spell::SpellCastDisposition::Cast
+        );
+    }
+    let expected = "The monster is standing next to you. Be prepared to find a creature of difficulty level \"Unknown\".";
+    assert!(
+        feedback.iter().any(|line| matches!(
+            line, chat::ChatLine::Private { speaker_name, text }
+            if speaker_name == "Game" && text == expected
+        )),
+        "{feedback:?}"
+    );
+    eprintln!("POSTGRES_COMPLETED Find Fiend spoken={spoken}");
     Ok(())
 }
 

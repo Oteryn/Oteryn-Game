@@ -85,21 +85,22 @@ where
             state.version(),
         )
         .await;
+    let progressed = state.progressed(&observation);
     let Ok(changed) = state.refresh(&mut session.admitted.continuity.quest_log, observation) else {
         return Err(ServeEnd::Disconnected);
     };
-    let Some(domain) = changed else {
+    if let Some(domain) = changed {
+        let (delta_sequence, frame) =
+            quest_log_delta(session.generation, session.sequence, &domain)
+                .ok_or(ServeEnd::Disconnected)?;
+        session.sequence = delta_sequence;
+        session.admitted.continuity.server_sequence = session.sequence;
+        write_frame(stream, &frame)
+            .await
+            .map_err(|_| ServeEnd::Disconnected)?;
+    }
+    if !progressed {
         return Ok(());
-    };
-    let Some((delta_sequence, frame)) =
-        quest_log_delta(session.generation, session.sequence, &domain)
-    else {
-        return Err(ServeEnd::Disconnected);
-    };
-    session.sequence = delta_sequence;
-    session.admitted.continuity.server_sequence = session.sequence;
-    if write_frame(stream, &frame).await.is_err() {
-        return Err(ServeEnd::Disconnected);
     }
     zones_nologout_transport::emit_message(
         stream,

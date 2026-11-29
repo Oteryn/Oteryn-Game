@@ -217,8 +217,8 @@ pub struct QuestLogFault;
 #[derive(Debug, Default)]
 pub struct QuestLogState {
     view: Option<RequestedView>,
-    /// The copy version last projected.
-    version: Option<u64>,
+    /// The committed copy last observed on the refresh cadence.
+    observed: Option<QuestLogSource>,
     /// The payload last sent.
     sent: Vec<u8>,
     include_map_marks: bool,
@@ -315,7 +315,7 @@ impl QuestLogState {
             QuestLogObservation::Unavailable | QuestLogObservation::Unchanged => None,
         };
         let mut state = Self {
-            version: source.as_ref().map(|source| source.version),
+            observed: source.clone(),
             include_map_marks,
             mission_tracking,
             ..Self::default()
@@ -375,14 +375,22 @@ impl QuestLogState {
                 },
             )
             .ok()?;
-        self.version = Some(source.version);
         continuity.missions = missions;
         Some(self.delta(continuity, payload))
     }
 
-    /// The copy version this connection last projected, for the owner's change check.
-    pub const fn version(&self) -> Option<u64> {
-        self.version
+    /// The copy version last observed by the notice and delta refresh.
+    pub fn version(&self) -> Option<u64> {
+        self.observed.as_ref().map(|source| source.version)
+    }
+
+    pub(super) fn progressed(&self, observation: &QuestLogObservation) -> bool {
+        match (&self.observed, observation) {
+            (Some(before), QuestLogObservation::Changed(after)) => {
+                after.content.0.progressed(&*before.copy, &*after.copy)
+            }
+            _ => false,
+        }
     }
 
     /// Command type 22 after its rate check: `None` (`REJECTED`, nothing changes) when the copy
@@ -429,7 +437,6 @@ impl QuestLogState {
             )
             .ok()?;
         self.view = view;
-        self.version = Some(source.version);
         continuity.tracked = tracked;
         Some(self.delta(continuity, payload))
     }
@@ -443,8 +450,8 @@ impl QuestLogState {
         let QuestLogObservation::Changed(source) = observation else {
             return Ok(None);
         };
-        self.version = Some(source.version);
         let payload = self.encode(Some(&source), self.view, continuity)?;
+        self.observed = Some(source);
         if payload == self.sent {
             return Ok(None);
         }

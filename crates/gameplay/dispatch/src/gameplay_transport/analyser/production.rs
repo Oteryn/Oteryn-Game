@@ -1,6 +1,7 @@
 //! The owner-facing producer and connection reads. All live reads use their runtime guard.
 use super::*;
 use crate::combat::CapturedRewardPrincipal;
+use crate::content::{ReferenceItemField::Known, native_gameplay::NativeGameplayState};
 use crate::durability::{
     DurabilityError,
     admission_journal::party_target_binding::{
@@ -10,8 +11,11 @@ use crate::durability::{
     spell_owner_commit::SpellLanePermit,
     world_party::read_world_party_views_for_observations_in_transaction,
 };
-use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSession};
+use crate::gameplay_transport::{
+    ComposedFreshAdmission, connection::AdmittedSession, raid_notices::ServerMessageHub,
+};
 use oteryn_gameplay_entities::PartySnapshot;
+use oteryn_protocol_oteryn::zones_nologout::{MAX_SERVER_MOTD_BYTES, ServerMessage};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn analyser_snapshot(
@@ -111,7 +115,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             (principal, &entry.creature),
             party
                 .as_ref()
-                .and_then(|(observed, party)| observed.matches(&runtime).then_some(party)),
+                .filter(|(observed, party)| party.party_id.is_some() && observed.matches(&runtime))
+                .map(|(_, party)| {
+                    (
+                        &*self.states.server_messages,
+                        party,
+                        self.active_generation.and_then(|g| g.native_gameplay()),
+                    )
+                }),
             committed,
         );
     }
@@ -176,7 +187,11 @@ impl AnalyserStreams {
         receipts: &Mutex<DeathReceipts>,
         index: &crate::content::item_ref::ItemDefinitionIndex,
         kill: (&CapturedRewardPrincipal, &str),
-        party: Option<&PartySnapshot>,
+        party: Option<(
+            &ServerMessageHub,
+            &PartySnapshot,
+            Option<&NativeGameplayState>,
+        )>,
         committed: &[(
             crate::durability::item_mint::CommittedItemMint,
             crate::combat::LootDefinitionRef,
@@ -197,6 +212,7 @@ impl AnalyserStreams {
             return;
         };
         let mut items = Vec::new();
+        let mut descriptions = Vec::new();
         let mut gold = 0u64;
         for (mint, definition, quantity) in committed {
             if receipts.loot.contains(&mint.item_instance_id) {
@@ -217,13 +233,42 @@ impl AnalyserStreams {
             {
                 gold = gold.saturating_add(coin.worth() * u64::from(*quantity));
             }
+            if let Some((_, _, native)) = party {
+                let name = native
+                    .and_then(|native| {
+                        native.item_policy(&definition.production_key, &definition.revision_ref)
+                    })
+                    .and_then(|policy| match &policy.record().semantics.presentation {
+                        Known(presentation) => match &presentation.name {
+                            Known(name) => Some(name.as_str()),
+                            _ => None,
+                        },
+                        _ => None,
+                    })
+                    .unwrap_or(&definition.production_key);
+                descriptions.push(format!("{quantity} {name}"));
+            }
             items.push(AnalyserItemCount { item_type, count });
             receipts.loot.insert(mint.item_instance_id);
         }
         if items.is_empty() {
             return;
         }
-        let peers = party_loot_peers(runtime, principal, party);
+        if let Some((hub, party, _)) = party {
+            let policy = runtime.companion_policy(creature).ok();
+            let name = policy
+                .as_ref()
+                .map_or(creature, |policy| policy.display_name.as_str());
+            let mut text = format!("Loot of {name}: {}.", descriptions.join(", "));
+            if text.len() > MAX_SERVER_MOTD_BYTES {
+                text.truncate(text.floor_char_boundary(MAX_SERVER_MOTD_BYTES - 3));
+                text.push_str("...");
+            }
+            let message = ServerMessage::StatusText(text);
+            for session in party_loot_recipients(runtime, principal, party) {
+                hub.send_current(session, message.clone());
+            }
+        }
         for (ordinal, chunk) in items
             .chunks(oteryn_protocol_oteryn::analyser::MAX_ANALYSER_LOOT_ITEMS)
             .enumerate()
@@ -233,32 +278,20 @@ impl AnalyserStreams {
                 corpse_items: chunk.to_vec(),
                 gold: if ordinal == 0 { gold } else { 0 },
             };
-            if !peers.is_empty()
-                && let Ok(mut streams) = self.0.lock()
-            {
-                // Party copies are notices. The original owner accounts for the loot.
-                for &(actor, session) in &peers {
-                    if let Some(held) = streams.get_mut(&session).filter(|held| held.actor == actor)
-                    {
-                        let _ = held.pending.push(&fact);
-                    }
-                }
-            }
             self.push(principal.actor, principal.session, fact);
         }
     }
 }
 
-fn party_loot_peers(
+fn party_loot_recipients(
     runtime: &ChannelRuntimeV1,
     principal: &CapturedRewardPrincipal,
-    party: Option<&PartySnapshot>,
-) -> Vec<(ExactActorRef, GameSessionId)> {
-    let Some(party) = party.filter(|party| {
-        party.party_id.is_some()
-            && party.character == *principal.character.as_bytes()
-            && party.is_well_formed()
-    }) else {
+    party: &PartySnapshot,
+) -> Vec<GameSessionId> {
+    if party.party_id.is_none()
+        || party.character != *principal.character.as_bytes()
+        || !party.is_well_formed()
+    {
         return Vec::new();
     };
     runtime
@@ -266,13 +299,13 @@ fn party_loot_peers(
         .unwrap_or_default()
         .into_iter()
         .filter_map(|(actor, _, session)| {
-            let session = session.filter(|session| *session != principal.session)?;
+            let session = session?;
             let lease = runtime.bound_attacker_lease(actor, session).ok()?;
             party
                 .members
                 .iter()
                 .any(|member| &member.character == lease.character_id().as_bytes())
-                .then_some((actor, session))
+                .then_some(session)
         })
         .collect()
 }

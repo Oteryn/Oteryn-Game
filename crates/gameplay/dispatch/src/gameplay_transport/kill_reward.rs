@@ -4993,11 +4993,23 @@ mod party_loot_tests {
     use std::num::NonZeroU16;
 
     #[test]
+    fn party_kill_loot_notice_reaches_members() {
+        check_party_kill_loot(false);
+    }
+
+    #[test]
+    fn party_kill_loot_does_not_change_a_peers_personal_totals() {
+        check_party_kill_loot(true);
+    }
+
     #[allow(
         clippy::expect_used,
         reason = "fixture and wire assertions name the failed step"
     )]
-    fn party_kill_loot_notice_reaches_members() {
+    fn check_party_kill_loot(accounting: bool) {
+        use crate::gameplay_transport::raid_notices::ServerMessageHub;
+        use oteryn_protocol_oteryn::zones_nologout::ServerMessage;
+        let messages = ServerMessageHub::default();
         let tags = [31, 32, 33, 34];
         let (mut runtime, principal_actor, principal_session) =
             runtime_with_capacity(tags[0], tags.len());
@@ -5033,6 +5045,7 @@ mod party_loot_tests {
                 )
                 .expect("position");
             assert_eq!(streams.snapshot(actor, session, 1, None), Some(false));
+            assert!(messages.join(session, 1));
             (actor, session, character)
         });
         let [(actor, session, character), member, other_member, outsider] = players;
@@ -5093,7 +5106,7 @@ mod party_loot_tests {
                 &receipts,
                 &index,
                 (&principal, creature),
-                Some(&party),
+                Some((&messages, &party, None)),
                 &committed,
             )
         };
@@ -5108,20 +5121,44 @@ mod party_loot_tests {
             gold: coin.worth(),
         }];
 
+        if accounting {
+            // The peer has its own loot awaiting delivery when the party member kills.
+            streams.push(member.0, member.1, expected[0].clone());
+        }
         publish();
-        for (actor, session, _) in [players[0], member, other_member] {
+        let bytes = streams
+            .next(actor, session, 1)
+            .expect("owner's committed loot");
+        assert_eq!(
+            decode_analyser_facts(&bytes).expect("kill loot fact"),
+            expected
+        );
+        if accounting {
             let bytes = streams
-                .next(actor, session, 1)
-                .expect("party member received committed loot");
+                .next(member.0, member.1, 1)
+                .expect("peer's own loot");
             assert_eq!(
-                decode_analyser_facts(&bytes).expect("kill loot fact"),
+                decode_analyser_facts(&bytes).expect("peer's loot facts"),
                 expected
             );
         }
+        for (actor, session, _) in [member, other_member] {
+            assert!(streams.next(actor, session, 1).is_none());
+        }
+        for (_, session, _) in [players[0], member, other_member] {
+            assert_eq!(
+                messages.take(session, 1),
+                Some(ServerMessage::StatusText(format!(
+                    "Loot of {creature}: 1 {key}."
+                )))
+            );
+        }
         assert!(streams.next(outsider.0, outsider.1, 1).is_none());
+        assert!(messages.take(outsider.1, 1).is_none());
         publish();
         for (actor, session, _) in players {
             assert!(streams.next(actor, session, 1).is_none(), "replayed mint");
+            assert!(messages.take(session, 1).is_none(), "replayed loot notice");
         }
     }
 }

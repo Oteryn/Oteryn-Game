@@ -107,13 +107,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if let actor_spell::SpellTarget::Position(position) = &mut intent.target {
             position.floor = self.runtime_floor(position.floor);
         }
-        // Magic Rope has no text parameter, but shares the vertical relocation owner.
-        // Levitate still requires its explicit up/down parameter in that owner.
-        let vertical = self.spells.source_indexed(intent.spell).is_some_and(|(spell, _)| {
-            matches!(&spell.execution, crate::spell::Execution::NativeProfile(profile)
-                if profile.spell()["execution"]["native_behavior"]["key"].as_str() == Some("vertical_move"))
-        });
-        let implicit = vertical.then_some(
+        // Magic Rope and Find Fiend use the native parameter cast owner without text.
+        let parameterless_native =
+            self.spells
+                .source_indexed(intent.spell)
+                .is_some_and(|(spell, _)| {
+                    let crate::spell::Execution::NativeProfile(profile) = &spell.execution else {
+                        return false;
+                    };
+                    let behavior = &profile.spell()["execution"]["native_behavior"];
+                    match behavior["key"].as_str() {
+                        Some("vertical_move") => true,
+                        Some("locate_message") => {
+                            behavior["parameters"]["source"].as_str() == Some("nearest_fiendish")
+                        }
+                        _ => false,
+                    }
+                });
+        let implicit = parameterless_native.then_some(
             oteryn_protocol_oteryn::actor_spell_v2::ParameterSpellCastIntent {
                 intent,
                 parameter: None,

@@ -365,6 +365,47 @@ impl QuestLogContent {
         (catalogue.value(facts, track)? >= *at_least).then_some((catalogue, quest, completed))
     }
 
+    /// Detect a committed update to a journal start, completion or mission track.
+    pub fn progressed(
+        &self,
+        before: &(impl QuestLogFacts + ?Sized),
+        after: &(impl QuestLogFacts + ?Sized),
+    ) -> bool {
+        self.active.quests.iter().any(|active| {
+            let after_state = after.quest_state(&active.key);
+            let catalogue = match after_state {
+                Some(state) if !state.completed => self.revision(state.pinned_content_revision),
+                _ => Some(&self.active),
+            };
+            let Some(catalogue) = catalogue else {
+                return false;
+            };
+            let Some(index) = catalogue.index_of(&active.key) else {
+                return false;
+            };
+            let quest = &catalogue.quests[index];
+            let Some((track, start)) = quest.start.as_ref().filter(|_| quest.listable()) else {
+                return false;
+            };
+            let old = catalogue.value(before, track);
+            let new = catalogue.value(after, track);
+            (old != new && new == Some(*start))
+                || (before
+                    .quest_state(&active.key)
+                    .is_some_and(|state| state.completed)
+                    != after_state.is_some_and(|state| state.completed)
+                    && new.is_some_and(|value| value >= *start))
+                || quest.missions.iter().any(|mission| {
+                    let old = catalogue.value(before, &mission.track);
+                    let new = catalogue.value(after, &mission.track);
+                    old != new
+                        && new.is_some_and(|value| {
+                            (mission.start_value..=mission.end_value).contains(&value)
+                        })
+                })
+        })
+    }
+
     /// The quest list: every listed quest in ascending index.
     #[must_use]
     pub fn list(&self, facts: &(impl QuestLogFacts + ?Sized)) -> Vec<ListedQuest> {

@@ -316,6 +316,7 @@ fn prepare_find_fiend(
     caster: MovementLocalPosition,
     now: SemanticTimeMicros,
     parameter: Option<&str>,
+    completed_threshold: Option<u32>,
 ) -> Result<ParameterSpellCastResult, SpellCastDisposition> {
     if parameter.is_some() {
         return Err(SpellCastDisposition::Rejected);
@@ -341,7 +342,10 @@ fn prepare_find_fiend(
         .ok_or(SpellCastDisposition::Rejected)?;
     let dz = i32::from(caster.floor) - i32::from(target.position.floor);
     let located = oteryn_gameplay_spell_rules::locate::locate_fiend(dx, dy, dz);
-    let mut text = format!("The monster {}.", located.phrase());
+    let mut text = crate::spell::native_house_movement::fiend_location_message(
+        &located.phrase(),
+        completed_threshold,
+    );
     if let Some(remaining) = target.warning(now.get()) {
         let seconds = remaining.as_secs().max(1);
         let minute = std::time::Duration::from_mins(1).as_secs();
@@ -359,6 +363,35 @@ fn prepare_find_fiend(
         }),
         editor: None,
     })
+}
+
+async fn completed_fiend_bestiary(
+    tx: &mut Transaction<'_, Postgres>,
+    character: crate::domain::CharacterId,
+    runtime: &ChannelRuntimeV1,
+    content: &NativeGameplayState,
+    target: ExactActorRef,
+) -> Option<u32> {
+    let snapshot = runtime.companion_snapshot(target).ok()?;
+    let policy = &snapshot.state.policy;
+    let record = content.creature_profiles().records.iter().find(|record| {
+        record.profile.target.key == policy.definition_key
+            && record.profile.target.revision == policy.definition_revision
+    })?;
+    let crate::content::ProjectV2AuthoringProfileData::Creature(profile) = &record.profile.data
+    else {
+        return None;
+    };
+    let threshold = *profile.bestiary.as_ref()?.kill_thresholds.last()?;
+    let count: i64 = sqlx::query_scalar(
+        "SELECT kill_count FROM game_character_bestiary_progress WHERE character_id=encode($1,'hex')::uuid AND race_key=$2",
+    )
+    .bind(character.as_bytes().as_slice())
+    .bind(&policy.definition_key)
+    .fetch_optional(&mut **tx)
+    .await
+    .ok()??;
+    (count >= i64::from(threshold)).then_some(threshold)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -517,7 +550,20 @@ async fn prepare_parameter(
     match behavior["key"].as_str() {
         Some("creature_appearance") => (),
         Some("locate_message") if params["source"].as_str() == Some("nearest_fiendish") => {
-            result = prepare_find_fiend(runtime, p, now, intent.parameter.as_deref())?;
+            let completed_threshold = match runtime.nearest_fiendish(p, now.get()) {
+                Some(target) => {
+                    completed_fiend_bestiary(tx, fence.character_id, runtime, content, target.actor)
+                        .await
+                }
+                None => None,
+            };
+            result = prepare_find_fiend(
+                runtime,
+                p,
+                now,
+                intent.parameter.as_deref(),
+                completed_threshold,
+            )?;
         }
         Some("locate_message") if params["source"].as_str() == Some("online_player") => {
             let plan = crate::spell::find_person_execution::plan_find_person_in_transaction(
@@ -1457,18 +1503,25 @@ mod tests {
             .unwrap();
         let caster = runtime.read_actor_position(actor).unwrap().position();
         let now = SemanticTimeMicros::from_micros(selected_at);
-        for (caster, expected) in [
-            (caster, "The monster is far to the east."),
+        for (caster, expected, threshold, difficulty) in [
+            (caster, "The monster is far to the east.", None, "Unknown"),
             (
                 MovementLocalPosition { x: -1, ..caster },
                 "The monster is very far to the east.",
+                Some(500),
+                "Easy",
             ),
         ] {
-            let result = prepare_find_fiend(&runtime, caster, now, None).unwrap();
+            let result = prepare_find_fiend(&runtime, caster, now, None, threshold).unwrap();
             assert_eq!(result.disposition, SpellCastDisposition::Cast);
             let feedback = result.feedback.unwrap();
             assert_eq!(feedback.effect, PrivateSpellEffect::MagicBlue);
-            assert_eq!(feedback.text, expected);
+            assert_eq!(
+                feedback.text,
+                format!(
+                    "{expected} Be prepared to find a creature of difficulty level \"{difficulty}\"."
+                )
+            );
         }
     }
 

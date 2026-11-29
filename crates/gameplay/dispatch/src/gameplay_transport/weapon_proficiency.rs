@@ -14,8 +14,8 @@ use crate::durability::character_proficiency::{
 };
 use oteryn_gameplay_content::content::{
     ImportedShapingUnit, ImportedWeaponProficiencyBinding, ImportedWeaponProficiencyData,
-    ProjectV2ExactRatio, ProjectV2Family, ProjectV2ProficiencyPerk,
-    ProjectV2ProficiencyThresholdClass, import_committed_weapon_proficiency_data,
+    ProjectV2ExactRatio, ProjectV2ProficiencyPerk, ProjectV2ProficiencyThresholdClass,
+    import_committed_weapon_proficiency_data,
 };
 use oteryn_gameplay_domain::domain::weapon_proficiency::{
     ProficiencyKillContributor, ProficiencyModifiedPerk, ProficiencySelectionShape,
@@ -301,33 +301,7 @@ impl ProductionProficiencyCatalogue {
     }
     pub fn embedded() -> Option<Arc<Self>> {
         let data = import_committed_weapon_proficiency_data().ok()?;
-        let published: Vec<ImportedWeaponProficiencyBinding> =
-            serde_json::from_value(data.progression_ruleset().get("weapon_bindings")?.clone())
-                .ok()?;
-        // Published per-weapon tables take precedence over the staged client bindings.
-        let mut overrides = BTreeMap::new();
-        for binding in published {
-            let item = &binding.item;
-            let profile = &binding.profile_binding;
-            let definition = data.definitions().get(&profile.key)?;
-            let item_id = item
-                .key
-                .strip_prefix("oteryn:item.tibia.i")?
-                .parse::<u32>()
-                .ok()?;
-            if item.family != ProjectV2Family::Item
-                || item_id == 0
-                || item.key != format!("oteryn:item.tibia.i{item_id}")
-                || item.revision.is_empty()
-                || profile.family != ProjectV2Family::Proficiency
-                || profile.revision != definition.identity.revision
-                || overrides.insert(item.key.clone(), binding).is_some()
-            {
-                return None;
-            }
-        }
-        let mut bindings = data.bindings().clone();
-        bindings.extend(overrides);
+        let bindings = data.effective_bindings().ok()?;
         let encoded = serde_json::to_vec(&data).ok()?;
         Some(Arc::new(Self {
             data: Arc::new(data),
