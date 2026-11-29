@@ -21,7 +21,7 @@
 | D183 | CHAR-NAME-1 (4b): a reservation is held while its Character holds the name; after a rename or deletion the name stays blocked for everyone for 30 days | owner via lane | 5906729949 |
 | D184 | CHAR-NAME-1 (5a): the name travels as the required `requested_name` in bootstrap intent v2; Platform and Game change in lockstep and Game refuses v1 | owner via lane | 5906729949 |
 | D185 | New `.github/workflows/charm-authoring-schema.yml` authorized in #1293 at head `d89f30f3` (read-only permissions, pinned actions). That exact file only (Q41a) | owner | 5906738265 |
-| D186 | Refines 16a (Q42c): on an auto-attack hit on a target other than the main one, Low Blow, Savage Blow and the leech charms all apply; proc and charm damage still triggers no charm (12b) | owner | 5906844443 |
+| D186 | Refines 16a (Q42c): on an auto-attack hit on a target other than the main one, Low Blow, Savage Blow and the leech charms all apply; proc and charm damage still triggers no charm (12b). Owner decision 2026-11-29: Cleave extension hits trigger no charms and grant no life or mana leech, including charm-based leech. D186 still applies to other secondary auto-attack targets. | owner | 5906844443 |
 | D187 | In #1316 only the pinned Platform commit may change, and only to the merge commit of Oteryn-Platform#1428, in the listed pin files (Q43a). Q44 was resolved by the control plane from evidence: no backfill migration is needed now | owner, control plane | 5907026698 |
 | D188 | ADR-0021 (1a): the full base map loads eagerly into a compact server model shared read-only by the channels of a World | owner via Sol | 5907138288 |
 | D189 | ADR-0021 (2a): B3 stays the source; the server reads only a compiled server World Bundle | owner via Sol | 5907138288 |
