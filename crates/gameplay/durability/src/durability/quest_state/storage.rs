@@ -545,6 +545,12 @@ pub(super) async fn load_receipt(
                 r.pinned_content_revision, r.definition_hash, r.completes, r.track_keys, \
                 r.values_before, r.values_after, r.original_character_revision::text, \
                 r.committed_character_revision::text, \
+                CASE WHEN r.transition_key = 'oteryn:quest-callback/great-dragon-hunt-hoard' \
+                     AND r.cause_kind = 'use' THEN ( \
+                    SELECT i.definition_production_key FROM game_reward_claim_mint_receipts m \
+                    JOIN game_item_instances i USING (item_instance_id) \
+                    WHERE m.character_id = r.character_id AND m.game_session_id = r.cause_id \
+                      AND m.command_id = r.cause_ordinal AND m.created_xact_id = r.created_xact_id) END AS hoard_reward, \
                 x.reward_occurrence_id::text AS xp_occurrence, x.amount AS xp_amount \
            FROM game_character_quest_receipts r \
            LEFT JOIN game_character_quest_xp_obligations x \
@@ -592,7 +598,7 @@ pub(super) fn decode_receipt(
         _ => return Err(DurabilityError::InvalidStoredState),
     };
     Ok(CommittedQuestTransition {
-        hoard_reward: None,
+        hoard_reward: row.try_get("hoard_reward")?,
         character_id: CharacterId::from_bytes(uuid_text(row.try_get("character_id")?)?)
             .map_err(invalid)?,
         cause: QuestCause::stored(
