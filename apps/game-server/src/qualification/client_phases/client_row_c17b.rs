@@ -150,14 +150,10 @@ async fn journey(clients: &SeamClients<'_>, caster_capture: &oteryn_session::tes
     if vitals_before.mana < 460 {
         return Err("C17b lacks mana for both Invisibility and the 20-mana Support probe".into());
     }
-    let cast_sent = tokio::time::Instant::now();
-    let (cast, frames) = oteryn_session::test_support::capture_command_results(caster.cast_spell(
-        spell,
-        SpellTarget::None,
-        false,
-    ))
-    .await;
-    let cast = cast?;
+    let attempts = full_row_c17b::cast_invisible(&mut caster, spell).await?;
+    let accepted = attempts.last().ok_or("C17b missing accepted cast attempt")?;
+    let cast_sent = accepted.sent;
+    let cast = &accepted.outcome;
     require_mechanic_acceptance(cast.status, "C17b.client Invisibility")?;
     if cast.disposition != SpellCastDisposition::Cast {
         return Err(format!("C17b.client Invisibility cast refused: {cast:?}").into());
@@ -170,7 +166,7 @@ async fn journey(clients: &SeamClients<'_>, caster_capture: &oteryn_session::tes
     let observer_sequence = observer.last_server_sequence();
     let observer_session = uuid_text(observer.join_snapshot().game_session_id.as_bytes());
     let (received, commands) = capture.take();
-    write_capture(clients, caster_ref, &cast, &frames, caster_session.clone(),
+    write_capture(clients, caster_ref, cast, &accepted.frames, caster_session.clone(),
         observer_sequence, observer_session, received, commands)?;
 
     let group = group?;

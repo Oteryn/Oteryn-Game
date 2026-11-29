@@ -2385,6 +2385,14 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         )
         .await
     }
+    #[cfg(feature = "qualification-cast-evidence")]
+    fn log_unstarted_cast(&self, command: CommandRef) {
+        let session_id = command.game_session_id().as_bytes().iter()
+            .map(|byte| format!("{byte:02x}")).collect::<String>();
+        eprintln!("SEAM_EVIDENCE c17b_cast_unstarted session={session_id} command={} server_us={}",
+            command.command_id().get(), self.owner_now().get());
+    }
+
     /// A failed read can refuse a fresh cast, but an original cast may
     /// already have a retained attempt or a committed result to replay.
     async fn refuse_unstarted_native_cast(
@@ -2410,6 +2418,8 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 Ok(None)
             )
         {
+            #[cfg(feature = "qualification-cast-evidence")]
+            self.log_unstarted_cast(command);
             NativeCastDispatch::Outcome(super::SpellCastOutcome::rejected())
         } else {
             NativeCastDispatch::Pending
@@ -2795,6 +2805,8 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                             && lease.generation() == fence.character_lease_generation
                     })
             {
+                #[cfg(feature = "qualification-cast-evidence")]
+                self.log_unstarted_cast(command);
                 return rejected();
             }
             return NativeCastDispatch::Pending;
