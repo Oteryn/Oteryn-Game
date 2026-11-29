@@ -36,7 +36,7 @@ pub(in crate::durability) fn dragon_corpse_binding<'a>(
 
 /// The caller holds the complete item/command fence and the Character root lock.
 /// The same transaction owns the terrain CAS and any gathering outputs.
-/// False refuses the terrain transaction when eligible credit cannot fit.
+/// False refuses the terrain transaction when eligible credit cannot commit.
 pub(in crate::durability) async fn credit_dragon_corpse(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     fence: CurrentCharacterItemFence,
@@ -58,7 +58,7 @@ pub(in crate::durability) async fn credit_dragon_corpse(
     }
     let character = fence.character_id;
     let id = character.as_bytes().as_slice();
-    let (revision, level): (String, i64) = sqlx::query_as(
+    let progression: Option<(String, i64)> = sqlx::query_as(
         "SELECT r.character_revision::text, p.level
          FROM game_character_roots r JOIN game_character_progression_state p USING(character_id)
          WHERE r.character_id=encode($1,'hex')::uuid
@@ -67,8 +67,11 @@ pub(in crate::durability) async fn credit_dragon_corpse(
     )
     .bind(id)
     .bind(catalogue.content_revision())
-    .fetch_one(&mut **tx)
+    .fetch_optional(&mut **tx)
     .await?;
+    let Some((revision, level)) = progression else {
+        return Ok(true);
+    };
     let root_revision = revision
         .parse()
         .map_err(|_| DurabilityError::InvalidStoredState)?;
@@ -136,6 +139,16 @@ pub(in crate::durability) async fn credit_dragon_corpse(
         }
     };
     if !super::capacity::tracks_fit(tx, character, &keys, stored.len()).await? {
+        return Ok(false);
+    }
+    let pending: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_character_pending_respawns
+         WHERE character_id=encode($1,'hex')::uuid)",
+    )
+    .bind(id)
+    .fetch_one(&mut **tx)
+    .await?;
+    if pending {
         return Ok(false);
     }
     if !matches_receipt(tx, fence, &request, DRAGON_CORPSE, usage).await? {
