@@ -791,8 +791,7 @@ pub(super) async fn bank_balance(tx: &mut FixtureDb, clients: &SeamClients<'_>) 
     .await?)
 }
 
-// Apply the rollout switch with the same exclusive fence as the production
-// activation transaction, before entering the offline funding transaction.
+// Seed the gold precondition without changing the settlement rollout switch.
 async fn fixture_bank(
     tx: &mut FixtureDb,
     clients: &SeamClients<'_>,

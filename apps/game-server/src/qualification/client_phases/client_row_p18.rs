@@ -586,7 +586,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     prepare_station_travel(&fixture, "P18.client").await?;
     character_prep::grant_item(&fixture, 3267, 2).await?;
     character_prep::grant_item(&fixture, 3043, 3).await?;
-    evidence("FIXTURE row=P18.client input=carried_fusion_gold gold=30000");
+    evidence("FIXTURE row=P18.client input=fusion_operands item=3267 count=2 tier=0 gold=30000");
     super::harness_support::asserted_logout(&mut fixture, clients.url).await?;
     drop(fixture);
     seed_dust("P18.client", clients).await?;
@@ -618,7 +618,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         cores: 0,
         slivers: 0,
     };
-    if opening_page.after != 0
+    if opening_page.items.len() != 2
+        || opening_page.after != 0
         || opening_page.next.is_some()
         || opening_page.resources != opening_resources
     {
@@ -818,6 +819,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .as_ref()
         .ok_or("Fusion Browse page missing")?;
     if opening_page.items != reviewed_page.items
+        || reviewed_page.after != 0
+        || reviewed_page.next.is_some()
         || !opening_page.items.contains(&item(pair.0))
         || !opening_page.items.contains(&item(pair.1))
     {

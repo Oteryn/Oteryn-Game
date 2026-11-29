@@ -194,7 +194,7 @@ fn replay_live(root: &std::path::Path) -> Result<(), Box<dyn std::error::Error>>
         slivers: 0,
     };
     if !panel.open
-        || opening_page.items.len() < 2
+        || opening_page.items.len() != 2
         || opening_page.after != 0
         || opening_page.next.is_some()
         || opening_page.resources != opening_resources
@@ -257,7 +257,10 @@ fn replay_live(root: &std::path::Path) -> Result<(), Box<dyn std::error::Error>>
                 .page
                 .as_ref()
                 .ok_or("Fusion Browse page missing")?;
-            if reviewed_page.items.len() < 2 || opening_page.items != reviewed_page.items {
+            if opening_page.items != reviewed_page.items
+                || reviewed_page.after != 0
+                || reviewed_page.next.is_some()
+            {
                 return Err("Forge opening Browse items differ from the reviewed picker".into());
             }
             previous = (*id, *sequence);
