@@ -294,6 +294,22 @@ pub(super) fn encode(
         Dispatch::CharacterInfo(
             crate::gameplay_transport::character_info::CharacterInfoReply::Payload(payload),
         ) => (CommandStatus::Accepted, std::mem::take(payload)),
+        Dispatch::CharacterInfo(
+            crate::gameplay_transport::character_info::CharacterInfoReply::TitleIneligible(title),
+        ) => {
+            use oteryn_protocol_oteryn::character_info::{
+                CAPABILITY_TITLE_SELECTION_REFUSAL_V1, encode_ineligible_title,
+            };
+            let payload = if session
+                .selected_capabilities
+                .contains(CAPABILITY_TITLE_SELECTION_REFUSAL_V1)
+            {
+                encode_ineligible_title(*title).to_vec()
+            } else {
+                Vec::new()
+            };
+            (CommandStatus::Rejected, payload)
+        }
         Dispatch::Timed(payload, _) => (
             if crate::gameplay_transport::timed_item_wire::accepted(payload)
                 || stale_timed_inspection(command.payload, payload)

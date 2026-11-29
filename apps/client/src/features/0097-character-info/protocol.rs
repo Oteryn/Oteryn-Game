@@ -4,6 +4,7 @@ use oteryn_client_runtime::{
     raw_feature::{FeatureCommand, GatedCommandResult},
 };
 use oteryn_client_ui::character_info::{Intent, Panel};
+use oteryn_client_ui::title_selection_refusal::refusal_feedback;
 
 fn operation(panel: &Panel, intent: Intent) -> Result<wire::CharacterInfoOperation, String> {
     use wire::CharacterInfoOperation as Op;
@@ -69,6 +70,12 @@ pub(in crate::play) fn apply(
         return;
     }
     panel.pending = false;
+    if panel.title_refusal_selected
+        && let Some(feedback) = refusal_feedback(&command.payload, result.status, &result.payload)
+    {
+        panel.feedback = feedback.into();
+        return;
+    }
     if !accepted(result) {
         panel.feedback = tr!("The server refused the request").into();
         return;

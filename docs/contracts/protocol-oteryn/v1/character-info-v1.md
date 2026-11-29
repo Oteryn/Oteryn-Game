@@ -35,6 +35,20 @@ Eternity earns this permanent title in the same fenced quest transaction; the
 Character title owner supplies its ordinary query, unlock and selection behavior.
 The existing `u8` title fields and capability 97 are unchanged.
 
+### Title selection refusal (P12a)
+
+`Select` uses request bytes `03 <title_id:u8>` (`00` clears the selection).
+Its accepted result payload is `03 <revision:u64 little-endian>`.
+
+`TITLE_SELECTION_REFUSAL_V1` (668) requires `CHARACTER_INFO_V1` (97).
+With 668 selected, an unearned or expired requested title returns
+`CommandStatus::Rejected` with the one-byte payload `<title_id:u8>`.
+An expired title is one whose unlock condition no longer holds, for example a ranking-based title the character has dropped out of.
+Without 668, the same refusal has an empty payload. Authority failures
+return `CommandStatus::Rejected` with an empty payload in either case.
+In the `CommandResult` body, status is `10 02` and payload field 5 is
+`2a 00` for an empty refusal or `2a 01 <title_id>` for a typed refusal.
+
 ### Catalogue extension and automatic unlock (PAR-P12a)
 
 The catalogue appends IDs 6–43 (`CharacterTitle::ALL` in

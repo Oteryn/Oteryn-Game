@@ -4,6 +4,7 @@
 //! these models; this module does not become a second owner of deaths or items.
 
 pub const CAPABILITY_CHARACTER_INFO_V1: u32 = 97;
+pub const CAPABILITY_TITLE_SELECTION_REFUSAL_V1: u32 = 668;
 pub const COMMAND_TYPE_CHARACTER_INFO: u32 = 113;
 pub const MAX_PAGE_SIZE: u8 = 50;
 pub const HISTORY_WINDOW_MS: i64 = 30 * 24 * 60 * 60 * 1_000;
@@ -21,6 +22,19 @@ pub enum CharacterInfoOperation {
     LookVisible {
         character: [u8; 16],
     },
+}
+
+/// The payload of a negotiated, rejected Select for an ineligible title.
+pub const fn encode_ineligible_title(title: CharacterTitle) -> [u8; 1] {
+    [title.id()]
+}
+
+/// Empty legacy or authority refusals carry no title. Use only for a rejected Select.
+pub fn decode_ineligible_title(payload: &[u8]) -> Option<CharacterTitle> {
+    let [title] = payload else {
+        return None;
+    };
+    CharacterTitle::from_id(*title)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -727,6 +741,19 @@ pub struct CharacterSummary {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn title_refusal_preserves_empty_legacy_bytes() {
+        assert_eq!(decode_ineligible_title(&[]), None);
+        assert_eq!(decode_ineligible_title(&[0]), None);
+        assert_eq!(decode_ineligible_title(&[3, 1, 0, 0, 0, 0, 0, 0, 0]), None);
+        for title in CharacterTitle::ALL {
+            assert_eq!(
+                decode_ineligible_title(&encode_ineligible_title(title)),
+                Some(title)
+            );
+        }
+    }
 
     #[test]
     fn p12a_source_backed_kill_and_charm_titles_are_admitted() {
