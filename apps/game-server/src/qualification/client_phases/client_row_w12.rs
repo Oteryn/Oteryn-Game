@@ -55,7 +55,7 @@ pub(super) async fn staged_character(
         request_fixture_control(
             uuid_text(initial.join_snapshot().game_session_id.as_bytes()),
             "--profile",
-            "w12-donation".into(),
+            "w12-donation".to_owned(),
         )
         .await
         .map_err(|reason| format!("W12 crystal-coin fixture refused: {reason}"))?;
