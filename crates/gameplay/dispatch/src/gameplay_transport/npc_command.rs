@@ -14,6 +14,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
 
+use oteryn_gameplay_entities::rashid_schedule::RASHID_NPC_KEY;
 use oteryn_gameplay_npc::npc_talk::asks_to_trade_for;
 use oteryn_protocol_oteryn::npc_service::{
     NpcConversation, NpcConversationState, NpcIntentDisposition, NpcTalkIntent, NpcTradeIntent,
@@ -92,6 +93,7 @@ struct SessionNpc {
     /// Display cache only; the NPC trade writer independently checks quest points.
     grizzly_shop_points: Option<i64>,
     grizzly_shop_items: std::collections::BTreeSet<String>,
+    rashid_trade_allowed: bool,
     quest_shop_offers: std::collections::BTreeSet<(
         String,
         String,
@@ -439,6 +441,17 @@ impl NpcConversations {
                     })
             {
                 return None;
+            }
+            if npc.key == RASHID_NPC_KEY
+                && !self.sessions.lock().is_ok_and(|sessions| {
+                    sessions.get(&session).is_some_and(|state| state.rashid_trade_allowed)
+                })
+            {
+                outcome.conversation = Some(NpcConversation {
+                    open: Some((intent.npc_actor, NpcConversationState::Open)),
+                    lines: vec!["Sorry, but you do not belong to my exclusive customers. I have to make sure that I can trust in the quality of your wares.".into()],
+                });
+                return self.close_window(session, None);
             }
             if let Some(category) = category {
                 outcome.conversation = Some(NpcConversation {
@@ -902,7 +915,7 @@ pub(super) async fn npc_bank_talk(
         .npc_conversations
         .refresh_quest_shop_context(
             session,
-            quest_shop::eligible_items(admission, session, native, blank_scroll_available),
+            quest_shop::context(admission, session, native, blank_scroll_available),
         );
     let ordinary = conversations.talk_admitted(
         &admission.states.chat,
