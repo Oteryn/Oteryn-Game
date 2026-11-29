@@ -410,13 +410,23 @@ async fn prepare_hunter(
     clients: &SeamClients<'_>,
     world: &BundleWorld,
     recording: oteryn_dev_client::WireRecording,
+    capacity_log: &std::path::Path,
 ) -> TestResult<(DevClientSession, u64)> {
     character_prep::declare_seeded(
         "P22d.full",
         "sorcerer-level-150,authored-rat-road-placement",
         "the authored rat route and combat-lock wait exceed the ordinary character budget",
     );
+    let capacity_start = std::fs::metadata(capacity_log)?.len();
     let mut client = connect_world(clients, 0xd5).await?;
+    let admission_sequence = client.last_server_sequence();
+    first_capacity(
+        &mut client,
+        capacity_log,
+        capacity_start,
+        admission_sequence,
+    )
+    .await?;
     selected(&client)?;
     let old = client.join_snapshot().game_session_id;
     let original = tile(client.world_spatial().actor_position)?;
@@ -742,7 +752,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
     let capacity_start = std::fs::metadata(&capacity_log)?.len();
     let recording = oteryn_dev_client::WireRecording::default();
     let (mut client, admission_sequence) =
-        prepare_hunter(clients, world, recording.clone()).await?;
+        prepare_hunter(clients, world, recording.clone(), &capacity_log).await?;
     let initial_capacity = first_capacity(
         &mut client,
         &capacity_log,
