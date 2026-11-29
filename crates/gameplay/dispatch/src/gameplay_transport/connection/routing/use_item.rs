@@ -30,6 +30,31 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     if decoded.is_ok() && let (Some(ledger), Some(reference)) = (ledger, reference) {
         ledger.remember_use_wire(reference, command.payload)?;
     }
+    // A plain USE on a published corpse is a view operation. Unrelated item
+    // writers can leave an unresolved receipt and end a command without a reply.
+    if let Ok(UseIntent {
+        target: UseTarget::Item(handle),
+        use_with: None,
+        use_with_map_item: None,
+        use_with_position: None,
+    }) = &decoded
+        && let Some(view) = item_view.as_mut()
+        && let Some(key) = view.resolve(*handle)
+        && (view.is_map_corpse(key) || matches!(key, ItemKey::Entity(_)))
+    {
+        let observation = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            authority.observe_item_target(actor, key),
+        )
+        .await
+        .ok()
+        .flatten();
+        let (decision, delta) = observation
+            .and_then(|observation| view.open(key, observation).ok())
+            .unwrap_or((OpenDecision::StaleState, None));
+        admitted.continuity.item_view = view.continuity();
+        return Some(Dispatch::UseItem(decision, delta));
+    }
     // A harvest can have sent its durable write before an opaque error or timeout.
     if let Ok(UseIntent {
         target: UseTarget::WorldObject(target),
@@ -611,9 +636,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                     (Some(view), Some(key), Some(observation)) => {
                         let opened = view.open(key, observation);
                         admitted.continuity.item_view = view.continuity();
-                        let Ok((decision, delta)) = opened else {
-                            return None;
-                        };
+                        let (decision, delta) = opened.unwrap_or((OpenDecision::StaleState, None));
                         Dispatch::UseItem(decision, delta)
                     }
                     _ => Dispatch::UseItem(OpenDecision::StaleState, None),
