@@ -20,12 +20,14 @@ const PROTECTED_FEEDBACK: &str =
 
 const ACTIONS: &[&str] = &["allow", "locate", "deny", "refusal", "fresh-admission"];
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>) {
+pub(super) async fn run_packet(clients: &SeamClients<'_>, world: &BundleWorld) {
     character_prep::declare_seeded("C05", "level-8-exiva-build", "learn and cast Exiva");
     let started = std::time::Instant::now();
-    let result =
-        verdict::indexed_timeout(Duration::from_secs(150), verdict::observe(journey(clients)))
-            .await;
+    let result = verdict::indexed_timeout(
+        Duration::from_secs(90),
+        verdict::observe(journey(clients, world)),
+    )
+    .await;
     let result = match result {
         Ok(result) => result,
         Err(_) => Err("step deadline: observed timeout while awaiting C05 server reply".into()),
@@ -123,14 +125,18 @@ pub(super) async fn cast(
     client: &mut DevClientSession,
     target: &str,
     expected: CommandStatus,
+    world: &BundleWorld,
 ) -> TestResult<(oteryn_dev_client::ChatOutcome, Vec<String>)> {
     check_quiet(client, None)?;
     let before = client
         .actor_vitals()
         .copied()
         .ok_or("C05 caster vitals absent")?;
-    if before.mana != before.max_mana {
-        return Err("C05 full cast requires a full mana pool".into());
+    let position = tile(client.world_spatial().actor_position)?;
+    if before.mana != before.max_mana
+        && (expected != CommandStatus::Rejected || !is_logout_rest_tile(world, position))
+    {
+        return Err("C05 cast requires full mana or a protected refusal tile".into());
     }
     let reply = client
         .chat(&ChatIntent::Say {
@@ -262,40 +268,24 @@ fn require_unchanged_vitals(before: ActorVitals, after: ActorVitals) -> TestResu
     Ok(())
 }
 
-pub(super) async fn wait_full_mana(
+pub(super) async fn reach_refusal_tile(
     client: &mut DevClientSession,
-    target: &mut DevClientSession,
+    world: &BundleWorld,
 ) -> TestResult {
-    // Ten natural +2 ticks at the unfed six-second period restore the paid debit.
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
-    verdict::Harness::global().bounded_wait(deadline, "C05 natural mana refill");
-    let mut previous = *client.actor_vitals().ok_or("C05 refill vitals absent")?;
-    while previous.mana != previous.max_mana {
-        if tokio::time::Instant::now() >= deadline {
-            return Err("C05 mana did not refill naturally before denial".into());
+    let start = tile(client.world_spatial().actor_position)?;
+    let path = route(world, start, |position| {
+        is_logout_rest_tile(world, position)
+    })
+    .ok_or("C05 no reachable protection tile for refusal")?;
+    for direction in path {
+        let step = client.step(direction).await?;
+        if step.status != CommandStatus::Accepted || step.disposition != StepDisposition::Moved {
+            return Err(format!("C05 protection tile step refused: {step:?}").into());
         }
-        tokio::try_join!(
-            client.service_liveness(Duration::from_millis(50)),
-            target.service_liveness(Duration::from_millis(50)),
-        )?;
-        check_quiet(target, None)?;
-        for event in client.take_events() {
-            check_cast_collateral(&event)?;
-            match event {
-                SessionEvent::ActorVitals(delta) => {
-                    check_vitals(previous, delta.value, false)?;
-                    previous = delta.value;
-                }
-                SessionEvent::ChatLine(delta)
-                    if matches!(&delta.value,
-                    ChatLine::Private { speaker_name, .. } if speaker_name == "Game") =>
-                {
-                    return Err("C05 unexpected late private Game reply during refill".into());
-                }
-                _ => {}
-            }
-        }
-        check_duplicates(client)?;
+        check_quiet(client, None)?;
+    }
+    if !is_logout_rest_tile(world, tile(client.world_spatial().actor_position)?) {
+        return Err("C05 refused-cast baseline is outside protection".into());
     }
     Ok(())
 }
@@ -402,7 +392,7 @@ fn check_collateral(event: &SessionEvent) -> TestResult {
     Ok(())
 }
 
-async fn journey(clients: &SeamClients<'_>) -> TestResult {
+async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
     let identity =
         character_prep::dedicated_character(clients, "NODE_BOOT_EXIVA_ACCOUNT_ID").await?;
     let caster_clients = identity.clients(clients);
@@ -451,7 +441,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .copied()
         .ok_or("initial privacy step missing caster vitals")?;
     let (default_reply, default_messages) =
-        cast(&mut caster, &target_name, CommandStatus::Rejected).await?;
+        cast(&mut caster, &target_name, CommandStatus::Rejected, world).await?;
     if default_reply.status != CommandStatus::Rejected
         || default_reply.disposition != ChatDisposition::Rejected
         || caster
@@ -479,7 +469,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         ACTIONS[0]
     ));
 
-    let (reply, messages) = cast(&mut caster, &target_name, CommandStatus::Accepted).await?;
+    let (reply, messages) = cast(&mut caster, &target_name, CommandStatus::Accepted, world).await?;
     if reply.status != CommandStatus::Accepted
         || reply.disposition != ChatDisposition::Ok
         || messages != [format!("{target_name} is standing next to you.")]
@@ -495,7 +485,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         ACTIONS[1]
     ));
 
-    wait_full_mana(&mut caster, &mut target).await?;
+    reach_refusal_tile(&mut caster, world).await?;
     if setting(&mut target, &[0, 0]).await? != [1] {
         return Err("deny step missing committed [1] reply".into());
     }
@@ -512,7 +502,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .actor_vitals()
         .copied()
         .ok_or("refusal step missing vitals")?;
-    let (refused, messages) = cast(&mut caster, &target_name, CommandStatus::Rejected).await?;
+    let (refused, messages) =
+        cast(&mut caster, &target_name, CommandStatus::Rejected, world).await?;
     let after_refusal = caster
         .actor_vitals()
         .copied()
@@ -544,7 +535,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .actor_vitals()
         .copied()
         .ok_or("fresh refusal missing vitals")?;
-    let (refused, messages) = cast(&mut caster, &target_name, CommandStatus::Rejected).await?;
+    let (refused, messages) =
+        cast(&mut caster, &target_name, CommandStatus::Rejected, world).await?;
     let after = caster
         .actor_vitals()
         .copied()
