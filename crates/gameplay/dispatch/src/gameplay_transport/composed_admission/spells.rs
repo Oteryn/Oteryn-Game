@@ -217,7 +217,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 self.states
                     .chat
-                    .push_party_spell_feedback(game_session_id, &feedback.text);
+                    .push_parameter_feedback(game_session_id, command_id, &feedback.text);
             }
             return Some(outcome);
         }

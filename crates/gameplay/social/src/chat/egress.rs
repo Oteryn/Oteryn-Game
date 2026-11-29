@@ -119,6 +119,7 @@ impl std::fmt::Debug for PrivateChannelChatDestination {
 #[derive(Debug)]
 struct QueuedLine {
     line: ChatLine,
+    command_id: Option<u64>,
     party: Option<PartyChatDestination>,
     private_channel: Option<PrivateChannelChatDestination>,
 }
@@ -134,6 +135,7 @@ pub struct ChatEgress {
     /// A real line was handed out by [`Self::next_for_write`] and is not yet delivered. It is
     /// being written to the client, so it cannot be retracted: it keeps its slot until then.
     in_flight: bool,
+    in_flight_command_id: Option<u64>,
 }
 
 impl ChatEgress {
@@ -143,8 +145,13 @@ impl ChatEgress {
 
     /// Queues `line`; a [`ChatLine::Dropped`] argument only owes the marker.
     pub fn push(&mut self, line: ChatLine) {
+        self.push_with_command(line, None);
+    }
+
+    pub fn push_with_command(&mut self, line: ChatLine, command_id: Option<u64>) {
         self.push_queued(QueuedLine {
             line,
+            command_id,
             party: None,
             private_channel: None,
         });
@@ -158,6 +165,7 @@ impl ChatEgress {
     ) {
         self.push_queued(QueuedLine {
             line: ChatLine::Party { speaker_name, text },
+            command_id: None,
             party: Some(destination),
             private_channel: None,
         });
@@ -170,6 +178,7 @@ impl ChatEgress {
     ) {
         self.push_queued(QueuedLine {
             line: ChatLine::PrivateChannel(line),
+            command_id: None,
             party: None,
             private_channel: Some(destination),
         });
@@ -230,11 +239,14 @@ impl ChatEgress {
     }
 
     fn take(&mut self) -> Option<ChatLine> {
+        self.in_flight_command_id = None;
         if std::mem::take(&mut self.marker_owed) {
             self.marker_sent = true;
             return Some(ChatLine::Dropped);
         }
-        self.lines.pop_front().map(|queued| queued.line)
+        let queued = self.lines.pop_front()?;
+        self.in_flight_command_id = queued.command_id;
+        Some(queued.line)
     }
 
     /// Hands out the next line to write (the owed marker first). A real line counts against the
@@ -246,9 +258,14 @@ impl ChatEgress {
         Some(line)
     }
 
+    pub fn in_flight_command_id(&self) -> Option<u64> {
+        self.in_flight_command_id
+    }
+
     /// The last real line of [`Self::next_for_write`] was written to the client: its slot is
     /// free and a marker no longer covers later overflow.
     pub fn delivered(&mut self) {
+        self.in_flight_command_id = None;
         if std::mem::take(&mut self.in_flight) {
             self.marker_sent = false;
         }
@@ -256,6 +273,7 @@ impl ChatEgress {
 
     /// Drops every queued line without a marker (a replacement snapshot drops lines).
     pub fn clear(&mut self) {
+        self.in_flight_command_id = None;
         self.in_flight = false;
         self.lines.clear();
         self.marker_owed = false;

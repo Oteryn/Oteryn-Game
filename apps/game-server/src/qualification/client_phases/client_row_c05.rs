@@ -138,7 +138,7 @@ async fn journey(clients: &SeamClients<'_>, stage: &Cell<&'static str>) -> TestR
     }
     let mixed_modes = require_list(&mut target, 21, &[]).await?;
     let (reply, feedback) =
-        full_row_c05::cast(&mut caster, &target_name, CommandStatus::Accepted, true).await?;
+        full_row_c05::cast(&mut caster, &target_name, CommandStatus::Accepted, false).await?;
     if reply.disposition != ChatDisposition::Ok
         || feedback != [format!("{target_name} is standing next to you.")]
     {
@@ -164,6 +164,9 @@ async fn journey(clients: &SeamClients<'_>, stage: &Cell<&'static str>) -> TestR
     let modes = require_list(&mut target, WHITELIST_ONLY, &[]).await?;
     stage.set("empty-whitelist-refusal");
     require_protected(&mut caster, &target_name, "empty whitelist").await?;
+    let mana_anchor = *caster
+        .actor_vitals()
+        .ok_or("C05 missing vitals after empty-whitelist refusal")?;
 
     stage.set("add-name");
     if settings(&mut target, &add).await?.payload != [1] {
@@ -199,11 +202,15 @@ async fn journey(clients: &SeamClients<'_>, stage: &Cell<&'static str>) -> TestR
         )
         .into());
     }
-    stage.set("regenerate-before-granted-locate");
-    full_row_c05::await_full_mana(&mut caster, &mut target).await?;
     stage.set("granted-locate");
-    let (locate, feedback) =
-        full_row_c05::cast(&mut caster, &target_name, CommandStatus::Accepted, false).await?;
+    let (locate, feedback) = full_row_c05::cast_from_mana(
+        &mut caster,
+        &target_name,
+        CommandStatus::Accepted,
+        false,
+        Some(mana_anchor),
+    )
+    .await?;
     if locate.status != CommandStatus::Accepted
         || locate.disposition != ChatDisposition::Ok
         || feedback != [format!("{target_name} is standing next to you.")]

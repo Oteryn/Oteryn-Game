@@ -118,6 +118,39 @@ fn verify_commit(log: &str, session: &str, command: u64, before: u32, after: u32
     Ok(())
 }
 
+fn verify_parameter_feedback(log: &str, session: &str, command: u64, wire: &[u64]) -> TestResult {
+    let prefix = format!("SEAM_EVIDENCE parameter_feedback {session} {command} ");
+    let sequences = log
+        .lines()
+        .filter_map(|line| line.strip_prefix(&prefix))
+        .map(str::parse::<u64>)
+        .collect::<Result<Vec<_>, _>>()?;
+    if wire.len() != 1 || sequences != wire {
+        return Err(format!("C05 feedback correlation failed session={session} command={command} wire={wire:?} committed={sequences:?}").into());
+    }
+    Ok(())
+}
+
+fn verify_support_cooldown_wire(
+    deadline_us: u64,
+    receipts: &[oteryn_protocol_oteryn::presentation::ActorCooldowns],
+) -> TestResult {
+    use oteryn_protocol_oteryn::presentation::ActorCooldownKind;
+    // Support is group ordinal 3 in the S9 cooldown group catalogue.
+    let expected = deadline_us.div_ceil(1_000);
+    if !receipts.iter().any(|receipt| {
+        receipt.entries.iter().any(|entry| {
+            entry.kind == ActorCooldownKind::Group
+                && entry.id == 3
+                && entry.expires_at_ms == expected
+                && entry.expires_at_ms > receipt.server_now_ms
+        })
+    }) {
+        return Err("C05 missing exact Support cooldown on the client wire".into());
+    }
+    Ok(())
+}
+
 fn verify_refusal_cooldowns(log: &str, session: &str, command: u64) -> TestResult {
     let paid = format!("SEAM_EVIDENCE exiva_commit {session} {command} ");
     if log.lines().any(|line| line.starts_with(&paid)) {
@@ -146,12 +179,22 @@ pub(super) async fn cast(
     expected: CommandStatus,
     full_refusal_window: bool,
 ) -> TestResult<(oteryn_dev_client::ChatOutcome, Vec<String>)> {
-    check_quiet(client, None, Some((67_000, 44_730)))?;
+    cast_from_mana(client, target, expected, full_refusal_window, None).await
+}
+
+pub(super) async fn cast_from_mana(
+    client: &mut DevClientSession,
+    target: &str,
+    expected: CommandStatus,
+    full_refusal_window: bool,
+    anchor: Option<ActorVitals>,
+) -> TestResult<(oteryn_dev_client::ChatOutcome, Vec<String>)> {
+    check_quiet(client, anchor, Some((67_000, 44_730)))?;
     let before = client
         .actor_vitals()
         .copied()
         .ok_or("C05 caster vitals absent")?;
-    if expected == CommandStatus::Accepted && before.mana != before.max_mana {
+    if expected == CommandStatus::Accepted && anchor.is_none() && before.mana != before.max_mana {
         return Err("C05 accepted cast requires a full mana pool".into());
     }
     let reply = client
@@ -170,6 +213,8 @@ pub(super) async fn cast(
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     let mut messages = Vec::new();
+    let mut feedback_sequences = Vec::new();
+    let mut cooldown_receipts = Vec::new();
     let mut debit = ManaDebit::default();
     let mut previous = before;
     loop {
@@ -185,7 +230,13 @@ pub(super) async fn cast(
                         && speaker_name == "Game"
                     {
                         messages.push(text);
+                        feedback_sequences.push(delta.server_sequence);
                     }
+                }
+                SessionEvent::ActorCooldowns(delta)
+                    if delta.server_sequence > reply.result_server_sequence =>
+                {
+                    cooldown_receipts.push(delta.value);
                 }
                 SessionEvent::ActorVitals(delta) => {
                     verify_vitals(
@@ -213,6 +264,7 @@ pub(super) async fn cast(
         return Err("C05 accepted cast emitted no 20-mana debit".into());
     }
     let log = std::fs::read_to_string(required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?;
+    verify_parameter_feedback(&log, &session, reply.command_id, &feedback_sequences)?;
     if expected == CommandStatus::Accepted {
         verify_commit(
             &log,
@@ -224,6 +276,18 @@ pub(super) async fn cast(
                 .checked_sub(20)
                 .ok_or("C05 insufficient anchor mana")?,
         )?;
+        if full_refusal_window {
+            let prefix = format!("SEAM_EVIDENCE exiva_commit {session} {} ", reply.command_id);
+            let deadline = log
+                .lines()
+                .find_map(|line| line.strip_prefix(&prefix))
+                .and_then(|record| record.split_ascii_whitespace().last())
+                .ok_or("C05 missing installed Support deadline")?
+                .parse::<u64>()?;
+            verify_support_cooldown_wire(deadline, &cooldown_receipts).map_err(|error| {
+                format!("{error} session={session} command={}", reply.command_id)
+            })?;
+        }
     } else {
         verify_refusal_cooldowns(&log, &session, reply.command_id)?;
     }
@@ -293,35 +357,6 @@ async fn require_admission_capacity(
             );
         }
         client.service_liveness(Duration::from_millis(50)).await?;
-    }
-}
-
-pub(super) async fn await_full_mana(
-    client: &mut DevClientSession,
-    target: &mut DevClientSession,
-) -> TestResult {
-    let mut before = *client
-        .actor_vitals()
-        .ok_or("C05 missing vitals before regeneration")?;
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
-    loop {
-        check_quiet(client, Some(before), Some((67_000, 44_730)))?;
-        before = *client
-            .actor_vitals()
-            .ok_or("C05 missing regeneration vitals")?;
-        if before.mana == before.max_mana {
-            return Ok(());
-        }
-        if tokio::time::Instant::now() >= deadline {
-            return Err("C05 caster did not regenerate to full mana".into());
-        }
-        let (caster_live, target_live) = tokio::join!(
-            client.service_liveness(Duration::from_millis(50)),
-            target.service_liveness(Duration::from_millis(50))
-        );
-        caster_live?;
-        target_live?;
-        check_quiet(target, None, Some((60_000, 37_730)))?;
     }
 }
 
@@ -753,6 +788,38 @@ fn locate_eligibility(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn delayed_feedback_cannot_satisfy_a_later_cast() -> TestResult {
+        let log = "SEAM_EVIDENCE parameter_feedback caster 3 11";
+        verify_parameter_feedback(log, "caster", 3, &[11])?;
+        assert!(verify_parameter_feedback(log, "caster", 4, &[11]).is_err());
+        assert!(verify_parameter_feedback(log, "caster", 3, &[11, 12]).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn installed_cooldown_without_support_wire_delta_fails() -> TestResult {
+        use oteryn_protocol_oteryn::presentation::{
+            ActorCooldown, ActorCooldownKind, ActorCooldowns,
+        };
+        let mut receipt = ActorCooldowns {
+            server_now_ms: 100,
+            rtt_ms: None,
+            entries: vec![ActorCooldown {
+                kind: ActorCooldownKind::Spell,
+                id: 3,
+                expires_at_ms: 2100,
+            }],
+        };
+        assert!(verify_support_cooldown_wire(2_100_000, &[receipt.clone()]).is_err());
+        receipt.entries.push(ActorCooldown {
+            kind: ActorCooldownKind::Group,
+            id: 3,
+            expires_at_ms: 2100,
+        });
+        verify_support_cooldown_wire(2_100_000, &[receipt])
+    }
 
     #[test]
     fn later_capacity_refresh_cannot_mask_initial_miss() {

@@ -232,6 +232,19 @@ impl ChatRuntime {
         }
     }
 
+    pub(super) fn push_parameter_feedback(&self, session: GameSessionId, command_id: u64, text: &str) {
+        if let Ok(mut sessions) = self.sessions.lock()
+            && let Some(entry) = sessions.get_mut(&session)
+        {
+            entry.egress.push_with_command(ChatLine::System { text: text.into() }, Some(command_id));
+        }
+    }
+
+    #[cfg(feature = "qualification-cast-evidence")]
+    pub(super) fn in_flight_command_id(&self, session: GameSessionId) -> Option<u64> {
+        self.sessions.lock().ok()?.get(&session)?.egress.in_flight_command_id()
+    }
+
     pub(super) fn push_quest_feedback(&self, session: GameSessionId, text: &str) {
         self.push_party_spell_feedback(session, text);
     }

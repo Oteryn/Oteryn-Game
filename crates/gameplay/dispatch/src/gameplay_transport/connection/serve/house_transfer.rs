@@ -570,15 +570,6 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 .ok_or_else(|| {
                     command::disconnected("house_transfer.serve.result_sequence", "none")
                 })?;
-            let fallback = refusal_payload(
-                command.command_type,
-                selected.command_selected(command.command_type),
-                status,
-                &payload,
-            );
-            let reply = fallback
-                .as_ref()
-                .map_or(payload.as_slice(), |bytes| bytes.as_slice());
             let result =
                 encode_command_result(generation, sequence, command.command_id, status, &payload)
                     .map_err(|error| {

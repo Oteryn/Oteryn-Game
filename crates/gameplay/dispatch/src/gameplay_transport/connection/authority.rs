@@ -1524,6 +1524,11 @@ pub trait FreshAdmissionAuthority {
         self.chat_next(admitted.game_session_id)
     }
 
+    #[cfg(feature = "qualification-cast-evidence")]
+    fn chat_in_flight_command_id(&self, _session: GameSessionId) -> Option<u64> {
+        None
+    }
+
     /// CHAT-WIRE-1: the oldest line queued for the session, if any.
     fn chat_next(&self, _session: GameSessionId) -> impl Future<Output = Option<ChatLine>> {
         async { None }

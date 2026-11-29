@@ -556,6 +556,11 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         self.guild_chat_next(admitted, remaining).await
     }
 
+    #[cfg(feature = "qualification-cast-evidence")]
+    fn chat_in_flight_command_id(&self, session: GameSessionId) -> Option<u64> {
+        self.states.chat.in_flight_command_id(session)
+    }
+
     async fn chat_delivered(&self, session: GameSessionId) {
         self.states.chat.delivered(session);
     }

@@ -170,6 +170,15 @@ where
         else {
             break;
         };
+        #[cfg(feature = "qualification-cast-evidence")]
+        if let Some(command) = authority.chat_in_flight_command_id(session.admitted.game_session_id) {
+            eprintln!(
+                "SEAM_EVIDENCE parameter_feedback {} {} {}",
+                crate::gameplay_transport::canonical_uuid(session.admitted.game_session_id.as_bytes()),
+                command,
+                session.sequence.saturating_add(1)
+            );
+        }
         if session
             .selected_capabilities
             .contains(line_extended::CAPABILITY_CHAT_LINE_SEQUENCE_V1)
@@ -706,8 +715,6 @@ where
         .ok_or_else(|| {
             command::disconnected("refresh.visibility_inner.container_refresh", "none")
         })?;
-        // The refresh retains its pending flag if the inventory projection is unavailable.
-        view.item_deadline_epoch = item_deadline_epoch;
     }
     *step = "newhaven_inventory";
     refresh_newhaven_inventory(
