@@ -3,6 +3,10 @@ use super::actor_spell::ChannelSpellStates;
 use crate::foundation::owner_timer::SemanticTimeMicros;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
 
+mod amount;
+#[cfg(test)]
+mod tests;
+
 impl ChannelSpellStates {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn reflect_equipment(
@@ -98,16 +102,14 @@ impl ChannelSpellStates {
             distance,
             u64::try_from(snapshot.maximum_health).unwrap_or(0),
         );
-        let reflected = if self.elite_bounty(
+        let reflected = self.scale_equipment_reflection(
             runtime,
             target,
             session,
             &snapshot.state.policy.definition_key,
-        ) {
-            reflected / 2
-        } else {
-            reflected
-        };
+            reflected,
+            now,
+        );
         if reflected == 0 {
             return true;
         }
