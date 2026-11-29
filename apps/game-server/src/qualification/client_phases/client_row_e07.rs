@@ -479,12 +479,14 @@ async fn durable_inventory(clients: &SeamClients<'_>) -> TestResult<Vec<Custody>
     use sqlx::Connection;
     let mut pg = sqlx::PgConnection::connect(clients.url).await?;
     Ok(sqlx::query_as(
-        "WITH RECURSIVE owned(item_instance_id, parent_id) AS (
-            (SELECT item_instance_id, NULL::uuid FROM game_item_container_slots
-             WHERE character_id=encode($1,'hex')::uuid
-             UNION ALL
-             SELECT item_instance_id, NULL::uuid FROM game_character_equipment_slots
-             WHERE character_id=encode($1,'hex')::uuid)
+        "WITH RECURSIVE roots(item_instance_id) AS (
+            SELECT item_instance_id FROM game_item_container_slots
+            WHERE character_id=encode($1,'hex')::uuid
+            UNION ALL
+            SELECT item_instance_id FROM game_character_equipment_slots
+            WHERE character_id=encode($1,'hex')::uuid
+         ), owned(item_instance_id, parent_id) AS (
+            SELECT item_instance_id, NULL::uuid FROM roots
             UNION ALL
             SELECT child.item_instance_id, child.parent_item_instance_id
             FROM owned JOIN (
