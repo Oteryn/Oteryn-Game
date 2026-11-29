@@ -173,6 +173,14 @@ pub(super) async fn run(
         .await;
     finish_blessing_row(consumption, result);
 
+    run_resting(clients, world, spawns).await;
+}
+
+pub(super) async fn run_resting(
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    spawns: &oteryn_world_bundle::spawn::Table,
+) {
     let mut resting = Row::new("P10", RESTING_BONUSES).needs(&[character_release_need(clients, 1)]);
     let watch = resting.0.watch();
     let result = watch

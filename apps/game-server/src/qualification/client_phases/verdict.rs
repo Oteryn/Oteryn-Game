@@ -775,6 +775,7 @@ const GROUPS: &[(&str, &[&str])] = &[
     ("f7forge", &[]),
     ("f7run", &[]),
     ("mp", &[]),
+    ("p10", &[]),
     ("p16", &[]),
     ("rows", &[]),
 ];
@@ -1224,6 +1225,8 @@ mod verdict_tests {
         assert!(all.runs("c19a") && some.runs("c19a"));
         let blessing = Groups::parse(Some("p16"), GROUPS)?;
         assert!(blessing.runs("p16") && !blessing.runs("f6") && !blessing.runs("core"));
+        let resting = Groups::parse(Some("p10"), GROUPS)?;
+        assert!(resting.runs("p10") && !resting.runs("f6") && !resting.runs("c19a"));
         const CHAIN: &[(&str, &[&str])] = &[("a", &["b"]), ("b", &["c"]), ("c", &[]), ("d", &[])];
         let chained = Groups::parse(Some("a"), CHAIN)?;
         assert!(chained.runs("a") && chained.runs("b") && chained.runs("c") && !chained.runs("d"));

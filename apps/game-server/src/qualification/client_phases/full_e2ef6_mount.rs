@@ -12,4 +12,7 @@
     } else if groups.runs("p16") {
         full_e2ef6::run_blessing_services(clients, world, &metadata.spawns, &metadata.npcs).await;
     }
+    if groups.runs("p10") && !groups.runs("f6") {
+        full_e2ef6::run_resting(clients, world, &metadata.spawns).await;
+    }
 }
