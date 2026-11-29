@@ -592,6 +592,7 @@ mod connection {
     struct TreeAuthority {
         containers: RefCell<VecDeque<Option<ContainerObservation>>>,
         container_reads: RefCell<Vec<ItemKey>>,
+        closed_sources: RefCell<Vec<ItemKey>>,
         house_capacity_flags: RefCell<Vec<bool>>,
     }
 
@@ -600,6 +601,7 @@ mod connection {
             Self {
                 containers: RefCell::new(containers.into()),
                 container_reads: RefCell::new(Vec::new()),
+                closed_sources: RefCell::new(Vec::new()),
                 house_capacity_flags: RefCell::new(Vec::new()),
             }
         }
@@ -652,6 +654,15 @@ mod connection {
             _game_session_id: GameSessionId,
         ) -> Option<Vec<(oteryn_protocol_oteryn::item_view::EquipmentSlot, ViewItem)>> {
             Some(Vec::new())
+        }
+
+        async fn player_trade_source_closed(
+            &self,
+            _: AdmittedSession,
+            source: ItemKey,
+        ) -> Option<()> {
+            self.closed_sources.borrow_mut().push(source);
+            Some(())
         }
 
         async fn observe_container(
@@ -991,6 +1002,32 @@ mod connection {
             .join()
             .map_err(|_| "pagination scenario thread panicked")?
             .map_err(Into::into)
+    }
+
+    #[test]
+    fn command_21_notifies_trade_once_for_a_closed_source() -> Result<(), String> {
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(|| {
+                run(async {
+                    let authority = TreeAuthority::new(vec![Some(container(None, &[1, 2]))]);
+                    let (view, _) = mirror(true);
+                    let close = ContainerViewIntent::Close { view_id: 0 };
+                    let frames = [
+                        view_command(1, open(handle_of(&view, instance(0))))?,
+                        view_command(2, close)?,
+                        view_command(3, close)?,
+                    ];
+                    let (end, _) = serve(&authority, session(&[4, 6, 12, 14])?, &frames).await?;
+                    ended(end)?;
+                    assert_eq!(*authority.closed_sources.borrow(), [instance(0)]);
+                    Ok(())
+                })
+                .map_err(|error| error.to_string())
+            })
+            .map_err(|error| error.to_string())?
+            .join()
+            .map_err(|_| "container close scenario panicked".to_owned())?
     }
 
     #[test]

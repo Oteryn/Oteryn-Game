@@ -17,6 +17,8 @@ use std::{collections::HashMap, sync::Mutex};
 mod classification_tests;
 #[path = "player_trade/command.rs"]
 mod command;
+#[path = "player_trade/interruption.rs"]
+mod interruption;
 #[path = "player_trade/observation.rs"]
 mod observation;
 #[path = "player_trade/ports.rs"]

@@ -230,6 +230,7 @@ macro_rules! authority_methods {
         fn player_trade_observation(&self, _session: $crate::foundation::GameSessionId) -> impl std::future::Future<Output=Option<(u64, oteryn_protocol_oteryn::player_trade::State, bool)>> { async { None } }
         fn player_trade_inventory(&self, _admitted: $crate::gameplay_transport::connection::AdmittedSession, _view: &mut $crate::gameplay_transport::item_view::SessionItemView, _containers: Option<&mut $crate::gameplay_transport::container_view::ContainerViewState>) -> impl std::future::Future<Output=Option<Vec<$crate::gameplay_transport::item_view::ItemViewDelta>>> { async { None } }
         fn player_trade_item_available(&self, _actor: $crate::foundation::ExactActorRef, _command: $crate::gameplay_transport::connection::UseCommand, _item: Option<$crate::gameplay_transport::item_view::ItemKey>) -> impl std::future::Future<Output=Option<bool>> { async { Some(true) } }
+        fn player_trade_source_closed(&self, _admitted: $crate::gameplay_transport::connection::AdmittedSession, _source: $crate::gameplay_transport::item_view::ItemKey) -> impl std::future::Future<Output=Option<()>> { async { Some(()) } }
         fn player_trade_terminalized(&self, _session: $crate::foundation::GameSessionId, _command: u64) {}
         fn player_trade_delivered(&self, _session: $crate::foundation::GameSessionId, _revision: u64) {}
         fn player_trade_disconnected(&self, _session: $crate::foundation::GameSessionId) {}
@@ -275,6 +276,13 @@ macro_rules! composed_methods {
             item: Option<$crate::gameplay_transport::item_view::ItemKey>,
         ) -> Option<bool> {
             self.trade_item_available(actor, command, item).await
+        }
+        async fn player_trade_source_closed(
+            &self,
+            admitted: $crate::gameplay_transport::connection::AdmittedSession,
+            source: $crate::gameplay_transport::item_view::ItemKey,
+        ) -> Option<()> {
+            self.trade_source_closed(admitted, source).await
         }
         fn player_trade_terminalized(
             &self,
