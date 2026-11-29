@@ -219,6 +219,7 @@ pub(super) async fn route_step(
                 "route refusal direction={direction:?} from={from:?} expected={expected:?} actual={actual:?} reply={reply:?}"
             ).into());
         }
+        super::verdict::Harness::global().progress("route-step");
         if reply.step_wait_ms > 0 {
             client.service_liveness(Duration::from_millis(u64::from(reply.step_wait_ms))).await?;
         }

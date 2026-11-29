@@ -160,6 +160,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     {
         return Err(format!("step=2 post-cast vitals did not apply mana {expected_mana}").into());
     }
+    inventory_wait(
+        &mut client,
+        cast.result_server_sequence,
+        &[(blank, blank_after), (damage, damage_before)],
+    )
+    .await?;
     let refused = client.cast_spell(spell, SpellTarget::None, false).await?;
     evidence(&format!("C06_CONJURE_REPEAT_RESULT {refused:?}"));
     if refused.status != CommandStatus::Accepted
@@ -168,12 +174,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     {
         return Err(format!("step=2 expected a typed cooldown refusal, got {refused:?}").into());
     }
-    inventory_wait(
-        &mut client,
-        cast.result_server_sequence,
-        &[(blank, blank_after), (damage, damage_before)],
-    )
-    .await?;
     drain_after(&mut client, refused.result_server_sequence).await?;
     if client
         .actor_vitals()
