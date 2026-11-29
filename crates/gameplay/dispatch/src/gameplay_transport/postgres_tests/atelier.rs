@@ -237,6 +237,7 @@ fn scenario() -> TestResult {
                 );
                 assert!(!gem.locked && !gem.vessel);
                 assert_eq!(gem.ruleset_revision, data.revision());
+                assert!(gem.mods.iter().all(|id| matches!(id, 1..=6 | 9..=14)));
                 if quality == GemQuality::Regular {
                     assert_ne!(gem.mods[0], gem.mods[1]);
                 }

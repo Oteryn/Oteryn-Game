@@ -9,6 +9,7 @@ pub(super) fn build(
     skin: &Skins,
     control: Control,
     panel: &Panel,
+    loot: Option<&quick_loot::Panel>,
     confirm: Option<Pending>,
 ) -> Entity {
     let root = commands
@@ -226,12 +227,77 @@ pub(super) fn build(
             .as_ref()
             .filter(|detail| detail.race == card.race)
         {
-            text(commands, skin, body, detail.detail.as_str());
+            if let Some(bonus) = panel.catalogue.animus_bonus(&panel.fields[1]) {
+                text(commands, skin, body, bonus);
+            }
+            if let Some(loot) = loot
+                && let Some((description, _)) = detail
+                    .detail
+                    .split_once(oteryn_client_ui::charm_progression::catalogue::LOOT_HEADER)
+            {
+                text(commands, skin, body, description);
+                loot_rows(commands, skin, body, control, panel, loot);
+            } else {
+                text(commands, skin, body, detail.detail.as_str());
+            }
         }
     }
     charms(commands, skin, body, control, panel, confirm);
     root
 }
+fn loot_rows(
+    commands: &mut Commands,
+    skin: &Skins,
+    body: Entity,
+    control: Control,
+    panel: &Panel,
+    loot: &quick_loot::Panel,
+) {
+    use quick_loot::QuickLootFilterMode::{Accept, Skip};
+    text(commands, skin, body, tr!("Loot"));
+    if !loot.feedback.is_empty() {
+        text(commands, skin, body, &loot.feedback);
+    }
+    for (index, drop) in panel.catalogue.drops.iter().enumerate() {
+        text(commands, skin, body, &drop.label);
+        let Some(definition) = drop.definition else {
+            continue;
+        };
+        let row = commands
+            .spawn(Node {
+                flex_wrap: FlexWrap::Wrap,
+                column_gap: px(4.),
+                ..default()
+            })
+            .id();
+        commands.entity(body).add_child(row);
+        for mode in [Skip, Accept] {
+            let remove = loot_contains(loot, mode, definition.get());
+            let label = match (mode, remove) {
+                (Skip, false) => tr!("Add to Skip List"),
+                (Skip, true) => tr!("Remove from Skip List"),
+                (Accept, false) => tr!("Add to Accept List"),
+                (Accept, true) => tr!("Remove from Accept List"),
+            };
+            button(
+                commands,
+                skin,
+                row,
+                Control {
+                    kind: Kind::LootFilter {
+                        row: index,
+                        mode,
+                        remove,
+                    },
+                    ..control
+                },
+                label,
+                panel.pending || !loot.selected || loot.pending.is_some(),
+            );
+        }
+    }
+}
+
 /// Charm runes from the last progression reply, with the actions on the chosen charm.
 fn charms(
     commands: &mut Commands,

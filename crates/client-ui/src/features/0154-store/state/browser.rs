@@ -7,6 +7,7 @@ use oteryn_client_runtime::{
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Browser {
     pub page: Option<b::Page>,
+    pub recent: bool,
     pub category: String,
     pub search: String,
     pub sort: u8,
@@ -19,6 +20,7 @@ impl Default for Browser {
     fn default() -> Self {
         Self {
             page: None,
+            recent: false,
             category: "featured".into(),
             search: String::new(),
             sort: 0,
@@ -36,11 +38,38 @@ pub fn browse(
     sort: u8,
     step: i8,
 ) -> Option<ServerMechanicCommand> {
+    browse_page(panel, category, search, sort, step, false)
+}
+
+pub fn browse_recent(
+    panel: &mut StorePanel,
+    search: &str,
+    sort: u8,
+    step: i8,
+) -> Option<ServerMechanicCommand> {
+    if !panel.home_supported || panel.confirmed_purchase.is_some() {
+        return None;
+    }
+    browse_page(panel, "featured", search, sort, step, true)
+}
+
+fn browse_page(
+    panel: &mut StorePanel,
+    category: &str,
+    search: &str,
+    sort: u8,
+    step: i8,
+    recent: bool,
+) -> Option<ServerMechanicCommand> {
     if !panel.selected || panel.pending {
         return None;
     }
     let browser = &mut panel.browser;
-    let changed = browser.category != category || browser.search != search || browser.sort != sort;
+    let view_changed = browser.recent != recent;
+    let changed = view_changed
+        || browser.category != category
+        || browser.search != search
+        || browser.sort != sort;
     if changed || step == 0 {
         browser.cursors = vec![String::new()];
     } else if step > 0 {
@@ -71,14 +100,28 @@ pub fn browse(
             return None;
         }
     };
+    if view_changed {
+        browser.page = None;
+        browser.selected = 0;
+        panel.catalogue = None;
+    }
+    browser.recent = recent;
     browser.category = category.into();
     browser.search = search.into();
     browser.sort = sort;
     super::protocol::request(
         panel,
         ServerMechanicCommand {
-            capability: 154,
-            command_type: b::COMMAND_TYPE,
+            capability: if recent {
+                b::CAPABILITY_HOME_V1
+            } else {
+                store::CAPABILITY_STORE_V1
+            },
+            command_type: if recent {
+                b::COMMAND_TYPE_RECENT
+            } else {
+                b::COMMAND_TYPE
+            },
             payload,
         },
     )
@@ -93,6 +136,7 @@ pub fn select_product(panel: &mut StorePanel, index: usize) -> bool {
     let Some(product) = page.products.get(index) else {
         return false;
     };
+    panel.name_input = None;
     panel.browser.selected = index;
     panel.selected_offer = 0;
     panel.purchase_confirmed = false;

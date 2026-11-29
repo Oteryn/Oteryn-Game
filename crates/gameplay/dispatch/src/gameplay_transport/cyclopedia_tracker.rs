@@ -226,12 +226,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         kind: TrackerKind,
     ) -> Result<TrackerSnapshot, DurabilityError> {
         let _permit = self.spell_lane_permit().await.ok_or(DurabilityError::Unavailable)?;
+        let rewards = self.reward_table();
         let tracked = self
             .root
-            .cyclopedia_tracker(self.character, self.holder, fence, kind, None)
+            .cyclopedia_tracker(self.character, self.holder, fence, kind, None, |key| {
+                stages(rewards, kind, key, 0).is_some()
+            })
             .await?
             .ok_or(DurabilityError::CommitRejected)?;
-        Ok(snapshot(self.reward_table(), kind, tracked))
+        Ok(snapshot(rewards, kind, tracked))
     }
 
     async fn read_cyclopedia_domains(
@@ -342,7 +345,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let _permit = self.spell_lane_permit().await?;
         let tracked = self
             .root
-            .cyclopedia_tracker(self.character, self.holder, fence, kind, change)
+            .cyclopedia_tracker(self.character, self.holder, fence, kind, change, |key| {
+                stages(rewards, kind, key, 0).is_some()
+            })
             .await
             .ok()??;
         Some(snapshot(rewards, kind, tracked))
