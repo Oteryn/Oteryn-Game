@@ -17,7 +17,7 @@ const MAX_CAPTURE_BYTES: usize = 8 * 1024 * 1024;
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     match verdict::observe(capture(clients)).await {
         Ok(()) => evidence(
-            "SEAM_EVIDENCE e2e_all scenario=C01.client status=PASS evidence=exact-admission-and-combat-stream-replay",
+            "SEAM_EVIDENCE e2e_all scenario=C01.client status=FAIL evidence=native-session-replay-only-shipped-client-replay-required",
         ),
         Err(error) => evidence(&format!(
             "SEAM_EVIDENCE e2e_all scenario=C01.client status=FAIL evidence={error}"
