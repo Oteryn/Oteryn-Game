@@ -1172,9 +1172,13 @@ replay_p22a() {
     done
     return 0
   fi
-  for scenario in P22a.client P22a.full; do
-    printf 'SEAM_EVIDENCE e2e_all scenario=%s status=FAIL seconds=%s evidence=live-journey-or-replay-failed\n' "$scenario" "$((SECONDS - started))"
-  done
+  if [[ ! -e "$replay_log" ]]; then
+    printf '%s\n' 'P22a replay preconditions failed' >"$replay_log"
+  fi
+  printf 'SEAM_EVIDENCE e2e_all scenario=P22a.client status=FAIL seconds=%s evidence=live-journey-or-replay-failed\n' "$((SECONDS - started))"
+  if ! grep -q '^SEAM_EVIDENCE e2e_all scenario=P22a\.full status=FAIL ' "$log"; then
+    printf 'SEAM_EVIDENCE e2e_all scenario=P22a.full status=FAIL seconds=%s evidence=live-journey-or-replay-failed\n' "$((SECONDS - started))"
+  fi
   return 1
 }
 
