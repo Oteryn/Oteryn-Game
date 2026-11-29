@@ -89,15 +89,21 @@ pub(in crate::gameplay_transport) async fn observe_result(
                 let observation =
                     observe_once(admission, observer, session, empty_outfit, entities, &mut failure)
                         .await;
-                let holder_busy =
-                    matches!(&failure, Some(ReadFailure::Durable(DurabilityError::RootUnavailable)));
-                if holder_busy || attempt > 1 {
+                let wait_kind = match &failure {
+                    Some(ReadFailure::Durable(DurabilityError::RootPassDeadlineExceeded)) => {
+                        Some(" kind=deadline")
+                    }
+                    Some(ReadFailure::Durable(DurabilityError::RootUnavailable)) => Some(""),
+                    _ if attempt > 1 => Some(""),
+                    _ => None,
+                };
+                if let Some(wait_kind) = wait_kind {
                     let owner = admission
                         .root
                         .holder_owner_site()
                         .map_or_else(|| "none".to_owned(), ToString::to_string);
                     operator_event(&format!(
-                        "event=holder_wait waiter=appearance_observation waited_ms={} attempts={attempt} dominant_owner={owner}",
+                        "event=holder_wait waiter=appearance_observation waited_ms={} attempts={attempt} dominant_owner={owner}{wait_kind}",
                         started.elapsed().as_millis(),
                     ));
                 }
@@ -116,7 +122,9 @@ pub(in crate::gameplay_transport) async fn observe_result(
         })
         .await
         .map_err(|error| match error {
-            DurabilityError::RootUnavailable => ObservationError::HolderBusy,
+            DurabilityError::RootUnavailable | DurabilityError::RootPassDeadlineExceeded => {
+                ObservationError::HolderBusy
+            }
             _ => ObservationError::Unavailable,
         })?
 }
