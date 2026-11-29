@@ -268,7 +268,7 @@ async fn capture_journey(
     let mut attacker_sequence = None;
     let mut damage_sequence = None;
     let mut hits = Vec::new();
-    let mut remaining_health = u64::from(baseline.health);
+    let mut lethal_receipt = None;
     let mut level_changed = false;
     loop {
         let events = client.take_events();
@@ -285,6 +285,17 @@ async fn capture_journey(
                     );
                 }
                 level_changed = true;
+            }
+            if matches!(&event, SessionEvent::InventoryCapacity(_)) && lethal_receipt.is_none() {
+                let &(last_hit_sequence, _) =
+                    hits.last().ok_or("C20a capacity changed before damage")?;
+                // The match checks the native lethal transition and each preceding wire hit.
+                // Passive recovery can increase health between two otherwise exact hits.
+                lethal_receipt = Some(verify_native_hits(session, actor, &hits)?);
+                capacity_change = Some(CapacityChange::from_level_change(
+                    last_hit_sequence,
+                    i64::from(CAPACITY_AFTER) - i64::from(CAPACITY_BEFORE),
+                ));
             }
             audit_events([&event], &inventory, &mut capacity, &mut capacity_change)?;
             if let SessionEvent::WorldSpatialEntities(delta) = &event {
@@ -316,19 +327,7 @@ async fn capture_journey(
                         if fact.attacker != Some(actor) {
                             return Err(format!("C20a invalid damage attribution: expected={actor:?} fact={fact:?} sequence={}", delta.server_sequence).into());
                         }
-                        let amount = u64::from(value.get());
-                        remaining_health = remaining_health
-                            .checked_sub(amount)
-                            .ok_or("C20a attributed damage exceeded pre-death health")?;
-                        hits.push((delta.server_sequence, amount));
-                        if remaining_health == 0 {
-                            // Capacity can publish ahead of the refilled vitals. The exact
-                            // lethal hit permits one level-down publication from this point.
-                            capacity_change = Some(CapacityChange::from_level_change(
-                                delta.server_sequence,
-                                i64::from(CAPACITY_AFTER) - i64::from(CAPACITY_BEFORE),
-                            ));
-                        }
+                        hits.push((delta.server_sequence, u64::from(value.get())));
                         attacker_sequence = Some(delta.server_sequence);
                         evidence(&format!(
                             "C20A_DAMAGE session={session_label} actor={actor:?} server_sequence={} hit={value}",
@@ -352,7 +351,7 @@ async fn capture_journey(
         }
         let position = client.world_spatial().actor_position;
         if spawn_visible
-            && remaining_health == 0
+            && lethal_receipt.is_some()
             && damage_sequence.is_some()
             && level_changed
             && capacity_change.is_none()
@@ -395,6 +394,9 @@ async fn capture_journey(
     require_no_late_damage(&events)?;
     audit_events(events, &inventory, &mut capacity, &mut capacity_change)?;
     let death_id = verify_native_hits(session, actor, &hits)?;
+    if lethal_receipt.as_deref() != Some(death_id.as_str()) {
+        return Err("C20a lethal receipt changed through logout".into());
+    }
     if !level_changed || capacity_change.is_some() {
         return Err("C20a death capacity transition was not published through logout".into());
     }
