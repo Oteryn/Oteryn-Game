@@ -130,8 +130,8 @@ async fn command(
         .await?;
     if reply.status != CommandStatus::Accepted {
         return Err(format!(
-            "native command {action:?} status={:?} payload={:?}",
-            reply.status, reply.payload
+            "native command {action:?} command_id={} server_sequence={} status={:?} payload={:?}",
+            reply.command_id, reply.server_sequence, reply.status, reply.payload
         )
         .into());
     }
@@ -157,8 +157,8 @@ async fn drome(client: &mut DevClientSession, action: DromeAction) -> TestResult
         .await?;
     if reply.status != CommandStatus::Accepted {
         return Err(format!(
-            "native Tibiadrome {action:?} status={:?} payload={:?}",
-            reply.status, reply.payload
+            "native Tibiadrome {action:?} command_id={} server_sequence={} status={:?} payload={:?}",
+            reply.command_id, reply.server_sequence, reply.status, reply.payload
         )
         .into());
     }
@@ -217,7 +217,7 @@ async fn run(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
     journey.pass(1, challenges)?;
 
     let initial = command(&mut client, ArenaAction::Status).await?;
-    if initial.disposition != ArenaDisposition::Applied {
+    if initial.disposition != ArenaDisposition::Applied || initial.state != ArenaState::default() {
         return Err(format!("step-2 status observed={initial:?}").into());
     }
     journey.pass(2, initial)?;
@@ -230,11 +230,23 @@ async fn run(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
 
     let drome_before = drome(&mut client, DromeAction::Status).await?;
     let drome_enter = drome(&mut client, DromeAction::Enter).await?;
-    if drome_enter
-        != (DromeResult {
-            disposition: 3,
-            ..drome_before
-        })
+    if drome_before.disposition != 1
+        || (
+            drome_before.level,
+            drome_before.start,
+            drome_before.points,
+            drome_before.phase,
+            drome_before.wave,
+            drome_before.remaining,
+            drome_before.cooldown,
+            drome_before.rank,
+            drome_before.potions,
+        ) != (0, 0, 0, 0, 0, 0, 0, 0, 0)
+        || drome_enter
+            != (DromeResult {
+                disposition: 3,
+                ..drome_before
+            })
     {
         return Err(format!(
             "step-7 Tibiadrome eligibility refusal mutated state before={drome_before:?} observed={drome_enter:?}"
@@ -259,11 +271,13 @@ async fn run(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
         "knight".into(),
     )
     .await?;
+    evidence("FIXTURE row=W17.full build=knight level=100");
     character_prep::grant_item(&client, 3035, 10).await?;
+    evidence("FIXTURE row=W17.full item=platinum-coin id=3035 quantity=10");
     character_prep::grant_item(&client, 3281, 1).await?;
-    harness_support::asserted_logout(&mut client, clients.url).await?;
+    evidence("FIXTURE row=W17.full item=giant-sword id=3281 quantity=1");
+    harness_support::asserted_logout(client.session_mut(), clients.url).await?;
     drop(client);
-    wait_character_released(clients, 0).await?;
     place_at_entrance(clients).await?;
     let mut client = connect_character(clients, 0xb8, 0).await?;
     if client.join_snapshot().game_session_id == preparation_session {
@@ -337,6 +351,13 @@ async fn run(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
         client.take_events();
     }
     let ready = command(&mut client, ArenaAction::Status).await?;
+    // Equipment preparation ends before the first Arena command that can change custody.
+    for event in client.take_events() {
+        evidence(&format!(
+            "W17_PREPARATION_FRAME domain={}",
+            event.domain_id()
+        ));
+    }
     if ready != initial {
         return Err(format!("W17 fixture changed arena state: {ready:?}").into());
     }
@@ -346,14 +367,21 @@ async fn run(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
                 + 100 * count(client, platinum)?
                 + 10_000 * count(client, crystal)?)
         };
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let character = &clients.characters[0];
+    let custody_before = super::client_row_w17::durable_custody(&mut database, character).await?;
+    let before_inventory = client
+        .inventory()
+        .ok_or("W17 missing pre-entry inventory")?
+        .clone();
     let before_gold = currency(&client)?;
     let expected_gold = before_gold
         .checked_sub(1_000)
         .ok_or("W17 entry funding absent")?;
     let entered = command(&mut client, ArenaAction::Enter).await?;
+    let fee_reply_sequence = client.last_server_sequence();
     check_pit(entered, 1)?;
     confirm_position(&mut client, pit_position(1)).await?;
-    let mut database = sqlx::PgConnection::connect(clients.url).await?;
     let fees: Vec<i64> = sqlx::query_scalar(
         "SELECT fee_gold_units FROM game_item_fee_burns
          WHERE character_id=$1::uuid AND world_id=$2::uuid AND cause_kind=17 LIMIT 2",
@@ -362,22 +390,26 @@ async fn run(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
     .bind(uuid_text(&clients.world))
     .fetch_all(&mut database)
     .await?;
-    database.close().await?;
     if fees != [1000] {
         return Err(format!("W17 PostgreSQL fee expected=[1000] observed={fees:?}").into());
     }
     evidence("W17_PG_FEE applied=1000 receipts=1");
-    let fee_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    loop {
-        let observed = currency(&client)?;
-        if observed == expected_gold {
-            break;
-        }
-        if tokio::time::Instant::now() >= fee_deadline {
-            return Err(format!("W17 arena fee inventory frame missing: PostgreSQL debit=1000 before={before_gold} expected={expected_gold} observed={observed}").into());
-        }
-        client.service_liveness(Duration::from_millis(25)).await?;
-        client.take_events();
+    let published_fee =
+        first_inventory_publication(&mut client, "entry fee", fee_reply_sequence).await?;
+    if currency(&client)? != expected_gold {
+        return Err("W17 first fee publication had the wrong balance".into());
+    }
+    let mut expected_inventory = before_inventory;
+    expected_inventory
+        .entries
+        .retain(|entry| entry.item_definition_ref != platinum);
+    if published_fee != expected_inventory || client.inventory() != Some(&expected_inventory) {
+        return Err("W17 entry changed custody beyond the ten platinum coins".into());
+    }
+    let mut expected_custody = custody_before;
+    expected_custody.retain(|item| item["definition"] != "oteryn:item.tibia.i3035");
+    if super::client_row_w17::durable_custody(&mut database, character).await? != expected_custody {
+        return Err("W17 entry changed PostgreSQL custody beyond the ten platinum coins".into());
     }
     journey.pass(4, entered)?;
 
@@ -418,6 +450,7 @@ async fn run(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
         ));
         verdict::Harness::global().progress("W17 pit credited");
     }
+    super::client_row_w17::assert_no_custody_publications(client.take_events())?;
     journey.pass(5, "ten credited Greenhorn opponents")?;
 
     let claim = ArenaAction::ClaimReward {
@@ -426,16 +459,35 @@ async fn run(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
         choice: 1,
     };
     let claimed = command(&mut client, claim).await?;
-    if claimed.disposition != ArenaDisposition::Applied
-        || claimed.state.claimed_masks != [8, 0, 0]
-        || count(&client, trophy)? != 1
+    if claimed.disposition != ArenaDisposition::Applied || claimed.state.claimed_masks != [8, 0, 0]
     {
         return Err(format!("W17 bronze goblet claim missing: {claimed:?}").into());
+    }
+    let claim_reply_sequence = client.last_server_sequence();
+    let published_reward =
+        first_inventory_publication(&mut client, "Bronze Goblet claim", claim_reply_sequence)
+            .await?;
+    let inventory = &published_reward;
+    let items: Vec<_> = inventory
+        .entries
+        .iter()
+        .filter(|entry| entry.item_definition_ref == trophy)
+        .collect();
+    let [item] = items.as_slice() else {
+        return Err("W17 expected one direct Bronze Goblet entry".into());
+    };
+    expected_inventory.entries.insert(0, **item);
+    if item.count.get() != 1
+        || item.sub_type != 0
+        || inventory != &expected_inventory
+        || client.inventory() != Some(&expected_inventory)
+    {
+        return Err("W17 reward also changed unrelated carried items".into());
     }
     let repeated = command(&mut client, claim).await?;
     if repeated.disposition != ArenaDisposition::AlreadyClaimed
         || repeated.state != claimed.state
-        || count(&client, trophy)? != 1
+        || client.inventory() != Some(&expected_inventory)
     {
         return Err(format!("W17 repeat trophy claim mutated custody: {repeated:?}").into());
     }
@@ -466,7 +518,11 @@ async fn run(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
         client.service_liveness(Duration::from_millis(100)).await?;
     }
     let session = client.join_snapshot().game_session_id;
-    harness_support::asserted_logout(&mut client, clients.url).await?;
+    if client.inventory() != Some(&expected_inventory) {
+        return Err("W17 custody changed before the asserted logout".into());
+    }
+    harness_support::asserted_logout(client.session_mut(), clients.url).await?;
+    super::client_row_w17::assert_no_custody_publications(client.take_events())?;
     drop(client);
     let mut fresh = connect_character(clients, 0xb9, 0).await?;
     let after = command(&mut fresh, ArenaAction::Status).await?;
@@ -476,6 +532,9 @@ async fn run(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
         || drome_after != drome_before
         || count(&fresh, trophy)? != 1
         || currency(&fresh)? != expected_gold
+        || super::client_row_w17::session_independent_inventory(
+            fresh.inventory().ok_or("W17 missing relog inventory")?,
+        ) != super::client_row_w17::session_independent_inventory(&expected_inventory)
     {
         return Err(format!(
             "W17 relog lost arena progress, reward or fee: {after:?}, {drome_after:?}"
@@ -483,8 +542,79 @@ async fn run(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
         .into());
     }
     assert_position(&fresh, ENTRANCE)?;
-    harness_support::asserted_logout(&mut fresh, clients.url).await?;
+    let (completed, rank, pit, phase): (i32, i32, i32, i32) = sqlx::query_as(
+        "SELECT (body->>'completed')::int, (body->>'rank')::int,
+                (body->>'pit')::int, (body->>'phase')::int
+         FROM game_character_arena_matches WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(character.as_slice())
+    .fetch_one(&mut database)
+    .await?;
+    if (completed, rank, pit, phase) != (1, 0, 0, 0) {
+        return Err("W17 PostgreSQL relog lost the completed Greenhorn rank".into());
+    }
+    let reward: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT i.definition_production_key, i.quantity
+         FROM game_reward_claim_mint_receipts r JOIN game_item_instances i USING (item_instance_id)
+         JOIN game_item_container_entries e USING (item_instance_id)
+         WHERE r.character_id=encode($1,'hex')::uuid AND e.character_id=r.character_id
+           AND r.claim_production_key='oteryn:reward.svargrond-arena.1.4' AND i.lifecycle=1 LIMIT 2",
+    ).bind(character.as_slice()).fetch_all(&mut database).await?;
+    if reward != [(String::from("oteryn:item.tibia.i5807"), 1)] {
+        return Err(format!(
+            "W17 PostgreSQL relog expected one Bronze Goblet, observed={reward:?}"
+        )
+        .into());
+    }
+    let mut durable_relog =
+        super::client_row_w17::durable_custody(&mut database, character).await?;
+    durable_relog.retain(|item| item["definition"] != "oteryn:item.tibia.i5807");
+    if durable_relog != expected_custody {
+        return Err("W17 PostgreSQL relog changed unrelated or nested custody".into());
+    }
+    harness_support::asserted_logout(fresh.session_mut(), clients.url).await?;
+    super::client_row_w17::assert_no_custody_publications(fresh.take_events())?;
     journey.pass(8, after)
+}
+
+async fn first_inventory_publication(
+    client: &mut DevClientSession,
+    step: &str,
+    reply_sequence: u64,
+) -> TestResult<oteryn_protocol_oteryn::item_view::CharacterInventory> {
+    use oteryn_dev_client::SessionEvent;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let mut publication = None;
+        for event in client.take_events() {
+            match event {
+                SessionEvent::Inventory(delta)
+                    if publication.is_none() && delta.server_sequence > reply_sequence =>
+                {
+                    evidence(&format!(
+                        "W17_INVENTORY step={step:?} server_sequence={}",
+                        delta.server_sequence
+                    ));
+                    publication = Some(delta.value);
+                }
+                SessionEvent::Inventory(_)
+                | SessionEvent::ContainerViews(_)
+                | SessionEvent::OpenContainer(_) => {
+                    return Err(
+                        format!("W17 step={step} unexpected custody delta: {event:?}").into(),
+                    );
+                }
+                _ => {}
+            }
+        }
+        if let Some(publication) = publication {
+            return Ok(publication);
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!("W17 step={step} missing first inventory publication").into());
+        }
+        client.service_liveness(Duration::from_millis(25)).await?;
+    }
 }
 
 const ENTRANCE: (i32, i32, i32) = (32251, 31098, 6);
@@ -530,11 +660,10 @@ async fn place_at_entrance(clients: &SeamClients<'_>) -> TestResult {
     .bind(i16::try_from(ENTRANCE.2)?)
     .execute(&mut database)
     .await?;
-    database.close().await?;
     if placed.rows_affected() != 1 {
         return Err("W17 fixture has no saved position to place".into());
     }
-    evidence("FIXTURE row=W17.full account=q_w17 position=32251,31098,6");
+    evidence("FIXTURE_PLACEMENT row=W17.full account=q_w17 position=32251,31098,6");
     Ok(())
 }
 
@@ -551,7 +680,7 @@ fn count(client: &DevClientSession, key: std::num::NonZeroU32) -> TestResult<u64
 fn check_pit(reply: wire::ArenaResult, pit: u8) -> TestResult {
     if reply.disposition != ArenaDisposition::Applied
         || (reply.state.active_rank, reply.state.pit, reply.state.phase) != (1, pit, 1)
-        || !(1..=360).contains(&reply.state.remaining_seconds)
+        || reply.state.remaining_seconds != 360
     {
         return Err(format!("W17 pit {pit} entry did not apply: {reply:?}").into());
     }
@@ -561,11 +690,29 @@ fn check_pit(reply: wire::ArenaResult, pit: u8) -> TestResult {
 async fn defeat_opponent(client: &mut DevClientSession, pit: u8) -> TestResult {
     use oteryn_dev_client::{EntityDetail, EntityKind};
     let (x, y, floor) = pit_position(pit);
+    // Global Greenhorn pit order, https://tibia.fandom.com/wiki/Arena_Bosses.
+    let name = [
+        "Frostfur",
+        "Bloodpaw",
+        "Bovinus",
+        "Achad",
+        "Colerian the Barbarian",
+        "The Hairy One",
+        "Axeitus Headbanger",
+        "Rocky",
+        "Cursed Gladiator",
+        "Orcus the Cruel",
+    ][usize::from(pit - 1)];
     let entities = client.world_entities().ok_or("W17 missing entity view")?;
     let opponents: Vec<_> = entities
         .iter()
         .filter(|entity| {
             entity.kind == EntityKind::Creature
+                && entity.display_name.is_some_and(|label| {
+                    label
+                        .as_str()
+                        .is_ok_and(|shown| shown.eq_ignore_ascii_case(name))
+                })
                 && entity.position.x == x
                 && entity.position.y == y + 2
                 && i32::from(entity.position.floor) == floor
@@ -577,6 +724,9 @@ async fn defeat_opponent(client: &mut DevClientSession, pit: u8) -> TestResult {
     if !matches!(
         target.detail,
         EntityDetail::Actor {
+            health_percent: 100,
+            ..
+        } | EntityDetail::ActorWithIcons {
             health_percent: 100,
             ..
         }
@@ -596,10 +746,24 @@ async fn defeat_opponent(client: &mut DevClientSession, pit: u8) -> TestResult {
             return Err(format!("W17 pit {pit} opponent {id:?} did not die").into());
         }
         client.service_liveness(Duration::from_millis(100)).await?;
-        if client.take_events().iter().any(|event| {
-            matches!(event, oteryn_dev_client::SessionEvent::WorldSpatialEntities(delta)
-                if delta.value.leave.contains(&id))
-        }) {
+        use oteryn_dev_client::SessionEvent;
+        let mut left = false;
+        for event in client.take_events() {
+            match event {
+                SessionEvent::WorldSpatialEntities(delta) if delta.value.leave.contains(&id) => {
+                    left = true;
+                }
+                SessionEvent::Inventory(_)
+                | SessionEvent::ContainerViews(_)
+                | SessionEvent::OpenContainer(_) => {
+                    return Err(
+                        format!("W17 combat changed custody in pit {pit}: {event:?}").into(),
+                    );
+                }
+                _ => {}
+            }
+        }
+        if left {
             break;
         }
     }

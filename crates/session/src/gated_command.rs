@@ -16,6 +16,20 @@ impl<S: SessionStream> Session<S> {
         command_type: u32,
         payload: &[u8],
     ) -> Result<GatedCommandResult, SessionError> {
+        let (result, _, _) = self
+            .gated_command_with_frames(capability, command_type, payload)
+            .await?;
+        Ok(result)
+    }
+
+    /// Sends the same gated command and returns the original command and result envelope bytes.
+    /// The envelopes exclude the transport length prefix.
+    pub async fn gated_command_with_frames(
+        &mut self,
+        capability: u32,
+        command_type: u32,
+        payload: &[u8],
+    ) -> Result<(GatedCommandResult, Vec<u8>, Vec<u8>), SessionError> {
         self.ensure_usable()?;
         let owned = gated_routes()
             .any(|(id, commands, _)| id == capability && commands.contains(&command_type));
@@ -24,6 +38,7 @@ impl<S: SessionStream> Session<S> {
         }
         let outcome = self.send_and_read_result(command_type, payload).await;
         let result = self.poison_on_error(outcome)?;
+        let (command_frame, result_frame) = (result.command_frame, result.result_frame);
         let result = GatedCommandResult {
             command_id: result.command_id,
             status: result.status,
@@ -35,6 +50,6 @@ impl<S: SessionStream> Session<S> {
             let handoff = self.house_handoff(payload, &result).await;
             self.poison_on_error(handoff)?;
         }
-        Ok(result)
+        Ok((result, command_frame, result_frame))
     }
 }

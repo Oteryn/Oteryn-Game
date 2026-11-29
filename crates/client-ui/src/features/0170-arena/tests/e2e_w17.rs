@@ -8,6 +8,7 @@ use oteryn_client_runtime::arena::{
     DromeResult,
 };
 use oteryn_client_runtime::raw_feature::{CommandStatus, GatedCommandResult};
+use oteryn_protocol_oteryn::{Direction, MessageType, decode_command_result, decode_wire_envelope};
 
 type BoxError = Box<dyn std::error::Error>;
 
@@ -17,7 +18,8 @@ struct Capture {
     advance: GatedCommandResult,
     drome_status: GatedCommandResult,
     drome_enter: GatedCommandResult,
-    expected: String,
+    relog_status: GatedCommandResult,
+    relog_drome: GatedCommandResult,
 }
 
 fn capture_digest(root: &std::path::Path) -> Result<String, Box<dyn std::error::Error>> {
@@ -29,7 +31,6 @@ fn capture_digest(root: &std::path::Path) -> Result<String, Box<dyn std::error::
         "w17-drome-after-refusal.bin",
         "w17-drome-enter.bin",
         "w17-drome-status.bin",
-        "w17-expected.txt",
         "w17-relog-drome.bin",
         "w17-relog-status.bin",
         "w17-status.bin",
@@ -54,22 +55,57 @@ fn capture() -> Result<Capture, BoxError> {
         }
         let expected_session = std::env::var("OTERYN_W17_CAPTURE_SESSION")?.replace('-', "");
         let mut previous = None;
-        let mut read = |step| -> Result<GatedCommandResult, BoxError> {
+        let mut read = |step, relog: bool| -> Result<GatedCommandResult, BoxError> {
             let bytes = std::fs::read(root.join(format!("w17-{step}.bin")))?;
-            let (header, payload) = bytes
-                .split_first_chunk::<36>()
-                .ok_or("truncated W17 result")?;
-            let session: [u8; 16] = header[..16].try_into()?;
-            let command_id = u64::from_be_bytes(header[16..24].try_into()?);
-            let server_sequence = u64::from_be_bytes(header[24..32].try_into()?);
-            let status = u32::from_be_bytes(header[32..].try_into()?);
+            let (session, exchange) = bytes
+                .split_first_chunk::<16>()
+                .ok_or("truncated W17 session id")?;
+            let (length, exchange) = exchange
+                .split_first_chunk::<4>()
+                .ok_or("truncated W17 exchange length")?;
+            let (sent, received) = exchange
+                .split_at_checked(u32::from_be_bytes(*length) as usize)
+                .ok_or("truncated W17 command envelope")?;
+            let sent = decode_wire_envelope(sent)?;
+            sent.validate(Direction::ClientToServer, true)?;
+            let received = decode_wire_envelope(received)?;
+            received.validate(Direction::ServerToClient, true)?;
+            if sent.message_type() != MessageType::ClientCommand
+                || received.message_type() != MessageType::CommandResult
+                || sent.connection_generation() != received.connection_generation()
+            {
+                return Err(format!("invalid W17 exchange envelope: {step}").into());
+            }
+            let command = sent.client_command(received.connection_generation())?;
+            let reply = decode_command_result(received.payload())?;
+            let command_id = reply.command_id;
+            let server_sequence = received.server_sequence();
+            let expected_command: (u32, &[u8]) = match step {
+                "catalogue" => (240, &[]),
+                "status" | "status-after-refusal" | "relog-status" => (436, &[8, 1]),
+                "advance" => (436, &[8, 3]),
+                "drome-status" | "drome-after-refusal" | "relog-drome" => (436, &[8, 6, 16, 1]),
+                "drome-enter" => (436, &[8, 6, 16, 2]),
+                _ => return Err(format!("unknown W17 exchange: {step}").into()),
+            };
+            if command.command_id != command_id
+                || (command.command_type, command.payload) != expected_command
+            {
+                return Err(format!("wrong W17 live command: {step}").into());
+            }
+            let session = *session;
             let session_hex = u128::from_be_bytes(session);
-            if format!("{session_hex:032x}") != expected_session
+            if (format!("{session_hex:032x}") == expected_session) == relog
+                || session_hex == 0
                 || command_id == 0
                 || server_sequence == 0
-                || status != CommandStatus::Accepted as u32
+                || reply.status != CommandStatus::Accepted
                 || previous.is_some_and(|(id, command, sequence)| {
-                    session != id || command_id <= command || server_sequence <= sequence
+                    if step == "relog-status" {
+                        session == id
+                    } else {
+                        session != id || command_id <= command || server_sequence <= sequence
+                    }
                 })
             {
                 return Err(format!("invalid W17 result identity: {step}").into());
@@ -79,105 +115,34 @@ fn capture() -> Result<Capture, BoxError> {
                 command_id,
                 status: CommandStatus::Accepted,
                 server_sequence,
-                payload: payload.to_vec(),
+                payload: reply.payload.to_vec(),
             })
         };
-        let catalogue = read("catalogue")?;
-        let status = read("status")?;
-        let advance = read("advance")?;
-        let capture = Capture {
+        let catalogue = read("catalogue", false)?;
+        let status = read("status", false)?;
+        let advance = read("advance", false)?;
+        let arena_after = read("status-after-refusal", false)?;
+        assert_eq!(arena_after.payload, status.payload);
+        let drome_status = read("drome-status", false)?;
+        let drome_enter = read("drome-enter", false)?;
+        let drome_after = read("drome-after-refusal", false)?;
+        assert_eq!(drome_after.payload, drome_status.payload);
+        // The next capture starts a new admission and a new sequence space.
+        let relog_status = read("relog-status", true)?;
+        let relog_drome = read("relog-drome", true)?;
+        assert_eq!(relog_status.payload, status.payload);
+        assert_eq!(relog_drome.payload, drome_status.payload);
+        return Ok(Capture {
             catalogue,
-            status: status.clone(),
+            status,
             advance,
-            drome_status: {
-                let arena_after = read("status-after-refusal")?;
-                assert_eq!(arena_after.payload, status.payload);
-                read("drome-status")?
-            },
-            drome_enter: read("drome-enter")?,
-            expected: std::fs::read_to_string(root.join("w17-expected.txt"))?,
-        };
-        let after = read("drome-after-refusal")?;
-        assert_eq!(after.payload, capture.drome_status.payload);
-        return Ok(capture);
+            drome_status,
+            drome_enter,
+            relog_status,
+            relog_drome,
+        });
     }
     Err("W17 live capture directory absent".into())
-}
-
-fn lines<'a>(expected: &'a str, key: &str) -> Vec<&'a str> {
-    expected
-        .lines()
-        .filter_map(|line| {
-            line.strip_prefix(key)
-                .and_then(|rest| rest.strip_prefix('='))
-        })
-        .collect()
-}
-
-fn one<'a>(expected: &'a str, key: &str) -> Result<&'a str, BoxError> {
-    lines(expected, key)
-        .first()
-        .copied()
-        .ok_or_else(|| format!("w17 expected lacks {key}").into())
-}
-
-fn want_result(text: &str) -> Result<ArenaResult, BoxError> {
-    let fields: Vec<&str> = text.split('|').collect();
-    let [disposition, completed, active, pit, phase, remaining, masks] = fields.as_slice() else {
-        return Err("w17 state row malformed".into());
-    };
-    let masks: Vec<u8> = masks.split(',').map(str::parse).collect::<Result<_, _>>()?;
-    let [m0, m1, m2] = masks.as_slice() else {
-        return Err("w17 masks malformed".into());
-    };
-    Ok(ArenaResult {
-        disposition: match *disposition {
-            "Applied" => ArenaDisposition::Applied,
-            "WrongState" => ArenaDisposition::WrongState,
-            other => return Err(format!("w17 unexpected disposition {other}").into()),
-        },
-        state: ArenaState {
-            completed_rank: completed.parse()?,
-            active_rank: active.parse()?,
-            pit: pit.parse()?,
-            phase: phase.parse()?,
-            remaining_seconds: remaining.parse()?,
-            claimed_masks: [*m0, *m1, *m2],
-        },
-    })
-}
-
-fn want_drome(text: &str) -> Result<DromeResult, BoxError> {
-    let values: Vec<u32> = text.split('|').map(str::parse).collect::<Result<_, _>>()?;
-    let [
-        disposition,
-        level,
-        start,
-        points,
-        phase,
-        wave,
-        remaining,
-        cooldown,
-        rank,
-        potions,
-        rotation_ends,
-    ] = values.as_slice()
-    else {
-        return Err("w17 drome row malformed".into());
-    };
-    Ok(DromeResult {
-        disposition: *disposition,
-        level: *level,
-        start: *start,
-        points: *points,
-        phase: *phase,
-        wave: *wave,
-        remaining: *remaining,
-        cooldown: *cooldown,
-        rank: *rank,
-        potions: *potions,
-        rotation_ends: *rotation_ends,
-    })
 }
 
 fn request_action(panel: &mut ArenaPanel, action: ArenaAction) -> Result<(), BoxError> {
@@ -241,7 +206,6 @@ fn global_catalogue_rejects_ten_minute_timer() -> Result<(), BoxError> {
 #[ignore = "requires fresh W17 live captures"]
 fn e2e_w17_arena_replies_replay_into_the_arena_panel() -> Result<(), BoxError> {
     let capture = capture()?;
-    let expected = capture.expected.as_str();
     let mut panel = ArenaPanel {
         selected: true,
         ..ArenaPanel::default()
@@ -251,60 +215,86 @@ fn e2e_w17_arena_replies_replay_into_the_arena_panel() -> Result<(), BoxError> {
     assert_eq!((command.capability, command.kind), (170, 240));
     assert!(command.payload.is_empty());
     assert!(apply_result(&mut panel, &capture.catalogue));
-    let want_challenges = lines(expected, "challenge")
-        .into_iter()
-        .map(|row| {
-            let fields: Vec<&str> = row.split('|').collect();
-            let [rank, fee, rooms, seconds] = fields.as_slice() else {
-                return Err(BoxError::from("w17 challenge row malformed"));
-            };
-            Ok(ArenaChallenge {
-                rank: match *rank {
-                    "Greenhorn" => ArenaRank::Greenhorn,
-                    "Scrapper" => ArenaRank::Scrapper,
-                    "Warlord" => ArenaRank::Warlord,
-                    other => return Err(format!("w17 unknown rank {other}").into()),
-                },
-                fee: fee.parse()?,
-                rooms: rooms.parse()?,
-                room_seconds: seconds.parse()?,
-            })
-        })
-        .collect::<Result<Vec<_>, BoxError>>()?;
-    assert_eq!(panel.challenges, want_challenges);
     global_catalogue(&panel.challenges)?;
+    assert!(panel_text(&panel).starts_with(concat!(
+        "Svargrond Arena\r\n",
+        "Greenhorn: 1000 gold, 10 pits, 360 seconds per pit\r\n",
+        "Scrapper: 5000 gold, 10 pits, 360 seconds per pit\r\n",
+        "Warlord: 10000 gold, 10 pits, 360 seconds per pit\r\n",
+    )));
 
     request_action(&mut panel, ArenaAction::Status)?;
     assert!(apply_result(&mut panel, &capture.status));
-    let want_status = want_result(one(expected, "status")?)?;
-    assert_eq!(want_status.disposition, ArenaDisposition::Applied);
-    assert_eq!(want_status.state, ArenaState::default());
+    let want_status = ArenaResult {
+        disposition: ArenaDisposition::Applied,
+        state: ArenaState::default(),
+    };
     assert_eq!(panel.result, Some(want_status));
 
     request_action(&mut panel, ArenaAction::Advance)?;
     assert!(apply_result(&mut panel, &capture.advance));
-    let want_refusal = want_result(one(expected, "advance")?)?;
-    assert_eq!(want_refusal.disposition, ArenaDisposition::WrongState);
+    let want_refusal = ArenaResult {
+        disposition: ArenaDisposition::WrongState,
+        ..want_status
+    };
     assert_eq!(panel.result, Some(want_refusal));
     assert_eq!(want_refusal.state, want_status.state);
     assert!(panel_text(&panel).contains("Action unavailable in the current state\r\n"));
 
     request_action(&mut panel, ArenaAction::Drome(arena::DromeAction::Status))?;
     assert!(apply_result(&mut panel, &capture.drome_status));
+    let status = panel
+        .drome
+        .ok_or("Drome Status did not populate the panel")?;
     assert_eq!(
-        panel.drome,
-        Some(want_drome(one(expected, "drome_status")?)?)
+        status,
+        DromeResult {
+            disposition: 1,
+            level: 0,
+            start: 0,
+            points: 0,
+            phase: 0,
+            wave: 0,
+            remaining: 0,
+            cooldown: 0,
+            rank: 0,
+            potions: 0,
+            rotation_ends: status.rotation_ends,
+        }
     );
     let hazards = panel.hazards.clone();
     assert!(hazards.entries.is_empty());
     let hazard_clock = panel.hazards_received_at;
     request_action(&mut panel, ArenaAction::Drome(arena::DromeAction::Enter))?;
     assert!(apply_result(&mut panel, &capture.drome_enter));
-    let want_enter = want_drome(one(expected, "drome_enter")?)?;
-    assert_eq!(panel.drome, Some(want_enter));
-    assert_eq!(want_enter.disposition, 3);
+    assert_eq!(
+        panel.drome,
+        Some(DromeResult {
+            disposition: 3,
+            ..status
+        })
+    );
+    assert!(panel_text(&panel).contains(concat!(
+        "Premium and level 50 required\r\n",
+        "Idle: wave 0. Rotation level: 0. Starting level: 0\r\n",
+        "Drome points: 0. Rank: Unranked. Unclaimed potions: 0\r\n",
+        "Server time remaining: 0 seconds. Re-entry cooldown: 0 seconds\r\n",
+    )));
 
     assert_eq!(panel.hazards, hazards);
     assert_eq!(panel.hazards_received_at, hazard_clock);
+    let mut fresh_panel = ArenaPanel {
+        selected: true,
+        ..ArenaPanel::default()
+    };
+    request_action(&mut fresh_panel, ArenaAction::Status)?;
+    assert!(apply_result(&mut fresh_panel, &capture.relog_status));
+    assert_eq!(fresh_panel.result, Some(want_status));
+    request_action(
+        &mut fresh_panel,
+        ArenaAction::Drome(arena::DromeAction::Status),
+    )?;
+    assert!(apply_result(&mut fresh_panel, &capture.relog_drome));
+    assert_eq!(fresh_panel.drome, Some(status));
     Ok(())
 }

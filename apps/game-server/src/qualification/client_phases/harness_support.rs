@@ -35,16 +35,18 @@ pub(super) async fn logout_retrying_busy(
 }
 
 /// Assert the first logout, read the release once, and finish the TLS exchange.
-pub(super) async fn asserted_logout(
-    client: &mut DevClientSession,
+pub(in crate::qualification) async fn asserted_logout(
+    client: &mut oteryn_dev_client::native_session::Session<
+        impl oteryn_dev_client::native_session::SessionStream,
+    >,
     url: &str,
 ) -> TestResult<MechanicLogoutReport> {
     use sqlx::Connection;
     let mut database = sqlx::PgConnection::connect(url).await?;
     let session = client.join_snapshot().game_session_id;
     mechanic_logout_once(async || {
-        let outcome = client.session_mut().logout().await?;
-        let duplicates = client.session_mut().take_duplicate_outcomes();
+        let outcome = client.logout().await?;
+        let duplicates = client.take_duplicate_outcomes();
         if !duplicates.is_empty() {
             return Err(format!("duplicate outcomes through logout: {duplicates:?}").into());
         }
@@ -62,7 +64,7 @@ pub(super) async fn asserted_logout(
         if !released {
             return Err(format!("release absent at Accepted logout: session={session:?} {outcome:?}").into());
         }
-        client.session_mut().drain_through_logout(outcome).await?;
+        client.drain_through_logout(outcome).await?;
         super::evidence(&format!("ASSERTED_LOGOUT session={session:?} command_id={} server_sequence={} tls=close_notify release=observed", outcome.command_id, outcome.result_server_sequence));
         if let Some(path) = std::env::var_os("NODE_BOOT_ASSERTED_LOGOUT_LOG").filter(|path| !path.is_empty()) {
             use tokio::io::AsyncBufReadExt;

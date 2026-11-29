@@ -3502,26 +3502,7 @@ pub(super) async fn connect_character(
     tag: u8,
     index: usize,
 ) -> TestResult<oteryn_dev_client::DevClientSession> {
-    wait_character_released(clients, index).await?;
-    let token = if requires_platform_grant(&clients.accounts[index]) {
-        platform_row_grant(clients, index).await?
-    } else {
-        let generation = platform_generation(clients.descriptor, &clients.accounts[index]).await?;
-        let (nonce, attempt) = fresh_grant_material(tag)?;
-        let grant = Grant {
-            signing: clients.signing,
-            key_id: clients.key_id,
-            account_id: &clients.accounts[index],
-            character_id: clients.characters[index],
-            world_id: clients.world,
-            channel_id: clients.channel,
-            security_generation: generation,
-            scope_generation: clients.scope_generation,
-            nonce,
-            attempt,
-        };
-        sign_grant(&grant, now_seconds()?)
-    };
+    let token = character_grant(clients, tag, index).await?;
     let client = oteryn_dev_client::connect_session(oteryn_dev_client::JoinRequest {
         address: clients.address,
         server_name: "localhost",
@@ -3535,6 +3516,28 @@ pub(super) async fn connect_character(
     .await?;
     verdict::Harness::global().progress("admission");
     Ok(client)
+}
+
+async fn character_grant(clients: &SeamClients<'_>, tag: u8, index: usize) -> TestResult<String> {
+    wait_character_released(clients, index).await?;
+    if requires_platform_grant(&clients.accounts[index]) {
+        return platform_row_grant(clients, index).await;
+    }
+    let generation = platform_generation(clients.descriptor, &clients.accounts[index]).await?;
+    let (nonce, attempt) = fresh_grant_material(tag)?;
+    let grant = Grant {
+        signing: clients.signing,
+        key_id: clients.key_id,
+        account_id: &clients.accounts[index],
+        character_id: clients.characters[index],
+        world_id: clients.world,
+        channel_id: clients.channel,
+        security_generation: generation,
+        scope_generation: clients.scope_generation,
+        nonce,
+        attempt,
+    };
+    Ok(sign_grant(&grant, now_seconds()?))
 }
 
 async fn travel_to_spawn(
