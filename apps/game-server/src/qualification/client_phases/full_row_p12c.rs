@@ -119,6 +119,16 @@ impl StableCustody {
         step: &str,
         allow_same_snapshot: bool,
     ) -> TestResult<Vec<SessionEvent>> {
+        self.drain_allowing_capacity(client, step, allow_same_snapshot, None)
+    }
+
+    fn drain_allowing_capacity(
+        &self,
+        client: &mut DevClientSession,
+        step: &str,
+        allow_same_snapshot: bool,
+        expected_capacity: Option<oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity>,
+    ) -> TestResult<Vec<SessionEvent>> {
         let duplicates = client.take_duplicate_outcomes();
         if !duplicates.is_empty() {
             return Err(format!(
@@ -130,7 +140,8 @@ impl StableCustody {
         for event in &events {
             let unchanged = match event {
                 SessionEvent::InventoryCapacity(delta) => {
-                    if self.capacity != Some(delta.value) {
+                    if self.capacity != Some(delta.value) && expected_capacity != Some(delta.value)
+                    {
                         return Err(
                             format!("P12c {step}: unexplained capacity change {delta:?}").into(),
                         );
@@ -146,7 +157,11 @@ impl StableCustody {
                 return Err(format!("P12c {step}: unexpected custody frame {event:?}").into());
             }
         }
-        if self != &Self::read(client) {
+        let mut current = Self::read(client);
+        if expected_capacity.is_some() && current.capacity == expected_capacity {
+            current.capacity = self.capacity;
+        }
+        if self != &current {
             return Err(format!("P12c {step}: inventory or container custody changed").into());
         }
         Ok(events)
@@ -373,6 +388,20 @@ pub(super) async fn verify_fixture_capacity(
 ) -> TestResult {
     let (cap, weight, _) =
         client_row_p12c::committed_inventory(clients.url, clients.characters[index]).await?;
+    wait_for_committed_capacity(client, cap, weight, profile).await?;
+
+    evidence(&format!(
+        "P12C_FIXTURE profile={profile} capacity={cap} carried={weight}"
+    ));
+    Ok(())
+}
+
+async fn wait_for_committed_capacity(
+    client: &mut DevClientSession,
+    cap: u64,
+    weight: u64,
+    cause: &str,
+) -> TestResult {
     let expected =
         oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity::from_carried(cap, weight)
             .ok_or("invalid fixture capacity")?;
@@ -380,14 +409,11 @@ pub(super) async fn verify_fixture_capacity(
     while client.session_mut().received_inventory_capacity() != Some(expected) {
         if tokio::time::Instant::now() >= deadline {
             return Err(
-                format!("P12c fixture capacity was not published: expected {expected:?}").into(),
+                format!("P12c {cause}: capacity was not published: expected {expected:?}").into(),
             );
         }
         client.service_liveness(Duration::from_millis(50)).await?;
     }
-    evidence(&format!(
-        "P12C_FIXTURE profile={profile} capacity={cap} carried={weight}"
-    ));
     Ok(())
 }
 
@@ -1202,14 +1228,39 @@ async fn earn_pvp_kill(
         return Err(format!("P12c attacker could not clear its target: {cancel:?}").into());
     }
     let victim_session = victim.join_snapshot().game_session_id;
+    let victim_id = clients.characters[1];
+    let committed_victim = client_row_p12c::committed_inventory(clients.url, victim_id).await?;
+    let visible_victim = visible_inventory(&victim)?;
     let releasing = async {
         logout(&mut victim, clients.url).await?;
+        let mut db = sqlx::PgConnection::connect(clients.url).await?;
+        let saved: (i32, i32, i16) = sqlx::query_as(
+            "SELECT tile_x, tile_y, tile_floor FROM game_character_last_positions
+             WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid",
+        )
+        .bind(victim_id.as_slice())
+        .bind(clients.world.as_slice())
+        .fetch_one(&mut db)
+        .await?;
+        let expected = (
+            i32::from(victim_temple.x),
+            i32::from(victim_temple.y),
+            -i16::from(victim_temple.floor),
+        );
+        if saved != expected {
+            return Err(format!("P12c victim logout saved {saved:?}, expected temple {expected:?}").into());
+        }
         let mut fresh = connect_p12c_pvp(clients, 0xcc, 1).await?;
         if fresh.join_snapshot().game_session_id == victim_session {
             return Err("P12c victim re-admission reused its GameSession".into());
         }
         if tile(fresh.world_spatial().actor_position)? != victim_temple {
             return Err("P12c victim relog did not retain the hometown temple position".into());
+        }
+        if client_row_p12c::committed_inventory(clients.url, victim_id).await? != committed_victim
+            || visible_inventory(&fresh)? != visible_victim
+        {
+            return Err("P12c victim carried state changed after relog".into());
         }
         let durable = query(&mut fresh, 0, 50).await?;
         if durable != victim_page {
@@ -1432,6 +1483,7 @@ pub(super) async fn observe_temple_respawn(
     client: &mut DevClientSession,
     temple: TilePos,
     target: oteryn_dev_client::EntityRef,
+    death_capacity: Option<oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity>,
 ) -> TestResult {
     let custody = StableCustody::begin(client);
     let encounter = client.world_spatial().actor_position;
@@ -1451,11 +1503,23 @@ pub(super) async fn observe_temple_respawn(
     let mut lethal_sequence = None;
     loop {
         client.service_liveness(Duration::from_millis(50)).await?;
-        for event in custody.drain(client, "PvE combat and respawn", true)? {
-            if let SessionEvent::ActorVitals(delta) = event
-                && delta.value.health == 0
-            {
-                lethal_sequence = Some(delta.server_sequence);
+        for event in custody.drain_allowing_capacity(
+            client,
+            "PvE combat and respawn",
+            true,
+            death_capacity,
+        )? {
+            match event {
+                SessionEvent::ActorVitals(delta) if delta.value.health == 0 => {
+                    lethal_sequence = Some(delta.server_sequence);
+                }
+                SessionEvent::InventoryCapacity(delta)
+                    if Some(delta.value) != custody.capacity
+                        && lethal_sequence.is_none_or(|lethal| lethal >= delta.server_sequence) =>
+                {
+                    return Err("P12c capacity changed before the lethal publication".into());
+                }
+                _ => {}
             }
         }
         if let Some(starting_percent) = engagement
@@ -1533,7 +1597,30 @@ async fn journey(core: &SeamClients<'_>) -> TestResult {
     stow_combat_equipment(&mut client).await?;
     let creature =
         place_encounter_creature(&mut client, world, "NODE_BOOT_PVP_CONTROL_SOCKET").await?;
-    observe_temple_respawn(&mut client, temple, creature).await?;
+    let (_, carried_before_death, _) =
+        client_row_p12c::committed_inventory(clients.url, clients.characters[0]).await?;
+    let death_capacity =
+        oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity::from_carried(
+            65_000,
+            carried_before_death,
+        )
+        .ok_or("P12c level-six capacity exceeds the wire range")?;
+    observe_temple_respawn(&mut client, temple, creature, Some(death_capacity)).await?;
+    let (post_death_capacity, post_death_weight, _) =
+        client_row_p12c::committed_inventory(clients.url, clients.characters[0]).await?;
+    if (post_death_capacity, post_death_weight) != (65_000, carried_before_death) {
+        return Err("P12c live death committed unexpected capacity or carried weight".into());
+    }
+    wait_for_committed_capacity(
+        &mut client,
+        post_death_capacity,
+        post_death_weight,
+        "Cyclops death and delevel",
+    )
+    .await?;
+    evidence(&format!(
+        "P12C_CAPACITY action=live-death capacity={post_death_capacity} carried={post_death_weight}"
+    ));
     let after = query(&mut client, 0, 50).await?;
     if !one_pve_death(baseline, after) {
         return Err(format!("step 4 history delta: before={baseline:?} after={after:?}; need one death and retained PvP kill").into());

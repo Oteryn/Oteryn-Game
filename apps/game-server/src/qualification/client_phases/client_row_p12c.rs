@@ -134,7 +134,7 @@ pub(super) async fn committed_inventory(
     // TibiaWiki Formulae, Global common 600 oz base at level two.
     let capacity = match (level, vocation.as_str()) {
         (1, "none") => 58_000,
-        (1, "knight" | "sorcerer") => 60_000,
+        (1..=7, "knight" | "sorcerer") => 59_000 + 1_000 * u64::try_from(level)?,
         (8, "knight" | "sorcerer") => 67_000,
         _ => {
             return Err(format!(
@@ -418,7 +418,7 @@ async fn finish_journey(clients: &SeamClients<'_>, encounter: Encounter) -> Test
     let session = uuid_text(session_id.as_bytes());
     let self_query =
         info::CharacterInfoOperation::QuerySelf(info::PageRequest::new(0, 50).ok_or("full page")?);
-    full_row_p12c::observe_temple_respawn(&mut client, temple, creature).await?;
+    full_row_p12c::observe_temple_respawn(&mut client, temple, creature, None).await?;
     let death_at = full_row_p12c::death_timestamp(clients, clients.characters[0]).await?;
     full_row_p12c::verify_encounter_death(&mut client, death_at, 1).await?;
 
