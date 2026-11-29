@@ -409,19 +409,8 @@ pub(super) async fn timed_npc_loop(
     }
     let mut tick =
         tokio::time::interval(Duration::from_millis(crate::world_clock::TIBIAN_MINUTE_MS));
-    let reconcile = async |timed_npcs: &mut bundle_npcs::TimedNpcSpawns| {
-        let mut runtime = runtime.lock().await;
-        let now = now_utc_ms()?;
-        if let Some(Err(error)) = timed_npcs.tick_with_effects(&mut runtime, now, effects) {
-            event(&format!(
-                "event=timed_npc_tick state=retry reason={error:?}"
-            ));
-        }
-        timed_npcs
-            .pending_arrival(now)
-            .map(|deadline| tokio::time::Instant::now() + Duration::from_millis(deadline - now))
-    };
     let mut arrival = None;
+    let mut refresh = pin!(None);
     loop {
         let arrival_tick = async {
             match arrival {
@@ -429,25 +418,24 @@ pub(super) async fn timed_npc_loop(
                 None => std::future::pending().await,
             }
         };
+        let refresh_done = async {
+            match refresh.as_mut().as_pin_mut() {
+                Some(read) => read.await,
+                None => std::future::pending().await,
+            }
+        };
         tokio::select! {
             biased;
-            () = stop.cancelled() => return,
+            () = stop.cancelled() => {
+                // Let the in-flight durability read release its holder before shutdown.
+                if let Some(read) = refresh.as_mut().as_pin_mut() {
+                    let _ = read.await;
+                }
+                return;
+            }
             () = arrival_tick => {}
-            _ = tick.tick() => {
-                // Keep the same read in flight while servicing a due arrival.
-                let mut refresh = pin!(refresh_presence(timed_npcs.has_event_contacts()));
-                let (brutus, contacts) = loop {
-                    let Some(deadline) = arrival else {
-                        break refresh.await;
-                    };
-                    tokio::select! {
-                        biased;
-                        () = tokio::time::sleep_until(deadline) => {
-                            arrival = reconcile(&mut timed_npcs).await;
-                        }
-                        presence = refresh.as_mut() => break presence,
-                    }
-                };
+            (brutus, contacts) = refresh_done => {
+                refresh.set(None);
                 match brutus {
                     Ok(present) => timed_npcs.set_brutus_present(present),
                     Err(_) => event("event=cake_brutus_projection state=retry"),
@@ -458,8 +446,26 @@ pub(super) async fn timed_npc_loop(
                     Err(_) => event("event=npc_event_presence state=retry"),
                 }
             }
+            _ = tick.tick() => {
+                // Reconcile on every tick, with at most one presence read in flight.
+                if refresh.is_none() {
+                    refresh.set(Some(refresh_presence(timed_npcs.has_event_contacts())));
+                }
+            }
         }
-        arrival = reconcile(&mut timed_npcs).await;
+        let mut runtime = runtime.lock().await;
+        let Some(now) = now_utc_ms() else {
+            arrival = None;
+            continue;
+        };
+        if let Some(Err(error)) = timed_npcs.tick_with_effects(&mut runtime, now, effects) {
+            event(&format!(
+                "event=timed_npc_tick state=retry reason={error:?}"
+            ));
+        }
+        arrival = timed_npcs
+            .pending_arrival(now)
+            .map(|deadline| tokio::time::Instant::now() + Duration::from_millis(deadline - now));
     }
 }
 

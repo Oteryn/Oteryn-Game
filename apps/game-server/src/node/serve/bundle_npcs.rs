@@ -1327,21 +1327,42 @@ pub(crate) mod tests {
     #[tokio::test(start_paused = true)]
     async fn world_time_arrival_runs_while_presence_refresh_is_pending() -> Result<(), &'static str>
     {
+        verify_world_time_transition(2, 0).await
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn world_time_transition_runs_when_first_presence_refresh_stalls()
+    -> Result<(), &'static str> {
+        verify_world_time_transition(1, 0).await
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn world_time_transition_runs_during_an_earlier_stalled_refresh()
+    -> Result<(), &'static str> {
+        verify_world_time_transition(1, 1).await
+    }
+
+    async fn verify_world_time_transition(
+        stalled_refresh: u32,
+        ticks_before_sunrise: u32,
+    ) -> Result<(), &'static str> {
         use oteryn_foundation::CancellationToken;
         use std::cell::Cell;
         use std::time::Duration;
         use tokio::sync::{Mutex, Notify};
-        use tokio::time::{Instant, sleep};
+        use tokio::time::{Instant, sleep_until};
 
         let talila = "oteryn:npc.talila";
         let valindara = "oteryn:npc.valindara";
         let sunrise = at_minute(u64::from(crate::world_clock::SUNRISE_START));
         let delay = Duration::from_millis(day_night::ARRIVAL_DELAY_MS);
-        let tick = Duration::from_millis(crate::world_clock::TIBIAN_MINUTE_MS);
+        let tick_ms = crate::world_clock::TIBIAN_MINUTE_MS;
+        let start_utc = sunrise - tick_ms * u64::from(ticks_before_sunrise);
+        let until_sunrise = Duration::from_millis(tick_ms) * ticks_before_sunrise;
         let mut timed = TimedNpcSpawns::from_boot(Some(&timed_boot(&[talila, valindara])));
         let mut runtime = channel_runtime();
         timed
-            .tick(&mut runtime, sunrise - 1)
+            .tick(&mut runtime, start_utc - 1)
             .ok_or("clock")?
             .map_err(|_| "boot roster")?;
         assert_eq!(timed_keys(&runtime), [talila]);
@@ -1357,10 +1378,10 @@ pub(crate) mod tests {
             timed,
             Some(&facts),
             &stop,
-            || Some(sunrise + u64::try_from(start.elapsed().as_millis()).ok()?),
+            || Some(start_utc + u64::try_from(start.elapsed().as_millis()).ok()?),
             async |_| {
                 refreshes.set(refreshes.get() + 1);
-                if refreshes.get() > 1 {
+                if refreshes.get() == stalled_refresh {
                     refresh_pending.notify_one();
                     std::future::pending::<()>().await;
                 }
@@ -1370,16 +1391,24 @@ pub(crate) mod tests {
         let verify_arrival = async {
             tokio::time::timeout(delay, refresh_pending.notified())
                 .await
-                .map_err(|_| "second refresh did not start")?;
-            let one_ms = Duration::from_millis(1);
-            sleep(delay - tick - one_ms).await;
+                .map_err(|_| "expected refresh did not start")?;
+            let departure = start + until_sunrise;
+            sleep_until(departure).await;
+            assert!(
+                timed_keys(&*runtime.lock().await).is_empty(),
+                "Talila departs at sunrise"
+            );
+            assert_eq!(facts.movement_effects_since(0).len(), 1);
+
+            let arrival = departure + delay;
+            sleep_until(arrival - Duration::from_millis(1)).await;
             assert!(timed_keys(&*runtime.lock().await).is_empty());
             assert_eq!(facts.movement_effects_since(0).len(), 1);
 
-            sleep(one_ms).await;
+            sleep_until(arrival).await;
             assert_eq!(timed_keys(&*runtime.lock().await), [valindara]);
             assert_eq!(facts.movement_effects_since(0).len(), 2);
-            assert_eq!(refreshes.get(), 2);
+            assert_eq!(refreshes.get(), stalled_refresh);
             Ok(())
         };
         tokio::select! {
