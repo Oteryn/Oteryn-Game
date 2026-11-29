@@ -6,6 +6,9 @@ use oteryn_protocol_oteryn::chat::{
     CAPABILITY_CHAT_V1, COMMAND_TYPE_CHAT_INTENT, ChatDisposition, ChatSpeechMode,
     decode_chat_intent_result, encode_chat_intent,
 };
+use oteryn_protocol_oteryn::cyclopedia_character::{
+    CAPABILITY_CYCLOPEDIA_CHARACTER_V1, COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB, CharacterTab,
+};
 
 struct GuardAuthority {
     movement: StepAuthority,
@@ -158,20 +161,29 @@ fn guard_case(
                         1,
                         &oteryn_protocol_oteryn::ClientCommandValue { command_id: 1, command_type, payload: &payload },
                     )?
+                } else if command_type == COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB {
+                    oteryn_protocol_oteryn::encode_client_command(
+                        1,
+                        &oteryn_protocol_oteryn::ClientCommandValue {
+                            command_id: 1,
+                            command_type,
+                            payload: &[CharacterTab::GeneralStats as u8],
+                        },
+                    )?
                 } else {
                     command(1, 1, u64::from(command_type), StepDirection::East)
                 };
                 let mut admitted = positioned()?;
                 let expert = command_type
                     == oteryn_protocol_oteryn::pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT;
-                let offered = if expert {
+                let offered = if expert || command_type == COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB {
                     crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES
                 } else {
                     crate::gameplay_transport::capabilities::PRODUCTION_OFFERED_CAPABILITIES
                 };
                 admitted.continuity.selected_capabilities =
                     SelectedCapabilities::select(offered, capabilities).ok_or("capability selection")?;
-                if expert {
+                if expert || command_type == COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB {
                     assert!(admitted.continuity.selected_capabilities.command_selected(command_type));
                 }
                 if house {
@@ -195,7 +207,12 @@ fn guard_case(
                     });
                 }
                 let step = u64::from(COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT);
-                for activity in [false, true] {
+                let guard_kinds: &[bool] = if command_type == COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB {
+                    &[true]
+                } else {
+                    &[false, true]
+                };
+                for &activity in guard_kinds {
                     let authority = GuardAuthority {
                         movement: StepAuthority {
                             steps: RefCell::new(Vec::new()),
@@ -265,6 +282,13 @@ fn guard_case(
                                 assert_eq!(
                                     oteryn_protocol_oteryn::attack::decode_attack_intent_result(results[0].payload),
                                     Ok(oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected)
+                                );
+                            }
+                            COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB => {
+                                assert_eq!(
+                                    results[0].payload,
+                                    oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL,
+                                    "Cyclopedia General Stats refusal receipt with activity guard={activity}"
                                 );
                             }
                             _ => assert!(results[0].payload.is_empty()),
@@ -472,6 +496,17 @@ fn ordinary_commands_ignore_busy_house_input_holder() -> Result<(), Box<dyn Erro
         .join()
         .map_err(|_| "guard test thread panicked")?
         .map_err(Into::into)
+}
+
+#[test]
+fn cyclopedia_general_stats_guard_busy_returns_typed_refusal() -> Result<(), Box<dyn Error>> {
+    guard_case(
+        || DurabilityError::RootUnavailable,
+        true,
+        COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
+        &[CAPABILITY_CYCLOPEDIA_CHARACTER_V1],
+        false,
+    )
 }
 
 #[test]

@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::gameplay_transport::hotkey_equip::RejectionStage;
+use oteryn_protocol_oteryn as wire;
 use oteryn_protocol_oteryn::chat::{COMMAND_TYPE_CHAT_INTENT, ChatDisposition};
 
 pub(super) struct CommandOutcome {
@@ -447,11 +448,10 @@ where
             oteryn_protocol_oteryn::pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT => {
                 Dispatch::Attack(oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected)
             }
-            oteryn_protocol_oteryn::daily_boost::COMMAND_TYPE_DAILY_BOOST_QUERY
-            | oteryn_protocol_oteryn::party_skull::COMMAND_TYPE_PARTY_SKULL_QUERY => {
+            _ if is_read_request(command, session.selected_capabilities.as_slice()) => {
                 Dispatch::Reply(
                     crate::foundation::CommandStatus::Rejected,
-                    oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
+                    wire::COMMAND_BUSY_REFUSAL.to_vec(),
                 )
             }
             _ => Dispatch::Unregistered,
@@ -482,6 +482,225 @@ where
         .ok_or(ServeEnd::Disconnected)?;
     }
     Ok(())
+}
+
+// Classify the request without invoking its owner. Mutating variants of a
+// shared command type keep their existing refusal.
+fn is_read_request(command: wire::ClientCommandView<'_>, selected: &[u32]) -> bool {
+    let payload = command.payload;
+    match command.command_type {
+        wire::account_achievements::COMMAND_TYPE_ACCOUNT_ACHIEVEMENTS_QUERY
+        | wire::highscores::COMMAND_TYPE_HIGHSCORES_QUERY_V1
+        | wire::quest_log::COMMAND_TYPE_QUEST_LOG_QUERY
+        | wire::capability_tables::COMMAND_TYPE_ITEM_LOOK_INTENT
+        | wire::guild::COMMAND_TYPE_GUILD_QUERY
+        | wire::party::COMMAND_TYPE_PARTY_QUERY
+        | wire::vip::COMMAND_TYPE_VIP_QUERY
+        | wire::house::COMMAND_TYPE_HOUSE_QUERY
+        | wire::world_event::COMMAND_TYPE_WORLD_EVENT_QUERY
+        | wire::guild_bank::COMMAND_TYPE_GUILD_BANK_QUERY
+        | wire::cyclopedia::COMMAND_TYPE_CYCLOPEDIA_QUERY
+        | wire::house_move_out::COMMAND_TYPE_HOUSE_MOVE_OUT_QUERY
+        | wire::cyclopedia::COMMAND_TYPE_SUBAREA_QUERY
+        | wire::character_info::COMMAND_TYPE_CHARACTER_INFO
+        | wire::boss_encounter::COMMAND_TYPE_BOSS_COOLDOWNS
+        | wire::party_skull::COMMAND_TYPE_PARTY_SKULL_QUERY
+        | wire::raid_schedule::COMMAND_TYPE_RAID_SCHEDULE_QUERY
+        | wire::house_podium::COMMAND_QUERY
+        | wire::house_podium::COMMAND_PROJECTION
+        | wire::daily_boost::COMMAND_TYPE_DAILY_BOOST_QUERY
+        | wire::depot_search::COMMAND_TYPE_DEPOT_SEARCH
+        | wire::store::COMMAND_TYPE_STORE_CATALOGUE_PAGE
+        | wire::store::COMMAND_TYPE_STORE_HISTORY_PAGE
+        | wire::animus_mastery::COMMAND_TYPE_ANIMUS_MASTERY_QUERY
+        | wire::arena::COMMAND_TYPE_ARENA_CATALOGUE
+        | wire::atelier::COMMAND_TYPE_ATELIER_QUERY
+        | wire::boss_encounter::COMMAND_TYPE_BOSS_REWARD_OPEN
+        | wire::daily_reward::COMMAND_TYPE_DAILY_REWARD_QUERY
+        | wire::cyclopedia_character::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB
+        | wire::boss_rewards::COMMAND_TYPE_BOSS_REWARD_BROWSE
+        | wire::browse_field::COMMAND_TYPE_BROWSE_FIELD_INTENT
+        | wire::team_finder_members::COMMAND_TYPE_TEAM_FINDER_QUERY
+        | wire::atelier::resources::COMMAND_TYPE_ATELIER_RESOURCES_QUERY
+        | wire::loyalty_skills::COMMAND_TYPE_LOYALTY_SKILLS_QUERY
+        | wire::condition_status::COMMAND_TYPE_CONDITION_STATUS_QUERY
+        | wire::rest_status::COMMAND_TYPE_REST_STATUS_QUERY
+        | wire::battle_instinct_status::COMMAND_TYPE_BATTLE_INSTINCT_STATUS_QUERY
+        | wire::skill_progress::COMMAND_TYPE_SKILL_PROGRESS_QUERY
+        | wire::party_effects::COMMAND_TYPE_PARTY_EFFECTS_QUERY
+        | wire::store::COMMAND_TYPE_STORE_PURCHASE_HISTORY_PAGE
+        | wire::skill_display::COMMAND_TYPE_SKILL_DISPLAY_QUERY
+        | wire::weapon_proficiency::COMMAND_TYPE_PROFICIENCY_BROWSE
+        | wire::weapon_proficiency::COMMAND_TYPE_PROFICIENCY_CATALOGUE
+        | wire::potion_durations::COMMAND_TYPE_POTION_DURATIONS_QUERY
+        | wire::death_protection::COMMAND_TYPE_DEATH_PROTECTION_QUERY
+        | wire::item_forge::COMMAND_TYPE_FORGE_DUST_QUERY
+        | wire::mechanics_status::COMMAND_TYPE_MECHANICS_STATUS_QUERY
+        | wire::imbuement_details::COMMAND_TYPE_IMBUEMENT_DETAILS
+        | wire::weapon_proficiency_state::COMMAND_TYPE_WEAPON_PROFICIENCY_STATE
+        | wire::spellbook_details::COMMAND_TYPE_SPELLBOOK_QUERY
+        | wire::analyser_catalogue::COMMAND_TYPE_ANALYSER_ITEM_QUERY
+        | wire::analyser_party::COMMAND_TYPE_ANALYSER_PARTY_QUERY
+        | wire::server_modal::COMMAND_TYPE_SERVER_MODAL_QUERY
+        | wire::daily_reward::details::COMMAND_TYPE
+        | wire::house_podium::preview::COMMAND_PREVIEW
+        | wire::battle_metadata::COMMAND_TYPE_BATTLE_METADATA_QUERY
+        | wire::personal_map_marks::COMMAND_TYPE_PERSONAL_MAP_MARKS_QUERY
+        | wire::forge_preview::COMMAND_TYPE_FORGE_PREVIEW
+        | wire::chat::console::COMMAND
+        | wire::store::browse::COMMAND_TYPE
+        | wire::wheel_presentation::COMMAND_TYPE_WHEEL_PRESENTATION
+        | wire::gem_presentation::COMMAND_TYPE_GEM_PRESENTATION
+        | wire::daily_reward::returner::QUERY
+        | wire::market_details::COMMAND_TYPE_MARKET_DETAILS
+        | wire::action_bar_cooldowns::COMMAND_TYPE_ACTION_BAR_COOLDOWNS_QUERY
+        | wire::task_board::full::COMMAND_WEEKLY_RESULTS
+        | wire::cyclopedia::COMMAND_TYPE_CYCLOPEDIA_SPEED_QUERY
+        | wire::store::cosmetic_tokens::BALANCE
+        | wire::atelier::v2::COMMAND_TYPE_ATELIER_V2_QUERY
+        | wire::sanction_record::COMMAND_TYPE_SANCTION_RECORD_QUERY
+        | wire::server_info::COMMAND_TYPE_SERVER_INFO_QUERY
+        | wire::highscores_catalogue::COMMAND_CATALOGUE
+        | wire::highscores_catalogue::COMMAND_QUERY
+        | wire::item_inscription::COMMAND_TYPE_ITEM_INSCRIPTION_READ
+        | wire::channel_switch::COMMAND_TYPE_CHANNEL_SWITCH_STATUS
+        | wire::channel_switch::COMMAND_TYPE_CHANNEL_LOAD
+        | wire::daily_reward::COMMAND_TYPE_DAILY_REWARD_REMOTE_QUERY
+        | wire::daily_reward::details::COMMAND_TYPE_WITH_RESET
+        | wire::appearance::familiar::QUERY
+        | wire::imbuement_details::COMMAND_TYPE_IMBUEMENT_PROTECTION
+        | wire::imbuement_details::COMMAND_TYPE_IMBUEMENT_AFFORDABILITY
+        | wire::highscores_catalogue::COMMAND_BATTLEYE_CATALOGUE
+        | wire::cyclopedia_character::blessings_dialog::COMMAND_TYPE_BLESSINGS_HOLDINGS
+        | wire::death_protection::COMMAND_TYPE_DEATH_REPORT_QUERY
+        | wire::store::browse::COMMAND_TYPE_RECENT
+        | wire::store::browse::COMMAND_TYPE_BANNERS
+        | wire::death_protection::COMMAND_TYPE_DEATH_OCCURRENCE
+        | wire::cyclopedia_character::kill_credits::COMMAND_TYPE_PLAYER_KILL_CREDITS
+        | wire::item_inscription::COMMAND_TYPE_ITEM_INSCRIPTION_ATTRIBUTION
+        | wire::analyser_party::COMMAND_TYPE_ANALYSER_PARTY_INTERVAL
+        | wire::analyser_catalogue::COMMAND_TYPE_ANALYSER_NPC_PRICES
+        | wire::zones_nologout::COMMAND_TYPE_PLAYER_STATUS_QUERY
+        | wire::loop_training::COMMAND_TYPE_OFFLINE_TRAINING_SKILLS
+        | wire::target_move::COMMAND_TYPE_FOLLOW_STATE
+        | wire::actor_spell::COMMAND_TYPE_MANA_SHIELD_REMAINING
+        | wire::container_tree::COMMAND_TYPE_CONTAINER_VIEW_SEEK
+        | wire::wheel_presentation::COMMAND_TYPE_WHEEL_INSPECT_CHARACTER
+        | wire::wheel_presentation::COMMAND_TYPE_WHEEL_GIFT_OF_LIFE_STATUS
+        | wire::account_achievements::COMMAND_TYPE_ACCOUNT_ACHIEVEMENTS_FILTER
+        | wire::animus_mastery::COMMAND_TYPE_ANIMUS_MASTERY_XP_QUERY
+        | wire::charm_progression::catalogue::COMMAND_TYPE_BESTIARY_ANIMUS_XP_QUERY
+        | wire::house::COMMAND_TYPE_HOUSE_AUCTION_LIST => true,
+        wire::container_tree::COMMAND_TYPE_CONTAINER_VIEW_INTENT => matches!(
+            wire::container_tree::decode_container_view_intent(payload),
+            Ok(wire::container_tree::ContainerViewIntent::Open { .. }
+                | wire::container_tree::ContainerViewIntent::Up { .. })
+        ),
+        wire::depot::COMMAND_TYPE_DEPOT_INTENT => {
+            wire::depot::decode_depot_request(payload, selected)
+                .is_ok_and(|request| request.intent.action == wire::depot::DepotAction::Browse)
+        }
+        wire::timed_item::COMMAND_TYPE_TIMED_ITEM_INTENT => {
+            wire::timed_item::decode_timed_item_intent(payload)
+                .is_ok_and(|intent| intent.action == wire::timed_item::TimedAction::Inspect)
+        }
+        wire::vip::COMMAND_TYPE_VIP_CONSENT => {
+            wire::vip::decode_request(command.command_type, payload)
+                .is_ok_and(|request| request.operation == wire::vip::Operation::Status)
+        }
+        wire::loop_training::COMMAND_TYPE_EXERCISE_TRAINING => matches!(
+            wire::loop_training::decode_exercise_training(payload),
+            Ok(wire::loop_training::ExerciseIntent::Status)
+        ),
+        wire::stash::COMMAND_TYPE_STASH_INTENT => wire::stash::decode_stash_query(payload)
+            .is_ok_and(|(intent, _)| intent.action == wire::stash::StashAction::Browse),
+        wire::market::COMMAND_TYPE_MARKET => wire::market::decode_request(payload)
+            .is_ok_and(|request| matches!(request.action, 1..=4)),
+        wire::charm_progression::COMMAND_TYPE_CHARM_PROGRESSION => matches!(
+            wire::charm_progression::decode_charm_progression_request(payload),
+            Ok(wire::charm_progression::CharmProgressionAction::Query)
+        ),
+        wire::imbuement::COMMAND_TYPE_IMBUEMENT => {
+            wire::imbuement::decode_imbuement_request(payload)
+                .is_ok_and(|request| request.action == wire::imbuement::ImbuementAction::Query)
+        }
+        wire::task_board::COMMAND_TYPE_TASK_BOARD => {
+            wire::task_board::decode_task_board_request(payload)
+                .is_ok_and(|request| request.action == 0)
+        }
+        wire::npc_shop::COMMAND_TYPE_NPC_SHOP => wire::npc_shop::decode_npc_shop_intent_for(
+            payload,
+            selected.contains(&wire::npc_shop::CAPABILITY_NPC_SHOP_OPTIONS_V1),
+        )
+        .is_ok_and(|(intent, _)| intent.action == wire::npc_shop::NpcShopAction::Look),
+        wire::inspection::COMMAND_TYPE_INSPECTION => wire::inspection::decode_request(payload)
+            .is_ok_and(|request| {
+                !matches!(
+                    request,
+                    wire::inspection::Request::Permission { action: 1..=5, .. }
+                )
+            }),
+        wire::prey::COMMAND_TYPE_PREY => matches!(
+            wire::prey::decode_request(payload),
+            Ok(wire::prey::Request::Query)
+        ),
+        wire::hazard::COMMAND_TYPE_HAZARD
+        | wire::cyclopedia_tracker::COMMAND_TYPE_BESTIARY_TRACKER
+        | wire::cyclopedia_tracker::COMMAND_TYPE_BOSSTIARY_TRACKER => payload.is_empty(),
+        wire::exiva::COMMAND_TYPE_EXIVA_SETTINGS => wire::exiva::Request::decode(payload)
+            .is_some_and(|request| request.operation == wire::exiva::Operation::List),
+        wire::item_forge::COMMAND_TYPE_ITEM_FORGE => wire::item_forge::Request::decode(payload)
+            .is_some_and(|request| request.operation == wire::item_forge::Operation::QueryHistory),
+        wire::hireling::COMMAND_TYPE_HIRELING => matches!(
+            wire::hireling::Request::decode(payload),
+            Some(wire::hireling::Request::Query)
+        ),
+        wire::cyclopedia_character::COMMAND_TYPE_CYCLOPEDIA_BADGES => {
+            use wire::cyclopedia_character::badge_visibility::Request;
+            payload.is_empty() || matches!(Request::decode(payload), Ok(Request::Query(_)))
+        }
+        wire::arena::COMMAND_TYPE_ARENA_MATCH => matches!(
+            wire::arena::decode_match_request(payload),
+            Ok(wire::arena::ArenaAction::Status
+                | wire::arena::ArenaAction::Drome(wire::arena::DromeAction::Status))
+        ),
+        wire::hireling::management::COMMAND_TYPE_HIRELING_MANAGEMENT => matches!(
+            wire::hireling::management::Request::decode(payload),
+            Some(
+                wire::hireling::management::Request::List
+                    | wire::hireling::management::Request::Projection
+            )
+        ),
+        wire::bosstiary_slots::COMMAND_TYPE_BOSSTIARY_SLOTS => matches!(payload, [0] | [3, 0]),
+        wire::cast::COMMAND_TYPE_CAST_CONTROL => {
+            matches!(
+                wire::cast::Message::decode(payload),
+                Ok(wire::cast::Message::ControlQuery)
+            )
+        }
+        wire::cast::COMMAND_TYPE_CAST_CONSENT => {
+            matches!(
+                wire::cast::Message::decode(payload),
+                Ok(wire::cast::Message::ConsentQuery)
+            )
+        }
+        wire::coin_transfer::COMMAND => {
+            wire::coin_transfer::decode(payload).is_ok_and(|request| request.action == 3)
+        }
+        wire::coin_market::COMMAND => wire::coin_market::decode(payload)
+            .is_ok_and(|request| matches!(request.action, 1 | 2 | 7..=9)),
+        wire::house_sale::COMMAND => {
+            wire::house_sale::decode_request(payload).is_ok_and(|request| request.action == 0)
+        }
+        wire::stash::COMMAND_TYPE_STASH_ROW_ACTION => wire::stash::decode_stash_row_intent(payload)
+            .is_ok_and(|intent| !intent.action.changes_loot_list()),
+        wire::quick_loot::COMMAND_TYPE_QUICK_LOOT_DESTINATIONS => {
+            wire::quick_loot::decode_quick_loot_request(payload).is_ok_and(|request| {
+                request.action == wire::quick_loot::QuickLootAction::ReviewDestinations
+            })
+        }
+        _ => false,
+    }
 }
 
 async fn bank_inventory<A>(
