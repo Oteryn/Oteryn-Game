@@ -2,7 +2,8 @@
 //! QueryVisible of another character) driven through the production input and reply handlers.
 use super::*;
 use crate::combat_input::PlayCommand;
-use crate::play::feature_0097_character_info::input::{edit, submit};
+use crate::play::feature_0097_character_info::input::edit;
+use crate::play::feature_0097_character_info::view::character_info_form;
 use crate::play::mailbox::Mailbox;
 use oteryn_client_runtime::raw_feature::{CommandStatus, GatedCommandResult};
 
@@ -55,6 +56,7 @@ struct LiveCapture {
 
 #[derive(serde::Deserialize)]
 struct LiveFrame {
+    session: String,
     #[serde(default)]
     wire: Vec<u8>,
     command_id: u64,
@@ -105,6 +107,13 @@ fn captured(bytes: &[u8], session: &str) -> Result<Captured, Error> {
     let capture: LiveCapture = serde_json::from_slice(bytes)?;
     if capture.frames.iter().any(|frame| frame.wire.is_empty()) {
         return Err("P12c live replay requires the original wire envelopes".into());
+    }
+    if capture.frames[..5]
+        .iter()
+        .any(|frame| frame.session != session)
+        || capture.frames[5].session != capture.relog_session
+    {
+        return Err("P12c reply belongs to a different session".into());
     }
     validated_capture(capture, session)
 }
@@ -175,7 +184,15 @@ fn pend(panel: &mut Panel, intent: Intent) -> Result<FeatureCommand, Error> {
     let mut mailbox = Mailbox::default();
     mailbox.properties.character_info = std::mem::take(panel);
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-    submit(&mut mailbox, &tx, intent);
+    let form = character_info_form();
+    let action = match intent {
+        Intent::Query => 0,
+        Intent::Visible => 1,
+        _ => return Err("Unexpected Character Info replay action".into()),
+    };
+    let fields = mailbox.properties.character_info.fields.to_vec();
+    (form.set_open)(&mut mailbox, true);
+    (form.submit)(&mut mailbox, &tx, action, fields);
     *panel = mailbox.properties.character_info;
     match rx.try_recv()? {
         PlayCommand::Feature(command) => Ok(command),
@@ -190,6 +207,19 @@ fn deliver(panel: &mut Panel, command: &FeatureCommand, result: &GatedCommandRes
     lock(&mailbox).properties.character_info = std::mem::take(panel);
     Outbox(mailbox.clone()).properties_result(command, result);
     *panel = std::mem::take(&mut lock(&mailbox).properties.character_info);
+}
+
+fn assert_rendered(panel: &Panel, summary: &str, feedback: &str) {
+    let mut mailbox = Mailbox::default();
+    mailbox.properties.character_info = panel.clone();
+    let form = character_info_form();
+    let (open, pending, _, rendered) = (form.snapshot)(&mailbox);
+    assert!(open);
+    assert!(!pending);
+    assert_eq!(
+        rendered,
+        format!("Character information\r\n{summary}\r\n{feedback}")
+    );
 }
 
 fn result(status: CommandStatus, payload: &[u8]) -> GatedCommandResult {
@@ -212,15 +242,19 @@ fn e2e_p12c_replays_paged_summary_and_refused_visible_query() -> Result<(), Erro
     let path = std::path::Path::new(&path);
     let session = std::env::var("E2E_P12C_CAPTURE_SESSION")?;
     let bytes = std::fs::read(path.join("p12c-capture.json"))?;
+    let digest: String = Sha256::digest(&bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    if digest != std::env::var("E2E_P12C_CAPTURE_SHA256")? {
+        return Err("P12c capture differs from the live row publication".into());
+    }
     replay(captured(&bytes, &session)?)?;
     let mut proof = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(path.join("p12c-replay.sha256"))?;
-    for byte in Sha256::digest(&bytes) {
-        write!(proof, "{byte:02x}")?;
-    }
-    writeln!(proof)?;
+    writeln!(proof, "{digest}")?;
     proof.sync_all()?;
     Ok(())
 }
@@ -233,6 +267,7 @@ fn p12c_unit_fixture_exercises_the_reducer() -> Result<(), Error> {
 #[test]
 fn p12c_replay_rejects_a_capture_from_another_session() {
     let frame = |command_id| LiveFrame {
+        session: String::new(),
         wire: Vec::new(),
         command_id,
         server_sequence: command_id,
@@ -256,6 +291,7 @@ fn p12c_replay_rejects_a_capture_from_another_session() {
 #[test]
 fn p12c_replay_rejects_missing_or_wrong_refusal_code() {
     let frame = |command_id, status: &str, payload| LiveFrame {
+        session: String::new(),
         wire: Vec::new(),
         command_id,
         server_sequence: command_id,
@@ -314,7 +350,7 @@ fn replay(captured: Captured) -> Result<(), Error> {
     deliver(&mut panel, &query, &captured.query);
     assert_eq!(panel.feedback, "Character information updated");
     let full = visible(value(e, "query")?)?;
-    assert_eq!(panel.summary, full);
+    assert_rendered(&panel, &full, "Character information updated");
 
     edit(&mut panel, 0, "1".into());
     edit(&mut panel, 1, "1".into());
@@ -324,7 +360,7 @@ fn replay(captured: Captured) -> Result<(), Error> {
     let confirmed = visible(value(e, "paged")?)?;
     assert_eq!(panel.feedback, "Character information updated");
     assert_ne!(confirmed, full);
-    assert_eq!(panel.summary, confirmed);
+    assert_rendered(&panel, &confirmed, "Character information updated");
 
     edit(&mut panel, 0, "3".into());
     let exhausted_query = pend(&mut panel, Intent::Query)?;
@@ -333,7 +369,7 @@ fn replay(captured: Captured) -> Result<(), Error> {
     let exhausted = visible(value(e, "exhausted")?)?;
     assert_eq!(panel.feedback, "Character information updated");
     assert_ne!(exhausted, confirmed);
-    assert_eq!(panel.summary, exhausted);
+    assert_rendered(&panel, &exhausted, "Character information updated");
 
     // Another character's summary is refused without consent: typed denial, summary unchanged.
     edit(&mut panel, 0, "0".into());
@@ -352,7 +388,7 @@ fn replay(captured: Captured) -> Result<(), Error> {
     assert_eq!(captured.refused.payload, AUTHORIZATION_DENIED);
     deliver(&mut panel, &visible_query, &captured.refused);
     assert_eq!(panel.feedback, "The server refused the request");
-    assert_eq!(panel.summary, exhausted);
+    assert_rendered(&panel, &exhausted, "The server refused the request");
 
     let consented = pend(&mut panel, Intent::Visible)?;
     assert_eq!(consented.payload, visible_query.payload);
@@ -361,7 +397,7 @@ fn replay(captured: Captured) -> Result<(), Error> {
     let foreign = visible(value(e, "visible")?)?;
     assert_ne!(foreign, full);
     assert_ne!(foreign, confirmed);
-    assert_eq!(panel.summary, foreign);
+    assert_rendered(&panel, &foreign, "Character information updated");
 
     let mut fresh = Panel {
         selected: true,
@@ -370,7 +406,7 @@ fn replay(captured: Captured) -> Result<(), Error> {
     let relogged = pend(&mut fresh, Intent::Query)?;
     deliver(&mut fresh, &relogged, &captured.durable);
     assert_eq!(fresh.feedback, "Character information updated");
-    assert_eq!(fresh.summary, full);
+    assert_rendered(&fresh, &full, "Character information updated");
 
     Ok(())
 }
@@ -412,6 +448,7 @@ fn p12c_live_envelope_rejects_zero_generation_with_matching_metadata() -> Result
     let wire = encode_command_result(1, 2, 2, CommandStatus::Accepted, &payload)
         .map_err(|err| format!("{err:?}"))?;
     let frame = |wire| LiveFrame {
+        session: String::new(),
         wire,
         command_id: 2,
         server_sequence: 2,

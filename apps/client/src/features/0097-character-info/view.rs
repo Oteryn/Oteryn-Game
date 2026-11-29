@@ -6,6 +6,10 @@ impl PlayLink {
 }
 
 pub(in crate::play) fn form(_link: &PlayLink) -> crate::play::feature_0115_mail::view::form::Form {
+    character_info_form()
+}
+
+pub(super) fn character_info_form() -> crate::play::feature_0115_mail::view::form::Form {
     use crate::play::feature_0115_mail::view::form::Form;
     Form {
         title: "Character information",

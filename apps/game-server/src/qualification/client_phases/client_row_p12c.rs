@@ -169,11 +169,13 @@ fn frame(
     client: &mut DevClientSession,
     reply: &oteryn_dev_client::client_runtime::server_mechanic::ServerMechanicResponse,
 ) -> TestResult<serde_json::Value> {
+    let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
     let wire = client
         .session_mut()
         .take_character_info_reply()
         .ok_or("missing original Character Info command result")?;
     Ok(serde_json::json!({
+        "session": session,
         "command_id": reply.command_id,
         "server_sequence": reply.server_sequence,
         "status": format!("{:?}", reply.status),
@@ -696,12 +698,14 @@ async fn finish_journey(clients: &SeamClients<'_>, encounter: Encounter) -> Test
         "play::feature_0097_character_info::protocol::e2e_p12c::",
         "e2e_p12c_replays_paged_summary_and_refused_visible_query",
     );
+    let replay_digest = digest.clone();
     let output = tokio::task::spawn_blocking(move || -> Result<std::process::Output, String> {
         let artifact = replay_executable().map_err(|error| error.to_string())?;
         std::process::Command::new(artifact)
             .args([REPLAY, "--ignored", "--exact", "--nocapture"])
             .env("E2E_ALL_CAPTURE_DIR", root)
             .env("E2E_P12C_CAPTURE_SESSION", session)
+            .env("E2E_P12C_CAPTURE_SHA256", replay_digest)
             .output()
             .map_err(|error| error.to_string())
     })

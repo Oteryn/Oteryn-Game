@@ -82,7 +82,7 @@ PY
   fi
 }
 game_platform_start() {
-  local password port deadline ready=0
+  local password port deadline platform_git_dir ready=0
   # A shared producer supplies bytes only; every consumer still starts and seeds
   # its own PostgreSQL, identities, roles, services and ephemeral keys below.
   game_platform_binary
@@ -123,11 +123,23 @@ game_platform_start() {
   export PORTAL_E2E_GATEWAY_PORT="${GAME_PLATFORM_GATEWAY_PORT:-18090}"
   export OTERYN_PUBLIC_ORIGIN="http://127.0.0.1:$PORTAL_E2E_HTTP_PORT"
   export PORTAL_E2E_NATIVE_SCOPES="[\"$WORLD_ID/$CHANNEL_ID\"]"
+  platform_git_dir=$(git -C "$PLATFORM_SOURCE" rev-parse --absolute-git-dir) \
+    || game_platform_fail platform harness_dependency_setup_failed
+  # Concurrent stacks share this checkout. Finish the pinned dependency install
+  # under one lock before start.sh can observe a partially installed pg package.
+  (
+    cd "$PLATFORM_SOURCE/portal-rs/e2e" || exit 1
+    flock -x 9 || exit 1
+    if [[ ! -d node_modules/pg ]]; then
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm ci --ignore-scripts --no-audit --no-fund
+    fi
+  ) 9>"$platform_git_dir/node-boot-dependencies.lock" \
+    > "$WORK/portal-harness.log" 2>&1 || game_platform_fail platform harness_dependency_setup_failed
   # The pinned portal refuses Store delivery and restore notices together.
   # Keep Store delivery available for node-boot journeys.
   PORTAL_GAME_RESTORE_NOTICE_ENABLED=false \
     setsid bash "$PLATFORM_SOURCE/portal-rs/e2e/start.sh" --seed-plan "$WORK/seed-plan.json" \
-    > "$WORK/portal-report.json" 2> "$WORK/portal-harness.log" &
+    > "$WORK/portal-report.json" 2>> "$WORK/portal-harness.log" &
   GP_HARNESS_PID=$!
   deadline=$((SECONDS + 180))
   while kill -0 "$GP_HARNESS_PID" 2>/dev/null; do
