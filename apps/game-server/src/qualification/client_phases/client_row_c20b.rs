@@ -169,13 +169,19 @@ mod journey {
             daily_reward::CAPABILITY_DAILY_REWARD_V2,
             personal_map_marks::CAPABILITY_PERSONAL_MAP_MARKS_V1,
             server_info::CAPABILITY_SERVER_INFO_V1,
+            server_modal::{
+                CAPABILITY_SERVER_MODAL_DEFAULTS_V1, CAPABILITY_SERVER_MODAL_V1,
+                input::CAPABILITY_SERVER_MODAL_INPUT_V1,
+            },
         };
-        // The relog capture negotiates the inventory journey without the
-        // unrelated on-admission Returner, map-mark, and Server Info queries.
+        // Negotiate only the startup features exercised by the inventory replay.
+        // Client-only startup queries would otherwise precede the captured open.
         let capabilities: Vec<_> = oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES
             .iter().copied().filter(|capability| !matches!(
                 *capability,
-                CAPABILITY_DAILY_REWARD_V2 | CAPABILITY_PERSONAL_MAP_MARKS_V1 | CAPABILITY_SERVER_INFO_V1
+                CAPABILITY_DAILY_REWARD_V2 | CAPABILITY_PERSONAL_MAP_MARKS_V1
+                    | CAPABILITY_SERVER_INFO_V1 | CAPABILITY_SERVER_MODAL_V1
+                    | CAPABILITY_SERVER_MODAL_DEFAULTS_V1 | CAPABILITY_SERVER_MODAL_INPUT_V1
             )).collect();
         let mut admission_frames = Vec::new();
         let mut client = super::super::connect_character_recording(
