@@ -32,7 +32,9 @@ use oteryn_gameplay_items::imbuement::{
 };
 use oteryn_protocol_oteryn::imbuement as wire;
 use oteryn_protocol_oteryn::world_map::MapDefinition;
-use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent, encode_item_use_intent};
+use oteryn_protocol_oteryn::world_object::{
+    UseDisposition, UseIntent, WorldObjectTarget, encode_item_use_intent,
+};
 use sha2::{Digest, Sha256};
 use wire::{ImbuementAction, ImbuementResult};
 #[path = "imbuement_unlocks.rs"]
@@ -299,15 +301,82 @@ fn shrine_in_reach(
             let Ok(Some(tile)) = view::compose_tile(&at.map.overlay, &facts, pos) else {
                 return false;
             };
-            tile.entries.iter().any(|entry| {
-                matches!(entry.facts.definition, MapDefinition::Item(reference)
-                    if index.definition_at(reference)
-                        .is_some_and(|(key, _)| SHRINE_KEYS.binary_search(&key).is_ok()))
-            })
+            tile.entries
+                .iter()
+                .any(|entry| is_shrine(index, entry.facts.definition))
         })
 }
 
+fn is_shrine(index: &ItemDefinitionIndex, definition: MapDefinition) -> bool {
+    matches!(definition, MapDefinition::Item(reference)
+        if index.definition_at(reference)
+            .is_some_and(|(key, _)| SHRINE_KEYS.binary_search(&key).is_ok()))
+}
+
+fn imbuement_actor(
+    runtime: &crate::foundation::ChannelRuntimeV1,
+    admitted: AdmittedSession,
+) -> Option<ExactActorRef> {
+    let fence = admitted.item_fence?;
+    let actor = admitted.runtime_actor?;
+    let binding = runtime.binding();
+    (fence.game_session_id == admitted.game_session_id
+        && fence.connection_generation.get() == admitted.continuity.connection_generation
+        && admitted.world_id == binding.world_id()
+        && Some(admitted.channel_id) == binding.channel_id()
+        && fence.runtime_scope == binding.runtime_scope()
+        && fence.scope_ownership_generation == binding.scope_generation()
+        && runtime.owner_fence().is_ok()
+        && runtime
+            .player_control_facts(actor, admitted.game_session_id)
+            .is_ok_and(|facts| facts.control_loss.is_none()))
+    .then_some(actor)
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(super) async fn imbuing_shrine_use(
+        &self,
+        admitted: AdmittedSession,
+        target: &WorldObjectTarget,
+    ) -> Option<UseOutcome> {
+        use super::world_map::{MapViewSource, resolve_map_target};
+        let mut runtime = self.runtime.lock().await;
+        let actor = imbuement_actor(&runtime, admitted)?;
+        let index = pinned_index(&runtime, self.active_generation)?;
+        let at = super::bundle_map_position(&mut runtime, self.movement_cells(), actor)?;
+        let facts = at.map.facts.pinned();
+        let source = MapViewSource {
+            overlay: &at.map.overlay,
+            facts: &facts,
+            content_generation: at.content_generation,
+            reset_epoch: self.reset_epoch,
+        };
+        let resolved = resolve_map_target(&source, target, |_| None::<()>).ok()?;
+        let tile = view::compose_tile(source.overlay, &facts, resolved.pos).ok()??;
+        if !tile.entries.iter().any(|entry| {
+            entry.source.key() == view::MapEntryKey::Base(resolved.placement_key)
+                && is_shrine(index, entry.facts.definition)
+        }) {
+            return None;
+        }
+        let floor = i16::from(resolved.pos.floor);
+        let reachable = at.at.floor == floor
+            && at.at.x.abs_diff(i32::from(resolved.pos.x)) <= 1
+            && at.at.y.abs_diff(i32::from(resolved.pos.y)) <= 1;
+        Some(UseOutcome {
+            disposition: if reachable {
+                UseDisposition::Committed
+            } else {
+                UseDisposition::TooFar
+            },
+            refusal_detail: oteryn_protocol_oteryn::refusal_detail::RefusalDetail::of_floors(
+                i32::from(at.at.floor),
+                i32::from(floor),
+            ),
+            ..UseOutcome::rejected()
+        })
+    }
+
     /// Production USE-with adapter. `None` means this is not an imbuement source and lets the
     /// next existing item-on-item owner inspect it. A retained receipt is reconciled first.
     pub(super) async fn use_imbuement_item_impl(
@@ -465,23 +534,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let pin = {
             let runtime = self.runtime.lock().await;
-            let binding = runtime.binding();
             if !admitted
                 .continuity
                 .selected_capabilities
                 .contains(wire::CAPABILITY_IMBUE_V1)
-                || fence.game_session_id != admitted.game_session_id
-                || fence.connection_generation.get() != admitted.continuity.connection_generation
-                || admitted.world_id != binding.world_id()
-                || Some(admitted.channel_id) != binding.channel_id()
-                || fence.runtime_scope != binding.runtime_scope()
-                || fence.scope_ownership_generation != binding.scope_generation()
-                || runtime.owner_fence().is_err()
-                || !admitted.runtime_actor.is_some_and(|actor| {
-                    runtime
-                        .player_control_facts(actor, admitted.game_session_id)
-                        .is_ok_and(|facts| facts.control_loss.is_none())
-                })
+                || imbuement_actor(&runtime, admitted).is_none()
             {
                 return ImbuementReply::Rejected;
             }
@@ -812,6 +869,27 @@ fn encode_selected(reply: &wire::ImbuementReply, success_chance: bool) -> Imbuem
         .map_or(ImbuementReply::Unavailable, ImbuementReply::Payload)
 }
 
+/// A zero-slot window sends the client to item selection before any handle is named.
+pub(super) fn shrine_picker_reply(admitted: AdmittedSession) -> Option<Vec<u8>> {
+    let picker = wire::ImbuementReply {
+        result: ImbuementResult::Ok,
+        window: Some(wire::ImbuementWindow {
+            slot_count: 0,
+            applied: Vec::new(),
+            offers: Vec::new(),
+            clear_gold: u32::try_from(IMBUEMENT_CLEAR_GOLD).unwrap_or(u32::MAX),
+        }),
+    };
+    let success_chance = admitted
+        .continuity
+        .selected_capabilities
+        .contains(wire::CAPABILITY_IMBUEMENT_SUCCESS_CHANCE_V1);
+    let ImbuementReply::Payload(payload) = encode_selected(&picker, success_chance) else {
+        return None;
+    };
+    Some(payload)
+}
+
 macro_rules! authority_methods {
     () => {
         fn imbuement_command(
@@ -824,6 +902,16 @@ macro_rules! authority_methods {
         ) -> impl std::future::Future<Output = $crate::gameplay_transport::imbuement::ImbuementReply>
         {
             async { $crate::gameplay_transport::imbuement::ImbuementReply::Rejected }
+        }
+
+        fn use_imbuing_shrine(
+            &self,
+            _admitted: $crate::gameplay_transport::connection::AdmittedSession,
+            _target: &oteryn_protocol_oteryn::world_object::WorldObjectTarget,
+        ) -> impl std::future::Future<
+            Output = Option<$crate::gameplay_transport::connection::UseOutcome>,
+        > {
+            async { None }
         }
     };
 }
@@ -840,6 +928,14 @@ macro_rules! composed_methods {
         ) -> imbuement::ImbuementReply {
             self.imbuement_wire(admitted, id, kind, payload, views)
                 .await
+        }
+
+        async fn use_imbuing_shrine(
+            &self,
+            admitted: connection::AdmittedSession,
+            target: &oteryn_protocol_oteryn::world_object::WorldObjectTarget,
+        ) -> Option<connection::UseOutcome> {
+            self.imbuing_shrine_use(admitted, target).await
         }
     };
 }

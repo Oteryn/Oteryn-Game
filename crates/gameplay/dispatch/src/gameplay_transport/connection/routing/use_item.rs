@@ -9,6 +9,8 @@ use super::super::{
 };
 use super::Dispatch;
 use oteryn_protocol_oteryn::ClientCommandView;
+use oteryn_protocol_oteryn::imbuement::CAPABILITY_IMBUE_V1;
+use oteryn_protocol_oteryn::world_object::UseDisposition;
 
 pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     authority: &A,
@@ -624,19 +626,33 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 use_with: None,
                 use_with_map_item: None,
                 use_with_position: None,
-            }) => Dispatch::Use(
-                authority
-                    .use_object(
-                        actor,
-                        UseCommand {
-                            game_session_id: admitted.game_session_id,
-                            command_id: command.command_id,
-                            item_fence: admitted.item_fence,
-                        },
-                        target,
-                    )
-                    .await,
-            ),
+            }) => {
+                if admitted.continuity.selected_capabilities.contains(CAPABILITY_IMBUE_V1)
+                    && let Some(outcome) = authority.use_imbuing_shrine(*admitted, &target).await
+                {
+                    if outcome.disposition != UseDisposition::Committed {
+                        return Some(Dispatch::Use(outcome));
+                    }
+                    let payload = transport::imbuement::shrine_picker_reply(*admitted)?;
+                    return Some(Dispatch::Reply(
+                        crate::foundation::CommandStatus::Accepted,
+                        payload,
+                    ));
+                }
+                Dispatch::Use(
+                    authority
+                        .use_object(
+                            actor,
+                            UseCommand {
+                                game_session_id: admitted.game_session_id,
+                                command_id: command.command_id,
+                                item_fence: admitted.item_fence,
+                            },
+                            target,
+                        )
+                        .await,
+                )
+            }
             Err(_) => Dispatch::Use(UseOutcome::rejected()),
         }
     })
