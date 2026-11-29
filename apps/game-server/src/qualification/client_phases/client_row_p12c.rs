@@ -346,8 +346,31 @@ struct Encounter {
 async fn prepare_encounter(clients: &SeamClients<'_>) -> TestResult<Encounter> {
     let target = clients.characters[1];
     let mut peer = connect_p12c(clients, 0x30, 1).await?;
+    // A distinct target oracle prevents a cached self-page from passing as foreign.
+    let index = provisioning::item_index()?;
+    let platinum = provisioning::item_reference(&index, 3035)?;
+    let before = peer
+        .inventory()
+        .ok_or("P12c target inventory absent")?
+        .clone();
+    let session = peer.join_snapshot().game_session_id;
+    request_fixture_control_at(
+        "NODE_BOOT_CONTROL_SOCKET",
+        uuid_text(session.as_bytes()),
+        "--profile",
+        "item-3035-1".to_owned(),
+    )
+    .await?;
+    evidence("P12C_FIXTURE role=foreign-target platinum=1 purpose=distinct-inventory-summary");
+    full_row_p05::wait_for_inventory(&mut peer, "p12c-target-gold-precondition", |peer| {
+        peer.inventory().is_some_and(|inventory| {
+            full_row_p12c::inventory_adds_exact_stack(&before, inventory, platinum, 1)
+        })
+    })
+    .await?;
+    full_row_p12c::verify_fixture_capacity(&mut peer, clients, 1, "foreign-target-gold").await?;
     let peer_values = expected_summary(&peer, clients.url, target).await?;
-    if peer_values != "values=1,0,0,0,15,0,0,0" {
+    if peer_values != "values=1,0,0,0,16,0,0,0" {
         return Err(format!("P12c foreign target fixture: observed {peer_values}").into());
     }
     full_row_p12c::logout(&mut peer, clients.url).await?;

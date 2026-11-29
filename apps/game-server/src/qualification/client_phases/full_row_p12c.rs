@@ -328,23 +328,7 @@ async fn prepare_pvp_player(
         .await?;
         evidence("P12C_FIXTURE role=attacker platinum=3 gold_value=300 purpose=npc_purchase");
     }
-    let (cap, weight, _) =
-        client_row_p12c::committed_inventory(clients.url, clients.characters[index]).await?;
-    let expected =
-        oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity::from_carried(cap, weight)
-            .ok_or("invalid fixture capacity")?;
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(6);
-    while player.session_mut().received_inventory_capacity() != Some(expected) {
-        if tokio::time::Instant::now() >= deadline {
-            return Err(
-                format!("P12c fixture capacity was not published: expected {expected:?}").into(),
-            );
-        }
-        player.service_liveness(Duration::from_millis(50)).await?;
-    }
-    evidence(&format!(
-        "P12C_FIXTURE profile={profile} capacity={cap} carried={weight}"
-    ));
+    verify_fixture_capacity(&mut player, clients, index, profile).await?;
     logout(&mut player, clients.url).await?;
     let mut player = connect_p12c_pvp(clients, tag, index).await?;
     if player.join_snapshot().game_session_id == session {
@@ -381,7 +365,33 @@ async fn prepare_pvp_player(
     Ok(player)
 }
 
-fn inventory_adds_exact_stack(
+pub(super) async fn verify_fixture_capacity(
+    client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+    index: usize,
+    profile: &str,
+) -> TestResult {
+    let (cap, weight, _) =
+        client_row_p12c::committed_inventory(clients.url, clients.characters[index]).await?;
+    let expected =
+        oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity::from_carried(cap, weight)
+            .ok_or("invalid fixture capacity")?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(6);
+    while client.session_mut().received_inventory_capacity() != Some(expected) {
+        if tokio::time::Instant::now() >= deadline {
+            return Err(
+                format!("P12c fixture capacity was not published: expected {expected:?}").into(),
+            );
+        }
+        client.service_liveness(Duration::from_millis(50)).await?;
+    }
+    evidence(&format!(
+        "P12C_FIXTURE profile={profile} capacity={cap} carried={weight}"
+    ));
+    Ok(())
+}
+
+pub(super) fn inventory_adds_exact_stack(
     before: &oteryn_protocol_oteryn::item_view::CharacterInventory,
     after: &oteryn_protocol_oteryn::item_view::CharacterInventory,
     item: std::num::NonZeroU32,

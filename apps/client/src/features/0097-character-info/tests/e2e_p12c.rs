@@ -325,6 +325,7 @@ fn replay(captured: Captured) -> Result<(), Error> {
     assert_eq!(panel.feedback, "Character information updated");
     let foreign = visible(value(e, "visible")?)?;
     assert_ne!(foreign, full);
+    assert_ne!(foreign, confirmed);
     assert_eq!(panel.summary, foreign);
 
     let mut fresh = Panel {
