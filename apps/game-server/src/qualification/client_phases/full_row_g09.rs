@@ -54,6 +54,140 @@ fn game_time_lines(client: &DevClientSession) -> usize {
     })
 }
 
+/// Seller NPC keys (`oteryn:npc.<name>`) whose committed trade content sells `id` to players.
+fn sellers_of(trades: &serde_json::Value, id: u32) -> BTreeSet<String> {
+    let key = format!("oteryn:item.tibia.i{id}");
+    let Some(records) = trades["records"].as_array() else {
+        return BTreeSet::new();
+    };
+    records
+        .iter()
+        .filter_map(|record| {
+            let declaration = &record["declaration"];
+            declaration["offers"]
+                .as_array()?
+                .iter()
+                .any(|offer| offer["direction"] == "SellToPlayer" && offer["item"]["key"] == key)
+                .then(|| declaration["identity"]["key"].as_str())
+                .flatten()?
+                .strip_prefix("oteryn:service.trade.")
+                .map(|name| format!("oteryn:npc.{name}"))
+        })
+        .collect()
+}
+
+/// Walk to the nearest NPC seller of item `id`, talk, and buy one through the real trade window.
+async fn acquire(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    id: u32,
+    definition: std::num::NonZeroU32,
+) -> TestResult {
+    use oteryn_dev_client::client_runtime::npc_shop as runtime;
+    use oteryn_protocol_oteryn::npc_service as wire;
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let trades: serde_json::Value = serde_json::from_slice(&std::fs::read(
+        root.join("content/services/trade/trade-00000-00323.json"),
+    )?)?;
+    let sellers = sellers_of(&trades, id);
+    let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
+    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let here = tile(client.world_spatial().actor_position)?;
+    let (npc, path) = metadata
+        .npcs
+        .npcs
+        .iter()
+        .filter(|npc| sellers.contains(&npc.key))
+        .filter_map(|npc| {
+            route(world, here, |at| {
+                npc.placements
+                    .iter()
+                    .any(|p| p.floor == at.floor && at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)) <= 3)
+            })
+            .map(|path| (npc, path))
+        })
+        .min_by_key(|(_, path)| path.len())
+        .ok_or_else(|| format!("step=buy observed=no-walk-route-to-seller;item={id}"))?;
+    walk(client, world, &path).await?;
+    let actor = client
+        .world_entities()
+        .and_then(|entities| {
+            entities.iter().find(|entity| {
+                entity.kind == oteryn_dev_client::EntityKind::Npc
+                    && npc.placements.iter().any(|p| {
+                        entity.position.x == i32::from(p.x)
+                            && entity.position.y == i32::from(p.y)
+                            && entity.position.floor == -i16::from(p.floor)
+                    })
+            })
+        })
+        .map(|entry| entry.entity)
+        .ok_or("step=buy observed=seller-not-visible-after-walk")?;
+    for text in ["hi", "trade"] {
+        let reply = runtime::talk(
+            client.session_mut(),
+            &wire::NpcTalkIntent {
+                npc_actor: actor,
+                text: text.into(),
+            },
+        )
+        .await?;
+        if reply != wire::NpcIntentDisposition::Ok {
+            return Err(format!("step=buy observed=npc-{text}:{reply:?}").into());
+        }
+    }
+    let delta = client
+        .session_mut()
+        .read_gated_delta(wire::STATE_DOMAIN_NPC_TRADE_WINDOW, 1)
+        .await?;
+    let window = wire::decode_npc_trade_window(&delta.payload)
+        .map_err(|error| format!("step=buy observed=window-decode:{error:?}"))?;
+    let (offer_index, offer) = window
+        .offers
+        .iter()
+        .enumerate()
+        .find(|(_, offer)| {
+            offer.side == wire::NpcTradeSide::Buy && offer.item_definition_ref == definition.get()
+        })
+        .ok_or("step=buy observed=live-seller-omitted-offer")?;
+    let before = carried(client, definition).len();
+    client.take_events();
+    let purchase_command_id = client.next_command_id();
+    let reply = runtime::buy(
+        client.session_mut(),
+        &wire::NpcTradeIntent {
+            npc_actor: actor,
+            catalogue_revision: window.open.ok_or("step=buy observed=window-closed")?.1,
+            offer_index: u32::try_from(offer_index)?,
+            side: offer.side,
+            quantity: 1,
+            expected_unit_price: offer.unit_price,
+        },
+    )
+    .await?;
+    if reply != wire::NpcIntentDisposition::Ok {
+        return Err(format!(
+            "step=buy observed=reply:{reply:?};price={};needed=gold",
+            offer.unit_price
+        )
+        .into());
+    }
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while carried(client, definition).len() <= before {
+        if tokio::time::Instant::now() >= deadline {
+            return Err("step=buy observed=no-inventory-delta".into());
+        }
+        client.service_liveness(Duration::from_millis(20)).await?;
+        client.take_events();
+    }
+    if client.selected_capabilities().contains(&wire::CAPABILITY_NPC_PURCHASE_ATTRIBUTION_V1)
+        && !client.session_mut().inventory_npc_purchase_command_ids().contains(&purchase_command_id)
+    {
+        return Err("step=buy observed=missing-purchase-command-attribution".into());
+    }
+    Ok(())
+}
+
 fn carried(
     client: &DevClientSession,
     definition: std::num::NonZeroU32,

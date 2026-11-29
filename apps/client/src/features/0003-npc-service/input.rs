@@ -4,6 +4,16 @@ impl PlayView {
     pub fn selected_npc(&self) -> Option<EntityRef> {
         self.npc_at(self.scene.target()?.tile)
     }
+    pub(crate) fn greet_npc(&self, link: &PlayLink, npc: EntityRef) -> bool {
+        let royal = self.entities.iter().any(|entity| {
+            entity.entity == npc
+                && entity.kind == EntityKind::Npc
+                && entity.display_name.as_ref().and_then(|name| name.as_str().ok())
+                    == Some("King Tibianus")
+        });
+        link.npc_dialogue_submit(npc, if royal { "Hail King!" } else { "hi" })
+    }
+
     /// The NPC standing on the tile of the current floor.
     pub fn npc_at(&self, tile: oteryn_renderer::TileCoord) -> Option<EntityRef> {
         self.entities
@@ -70,7 +80,7 @@ impl PlayLink {
             return false;
         }
         if let Some(npc) = view.selected_npc() {
-            self.talk_to_npc(npc, "hi");
+            view.greet_npc(self, npc);
         }
         true
     }

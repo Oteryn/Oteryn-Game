@@ -129,6 +129,7 @@ pub(super) fn scenario_with_creature_charmed(
         elemental_area,
         settings,
         false,
+        None,
         false,
     )
 }
@@ -143,6 +144,53 @@ pub(super) fn analyser_scenario() -> TestResult {
         false,
         (None, None, None),
         true,
+        None,
+    )
+}
+
+pub(super) fn dwarf_letter_scenario(creature: &str) -> TestResult {
+    scenario_with_creature_observed(
+        None,
+        false,
+        None,
+        false,
+        false,
+        false,
+        (None, None, None),
+        false,
+        Some(creature),
+    )
+}
+
+#[derive(Clone, Copy)]
+enum CorpseDecayCheck {
+    RatTransform { drag: bool, successor: bool },
+    Retirement(bool),
+}
+
+pub(super) fn scenario_with_rat_transform() -> TestResult {
+    scenario_with_rat_decay(false, false)
+}
+
+pub(super) fn scenario_with_rat_drag() -> TestResult {
+    scenario_with_rat_decay(true, false)
+}
+
+pub(super) fn scenario_with_rat_successor() -> TestResult {
+    scenario_with_rat_decay(true, true)
+}
+
+fn scenario_with_rat_decay(drag: bool, successor: bool) -> TestResult {
+    scenario_with_creature_observed(
+        Some(CorpseDecayCheck::RatTransform { drag, successor }),
+        false,
+        None,
+        false,
+        false,
+        false,
+        (None, None, None),
+        false,
+        None,
         false,
     )
 }
@@ -189,8 +237,16 @@ fn scenario_with_creature_observed(
     elemental_area: bool,
     settings: KillScenarioSettings<'_>,
     analyser: bool,
+    letter_creature: Option<&str>,
     blocked_bounty_read: bool,
 ) -> TestResult {
+    let rat_bundle = matches!(decay_check, Some(CorpseDecayCheck::RatTransform { .. }));
+    let in_fixture_frame = |position: MovementLocalPosition| MovementLocalPosition {
+        floor: if rat_bundle { -position.floor } else { position.floor },
+        ..position
+    };
+    let open_player = in_fixture_frame(OPEN_PLAYER);
+    let open_rat = in_fixture_frame(OPEN_RAT);
     let (charm, boss_policy, daily_target) = settings;
     let holy_target =
         matches!(radiant, Some("paragon" | "templar")) && ranged_spell && !elemental_area;
@@ -200,14 +256,18 @@ fn scenario_with_creature_observed(
         let world = WorldId::decode(&id(42)).map_err(debug)?;
         let channel = ChannelId::decode(&id(43)).map_err(debug)?;
         let session = GameSessionId::decode(&id(50)).map_err(debug)?;
-        let w22a_tables = super::scheduled_event_rates_fixtures::table_override()?;
+        let loot_tables = if let Some(creature) = letter_creature {
+            Some(super::dwarf_letter_fixtures::force_letter_roll(creature)?)
+        } else {
+            super::scheduled_event_rates_fixtures::table_override()?
+        };
         let (controller, pin) =
             crate::content::native_gameplay::test_support::activated_with_custom_loot_tables(
                 world,
                 Some(include_bytes!(
                     "../../../../../../../tools/content-schema/native-gameplay/canary-thalom-world.json"
                 )),
-                w22a_tables.as_deref(),
+                loot_tables.as_deref(),
             );
         let harness =
             Harness::create_with_admission_seed(admin, "kill_reward_e2e", false, false).await?;
@@ -221,7 +281,25 @@ fn scenario_with_creature_observed(
 
         let active = controller.active().expect("activated generation");
         let native = active.native_gameplay().expect("native gameplay state");
-        let room = pin.qualified_room().clone();
+        let entry_room = pin.qualified_room();
+        let room = if rat_bundle {
+            // ITEM_MOVE needs the same bundle-backed coordinates as the corpse mint.
+            let map = crate::map::spell_tiles::tests::movement_arena::world();
+            entry_room
+                .bundle_view(
+                    map.movement_cells(entry_room.movement_cells()).map_err(debug)?,
+                    map.frame_binding_digest(world),
+                    map.map_revision_digest(),
+                    crate::content::NativeEntryStart {
+                        x: open_player.x,
+                        y: open_player.y,
+                        floor: open_player.floor,
+                    },
+                )
+                .ok_or("Rat floor move bundle room")?
+        } else {
+            entry_room.clone()
+        };
         // The Thalom entry start is a protection-zone cell, where no swing is legal: enter the
         // Channel on the open cell beside it instead (as the owner auto-attack tests do).
         let channel_pin = ChannelContentPin::from_activation(
@@ -229,9 +307,9 @@ fn scenario_with_creature_observed(
             pin.activation_sequence(),
             pin.identity().server_artifact_digest(),
             pin.identity().client_artifact_digest(),
-            pin.frame_binding().digest(),
+            room.frame_binding().digest(),
             room.map_revision_digest(),
-            (OPEN_PLAYER.x, OPEN_PLAYER.y, OPEN_PLAYER.floor),
+            (open_player.x, open_player.y, open_player.floor),
         );
 
         // ATTACK-2: the swing weapon is read from the equipment owner, which checks the
@@ -247,7 +325,7 @@ fn scenario_with_creature_observed(
             .bind(pin.activation_sequence().to_string())
             .bind(pin.identity().server_artifact_digest().as_slice())
             .bind(pin.identity().client_artifact_digest().as_slice())
-            .bind(pin.frame_binding().digest().as_slice())
+            .bind(room.frame_binding().digest().as_slice())
             .execute(&harness.pool)
             .await?;
 
@@ -296,6 +374,7 @@ fn scenario_with_creature_observed(
             },
             |name| format!("oteryn:creature.radiant_{name}"),
         );
+        let creature_key = letter_creature.map_or(creature_key, str::to_owned);
         let expected_xp = if daily_target == Some("creature") {
             10
         } else if settle_radiant {
@@ -438,7 +517,7 @@ fn scenario_with_creature_observed(
             let before = runtime.read_actor_position(actor).map_err(debug)?;
             runtime
                 .borrow_movement_position()
-                .commit_cardinal(before, OPEN_RAT)
+                .commit_cardinal(before, open_rat)
                 .map_err(debug)?;
             assert!(
                 runtime
@@ -451,7 +530,7 @@ fn scenario_with_creature_observed(
             let before = runtime.read_actor_position(actor).map_err(debug)?;
             runtime
                 .borrow_movement_position()
-                .commit_cardinal(before, OPEN_PLAYER)
+                .commit_cardinal(before, open_player)
                 .map_err(debug)?;
             assert!(
                 runtime
@@ -466,7 +545,7 @@ fn scenario_with_creature_observed(
             );
         } else {
             runtime
-                .realize_native_qualification_spawn(channel_pin, &creature_key, OPEN_RAT)
+                .realize_native_qualification_spawn(channel_pin, &creature_key, open_rat)
                 .map_err(debug)?;
         }
         if ranged_spell {
@@ -487,7 +566,7 @@ fn scenario_with_creature_observed(
             let boss = runtime.boss_spawns()[0].actor.ok_or("boss actor")?;
             assert_eq!(
                 runtime.creature_spawn_cell(boss),
-                Some(OPEN_RAT),
+                Some(open_rat),
                 "boss AI retains its authored home without an ordinary respawn source"
             );
         }
@@ -657,7 +736,7 @@ fn scenario_with_creature_observed(
                             // Level 50 overcomes the rat's defence and armor. A high-level
                             // attacker kills the real Radiant in bounded swings;
                             // its native HP, defence, loot and corpse facts stay unchanged.
-                            level: if settle_radiant || check_logout_block {
+                            level: if settle_radiant || letter_creature.is_some() {
                                 1_000_000
                             } else if charm.is_some() {
                                 30
@@ -692,14 +771,14 @@ fn scenario_with_creature_observed(
                     100,
                     MovementLocalPosition {
                         x: if holy_target { 3 } else { 1 },
-                        ..OPEN_PLAYER
+                        ..open_player
                     },
                 ),
                 (
                     101,
                     MovementLocalPosition {
                         x: 5,
-                        ..OPEN_PLAYER
+                        ..open_player
                     },
                 ),
             ] {
@@ -823,7 +902,7 @@ fn scenario_with_creature_observed(
                         .commit_creature_relocation(
                             caster,
                             before,
-                            MovementLocalPosition { x: 0, ..OPEN_RAT },
+                            MovementLocalPosition { x: 0, ..open_rat },
                         )
                         .map_err(debug)?;
                 }
@@ -954,7 +1033,7 @@ fn scenario_with_creature_observed(
                         .commit_creature_relocation(
                             target,
                             before,
-                            MovementLocalPosition { x: -2, ..OPEN_RAT },
+                            MovementLocalPosition { x: -2, ..open_rat },
                         )
                         .map_err(debug)?;
                 }
@@ -1134,6 +1213,9 @@ fn scenario_with_creature_observed(
         // ARCH-PROGRESSION-SOURCE-0 §1.5: the session's progression binding, formed by the
         // production admission step from the Character root's stored revisions.
         owner.admit_progression_session(&mut admitted).await;
+        if letter_creature.is_some() || matches!(decay_check, Some(CorpseDecayCheck::RatTransform { successor: true, .. })) {
+            super::item_look_fixtures::seed_main_backpack(&harness, &[]).await?;
+        }
         if matches!(decay_check, Some(CorpseDecayCheck::LogoutBlock { loot_corpse: true })) {
             super::item_look_fixtures::seed_main_backpack(&harness, &[]).await?;
         }
@@ -1340,6 +1422,12 @@ fn scenario_with_creature_observed(
                 }
                 break now;
             }
+            if let Some(creature) = letter_creature {
+                let runtime = owner.runtime.lock().await;
+                if runtime.visible_entities().creatures.is_empty() {
+                    return Err(format!("{creature}: lethal auto-attack queued no Letter reward").into());
+                }
+            }
             swings += 1;
             assert!(swings < 64, "{creature_key} dies to auto-attack swings");
             owner.clock_origin = owner
@@ -1523,6 +1611,15 @@ fn scenario_with_creature_observed(
                 .has_session(session),
             "the settled kill leaves the queue"
         );
+
+        if let Some(creature) = letter_creature {
+            super::dwarf_letter_fixtures::loot_letter(&owner, &admitted, &harness, creature)
+                .await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
 
         // XP: exactly one committed receipt for the native amount on the fenced Character.
         assert_eq!(xp_receipts(&harness).await?, 1);
@@ -1720,8 +1817,24 @@ fn scenario_with_creature_observed(
             children
         };
         let decay = match decay_check.filter(|_| !settle_radiant) {
-            Some(CorpseDecayCheck::LogoutBlock { loot_corpse }) => {
-                logout_block::qualify(&owner, admitted, lethal_swing_at.get(), loot_corpse).await
+            Some(CorpseDecayCheck::RatTransform { drag, successor }) => {
+                let (current, _) = crate::durability::fresh_admission::FreshAdmissionStore::from_root(
+                    harness.root.clone(),
+                )
+                .current_session_at(session)
+                .await?;
+                let item_fence = crate::gameplay_transport::item_fence_of(current)
+                    .ok_or("Rat floor move item fence")?;
+                super::corpse_decay_fixtures::qualify_first_transform(
+                    &mut owner, &harness, actor,
+                    crate::gameplay_transport::connection::UseCommand {
+                        game_session_id: session,
+                        command_id: 1000,
+                        item_fence: Some(item_fence),
+                    },
+                    if drag { Some(open_player) } else { None },
+                    successor,
+                ).await
             }
             Some(CorpseDecayCheck::Retirement(reconcile)) => {
                 super::corpse_decay_fixtures::qualify(&mut owner, &harness, children, reconcile)
