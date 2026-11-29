@@ -1,5 +1,55 @@
 use super::*;
 
+pub(crate) struct MarkerIcon {
+    #[cfg(bevy_shell)]
+    pub(crate) name: &'static str,
+    pub(crate) palette: u8,
+    rows: [u8; 4],
+}
+
+impl MarkerIcon {
+    const fn new(_name: &'static str, palette: u8, rows: [u8; 4]) -> Self {
+        Self {
+            #[cfg(bevy_shell)]
+            name: _name,
+            palette,
+            rows,
+        }
+    }
+
+    pub(crate) fn pixels(&self) -> impl Iterator<Item = (usize, usize)> + '_ {
+        self.rows.iter().enumerate().flat_map(|(y, row)| {
+            (0..4).filter_map(move |x| (row & (0b1000 >> x) != 0).then_some((x, y)))
+        })
+    }
+}
+
+impl Marker {
+    // Indices are Crystal's MAPMARK_* IDs. Preserve the original palette for IDs 0–3.
+    pub(crate) const ICONS: [MarkerIcon; 20] = [
+        MarkerIcon::new("Tick",        180, [0b0001, 0b0001, 0b1010, 0b0100]),
+        MarkerIcon::new("Question",      5, [0b0110, 0b0001, 0b0010, 0b0010]),
+        MarkerIcon::new("Exclamation",  30, [0b0110, 0b0110, 0b0000, 0b0110]),
+        MarkerIcon::new("Star",         210, [0b0100, 0b1111, 0b0110, 0b1010]),
+        MarkerIcon::new("Cross",       181, [0b1001, 0b0110, 0b0110, 0b1001]),
+        MarkerIcon::new("Temple",      215, [0b0110, 0b1111, 0b1001, 0b1111]),
+        MarkerIcon::new("Kiss",        185, [0b0101, 0b1111, 0b1111, 0b0110]),
+        MarkerIcon::new("Shovel",      174, [0b0001, 0b0010, 0b0110, 0b1100]),
+        MarkerIcon::new("Sword",       179, [0b0001, 0b1010, 0b0100, 0b1010]),
+        MarkerIcon::new("Flag",        131, [0b1111, 0b1111, 0b1000, 0b1000]),
+        MarkerIcon::new("Lock",        204, [0b0110, 0b1001, 0b1111, 0b1111]),
+        MarkerIcon::new("Bag",         168, [0b0110, 0b0010, 0b0110, 0b1111]),
+        MarkerIcon::new("Skull",       214, [0b1111, 0b1001, 0b1111, 0b0110]),
+        MarkerIcon::new("Dollar",      205, [0b0111, 0b1100, 0b0011, 0b1110]),
+        MarkerIcon::new("Red north",   180, [0b0110, 0b1111, 0b0110, 0b0110]),
+        MarkerIcon::new("Red south",   180, [0b0110, 0b0110, 0b1111, 0b0110]),
+        MarkerIcon::new("Red east",    180, [0b0010, 0b1111, 0b1111, 0b0010]),
+        MarkerIcon::new("Red west",    180, [0b0100, 0b1111, 0b1111, 0b0100]),
+        MarkerIcon::new("Green north",  30, [0b0110, 0b1111, 0b0110, 0b0110]),
+        MarkerIcon::new("Green south",  30, [0b0110, 0b0110, 0b1111, 0b0110]),
+    ];
+}
+
 impl Minimap {
     // Invoked by native Windows controls; the headless tests exercise the same state.
     #[allow(dead_code)]
@@ -14,7 +64,7 @@ impl Minimap {
         if !(0..=65_535).contains(&x)
             || !(0..=65_535).contains(&y)
             || !(0..=15).contains(&floor)
-            || color > 3
+            || usize::from(color) >= Marker::ICONS.len()
             || label.trim().is_empty()
             || label.len() > 128
             || label.chars().any(char::is_control)

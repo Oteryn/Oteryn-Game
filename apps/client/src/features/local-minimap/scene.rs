@@ -1,5 +1,5 @@
 //! Persistent exploration under the current server window; only the current floor can walk.
-use crate::play::feature_local_minimap::state::SharedMinimap;
+use crate::play::feature_local_minimap::state::{Marker, SharedMinimap};
 use crate::scene::Scene;
 use oteryn_client_ui::minimap::{COLUMNS, ROWS, TILE_PX, view};
 use oteryn_renderer::world::{BLACK_CELL, MARKER_CELL, PALETTE_CELL, TARGET_CELL};
@@ -130,12 +130,15 @@ impl Scene {
                         && (0..map.zoom).contains(&m.x.saturating_sub(tx))
                         && (0..map.zoom).contains(&m.y.saturating_sub(ty))
                 }) {
-                    let color = [180, 5, 30, 210][usize::from(marker.color)];
-                    self.sprites.push_quad(QuadInstance {
-                        position: view.tile_to_screen(cell),
-                        size: [TILE_PX as f32; 2],
-                        uv: color_uv(color),
-                    })?;
+                    let icon = &Marker::ICONS[usize::from(marker.color)];
+                    let [x, y] = view.tile_to_screen(cell);
+                    for (dx, dy) in icon.pixels() {
+                        self.sprites.push_quad(QuadInstance {
+                            position: [x + dx as f32, y + dy as f32],
+                            size: [1.; 2],
+                            uv: color_uv(icon.palette),
+                        })?;
+                    }
                 }
             }
         }
