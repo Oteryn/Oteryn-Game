@@ -542,6 +542,22 @@
       "note": "A bounded structured replacement for legacy transport operator diagnostics."
     },
     {
+      "event": "vip_premium_gate_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "session",
+        "command_id",
+        "operation",
+        "premium_state",
+        "class",
+        "snapshot_age_ms",
+        "pull_error"
+      ],
+      "codes": [],
+      "note": "Fresh VIP invite refused by the Premium gate. Session is the connection trace. Snapshot age is zero when evidence or trusted time is unavailable. Pull errors are bounded kinds."
+    },
+    {
       "event": "visibility_refresh_refused",
       "level": "warn",
       "span": false,
