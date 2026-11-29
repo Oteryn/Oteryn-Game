@@ -1649,14 +1649,23 @@ PY_W16_SELECTION
       local replay=qualification::client_world::client_row_w16::w16_native_dialogue_replay
       local files=("$w16_capture/w16"/{server,commands,character})
       local replay_log="$w16_capture/replay.log"
-      [[ "$(grep -Fxc "SEAM_EVIDENCE e2e_capture scenario=W16.client status=CAPTURED evidence=live-capture=$w16_capture/w16" "$seam_log")" == 1 ]] \
-        || { fail "missing or duplicate W16.client capture verdict"; return 1; }
+      local marker="SEAM_EVIDENCE e2e_capture scenario=W16.client status=CAPTURED evidence=live-capture=$w16_capture/w16"
+      local captured session proof
+      captured="$(grep -F "$marker " "$seam_log")"
+      captured="${captured#"$marker "}"
+      if [[ ! "$captured" =~ ^session=([0-9a-f-]{36})[[:space:]]sha256=([0-9a-f]{64})$ ]]; then
+        fail "missing, duplicate or malformed W16.client capture verdict"
+        return 1
+      fi
+      session=${BASH_REMATCH[1]}
+      proof=${BASH_REMATCH[2]}
       if grep -Eq '^SEAM_EVIDENCE e2e_all scenario=W16.client status=' "$seam_log"; then
         fail "unexpected W16.client verdict before replay"
         return 1
       fi
       sha256sum "${files[@]}" > "$w16_capture/capture.sha256" || return 1
-      NODE_BOOT_W16_CAPTURE_DIR="$w16_capture" "${test_command[@]}" "$replay" \
+      NODE_BOOT_W16_CAPTURE_DIR="$w16_capture" NODE_BOOT_W16_CAPTURE_SESSION="$session" \
+        NODE_BOOT_W16_CAPTURE_PROOF="$proof" "${test_command[@]}" "$replay" \
         "${test_separator[@]}" --ignored --exact --nocapture 2>&1 | tee "$replay_log" || return 1
       grep -Fxq "test $replay ... ok" "$replay_log" || return 1
       grep -Eq '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$replay_log" || return 1

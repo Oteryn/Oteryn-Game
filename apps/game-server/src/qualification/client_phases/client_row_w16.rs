@@ -4,6 +4,7 @@
 use super::*;
 use oteryn_dev_client::{EntityKind, EntityRef, SessionEvent};
 use oteryn_protocol_oteryn::npc_service as wire;
+use sha2::{Digest, Sha256};
 
 const NPC: &str = "oteryn:npc.wayland_smythers";
 const NAME: &str = "Wayland Smythers";
@@ -81,7 +82,6 @@ type Session<S> = oteryn_dev_client::native_session::Session<S>;
 async fn drive<S: oteryn_dev_client::native_session::SessionStream>(
     session: &mut Session<S>,
 ) -> TestResult {
-    walk_exact(session, APPROACH, LANDING).await?;
     let mut actors = session
         .world_entities()
         .ok_or("W16 entity snapshot absent")?
@@ -101,7 +101,9 @@ async fn drive<S: oteryn_dev_client::native_session::SessionStream>(
         return Err("W16 ambiguous Wayland identity".into());
     }
     drop(actors);
-    drive_dialogue(session, actor, NAME, VENORE, LANDING, &STEPS).await
+    walk_exact(session, APPROACH, LANDING).await?;
+    drive_dialogue(session, actor, NAME, VENORE, LANDING, &STEPS).await?;
+    wait_combat_clear(session, LANDING).await
 }
 
 pub(super) async fn walk_exact<S: oteryn_dev_client::native_session::SessionStream>(
@@ -115,6 +117,11 @@ pub(super) async fn walk_exact<S: oteryn_dev_client::native_session::SessionStre
         session.world_spatial().actor_position,
         approach,
     )?;
+    if approach.floor != landing.floor
+        || approach.x.abs_diff(landing.x) + approach.y.abs_diff(landing.y) != 1
+    {
+        return Err("W16 target walk must be exactly one cardinal step".into());
+    }
     let mut walk = target_move::WalkState {
         selected: true,
         ..Default::default()
@@ -140,7 +147,7 @@ pub(super) async fn walk_exact<S: oteryn_dev_client::native_session::SessionStre
                 if let Some((published, position)) = spatial_position(&event) {
                     if published <= sequence {
                         expect_position("before-walk-reply", position, approach)?;
-                    } else if position != approach || moved {
+                    } else {
                         expect_position("walk-route", position, landing)?;
                         target_move::progress(
                             &mut walk,
@@ -268,6 +275,28 @@ fn check_collateral(event: &SessionEvent) -> TestResult {
     Ok(())
 }
 
+pub(super) async fn wait_combat_clear<S: oteryn_dev_client::native_session::SessionStream>(
+    session: &mut Session<S>,
+    landing: ActorPosition,
+) -> TestResult {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(65);
+    loop {
+        let combat = session.combat_state().ok_or("W16 combat state absent")?;
+        if !combat.in_fight {
+            return Ok(());
+        }
+        let remaining = deadline
+            .checked_duration_since(tokio::time::Instant::now())
+            .ok_or("W16 combat lock still active before logout")?;
+        for event in session.wait_for_publication(remaining).await? {
+            check_collateral(&event)?;
+            if let Some((_, position)) = spatial_position(&event) {
+                expect_position("combat-clear", position, landing)?;
+            }
+        }
+    }
+}
+
 pub(super) fn check_logout_tail<S: oteryn_dev_client::native_session::SessionStream>(
     session: &mut Session<S>,
     landing: ActorPosition,
@@ -286,7 +315,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let fixture_clients = fixture.clients(clients);
     let initial = &fixture_clients;
     let mut setup = connect_character(initial, 0x89, 0).await?;
+    let setup_position = setup.world_spatial().actor_position;
+    wait_combat_clear(setup.session_mut(), setup_position).await?;
     harness_support::asserted_logout(&mut setup, initial.url).await?;
+    check_logout_tail(setup.session_mut(), setup_position)?;
     drop(setup);
     let capture = oteryn_dev_client::WireCapture::default();
     let mut client = super::full_row_w16::stage_with_capture(
@@ -324,13 +356,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         fresh.world_spatial().actor_position,
         LANDING,
     )?;
-    harness_support::asserted_logout(&mut fresh, initial.url).await?;
+    require_committed_position(initial, LANDING).await?;
     if fresh.inventory() != inventory.as_ref()
         || fresh.session_mut().container_views() != containers.as_ref()
         || durable_inventory(initial).await? != stored_inventory
     {
         return Err("W16 relog inventory mismatch".into());
     }
+    wait_combat_clear(fresh.session_mut(), LANDING).await?;
+    harness_support::asserted_logout(&mut fresh, initial.url).await?;
+    check_logout_tail(fresh.session_mut(), LANDING)?;
     let directory = Path::new(&required("NODE_BOOT_W16_CAPTURE_DIR")?).join("w16");
     std::fs::create_dir(&directory)?;
     for (name, bytes) in [
@@ -345,7 +380,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             .open(directory.join(name))?
             .write_all(bytes)?;
     }
-    Ok(format!("live-capture={}", directory.display()))
+    let proof = capture_proof(&server, &commands, &initial.characters[0]);
+    let session = uuid_text(session.as_bytes());
+    Ok(format!(
+        "live-capture={} session={session} sha256={proof}",
+        directory.display()
+    ))
 }
 
 pub(super) async fn durable_inventory(
@@ -404,14 +444,26 @@ pub(super) async fn require_committed_position(
     Ok(())
 }
 
+fn capture_proof(server: &[u8], commands: &[u8], character: &[u8]) -> String {
+    let mut digest = Sha256::new();
+    for bytes in [server, commands, character] {
+        digest.update(Sha256::digest(bytes));
+    }
+    format!("{:x}", digest.finalize())
+}
+
 #[test]
 #[ignore = "requires this invocation's live W16 capture"]
 fn w16_native_dialogue_replay() -> TestResult {
     let directory = Path::new(&required("NODE_BOOT_W16_CAPTURE_DIR")?).join("w16");
     let server = std::fs::read(directory.join("server"))?;
     let commands = std::fs::read(directory.join("commands"))?;
-    let character_id =
-        crate::foundation::CharacterId::decode(&std::fs::read(directory.join("character"))?)?;
+    let character = std::fs::read(directory.join("character"))?;
+    if capture_proof(&server, &commands, &character) != required("NODE_BOOT_W16_CAPTURE_PROOF")? {
+        return Err("W16 replay bytes differ from the live capture verdict".into());
+    }
+    let expected_session = required("NODE_BOOT_W16_CAPTURE_SESSION")?;
+    let character_id = crate::foundation::CharacterId::decode(&character)?;
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?
@@ -428,6 +480,10 @@ fn w16_native_dialogue_replay() -> TestResult {
                 deadline: Duration::from_secs(5),
             },
             async |session| {
+                if uuid_text(session.join_snapshot().game_session_id.as_bytes()) != expected_session
+                {
+                    return Err("W16 replay admission belongs to a different session".into());
+                }
                 drive(session).await?;
                 harness_support::asserted_replay_logout(session).await?;
                 check_logout_tail(session, LANDING)
@@ -440,7 +496,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
         .await
     {
         Ok(Ok(observed)) => evidence(&format!(
-            "e2e_all scenario=W16.client status=CAPTURED evidence={observed}"
+            "e2e_capture scenario=W16.client status=CAPTURED evidence={observed}"
         )),
         Ok(Err(error)) => evidence(&format!(
             "e2e_all scenario=W16.client status=FAIL evidence={}",

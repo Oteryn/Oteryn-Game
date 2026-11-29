@@ -125,12 +125,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err(format!("step=initial-step expected={expected:?} observed={after:?}").into());
     }
 
-    let mut planned_landing = before;
+    let mut planned_landing = client.world_spatial().actor_position;
+    super::client_row_w16::check_logout_tail(client.session_mut(), planned_landing)?;
     for (key, target) in NPCS {
+        super::client_row_w16::wait_combat_clear(client.session_mut(), planned_landing).await?;
         harness_support::asserted_logout(&mut client, clients.url).await?;
+        super::client_row_w16::check_logout_tail(client.session_mut(), planned_landing)?;
         drop(client);
         (client, planned_landing) = approach(clients, world, 0xb6, key, target).await?;
-        talk(&mut client, key, target).await?;
+        talk(&mut client, key, target, planned_landing).await?;
     }
 
     let saved = planned_landing;
@@ -138,6 +141,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let session = client.join_snapshot().game_session_id;
     let inventory = client.inventory().cloned();
     let containers = client.session_mut().container_views().cloned();
+    let stored_inventory = super::client_row_w16::durable_inventory(clients).await?;
     use oteryn_protocol_oteryn::target_move as wire;
     // The normal typed client refuses floor 16 locally. Send the encoded
     // input once so this row tests the server's refusal and unchanged state.
@@ -162,11 +166,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if client.world_spatial().actor_position != saved {
         return Err("step=invalid-floor-refusal observed=position-changed".into());
     }
+    super::client_row_w16::wait_combat_clear(client.session_mut(), saved).await?;
     harness_support::asserted_logout(&mut client, clients.url).await?;
     super::client_row_w16::check_logout_tail(client.session_mut(), saved)?;
     drop(client);
     super::client_row_w16::require_committed_position(clients, saved).await?;
     let mut fresh = connect_character(clients, 0xb7, 0).await?;
+    super::client_row_w16::require_committed_position(clients, saved).await?;
+    if super::client_row_w16::durable_inventory(clients).await? != stored_inventory {
+        return Err("W16 committed inventory changed after refusal and relog".into());
+    }
     if fresh.join_snapshot().game_session_id == session
         || fresh.inventory() != inventory.as_ref()
         || fresh.session_mut().container_views() != containers.as_ref()
@@ -531,7 +540,12 @@ pub(super) async fn stage_with_capture(
     Ok(client)
 }
 
-async fn talk(client: &mut DevClientSession, key: &str, target: ActorPosition) -> TestResult {
+async fn talk(
+    client: &mut DevClientSession,
+    key: &str,
+    target: ActorPosition,
+    landing: ActorPosition,
+) -> TestResult {
     let (name, wayland) = match key {
         "oteryn:npc.wayland_smythers" => ("Wayland Smythers", true),
         "oteryn:npc.mayor_pocaro" => ("Mayor Pocaro", false),
@@ -573,7 +587,6 @@ async fn talk(client: &mut DevClientSession, key: &str, target: ActorPosition) -
     } else {
         &MAYOR_STEPS[..]
     };
-    let landing = client.world_spatial().actor_position;
     super::client_row_w16::drive_dialogue(client.session_mut(), actor, name, target, landing, steps)
         .await
 }
