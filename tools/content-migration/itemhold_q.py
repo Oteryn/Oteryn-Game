@@ -13,7 +13,8 @@ import quest_reward_item_semantics as reward
 
 ROOT = Path(__file__).resolve().parents[2]
 IDS = (2881, 2882, 3054, 3056, 3083, 3572, 12369, 14156, 23733, 39546)
-NEW_NATIVE = (12369, 14156, 23733)
+# The reward profile owner already admits the old silver key.
+NEW_NATIVE = (12369, 14156)
 XML = 'imports/canary/items-xml/items.xml'
 XML_SHA = '1cf2992cdd7cc5b97bcf930b8c89676ec1627170008e995fd2576110e26022f2'
 EXPECTED = {
