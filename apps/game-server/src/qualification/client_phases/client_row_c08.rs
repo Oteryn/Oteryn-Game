@@ -1,6 +1,6 @@
 //! Qualify poison and its cure using a live journey and the original inbound Server frames.
 use super::full_row_c08::{
-    cast_c08_cure, poison_observation, poison_status, poison_tick_fact, poison_tick_sequence, report_condition_receipt, require_isolated_poison_site, travel_to_poison_spider, wait_for_c08_logout, walk_c08, walk_to_dispel_site,
+    c08_spider_at, cast_c08_cure, poison_observation, poison_status, poison_tick_fact, poison_tick_sequence, report_condition_receipt, require_isolated_poison_site, travel_to_poison_spider, wait_for_c08_logout, walk_c08, walk_to_dispel_site,
 };
 use super::*;
 use oteryn_dev_client::{DevClientSession, SessionEvent};
@@ -25,7 +25,7 @@ async fn next_damage(
     client: &mut DevClientSession,
     above: u32,
     seconds: u64,
-    spider: oteryn_dev_client::EntityRef,
+    spiders: [oteryn_dev_client::EntityRef; 2],
     periodic: bool,
 ) -> TestResult<(u64, ActorVitals, Vec<u32>)> {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(seconds);
@@ -34,7 +34,7 @@ async fn next_damage(
     let mut poison_amounts = Vec::new();
     loop {
         client.service_liveness(Duration::from_millis(50)).await?;
-        if client.world_entities().and_then(|entities| entities.get(&spider)).is_none() {
+        if client.world_entities().and_then(|entities| entities.get(&spiders[0])).is_none() {
             return Err("C08 authored spider generation left the damage observation".into());
         }
         for event in client.take_events() {
@@ -48,7 +48,7 @@ async fn next_damage(
                 SessionEvent::AnalyserAttributedFacts(delta) => {
                     for fact in &delta.value {
                         if let AnalyserFact::DamageInput { value, .. } = fact.fact {
-                            if damage_kind(fact, spider, periodic)? {
+                            if damage_kind(fact, &spiders, periodic)? {
                                 poison_amounts.push(value.get());
                             }
                             attributed_damage = attributed_damage
@@ -76,11 +76,11 @@ async fn next_damage(
     }
 }
 
-fn damage_kind(fact: &AttributedFact, spider: oteryn_dev_client::EntityRef, periodic: bool) -> TestResult<bool> {
+fn damage_kind(fact: &AttributedFact, spiders: &[oteryn_dev_client::EntityRef], periodic: bool) -> TestResult<bool> {
     let AnalyserFact::DamageInput { value, element, source } = fact.fact else {
         return Err("C08 expected a damage fact".into());
     };
-    if fact.attacker == Some(spider) && element == DamageElement::Physical
+    if fact.attacker.is_some_and(|attacker| spiders.contains(&attacker)) && element == DamageElement::Physical
         && matches!(source, AnalyserDamageSource::Creature(_)) && value.get() <= 20 {
         return Ok(false);
     }
@@ -90,15 +90,26 @@ fn damage_kind(fact: &AttributedFact, spider: oteryn_dev_client::EntityRef, peri
     Err(format!("C08 unexpected damage attribution or magnitude: {fact:?}").into())
 }
 
-fn verify_tick_receipts(client: &DevClientSession, spider: oteryn_dev_client::EntityRef, amounts: &[u32]) -> TestResult {
+fn verify_tick_receipts(client: &DevClientSession, spiders: [oteryn_dev_client::EntityRef; 2], amounts: &[u32]) -> TestResult {
     use std::io::BufRead;
     let session = format!("session={}", uuid_text(client.join_snapshot().game_session_id.as_bytes()));
-    let source = format!("source=creature:{}", spider.identity.iter().map(|byte| format!("{byte:02x}")).collect::<String>());
+    let sources = spiders.map(|spider| format!("source=creature:{}", spider.identity.iter().map(|byte| format!("{byte:02x}")).collect::<String>()));
     let log = std::fs::File::open(required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?;
+    let mut source = None;
     let mut ticks = Vec::new();
     for line in std::io::BufReader::new(log).lines() {
         let line = line?;
-        if let Some(tick) = read_tick_receipt(&line, &session, &source)? {
+        let tokens = line.split_ascii_whitespace();
+        if !tokens.clone().any(|token| token == "event=qualification_poison_tick")
+            || !tokens.clone().any(|token| token == session)
+        {
+            continue;
+        }
+        let publisher = tokens.clone().find(|token| token.starts_with("source="))
+            .ok_or("C08 poison tick did not identify its source")?;
+        let exact = sources.iter().find(|candidate| candidate.as_str() == publisher)
+            .ok_or_else(|| format!("C08 poison came from outside the authored encounter: {line}"))?;
+        if let Some(tick) = read_tick_receipt(&line, &session, source.get_or_insert(exact).as_str())? {
             evidence(&format!("C08_CLIENT_TICK_RECEIPT {line}"));
             ticks.push(tick);
         }
@@ -171,6 +182,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Replay> {
         return Err("C08 initial character already poisoned".into());
     }
     let spider = travel_to_poison_spider(&mut client, world, &metadata.spawns).await?;
+    // This second source-authored member of the same pack can land a physical hit.
+    let companion = c08_spider_at(&mut client, &metadata.spawns, TilePos { x: 32463, y: 32229, floor: -7 }).await?;
+    if companion == spider {
+        return Err("C08 authored pack members share a runtime identity".into());
+    }
+    let spiders = [spider, companion];
+    evidence(&format!("C08_CLIENT_PACK primary={spider:?} companion={companion:?}"));
     if poison_status(&mut client).await? {
         return Err("C08 exposure started with pre-existing poison".into());
     }
@@ -178,10 +196,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Replay> {
     let before_sequence = client.last_server_sequence();
     client.take_events();
     let (direct_sequence, direct, _) =
-        next_damage(&mut client, before.health, 30, spider, false).await?;
+        next_damage(&mut client, before.health, 30, spiders, false).await?;
     let (delayed_sequence, delayed, poison_amounts) =
-        next_damage(&mut client, direct.health, 15, spider, true).await?;
-    verify_tick_receipts(&client, spider, &poison_amounts)?;
+        next_damage(&mut client, direct.health, 15, spiders, true).await?;
+    verify_tick_receipts(&client, spiders, &poison_amounts)?;
     if !poison_status(&mut client).await? {
         return Err("C08 Poison Spider damage did not leave an active poison condition".into());
     }
@@ -344,11 +362,13 @@ mod tests {
     #[test]
     fn c08_rejects_wrong_spider_damage_and_out_of_range_hits() -> TestResult {
         let exact = spider(1);
-        assert!(!damage_kind(&hit(DamageElement::Physical, 20, Some(exact))?, exact, false)?);
-        assert!(damage_kind(&hit(DamageElement::Physical, 21, Some(exact))?, exact, false).is_err());
-        assert!(damage_kind(&hit(DamageElement::Physical, 1, Some(spider(2)))?, exact, true).is_err());
-        assert!(damage_kind(&hit(DamageElement::Earth, 2, None)?, exact, true)?);
-        assert!(damage_kind(&hit(DamageElement::Earth, 3, None)?, exact, true).is_err());
+        let pack = [exact, spider(2)];
+        assert!(!damage_kind(&hit(DamageElement::Physical, 17, Some(pack[1]))?, &pack, true)?);
+        assert!(!damage_kind(&hit(DamageElement::Physical, 20, Some(exact))?, &[exact], false)?);
+        assert!(damage_kind(&hit(DamageElement::Physical, 21, Some(exact))?, &[exact], false).is_err());
+        assert!(damage_kind(&hit(DamageElement::Physical, 1, Some(spider(2)))?, &[exact], true).is_err());
+        assert!(damage_kind(&hit(DamageElement::Earth, 2, None)?, &[exact], true)?);
+        assert!(damage_kind(&hit(DamageElement::Earth, 3, None)?, &[exact], true).is_err());
         Ok(())
     }
 

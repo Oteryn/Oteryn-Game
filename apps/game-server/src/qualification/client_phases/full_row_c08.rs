@@ -564,20 +564,6 @@ pub(super) async fn travel_to_poison_spider(
         y: 32225,
         floor: -7,
     };
-    let authored = spawns.sources.iter().any(|source| {
-        source.floor == SPAWN.floor
-            && source.points.iter().any(|point| {
-                point.x == SPAWN.x
-                    && point.y == SPAWN.y
-                    && spawns
-                        .creatures
-                        .get(point.creature as usize)
-                        .is_some_and(|creature| creature.key == "oteryn:creature.poison_spider")
-            })
-    });
-    if !authored {
-        return Err("C08 authored Poison Spider spawn missing".into());
-    }
     if !world
         .base()
         .tile(APPROACH.x, APPROACH.y, APPROACH.floor)
@@ -597,22 +583,7 @@ pub(super) async fn travel_to_poison_spider(
     walk_c08(client, world, &path).await?;
 
     let here = client.world_spatial().actor_position;
-    let origin = spatial_basis::current(client)?.position(SPAWN);
-    let answer = request_fixture_control(
-        uuid_text(client.join_snapshot().game_session_id.as_bytes()),
-        "--inspect-spawn",
-        format!("{} {} {}", origin.x, origin.y, origin.floor),
-    )
-    .await?;
-    let fields: Vec<_> = answer.split_ascii_whitespace().collect();
-    let ["spawn_origin", identity, generation] = fields.as_slice() else {
-        return Err("C08 invalid spawn-origin receipt".into());
-    };
-    let spider = oteryn_dev_client::EntityRef {
-        identity: crate::node::operator_files::hex_bytes(identity)
-            .map_err(|_| "C08 invalid authored-spawn identity")?,
-        generation: generation.parse()?,
-    };
+    let spider = c08_spider_at(client, spawns, SPAWN).await?;
     let visible = client.world_entities().ok_or("C08 visibility absent")?;
     let actor = harness_support::exact_visible_actor(visible.others(), spider, "Poison Spider")?;
     if actor.kind != oteryn_dev_client::EntityKind::Creature {
@@ -643,6 +614,44 @@ pub(super) async fn travel_to_poison_spider(
         client.service_liveness(Duration::from_millis(50)).await?;
         client.take_events();
     }
+}
+
+/// Read the current runtime identity for a source-authored Poison Spider position.
+pub(super) async fn c08_spider_at(
+    client: &mut DevClientSession,
+    spawns: &oteryn_world_bundle::spawn::Table,
+    source: TilePos,
+) -> TestResult<oteryn_dev_client::EntityRef> {
+    let authored = spawns.sources.iter().any(|spawn| {
+        spawn.floor == source.floor
+            && spawn.points.iter().any(|point| {
+                point.x == source.x
+                    && point.y == source.y
+                    && spawns
+                        .creatures
+                        .get(point.creature as usize)
+                        .is_some_and(|creature| creature.key == "oteryn:creature.poison_spider")
+            })
+    });
+    if !authored {
+        return Err("C08 authored Poison Spider spawn missing".into());
+    }
+    let origin = spatial_basis::current(client)?.position(source);
+    let answer = request_fixture_control(
+        uuid_text(client.join_snapshot().game_session_id.as_bytes()),
+        "--inspect-spawn",
+        format!("{} {} {}", origin.x, origin.y, origin.floor),
+    )
+    .await?;
+    let fields: Vec<_> = answer.split_ascii_whitespace().collect();
+    let ["spawn_origin", identity, generation] = fields.as_slice() else {
+        return Err("C08 invalid spawn-origin receipt".into());
+    };
+    Ok(oteryn_dev_client::EntityRef {
+        identity: crate::node::operator_files::hex_bytes(identity)
+            .map_err(|_| "C08 invalid authored-spawn identity")?,
+        generation: generation.parse()?,
+    })
 }
 
 fn c08_visible_occupants(client: &DevClientSession) -> std::collections::BTreeSet<TilePos> {
