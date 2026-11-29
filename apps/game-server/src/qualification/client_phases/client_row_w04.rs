@@ -154,8 +154,14 @@ pub(super) async fn assert_badger_slot(clients: &SeamClients<'_>, slot: i64) -> 
          JOIN game_world_raid_step_receipts done USING (firing_id, channel_id)
          WHERE f.world_id = encode($1, 'hex')::uuid AND f.raid_key = 'raid:badger'
            AND w.channel_id = encode($2, 'hex')::uuid
+           AND f.ordinal = 1
            AND w.step_ordinal = 0 AND w.action_kind = 2
-           AND done.step_ordinal = 1 AND done.action_kind = 3",
+           AND done.step_ordinal = 1 AND done.action_kind = 3
+           AND NOT EXISTS (
+               SELECT 1 FROM game_world_raid_firings extra
+               WHERE extra.world_id = f.world_id AND extra.raid_key = f.raid_key
+                 AND extra.firing_id <> f.firing_id
+           )",
         )
         .bind(clients.world.as_slice())
         .bind(clients.channel.as_slice())
@@ -619,6 +625,12 @@ impl RaidObservation {
         for event in client.take_events() {
             match event {
                 SessionEvent::InventoryCapacity(delta) => {
+                    if delta.server_sequence != 1 {
+                        return Err(format!(
+                            "inventory capacity must be the first post-admission frame: {delta:?}"
+                        )
+                        .into());
+                    }
                     self.observe_capacity(delta.value)?;
                     evidence(&format!(
                         "W04_INVENTORY_CAPACITY server_sequence={} capacity={} free={}",
