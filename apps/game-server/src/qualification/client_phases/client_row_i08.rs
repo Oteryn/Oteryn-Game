@@ -227,7 +227,63 @@ fn assert_conversion(
     Ok(reward)
 }
 
+// Global item-use and reward list, approved 2026-04-05:
+// https://www.tibiawiki.com.br/index.php?title=Primal_Bag&oldid=433568
+// Resolve these independent Tibia IDs to this bundle's wire identifiers.
+const GLOBAL_REWARDS: [u32; 13] = [
+    39149, 39150, 39182, 39153, 39188, 39154, 39152, 39151, 39185, 50188, 39147, 39148, 39179,
+];
+
+const PRIMAL_BAG_KEY: &str = "oteryn:item.tibia.i39546";
+
+fn assert_reward_pool(mut actual: Vec<u32>) -> TestResult {
+    actual.sort_unstable();
+    let mut expected = GLOBAL_REWARDS;
+    expected.sort_unstable();
+    if actual != expected {
+        return Err(format!(
+            "I08 Primal Bag pool mismatch: expected={expected:?} actual={actual:?}"
+        )
+        .into());
+    }
+    Ok(())
+}
+
+fn assert_runtime_reward_pool() -> TestResult {
+    use oteryn_gameplay_items::reward_bag::{
+        event_containers::legacy_conversion_rule, reward_bags,
+    };
+
+    let mut profiles = reward_bags()
+        .ok_or("I08 reward catalogue unavailable")?
+        .iter()
+        .filter(|profile| profile.bag == PRIMAL_BAG_KEY);
+    let profile = profiles.next().ok_or("I08 Primal Bag profile missing")?;
+    if !profile.playable
+        || profiles.next().is_some()
+        || legacy_conversion_rule(PRIMAL_BAG_KEY).is_some()
+    {
+        return Err(
+            "I08 requires one playable Primal Bag profile without a legacy override".into(),
+        );
+    }
+    let actual = profile
+        .rewards
+        .iter()
+        .map(|reward| {
+            reward
+                .item
+                .strip_prefix("oteryn:item.tibia.i")
+                .ok_or("I08 reward is missing its Tibia item key")?
+                .parse::<u32>()
+                .map_err(Into::into)
+        })
+        .collect::<TestResult<Vec<_>>>()?;
+    assert_reward_pool(actual)
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
+    assert_runtime_reward_pool()?;
     let capture_dir = required("NODE_BOOT_I08_CAPTURE_DIR")?;
     let identity = character_prep::dedicated_character(clients, "NODE_BOOT_I08_ACCOUNT").await?;
     let clients = &identity.clients(clients);
@@ -242,12 +298,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     logout(seed.session_mut()).await?;
     drop(seed);
 
-    // Global item-use and reward list, approved 2026-04-05:
-    // https://www.tibiawiki.com.br/index.php?title=Primal_Bag&oldid=433568
-    // Resolve these independent Tibia IDs to this bundle's wire identifiers.
-    const GLOBAL_REWARDS: [u32; 13] = [
-        39149, 39150, 39182, 39153, 39188, 39154, 39152, 39151, 39185, 50188, 39147, 39148, 39179,
-    ];
     let index = provisioning::item_index()?;
     let reference = |key: &str| {
         index
@@ -255,7 +305,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             .and_then(|revision| index.definition_ref("Item", key, revision))
             .ok_or_else(|| format!("I08 missing item definition {key}"))
     };
-    let bag_ref = reference("oteryn:item.tibia.i39546")?;
+    let bag_ref = reference(PRIMAL_BAG_KEY)?;
     let rewards = GLOBAL_REWARDS
         .iter()
         .map(|id| reference(&format!("oteryn:item.tibia.i{id}")))
@@ -381,6 +431,19 @@ mod tests {
     use super::*;
     use std::num::NonZeroU64;
     use tokio::io::AsyncReadExt;
+
+    #[test]
+    fn pool_rejects_extra_missing_and_duplicate_rewards() -> TestResult {
+        assert_reward_pool(GLOBAL_REWARDS.into_iter().rev().collect())?;
+        let mut extra = GLOBAL_REWARDS.to_vec();
+        extra.push(50149);
+        assert!(assert_reward_pool(extra).is_err());
+        assert!(assert_reward_pool(GLOBAL_REWARDS[1..].to_vec()).is_err());
+        let mut duplicate = GLOBAL_REWARDS.to_vec();
+        duplicate[0] = duplicate[1];
+        assert!(assert_reward_pool(duplicate).is_err());
+        Ok(())
+    }
 
     #[tokio::test]
     async fn capture_and_replay_preserve_every_byte_across_read_boundaries() -> TestResult {
