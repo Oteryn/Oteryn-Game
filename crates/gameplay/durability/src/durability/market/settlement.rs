@@ -159,9 +159,9 @@ impl DurabilityRoot {
                 sqlx::query("WITH visible AS (SELECT o.*,row_number() OVER(PARTITION BY side ORDER BY CASE WHEN side=2 THEN piece_price END ASC,CASE WHEN side=1 THEN piece_price END DESC,created_at_us,offer_id) AS side_row FROM game_market_offers o WHERE world_id=encode($1,'hex')::uuid AND definition_key=$2 AND state=1 AND expires_at_us>floor(extract(epoch FROM clock_timestamp())*1000000)::bigint) SELECT o.offer_id::text,o.world_id::text,o.definition_key,o.definition_revision,o.side,o.account_id::text,o.character_id::text,o.piece_price::text,o.amount,o.remaining,o.anonymous,o.created_at_us,o.expires_at_us,o.state,o.ended_as,o.escrow_gold::text,o.held_credit_gold::text,o.matching_pending,NULL::integer AS history_amount FROM visible o WHERE side_row<=$3 ORDER BY side,CASE WHEN side=2 THEN piece_price END ASC,CASE WHEN side=1 THEN piece_price END DESC,created_at_us,offer_id LIMIT 32 OFFSET $4")
                     .bind(fence.runtime_scope.world_id().as_bytes().as_slice()).bind(definition_key).bind(i64::from(MAX_VISIBLE_OFFERS_PER_ITEM_SIDE)).bind(visible_offset(request.action,request.page).ok_or_else(invalid)?).fetch_all(&mut *tx).await?
             } else if request.action == 3 {
-                // A busy book can defer settlement. Overdue rows are already inactive.
-                sqlx::query("WITH visible AS (SELECT o.*,row_number() OVER(PARTITION BY side ORDER BY created_at_us DESC,offer_id DESC) AS side_row FROM game_market_offers o WHERE world_id=encode($1,'hex')::uuid AND character_id=encode($2,'hex')::uuid AND state=1
-                    AND expires_at_us>floor(extract(epoch FROM statement_timestamp())*1000000)::bigint) SELECT o.offer_id::text,o.world_id::text,o.definition_key,o.definition_revision,o.side,o.account_id::text,o.character_id::text,o.piece_price::text,o.amount,o.remaining,o.anonymous,o.created_at_us,o.expires_at_us,o.state,o.ended_as,o.escrow_gold::text,o.held_credit_gold::text,o.matching_pending,NULL::integer AS history_amount FROM visible o WHERE side_row<=$3 ORDER BY side,created_at_us DESC,offer_id DESC LIMIT 32 OFFSET $4")
+                // An offer still consumes a placement slot until settlement changes its state.
+                sqlx::query("WITH visible AS (SELECT o.*,row_number() OVER(PARTITION BY side ORDER BY created_at_us DESC,offer_id DESC) AS side_row FROM game_market_offers o WHERE world_id=encode($1,'hex')::uuid AND character_id=encode($2,'hex')::uuid AND state=1)
+                    SELECT o.offer_id::text,o.world_id::text,o.definition_key,o.definition_revision,o.side,o.account_id::text,o.character_id::text,o.piece_price::text,o.amount,o.remaining,o.anonymous,o.created_at_us,o.expires_at_us,o.state,o.ended_as,o.escrow_gold::text,o.held_credit_gold::text,o.matching_pending,NULL::integer AS history_amount FROM visible o WHERE side_row<=$3 ORDER BY side,created_at_us DESC,offer_id DESC LIMIT 32 OFFSET $4")
                     .bind(fence.runtime_scope.world_id().as_bytes().as_slice()).bind(fence.character_id.as_bytes().as_slice()).bind(i64::from(MAX_VISIBLE_OWN_OFFERS_PER_SIDE)).bind(visible_offset(request.action,request.page).ok_or_else(invalid)?).fetch_all(&mut *tx).await?
             } else {
                 Vec::new()
@@ -193,6 +193,7 @@ async fn advance_jobs(
     expiry_owner: Option<CharacterId>,
 ) -> Result<bool> {
     let rows = if let Some(character) = expiry_owner {
+        // The selection's statement timestamp fixes the cutoff for the entire personal batch.
         sqlx::query(
             "SELECT offer_id::text,definition_key,true AS expired FROM game_market_offers
              WHERE world_id=encode($1,'hex')::uuid AND character_id=encode($2,'hex')::uuid
@@ -207,6 +208,7 @@ async fn advance_jobs(
         sqlx::query("SELECT o.offer_id::text,o.state,o.definition_key,o.matching_pending,o.expires_at_us<=floor(extract(epoch FROM clock_timestamp())*1000000)::bigint AS expired FROM game_market_offers o LEFT JOIN game_account_bank_balances b ON b.account_id=o.account_id AND b.world_id=o.world_id WHERE o.world_id=encode($1,'hex')::uuid AND ((o.state=1 AND o.expires_at_us<=floor(extract(epoch FROM clock_timestamp())*1000000)::bigint) OR (o.state=5 AND NOT EXISTS(SELECT 1 FROM game_market_operations attempted WHERE attempted.occurrence=decode('0102','hex')||uuid_send(o.offer_id)||decode('03','hex')||int8send(floor(extract(epoch FROM clock_timestamp())/86400)::bigint)) AND (o.held_credit_gold+coalesce(b.balance,0)<=9000000000000000 OR EXISTS(SELECT 1 FROM game_item_market_escrow_locations e WHERE e.offer_id=o.offer_id))) OR (o.state=1 AND o.matching_pending)) ORDER BY o.expires_at_us,o.offer_id LIMIT 100")
             .bind(world.as_bytes().as_slice()).fetch_all(&mut **tx).await?
     };
+    let mut progressed = false;
     for row in rows {
         let offer = uuid_text(row.try_get("offer_id")?)?;
         let book=sqlx::query("SELECT 1 FROM game_market_books WHERE world_id=encode($1,'hex')::uuid AND definition_key=$2 FOR UPDATE SKIP LOCKED")
@@ -246,10 +248,13 @@ async fn advance_jobs(
             .fetch_one(&mut **tx)
             .await?;
         if before != after {
-            return Ok(true);
+            progressed = true;
+            if expiry_owner.is_none() {
+                break;
+            }
         }
     }
-    Ok(false)
+    Ok(progressed)
 }
 
 /// Expires one offer through the same atomic writer as cancellation. Crystal

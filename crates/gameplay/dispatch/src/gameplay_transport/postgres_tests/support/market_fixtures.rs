@@ -151,6 +151,7 @@ enum MarketScenario {
     Standard { bounds: bool, population: bool },
     Catalogue(CatalogueExtension),
     PriceLookup,
+    PersonalExpiries { locked: bool },
 }
 
 pub(super) fn scenario(bounds: bool, population: bool) -> TestResult {
@@ -163,6 +164,18 @@ pub(super) fn scenario_with_catalogue_extension(extension: CatalogueExtension) -
 
 pub(super) fn scenario_with_price_lookup() -> TestResult {
     run_scenario(MarketScenario::PriceLookup)
+}
+
+pub(super) fn scenario_with_personal_expiries(locked: bool) -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(256 << 20)
+        .spawn(move || {
+            run_scenario(MarketScenario::PersonalExpiries { locked })
+                .map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "market personal expiry scenario panicked")??;
+    Ok(())
 }
 
 fn run_scenario(scenario: MarketScenario) -> TestResult {
@@ -452,6 +465,84 @@ fn run_scenario(scenario: MarketScenario) -> TestResult {
             anonymous: false,
             page: 0,
         };
+        if let MarketScenario::PersonalExpiries { locked } = scenario {
+            let count = if locked { 100_i32 } else { 3 };
+            let mut retained = harness.pool.begin().await?;
+            sqlx::query("SET LOCAL session_replication_role=replica")
+                .execute(&mut *retained)
+                .await?;
+            sqlx::query("INSERT INTO game_market_books VALUES(encode($1,'hex')::uuid,$2)")
+                .bind(id(42).as_slice()).bind(&key).execute(&mut *retained).await?;
+            // Own offers are due at 30 days. The older offer consumes the command's World pass.
+            sqlx::query("INSERT INTO game_market_offers(offer_id,world_id,definition_key,definition_revision,side,account_id,character_id,piece_price,amount,remaining,created_at_us,expires_at_us,state,escrow_gold,held_credit_gold,inbox_reservation)
+                SELECT game_market_identity(r.character_id,'expiry-'||n),r.world_id,$1,$2,1,r.account_id,r.character_id,1,1,1,
+                       t-age*86400000000,t+(30-age)*86400000000,1,1,0,1
+                FROM (SELECT encode($3,'hex')::uuid AS owner,n,30 AS age FROM generate_series(1,$4) n
+                      UNION ALL SELECT encode($5,'hex')::uuid,1,31 WHERE NOT $6) offers
+                JOIN game_character_roots r ON r.character_id=offers.owner
+                CROSS JOIN (SELECT floor(extract(epoch FROM statement_timestamp())*1000000)::bigint t) clock")
+                .bind(&key).bind(&revision).bind(id(41).as_slice()).bind(count)
+                .bind(buyer_character.as_slice()).bind(locked).execute(&mut *retained).await?;
+            sqlx::query("INSERT INTO game_character_inbox_counters(character_id,market_reserved)
+                SELECT character_id,count(*) FROM game_market_offers GROUP BY character_id
+                ON CONFLICT(character_id) DO UPDATE SET market_reserved=EXCLUDED.market_reserved")
+                .execute(&mut *retained).await?;
+            retained.commit().await?;
+
+            if locked {
+                let other_reference = native.market_references().into_iter()
+                    .find(|&candidate| index.definition_at(candidate).is_some_and(|(other, _)| other != key))
+                    .ok_or("second market book")?;
+                let place = MarketRequest {
+                    action: 5, definition: other_reference.get(), amount: 1, price: 1, ..empty
+                };
+                let mut blocker = harness.pool.begin().await?;
+                sqlx::query("SELECT 1 FROM game_market_books FOR UPDATE")
+                    .execute(&mut *blocker).await?;
+                let replies = routed_market(&owner, &mut admitted, [(1, place)]).await?;
+                assert_eq!(replies.len(), 1);
+                assert_eq!(decode_reply(&replies[0]).map_err(debug)?.code, 5);
+                let replies = routed_market(&owner, &mut admitted, (0..4).map(|page| {
+                    (2 + u64::from(page), MarketRequest { action: 3, page, ..empty })
+                })).await?;
+                blocker.rollback().await?;
+                assert_eq!(replies.len(), 4);
+                let mut visible = std::collections::BTreeSet::new();
+                for reply in replies {
+                    let reply = decode_reply(&reply).map_err(debug)?;
+                    assert_eq!(reply.code, 1);
+                    for row in reply.rows {
+                        assert_eq!(row.state, 1);
+                        assert!(visible.insert(row.offer));
+                    }
+                }
+                assert_eq!(visible.len(), usize::try_from(count)?, "My Offers must show every offer still occupying a placement slot");
+                let replies = routed_market(&owner, &mut admitted, [
+                    (6, MarketRequest { action: 3, ..empty }), (7, place),
+                ]).await?;
+                assert_eq!(replies.len(), 2);
+                let listed = decode_reply(&replies[0]).map_err(debug)?;
+                assert_eq!(listed.code, 1);
+                assert!(listed.rows.is_empty());
+                assert_eq!(decode_reply(&replies[1]).map_err(debug)?.code, 1);
+            } else {
+                let replies = routed_market(&owner, &mut admitted, [(1, MarketRequest { action: 4, ..empty })]).await?;
+                assert_eq!(replies.len(), 1);
+                let history = decode_reply(&replies[0]).map_err(debug)?;
+                assert_eq!(history.code, 1);
+                assert_eq!(history.rows.len(), usize::try_from(count)?, "the first history page must include all the caller's settled expiries");
+                assert!(history.rows.iter().all(|row| row.state == 2 && row.amount == 1));
+            }
+            let settled: i64 = sqlx::query_scalar("SELECT count(*) FROM game_market_offers
+                WHERE character_id=encode($1,'hex')::uuid AND state=4 AND escrow_gold=0 AND inbox_reservation=0")
+                .bind(id(41).as_slice()).fetch_one(&harness.pool).await?;
+            assert_eq!(settled, i64::from(count));
+            eprintln!("market personal expiry command assertions reached for {count} offers");
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
         if population {
             // Exercise catalogue pagination through the production route as well as browse/list.
             let mut found = false;

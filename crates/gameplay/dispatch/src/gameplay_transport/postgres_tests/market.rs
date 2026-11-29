@@ -1,5 +1,5 @@
 //! MARKET-1: installed migration and real depot-admitted command route.
-use super::market_fixtures::{scenario, snapshot};
+use super::market_fixtures::{scenario, scenario_with_personal_expiries, snapshot};
 
 use super::fixture::{Harness, debug, id, run};
 use super::{TestResult, prepare_current_session};
@@ -105,6 +105,16 @@ fn market_postgres_expiry_clears_pending_match() -> TestResult {
 }
 
 #[test]
+fn market_postgres_personal_expiry_batch_reaches_history() -> TestResult {
+    scenario_with_personal_expiries(false)
+}
+
+#[test]
+fn market_postgres_personal_expiry_locked_book_still_shows_placement_cap() -> TestResult {
+    scenario_with_personal_expiries(true)
+}
+
+#[test]
 fn market_offer_expires_after_thirty_days() -> TestResult {
     personal_expiry(false)
 }
@@ -203,10 +213,9 @@ fn personal_expiry_scenario(replay: bool) -> TestResult {
                 .await?;
             let listed = read().await?;
             blocker.rollback().await?;
-            assert!(
-                listed.is_empty(),
-                "an expired sell offer was visible while its book was busy"
-            );
+            assert_eq!(listed.len(), 1, "a busy book leaves the offer unsettled");
+            assert_eq!(listed[0].0.id.as_bytes(), &offer);
+            assert_eq!(listed[0].0.state, OfferState::Open);
         }
         let first = read().await?;
         if replay {
