@@ -288,6 +288,12 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                         },
                         500 => if let Some(query)=oteryn_session::server_info::Query::decode(&command.payload) {outbox.server_info_result(&query,&result);},
                         463 => outbox.bar_item_cooldowns_result(item_scope, &result),
+                        oteryn_session::property_services::loop_training::CAPABILITY_OFFLINE_TRAINING_CHOICE_V1
+                            if outbox.training_choice_result(&command, &result) =>
+                        {
+                            outbox.logged_out();
+                            return;
+                        }
                         _ => {}
                     }
                     publish(&mut session, &outbox, &mut held);

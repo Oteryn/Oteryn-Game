@@ -131,7 +131,10 @@ pub(super) fn initialize<T: Stepper>(
     outbox.guild_chat_publish(session);
     outbox.chat_initialize(session.feature_selected(oteryn_session::CAPABILITY_CHAT_V1));
     outbox.chat_party_room_initialize(session.feature_selected(240));
-    outbox.cyclopedia_character_initialize(session.feature_selected(199));
+    outbox.cyclopedia_character_initialize_with_gallery(
+        session.feature_selected(199),
+        session.feature_selected(oteryn_session::cyclopedia_character::gallery::owned::CAPABILITY),
+    );
     outbox.blessings_details_initialize(session.feature_selected(503));
     outbox.cyclopedia_character_extensions(
         session.feature_selected(
@@ -179,7 +182,9 @@ pub(super) fn initialize<T: Stepper>(
     outbox.weapon_proficiency_initialize(session.feature_selected(195));
     outbox.weapon_proficiency_state_initialize(session.feature_selected(448));
     outbox.depot_initialize(session.feature_selected(37));
-    outbox.achievements_initialize();
+    outbox.achievements_initialize_with_completion(session.feature_selected(
+        oteryn_client_runtime::account_achievements::CAPABILITY_ACHIEVEMENT_COMPLETION_FILTER_V1,
+    ));
     outbox.player_trade_items(session.player_trade_items());
     Ok(())
 }

@@ -65,7 +65,10 @@ pub(super) fn project(tab: Tab, panel: &CyclopediaCharacterPanel) -> Vec<String>
             .collect(),
         Tab::Character(CharacterTab::Appearances) | Tab::Familiars => gallery_entries(tab, panel)
             .into_iter()
-            .map(|r| format!("{:?}: {}", r.kind, r.key))
+            .map(|r| match panel.gallery.ownership_label(r) {
+                Some(ownership) => format!("{:?}: {} ({ownership})", r.kind, r.key),
+                None => format!("{:?}: {}", r.kind, r.key),
+            })
             .collect(),
         Tab::Character(CharacterTab::StoreSummary) => {
             let mut rows: Vec<_> = model::store_cards(panel)

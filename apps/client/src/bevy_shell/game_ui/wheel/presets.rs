@@ -24,24 +24,7 @@ pub(super) fn render(
         .enumerate()
     {
         widgets::label(commands, skins, parent, caption);
-        let entity = commands
-            .spawn((
-                Field(index),
-                TextInput,
-                EditableText::new(&fields[index]),
-                source::font(skins.font.clone(), false),
-                TextColor(source::TEXT_COLOR),
-                bevy::text::TextCursorStyle::default(),
-                TabIndex(0),
-                Node {
-                    width: percent(100.),
-                    min_height: px(26.),
-                    ..default()
-                },
-                BackgroundColor(Color::srgb(0.1, 0.1, 0.1)),
-            ))
-            .id();
-        commands.entity(parent).add_child(entity);
+        text_field(commands, skins, parent, Field(index), &fields[index]);
     }
     let selected = panel.preset_book.0.contains_key(&panel.preset_fields[0]);
     for (index, caption) in [
@@ -71,6 +54,32 @@ pub(super) fn render(
         parent,
         "Save named build replaces the same name. Loaded points are a proposal; Save applies them. Codes contain points only.",
     );
+}
+pub(super) fn text_field(
+    commands: &mut Commands,
+    skins: &Skins,
+    parent: Entity,
+    field: impl Component,
+    value: &str,
+) {
+    let entity = commands
+        .spawn((
+            field,
+            TextInput,
+            EditableText::new(value),
+            source::font(skins.font.clone(), false),
+            TextColor(source::TEXT_COLOR),
+            bevy::text::TextCursorStyle::default(),
+            TabIndex(0),
+            Node {
+                width: percent(100.),
+                min_height: px(26.),
+                ..default()
+            },
+            BackgroundColor(Color::srgb(0.1, 0.1, 0.1)),
+        ))
+        .id();
+    commands.entity(parent).add_child(entity);
 }
 fn activate(
     event: On<Activate>,

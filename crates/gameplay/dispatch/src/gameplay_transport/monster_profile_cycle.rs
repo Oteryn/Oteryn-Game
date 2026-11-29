@@ -6,6 +6,7 @@ use crate::foundation::ChannelRuntimeV1;
 use crate::movement::monster_map::CurrentMonsterMap;
 use oteryn_simulation_determinism::GameplayDecisionRoot;
 use std::sync::Arc;
+use std::time::Duration;
 
 mod bloodjaw_targeting;
 pub(super) mod native_callbacks;
@@ -15,6 +16,10 @@ pub(in crate::gameplay_transport) mod rotten_area;
 pub(super) mod rotten_waves;
 pub(super) mod source_heals;
 mod source_items;
+
+// Leave room in COMMAND_HOLDER_WINDOW for foreground backoff, holder
+// recovery if SQL retires the connection, and the fenced command guard.
+const PROFILE_HOLDER_WINDOW: Duration = Duration::from_millis(650);
 
 pub(super) fn publish_native_facing(
     runtime: &mut ChannelRuntimeV1,
@@ -274,16 +279,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Err(())
             };
         }
-        // The coalesced monster scheduler must not retake the returned holder
-        // ahead of a waiting foreground owner (notably logout during world boot).
-        let pass = self
-            .root
-            .try_issue_background_semantic_pass()
-            .inspect_err(|_| {
-                #[cfg(test)]
-                native_owner_turn(room, "profile_checkout", "refused");
-            })
-            .map_err(|_| ())?;
+        // Background priority arbitrates the checkout. Bound the work and the
+        // observed return of a holder the scheduler has already acquired.
+        let pass = crate::durability::DurabilityRoot::with_background_holder(async {
+            self.root
+                .try_issue_semantic_pass_by(tokio::time::Instant::now() + PROFILE_HOLDER_WINDOW)
+        })
+        .await
+        .inspect_err(|_| {
+            #[cfg(test)]
+            native_owner_turn(room, "profile_checkout", "refused");
+        })
+        .map_err(|_| ())?;
         #[cfg(test)]
         native_owner_turn(room, "profile_checkout", "acquired");
         let (next_due, proposals, native_actors, ran_profile) = {
@@ -557,7 +564,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     crate::durability::quest_state::rotten_flame::capture_bak_first_think_in_transaction(
                         &mut tx, owner.holder, &claim,
                     ).await?;
-                    tx.commit().await.map_err(|_|crate::durability::DurabilityError::Unavailable)?;
+                    if tokio::time::Instant::now() >= deadline {
+                        return Err(crate::durability::DurabilityError::RootPassDeadlineExceeded);
+                    }
+                    tokio::time::timeout_at(deadline, tx.commit())
+                        .await
+                        .map_err(|_| crate::durability::DurabilityError::CommitOutcomeUnknown)?
+                        .map_err(crate::durability::DurabilityError::from_commit_error)?;
                     return Ok((Some(0), Vec::new(), Vec::new(), false));
                 }
                 let published_soul_war_world = owner.active_generation

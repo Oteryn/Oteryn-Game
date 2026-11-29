@@ -861,3 +861,10 @@ fn refused_capture_query_after_a_credited_kill_retries_without_losing_the_baseli
     }
     Ok(())
 }
+
+#[test]
+fn cgap_0001_bestiary_charms() -> Result {
+    bestiary_charms_unlock_assign_remove_and_reset_through_the_progression_owner()
+        .map_err(|error| format!("{error:?}"))?;
+    crate::registration_tests::assert_handler("0001-bestiary-charms", "retired", &[4, 5])
+}
