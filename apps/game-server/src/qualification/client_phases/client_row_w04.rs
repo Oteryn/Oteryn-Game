@@ -6,7 +6,6 @@ use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
 use oteryn_protocol_oteryn::refusal_detail::{
     CAPABILITY_REFUSAL_DETAIL_V1, RefusalDetail, split_refusal_detail,
 };
-use oteryn_protocol_oteryn::zones_nologout::ServerMessage;
 
 pub(super) fn matches_malformed_query_refusal(capabilities: &[u32], payload: &[u8]) -> bool {
     capabilities.contains(&CAPABILITY_REFUSAL_DETAIL_V1)
@@ -131,6 +130,33 @@ fn badger_placement_rejects_outside_tiles() {
     }
 }
 
+fn assert_badger_schedule(log: &str, firing: &str) -> TestResult {
+    let prefix = format!("event=w04_badger_schedule firing={firing} ");
+    let mut records = log.lines().filter_map(|line| line.strip_prefix(&prefix));
+    if records.next() != Some("margin_ms=10800000 mean_interval_s=86400")
+        || records.next().is_some()
+    {
+        return Err(format!("missing or incorrect Badger schedule for firing {firing}").into());
+    }
+    Ok(())
+}
+
+#[test]
+fn w04_rejects_short_margin_and_doubled_interval() -> TestResult {
+    let prefix = "event=w04_badger_schedule firing=abc ";
+    let expected = format!("{prefix}margin_ms=10800000 mean_interval_s=86400");
+    assert_badger_schedule(&expected, "abc")?;
+    for wrong in [
+        expected.replace("10800000", "7200000"),
+        expected.replace("86400", "172800"),
+        format!("{expected}\n{expected}"),
+        expected.replace("firing=abc", "firing=def"),
+    ] {
+        assert!(assert_badger_schedule(&wrong, "abc").is_err());
+    }
+    Ok(())
+}
+
 pub(super) async fn assert_badger_slot(clients: &SeamClients<'_>, slot: i64) -> TestResult {
     // Crystal 201189f8, data-global/raids/abdendriel/badgers.xml: one 100-Badger
     // wave due at one second. The durable legacy scheduler has 60-second slots.
@@ -170,6 +196,7 @@ pub(super) async fn assert_badger_slot(clients: &SeamClients<'_>, slot: i64) -> 
     let log = std::env::var_os("NODE_BOOT_CAST_EVIDENCE_LOG")
         .ok_or("missing node evidence log for raid placements")?;
     let log = std::fs::read_to_string(log)?;
+    assert_badger_schedule(&log, &firing)?;
     let mut placements = std::collections::BTreeMap::new();
     for line in log.lines().filter(|line| {
         line.contains("event=raid_placement ")
@@ -587,17 +614,7 @@ impl RaidObservation {
                 STATE_DOMAIN_SERVER_MESSAGES => {
                     let notice = decode_server_notification(delta.payload)
                         .map_err(|error| format!("invalid logout server message: {error:?}"))?;
-                    if matches!(
-                        notice.message,
-                        ServerMessage::Warning(_)
-                            | ServerMessage::Advance(_)
-                            | ServerMessage::BossDefeated(_)
-                    ) {
-                        return Err(format!(
-                            "unexpected announcement during Badger logout: {notice:?}"
-                        )
-                        .into());
-                    }
+                    reject_raid_announcement(&notice.message)?;
                 }
                 STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY
                     if delta.delta_type == DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2 =>
@@ -646,25 +663,26 @@ impl RaidObservation {
                     )
                     .into());
                 }
-                SessionEvent::ServerMessage(delta)
-                    if matches!(
-                        delta.value,
-                        ServerMessage::Warning(_)
-                            | ServerMessage::Advance(_)
-                            | ServerMessage::BossDefeated(_)
-                    ) =>
-                {
-                    return Err(format!(
-                        "unexpected announcement during unannounced Badger raid: {:?}",
-                        delta.value
-                    )
-                    .into());
+                SessionEvent::ServerMessage(delta) => {
+                    reject_raid_announcement(&delta.value)?;
                 }
                 _ => {}
             }
         }
         Ok(())
     }
+}
+
+fn reject_raid_announcement(
+    message: &oteryn_protocol_oteryn::zones_nologout::ServerMessage,
+) -> TestResult {
+    Err(format!("unexpected server message during unannounced Badger raid: {message:?}").into())
+}
+
+#[test]
+fn w04_rejects_announcement_as_status_text() {
+    use oteryn_protocol_oteryn::zones_nologout::ServerMessage;
+    assert!(reject_raid_announcement(&ServerMessage::StatusText("Badgers!".into())).is_err());
 }
 
 #[test]

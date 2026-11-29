@@ -123,6 +123,10 @@ fn assert_exchange(
     after_refusal: &GatedCommandResult,
     restored: &GatedCommandResult,
 ) -> Result<(), Error> {
+    for result in [pre_wave, wave, accepted, after_refusal, restored] {
+        wire::decode_raid_schedule_state(&result.payload)
+            .map_err(|error| format!("malformed accepted raid reply: {error:?}"))?;
+    }
     let [pre_wave, running, completed, refusal, unchanged] =
         replay_queries([pre_wave, wave, accepted, refused, after_refusal])?;
     assert_eq!(pre_wave.feedback, "Raid schedule updated");
@@ -256,12 +260,31 @@ fn w04_rejects_empty_state_before_and_after_relog() -> Result<(), Error> {
     let [_, invalid] = replay_queries([&populated, &malformed])?;
     assert_eq!(invalid.summary, COMPLETED_BADGER_SUMMARY);
     assert_eq!(invalid.feedback, "Invalid raid schedule reply");
-    assert!(
-        assert_exchange(
-            &pre_wave, &running, &populated, &refused, &malformed, &populated
+    for index in [0, 1, 2, 4, 5] {
+        let mut replies = [
+            &pre_wave, &running, &populated, &refused, &populated, &populated,
+        ];
+        replies[index] = &malformed;
+        let [
+            pre_wave,
+            running,
+            completed,
+            refused,
+            after_refusal,
+            restored,
+        ] = replies;
+        let error = assert_exchange(
+            pre_wave,
+            running,
+            completed,
+            refused,
+            after_refusal,
+            restored,
         )
-        .is_err()
-    );
+        .err()
+        .ok_or("malformed reply passed the live replay assertions")?;
+        assert!(error.to_string().contains("malformed accepted raid reply"));
+    }
     let Err(wave_error) = assert_exchange(
         &pre_wave, &empty, &populated, &refused, &populated, &populated,
     ) else {

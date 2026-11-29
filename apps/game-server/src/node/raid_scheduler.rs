@@ -238,6 +238,17 @@ pub(super) async fn run(scheduler: RaidScheduler<'_, '_, '_>, stop: &Cancellatio
             match candidates(&catalogue, &scheduler, now_ms, bundle_digest) {
                 Err(error) => eprintln!("event=raid_catalogue state=refused error={error}"),
                 Ok(candidates) => {
+                    #[cfg(feature = "qualification-clock")]
+                    let badger_schedule = candidates
+                        .iter()
+                        .find(|candidate| candidate.key.as_str() == "raid:badger")
+                        .and_then(|candidate| match candidate.definition.policy {
+                            oteryn_gameplay_encounter_rules::raid::RaidPolicy::Random {
+                                mean_interval_s,
+                                ..
+                            } => Some((candidate.global_margin_ms, mean_interval_s)),
+                            _ => None,
+                        });
                     let request = RaidSchedulerCheck {
                         world: scheduler.world,
                         channel: scheduler.channel,
@@ -261,7 +272,17 @@ pub(super) async fn run(scheduler: RaidScheduler<'_, '_, '_>, stop: &Cancellatio
                             if let Some(slot) = outcome.next_legacy_check_at_ms {
                                 next_check = next_check.min(slot);
                             }
-                            for (_, key) in outcome.firings {
+                            for (_firing, key) in outcome.firings {
+                                #[cfg(feature = "qualification-clock")]
+                                if qualification_schedule_clock
+                                    && key.as_str() == "raid:badger"
+                                    && let Some((margin, interval)) = badger_schedule
+                                {
+                                    eprintln!(
+                                        "event=w04_badger_schedule firing={} margin_ms={margin} mean_interval_s={interval}",
+                                        super::uuid_text(&_firing).replace('-', "")
+                                    );
+                                }
                                 eprintln!("event=raid_firing key={} state=admitted", key.as_str());
                             }
                         }
