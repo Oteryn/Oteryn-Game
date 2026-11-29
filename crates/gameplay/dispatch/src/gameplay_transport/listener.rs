@@ -1,4 +1,9 @@
 use super::*;
+use tokio::io::AsyncWriteExt;
+
+async fn shutdown_tls(stream: &mut tokio_rustls::server::TlsStream<TcpStream>) {
+    let _ = tokio::time::timeout(Duration::from_millis(250), stream.shutdown()).await;
+}
 
 pub async fn serve_listener<
     A: FreshAdmissionAuthority,
@@ -307,6 +312,7 @@ where
         operator_event_with_trace(&format!("event=connection_entry_slow ms={entry_ms}"), trace);
     }
     if super::world_login_info::route(&mut stream, &frame, authority).await {
+        shutdown_tls(&mut stream).await;
         return None;
     }
     // The owning authority's decision is never cancelled midway.
@@ -416,6 +422,18 @@ where
         )),
         _ => None,
     };
+    // An unserved disconnect here is a listener shutdown without a retiring reset.
+    if matches!(
+        (&end, served),
+        (
+            ConnectionEnd::AdmittedThenLoggedOut(_)
+                | ConnectionEnd::AdmissionRefused(_)
+                | ConnectionEnd::ResumeUnavailable,
+            _
+        ) | (ConnectionEnd::AdmittedThenDisconnected(_), false)
+    ) {
+        shutdown_tls(&mut stream).await;
+    }
     drop(stream);
     // This physical socket has no subsequent loss/grace owner. Keep its
     // root through the whole serve future (including shutdown), then drop
