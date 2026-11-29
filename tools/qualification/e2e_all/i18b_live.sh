@@ -26,6 +26,10 @@ if ! NODE_BOOT_UNPRIVILEGED=1 NODE_BOOT_SKIP_BASIC=1 NODE_BOOT_E2E_ONLY=rows \
     exit 1
 fi
 node_log="$(sed -n 's/^Node boot logs are in //p' "$wrapper_log")/1-rows.log"
+if [[ $(grep -c '^SEAM_EVIDENCE FIXTURE I18b admission ' "$node_log") != 1 ]]; then
+    printf 'I18b requires exactly one admission FIXTURE marker in %s\n' "$node_log" >&2
+    exit 1
+fi
 test "$(grep -c '^SEAM_EVIDENCE e2e_all scenario=I18b.full status=' "$node_log")" = 1
 grep '^SEAM_EVIDENCE e2e_all scenario=I18b.full status=PASS ' "$node_log"
 grep '^NODE_BOOT_RESULT=NODE_BOOT_PASS ' "$node_log"
