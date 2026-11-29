@@ -104,6 +104,148 @@ fn market_postgres_expiry_clears_pending_match() -> TestResult {
     expiry_recovery(true)
 }
 
+#[test]
+fn market_offer_expires_after_thirty_days() -> TestResult {
+    personal_expiry(false)
+}
+
+#[test]
+fn market_offer_expiry_replays_once() -> TestResult {
+    personal_expiry(true)
+}
+
+fn personal_expiry(replay: bool) -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || personal_expiry_scenario(replay).map_err(|error| error.to_string()))?
+        .join()
+        .map_err(|_| "personal market expiry scenario panicked")??;
+    Ok(())
+}
+
+fn personal_expiry_scenario(replay: bool) -> TestResult {
+    use crate::durability::market::{EndState, LIFETIME_US, OfferState};
+    use crate::foundation::GameSessionId;
+
+    run(async move |admin| {
+        let h = Harness::create_with_admission_seed(admin, "market_personal_expiry", true, false)
+            .await?;
+        prepare_current_session(&h).await?;
+        let seal = h.recovery.seal_current().map_err(debug)?;
+        let authority = h
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
+        let current =
+            crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
+                .current_session_at(GameSessionId::decode(&id(50)).map_err(debug)?)
+                .await?
+                .0;
+        let fence =
+            crate::gameplay_transport::item_fence_of(current).ok_or("current item fence")?;
+        let other = crate::durability::guild_chat_fixture::sid(90, 1);
+        crate::durability::guild_chat_fixture::historical_character(
+            &h.pool,
+            90,
+            crate::domain::CharacterId::from_bytes(other).map_err(debug)?,
+            crate::durability::guild_chat_fixture::sid(90, 2),
+            id(42),
+            "Buyer",
+        )
+        .await?;
+
+        // Retained escrow and an older expiry for another character in the same world.
+        let offer = id(190);
+        let item = id(200);
+        let mut seed = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *seed)
+            .await?;
+        sqlx::query("INSERT INTO game_market_books VALUES (encode($1,'hex')::uuid,'oteryn:item.tibia.i3031')")
+            .bind(id(42).as_slice()).execute(&mut *seed).await?;
+        sqlx::query("INSERT INTO game_market_offers(offer_id,world_id,definition_key,definition_revision,side,account_id,character_id,piece_price,amount,remaining,created_at_us,expires_at_us,state,escrow_gold,held_credit_gold,inbox_reservation)
+            SELECT encode(v.offer,'hex')::uuid,world_id,'oteryn:item.tibia.i3031','definition-r1',v.side,account_id,character_id,1,1,1,v.created,v.created+$5,1,v.gold,0,1
+            FROM game_character_roots JOIN (VALUES ($1::bytea,$2::bytea,2,1::bigint,0),($3,$4,1,0,1)) v(offer,owner,side,created,gold) ON character_id=encode(v.owner,'hex')::uuid")
+            .bind(offer.as_slice()).bind(id(41).as_slice()).bind(id(191).as_slice()).bind(other.as_slice())
+            .bind(LIFETIME_US).execute(&mut *seed).await?;
+        sqlx::query(
+            "INSERT INTO game_character_inbox_counters(character_id,market_reserved)
+            SELECT character_id,1 FROM game_market_offers
+            ON CONFLICT (character_id) DO UPDATE SET market_reserved=EXCLUDED.market_reserved",
+        )
+        .execute(&mut *seed)
+        .await?;
+        sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id)
+            VALUES (encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item','oteryn:item.tibia.i3031','definition-r1',1,1,encode($3,'hex')::uuid)")
+            .bind(item.as_slice()).bind(id(42).as_slice()).bind(id(201).as_slice()).execute(&mut *seed).await?;
+        sqlx::query("INSERT INTO game_item_market_escrow_locations VALUES (encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,1)")
+            .bind(item.as_slice()).bind(id(42).as_slice()).bind(offer.as_slice()).execute(&mut *seed).await?;
+        seed.commit().await?;
+
+        let request = MarketRequest {
+            action: if replay { 4 } else { 3 },
+            definition: 0,
+            offer: [0; 16],
+            amount: 0,
+            price: 0,
+            anonymous: false,
+            page: 0,
+        };
+        let read = || {
+            h.root
+                .query_market(&authority, &h.node, fence, request, String::new())
+        };
+        if !replay {
+            let mut blocker = h.pool.begin().await?;
+            sqlx::query("SELECT 1 FROM game_market_books FOR UPDATE")
+                .execute(&mut *blocker)
+                .await?;
+            let listed = read().await?;
+            blocker.rollback().await?;
+            assert!(
+                listed.is_empty(),
+                "an expired sell offer was visible while its book was busy"
+            );
+        }
+        let first = read().await?;
+        if replay {
+            assert_eq!(
+                first.len(),
+                1,
+                "history must include the caller's expiry on the first read"
+            );
+            assert_eq!(first[0].0.id.as_bytes(), &offer);
+            assert_eq!(first[0].0.state, OfferState::Ended(EndState::Expired));
+        } else {
+            assert!(
+                first.is_empty(),
+                "the expired sell offer remained in My Offers"
+            );
+        }
+        let returned: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM game_item_character_inbox_locations
+            WHERE item_instance_id=encode($1,'hex')::uuid AND character_id=encode($2,'hex')::uuid)
+            AND NOT EXISTS (SELECT 1 FROM game_item_market_escrow_locations WHERE item_instance_id=encode($1,'hex')::uuid)")
+            .bind(item.as_slice()).bind(id(41).as_slice()).fetch_one(&h.pool).await?;
+        assert!(
+            returned,
+            "the expired sell offer must return its escrow to the owner's Inbox"
+        );
+        if replay {
+            let settled = snapshot(&h).await?;
+            let again = read().await?;
+            assert_eq!(again, first);
+            assert_eq!(snapshot(&h).await?, settled);
+            let receipts: i64 = sqlx::query_scalar("SELECT count(*) FROM game_market_operations WHERE transaction_id=game_market_identity(encode($1,'hex')::uuid,'expire')")
+                .bind(offer.as_slice()).fetch_one(&h.pool).await?;
+            assert_eq!(receipts, 1);
+        }
+        drop(authority);
+        drop(seal);
+        h.cleanup().await
+    })
+}
+
 fn expiry_recovery(pending_match: bool) -> TestResult {
     run(async move |admin| {
         let h = Harness::create_with_admission_seed(admin, "market_expiry", true, false).await?;
