@@ -362,7 +362,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut blocking_pass = None;
         let mut waited_for_pass = false;
         let step = loop {
-            let attempt = self.release_attempt(&admitted, &store, release, &mut hold, &mut progress);
+            let attempt = Box::pin(self.release_attempt(&admitted, &store, release, &mut hold, &mut progress));
             let step = LogoutFenceWait::attempt(&mut wait, attempt).await;
             let ReleaseAttempt::Retry(stage) = step else {
                 break step;
