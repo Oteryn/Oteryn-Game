@@ -1,0 +1,7 @@
+{
+  "mechanic": "0600-player-status",
+  "kind": "panels",
+  "id": "0600-player-status-panel-view",
+  "status": "supported",
+  "entry": "view.rs::caption"
+}

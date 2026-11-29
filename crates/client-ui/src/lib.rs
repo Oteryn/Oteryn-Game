@@ -10,6 +10,8 @@ pub mod guide;
 #[path = "components/login_queue.rs"]
 pub mod login_queue;
 
+#[path = "features/0605-actor-live-state/mod.rs"]
+pub mod actor_live_state;
 #[path = "features/0502-actor-motion/mod.rs"]
 pub mod actor_motion;
 #[path = "features/0025-appearance/mod.rs"]
@@ -62,6 +64,8 @@ pub mod mail;
 pub mod party_skull;
 #[path = "features/0076-player-report/mod.rs"]
 pub mod player_report;
+#[path = "features/0600-player-status/mod.rs"]
+pub mod player_status;
 #[path = "features/0087-pvp-expert/mod.rs"]
 pub mod pvp_expert;
 #[path = "features/0149-raid-schedule/mod.rs"]
@@ -114,6 +118,8 @@ pub mod reference_preferences;
 pub mod account_achievements;
 #[path = "features/0008-achievement-notices/mod.rs"]
 pub mod achievement_notices;
+#[path = "features/0618-actor-cooldown-deltas/mod.rs"]
+mod actor_cooldown_deltas;
 
 #[path = "features/0170-arena/mod.rs"]
 pub mod arena;
@@ -271,6 +277,9 @@ pub mod guild;
 /// Server-confirmed party membership controls.
 #[path = "features/0042-party/mod.rs"]
 pub mod party;
+/// Party join and leave notices that refresh the Party window.
+#[path = "features/0576-party-membership-notices/protocol.rs"]
+pub mod party_membership_notices;
 /// Direct player-trade panel state and controls.
 #[path = "features/0060-player-trade/mod.rs"]
 pub mod player_trade;
