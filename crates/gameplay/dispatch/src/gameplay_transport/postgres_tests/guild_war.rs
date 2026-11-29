@@ -34,6 +34,97 @@ use oteryn_protocol_oteryn::CommandStatus;
 use oteryn_protocol_oteryn::guild_war::*;
 
 #[test]
+fn guild_war_finisher_checks_due_wars_before_paging() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    std::thread::Builder::new()
+        .stack_size(256 << 20)
+        .spawn(|| finisher_paging_scenario().map_err(|error| error.to_string()))?
+        .join()
+        .map_err(|_| "guild war finisher paging panicked")??;
+    Ok(())
+}
+
+fn finisher_paging_scenario() -> TestResult {
+    run(|admin| async move {
+        use oteryn_gameplay_social_rules::guild::{GUILD_WAR_MIN_DAYS, GUILD_WAR_MIN_FRAGS};
+
+        // Fill the existing finisher page (GUILD_WAR_PASS_MAX) before the due row.
+        const PAGE_SIZE: i64 = 100;
+        let h = Harness::create(admin, "guild_war_finisher_paging", true).await?;
+        let world = fence(1)?.runtime_scope.world_id();
+        sqlx::raw_sql("DROP TABLE game_guild_war_frags,game_guild_war_commands,game_guild_wars; DROP FUNCTION game_guild_war_rows_immutable()")
+            .execute(&h.pool).await?;
+        seed::prepare(&h.pool).await?;
+        // Seed only the guild facts needed by the finisher, before installing the guards.
+        sqlx::query(
+            "INSERT INTO game_guilds(guild_id,world_id,name,state,formation_deadline,revision,created_at)
+             SELECT ('00000000-0000-7000-8000-'||lpad(to_hex(n),12,'0'))::uuid,
+                    encode($1,'hex')::uuid, 'Paging Guild '||translate(n::text,'0123456789','abcdefghij'),
+                    2,1,1,1
+             FROM generate_series(0::bigint,$2::bigint+1) AS series(n)",
+        )
+        .bind(world.as_bytes().as_slice())
+        .bind(PAGE_SIZE)
+        .execute(&h.pool)
+        .await?;
+        seed::guard(&h.pool).await?;
+        sqlx::raw_sql(include_str!(
+            "../../../../../../apps/game-server/migrations/0232_guild_wars.sql"
+        ))
+        .execute(&h.pool)
+        .await?;
+        // The final UUID belongs to the expired war. Each earlier war has a distinct pair.
+        let due: String = sqlx::query_scalar(
+            "WITH clock AS (SELECT floor(extract(epoch FROM transaction_timestamp())*1000)::bigint AS now),
+              inserted AS (
+                INSERT INTO game_guild_wars(war_id,world_id,declaring_guild,opposing_guild,
+                                           state,frag_limit,duration_days,declared_at,started_at,ends_at)
+                SELECT guild_id,world_id,'00000000-0000-7000-8000-000000000000',guild_id,
+                       2,$2,$3::integer,now,now,now + CASE WHEN name='Paging Guild '||translate(($4::bigint+1)::text,'0123456789','abcdefghij')
+                                                 THEN 0 ELSE $3::bigint*86400000 END
+                FROM game_guilds CROSS JOIN clock
+                WHERE world_id=encode($1,'hex')::uuid AND guild_id<>'00000000-0000-7000-8000-000000000000'
+                RETURNING war_id,ends_at
+              )
+              SELECT war_id::text FROM inserted CROSS JOIN clock WHERE ends_at=now",
+        )
+        .bind(world.as_bytes().as_slice())
+        .bind(i32::from(GUILD_WAR_MIN_FRAGS))
+        .bind(i32::from(GUILD_WAR_MIN_DAYS))
+        .bind(PAGE_SIZE)
+        .fetch_one(&h.pool)
+        .await?;
+        let seal = h.recovery.seal_current().map_err(debug)?;
+        let authority = h
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
+        let ended = h
+            .root
+            .finish_due_guild_wars(&authority, &h.node, world)
+            .await
+            .map_err(debug)?;
+        let outcome: (i16, Option<i16>) =
+            sqlx::query_as("SELECT state,ended_reason FROM game_guild_wars WHERE war_id=$1::uuid")
+                .bind(due)
+                .fetch_one(&h.pool)
+                .await?;
+        drop(authority);
+        drop(seal);
+        h.cleanup().await?;
+        assert_eq!(
+            ended, 1,
+            "the due war after the first page must finish in one pass"
+        );
+        assert_eq!(outcome, (3, Some(2)));
+        Ok(())
+    })
+}
+
+#[test]
 fn guild_war_postgres_real_dispatch_declare_accept_replay_and_frag_limit() -> TestResult {
     threaded_scenario(true)
 }
