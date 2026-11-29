@@ -617,9 +617,12 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
                     );
                     return;
                 }
+                let digest: String = Sha256::digest(&bytes)
+                    .iter()
+                    .map(|byte| format!("{byte:02x}"))
+                    .collect();
                 evidence(&format!(
-                    "S06_CAPTURE_FILE run={run} file={name} sha256={:x}",
-                    Sha256::digest(&bytes)
+                    "S06_CAPTURE_FILE run={run} file={name} sha256={digest}"
                 ));
             }
             evidence(&format!(

@@ -67,7 +67,10 @@ fn e2e_s06_outfit_commit_and_unearned_refusal_replay() -> Result<(), String> {
         let bytes = std::fs::read(root.join(name)).map_err(|e| format!("{name}: {e}"))?;
         let prefix = format!("SEAM_EVIDENCE S06_CAPTURE_FILE run={run} file={name} sha256=");
         let mut hashes = live.lines().filter_map(|line| line.strip_prefix(&prefix));
-        let digest = format!("{:x}", Sha256::digest(&bytes));
+        let digest: String = Sha256::digest(&bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
         if hashes.next() != Some(digest.as_str()) || hashes.next().is_some() {
             return Err(format!(
                 "{name}: digest must match exactly one live record for {run}"
