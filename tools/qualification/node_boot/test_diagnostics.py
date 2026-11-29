@@ -12,6 +12,8 @@ import time
 import unittest
 from pathlib import Path
 
+from boot_stages import EXPECTED_STAGES
+
 # The workflows run this file only; it carries the node boot tool tests with it.
 from test_node_boot_tools import (  # noqa: F401
     FailureSummaryTests,
@@ -846,8 +848,10 @@ seq() { echo 1; }
 sleep() { :; }
 """
         # Captured from oteryn_error_codes::Line::render with and without a boot trace.
-        calendar = (
-            "oteryn-game-server ts=0 level=info module=node event=seasonal_calendar "
+        prefix = "oteryn-game-server ts=0 level=info module=node event="
+        calendar = prefix + "seasonal_calendar "
+        boot_events = "".join(
+            f"{prefix}boot_stage stage={stage} ms=0\n" for stage in EXPECTED_STAGES
         )
         christmas = r'detail="reset_epoch=1 active=[\"christmas\"]"'
         script += "\n".join(
@@ -870,8 +874,10 @@ sleep() { :; }
             ):
                 with self.subTest(detail=detail):
                     log.write_text(
-                        "event=content_activated detail=activation_sequence=1 \n"
-                        "event=readiness detail=ready=true\n" + calendar + detail + "\n"
+                        f'{prefix}content_activated detail="activation_sequence=1 server_digest=abc"\n'
+                        + boot_events
+                        + f'{prefix}readiness detail="ready=true ownership_generation=1"\n'
+                        + calendar + detail + "\n"
                     )
                     result = subprocess.run(
                         [

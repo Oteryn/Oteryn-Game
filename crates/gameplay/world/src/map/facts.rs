@@ -154,6 +154,15 @@ struct PaletteFacts {
     facts: EntryFacts,
     solid: bool,
     door: PaletteDoor,
+    door_predicates: DoorPredicates,
+}
+
+/// Registry-derived properties of an appearance. The placement still supplies its action.
+#[derive(Debug, Clone, Copy, Default)]
+struct DoorPredicates {
+    level: bool,
+    quest: bool,
+    authored_open: bool,
 }
 
 /// The per-placement facts that differ from the palette entry's.
@@ -561,18 +570,16 @@ impl BundleFacts {
                     );
                 }
                 let door = palette.map_or(PaletteDoor::No, |entry| entry.door);
-                let (level, quest, authored_open) = palette.map_or((None, None, false), |entry| {
-                    let appearance = u32::from(entry.facts.appearance_id);
-                    let closed = super::door_registry::closed_of(appearance).unwrap_or(appearance);
-                    let level = super::door_registry::level_door_of(closed);
-                    let quest = super::door_registry::quest_door_of(closed);
-                    (level, quest, level.or(quest) == Some(appearance))
-                });
+                let DoorPredicates {
+                    level,
+                    quest,
+                    authored_open,
+                } = palette.map_or_else(DoorPredicates::default, |entry| entry.door_predicates);
                 let action = item.attrs.action.filter(|action| *action > 0);
-                let required_level = level
-                    .and(action)
+                let required_level = action
+                    .filter(|_| level)
                     .map(|action| u32::from(action).saturating_sub(1000));
-                let required_storage = quest.and(action);
+                let required_storage = action.filter(|_| quest);
                 // Preserve the source House and door numbers before ordinary Channel door
                 // classification deliberately seals House doors.
                 if tile.house != 0
@@ -598,7 +605,7 @@ impl BundleFacts {
                 let quest_action = required_storage.is_some()
                     && item.attrs.unique.is_none()
                     && item.attrs.door.is_none();
-                let missing_predicate = (level.is_some() || quest.is_some()) && action.is_none();
+                let missing_predicate = (level || quest) && action.is_none();
                 let door = if dropped
                     || missing_predicate
                     || (bound(&item.attrs) && !key_action && !level_action && !quest_action)
@@ -1244,6 +1251,8 @@ fn palette_facts(
         .terrain
         .as_ref()
         .is_some_and(|terrain| terrain.walkable == Some(false));
+    let appearance = u32::from(facts.appearance_id);
+    let closed = super::door_registry::closed_of(appearance).unwrap_or(appearance);
     let mut door = PaletteDoor::No;
     let static_surface = crate::content::qualified_static_surface(&entry.key);
     if let Some(surface) = static_surface {
@@ -1290,10 +1299,10 @@ fn palette_facts(
                 && !walkable_floor_change(&entry.key)
                 && !terrain_floor(entry)
         });
-        let appearance = u32::from(facts.appearance_id);
-        let closed = super::door_registry::closed_of(appearance).unwrap_or(appearance);
         door = palette_door(&entry.key, appearance, closed, item);
     }
+    let level = super::door_registry::level_door_of(closed);
+    let quest = super::door_registry::quest_door_of(closed);
     Ok(PaletteFacts {
         static_surface: static_surface.is_some(),
         family: entry.family,
@@ -1301,6 +1310,11 @@ fn palette_facts(
         facts,
         solid,
         door,
+        door_predicates: DoorPredicates {
+            level: level.is_some(),
+            quest: quest.is_some(),
+            authored_open: level.or(quest) == Some(appearance),
+        },
     })
 }
 
@@ -1653,8 +1667,30 @@ mod tests {
         let (bytes, _) = fixture::bundle();
         let bundle = oteryn_world_bundle::bundle::read(&bytes).expect("source bundle");
         let mut facts = BundleFacts::palette(&bundle.manifest, fixture::items).expect("palette");
-        let mut push = |x, y, floor, appearance, door| {
-            facts.palette[3].facts.appearance_id = appearance;
+        let door_item = |key: &str| {
+            let id = key
+                .strip_prefix("oteryn:item.tibia.i")?
+                .parse::<u32>()
+                .ok()?;
+            let open = matches!(id, 5099 | 5108 | 5112 | 7713 | 7716);
+            Some(ItemDefinition {
+                reference: NonZeroU32::new(id)?,
+                solid: Some(!open),
+                blocks_projectile: !open,
+                pickupable: false,
+                door: true,
+            })
+        };
+        let mut push = |x, y, floor, appearance: u16, door| {
+            let entry = PaletteEntry {
+                key: format!("oteryn:item.tibia.i{appearance}"),
+                family: Family::Item,
+                id: u32::from(appearance) - 1,
+                terrain: None,
+            };
+            let resolved = palette_facts(&entry, &door_item).expect("source appearance");
+            facts.palette[3].facts.appearance_id = resolved.facts.appearance_id;
+            facts.palette[3].door_predicates = resolved.door_predicates;
             facts.palette[3].door = door;
             facts.push(
                 &bundle.manifest,
@@ -1685,20 +1721,6 @@ mod tests {
                 &mut BTreeSet::new(),
             );
             placement_key(TilePos { x, y, floor }, 1).expect("placement")
-        };
-        let door_item = |key: &str| {
-            let id = key
-                .strip_prefix("oteryn:item.tibia.i")?
-                .parse::<u32>()
-                .ok()?;
-            let open = matches!(id, 5099 | 5108 | 5112 | 7713 | 7716);
-            Some(ItemDefinition {
-                reference: NonZeroU32::new(id)?,
-                solid: Some(!open),
-                blocks_projectile: !open,
-                pickupable: false,
-                door: true,
-            })
         };
         let doors = [
             (32645, 31906, -3, 7714, 3800),
@@ -2115,6 +2137,7 @@ mod tests {
                 facts: before,
                 solid: false,
                 door: PaletteDoor::No,
+                door_predicates: DoorPredicates::default(),
             });
             facts.placements.push((
                 key,
