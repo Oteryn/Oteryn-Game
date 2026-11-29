@@ -161,7 +161,9 @@ async fn observation_fence(
     use crate::durability::character_authority::CharacterAuthorityError;
     match admission.root.observe_current_gameplay_fence(admission.character, session, reconnectable).await {
         Ok(fence) => Ok(fence),
-        Err(CharacterAuthorityError::Unavailable(error)) => Err(error),
+        Err(CharacterAuthorityError::Unavailable(error)) => Err(
+            crate::gameplay_transport::periodic_read_contention("appearance_fence", error)
+        ),
         Err(_) => Ok(None),
     }
 }
