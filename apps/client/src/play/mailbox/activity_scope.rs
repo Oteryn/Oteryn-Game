@@ -20,6 +20,7 @@ impl Mailbox {
         self.bar_actions.item_cooldown_rejected.clear();
         self.battle.pending = false;
         self.battle.pending_command = None;
+        self.reset_live_status();
         self.spellbook_details.pending = None;
         self.server_info.pending.clear();
         self.quest_info_revision = None;

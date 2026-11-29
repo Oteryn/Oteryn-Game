@@ -10,6 +10,8 @@ pub mod guide;
 #[path = "components/login_queue.rs"]
 pub mod login_queue;
 
+#[path = "features/0605-actor-live-state/mod.rs"]
+pub mod actor_live_state;
 #[path = "features/0502-actor-motion/mod.rs"]
 pub mod actor_motion;
 #[path = "features/0025-appearance/mod.rs"]
@@ -62,6 +64,8 @@ pub mod mail;
 pub mod party_skull;
 #[path = "features/0076-player-report/mod.rs"]
 pub mod player_report;
+#[path = "features/0600-player-status/mod.rs"]
+pub mod player_status;
 #[path = "features/0087-pvp-expert/mod.rs"]
 pub mod pvp_expert;
 #[path = "features/0149-raid-schedule/mod.rs"]

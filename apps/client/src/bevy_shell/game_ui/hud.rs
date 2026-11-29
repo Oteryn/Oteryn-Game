@@ -103,6 +103,7 @@ pub(super) fn install(app: &mut App) {
         (
             project,
             battle::project,
+            battle::live_status::project,
             project_expert_group,
             battle::marks::captions,
             battle::marks::hover,

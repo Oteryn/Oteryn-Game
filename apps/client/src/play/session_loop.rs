@@ -225,6 +225,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                 }
             },
             Ok(PlayCommand::Feature(command)) => {
+                if !outbox.live_status_preflight(&command) { continue; }
                 let item_scope = outbox.bar_action_scope();
                 let started = std::time::Instant::now();
                 outbox.feature_sent(command.capability);
@@ -311,7 +312,9 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                         }
                         _ => {}
                     }
-                    publish(&mut session, &outbox, &mut held);
+                    if !publish(&mut session, &outbox, &mut held) {
+                        outbox.apply_live_status(&command, &result);
+                    }
                     // The exchange can drain own-actor motion received before the reply.
                     if mount_accepted {
                         outbox.mount_result(result.status);
