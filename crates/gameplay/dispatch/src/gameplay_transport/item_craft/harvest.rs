@@ -124,9 +124,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             return Ok(Some(outcome(result.disposition)));
         }
+        #[cfg(test)]
+        if let Ok(barrier) = HARVEST_OPERAND_BARRIER.try_with(std::sync::Arc::clone) {
+            barrier.wait().await;
+            barrier.wait().await;
+        }
         let operand = {
-            let runtime = self.runtime.lock().await;
-            let states = self.states.spell_states.lock().await;
+            let (runtime, states) = crate::gameplay_transport::lock_runtime_and_spell_states(
+                &self.runtime,
+                &self.states.spell_states,
+            )
+            .await;
             if !runtime
                 .player_control_facts(actor, command.game_session_id)
                 .is_ok_and(|facts| facts.control_loss.is_none())

@@ -3,6 +3,13 @@ use super::{ComposedFreshAdmission, GameSessionId};
 use super::{Offer, quest_dialogue::Context};
 
 impl Offer {
+    pub(in crate::gameplay_transport::npc_command) fn cyclops_service_message(text: &str) -> bool {
+        let lower = text.to_ascii_lowercase();
+        CYCLOPS_SERVICES
+            .iter()
+            .any(|word| super::crystal_keyword(&lower, word))
+    }
+
     pub(super) fn matches_topic(&self, current: u16) -> bool {
         self.any_topic || self.topic == current
     }
@@ -10,24 +17,26 @@ impl Offer {
 
 pub(super) const CYCLOPS: &str = "oteryn:npc.a_sweaty_cyclops";
 
+const CYCLOPS_SERVICES: [&str; 8] = [
+    "uth'lokr",
+    "uth'kean",
+    "za'ralator",
+    "uth'prta",
+    "soul orb",
+    "melt",
+    "gear whell",
+    "amulet",
+];
+
 /// Crystal checks the unlocked smithing branches before the amulet service.
 pub(super) fn keyword<'a>(text: &'a str, unlocked: bool) -> &'a str {
-    [
-        "uth'lokr",
-        "uth'kean",
-        "za'ralator",
-        "uth'prta",
-        "soul orb",
-        "melt",
-        "gear whell",
-        "amulet",
-    ]
-    .into_iter()
-    .find(|word| {
-        (unlocked || matches!(*word, "uth'lokr" | "melt" | "gear whell" | "amulet"))
-            && super::crystal_keyword(text, word)
-    })
-    .unwrap_or(text)
+    CYCLOPS_SERVICES
+        .into_iter()
+        .find(|word| {
+            (unlocked || matches!(*word, "uth'lokr" | "melt" | "gear whell" | "amulet"))
+                && super::crystal_keyword(text, word)
+        })
+        .unwrap_or(text)
 }
 
 pub(super) fn waiting_reply(remaining: i64) -> String {

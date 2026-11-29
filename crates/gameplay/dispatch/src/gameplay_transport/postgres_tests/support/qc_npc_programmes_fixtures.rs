@@ -285,6 +285,7 @@ async fn exercise_conversation(
             }
         }
         "keyword" => {
+            wire.line("job uth'lokr", "I am smith.").await?;
             assert!(wire.talk("xuth'lokr, uth'lokr", false).await?.is_some());
             wire.disposition("yes", NpcIntentDisposition::Rejected)
                 .await?;

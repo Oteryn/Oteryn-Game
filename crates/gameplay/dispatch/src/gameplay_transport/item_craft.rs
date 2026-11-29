@@ -29,6 +29,7 @@ mod terrain;
 
 #[cfg(test)]
 tokio::task_local! {
+    pub(super) static HARVEST_OPERAND_BARRIER: std::sync::Arc<tokio::sync::Barrier>;
     pub(super) static CRAFT_RECEIPT_BARRIER: std::sync::Arc<tokio::sync::Barrier>;
 }
 
