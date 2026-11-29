@@ -454,13 +454,27 @@ mod journey {
                     "oteryn:creature.cyclops".to_owned(),
                 ).await?,
             )?;
-            Encounter {
-                approach_start,
-                site: site.0,
-                return_start: site.1,
-                return_step: site.2,
-                attacker,
-            }
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+            let occupied = loop {
+                if let Some(entities) = client.world_entities()
+                    && entities.get(&attacker).is_some()
+                {
+                    let creature = harness_support::exact_visible_actor(entities.iter(), attacker, "Cyclops")?;
+                    break tile(creature.position)?;
+                }
+                if tokio::time::Instant::now() >= deadline {
+                    return Err("C20b staged Cyclops did not enter the wire projection".into());
+                }
+                client.service_liveness(Duration::from_millis(50)).await?;
+            };
+            let (return_start, return_step) = encounter_ingress(world, site)
+                .filter(|(candidate, _)| *candidate != occupied)
+                .max_by_key(|(candidate, _)| candidate.x.abs_diff(occupied.x).max(candidate.y.abs_diff(occupied.y)))
+                .ok_or("C20b original encounter has no free return step")?;
+            evidence(&format!(
+                "C20b return precondition tile={return_start:?} exact_target={site:?} attacker_tile={occupied:?}"
+            ));
+            Encounter { approach_start, site, return_start, return_step, attacker }
         };
         let lethal_tile = client.world_spatial().actor_position;
         if lethal_tile == temple {
@@ -657,7 +671,7 @@ mod journey {
         client: &mut oteryn_dev_client::DevClientSession,
         world: &BundleWorld,
         spawns: &oteryn_world_bundle::spawn::Table,
-    ) -> TestResult<(TilePos, TilePos, StepDirection)> {
+    ) -> TestResult<TilePos> {
         let start = tile(client.world_spatial().actor_position)?;
         let outside_protection = |at: TilePos| {
             world.base().tile(at.x, at.y, at.floor).is_some_and(|tile| !tile.protection_zone())
@@ -668,24 +682,16 @@ mod journey {
         let path = route(world, start, |at| {
             at != start
                 && outside_protection(at)
-                && [(0, -1), (1, 0), (0, 1), (-1, 0)].into_iter().any(|(dx, dy)| {
-                    at.x.checked_add_signed(dx).zip(at.y.checked_add_signed(dy)).is_some_and(|(x, y)| {
-                        let neighbor = TilePos { x, y, floor: at.floor };
-                        world.enterable(neighbor) && outside_protection(neighbor)
-                    })
-                })
+                && encounter_ingress(world, at).take(2).count() == 2
                 && !spawns.sources.iter().any(|source| {
                     source.points.iter().any(|point| {
                         near(at, TilePos { x: point.x, y: point.y, floor: source.floor })
                     })
                 })
         }).ok_or("C20b no isolated walkable encounter tile")?;
-        let (&last, prefix) = path.split_last().ok_or("C20b first encounter did not require a step")?;
-        for &direction in prefix {
+        for direction in path {
             encounter_step(client, world, direction).await?;
         }
-        let predecessor = tile(client.world_spatial().actor_position)?;
-        encounter_step(client, world, last).await?;
         let site = tile(client.world_spatial().actor_position)?;
         if client.world_entities().is_none_or(|entities| {
             entities.iter().any(|actor| actor.kind == oteryn_dev_client::EntityKind::Creature)
@@ -693,7 +699,26 @@ mod journey {
             return Err("C20b encounter site already has a visible creature".into());
         }
         evidence(&format!("FIXTURE_PLACEMENT row=C20b purpose=single-melee-attacker tile={site:?}"));
-        Ok((site, predecessor, last))
+        Ok(site)
+    }
+
+    fn encounter_ingress(world: &BundleWorld, site: TilePos) -> impl Iterator<Item = (TilePos, StepDirection)> + '_ {
+        [
+            (0, 1, StepDirection::North),
+            (-1, 0, StepDirection::East),
+            (0, -1, StepDirection::South),
+            (1, 0, StepDirection::West),
+        ]
+        .into_iter()
+        .filter_map(move |(dx, dy, direction)| {
+            let ingress = TilePos {
+                x: site.x.checked_add_signed(dx)?,
+                y: site.y.checked_add_signed(dy)?,
+                floor: site.floor,
+            };
+            (world.enterable(ingress) && destination(world, ingress, direction) == Some(site))
+                .then_some((ingress, direction))
+        })
     }
 
     async fn encounter_step(
