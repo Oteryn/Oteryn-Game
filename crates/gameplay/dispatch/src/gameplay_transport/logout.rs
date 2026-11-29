@@ -311,8 +311,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             in_protection_zone,
         )
     }
-    /// A retryable release must prove the session still holds its lease and lift its old
-    /// fence before another attempt can mint a new token. An unknown outcome keeps its hold.
+    /// Retry a precommit failure only after reconciliation lifts this attempt's write fence.
+    /// A terminal row settles the logout and an unknown outcome keeps its fence for control loss.
     async fn release_logout(
         &self,
         admitted: AdmittedSession,
@@ -328,15 +328,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             store
         };
         let release = TerminalRelease::Logout(controller.transport);
+        if !self.settle_paid_quest_callbacks(session).await {
+            return Ok(LogoutReply::Result(LogoutResult::Busy));
+        }
         let started = tokio::time::Instant::now();
         let mut budget = AdmissionRetryBudget::for_command(self.root);
-        let mut wait = LogoutFenceWait::for_budget("logout_release", &budget);
         let mut attempts = 0;
         let mut settled_death = None;
         loop {
-            if !self.settle_paid_quest_callbacks(session).await {
-                return Ok(LogoutReply::Result(LogoutResult::Busy));
-            }
             // Nothing is fenced yet when no transition id can be minted.
             let token = {
                 let mut runtime = self.runtime.lock().await;
@@ -360,32 +359,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let mut hold = FenceHold::new(session, token);
             let mut kills = None;
             attempts += 1;
-            // The release future contains the full sequence of actor-end saves.
-            // Keep it out of the nested checkout-observation future's stack frame.
-            let attempt = Box::pin(self.release_attempt(
+            // Keep the actor-end save chain off the connection future’s stack.
+            let step = Box::pin(self.release_attempt(
                 &admitted,
                 &store,
                 release,
                 &mut hold,
                 &mut settled_death,
                 &mut kills,
-            ));
-            let step = LogoutFenceWait::attempt(&mut wait, attempt).await;
+            ))
+            .await;
             return Ok(match step {
                 ReleaseAttempt::Done(GraceExpiryResult::Released) => {
-                    LogoutFenceWait::recovered(wait);
                     LogoutReply::Result(LogoutResult::Accepted)
                 }
+                // The session is not this logout's to end, and its fence is lifted.
                 ReleaseAttempt::Done(GraceExpiryResult::NotApplicable) => {
                     operator_event("event=logout_busy stage=release_not_applicable");
                     LogoutReply::Result(LogoutResult::Busy)
                 }
+                // A refused fence, or a committed release whose actor could not be removed: the
+                // lifecycle reconciles from the row.
                 ReleaseAttempt::Done(GraceExpiryResult::Unknown) => {
-                    operator_event("event=logout_unknown stage=release_attempt kind=unknown");
-                    LogoutReply::Unknown
-                }
-                ReleaseAttempt::Unknown => {
-                    self.states.fence_holders.keep(hold);
                     operator_event("event=logout_unknown stage=release_attempt kind=unknown");
                     LogoutReply::Unknown
                 }
@@ -398,18 +393,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             if remaining <= budget.backoff {
                                 budget.backoff = super::HOLDER_RETRY_FLOOR;
                             }
-                            if LogoutFenceWait::retry(
-                                &mut wait,
-                                &budget,
-                                AdmissionRefusal::Unavailable,
-                                true,
-                            )
-                            .await
+                            if budget
+                                .retries_unavailable(AdmissionRefusal::Unavailable)
+                                .await
                             {
                                 continue;
                             }
-                            // The fence is lifted. Wait out any remainder shorter than the
-                            // minimum retry interval before reporting exhaustion.
+                            // Wait out any time shorter than the minimum retry delay
+                            // with the write fence lifted.
                             tokio::time::sleep_until(budget.deadline).await;
                             break;
                         }
@@ -436,11 +427,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         }
                     }
                 }
+                ReleaseAttempt::Unknown => {
+                    self.states.fence_holders.keep(hold);
+                    operator_event("event=logout_unknown stage=release_attempt kind=unknown");
+                    LogoutReply::Unknown
+                }
             });
         }
         operator_event(&format!(
-            "event=logout_busy stage=release_retry_exhausted attempts={attempts} waited_ms={}",
-            started.elapsed().as_millis()
+            "event=logout_busy stage=release_retry_lifted attempts={attempts} elapsed_ms={} bound_ms={}",
+            started.elapsed().as_millis(),
+            super::COMMAND_HOLDER_WINDOW.as_millis(),
         ));
         Ok(LogoutReply::Result(LogoutResult::Busy))
     }
