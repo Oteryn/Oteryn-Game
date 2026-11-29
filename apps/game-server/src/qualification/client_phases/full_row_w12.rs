@@ -2,7 +2,7 @@
 //! Movement completes the automatically activated POIs. Full area discovery grants a
 //! player speed contribution. Donations fund creature respawns for a future server save.
 //! Read the server's speed contribution before and after donating, then after fresh
-//! admission at the saved tile, alongside discovery and donation readback.
+//! admission at the saved tile, alongside the last in-area Cyclopedia display and durable donation readback.
 use super::*;
 use client_row_w12::{CheckedClient, log_command_send};
 use oteryn_dev_client::DevClientSession;
@@ -367,6 +367,53 @@ async fn verify_funding_receipt(
         .map_err(|error| Failure::new(5, error.to_string()))
 }
 
+async fn verify_queued_funding_after_relog(
+    clients: &SeamClients<'_>,
+    area: u32,
+    subarea: u32,
+    shown: &wire::MapResult,
+) -> TestResult<()> {
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let world = WorldId::decode(&clients.world)?;
+    let (pool, improved, winner, discovered, exploration_cleared): (i64, bool, bool, bool, bool) =
+        sqlx::query_as(
+            "SELECT pool.pool, epoch.improved, epoch.donation_winner,
+                    (progress.progress -> 'subareas' -> $5::text ->> 'discovered')::boolean,
+                    (progress.progress -> 'subareas' -> $5::text -> 'exploration') = 'null'::jsonb
+             FROM game_world_cyclopedia pool
+             JOIN game_world_cyclopedia_epochs epoch USING (world_id, area_id)
+             JOIN game_character_cyclopedia progress
+               ON progress.character_id = encode($2, 'hex')::uuid
+             WHERE pool.world_id = encode($1, 'hex')::uuid AND pool.area_id = $3
+               AND epoch.epoch = $4::text::numeric",
+        )
+        .bind(world.as_bytes().as_slice())
+        .bind(clients.characters[0].as_slice())
+        .bind(i64::from(area))
+        .bind(shown.epoch.to_string())
+        .bind(subarea.to_string())
+        .fetch_one(&mut db)
+        .await?;
+    if (pool, improved, winner, discovered, exploration_cleared)
+        != (i64::from(client_row_w12::DONATION_GOAL) + 1, false, false, true, true)
+        || u64::try_from(pool)? != shown.pool
+        || shown.improved
+        || !shown.discovered
+        || shown.found != 7
+        || shown.area_percent != 100
+        || !shown.visible.is_empty()
+    {
+        return Err(format!(
+            "queued funding mismatch: pool={pool} improved={improved} winner={winner} discovered={discovered} exploration_cleared={exploration_cleared} shown={shown:?}"
+        ).into());
+    }
+    evidence(&format!(
+        "W12_QUEUED_FUNDING area={area} subarea={subarea} epoch={} pool={pool} improved={improved} discovered={discovered}",
+        shown.epoch
+    ));
+    Ok(())
+}
+
 fn coin_value(item: &ItemEntry) -> u64 {
     let value = match item.appearance_id {
         3031 => 1,
@@ -609,12 +656,16 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), Box<Failure>> {
         return Err(Failure::new(6, format!("malformed-reply={malformed:?}")));
     }
     let retained = query(&mut client, 6).await?;
-    if !stable(&goal, &retained) {
+    if !matches_relog(&goal, &retained) {
         return Err(Failure::new(
             6,
             format!("before={goal:?};after={retained:?}"),
         ));
     }
+    evidence(&format!(
+        "W12_CYCLOPEDIA_FUNDING area={area} subarea={subarea} shown_pool={} shown_improved={} shown_epoch={}",
+        retained.pool, retained.improved, retained.epoch
+    ));
     let approach = TilePos {
         x: 33707,
         y: 31183,
@@ -705,62 +756,16 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), Box<Failure>> {
         ));
     }
     assert_outside_pace(&mut fresh, world, exit, baseline_ground, baseline_wait).await?;
-    let fresh_basis =
-        spatial_basis::current(&mut fresh).map_err(|error| Failure::new(7, error.to_string()))?;
-    let reentry = served_temple(clients, world)
+    // Global returns a dead character to the hometown temple. An ordinary relog
+    // restores the saved position. The Cyclopedia donation funds monster respawn
+    // for a future server save, so neither operation requires entering its area.
+    served_temple(clients, world)
         .await
         .map_err(|error| Failure::new(7, error.to_string()))?;
-    let temple_area = membership(world, reentry);
-    if temple_area != Some((area, subarea)) {
-        return Err(Failure::new(7, format!(
-            "served hometown temple {reentry:?} is in {temple_area:?}; re-entry must land in funded Boss Lairs area/subarea ({area}, {subarea})"
-        )));
-    }
-    let return_path = find_route(
-        exit,
-        |at| at == reentry,
-        |at, direction| {
-            let next = destination(world, at, direction)?;
-            ((33480..=34000).contains(&next.x) && (31070..=31430).contains(&next.y)).then_some(next)
-        },
-    )
-    .map_err(|visited| {
-        Failure::new(7, format!("no route from {exit:?} to served hometown temple {reentry:?}; searched {visited} tiles"))
-    })?;
-    let mut at = exit;
-    for step in return_path {
-        at = destination(world, at, step)
-            .ok_or_else(|| Failure::new(7, "re-entry approach step has no landing"))?;
-        paced_probe(&mut fresh, step, fresh_basis.position(at), 7).await?;
-    }
-    let fresh_map = query(&mut fresh, 7).await?;
-    if !matches_relog(&goal, &fresh_map) {
-        return Err(Failure::new(
-            7,
-            format!("Boss Lairs relog reply changed: expected={goal:?}; actual={fresh_map:?}"),
-        ));
-    }
-    let saved_pool = fresh_map.pool;
-    let exit_path = route_avoiding(
-        world,
-        reentry,
-        |at| at == approach,
-        |at| membership(world, at) == Some((area, subarea)),
-    )
-    .ok_or_else(|| Failure::new(7, "no route from the re-entry landing to the Boss Lairs exit"))?;
-    let mut at = reentry;
-    for step in exit_path {
-        at = destination(world, at, step)
-            .ok_or_else(|| Failure::new(7, "re-entry exit step has no landing"))?;
-        paced_probe(&mut fresh, step, fresh_basis.position(at), 7).await?;
-    }
-    paced_probe(
-        &mut fresh,
-        StepDirection::West,
-        fresh_basis.position(exit),
-        7,
-    )
-    .await?;
+    verify_queued_funding_after_relog(clients, area, subarea, &retained)
+        .await
+        .map_err(|error| Failure::new(7, error.to_string()))?;
+    let saved_pool = retained.pool;
     log_command_send(&mut fresh, oteryn_protocol_oteryn::logout::COMMAND_TYPE_LOGOUT_INTENT);
     harness_support::asserted_logout(&mut fresh, clients.url)
         .await
