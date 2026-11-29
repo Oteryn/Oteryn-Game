@@ -1,6 +1,6 @@
 #![allow(clippy::expect_used)]
 use super::*;
-use crate::foundation::{ChannelRuntimeV1, WorldId};
+use crate::foundation::{ChannelRuntimeV1, GameSessionId, NodeId, WorldId};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 fn runtime() -> ChannelRuntimeV1 {
@@ -96,7 +96,10 @@ fn respawn_job_regression_and_origin_past_deadline_share_the_carrier_clock() {
 }
 
 fn waiting_respawn() -> (ChannelRuntimeV1, u64) {
-    let mut runtime = runtime();
+    waiting_respawn_in(runtime())
+}
+
+fn waiting_respawn_in(mut runtime: ChannelRuntimeV1) -> (ChannelRuntimeV1, u64) {
     let room =
         crate::content::qualify_native_entry_room(runtime.binding().world_id()).expect("room");
     runtime
@@ -107,6 +110,128 @@ fn waiting_respawn() -> (ChannelRuntimeV1, u64) {
     super::super::monster_ai_cycle::drive_owner_spawns(&mut runtime, 0);
     let due = runtime.pending_respawn(point).expect("pending").due_micros;
     (runtime, due)
+}
+
+struct ControlledWake {
+    now: AtomicU64,
+    next: tokio::sync::Notify,
+}
+
+impl OwnerClock for ControlledWake {
+    fn now(&self) -> SemanticTimeMicros {
+        SemanticTimeMicros::from_micros(self.now.load(Ordering::SeqCst))
+    }
+}
+
+impl RespawnWake for ControlledWake {
+    async fn sleep_until(&self, _: SemanticTimeMicros) {
+        self.next.notified().await;
+    }
+}
+
+fn replacement(runtime: &ChannelRuntimeV1, node: NodeId, generation: u64) -> ChannelRuntimeV1 {
+    let binding = runtime.binding();
+    ChannelRuntimeV1::from_committed_assignment(
+        binding.world_id(),
+        binding.channel_id().expect("channel"),
+        node,
+        binding.node_registration_revision(),
+        generation,
+        2,
+        "runtime-scope-assignment:2",
+        8,
+        runtime.content_pin().clone(),
+    )
+    .expect("replacement")
+}
+
+async fn poll_respawns(
+    mut job: std::pin::Pin<&mut impl Future<Output = RespawnExit>>,
+) -> std::task::Poll<RespawnExit> {
+    std::future::poll_fn(|cx| std::task::Poll::Ready(job.as_mut().poll(cx))).await
+}
+
+#[tokio::test]
+async fn respawn_job_reacquires_new_generation_on_same_incarnation_with_sessions() {
+    let mut original = runtime();
+    let next = replacement(&original, original.binding().node_id(), 2);
+    let (mut next, due) = waiting_respawn_in(next);
+    let sessions = [1, 2].map(|id| {
+        GameSessionId::decode(&[0, 0, 0, 0, 0, 0, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, id])
+            .expect("session")
+    });
+    // Model an already-installed successor with the same live session IDs.
+    for runtime in [&mut original, &mut next] {
+        for session in sessions {
+            let reserved = runtime
+                .reserve_fresh_session(session)
+                .expect("reserve session");
+            runtime
+                .commit_fresh_session(reserved)
+                .expect("admit session");
+        }
+    }
+    super::super::monster_ai_cycle::drive_owner_spawns(&mut next, due);
+    assert!(next.spawn_point_creatures()[0].2.is_none());
+    let next_due = next
+        .pending_respawn(next.spawn_point_creatures()[0].0)
+        .expect("due after warning")
+        .due_micros;
+
+    let runtime = tokio::sync::Mutex::new(original);
+    let wake = ControlledWake {
+        now: AtomicU64::new(due),
+        next: tokio::sync::Notify::new(),
+    };
+    let stop = CancellationToken::new();
+    let mut job = std::pin::pin!(drive(&runtime, &wake, &stop));
+    assert!(poll_respawns(job.as_mut()).await.is_pending());
+
+    *runtime.lock().await = next;
+    wake.now.store(next_due, Ordering::SeqCst);
+    wake.next.notify_one();
+    assert!(
+        poll_respawns(job.as_mut()).await.is_pending(),
+        "the serve loop must receive no exit"
+    );
+    {
+        let runtime = runtime.lock().await;
+        assert!(runtime.spawn_point_creatures()[0].2.is_some());
+        assert_eq!(
+            runtime
+                .activity_participant_sessions()
+                .expect("live sessions"),
+            sessions
+        );
+    }
+    stop.cancel();
+    assert_eq!(job.await, RespawnExit::Shutdown);
+}
+
+#[tokio::test]
+async fn respawn_job_exits_when_a_different_node_holds_the_scope() {
+    let other = NodeId::decode(&[0, 0, 0, 0, 0, 0, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 9])
+        .expect("different node");
+    // A newer assignment and an invalid same-generation replacement must both be refused.
+    for generation in [2, 1] {
+        let original = runtime();
+        let next = replacement(&original, other, generation);
+        let runtime = tokio::sync::Mutex::new(original);
+        let wake = ControlledWake {
+            now: AtomicU64::new(0),
+            next: tokio::sync::Notify::new(),
+        };
+        let stop = CancellationToken::new();
+        let mut job = std::pin::pin!(drive(&runtime, &wake, &stop));
+        assert!(poll_respawns(job.as_mut()).await.is_pending());
+
+        *runtime.lock().await = next;
+        wake.next.notify_one();
+        assert_eq!(
+            poll_respawns(job.as_mut()).await,
+            std::task::Poll::Ready(RespawnExit::StaleOwner)
+        );
+    }
 }
 struct AfterFirstPass {
     wake: MonotonicRespawnWake,
