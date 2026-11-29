@@ -4,6 +4,14 @@ use super::*;
 use oteryn_dev_client::{DevClientSession, SessionEvent, client_runtime::raid_schedule as wire};
 use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
 use oteryn_protocol_oteryn::zones_nologout::ServerMessage;
+use oteryn_protocol_oteryn::refusal_detail::{
+    CAPABILITY_REFUSAL_DETAIL_V1, RefusalDetail, split_refusal_detail,
+};
+
+pub(super) fn matches_malformed_query_refusal(capabilities: &[u32], payload: &[u8]) -> bool {
+    capabilities.contains(&CAPABILITY_REFUSAL_DETAIL_V1)
+        && split_refusal_detail(payload) == Ok((&[][..], Some(RefusalDetail::NotPossible)))
+}
 
 use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
@@ -62,7 +70,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             &[0],
         )
         .await?;
-    if refused.status != CommandStatus::Rejected || !refused.payload.is_empty() {
+    if refused.status != CommandStatus::Rejected || !matches_malformed_query_refusal(client.selected_capabilities(), &refused.payload) {
         return Err(format!("malformed query was not refused: {refused:?}").into());
     }
     let after_refusal = client
