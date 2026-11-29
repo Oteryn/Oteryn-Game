@@ -207,7 +207,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     {
         return Err("step=set-guests observed=acl-revision-missing-from-catalogue".into());
     }
-    let (result, detail, _, _) = logout_retrying_busy(&mut client).await?;
+    let (result, detail, _, _) = harness_support::asserted_logout(&mut client, clients.url).await?;
     if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("step=logout observed={detail}").into());
     }
@@ -223,7 +223,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .iter()
         .find(|row| row.house == HOUSE && row.owned)
         .map(|row| row.acl_revision);
-    let (result, detail, _, _) = logout_retrying_busy(&mut fresh).await?;
+    let (result, detail, _, _) = harness_support::asserted_logout(&mut fresh, clients.url).await?;
     if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("step=logout observed={detail}").into());
     }
