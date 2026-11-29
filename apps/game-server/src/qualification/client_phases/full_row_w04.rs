@@ -141,7 +141,12 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     row.pass("initial-query", &format!("state={initial:?}"));
 
     let refused = exchange(&mut client, &[0]).await?;
-    log_malformed_refusal(refused.command_id, refused.server_sequence, refused.status, &refused.payload);
+    log_malformed_refusal(
+        refused.command_id,
+        refused.server_sequence,
+        refused.status,
+        &refused.payload,
+    );
     if refused.status != CommandStatus::Rejected
         || !matches_malformed_query_refusal(client.selected_capabilities(), &refused.payload)
     {
@@ -157,7 +162,10 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         )
         .into());
     }
-    row.pass("malformed-refusal", "status=Rejected detail=NotPossible state=unchanged");
+    row.pass(
+        "malformed-refusal",
+        "status=Rejected detail=NotPossible state=unchanged",
+    );
 
     observation.drain(&mut client)?;
     verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
@@ -228,8 +236,8 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
 
     observation.drain(&mut client)?;
     let session = client.join_snapshot().game_session_id;
-    observation.logout(client).await?;
-    let mut fresh = connect_world(clients, 0xb5).await?;
+    observation.logout(client, clients).await?;
+    let mut fresh = admit_character(clients, 0xb5, 1).await?;
     if fresh.join_snapshot().game_session_id == session {
         return Err("step=fresh-admission observed=reused-session".into());
     }

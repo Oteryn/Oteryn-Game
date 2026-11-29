@@ -3,10 +3,10 @@
 use super::*;
 use oteryn_dev_client::{DevClientSession, SessionEvent, client_runtime::raid_schedule as wire};
 use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
-use oteryn_protocol_oteryn::zones_nologout::ServerMessage;
 use oteryn_protocol_oteryn::refusal_detail::{
     CAPABILITY_REFUSAL_DETAIL_V1, RefusalDetail, split_refusal_detail,
 };
+use oteryn_protocol_oteryn::zones_nologout::ServerMessage;
 
 pub(super) fn matches_malformed_query_refusal(capabilities: &[u32], payload: &[u8]) -> bool {
     capabilities.contains(&CAPABILITY_REFUSAL_DETAIL_V1)
@@ -22,7 +22,9 @@ pub(super) fn require_badger_fixture(row: &str) -> TestResult {
         .ok_or("missing node evidence log for Badger policy")?;
     let expected = format!("FIXTURE row={row} raid=raid:badger policy=certain-at-due-check");
     if std::env::var("OTERYN_W04_FORCE_BADGER").as_deref() != Ok(row)
-        || !std::fs::read_to_string(log)?.lines().any(|line| line == expected)
+        || !std::fs::read_to_string(log)?
+            .lines()
+            .any(|line| line == expected)
     {
         return Err(format!("forced Badger policy inactive for {row}").into());
     }
@@ -90,8 +92,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             &[0],
         )
         .await?;
-    log_malformed_refusal(refused.command_id, refused.server_sequence, refused.status, &refused.payload);
-    if refused.status != CommandStatus::Rejected || !matches_malformed_query_refusal(client.selected_capabilities(), &refused.payload) {
+    log_malformed_refusal(
+        refused.command_id,
+        refused.server_sequence,
+        refused.status,
+        &refused.payload,
+    );
+    if refused.status != CommandStatus::Rejected
+        || !matches_malformed_query_refusal(client.selected_capabilities(), &refused.payload)
+    {
         return Err(format!("malformed query was not refused: {refused:?}").into());
     }
     let after_refusal = client
@@ -107,8 +116,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
     observation.drain(&mut client)?;
     let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
-    observation.logout(client).await?;
-    let mut fresh = connect_world(clients, 0xfc).await?;
+    observation.logout(client, clients).await?;
+    let mut fresh = admit_character(clients, 0xfc, 1).await?;
     let fresh_session = uuid_text(fresh.join_snapshot().game_session_id.as_bytes());
     if session == fresh_session {
         return Err("Badger relog reused the observation session".into());
@@ -222,7 +231,11 @@ impl RaidObservation {
         Ok(())
     }
 
-    pub(super) async fn logout(&mut self, mut client: DevClientSession) -> TestResult {
+    pub(super) async fn logout(
+        &mut self,
+        mut client: DevClientSession,
+        clients: &SeamClients<'_>,
+    ) -> TestResult {
         use oteryn_protocol_oteryn::{
             MessageType,
             achievement_notices::STATE_DOMAIN_ACCOUNT_ACHIEVEMENT_NOTICES,
@@ -238,9 +251,22 @@ impl RaidObservation {
         self.drain(&mut client)?;
         let mut last_sequence = client.last_server_sequence();
         let fields = EntityFields::selected(client.selected_capabilities());
+        let session = client.join_snapshot().game_session_id;
+        let mut database = sqlx::PgConnection::connect(clients.url).await?;
         let (mut stream, command_id) = client.begin_logout_drain().await?;
         let frames =
             super::harness_support::drain_through_logout(&mut stream, command_id, &[]).await?;
+        let released = sqlx::query_scalar::<_, bool>(
+            "SELECT session_state = 3 AND current_transport_ref IS NULL
+             AND boss_achievement_explicit_logout FROM game_durability_reconnect_sessions
+             WHERE game_session_id = encode($1, 'hex')::uuid",
+        )
+        .bind(session.as_bytes().as_slice())
+        .fetch_one(&mut database)
+        .await?;
+        if !released {
+            return Err("Accepted logout lacked a committed explicit terminal release".into());
+        }
         let mut trailing = [0];
         let read = tokio::time::timeout(
             Duration::from_secs(10),
@@ -250,7 +276,7 @@ impl RaidObservation {
         if read != 0 {
             return Err("unexpected bytes after Accepted logout".into());
         }
-        evidence("W04_LOGOUT result=accepted tls=close_notify trailing_bytes=0");
+        evidence("W04_LOGOUT result=accepted release=committed tls=close_notify trailing_bytes=0");
         for frame in frames {
             let envelope = decode_wire_envelope(&frame)?;
             let sequence = envelope.server_sequence();
