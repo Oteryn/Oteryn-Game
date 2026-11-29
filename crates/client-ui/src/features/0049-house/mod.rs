@@ -6,7 +6,7 @@ pub mod sale;
 mod state;
 mod view;
 pub use map::{MapHouse, filtered_map_houses, map_houses};
-pub use protocol::{read_acl, request};
+pub use protocol::{query, read_acl, replace_guild_acl, request};
 pub use state::Panel;
 pub use view::{HouseOrder, browser_text, matches_filters, ownership_text, panel_text};
 

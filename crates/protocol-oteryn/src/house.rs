@@ -24,6 +24,8 @@ pub const MAX_INTENT_BYTES: usize = 4168;
 pub const MAX_QUERY_BYTES: usize = 1056;
 pub const MAX_RESULT_BYTES: usize = 32768;
 pub const MAX_MEMBERS: usize = 200;
+const MAX_GUILD_SELECTORS: usize = 100;
+const MAX_GUILD_SELECTOR_BYTES: usize = 100;
 pub const PAGE_SIZE: usize = 20;
 type Result<T> = std::result::Result<T, Error>;
 
@@ -198,7 +200,7 @@ fn list(body: &[u8], door: bool) -> Result<HouseAction> {
 }
 
 fn guild_selector(rules: &mut Vec<String>, raw: &[u8]) -> Result<()> {
-    if rules.len() >= 100 || raw.len() > 100 {
+    if rules.len() >= MAX_GUILD_SELECTORS || raw.len() > MAX_GUILD_SELECTOR_BYTES {
         return Err(Error::LimitExceeded);
     }
     rules.push(text(raw)?);
@@ -333,6 +335,38 @@ pub fn decode_house_intent_selected(body: &[u8], allow_guild: bool) -> Result<Ho
         action: action.ok_or(Error::Malformed)?,
     })
 }
+pub fn encode_house_guild_acl(
+    world: [u8; 16],
+    house: &str,
+    subowners: bool,
+    revision: u64,
+    rules: &[&str],
+) -> Result<Vec<u8>> {
+    uuid(&world)?;
+    if house.is_empty() || house.len() > 512 || rules.len() > MAX_GUILD_SELECTORS {
+        return Err(Error::LimitExceeded);
+    }
+    let mut binding = Vec::new();
+    bytes(&mut binding, 1, &world);
+    bytes(&mut binding, 2, house.as_bytes());
+    let mut replacement = Vec::new();
+    scalar(&mut replacement, 1, 1 + u64::from(subowners));
+    scalar(&mut replacement, 2, revision);
+    for rule in rules {
+        if rule.is_empty() || rule.len() > MAX_GUILD_SELECTOR_BYTES {
+            return Err(Error::LimitExceeded);
+        }
+        bytes(&mut replacement, 3, rule.as_bytes());
+    }
+    let mut out = Vec::new();
+    bytes(&mut out, 8, &binding);
+    bytes(&mut out, 4, &replacement);
+    if out.len() > MAX_INTENT_BYTES {
+        return Err(Error::LimitExceeded);
+    }
+    Ok(out)
+}
+
 /// Command 6252 uses the House target envelope and its own list replacement payload.
 pub fn decode_house_guild_acl(body: &[u8]) -> Result<HouseIntent> {
     if body.len() > MAX_INTENT_BYTES {
