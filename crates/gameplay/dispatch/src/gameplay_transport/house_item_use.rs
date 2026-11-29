@@ -5,13 +5,31 @@ use super::{
     ComposedFreshAdmission,
     connection::{AdmittedSession, UseCommand, UseOutcome},
 };
-use crate::durability::consume_transform::{ConsumeTransformRequest, HouseActionContext};
+use crate::durability::consume_transform::{
+    ConsumeTransformRequest, ConsumeTransformResult, HouseActionContext,
+};
+use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::foundation::{CommandId, CommandRef, ExactActorRef, MovementLocalPosition};
 use oteryn_gameplay_items::novelty_items::{self, GHOSTSILVER_LANTERN_UNLIT, NoveltyEffects};
 use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent, UseTarget};
 
 #[path = "house_item_use/presentation.rs"]
 mod presentation;
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static LANTERN_COMMITTED: std::sync::Arc<tokio::sync::Notify>;
+}
+
+#[derive(Debug)]
+pub(super) struct PendingHouseClue {
+    pub(super) actor: ExactActorRef,
+    pub(super) command: CommandRef,
+    fence: CurrentCharacterItemFence,
+    intent: Vec<u8>,
+    position: MovementLocalPosition,
+    clue: &'static str,
+}
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn use_house_event_item(
@@ -122,6 +140,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .map_err(|_| ())?
         {
+            if replay.disposition == UseDisposition::Committed {
+                self.finish_house_clue(actor, &request, &replay).await?;
+            }
             return Ok(refuse(replay.disposition));
         }
         let inventory = self
@@ -251,12 +272,47 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             context = context.with_decoration_base_items(base_items);
         }
         let publication_house = context.house().clone();
-        let [x, y, floor] = context.position();
+        // A map handle may name a lantern outside the carried inventory. Retain
+        // the actor's original observation until the receipt classifies the USE.
+        if bed_target.is_none() {
+            let [x, y, floor] = context.position();
+            let position = MovementLocalPosition {
+                x,
+                y,
+                floor: i16::try_from(floor).map_err(|_| ())?,
+            };
+            let mut states = self.states.spell_states.lock().await;
+            if !states.pending_house_clues.iter().any(|memo| {
+                memo.actor == actor
+                    && memo.command == request.command
+                    && memo.intent == request.intent
+            }) {
+                states.pending_house_clues.push(PendingHouseClue {
+                    actor,
+                    command: request.command,
+                    fence,
+                    intent: request.intent.clone(),
+                    position,
+                    clue: super::novelty_item_use::lantern_feedback(
+                        position,
+                        super::novelty_item_use::carries_lantern_key(&inventory),
+                    ),
+                });
+            }
+        }
         let result = self
             .root
-            .consume_transform_in_house(self.holder, context, request, native)
+            .consume_transform_in_house(self.holder, context, request.clone(), native)
             .await
             .map_err(|_| ())?;
+        #[cfg(test)]
+        if result.effects["source_item_id"] == GHOSTSILVER_LANTERN_UNLIT
+            && LANTERN_COMMITTED
+                .try_with(|signal| signal.notify_one())
+                .is_ok()
+        {
+            std::future::pending::<()>().await;
+        }
         if result.fresh
             && result
                 .effects
@@ -277,33 +333,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .await;
         }
-        if result.fresh && result.effects["source_item_id"] == GHOSTSILVER_LANTERN_UNLIT {
-            let effects: NoveltyEffects = serde_json::from_value(result.effects).map_err(|_| ())?;
-            let position = MovementLocalPosition {
-                x,
-                y,
-                floor: i16::try_from(floor).map_err(|_| ())?,
-            };
-            let clue = super::novelty_item_use::lantern_feedback(
-                position,
-                super::novelty_item_use::carries_lantern_key(&inventory),
-            );
-            let (runtime, mut states) =
-                super::lock_runtime_and_spell_states(&self.runtime, &self.states.spell_states)
-                    .await;
-            if HouseActionContext::from_native_owner(
-                &runtime,
-                actor,
-                command.game_session_id,
-                fence,
-            )
-            .is_ok_and(|current| current.house() == &publication_house)
-            {
-                states.publish_novelty_visuals(&runtime, actor, position, &effects);
-                self.states
-                    .chat
-                    .push_quest_feedback(command.game_session_id, clue);
-            }
+        if bed_target.is_none() {
+            self.finish_house_clue(actor, &request, &result).await?;
         }
         // A current House source that disappeared or changed custody has a
         // definite refusal. Do not fall through to Channel-only item handlers.
@@ -311,6 +342,36 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Ok(None);
         }
         Ok(refuse(result.disposition))
+    }
+
+    async fn finish_house_clue(
+        &self,
+        actor: ExactActorRef,
+        request: &ConsumeTransformRequest,
+        result: &ConsumeTransformResult,
+    ) -> Result<(), ()> {
+        let (runtime, mut states) =
+            super::lock_runtime_and_spell_states(&self.runtime, &self.states.spell_states).await;
+        let Some(index) = states.pending_house_clues.iter().position(|memo| {
+            memo.actor == actor && memo.command == request.command && memo.intent == request.intent
+        }) else {
+            return Ok(());
+        };
+        let memo = &states.pending_house_clues[index];
+        if result.disposition == UseDisposition::Committed
+            && result.effects["source_item_id"] == GHOSTSILVER_LANTERN_UNLIT
+        {
+            let session = request.command.game_session_id();
+            HouseActionContext::from_native_owner(&runtime, actor, session, memo.fence)
+                .map_err(|_| ())?;
+            let effects: NoveltyEffects =
+                serde_json::from_value(result.effects.clone()).map_err(|_| ())?;
+            let (position, clue) = (memo.position, memo.clue);
+            states.publish_novelty_visuals(&runtime, actor, position, &effects);
+            self.states.chat.push_quest_feedback(session, clue);
+        }
+        states.pending_house_clues.swap_remove(index);
+        Ok(())
     }
 
     /// The existing domain-17 planner reads actual HouseInterior custody; Channel

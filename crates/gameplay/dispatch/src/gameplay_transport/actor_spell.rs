@@ -129,6 +129,7 @@ pub struct ChannelSpellStates {
         oteryn_gameplay_domain::domain::hireling::food::GourmetConditions,
         u64,
     )>,
+    pub(super) pending_house_clues: Vec<super::house_item_use::PendingHouseClue>,
     pub(in crate::gameplay_transport) pending_item_effects:
         Vec<super::novelty_item_use::PendingItemEffect>,
     pub(in crate::gameplay_transport) pending_gourmet: Vec<super::item_use::gourmet::PendingUse>,
@@ -341,6 +342,7 @@ impl Default for ChannelSpellStates {
             native_self_heal_content: None,
             enchanting_pending: Vec::new(),
             gourmet_checkpoints: Vec::new(),
+            pending_house_clues: Vec::new(),
             pending_item_effects: Vec::new(),
             pending_gourmet: Vec::new(),
             pending_hireling_lamps: Vec::new(),
@@ -713,6 +715,11 @@ impl ChannelSpellStates {
                 || runtime
                     .house_player_control_facts(pending.actor, pending.session)
                     .is_ok()
+        });
+        self.pending_house_clues.retain(|pending| {
+            runtime
+                .house_player_control_facts(pending.actor, pending.command.game_session_id())
+                .is_ok()
         });
         self.pending_item_effects.retain(|pending| {
             let session = pending.request.command.game_session_id();

@@ -592,9 +592,14 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
             assert_eq!(item(h).await?, before);
             assert_eq!(receipts(h).await?, 0);
         }
-        let result = owner
-            .use_event_item(
-                admitted.runtime_actor.ok_or("House actor")?,
+        let actor = admitted.runtime_actor.ok_or("House actor")?;
+        owner
+            .states
+            .chat
+            .admit(admitted.game_session_id, "House guest", owner.owner_now());
+        let use_lantern = || {
+            owner.use_event_item(
+                actor,
                 crate::gameplay_transport::connection::UseCommand {
                     game_session_id: admitted.game_session_id,
                     command_id: 1,
@@ -615,13 +620,75 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
                 )),
                 false,
             )
-            .await
-            .map_err(|()| "House lantern USE")?;
-        assert_eq!(
-            result.map(|result| result.disposition),
-            Some(UseDisposition::Committed),
-            "{case:?}"
-        );
+        };
+        let lights = before_key == "oteryn:item.tibia.i23734";
+        if lights {
+            use crate::gameplay_transport::house_item_use::LANTERN_COMMITTED;
+            LANTERN_COMMITTED.scope(std::sync::Arc::new(tokio::sync::Notify::new()), async {
+                let committed = LANTERN_COMMITTED.with(|signal| signal.clone().notified_owned());
+                tokio::select! {
+                    _ = committed => {},
+                    result = use_lantern() => panic!("USE ended before its commit signal: {result:?}"),
+                }
+            }).await;
+            assert_eq!(item(h).await?["definition_production_key"], after_key);
+            assert!(owner.states.chat.drain(admitted.game_session_id).is_empty());
+        }
+        let mut cue_revision = {
+            let runtime = owner.runtime.lock().await;
+            owner
+                .states
+                .spell_states
+                .lock()
+                .await
+                .sounds
+                .observe(&runtime, actor, admitted.game_session_id, 0, true)
+                .ok_or("House presentation")?
+                .0
+        };
+        for attempt in 0..2 {
+            let result = use_lantern().await.map_err(|()| "House lantern USE")?;
+            assert_eq!(
+                result.map(|result| result.disposition),
+                Some(UseDisposition::Committed),
+                "{case:?}"
+            );
+            let lines = owner.states.chat.drain(admitted.game_session_id);
+            let (revision, cues) = {
+                let runtime = owner.runtime.lock().await;
+                owner
+                    .states
+                    .spell_states
+                    .lock()
+                    .await
+                    .sounds
+                    .observe(
+                        &runtime,
+                        actor,
+                        admitted.game_session_id,
+                        cue_revision,
+                        true,
+                    )
+                    .ok_or("House presentation")?
+            };
+            cue_revision = revision;
+            if lights && attempt == 0 {
+                assert!(
+                    matches!(lines.as_slice(), [oteryn_protocol_oteryn::chat::ChatLine::System { text }] if text.starts_with("The lantern"))
+                );
+                assert_eq!(cues.len(), 1);
+                assert!(matches!(
+                    cues[0].kind,
+                    oteryn_protocol_oteryn::presentation::PresentationEventKind::MagicEffect {
+                        effect_id: 38,
+                        ..
+                    }
+                ));
+            } else {
+                assert!(lines.is_empty());
+                assert!(cues.is_empty());
+            }
+        }
         assert_eq!(item(h).await?["definition_production_key"], after_key);
         if equipped {
             let slot: i16 = sqlx::query_scalar("SELECT slot FROM game_character_equipment_slots WHERE item_instance_id=encode($1,'hex')::uuid AND character_id=encode($2,'hex')::uuid")
