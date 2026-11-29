@@ -1,5 +1,6 @@
 //! I07 client replay capture: real quick-loot filter, Gold Pouch destination and loot-all replies.
 use super::full_row_e09::{depot_search, inbox};
+use super::harness_support::{CapacityAssertions, CapacityChange};
 use super::*;
 use oteryn_protocol_oteryn::quick_loot::{
     CAPABILITY_QUICK_LOOT_CORPSE_COUNT_V1, QuickLootAction, QuickLootCategory,
@@ -133,8 +134,16 @@ fn request(action: QuickLootAction) -> QuickLootRequest {
 }
 
 fn write_capture(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use sha2::{Digest, Sha256};
     use std::io::Write as _;
-    std::fs::File::create_new(path)?.write_all(bytes)
+    std::fs::File::create_new(path)?.write_all(bytes)?;
+    if let Some(name) = path.file_name().and_then(|name| name.to_str()) {
+        evidence(&format!(
+            "I07_CAPTURE_DIGEST file={name} sha256={:x}",
+            Sha256::digest(bytes)
+        ));
+    }
+    Ok(())
 }
 
 fn capture_envelope(
@@ -562,31 +571,6 @@ impl CapacityAudit {
             i07_item_weight(item)? * i64::from(quantity),
         )
     }
-
-    fn verify_free(&self, sequence: u64, actual: u32, initial: bool) -> TestResult {
-        let mut weight = self.initial_weight;
-        let mut cause = None;
-        if !initial {
-            for &(after, effect, delta) in
-                self.changes.iter().take_while(|change| change.0 < sequence)
-            {
-                weight += delta;
-                cause = Some((after, effect));
-            }
-        }
-        if weight < 0 {
-            return Err(
-                format!("I07 impossible carried weight {weight} at sequence {sequence}").into(),
-            );
-        }
-        let expected = (i64::from(self.maximum) - weight).max(0);
-        if i64::from(actual) != expected {
-            return Err(format!(
-                "I07 unbound free-capacity frame sequence={sequence} expected={expected} actual={actual} last_effect={cause:?}"
-            ).into());
-        }
-        Ok(())
-    }
 }
 
 fn first_capacity_frame(
@@ -603,30 +587,59 @@ fn first_capacity_frame(
         return Err("I07 admission omitted capacity capability".into());
     }
     let fields = EntityFields::selected(selected);
-    let (_, _, deltas) = session
+    let (_, snapshot_sequence, deltas) = session
         .world_entity_replay()
         .ok_or("I07 capacity audit has an incomplete entity delta chain")?;
     let mut first = None;
     let mut previous_free = None;
     let mut last_sequence = 0;
-    let expected = audit.maximum;
+    let carried = u64::try_from(audit.initial_weight)?;
+    let baseline = oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity::from_carried(
+        u64::from(audit.maximum),
+        carried,
+    )
+    .ok_or("I07 invalid committed admission capacity")?;
+    let mut assertions =
+        CapacityAssertions::new(selected, baseline, carried, snapshot_sequence + 1)?;
+    let mut remaining = audit.changes.iter().peekable();
     for delta in deltas {
         let (_, _, sidecar) =
             decode_world_spatial_entities_delta_with_sidecar(&delta.payload, fields)
                 .map_err(|error| format!("I07 capacity audit delta decode: {error:?}"))?;
         if let Some(DeltaSidecar::InventoryCapacity(capacity)) = sidecar {
-            if capacity.capacity != expected {
-                return Err(format!(
-                    "I07 maximum capacity mismatch at sequence {}: expected={expected} actual={}",
-                    delta.server_sequence, capacity.capacity
-                )
-                .into());
+            let mut pending: Option<CapacityChange> = None;
+            while let Some(&&(after, cause, weight)) = remaining.peek() {
+                if after >= delta.server_sequence {
+                    break;
+                }
+                remaining.next();
+                let next = match cause {
+                    CapacityCause::Command(id) => {
+                        CapacityChange::asserted_command(after, id, weight)
+                    }
+                    CapacityCause::Fixture { item, quantity } => CapacityChange::from_fixture(
+                        &format!("I07 item={item} quantity={quantity}"),
+                        after,
+                        weight,
+                    )?,
+                };
+                if let Some(pending) = &mut pending {
+                    pending.coalesce(next)?;
+                } else {
+                    pending = Some(next);
+                }
             }
-            audit.verify_free(delta.server_sequence, capacity.free, first.is_none())?;
-            if previous_free.replace(capacity.free) == Some(capacity.free) {
+            assertions.observe_delta(oteryn_protocol_oteryn::StateDeltaView {
+                domain_id: oteryn_protocol_oteryn::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
+                base_revision: delta.base_revision,
+                new_revision: delta.new_revision,
+                delta_type: delta.delta_type,
+                payload: &delta.payload,
+            }, delta.server_sequence, &mut pending)?;
+            if pending.is_some() || previous_free.replace(capacity.free) == Some(capacity.free) {
                 return Err(format!(
-                    "I07 duplicate capacity publication sequence={} free={}",
-                    delta.server_sequence, capacity.free
+                    "I07 duplicate or premature capacity frame at {}",
+                    delta.server_sequence
                 )
                 .into());
             }
@@ -663,12 +676,11 @@ async fn await_maximum_capacity(
     }
 }
 
-fn final_capacity_matches(audit: &CapacityAudit, sequence: u64, free: u32) -> bool {
+fn covers_last_capacity_change(audit: &CapacityAudit, sequence: u64) -> bool {
     audit
         .changes
         .last()
         .is_some_and(|change| sequence > change.0)
-        && audit.verify_free(sequence, free, false).is_ok()
 }
 
 async fn await_final_capacity(
@@ -678,7 +690,7 @@ async fn await_final_capacity(
     let deadline = tokio::time::Instant::now() + Duration::from_secs(6);
     loop {
         if let Some((_, sequence, free)) = first_capacity_frame(client, audit)?
-            && final_capacity_matches(audit, sequence, free)
+            && covers_last_capacity_change(audit, sequence)
         {
             evidence(&format!(
                 "I07_FINAL_CAPACITY sequence={sequence} free={free}"
@@ -703,25 +715,6 @@ fn i07_capacity_oracle_covers_vocation_and_rookie_boundary() {
     assert_eq!(i07_maximum_capacity(8, "paladin"), Some(67_000));
     assert_eq!(i07_maximum_capacity(9, "paladin"), Some(69_000));
     assert_eq!(i07_maximum_capacity(0, "paladin"), None);
-}
-
-#[test]
-fn i07_capacity_effects_reject_unbound_or_inexact_frames() -> TestResult {
-    let mut audit = CapacityAudit {
-        maximum: 60_000,
-        initial_weight: 40_000,
-        changes: Vec::new(),
-    };
-    audit.record(50, CapacityCause::Command(12), i07_item_weight(3357)?)?;
-    audit.record(53, CapacityCause::Command(13), -i07_item_weight(3577)?)?;
-    audit.verify_free(40, 20_000, true)?;
-    assert!(audit.verify_free(40, 19_999, true).is_err());
-    assert!(audit.verify_free(50, 8_000, false).is_err());
-    audit.verify_free(51, 8_000, false)?;
-    assert!(audit.verify_free(52, 7_999, false).is_err());
-    assert!(audit.verify_free(54, 8_000, false).is_err());
-    audit.verify_free(54, 9_300, false)?;
-    Ok(())
 }
 
 async fn place_released_picker_at_locker(
@@ -2847,39 +2840,8 @@ async fn logout_events(
     {
         await_final_capacity(client, audit).await?;
     }
-    // The session exchange applies and queues every delta preceding the correlated reply.
-    let logout = client.session_mut().logout().await?;
-    let duplicates = client.session_mut().take_duplicate_outcomes();
-    if !duplicates.is_empty() {
-        return Err(format!("I07 duplicate command results through logout: {duplicates:?}").into());
-    }
-    if logout.status != CommandStatus::Accepted
-        || logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err(format!("I07 first-attempt logout refused: {logout:?}").into());
-    }
+    super::harness_support::asserted_logout(client, database).await?;
     let session = client.join_snapshot().game_session_id;
-    let released: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM game_durability_reconnect_sessions
-         WHERE game_session_id=encode($1,'hex')::uuid AND session_state=3
-           AND current_transport_ref IS NULL)",
-    )
-    .bind(session.as_bytes().as_slice())
-    .fetch_one(database)
-    .await?;
-    if !released {
-        return Err(format!(
-            "I07 release absent at Accepted logout: session={session:?} {logout:?}"
-        )
-        .into());
-    }
-    client.session_mut().drain_through_logout(logout).await?;
-    evidence(&format!(
-        "I07_LOGOUT_CLOSE session={} command_id={} server_sequence={} tls=close_notify",
-        uuid_text(session.as_bytes()),
-        logout.command_id,
-        logout.result_server_sequence
-    ));
     let maximum_capacity = audit.maximum;
     let (first, _, _) = first_capacity_frame(client, audit)?
         .ok_or("I07 no capacity frame through Accepted logout")?;
@@ -3507,10 +3469,9 @@ fn i07_audit_rejects_stale_capacity_global_cap_and_offset_inbox() -> TestResult 
     };
     audit.record(44, CapacityCause::Command(26), 600)?;
     audit.record(45, CapacityCause::Command(28), 20)?;
-    assert!(!final_capacity_matches(&audit, 43, 21_590));
-    assert!(!final_capacity_matches(&audit, 45, 20_970));
-    assert!(!final_capacity_matches(&audit, 46, 21_590));
-    assert!(final_capacity_matches(&audit, 46, 20_970));
+    assert!(!covers_last_capacity_change(&audit, 43));
+    assert!(!covers_last_capacity_change(&audit, 45));
+    assert!(covers_last_capacity_change(&audit, 46));
     assert!(require_committed_corpses(29, Some(30), 31).is_err());
     require_committed_corpses(29, Some(31), 31)?;
     assert!(require_inbox_total(3031, 1, 0).is_err());

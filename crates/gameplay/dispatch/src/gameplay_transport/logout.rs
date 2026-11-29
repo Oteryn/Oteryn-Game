@@ -520,10 +520,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             let mut hold = FenceHold::new(session, token);
             let step = {
-                let mut progress = ReleaseProgress::for_logout(self.root, command_id, channel_switch);
+                let mut progress =
+                    ReleaseProgress::for_logout(self.root, command_id, channel_switch);
                 let step = loop {
                     let attempt = Box::pin(self.release_attempt(
-                        &admitted, &store, release, &mut hold, &mut progress,
+                        &admitted,
+                        &store,
+                        release,
+                        &mut hold,
+                        &mut progress,
                     ));
                     let step = LogoutFenceWait::attempt(&mut fence_wait, attempt).await;
                     let Err(stage) = step else {
@@ -597,9 +602,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 Err(stage) => match self.settle_unended(&store, actor, &mut hold).await {
                     UnendedSettle::Lifted => {
-                        if !channel_switch && LogoutFenceWait::retry(
-                            &mut fence_wait, &retry_budget, AdmissionRefusal::Unavailable, true
-                        ).await {
+                        if !channel_switch
+                            && LogoutFenceWait::retry(
+                                &mut fence_wait,
+                                &retry_budget,
+                                AdmissionRefusal::Unavailable,
+                                true,
+                            )
+                            .await
+                        {
                             continue;
                         }
                         operator_event(&format!(
@@ -613,7 +624,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             .retire_reconciled(controller.account_id, session, actor)
                             .await
                         {
-                            GraceExpiryResult::Released => LogoutReply::Result(LogoutResult::Accepted),
+                            GraceExpiryResult::Released => {
+                                LogoutReply::Result(LogoutResult::Accepted)
+                            }
                             _ => {
                                 operator_event("event=logout_unknown stage=retire kind=unknown");
                                 LogoutReply::Unknown
@@ -948,8 +961,13 @@ impl AdmissionRetryBudget<'_> {
                             ),
                         )
                     });
-                    if !LogoutFenceWait::retry(&mut fence_wait, self, AdmissionRefusal::Unavailable, true)
-                        .await
+                    if !LogoutFenceWait::retry(
+                        &mut fence_wait,
+                        self,
+                        AdmissionRefusal::Unavailable,
+                        true,
+                    )
+                    .await
                     {
                         break Err(error);
                     }

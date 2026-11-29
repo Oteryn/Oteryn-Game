@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Gate node boot's selected client rows on their fresh Rust replays."""
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -169,6 +170,19 @@ def read_i07_live_session(log, captures):
     return f"{first} relog={relog} final={final}"
 
 
+def i07_capture_integrity(log, captures, files):
+    entries = re.findall(
+        r"^SEAM_EVIDENCE I07_CAPTURE_DIGEST file=(i07-[a-z0-9.-]+) sha256=([0-9a-f]{64})$",
+        log.read_text(), re.MULTILINE,
+    )
+    digests = dict(entries)
+    return len(entries) == len(digests) and digests.keys() == files and all(
+        not (captures / name).is_symlink()
+        and hashlib.sha256((captures / name).read_bytes()).hexdigest() == digest
+        for name, digest in digests.items()
+    )
+
+
 def replay_cause(row, package, test, names, captures, server, log):
     # Some replays construct filenames from a prefix. Those replays check the
     # individual reads themselves, but still need at least one row-owned file.
@@ -193,6 +207,8 @@ def replay_cause(row, package, test, names, captures, server, log):
             i07_session = read_i07_live_session(log, captures)
             if i07_session is None:
                 return "replay-failed"
+            if not i07_capture_integrity(log, captures, files):
+                return "capture-integrity"
             cargo_options.extend(("--features", "bevy-shell"))
             test_options.extend(("--ignored", "--exact"))
         opts = {"env": {**os.environ, "E2E_ALL_CAPTURE_DIR": str(captures)}} if captures.name == "i07-full" else {}
@@ -223,6 +239,8 @@ def replay_cause(row, package, test, names, captures, server, log):
     if counts != [("1", "0")] or not passed_test:
         return "replay-failed"
     if row.lower() == "i07":
+        if not i07_capture_integrity(log, captures, files):
+            return "capture-integrity"
         replay = re.findall(r"^I07_NATIVE_REPLAY session=([^\s]+ relog=[^\s]+ final=[^\s]+)$",
                             result.stdout, re.MULTILINE)
         if replay != [i07_session]:

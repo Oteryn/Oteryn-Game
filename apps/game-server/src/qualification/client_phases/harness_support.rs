@@ -37,10 +37,8 @@ pub(super) async fn logout_retrying_busy(
 /// Assert the first logout, read the release once, and finish the TLS exchange.
 pub(super) async fn asserted_logout(
     client: &mut DevClientSession,
-    url: &str,
+    database: &mut sqlx::PgConnection,
 ) -> TestResult<MechanicLogoutReport> {
-    use sqlx::Connection;
-    let mut database = sqlx::PgConnection::connect(url).await?;
     let session = client.join_snapshot().game_session_id;
     mechanic_logout_once(async || {
         let outcome = client.session_mut().logout().await?;
@@ -57,13 +55,13 @@ pub(super) async fn asserted_logout(
                AND current_transport_ref IS NULL)",
         )
         .bind(session.as_bytes().as_slice())
-        .fetch_one(&mut database)
+        .fetch_one(&mut *database)
         .await?;
         if !released {
             return Err(format!("release absent at Accepted logout: session={session:?} {outcome:?}").into());
         }
         client.session_mut().drain_through_logout(outcome).await?;
-        super::evidence(&format!("ASSERTED_LOGOUT session={session:?} command_id={} server_sequence={} tls=close_notify release=observed", outcome.command_id, outcome.result_server_sequence));
+        super::evidence(&format!("ASSERTED_LOGOUT session={} command_id={} server_sequence={} tls=close_notify release=observed", super::uuid_text(session.as_bytes()), outcome.command_id, outcome.result_server_sequence));
         if let Some(path) = std::env::var_os("NODE_BOOT_ASSERTED_LOGOUT_LOG").filter(|path| !path.is_empty()) {
             use tokio::io::AsyncBufReadExt;
             let mut lines = tokio::io::BufReader::new(tokio::fs::File::open(path).await?).lines();
@@ -238,6 +236,32 @@ impl CapacityChange {
             weight_delta,
             command_id: Some(command_id),
         })
+    }
+
+    // The row has already matched a typed command result to its request.
+    pub(in crate::qualification) fn asserted_command(
+        after_sequence: u64,
+        command_id: u64,
+        weight_delta: i64,
+    ) -> Self {
+        Self {
+            after_sequence,
+            command_id: Some(command_id),
+            weight_delta,
+        }
+    }
+
+    pub(in crate::qualification) fn coalesce(&mut self, next: Self) -> TestResult<()> {
+        if next.after_sequence < self.after_sequence {
+            return Err("out-of-order capacity effects".into());
+        }
+        self.weight_delta = self
+            .weight_delta
+            .checked_add(next.weight_delta)
+            .ok_or("capacity effect overflow")?;
+        self.after_sequence = next.after_sequence;
+        self.command_id = next.command_id;
+        Ok(())
     }
 
     pub(in crate::qualification) fn from_fixture(
@@ -489,6 +513,7 @@ pub(in crate::qualification) fn exact_visible_actor<'a>(
 }
 
 #[cfg(test)]
+#[path = "harness_support/tests.rs"]
 mod tests;
 
 /// Correlation for one asserted hit in a live capture. EntityRef includes the incarnation.

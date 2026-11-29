@@ -983,6 +983,23 @@ class CloudRunSummaryTests(unittest.TestCase):
                             'e2e_s18_say_and_whisper_echo_replay -- --nocapture',
                         ])
 
+    def test_i07_capture_integrity_rejects_modified_wire(self):
+        import hashlib
+
+        replay = load('client_replay')
+        with tempfile.TemporaryDirectory() as tmp:
+            capture = Path(tmp) / 'i07-28.json'
+            log = Path(tmp) / 'node.log'
+            data = b'original captured command result'
+            capture.write_bytes(data)
+            log.write_text(
+                f'SEAM_EVIDENCE I07_CAPTURE_DIGEST file={capture.name} '
+                f'sha256={hashlib.sha256(data).hexdigest()}\n'
+            )
+            self.assertTrue(replay.i07_capture_integrity(log, capture.parent, {capture.name}))
+            capture.write_bytes(b'changed captured command result')
+            self.assertFalse(replay.i07_capture_integrity(log, capture.parent, {capture.name}))
+
     def test_i07_replay_is_owned_by_node_boot_and_binds_all_admissions(self):
         replay = load('client_replay')
         first = "01a21926-86bc-7cdc-9169-b3b7b408008b"

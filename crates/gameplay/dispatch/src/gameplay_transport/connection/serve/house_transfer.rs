@@ -34,15 +34,6 @@ pub(super) async fn execute<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmission
         .sequence
         .checked_add(1)
         .ok_or_else(|| command::disconnected("house_transfer.execute.sequence", "none"))?;
-    let status = if next.is_some() {
-        CommandStatus::Accepted
-    } else {
-        CommandStatus::Rejected
-    };
-    let fallback = refusal_payload(command.command_type, true, status, &payload);
-    let payload = fallback
-        .as_ref()
-        .map_or(payload.as_slice(), |bytes| bytes.as_slice());
     let result = encode_command_result(
         session.generation,
         sequence,
@@ -579,23 +570,14 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 .ok_or_else(|| {
                     command::disconnected("house_transfer.serve.result_sequence", "none")
                 })?;
-            let fallback = refusal_payload(
-                command.command_type,
-                selected.command_selected(command.command_type),
-                status,
-                &payload,
-            );
-            let reply = fallback
-                .as_ref()
-                .map_or(payload.as_slice(), |bytes| bytes.as_slice());
             let result =
                 encode_command_result(generation, sequence, command.command_id, status, &payload)
                     .map_err(|error| {
-                        command::disconnected(
-                            "house_transfer.serve.encode_result",
-                            format_args!("{error:?}"),
-                        )
-                    })?;
+                    command::disconnected(
+                        "house_transfer.serve.encode_result",
+                        format_args!("{error:?}"),
+                    )
+                })?;
             commands
                 .terminalize_with(command.command_id, &result, || {})
                 .ok_or_else(|| command::disconnected("house_transfer.serve.terminalize", "none"))?;
