@@ -10,15 +10,42 @@ use std::{
 };
 
 #[test]
+#[ignore = "requires a fresh C04 node-boot capture"]
 fn replays_c04_server_cooldowns_and_refusals() -> Result<(), Box<dyn std::error::Error>> {
-    if let Some(path) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
-        let path = std::path::Path::new(&path);
-        return replay(
-            &std::fs::read(path.join("c04-snapshot.bin"))?,
-            &std::fs::read(path.join("c04-cooldowns.bin"))?,
-            &std::fs::read_to_string(path.join("c04-expected.txt"))?,
-        );
+    let path = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("C04 capture directory required")?;
+    let path = std::path::Path::new(&path);
+    let expected = std::fs::read_to_string(path.join("c04-expected.txt"))?;
+    let run = std::env::var("OTERYN_C04_RUN_ID")?;
+    let metadata = |key: &str| {
+        expected
+            .split_whitespace()
+            .find_map(|field| {
+                let (name, value) = field.split_once('=')?;
+                (name == key).then_some(value)
+            })
+            .ok_or("missing C04 capture metadata")
+    };
+    let before: u64 = metadata("before")?.parse()?;
+    let delta: u64 = metadata("delta")?.parse()?;
+    let result: u64 = metadata("result")?.parse()?;
+    if run.len() != 32
+        || metadata("run")? != run
+        || metadata("session")?.len() != 36
+        || metadata("command")?.parse::<u64>()? == 0
+        || before.checked_add(1) != Some(delta)
+        || result <= delta
+    {
+        return Err("C04 capture does not match this run or command".into());
     }
+    replay(
+        &std::fs::read(path.join("c04-snapshot.bin"))?,
+        &std::fs::read(path.join("c04-cooldowns.bin"))?,
+        &expected,
+    )
+}
+
+#[test]
+fn c04_reducer_accepts_complete_and_sparse_updates() -> Result<(), Box<dyn std::error::Error>> {
     let initial = encode_fixture(&ActorCooldowns {
         server_now_ms: 1000,
         rtt_ms: None,

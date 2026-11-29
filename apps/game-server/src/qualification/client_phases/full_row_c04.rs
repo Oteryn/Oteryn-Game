@@ -155,24 +155,6 @@ async fn cast(
     Ok(client.cast_spell(spell, SpellTarget::None, false).await?)
 }
 
-async fn wait_ready(
-    client: &mut DevClientSession,
-    spell: std::num::NonZeroU32,
-) -> TestResult<oteryn_dev_client::CastOutcome> {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(12);
-    loop {
-        let outcome = cast(client, spell).await?;
-        if outcome.disposition != SpellCastDisposition::CoolingDown {
-            return Ok(outcome);
-        }
-        if tokio::time::Instant::now() >= deadline {
-            return Err(format!("CAST cooldown did not expire reply={outcome:?}").into());
-        }
-        client.service_liveness(Duration::from_millis(50)).await?;
-        client.take_events();
-    }
-}
-
 async fn indexed_cooldown_probes<C>(
     client: &mut C,
     ordinary: NonZeroU32,
@@ -246,6 +228,7 @@ async fn journey(
     client.take_events();
     let started = tokio::time::Instant::now();
     let pz = cast(&mut client, ordinary).await?;
+    evidence(&format!("C04_CAST step=pz outcome={pz:?}"));
     if !refused_without_cost(
         pz.status, pz.disposition, pz.actor_vitals_delta.is_some(), before, mana(&client)?,
     ) {
@@ -431,6 +414,7 @@ async fn journey(
     client.session_mut().attack_target(None).await?;
     let fear_mana = mana(&client)?;
     let feared = cast(&mut client, ordinary).await?;
+    evidence(&format!("C04_CAST step=feared outcome={feared:?}"));
     if !refused_without_cost(
         feared.status, feared.disposition, feared.actor_vitals_delta.is_some(), fear_mana, mana(&client)?,
     ) {
@@ -451,7 +435,7 @@ async fn journey(
         client.service_liveness(Duration::from_millis(50)).await?;
         client.take_events();
     }
-    let recovered = wait_ready(&mut client, ordinary).await?;
+    let recovered = cast(&mut client, ordinary).await?;
     if recovered.disposition != SpellCastDisposition::Cast || recovered.actor_vitals_delta.is_none()
     {
         return Err(format!("post-fear CAST reply={recovered:?}").into());
@@ -480,7 +464,7 @@ async fn journey(
         )
         .into());
     }
-    let post = wait_ready(&mut fresh, ordinary).await?;
+    let post = cast(&mut fresh, ordinary).await?;
     if post.disposition != SpellCastDisposition::Cast || post.actor_vitals_delta.is_none() {
         return Err(format!("fresh admission CAST reply={post:?}").into());
     }
