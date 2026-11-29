@@ -39,13 +39,31 @@ fn quantity(client: &DevClientSession, reference: std::num::NonZeroU32) -> TestR
     Ok(*quantities(client)?.get(&reference.get()).unwrap_or(&0))
 }
 
-async fn logout(client: &mut DevClientSession) -> TestResult {
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("logout refused".into());
+fn verify_no_item_changes(events: Vec<SessionEvent>) -> TestResult {
+    for event in events {
+        match event {
+            SessionEvent::Inventory(_) | SessionEvent::ContainerViews(_) => {
+                return Err(format!("unexpected item publication {event:?}").into());
+            }
+            SessionEvent::GatedSnapshotReplaced(ref delta)
+                if matches!(
+                    delta.value.domain_id,
+                    tree::STATE_DOMAIN_CONTAINER_VIEWS
+                        | oteryn_protocol_oteryn::item_view::STATE_DOMAIN_CHARACTER_INVENTORY
+                ) =>
+            {
+                return Err(format!("unexpected item replacement {event:?}").into());
+            }
+            _ => {}
+        }
     }
     Ok(())
+}
+
+async fn asserted_logout(client: &mut DevClientSession, url: &str) -> TestResult {
+    verify_no_item_changes(client.take_events())?;
+    harness_support::asserted_logout(client, url).await?;
+    verify_no_item_changes(client.take_events())
 }
 
 use oteryn_dev_client::native_session::item_movement::MoveRequest;
@@ -115,7 +133,12 @@ impl TransferEvidence {
                         )
                         .into());
                     }
+                    if self.inventory {
+                        return Err("duplicate inventory publication".into());
+                    }
                     self.inventory = true;
+                } else {
+                    return Err("unexplained inventory publication".into());
                 }
             }
             _ => {}
@@ -156,7 +179,7 @@ async fn fresh_views(
 }
 
 fn action_boundary(client: &mut DevClientSession) -> TestResult<(u64, u64)> {
-    client.take_events();
+    verify_no_item_changes(client.take_events())?;
     Ok((view_revision(client)?, client.last_server_sequence()))
 }
 
@@ -231,36 +254,13 @@ fn verify_stack_order(actual: &[NonZeroU32], expected: &[NonZeroU32]) -> TestRes
 }
 
 fn verify_initial_browse_order(
-    client: &mut DevClientSession,
     field: &tree::ContainerView,
-    at: WorldTilePosition,
     rope: NonZeroU32,
     shovel: NonZeroU32,
 ) -> TestResult {
-    use oteryn_protocol_oteryn::world_map::MapDefinition;
-
-    let map = client
-        .session_mut()
-        .world_map_snapshot()
-        .ok_or("stack order map absent")?;
-    let tile = map
-        .tiles
-        .iter()
-        .find(|tile| {
-            (tile.position.x, tile.position.y, tile.position.floor) == (at.x, at.y, at.floor)
-        })
-        .ok_or("stack order tile absent")?;
-    let expected: Vec<_> = tile
-        .items
-        .iter()
-        .filter_map(|item| match item.definition {
-            MapDefinition::Item(id) if id == rope || id == shovel => Some(id),
-            _ => None,
-        })
-        .collect();
-    if tile.more || expected.len() != 2 || expected[0] == expected[1] {
-        return Err("complete physical rope and shovel stack absent".into());
-    }
+    // TibiaWiki Browse Field lists the lowest item first. The rope was
+    // placed first on the physical tile, followed by the shovel.
+    let expected = [rope, shovel];
     let actual: Vec<_> = field
         .entries
         .iter()
@@ -300,6 +300,7 @@ async fn move_rope(
     destination: ItemMoveDestination,
     expected: ItemMoveOutcome,
 ) -> TestResult {
+    let command_id = client.session_mut().next_command_id();
     let result = client
         .session_mut()
         .move_item_counted(MoveRequest {
@@ -309,6 +310,14 @@ async fn move_rope(
         })
         .await
         .map_err(|error| format!("step=move destination={destination:?} error={error}"))?;
+    if result.outcome != ItemMoveOutcome::Moved {
+        evidence(&format!(
+            "I18B_MOVE_REFUSAL command_id={command_id} server_sequence={} outcome={:?} detail={:?}",
+            client.last_server_sequence(),
+            result.outcome,
+            result.detail
+        ));
+    }
     if result.outcome != expected {
         return Err(format!(
             "step=move destination={destination:?} observed={:?};expected={expected:?}",
@@ -360,6 +369,34 @@ fn verify_transfer_inventory(
     Ok(())
 }
 
+fn verify_relog_inventory(before: &Inventory, after: &Inventory, moved: NonZeroU32) -> TestResult {
+    fn without_handles(mut inventory: Inventory, moved: NonZeroU32) -> Inventory {
+        inventory.entries.retain_mut(|entry| {
+            entry.handle = std::num::NonZeroU64::MIN;
+            entry.item_definition_ref != moved
+        });
+        inventory.entries.sort_by_key(|item| {
+            (
+                item.item_definition_ref,
+                item.count,
+                item.sub_type,
+                item.appearance_id,
+            )
+        });
+        if let Some(backpack) = &mut inventory.main_backpack {
+            backpack.handle = std::num::NonZeroU64::MIN;
+        }
+        for item in &mut inventory.equipment {
+            item.item.handle = std::num::NonZeroU64::MIN;
+        }
+        inventory
+    }
+    if without_handles(before.clone(), moved) != without_handles(after.clone(), moved) {
+        return Err("fresh admission changed unrelated inventory".into());
+    }
+    Ok(())
+}
+
 fn verify_transfer_tile(
     before: &[ItemEntry],
     after: &[ItemEntry],
@@ -371,20 +408,44 @@ fn verify_transfer_tile(
     Ok(())
 }
 
-fn transfer_tile_before(
-    client: &mut DevClientSession,
-    field: &tree::ContainerView,
-) -> TestResult<Vec<ItemEntry>> {
+fn transfer_views_before(client: &mut DevClientSession) -> TestResult<tree::ContainerViews> {
     client
         .session_mut()
         .container_views()
-        .and_then(|snapshot| {
-            snapshot.views.iter().find(|view| {
-                view.view_id == field.view_id && view.container_handle == field.container_handle
-            })
+        .cloned()
+        .ok_or_else(|| "transfer views absent before move".into())
+}
+
+fn verify_transfer_views(
+    before: &tree::ContainerViews,
+    after: &tree::ContainerViews,
+    field: &tree::ContainerView,
+    moved: NonZeroU32,
+) -> TestResult {
+    let mut expected = before.clone();
+    let old = expected
+        .views
+        .iter_mut()
+        .find(|view| {
+            view.view_id == field.view_id && view.container_handle == field.container_handle
         })
-        .map(|view| view.entries.clone())
-        .ok_or_else(|| "transfer tile view absent before move".into())
+        .ok_or("browse source view absent")?;
+    let new = after
+        .views
+        .iter()
+        .find(|view| {
+            view.view_id == field.view_id && view.container_handle == field.container_handle
+        })
+        .ok_or("browse destination view absent")?;
+    verify_transfer_tile(&old.entries, &new.entries, moved)?;
+    old.entries.clone_from(&new.entries);
+    if let (Some(old_page), Some(new_page)) = (&mut old.browse, new.browse) {
+        old_page.total = new_page.total;
+    }
+    if expected != *after {
+        return Err("transfer changed unrelated views or browse metadata".into());
+    }
+    Ok(())
 }
 
 async fn drop_rope(
@@ -397,7 +458,7 @@ async fn drop_rope(
         .inventory()
         .ok_or("inventory absent before transfer")?
         .clone();
-    let tile_before = transfer_tile_before(client, field)?;
+    let views_before = transfer_views_before(client)?;
     let (before, sequence) = action_boundary(client)?;
     let entry = carried_rope(client, rope)?;
     move_rope(
@@ -421,7 +482,7 @@ async fn drop_rope(
         .iter()
         .find(|view| view.view_id == field.view_id)
         .ok_or("browse view disappeared after ground drop")?;
-    verify_transfer_tile(&tile_before, &view.entries, rope)?;
+    verify_transfer_views(&views_before, &delta.value, field, rope)?;
     let item = rope_on_tile(view, at, rope, 1)?.ok_or("dropped rope absent")?;
     Ok((item, delta))
 }
@@ -440,7 +501,7 @@ async fn pick_up_rope(
         .inventory()
         .ok_or("inventory absent before transfer")?
         .clone();
-    let tile_before = transfer_tile_before(client, field)?;
+    let views_before = transfer_views_before(client)?;
     let (before, sequence) = action_boundary(client)?;
     move_rope(
         client,
@@ -463,7 +524,7 @@ async fn pick_up_rope(
         .iter()
         .find(|view| view.view_id == field.view_id)
         .ok_or("browse view disappeared after pickup")?;
-    verify_transfer_tile(&tile_before, &view.entries, rope)?;
+    verify_transfer_views(&views_before, &delta.value, field, rope)?;
     rope_on_tile(view, at, rope, 0)?;
     Ok(delta)
 }
@@ -561,7 +622,7 @@ async fn refuse_field_move(
     use oteryn_protocol_oteryn::item_look as look;
 
     let before = RefusalState::read(client)?;
-    client.take_events();
+    verify_no_item_changes(client.take_events())?;
     move_rope(client, entry, destination, ItemMoveOutcome::NotSupported).await?;
     // A subsequent read-only command consumes queued pushes from the refused move.
     let payload = look::encode_item_look_intent(look::ItemLookIntent {
@@ -628,10 +689,109 @@ fn capture_drag_inventory(client: &DevClientSession, delta: &ViewsDelta) -> Test
     Ok(())
 }
 
+#[derive(Debug, PartialEq, Eq, sqlx::FromRow)]
+struct DurableItem {
+    id: String,
+    definition: String,
+    revision: String,
+    count: i64,
+    location: String,
+}
+
+async fn durable_items(
+    database: &mut sqlx::PgConnection,
+    character: &[u8; 16],
+) -> TestResult<Vec<DurableItem>> {
+    Ok(sqlx::query_as(
+        "WITH RECURSIVE carried(item_instance_id, location) AS (
+             SELECT item_instance_id, 'backpack'::text FROM game_item_container_slots
+              WHERE character_id = encode($1, 'hex')::uuid
+             UNION ALL
+             SELECT item_instance_id, 'equipment:' || slot FROM game_character_equipment_slots
+              WHERE character_id = encode($1, 'hex')::uuid
+             UNION ALL
+             SELECT item_instance_id, 'main:' || parent_item_instance_id || ':' || placement_ordinal
+               FROM game_item_container_entries WHERE character_id = encode($1, 'hex')::uuid
+             UNION ALL
+             SELECT entry.item_instance_id, 'nested:' || entry.parent_item_instance_id || ':' || entry.placement_ordinal
+               FROM game_item_nested_entries entry JOIN carried parent
+                 ON parent.item_instance_id = entry.parent_item_instance_id
+         )
+         SELECT item_instance_id::text AS id, definition_production_key AS definition,
+                definition_revision_ref AS revision, quantity AS count, location
+           FROM carried JOIN game_item_instances USING (item_instance_id)
+         UNION ALL
+         SELECT item_instance_id::text, item.definition_production_key, item.definition_revision_ref,
+                item.quantity, 'ground:' || encode(ground.spatial_position, 'hex')
+           FROM game_item_ground_locations ground JOIN game_item_instances item USING (item_instance_id)
+           JOIN game_character_starter_grants grant_row USING (item_instance_id)
+          WHERE grant_row.character_id = encode($1, 'hex')::uuid
+         ORDER BY id",
+    )
+    .bind(character.as_slice())
+    .fetch_all(database)
+    .await?)
+}
+
+fn verify_durable_items(
+    baseline: &[DurableItem],
+    actual: &[DurableItem],
+    rope: &str,
+    shovel: &str,
+    rope_location: &str,
+) -> TestResult {
+    if baseline.len() != actual.len() {
+        return Err(format!("durable item count changed: {baseline:?} -> {actual:?}").into());
+    }
+    for (before, after) in baseline.iter().zip(actual) {
+        let location_matches = if before.id == rope {
+            after.location.starts_with(rope_location)
+        } else if before.id == shovel {
+            after.location.starts_with("main:")
+        } else {
+            after.location == before.location
+        };
+        if !location_matches
+            || before.id != after.id
+            || before.definition != after.definition
+            || before.revision != after.revision
+            || before.count != after.count
+        {
+            return Err(format!("unexpected durable item change: {before:?} -> {after:?}").into());
+        }
+    }
+    Ok(())
+}
+
+fn exact_starter(items: &[DurableItem], definition: &str) -> TestResult<String> {
+    let matches: Vec<_> = items
+        .iter()
+        .filter(|item| item.definition == definition)
+        .collect();
+    let [item] = matches.as_slice() else {
+        return Err(format!("expected a unique durable starter item {definition}").into());
+    };
+    if item.count != 1 || !item.location.starts_with("main:") {
+        return Err(format!("starter item not carried: {item:?}").into());
+    }
+    Ok(item.id.clone())
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let rope = provisioning::item_reference(&provisioning::item_index()?, 3003)?;
     let mut client = connect_world(clients, 0xf2).await?;
+    use sqlx::Connection;
+
     let initial_session = client.join_snapshot().game_session_id;
+    let character = &clients.characters[1];
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let durable_before = durable_items(&mut database, character).await?;
+    let durable_rope = exact_starter(&durable_before, "oteryn:item.tibia.i3003")?;
+    let durable_shovel = exact_starter(&durable_before, "oteryn:item.tibia.i3457")?;
+    let inventory_before = client
+        .inventory()
+        .cloned()
+        .ok_or("starter inventory absent")?;
     let position = client.world_spatial().actor_position;
     let at = WorldTilePosition {
         x: position.x,
@@ -686,19 +846,32 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err("I18b reorder requires explicit slot capability".into());
     }
     let current_rope = rope_on_tile(populated, at, rope, 1)?.ok_or("reorder rope absent")?;
+    verify_initial_browse_order(populated, rope, shovel)?;
     let destination = reorder_destination(populated, current_rope, shovel_on_tile)?;
     refuse_field_move(&mut client, current_rope, destination).await?;
     browse_close(&mut client, field.view_id).await?;
     let (reopened, _) = browse_open(&mut client, at).await?;
-    verify_initial_browse_order(&mut client, &reopened, at, rope, shovel)?;
+    verify_initial_browse_order(&reopened, rope, shovel)?;
     let reopened_shovel =
         rope_on_tile(&reopened, at, shovel, 1)?.ok_or("reopened shovel absent")?;
     pick_up_rope(&mut client, &reopened, at, shovel, reopened_shovel).await?;
-    logout(&mut client).await?;
+    asserted_logout(&mut client, clients.url).await?;
     drop(client);
 
     let mut client = connect_world(clients, 0xf2).await?;
     let ground_session = client.join_snapshot().game_session_id;
+    verify_durable_items(
+        &durable_before,
+        &durable_items(&mut database, character).await?,
+        &durable_rope,
+        &durable_shovel,
+        "ground:",
+    )?;
+    verify_relog_inventory(
+        &inventory_before,
+        client.inventory().ok_or("ground relog inventory absent")?,
+        rope,
+    )?;
     if ground_session == initial_session || quantity(&client, rope)? != 0 {
         return Err("step=ground-relog observed=unexpected-session-or-carried-rope".into());
     }
@@ -706,10 +879,22 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let persisted = rope_on_tile(&field, at, rope, 1)?.ok_or("ground rope lost after relog")?;
     pick_up_rope(&mut client, &field, at, rope, persisted).await?;
 
-    logout(&mut client).await?;
+    asserted_logout(&mut client, clients.url).await?;
     drop(client);
     let mut client = connect_world(clients, 0xf2).await?;
     let restored_session = client.join_snapshot().game_session_id;
+    verify_durable_items(
+        &durable_before,
+        &durable_items(&mut database, character).await?,
+        &durable_rope,
+        &durable_shovel,
+        "main:",
+    )?;
+    verify_relog_inventory(
+        &inventory_before,
+        client.inventory().ok_or("pickup relog inventory absent")?,
+        rope,
+    )?;
     if restored_session == ground_session
         || restored_session == initial_session
         || quantity(&client, rope)? != 1
@@ -718,7 +903,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
     let (field, _) = browse_open(&mut client, at).await?;
     rope_on_tile(&field, at, rope, 0)?;
-    logout(&mut client).await?;
+    asserted_logout(&mut client, clients.url).await?;
     Ok("starter-rope;ground-drop=2;browse-pickup=2;virtual-deposit-refused;occupied-slot-reorder-refused;refusals-preserve-full-inventory-and-views;ground-relog=backpack-0,tile-1;pickup-relog=backpack-1,tile-0".to_owned())
 }
 

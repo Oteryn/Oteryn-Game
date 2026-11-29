@@ -8,6 +8,9 @@ use std::path::Path;
 #[path = "full_e2ef3.rs"]
 mod full_e2ef3;
 
+#[path = "harness_support.rs"]
+mod harness_support;
+
 #[path = "general_stats.rs"]
 mod general_stats;
 

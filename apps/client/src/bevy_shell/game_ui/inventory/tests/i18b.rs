@@ -196,7 +196,10 @@ async fn replay_live_browse_field(
     let mut app = App::new();
     app.add_plugins(MinimalPlugins);
     crate::bevy_shell::ui::window_layout::test_ui_layout(&mut app, UVec2::new(1280, 900));
-    app.init_resource::<InventoryUi>()
+    app.add_message::<bevy::winit::RawWinitWindowEvent>()
+        .init_non_send::<crate::bevy_shell::input::NativeInput>()
+        .init_resource::<crate::bevy_shell::game_ui::viewport::WorldViewport>()
+        .init_resource::<InventoryUi>()
         .insert_non_send(host(link)?)
         .add_systems(
             Startup,
@@ -207,11 +210,13 @@ async fn replay_live_browse_field(
             (
                 crate::bevy_shell::ui::project_toolbar,
                 super::super::super::project,
+                crate::bevy_shell::input::route,
                 view::project,
             )
                 .chain(),
         );
     world_drag::install(&mut app);
+    crate::bevy_shell::game_ui::modal::install(&mut app);
     app.add_systems(PostStartup, |mut cameras: Query<&mut Camera>| {
         for mut camera in &mut cameras {
             camera.computed.target_info = Some(bevy::camera::RenderTargetInfo {
@@ -334,6 +339,7 @@ async fn replay_live_browse_field(
         assert_eq!(count, expected);
         if !(phase == "after-pickup" && matches!(fault, ReplayFault::StaleRopeSlot)) {
             app.update();
+            app.update();
         }
         let mut slots = app.world_mut().query::<&Slot>();
         let visible_rope = slots
@@ -384,6 +390,13 @@ fn drag_to_backpack(
         input::{ButtonState, mouse::MouseButtonInput},
         picking::{hover::HoverMap, pointer::PointerId},
         window::{CursorMoved, WindowEvent},
+        winit::RawWinitWindowEvent,
+    };
+
+    use winit::{
+        dpi::PhysicalPosition,
+        event::{DeviceId, ElementState, WindowEvent as RawEvent},
+        window::WindowId,
     };
 
     let mut slots = app.world_mut().query::<(Entity, &Slot)>();
@@ -444,7 +457,22 @@ fn drag_to_backpack(
             .translation)
     };
     let (start, end) = (center(source)?, center(target)?);
-    let move_cursor = |app: &mut App, position, delta| {
+    let send_raw = |app: &mut App, event| {
+        app.world_mut().write_message(RawWinitWindowEvent {
+            window_id: WindowId::dummy(),
+            event,
+        });
+    };
+    send_raw(app, RawEvent::Focused(true));
+    app.update();
+    let move_cursor = |app: &mut App, position: Vec2, delta| {
+        send_raw(
+            app,
+            RawEvent::CursorMoved {
+                device_id: DeviceId::dummy(),
+                position: PhysicalPosition::new(f64::from(position.x), f64::from(position.y)),
+            },
+        );
         app.world_mut()
             .write_message(WindowEvent::CursorMoved(CursorMoved {
                 window,
@@ -454,6 +482,17 @@ fn drag_to_backpack(
         app.update();
     };
     let button = |app: &mut App, state| {
+        send_raw(
+            app,
+            RawEvent::MouseInput {
+                device_id: DeviceId::dummy(),
+                state: match state {
+                    ButtonState::Pressed => ElementState::Pressed,
+                    ButtonState::Released => ElementState::Released,
+                },
+                button: winit::event::MouseButton::Left,
+            },
+        );
         app.world_mut()
             .write_message(WindowEvent::MouseButtonInput(MouseButtonInput {
                 button: MouseButton::Left,
@@ -473,7 +512,8 @@ fn drag_to_backpack(
     if !matches!(fault, ReplayFault::MissingDragStart) {
         button(app, ButtonState::Pressed);
     }
-    move_cursor(app, start + Vec2::X, Vec2::X);
+    let drag_offset = 5. * Vec2::X;
+    move_cursor(app, start + drag_offset, drag_offset);
     if !matches!(fault, ReplayFault::MissingDragStart) {
         assert_eq!(
             app.world().resource::<InventoryUi>().dragged,
@@ -481,7 +521,7 @@ fn drag_to_backpack(
             "Bevy did not begin the browse drag",
         );
     }
-    move_cursor(app, end, end - start - Vec2::X);
+    move_cursor(app, end, end - start - drag_offset);
     let hover = app.world().resource::<HoverMap>();
     if hover
         .get(&PointerId::Mouse)
