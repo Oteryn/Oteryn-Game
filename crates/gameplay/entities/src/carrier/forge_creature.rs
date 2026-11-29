@@ -6,6 +6,25 @@ use oteryn_gameplay_domain::domain::forge_creature::{
     INFLUENCED_SIMULTANEOUS_MAX, plan_fiendish_tick,
 };
 use sha2::{Digest, Sha256};
+use std::time::Duration;
+
+const FIENDISH_LIFETIME: Duration = Duration::from_hours(1);
+const FIENDISH_WARNING: Duration = Duration::from_mins(15);
+// The owner stores both deadlines in the existing Forge population slot. Its
+// high bit distinguishes a live reversion from a slain fiend's replacement.
+const LIVE_DEADLINE: u64 = 1 << (u64::BITS - 1);
+
+pub struct LiveFiend {
+    pub position: MovementLocalPosition,
+    pub reverts_at: u64,
+}
+
+impl LiveFiend {
+    pub fn warning(&self, now: u64) -> Option<Duration> {
+        let remaining = Duration::from_micros(self.reverts_at.checked_sub(now)?);
+        (!remaining.is_zero() && remaining <= FIENDISH_WARNING).then_some(remaining)
+    }
+}
 
 // Canary's Game::updateForgeableMonsters maintenance cadence, in owner semantic time.
 pub(super) const POPULATION_TICK_MICROS: u64 = 10_000_000;
@@ -80,22 +99,76 @@ impl ChannelRuntimeV1 {
         Ok(())
     }
 
+    /// The closest still-live Forge incarnation and its owner-clock reversion deadline.
+    pub fn nearest_fiendish(&self, caster: MovementLocalPosition, now: u64) -> Option<LiveFiend> {
+        self.forge_fiends
+            .iter()
+            .filter_map(|(actor, deadline)| {
+                let due = deadline.filter(|due| due & LIVE_DEADLINE != 0)? & !LIVE_DEADLINE;
+                let target = self.companion_snapshot(*actor).ok()?;
+                (target.forge == Some(ForgeCreature::Fiendish) && now < due).then_some(LiveFiend {
+                    position: target.position,
+                    reverts_at: due,
+                })
+            })
+            .min_by_key(|fiend| {
+                let target = fiend.position;
+                caster
+                    .x
+                    .abs_diff(target.x)
+                    .max(caster.y.abs_diff(target.y))
+                    .max(u32::from(caster.floor.abs_diff(target.floor)))
+            })
+    }
+
+    fn revert_fiendish(&mut self, actor: ExactActorRef, maximum: i64) -> Result<(), CarrierError> {
+        self.assert_actor_spell_unreserved(actor)?;
+        let index = self.carrier.validate_ref(&self.continuity, actor.0)?;
+        let Slot::CreatureOccupied {
+            health,
+            spell_combat,
+            ..
+        } = &mut self.carrier.slots[index]
+        else {
+            return Err(CarrierError::NotCreature);
+        };
+        *health = maximum;
+        spell_combat.maximum_health = maximum;
+        spell_combat.forge = None;
+        Ok(())
+    }
+
     pub(super) fn drive_forge_population(&mut self, now: u64) -> Result<(), CarrierError> {
-        // Observe only the three retained incarnations on ordinary owner turns. A dead
-        // fiend holds its population slot until its own replacement deadline.
+        let mut reverted = Vec::new();
+        // These entries are bounded by the existing fiend population cap.
         for index in 0..self.forge_fiends.len() {
-            let (actor, due) = self.forge_fiends[index];
-            if due.is_none() && self.companion_snapshot(actor).is_err() {
-                let due = now.saturating_add(FIENDISH_RESPAWN_MICROS);
-                self.forge_fiends[index].1 = Some(due);
-                self.forge_next_tick_micros = self.forge_next_tick_micros.min(due);
+            let (actor, Some(deadline)) = self.forge_fiends[index] else {
+                continue;
+            };
+            if deadline & LIVE_DEADLINE == 0 {
+                continue;
+            }
+            let Ok(snapshot) = self.companion_snapshot(actor) else {
+                let replacement = now
+                    .saturating_add(FIENDISH_RESPAWN_MICROS)
+                    .min(LIVE_DEADLINE - 1);
+                self.forge_fiends[index].1 = Some(replacement);
+                self.forge_next_tick_micros = self.forge_next_tick_micros.min(replacement);
+                continue;
+            };
+            if now >= deadline & !LIVE_DEADLINE && !self.actor_spell_reserved(actor) {
+                self.revert_fiendish(actor, snapshot.state.policy.maximum_health)?;
+                self.forge_fiends[index].1 = None;
+                self.forge_next_tick_micros = now;
+                reverted.push(actor);
             }
         }
         if now < self.forge_next_tick_micros {
             return Ok(());
         }
-        self.forge_fiends
-            .retain(|(_, due)| due.is_none_or(|due| now < due));
+        self.forge_fiends.retain(|(_, due)| {
+            due.is_some_and(|deadline| deadline & LIVE_DEADLINE != 0 || now < deadline)
+        });
         let available =
             usize::from(FIENDISH_SIMULTANEOUS_MAX).saturating_sub(self.forge_fiends.len());
         let mut candidates = Vec::new();
@@ -106,6 +179,9 @@ impl ChannelRuntimeV1 {
         for source in &self.carrier.spawns {
             for (ordinal, cell) in source.cells.iter().enumerate() {
                 let Some(actor) = cell.live else { continue };
+                if reverted.contains(&actor) {
+                    continue;
+                }
                 let Ok(snapshot) = self.companion_snapshot(actor) else {
                     continue;
                 };
@@ -130,6 +206,9 @@ impl ChannelRuntimeV1 {
                 .unwrap_or_default(),
         );
         let plan = plan_fiendish_tick(now, seed, &existing, &candidates);
+        let reverts_at = now
+            .saturating_add(FIENDISH_LIFETIME.as_micros() as u64)
+            .min(LIVE_DEADLINE - 1);
         let mut selected = 0;
         for identity in &plan.selected {
             if selected < available
@@ -137,7 +216,8 @@ impl ChannelRuntimeV1 {
                 && let Some((_, actor)) = actors.iter().find(|(id, _)| id == identity)
             {
                 self.apply_forge_classification(*actor, ForgeCreature::Fiendish)?;
-                self.forge_fiends.push((*actor, None));
+                self.forge_fiends
+                    .push((*actor, Some(reverts_at | LIVE_DEADLINE)));
                 selected += 1;
             }
         }
@@ -175,7 +255,8 @@ impl ChannelRuntimeV1 {
         self.forge_next_tick_micros = self
             .forge_fiends
             .iter()
-            .filter_map(|(_, due)| *due)
+            .filter_map(|(_, due)| due.map(|deadline| deadline & !LIVE_DEADLINE))
+            .filter(|deadline| now < *deadline)
             .min()
             .unwrap_or(next_scan)
             .min(next_scan);
@@ -191,8 +272,7 @@ mod tests {
     };
     use super::*;
 
-    #[test]
-    fn forge_creature_native_spawn_scales_health_retains_marker_and_replaces_incarnation() {
+    fn forge_population_fixture() -> ChannelRuntimeV1 {
         let mut current = super::super::tests::runtime(16);
         let pin = current.content_pin().clone();
         let policy = CompiledCreaturePolicy {
@@ -255,6 +335,59 @@ mod tests {
                 .remaining,
             0
         );
+        current
+    }
+
+    #[test]
+    fn fiendish_creature_reverts_after_one_hour() {
+        let mut runtime = forge_population_fixture();
+        let selected_at = POPULATION_TICK_MICROS;
+        runtime
+            .drive_spawn_respawns(selected_at, |_, _| false)
+            .unwrap();
+        let actors: Vec<_> = runtime
+            .spawn_point_creatures()
+            .into_iter()
+            .filter_map(|(_, _, actor)| actor)
+            .filter(|actor| {
+                runtime.companion_snapshot(*actor).unwrap().forge == Some(ForgeCreature::Fiendish)
+            })
+            .collect();
+        assert!(!actors.is_empty());
+        let reverts_at = selected_at + std::time::Duration::from_hours(1).as_micros() as u64;
+        let caster = runtime.companion_snapshot(actors[0]).unwrap().position;
+        let warning = Duration::from_mins(15);
+        let warns_at = reverts_at - warning.as_micros() as u64;
+        let target = runtime.nearest_fiendish(caster, warns_at - 1).unwrap();
+        assert_eq!(target.reverts_at, reverts_at);
+        assert_eq!(target.position, caster);
+        assert_eq!(target.warning(warns_at - 1), None);
+        assert_eq!(target.warning(warns_at), Some(warning));
+        runtime
+            .drive_spawn_respawns(reverts_at - 1, |_, _| false)
+            .unwrap();
+        assert!(
+            actors
+                .iter()
+                .all(|actor| runtime.companion_snapshot(*actor).unwrap().forge
+                    == Some(ForgeCreature::Fiendish))
+        );
+        runtime
+            .drive_spawn_respawns(reverts_at, |_, _| false)
+            .unwrap();
+        for actor in actors {
+            let snapshot = runtime.companion_snapshot(actor).unwrap();
+            assert_ne!(snapshot.forge, Some(ForgeCreature::Fiendish));
+            assert_eq!(
+                snapshot.maximum_health,
+                snapshot.state.policy.maximum_health
+            );
+        }
+    }
+
+    #[test]
+    fn forge_creature_native_spawn_scales_health_retains_marker_and_replaces_incarnation() {
+        let mut current = forge_population_fixture();
         for (_, _, actor) in current.spawn_point_creatures() {
             let snapshot = current.companion_snapshot(actor.unwrap()).unwrap();
             assert_eq!(

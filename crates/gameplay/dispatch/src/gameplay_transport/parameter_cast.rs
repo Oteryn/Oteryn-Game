@@ -20,7 +20,8 @@ use crate::durability::spell_items_abi::*;
 use crate::durability::spell_owner_commit::{SpellLanePermit, SpellWriterPass};
 use crate::durability::{DurabilityError, spell_item_transaction as items};
 use crate::foundation::{
-    ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId, StagedSpellBatch,
+    ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId, MovementLocalPosition,
+    StagedSpellBatch,
 };
 use crate::spell::cast::{PlayerSpellState, prepare_native_callback_owner_cast_with_caster};
 use crate::spell::combat_batch::OwnerCombatBatch;
@@ -310,6 +311,56 @@ pub(super) fn source_feedback(
         },
     }))
 }
+fn prepare_find_fiend(
+    runtime: &ChannelRuntimeV1,
+    caster: MovementLocalPosition,
+    now: SemanticTimeMicros,
+    parameter: Option<&str>,
+) -> Result<ParameterSpellCastResult, SpellCastDisposition> {
+    if parameter.is_some() {
+        return Err(SpellCastDisposition::Rejected);
+    }
+    let Some(target) = runtime.nearest_fiendish(caster, now.get()) else {
+        return Ok(ParameterSpellCastResult {
+            disposition: SpellCastDisposition::Rejected,
+            feedback: Some(PrivateSpellFeedback {
+                text: "At the moment there is no fiend with special loot roaming this world."
+                    .into(),
+                effect: PrivateSpellEffect::Poff,
+            }),
+            editor: None,
+        });
+    };
+    let dx = caster
+        .x
+        .checked_sub(target.position.x)
+        .ok_or(SpellCastDisposition::Rejected)?;
+    let dy = caster
+        .y
+        .checked_sub(target.position.y)
+        .ok_or(SpellCastDisposition::Rejected)?;
+    let dz = i32::from(caster.floor) - i32::from(target.position.floor);
+    let located = oteryn_gameplay_spell_rules::locate::locate_fiend(dx, dy, dz);
+    let mut text = format!("The monster {}.", located.phrase());
+    if let Some(remaining) = target.warning(now.get()) {
+        let seconds = remaining.as_secs().max(1);
+        let minute = std::time::Duration::from_mins(1).as_secs();
+        text.push_str(" This monster will stay fiendish for less than");
+        if seconds >= minute {
+            text.push_str(&format!(" {} minutes and", seconds / minute));
+        }
+        text.push_str(&format!(" {} seconds.", seconds % minute));
+    }
+    Ok(ParameterSpellCastResult {
+        disposition: SpellCastDisposition::Cast,
+        feedback: Some(PrivateSpellFeedback {
+            text,
+            effect: PrivateSpellEffect::MagicBlue,
+        }),
+        editor: None,
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn prepare_parameter(
     tx: &mut Transaction<'_, Postgres>,
@@ -465,6 +516,9 @@ async fn prepare_parameter(
     };
     match behavior["key"].as_str() {
         Some("creature_appearance") => (),
+        Some("locate_message") if params["source"].as_str() == Some("nearest_fiendish") => {
+            result = prepare_find_fiend(runtime, p, now, intent.parameter.as_deref())?;
+        }
         Some("locate_message") if params["source"].as_str() == Some("online_player") => {
             let plan = crate::spell::find_person_execution::plan_find_person_in_transaction(
                 tx,
@@ -1351,6 +1405,73 @@ mod tests {
         assert_eq!(protected.effect, PrivateSpellEffect::None);
         assert!(source_feedback("unqualified_source_message", None).is_err());
     }
+    #[test]
+    fn find_fiend_uses_tibiawiki_far_threshold() {
+        use crate::content::creature_policy::CompiledCreaturePolicies;
+        use crate::content::native_gameplay::callback_native_policy_fixture_at;
+        let (mut runtime, actor, _) =
+            crate::gameplay_transport::actor_spell::tests::runtime_with_capacity(90, 16);
+        let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../content/spells.manifest.json");
+        let fixture = callback_native_policy_fixture_at(&manifest).unwrap();
+        let policy = fixture
+            .policies()
+            .policies()
+            .iter()
+            .find(|policy| policy.forge_difficulty.is_some())
+            .unwrap()
+            .as_ref()
+            .clone();
+        let spawn = (
+            (275, 0, 0),
+            60_000,
+            policy.definition_key.clone(),
+            u64::try_from(policy.maximum_health).unwrap(),
+            false,
+        );
+        runtime
+            .install_companion_policies(
+                CompiledCreaturePolicies::from_active_artifact(
+                    runtime.content_pin().server_artifact_digest(),
+                    vec![policy],
+                )
+                .unwrap(),
+            )
+            .unwrap();
+        runtime
+            .begin_activation_spawn_sources(vec![(vec![spawn], 5_000)])
+            .unwrap();
+        runtime.realize_activation_spawn_window(0).unwrap();
+        let selected_at = std::time::Duration::from_mins(1).as_micros() as u64;
+        runtime
+            .drive_spawn_respawns(selected_at, |_, _| false)
+            .unwrap();
+
+        let origin = MovementLocalPosition {
+            x: 0,
+            y: 0,
+            floor: 0,
+        };
+        runtime
+            .initialize_pinned_test_position(actor, origin)
+            .unwrap();
+        let caster = runtime.read_actor_position(actor).unwrap().position();
+        let now = SemanticTimeMicros::from_micros(selected_at);
+        for (caster, expected) in [
+            (caster, "The monster is far to the east."),
+            (
+                MovementLocalPosition { x: -1, ..caster },
+                "The monster is very far to the east.",
+            ),
+        ] {
+            let result = prepare_find_fiend(&runtime, caster, now, None).unwrap();
+            assert_eq!(result.disposition, SpellCastDisposition::Cast);
+            let feedback = result.feedback.unwrap();
+            assert_eq!(feedback.effect, PrivateSpellEffect::MagicBlue);
+            assert_eq!(feedback.text, expected);
+        }
+    }
+
     /// MAGIC-CAST-1: on a bundle World (no fixture room, the combat room is the entry room's
     /// bundle view) locate messages and vertical moves read the combat room. House access stays
     /// closed; on a fixture World every parameter cast reads the fixture room.
