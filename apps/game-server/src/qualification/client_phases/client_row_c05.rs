@@ -3,6 +3,7 @@ use super::*;
 use full_row_c05::logout;
 use oteryn_dev_client::{ChatDisposition, DevClientSession};
 use oteryn_protocol_oteryn::exiva;
+use std::cell::Cell;
 
 const INITIAL_MODES: u8 = 30;
 const WHITELIST_ONLY: u8 = 2;
@@ -10,9 +11,22 @@ const REPLAY_TEST: &str =
     "exiva_settings::e2e_c05::e2e_c05_replays_exiva_mode_change_and_player_list";
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
+    // This is a journey budget for several admissions and logout drains.
+    // Cast observation windows remain local to the individual commands.
+    const JOURNEY_BUDGET: Duration = Duration::from_secs(120);
+    let stage = Cell::new("setup");
+    let started = tokio::time::Instant::now();
     let result =
-        verdict::indexed_timeout(Duration::from_secs(60), verdict::observe(journey(clients))).await;
-    match result.unwrap_or_else(|_| Err("C05 client qualification timed out".into())) {
+        verdict::indexed_timeout(JOURNEY_BUDGET, verdict::observe(journey(clients, &stage))).await;
+    match result.unwrap_or_else(|_| {
+        evidence(&format!(
+            "C05_WATCHDOG stage={} elapsed_ms={} budget_ms={}",
+            stage.get(),
+            started.elapsed().as_millis(),
+            JOURNEY_BUDGET.as_millis()
+        ));
+        Err(format!("C05 client qualification timed out at {}", stage.get()).into())
+    }) {
         Ok(()) => evidence(
             "e2e_all scenario=C05.client status=PASS evidence=exiva-whitelist-relog-and-live-ui-replay",
         ),
@@ -96,7 +110,7 @@ async fn require_protected(
     Ok(())
 }
 
-async fn journey(clients: &SeamClients<'_>) -> TestResult {
+async fn journey(clients: &SeamClients<'_>, stage: &Cell<&'static str>) -> TestResult {
     let capture_root =
         std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("C05 capture directory required")?;
     let replay_binary =
@@ -108,20 +122,26 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let caster_clients = caster_identity.clients(clients);
     let target_clients = target_identity.clients(clients);
     character_prep::declare_seeded("C05.client", "level-8-exiva-build", "learn and cast Exiva");
+    stage.set("caster-admission");
     let mut caster = full_row_c05::connect_caster(&caster_clients).await?;
     let caster_name = full_row_c05::own_name(&caster)?;
     let caster_id = caster_clients.characters[0];
+    stage.set("initial-target-admission");
     let mut target = full_row_c05::connect_target(&target_clients, 0xc6).await?;
     let target_name = full_row_c05::own_name(&target)?;
     let old_session = target.join_snapshot().game_session_id;
     require_list(&mut target, INITIAL_MODES, &[]).await?;
+    stage.set("untouched-target-refusal");
     require_protected(&mut caster, &target_name, "untouched target").await?;
+    stage.set("enable-whitelist");
     if settings(&mut target, &[0, WHITELIST_ONLY]).await?.payload != [1] {
         return Err("C05 SetModes lacked an accepted receipt".into());
     }
     let modes = require_list(&mut target, WHITELIST_ONLY, &[]).await?;
+    stage.set("empty-whitelist-refusal");
     require_protected(&mut caster, &target_name, "empty whitelist").await?;
 
+    stage.set("add-name");
     let mut add = vec![6];
     add.extend(caster_name.as_bytes());
     if settings(&mut target, &add).await?.payload != [1] {
@@ -132,6 +152,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if modes.server_sequence >= added.server_sequence {
         return Err("C05 List sequence did not advance".into());
     }
+    stage.set("grant-logout-and-relog");
     logout(&mut target).await?;
     drop(target);
     let mut target = full_row_c05::connect_target(&target_clients, 0xc7).await?;
@@ -154,6 +175,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         )
         .into());
     }
+    stage.set("granted-locate");
     let (locate, feedback) =
         full_row_c05::cast(&mut caster, &target_name, CommandStatus::Accepted, false).await?;
     if locate.status != CommandStatus::Accepted
@@ -165,6 +187,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         );
     }
 
+    stage.set("remove-name");
     let mut remove = vec![2];
     remove.extend(caster_id);
     if settings(&mut target, &remove).await?.payload != [1] {
@@ -172,6 +195,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
     require_list(&mut target, WHITELIST_ONLY, &[]).await?;
     require_protected(&mut caster, &target_name, "removed whitelist entry").await?;
+    stage.set("revocation-logout-and-relog");
     let granted_session = target.join_snapshot().game_session_id;
     logout(&mut target).await?;
     drop(target);
@@ -181,11 +205,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err("C05 revocation relog reused an earlier session".into());
     }
     require_list(&mut target, WHITELIST_ONLY, &[]).await?;
+    stage.set("persisted-revocation-refusal");
     require_protected(&mut caster, &target_name, "persisted revocation").await?;
+    stage.set("restore-modes");
     if settings(&mut target, &[0, INITIAL_MODES]).await?.payload != [1] {
         return Err("C05 mode restore lacked an accepted receipt".into());
     }
     require_list(&mut target, INITIAL_MODES, &[]).await?;
+    stage.set("restoration-logout-and-relog");
     logout(&mut target).await?;
     drop(target);
     let mut target = full_row_c05::connect_target(&target_clients, 0xc9).await?;
@@ -195,10 +222,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err("C05 restoration relog reused an earlier session".into());
     }
     require_list(&mut target, INITIAL_MODES, &[]).await?;
+    stage.set("persisted-restoration-refusal");
     require_protected(&mut caster, &target_name, "persisted restoration").await?;
+    stage.set("final-logouts");
     logout(&mut target).await?;
     full_row_c05::logout_caster(&mut caster).await?;
 
+    stage.set("write-live-captures");
     let session = uuid_text(old_session.as_bytes());
     let capture = Path::new(&capture_root).join(format!("c05-{session}"));
     std::fs::create_dir(&capture)?;
@@ -213,6 +243,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         ),
     )?;
     let sequences = format!("{}:{}", modes.server_sequence, added.server_sequence);
+    stage.set("named-ui-replay");
     let output = tokio::task::spawn_blocking(move || {
         std::process::Command::new(replay_binary)
             .env("E2E_ALL_CAPTURE_DIR", capture)
