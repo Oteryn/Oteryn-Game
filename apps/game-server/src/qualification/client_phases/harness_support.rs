@@ -38,17 +38,19 @@ pub(super) async fn logout_retrying_busy(
 pub(super) async fn asserted_logout(
     client: &mut DevClientSession,
     url: &str,
-) -> TestResult<MechanicLogoutReport> {
+) -> TestResult<(LogoutOutcome, Vec<u8>)> {
     use sqlx::Connection;
     let mut database = sqlx::PgConnection::connect(url).await?;
     let session = client.join_snapshot().game_session_id;
-    mechanic_logout_once(async || {
-        let outcome = client.session_mut().logout().await?;
+    {
+        let (outcome, frame) = client.session_mut().logout_with_frame().await?;
         let duplicates = client.session_mut().take_duplicate_outcomes();
         if !duplicates.is_empty() {
             return Err(format!("duplicate outcomes through logout: {duplicates:?}").into());
         }
-        if outcome.status != CommandStatus::Accepted || outcome.result != Some(LogoutResult::Accepted) {
+        if outcome.status != CommandStatus::Accepted
+            || outcome.result != Some(LogoutResult::Accepted)
+        {
             return Err(format!("asserted logout refused: {outcome:?}").into());
         }
         let released: bool = sqlx::query_scalar(
@@ -60,23 +62,33 @@ pub(super) async fn asserted_logout(
         .fetch_one(&mut database)
         .await?;
         if !released {
-            return Err(format!("release absent at Accepted logout: session={session:?} {outcome:?}").into());
+            return Err(format!(
+                "release absent at Accepted logout: session={session:?} {outcome:?}"
+            )
+            .into());
         }
         client.session_mut().drain_through_logout(outcome).await?;
-        super::evidence(&format!("ASSERTED_LOGOUT session={session:?} command_id={} server_sequence={} tls=close_notify release=observed", outcome.command_id, outcome.result_server_sequence));
-        if let Some(path) = std::env::var_os("NODE_BOOT_ASSERTED_LOGOUT_LOG").filter(|path| !path.is_empty()) {
+        super::evidence(&format!(
+            "ASSERTED_LOGOUT session={session:?} command_id={} server_sequence={} tls=close_notify release=observed",
+            outcome.command_id, outcome.result_server_sequence
+        ));
+        if let Some(path) =
+            std::env::var_os("NODE_BOOT_ASSERTED_LOGOUT_LOG").filter(|path| !path.is_empty())
+        {
             use tokio::io::AsyncBufReadExt;
             let mut lines = tokio::io::BufReader::new(tokio::fs::File::open(path).await?).lines();
             let session = super::uuid_text(session.as_bytes());
             while let Some(line) = lines.next_line().await? {
                 if let Some(trace) = logout_recovery_trace(&line, &session) {
-                    super::evidence(&format!("ASSERTED_LOGOUT_RECOVERY event=logout_fence_recovered session={session} trace={trace}"));
+                    super::evidence(&format!(
+                        "ASSERTED_LOGOUT_RECOVERY event=logout_fence_recovered session={session} trace={trace}"
+                    ));
                     break;
                 }
             }
         }
-        Ok(outcome)
-    }).await
+        Ok((outcome, frame))
+    }
 }
 
 fn logout_recovery_trace<'a>(line: &'a str, session: &str) -> Option<&'a str> {
@@ -181,6 +193,28 @@ async fn retry_busy_observed(
             .checked_add(1)
             .ok_or("busy retry command ID exhausted")?;
     }
+}
+
+/// Require the first movement reply and its claimed spatial publication.
+pub(super) fn route_step<T: std::fmt::Debug + PartialEq>(
+    outcome: &oteryn_dev_client::native_session::StepOutcome,
+    position: Option<T>,
+    expected: &T,
+) -> TestResult<()> {
+    if outcome.status != CommandStatus::Accepted
+        || outcome.disposition != oteryn_dev_client::native_session::StepDisposition::Moved
+        || !outcome
+            .world_spatial_delta
+            .as_ref()
+            .is_some_and(|delta| delta.server_sequence == outcome.result_server_sequence + 1)
+        || position.as_ref() != Some(expected)
+    {
+        return Err(format!(
+            "route expected={expected:?} observed={position:?} outcome={outcome:?}"
+        )
+        .into());
+    }
+    Ok(())
 }
 
 /// A stationary Blocked step can detour only around an identified live occupant.

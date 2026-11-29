@@ -1143,22 +1143,798 @@ stage_rows() { grep -oE "e2e_all scenario=[^ ]+ status=$2( |$)" "$1" | sed -E 's
 # Row ids listed in the known-failure file (first field, comments skipped); a missing file lists none.
 known_rows() { [[ -f $1 ]] && grep -vE '^[[:space:]]*(#|$)' "$1" | awk '{print $1}' || true; }
 
-row_capture_directory() {
-  local requested=$1
-  if [[ -z "$requested" ]]; then
-    mktemp -d "$WORK/row-captures.XXXXXX"
-    return
+stage() { # name prerequisite... -- function
+  local name=$1; shift
+  local prerequisites=()
+  while [[ $1 != -- ]]; do prerequisites+=("$1"); shift; done
+  shift
+  ORDER+=("$name")
+  local missing
+  for missing in "${prerequisites[@]}"; do
+    if [[ ${STATUS[$missing]:-} != PASS ]]; then
+      STATUS[$name]="SKIP(needs $missing)"
+      return 0
+    fi
+  done
+  ACTIVE_STAGE=$name
+  echo "::group::stage $name"
+  evidence "stage=$name state=start world_bundle=$NODE_BOOT_WORLD spells=$NODE_BOOT_SPELLS"
+  case "$name" in
+    seam_stages|spell_scenarios) start_runtime_diagnostics "$name" ;;
+  esac
+  if [[ "$name" == seam_stages && ${STATUS[pvp_world_ready]:-} == PASS ]]; then
+    start_runtime_diagnostics "${name}_pvp" "$WORK/pvp-node.log"
   fi
-  local entry
-  if [[ ! -d "$requested" || -L "$requested" ]]; then
-    fail "row capture destination must be an empty directory" >&2
-    return 1
+  set +e
+  ( set -Eeuo pipefail; source "$VARS"; "$@" ) 2>&1 | tee "$WORK/stage-$name.log"
+  local rc=${PIPESTATUS[0]}
+  stop_runtime_diagnostics
+  pg_observability_dump "$name" "$rc"
+  set -e
+  evidence "stage=$name state=finish world_bundle=$NODE_BOOT_WORLD exit=$rc"
+  echo "::endgroup::"
+  if [[ $rc == 0 ]]; then
+    STATUS[$name]=PASS
+    # A FAIL row fails its stage even when the stage process exits 0, unless the row is
+    # listed in known_fail_rows.txt (debt that every run prints).
+    local known_fail="$GAME_SOURCE/tools/qualification/node_boot/known_fail_rows.txt" new_rows known_hit stale_rows
+    new_rows=$(stage_rows "$WORK/stage-$name.log" FAIL | grep -vxFf <(known_rows "$known_fail") | paste -sd, - || true)
+    known_hit=$(stage_rows "$WORK/stage-$name.log" FAIL | grep -xFf <(known_rows "$known_fail") | paste -sd, - || true)
+    stale_rows=$(stage_rows "$WORK/stage-$name.log" PASS | grep -xFf <(known_rows "$known_fail") | paste -sd, - || true)
+    [[ -z $known_hit ]] || echo "NODE_BOOT_KNOWN_FAIL $name rows=$known_hit"
+    [[ -z $stale_rows ]] || echo "NODE_BOOT_KNOWN_FAIL_STALE $name rows=$stale_rows"
+    if [[ -n $new_rows ]]; then
+      STATUS[$name]="FAIL(rows)"
+      # Keep the failing incarnation before later probes truncate the live log.
+      [[ -f "$failed_node_log" || ! -f "$node_log" ]] || cp "$node_log" "$failed_node_log"
+      echo "NODE_BOOT_STAGE_FAILED $name rows=$new_rows"
+    fi
+    if grep -q 'e2e_all scenario=.* status=FAIL' "$WORK/stage-$name.log"; then
+      echo "--- session close events behind failed e2e rows"
+      grep -E 'event=(serve_end|serve_command_end|command_guard_failed|join_prepare_failed|connection_[a-z_]+)( |$)' "$node_log" 2>/dev/null | tail -n 120 || true
+    fi
+  else
+    STATUS[$name]="FAIL(exit $rc)"
+    # Later probes start new server incarnations and truncate node_log. Preserve
+    # the first failed incarnation now so cleanup uploads the log that explains
+    # the qualification failure rather than a subsequent successful shutdown.
+    [[ -f "$failed_node_log" || ! -f "$node_log" ]] || cp "$node_log" "$failed_node_log"
+    echo "NODE_BOOT_STAGE_FAILED $name exit=$rc"
+    report_character_authority_failures "$name"
+    echo "--- session close events"
+    grep -E 'event=(serve_end|serve_command_end|command_guard_failed|join_prepare_failed)( |$)' "$node_log" 2>/dev/null | tail -n 40 || true
+    echo "--- last node events"; durability_report_lines < "$node_log" 2>/dev/null | grep -v 'DURABILITY_' | tail -n 40 || true
+    # Repeated background-pass retries hide the event that took the root down.
+    echo "--- node events without background retries"
+    durability_report_lines < "$node_log" 2>/dev/null | grep -vE 'statistics_retention|audit_collector|corpse_decay_read_deferred|server_save_countdown_read_deferred|_world_pass state=retry|admission_refused|DURABILITY_' | tail -n 150 || true
+    echo "--- first root-not-ready"
+    grep -n -m 1 -B 40 'root is not ready' "$node_log" 2>/dev/null | tail -n 41 || true
+    # Which node events dominate, and what admission reported, beyond the tail above.
+    echo "--- node event counts"
+    grep -oE 'event=[a-z_]+' "$node_log" 2>/dev/null | sort | uniq -c | sort -rn | head -n 40 || true
+    # Which semantic passes kept the single holder long or retired it (NBDIAG-3).
+    echo "--- durability holder reports"
+    durability_report_lines < "$node_log" 2>/dev/null | grep -oE 'DURABILITY_[A-Z_]+( caller=[^ ]+)?( reason=[a-z_]+)?' | sort | uniq -c | sort -rn | head -n 40 || true
+    echo "--- slowest durability passes"
+    grep -oE 'DURABILITY_PASS_SLOW caller=[^ ]+ held_ms=[0-9]+ deadline_exceeded=[a-z]+' "$node_log" 2>/dev/null | sort -t= -k3 -n -r | head -n 25 || true
+    echo "--- holder kept or dropped by a pass"
+    durability_report_lines < "$node_log" 2>/dev/null | grep -oE 'DURABILITY_(HOLDER_STUCK|PASS_DROPPED) caller=[^ ]+( held_ms=[0-9]+)?' | head -n 25 || true
+    # How busy the single holder was and who kept it (NBDIAG-5).
+    echo "--- holder usage windows"
+    durability_report_lines < "$node_log" 2>/dev/null | grep -oE 'DURABILITY_HOLDER_WINDOW .*' | head -n 60 || true
+    echo "--- holder usage by caller over the run"
+    durability_report_lines < "$node_log" 2>/dev/null | grep -oE 'DURABILITY_HOLDER_USAGE caller=[^ ]+ passes=[0-9]+ held_ms=[0-9]+ refused=[0-9]+' \
+        | awk '{split($2,c,"=");split($3,p,"=");split($4,h,"=");split($5,r,"=");P[c[2]]+=p[2];H[c[2]]+=h[2];R[c[2]]+=r[2]} END {for (k in H) print H[k], P[k], R[k], k}' \
+        | sort -rn | head -n 30 || true
+    echo "--- node message kinds"
+    sed -E 's/ts=[0-9]+ //; s/trace=[0-9a-f-]+ //; s/[0-9]+/N/g' "$node_log" 2>/dev/null | cut -c1-140 | sort | uniq -c | sort -rn | head -n 40 || true
+    echo "--- node admission and session events"
+    durability_report_lines < "$node_log" 2>/dev/null | grep -iE 'admission|admit|refus|serve_|session_' | grep -vE 'quest_log_excluded|DURABILITY_' | tail -n 60 || true
+    # How each gameplay connection entered and ended, and whether the shared listener task
+    # was kept by one poll (NBDIAG-6).
+    echo "--- connection entry and admission outcomes"
+    grep -oE 'event=(connection_[a-z_]+|listener_[a-z_]+)( [a-z_]+=[a-z_]+)*' "$node_log" 2>/dev/null | sort | uniq -c | sort -rn | head -n 30 || true
+    echo "--- connection and listener events"
+    grep -E 'event=(connection_|listener_)' "$node_log" 2>/dev/null | sed -E 's/^.*(event=)/\1/' | head -n 80 || true
+    echo "--- postgres sessions"
+    echo "SELECT pid, usename, application_name, state, wait_event_type, wait_event, now() - backend_start, now() - xact_start, now() - state_change, left(regexp_replace(query, '\\s+', ' ', 'g'), 160) FROM pg_stat_activity WHERE datname = 'oteryn_node_boot' AND pid <> pg_backend_pid() ORDER BY backend_start" \
+      | psql_admin oteryn_node_boot 2>&1 | tail -n 30 || true
+    # The holder is alive but always busy: show which statements and tables keep it so.
+    echo "--- postgres statements on the holder (200 samples)"
+    for _ in $(seq 1 200); do
+      echo "SELECT state || ' ' || left(regexp_replace(query, '\\s+', ' ', 'g'), 200) FROM pg_stat_activity WHERE datname = 'oteryn_node_boot' AND usename <> 'oteryn_node_boot_admin'" \
+        | psql_admin oteryn_node_boot 2>/dev/null || true
+      sleep 0.02
+    done | sort | uniq -c | sort -rn | head -n 25
+    echo "--- postgres table writes and scans over 10 s"
+    psql_admin oteryn_node_boot 2>&1 <<'SQL' | tail -n 30 || true
+CREATE TEMP TABLE node_boot_stat_before AS
+  SELECT relid, n_tup_ins + n_tup_upd + n_tup_del AS writes, coalesce(seq_scan, 0) + coalesce(idx_scan, 0) AS scans
+  FROM pg_stat_user_tables;
+SELECT pg_sleep(10);
+SELECT pg_stat_clear_snapshot();
+SELECT s.relname, (s.n_tup_ins + s.n_tup_upd + s.n_tup_del) - b.writes AS writes, (coalesce(s.seq_scan, 0) + coalesce(s.idx_scan, 0)) - b.scans AS scans
+  FROM pg_stat_user_tables s JOIN node_boot_stat_before b USING (relid)
+  WHERE (s.n_tup_ins + s.n_tup_upd + s.n_tup_del) - b.writes + (coalesce(s.seq_scan, 0) + coalesce(s.idx_scan, 0)) - b.scans > 0
+  ORDER BY 2 DESC, 3 DESC LIMIT 25;
+SQL
+    echo "--- postgres"; docker logs --tail 40 "$PG_CONTAINER" 2>&1 | grep -E 'ERROR|FATAL|STATEMENT' || true
+    echo "--- platform"; compose logs --no-color --tail 40 platform nginx 2>&1 || true
   fi
-  entry="$(find "$requested" -mindepth 1 -maxdepth 1 -print -quit)" || return 1
-  if [[ -n "$entry" ]]; then
-    fail "row capture destination was already used" >&2
-    return 1
-  fi
-  printf '%s\n' "$requested"
+}
+node_field() { # log field
+  sed -n "s/.*awaiting_assignment.*$2=\([^ \"]*\).*/\1/p" "$1" | tail -n 1
 }
 
+operator_setup() { # §4.1 operator setup before the node starts
+  local starter="${INTERPRETATION[3]}"
+  if [[ "$NODE_BOOT_D150_LEGACY" == 1 ]]; then
+    starter=nb-starter-1
+  fi
+  ops authorization issue --file launch-a.json --binding node-boot-a
+  write_node_config launch-a.json
+  ops s2 issue --node-config "$BASE/node/node.toml" --file s2-fresh-store.json --namespace node-boot --authorization disposable-qualification
+  if ops character interpretation --profile "${INTERPRETATION[0]}" --ruleset "${INTERPRETATION[1]}" --content "${INTERPRETATION[2]}" --starter "$starter"; then
+    fail "interpretation configured before the fresh store"
+  fi
+  ops character fresh-store --request fresh-store.json
+  ops character fresh-store --request fresh-store.json
+  ops character interpretation --profile "${INTERPRETATION[0]}" --ruleset "${INTERPRETATION[1]}" --content "${INTERPRETATION[2]}" --starter "$starter"
+  evidence "operator=authorization,s2_issuance,fresh_store,interpretation interpretation_before_store=refused fresh_store_rerun=idempotent"
+}
+
+configuration_negatives() { # exit before binding, no secret in output
+  "${as_operator[@]}" cp "$BASE/node/node.toml" "$BASE/node/insecure.toml"; "${as_operator[@]}" chmod 0666 "$BASE/node/insecure.toml"
+  "${as_operator[@]}" ln -sf "$BASE/node/node.toml" "$BASE/node/link.toml"
+  "${as_operator[@]}" sed '/^map_revision/d' "$BASE/node/node.toml" | "${as_operator[@]}" tee "$BASE/node/missing.toml" >/dev/null
+  "${as_operator[@]}" sed 's/^max_connections = 256/max_connections = 257/' "$BASE/node/node.toml" | "${as_operator[@]}" tee "$BASE/node/over.toml" >/dev/null
+  "${as_operator[@]}" chmod 0644 "$BASE/node/missing.toml" "$BASE/node/over.toml"
+  local config code failed=0
+  for config in insecure link missing over; do
+    set +e
+    "${as_service[@]}" env "${NODE_GAMEPLAY_ENV[@]}" "$BASE/bin/oteryn-game-server" serve --config "$BASE/node/$config.toml" 2>> "$WORK/negative.log"
+    code=$?
+    set -e
+    echo "configuration $config exit=$code"
+    [[ $code == 10 ]] || failed=1
+  done
+  ! grep -q "$RUNTIME_PASSWORD" "$WORK/negative.log" || { echo "secret in output"; failed=1; }
+  [[ $failed == 0 ]]
+  evidence "configuration group_writable=exit10 symlink=exit10 missing_key=exit10 over_maximum=exit10 secrets_in_output=0"
+}
+
+# Deployment administration: only the database owner writes these grant tables.
+assignment_report_args() { # fills the caller's report_args on the Platform lifecycles
+  if [[ "${NODE_BOOT_LIFECYCLE:-}" == game_platform || "${NODE_BOOT_LIFECYCLE:-}" == native_reference ]]; then
+    report_args=(--report-config "$BASE/ops/assignment-report.toml" --node-config "$BASE/node/node.toml"
+      --node-identity "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["clients"]["runtime-status"]["san"])' "$WORK/portal-report.json")")
+  fi
+}
+node_deployment_grants() {
+  [[ "$(echo "SELECT current_user = pg_get_userbyid(datdba) FROM pg_database WHERE datname=current_database()" | psql_admin oteryn_node_boot)" == t ]] || fail "deployment issuer is not the database owner"
+  local operations=1,2,3,4
+  [[ "${NODE_BOOT_LIFECYCLE:-}" != game_platform ]] || operations=1,4
+  # The reference run also proves the superseding replacement (operation 2).
+  [[ "${NODE_BOOT_LIFECYCLE:-}" != native_reference ]] || operations=1,2,4
+  psql_admin oteryn_node_boot <<SQL
+INSERT INTO game_control_scope_grants SELECT 'nb_control', '$WORLD_ID', '$CHANNEL_ID', op FROM unnest(ARRAY[$operations]::smallint[]) op;
+INSERT INTO game_control_field_policy_grants VALUES ('nb_control', '$WORLD_ID', 'policy-s3b-1');
+SQL
+  # Match the readiness revision with explicit control-owned non-PvP facts.
+  # Authenticate as the granted login: SET ROLE cannot satisfy the insert guard.
+  docker exec -i -e PGPASSWORD="$CONTROL_PASSWORD" "$PG_CONTAINER" \
+    psql -v ON_ERROR_STOP=1 -qAt -h 127.0.0.1 -U nb_control -d oteryn_node_boot <<SQL
+INSERT INTO game_spell_field_world_policies (world_id, world_policy_revision, world_type, protection_level, in_fight_ms, source_pin, control_role, decision_identity)
+VALUES ('$WORLD_ID', 'policy-s3b-1', 1, 8, 60000, '99902524e052f37574194466c2949c576e4ab269', session_user, 'node-boot-qualification');
+SQL
+  [[ "$(echo "SELECT has_table_privilege('nb_control','game_control_scope_grants','INSERT,UPDATE,DELETE,TRUNCATE') OR has_table_privilege('nb_runtime','game_control_scope_grants','INSERT,UPDATE,DELETE,TRUNCATE')" | psql_admin oteryn_node_boot)" == f ]] || fail "Game role can issue control-scope grants"
+  [[ "$(echo "SELECT string_agg(operation::text, ',' ORDER BY operation) FROM game_control_scope_grants WHERE control_role='nb_control' AND world_id='$WORLD_ID' AND channel_id='$CHANNEL_ID'" | psql_admin oteryn_node_boot)" == "$operations" ]] || fail "deployment grant scope or operations mismatch"
+  evidence "flow=deployment_administration issuer=database_owner scope=seeded_world_channel operations=$operations game_roles_can_issue=0"
+}
+
+node_assigned_ready() { # §4.2–§4.4
+  local boot_started=$SECONDS
+  start_node
+  remember NODE_PID "$NODE_PID"
+  await_log awaiting_assignment 120
+  node_complete_assignment "$boot_started"
+}
+
+# Shared continuation: the lane keeps this node alive during ungranted proofs.
+node_complete_assignment() {
+  local boot_started=$1
+  local node revision
+  node="$(node_field "$node_log" node_id)"; revision="$(node_field "$node_log" registration_revision)"
+  remember node_a "$node"
+  local code=0
+  ops assignment assign --request assign-ungranted.json --world "$WORLD_ID" --channel "$CHANNEL_ID" --node-id "$node" --revision "$revision" || code=$?
+  [[ $code == 6 ]] || fail "assignment without an exact-scope grant exit=$code"
+  # #935: the node activates the scope's current native entry Content issuance before its
+  # Channel runtime exists. Issuance requires an exact-scope operation-4 grant.
+  code=0
+  ops content activate --request content-ungranted.json --world "$WORLD_ID" --channel "$CHANNEL_ID" --sequence 1 --previous empty || code=$?
+  [[ $code == 6 ]] || fail "content activation without an exact-scope grant exit=$code"
+  node_deployment_grants
+  ops content activate --request content-1.json --world "$WORLD_ID" --channel "$CHANNEL_ID" --sequence 1 --previous empty
+  ops content activate --request content-1.json
+  local -a report_args=()
+  assignment_report_args
+  ops assignment assign --request assign-a.json --world "$WORLD_ID" --channel "$CHANNEL_ID" --node-id "$node" --revision "$revision" "${report_args[@]}"
+  await_log "event=content_activated .*activation_sequence=1 " "$NODE_ACTIVATION_WAIT_SECONDS"
+  await_log "event=readiness .*ready=true" 60
+  # The canonical manifest makes each validation substantial. Prove the same
+  # stale-predecessor rejection against the now-active sequence 1, without
+  # spending the unassigned node's unchanged wait on this independent negative.
+  code=0
+  ops content activate --request content-stale.json --world "$WORLD_ID" --channel "$CHANNEL_ID" --sequence 2 --previous empty || code=$?
+  [[ $code == 6 ]] || fail "stale content activation predecessor exit=$code"
+  [[ "$(echo 'SELECT count(*) FROM game_content_activations' | psql_admin oteryn_node_boot)" == 1 ]] || fail "content activation rows"
+  if [[ "$NODE_BOOT_WORLD" == 1 || "$NODE_BOOT_SPELLS" == 1 ]]; then
+    # Full-manifest admission initializes Prey against committed reset history.
+    # Use the Control initializer for both the bundle and the native entry fixture.
+    local epoch_result epoch_bundle=none epoch_digest_sql=NULL
+    if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
+      epoch_bundle=compiled
+      epoch_digest_sql="'$WORLD_DIGEST'"
+    fi
+    epoch_result="$({
+      echo 'PREPARE node_boot_world_epoch(UUID, UUID, TEXT, TEXT) AS'
+      cat "$GAME_SOURCE/tools/qualification/node_boot/world_epoch.sql"
+      printf "EXECUTE node_boot_world_epoch('%s', '%s', %s, '%s');\n" "$WORLD_ID" "$CHANNEL_ID" "$epoch_digest_sql" "$MAP_REVISION"
+      printf "EXECUTE node_boot_world_epoch('%s', '%s', %s, '%s');\n" "$WORLD_ID" "$CHANNEL_ID" "$epoch_digest_sql" "$MAP_REVISION"
+    } | psql_admin oteryn_node_boot)"
+    [[ "$epoch_result" == $'t\nf' ]] || fail "World epoch initialization/replay"
+    evidence "world_epoch=0 source=control_initializer bundle=$epoch_bundle content=issued replay=idempotent"
+  fi
+  local control_socket_mode="uid${SERVICE_UID}_0600"
+  if [[ "$NODE_BOOT_UNPRIVILEGED" == 1 ]]; then
+    [[ "$(stat -c %a "$BASE/run/control.sock")" == 600 ]] || fail "control socket mode"
+    control_socket_mode=0600
+  else
+    [[ "$(sudo stat -c '%u %a' "$BASE/run/control.sock")" == "$SERVICE_UID 600" ]] || fail "control socket mode"
+  fi
+  [[ "$(echo 'SELECT count(*) FROM game_node_registrations' | psql_admin oteryn_node_boot)" == 1 ]] || fail "operator registered an incarnation"
+  evidence "world_boot_seconds=$((SECONDS - boot_started)) world_bundle=$NODE_BOOT_WORLD"
+  evidence "node registered=1 assignment=operator ungranted=refused content_activation=sequence_1 content_ungranted=refused content_replay=exact content_stale=refused readiness=true control_socket=$control_socket_mode"
+}
+
+control_socket_peer() {
+  if [[ "$NODE_BOOT_UNPRIVILEGED" == 1 ]]; then
+    if ! timeout 30s python3 - "$BASE/run/control.sock" <<'PY'
+import json
+import socket
+import sys
+import time
+
+deadline = time.monotonic() + 25
+while True:
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as control:
+        control.settimeout(3)
+        control.connect(sys.argv[1])
+        control.sendall(b"health\n")
+        control.shutdown(socket.SHUT_WR)
+        with control.makefile("rb") as response:
+            line = response.readline(65537)
+    if len(line) > 65536 or not line.endswith(b"\n"):
+        sys.exit("Qualification peer received an incomplete health response")
+    health = json.loads(line)
+    if not isinstance(health, dict) or type(health.get("readiness")) is not bool:
+        sys.exit("Qualification peer received invalid readiness")
+    if health["readiness"]:
+        break
+    # Health reflects the pool's current idle count, which can dip during work.
+    if time.monotonic() >= deadline:
+        sys.exit("Qualification peer did not receive ready health")
+    time.sleep(0.05)
+PY
+    then
+      fail "qualification control socket peer health"
+      return 1
+    fi
+    evidence "control_socket qualification_peer=ready"
+    return 0
+  fi
+  # With distinct operator and service identities, the service peer must be closed.
+  sudo -u "$SERVICE_USER" python3 - "$BASE/run/control.sock" "${INTENT_OPERATIONS[0]}" <<'PY'
+import socket, sys
+s = socket.socket(socket.AF_UNIX)
+s.connect(sys.argv[1])
+try:
+    s.sendall(sys.argv[2].encode() + b"\n")
+    s.shutdown(socket.SHUT_WR)
+    answer = s.recv(64)
+except OSError:
+    answer = b""
+sys.exit(0 if answer == b"" else 1)
+PY
+  evidence "control_socket service_user_peer=closed"
+}
+
+character_bootstrap() { # §4.5 Characters from real Platform intents
+  local index=0 account operation name requested_vocation failed=0 vocation="${NODE_BOOT_PROFILE^}"
+  [[ "$NODE_BOOT_PROFILE" != explorer ]] || vocation=Knight
+  for account in "${BOOTSTRAP_ACCOUNTS[@]}"; do
+    operation="${INTENT_OPERATIONS[$index]}"
+    name="${INTENT_NAMES[$index]}"
+    index=$((index + 1))
+    requested_vocation="$vocation"
+    case "$account" in
+      "$S13_ACCOUNT"|"$LIGHT_ACCOUNT_ID"|"$EXIVA_ACCOUNT_ID"|"$F5_C17A_ACCOUNT"|"$F5_C17C_ACCOUNT"|"$F5_C13_ACCOUNT"|"$F5_C18A_ACCOUNT") requested_vocation=Sorcerer ;;
+      "$F5_C17D_ACCOUNT"|"$C11_UNASSIGNED_ACCOUNT"|"$C11_KNIGHT_ACCOUNT") requested_vocation=Knight ;;
+      "$C12_MONK_ACCOUNT") requested_vocation=Monk ;;
+      "$C06_CASTER_ACCOUNT") requested_vocation=Sorcerer ;;
+    esac
+    if ! python3 "$GAME_SOURCE/tools/qualification/game_platform/composition.py" bootstrap \
+      "$WORK" "$account" "$WORLD_ID" "$operation" "${INTERPRETATION[@]}" "$name" "$requested_vocation"; then
+      echo "platform intent issue failed for operation $operation"
+      failed=1
+      continue
+    fi
+    ops character bootstrap --socket "$BASE/run/control.sock" --operation-id "$operation" || { failed=1; continue; }
+    # An exact retry of the same operation id is idempotent.
+    ops character bootstrap --socket "$BASE/run/control.sock" --operation-id "$operation" || failed=1
+  done
+  [[ $failed == 0 ]] || fail "Character bootstrap"
+  if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
+    # A separate character uses the existing disposable tag-3 birth gate for this account.
+    local s16_operation=01934f10-7c04-7018-805b-3b1122334418
+    python3 "$GAME_SOURCE/tools/qualification/game_platform/composition.py" bootstrap \
+      "$WORK" "$C11_UNASSIGNED_ACCOUNT" "$WORLD_ID" "$s16_operation" "${INTERPRETATION[@]}" "First Vocation Candidate" Knight
+    ops character bootstrap --socket "$BASE/run/control.sock" --operation-id "$s16_operation"
+    ops character bootstrap --socket "$BASE/run/control.sock" --operation-id "$s16_operation"
+  fi
+  evidence "characters=${#BOOTSTRAP_ACCOUNTS[@]} source=platform_intents path=control_socket retry=idempotent"
+}
+
+legacy_d150_seed() {
+  psql_admin oteryn_node_boot -v account="$ACCOUNT_ID" -v world="$WORLD_ID" \
+    -v profile="${INTERPRETATION[0]}" -v ruleset="${INTERPRETATION[1]}" -v content="${INTERPRETATION[2]}" \
+    < "$GAME_SOURCE/tools/qualification/node_boot/legacy_d150.sql"
+  evidence "d150_fixture=historical_tag3 database=disposable birth=null phase=before_node_launch"
+}
+
+legacy_d150_register_starter() {
+  # Migration 0982 registers the preceding Control interpretation for assigned Worlds.
+  ops character interpretation --profile "${INTERPRETATION[0]}" --ruleset "${INTERPRETATION[1]}" \
+    --content "${INTERPRETATION[2]}" --starter "${INTERPRETATION[3]}"
+  local registered
+  registered="$(psql_admin oteryn_node_boot -v account="$ACCOUNT_ID" -v world="$WORLD_ID" \
+    -v starter="${INTERPRETATION[3]}" <<'SQL'
+SELECT EXISTS (
+    SELECT 1
+      FROM game_character_roots r
+      JOIN game_world_registered_starter_revisions s USING (world_id, starter_template_revision)
+      CROSS JOIN (
+          SELECT interpretation_revision, starter_template_revision
+            FROM game_character_interpretations
+           ORDER BY interpretation_revision DESC LIMIT 1
+      ) current_interpretation
+     WHERE r.account_id = :'account'::uuid AND r.world_id = :'world'::uuid
+       AND r.creation_vocation IS NULL AND r.starter_template_revision = 'nb-starter-1'
+       AND s.interpretation_revision < current_interpretation.interpretation_revision
+       AND current_interpretation.starter_template_revision = :'starter'
+);
+SQL
+)"
+  [[ "$registered" == t ]] || { fail "D150 historical starter registration"; return 1; }
+  evidence "d150_starter_history=registered historical=nb-starter-1 current=${INTERPRETATION[3]}"
+}
+
+seam_stages() { # §4.6 every #823 stage against the node's own port
+  if [[ "${NODE_BOOT_D150_LEGACY:-0}" == 0 ]] &&
+    [[ -z "${NODE_BOOT_LIBTEST:-}" || "${NODE_BOOT_LIFECYCLE:-}" == native_reference ]]; then
+    local spawn_proof spawn_test=node::serve::qualification_fixture::tests::qualification_spawn_transaction_returns_pool_and_bounds_backend
+    local spawn_command
+    if [[ -n "${NODE_BOOT_LIBTEST:-}" ]]; then
+      spawn_command=("$NODE_BOOT_LIBTEST" "$spawn_test" --exact)
+    else
+      spawn_command=(cargo +1.100.0 test --locked -p oteryn-game-server --lib
+        "${NODE_CLOCK_FEATURES[@]}" "${NODE_SPAWN_FEATURES[@]}" "$spawn_test" -- --exact)
+    fi
+    spawn_proof="$(OTERYN_TEST_POSTGRES_ADMIN_URL="$ADMIN_URL" "${spawn_command[@]}")" || {
+      printf '%s\n' "$spawn_proof"
+      return 1
+    }
+    printf '%s\n' "$spawn_proof"
+    grep -q '^test result: ok\. 1 passed; 0 failed; 0 ignored;' <<< "$spawn_proof" || {
+      printf '%s\n' 'Spawn PostgreSQL proof did not execute exactly one passing test' >&2
+      return 1
+    }
+  fi
+  # The bootstrap evidence ages past five seconds, so each admission fetches its own.
+  sleep 6
+  local qualification=node_boot_seam_against_running_node
+  local test_env=()
+  if [[ "${NODE_BOOT_D150_LEGACY:-0}" == 1 ]]; then
+    test_env+=("NODE_BOOT_D150_LEGACY=1")
+  fi
+  if [[ "$NODE_BOOT_SPELLS" == 1 ]]; then
+    qualification=node_boot_spells_against_running_node
+    test_env=("RUST_MIN_STACK=${RUST_MIN_STACK:-16777216}")
+  fi
+  if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
+    test_env+=("NODE_BOOT_CAST_EVIDENCE_LOG=$node_log" "NODE_BOOT_WORLD_BUNDLE=$BASE/world/world.otbundle" "NODE_BOOT_WORLD_PIN=$BASE/world/world.json" "NODE_BOOT_MAP_REVISION=$MAP_REVISION" "RUST_MIN_STACK=${RUST_MIN_STACK:-67108864}")
+    local extra_accounts
+    extra_accounts="$(IFS=,; echo "${EXTRA_WORLD_ACCOUNTS[*]}")"
+    test_env+=("NODE_BOOT_EXTRA_WORLD_ACCOUNTS=$extra_accounts" "NODE_BOOT_EXIVA_ACCOUNT_ID=$EXIVA_ACCOUNT_ID")
+    test_env+=("NODE_BOOT_F5_C17A_ACCOUNT=$F5_C17A_ACCOUNT" "NODE_BOOT_F5_C17C_ACCOUNT=$F5_C17C_ACCOUNT" "NODE_BOOT_F5_C13_ACCOUNT=$F5_C13_ACCOUNT" "NODE_BOOT_F5_C18A_ACCOUNT=$F5_C18A_ACCOUNT" "NODE_BOOT_F5_C17D_ACCOUNT=$F5_C17D_ACCOUNT")
+    test_env+=("NODE_BOOT_C11_UNASSIGNED_ACCOUNT=$C11_UNASSIGNED_ACCOUNT" "NODE_BOOT_C11_KNIGHT_ACCOUNT=$C11_KNIGHT_ACCOUNT" "NODE_BOOT_C12_MONK_ACCOUNT=$C12_MONK_ACCOUNT" "NODE_BOOT_S13_ACCOUNT=$S13_ACCOUNT")
+    test_env+=("NODE_BOOT_W19A_ACCOUNT=$W19A_ACCOUNT")
+    test_env+=("NODE_BOOT_C05_TARGET_ACCOUNT=$C05_TARGET_ACCOUNT")
+    test_env+=("NODE_BOOT_S13_PEER_ACCOUNT=$S13_PEER_ACCOUNT")
+    test_env+=("NODE_BOOT_C06_CASTER_ACCOUNT=$C06_CASTER_ACCOUNT")
+    test_env+=("NODE_BOOT_C06_PEER_ACCOUNT=$C06_PEER_ACCOUNT" "NODE_BOOT_PLATFORM_GRANT_DIR=$WORK"
+      "NODE_BOOT_PLATFORM_GRANT_ACCOUNTS=$C12_MONK_ACCOUNT,$C06_CASTER_ACCOUNT,$C06_PEER_ACCOUNT")
+    test_env+=("NODE_BOOT_W18_ACCOUNT=$W18_ACCOUNT")
+    test_env+=("NODE_BOOT_C01_ACCOUNT=$C01_ACCOUNT")
+    test_env+=("NODE_BOOT_PACKET_ACCOUNT_ID=$PACKET_ACCOUNT_ID" "NODE_BOOT_PACKET_SECOND_ACCOUNT_ID=$SECOND_PACKET_ACCOUNT_ID" "NODE_BOOT_LIGHT_ACCOUNT_ID=$LIGHT_ACCOUNT_ID")
+  fi
+  if [[ "$NODE_BOOT_WORLD" == 1 && ${STATUS[pvp_character_bootstrap]:-} == PASS ]]; then
+    # MP01's PvP rows run against the Open PvP World's own node and database.
+    test_env+=("NODE_BOOT_PVP_ADDRESS=127.0.0.1:$PVP_GAME_PORT" "NODE_BOOT_PVP_CONTROL_SOCKET=$PVP_BASE/run/control.sock"
+      "NODE_BOOT_PVP_DATABASE_URL=${ADMIN_URL%/*}/$PVP_DATABASE" "NODE_BOOT_PVP_WORLD_ID=$PVP_WORLD_ID"
+      "NODE_BOOT_PVP_CHANNEL_ID=$PVP_CHANNEL_ID" "NODE_BOOT_PVP_ACCOUNT_ID=${PVP_ACCOUNT_IDS[0]}"
+      "NODE_BOOT_PVP_SECOND_ACCOUNT_ID=${PVP_ACCOUNT_IDS[1]}")
+    if [[ ${STATUS[pvp_s02_character_bootstrap]:-} == PASS ]]; then
+      test_env+=("NODE_BOOT_S02_KNIGHT_ACCOUNT=$S02_KNIGHT_ACCOUNT"
+        "NODE_BOOT_S02_SORCERER_ACCOUNT=$S02_SORCERER_ACCOUNT")
+    fi
+  fi
+  # Row selection, fail-fast and the no-progress watchdog belong to the seam harness.
+  local knob
+  for knob in NODE_BOOT_E2E_ONLY NODE_BOOT_NO_FAILFAST NODE_BOOT_NO_PROGRESS_S; do
+    [[ -z "${!knob+x}" ]] || test_env+=("$knob=${!knob}")
+  done
+  local staged_manifest="${NODE_GAMEPLAY_ENV[0]:-}"
+  staged_manifest="${staged_manifest#OTERYN_NATIVE_GAMEPLAY_MANIFEST=}"
+  local test_dir="$PWD"
+  local test_command=(cargo +1.100.0 test --locked -p oteryn-game-server --lib "${NODE_CLOCK_FEATURES[@]}" "${NODE_SPAWN_FEATURES[@]}"
+    "qualification::$qualification" -- --ignored --exact --nocapture)
+  if [[ -n "${NODE_BOOT_LIBTEST:-}" ]]; then
+    # Cargo runs each test with its package directory as the working directory.
+    test_dir="$GAME_SOURCE/apps/game-server"
+    test_command=("$NODE_BOOT_LIBTEST" "qualification::$qualification" --ignored --exact --nocapture)
+  fi
+  (
+    cd "$test_dir"
+    env "${NODE_GAMEPLAY_ENV[@]}" "${test_env[@]}" \
+      NODE_BOOT_ASSERTED_LOGOUT_LOG="$node_log" \
+      NODE_BOOT_SPELL_MANIFEST="$staged_manifest" \
+      NODE_BOOT_CONTROL_SOCKET="$BASE/run/control.sock" \
+      NODE_BOOT_ADDRESS="127.0.0.1:${NODE_BOOT_GAME_PORT:-17181}" \
+      NODE_BOOT_GAMEPLAY_CERT="$WP5_PKI/gameplay.crt" \
+      NODE_BOOT_DATABASE_URL="$ADMIN_URL" \
+      NODE_BOOT_WORLD_ID="$WORLD_ID" NODE_BOOT_CHANNEL_ID="$CHANNEL_ID" \
+      WP5_S3A_PORT="$WP5_PORT" WP5_S3A_SERVER_NAME="${WP5_SERVER_NAME:-source.test}" \
+      WP5_S3A_SOURCE_AUTHORITY="${WP5_SOURCE_AUTHORITY:-platform}" WP5_S3A_ROUTE_REVISION="${WP5_ROUTE_REVISION:-route-s3b-1}" \
+      WP5_S3A_CA_CERT="$WP5_PKI/server-ca.crt" \
+      WP5_S3A_CLIENT_CERT="$WP5_PKI/client.crt" WP5_S3A_CLIENT_KEY="$WP5_PKI/client.key" \
+      WP5_S3A_ACCOUNT_ID="$ACCOUNT_ID" WP5_S3B_SECOND_ACCOUNT_ID="$SECOND_ACCOUNT_ID" \
+      WP5_S3B_FRESH_KEY_ID="$FRESH_KEY_ID" WP5_S3B_FRESH_KEY_SEED="$FRESH_SEED_HEX" \
+      WP5_S3B_RECOVERY_KEY_ID="$RECOVERY_KEY_ID" WP5_S3B_RECOVERY_KEY_SEED="$RECOVERY_SEED_HEX" \
+      "${test_command[@]}"
+  )
+}
+
+graceful_shutdown() { # ready=false first, socket removed
+  node_signal -TERM "$NODE_PID"
+  local code=0
+  wait "$NODE_PID" 2>/dev/null || code=$?
+  # A process started by another stage's subshell is not our child; wait for it.
+  for _ in $(seq 1 30); do node_signal -0 "$NODE_PID" 2>/dev/null || break; sleep 1; done
+  grep -q "event=readiness .*ready=false" "$node_log" || fail "no ready=false on shutdown"
+  grep -q "event=shutdown .*state=complete" "$node_log" || fail "no clean shutdown"
+  [[ ! -e "$BASE/run/control.sock" ]] || fail "socket left after graceful shutdown"
+  [[ "$(echo 'SELECT ready FROM game_durability_admission_runtime_guards' | psql_admin oteryn_node_boot)" == f ]] || fail "guard still ready"
+  evidence "shutdown ready=false socket=removed"
+}
+
+restart_without_supersession() { # fails at S2 custody, never ready
+  ops authorization issue --file launch-b.json --binding node-boot-b
+  write_node_config launch-b.json
+  local code=0
+  "${as_service[@]}" env "${NODE_GAMEPLAY_ENV[@]}" timeout 120 "$BASE/bin/oteryn-game-server" serve --config "$BASE/node/node.toml" "${NODE_NPC_ARGS[@]}" 2> "$WORK/restart.log" || code=$?
+  cat "$WORK/restart.log"
+  [[ $code == 13 ]] || fail "restart without supersession exit=$code"
+  local line node revision
+  line="$(grep 'event=registered' "$WORK/restart.log")"
+  node="$(sed -n 's/.*node_id=\([^ ]*\).*/\1/p' <<<"$line")"
+  revision="$(sed -n 's/.*registration_revision=\([0-9]*\).*/\1/p' <<<"$line")"
+  ops registration revoke --node-id "$node" --revision "$revision"
+  evidence "restart_without_supersession=refused_at_custody exit=13"
+}
+
+superseding_replacement() { # claims custody, ready by CAS after replace
+  ops authorization issue --file launch-c.json --binding node-boot-c --supersedes "$node_a"
+  write_node_config launch-c.json
+  : > "$node_log"
+  start_node
+  await_log awaiting_assignment 120
+  local node revision
+  node="$(node_field "$node_log" node_id)"; revision="$(node_field "$node_log" registration_revision)"
+  remember node_c "$node"
+  local -a report_args=()
+  assignment_report_args
+  ops assignment replace --request replace-c.json --world "$WORLD_ID" --channel "$CHANNEL_ID" --node-id "$node" --revision "$revision" "${report_args[@]}"
+  # A new incarnation starts with no active Content and reactivates only the current issuance.
+  await_log "event=content_activated .*activation_sequence=1 " "$NODE_ACTIVATION_WAIT_SECONDS"
+  await_log "event=readiness .*ready=true" 60
+  node_signal -TERM "$NODE_PID"
+  for _ in $(seq 1 30); do node_signal -0 "$NODE_PID" 2>/dev/null || break; sleep 1; done
+  grep -q "event=shutdown .*state=complete" "$node_log" || fail "replacement did not shut down cleanly"
+  evidence "replacement=superseding custody=claimed content=reactivated_current_issuance readiness=cas"
+}
+
+signal_before_ready() { # SIGTERM in the assignment wait: clean exit, never ready
+  ops authorization issue --file launch-e.json --binding node-boot-e --supersedes "$node_c"
+  write_node_config launch-e.json
+  : > "$node_log"
+  start_node
+  await_log awaiting_assignment 120
+  node_signal -TERM "$NODE_PID"
+  local code=0
+  wait "$NODE_PID" 2>/dev/null || code=$?
+  cat "$node_log"
+  [[ $code == 0 ]] || fail "signal in the assignment wait exit=$code"
+  grep -q 'event=shutdown .*signal before ready' "$node_log" || fail "no pre-ready shutdown event"
+  ! grep -q "event=readiness .*ready=true" "$node_log" || fail "ready published after the signal"
+  [[ ! -e "$BASE/run/control.sock" ]] || fail "socket left after a pre-ready signal"
+  [[ "$(echo 'SELECT ready FROM game_durability_admission_runtime_guards' | psql_admin oteryn_node_boot)" == f ]] || fail "guard became ready"
+  evidence "signal_in_assignment_wait exit=0 ready=never socket=absent"
+}
+
+# The Open PvP World (world_type=2) of the World pass, beside the unchanged no-PvP World.
+# One `serve` process serves one World/Channel scope (node/config.rs ScopeConfig), and one
+# database holds one live node's S2 custody (native_admission_source.rs, custody claim),
+# so this World gets its own database in the same PostgreSQL container and its own node.
+# Platform, PKI, secrets, binaries, bundle and gameplay inputs are shared; the steps mirror
+# operator_setup, node_deployment_grants, node_complete_assignment and character_bootstrap.
+pvp_ops() { "${as_operator[@]}" env "${NODE_GAMEPLAY_ENV[@]}" "$BASE/bin/oteryn-game-ops" --config "$PVP_BASE/ops/ops.toml" "$@"; }
+pvp_fail() { echo "--- PvP node log"; tail -n 120 "$WORK/pvp-node.log" 2>/dev/null || true; fail "$@"; }
+pvp_await_log() { # pattern seconds
+  for _ in $(seq 1 "$2"); do grep -q "$1" "$WORK/pvp-node.log" && return 0; sleep 1; done
+  pvp_fail "missing PvP node event: $1"
+}
+
+pvp_world_ready() {
+  local boot_started=$SECONDS pvp_url="${ADMIN_URL%/*}/$PVP_DATABASE"
+  echo "CREATE DATABASE $PVP_DATABASE" | psql_admin postgres
+  OTERYN_GAME_MIGRATION_DATABASE_URL="$pvp_url" "$BASE/bin/oteryn-game-migrate"
+  echo "GRANT CONNECT ON DATABASE $PVP_DATABASE TO nb_control, nb_runtime" | psql_admin "$PVP_DATABASE"
+  install_owned root:root -d -m 0755 "$PVP_BASE" "$PVP_BASE/state" "$PVP_BASE/fence-parent" "$PVP_BASE/node"
+  install_owned root:root -d -m 0700 "$PVP_BASE/ops"
+  install_owned "$SERVICE_UID" -d -m 0700 "$PVP_BASE/fence-parent/fence" "$PVP_BASE/run"
+  sed -e "s|^state_directory = .*|state_directory = \"$PVP_BASE/state\"|" \
+    -e "s|^database = .*|database = \"$PVP_DATABASE\"|" \
+    -e "s|^fence_directory = .*|fence_directory = \"$PVP_BASE/fence-parent/fence\"|" \
+    "$WORK/ops.toml" > "$WORK/pvp-ops.toml"
+  install_owned root -m 0600 "$WORK/pvp-ops.toml" "$PVP_BASE/ops/ops.toml"
+  pvp_ops authorization issue --file launch-pvp.json --binding node-boot-pvp
+  # The existing World's launch-a configuration with this World's scope, port, store and paths.
+  sed -e "s|^address = .*|address = \"127.0.0.1:$PVP_GAME_PORT\"|" \
+    -e "s|^world_id = .*|world_id = \"$PVP_WORLD_ID\"|" \
+    -e "s|^channel_id = .*|channel_id = \"$PVP_CHANNEL_ID\"|" \
+    -e "s|^database = .*|database = \"$PVP_DATABASE\"|" \
+    -e "s|^fence_directory = .*|fence_directory = \"$PVP_BASE/fence-parent/fence\"|" \
+    -e "s|^socket_path = .*|socket_path = \"$PVP_BASE/run/control.sock\"|" \
+    -e "s|^authorization_file = .*|authorization_file = \"$PVP_BASE/state/launch-pvp.json\"|" \
+    -e "s|^s2_authorization_file = .*|s2_authorization_file = \"$PVP_BASE/state/s2-fresh-store.json\"|" \
+    -e "s|^epoch_fence_file = \"$BASE/run/lcfa-epoch-fence\"$|epoch_fence_file = \"$PVP_BASE/run/lcfa-epoch-fence\"|" \
+    -e '/^\[platform\.runtime_status\]$/,/^$/{ /^$/!d; }' \
+    "$WORK/node.toml" > "$WORK/pvp-node.toml"
+  # Platform's testing assignment reporter is authorized only for the baseline
+  # scope. PvP uses Game's scoped assignment and its own LCFA epoch fence.
+  printf '0\n' | install_owned "$SERVICE_UID" -m 0600 /dev/stdin "$PVP_BASE/run/lcfa-epoch-fence"
+  local line
+  for line in "address = \"127.0.0.1:$PVP_GAME_PORT\"" "world_id = \"$PVP_WORLD_ID\"" "channel_id = \"$PVP_CHANNEL_ID\"" \
+    "database = \"$PVP_DATABASE\"" "socket_path = \"$PVP_BASE/run/control.sock\"" "[world_bundle]"; do
+    grep -qxF "$line" "$WORK/pvp-node.toml" || fail "PvP node configuration lacks: $line"
+  done
+  install_owned root -m 0644 "$WORK/pvp-node.toml" "$PVP_BASE/node/node.toml"
+  pvp_ops s2 issue --node-config "$PVP_BASE/node/node.toml" --file s2-fresh-store.json --namespace node-boot-pvp --authorization disposable-qualification
+  pvp_ops character fresh-store --request fresh-store.json
+  pvp_ops character interpretation --profile "${INTERPRETATION[0]}" --ruleset "${INTERPRETATION[1]}" --content "${INTERPRETATION[2]}" --starter "${INTERPRETATION[3]}"
+  launch_node PVP_NODE_PID "$PVP_BASE/node/node.toml" "$WORK/pvp-node.log"
+  remember PVP_NODE_PID "$PVP_NODE_PID"
+  pvp_await_log awaiting_assignment 120
+  local node revision
+  node="$(node_field "$WORK/pvp-node.log" node_id)"; revision="$(node_field "$WORK/pvp-node.log" registration_revision)"
+  psql_admin "$PVP_DATABASE" <<SQL
+INSERT INTO game_control_scope_grants SELECT 'nb_control', '$PVP_WORLD_ID', '$PVP_CHANNEL_ID', op FROM unnest(ARRAY[1,2,3,4]::smallint[]) op;
+INSERT INTO game_control_field_policy_grants VALUES ('nb_control', '$PVP_WORLD_ID', 'policy-s3b-1');
+SQL
+  # Open PvP (world_type=2) under the same readiness revision; the granted login inserts it.
+  docker exec -i -e PGPASSWORD="$CONTROL_PASSWORD" "$PG_CONTAINER" \
+    psql -v ON_ERROR_STOP=1 -qAt -h 127.0.0.1 -U nb_control -d "$PVP_DATABASE" <<SQL
+INSERT INTO game_spell_field_world_policies (world_id, world_policy_revision, world_type, protection_level, in_fight_ms, source_pin, control_role, decision_identity)
+VALUES ('$PVP_WORLD_ID', 'policy-s3b-1', 2, 8, 60000, '99902524e052f37574194466c2949c576e4ab269', session_user, 'node-boot-qualification');
+SQL
+  [[ "$(echo "SELECT world_type FROM game_spell_field_world_policies WHERE world_id='$PVP_WORLD_ID'" | psql_admin "$PVP_DATABASE")" == 2 ]] || fail "PvP World policy is not Open PvP"
+  pvp_ops content activate --request content-1.json --world "$PVP_WORLD_ID" --channel "$PVP_CHANNEL_ID" --sequence 1 --previous empty
+  pvp_ops assignment assign --request assign-pvp.json --world "$PVP_WORLD_ID" --channel "$PVP_CHANNEL_ID" --node-id "$node" --revision "$revision"
+  pvp_await_log "event=content_activated .*activation_sequence=1 " "$NODE_ACTIVATION_WAIT_SECONDS"
+  pvp_await_log "event=readiness .*ready=true" 60
+  local bound_address
+  bound_address="$(sed -nE 's/.* event=listener_bound (trace=[^ ]+ )?detail="address=([^"]+)"$/\2/p' "$WORK/pvp-node.log" | tail -n 1)"
+  if [[ ! "$bound_address" =~ ^127\.0\.0\.1:([1-9][0-9]{3,4})$ ]] || (( BASH_REMATCH[1] > 65535 )); then
+    fail "PvP node did not report a valid bound listener"; return 1
+  fi
+  PVP_GAME_PORT="${BASH_REMATCH[1]}"
+  remember PVP_GAME_PORT "$PVP_GAME_PORT"
+  local epoch_result
+  epoch_result="$({
+    echo 'PREPARE node_boot_world_epoch(UUID, UUID, TEXT, TEXT) AS'
+    cat "$GAME_SOURCE/tools/qualification/node_boot/world_epoch.sql"
+    printf "EXECUTE node_boot_world_epoch('%s', '%s', '%s', '%s');\n" "$PVP_WORLD_ID" "$PVP_CHANNEL_ID" "$WORLD_DIGEST" "$WORLD_DIGEST"
+  } | psql_admin "$PVP_DATABASE")"
+  [[ "$epoch_result" == t ]] || fail "PvP World epoch initialization"
+  if [[ "$NODE_BOOT_UNPRIVILEGED" == 1 ]]; then
+    [[ "$(stat -c %a "$PVP_BASE/run/control.sock")" == 600 ]] || fail "PvP control socket mode"
+  else
+    [[ "$(sudo stat -c '%u %a' "$PVP_BASE/run/control.sock")" == "$SERVICE_UID 600" ]] || fail "PvP control socket mode"
+  fi
+  [[ "$PVP_GAME_PORT" != "$NODE_BOOT_GAME_PORT" && "$PVP_NODE_PID" != "$NODE_PID" ]] || fail "PvP listener or process reused the baseline node"
+  [[ "$(echo "SELECT world_type FROM game_spell_field_world_policies WHERE world_id='$WORLD_ID'" | psql_admin oteryn_node_boot)" == 1 ]] || fail "Baseline World policy is not no-PvP"
+  evidence "pvp_world world_type=2 database=$PVP_DATABASE port=$PVP_GAME_PORT node=separate_process readiness=true world_epoch=0 boot_seconds=$((SECONDS - boot_started)) world=$PVP_WORLD_ID channel=$PVP_CHANNEL_ID pid=$PVP_NODE_PID baseline_port=$NODE_BOOT_GAME_PORT baseline_pid=$NODE_PID baseline_world_type=1"
+}
+
+pvp_character_bootstrap() { # two level-qualifiable Characters from real Platform intents
+  local index account operation name failed=0
+  local vocations=(Knight Sorcerer)
+  for index in 0 1; do
+    account="${PVP_ACCOUNT_IDS[$index]}"; operation="${PVP_INTENT_OPERATIONS[$index]}"; name="${PVP_INTENT_NAMES[$index]}"
+    if ! python3 "$GAME_SOURCE/tools/qualification/game_platform/composition.py" bootstrap \
+      "$WORK" "$account" "$PVP_WORLD_ID" "$operation" "${INTERPRETATION[@]}" "$name" "${vocations[$index]}"; then
+      echo "platform intent issue failed for PvP operation $operation"
+      failed=1
+      continue
+    fi
+    pvp_ops character bootstrap --socket "$PVP_BASE/run/control.sock" --operation-id "$operation" || { failed=1; continue; }
+    pvp_ops character bootstrap --socket "$PVP_BASE/run/control.sock" --operation-id "$operation" || failed=1
+  done
+  [[ $failed == 0 ]] || pvp_fail "PvP Character bootstrap"
+  [[ "$(echo "SELECT count(*) FROM game_character_roots WHERE world_id='$PVP_WORLD_ID'" | psql_admin "$PVP_DATABASE")" == 2 ]] || fail "PvP World Characters"
+  local births
+  births="$(psql_admin "$PVP_DATABASE" <<SQL
+SELECT r.creation_vocation, r.starter_template_revision, p.projection_revision
+FROM game_character_roots r
+JOIN game_character_account_projections p USING (account_id)
+WHERE r.world_id = '$PVP_WORLD_ID' AND r.account_id IN ('${PVP_ACCOUNT_IDS[0]}', '${PVP_ACCOUNT_IDS[1]}')
+ORDER BY r.account_id;
+SQL
+)"
+  [[ "$births" == "knight|${INTERPRETATION[3]}|1"$'\n'"sorcerer|${INTERPRETATION[3]}|1" ]] || pvp_fail "PvP bootstrap vocation, starter or account projection readback"
+  evidence "pvp_characters=2 world=$PVP_WORLD_ID source=platform_intents path=pvp_control_socket retry=idempotent contract=4 starter=${INTERPRETATION[3]} births=knight,sorcerer projection_revision=1"
+}
+
+pvp_s02_character_bootstrap() {
+  python3 - "$WORK" "$S02_KNIGHT_ACCOUNT" "$S02_SORCERER_ACCOUNT" <<'PY_S02_SEED'
+import json
+from pathlib import Path
+import secrets
+import subprocess
+import sys
+
+work = Path(sys.argv[1])
+binary = json.loads((work / "identity.json").read_text())["portal_binary"]
+env = json.loads((work / "portal/secrets/env.json").read_text())
+for account in sys.argv[2:]:
+    payload = {"accountId": account, "email": f"nb-{account}@example.invalid",
+               "password": secrets.token_urlsafe(48)}
+    try:
+        subprocess.run([binary, "seed", "account", json.dumps(payload)], env=env,
+                       capture_output=True, timeout=20, check=True)
+    except (OSError, subprocess.SubprocessError):
+        raise SystemExit("S02 dedicated Platform account seed failed") from None
+PY_S02_SEED
+  local index
+  local accounts=("$S02_KNIGHT_ACCOUNT" "$S02_SORCERER_ACCOUNT")
+  local names=("Arena Guard" "Arena Sage")
+  local vocations=(Knight Sorcerer)
+  local operations=(01934f10-7c00-7000-8000-0000000000c1 01934f10-7c00-7000-8000-0000000000c2)
+  for index in 0 1; do
+    python3 "$GAME_SOURCE/tools/qualification/game_platform/composition.py" bootstrap \
+      "$WORK" "${accounts[$index]}" "$PVP_WORLD_ID" "${operations[$index]}" "${INTERPRETATION[@]}" \
+      "${names[$index]}" "${vocations[$index]}"
+    pvp_ops character bootstrap --socket "$PVP_BASE/run/control.sock" --operation-id "${operations[$index]}"
+  done
+}
+
+pvp_s02_selected() {
+  local groups=${NODE_BOOT_E2E_ONLY:-}
+  [[ -z "$groups" || ",${groups//[[:space:]]/}," == *,rows,* ]] || return 1
+  local batch=${OTERYN_E2E_ROW_BATCH:-0:15}
+  [[ "$batch" == all ]] && return 0
+  [[ "$batch" =~ ^([0-9]{1,7}):([0-9]{1,7})$ ]] || return 1
+  local first=$((10#${BASH_REMATCH[1]})) count=$((10#${BASH_REMATCH[2]}))
+  (( first <= 44 && 44 - first < count ))
+}
+
+pvp_world_shutdown() { # the Open PvP World's node ends cleanly before the lifecycle probes
+  node_signal -TERM "$PVP_NODE_PID"
+  for _ in $(seq 1 30); do node_signal -0 "$PVP_NODE_PID" 2>/dev/null || break; sleep 1; done
+  grep -q "event=shutdown .*state=complete" "$WORK/pvp-node.log" || pvp_fail "PvP node did not shut down cleanly"
+  [[ ! -e "$PVP_BASE/run/control.sock" ]] || fail "PvP socket left after graceful shutdown"
+  evidence "pvp_world shutdown=complete socket=removed"
+}
+
+if [[ "${NODE_BOOT_LIFECYCLE:-}" == game_platform ]]; then
+  game_platform_identity
+  exit "$?"
+fi
+
+seam_stage_name=seam_stages
+[[ "$NODE_BOOT_SPELLS" != 1 ]] || seam_stage_name=spell_scenarios
+if [[ "$NODE_BOOT_REUSE_STACK" == 1 ]]; then
+  stage "$seam_stage_name" -- seam_stages
+else
+stage operator_setup -- operator_setup
+stage configuration_negatives operator_setup -- configuration_negatives
+assignment_needs=operator_setup
+if [[ "$NODE_BOOT_D150_LEGACY" == 1 ]]; then
+  stage legacy_d150_seed operator_setup -- legacy_d150_seed
+  assignment_needs=legacy_d150_seed
+fi
+stage node_assigned_ready "$assignment_needs" -- node_assigned_ready
+stage control_socket_peer node_assigned_ready -- control_socket_peer
+if [[ "$NODE_BOOT_D150_LEGACY" == 1 ]]; then
+  stage legacy_d150_register_starter node_assigned_ready -- legacy_d150_register_starter
+  stage "$seam_stage_name" legacy_d150_register_starter -- seam_stages
+else
+  stage character_bootstrap node_assigned_ready -- character_bootstrap
+  if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
+    # MP01's PvP rows report this World's absence themselves, so the seam stage does not need it.
+    stage pvp_world_ready node_assigned_ready -- pvp_world_ready
+    stage pvp_character_bootstrap pvp_world_ready -- pvp_character_bootstrap
+    if pvp_s02_selected; then
+      stage pvp_s02_character_bootstrap pvp_character_bootstrap -- pvp_s02_character_bootstrap
+    fi
+  fi
+  stage "$seam_stage_name" character_bootstrap -- seam_stages
+fi
+fi
+if [[ "$NODE_BOOT_KEEP_STACK$NODE_BOOT_REUSE_STACK" == 00 ]]; then
+if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_D150_LEGACY" == 0 ]]; then
+  stage pvp_world_shutdown pvp_world_ready -- pvp_world_shutdown
+fi
+stage graceful_shutdown node_assigned_ready -- graceful_shutdown
+stage restart_without_supersession graceful_shutdown -- restart_without_supersession
+stage superseding_replacement graceful_shutdown -- superseding_replacement
+stage signal_before_ready superseding_replacement -- signal_before_ready
+NODE_PID=""
+elif [[ ${STATUS[node_assigned_ready]:-PASS} == PASS ]]; then
+  # The shutdown and restart stages did not run, so this is never a qualification pass.
+  if [[ "$NODE_BOOT_REUSE_STACK" == 0 ]]; then
+    # The node was started inside a stage subshell; its pid is in $VARS.
+    # shellcheck source=/dev/null
+    NODE_PID="$(source "$VARS"; printf '%s' "${NODE_PID:-}")"
+    PVP_GAME_PORT="$(source "$VARS"; printf '%s' "$PVP_GAME_PORT")"
+    [[ -z "$NODE_PID" ]] || save_reuse_state
+  fi
+  ORDER+=(stack_kept)
+  STATUS[stack_kept]="SKIP(shutdown and restart stages not run)"
+fi
+
+# The failed rows of this pass, grouped by their first cause, ahead of the stage table.
+python3 "$GAME_SOURCE/tools/qualification/node_boot/failure_summary.py" "$WORK"/stage-*.log \
+  ${GITHUB_STEP_SUMMARY:+--summary "$GITHUB_STEP_SUMMARY"} || true
+echo "NODE_BOOT_STAGES"
+failures=0
+for name in "${ORDER[@]}"; do
+  printf 'NODE_BOOT_STAGE %-30s %s\n' "$name" "${STATUS[$name]}"
+  [[ ${STATUS[$name]} == PASS ]] || failures=$((failures + 1))
+done
+unset FRESH_SEED_HEX RECOVERY_SEED_HEX
+if [[ $failures == 0 ]]; then
+  if [[ "$NODE_BOOT_D150_LEGACY" == 1 ]]; then
+    result=NODE_BOOT_D150_PASS
+  else
+    result=NODE_BOOT_PASS
+  fi
+elif [[ $failures == 1 && ${STATUS[stack_kept]:-} == SKIP* ]]; then
+  # Every stage that ran passed and the stack stays up; still not a qualification pass.
+  result=NODE_BOOT_PARTIAL
+  exit 3
+else
+  exit 1
+fi

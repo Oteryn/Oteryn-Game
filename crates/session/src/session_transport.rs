@@ -33,6 +33,23 @@ impl<S: SessionStream> Session<S> {
         ))
     }
 
+    /// Requires the terminal logout reply before observing the TLS close.
+    pub async fn drain_through_logout(
+        &mut self,
+        outcome: LogoutOutcome,
+    ) -> Result<(), SessionError> {
+        if !self.unusable
+            || outcome.status != CommandStatus::Accepted
+            || outcome.result != Some(logout::LogoutResult::Accepted)
+            || outcome.result_server_sequence != self.last_server_sequence
+        {
+            return Err(SessionError::Io(std::io::Error::other(
+                "logout drain requires the accepted terminal reply",
+            )));
+        }
+        self.observe_logout_close().await
+    }
+
     /// `read_sequenced` for a frame that is either a `CommandResult` or a pushed `StateDelta`;
     /// any other type is a protocol error naming `CommandResult`.
     pub(super) async fn read_sequenced_push(

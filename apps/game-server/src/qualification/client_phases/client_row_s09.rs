@@ -1,5 +1,7 @@
 //! S09 live protection-zone logout, persisted position, release and original reply replay.
+use super::harness_support;
 use super::*;
+use oteryn_dev_client::native_session::SessionEvent;
 use oteryn_protocol_oteryn::{attack::AttackIntentDisposition, logout::LogoutResult};
 use std::io::Write;
 
@@ -73,13 +75,6 @@ fn bound_frame<'a>(contents: &'a [u8], binding: &[u8], original: &[u8]) -> TestR
         .ok_or_else(|| "S09 replay capture binding or frame mismatch".into())
 }
 
-fn require_step(disposition: StepDisposition, actual: TilePos, expected: TilePos) -> TestResult {
-    if disposition != StepDisposition::Moved || actual != expected {
-        return Err("S09 first movement reply did not prove the planned step".into());
-    }
-    Ok(())
-}
-
 async fn walk_s09(
     client: &mut oteryn_dev_client::DevClientSession,
     world: &BundleWorld,
@@ -90,14 +85,12 @@ async fn walk_s09(
         let expected =
             destination(world, before, direction).ok_or("S09 planned step has no landing")?;
         let step = client.step(direction).await?;
-        require_step(
-            step.disposition,
-            tile(client.world_spatial().actor_position)?,
-            expected,
-        )
-        .map_err(|error| {
-            format!("step=move from={before:?} expected={expected:?} observed={step:?}: {error}")
-        })?;
+        let landed = step
+            .world_spatial_delta
+            .as_ref()
+            .map(|delta| tile(delta.value.actor_position))
+            .transpose()?;
+        harness_support::route_step(&step, landed, &expected)?;
         if step.step_wait_ms != 0 {
             client
                 .service_liveness(Duration::from_millis(u64::from(step.step_wait_ms)))
@@ -171,6 +164,36 @@ async fn establish_combat(
     let clear = client.session_mut().attack_target(None).await?;
     if clear.disposition != AttackIntentDisposition::Ok {
         return Err(format!("step=clear-rat observed={clear:?}").into());
+    }
+    Ok(())
+}
+
+fn audit_frames(
+    client: &mut oteryn_dev_client::DevClientSession,
+    require_locked: bool,
+) -> TestResult {
+    let session = client.session_mut();
+    let duplicates = session.take_duplicate_outcomes();
+    if !duplicates.is_empty() {
+        return Err(format!("S09 unexpected duplicate outcomes: {duplicates:?}").into());
+    }
+    for event in session.take_events() {
+        match event {
+            SessionEvent::ActorCombatState(delta) if require_locked && !delta.value.in_fight => {
+                return Err(format!(
+                    "S09 combat lock cleared at server sequence {}",
+                    delta.server_sequence
+                )
+                .into());
+            }
+            SessionEvent::Inventory(_)
+            | SessionEvent::OpenContainer(_)
+            | SessionEvent::ContainerViews(_)
+            | SessionEvent::AchievementEarned(_) => {
+                return Err(format!("S09 unexpected collateral event: {event:?}").into());
+            }
+            _ => {}
+        }
     }
     Ok(())
 }
@@ -249,6 +272,7 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<S
         return Err("S09 started on the logout tile".into());
     }
     establish_combat(&mut client, world).await?;
+    audit_frames(&mut client, false)?;
     let outside = tile(client.world_spatial().actor_position)?;
     if !world
         .base()
@@ -267,6 +291,10 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<S
             .is_some_and(|state| state.in_fight),
     )?;
     let (refused, refused_frame) = client.session_mut().logout_with_frame().await?;
+    evidence(&format!(
+        "S09_LOGOUT_REFUSAL command_id={} server_sequence={} status={:?} result={:?}",
+        refused.command_id, refused.result_server_sequence, refused.status, refused.result
+    ));
     require_combat_refusal(refused.status, refused.result)?;
     if tile(client.world_spatial().actor_position)? != outside
         || live_transport(clients, &mut db, session.as_bytes()).await? != live
@@ -298,11 +326,15 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<S
             .combat_state()
             .is_some_and(|state| state.in_fight),
     )?;
-    let (outcome, frame) = client.session_mut().logout_with_frame().await?;
-    if outcome.status != CommandStatus::Accepted || outcome.result != Some(LogoutResult::Accepted) {
-        return Err(format!("step=logout observed {outcome:?}").into());
-    }
-    client.session_mut().observe_logout_close().await?;
+    let (outcome, frame) = harness_support::asserted_logout(&mut client, clients.url).await?;
+    // The command reader applies every preceding combat-state frame before returning.
+    require_combat_lock(
+        client
+            .session_mut()
+            .combat_state()
+            .is_some_and(|state| state.in_fight),
+    )?;
+    audit_frames(&mut client, true)?;
     let lease = terminal_lease(clients, &mut db, session.as_bytes()).await?;
     let saved = saved_position(clients, &mut db).await?;
     require_logout_save(expected, &lease, &before, &saved)?;
@@ -319,12 +351,19 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<S
         .into());
     }
     let fresh_session = fresh.join_snapshot().game_session_id;
-    let cleanup = fresh.session_mut().logout().await?;
-    if cleanup.status != CommandStatus::Accepted || cleanup.result != Some(LogoutResult::Accepted) {
-        return Err(format!("step=relog-logout observed {cleanup:?}").into());
+    // Global's PZ status bar hides Logout Block. Inspect the populated combat
+    // state on fresh admission so a missing publication cannot satisfy the check.
+    let fresh_combat = fresh
+        .session_mut()
+        .combat_state()
+        .ok_or("step=relog missing combat state")?;
+    if fresh_combat.in_fight || fresh_combat.target.is_some() {
+        return Err(
+            format!("step=relog expected clear Logout Block observed={fresh_combat:?}").into(),
+        );
     }
-
-    fresh.session_mut().observe_logout_close().await?;
+    harness_support::asserted_logout(&mut fresh, clients.url).await?;
+    audit_frames(&mut fresh, false)?;
     terminal_lease(clients, &mut db, fresh_session.as_bytes()).await?;
 
     let batch = std::env::var("OTERYN_E2E_ROW_BATCH")?;
@@ -382,16 +421,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn rejects_first_movement_refusal_and_wrong_destination() -> TestResult {
-        assert!(require_step(StepDisposition::TooEarly, LOGOUT_TILE, LOGOUT_TILE).is_err());
+    fn rejects_wrong_logout_destination() -> TestResult {
         let other = TilePos {
             y: LOGOUT_TILE.y + 1,
             ..LOGOUT_TILE
         };
-        assert!(require_step(StepDisposition::Moved, other, LOGOUT_TILE).is_err());
         assert!(require_logout_tile(other, true).is_err());
         assert!(require_logout_tile(LOGOUT_TILE, false).is_err());
-        require_step(StepDisposition::Moved, LOGOUT_TILE, LOGOUT_TILE)?;
         require_logout_tile(LOGOUT_TILE, true)
     }
 
