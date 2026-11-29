@@ -285,6 +285,17 @@ fn scenario(
                     .bind(world.as_bytes().as_slice()).bind(channel.as_bytes().as_slice())
                     .bind(pin.server_artifact_digest().as_slice()).bind(pin.client_artifact_digest().as_slice())
                     .bind(pin.frame_binding_digest().as_slice()).execute(&h.pool).await?;
+                if matches!(case, Scenario::Abandonment) {
+                    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) SELECT encode($1,'hex')::uuid,epoch,$2,'doomforge-fixture',$2,$3,$4,'TIBIA_SERVER_SAVE_BERLIN_06',1,clock_timestamp(),'2026-10' FROM generate_series(0,1) AS epoch")
+                        .bind(world.as_bytes().as_slice()).bind(pin.server_artifact_digest().as_slice())
+                        .bind(pin.client_artifact_digest().as_slice()).bind(pin.frame_binding_digest().as_slice())
+                        .execute(&h.pool).await?;
+                    sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,1)")
+                        .bind(world.as_bytes().as_slice()).execute(&h.pool).await?;
+                    sqlx::query("INSERT INTO game_world_daily_boosts(world_id,reset_epoch,creature_key,boss_key) VALUES(encode($1,'hex')::uuid,1,'fixture:creature','oteryn:creature.arbaziloth')")
+                        .bind(world.as_bytes().as_slice()).execute(&h.pool).await?;
+                    owner.reset_epoch = 1;
+                }
                 two_player_encounter(
                     &h, &deps, &mut owner, deps.admitted, lever_placement, map.facts(), case,
                 )
@@ -555,6 +566,14 @@ async fn two_player_encounter(
     };
     use crate::durability::boss_encounter::SourceBossLever;
     let lever = SourceBossLever::Arbaziloth;
+    if matches!(case, Scenario::Abandonment) {
+        sqlx::query("INSERT INTO game_character_boss_cooldowns(character_id,boss_key,available_at,admission,reset_epoch)
+                     SELECT character_id,'oteryn:boss.arbaziloth',$3,game_session_id,0
+                       FROM game_durability_reconnect_sessions
+                      WHERE game_session_id IN (encode($1,'hex')::uuid,encode($2,'hex')::uuid)")
+            .bind(session.as_bytes().as_slice()).bind(other_session.as_bytes().as_slice())
+            .bind(i64::MAX).execute(&h.pool).await?;
+    }
     if matches!(case, Scenario::AdmissionAckLost) {
         owner.states.quest_callbacks.lose_source_boss_commit_ack.store(true, Ordering::Release);
     }
@@ -795,12 +814,12 @@ async fn two_player_encounter(
             drop(states);
             drop(runtime);
 
-            let cooldowns: Vec<i64> = sqlx::query_scalar(
-                "SELECT available_at-floor(extract(epoch FROM clock_timestamp())*1000)::bigint
+            let cooldowns: Vec<(String, i64)> = sqlx::query_as(
+                "SELECT reset_epoch::text, available_at-floor(extract(epoch FROM clock_timestamp())*1000)::bigint
                    FROM game_character_boss_cooldowns WHERE boss_key='oteryn:boss.arbaziloth'",
             ).fetch_all(&h.pool).await?;
             assert_eq!(cooldowns.len(), 2);
-            assert!(cooldowns.iter().all(|ms| (71_990_000..=72_000_000).contains(ms)));
+            assert!(cooldowns.iter().all(|(epoch, ms)| epoch == "1" && (71_990_000..=72_000_000).contains(ms)));
             let key = bundle::placement_key(LEVER.floor, LEVER.x, LEVER.y, 2).ok_or("lever key")?;
             let revision = crate::map::view::MapFacts::object_revision(facts, key);
             let target = WorldObjectTarget { placement: lever_placement.clone(), expected_revision: revision };

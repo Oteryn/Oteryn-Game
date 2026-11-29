@@ -959,10 +959,20 @@ fn scenario(history_probe: HistoryProbe) -> TestResult {
         .await?;
         // Seed admission outcomes through the admin connection. This test qualifies the
         // dispatched read, not a boss-admission writer. Deadlines include expired rows.
+        let world = fence.runtime_scope.world_id();
+        sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) SELECT encode($1,'hex')::uuid,epoch,$2,'cooldown-list-fixture',$2,$2,$2,'TIBIA_SERVER_SAVE_BERLIN_06',1,clock_timestamp(),'2026-10' FROM generate_series(0,1) AS epoch")
+            .bind(world.as_bytes().as_slice()).bind([7_u8;32].as_slice()).execute(&h.pool).await?;
+        sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,1)")
+            .bind(world.as_bytes().as_slice()).execute(&h.pool).await?;
+        sqlx::query("INSERT INTO game_world_daily_boosts(world_id,reset_epoch,creature_key,boss_key) VALUES(encode($1,'hex')::uuid,1,'fixture:creature','oteryn:creature.outburst')")
+            .bind(world.as_bytes().as_slice()).execute(&h.pool).await?;
+        sqlx::query("INSERT INTO game_boss_room_catalogue(boss_key,content_revision,boss_creature_key,minimum_players,maximum_players,minimum_level,cooldown_seconds,time_limit_seconds,lever_positions,room_template_key,reward_key,enabled) VALUES('oteryn:boss.outburst','content-1','oteryn:creature.outburst',1,1,1,1,1,'[]','fixture:room','fixture:reward',true)")
+            .execute(&h.pool).await?;
         for i in 0..66 {
+            let boss = if i == 65 { "oteryn:boss.outburst".into() } else { format!("oteryn:boss.{i:03}") };
             sqlx::query("INSERT INTO game_character_boss_cooldowns(character_id,boss_key,available_at,admission,reset_epoch) VALUES(encode($1,'hex')::uuid,$2,$3,encode($4,'hex')::uuid,0)")
-                .bind(fence.character_id.as_bytes().as_slice()).bind(format!("oteryn:boss.{i:03}"))
-                .bind(i64::from(i)).bind(fence.game_session_id.as_bytes().as_slice())
+                .bind(fence.character_id.as_bytes().as_slice()).bind(boss)
+                .bind(if i >= 64 { i64::MAX } else { i64::from(i) }).bind(fence.game_session_id.as_bytes().as_slice())
                 .execute(&h.pool).await?;
         }
         let (status, payload) = exchange(&owner, &mut admitted, 2, &[]).await?;
@@ -985,8 +995,8 @@ fn scenario(history_probe: HistoryProbe) -> TestResult {
         assert_eq!(
             entries,
             vec![
-                ("oteryn:boss.064".into(), 64),
-                ("oteryn:boss.065".into(), 65)
+                ("oteryn:boss.064".into(), i64::MAX as u64),
+                ("oteryn:boss.outburst".into(), 0),
             ]
         );
         assert!(next.is_empty());

@@ -31,10 +31,17 @@ pub enum SourceBossAdmission {
 }
 
 impl SourceBossLever {
-    fn boss(self) -> &'static str {
+    pub(super) fn boss(self) -> &'static str {
         match self {
             Self::CourtWarlock => source::BOSS,
             Self::Arbaziloth => "oteryn:boss.arbaziloth",
+        }
+    }
+
+    pub(super) fn creature(self) -> &'static str {
+        match self {
+            Self::CourtWarlock => "oteryn:creature.court_warlock",
+            Self::Arbaziloth => "oteryn:creature.arbaziloth",
         }
     }
 
@@ -140,10 +147,23 @@ impl DurabilityRoot {
             }
             cooldown_storage::lock_reward_roots(&mut tx, &keys).await
                 .map_err(|_| DurabilityError::InvalidStoredState)?;
+            let world = scope.world_id();
+            let epoch = reset_epoch.to_string();
+            let current: Option<bool> = sqlx::query_scalar(
+                "SELECT reset_epoch=$2::text::numeric FROM game_world_reset_read_locked(encode($1,'hex')::uuid)",
+            ).bind(world.as_bytes().as_slice()).bind(&epoch).fetch_optional(&mut *tx).await?;
+            if current == Some(false) {
+                return Ok(false);
+            }
+            // Read the selection after acquiring the reset lock, which also serializes the first draw.
+            let boosted = current == Some(true) && sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS(SELECT 1 FROM game_world_daily_boosts
+                                WHERE world_id=encode($1,'hex')::uuid AND reset_epoch=$2::text::numeric AND boss_key=$3)",
+            ).bind(world.as_bytes().as_slice()).bind(&epoch).bind(lever.creature()).fetch_one(&mut *tx).await?;
             let now: i64 = sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint")
                 .fetch_one(&mut *tx).await?;
             let change = cooldown_storage::set_boss_cooldowns_data(&mut tx, &keys, &BossCooldownAdmissionData {
-                admission, now, reset_epoch, cooldown_s: lever.cooldown_seconds(), boosted: false,
+                admission, now, reset_epoch, cooldown_s: lever.cooldown_seconds(), boosted,
             }).await.map_err(|_| DurabilityError::InvalidStoredState)?;
             // A pre-migration decision has no new publication authority.
             if change != BossCooldownChange::Applied {
