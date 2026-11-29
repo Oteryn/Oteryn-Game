@@ -1,6 +1,66 @@
 use super::*;
 
 #[test]
+fn three_rows_toggle_preserves_individual_row_choices() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::play::{BarGesture, SettingsState, play_channel};
+
+    let fixture = crate::play::screenshot::TestDir::new()?;
+    let path = fixture.join("action-bars.json");
+    let mut settings = SettingsState::new(Some(path.clone()));
+    let (link, _, _) = play_channel();
+    let mut preferences = settings.preferences.clone();
+    let saved = [false, true, false, false, true, false, false, true, false];
+    for (row, enabled) in preferences.bar_layout.rows.iter_mut().zip(saved) {
+        row.enabled = enabled;
+    }
+    settings.apply(preferences);
+    settings.sync_bar_actions(&link);
+    assert_eq!(link.bar_layout().rows.map(|row| row.enabled), saved);
+
+    let apply = |settings: &mut SettingsState, enabled| -> Result<(), Box<dyn std::error::Error>> {
+        #[cfg(bevy_shell)]
+        settings.apply_three_rows_checkbox_for_test(enabled)?;
+        #[cfg(not(bevy_shell))]
+        {
+            let mut preferences = settings.preferences.clone();
+            preferences.action_bar.three_rows = enabled;
+            settings.apply(preferences);
+        }
+        assert_eq!(settings.preferences.action_bar.three_rows, enabled);
+        settings.sync_local_preferences(&link);
+        Ok(())
+    };
+
+    apply(&mut settings, true)?;
+    let visible = link.bar_layout().rows;
+    assert_eq!(
+        visible.map(|row| row.enabled),
+        [true, true, true, false, false, false, false, false, false]
+    );
+
+    // Native lock controls pass the projected visibility back in a Configure gesture.
+    assert!(link.bar_gesture(BarGesture::Configure {
+        bar: 2,
+        dock: visible[2].dock,
+        enabled: visible[2].enabled,
+        locked: false,
+    }));
+    settings.sync_bar_actions(&link);
+    let stored = SettingsState::new(Some(path.clone()));
+    assert!(stored.preferences.action_bar.three_rows);
+    assert_eq!(stored.preferences.bar_layout.rows.map(|row| row.enabled), saved);
+    assert!(!stored.preferences.bar_layout.rows[2].locked);
+
+    apply(&mut settings, false)?;
+    settings.sync_bar_actions(&link);
+    assert_eq!(link.bar_layout().rows.map(|row| row.enabled), saved);
+    let stored = SettingsState::new(Some(path));
+    assert!(!stored.preferences.action_bar.three_rows);
+    assert_eq!(stored.preferences.bar_layout.rows.map(|row| row.enabled), saved);
+    Ok(())
+}
+
+#[test]
 fn console_and_action_bar_settings_reach_received_chat_and_cast_caller()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::play::{SettingsState, play_channel};

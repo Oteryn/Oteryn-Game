@@ -3,7 +3,7 @@
 use super::assignments::BarActions;
 #[cfg(bevy_shell)]
 use crate::play::feature_0287_actor_spell_catalog::view::ArchiveBindings;
-use crate::play::{PlayLink, mailbox::lock};
+use crate::play::{PlayLink, mailbox::{Mailbox, lock}};
 use serde::{Deserialize, Serialize};
 
 pub const ROW_SLOTS: usize = 50;
@@ -118,9 +118,21 @@ pub enum BarGesture {
         slot: usize,
     },
 }
+fn row_enabled(three_rows: bool, index: usize, row: &RowLayout) -> bool {
+    if three_rows { index < 3 } else { row.enabled }
+}
+
+fn visible_layout(mailbox: &Mailbox) -> BarLayout {
+    let mut layout = mailbox.bar_actions.layout.clone();
+    for (index, row) in layout.rows.iter_mut().enumerate() {
+        row.enabled = row_enabled(mailbox.local_preferences.action_bar.three_rows, index, row);
+    }
+    layout
+}
+
 impl PlayLink {
     pub fn bar_layout(&self) -> BarLayout {
-        lock(&self.mailbox).bar_actions.layout.clone()
+        visible_layout(&lock(&self.mailbox))
     }
     /// Read the action bar and its persisted spell identities under one mailbox lock.
     #[cfg(bevy_shell)]
@@ -135,7 +147,7 @@ impl PlayLink {
     ) -> R {
         let mailbox = lock(&self.mailbox);
         read(
-            &mailbox.bar_actions.layout,
+            &visible_layout(&mailbox),
             &mailbox.bar_actions.saved,
             &mailbox.spell_bar.bar,
             &mailbox.spellbook_details.archive,
@@ -146,14 +158,12 @@ impl PlayLink {
         if let BarGesture::Cast { slot } = gesture {
             let allowed = {
                 let mailbox = lock(&self.mailbox);
-                mailbox
-                    .bar_actions
-                    .layout
-                    .rows
-                    .get(slot / ROW_SLOTS)
-                    .is_some_and(|row| {
-                        row.enabled && row.locked && slot % ROW_SLOTS < usize::from(row.count)
-                    })
+                let index = slot / ROW_SLOTS;
+                mailbox.bar_actions.layout.rows.get(index).is_some_and(|row| {
+                    row_enabled(mailbox.local_preferences.action_bar.three_rows, index, row)
+                        && row.locked
+                        && slot % ROW_SLOTS < usize::from(row.count)
+                })
             };
             if !allowed {
                 return false;
@@ -211,6 +221,7 @@ impl PlayLink {
             };
             return super::assignments::set_action(&mut mailbox, slot, action);
         }
+        let three_rows = mailbox.local_preferences.action_bar.three_rows;
         match gesture {
             BarGesture::Configure {
                 bar,
@@ -221,13 +232,13 @@ impl PlayLink {
                 let Some(row) = mailbox.bar_actions.layout.rows.get_mut(bar) else {
                     return false;
                 };
-                *row = RowLayout {
-                    dock,
-                    enabled,
-                    locked,
-                    offset: row.offset,
-                    count: row.count,
-                };
+                // A lock change can echo the projected visibility. Persist only an actual
+                // visibility edit so the three-row view cannot overwrite the saved choice.
+                if enabled != row_enabled(three_rows, bar, row) {
+                    row.enabled = enabled;
+                }
+                row.dock = dock;
+                row.locked = locked;
             }
             BarGesture::Count { bar, count } => {
                 if !(1..=50).contains(&count) {
@@ -247,14 +258,12 @@ impl PlayLink {
             }
             BarGesture::Swap { from, to } => {
                 if [from, to].iter().any(|slot| {
-                    mailbox
-                        .bar_actions
-                        .layout
-                        .rows
-                        .get(slot / ROW_SLOTS)
-                        .is_none_or(|row| {
-                            !row.enabled || row.locked || slot % ROW_SLOTS >= usize::from(row.count)
-                        })
+                    let index = slot / ROW_SLOTS;
+                    mailbox.bar_actions.layout.rows.get(index).is_none_or(|row| {
+                        !row_enabled(three_rows, index, row)
+                            || row.locked
+                            || slot % ROW_SLOTS >= usize::from(row.count)
+                    })
                 }) {
                     return false;
                 }
