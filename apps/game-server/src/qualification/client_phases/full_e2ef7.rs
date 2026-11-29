@@ -5923,10 +5923,6 @@ struct ForgeLogout {
     status: CommandStatus,
     result: Option<native::logout::LogoutResult>,
 }
-#[derive(Debug)]
-struct ForgeStep {
-    disposition: StepDisposition,
-}
 impl ForgeClient {
     async fn connect(clients: &SeamClients<'_>, tag: u8, index: usize) -> TestResult<Self> {
         let generation = platform_generation(clients.descriptor, &clients.accounts[index]).await?;
@@ -6316,18 +6312,29 @@ impl ForgeClient {
             result,
         })
     }
-    async fn step(&mut self, direction: StepDirection) -> TestResult<ForgeStep> {
+    async fn step(
+        &mut self,
+        direction: StepDirection,
+    ) -> TestResult<native::world_spatial::StepResult> {
+        let command = self.command;
         let reply = self
             .gated_command(6, 1, &encode_step_intent(direction))
             .await?;
-        let disposition = native::world_spatial::decode_step_result_paced(&reply.payload, true)
-            .map_err(|e| format!("Forge step:{e:?}"))?;
-        Ok(ForgeStep { disposition })
+        let result = native::world_spatial::decode_step_result_receipt(&reply.payload, true)
+            .map_err(|error| format!("forge STEP command_id={command} server_sequence={} receipt={error:?}; reply={reply:?}", self.sequence))?;
+        if (reply.status == CommandStatus::Accepted) != (result.disposition == StepDisposition::Moved) {
+            return Err(format!(
+                "forge STEP status mismatch command_id={command} server_sequence={} reply={reply:?} receipt={result:?}",
+                self.sequence
+            ).into());
+        }
+        Ok(result)
     }
 }
 
 const FORGE_ACTIONS: &[&str] = &[
     "insufficient-dust-refusal",
+    "four-fiend-population",
     "influenced-selection-combat",
     "fiendish-selection-combat",
     "fiendish-corpse-slivers",
@@ -6367,7 +6374,9 @@ async fn forge_row(clients: &SeamClients<'_>) {
             },
         )
         .await;
-    if !completed || observer_cancelled(&result) {
+    // Preserve the originating failure. Commands on the failed stream can
+    // mask it with a second error or a new logout lock wait.
+    if !completed || result.is_err() {
         connection = None;
     }
     if let Some(client) = connection.as_mut() {
@@ -6390,6 +6399,18 @@ pub(super) fn forge_next_step(
     entities: &[spatial::WorldSpatialEntity],
     blocked: &BTreeSet<TilePos>,
 ) -> Option<StepDirection> {
+    forge_route(world, from, goal, entities, blocked)?
+        .first()
+        .copied()
+}
+
+fn forge_route(
+    world: &BundleWorld,
+    from: TilePos,
+    goal: impl Fn(TilePos) -> bool,
+    entities: &[spatial::WorldSpatialEntity],
+    blocked: &BTreeSet<TilePos>,
+) -> Option<Vec<StepDirection>> {
     let occupied = entities
         .iter()
         .filter(|entity| {
@@ -6403,7 +6424,6 @@ pub(super) fn forge_next_step(
     route_avoiding(world, from, goal, |at| {
         !blocked.contains(&at) && !occupied.contains(&at)
     })
-    .and_then(|path| path.first().copied())
 }
 
 impl ForgeClient {
@@ -6435,46 +6455,44 @@ impl ForgeClient {
             .sum()
     }
     async fn walk(&mut self, world: &BundleWorld, goal: impl Fn(TilePos) -> bool) -> TestResult {
-        let mut blocked = BTreeSet::new();
-        for _ in 0..160 {
+        let start = tile(self.position)?;
+        let path = forge_route(world, start, &goal, &self.entities, &BTreeSet::new())
+            .ok_or_else(|| format!("forge route has no available path from {start:?}"))?;
+        if path.len() > 160 {
+            return Err("forge route exceeds its 160-step budget".into());
+        }
+        let mut next_step = tokio::time::Instant::now();
+        for direction in path {
+            self.service_liveness(next_step.saturating_duration_since(tokio::time::Instant::now()))
+                .await?;
             let before = tile(self.position)?;
-            if goal(before) {
-                return Ok(());
-            }
-            let direction = forge_next_step(world, before, &goal, &self.entities, &blocked)
-                .ok_or_else(|| format!("forge route has no available step at {before:?}"))?;
             let landing = destination(world, before, direction).ok_or("forge route landing absent")?;
-            let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-            loop {
-                let reply = self.step(direction).await?;
-                match reply.disposition {
-                    StepDisposition::Moved => {
-                        self.barrier().await?;
-                        if tile(self.position)? != landing {
-                            return Err("forge STEP endpoint frame mismatch".into());
-                        }
-                        break;
-                    }
-                    StepDisposition::Blocked => {
-                        self.barrier().await?;
-                        if tile(self.position)? != before {
-                            return Err("forge blocked STEP changed position".into());
-                        }
-                        blocked.insert(landing);
-                        break;
-                    }
-                    StepDisposition::TooEarly if tokio::time::Instant::now() < deadline => {
-                        self.barrier().await?;
-                    }
-                    _ => return Err(format!("forge real route step:{reply:?};at={before:?}").into()),
-                }
+            let command = self.command;
+            let reply = self.step(direction).await?;
+            if reply.disposition != StepDisposition::Moved {
+                let occupant = self.entities.iter().find(|entity| {
+                    matches!(entity.kind, spatial::EntityKind::Player | spatial::EntityKind::Creature | spatial::EntityKind::Npc)
+                        && tile(entity.position).ok() == Some(landing)
+                }).map(|entity| entity.entity);
+                return Err(format!(
+                    "forge STEP refused command_id={command} server_sequence={} landing={landing:?} occupant={occupant:?} reply={reply:?}",
+                    self.sequence
+                ).into());
+            }
+            next_step = tokio::time::Instant::now() + Duration::from_millis(u64::from(reply.step_wait_ms));
+            self.barrier().await?;
+            if tile(self.position)? != landing {
+                return Err("forge STEP endpoint frame mismatch".into());
             }
         }
-        if goal(tile(self.position)?) {
-            return Ok(());
+        self.service_liveness(next_step.saturating_duration_since(tokio::time::Instant::now()))
+            .await?;
+        if !goal(tile(self.position)?) {
+            return Err("forge route did not reach its selected destination".into());
         }
-        Err("forge route exhausted its 160-step budget".into())
+        Ok(())
     }
+
     async fn forge(
         &mut self,
         operation: native::item_forge::Operation,
@@ -6513,23 +6531,23 @@ async fn forge_release_inner(client: &mut ForgeClient) -> TestResult {
     if client.released {
         return Ok(());
     }
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(920);
-    loop {
-        let reply = client.logout().await?;
-        match reply.result {
-            Some(native::logout::LogoutResult::Accepted) => return Ok(()),
-            Some(
-                native::logout::LogoutResult::InFight { .. } | native::logout::LogoutResult::Busy,
-            ) if tokio::time::Instant::now() < deadline => client.barrier().await?,
-            _ => {
-                return Err(format!(
-                    "forge ordinary logout: status={:?}; result={:?}",
-                    reply.status, reply.result
-                )
-                .into());
-            }
-        }
+    let command = client.command;
+    let reply = client.logout().await?;
+    if reply.result != Some(native::logout::LogoutResult::Accepted) {
+        return Err(format!(
+            "forge logout refused command_id={command} server_sequence={} status={:?} result={:?}",
+            client.sequence, reply.status, reply.result
+        ).into());
     }
+    let mut trailing = [0];
+    let count = tokio::time::timeout(
+        Duration::from_secs(5),
+        tokio::io::AsyncReadExt::read(&mut client.stream, &mut trailing),
+    ).await??;
+    if count != 0 {
+        return Err("forge logout received data after Accepted".into());
+    }
+    Ok(())
 }
 
 fn forge_dust_result(value: &serde_json::Value, operation: &str) -> TestResult<(u64, u64)> {
@@ -6764,13 +6782,36 @@ async fn forge_hunt_inner(
                     .is_some_and(|t| !t.protection_zone())
         })
         .await?;
+    let expected_slivers = if fiendish {
+        let population =
+            client_row_p19::census_for_session(uuid_text(client.session.as_bytes())).await?;
+        let mut exact = population
+            .iter()
+            .filter(|mark| mark.entity() == entity.entity && mark.stacks == 15);
+        let difficulty = exact.next().ok_or("fiend vanished from live census")?.difficulty;
+        if exact.next().is_some() {
+            return Err("duplicate fiend in live census".into());
+        }
+        // Global orders yields by Bestiary difficulty. The World policy assigns
+        // the existing 3–7 envelope to the five tiers, from trivial to challenging.
+        Some(match difficulty {
+            1 => 3,
+            2 => 4,
+            4 => 5,
+            6 => 6,
+            8 => 7,
+            _ => return Err(format!("unrecognized fiend difficulty {difficulty}").into()),
+        })
+    } else {
+        None
+    };
     let (corpse, xp_before) = forge_attack_corpse(client, world, entity, stacks).await?;
     client.attack_target(None).await?;
     client.barrier().await?;
     if client.experience().await? <= xp_before {
         return Err("forge target vanished without earned experience".into());
     }
-    if fiendish {
+    if let Some(expected) = expected_slivers {
         use native::container_tree as tree;
         let payload = tree::encode_container_view_intent(&tree::ContainerViewIntent::Open {
             handle: corpse,
@@ -6806,8 +6847,8 @@ async fn forge_hunt_inner(
             .into());
         };
         let amount = u64::from(item.count.get());
-        if !(3..=7).contains(&amount) {
-            return Err(format!("fiendish corpse slivers expected 3..7,served={amount}").into());
+        if amount != expected {
+            return Err(format!("fiendish corpse slivers expected {expected}, served={amount}").into());
         }
         let before = client.slivers(sliver);
         let payload =
@@ -6883,6 +6924,19 @@ async fn forge_journey(
             return Err("forge baseline drain exceeded 80 ordinary conversions".into());
         }
     }
+    let population =
+        client_row_p19::census_for_session(uuid_text(client.session.as_bytes())).await?;
+    let fiends: Vec<_> = population
+        .iter()
+        .filter(|mark| mark.stacks == 15)
+        .map(|mark| mark.entity())
+        .collect();
+    if fiends.len() != 4
+        || fiends.iter().enumerate().any(|(index, id)| fiends[..index].contains(id))
+    {
+        return Err(format!("normal World expected four distinct live fiends, served={fiends:?}").into());
+    }
+    row.pass("four-fiend-population");
     forge_hunt(client, world, false, sliver).await?;
     row.pass("influenced-selection-combat");
     let (_, retired) = forge_hunt(client, world, true, sliver).await?;

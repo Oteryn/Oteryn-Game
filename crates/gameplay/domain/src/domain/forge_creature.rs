@@ -8,7 +8,8 @@ pub enum ForgeCreature {
 }
 
 pub const FIENDISH_RESPAWN_SECONDS: u16 = 270;
-pub const FIENDISH_SIMULTANEOUS_MAX: u8 = 3;
+// Global: Fiendish and Influenced Creatures, normal World population.
+pub const FIENDISH_SIMULTANEOUS_MAX: u8 = 4;
 pub const INFLUENCED_SIMULTANEOUS_MAX: u16 = 300;
 pub const SHARED_XP_RANGE_XY: u16 = 30;
 pub const FIENDISH_RESPAWN_MICROS: u64 = FIENDISH_RESPAWN_SECONDS as u64 * 1_000_000;
@@ -31,7 +32,7 @@ pub struct FiendishTickPlan {
     pub next_tick_micros: u64,
 }
 
-/// Select enough eligible live spawns to restore the pinned three-fiend population. Existing
+/// Select enough eligible live spawns to restore the normal four-fiend population. Existing
 /// fiends are retained first and candidates are then ordered by a deterministic per-tick draw, so
 /// replicas produce the same plan without random or wall-clock authority.
 #[must_use]
@@ -97,10 +98,18 @@ pub const fn eligible_dust_recipient(facts: ForgeRecipientFacts) -> bool {
         && facts.floor_delta <= 1
 }
 
-/// Pinned fiendish sliver quantity from a deterministic roll.
+/// Global documents increasing yield by difficulty without giving exact counts.
+/// Keep the previous 3–7 envelope using one strictly increasing count per Bestiary tier.
 #[must_use]
-pub const fn slivers(roll: u8) -> u16 {
-    3 + (roll % 5) as u16
+pub const fn slivers(difficulty: u8) -> Option<u16> {
+    match difficulty {
+        1 => Some(3),
+        2 => Some(4),
+        4 => Some(5),
+        6 => Some(6),
+        8 => Some(7),
+        _ => None,
+    }
 }
 
 impl ForgeCreature {
@@ -207,14 +216,17 @@ mod tests {
     }
 
     #[test]
-    fn fiendish_slivers_stay_in_the_pinned_range() {
-        assert_eq!(super::slivers(0), 3);
-        assert_eq!(super::slivers(4), 7);
-        assert_eq!(super::slivers(u8::MAX), 3);
+    fn fiendish_slivers_increase_by_bestiary_tier() {
+        assert_eq!(
+            [1, 2, 4, 6, 8].map(super::slivers),
+            [Some(3), Some(4), Some(5), Some(6), Some(7)]
+        );
+        assert_eq!(super::slivers(0), None);
+        assert_eq!(super::slivers(3), None);
     }
 
     #[test]
-    fn tick_retains_live_fiends_and_refills_to_three() {
+    fn tick_retains_live_fiends_and_refills_to_four() {
         use super::{FIENDISH_RESPAWN_MICROS, ForgeSpawnCandidate};
         let candidates: Vec<_> = (1..=7)
             .map(|spawn_identity| ForgeSpawnCandidate {
@@ -224,14 +236,14 @@ mod tests {
             })
             .collect();
         let plan = super::plan_fiendish_tick(9, 3, &[2, 7, 99], &candidates);
-        assert_eq!(plan.selected, vec![2, 4, 1]);
+        assert_eq!(plan.selected, vec![2, 4, 1, 5]);
         assert_eq!(
             plan,
             super::plan_fiendish_tick(9, 3, &[2, 7, 99], &candidates)
         );
         assert_eq!(
             super::plan_fiendish_tick(10, 3, &[2, 7, 99], &candidates).selected,
-            vec![2, 5, 4]
+            vec![2, 5, 4, 1]
         );
         assert_eq!(plan.next_tick_micros, 9 + FIENDISH_RESPAWN_MICROS);
     }

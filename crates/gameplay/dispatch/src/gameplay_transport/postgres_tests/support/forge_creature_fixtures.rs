@@ -154,7 +154,7 @@ pub(super) async fn assert_committed_sliver_in_corpse(h: &Harness) -> TestResult
     .fetch_all(&h.pool)
     .await?;
     assert_eq!(slivers.len(), 1, "one committed sliver MINT in the corpse");
-    assert!((3..=7).contains(&slivers[0].0), "pinned fiendish range");
+    assert_eq!(slivers[0].0, 3, "one trivial-tier Rat yield");
     assert!(slivers[0].1 > 0);
     Ok(())
 }

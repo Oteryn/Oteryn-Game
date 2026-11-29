@@ -81,7 +81,7 @@ impl ChannelRuntimeV1 {
     }
 
     pub(super) fn drive_forge_population(&mut self, now: u64) -> Result<(), CarrierError> {
-        // Observe only the three retained incarnations on ordinary owner turns. A dead
+        // Observe only the retained incarnations on ordinary owner turns. A dead
         // fiend holds its population slot until its own replacement deadline.
         for index in 0..self.forge_fiends.len() {
             let (actor, due) = self.forge_fiends[index];
@@ -193,7 +193,7 @@ mod tests {
 
     #[test]
     fn forge_creature_native_spawn_scales_health_retains_marker_and_replaces_incarnation() {
-        let mut current = super::super::tests::runtime(16);
+        let mut current = super::super::tests::runtime(32);
         let pin = current.content_pin().clone();
         let policy = CompiledCreaturePolicy {
             definition_key: "oteryn:creature.rat".into(),
@@ -234,7 +234,7 @@ mod tests {
                 .unwrap(),
             )
             .unwrap();
-        let points = (2..8)
+        let points = (2..12)
             .map(|x| {
                 (
                     (x, 0, 0),
@@ -284,7 +284,7 @@ mod tests {
                 current.companion_snapshot(*a).unwrap().forge == Some(ForgeCreature::Fiendish)
             })
             .collect();
-        assert_eq!(fiends.len(), 3);
+        assert_eq!(fiends.len(), 4);
         let influenced: Vec<_> = current
             .spawn_point_creatures()
             .into_iter()
@@ -385,7 +385,7 @@ mod tests {
                 .filter(|a| current.companion_snapshot(*a).unwrap().forge
                     == Some(ForgeCreature::Fiendish))
                 .count(),
-            2
+            3
         );
         current.drive_forge_population(280_001_000).unwrap();
         assert_eq!(
@@ -396,7 +396,7 @@ mod tests {
                 .filter(|a| current.companion_snapshot(*a).unwrap().forge
                     == Some(ForgeCreature::Fiendish))
                 .count(),
-            3
+            4
         );
     }
 }

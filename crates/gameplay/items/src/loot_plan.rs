@@ -838,7 +838,7 @@ mod tests {
             })
             .ok_or("death where all ordinary draws miss")?;
         let sliver = rewards.forge_sliver().ok_or("Fiendish sliver")?;
-        let count = u32::from(oteryn_gameplay_domain::domain::forge_creature::slivers(2));
+        let count = 5;
         let plan = |mut table: LootTableDefinition| {
             table.entries.push(LootTableEntry {
                 min_count: count,
@@ -859,7 +859,6 @@ mod tests {
         use oteryn_gameplay_content::content::creature_reward::{
             CreatureRewardTable, LootTablesSection,
         };
-        use oteryn_gameplay_domain::domain::forge_creature::slivers;
 
         let profiles = serde_json::from_slice(include_bytes!(
             "../../../../content/creatures/definitions/spell-native-profiles.json"
@@ -908,7 +907,7 @@ mod tests {
             })
             .ok_or("missing Double Loot duplicate witness")?;
         let sliver = rewards.forge_sliver().ok_or("missing admitted sliver")?;
-        let count = u32::from(slivers(2));
+        let count = 5;
         table.entries.push(LootTableEntry {
             min_count: count,
             max_count: count,
@@ -2353,11 +2352,7 @@ mod admitted_loot_tests {
             .ok_or("missing active native gameplay")?;
         let rewards = native.reward_table();
         let slivers = LootTableEntry {
-            max_count: (0..=u8::MAX)
-                .map(oteryn_gameplay_domain::domain::forge_creature::slivers)
-                .map(u32::from)
-                .max()
-                .ok_or("missing Fiendish sliver count")?,
+            max_count: 7,
             ..rewards
                 .forge_sliver()
                 .ok_or("missing admitted sliver")?

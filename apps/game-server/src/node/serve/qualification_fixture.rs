@@ -277,6 +277,7 @@ pub(super) async fn inspect_forge(
                 "y": snapshot.position.y,
                 "floor": snapshot.position.floor,
                 "stacks": stacks,
+                "difficulty": snapshot.state.policy.forge_difficulty,
             }))
         })
         .collect();

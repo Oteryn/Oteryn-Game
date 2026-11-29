@@ -6,17 +6,18 @@ use oteryn_protocol_oteryn::appearance::CAPABILITY_FORGE_CREATURE_V1;
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 
 #[derive(serde::Deserialize)]
-struct MarkedCreature {
+pub(super) struct MarkedCreature {
     identity: [u8; 16],
     generation: u64,
     x: u16,
     y: u16,
     floor: i8,
-    stacks: u8,
+    pub(super) stacks: u8,
+    pub(super) difficulty: u8,
 }
 
 impl MarkedCreature {
-    fn entity(&self) -> EntityRef {
+    pub(super) fn entity(&self) -> EntityRef {
         EntityRef {
             identity: self.identity,
             generation: self.generation,
@@ -41,7 +42,10 @@ impl MarkedCreature {
 }
 
 async fn census(client: &DevClientSession) -> TestResult<Vec<MarkedCreature>> {
-    let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
+    census_for_session(uuid_text(client.join_snapshot().game_session_id.as_bytes())).await
+}
+
+pub(super) async fn census_for_session(session: String) -> TestResult<Vec<MarkedCreature>> {
     let response = request_fixture_control(session, "--inspect-forge", None).await?;
     serde_json::from_str(&response)
         .map_err(|error| format!("P19 Forge census could not be read: {error}").into())
@@ -90,7 +94,14 @@ async fn prove(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
     let capture = std::env::var_os("E2E_ALL_CAPTURE_DIR")
         .ok_or("P19 requires a fresh replay capture directory")?;
     let capture = Path::new(&capture);
-    let mut client = connect_world(clients, 0x19).await?;
+    // Global Summon Creature unlocks at level 25; a Rat costs 200 mana.
+    const OWNER: usize = 1;
+    const FIXTURE_LEVEL: u32 = 100;
+    const RAT_MANA: u32 = 200;
+    let client = connect_character(clients, 0x19, OWNER).await?;
+    evidence("FIXTURE row=P19 profile=sorcerer level=100 starting_items=3276,3003,3457");
+    let mut client =
+        provisioning::provision_profile(client, clients, OWNER, FIXTURE_LEVEL, "sorcerer").await?;
     if !client
         .selected_capabilities()
         .contains(&CAPABILITY_FORGE_CREATURE_V1)
@@ -106,6 +117,22 @@ async fn prove(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
     })
     .ok_or("P19 has no route outside the protection zone")?;
     walk(&mut client, world, &outside).await?;
+    let mana = client
+        .actor_vitals()
+        .ok_or("P19 summon vitals missing")?
+        .mana;
+    if mana < RAT_MANA {
+        return Err(format!(
+            "P19 requires {RAT_MANA} mana for Summon Creature (Rat), observed {mana}"
+        )
+        .into());
+    }
+    let existing: Vec<_> = client
+        .world_entities()
+        .ok_or("P19 pre-summon entity store missing")?
+        .iter()
+        .map(|entity| entity.entity)
+        .collect();
     client.take_events();
     let reply = client
         .chat(&oteryn_dev_client::client_runtime::chat::ChatIntent::Say {
@@ -124,6 +151,7 @@ async fn prove(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
                 if let SessionEvent::WorldSpatialEntities(delta) = event {
                     let mut rats = delta.value.enter.iter().filter(|entity| {
                         entity.kind == EntityKind::Creature
+                            && !existing.contains(&entity.entity)
                             && entity
                                 .display_name
                                 .as_ref()

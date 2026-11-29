@@ -2527,15 +2527,16 @@ pub fn record_creature_kill(
     let fiendish_sliver = if !top.is_gone()
         && personal_reward_row.is_none()
         && row.corpse_item.is_some()
-        && matches!(
-            forge_kind,
-            Some((crate::domain::forge_creature::ForgeCreature::Fiendish, _))
-        ) {
+        && let Some((crate::domain::forge_creature::ForgeCreature::Fiendish, difficulty)) =
+            forge_kind {
         let Some(sliver) = sink.rewards.forge_sliver() else {
             refuse("forge_sliver_inadmissible", &creature);
             return;
         };
-        let count = u32::from(crate::domain::forge_creature::slivers(facts.occurrence[14]));
+        let Some(count) = crate::domain::forge_creature::slivers(difficulty).map(u32::from) else {
+            refuse("forge_sliver_inadmissible", &creature);
+            return;
+        };
         Some(Arc::new(FiendishCorpseLoot {
             sliver: crate::combat::LootTableEntry {
                 min_count: count,
