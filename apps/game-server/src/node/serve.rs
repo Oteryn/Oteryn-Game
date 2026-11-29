@@ -4138,6 +4138,22 @@ async fn boot_and_serve(
     // (PREMIUM-ACTIVATION-0 §1.1), durable latch and optional activation record (§1.2).
     // The serving path pulls into this coordinator's consumer using the existing client gate.
     let premium_reads = production_premium_reads(root, config.premium_activation.as_ref());
+    #[cfg(feature = "qualification-spawn")]
+    if config.qualification_fixture
+        && config
+            .premium_activation
+            .as_ref()
+            .is_some_and(|activation| activation.activation_id == "node-boot-fixture-premium")
+    {
+        let account = super::uuid_bytes(qualification_fixture::N02_ACCOUNT)
+            .ok_or_else(|| invalid("qualification_fixture.premium_account"))?;
+        if !premium_reads
+            .consumer()
+            .declare_qualification_account(account)
+        {
+            return Err(invalid("qualification_fixture.premium_account"));
+        }
+    }
     let _profile_b_tasks =
         oteryn_gameplay_social::platform_streams::profile_b::runtime::Tasks::spawn(
             root.clone(),

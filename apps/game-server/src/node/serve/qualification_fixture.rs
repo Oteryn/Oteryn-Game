@@ -18,7 +18,7 @@ pub(crate) const W11_BOSS_LEVEL: u32 = if soul_war::MINIMUM_LEVEL > rotten_blood
     rotten_blood::REQUIRED_LEVEL
 };
 
-const N02_ACCOUNT: &str = "01934f10-7c00-7000-8000-000000000023";
+pub(super) const N02_ACCOUNT: &str = "01934f10-7c00-7000-8000-000000000023";
 
 fn request(bytes: &[u8]) -> Option<([u8; 16], &str)> {
     let text = std::str::from_utf8(bytes).ok()?.trim_end_matches('\n');

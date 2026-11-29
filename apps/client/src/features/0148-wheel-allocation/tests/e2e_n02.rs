@@ -16,7 +16,6 @@ const PRESET_OK: &str = "Preset updated. Loaded points are proposals; Save Wheel
 
 struct Frames {
     session: String,
-    atelier_v2: bool,
     kind: u32,
     status: CommandStatus,
     receipt: Vec<u8>,
@@ -80,13 +79,11 @@ fn captured() -> Result<Captured, Error> {
             value if value == CommandStatus::Accepted as u32 => CommandStatus::Accepted,
             _ => return Err("N02 capture status was not Accepted".into()),
         };
-        let atelier_v2 = match *atelier_v2 {
-            "1" => true,
-            _ => return Err("invalid negotiated Atelier mode".into()),
-        };
+        if *atelier_v2 != "1" {
+            return Err("invalid negotiated Atelier mode".into());
+        }
         Ok(Frames {
             session: session.to_string(),
-            atelier_v2,
             kind,
             status,
             receipt: std::fs::read(path.join(format!("n02-{name}-receipt.bin")))?,
@@ -227,8 +224,7 @@ async fn e2e_n02_named_build_export_import_and_malformed_code() -> Result<(), Er
         captured.relog.session
     );
     let (link, mut receiver, outbox) = play_channel();
-    outbox.wheel_initialize(true, captured.query.atelier_v2);
-    outbox.wheel_presentation_initialize(true);
+    crate::play::session_initialize::initialize_admission(&session, &outbox)?;
     link.open_wheel();
     let PlayCommand::Wheel(query) = receiver.try_recv()? else {
         return Err("Wheel control did not send a refresh".into());
@@ -402,8 +398,7 @@ async fn e2e_n02_named_build_export_import_and_malformed_code() -> Result<(), Er
 
     // A fresh panel, synchronised to the live relog state, imports the exported code.
     let (fresh_link, mut fresh_receiver, fresh_outbox) = play_channel();
-    fresh_outbox.wheel_initialize(true, captured.relog.atelier_v2);
-    fresh_outbox.wheel_presentation_initialize(true);
+    crate::play::session_initialize::initialize_admission(&fresh_session, &fresh_outbox)?;
     fresh_link.open_wheel();
     let PlayCommand::Wheel(relog) = fresh_receiver.try_recv()? else {
         return Err("fresh Wheel control did not send a refresh".into());

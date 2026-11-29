@@ -823,3 +823,24 @@ fn profile_b_premium_hint_stops_the_shared_gate_without_granting() {
     empty.profile_b_hint(ACCOUNT, 10);
     assert!(!empty.premium_current(ACCOUNT, now));
 }
+
+#[cfg(feature = "qualification-premium")]
+#[test]
+fn qualification_premium_keeps_only_its_declared_proof_through_release() {
+    let fixture = PremiumConsumer::default();
+    let other = [12; 16];
+    assert!(fixture.declare_qualification_account(ACCOUNT));
+    assert!(!fixture.declare_qualification_account(other));
+    assert!(!fixture.premium_current(ACCOUNT, at(T0)));
+    fixture
+        .lock()
+        .insert(ACCOUNT, view(EntitlementState::Active, true));
+    fixture
+        .lock()
+        .insert(other, view(EntitlementState::Active, true));
+    fixture.release(ACCOUNT);
+    fixture.release(other);
+    assert!(fixture.premium_current(ACCOUNT, at(T0)));
+    assert!(!fixture.premium_current(other, at(T0)));
+    assert!(!fixture.premium_current(ACCOUNT, at(T0 + 2 * HOUR)));
+}

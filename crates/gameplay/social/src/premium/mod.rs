@@ -212,11 +212,25 @@ pub struct PremiumConsumer {
     profile_b:
         std::sync::OnceLock<std::sync::Arc<crate::platform_streams::profile_b::runtime::Refresher>>,
     accounts: Mutex<HashMap<[u8; 16], AccountView>>,
+    #[cfg(feature = "qualification-premium")]
+    qualification_account: std::sync::OnceLock<[u8; 16]>,
     /// Ingest tickets, increasing across accounts and `release`.
     tickets: AtomicU64,
 }
 
 impl PremiumConsumer {
+    /// The disposable node declares the fixture account before it admits any sessions.
+    /// This selects the qualification producer; the accepted snapshot and clock still decide access.
+    #[cfg(feature = "qualification-premium")]
+    pub fn declare_qualification_account(&self, account: [u8; 16]) -> bool {
+        self.qualification_account.set(account).is_ok()
+    }
+
+    #[cfg(feature = "qualification-premium")]
+    fn uses_qualification_producer(&self, account: [u8; 16]) -> bool {
+        self.qualification_account.get() == Some(&account)
+    }
+
     pub fn install_profile_b(
         &self,
         refresher: std::sync::Arc<crate::platform_streams::profile_b::runtime::Refresher>,
@@ -373,6 +387,12 @@ impl PremiumConsumer {
 
     /// Drop the in-memory view, when the account has no session left on this node.
     pub fn release(&self, account_id: [u8; 16]) {
+        #[cfg(feature = "qualification-premium")]
+        if self.uses_qualification_producer(account_id) {
+            // A single accepted fixture snapshot belongs to the disposable journey.
+            // Relog keeps the proof while normal classification still enforces its expiry.
+            return;
+        }
         self.lock().remove(&account_id);
     }
 

@@ -120,6 +120,10 @@ impl PremiumRefresher {
     /// once; must run inside the Tokio runtime.
     pub fn admit(&self, account_id: [u8; 16]) {
         self.inner.consumer.profile_b_admit(account_id);
+        #[cfg(feature = "qualification-premium")]
+        if self.inner.consumer.uses_qualification_producer(account_id) {
+            return;
+        }
         if self.inner.client.is_none() {
             return;
         }

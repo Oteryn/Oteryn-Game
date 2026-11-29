@@ -1012,9 +1012,10 @@ pub(super) async fn run_packet(
     npcs: &oteryn_world_bundle::npc::Table,
 ) {
     let started = std::time::Instant::now();
-    // The paced castle round trip exceeds 120 seconds without any refused steps.
+    // The live outbound walk took about four minutes. Budget both legs plus
+    // the Wheel sessions here; the individual step checks still use server pacing.
     match verdict::indexed_timeout(
-        Duration::from_secs(360),
+        Duration::from_secs(600),
         verdict::observe(journey(clients, world, npcs)),
     )
     .await
