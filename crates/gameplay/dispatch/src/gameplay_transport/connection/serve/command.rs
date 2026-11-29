@@ -260,7 +260,7 @@ where
                 "event=command_unavailable stage=retained_npc_receipt_unknown command_type={} command_id={}",
                 command.command_type, command.command_id,
             ));
-            return Err(ServeEnd::Disconnected);
+            return Err(disconnected("command.execute.bank_unknown", "unknown"));
         }
         session.reconcile_original_bank = false;
         outcome
