@@ -189,9 +189,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     ));
     let mut relog_collateral = TrainingCollateral::default();
     relog_collateral.require_baseline(&mut fresh).await?;
-    let book = probe_training_book(&mut fresh, world, &bytes, &index, &mut relog_collateral).await;
-    verify_cleanup_logout(&mut fresh, &mut relog_collateral).await?;
-    book
+    probe_training_book(&mut fresh, world, &bytes, &index, &mut relog_collateral).await?;
+    verify_cleanup_logout(&mut fresh, &mut relog_collateral).await
 }
 
 fn require_unarmed_training(skill: i16) -> TestResult {
