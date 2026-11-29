@@ -393,9 +393,19 @@ where
         )
         .await;
     }
+    let busy_payload = if matches!(dispatch, Dispatch::Unregistered) {
+        busy_refusal(
+            deferral,
+            session.selected_capabilities,
+            command.command_type,
+        )
+    } else {
+        None
+    };
     // The STEP itself is already committed even if its follow-up callback is uncertain.
     // USE has no terminal effect result until the callback receipt is reconciled.
     if command.command_type == oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT
+        && busy_payload.is_none()
         && authority
             .quest_callback_unresolved(session.admitted.game_session_id)
             .await
@@ -431,7 +441,13 @@ where
     outcome.training_logged_out =
         matches!(&dispatch, Dispatch::Training(result) if result.disposition == 3);
     // Encode a typed refusal without running STEP or CHAT post-dispatch effects.
-    let result = if guard_deferred
+    let result = if let Some(payload) = busy_payload {
+        result::encode(
+            session,
+            command,
+            &mut Dispatch::Reply(crate::foundation::CommandStatus::Rejected, payload),
+        )?
+    } else if guard_deferred
         && matches!(dispatch, Dispatch::Unregistered)
         && session
             .selected_capabilities
@@ -459,10 +475,6 @@ where
                     oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
                 )
             }
-            _ if busy_exiva(deferral, command.command_type) => Dispatch::Reply(
-                crate::foundation::CommandStatus::Rejected,
-                oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
-            ),
             _ => Dispatch::Unregistered,
         };
         result::encode(session, command, &mut refusal)?
@@ -533,13 +545,25 @@ where
 
 #[derive(Clone, Copy)]
 pub(super) enum GuardDeferral {
-    HouseHolderBusy,
-    Other,
+    HolderBusy,
+    Deadline,
 }
 
-pub(super) fn busy_exiva(deferral: Option<GuardDeferral>, command_type: u32) -> bool {
-    matches!(deferral, Some(GuardDeferral::HouseHolderBusy))
-        && command_type == oteryn_protocol_oteryn::exiva::COMMAND_TYPE_EXIVA_SETTINGS
+pub(super) fn busy_refusal(
+    deferral: Option<GuardDeferral>,
+    selected: SelectedCapabilities,
+    command_type: u32,
+) -> Option<Vec<u8>> {
+    (matches!(deferral, Some(GuardDeferral::HolderBusy))
+        && selected.command_selected(command_type)
+        && (matches!(
+            command_type,
+            COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
+                | oteryn_protocol_oteryn::house_transfer::COMMAND_TYPE_HOUSE_TRANSFER
+        ) || route::REGISTERED_ROUTES
+            .iter()
+            .any(|&(kind, _)| kind == command_type)))
+    .then(|| oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec())
 }
 
 fn selected_logout(
@@ -613,9 +637,13 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
     let Some((guard, error)) = failure else {
         return Ok(None);
     };
-    let kind = match error {
-        crate::durability::DurabilityError::RootUnavailable => "holder_busy",
-        crate::durability::DurabilityError::RootPassDeadlineExceeded => "deadline",
+    let (deferral, kind) = match error {
+        crate::durability::DurabilityError::RootUnavailable => {
+            (GuardDeferral::HolderBusy, "holder_busy")
+        }
+        crate::durability::DurabilityError::RootPassDeadlineExceeded => {
+            (GuardDeferral::Deadline, "deadline")
+        }
         _ => {
             operator_event(&format!(
                 "event=command_guard_failed guard={guard} command_type={} command_id={}",
@@ -633,13 +661,7 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
     if logout_deadline.is_some() {
         return Err(ServeEnd::Disconnected);
     }
-    Ok(Some(
-        if guard == "house_transfer_input" && kind == "holder_busy" {
-            GuardDeferral::HouseHolderBusy
-        } else {
-            GuardDeferral::Other
-        },
-    ))
+    Ok(Some(deferral))
 }
 
 async fn retry_command_guard<

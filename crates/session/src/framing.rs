@@ -9,6 +9,13 @@ pub(super) struct ReceivedResult {
     pub(super) payload: Vec<u8>,
 }
 
+impl ReceivedResult {
+    pub(super) fn is_busy(&self) -> bool {
+        self.status == CommandStatus::Rejected
+            && self.payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
+    }
+}
+
 /// Checks a decoded `StateDelta` carries the registered `delta_type` and is based on exactly the
 /// stored revision.
 pub(super) fn check_delta(
