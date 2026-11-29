@@ -16,10 +16,10 @@ mod journey {
         spawns: &oteryn_world_bundle::spawn::Table,
         npcs: &oteryn_world_bundle::npc::Table,
     ) -> TestResult {
-        use oteryn_protocol_oteryn::{CommandStatus, cyclopedia_character as stats};
+        use oteryn_protocol_oteryn::CommandStatus;
         character_prep::declare_seeded(
             "C20b.client",
-            "sorcerer level 9 and 50,000 gold",
+            "sorcerer level 12 and 50,000 gold",
             "eligible for death item loss and the ordinary Amulet of Loss purchase",
         );
         let mut client = connect_character(clients, 0xcb, 0).await?;
@@ -27,7 +27,7 @@ mod journey {
         request_fixture_control(
             uuid_text(fixture_session.as_bytes()),
             "--profile",
-            "magic-rope".to_owned(),
+            "levitate".to_owned(),
         )
         .await?;
         character_prep::grant_item(&client, 3043, 5).await?;
@@ -40,25 +40,7 @@ mod journey {
         if client.join_snapshot().game_session_id == fixture_session {
             return Err("C20b setup reused the fixture session".into());
         }
-        let stats_reply = client
-            .session_mut()
-            .gated_command(
-                stats::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
-                stats::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
-                &[stats::CharacterTab::GeneralStats as u8, 0, 0, 1],
-            )
-            .await?;
-        evidence(&format!("C20b general stats result={stats_reply:?}"));
-        if stats_reply.status != CommandStatus::Accepted
-            || stats_reply.payload.get(9..13) != Some(9_u32.to_le_bytes().as_slice())
-        {
-            return Err(format!(
-                "C20b level-9 fixture was not observed: status={:?} level_bytes={:?}",
-                stats_reply.status,
-                stats_reply.payload.get(9..13)
-            )
-            .into());
-        }
+        require_level(&mut client, 12).await?;
         use oteryn_protocol_oteryn::item_view as items;
         let equipment = client.inventory().ok_or("C20b setup inventory absent")?.equipment.clone();
         for item in equipment {
@@ -91,6 +73,7 @@ mod journey {
             floor: home.floor,
         });
         client = protected_death(client, clients, world, spawns, npcs, temple).await?;
+        require_level(&mut client, 10).await?;
         let replacement = provisioning::item_reference(&provisioning::item_index()?, 2853)?;
         let initial = client
             .inventory()
@@ -179,6 +162,33 @@ mod journey {
             inventory,
             client_session.selected_capabilities(),
         )
+    }
+
+    async fn require_level(
+        client: &mut oteryn_dev_client::DevClientSession,
+        level: u32,
+    ) -> TestResult {
+        use oteryn_protocol_oteryn::{CommandStatus, cyclopedia_character as stats};
+        let stats_reply = client
+            .session_mut()
+            .gated_command(
+                stats::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
+                stats::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
+                &[stats::CharacterTab::GeneralStats as u8, 0, 0, 1],
+            )
+            .await?;
+        evidence(&format!("C20b general stats result={stats_reply:?}"));
+        if stats_reply.status != CommandStatus::Accepted
+            || stats_reply.payload.get(9..13) != Some(level.to_le_bytes().as_slice())
+        {
+            return Err(format!(
+                "C20b expected level {level}: status={:?} level_bytes={:?}",
+                stats_reply.status,
+                stats_reply.payload.get(9..13)
+            )
+            .into());
+        }
+        Ok(())
     }
 
     async fn protected_death(
