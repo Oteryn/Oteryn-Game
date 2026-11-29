@@ -358,11 +358,10 @@ async fn corridor_step(
 async fn select_corridor_target(
     client: &mut DevClientSession,
     target: oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
-    reason: &str,
 ) -> TestResult<u64> {
     use oteryn_protocol_oteryn::attack::AttackIntentDisposition;
     evidence(&format!(
-        "P11_COMBAT attack_start reason={reason} session={} command={} after_sequence={} target={:?}",
+        "P11_COMBAT attack_start session={} command={} after_sequence={} target={:?}",
         uuid_text(client.join_snapshot().game_session_id.as_bytes()),
         client.next_command_id(),
         client.last_server_sequence(),
@@ -444,20 +443,18 @@ fn unique_corridor_corpse(
     old: &[oteryn_protocol_oteryn::world_spatial_entities::EntityRef],
 ) -> TestResult<ItemHandle> {
     use oteryn_dev_client::EntityDetail;
-    let mut candidates = entered.iter().filter_map(|row| {
-        if row.kind != EntityKind::Corpse || row.position != position || old.contains(&row.entity) {
-            return None;
-        }
-        match row.detail {
-            EntityDetail::Object { item_definition_ref, item_handle, .. }
-            | EntityDetail::ObjectWithAppearance { item_definition_ref, item_handle, .. }
-                if item_definition_ref == definition.get() => item_handle.map(|handle| (row.entity.identity, handle)),
-            _ => None,
-        }
+    let mut corpses = entered.iter().filter(|row| {
+        row.kind == EntityKind::Corpse && row.position == position
     });
-    match (candidates.next(), candidates.next()) {
-        (Some(row_and_handle), None) if row_and_handle.0 == expected => Ok(row_and_handle.1),
-        _ => Err("P11 target removal must publish exactly one matching new corpse in the same delta".into()),
+    let corpse = corpses.next().ok_or("P11 killing delta omitted the corridor corpse")?;
+    if corpses.next().is_some() || old.contains(&corpse.entity) || corpse.entity.identity != expected {
+        return Err("P11 killing delta did not publish exactly one new corpse for the killed actor".into());
+    }
+    match corpse.detail {
+        EntityDetail::Object { item_definition_ref, item_handle: Some(handle), .. }
+        | EntityDetail::ObjectWithAppearance { item_definition_ref, item_handle: Some(handle), .. }
+            if item_definition_ref == definition.get() => Ok(handle),
+        _ => Err("P11 killed actor's corpse lacked its expected definition or usable handle".into()),
     }
 }
 
@@ -544,10 +541,12 @@ async fn clear_corridor(client: &mut DevClientSession, clients: &SeamClients<'_>
             .map(|byte| format!("{byte:02x}")).collect::<String>();
         let at = client.world_spatial().actor_position;
         let reach = at.x.abs_diff(target.position.x).max(at.y.abs_diff(target.position.y));
-        if reach != 1 || at.floor != target.position.floor {
+        if at.x.checked_add(1) != Some(target.position.x)
+            || at.y != i32::from(CORRIDOR_Y) || at.floor != target.position.floor
+        {
             return Err(format!("P11 melee target {:?} is out of reach: attacker={at:?} target={:?}", target.entity, target.position).into());
         }
-        let attack_sequence = select_corridor_target(client, target.entity, "initial").await?;
+        let attack_sequence = select_corridor_target(client, target.entity).await?;
         evidence(&format!("P11_COMBAT attack_accepted target={:?} reach={reach} sequence={attack_sequence}", target.entity));
         let mut corpse_handle = None;
         let mut removed = false;
@@ -599,7 +598,8 @@ async fn clear_corridor(client: &mut DevClientSession, clients: &SeamClients<'_>
                         } = effect.kind
                             && hit == target.entity
                         {
-                            let amount = primary.value + secondary.map_or(0, |value| value.value);
+                            let amount = primary.value.checked_add(secondary.map_or(0, |value| value.value))
+                                .filter(|amount| *amount != 0).ok_or("P11 invalid wire damage")?;
                             damage = damage.checked_add(amount).ok_or("P11 damage overflow")?;
                             wire_hits.push((delta.server_sequence, amount));
                             evidence(&format!("P11_COMBAT damage target={hit:?} amount={amount} sequence={}", delta.server_sequence));
@@ -677,7 +677,7 @@ async fn clear_corridor(client: &mut DevClientSession, clients: &SeamClients<'_>
                     )?;
                 }
                 if committed_damage != damage
-                    || committed_damage < ANGRY_DEMON_HP
+                    || committed_damage != ANGRY_DEMON_HP
                     || u128::from(duration) > TARGET_DEADLINE.as_micros()
                 {
                     return Err(format!("P11 combat mismatch target={:?} wire={damage} committed={committed_damage} required_hp={ANGRY_DEMON_HP} duration_us={duration}", target.entity).into());
@@ -729,28 +729,32 @@ async fn assert_corridor_loot(
     {
         return Err(format!("P11 corpse owner USE refused: {reply:?}").into());
     }
-    wait_for_inventory(client, "P11 corpse view", |client| {
-        client.open_container().is_some_and(|view| view.container_handle == Some(handle))
-    }).await?;
-    let mut opened = false;
-    for event in client.take_events() {
-        check_unexpected_notice(&event)?;
-        if let SessionEvent::OpenContainer(delta) = event {
-            if opened || delta.server_sequence <= reply.result_server_sequence
-                || delta.value.container_handle != Some(handle)
-            {
-                return Err(format!("P11 unexpected corpse view at sequence {}", delta.server_sequence).into());
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(6);
+    let mut opened = None;
+    let entries = loop {
+        for event in client.take_events() {
+            check_unexpected_notice(&event)?;
+            if let SessionEvent::OpenContainer(delta) = event {
+                if opened.is_some() || delta.server_sequence <= reply.result_server_sequence
+                    || delta.value.container_handle != Some(handle)
+                {
+                    return Err(format!("P11 unexpected corpse view at sequence {}", delta.server_sequence).into());
+                }
+                opened = Some(delta.value.entries);
             }
-            opened = true;
         }
-    }
-    if !opened {
-        return Err("P11 missing new corpse view after asserted USE".into());
-    }
-    let entries = &client.open_container().ok_or("P11 corpse view missing")?.entries;
+        if let Some(entries) = opened.take() {
+            break entries;
+        }
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return Err("P11 missing new corpse view after asserted USE".into());
+        }
+        client.service_liveness(remaining.min(Duration::from_millis(50))).await?;
+    };
     let mut counts = std::collections::BTreeMap::new();
     let mut descriptions = Vec::with_capacity(entries.len());
-    for entry in entries {
+    for entry in &entries {
         let (id, description) = corridor_loot_description(index, entry)?;
         let count = counts.entry(id).or_insert(0u32);
         *count = count.checked_add(entry.count.get()).ok_or("P11 corpse count overflow")?;
@@ -1402,7 +1406,7 @@ async fn durable_carried_items(clients: &SeamClients<'_>) -> TestResult<Vec<Carr
 
 const CONGRATULATIONS: &str = "Congratulations! You earned the achievement \"Annihilator\".";
 const ACHIEVEMENT: &str = "oteryn:achievement/annihilator";
-const DESCRIPTION: &str = "You've daringly jumped into the infamous Annihilator and survived - taking home fame, glory and your reward.";
+pub(super) const DESCRIPTION: &str = "You've daringly jumped into the infamous Annihilator and survived - taking home fame, glory and your reward.";
 
 fn achievement_clock_ms() -> TestResult<i64> {
     Ok(i64::try_from(
@@ -1412,7 +1416,7 @@ fn achievement_clock_ms() -> TestResult<i64> {
     )?)
 }
 
-fn expected_grant(page: &AccountAchievementsResult, earliest: i64, latest: i64) -> bool {
+pub(super) fn expected_grant(page: &AccountAchievementsResult, earliest: i64, latest: i64) -> bool {
     page.page == 0
         && page.total_points == 5
         && page.fact_count == 1
@@ -1532,19 +1536,27 @@ pub(super) async fn earn_and_logout(
         }
         Ok(())
     };
-    let (use_reply, _) = use_reward_chest(&mut client, &placement).await?;
+    let (use_reply, chest_log) = use_reward_chest(&mut client, &placement).await?;
+    let command_field = format!("command_id={}", use_reply.command_id);
+    if let Some(refusal) = chest_log.lines().find(|line| {
+        let fields = || line.split_ascii_whitespace();
+        fields().any(|field| field == "event=chest_command_refused")
+            && fields().any(|field| field == command_field)
+    }) {
+        return Err(format!("P11 chest logged a refusal during its asserted first USE: {refusal}").into());
+    }
     if (use_reply.status, use_reply.disposition) != (CommandStatus::Accepted, oteryn_protocol_oteryn::world_object::UseDisposition::Committed) {
         return Err(format!(
             "step=granter achievement={achievement} authored chest declined: {use_reply:?}"
         )
         .into());
     }
-    // The Server may defer notice delivery to its next liveness refresh.
+    // Observe the first publication for each reward domain before sending another command.
     let notice_deadline = tokio::time::Instant::now() + Duration::from_secs(15);
     let mut earned = None;
     let mut congratulations = false;
     let mut granted_inventory = None;
-    let earned = loop {
+    loop {
         for event in client.take_events() {
             unchanged_container_frame(&event)?;
             match event {
@@ -1565,8 +1577,12 @@ pub(super) async fn earn_and_logout(
 
                 SessionEvent::AchievementEarned(delta) => {
                     if !fresh_notice(use_reply.result_server_sequence, delta.server_sequence, earned.is_some())
+                        || delta.value.key != ACHIEVEMENT
+                        || delta.value.name != "Annihilator"
+                        || delta.value.watermark.fact_count != 1
+                        || delta.value.watermark.total_points != 5
                     {
-                        return Err("P11 earned notice was premature or duplicated".into());
+                        return Err(format!("P11 invalid first earned notice: {delta:?}").into());
                     }
                     earned = Some(delta.value);
                 }
@@ -1582,8 +1598,8 @@ pub(super) async fn earn_and_logout(
                 }
             }
         }
-        if congratulations && granted_inventory.is_some() && let Some(earned) = earned.take() {
-            break earned;
+        if congratulations && granted_inventory.is_some() && earned.is_some() {
+            break;
         }
         let remaining = notice_deadline.saturating_duration_since(tokio::time::Instant::now());
         if remaining.is_zero() {
@@ -1595,7 +1611,7 @@ pub(super) async fn earn_and_logout(
         client
             .service_liveness(remaining.min(Duration::from_millis(250)))
             .await?;
-    };
+    }
     let granted_inventory = granted_inventory.ok_or("P11 missing reward inventory publication")?;
     let check_grant_tail = |client: &mut DevClientSession| -> TestResult {
         for event in client.take_events() {
@@ -1631,13 +1647,8 @@ pub(super) async fn earn_and_logout(
     if !only_reward_added(&before_claim, client.inventory().ok_or("P11 missing post-claim inventory")?, reward) {
         return Err("P11 chest must add exactly one Demon Armor and no other item changes".into());
     }
-    if earned.key != ACHIEVEMENT
-        || earned.name != "Annihilator"
-        || earned.watermark.fact_count != 1
-        || earned.watermark.total_points != 5
-        || !expected_grant(&granted, earliest, latest)
-    {
-        return Err(format!("step=granter delta/query mismatch: {earned:?} {granted:?}").into());
+    if !expected_grant(&granted, earliest, latest) {
+        return Err(format!("step=granter incorrect earned page: {granted:?}").into());
     }
 
     check_grant_tail(&mut client)?;
@@ -1718,6 +1729,11 @@ pub(super) async fn probe_relog_claim(clients: &SeamClients<'_>, proof: &GrantPr
         return Err("P11 re-entry must start at the persisted exit landing".into());
     }
     let before = client.inventory().ok_or("P11 missing re-entry inventory")?.clone();
+    if inventory_count(Some(&before), proof.reward) != Some(1)
+        || durable_carried_items(clients).await? != proof.carried
+    {
+        return Err("P11 fresh re-entry lacks the committed reward or exact item custody".into());
+    }
     reject_earned_notices(&mut client)?;
     let target = |x| -> TestResult<Vec<u8>> {
         let key = crate::map::view::placement_key(TilePos { x, ..start }, 1)
@@ -1726,27 +1742,21 @@ pub(super) async fn probe_relog_claim(clients: &SeamClients<'_>, proof: &GrantPr
         target.extend_from_slice(&key.to_be_bytes());
         Ok(target)
     };
-    let outer = client.session_mut().use_object(&target(33214)?, 0).await?;
+    let outer_target = target(33214)?;
+    let outer = client.session_mut().use_object(&outer_target, 0).await?;
+    evidence(&format!("P11_REENTRY outer_gate={outer:?}"));
     if (outer.status, outer.disposition) != (CommandStatus::Accepted, UseDisposition::Committed) {
         return Err(format!("P11 re-entry outer gate USE failed: {outer:?}").into());
     }
-    // The gate relocates the actor, then publishes the doorway position separately.
     let doorway = TilePos { x: 33214, ..start };
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(6);
-    loop {
-        let observed = tile(client.world_spatial().actor_position)?;
-        if observed == doorway && client.last_server_sequence() > outer.result_server_sequence {
-            break;
-        }
-        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
-        if observed != start || remaining.is_zero() {
-            return Err(format!("P11 outer gate did not publish doorway {doorway:?}: {observed:?}").into());
-        }
-        client.service_liveness(remaining.min(Duration::from_millis(100))).await?;
-    }
-    corridor_step(&mut client, StepDirection::East, 33215, start.y).await?;
-    let refuge = tile(client.world_spatial().actor_position)?;
+    wait_for_lever_arrival(
+        &mut client, start, doorway, outer.result_server_sequence,
+        tokio::time::Instant::now() + Duration::from_secs(6),
+    ).await?;
+    let refuge = TilePos { x: 33215, ..start };
+    corridor_step(&mut client, StepDirection::East, refuge.x, refuge.y).await?;
     let refusal = client.session_mut().use_object(&target(33216)?, 0).await?;
+    evidence(&format!("P11_REFUSAL inner_gate={refusal:?}"));
     if (refusal.status, refusal.disposition) != (CommandStatus::Accepted, UseDisposition::NotPossible)
         || tile(client.world_spatial().actor_position)? != refuge
         || page(&mut client, 0).await? != proof.page

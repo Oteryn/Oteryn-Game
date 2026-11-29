@@ -14,6 +14,7 @@ const MAX_CAPTURE_BYTES: usize = 4 * 1024 * 1024;
 struct Recording<'a, S> {
     stream: S,
     bytes: &'a Mutex<Vec<u8>>,
+    commands: Option<&'a Mutex<Vec<u8>>>,
 }
 
 impl<S: AsyncRead + Unpin> AsyncRead for Recording<'_, S> {
@@ -47,7 +48,20 @@ impl<S: tokio::io::AsyncWrite + Unpin> tokio::io::AsyncWrite for Recording<'_, S
         cx: &mut Context<'_>,
         buffer: &[u8],
     ) -> Poll<io::Result<usize>> {
-        Pin::new(&mut self.stream).poll_write(cx, buffer)
+        match Pin::new(&mut self.stream).poll_write(cx, buffer) {
+            Poll::Ready(Ok(written)) => {
+                if let Some(commands) = self.commands {
+                    let mut commands = commands.lock()
+                        .map_err(|_| io::Error::other("P11 command capture lock poisoned"))?;
+                    if commands.len() + written > MAX_CAPTURE_BYTES {
+                        return Poll::Ready(Err(io::Error::other("P11 command capture exceeded byte limit")));
+                    }
+                    commands.extend_from_slice(&buffer[..written]);
+                }
+                Poll::Ready(Ok(written))
+            }
+            result => result,
+        }
     }
 
     fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
@@ -67,7 +81,10 @@ struct Observation {
     page: wire::AccountAchievementsResult,
 }
 
-async fn observe<S: SessionStream>(client: &mut Session<S>) -> TestResult<Observation> {
+async fn observe<S: SessionStream>(
+    client: &mut Session<S>,
+    live_scope: Option<&SeamClients<'_>>,
+) -> TestResult<Observation> {
     use oteryn_dev_client::client_runtime::account_achievements::{Response, send};
     use oteryn_dev_client::client_ui::account_achievements::{
         AchievementsPanel, Intent, apply_result, panel_text, request,
@@ -87,13 +104,20 @@ async fn observe<S: SessionStream>(client: &mut Session<S>) -> TestResult<Observ
     let response = send(client, first_page).await?;
     apply_result(&mut panel, &response);
     let page = panel.page.clone().ok_or("P11 panel displayed no page")?;
+    let [row] = page.rows.as_slice() else {
+        return Err("P11 panel must render exactly one earned achievement".into());
+    };
+    let expected_text = format!(
+        "Account achievements — Ctrl+Shift+A\r\n5 points — 1 earned — Page 1\r\nAnnihilator — Grade 2 — 5 points\r\n{}\r\nEarned: {} (server Unix ms)\r\n\r\n",
+        full_row_p11::DESCRIPTION, row.earned_at,
+    );
     if first_page != 0
         || panel.pending.is_some()
         || panel.error.is_some()
         || panel.has_next()
         || panel.has_previous()
-        || page.rows.len() != 1
-        || !panel_text(&panel).contains(&page.rows[0].name)
+        || !full_row_p11::expected_grant(&page, 1, i64::MAX)
+        || panel_text(&panel) != expected_text
     {
         return Err("P11 panel did not display the earned first page".into());
     }
@@ -114,6 +138,7 @@ async fn observe<S: SessionStream>(client: &mut Session<S>) -> TestResult<Observ
     apply_result(&mut panel, &response);
     if refresh_page != 0
         || panel.page.as_ref() != Some(&page)
+        || panel_text(&panel) != expected_text
         || panel.pending.is_some()
         || panel.error.is_some()
     {
@@ -146,10 +171,17 @@ async fn observe<S: SessionStream>(client: &mut Session<S>) -> TestResult<Observ
     if paginated <= reread || pagination.checked_add(1) != Some(client.next_command_id()) {
         return Err("achievement pagination did not advance continuity".into());
     }
-    if client.logout().await?.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
+    let outcome = client.logout().await?;
+    if outcome.status != CommandStatus::Accepted
+        || outcome.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
+        || !client.take_duplicate_outcomes().is_empty()
     {
-        return Err("achievement reader logout was refused".into());
+        return Err(format!("P11 achievement reader logout failed: {outcome:?}").into());
     }
+    if let Some(scope) = live_scope {
+        full_row_p11::assert_released_now(scope, &session).await?;
+    }
+    client.drain_through_logout(outcome).await?;
     for event in client.take_events() {
         full_row_p11::check_unexpected_notice(&event)?;
         let unchanged = match event {
@@ -211,6 +243,7 @@ fn command_envelopes(
 
 fn provenance(
     transcript: &[u8],
+    commands: &[u8],
     live: &Observation,
     character: &[u8; 16],
     envelopes: &[CapturedCommandResult],
@@ -230,6 +263,7 @@ fn provenance(
     }
     Ok(serde_json::json!({
         "frames_sha256": Sha256::digest(transcript).as_slice(),
+        "commands_sha256": Sha256::digest(commands).as_slice(),
         "malformed_sha256": Sha256::digest(malformed).as_slice(),
         "character": character,
         "session": uuid_text(&live.session),
@@ -286,10 +320,11 @@ fn e2e_p11_original_frame_replay() -> TestResult {
     let metadata: serde_json::Value = serde_json::from_str(&expected)?;
     let character: [u8; 16] = serde_json::from_value(metadata["character"].clone())?;
     let transcript = std::fs::read(directory.join("p11-frames.bin"))?;
+    let commands = std::fs::read(directory.join("p11-commands.bin"))?;
     let malformed = std::fs::read(directory.join("p11-malformed-frames.bin"))?;
     let envelopes: Vec<CapturedCommandResult> =
         serde_json::from_slice(&std::fs::read(directory.join("p11-envelopes.json"))?)?;
-    if [&transcript, &malformed]
+    if [&transcript, &commands, &malformed]
         .iter()
         .any(|bytes| bytes.is_empty() || bytes.len() > MAX_CAPTURE_BYTES)
     {
@@ -299,7 +334,6 @@ fn e2e_p11_original_frame_replay() -> TestResult {
         .enable_all()
         .build()?
         .block_on(async {
-            let stream = tokio::io::join(Cursor::new(transcript.as_slice()), tokio::io::sink());
             let admission = Admission {
                 appearance_items: None,
                 schema_revision: 1,
@@ -310,10 +344,12 @@ fn e2e_p11_original_frame_replay() -> TestResult {
                 supported_capabilities: oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES,
                 deadline: Duration::from_secs(20),
             };
-            let mut session = Session::admit(stream, admission.clone()).await?;
-            let replay = observe(&mut session).await?;
+            let replay = super::harness_support::replay_production_path(
+                &transcript, &commands, admission.clone(),
+                async |session| observe(session, None).await,
+            ).await?;
             if command_envelopes(&transcript, replay.session)? != envelopes
-                || provenance(&transcript, &replay, &character, &envelopes, &malformed)? != expected
+                || provenance(&transcript, &commands, &replay, &character, &envelopes, &malformed)? != expected
             {
                 return Err(
                     "P11 replay did not match live session, commands, sequences or full page"
@@ -325,7 +361,7 @@ fn e2e_p11_original_frame_replay() -> TestResult {
             use oteryn_dev_client::client_runtime::account_achievements::Response;
             use oteryn_dev_client::SessionError;
             let empty = Response::Page(wire::AccountAchievementsResult::default());
-            if refusal.join_snapshot().game_session_id == session.join_snapshot().game_session_id
+            if refusal.join_snapshot().game_session_id.as_bytes() == &replay.session
                 || refusal.account_achievements(0).await? != empty
                 || refusal.account_achievements(0).await? != Response::Refused
                 || refusal.account_achievements(0).await? != empty
@@ -425,7 +461,7 @@ pub(super) async fn malformed_live(
         )
         .await?;
     let bytes = Mutex::new(Vec::new());
-    let mut stream = Recording { stream, bytes: &bytes };
+    let mut stream = Recording { stream, bytes: &bytes, commands: None };
     stream
         .write_all(&framed(&bootstrap_supporting(
             1,
@@ -579,10 +615,12 @@ pub(super) async fn capture_relog(
         )
         .await?;
     let bytes = Mutex::new(Vec::new());
+    let commands = Mutex::new(Vec::new());
     let mut client = Session::admit(
         Recording {
             stream: &mut stream,
             bytes: &bytes,
+            commands: Some(&commands),
         },
         admission,
     )
@@ -590,17 +628,11 @@ pub(super) async fn capture_relog(
     if full_row_p11::inventory_count(client.inventory(), proof.reward) != Some(1) {
         return Err("P11 relog inventory did not contain exactly one Demon Armor".into());
     }
-    let live = observe(&mut client).await?;
+    let live = observe(&mut client, Some(clients)).await?;
     if live.session == proof.session || live.page != proof.page {
         return Err("P11 new session did not load the exact earned achievement".into());
     }
     drop(client);
-    use tokio::io::AsyncReadExt as _;
-    let mut trailing = [0];
-    if tokio::time::timeout(Duration::from_secs(10), stream.read(&mut trailing)).await?? != 0 {
-        return Err("P11 relog transport sent data after accepted logout".into());
-    }
-    full_row_p11::assert_released_now(clients, &live.session).await?;
     full_row_p11::probe_relog_claim(clients, &proof).await?;
     let directory = std::env::var_os("E2E_ALL_CAPTURE_DIR")
         .ok_or("P11 requires the wrapper's fresh capture directory")?;
@@ -608,12 +640,17 @@ pub(super) async fn capture_relog(
     let transcript = bytes
         .into_inner()
         .map_err(|_| "P11 capture lock poisoned")?;
+    let commands = commands.into_inner().map_err(|_| "P11 command capture lock poisoned")?;
+    let mut sent = commands.as_slice();
+    // Never export the admission bootstrap, which contains a live one-use grant.
+    oteryn_dev_client::native_session::read_frame(&mut sent).await?;
     let envelopes = command_envelopes(&transcript, live.session)?;
-    let metadata = provenance(&transcript, &live, &clients.characters[index], &envelopes, &malformed)?;
+    let metadata = provenance(&transcript, sent, &live, &clients.characters[index], &envelopes, &malformed)?;
     let envelopes_json = serde_json::to_vec(&envelopes)?;
     use std::io::Write;
     for (name, data) in [
         ("p11-frames.bin", transcript.as_slice()),
+        ("p11-commands.bin", sent),
         ("p11-malformed-frames.bin", malformed.as_slice()),
         ("p11-envelopes.json", envelopes_json.as_slice()),
         ("p11-provenance.json", metadata.as_bytes()),
