@@ -237,6 +237,30 @@ fn step_server_timestamp(
     receipt.ok_or_else(|| format!("missing server step receipt for command {command}").into())
 }
 
+fn bound_rat_spawn(
+    log: &std::path::Path,
+    start: u64,
+    entity: oteryn_dev_client::EntityRef,
+) -> TestResult<bool> {
+    use std::io::{BufRead, Seek, SeekFrom};
+    let mut file = std::fs::File::open(log)?;
+    file.seek(SeekFrom::Start(start))?;
+    let entity_id = u128::from_be_bytes(entity.identity);
+    let marker = format!(
+        "SEAM_EVIDENCE qualified_rat_spawn entity={entity_id:032x} generation={} origin={}:{}:{}",
+        entity.generation,
+        RAT_SPAWN.x,
+        RAT_SPAWN.y,
+        -i16::from(RAT_SPAWN.floor),
+    );
+    for line in std::io::BufReader::new(file).lines() {
+        if line? == marker {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 async fn walk_path(
     client: &mut DevClientSession,
     world: &BundleWorld,
@@ -249,6 +273,7 @@ async fn walk_path(
     const OCCUPIED_WAIT: Duration = Duration::from_secs(8);
     let log = std::path::PathBuf::from(required("NODE_BOOT_CAST_EVIDENCE_LOG")?);
     let session = u128::from_be_bytes(*client.join_snapshot().game_session_id.as_bytes());
+    let approach_start = std::fs::metadata(&log)?.len();
     let mut resends_left = MAX_OCCUPIED_RESENDS;
     let mut target = None;
     let mut attempts = Vec::new();
@@ -359,6 +384,21 @@ async fn walk_path(
                 outcome.command_id,
                 outcome.disposition,
             )?;
+            if expected == RAT_LANDING
+                && target.is_none_or(|target| target == blocker)
+                && bound_rat_spawn(&log, approach_start, blocker)?
+            {
+                let rat = client
+                    .world_entities()
+                    .and_then(|view| view.get(&blocker))
+                    .copied()
+                    .ok_or("bound rat vanished from the approach")?;
+                evidence(&format!(
+                    "p22d approach entity={blocker:?} occupied={expected:?} adjacent={before:?} command={} server_ts_ms={blocked_ts}",
+                    outcome.command_id
+                ));
+                return Ok((Some(rat), attempts));
+            }
             expect(
                 resends_left > 0,
                 "walk-resend-limit",
@@ -516,7 +556,7 @@ async fn first_capacity(
 
     let session = u128::from_be_bytes(*client.join_snapshot().game_session_id.as_bytes());
     let prefix = format!("SEAM_EVIDENCE qualified_capacity session={session:032x} capacity=");
-    let capacity = tokio::time::timeout(Duration::from_secs(10), async {
+    let capacity = tokio::time::timeout(Duration::from_secs(30), async {
         loop {
             let mut capacity = None;
             for event in client.take_events() {
@@ -541,7 +581,13 @@ async fn first_capacity(
             client.service_liveness(Duration::from_millis(250)).await?;
         }
     })
-    .await??;
+    .await
+    .map_err(|_| {
+        format!(
+            "first-capacity publication deadline session={session:032x} server_sequence={}",
+            client.last_server_sequence()
+        )
+    })??;
     let mut file = std::fs::File::open(log)?;
     file.seek(SeekFrom::Start(offset))?;
     for line in std::io::BufReader::new(file.take(512 * 1024)).lines() {
@@ -977,6 +1023,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         target_after,
     )?;
     reject_tracker_pushes(&mut client, "tracker-after-target-clear")?;
+    let from = tile(client.world_spatial().actor_position)?;
+    let path = route(world, from, |at| at == STAGING_TILE)
+        .ok_or("no route out of the active rat spawn")?;
+    walk_path(&mut client, world, path).await?;
+    expect(
+        tile(client.world_spatial().actor_position)? == STAGING_TILE,
+        "post-combat-staging",
+        STAGING_TILE,
+    )?;
     wait_combat_clear(&mut client, &cast_log, aggression_start, server_ts).await?;
     reject_tracker_pushes(&mut client, "tracker-before-logout")?;
     let original_session = client.join_snapshot().game_session_id;

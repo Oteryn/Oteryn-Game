@@ -123,6 +123,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             .find(|entry| same(entry.actor))?
                             .actor;
                         let creature = runtime.companion_snapshot(actor).ok()?;
+                        #[cfg(feature = "qualification-cast-evidence")]
+                        if creature.state.policy.display_name == "Rat"
+                            && let Some(origin) = runtime.creature_spawn_cell(actor)
+                        {
+                            let entity = u128::from_be_bytes(entity.entity.identity);
+                            eprintln!(
+                                "SEAM_EVIDENCE qualified_rat_spawn entity={entity:032x} generation={} origin={}:{}:{}",
+                                actor.actor_local_generation(),
+                                origin.x,
+                                origin.y,
+                                origin.floor,
+                            );
+                        }
                         Source::Name(
                             EntityDisplayName::new(&creature.state.policy.display_name).ok()?,
                         )
