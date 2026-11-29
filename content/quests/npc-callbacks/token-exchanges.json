@@ -709,7 +709,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomally.lua:75-169:sha256:e598782edbd947acf0de2a13e42b4791536b5b8923d5132841891a77604133b1"
       ],
       "failure_reply": [
-        "You don't have enough minor crystal tokens."
+        "Sorry, you don't have enough minor tokens with you."
       ],
       "msg_contains": true,
       "clear_topic_on_refusal": true
@@ -744,7 +744,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomally.lua:75-169:sha256:e598782edbd947acf0de2a13e42b4791536b5b8923d5132841891a77604133b1"
       ],
       "failure_reply": [
-        "You don't have enough minor crystal tokens."
+        "Sorry, you don't have enough minor tokens with you."
       ],
       "msg_contains": true,
       "clear_topic_on_refusal": true
@@ -779,7 +779,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomally.lua:75-169:sha256:e598782edbd947acf0de2a13e42b4791536b5b8923d5132841891a77604133b1"
       ],
       "failure_reply": [
-        "You don't have enough minor crystal tokens."
+        "Sorry, you don't have enough minor tokens with you."
       ],
       "msg_contains": true,
       "clear_topic_on_refusal": true
@@ -814,7 +814,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomally.lua:75-169:sha256:e598782edbd947acf0de2a13e42b4791536b5b8923d5132841891a77604133b1"
       ],
       "failure_reply": [
-        "You don't have enough major crystal tokens."
+        "Sorry, you don't have enough major tokens with you."
       ],
       "msg_contains": true,
       "clear_topic_on_refusal": true
@@ -849,7 +849,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomally.lua:75-169:sha256:e598782edbd947acf0de2a13e42b4791536b5b8923d5132841891a77604133b1"
       ],
       "failure_reply": [
-        "You don't have enough major crystal tokens."
+        "Sorry, you don't have enough major tokens with you."
       ],
       "msg_contains": true,
       "clear_topic_on_refusal": true
@@ -884,7 +884,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomally.lua:75-169:sha256:e598782edbd947acf0de2a13e42b4791536b5b8923d5132841891a77604133b1"
       ],
       "failure_reply": [
-        "You don't have enough major crystal tokens."
+        "Sorry, you don't have enough major tokens with you."
       ],
       "msg_contains": true,
       "clear_topic_on_refusal": true
@@ -919,7 +919,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomally.lua:75-169:sha256:e598782edbd947acf0de2a13e42b4791536b5b8923d5132841891a77604133b1"
       ],
       "failure_reply": [
-        "You don't have enough major crystal tokens."
+        "Sorry, you don't have enough major tokens with you."
       ],
       "msg_contains": true,
       "clear_topic_on_refusal": true
@@ -954,7 +954,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomally.lua:75-169:sha256:e598782edbd947acf0de2a13e42b4791536b5b8923d5132841891a77604133b1"
       ],
       "failure_reply": [
-        "You don't have enough major crystal tokens."
+        "Sorry, you don't have enough major tokens with you."
       ],
       "msg_contains": true,
       "clear_topic_on_refusal": true
@@ -989,7 +989,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomally.lua:75-169:sha256:e598782edbd947acf0de2a13e42b4791536b5b8923d5132841891a77604133b1"
       ],
       "failure_reply": [
-        "You don't have enough major crystal tokens."
+        "Sorry, you don't have enough major tokens with you."
       ],
       "msg_contains": true,
       "clear_topic_on_refusal": true
@@ -1024,7 +1024,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomally.lua:75-169:sha256:e598782edbd947acf0de2a13e42b4791536b5b8923d5132841891a77604133b1"
       ],
       "failure_reply": [
-        "You don't have enough major crystal tokens."
+        "Sorry, you don't have enough major tokens with you."
       ],
       "msg_contains": true,
       "clear_topic_on_refusal": true
@@ -1059,7 +1059,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomally.lua:75-169:sha256:e598782edbd947acf0de2a13e42b4791536b5b8923d5132841891a77604133b1"
       ],
       "failure_reply": [
-        "You don't have enough major crystal tokens."
+        "Sorry, you don't have enough major tokens with you."
       ],
       "msg_contains": true,
       "clear_topic_on_refusal": true
@@ -1094,7 +1094,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomally.lua:75-169:sha256:e598782edbd947acf0de2a13e42b4791536b5b8923d5132841891a77604133b1"
       ],
       "failure_reply": [
-        "You don't have enough major crystal tokens."
+        "Sorry, you don't have enough major tokens with you."
       ],
       "msg_contains": true,
       "clear_topic_on_refusal": true
@@ -1129,7 +1129,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomally.lua:75-169:sha256:e598782edbd947acf0de2a13e42b4791536b5b8923d5132841891a77604133b1"
       ],
       "failure_reply": [
-        "You don't have enough major crystal tokens."
+        "Sorry, you don't have enough major tokens with you."
       ],
       "msg_contains": true,
       "clear_topic_on_refusal": true
@@ -1164,7 +1164,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomally.lua:75-169:sha256:e598782edbd947acf0de2a13e42b4791536b5b8923d5132841891a77604133b1"
       ],
       "failure_reply": [
-        "You don't have enough major crystal tokens."
+        "Sorry, you don't have enough major tokens with you."
       ],
       "msg_contains": true,
       "clear_topic_on_refusal": true
@@ -1199,7 +1199,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomally.lua:75-169:sha256:e598782edbd947acf0de2a13e42b4791536b5b8923d5132841891a77604133b1"
       ],
       "failure_reply": [
-        "You don't have enough minor crystal tokens."
+        "Sorry, you don't have enough minor tokens with you."
       ],
       "msg_contains": true,
       "clear_topic_on_refusal": true

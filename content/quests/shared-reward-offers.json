@@ -1820,8 +1820,22 @@
       "next_topic": 3,
       "storage": [],
       "reply": [
-        "Will you help me with this task?"
-      ]
+        "Ah, very good. Now choose your addon: {first} or {second}."
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.cledwyn",
+      "keywords": [
+        "addon"
+      ],
+      "topic": 1,
+      "next_topic": 3,
+      "storage": [],
+      "reply": [
+        "Ah, very good. Now choose your addon: {first} or {second}."
+      ],
+      "msg_contains": true
     },
     {
       "npc": "oteryn:npc.cledwyn",
@@ -4864,7 +4878,7 @@
         "{Dragon Goblet}, {Draken Doll}, {Emblem}, {Encyclopedia}, {Friendship Amulet}, {Frozen Heart}, {Golden Falcon}, {Golden Newspaper}",
         "{Goromaphone}, {Hand Puppets}, {Imortus}, {Jade Amulet}, {Key of Numerous Locks}, {Little Adventurer Doll}, {Loremaster Doll}, {Lucky Clover Amulet}",
         "{Mathmaster Shield}, {Medusa Skull}, {Music Box}, {Noble Sword}, {Norseman Doll}, {Old Radio}, {Orc's Jaw Shredder}, {Phoenix Statue}",
-        "{Pigeon Trophy}, {Shield of Destiny}, {Shield of Endless Search}, {The Mexcalibur}, {Tibiora's Box}"
+        "{Pigeon Trophy}, {Shield of Destiny}, {Shield of Endless Search}, {The Mexcalibur}, {Tibiora's Box}, {Love Elixir}, {Chaos Critical Dice}"
       ]
     },
     {

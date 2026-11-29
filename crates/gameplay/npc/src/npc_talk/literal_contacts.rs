@@ -268,6 +268,35 @@ mod tests {
     }
 
     #[test]
+    fn harlow_names_the_customer_and_leads_to_transportation() {
+        let book = NpcTalkBook::from_model(&model());
+        let entry = book.get("oteryn:npc.harlow").expect("Harlow");
+        let at = ChatPosition {
+            x: 1,
+            y: 1,
+            floor: 7,
+        };
+        let npcs = [TalkNpc {
+            id: 1u8,
+            position: at,
+            entry,
+        }];
+        let mut engaged = None;
+        for (word, expected) in [
+            ("hi", "What do you want, Ada? I'm a {busy} man."),
+            ("busy", "I have a {job}, you know?"),
+            (
+                "job",
+                "Well, I'm kind of a delivery man I guess. I take on small {transportation} jobs with my boat.",
+            ),
+            ("bye", "Good bye."),
+        ] {
+            let reply = talk(at, word, &npcs, &mut engaged).expect("Harlow reply");
+            assert_eq!(entry.render_source_text(&reply.text, "Ada"), expected);
+        }
+    }
+
+    #[test]
     fn regional_contacts_use_their_catalogue_dialogue_and_offers() {
         let model = model();
         let book = NpcTalkBook::from_model(&model);

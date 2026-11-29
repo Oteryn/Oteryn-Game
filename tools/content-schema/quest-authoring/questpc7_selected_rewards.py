@@ -601,8 +601,10 @@ def append_tokens(root, callbacks, offers, inputs):
 
     menu_words = ["replica rewards", "souvenir"]
     menu = ["Each replica costs 20 Silver Raid Tokens. Which would you like?"]
-    for start in range(0, len(replicas), 8):
-        menu.append(", ".join("{" + name + "}" for name, _ in replicas[start : start + 8]))
+    source_names = {item: name for name, item in replicas}
+    menu_names = [source_names.get(item, name.title()) for name, _, _, item in JORGE]
+    for start in range(0, len(menu_names), 8):
+        menu.append(", ".join("{" + name + "}" for name in menu_names[start : start + 8]))
     add(
         "replica-rewards",
         menu_words,
