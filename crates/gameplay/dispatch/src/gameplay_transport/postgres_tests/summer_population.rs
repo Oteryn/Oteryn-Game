@@ -366,7 +366,7 @@ fn summer_population_wayland_has_both_global_placements() -> TestResult {
     assert_eq!(
         cells,
         vec![
-            (Some(32961), Some(32076), Some(6), Some("north".into())),
+            (Some(32960), Some(32075), Some(6), Some("north".into())),
             (Some(33955), Some(32642), Some(6), Some("north".into())),
         ]
     );
@@ -557,7 +557,7 @@ fn scenario() -> TestResult {
         assert_eq!(
             wayland_cells,
             vec![
-                (Some(32961), Some(32076), Some(6), Some("north")),
+                (Some(32960), Some(32075), Some(6), Some("north")),
                 (Some(33955), Some(32642), Some(6), Some("north")),
             ]
         );

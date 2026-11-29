@@ -13,7 +13,7 @@ pub(super) fn target(host: &HostOwner, tile: TileCoord) -> Option<EntityRef> {
     play.view.npc_at(tile)
 }
 
-/// Says `hi` (Talk) or `trade` (Trade) to the NPC that still stands on the chosen tile.
+/// Greets or requests trade with the NPC that still stands on the chosen tile.
 pub(super) fn talk(host: &HostOwner, tile: TileCoord, npc: EntityRef, trade: bool) -> bool {
     if host.modal_active() {
         return false;
@@ -21,8 +21,10 @@ pub(super) fn talk(host: &HostOwner, tile: TileCoord, npc: EntityRef, trade: boo
     host.play.as_ref().is_some_and(|play| {
         !play.view.gameplay_input_blocked(&play.link)
             && target(host, tile) == Some(npc)
-            && play
-                .link
-                .npc_dialogue_submit(npc, if trade { "trade" } else { "hi" })
+            && if trade {
+                play.link.npc_dialogue_submit(npc, "trade")
+            } else {
+                play.view.greet_npc(&play.link, npc)
+            }
     })
 }
