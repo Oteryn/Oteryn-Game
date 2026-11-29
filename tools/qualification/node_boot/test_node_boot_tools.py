@@ -172,8 +172,14 @@ class ClassARowWiringTests(unittest.TestCase):
             self.assertEqual(accounts[int(indices[row][0])], f'NODE_BOOT_{row}_ACCOUNT_ID')
         self.assertLess(world.index('client_row_c16c::run_packet'),
                         world.index('client_row_w10::run_packet'))
-        self.assertIn('clients.characters[C16C_CHARACTER]',
+        self.assertIn('place_released_character(clients, C16C_CHARACTER, at)',
                       (self.phases / 'client_row_c16c.rs').read_text())
+        placement = (self.phases / 'character_prep.rs').read_text()
+        placement = placement.split('async fn place_released_character(', 1)[1].split(
+            'pub(super) fn declare_seeded', 1
+        )[0]
+        self.assertIn('wait_character_released(clients, index)', placement)
+        self.assertIn('.bind(clients.characters[index].as_slice())', placement)
         for row in ('client_row_w10.rs', 'full_row_w10.rs'):
             self.assertIn(', W10_CHARACTER)', (self.phases / row).read_text())
         self.assertIn('"$W10_ACCOUNT_ID" "$C16C_ACCOUNT_ID")', RUN_TEXT)
