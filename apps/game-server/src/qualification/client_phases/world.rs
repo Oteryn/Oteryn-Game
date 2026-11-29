@@ -277,6 +277,9 @@ include!("full_row_g23_mount.rs");
 include!("full_row_g24_mount.rs");
 include!("full_row_g25_mount.rs");
 include!("full_row_g26_mount.rs");
+#[allow(dead_code)]
+#[path = "harness_support.rs"]
+mod harness_support;
 include!("full_row_g27_mount.rs");
 include!("full_row_g28_mount.rs");
 include!("full_row_g29_mount.rs");
@@ -1091,7 +1094,8 @@ pub(super) async fn journeys(
         )
         .into());
     }
-    let (result, logout, attempts, busy_timed_out) = if groups.runs("rows") && e2e_row_selected(259) {
+    let (result, logout, attempts, busy_timed_out) = if groups.runs("rows") && e2e_row_selected(259)
+    {
         let outcome = client.session_mut().logout().await?;
         evidence(&format!(
             "row=G27.full prerequisite=first-town-entry-logout attempt=1 reply={outcome:?}"

@@ -442,9 +442,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 ..ReleaseProgress::default()
             };
             loop {
-                let step = self
-                    .release_attempt(&admitted, &store, release, &mut hold, &mut progress)
-                    .await;
+                let step = Box::pin(
+                    self.release_attempt(&admitted, &store, release, &mut hold, &mut progress),
+                )
+                .await;
                 let Err(stage) = step else {
                     break step;
                 };

@@ -298,25 +298,32 @@ impl<S: SessionStream> Session<S> {
         self.poison_on_error(outcome)
     }
 
-    /// Sends one logout and checks that an accepted result is followed by clean EOF (TLS close_notify on a TLS stream).
-    pub async fn logout_and_wait_for_close(&mut self) -> Result<LogoutOutcome, SessionError> {
-        let outcome = self.logout().await?;
-        if outcome.result == Some(LogoutResult::Accepted) {
-            let mut first = [0_u8; 1];
-            match tokio::time::timeout(self.deadline, self.stream.read(&mut first)).await {
-                Ok(Ok(0)) => {}
-                Ok(Err(error)) => return Err(error.into()),
-                Ok(Ok(_)) => {
-                    return Err(io::Error::new(
-                        io::ErrorKind::InvalidData,
-                        "bytes after accepted logout",
-                    )
-                    .into());
-                }
-                Err(_) => return Err(SessionError::Timeout("logout close")),
-            }
+    /// After an accepted logout, require EOF with no intervening application bytes.
+    /// On a rustls transport, an unclean TCP EOF is returned as an I/O error.
+    pub async fn drain_through_logout(
+        &mut self,
+        outcome: LogoutOutcome,
+    ) -> Result<(), SessionError> {
+        if !self.unusable
+            || outcome.status != CommandStatus::Accepted
+            || outcome.result != Some(LogoutResult::Accepted)
+            || outcome.result_server_sequence != self.last_server_sequence
+        {
+            return Err(SessionError::Io(std::io::Error::other(
+                "logout drain requires the accepted terminal reply",
+            )));
         }
-        Ok(outcome)
+        let mut byte = [0];
+        let size = tokio::time::timeout(self.deadline, self.stream.read(&mut byte))
+            .await
+            .map_err(|_| SessionError::Timeout("logout TLS close"))??;
+        if size != 0 {
+            return Err(SessionError::Io(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "application bytes after accepted logout",
+            )));
+        }
+        Ok(())
     }
 
     pub(super) async fn exchange_logout(&mut self) -> Result<LogoutOutcome, SessionError> {

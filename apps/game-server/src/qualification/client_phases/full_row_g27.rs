@@ -28,102 +28,41 @@ fn token(value: &str) -> String {
     value.split_whitespace().collect::<Vec<_>>().join("-")
 }
 
-fn check_capacity(
-    value: oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity,
-) -> TestResult {
-    // Level-one sorcerer with the pinned Newhaven starter kit (222.70 oz carried).
-    if (value.capacity, value.free) != (60_000, 60_000 - 22_270) {
-        return Err(format!("step=logout observed=incorrect-starter-capacity:{value:?}").into());
-    }
-    Ok(())
-}
-
-#[test]
-fn g27_rejects_one_wrong_capacity_frame() -> TestResult {
-    use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
-    check_capacity(InventoryCapacity {
-        capacity: 60_000,
-        free: 37_730,
-    })?;
-    assert!(
-        check_capacity(InventoryCapacity {
-            capacity: 60_000,
-            free: 37_731
-        })
-        .is_err()
-    );
-    assert!(
-        check_capacity(InventoryCapacity {
-            capacity: 60_001,
-            free: 37_730
-        })
-        .is_err()
-    );
-    Ok(())
-}
-
-fn require_at_most_one_capacity_frame(count: usize) -> TestResult {
-    if count > 1 {
-        return Err(format!("step=logout observed=capacity-frame-count:{count};maximum=1").into());
-    }
-    Ok(())
-}
-
-#[test]
-fn g27_allows_zero_or_one_capacity_frame() -> TestResult {
-    require_at_most_one_capacity_frame(0)?;
-    require_at_most_one_capacity_frame(1)?;
-    assert!(require_at_most_one_capacity_frame(2).is_err());
-    Ok(())
-}
-
 async fn logout(clients: &SeamClients<'_>, client: &mut DevClientSession) -> TestResult {
-    let id = client.join_snapshot().game_session_id;
-    if client
-        .session_mut()
-        .logout_and_wait_for_close()
-        .await?
-        .result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("step=logout observed=refused".into());
-    }
-    let session = client.session_mut();
-    let duplicates = session.take_duplicate_outcomes();
-    if !duplicates.is_empty() {
-        return Err(format!("step=logout observed=duplicate-outcomes:{duplicates:?}").into());
-    }
+    use oteryn_dev_client::SessionEvent;
+    use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
+
+    // Level-one sorcerer with the pinned Newhaven starter kit (222.70 oz carried).
+    let mut capacity = super::harness_support::CapacityAssertions::new(
+        client.selected_capabilities(),
+        InventoryCapacity {
+            capacity: 60_000,
+            free: 37_730,
+        },
+        22_270,
+        1,
+    )?;
+    super::harness_support::asserted_logout(client, clients.url).await?;
     let mut capacity_frames = 0;
-    for event in session.take_events() {
-        use oteryn_dev_client::SessionEvent;
-        if let SessionEvent::InventoryCapacity(delta) = &event {
-            check_capacity(delta.value)?;
-            capacity_frames += 1;
-        }
-        if matches!(
-            event,
+    for event in client.session_mut().take_events() {
+        match event {
+            SessionEvent::InventoryCapacity(delta) => {
+                capacity_frames += 1;
+                if capacity_frames > 1 {
+                    return Err("step=logout observed=duplicate-capacity-frame".into());
+                }
+                capacity.observe_capacity(delta.value, delta.server_sequence, &mut None)?
+            }
             SessionEvent::Inventory(_)
-                | SessionEvent::ContainerViews(_)
-                | SessionEvent::OpenContainer(_)
-                | SessionEvent::AchievementEarned(_)
-        ) {
-            return Err(format!("step=logout observed=collateral:{event:?}").into());
+            | SessionEvent::ContainerViews(_)
+            | SessionEvent::OpenContainer(_)
+            | SessionEvent::AchievementEarned(_) => {
+                return Err(format!("step=logout observed=collateral:{event:?}").into());
+            }
+            _ => {}
         }
     }
-    require_at_most_one_capacity_frame(capacity_frames)?;
-    let mut database = sqlx::PgConnection::connect(clients.url).await?;
-    let released: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM game_durability_reconnect_sessions
-         WHERE game_session_id = encode($1, 'hex')::uuid AND session_state = 3)",
-    )
-    .bind(id.as_bytes().as_slice())
-    .fetch_one(&mut database)
-    .await?;
-    database.close().await?;
-    if !released {
-        return Err("step=logout observed=accepted-without-durable-release".into());
-    }
-    Ok(())
+    capacity.require_initial_capacity()
 }
 
 async fn character_name(clients: &SeamClients<'_>, index: usize) -> TestResult<String> {

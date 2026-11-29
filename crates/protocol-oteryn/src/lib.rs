@@ -2900,3 +2900,6 @@ pub fn decode_framed_envelope(
     }
     decode_wire_envelope(body)
 }
+
+/// Typed foundation command refusal for transient server contention.
+pub const COMMAND_BUSY_REFUSAL: &[u8] = b"busy";
