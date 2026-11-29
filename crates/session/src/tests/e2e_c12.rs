@@ -637,15 +637,9 @@ fn check_cast_target(session: &Session<ReplayWire>, witness: &Witness) -> Result
 }
 
 #[test]
+#[ignore = "requires a fresh Node Boot C12 capture"]
 fn e2e_c12_replays_augmented_cast_payload_and_refuses_invalid_payload() -> Result<(), BoxError> {
-    let directory = std::env::var_os("E2E_ALL_CAPTURE_DIR").map(PathBuf::from);
-    if directory.is_none() {
-        assert!(capture_root(directory).is_err());
-        assert!(read_witness(Path::new("/current-run"), "/previous-run\n").is_err());
-        assert!(actor_spell::decode_actor_vitals(&[0x38, 0x02]).is_err());
-        return Ok(());
-    }
-    let root = capture_root(directory)?;
+    let root = capture_root(std::env::var_os("E2E_ALL_CAPTURE_DIR").map(PathBuf::from))?;
     block_on(replay(&root))?
 }
 

@@ -196,11 +196,8 @@ where
             )
             .await);
         }
-        if outcome.lost_while_logging_out {
-            return Err(command::disconnected(
-                "outbound.finish.logout_peer",
-                "peer_lost",
-            ));
+        if let Some(kind) = outcome.lost_while_logging_out {
+            return Err(ServeEnd::Transport(TransportEnd::Read(kind)));
         }
     }
     emit(
@@ -719,9 +716,6 @@ async fn emit_command_relocation<S: AsyncWrite + Unpin, A: FreshAdmissionAuthori
     .is_none()
     {
         return Err(command::disconnected("outbound.emit.relocation", "none"));
-    }
-    if observe_achievements {
-        achievement_notices::refresh(stream, authority, session).await?;
     }
     Ok(())
 }

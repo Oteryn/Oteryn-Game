@@ -1102,7 +1102,7 @@ fn command_disconnect_logs_one_source_per_failure() -> TestResult {
                             &mut session,
                             input,
                         )),
-                        Err(ServeEnd::Disconnected)
+                        Err(ServeEnd::Server { .. })
                     ));
                 });
                 let disconnects = lines

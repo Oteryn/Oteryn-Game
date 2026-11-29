@@ -39,7 +39,11 @@ summarize() {
     result=NODE_BOOT_FAIL
   fi
 
-  rows=$(awk '
+  local full_replay_failed=0
+  if grep -qx 'NODE_BOOT_ROW_BATCH=FAIL cause=full-replay-not-run scenario=C12.full' "$log"; then
+    full_replay_failed=1
+  fi
+  rows=$(awk -v full_replay_failed="$full_replay_failed" '
     $1 == "SEAM_EVIDENCE" && $2 == "e2e_all" &&
       $3 ~ /^scenario=[[:alnum:]_.-]+\.full$/ && $4 ~ /^status=(PASS|FAIL)$/ {
       row = $3
@@ -53,6 +57,10 @@ summarize() {
       }
       reason = (cause != "" ? cause : evidence)
       if (tolower(reason) ~ /password|postgres:\/\/|postgresql:\/\/|secret|token|key=/) reason = ""
+      if (row == "C12" && verdict == "PASS" && full_replay_failed) {
+        verdict = "FAIL"
+        reason = "full-replay-not-run"
+      }
       gsub(/\|/, "_", reason)
       printf "%s|%s|%s\n", row, verdict, reason
     }
@@ -93,9 +101,13 @@ uid=$(id -u 2>/dev/null) && [[ "$uid" =~ ^[0-9]+$ ]] || blocked uid_unavailable
 [[ $(stat -c %u / 2>/dev/null) == 0 ]] \
   || blocked need_escalated_sandbox
 
+requested_build_jobs=${CARGO_BUILD_JOBS:-}
 export OTERYN_AUTO_START=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
 # shellcheck source=/dev/null
 source /workspace/oteryn-env/env.sh >/dev/null 2>&1 || blocked cloud_env_unavailable
+if [[ -n "$requested_build_jobs" ]]; then
+  export CARGO_BUILD_JOBS="$requested_build_jobs"
+fi
 export OTERYN_AUTO_START=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
 RUNNER_TEMP="$(select_work_parent /tmp /var/tmp /dev/shm "${RUNNER_TEMP:-}" /workspace)" \
   || blocked work_dir_unavailable

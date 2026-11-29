@@ -51,6 +51,8 @@ const GUILD_WEST_EXIT: TilePos = TilePos {
     y: 32292,
     floor: -6,
 };
+// Global reference for both item expectations:
+// https://tibia.fandom.com/wiki/Fists_of_Enlightenment
 pub(super) const AUGMENT_BPS: u64 = 800;
 const PEMA_PRICE: u64 = 20_000;
 const PREREQUISITES: &str = "level-80-monk,premium,purchase-gold,mana-potions,magma-crystal,adventurers-stone,greater-proficiency-catalyst";
@@ -58,6 +60,7 @@ const FIXTURE_TARGET: &str = "oteryn:creature.magma_crystal";
 const CRYSTAL_COIN: u32 = 3043;
 const CRYSTAL_COIN_VALUE: u64 = 10_000;
 const MANA_POTION: u32 = 268;
+// https://tibia.fandom.com/wiki/Greater_Tiger_Clash
 const CAST_MANA: u32 = 50;
 const SPELL_WORDS: &str = "exori nia";
 const SPELL_NAME: &str = "greater tiger clash";
@@ -530,12 +533,13 @@ impl Hunt {
             before.harmony,
             &paired,
         )?;
-        if !super::client_row_c12::frame_capture::exact_hit(&hits, paired.committed) {
-            return Err(format!(
-                "C12 owner HP loss does not match served damage: owner={paired:?} served={hits:?}"
-            )
-            .into());
-        }
+        verify_cast_hits(
+            victim,
+            outcome.command_id,
+            outcome.result_server_sequence,
+            &hits,
+            paired.committed,
+        )?;
         evidence(&format!(
             "C12 committed_cast command={} damage={damage} owner={paired:?} expected_bps={bps} harmony={}->{} mana={mana_before_cast}->{}",
             outcome.command_id, before.harmony, vitals.harmony, vitals.mana
@@ -543,6 +547,34 @@ impl Hunt {
         verdict::Harness::global().progress("c12-verified-cast");
         Ok((damage, vitals))
     }
+}
+
+pub(super) fn verify_cast_hits(
+    target: oteryn_dev_client::EntityRef,
+    command_id: u64,
+    server_sequence: u64,
+    hits: &[u64],
+    committed: u64,
+) -> TestResult {
+    use harness_support::{DamageKey, DamageValue, ServerDamageEvidence, server_damage_oracle};
+    let [hit] = hits else {
+        return Err(
+            format!("C12 command {command_id} expected one attributed hit, got {hits:?}").into(),
+        );
+    };
+    let key = DamageKey {
+        target,
+        command_id,
+        server_sequence,
+    };
+    server_damage_oracle(
+        key,
+        DamageValue::Hit(*hit),
+        &[ServerDamageEvidence {
+            key,
+            value: DamageValue::Hit(committed),
+        }],
+    )
 }
 
 pub(super) fn hex_bytes(bytes: &[u8]) -> String {
@@ -579,19 +611,18 @@ pub(super) fn authored_cooldown(
     duration_ms: u64,
 ) -> bool {
     // The view floors its sample time and rounds deadlines up to milliseconds.
-    let cast_at_ms = cast_at_us / 1_000;
-    let elapsed = read_at_ms.checked_sub(cast_at_ms);
-    let remaining = expires_at_ms.checked_sub(read_at_ms);
-    elapsed
-        .zip(remaining)
-        .and_then(|(elapsed, remaining)| elapsed.checked_add(remaining))
-        .is_some_and(|duration| (duration_ms..=duration_ms + 1).contains(&duration))
+    let expected = cast_at_us.div_ceil(1_000).checked_add(duration_ms);
+    read_at_ms >= cast_at_us / 1_000
+        && read_at_ms < expires_at_ms
+        && expected == Some(expires_at_ms)
 }
 
 #[test]
 fn c12_cooldown_accounts_for_projection_delay_without_accepting_shortened_duration() {
     assert!(authored_cooldown(9_000, 1_500, 1_000_000, 8_000));
     assert!(authored_cooldown(9_001, 1_500, 1_000_001, 8_000));
+    assert!(!authored_cooldown(9_001, 1_500, 1_000_000, 8_000));
+    assert!(!authored_cooldown(9_000, 1_500, 1_000_001, 8_000));
     assert!(!authored_cooldown(8_500, 1_500, 1_000_000, 8_000));
     assert!(!authored_cooldown(9_000, 999, 1_000_000, 8_000));
 }
@@ -965,7 +996,11 @@ pub(super) async fn wait_combat_target(
     Ok(())
 }
 
-pub(super) async fn logout(client: &mut DevClientSession, prove_mana: bool) -> TestResult<u32> {
+pub(super) async fn logout(
+    client: &mut DevClientSession,
+    url: &str,
+    prove_mana: bool,
+) -> TestResult<u32> {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(75);
     let state = client
         .session_mut()
@@ -1024,9 +1059,12 @@ pub(super) async fn logout(client: &mut DevClientSession, prove_mana: bool) -> T
             .into());
         }
     }
-    let (result, detail, _, _) = logout_once(client).await?;
-    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("C12 logout refused on first attempt: {detail}").into());
+    if prove_mana {
+        harness_support::reject_logout_collateral(&client.take_events())?;
+    }
+    harness_support::asserted_logout(client.session_mut(), url).await?;
+    if prove_mana {
+        harness_support::reject_logout_collateral(&client.take_events())?;
     }
     Ok(mana)
 }
@@ -1059,7 +1097,7 @@ fn pema_planned_price() -> TestResult<u64> {
     if authored != PEMA_PRICE {
         return Err(format!("C12 expected Pema price {PEMA_PRICE}, authored {authored}").into());
     }
-    Ok(authored)
+    Ok(PEMA_PRICE)
 }
 
 pub(super) async fn walk_exact_route(
@@ -1080,16 +1118,10 @@ pub(super) async fn walk_exact_route(
             "C12_FULL_COMMAND session={session} command={command} operation=STEP direction={direction:?} from={from:?} expected={expected:?}"
         ));
         let step = client.step(direction).await?;
-        require_mechanic_acceptance(step.status, "C12 STEP")?;
         let actual = tile(client.world_spatial().actor_position)?;
-        if step.disposition != StepDisposition::Moved
-            || step.world_spatial_delta.is_none()
-            || actual != expected
-        {
-            return Err(format!(
-                "C12 purchase STEP {direction:?} from={from:?} expected={expected:?} actual={actual:?}: {step:?}"
-            ).into());
-        }
+        harness_support::route_step(&step, from, expected, actual, || {
+            return_occupants(client, expected)
+        })?;
         verdict::Harness::global().progress("walk");
         client
             .session_mut()
@@ -1372,6 +1404,36 @@ async fn leave_guild(
         .service_liveness_discarding_events(Duration::from_millis(u64::from(step.step_wait_ms)))
         .await?;
     Ok(())
+}
+
+pub(super) async fn durable_purchase(
+    clients: &SeamClients<'_>,
+    purchase_balance: u64,
+) -> TestResult<String> {
+    use sqlx::Connection;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let gold = crate::qualification::npc_shop::gold(&mut database, clients).await?;
+    if u64::try_from(gold)? != purchase_balance {
+        return Err(
+            format!("C12 durable purchase balance={gold}, expected={purchase_balance}").into(),
+        );
+    }
+    // PostgreSQL's canonical right- and left-hand slot codes are 5 and 6.
+    let hands: Vec<(i16, String, i64, String)> = sqlx::query_as(
+        "SELECT s.slot, i.definition_production_key, i.quantity, i.item_instance_id::text
+         FROM game_character_equipment_slots s JOIN game_item_instances i USING(item_instance_id)
+         WHERE s.character_id=encode($1,'hex')::uuid AND s.world_id=encode($2,'hex')::uuid
+           AND s.slot IN (5,6) AND i.lifecycle=1
+         ORDER BY s.slot",
+    )
+    .bind(clients.characters[1].as_slice())
+    .bind(clients.world.as_slice())
+    .fetch_all(&mut database)
+    .await?;
+    match hands.as_slice() {
+        [(5, key, 1, instance)] if key == "oteryn:item.tibia.i50271" => Ok(instance.clone()),
+        _ => Err(format!("C12 durable hands differ: {hands:?}").into()),
+    }
 }
 
 async fn fists_proficiency(
@@ -1891,7 +1953,6 @@ pub(super) async fn saved_mana(clients: &SeamClients<'_>) -> TestResult<u32> {
 pub(super) async fn connect_c12_character(
     clients: &SeamClients<'_>,
 ) -> TestResult<DevClientSession> {
-    wait_character_released(clients, 1).await?;
     let grant = platform_row_grant(clients, 1).await?;
     let pin = item_dictionary_pin(clients)?;
     let refs = pin.sorted_refs()?;
@@ -1921,7 +1982,7 @@ async fn fresh_c12_admission(
     clients: &SeamClients<'_>,
 ) -> TestResult<DevClientSession> {
     let previous = client.join_snapshot().game_session_id;
-    logout(&mut client, false).await?;
+    logout(&mut client, clients.url, false).await?;
     drop(client);
     let fresh = connect_c12_character(clients).await?;
     if fresh.join_snapshot().game_session_id == previous {
@@ -1943,6 +2004,7 @@ async fn prepare_c12_monk(clients: &SeamClients<'_>) -> TestResult<DevClientSess
         PREPARATION.profile.into(),
     )
     .await?;
+    evidence(&format!("FIXTURE C12 profile={}", PREPARATION.profile));
     fresh_c12_admission(client, clients).await
 }
 
@@ -1993,6 +2055,7 @@ pub(super) struct ClientCaptureSetup {
     pub previous: oteryn_protocol_oteryn::GameSessionId,
     pub position: TilePos,
     pub purchase_balance: u64,
+    pub purchased_instance: String,
 }
 
 pub(super) const CLIENT_TARGET_NAME: &str = "Tarantula";
@@ -2127,6 +2190,15 @@ fn return_occupants(
     client: &mut DevClientSession,
     at: TilePos,
 ) -> TestResult<Vec<oteryn_dev_client::EntityRef>> {
+    session_route_occupants(client.session_mut(), at)
+}
+
+pub(super) fn session_route_occupants(
+    client: &oteryn_dev_client::native_session::Session<
+        impl oteryn_dev_client::native_session::SessionStream,
+    >,
+    at: TilePos,
+) -> TestResult<Vec<oteryn_dev_client::EntityRef>> {
     let entities = client
         .world_entities()
         .ok_or("C12 return entity view absent")?;
@@ -2172,16 +2244,6 @@ fn c12_return_occupant_matches_tile_and_preserves_generation() {
     );
 }
 
-fn projected_return_ground(client: &mut DevClientSession, at: TilePos) -> Option<u16> {
-    client
-        .session_mut()
-        .world_map_snapshot()?
-        .tiles
-        .into_iter()
-        .find(|map_tile| tile(map_tile.position).ok() == Some(at))
-        .map(|map_tile| map_tile.ground_speed)
-}
-
 async fn wait_for_return_clear(
     client: &mut DevClientSession,
     at: TilePos,
@@ -2208,84 +2270,17 @@ async fn wait_for_return_clear(
     Ok(())
 }
 
-fn detour_return(
-    client: &DevClientSession,
-    world: &BundleWorld,
-    from: TilePos,
-    occupied: TilePos,
-    remaining: &VecDeque<StepDirection>,
-) -> Option<Vec<StepDirection>> {
-    let occupied_tiles = client
-        .world_entities()?
-        .others()
-        .filter_map(|entity| {
-            matches!(
-                entity.kind,
-                EntityKind::Creature | EntityKind::Npc | EntityKind::Player
-            )
-            .then(|| tile(entity.position).ok())
-            .flatten()
-        })
-        .collect::<std::collections::BTreeSet<_>>();
-    route_around_occupant(
-        from,
-        from,
-        occupied,
-        remaining,
-        |at| !occupied_tiles.contains(&at),
-        |from, direction| destination(world, from, direction),
-    )
-}
-
 async fn walk_authored_return(
     client: &mut DevClientSession,
     world: &BundleWorld,
     path: &[StepDirection],
-    allow_detour: bool,
 ) -> TestResult {
-    let mut path = VecDeque::from(path.to_vec());
-    let mut detours = 0;
-    while let Some(direction) = path.pop_front() {
+    for &direction in path {
         let from = tile(client.world_spatial().actor_position)?;
         let at = destination(world, from, direction).ok_or("C12 return STEP has no landing")?;
         let occupants = return_occupants(client, at)?;
-        if allow_detour
-            && detours < 8
-            && !occupants.is_empty()
-            && let Some(detour) = detour_return(client, world, from, at, &path)
-        {
-            detours += 1;
-            evidence(&format!(
-                "C12_RETURN_DETOUR count={detours} tile={at:?} occupants={occupants:?} steps={}",
-                detour.len()
-            ));
-            path = detour.into();
-            continue;
-        }
         wait_for_return_clear(client, at, occupants).await?;
-        let step = tokio::time::timeout(COMMAND_BUDGET, client.step(direction)).await??;
-        if step.disposition == StepDisposition::Blocked {
-            return Err(format!(
-                "BLOCKER-SERVER C12 return STEP blocked after a clear pre-command view command={} sequence={} from={from:?} target={at:?} projected_ground_speed={:?}",
-                step.command_id, step.result_server_sequence, projected_return_ground(client, at)
-            ).into());
-        }
-        require_mechanic_acceptance(step.status, "C12 authored return STEP")?;
-        let actual = tile(client.world_spatial().actor_position)?;
-        if step.disposition != StepDisposition::Moved
-            || step.world_spatial_delta.is_none()
-            || actual != at
-        {
-            return Err(format!(
-                "C12 authored return STEP from={from:?} target={at:?} actual={actual:?}: {step:?}"
-            )
-            .into());
-        }
-        verdict::Harness::global().progress("walk");
-        client
-            .session_mut()
-            .service_liveness_discarding_events(Duration::from_millis(u64::from(step.step_wait_ms)))
-            .await?;
+        walk_exact_route(client, world, &[direction]).await?;
     }
     Ok(())
 }
@@ -2295,11 +2290,11 @@ async fn prove_authored_hunt(
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
     augment_bps: u64,
-    allow_return_detour: bool,
+    wait_for_respawn: bool,
 ) -> TestResult {
     let home = tile(client.world_spatial().actor_position)?;
     let respawn = authored_tarantula_respawn(spawns)?;
-    let spawn_wait = if allow_return_detour {
+    let spawn_wait = if wait_for_respawn {
         respawn + COMMAND_BUDGET
     } else {
         COMMAND_BUDGET
@@ -2366,7 +2361,7 @@ async fn prove_authored_hunt(
     evidence("C12_AUTHORED_RETURN rope=32296,32334,-8 landing=32296,32335,-7");
     let back = route(world, upstairs, |at| at == home)
         .ok_or("C12 no surface return route from the authored rope exit")?;
-    walk_authored_return(client, world, &back, allow_return_detour).await?;
+    walk_authored_return(client, world, &back).await?;
     Ok(())
 }
 
@@ -2393,8 +2388,12 @@ pub(super) async fn prepare_client_capture(
     character_prep::grant_premium(&client).await?;
     eprintln!("FIXTURE C12 Premium grant applied once for the dedicated Monk");
     character_prep::grant_item(&client, ADVENTURERS_STONE, 1).await?;
+    evidence("FIXTURE C12 item=16277 count=1 purpose=guild-travel");
     let coins = pema_planned_price()?.div_ceil(CRYSTAL_COIN_VALUE);
     character_prep::grant_item(&client, CRYSTAL_COIN, u32::try_from(coins)?).await?;
+    evidence(&format!(
+        "FIXTURE C12 item={CRYSTAL_COIN} count={coins} purpose=purchase-gold"
+    ));
     character_prep::grant_item(&client, GREATER_PROFICIENCY_CATALYST, 1).await?;
     eprintln!("FIXTURE C12.client Greater Proficiency Catalyst 51589 granted once");
     client = fresh_c12_admission(client, dedicated_clients).await?;
@@ -2426,6 +2425,7 @@ pub(super) async fn prepare_client_capture(
     equip_right(&mut client, definition).await?;
 
     prove_authored_hunt(&mut client, world, &metadata.spawns, AUGMENT_BPS, false).await?;
+    let purchased_instance = durable_purchase(dedicated_clients, purchase_balance).await?;
     let previous = client.join_snapshot().game_session_id;
     let position = tile(client.world_spatial().actor_position)?;
     let route = client_cast_route(world, position)?;
@@ -2434,7 +2434,7 @@ pub(super) async fn prepare_client_capture(
         route.last().map(|(_, at)| at),
         route.len()
     ));
-    logout(&mut client, false).await?;
+    logout(&mut client, clients.url, false).await?;
     Ok(ClientCaptureSetup {
         accounts,
         characters,
@@ -2443,6 +2443,7 @@ pub(super) async fn prepare_client_capture(
         previous,
         position,
         purchase_balance,
+        purchased_instance,
     })
 }
 
@@ -2655,12 +2656,16 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     character_prep::grant_premium(&client).await?;
     eprintln!("FIXTURE C12 Premium grant applied once for the dedicated Monk");
     character_prep::grant_item(&client, MANA_POTION, 12).await?;
+    evidence("FIXTURE C12 item=268 count=12 purpose=restore-cast-mana");
     character_prep::grant_item(&client, ADVENTURERS_STONE, 1).await?;
-    eprintln!("FIXTURE C12 Adventurer's Stone 16277 granted once");
+    evidence("FIXTURE C12 item=16277 count=1 purpose=guild-travel");
     character_prep::grant_item(&client, GREATER_PROFICIENCY_CATALYST, 1).await?;
     eprintln!("FIXTURE C12 Greater Proficiency Catalyst 51589 granted once");
     let coins = pema_planned_price()?.div_ceil(CRYSTAL_COIN_VALUE);
     character_prep::grant_item(&client, CRYSTAL_COIN, u32::try_from(coins)?).await?;
+    evidence(&format!(
+        "FIXTURE C12 item={CRYSTAL_COIN} count={coins} purpose=purchase-gold"
+    ));
     client = fresh_c12_admission(client, clients).await?;
     verify_seeded_monk(&mut client).await?;
     let use_log = std::path::PathBuf::from(required("NODE_BOOT_CAST_EVIDENCE_LOG")?);
@@ -2722,8 +2727,9 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     row.record_cast("unequipped-cast", &carried, weapon(&client)?);
 
     equip_right(&mut client, definition).await?;
+    let purchased_instance = durable_purchase(clients, purchase_balance).await?;
     let old_session = client.join_snapshot().game_session_id;
-    let pre_logout_mana = logout(&mut client, true).await?;
+    let pre_logout_mana = logout(&mut client, clients.url, true).await?;
     drop(client);
     let durable_mana = saved_mana(clients).await?;
     let mut fresh = connect_c12_character(clients).await?;
@@ -2751,6 +2757,9 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     {
         return Err("fresh admission lost the right-hand item".into());
     }
+    if durable_purchase(clients, purchase_balance).await? != purchased_instance {
+        return Err("C12 relog changed the purchased Fists item instance".into());
+    }
     let fresh_balance = full_e2ef7::player_gold(&mut fresh).await?;
     if fresh_balance != purchase_balance {
         return Err(format!(
@@ -2769,7 +2778,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         fresh, clients, world, definition, catalyst, target, position,
     )
     .await?;
-    logout(&mut fresh, false).await?;
+    logout(&mut fresh, clients.url, false).await?;
     row.pass("augment-attribution", (ITEM_ID, augment));
     Ok(())
 }

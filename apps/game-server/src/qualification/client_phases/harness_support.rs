@@ -2,7 +2,9 @@
 
 use super::TestResult;
 use oteryn_dev_client::DevClientSession;
-use oteryn_dev_client::native_session::{LogoutOutcome, SessionError, read_frame};
+use oteryn_dev_client::native_session::{
+    LogoutOutcome, Session, SessionError, SessionStream, read_frame,
+};
 use oteryn_protocol_oteryn::container_tree::STATE_DOMAIN_CONTAINER_VIEWS;
 use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
 use oteryn_protocol_oteryn::item_view::{
@@ -36,15 +38,15 @@ pub(super) async fn logout_retrying_busy(
 
 /// Assert the first logout, read the release once, and finish the TLS exchange.
 pub(super) async fn asserted_logout(
-    client: &mut DevClientSession,
+    client: &mut Session<impl SessionStream>,
     url: &str,
 ) -> TestResult<MechanicLogoutReport> {
     use sqlx::Connection;
     let mut database = sqlx::PgConnection::connect(url).await?;
     let session = client.join_snapshot().game_session_id;
     mechanic_logout_once(async || {
-        let outcome = client.session_mut().logout().await?;
-        let duplicates = client.session_mut().take_duplicate_outcomes();
+        let outcome = client.logout().await?;
+        let duplicates = client.take_duplicate_outcomes();
         if !duplicates.is_empty() {
             return Err(format!("duplicate outcomes through logout: {duplicates:?}").into());
         }
@@ -62,7 +64,7 @@ pub(super) async fn asserted_logout(
         if !released {
             return Err(format!("release absent at Accepted logout: session={session:?} {outcome:?}").into());
         }
-        client.session_mut().drain_through_logout(outcome).await?;
+        client.drain_through_logout(outcome).await?;
         super::evidence(&format!("ASSERTED_LOGOUT session={session:?} command_id={} server_sequence={} tls=close_notify release=observed", outcome.command_id, outcome.result_server_sequence));
         if let Some(path) = std::env::var_os("NODE_BOOT_ASSERTED_LOGOUT_LOG").filter(|path| !path.is_empty()) {
             use tokio::io::AsyncBufReadExt;
@@ -77,6 +79,23 @@ pub(super) async fn asserted_logout(
         }
         Ok(outcome)
     }).await
+}
+
+/// A C12 combat-only logout tail must not mutate inventory or NPC state.
+pub(super) fn reject_logout_collateral(events: &[oteryn_dev_client::SessionEvent]) -> TestResult {
+    for event in events {
+        if matches!(
+            event.domain_id(),
+            STATE_DOMAIN_CHARACTER_INVENTORY
+                | STATE_DOMAIN_CONTAINER_VIEWS
+                | STATE_DOMAIN_OPEN_CONTAINER
+                | STATE_DOMAIN_NPC_CONVERSATION
+                | STATE_DOMAIN_NPC_TRADE_WINDOW
+        ) {
+            return Err(format!("unexpected publication before accepted logout: {event:?}").into());
+        }
+    }
+    Ok(())
 }
 
 fn logout_recovery_trace<'a>(line: &'a str, session: &str) -> Option<&'a str> {
@@ -195,6 +214,35 @@ pub(super) fn route_occupant(
         .into_iter()
         .next()
         .ok_or_else(|| "Blocked route tile has no visible occupant".into())
+}
+
+/// Check the first reply to an exact route step. A refusal always ends the route.
+pub(super) fn route_step(
+    reply: &oteryn_dev_client::native_session::StepOutcome,
+    from: crate::map::overlay::TilePos,
+    expected: crate::map::overlay::TilePos,
+    actual: crate::map::overlay::TilePos,
+    occupants: impl FnOnce() -> TestResult<Vec<EntityRef>>,
+) -> TestResult {
+    use oteryn_protocol_oteryn::world_spatial::StepDisposition;
+    if reply.disposition == StepDisposition::Blocked {
+        let occupant = occupants().and_then(|entities| route_occupant(actual == from, entities));
+        return Err(format!(
+            "STEP refused from={from:?} expected={expected:?} actual={actual:?} occupant={occupant:?} reply={reply:?}"
+        ).into());
+    }
+    if reply.status != CommandStatus::Accepted
+        || reply.disposition != StepDisposition::Moved
+        || reply.world_spatial_delta.is_none()
+        || actual != expected
+        || actual == from
+    {
+        return Err(format!(
+            "STEP from={from:?} expected={expected:?} actual={actual:?} reply={reply:?}"
+        )
+        .into());
+    }
+    Ok(())
 }
 
 /// A publication the row explicitly permits once in the logout tail.
@@ -489,6 +537,7 @@ pub(in crate::qualification) fn exact_visible_actor<'a>(
 }
 
 #[cfg(test)]
+#[path = "harness_support/tests.rs"]
 mod tests;
 
 /// Correlation for one asserted hit in a live capture. EntityRef includes the incarnation.

@@ -89,13 +89,13 @@ async fn capture(clients: &SeamClients<'_>, received: Arc<Mutex<Vec<u8>>>) -> Te
         previous,
         position: prior_position,
         purchase_balance,
+        purchased_instance,
     } = full_row_c12::prepare_client_capture(clients).await?;
     let clients = &SeamClients {
         accounts: &accounts,
         characters: &characters,
         ..*clients
     };
-    wait_character_released(clients, 1).await?;
     let grant = platform_row_grant(clients, 1).await?;
     let stream = connector(clients.certificate, &EXACT)?
         .connect(
@@ -145,18 +145,10 @@ async fn capture(clients: &SeamClients<'_>, received: Arc<Mutex<Vec<u8>>>) -> Te
         let step = session.step(direction).await.inspect_err(|error| {
             evidence(&format!("C12_CLIENT_STEP_ERROR from={before:?} expected={expected:?} direction={direction:?} error={error}"));
         })?;
-        require_mechanic_acceptance(step.status, "C12.client STEP")?;
         let actual = tile(session.world_spatial().actor_position)?;
-        if step.disposition != StepDisposition::Moved
-            || step.world_spatial_delta.is_none()
-            || actual != expected
-            || actual == before
-        {
-            return Err(format!(
-                "C12.client STEP {direction:?} from={before:?} expected={expected:?} actual={actual:?}: {step:?}"
-            )
-            .into());
-        }
+        harness_support::route_step(&step, before, expected, actual, || {
+            full_row_c12::session_route_occupants(&session, expected)
+        })?;
         traveled.push(char::from(b'0' + direction as u8));
         verdict::Harness::global().progress("client-hunt");
         session
@@ -207,6 +199,9 @@ async fn capture(clients: &SeamClients<'_>, received: Arc<Mutex<Vec<u8>>>) -> Te
         definition,
     ) {
         return Err("C12 successor lost equipped Fists or has an occupied off hand".into());
+    }
+    if full_row_c12::durable_purchase(clients, purchase_balance).await? != purchased_instance {
+        return Err("C12.client relog changed the purchased Fists item instance".into());
     }
     let reloaded_balance = full_e2ef7::player_gold(&mut fresh).await?;
     require_purchase_balance(purchase_balance, reloaded_balance)?;
@@ -337,10 +332,11 @@ async fn capture(clients: &SeamClients<'_>, received: Arc<Mutex<Vec<u8>>>) -> Te
         ChannelId::decode(&clients.channel)?,
     )?;
     full_row_c12::equip_right(&mut fresh, definition).await?;
-    verify_individual_perks(
+    let mut fresh = verify_individual_perks(
         fresh, clients, &world, definition, catalyst, target, position,
     )
     .await?;
+    full_row_c12::logout(&mut fresh, clients.url, false).await?;
 
     let CheckedCast {
         command,
@@ -375,26 +371,32 @@ async fn capture(clients: &SeamClients<'_>, received: Arc<Mutex<Vec<u8>>>) -> Te
     let frames = frame_capture::envelopes(&bytes, id)
         .map_err(|error| error as Box<dyn std::error::Error>)?;
     let frames = serde_json::to_vec(&frames)?;
-    write_packet(
-        &root,
-        "c12-item-dictionary.json",
-        &serde_json::to_vec(&item_pin)?,
-    )?;
-    write_packet(&root, "c12-wire.bin", &bytes)?;
+    use sha2::{Digest, Sha256};
+    let item_dictionary = serde_json::to_vec(&item_pin)?;
     let sent = sent
         .lock()
         .map_err(|_| "C12 outgoing capture lock unavailable")?;
     let commands = frame_capture::command_frames(&sent)
         .map_err(|error| error as Box<dyn std::error::Error>)?
         .concat();
-    write_packet(&root, "c12-client-wire.bin", &commands)?;
-    write_packet(&root, "c12-frames.json", &frames)?;
-    write_packet(&root, "c12-expected.txt", expected.as_bytes())?;
-    write_packet(
-        &root,
-        "c12-capture-status.json",
-        br#"{"scenario":"C12.client","status":"CAPTURED"}"#,
-    )?;
+    for (name, data) in [
+        ("c12-item-dictionary.json", item_dictionary.as_slice()),
+        ("c12-wire.bin", bytes.as_slice()),
+        ("c12-client-wire.bin", commands.as_slice()),
+        ("c12-frames.json", frames.as_slice()),
+        ("c12-expected.txt", expected.as_bytes()),
+        (
+            "c12-capture-status.json",
+            br#"{"scenario":"C12.client","status":"CAPTURED"}"#,
+        ),
+    ] {
+        write_packet(&root, name, data)?;
+        let digest = Sha256::digest(data);
+        evidence(&format!(
+            "C12_CAPTURE_FILE name={name} sha256={}",
+            hex_bytes(&digest)
+        ));
+    }
     evidence(&format!(
         "C12_CAPTURE session={session_id} command={command} result_sequence={result_sequence} delta_sequence={sequence}"
     ));
@@ -483,7 +485,7 @@ pub(super) async fn verify_individual_perks(
         if active_level == 0 {
             require_fists_browse(fresh.session_mut(), definition, [None; 4]).await?;
             let previous = fresh.join_snapshot().game_session_id;
-            full_row_c12::logout(&mut fresh, false).await?;
+            full_row_c12::logout(&mut fresh, clients.url, false).await?;
             drop(fresh);
             fresh = full_row_c12::connect_c12_character(clients).await?;
             if fresh.join_snapshot().game_session_id == previous
@@ -859,13 +861,13 @@ pub(super) async fn cast_at_authored_spawn<S: SessionStream>(
     if !timers {
         return Err("C12 authored cast cooldown projection missing".into());
     }
-    if !frame_capture::exact_hit(&hits, damage.committed) {
-        return Err(format!(
-            "C12 authored cast damage differs from committed HP loss: expected={} served={hits:?}",
-            damage.committed
-        )
-        .into());
-    }
+    full_row_c12::verify_cast_hits(
+        target,
+        outcome.command_id,
+        outcome.result_server_sequence,
+        &hits,
+        damage.committed,
+    )?;
     evidence("C12_CLIENT_AUTHORED_CAST spawn=32294,32333,-8 cast=32295,32334,-8 mana_debit=50");
     Ok(())
 }
@@ -1072,6 +1074,7 @@ pub(super) async fn require_cooldown<S: SessionStream>(
 }
 
 struct CheckedCast {
+    target: EntityRef,
     command: u64,
     result_sequence: u64,
     sequence: u64,
@@ -1086,14 +1089,13 @@ struct CheckedCast {
 
 impl CheckedCast {
     fn verify_hits(&self) -> TestResult {
-        if !frame_capture::exact_hit(&self.hits, self.damage) {
-            return Err(format!(
-                "C12 command {} expected exactly one attributed hit of {}, observed {:?}",
-                self.command, self.damage, self.hits
-            )
-            .into());
-        }
-        Ok(())
+        full_row_c12::verify_cast_hits(
+            self.target,
+            self.command,
+            self.result_sequence,
+            &self.hits,
+            self.damage,
+        )
     }
 }
 
@@ -1167,6 +1169,7 @@ async fn cast_checked<S: SessionStream>(
         collect_hits(&trailing, own, target, spell, &mut hits);
     }
     let cast = CheckedCast {
+        target,
         command: reply.command_id,
         result_sequence: reply.result_server_sequence,
         sequence: delta.server_sequence,
@@ -1396,12 +1399,10 @@ async fn verify_post_cast_relog<S: SessionStream>(
     };
     let logout_start = wire_boundary(received)?;
     let logout_sequence = session.last_server_sequence();
-    let logout = session.logout().await?;
-    require_mechanic_acceptance(logout.status, "C12.client LOGOUT")?;
-    if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("C12.client logout refused on first attempt: {logout:?}").into());
-    }
-    collect_hits(&session.take_events(), own, target, spell, &mut cast.hits);
+    harness_support::asserted_logout(&mut session, clients.url).await?;
+    let tail = session.take_events();
+    harness_support::reject_logout_collateral(&tail)?;
+    collect_hits(&tail, own, target, spell, &mut cast.hits);
     cast.verify_hits()?;
     let bytes = received
         .lock()

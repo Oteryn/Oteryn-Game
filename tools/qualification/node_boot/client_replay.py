@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Gate the cloud wrapper's selected client rows on their fresh Rust replays."""
 
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -104,6 +105,31 @@ def capture_names(row, source):
     return set(re.findall(rf'"({row}[-_.][\w.-]+\.(?:bin|txt|json))"', source))
 
 
+C12_CAPTURE_FILES = {
+    "c12-capture-status.json", "c12-item-dictionary.json", "c12-wire.bin",
+    "c12-client-wire.bin", "c12-frames.json", "c12-expected.txt",
+}
+
+
+def c12_capture_matches_log(captures, log):
+    recorded = re.findall(
+        r"^SEAM_EVIDENCE C12_CAPTURE_FILE name=([a-z0-9.-]+) sha256=([a-f0-9]{64})$",
+        log.read_text(errors="replace"),
+        re.MULTILINE,
+    )
+    hashes = dict(recorded)
+    if len(recorded) != len(hashes) or hashes.keys() != C12_CAPTURE_FILES:
+        return False
+    for name, expected in hashes.items():
+        path = captures / name
+        if path.is_symlink() or not path.is_file():
+            return False
+        with path.open("rb") as capture:
+            if hashlib.file_digest(capture, "sha256").hexdigest() != expected:
+                return False
+    return True
+
+
 def replay_targets():
     targets = {}
     for package in PACKAGES:
@@ -114,7 +140,7 @@ def replay_targets():
                 targets.setdefault(module, []).append((
                     "oteryn-session",
                     "e2e_c12_replays_augmented_cast_payload_and_refuses_invalid_payload",
-                    {"c12-capture-status.json"},
+                    C12_CAPTURE_FILES,
                 ))
                 continue
             if "E2E_ALL_CAPTURE_DIR" not in source:
@@ -145,10 +171,15 @@ def replay_cause(row, package, test, names, captures, server, log):
     if not package or not server:
         return "replay-not-run"
 
+    test_args = ["--nocapture"]
+    if row == "C12":
+        if not c12_capture_matches_log(captures, log):
+            return "capture-missing"
+        test_args.append("--include-ignored")
     try:
         result = subprocess.run(
             [os.environ.get("CARGO", "cargo"), "test", "--locked", "-p", package,
-             "--lib", test, "--", "--nocapture"],
+             "--lib", test, "--", *test_args],
             cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
         )
     except OSError:
@@ -168,6 +199,8 @@ def replay_cause(row, package, test, names, captures, server, log):
     passed_test = re.search(rf"^test (?:\w+::)*{test} \.\.\. ok$", result.stdout, re.MULTILINE)
     if counts != [("1", "0")] or not passed_test:
         return "replay-failed"
+    if row == "C12" and not c12_capture_matches_log(captures, log):
+        return "capture-missing"
     if len(server) != 1 or server[0] not in {("e2e_all", "PASS"), ("e2e_capture", "CAPTURED")}:
         return "server-failed"
     return None
@@ -185,13 +218,16 @@ def main(log, batch, validate=False):
         return validate_rows(selected, registered, server_rows)
 
     rows = sorted(scenario for scenario in selected if scenario.endswith(".client"))
+    # A Client capture cannot qualify Full, even in a mixed batch.
+    failed = "C12.full" in selected
+    if failed:
+        batch_failure("full-replay-not-run", "C12.full")
     if not rows:
-        return 0
+        return int(failed)
     captures = Path(os.environ["E2E_ALL_CAPTURE_DIR"])
     targets = replay_targets()
-    failed = False
     for scenario in rows:
-        row = scenario.removesuffix(".client")
+        row = scenario.rsplit(".", 1)[0]
         module = f"e2e_{row.lower()}"
         matches = targets.get(module, [])
         package, test, names = matches[0] if len(matches) == 1 else (None, module, set())
