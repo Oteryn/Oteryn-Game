@@ -20,19 +20,57 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def request(opener, url, *, data=None, headers=None, statuses=(200,)):
-    request = urllib.request.Request(url, data, headers or {})
+GATEWAY_REFUSALS = frozenset({
+    "NATIVE_LOGIN_REQUEST_MALFORMED",
+    "NATIVE_LOGIN_UNSUPPORTED_VERSION",
+    "NATIVE_LOGIN_OFFER_UNSUPPORTED",
+    "NATIVE_LOGIN_AUTHENTICATION_REQUIRED",
+    "NATIVE_LOGIN_ATTEMPT_CONFLICT",
+    "NATIVE_LOGIN_CHARACTER_CONFLICT",
+    "NATIVE_LOGIN_ROUTE_UNAVAILABLE",
+    "NATIVE_LOGIN_RATE_LIMITED",
+    "ADMISSION_ATTEMPT_RECONCILIATION_REQUIRED",
+    "NATIVE_LOGIN_GRANT_EXPIRED",
+    "NATIVE_LOGIN_UNAVAILABLE",
+})
+
+
+class GrantRequestFailed(RuntimeError):
+    pass
+
+
+def gateway_refusal(body):
     try:
-        response = opener.open(request, timeout=5)
-    except urllib.error.HTTPError as error:
-        response = error
-    with response:
-        if response.code not in statuses:
-            raise RuntimeError("Platform response refused")
-        body = response.read(65537)
-        if len(body) > 65536:
-            raise RuntimeError("Platform response exceeds limit")
-        return body, response.headers
+        code = json.loads(body)["error"]["code"]
+    except (ValueError, TypeError, KeyError):
+        return "missing"
+    return code if isinstance(code, str) and code in GATEWAY_REFUSALS else "unrecognized"
+
+
+def request(opener, url, *, stage, data=None, headers=None, statuses=(200,)):
+    request = urllib.request.Request(url, data, headers or {})
+    started = time.monotonic_ns()
+    try:
+        try:
+            response = opener.open(request, timeout=5)
+        except urllib.error.HTTPError as error:
+            response = error
+        with response:
+            body = response.read(65537)
+            elapsed = (time.monotonic_ns() - started) // 1_000_000
+            if response.code not in statuses:
+                code = gateway_refusal(body) if stage == "gateway_login" else "missing"
+                raise GrantRequestFailed(
+                    f"stage={stage} http_status={response.code} refusal={code} elapsed_ms={elapsed}"
+                )
+            if len(body) > 65536:
+                raise GrantRequestFailed(f"stage={stage} refusal=response_too_large elapsed_ms={elapsed}")
+            return body, response.headers
+    except (OSError, TimeoutError) as error:
+        elapsed = (time.monotonic_ns() - started) // 1_000_000
+        raise GrantRequestFailed(
+            f"stage={stage} transport_error={type(error).__name__} elapsed_ms={elapsed}"
+        ) from None
 
 
 def csrf(body):
@@ -60,10 +98,10 @@ def main():
     gateway = loopback(report["baseUrls"]["gateway"])
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
     credentials = accounts[account]
-    login, headers = request(opener, public + "/en/login")
+    login, headers = request(opener, public + "/en/login", stage="login_page")
     cookie = headers.get("Set-Cookie", "").split(";", 1)[0]
     _, headers = request(
-        opener, public + "/en/login",
+        opener, public + "/en/login", stage="login_submit",
         data=form({**credentials, "_csrf": csrf(login)}),
         headers={"Origin": public, "Cookie": cookie}, statuses=(302, 303),
     )
@@ -75,8 +113,8 @@ def main():
     fields = dict(client_id=identity["client"], redirect_uri=identity["callback"], response_type="code",
                   scope="game:ticket", state=state, code_challenge=challenge, code_challenge_method="S256")
     path = public + "/oauth/authorize"
-    body, _ = request(opener, path + "?" + form(fields).decode(), headers={"Cookie": cookie})
-    _, headers = request(opener, path, data=form({**fields, "_csrf": csrf(body), "decision": "approve"}),
+    body, _ = request(opener, path + "?" + form(fields).decode(), stage="authorize_page", headers={"Cookie": cookie})
+    _, headers = request(opener, path, stage="authorize_submit", data=form({**fields, "_csrf": csrf(body), "decision": "approve"}),
                          headers={"Origin": public, "Cookie": cookie}, statuses=(302, 303))
     callback = urllib.parse.urlsplit(headers["Location"])
     if callback._replace(query="").geturl() != identity["callback"]:
@@ -84,11 +122,11 @@ def main():
     values = urllib.parse.parse_qs(callback.query, strict_parsing=True)
     if values["state"] != [state] or len(values["code"]) != 1:
         raise RuntimeError("Platform authorization state mismatch")
-    token, _ = request(opener, public + "/oauth/token", data=form(dict(
+    token, _ = request(opener, public + "/oauth/token", stage="oauth_token", data=form(dict(
         grant_type="authorization_code", code=values["code"][0], code_verifier=verifier,
         client_id=identity["client"], redirect_uri=identity["callback"],
     )))
-    ticket, _ = request(opener, public + "/api/v1/game-auth/tickets", data=b'{"protocol_version":1}',
+    ticket, _ = request(opener, public + "/api/v1/game-auth/tickets", stage="game_ticket", data=b'{"protocol_version":1}',
                         headers={"Content-Type": "application/json",
                                  "Authorization": "Bearer " + json.loads(token)["access_token"]})
     random = bytearray(secrets.token_bytes(16))
@@ -100,7 +138,7 @@ def main():
                 character_id=character, channel_id=channel, offer=dict(
                     client_build="node-boot-qualification", client_platform="windows",
                     transports=[dict(protocol_major=1, transport_profile=1, alpn="oteryn-game/1")]))
-    raw, _ = request(opener, gateway + "/v1/login", data=json.dumps(body).encode(),
+    raw, _ = request(opener, gateway + "/v1/login", stage="gateway_login", data=json.dumps(body).encode(),
                      headers={"Content-Type": "application/json"})
     result = json.loads(raw)
     endpoint = result["endpoint"]
@@ -117,6 +155,8 @@ def main():
 if __name__ == "__main__":
     try:
         main()
+    except GrantRequestFailed as error:
+        sys.exit(f"platform_grant_issuance_failed {error}")
     except (AttributeError, KeyError, IndexError, OSError, RuntimeError, TypeError, ValueError):
         # Never print a ticket, credential, grant, or Platform response.
         sys.exit("platform_grant_issuance_failed")

@@ -898,6 +898,46 @@ class CloudRunSummaryTests(unittest.TestCase):
                             'e2e_s18_say_and_whisper_echo_replay -- --nocapture',
                         ])
 
+    def test_c12_full_uses_its_own_hashed_capture_and_named_replay(self):
+        import hashlib
+        replay = load("client_replay")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            captures = root / "c12-full"
+            captures.mkdir()
+            log = root / "node.log"
+            lines = ["SEAM_EVIDENCE e2e_all scenario=C12.full status=PASS"]
+            for name in sorted(replay.C12_CAPTURE_FILES):
+                data = name.encode()
+                (captures / name).write_bytes(data)
+                lines.append(
+                    f"SEAM_EVIDENCE C12_CAPTURE_FILE scenario=C12.full name={name} "
+                    f"sha256={hashlib.sha256(data).hexdigest()}"
+                )
+            log.write_text("\n".join(lines) + "\n")
+            test = "e2e_c12_replays_augmented_cast_payload_and_refuses_invalid_payload"
+            result = subprocess.CompletedProcess([], 0, (
+                f"test tests::e2e_c12::{test} ... ok\n"
+                "test result: ok. 1 passed; 0 failed; 0 ignored\n"
+            ))
+            with patch.dict(os.environ, {"E2E_ALL_CAPTURE_DIR": str(root)}), \
+                 patch.object(replay.subprocess, "run", return_value=result) as runner:
+                self.assertEqual(replay.main(log, "2:1"), 0)
+                self.assertEqual(runner.call_args.kwargs["env"]["E2E_ALL_CAPTURE_DIR"], str(captures))
+                self.assertEqual(runner.call_args.kwargs["env"]["OTERYN_C12_REPLAY_SCENARIO"], "C12.full")
+                self.assertIn(test, runner.call_args.args[0])
+                runner.reset_mock()
+                (captures / "c12-wire.bin").write_bytes(b"replaced")
+                self.assertEqual(replay.main(log, "2:1"), 1)
+                runner.assert_not_called()
+
+    def test_platform_grant_diagnostic_only_discloses_known_refusals(self):
+        grant = load("platform_grant")
+        self.assertEqual(grant.gateway_refusal(b'{"error":{"code":"NATIVE_LOGIN_CHARACTER_CONFLICT"}}'),
+                         "NATIVE_LOGIN_CHARACTER_CONFLICT")
+        self.assertEqual(grant.gateway_refusal(b'{"error":{"code":"private-value"}}'), "unrecognized")
+        self.assertEqual(grant.gateway_refusal(b'oauth error'), "missing")
+
     def test_summary_counts_client_replay_verdict_only(self):
         with tempfile.TemporaryDirectory() as tmp:
             log = Path(tmp) / 'node.log'

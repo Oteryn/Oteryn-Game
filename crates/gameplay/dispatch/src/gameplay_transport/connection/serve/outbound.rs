@@ -246,6 +246,8 @@ where
     if committed_store_claim {
         session.inventory_capacity_refresh_at = None;
     }
+    #[cfg(feature = "qualification-cast-evidence")]
+    let is_spell = matches!(&dispatch, Dispatch::Spell(..));
     match dispatch {
         Dispatch::NoLogout | Dispatch::Logout(LogoutResult::InFight { .. }) => {
             use oteryn_protocol_oteryn::zones_nologout::{IN_FIGHT_MESSAGE, NO_LOGOUT_MESSAGE};
@@ -669,7 +671,23 @@ where
         | Dispatch::UseUnavailable
         | Dispatch::Unregistered => {}
     }
+    #[cfg(feature = "qualification-cast-evidence")]
+    let cast_publication = is_spell.then_some(session.sequence);
     refresh::sounds(stream, authority, session).await?;
+    #[cfg(feature = "qualification-cast-evidence")]
+    if let Some(before) = cast_publication {
+        let session_id = session
+            .admitted
+            .game_session_id
+            .as_bytes()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+        eprintln!(
+            "SEAM_EVIDENCE c12_cast_publication session={session_id} command={} after={before} through={}",
+            command.command_id, session.sequence,
+        );
+    }
     player_trade::refresh(stream, authority, session).await?;
     cyclopedia_tracker::refresh(stream, authority, session).await?;
     native_cues::refresh(stream, authority, session).await?;

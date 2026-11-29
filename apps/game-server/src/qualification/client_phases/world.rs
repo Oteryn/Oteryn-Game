@@ -3618,6 +3618,7 @@ async fn platform_row_grant(clients: &SeamClients<'_>, index: usize) -> TestResu
     let world = uuid_text(&clients.world);
     let channel = uuid_text(&clients.channel);
     let address = clients.address.to_string();
+    let started = std::time::Instant::now();
     let output = tokio::task::spawn_blocking(move || {
         std::process::Command::new("python3")
             .arg(
@@ -3629,7 +3630,23 @@ async fn platform_row_grant(clients: &SeamClients<'_>, index: usize) -> TestResu
     })
     .await??;
     if !output.status.success() {
-        return Err("Platform-issued row grant unavailable".into());
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let detail = stderr.trim();
+        let detail = if detail.starts_with("platform_grant_issuance_failed ")
+            && detail.len() <= 256
+            && detail
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b' ' | b'_' | b'='))
+        {
+            detail
+        } else {
+            "platform_grant_issuance_failed"
+        };
+        return Err(format!(
+            "Platform-issued row grant unavailable total_elapsed_ms={} {detail}",
+            started.elapsed().as_millis()
+        )
+        .into());
     }
     Ok(String::from_utf8(output.stdout)?)
 }

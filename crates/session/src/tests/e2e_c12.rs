@@ -106,7 +106,8 @@ fn read_witness(root: &Path, text: &str) -> Result<Witness, BoxError> {
     else {
         return Err("malformed C12 capture provenance".into());
     };
-    if !(1..=512).contains(&traveled.len()) {
+    let traveled = if *traveled == "-" { "" } else { traveled };
+    if traveled.len() > 512 {
         return Err("C12 original movement count outside bounds".into());
     }
     let traveled = traveled
@@ -248,7 +249,9 @@ fn verify_recorded_command(commands: &mut VecDeque<Vec<u8>>, frame: &[u8]) -> io
 }
 
 fn require_complete_capture(status: &serde_json::Value) -> Result<(), BoxError> {
-    if status["scenario"] != "C12.client" || status["status"] != "CAPTURED" {
+    let scenario =
+        std::env::var("OTERYN_C12_REPLAY_SCENARIO").unwrap_or_else(|_| "C12.client".into());
+    if status["scenario"] != scenario || status["status"] != "CAPTURED" {
         return Err(format!("C12 live capture incomplete: {status}").into());
     }
     Ok(())
@@ -373,7 +376,9 @@ async fn replay(root: &Path) -> Result<(), BoxError> {
                 && entry.rune_item.is_none()
                 && entry.cast_index == witness.builder.get())
     );
-    assert_ne!(session.world_spatial().actor_position, witness.cast_tile);
+    if !witness.traveled.is_empty() {
+        assert_ne!(session.world_spatial().actor_position, witness.cast_tile);
+    }
     for &direction in &witness.traveled {
         let before = session.world_spatial().actor_position;
         let command = session.next_command_id();
@@ -483,7 +488,7 @@ async fn replay(root: &Path) -> Result<(), BoxError> {
                 witness.target,
                 witness.builder.get(),
                 &mut builder_hits,
-            );
+            )?;
         }
     }
     assert!(
@@ -573,7 +578,7 @@ async fn replay(root: &Path) -> Result<(), BoxError> {
                 witness.target,
                 witness.spell.get(),
                 &mut hits,
-            );
+            )?;
         }
     }
     assert!(

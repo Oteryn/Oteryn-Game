@@ -40,7 +40,7 @@ summarize() {
   fi
 
   local full_replay_failed=0
-  if grep -qx 'NODE_BOOT_ROW_BATCH=FAIL cause=full-replay-not-run scenario=C12.full' "$log"; then
+  if grep -Eq '^SEAM_EVIDENCE e2e_all scenario=C12\.full replay=[[:alnum:]_]+ status=FAIL ' "$log"; then
     full_replay_failed=1
   fi
   rows=$(awk -v full_replay_failed="$full_replay_failed" '
@@ -59,7 +59,7 @@ summarize() {
       if (tolower(reason) ~ /password|postgres:\/\/|postgresql:\/\/|secret|token|key=/) reason = ""
       if (row == "C12" && verdict == "PASS" && full_replay_failed) {
         verdict = "FAIL"
-        reason = "full-replay-not-run"
+        reason = "full-replay-failed"
       }
       gsub(/\|/, "_", reason)
       printf "%s|%s|%s\n", row, verdict, reason

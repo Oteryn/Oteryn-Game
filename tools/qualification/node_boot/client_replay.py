@@ -111,9 +111,9 @@ C12_CAPTURE_FILES = {
 }
 
 
-def c12_capture_matches_log(captures, log):
+def c12_capture_matches_log(captures, log, scenario):
     recorded = re.findall(
-        r"^SEAM_EVIDENCE C12_CAPTURE_FILE name=([a-z0-9.-]+) sha256=([a-f0-9]{64})$",
+        rf"^SEAM_EVIDENCE C12_CAPTURE_FILE scenario={re.escape(scenario)} name=([a-z0-9.-]+) sha256=([a-f0-9]{{64}})$",
         log.read_text(errors="replace"),
         re.MULTILINE,
     )
@@ -161,7 +161,9 @@ def replay_targets():
     return targets
 
 
-def replay_cause(row, package, test, names, captures, server, log):
+def replay_cause(row, package, test, names, captures, server, log, scenario):
+    if row == "C12" and server == [("e2e_all", "FAIL")]:
+        return "server-failed"
     # Some replays construct filenames from a prefix. Those replays check the
     # individual reads themselves, but still need at least one row-owned file.
     files = {path.name for path in captures.glob(f"{row.lower()}[-_.]*")
@@ -173,18 +175,19 @@ def replay_cause(row, package, test, names, captures, server, log):
 
     test_args = ["--nocapture"]
     if row == "C12":
-        if not c12_capture_matches_log(captures, log):
+        if not c12_capture_matches_log(captures, log, scenario):
             return "capture-missing"
         test_args.append("--include-ignored")
     try:
         result = subprocess.run(
             [os.environ.get("CARGO", "cargo"), "test", "--locked", "-p", package,
              "--lib", test, "--", *test_args],
-            cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            cwd=ROOT, env={**os.environ, "E2E_ALL_CAPTURE_DIR": str(captures),
+                          "OTERYN_C12_REPLAY_SCENARIO": scenario}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
         )
     except OSError:
         return "replay-not-run"
-    log.with_name(f"{log.stem}-{row}.replay.log").write_text(result.stdout)
+    log.with_name(f"{log.stem}-{scenario}.replay.log").write_text(result.stdout)
     if result.returncode:
         if re.search(r"^test result: FAILED\.", result.stdout, re.MULTILINE) and (
             "kind: NotFound" in result.stdout or "No such file or directory (os error 2)" in result.stdout
@@ -199,7 +202,7 @@ def replay_cause(row, package, test, names, captures, server, log):
     passed_test = re.search(rf"^test (?:\w+::)*{test} \.\.\. ok$", result.stdout, re.MULTILINE)
     if counts != [("1", "0")] or not passed_test:
         return "replay-failed"
-    if row == "C12" and not c12_capture_matches_log(captures, log):
+    if row == "C12" and not c12_capture_matches_log(captures, log, scenario):
         return "capture-missing"
     if len(server) != 1 or server[0] not in {("e2e_all", "PASS"), ("e2e_capture", "CAPTURED")}:
         return "server-failed"
@@ -217,11 +220,9 @@ def main(log, batch, validate=False):
     if validate:
         return validate_rows(selected, registered, server_rows)
 
-    rows = sorted(scenario for scenario in selected if scenario.endswith(".client"))
-    # A Client capture cannot qualify Full, even in a mixed batch.
-    failed = "C12.full" in selected
-    if failed:
-        batch_failure("full-replay-not-run", "C12.full")
+    rows = sorted(scenario for scenario in selected
+                  if scenario.endswith(".client") or scenario == "C12.full")
+    failed = False
     if not rows:
         return int(failed)
     captures = Path(os.environ["E2E_ALL_CAPTURE_DIR"])
@@ -231,7 +232,8 @@ def main(log, batch, validate=False):
         module = f"e2e_{row.lower()}"
         matches = targets.get(module, [])
         package, test, names = matches[0] if len(matches) == 1 else (None, module, set())
-        cause = replay_cause(row, package, test, names, captures, server_rows.get(scenario), log)
+        capture_dir = captures / "c12-full" if scenario == "C12.full" else captures
+        cause = replay_cause(row, package, test, names, capture_dir, server_rows.get(scenario), log, scenario)
         verdict = f"FAIL cause={cause}" if cause else "PASS"
         print(f"SEAM_EVIDENCE e2e_all scenario={scenario} replay={test} status={verdict}")
         failed |= cause is not None

@@ -458,7 +458,7 @@ impl Hunt {
         // No other Greater Tiger Clash can run during this cooldown. Retain every
         // attributed hit before advancing to the next action, including late batches.
         let mut hits = Vec::new();
-        super::client_row_c12::collect_hits(&in_flight, own, victim, spell, &mut hits);
+        super::client_row_c12::collect_hits(&in_flight, own, victim, spell, &mut hits)?;
         let session = hex_bytes(client.join_snapshot().game_session_id.as_bytes());
         let cast_at_us = committed_cast_clock(
             &self.cast_evidence_log,
@@ -494,7 +494,7 @@ impl Hunt {
                 8_000,
                 cast_at_us,
             )?;
-            super::client_row_c12::collect_hits(&trailing, own, victim, spell, &mut hits);
+            super::client_row_c12::collect_hits(&trailing, own, victim, spell, &mut hits)?;
         }
         if !timers {
             return Err("C12 full spender cooldown projection missing".into());
@@ -1984,7 +1984,13 @@ async fn fresh_c12_admission(
     let previous = client.join_snapshot().game_session_id;
     logout(&mut client, clients.url, false).await?;
     drop(client);
-    let fresh = connect_c12_character(clients).await?;
+    let closed = std::time::Instant::now();
+    let fresh = connect_c12_character(clients).await.map_err(|error| {
+        format!(
+            "C12 admission after clean logout session={previous:?} elapsed_ms={}: {error}",
+            closed.elapsed().as_millis()
+        )
+    })?;
     if fresh.join_snapshot().game_session_id == previous {
         return Err("C12 preparation reused its previous session".into());
     }
@@ -2770,15 +2776,25 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let fresh_spell_index = spell(&mut fresh)?;
     let replay = samples(&hunt, &mut fresh, fresh_spell_index, augment).await?;
     row.record_cast("fresh-admission", &replay, weapon(&fresh)?);
-    let catalyst =
-        provisioning::item_reference(&provisioning::item_index()?, GREATER_PROFICIENCY_CATALYST)?;
-    let position = fresh.world_spatial().actor_position;
-    let target = hunt.entity;
-    let mut fresh = super::client_row_c12::verify_individual_perks(
-        fresh, clients, world, definition, catalyst, target, position,
+    let previous = fresh.join_snapshot().game_session_id;
+    let position = tile(fresh.world_spatial().actor_position)?;
+    logout(&mut fresh, clients.url, false).await?;
+    drop(fresh);
+    super::client_row_c12::capture_full(
+        clients,
+        ClientCaptureSetup {
+            accounts: clients.accounts.to_vec(),
+            characters: clients.characters.to_vec(),
+            definition,
+            route: Vec::new(),
+            previous,
+            position,
+            purchase_balance,
+            purchased_instance,
+        },
+        hunt.entity,
     )
     .await?;
-    logout(&mut fresh, clients.url, false).await?;
     row.pass("augment-attribution", (ITEM_ID, augment));
     Ok(())
 }

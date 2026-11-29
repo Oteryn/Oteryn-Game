@@ -77,10 +77,40 @@ fn c12_purchase_balance_rejects_a_refunded_debit() -> TestResult {
 }
 
 async fn capture(clients: &SeamClients<'_>, received: Arc<Mutex<Vec<u8>>>) -> TestResult {
+    let setup = full_row_c12::prepare_client_capture(clients).await?;
+    capture_cast(clients, received, setup, None, "C12.client").await
+}
+
+pub(super) async fn capture_full(
+    clients: &SeamClients<'_>,
+    setup: full_row_c12::ClientCaptureSetup,
+    target: EntityRef,
+) -> TestResult {
+    capture_cast(
+        clients,
+        Arc::new(Mutex::new(Vec::new())),
+        setup,
+        Some(target),
+        "C12.full",
+    )
+    .await
+}
+
+async fn capture_cast(
+    clients: &SeamClients<'_>,
+    received: Arc<Mutex<Vec<u8>>>,
+    setup: full_row_c12::ClientCaptureSetup,
+    existing_target: Option<EntityRef>,
+    scenario: &str,
+) -> TestResult {
     use full_row_c12::hex_bytes;
 
     let root = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("C12 capture directory absent")?;
-    let root = Path::new(&root).canonicalize()?;
+    let mut root = Path::new(&root).canonicalize()?;
+    if scenario == "C12.full" {
+        root.push("c12-full");
+        std::fs::create_dir(&root)?;
+    }
     let full_row_c12::ClientCaptureSetup {
         accounts,
         characters,
@@ -90,7 +120,7 @@ async fn capture(clients: &SeamClients<'_>, received: Arc<Mutex<Vec<u8>>>) -> Te
         position: prior_position,
         purchase_balance,
         purchased_instance,
-    } = full_row_c12::prepare_client_capture(clients).await?;
+    } = setup;
     let clients = &SeamClients {
         accounts: &accounts,
         characters: &characters,
@@ -162,13 +192,10 @@ async fn capture(clients: &SeamClients<'_>, received: Arc<Mutex<Vec<u8>>>) -> Te
             })?;
     }
     let position = session.world_spatial().actor_position;
-    let target = full_row_c12::client_fixture_target(&mut session)
-        .await
-        .inspect_err(|error| {
-            evidence(&format!(
-                "C12_CLIENT_FIXTURE_TARGET_ERROR at={position:?} error={error}"
-            ));
-        })?;
+    let target = match existing_target {
+        Some(target) => target,
+        None => full_row_c12::client_fixture_target(&mut session).await?,
+    };
     let own = select_target(&mut session, target, position).await?;
     let attack_id = session.next_command_id() - 1;
     let builder_start = wire_boundary(&received)?;
@@ -251,7 +278,7 @@ async fn capture(clients: &SeamClients<'_>, received: Arc<Mutex<Vec<u8>>>) -> Te
         target,
         fresh_spell,
         &mut durable_cast.hits,
-    );
+    )?;
     durable_cast.verify_hits()?;
     evidence(&format!(
         "C12_CLIENT_DURABLE_AUGMENT xp=100000 perks=1,3 augment_bps=800 damage={}",
@@ -318,7 +345,7 @@ async fn capture(clients: &SeamClients<'_>, received: Arc<Mutex<Vec<u8>>>) -> Te
         target,
         fresh_spell,
         &mut baseline.hits,
-    );
+    )?;
     baseline.verify_hits()?;
     evidence(&format!(
         "C12_CLIENT_UNEQUIPPED command={} damage={} augment_bps=0 harmony=1->0",
@@ -353,6 +380,7 @@ async fn capture(clients: &SeamClients<'_>, received: Arc<Mutex<Vec<u8>>>) -> Te
     let session_id = hex_bytes(id.as_bytes());
     let target_identity = hex_bytes(&target.identity);
     let earlier = hex_bytes(previous.as_bytes());
+    let traveled = if traveled.is_empty() { "-" } else { &traveled };
     let expected = format!(
         "{}\n{session_id} {earlier} {command} {result_sequence} {sequence} {attack_id} {spell} {target_identity} {target_generation} {definition} {before} {health} {max_health} {mana} {max_mana} {soul} {harmony} {serene} {damage} {damage_before} {damage_augmented} {damage_critical} {before_sequence} {before_bytes} {builder} {builder_damage} {builder_start} {builder_sequence} {clear_start} {clear_sequence} {logout_start} {logout_sequence} {traveled} {x} {y} {floor}\n",
         root.display(),
@@ -379,21 +407,20 @@ async fn capture(clients: &SeamClients<'_>, received: Arc<Mutex<Vec<u8>>>) -> Te
     let commands = frame_capture::command_frames(&sent)
         .map_err(|error| error as Box<dyn std::error::Error>)?
         .concat();
+    let status =
+        serde_json::to_vec(&serde_json::json!({"scenario": scenario, "status": "CAPTURED"}))?;
     for (name, data) in [
         ("c12-item-dictionary.json", item_dictionary.as_slice()),
         ("c12-wire.bin", bytes.as_slice()),
         ("c12-client-wire.bin", commands.as_slice()),
         ("c12-frames.json", frames.as_slice()),
         ("c12-expected.txt", expected.as_bytes()),
-        (
-            "c12-capture-status.json",
-            br#"{"scenario":"C12.client","status":"CAPTURED"}"#,
-        ),
+        ("c12-capture-status.json", status.as_slice()),
     ] {
         write_packet(&root, name, data)?;
         let digest = Sha256::digest(data);
         evidence(&format!(
-            "C12_CAPTURE_FILE name={name} sha256={}",
+            "C12_CAPTURE_FILE scenario={scenario} name={name} sha256={}",
             hex_bytes(&digest)
         ));
     }
@@ -546,7 +573,7 @@ pub(super) async fn verify_individual_perks(
         )
         .await?;
         fresh.service_liveness(Duration::from_secs(8)).await?;
-        collect_hits(&fresh.take_events(), own, target, spell, &mut control.hits);
+        collect_hits(&fresh.take_events(), own, target, spell, &mut control.hits)?;
         control.verify_hits()?;
         evidence(&format!(
             "C12_CLIENT_PERK_CONTROL active_level={active_level} augment_bps={bps} command={} damage={}",
@@ -633,12 +660,13 @@ pub(super) fn collect_hits(
     target: EntityRef,
     spell: NonZeroU32,
     hits: &mut Vec<u64>,
-) {
+) -> TestResult {
     for event in events {
         if let SessionEvent::Presentation(delta) = event {
-            frame_capture::attributed_hits(&delta.value, own, target, spell.get(), hits);
+            frame_capture::attributed_hits(&delta.value, own, target, spell.get(), hits)?;
         }
     }
+    Ok(())
 }
 
 pub(super) async fn build_harmony<S: SessionStream>(
@@ -688,7 +716,7 @@ pub(super) async fn build_harmony<S: SessionStream>(
         ).into());
     }
     let mut hits = Vec::new();
-    collect_hits(&events, own, target, spell, &mut hits);
+    collect_hits(&events, own, target, spell, &mut hits)?;
     if probe_cooldown {
         require_cooldown(session, spell).await?;
     }
@@ -701,7 +729,7 @@ pub(super) async fn build_harmony<S: SessionStream>(
     {
         return Err("C12 Swift Jab cooldown projection missing".into());
     }
-    collect_hits(&trailing, own, target, spell, &mut hits);
+    collect_hits(&trailing, own, target, spell, &mut hits)?;
     let damage = committed_damage(session, target, reply.command_id, &path, offset, 0)?.committed;
     if !frame_capture::exact_hit(&hits, damage) {
         return Err(format!(
@@ -846,7 +874,7 @@ pub(super) async fn cast_at_authored_spawn<S: SessionStream>(
         &damage,
     )?;
     let mut hits = Vec::new();
-    collect_authored_hits(&events, own, target, spell, &mut hits);
+    collect_authored_hits(&events, own, target, spell, &mut hits)?;
     let clock = owner_cast_clock(session, &path, offset, outcome.command_id)?;
     let mut timers = validate_client_cast_timers(session, &events, spell, 8_000, clock)?;
     let until = tokio::time::Instant::now() + COMMAND_BUDGET;
@@ -856,18 +884,41 @@ pub(super) async fn cast_at_authored_spawn<S: SessionStream>(
             .await?;
         let trailing = session.take_events();
         timers |= validate_client_cast_timers(session, &trailing, spell, 8_000, clock)?;
-        collect_authored_hits(&trailing, own, target, spell, &mut hits);
+        collect_authored_hits(&trailing, own, target, spell, &mut hits)?;
     }
     if !timers {
         return Err("C12 authored cast cooldown projection missing".into());
     }
-    full_row_c12::verify_cast_hits(
-        target,
-        outcome.command_id,
-        outcome.result_server_sequence,
-        &hits,
-        damage.committed,
-    )?;
+    let publication =
+        format!("SEAM_EVIDENCE c12_cast_publication session={id} command={command} after=");
+    use std::io::{BufRead, Seek, SeekFrom};
+    let mut log = std::fs::File::open(&path)?;
+    log.seek(SeekFrom::Start(offset))?;
+    let mut window = None;
+    for line in std::io::BufReader::new(log).lines() {
+        let line = line?;
+        if let Some(fields) = line.strip_prefix(&publication) {
+            let (after, through) = fields
+                .split_once(" through=")
+                .ok_or("invalid cast publication range")?;
+            if window
+                .replace((after.parse::<u64>()?, through.parse::<u64>()?))
+                .is_some()
+            {
+                return Err("duplicate C12 cast publication receipt".into());
+            }
+        }
+    }
+    let (after, through) = window.ok_or("missing C12 cast publication receipt")?;
+    let [(sequence, hit)] = hits.as_slice() else {
+        return Err(
+            format!("C12 command {command} expected one attributed frame, got {hits:?}").into(),
+        );
+    };
+    if *sequence <= after || *sequence > through || after < outcome.result_server_sequence {
+        return Err(format!("C12 command {command} presentation sequence={sequence} outside its publication ({after}, {through}]").into());
+    }
+    full_row_c12::verify_cast_hits(target, command, *sequence, &[*hit], damage.committed)?;
     evidence("C12_CLIENT_AUTHORED_CAST spawn=32294,32333,-8 cast=32295,32334,-8 mana_debit=50");
     Ok(())
 }
@@ -877,8 +928,8 @@ fn collect_authored_hits(
     own: EntityRef,
     target: EntityRef,
     spell: NonZeroU32,
-    hits: &mut Vec<u64>,
-) {
+    hits: &mut Vec<(u64, u64)>,
+) -> TestResult {
     use oteryn_protocol_oteryn::presentation::PresentationEventKind;
     for event in events {
         let SessionEvent::Presentation(delta) = event else {
@@ -903,8 +954,15 @@ fn collect_authored_hits(
             })
             .copied()
             .collect();
-        frame_capture::attributed_hits(&relevant, own, target, spell.get(), hits);
+        let mut values = Vec::new();
+        frame_capture::attributed_hits(&relevant, own, target, spell.get(), &mut values)?;
+        hits.extend(
+            values
+                .into_iter()
+                .map(|value| (delta.server_sequence, value)),
+        );
     }
+    Ok(())
 }
 
 // Attack is the first entry in the authored cooldown group registry, whose wire IDs are 1-based.
@@ -1155,7 +1213,7 @@ async fn cast_checked<S: SessionStream>(
         &damage,
     )?;
     let mut hits = Vec::new();
-    collect_hits(&events, own, target, spell, &mut hits);
+    collect_hits(&events, own, target, spell, &mut hits)?;
     let until = tokio::time::Instant::now() + COMMAND_BUDGET;
     let cast_at_us = owner_cast_clock(session, &path, offset, reply.command_id)?;
     let mut timers = validate_client_cast_timers(session, &events, spell, 8_000, cast_at_us)?;
@@ -1166,7 +1224,7 @@ async fn cast_checked<S: SessionStream>(
         session.service_liveness(Duration::from_millis(25)).await?;
         let trailing = session.take_events();
         timers |= validate_client_cast_timers(session, &trailing, spell, 8_000, cast_at_us)?;
-        collect_hits(&trailing, own, target, spell, &mut hits);
+        collect_hits(&trailing, own, target, spell, &mut hits)?;
     }
     let cast = CheckedCast {
         target,
@@ -1376,7 +1434,7 @@ async fn verify_post_cast_relog<S: SessionStream>(
             return Err("C12.client post-cast combat lock did not expire".into());
         }
         session.service_liveness(Duration::from_millis(250)).await?;
-        collect_hits(&session.take_events(), own, target, spell, &mut cast.hits);
+        collect_hits(&session.take_events(), own, target, spell, &mut cast.hits)?;
     }
     let prior_mana = session
         .actor_vitals()
@@ -1385,7 +1443,7 @@ async fn verify_post_cast_relog<S: SessionStream>(
     let until = tokio::time::Instant::now() + Duration::from_secs(12);
     let mana = loop {
         session.service_liveness(Duration::from_millis(50)).await?;
-        collect_hits(&session.take_events(), own, target, spell, &mut cast.hits);
+        collect_hits(&session.take_events(), own, target, spell, &mut cast.hits)?;
         let mana = session
             .actor_vitals()
             .ok_or("C12 logout regen vitals absent")?
@@ -1402,7 +1460,7 @@ async fn verify_post_cast_relog<S: SessionStream>(
     harness_support::asserted_logout(&mut session, clients.url).await?;
     let tail = session.take_events();
     harness_support::reject_logout_collateral(&tail)?;
-    collect_hits(&tail, own, target, spell, &mut cast.hits);
+    collect_hits(&tail, own, target, spell, &mut cast.hits)?;
     cast.verify_hits()?;
     let bytes = received
         .lock()

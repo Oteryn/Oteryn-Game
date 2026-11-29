@@ -216,7 +216,7 @@ pub fn attributed_hits(
     victim: EntityRef,
     spell: u32,
     hits: &mut Vec<u64>,
-) {
+) -> Result<(), String> {
     for event in events {
         if let PresentationEventKind::ValueText {
             kind: PresentationValueKind::DamageDealt,
@@ -235,10 +235,15 @@ pub fn attributed_hits(
                 && primary.color == PresentationColor::Red
                 && secondary.is_none()
                 && has_spell_cue;
-            // Preserve malformed or unattributed popups as failed observations.
-            hits.push(if attributed { primary.value } else { 0 });
+            if !attributed {
+                return Err(format!(
+                    "C12 damage attribution: expected caster={caster:?} target={victim:?} spell={spell}, got {event:?}, matching_spell_cue={has_spell_cue}"
+                ));
+            }
+            hits.push(primary.value);
         }
     }
+    Ok(())
 }
 
 pub fn exact_hit(hits: &[u64], expected: u64) -> bool {
@@ -375,21 +380,20 @@ mod tests {
         ];
         let mut hits = Vec::new();
         assert!(!exact_hit(&hits, 33));
-        attributed_hits(&first, caster, target, 42, &mut hits);
+        assert!(attributed_hits(&first, caster, target, 42, &mut hits).is_ok());
         assert!(exact_hit(&hits, 33));
         // Decision ordinals are local to a batch. A duplicate decision can arrive in a later batch.
         let late = first.map(|mut event| {
             event.decision_ordinal = 1;
             event
         });
-        attributed_hits(&late, caster, target, 42, &mut hits);
+        assert!(attributed_hits(&late, caster, target, 42, &mut hits).is_ok());
         assert!(!exact_hit(&hits, 33));
         assert!(!exact_hit(&[11, 22], 33));
         let mut hits = Vec::new();
-        attributed_hits(&first, caster, target, 42, &mut hits);
-        attributed_hits(&late[1..], caster, target, 42, &mut hits);
-        assert_eq!(hits, [33, 0]);
-        assert!(!exact_hit(&hits, 33));
+        assert!(attributed_hits(&first, caster, target, 42, &mut hits).is_ok());
+        assert!(attributed_hits(&late[1..], caster, target, 42, &mut hits).is_err());
+        assert_eq!(hits, [33]);
         let mut wrong_target = late[1];
         if let PresentationEventKind::ValueText { target, .. } = &mut wrong_target.kind {
             *target = EntityRef {
@@ -398,10 +402,9 @@ mod tests {
             };
         }
         let mut hits = Vec::new();
-        attributed_hits(&first, caster, target, 42, &mut hits);
-        attributed_hits(&[wrong_target], caster, target, 42, &mut hits);
-        assert_eq!(hits, [33, 0]);
-        assert!(!exact_hit(&hits, 33));
+        assert!(attributed_hits(&first, caster, target, 42, &mut hits).is_ok());
+        assert!(attributed_hits(&[wrong_target], caster, target, 42, &mut hits).is_err());
+        assert_eq!(hits, [33]);
         let mut reversed = late[1];
         if let PresentationEventKind::ValueText {
             target: hit,
@@ -413,9 +416,9 @@ mod tests {
             *attacker = Some(target);
         }
         let mut hits = Vec::new();
-        attributed_hits(&first, caster, target, 42, &mut hits);
-        attributed_hits(&[reversed], caster, target, 42, &mut hits);
-        assert_eq!(hits, [33, 0]);
+        assert!(attributed_hits(&first, caster, target, 42, &mut hits).is_ok());
+        assert!(attributed_hits(&[reversed], caster, target, 42, &mut hits).is_err());
+        assert_eq!(hits, [33]);
     }
 
     #[test]
