@@ -33,6 +33,8 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Transaction};
 
+const WORLD_ITEM_OCCURRENCE_PREFIX: &str = "world-item:";
+
 #[derive(Debug)]
 pub struct PreparedWorldItemCast {
     actor: ExactActorRef,
@@ -486,9 +488,11 @@ async fn prepare_item_grant(
         "simulation:v1",
     )
     .map_err(|_| SpellCastDisposition::Rejected)?;
-    let occurrence =
-        AbilityOccurrence::new(&format!("world-item:{}", hex(&occurrence_bytes)), revision)
-            .map_err(|_| SpellCastDisposition::Rejected)?;
+    let occurrence = AbilityOccurrence::new(
+        &format!("{WORLD_ITEM_OCCURRENCE_PREFIX}{}", hex(&occurrence_bytes)),
+        revision,
+    )
+    .map_err(|_| SpellCastDisposition::Rejected)?;
     let mut batch=OwnerCombatBatch{caster:actor,attacker:crate::foundation::CharacterId::decode(&b.character)
         .map_err(|_|SpellCastDisposition::Rejected)?,current_lease_generation:b.lease_generation,
         command,occurrence:occurrence.into(),anchor:Some(paid.anchor.clone()),now_us:Some(now),now_ms:now.get()/1000,effects:Vec::new(),deferred:None,
@@ -639,6 +643,35 @@ pub fn restore_parked_world_items(
 }
 
 impl super::super::ComposedFreshAdmission<'_, '_, '_> {
+    pub(in crate::gameplay_transport) async fn has_committed_world_item_cast(
+        &self,
+        actor: ExactActorRef,
+        fence: CurrentCharacterItemFence,
+        command_id: u64,
+    ) -> bool {
+        use crate::foundation::{CharacterId, CommandId};
+        let (Ok(character), Ok(id)) = (
+            CharacterId::decode(fence.character_id.as_bytes()),
+            CommandId::new(command_id),
+        ) else {
+            return false;
+        };
+        let command = CommandRef::new(fence.game_session_id, id);
+        // The world-item batch enters the replay ledger only after durable commit proof.
+        self.runtime
+            .lock()
+            .await
+            .retained_spell_batch(actor, character, fence.character_lease_generation, command)
+            .is_ok_and(|batch| {
+                batch.is_some_and(|batch| {
+                    batch
+                        .occurrence
+                        .id
+                        .starts_with(WORLD_ITEM_OCCURRENCE_PREFIX)
+                })
+            })
+    }
+
     /// Background recovery consumes only the privately retained original
     /// occurrence. It cannot allocate a new grant when no pending source exists.
     /// The lane comes first, so an attempt parked in `unresolved` is resolved before the marker

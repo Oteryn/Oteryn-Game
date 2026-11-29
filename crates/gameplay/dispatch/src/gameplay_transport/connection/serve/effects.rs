@@ -62,12 +62,31 @@ pub(super) async fn spell<S, A>(
     stream: &mut S,
     authority: &A,
     session: &mut ServeState,
+    command_id: u64,
     outcome: SpellCastOutcome,
 ) -> Result<(), ServeEnd>
 where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
+    if outcome.disposition == SpellCastDisposition::Cast
+        && let Some(view) = session.item_view.as_mut()
+        && authority
+            .committed_world_item_cast(session.actor, session.admitted, command_id)
+            .await
+    {
+        item_use_view_refresh::refresh(
+            stream,
+            authority,
+            session.actor,
+            &mut session.admitted,
+            view,
+            session.container_views.as_mut(),
+            &mut session.sequence,
+        )
+        .await
+        .ok_or(ServeEnd::Disconnected)?;
+    }
     // ACTOR_VITALS (domain 3, delta type 1) carries the owner's own per-actor
     // revision: a committed cast advances it by exactly one. Revisions start at 1, so
     // 0 means the join carried no ACTOR_VITALS snapshot: there is no base to delta
