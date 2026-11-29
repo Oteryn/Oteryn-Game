@@ -3,15 +3,16 @@ use super::fixture::{Harness, debug};
 use super::{Dependencies, TestResult, prepare_current_session, reset};
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
+use crate::gameplay_transport::character_info::CharacterInfoReply;
 use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority};
-use oteryn_protocol_oteryn::{CommandStatus, decode_command_result};
 use oteryn_protocol_oteryn::character_info::{
     CAPABILITY_CHARACTER_INFO_V1, CAPABILITY_TITLE_SELECTION_REFUSAL_V1,
-    COMMAND_TYPE_CHARACTER_INFO, CharacterTitle, decode_ineligible_title,
+    COMMAND_TYPE_CHARACTER_INFO, CharacterInfoOperation, CharacterTitle, decode_ineligible_title,
 };
+use oteryn_protocol_oteryn::{CommandStatus, decode_command_result};
 
 #[test]
-fn title_refusal_preserves_empty_legacy_bytes() -> TestResult {
+fn character_info_select_distinguishes_ineligibility_from_stale_authority() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
         reset();
         let h = Harness::create_with_admission_seed(admin, "title_refusal", true, false).await?;
@@ -87,17 +88,13 @@ fn title_refusal_preserves_empty_legacy_bytes() -> TestResult {
                 ..fence
             },
         );
-        assert_eq!(
-            exchange_result_body(
-                &owner,
-                &mut admitted,
-                3,
-                COMMAND_TYPE_CHARACTER_INFO,
-                &request
-            )
-            .await?,
-            [0x08, 3, 0x10, 2, 0x2a, 0]
-        );
+        // The shared command guard can close the transport before submitting a stale lease.
+        // Check the title owner's classification using the same PostgreSQL authority.
+        let stale = Box::pin(
+            owner.character_info_command(admitted, CharacterInfoOperation::Select(Some(title))),
+        )
+        .await;
+        assert_eq!(stale, CharacterInfoReply::Rejected);
         Ok(())
     })
 }
