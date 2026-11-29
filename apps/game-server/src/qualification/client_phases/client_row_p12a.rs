@@ -83,16 +83,6 @@ async fn durable_titles(
     .await?)
 }
 
-async fn logout_once(client: &mut DevClientSession, step: &str) -> TestResult {
-    let reply = client.session_mut().logout().await?;
-    if reply.status != CommandStatus::Accepted
-        || reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err(format!("P12a {step} first logout refused: {reply:?}").into());
-    }
-    Ok(())
-}
-
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let root = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("P12a capture directory absent")?;
     let root = Path::new(&root);
@@ -106,7 +96,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         "p12a-level".into(),
     )
     .await?;
-    logout_once(&mut preparation, "fixture").await?;
+    full_row_p12a::logout_once(&mut preparation, "fixture").await?;
     drop(preparation);
     let mut client = connect_world(clients, 0x32).await?;
     if client.join_snapshot().game_session_id == preparation_session {
@@ -129,24 +119,42 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let earned_title = info::CharacterTitle::Trolltrasher;
     let unearned = info::CharacterTitle::ReigningDromeChampion;
     if initial.status != CommandStatus::Accepted
-        || initial.payload.get(69..) != Some(&[2, info::CharacterTitle::Cyclopscamper.id(), earned_title.id(), 0])
+        || initial.payload.get(69..)
+            != Some(&[
+                2,
+                info::CharacterTitle::Cyclopscamper.id(),
+                earned_title.id(),
+                0,
+            ])
     {
-        return Err(format!("P12a expected exactly Cyclopscamper and Trolltrasher, neither selected: {initial:?}").into());
+        return Err(format!(
+            "P12a expected exactly Cyclopscamper and Trolltrasher, neither selected: {initial:?}"
+        )
+        .into());
     }
     let preselect = durable_titles(&mut database, character).await?;
-    let expected_earned = [i16::from(info::CharacterTitle::Cyclopscamper.id()), i16::from(earned_title.id())];
+    let expected_earned = [
+        i16::from(info::CharacterTitle::Cyclopscamper.id()),
+        i16::from(earned_title.id()),
+    ];
     if preselect.3 != expected_earned {
         return Err(format!(
             "P12a durable earned titles {:?}, expected {expected_earned:?}",
             preselect.3
-        ).into());
+        )
+        .into());
     }
     if preselect.0.is_some() || initial.payload.last() != Some(&0) {
         return Err("P12a fixture already has a selected title".into());
     }
-    let select = send(&mut client, info::CharacterInfoOperation::Select(Some(earned_title))).await?;
+    let select = send(
+        &mut client,
+        info::CharacterInfoOperation::Select(Some(earned_title)),
+    )
+    .await?;
     let durable = durable_titles(&mut database, character).await?;
-    let revision = u64::try_from(preselect.1.unwrap_or(0))?.checked_add(1)
+    let revision = u64::try_from(preselect.1.unwrap_or(0))?
+        .checked_add(1)
         .ok_or("P12a selection revision overflow")?;
     let mut expected_select = vec![3];
     expected_select.extend(revision.to_le_bytes());
@@ -157,7 +165,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         || durable.2 != preselect.2
         || durable.3 != expected_earned
     {
-        return Err(format!("P12a earned Select did not persist the expected title and revision: {select:?}").into());
+        return Err(format!(
+            "P12a earned Select did not persist the expected title and revision: {select:?}"
+        )
+        .into());
     }
     let query = send(&mut client, info::CharacterInfoOperation::QuerySelf(page)).await?;
     if query.status != CommandStatus::Accepted {
@@ -172,11 +183,24 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .into());
     }
     let before = summary(&query.payload)?;
-    if query.payload.get(69..) != Some(&[2, info::CharacterTitle::Cyclopscamper.id(), earned_title.id(), earned_title.id()]) {
+    if query.payload.get(69..)
+        != Some(&[
+            2,
+            info::CharacterTitle::Cyclopscamper.id(),
+            earned_title.id(),
+            earned_title.id(),
+        ])
+    {
         return Err(format!("P12a selected title absent from query: {query:?}").into());
     }
-    let refused = send(&mut client, info::CharacterInfoOperation::Select(Some(unearned))).await?;
-    if refused.status != CommandStatus::Rejected || !refused.payload.is_empty() {
+    let refused = send(
+        &mut client,
+        info::CharacterInfoOperation::Select(Some(unearned)),
+    )
+    .await?;
+    if refused.status != CommandStatus::Rejected
+        || info::decode_ineligible_title(&refused.payload) != Some(unearned)
+    {
         return Err(format!("unearned Select was not rejected: {refused:?}").into());
     }
     if durable_titles(&mut database, character).await? != durable {
@@ -189,7 +213,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     {
         return Err(format!("P12a refusal changed same-session title state: {same:?}").into());
     }
-    logout_once(&mut client, "durability").await?;
+    full_row_p12a::logout_once(&mut client, "durability").await?;
     drop(client);
     let mut fresh = connect_world(clients, 0x31).await?;
     let after_session = *fresh.join_snapshot().game_session_id.as_bytes();
@@ -203,7 +227,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     {
         return Err(format!("P12a relog query did not preserve titles: {after:?}").into());
     }
-    evidence(&format!("P12A_CLIENT_DURABLE earned={expected_earned:?} selected={} revision={revision} unchanged_after_refusal_and_relog=true", earned_title.id()));
+    full_row_p12a::logout_once(&mut fresh, "fresh relog").await?;
+    evidence(&format!(
+        "P12A_CLIENT_DURABLE earned={expected_earned:?} selected={} revision={revision} unchanged_after_refusal_and_relog=true",
+        earned_title.id()
+    ));
     let expected = format!(
         "{before}refused_title={}\nsession={}\nafter_session={}\ninitial_result={}\nselect_result={}\nquery_result={}\nrefused_result={}\nsame_result={}\nafter_result={}\n",
         unearned.id(),
@@ -227,7 +255,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    match verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients))).await {
+    match verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients)))
+        .await
+    {
         Ok(Ok(expected)) => evidence(&format!(
             "e2e_all scenario=P12a.client status=CAPTURED evidence={expected}"
         )),

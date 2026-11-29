@@ -14,7 +14,7 @@
 //! 6. Send ordinary logout, make a fresh admission, and query again; require a different game
 //!    session and the same durable earned/selected state established by steps 2-4.
 use super::*;
-use oteryn_dev_client::DevClientSession;
+use oteryn_dev_client::{DevClientSession, SessionEvent};
 use oteryn_protocol_oteryn::character_info::{
     CAPABILITY_CHARACTER_INFO_V1, COMMAND_TYPE_CHARACTER_INFO, CharacterInfoOperation,
     CharacterTitle, PageRequest,
@@ -120,18 +120,56 @@ async fn query(client: &mut DevClientSession) -> TestResult<Titles> {
     titles(&reply.payload)
 }
 
-async fn logout(client: &mut DevClientSession) -> TestResult {
+// The session drains and validates wire frames while awaiting the one correlated
+// logout reply. Check the collected deltas and duplicate receipts across the journey.
+pub(super) async fn logout_once(client: &mut DevClientSession, step: &str) -> TestResult {
     let reply = client.session_mut().logout().await?;
+    check_queued_frames(client, step)?;
     if reply.status != CommandStatus::Accepted
         || reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
     {
-        return Err(format!("step logout: observed reply={reply:?}").into());
+        return Err(format!("step {step} logout: observed reply={reply:?}").into());
     }
     Ok(())
 }
 
-fn inert_refusal(status: CommandStatus, payload: &[u8], before: &Titles, after: &Titles) -> bool {
-    status == CommandStatus::Rejected && payload.is_empty() && before == after
+fn check_queued_frames(client: &mut DevClientSession, step: &str) -> TestResult {
+    let duplicates = client.take_duplicate_outcomes();
+    if !duplicates.is_empty() {
+        return Err(format!("P12a {step} duplicate command replies: {duplicates:?}").into());
+    }
+    for event in client.take_events() {
+        if matches!(
+            event,
+            SessionEvent::Inventory(_)
+                | SessionEvent::InventoryCapacity(_)
+                | SessionEvent::OpenContainer(_)
+                | SessionEvent::ContainerViews(_)
+                | SessionEvent::AchievementEarned(_)
+                | SessionEvent::QuestLog(_)
+                | SessionEvent::NpcConversation(_)
+                | SessionEvent::NpcTradeWindow(_)
+        ) {
+            return Err(format!(
+                "P12a {step} unexpected delta in domain {}",
+                event.domain_id()
+            )
+            .into());
+        }
+    }
+    Ok(())
+}
+
+fn inert_refusal(
+    status: CommandStatus,
+    payload: &[u8],
+    title: CharacterTitle,
+    before: &Titles,
+    after: &Titles,
+) -> bool {
+    status == CommandStatus::Rejected
+        && oteryn_protocol_oteryn::character_info::decode_ineligible_title(payload) == Some(title)
+        && before == after
 }
 
 async fn prepare_title_inputs(clients: &SeamClients<'_>) -> TestResult<DevClientSession> {
@@ -194,7 +232,9 @@ async fn prepare_title_inputs(clients: &SeamClients<'_>) -> TestResult<DevClient
     if rank != 1 {
         return Err(format!("P12a persisted Drome rank={rank}, expected 1").into());
     }
-    evidence(&format!("P12A_FIXTURE level={level} previous_rotation={rotation} rank={rank}"));
+    evidence(&format!(
+        "P12A_FIXTURE level={level} previous_rotation={rotation} rank={rank}"
+    ));
     Ok(client)
 }
 
@@ -203,6 +243,15 @@ async fn rotation_boundary(client: &mut DevClientSession) -> TestResult<u32> {
         ArenaAction, CAPABILITY_ARENA_V1, COMMAND_TYPE_ARENA_MATCH, DromeAction, DromeResult,
         encode_match_request,
     };
+    if !client
+        .selected_capabilities()
+        .contains(&CAPABILITY_ARENA_V1)
+    {
+        return Err(format!(
+            "P12a Arena capability {CAPABILITY_ARENA_V1} was not selected at admission"
+        )
+        .into());
+    }
     let payload = encode_match_request(ArenaAction::Drome(DromeAction::Status))
         .map_err(|error| format!("Drome schedule request: {error:?}"))?;
     let reply = client
@@ -260,7 +309,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .ok_or("step 4 refusal: character unexpectedly earned the complete title catalogue")?;
     let rejection = command(&mut client, CharacterInfoOperation::Select(Some(refused))).await?;
     let retained = query(&mut client).await?;
-    if !inert_refusal(rejection.status, &rejection.payload, &selected, &retained) {
+    if !inert_refusal(
+        rejection.status,
+        &rejection.payload,
+        refused,
+        &selected,
+        &retained,
+    ) {
         return Err(format!(
             "step=select-unearned title={} observed={rejection:?} retained={retained:?}",
             refused.name()
@@ -293,9 +348,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         }
     }
 
-    logout(&mut client).await?;
+    logout_once(&mut client, "selection").await?;
     drop(client);
-    let mut fresh = connect_world(clients, 0xc2).await?;
+    let mut fresh = connect_character_with_capabilities(
+        clients,
+        0xc2,
+        1,
+        &[oteryn_protocol_oteryn::arena::CAPABILITY_ARENA_V1],
+    )
+    .await?;
     if fresh.join_snapshot().game_session_id == initial_session {
         return Err("step 6 fresh admission reused prior game session".into());
     }
@@ -307,29 +368,33 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .into());
     }
     if let Some(refusal) = expiry_refusal {
-        logout(&mut fresh).await?;
+        logout_once(&mut fresh, "fresh relog").await?;
         return Err(refusal.into());
     }
     if durable.selected != Some(drome) || !durable.earned.contains(&drome) {
         return Err(format!("step 6 durable expiring-title mismatch: after={durable:?}").into());
     }
     let boundary = rotation_boundary(&mut fresh).await?;
-    evidence(&format!("P12A_ROTATION_WAIT server_rotation_ends={boundary} limit_seconds=120"));
+    evidence(&format!(
+        "P12A_ROTATION_WAIT server_rotation_ends={boundary} limit_seconds=120"
+    ));
     let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
     verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
     loop {
         if tokio::time::Instant::now() >= deadline {
-            logout(&mut fresh).await?;
+            logout_once(&mut fresh, "fresh relog").await?;
             return Err(format!(
                 "step 5 expiry: server rotation boundary {boundary} did not advance within 120s"
             )
             .into());
         }
         fresh.service_liveness(Duration::from_secs(1)).await?;
-        fresh.take_events();
+        check_queued_frames(&mut fresh, "rotation wait")?;
         let next = rotation_boundary(&mut fresh).await?;
         if next > boundary {
-            evidence(&format!("P12A_ROTATION_ADVANCED previous_end={boundary} next_end={next}"));
+            evidence(&format!(
+                "P12A_ROTATION_ADVANCED previous_end={boundary} next_end={next}"
+            ));
             break;
         }
     }
@@ -337,7 +402,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if expired.selected.is_some() || expired.earned.contains(&drome) {
         return Err(format!("Drome title survived rotation: {expired:?}").into());
     }
-    logout(&mut fresh).await?;
+    logout_once(&mut fresh, "fresh relog").await?;
     Ok(())
 }
 
@@ -371,10 +436,25 @@ mod tests {
             earned: Vec::new(),
             selected: None,
         };
-        assert!(inert_refusal(CommandStatus::Rejected, &[], &empty, &empty));
+        let title = CharacterTitle::Trolltrasher;
+        assert!(inert_refusal(
+            CommandStatus::Rejected,
+            &[title.id()],
+            title,
+            &empty,
+            &empty
+        ));
+        assert!(!inert_refusal(
+            CommandStatus::Rejected,
+            &[],
+            title,
+            &empty,
+            &empty
+        ));
         assert!(!inert_refusal(
             CommandStatus::Rejected,
             &[3],
+            title,
             &empty,
             &empty
         ));

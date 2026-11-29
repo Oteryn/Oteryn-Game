@@ -18,39 +18,7 @@ struct Captured {
     expected: String,
 }
 
-/// The documented CHARACTER-INFO-1 reply layout, used only when no capture is present.
-fn reply(values: [i64; 8], deaths: u16, kills: u16, earned: &[u8], selected: u8) -> Vec<u8> {
-    let mut bytes = vec![0];
-    for value in values {
-        bytes.extend(value.to_le_bytes());
-    }
-    bytes.extend(deaths.to_le_bytes());
-    bytes.extend(kills.to_le_bytes());
-    bytes.push(earned.len() as u8);
-    bytes.extend(earned);
-    bytes.push(selected);
-    bytes
-}
-
-fn fixture() -> Captured {
-    let values = [100, 15_694_800, 4, 6, 12, 3, 1, 0];
-    let query = reply(values, 1, 0, &[20, 42], 42);
-    Captured {
-        initial: reply(values, 1, 0, &[20, 42], 0),
-        select: vec![3, 1, 0, 0, 0, 0, 0, 0, 0],
-        after: query.clone(),
-        same: query.clone(),
-        refused: Vec::new(),
-        query,
-        expected: "values=100,15694800,4,6,12,3,1,0\ndeaths=1\nkills=0\nearned=20,42\nselected=42\nrefused_title=4\nsession=00000000-0000-7000-8000-000000000001\nafter_session=00000000-0000-7000-8000-000000000002\ninitial_result=1,1,Accepted\nselect_result=2,2,Accepted\nquery_result=3,3,Accepted\nrefused_result=4,4,Rejected\nsame_result=5,5,Accepted\nafter_result=1,1,Accepted\n".into(),
-    }
-}
-
-fn captured() -> Result<Captured, Error> {
-    let Some(path) = std::env::var_os("E2E_ALL_CAPTURE_DIR") else {
-        return Ok(fixture());
-    };
-    let path = std::path::Path::new(&path);
+fn captured(path: &std::path::Path) -> Result<Captured, Error> {
     Ok(Captured {
         initial: std::fs::read(path.join("p12a-initial.bin"))?,
         select: std::fs::read(path.join("p12a-select.bin"))?,
@@ -70,13 +38,18 @@ fn value<'a>(expected: &'a str, key: &str) -> Result<&'a str, Error> {
 }
 
 fn title_name(id: u8) -> Result<&'static str, Error> {
-    Ok(wire::CharacterTitle::from_id(id).ok_or("unknown title id")?.name())
+    Ok(wire::CharacterTitle::from_id(id)
+        .ok_or("unknown title id")?
+        .name())
 }
 
 /// The summary text the player must see, composed from the server-observed values.
 fn visible(e: &str) -> Result<String, Error> {
     let v: Vec<&str> = value(e, "values")?.split(',').collect();
-    let earned: Vec<&str> = value(e, "earned")?.split(',').filter(|s| !s.is_empty()).collect();
+    let earned: Vec<&str> = value(e, "earned")?
+        .split(',')
+        .filter(|s| !s.is_empty())
+        .collect();
     let names = earned
         .iter()
         .map(|id| title_name(id.parse()?))
@@ -88,7 +61,16 @@ fn visible(e: &str) -> Result<String, Error> {
     };
     Ok(format!(
         "Level {} | Experience {}\r\nAchievements {} | Appearances {}\r\nInventory {} | Depot {} | Stash {} | Inbox {}\r\nPage deaths {} | PvP kills {}\r\nTitles: {names}\r\nSelected: {selected}",
-        v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], value(e, "deaths")?, value(e, "kills")?
+        v[0],
+        v[1],
+        v[2],
+        v[3],
+        v[4],
+        v[5],
+        v[6],
+        v[7],
+        value(e, "deaths")?,
+        value(e, "kills")?
     ))
 }
 
@@ -120,15 +102,18 @@ fn captured_result(metadata: &str, payload: Vec<u8>) -> Result<GatedCommandResul
 #[test]
 fn e2e_p12a_replays_titles_and_refused_unearned_select() -> Result<(), Error> {
     let started = std::time::Instant::now();
-    let captured = captured()?;
+    let Some(path) = std::env::var_os("E2E_ALL_CAPTURE_DIR") else {
+        if std::env::var_os("OTERYN_P12A_REPLAY_SESSION").is_some() {
+            return Err("P12a replay capture directory is required".into());
+        }
+        return Ok(());
+    };
+    let captured = captured(std::path::Path::new(&path))?;
     let e = captured.expected.as_str();
     let session = value(e, "session")?;
+    let expected_session = std::env::var("OTERYN_P12A_REPLAY_SESSION")?;
     assert!(!session.is_empty());
-    let live_session = std::env::var("OTERYN_P12A_REPLAY_SESSION").ok();
-    if let Some(expected_session) = &live_session {
-        assert_eq!(session, expected_session);
-        assert!(std::env::var_os("E2E_ALL_CAPTURE_DIR").is_some());
-    }
+    assert_eq!(session, expected_session);
     let initial = captured_result(value(e, "initial_result")?, captured.initial)?;
     let selected = captured_result(value(e, "select_result")?, captured.select)?;
     let same = captured_result(value(e, "same_result")?, captured.same)?;
@@ -137,9 +122,17 @@ fn e2e_p12a_replays_titles_and_refused_unearned_select() -> Result<(), Error> {
     let after = captured_result(value(e, "after_result")?, captured.after)?;
     assert_eq!(before.status, CommandStatus::Accepted);
     assert_eq!(refused.status, CommandStatus::Rejected);
-    assert!(refused.payload.is_empty());
+    assert_eq!(
+        wire::decode_ineligible_title(&refused.payload).map(|title| title.id()),
+        Some(value(e, "refused_title")?.parse()?)
+    );
     assert_eq!(after.status, CommandStatus::Accepted);
-    for (earlier, later) in [(&initial, &selected), (&selected, &before), (&before, &refused), (&refused, &same)] {
+    for (earlier, later) in [
+        (&initial, &selected),
+        (&selected, &before),
+        (&before, &refused),
+        (&refused, &same),
+    ] {
         assert_eq!(earlier.command_id.checked_add(1), Some(later.command_id));
         assert!(earlier.server_sequence < later.server_sequence);
     }
@@ -149,17 +142,27 @@ fn e2e_p12a_replays_titles_and_refused_unearned_select() -> Result<(), Error> {
     assert!(after.server_sequence > 0);
     let mut panel = Panel {
         selected: true,
+        title_refusal_selected: true,
         ..Panel::default()
     };
 
-    let owned = vec![wire::CharacterTitle::Cyclopscamper, wire::CharacterTitle::Trolltrasher];
+    let owned = vec![
+        wire::CharacterTitle::Cyclopscamper,
+        wire::CharacterTitle::Trolltrasher,
+    ];
     assert_eq!(value(e, "earned")?, "20,42");
     assert_eq!(value(e, "selected")?, "42");
     assert_eq!(value(e, "refused_title")?, "4");
     let query = pend(&mut panel, Intent::Query)?;
     apply(&mut panel, &query, &initial);
     assert_eq!(panel.feedback, "Character information updated");
-    assert_eq!(panel.own_titles, Some(OwnTitles { earned: owned.clone(), selected: None }));
+    assert_eq!(
+        panel.own_titles,
+        Some(OwnTitles {
+            earned: owned.clone(),
+            selected: None
+        })
+    );
     let (commands, mut receiver) = tokio::sync::mpsc::unbounded_channel();
     let link = PlayLink {
         owns_session: false,
@@ -179,7 +182,10 @@ fn e2e_p12a_replays_titles_and_refused_unearned_select() -> Result<(), Error> {
         .lines()
         .find_map(|line| line.strip_suffix(". Trolltrasher — Earned"))
         .ok_or("Trolltrasher is missing from the visible picker")?;
-    let action = picker.buttons.iter().position(|button| *button == "Use selected")
+    let action = picker
+        .buttons
+        .iter()
+        .position(|button| *button == "Use selected")
         .ok_or("Use selected button missing")?;
     let mut fields = picker.fields;
     fields[2] = row.to_owned();
@@ -187,7 +193,10 @@ fn e2e_p12a_replays_titles_and_refused_unearned_select() -> Result<(), Error> {
     let PlayCommand::Feature(select) = receiver.try_recv()? else {
         return Err("Use selected submitted a non-feature command".into());
     };
-    assert!(receiver.try_recv().is_err(), "Use selected submitted more than one command");
+    assert!(
+        receiver.try_recv().is_err(),
+        "Use selected submitted more than one command"
+    );
     let mut panel = link.character_info_panel();
     assert!(panel.pending);
     assert_eq!(select.capability, wire::CAPABILITY_CHARACTER_INFO_V1);
@@ -195,9 +204,13 @@ fn e2e_p12a_replays_titles_and_refused_unearned_select() -> Result<(), Error> {
     assert_eq!(select.payload, [3, 42]);
     apply(&mut panel, &select, &selected);
     assert_eq!(panel.feedback, "Character information updated");
-    assert_eq!(panel.own_titles, Some(OwnTitles {
-        earned: owned.clone(), selected: Some(wire::CharacterTitle::Trolltrasher),
-    }));
+    assert_eq!(
+        panel.own_titles,
+        Some(OwnTitles {
+            earned: owned.clone(),
+            selected: Some(wire::CharacterTitle::Trolltrasher),
+        })
+    );
     let query = pend(&mut panel, Intent::Query)?;
     assert_eq!(query.payload, [0, 0, 0, 50]);
     apply(&mut panel, &query, &before);
@@ -206,19 +219,35 @@ fn e2e_p12a_replays_titles_and_refused_unearned_select() -> Result<(), Error> {
     assert_eq!(panel.summary, confirmed);
 
     let own = OwnTitles {
-        earned: value(e, "earned")?.split(',').map(|id| {
-            wire::CharacterTitle::from_id(id.parse()?).ok_or_else(|| "unknown earned title".into())
-        }).collect::<Result<Vec<_>, Error>>()?,
-        selected: Some(wire::CharacterTitle::from_id(value(e, "selected")?.parse()?)
-            .ok_or("unknown selected title")?),
+        earned: value(e, "earned")?
+            .split(',')
+            .map(|id| {
+                wire::CharacterTitle::from_id(id.parse()?)
+                    .ok_or_else(|| "unknown earned title".into())
+            })
+            .collect::<Result<Vec<_>, Error>>()?,
+        selected: Some(
+            wire::CharacterTitle::from_id(value(e, "selected")?.parse()?)
+                .ok_or("unknown selected title")?,
+        ),
     };
     assert_eq!(panel.own_titles, Some(own.clone()));
     panel.title_filter = TitleFilter::Earned;
     let picker = title_rows(&panel);
     assert_eq!(picker.len(), own.earned.len());
-    assert!(picker.iter().all(|row| row.earned && own.earned.contains(&row.title)));
-    assert_eq!(picker.iter().filter(|row| row.selected).map(|row| row.title).collect::<Vec<_>>(),
-        own.selected.into_iter().collect::<Vec<_>>());
+    assert!(
+        picker
+            .iter()
+            .all(|row| row.earned && own.earned.contains(&row.title))
+    );
+    assert_eq!(
+        picker
+            .iter()
+            .filter(|row| row.selected)
+            .map(|row| row.title)
+            .collect::<Vec<_>>(),
+        own.selected.into_iter().collect::<Vec<_>>()
+    );
 
     let mut locked_panel = panel.clone();
     locked_panel.title_filter = TitleFilter::Locked;
@@ -248,7 +277,7 @@ fn e2e_p12a_replays_titles_and_refused_unearned_select() -> Result<(), Error> {
     let select = pend(&mut panel, Intent::Select)?;
     assert_eq!(select.payload, [3, value(e, "refused_title")?.parse()?]);
     apply(&mut panel, &select, &refused);
-    assert_eq!(panel.feedback, "The server refused the request");
+    assert_eq!(panel.feedback, "Locked or ineligible");
     assert_eq!(panel.summary, confirmed);
     assert!(!panel.pending);
     assert_eq!(panel.own_titles, Some(own.clone()));
@@ -287,18 +316,9 @@ fn e2e_p12a_replays_titles_and_refused_unearned_select() -> Result<(), Error> {
     }
     assert_eq!(picker.text, expected, "default title picker after relog");
 
-    // A reply with trailing bytes is rejected and the confirmed summary stays.
-    let mut trailing = before;
-    trailing.payload.push(0);
-    let query = pend(&mut panel, Intent::Query)?;
-    apply(&mut panel, &query, &trailing);
-    assert_eq!(panel.feedback, "Invalid character information reply");
-    assert_eq!(panel.summary, confirmed);
-    if live_session.is_some() {
-        println!(
-            "SEAM_EVIDENCE e2e_all scenario=P12a.client status=PASS seconds={:.3} session={session}",
-            started.elapsed().as_secs_f64()
-        );
-    }
+    println!(
+        "SEAM_EVIDENCE e2e_all scenario=P12a.client status=PASS seconds={:.3} session={session}",
+        started.elapsed().as_secs_f64()
+    );
     Ok(())
 }

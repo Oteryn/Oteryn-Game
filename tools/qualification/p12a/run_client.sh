@@ -6,6 +6,7 @@ unset RUNNER_TEMP
 export OTERYN_AUTO_START=0
 source /workspace/oteryn-env/env.sh >/dev/null
 export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
+export CARGO_BUILD_JOBS=2
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.."
 export E2E_ALL_CAPTURE_DIR
 E2E_ALL_CAPTURE_DIR=$(mktemp -d /tmp/p12a-client.XXXXXX)
@@ -41,4 +42,5 @@ if ! cargo test --locked -p oteryn-client --lib \
     exit 1
 fi
 cat "$replay_log"
+grep -Eq '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$replay_log"
 test "$(grep -c '^SEAM_EVIDENCE e2e_all scenario=P12a\.client status=PASS ' "$replay_log")" = 1

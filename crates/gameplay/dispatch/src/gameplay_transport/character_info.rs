@@ -1,14 +1,19 @@
 //! CHARACTER-INFO-1 transport seam. Native owners resolve identity and facts.
+use crate::durability::character_title::TitleSelection;
 use oteryn_protocol_oteryn::character_info::{CharacterInfoOperation, CharacterTitle, PageRequest};
 
 use super::{ComposedFreshAdmission, capabilities::OfferedCapability, connection::AdmittedSession};
 
 pub(super) fn offered(base: &[OfferedCapability], available: bool) -> Vec<OfferedCapability> {
+    use oteryn_protocol_oteryn::character_info::{
+        CAPABILITY_CHARACTER_INFO_V1, CAPABILITY_TITLE_SELECTION_REFUSAL_V1,
+    };
     let mut result: Vec<_> = base
         .iter()
         .copied()
         .filter(|entry| {
-            entry.id != oteryn_protocol_oteryn::character_info::CAPABILITY_CHARACTER_INFO_V1
+            entry.id != CAPABILITY_CHARACTER_INFO_V1
+                && entry.id != CAPABILITY_TITLE_SELECTION_REFUSAL_V1
         })
         .collect();
     if available {
@@ -18,8 +23,16 @@ pub(super) fn offered(base: &[OfferedCapability], available: bool) -> Vec<Offere
         result.insert(
             at,
             OfferedCapability {
-                id: 97,
+                id: CAPABILITY_CHARACTER_INFO_V1,
                 requires: &[],
+            },
+        );
+        let at = result.partition_point(|entry| entry.id < CAPABILITY_TITLE_SELECTION_REFUSAL_V1);
+        result.insert(
+            at,
+            OfferedCapability {
+                id: CAPABILITY_TITLE_SELECTION_REFUSAL_V1,
+                requires: &[CAPABILITY_CHARACTER_INFO_V1],
             },
         );
     }
@@ -29,6 +42,7 @@ pub(super) fn offered(base: &[OfferedCapability], available: bool) -> Vec<Offere
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CharacterInfoReply {
     Payload(Vec<u8>),
+    TitleIneligible(CharacterTitle),
     Rejected,
     Terminal(oteryn_protocol_oteryn::FoundationProtocolError),
 }
@@ -179,7 +193,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let character = fence.character_id;
         let now = unix_now_ms();
         match operation {
-            CharacterInfoOperation::QueryPremium => super::premium_overview::query(self, admitted).await,
+            CharacterInfoOperation::QueryPremium => {
+                super::premium_overview::query(self, admitted).await
+            }
             CharacterInfoOperation::Unlock(title) => {
                 // Read native qualification and persist the title under one session fence.
                 // A client can name a title, never supply its proof or expiry.
@@ -205,11 +221,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .select_character_title_at(self.character, self.holder, fence, title, now)
                 .await
             {
-                Ok(revision) => {
+                Ok(TitleSelection::Selected(revision)) => {
                     let mut bytes = vec![3];
                     bytes.extend_from_slice(&revision.to_le_bytes());
                     CharacterInfoReply::Payload(bytes)
                 }
+                Ok(TitleSelection::Ineligible(title)) => CharacterInfoReply::TitleIneligible(title),
                 Err(_) => CharacterInfoReply::Rejected,
             },
             CharacterInfoOperation::QuerySelf(page) => {

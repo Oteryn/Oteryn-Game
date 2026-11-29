@@ -198,11 +198,13 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::channel_switch::CAPABILITY_SOCIAL_CHANNEL_V1,
     // CORPSE48: domain 11 shows up to 48 corpse entries (requires 4).
     oteryn_protocol_oteryn::item_view::CAPABILITY_CORPSE_CONTAINER_48_V1,
+    property_services::character_info::CAPABILITY_TITLE_SELECTION_REFUSAL_V1,
 ];
 
 /// Capabilities supported by the raw command/snapshot/delta routes, including opt-in
 /// capabilities absent from `CLIENT_SUPPORTED_CAPABILITIES`. Typed routes stay separate.
 const CLIENT_GATED_CAPABILITIES: &[u32] = &[
+    oteryn_protocol_oteryn::arena::CAPABILITY_ARENA_V1,
     7,
     oteryn_protocol_oteryn::house::CAPABILITY_HOUSE_V1,
     daily_reward::CAPABILITY_DAILY_REWARD_V2,

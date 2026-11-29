@@ -20,7 +20,7 @@ async fn exchange_with_delta(
     kind: u32,
     payload: &[u8],
     require_delta: bool,
-) -> TestResult<(CommandStatus, Vec<u8>)> {
+) -> TestResult<Vec<u8>> {
     let before = *admitted;
     let (mut server, mut client) = tokio::io::duplex(1024);
     let serving = async move {
@@ -56,7 +56,7 @@ async fn exchange_with_delta(
             if env.message_type() == MessageType::CommandResult {
                 let r = decode_command_result(env.payload()).map_err(debug)?;
                 assert_eq!(r.command_id, id);
-                break (r.status, r.payload.to_vec());
+                break env.payload().to_vec();
             }
         };
         if require_delta {
@@ -77,7 +77,7 @@ async fn exchange_with_delta(
         client.shutdown().await?;
         Ok(reply)
     };
-    let (ended, result): (_, TestResult<(CommandStatus, Vec<u8>)>) = tokio::time::timeout(
+    let (ended, result): (_, TestResult<Vec<u8>>) = tokio::time::timeout(
         std::time::Duration::from_secs(30),
         harness_fixture::join_two(serving, driving),
     )
@@ -309,6 +309,18 @@ pub(in super::super) async fn exchange(
     kind: u32,
     payload: &[u8],
 ) -> TestResult<(CommandStatus, Vec<u8>)> {
+    let body = exchange_result_body(owner, admitted, id, kind, payload).await?;
+    let result = decode_command_result(&body).map_err(debug)?;
+    Ok((result.status, result.payload.to_vec()))
+}
+
+pub(in super::super) async fn exchange_result_body(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    id: u64,
+    kind: u32,
+    payload: &[u8],
+) -> TestResult<Vec<u8>> {
     exchange_with_delta(owner, admitted, id, kind, payload, false).await
 }
 
@@ -319,5 +331,7 @@ pub(in super::super) async fn exchange_inventory(
     kind: u32,
     payload: &[u8],
 ) -> TestResult<(CommandStatus, Vec<u8>)> {
-    exchange_with_delta(owner, admitted, id, kind, payload, true).await
+    let body = exchange_with_delta(owner, admitted, id, kind, payload, true).await?;
+    let result = decode_command_result(&body).map_err(debug)?;
+    Ok((result.status, result.payload.to_vec()))
 }
