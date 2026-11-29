@@ -46,6 +46,7 @@ include!("client_row_c16c_mount.rs");
 include!("client_row_c16d_mount.rs");
 include!("client_row_c17a_mount.rs");
 include!("client_row_c17b_mount.rs");
+mod harness_support;
 include!("client_row_c17d_mount.rs");
 include!("client_row_c18a_mount.rs");
 include!("client_row_c18b_mount.rs");

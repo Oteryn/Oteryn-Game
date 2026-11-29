@@ -307,10 +307,12 @@ fn a_refused_logout_keeps_the_session_playing_and_an_accepted_one_ends_it() -> R
                 })
             )
         );
+        assert!(session.drain_through_logout(in_fight).await.is_err());
         assert_eq!(session.logout().await?.result, Some(LogoutResult::Busy));
         assert_eq!(session.logout().await?.result, None);
         let accepted = session.logout().await?;
         server.await??;
+        session.drain_through_logout(accepted).await?;
         assert_eq!(
             (
                 accepted.status,

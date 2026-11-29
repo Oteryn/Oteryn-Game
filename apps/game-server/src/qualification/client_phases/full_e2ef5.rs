@@ -2202,7 +2202,7 @@ async fn combat_access(
     ).await?.result_server_sequence)
 }
 
-fn own_entity(client: &DevClientSession) -> TestResult<oteryn_dev_client::EntityRef> {
+pub(super) fn own_entity(client: &DevClientSession) -> TestResult<oteryn_dev_client::EntityRef> {
     let entities = client.world_entities().ok_or("combat entities absent")?;
     entities
         .iter()
@@ -2615,19 +2615,28 @@ async fn combat_rejoin(
         at == TOWN
     })
     .ok_or("combat row cannot return to TOWN for fresh admission")?;
-    walk(client, world, &back).await?;
+    if row.0.id == "C17d" {
+        client_row_c17d::walk_challenge(client, world, &back).await?;
+        client_row_c17d::wait_out_of_fight(client).await?;
+    } else {
+        walk(client, world, &back).await?;
+    }
     let before = client
         .actor_vitals()
         .copied()
         .ok_or("combat logout vitals absent")?;
     let previous = client.join_snapshot().game_session_id;
-    player_logout(client).await?;
+    if row.0.id == "C17d" {
+        harness_support::asserted_logout(client, clients.url).await?;
+    } else {
+        player_logout(client).await?;
+    }
     *client = admit_row(clients, tag, usize::from(row.0.id != "C17d")).await?;
     if client.join_snapshot().game_session_id == previous
         || tile(client.world_spatial().actor_position)? != TOWN
         || client
             .actor_vitals()
-            .is_none_or(|v| v.mana != before.mana || v.soul != before.soul)
+            .is_none_or(|v| if row.0.id == "C17d" { *v != before } else { v.mana != before.mana || v.soul != before.soul })
     {
         return Err(
             "combat fresh admission did not retain paid mana/soul and TOWN under a new session"
@@ -2668,40 +2677,76 @@ async fn combat_rejoin(
     Ok(())
 }
 
+pub(super) fn hit_baseline(client: &DevClientSession) -> TestResult<(u64, u32)> {
+    Ok((
+        client.last_server_sequence(),
+        client.actor_vitals().ok_or("monster victim vitals absent")?.health,
+    ))
+}
+
+pub(super) async fn monster_hit_since(
+    victim: &mut DevClientSession,
+    observer: &mut DevClientSession,
+    monster: oteryn_dev_client::EntityRef,
+    (baseline_sequence, health): (u64, u32),
+    seconds: u64,
+) -> TestResult<u64> {
+    use oteryn_protocol_oteryn::presentation::{PresentationEventKind, PresentationValueKind};
+    let own = own_entity(victim)?;
+    let until = tokio::time::Instant::now() + Duration::from_secs(seconds);
+    let mut damage = 0_u32;
+    let mut hit = 0;
+    loop {
+        for event in victim.take_events() {
+            let SessionEvent::Presentation(delta) = event else { continue };
+            if delta.server_sequence <= baseline_sequence {
+                continue;
+            }
+            for cue in delta.value {
+                if let PresentationEventKind::ValueText {
+                    kind: PresentationValueKind::DamageReceived,
+                    target,
+                    attacker: Some(attacker),
+                    primary,
+                    secondary,
+                    ..
+                } = cue.kind
+                    && target == own
+                {
+                    if attacker != monster || secondary.is_some() || primary.value == 0 {
+                        return Err(format!("Unexpected victim damage cue: {cue:?}").into());
+                    }
+                    damage = damage.checked_add(u32::try_from(primary.value)?)
+                        .ok_or("Challenge damage sum overflow")?;
+                    hit = delta.server_sequence;
+                }
+            }
+        }
+        let actual = victim.actor_vitals().ok_or("monster victim vitals absent")?.health;
+        if damage != 0 && health.checked_sub(damage) == Some(actual) {
+            evidence(&format!(
+                "Challenge hit source={monster:?} victim={own:?} sequence={hit} damage={damage} health_before={health} health_after={actual}"
+            ));
+            return Ok(hit);
+        }
+        if tokio::time::Instant::now() >= until {
+            return Err(format!(
+                "Challenge hit missing or inconsistent: source={monster:?} victim={own:?} sequence={hit} damage={damage} health_before={health} health_after={actual}"
+            ).into());
+        }
+        victim.service_liveness(Duration::from_millis(20)).await?;
+        observer.service_liveness(Duration::from_millis(20)).await?;
+    }
+}
+
 pub(super) async fn monster_hit(
     victim: &mut DevClientSession,
     observer: &mut DevClientSession,
     monster: oteryn_dev_client::EntityRef,
     seconds: u64,
 ) -> TestResult<u64> {
-    let own = own_entity(victim)?;
-    let health = victim
-        .actor_vitals()
-        .ok_or("monster victim vitals absent")?
-        .health;
-    victim.take_events();
-    let until = tokio::time::Instant::now() + Duration::from_secs(seconds);
-    let mut hit = 0;
-    loop {
-        victim.service_liveness(Duration::from_millis(20)).await?;
-        observer.service_liveness(Duration::from_millis(20)).await?;
-        hit = hit.max(damage_frames(victim, monster, own));
-        if hit > 0 && victim.actor_vitals().is_some_and(|v| v.health < health) {
-            return Ok(hit);
-        }
-        if tokio::time::Instant::now() >= until {
-            evidence(&format!(
-                "monster_hit deadline monster={monster:?} victim={own:?} attributed_frames={hit} health_before={health} health_after={:?} victim_at={:?} monster_at={:?}",
-                victim.actor_vitals().map(|vitals| vitals.health),
-                victim.world_spatial().actor_position,
-                victim.world_entities().and_then(|entities| entities.get(&monster)).map(|entry| entry.position),
-            ));
-            return Err(
-                "no exact monster->victim damage presentation plus health frame within deadline"
-                    .into(),
-            );
-        }
-    }
+    let baseline = hit_baseline(victim)?;
+    monster_hit_since(victim, observer, monster, baseline, seconds).await
 }
 
 async fn challenge(
@@ -2725,6 +2770,12 @@ async fn challenge(
             "Challenge requires an admitted Knight vocation {:?}; character_index=0 served={vocation:?}; source:tools/qualification/node_boot/run.sh",
             spell.vocations
         ).into());
+    }
+    let index = client_row_c17d::challenge_index(client)?;
+    if !matches!(spell.mana, crate::spell::ManaCost::Fixed(client_row_c17d::CHALLENGE_MANA))
+        || spell.cooldown_micros != client_row_c17d::CHALLENGE_COOLDOWN_MS * 1_000
+    {
+        return Err("Challenge cost or cooldown disagrees with Global".into());
     }
     row.pass(
         "player-challenge-access",
@@ -2756,7 +2807,7 @@ async fn challenge(
                     .is_some_and(|tile| !tile.protection_zone())
         })
         .ok_or("C17d no player route to Challenge range beside competing victim")?;
-        with_observer_liveness(&mut peer, walk(client, world, &path)).await?;
+        with_observer_liveness(&mut peer, client_row_c17d::walk_challenge(client, world, &path)).await?;
         with_observer_liveness(&mut peer, spell_ready(client, spell)).await?;
         // Prove B is still the victim immediately before the cast, with both
         // players present. No attack, fixture target or AI clock override.
@@ -2775,8 +2826,7 @@ async fn challenge(
         {
             return Err("C17d monster moved out of the authored Challenge area".into());
         }
-        client.take_events();
-        peer.take_events();
+        let hit_before_cast = hit_baseline(client)?;
         let started = tokio::time::Instant::now();
         let cast = with_observer_liveness(
             &mut peer,
@@ -2789,7 +2839,7 @@ async fn challenge(
             .copied()
             .ok_or("Challenge cooldown vitals absent")?;
         let retry = client
-            .cast_spell(player_spell_index(book, words)?, SpellTarget::None, false)
+            .cast_spell(index, SpellTarget::None, false)
             .await?;
         if retry.status != CommandStatus::Accepted
             || retry.disposition != SpellCastDisposition::CoolingDown
@@ -2803,7 +2853,7 @@ async fn challenge(
             );
         }
         row.pass("cooldown-no-cost", retry.result_server_sequence);
-        let hit = monster_hit(client, &mut peer, monster, 4).await?;
+        let hit = monster_hit_since(client, &mut peer, monster, hit_before_cast, 4).await?;
         if tokio::time::Instant::now() >= started + duration {
             return Err("C17d caster hit occurred after Challenge expiry".into());
         }
@@ -2842,7 +2892,7 @@ async fn challenge(
                     .is_some_and(|tile| !tile.protection_zone())
         })
         .ok_or("C17d no ordinary same-floor retreat within monster perception after expiry")?;
-        with_observer_liveness(&mut peer, walk(client, world, &retreat)).await?;
+        with_observer_liveness(&mut peer, client_row_c17d::walk_challenge(client, world, &retreat)).await?;
         let expiry = monster_hit(&mut peer, client, monster, 30).await?;
         let monster_at = creature(client, monster)?.position;
         let caster_at = client.world_spatial().actor_position;
@@ -2892,8 +2942,8 @@ fn challenge_duration(spell: &crate::spell::SpellDefinition) -> TestResult<Durat
     }
     let millis = recipe["parameters"]["challenge_ms"]
         .as_u64()
-        .filter(|ms| *ms > 0)
-        .ok_or("Challenge has no positive authored lifetime")?;
+        .filter(|ms| *ms == client_row_c17d::CHALLENGE_DURATION.as_millis() as u64)
+        .ok_or("Challenge authored lifetime disagrees with Global")?;
     Ok(Duration::from_millis(millis))
 }
 

@@ -1547,6 +1547,22 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
   sleep 6
   local qualification=node_boot_seam_against_running_node
   local test_env=()
+  local challenge_capture="" challenge_log="" challenge_rc=0
+  local groups="${NODE_BOOT_E2E_ONLY:-}" batch="${OTERYN_E2E_ROW_BATCH:-0:15}"
+  if [[ "$NODE_BOOT_WORLD" == 1 && ( -z "$groups" || ",${groups//[[:space:]]/}," == *,rows,* ) ]] \
+    && { [[ "$batch" == all ]] || python3 - "$batch" <<'PY_C17D_BATCH'
+import sys
+try:
+    first, length = map(int, sys.argv[1].split(":"))
+except ValueError:
+    sys.exit(1)
+sys.exit(not (0 <= first <= 107 and length > 107 - first))
+PY_C17D_BATCH
+    }; then
+    challenge_capture="$(mktemp -d "$WORK/c17d-capture.XXXXXX")"
+    challenge_log="$WORK/c17d-seam.log"
+    test_env+=("NODE_BOOT_C17D_CAPTURE_DIR=$challenge_capture")
+  fi
   if [[ "${NODE_BOOT_D150_LEGACY:-0}" == 1 ]]; then
     test_env+=("NODE_BOOT_D150_LEGACY=1")
   fi
@@ -1611,7 +1627,28 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
       WP5_S3B_FRESH_KEY_ID="$FRESH_KEY_ID" WP5_S3B_FRESH_KEY_SEED="$FRESH_SEED_HEX" \
       WP5_S3B_RECOVERY_KEY_ID="$RECOVERY_KEY_ID" WP5_S3B_RECOVERY_KEY_SEED="$RECOVERY_SEED_HEX" \
       "${test_command[@]}"
-  )
+  ) | (if [[ -n "$challenge_log" ]]; then tee "$challenge_log"; else cat; fi) || challenge_rc=$?
+  [[ -n "$challenge_capture" ]] || return "$challenge_rc"
+  if (( challenge_rc != 0 )) || [[ "$(grep -c '^SEAM_EVIDENCE C17D_CAPTURE_READY$' "$challenge_log" || true)" != 1 ]] \
+    || grep -q 'e2e_all scenario=C17d.client status=FAIL' "$challenge_log"; then
+    if ! grep -q 'e2e_all scenario=C17d.client status=FAIL' "$challenge_log"; then
+      printf '%s\n' 'SEAM_EVIDENCE e2e_all scenario=C17d.client status=FAIL evidence=missing-c17d-live-capture'
+    fi
+    return 1
+  fi
+  local challenge_replay="$WORK/c17d-replay.log"
+  if [[ -s "$challenge_capture/c17d-vitals.bin" && -s "$challenge_capture/c17d-presentation.bin" \
+      && -s "$challenge_capture/c17d-expected.txt" ]] \
+    && E2E_ALL_CAPTURE_DIR="$challenge_capture" cargo +1.100.0 test --locked -p oteryn-session --lib \
+      tests::e2e_c17d::real_challenge_payloads_update_vitals_and_deliver_forced_target_damage \
+      -- --exact > "$challenge_replay" 2>&1 \
+    && grep -q '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$challenge_replay"; then
+    printf '%s\n' "SEAM_EVIDENCE e2e_all scenario=C17d.client status=PASS capture=$challenge_capture replay=$challenge_replay"
+    grep '^test result:' "$challenge_replay"
+  else
+    printf '%s\n' "SEAM_EVIDENCE e2e_all scenario=C17d.client status=FAIL evidence=named-replay-failed capture=$challenge_capture replay=$challenge_replay"
+    return 1
+  fi
 }
 
 graceful_shutdown() { # ready=false first, socket removed

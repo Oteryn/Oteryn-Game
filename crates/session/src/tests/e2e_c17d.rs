@@ -10,26 +10,40 @@ use oteryn_protocol_oteryn::presentation::{
 use oteryn_protocol_oteryn::world_spatial::ActorPosition;
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 
-fn fixtures() -> Result<(Vec<u8>, Vec<u8>, u32, u32), BoxError> {
+struct Evidence {
+    vitals: Vec<u8>,
+    presentation: Vec<u8>,
+    mana: u32,
+    damage: u32,
+    attacker: String,
+    target: String,
+}
+
+fn entity_key(entity: EntityRef) -> String {
+    format!("{:02x?}:{}", entity.identity, entity.generation)
+}
+
+fn fixtures() -> Result<Evidence, BoxError> {
     if let Some(directory) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
         let directory = std::path::Path::new(&directory);
         let expected = std::fs::read_to_string(directory.join("c17d-expected.txt"))?;
-        let value = |key: &str| -> Result<u32, BoxError> {
+        let field = |key: &str| -> Result<&str, BoxError> {
             expected
                 .lines()
                 .find_map(|line| line.strip_prefix(key))
-                .ok_or_else(|| -> BoxError {
-                    format!("missing {key} in c17d-expected.txt").into()
-                })?
-                .parse()
-                .map_err(Into::into)
+                .ok_or_else(|| format!("missing {key} in c17d-expected.txt").into())
         };
-        return Ok((
-            std::fs::read(directory.join("c17d-vitals.bin"))?,
-            std::fs::read(directory.join("c17d-presentation.bin"))?,
-            value("mana ")?,
-            value("damage ")?,
-        ));
+        let before: u32 = field("before_mana ")?.parse()?;
+        let mana: u32 = field("mana ")?.parse()?;
+        assert_eq!(before.checked_sub(40), Some(mana));
+        return Ok(Evidence {
+            vitals: std::fs::read(directory.join("c17d-vitals.bin"))?,
+            presentation: std::fs::read(directory.join("c17d-presentation.bin"))?,
+            mana,
+            damage: field("damage ")?.parse()?,
+            attacker: field("attacker ")?.to_owned(),
+            target: field("target ")?.to_owned(),
+        });
     }
     let vitals = ActorVitals {
         health: 145,
@@ -68,19 +82,22 @@ fn fixtures() -> Result<(Vec<u8>, Vec<u8>, u32, u32), BoxError> {
             secondary: None,
         },
     }];
-    Ok((
-        actor_spell::encode_actor_vitals(&vitals).map_err(|error| format!("{error:?}"))?,
-        presentation::encode_presentation_batch(&events).map_err(|error| format!("{error:?}"))?,
-        vitals.mana,
+    Ok(Evidence {
+        vitals: actor_spell::encode_actor_vitals(&vitals).map_err(|error| format!("{error:?}"))?,
+        presentation: presentation::encode_presentation_batch(&events)
+            .map_err(|error| format!("{error:?}"))?,
+        mana: vitals.mana,
         damage,
-    ))
+        attacker: entity_key(attacker),
+        target: entity_key(target),
+    })
 }
 
 #[test]
 fn real_challenge_payloads_update_vitals_and_deliver_forced_target_damage() -> Result<(), BoxError>
 {
     block_on(async {
-        let (vitals_payload, presentation_payload, expected_mana, expected_damage) = fixtures()?;
+        let expected = fixtures()?;
         let initial = ActorVitals {
             health: 150,
             max_health: 150,
@@ -139,7 +156,7 @@ fn real_challenge_payloads_update_vitals_and_deliver_forced_target_damage() -> R
             3,
             4,
             actor_spell::DELTA_TYPE_ACTOR_VITALS_V1,
-            &vitals_payload,
+            &expected.vitals,
         )?;
         session.apply_state_delta(41, decode_wire_envelope(&vitals_frame)?.payload())?;
         let presentation_frame = encode_state_delta(
@@ -149,19 +166,33 @@ fn real_challenge_payloads_update_vitals_and_deliver_forced_target_damage() -> R
             0,
             1,
             1,
-            &presentation_payload,
+            &expected.presentation,
         )?;
         let presentation_event =
             session.apply_state_delta(42, decode_wire_envelope(&presentation_frame)?.payload())?;
 
         assert_eq!(
             session.actor_vitals().map(|vitals| vitals.mana),
-            Some(expected_mana)
+            Some(expected.mana)
         );
-        assert!(matches!(&presentation_event,
-            SessionEvent::Presentation(delta) if delta.value.iter().any(|event| matches!(event.kind,
-                PresentationEventKind::ValueText { attacker: Some(_), primary, .. }
-                    if primary.value == u64::from(expected_damage)))));
+        let SessionEvent::Presentation(delta) = presentation_event else {
+            return Err("Challenge replay omitted presentation".into());
+        };
+        let damage_events = delta
+            .value
+            .iter()
+            .filter(|event| {
+                matches!(event.kind,
+                    PresentationEventKind::ValueText {
+                        kind: PresentationValueKind::DamageReceived, attacker: Some(attacker),
+                        target, primary, secondary: None, ..
+                    } if entity_key(attacker) == expected.attacker
+                        && entity_key(target) == expected.target
+                        && primary.value == u64::from(expected.damage)
+                )
+            })
+            .count();
+        assert_eq!(damage_events, 1);
 
         let unchanged = session.actor_vitals().copied();
         let malformed = encode_state_delta(
