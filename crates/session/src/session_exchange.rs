@@ -209,17 +209,18 @@ impl<S: SessionStream> Session<S> {
         .await?;
 
         loop {
-            let (message_type, server_sequence, result_payload) =
+            let (message_type, server_sequence, frame) =
                 self.read_sequenced_push("CommandResult").await?;
+            let result_payload = decode_wire_envelope(&frame)?.payload();
             if message_type == MessageType::StateDelta {
                 // Pushed before the result (the session never predicts the next frame's domain).
                 let event = self
-                    .apply_pushed_delta(server_sequence, &result_payload)
+                    .apply_pushed_delta(server_sequence, result_payload)
                     .await?;
                 self.queue_event(event)?;
                 continue;
             }
-            let result = decode_command_result(&result_payload)?;
+            let result = decode_command_result(result_payload)?;
             if matches!(
                 result.status,
                 CommandStatus::DuplicateReplay | CommandStatus::DuplicateOutcomeExpired
@@ -261,6 +262,7 @@ impl<S: SessionStream> Session<S> {
                 status: result.status,
                 server_sequence,
                 payload: result.payload.to_vec(),
+                frame,
             });
         }
     }

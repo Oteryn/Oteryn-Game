@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 import runpy
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import tomllib
@@ -14,6 +15,25 @@ PLATFORM = Path(__file__).resolve().parents[1] / "game_platform"
 
 
 class StoreBrowseTests(unittest.TestCase):
+    def test_g22_selection_uses_the_same_batch_parser(self):
+        source = (PLATFORM.parent / "node_boot/run.sh").read_text()
+        selection = source.split("node_boot_row_selection() {", 1)[1].split("\n}\n", 1)[0]
+        for batch, groups, expected in [
+            ("254:1", "rows", "G22.full"),
+            ("+0253:2", "core, rows", "G22.full"),
+            ("all", "", "G22.full"),
+            ("253:1", "rows", ""),
+            ("254:1", "core", ""),
+        ]:
+            with self.subTest(batch=batch, groups=groups):
+                result = subprocess.run(
+                    ["bash", "-c", "node_boot_row_selection() {" + selection +
+                     "\n}\nnode_boot_row_selection g22"],
+                    env={**os.environ, "OTERYN_E2E_ROW_BATCH": batch, "NODE_BOOT_E2E_ONLY": groups},
+                    capture_output=True, text=True, check=True,
+                )
+                self.assertEqual(result.stdout.strip(), expected)
+
     def test_g22_store_browse_wires_purpose_identity_and_enables_balance(self):
         report = {
             "clients": {"runtime-status": {"san": "runtime-status.game.e2e.oteryn.test"}},
@@ -41,7 +61,7 @@ class StoreBrowseTests(unittest.TestCase):
                     flag = "export PRODUCTS_ENTITLEMENTS_STORE_PURCHASE_ENABLED=true"
                     if enabled == "1":
                         self.assertIn(flag, launcher)
-                        self.assertIn('export PRODUCTS_ENTITLEMENTS_STORE_ENABLED_UNIT_KINDS="[]"', launcher)
+                        self.assertIn("export PRODUCTS_ENTITLEMENTS_STORE_ENABLED_UNIT_KINDS='[]'", launcher)
                         self.assertEqual(platform.get("world_event_outcomes"), {"enabled": False})
                         self.assertEqual(store, {
                             "client_certificate_file": str(work / "node/secrets/store.crt"),

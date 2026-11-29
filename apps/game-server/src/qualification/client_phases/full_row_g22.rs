@@ -1,9 +1,9 @@
 //! G22 Store browse, Platform balance and popularity readback (command 6118).
-//! Positive purchase evidence requires a receipt-backed sandbox wallet and an activated
-//! Platform catalogue. The browse-only profile leaves that step open.
+//! A disposable Platform wallet funds one real purchase, followed by a fresh-session readback.
 
 use super::*;
-use oteryn_dev_client::DevClientSession;
+use harness_support::{RetryAttempt, retry_busy_bounded};
+use oteryn_dev_client::{DevClientSession, native_session::GatedCommandResult};
 use oteryn_protocol_oteryn::CommandStatus;
 use oteryn_protocol_oteryn::store::browse as wire;
 
@@ -47,23 +47,52 @@ async fn send(
     payload: &[u8],
 ) -> TestResult<(CommandStatus, Vec<u8>)> {
     gate(client, capability)?;
-    let mut retries = 0;
-    loop {
-        let reply = client
-            .session_mut()
-            .gated_command(capability, command, payload)
-            .await?;
-        if reply.status != CommandStatus::Rejected
-            || reply.payload != oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
-            || retries == 3
-        {
-            return Ok((reply.status, reply.payload));
-        }
-        retries += 1;
-        evidence(&format!(
-            "G22_RETRY command={command} retry={retries} reason=busy"
-        ));
+    let busy = |reply: &GatedCommandResult| {
+        reply.status == CommandStatus::Rejected
+            && reply.payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
+    };
+    let mut retrying = false;
+    let result = retry_busy_bounded(
+        4,
+        |(reply, _)| busy(reply),
+        async || {
+            if retrying {
+                client.service_liveness(Duration::from_millis(50)).await?;
+            }
+            let (reply, frame) = client
+                .session_mut()
+                .gated_command_with_frame(capability, command, payload)
+                .await?;
+            // Browse returns this Busy before reconciliation and any writes.
+            let state_unchanged = command == wire::COMMAND_TYPE && busy(&reply);
+            retrying = state_unchanged;
+            Ok(RetryAttempt {
+                reply: (reply, frame),
+                state_unchanged,
+                server_ts: None,
+            })
+        },
+        |attempt, observation| {
+            let (reply, frame) = &observation.reply;
+            if busy(reply) {
+                use std::fmt::Write;
+                let mut hex = String::new();
+                for byte in frame {
+                    let _ = write!(hex, "{byte:02x}");
+                }
+                evidence(&format!(
+                    "G22_BUSY command={command} attempt={attempt} command_id={} server_sequence={} frame={hex}",
+                    reply.command_id, reply.server_sequence
+                ));
+            }
+        },
+    )
+    .await?;
+    let (reply, _) = result;
+    if !busy(&reply) {
+        client.service_liveness(Duration::from_millis(50)).await?;
     }
+    Ok((reply.status, reply.payload))
 }
 
 async fn finish(client: &mut DevClientSession) -> TestResult {
@@ -104,11 +133,12 @@ async fn browse(client: &mut DevClientSession, sort: u8, cursor: &str) -> TestRe
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let mut client = connect_world(clients, 0x86).await?;
     let session = client.join_snapshot().game_session_id;
-    let before = verdict::observe(async {
-        let quotes = g22_store_browse::catalogue(&mut client).await?;
-        let ranked = verdict::observe(g22_store_browse::check(&mut client, clients, &quotes)).await;
-        Ok::<_, Box<dyn std::error::Error>>((quotes, ranked))
-    })
+    let expected = g22_store_browse::Expected::load()?;
+    let before = verdict::observe(g22_store_browse::purchase_and_check(
+        &mut client,
+        clients,
+        &expected,
+    ))
     .await;
     let closed = verdict::observe(finish(&mut client)).await;
     let (quotes, ranked) = before?;
@@ -120,24 +150,24 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         if fresh.join_snapshot().game_session_id == session {
             return Err("Store relog reused the original session".into());
         }
-        let reloaded_quotes = g22_store_browse::catalogue(&mut fresh).await?;
+        let reloaded_quotes = g22_store_browse::catalogue(&mut fresh, &expected, 0).await?;
         if reloaded_quotes != quotes {
             return Err("Store catalogue or Platform balance changed after relog".into());
         }
         evidence("G22_CHECK fresh-catalogue-balance PASS");
-        g22_store_browse::reread(&mut fresh, ranked?, &reloaded_quotes).await
+        let restored = g22_store_browse::ranked(&mut fresh, clients, &expected, 0, true).await?;
+        if restored != ranked {
+            return Err("featured popularity order or catalogue changed after relog".into());
+        }
+        g22_store_browse::check_quotes(&reloaded_quotes, &restored.1, &expected)?;
+        Ok::<_, Box<dyn std::error::Error>>(())
     })
     .await;
     let closed = verdict::observe(finish(&mut fresh)).await;
     restored?;
     closed?;
     evidence("G22_CHECK fresh-store-readback PASS");
-    Err(verdict::HarnessError::boxed(
-        verdict::Cause::Precondition {
-            name: "sandbox-funded-store-purchase".into(),
-        },
-        "step=popularity-update needed=active-pinned-catalogue-and-sandbox-funded-purchase",
-    ))
+    Ok(())
 }
 
 #[cfg(test)]

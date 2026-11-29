@@ -28,7 +28,7 @@ use tokio::io::AsyncRead;
 pub(in crate::qualification) struct RetryAttempt<T> {
     pub reply: T,
     pub state_unchanged: bool,
-    pub server_ts: u64,
+    pub server_ts: Option<u64>,
 }
 
 /// Runs at most five attempts, logging the server timestamp supplied with each reply.
@@ -46,22 +46,34 @@ pub(in crate::qualification) async fn retry_busy<T>(
 async fn retry_busy_observed<T>(
     step: &str,
     is_busy: impl Fn(&T) -> bool,
-    mut attempt: impl AsyncFnMut() -> TestResult<RetryAttempt<T>>,
+    attempt: impl AsyncFnMut() -> TestResult<RetryAttempt<T>>,
     mut log: impl FnMut(&str),
 ) -> TestResult<T> {
-    const MAX_ATTEMPTS: usize = 5;
+    retry_busy_bounded(5, is_busy, attempt, |number, observation| {
+        if let Some(server_ts) = observation.server_ts {
+            log(&format!(
+                "RETRY step={step} attempt={number} server_ts={server_ts}"
+            ));
+        } else {
+            log(&format!("RETRY step={step} attempt={number}"));
+        }
+    })
+    .await
+}
+
+/// Uses the caller's bounded attempt count and logs each observed reply.
+pub(super) async fn retry_busy_bounded<T>(
+    max_attempts: usize,
+    is_busy: impl Fn(&T) -> bool,
+    mut attempt: impl AsyncFnMut() -> TestResult<RetryAttempt<T>>,
+    mut log: impl FnMut(usize, &RetryAttempt<T>),
+) -> TestResult<T> {
     let mut number = 1;
     loop {
-        let RetryAttempt {
-            reply,
-            state_unchanged,
-            server_ts,
-        } = attempt().await?;
-        log(&format!(
-            "RETRY step={step} attempt={number} server_ts={server_ts}"
-        ));
-        if !is_busy(&reply) || !state_unchanged || number == MAX_ATTEMPTS {
-            return Ok(reply);
+        let observation = attempt().await?;
+        log(number, &observation);
+        if !is_busy(&observation.reply) || !observation.state_unchanged || number >= max_attempts {
+            return Ok(observation.reply);
         }
         number += 1;
     }

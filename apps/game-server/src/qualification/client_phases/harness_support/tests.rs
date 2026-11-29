@@ -16,7 +16,7 @@ async fn busy_retry_logs_each_attempt_and_stops_at_five() -> TestResult {
             Ok(RetryAttempt {
                 reply: LogoutResult::Busy,
                 state_unchanged: true,
-                server_ts: 100 + attempts,
+                server_ts: Some(100 + attempts),
             })
         },
         |line| logs.push(line.to_owned()),
@@ -48,7 +48,7 @@ async fn busy_retry_returns_first_terminal_reply_or_error() -> TestResult {
                 LogoutResult::Accepted
             },
             state_unchanged: true,
-            server_ts: 200,
+            server_ts: Some(200),
         })
     })
     .await?;
@@ -61,7 +61,7 @@ async fn busy_retry_returns_first_terminal_reply_or_error() -> TestResult {
         Ok(RetryAttempt {
             reply: LogoutResult::Busy,
             state_unchanged: false,
-            server_ts: 201,
+            server_ts: Some(201),
         })
     })
     .await?;

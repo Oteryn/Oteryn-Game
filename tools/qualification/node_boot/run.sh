@@ -179,6 +179,59 @@ if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
 fi
 readonly BOOTSTRAP_ACCOUNTS
 source "$GAME_SOURCE/tools/qualification/node_boot/activation_wait.sh"
+# Give the journey runner the same parsed range used by the fixture and verifier.
+node_boot_row_selection() { # batch|w19a|g22
+  python3 - "$1" "${OTERYN_E2E_ROW_BATCH-0:15}" "${NODE_BOOT_E2E_ONLY:-}" <<'PY_ROW_SELECTION'
+import os
+import re
+import struct
+import sys
+
+def env_text(value, default):
+    try:
+        return os.fsencode(value).decode("utf-8")
+    except UnicodeDecodeError:
+        # Rust env::var treats non-Unicode values as unset at this caller.
+        return default
+
+mode, raw_batch, raw_groups = sys.argv[1:]
+batch = env_text(raw_batch, "0:15")
+usize_max = (1 << (8 * struct.calcsize("P"))) - 1
+if batch == "all":
+    start, length = 0, usize_max
+else:
+    # Match Rust's unsigned decimal parser, including one optional leading +.
+    match = re.fullmatch(r"\+?([0-9]+):\+?([0-9]+)", batch)
+    if not match:
+        sys.exit(0)
+    digits = tuple(part.lstrip("0") or "0" for part in match.groups())
+    if any(len(part) > len(str(usize_max)) for part in digits):
+        sys.exit(0)
+    start, length = map(int, digits)
+    if max(start, length) > usize_max:
+        sys.exit(0)
+
+if mode == "batch":
+    print(batch if batch == "all" else f"{start}:{length}")
+else:
+    groups = env_text(raw_groups, "").strip()
+    if not groups or "rows" in (group.strip() for group in groups.split(",")):
+        # Indices passed to e2e_row_selected in the Rust journeys.
+        rows = {"w19a": ((12, "W19a.full"), (216, "W19a.client")),
+                "g22": ((254, "G22.full"),)}
+        for index, row in rows[mode]:
+            if index >= start and index - start < length:
+                print(row)
+PY_ROW_SELECTION
+}
+
+# G22 owns a disposable Store wallet and the matching purpose identity.
+export NODE_BOOT_G22=0
+if [[ "$NODE_BOOT_LIFECYCLE" == native_reference && "$NODE_BOOT_WORLD" == 1 &&
+      -n "$(node_boot_row_selection g22)" ]]; then
+  export NODE_BOOT_G22=1 NODE_BOOT_STORE_BROWSE=1
+fi
+
 NODE_ACTIVATION_WAIT_SECONDS="$(node_activation_wait_seconds "$NODE_BOOT_WORLD" "$NODE_BOOT_SPELLS")"
 NODE_GAMEPLAY_ENV=()
 NODE_NPC_ARGS=()
@@ -1127,50 +1180,6 @@ PY_RUNTIME_DIAGNOSTICS
 stage_rows() { sed -nE "s/.*e2e_all scenario=([^ ]+\.full) status=$2( |$).*/\1/p; s/.*e2e_all scenario=([^ ]+\.client) status=$2 seconds=[^ ]+ evidence=replay:[^ ]+.*/\1/p; /status=FAIL/ s/.*e2e_all scenario=([^ ]+\.client) status=$2( |$).*/\1/p" "$1" | sort -u; }
 # Row ids listed in the known-failure file (first field, comments skipped); a missing file lists none.
 known_rows() { [[ -f $1 ]] && grep -vE '^[[:space:]]*(#|$)' "$1" | awk '{print $1}' || true; }
-
-# Give the journey runner the same parsed range used by the fixture and verifier.
-node_boot_row_selection() { # batch|w19a
-  python3 - "$1" "${OTERYN_E2E_ROW_BATCH-0:15}" "${NODE_BOOT_E2E_ONLY:-}" <<'PY_ROW_SELECTION'
-import os
-import re
-import struct
-import sys
-
-def env_text(value, default):
-    try:
-        return os.fsencode(value).decode("utf-8")
-    except UnicodeDecodeError:
-        # Rust env::var treats non-Unicode values as unset at this caller.
-        return default
-
-mode, raw_batch, raw_groups = sys.argv[1:]
-batch = env_text(raw_batch, "0:15")
-usize_max = (1 << (8 * struct.calcsize("P"))) - 1
-if batch == "all":
-    start, length = 0, usize_max
-else:
-    # Match Rust's unsigned decimal parser, including one optional leading +.
-    match = re.fullmatch(r"\+?([0-9]+):\+?([0-9]+)", batch)
-    if not match:
-        sys.exit(0)
-    digits = tuple(part.lstrip("0") or "0" for part in match.groups())
-    if any(len(part) > len(str(usize_max)) for part in digits):
-        sys.exit(0)
-    start, length = map(int, digits)
-    if max(start, length) > usize_max:
-        sys.exit(0)
-
-if mode == "batch":
-    print(batch if batch == "all" else f"{start}:{length}")
-else:
-    groups = env_text(raw_groups, "").strip()
-    if not groups or "rows" in (group.strip() for group in groups.split(",")):
-        # Indices passed to e2e_row_selected in the Rust journeys.
-        for index, row in ((12, "W19a.full"), (216, "W19a.client")):
-            if index >= start and index - start < length:
-                print(row)
-PY_ROW_SELECTION
-}
 
 w19a_rows() {
   [[ "$NODE_BOOT_WORLD" == 1 && "${NODE_BOOT_D150_LEGACY:-0}" == 0 ]] || return 0

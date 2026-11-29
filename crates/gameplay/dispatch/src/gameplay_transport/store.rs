@@ -707,6 +707,10 @@ async fn purchase_retained_or_new(
 ) -> Option<wire::StorePurchaseResult> {
     let account = admitted.controller?.account_id;
     let fence = admitted.item_fence?;
+    // Retain foreground priority across the purchase's journal and delivery passes.
+    // A scheduled pass entering between them can otherwise turn a valid purchase
+    // into an untyped refusal, including after Platform accepts the debit.
+    let holder = super::AdmissionRetryBudget::for_foreground_command(owner.root).ok()?;
     let Some(platform) = owner.store.clone() else {
         return Some(refusal(wire::StorePurchaseCode::PurchaseDisabled));
     };
@@ -772,9 +776,19 @@ async fn purchase_retained_or_new(
     );
     let mut retained_request = false;
     let (catalogue, binding, pending) = if cosmetic.is_some() || ordinary_item || stale_quote {
-        retained_request = owner.root.has_store_purchase_request(
-            request.purchase_request_id, account, *fence.character_id.as_bytes(),
-        ).await.ok()?;
+        // Only this pre-write lookup is repeated on holder contention. The
+        // purchase itself still executes once under its immutable request ID.
+        retained_request = holder
+            .retry_command_guard(async || {
+                owner.root.has_store_purchase_request(
+                    request.purchase_request_id, account, *fence.character_id.as_bytes(),
+                ).await.map_err(|error| match error {
+                    crate::durability::store::StoreDurabilityError::Unavailable(error) => error,
+                    _ => crate::durability::DurabilityError::InvalidStoredState,
+                })
+            })
+            .await
+            .ok()?;
 
         let retry = PurchaseRequest {
             purchase_request_id: request.purchase_request_id, account_id: account,

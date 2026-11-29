@@ -50,17 +50,30 @@ def main():
     ]
     steps.append({"name": "routeReplay", "entity": "route", "args": steps[-1]["args"].copy()})
     (work / "route-input.json").write_text(json.dumps(steps[-1]["args"]))
+    g22 = os.environ.get("NODE_BOOT_G22") == "1"
+    if g22:
+        catalogue = Path(__file__).resolve().parents[3] / "rulesets/economy/store/platform-catalogue.json"
+        offers = json.loads(catalogue.read_text())["offers"]
+        offer, = (offer for offer in offers if offer["offer_key"] == "store:exercise-sword")
+        steps.extend([
+            {"name": "g22Catalogue", "entity": "store-catalog", "args": {"file": str(catalogue)}},
+            {"name": "g22Wallet", "entity": "coin-credit", "args": {
+                "accountId": extra_accounts[1], "amount": int(offer["unit_price"]),
+                "operationId": "01934f10-7c00-7000-8000-000000000086",
+            }},
+        ])
     (work / "seed-plan.json").write_text(json.dumps({"steps": steps}))
     (work / "identity.json").write_text(json.dumps({"accounts": accounts, "callback": callback, "client": client,
         "native_origin": f"https://127.0.0.1:{native_port}", "portal_binary": str(binary)}))
     (work / "oauth.json").write_text(json.dumps({"enabled": True, "clients": [{"client_id": client, "redirect_uris": [callback]}]}))
     custody = work / "portal" / "secrets" / "admission-custody"
     custody_args = shlex.quote(json.dumps({"directory": str(custody), "purpose": "fresh_admission"}))
-    # The pinned portal gates balance alongside purchase. No delivery unit kind
-    # is enabled in this disposable browse profile.
+    # The pinned portal gates balance alongside purchase. G22 enables only the
+    # item delivery kind used by its testing-wallet purchase.
+    unit_kinds = '["ITEM"]' if g22 else '[]'
     store_browse = (
         '  export PRODUCTS_ENTITLEMENTS_STORE_PURCHASE_ENABLED=true\n'
-        '  export PRODUCTS_ENTITLEMENTS_STORE_ENABLED_UNIT_KINDS="[]"\n'
+        f"  export PRODUCTS_ENTITLEMENTS_STORE_ENABLED_UNIT_KINDS='{unit_kinds}'\n"
         if os.environ.get("NODE_BOOT_STORE_BROWSE") == "1" else ""
     )
     launcher = work / "portal-exec"

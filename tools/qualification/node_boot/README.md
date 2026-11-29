@@ -79,20 +79,19 @@ through readiness. `world_loader` records the client's local production-loader
 duration. The focused `node_boot_qualification_world_loader` library test loads
 the same bundle without sudo and checks the temple protection zone and reachable depot.
 
-Run the G22 read-only Store journey against the pinned portal-rs binary.
+Run the G22 Store journey against the pinned portal-rs binary.
 
 ```sh
-NODE_BOOT_STORE_BROWSE=1 NODE_BOOT_SKIP_BASIC=1 NODE_BOOT_E2E_ONLY=rows \
+NODE_BOOT_SKIP_BASIC=1 NODE_BOOT_E2E_ONLY=rows \
   OTERYN_E2E_ROW_BATCH=254:1 PLATFORM_SOURCE=/path/to/pinned/platform \
   bash tools/qualification/node_boot/run.sh
 ```
 
-The disposable profile installs the dedicated Store identity and enables the
-balance route with an empty set of purchasable unit kinds. It disables T94 for
-this run because the pinned harness has no T94 certificate. Look for `G22_CHECK`
-evidence for the catalogue, five sort orders and fresh-session readback. The
-full row still requires a sandbox-funded purchase against the activated
-Platform catalogue and a resulting popularity increment.
+Selecting G22 installs the dedicated Store identity, activates the pinned
+catalogue, and funds the packet character through the Platform testing wallet.
+It disables T94 because the pinned harness has no T94 certificate. Look for
+`G22_CHECK` evidence for the exact catalogue, five sort orders, the accepted
+purchase and its popularity count after a fresh admission.
 
 To qualify the preserved full spell manifest through the same topology:
 
