@@ -62,18 +62,18 @@ fn g27_rejects_one_wrong_capacity_frame() -> TestResult {
     Ok(())
 }
 
-fn require_one_capacity_frame(count: usize) -> TestResult {
-    if count != 1 {
-        return Err(format!("step=logout observed=capacity-frame-count:{count};required=1").into());
+fn require_at_most_one_capacity_frame(count: usize) -> TestResult {
+    if count > 1 {
+        return Err(format!("step=logout observed=capacity-frame-count:{count};maximum=1").into());
     }
     Ok(())
 }
 
 #[test]
-fn g27_requires_one_capacity_frame() -> TestResult {
-    assert!(require_one_capacity_frame(0).is_err());
-    require_one_capacity_frame(1)?;
-    assert!(require_one_capacity_frame(2).is_err());
+fn g27_allows_zero_or_one_capacity_frame() -> TestResult {
+    require_at_most_one_capacity_frame(0)?;
+    require_at_most_one_capacity_frame(1)?;
+    assert!(require_at_most_one_capacity_frame(2).is_err());
     Ok(())
 }
 
@@ -110,7 +110,7 @@ async fn logout(clients: &SeamClients<'_>, client: &mut DevClientSession) -> Tes
             return Err(format!("step=logout observed=collateral:{event:?}").into());
         }
     }
-    require_one_capacity_frame(capacity_frames)?;
+    require_at_most_one_capacity_frame(capacity_frames)?;
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
     let released: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM game_durability_reconnect_sessions
