@@ -108,17 +108,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             position.floor = self.runtime_floor(position.floor);
         }
         // Magic Rope and Find Fiend use the parameter cast owner without text.
-        let uses_parameter_owner = self.spells.source_indexed(intent.spell).is_some_and(|(spell, _)| {
-            actor_spell::is_find_fiend(spell)
-                || matches!(&spell.execution, crate::spell::Execution::NativeProfile(profile)
-                    if profile.spell()["execution"]["native_behavior"]["key"].as_str() == Some("vertical_move"))
-        });
-        let implicit = uses_parameter_owner.then_some(
-            oteryn_protocol_oteryn::actor_spell_v2::ParameterSpellCastIntent {
+        let implicit = self.spells.source_indexed(intent.spell).and_then(|(spell, _)| {
+            let intent = if actor_spell::is_find_fiend(spell) {
+                actor_spell::SpellCastIntent {
+                    target: actor_spell::SpellTarget::None,
+                    aim_at_target: false,
+                    ..intent
+                }
+            } else if matches!(&spell.execution, crate::spell::Execution::NativeProfile(profile)
+                if profile.spell()["execution"]["native_behavior"]["key"].as_str() == Some("vertical_move"))
+            {
+                intent
+            } else {
+                return None;
+            };
+            Some(oteryn_protocol_oteryn::actor_spell_v2::ParameterSpellCastIntent {
                 intent,
                 parameter: None,
-            },
-        );
+            })
+        });
         let parameter = parameter.or(implicit.as_ref());
         if self.staff_muted(game_session_id).await {
             return Some(actor_spell::SpellCastOutcome::rejected());

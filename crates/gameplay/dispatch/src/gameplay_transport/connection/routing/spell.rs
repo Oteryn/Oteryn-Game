@@ -31,6 +31,12 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     Some({
         match decoded {
             Ok(mut intent) => {
+                if !authority.core_spell_feedback_available(admitted, intent.spell) {
+                    return Some(Dispatch::Spell(SpellCastOutcome {
+                        disposition: actor_spell::SpellCastDisposition::NotAvailable,
+                        vitals: None,
+                    }));
+                }
                 if let oteryn_protocol_oteryn::actor_spell::SpellTarget::Position(position) =
                     intent.target
                 {

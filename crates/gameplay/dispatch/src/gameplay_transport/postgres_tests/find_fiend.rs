@@ -19,3 +19,18 @@ fn find_fiend_explicit_cast_projects_signed_floors() -> TestResult {
 fn find_fiend_database_wait_allows_an_unrelated_position_read() -> TestResult {
     scenario(112)
 }
+
+#[test]
+fn find_fiend_core_cast_without_chat_does_not_spend_mana() -> TestResult {
+    scenario(113)
+}
+
+#[test]
+fn find_fiend_arena_relocation_during_sql_keeps_connection() -> TestResult {
+    scenario(114)
+}
+
+#[test]
+fn find_fiend_action_bar_target_aim_delivers_private_feedback() -> TestResult {
+    scenario(115)
+}

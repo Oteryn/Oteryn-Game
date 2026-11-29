@@ -1747,6 +1747,22 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             .await
     }
 
+    fn core_spell_feedback_available(
+        &self,
+        admitted: &AdmittedSession,
+        spell: std::num::NonZeroU32,
+    ) -> bool {
+        !self
+            .spells
+            .indexed(spell)
+            .is_some_and(actor_spell::is_find_fiend)
+            || (admitted
+                .continuity
+                .selected_capabilities
+                .contains(oteryn_protocol_oteryn::chat::CAPABILITY_CHAT_V1)
+                && self.states.chat.knows(admitted.game_session_id))
+    }
+
     async fn cast_spell_completion(
         &self,
         actor: ExactActorRef,

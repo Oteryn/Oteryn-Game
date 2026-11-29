@@ -1685,6 +1685,15 @@ pub trait FreshAdmissionAuthority {
         async { SpellCastOutcome::rejected() }
     }
 
+    /// Whether this connection can receive the feedback required by an ordinary spell cast.
+    fn core_spell_feedback_available(
+        &self,
+        _admitted: &AdmittedSession,
+        _spell: std::num::NonZeroU32,
+    ) -> bool {
+        true
+    }
+
     /// None keeps an ambiguously committed original spell outstanding. It is
     /// never encoded as a terminal rejection or advanced to the next CommandId.
     fn cast_spell_completion(

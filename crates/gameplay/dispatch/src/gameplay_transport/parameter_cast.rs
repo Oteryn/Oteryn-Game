@@ -1269,12 +1269,18 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     (None,None)=>return Err(DurabilityError::Unavailable),
                 };
                 let state=states.get(runtime,actor,session).ok_or(DurabilityError::Unavailable)?;
-                let owned=if let Some((read,_,_))=&fiend_io {
+                let owned=if let Some((read,history,_))=&fiend_io {
                     let (position, before) = fiend_caster.as_ref().ok_or(DurabilityError::Unavailable)?;
-                    if state != before || runtime.read_actor_position(actor).ok().as_ref() != Some(position) {
+                    runtime.owner_fence().map_err(|_|DurabilityError::Unavailable)?;
+                    let current_position = runtime.read_actor_position(actor).map_err(|_|DurabilityError::Unavailable)?;
+                    if state != before || current_position != *position {
+                        // A fresh cast has only read facts. A retained attempt or receipt
+                        // still needs reconciliation before the command can advance.
+                        if pending.is_none() && history.is_none() {
+                            return Ok(rejected());
+                        }
                         return Err(DurabilityError::Unavailable);
                     }
-                    runtime.owner_fence().map_err(|_|DurabilityError::Unavailable)?;
                     qualify_owned_cast_read(read,command,&item_fence,runtime,actor,state,active,
                         *access,owner.owner_now().get()).map_err(|_|DurabilityError::Unavailable)?
                 } else {
