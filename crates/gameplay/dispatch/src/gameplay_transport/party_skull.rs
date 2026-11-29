@@ -76,8 +76,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn observe_party_skull(
         &self,
         admitted: AdmittedSession,
-    ) -> Result<Vec<PartyIcon>, DurabilityError> {
-        self.read_party_skull(admitted, None).await
+    ) -> Option<Vec<PartyIcon>> {
+        self.read_party_skull(admitted, None).await.ok()
     }
 
     pub(super) async fn query_party_skull(
@@ -144,7 +144,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let states = self.states.spell_states.lock().await;
             let attack = self.states.attack.lock().await;
             let issued = match budget {
-                Some(budget) => self.root.try_issue_semantic_pass_by(budget.deadline),
+                Some(budget) => self.root.try_issue_semantic_pass_by(budget.deadline.into()),
                 None => self.root.try_issue_semantic_pass(),
             };
             match issued {

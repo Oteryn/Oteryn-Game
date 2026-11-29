@@ -307,7 +307,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         Vec<oteryn_protocol_oteryn::party_skull::PartyIcon>,
         crate::durability::DurabilityError,
     > {
-        self.observe_party_skull(admitted).await
+        self.observe_party_skull(admitted).await.ok_or(crate::durability::DurabilityError::Unavailable)
     }
 
     async fn observe_guild_emblems(
