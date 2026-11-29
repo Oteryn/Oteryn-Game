@@ -7,6 +7,7 @@ use super::*;
 use crate::gameplay_transport::actor_spell::ChannelSpellStates;
 use crate::spell::mana_training::CompiledTrainingFormula;
 use oteryn_gameplay_combat_rules::resolution::{MeleeSkill, SwingWeapon};
+use oteryn_gameplay_foundation::scheduled_events::{NEUTRAL_RATE, current_rates, scale_gain};
 use oteryn_gameplay_progression::hit_training::{HitBlock, HitTrainingCounters, SkillFamily};
 
 /// The players whose banked tries reach a level in this owner pass.
@@ -69,10 +70,13 @@ pub(in crate::gameplay_transport) fn train_hit(
     let Some(state) = states.get_mut(runtime, actor, session) else {
         return;
     };
-    let rate = oteryn_gameplay_foundation::scheduled_events::current_rates().skill;
-    let Ok(trained) = state.train_skill(family, now, formula, |hits| {
-        oteryn_gameplay_foundation::scheduled_events::scale_gain(rule(hits), rate)
-    }) else {
+    let rate = if family == SkillFamily::Fishing {
+        NEUTRAL_RATE
+    } else {
+        current_rates().skill
+    };
+    let Ok(trained) = state.train_skill(family, now, formula, |hits| scale_gain(rule(hits), rate))
+    else {
         return;
     };
     if trained.checkpoint_due && !due.contains(&(actor, session)) {
@@ -94,6 +98,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 #[allow(clippy::expect_used)]
 mod tests {
     use super::*;
+    use oteryn_gameplay_foundation::scheduled_events::{
+        EventRates, Schedule, content_schedule, test_clock,
+    };
 
     const fn melee(skill: MeleeSkill) -> SwingWeapon {
         SwingWeapon::Melee {
@@ -140,16 +147,21 @@ mod tests {
         assert_eq!(hits.block_hit(true), 1);
     }
 
-    /// Whether `tries` banked by one real `train_hit` reach the next sword level of a fresh
-    /// player while `now` reads a W05d event schedule (skill rate 200%) on this thread.
-    fn tries_reach_a_level(tries: u64, now: Option<i64>) -> bool {
-        use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
-        let schedule = Schedule::parse(
+    fn double_skill_schedule() -> Schedule {
+        Schedule::parse(
             r#"{"events":[{"name":"w05d","startdate":"01/01/2030","enddate":"01/02/2030",
                 "ingame":{"skillrate":200}}]}"#,
         )
-        .expect("schedule");
-        let _clock = now.map(|now| test_clock::set(schedule, now));
+        .expect("schedule")
+    }
+
+    fn player_with_training() -> (
+        ChannelRuntimeV1,
+        ExactActorRef,
+        GameSessionId,
+        ChannelSpellStates,
+        CompiledTrainingFormula,
+    ) {
         let formula = CompiledTrainingFormula::from_profile(
             include_bytes!(
                 "../../../../../../tools/content-schema/native-gameplay/build-training.json"
@@ -179,6 +191,14 @@ mod tests {
             .expect("live player")
             .enable_owned_training(&build, &formula)
             .expect("owned training");
+        (runtime, actor, session, states, formula)
+    }
+
+    /// Whether `tries` banked by one real `train_hit` reach the next sword level of a fresh
+    /// player while `now` reads a W05d event schedule (skill rate 200%) on this thread.
+    fn tries_reach_a_level(tries: u64, now: Option<i64>) -> bool {
+        let _clock = now.map(|now| test_clock::set(double_skill_schedule(), now));
+        let (runtime, actor, session, mut states, formula) = player_with_training();
         let mut due = TrainingDue::new();
         train_hit(
             &mut states,
@@ -210,6 +230,72 @@ mod tests {
         }
         for now in [START, END] {
             assert!(tries_reach_a_level(short, Some(now)), "doubled at an edge");
+        }
+    }
+
+    #[test]
+    fn scheduled_skill_rate_excludes_fishing() {
+        use crate::durability::character_build::BuildOccurrence;
+        use oteryn_gameplay_progression::hit_training::FISHING_TRIES_PER_USE;
+
+        let _clock = test_clock::set(double_skill_schedule(), 1_893_456_000);
+        let (runtime, actor, session, mut states, formula) = player_with_training();
+        let mut due = TrainingDue::new();
+        train_hit(
+            &mut states,
+            &runtime,
+            Some(&formula),
+            actor,
+            session,
+            swing_family(melee(MeleeSkill::Sword)),
+            2,
+            |hits| hits.melee_hit(HitBlock::Unblocked),
+            &mut due,
+        );
+        train_hit(
+            &mut states,
+            &runtime,
+            Some(&formula),
+            actor,
+            session,
+            SkillFamily::Fishing,
+            2,
+            |_| FISHING_TRIES_PER_USE,
+            &mut due,
+        );
+        let occurrence =
+            BuildOccurrence::from_bytes([0, 0, 0, 0, 0, 0, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 1])
+                .expect("training occurrence");
+        let checkpoint = states
+            .get_mut(&runtime, actor, session)
+            .expect("live player")
+            .prepare_training_checkpoint(2, &formula, occurrence, true)
+            .expect("valid checkpoint")
+            .expect("banked training");
+        let skills = checkpoint.request.after.skills();
+        assert_eq!(skills[SkillFamily::Sword.index()].1, 2);
+        assert_eq!(
+            skills[SkillFamily::Fishing.index()].1,
+            FISHING_TRIES_PER_USE
+        );
+    }
+
+    #[test]
+    fn event_schedule_announced_rows_load() {
+        let doubled = EventRates {
+            experience: 200,
+            skill: 200,
+            ..EventRates::default()
+        };
+        let schedule = content_schedule();
+        for (start, end_exclusive) in [
+            (1_788_508_800, 1_788_768_000), // CipSoft news 8924: September 4–7, 08:00 UTC.
+            (1_795_165_200, 1_795_424_400), // CipSoft news 9050: November 20–23, 09:00 UTC.
+        ] {
+            assert_eq!(schedule.rates_at(start - 1), EventRates::default());
+            assert_eq!(schedule.rates_at(start), doubled);
+            assert_eq!(schedule.rates_at(end_exclusive - 1), doubled);
+            assert_eq!(schedule.rates_at(end_exclusive), EventRates::default());
         }
     }
 }
