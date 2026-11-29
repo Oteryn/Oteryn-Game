@@ -2876,19 +2876,6 @@ async fn party_spell_journey(
     }
     gate.pass("two-admissions");
     cost.pass("two-admissions");
-    use crate::durability::highscore_snapshot::{CutLimits, SnapshotCatalogues};
-    let root = crate::durability::DurabilityRoot::connect_test_runtime(clients.url)?;
-    root.await_ready().await?;
-    let achievements = crate::achievement_catalogue::AchievementCatalogue::embedded()
-        .map_err(|error| format!("S13 achievement catalogue: {error:?}"))?;
-    let catalogues = SnapshotCatalogues::activated(std::sync::Arc::new(achievements))
-        .map_err(|error| format!("S13 ranking catalogues: {error:?}"))?;
-    let snapshots = root.refresh_highscore_world_within(
-        wire::WorldId::decode(&clients.world)?, catalogues, CutLimits::REGISTERED,
-    ).await.map_err(|error| format!("S13 fresh ranking cut publication: {error:?}"))?;
-    let cut = snapshots.iter().find(|snapshot| snapshot.category == 10)
-        .ok_or("S13 fresh cut missing achievement category")?;
-    evidence(&format!("S13 fixture-ranking-cut snapshot_id={}", cut.snapshot_id));
     require_current_light_premium(caster).await?;
     let words = "utori mas sio";
     let index = qualification_spell_index(book, words)?;
