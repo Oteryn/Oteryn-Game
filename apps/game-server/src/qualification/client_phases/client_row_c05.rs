@@ -7,8 +7,7 @@ use std::cell::Cell;
 
 const INITIAL_MODES: u8 = 30;
 const WHITELIST_ONLY: u8 = 2;
-const REPLAY_TEST: &str =
-    "exiva_settings::e2e_c05::e2e_c05_replays_exiva_mode_change_and_player_list";
+const REPLAY_TEST: &str = "play::feature_0147_exiva_settings::protocol::replay_c05::e2e_c05_replays_exiva_mode_change_and_player_list";
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     // This is a journey budget for several admissions and logout drains.
@@ -138,6 +137,26 @@ async fn journey(clients: &SeamClients<'_>, stage: &Cell<&'static str>) -> TestR
         return Err("C05 mixed-mode settings lacked an accepted receipt".into());
     }
     let mixed_modes = require_list(&mut target, 21, &[]).await?;
+    let (reply, feedback) =
+        full_row_c05::cast(&mut caster, &target_name, CommandStatus::Accepted, true).await?;
+    if reply.disposition != ChatDisposition::Ok
+        || feedback != [format!("{target_name} is standing next to you.")]
+    {
+        return Err("C05 mixed Allow Everyone did not admit an unrelated caster".into());
+    }
+    let mut add = vec![6];
+    add.extend(caster_name.as_bytes());
+    let expected = [(caster_id, caster_name.clone())];
+    if settings(&mut target, &add).await?.payload != [1] {
+        return Err("C05 mixed-mode AddName lacked an accepted receipt".into());
+    }
+    let mixed_added = require_list(&mut target, 21, &expected).await?;
+    let mut remove = vec![2];
+    remove.extend(caster_id);
+    if settings(&mut target, &remove).await?.payload != [1] {
+        return Err("C05 mixed-mode cleanup lacked an accepted receipt".into());
+    }
+    require_list(&mut target, 21, &[]).await?;
     stage.set("enable-whitelist");
     if settings(&mut target, &[0, WHITELIST_ONLY]).await?.payload != [1] {
         return Err("C05 SetModes lacked an accepted receipt".into());
@@ -147,14 +166,12 @@ async fn journey(clients: &SeamClients<'_>, stage: &Cell<&'static str>) -> TestR
     require_protected(&mut caster, &target_name, "empty whitelist").await?;
 
     stage.set("add-name");
-    let mut add = vec![6];
-    add.extend(caster_name.as_bytes());
     if settings(&mut target, &add).await?.payload != [1] {
         return Err("C05 AddName lacked an accepted receipt".into());
     }
-    let expected = [(caster_id, caster_name.clone())];
     let added = require_list(&mut target, WHITELIST_ONLY, &expected).await?;
-    if mixed_modes.server_sequence >= modes.server_sequence
+    if mixed_modes.server_sequence >= mixed_added.server_sequence
+        || mixed_added.server_sequence >= modes.server_sequence
         || modes.server_sequence >= added.server_sequence
     {
         return Err("C05 List sequence did not advance".into());
@@ -182,6 +199,8 @@ async fn journey(clients: &SeamClients<'_>, stage: &Cell<&'static str>) -> TestR
         )
         .into());
     }
+    stage.set("regenerate-before-granted-locate");
+    full_row_c05::await_full_mana(&mut caster, &mut target).await?;
     stage.set("granted-locate");
     let (locate, feedback) =
         full_row_c05::cast(&mut caster, &target_name, CommandStatus::Accepted, false).await?;
@@ -239,21 +258,23 @@ async fn journey(clients: &SeamClients<'_>, stage: &Cell<&'static str>) -> TestR
     let session = uuid_text(old_session.as_bytes());
     let capture = Path::new(&capture_root).join(format!("c05-{session}"));
     std::fs::create_dir(&capture)?;
-    std::fs::write(capture.join("c05-mixed-modes.bin"), mixed_modes.payload)?;
-    std::fs::write(capture.join("c05-modes.bin"), modes.payload)?;
-    std::fs::write(capture.join("c05-list.bin"), added.payload)?;
+    std::fs::write(capture.join("c05-mixed-modes.bin"), &mixed_modes.payload)?;
+    std::fs::write(capture.join("c05-mixed-list.bin"), &mixed_added.payload)?;
+    std::fs::write(capture.join("c05-modes.bin"), &modes.payload)?;
+    std::fs::write(capture.join("c05-list.bin"), &added.payload)?;
     let hex: String = caster_id.iter().map(|byte| format!("{byte:02x}")).collect();
+    let results = [&mixed_modes, &mixed_added, &modes, &added];
+    let sequences = results
+        .iter()
+        .map(|result| format!("{}:{}", result.command_id, result.server_sequence))
+        .collect::<Vec<_>>()
+        .join(",");
     std::fs::write(
         capture.join("c05-expected.txt"),
         format!(
-            "modes={WHITELIST_ONLY}\nplayer={hex} {caster_name}\nsession={session}\nsequences={}:{}:{}\n",
-            mixed_modes.server_sequence, modes.server_sequence, added.server_sequence
+            "modes={WHITELIST_ONLY}\nplayer={hex} {caster_name}\nsession={session}\nsequences={sequences}\n"
         ),
     )?;
-    let sequences = format!(
-        "{}:{}:{}",
-        mixed_modes.server_sequence, modes.server_sequence, added.server_sequence
-    );
     stage.set("named-ui-replay");
     let output = tokio::task::spawn_blocking(move || {
         std::process::Command::new(replay_binary)

@@ -1,0 +1,107 @@
+use super::*;
+use oteryn_client_ui::exiva_settings::{PlayerList, panel_text};
+
+type Expectation = (u8, [u8; 16], String);
+
+fn parse_expected(text: &str) -> Result<Expectation, Box<dyn std::error::Error>> {
+    let mut modes = None;
+    let mut player = None;
+    for line in text.lines() {
+        if let Some(value) = line.strip_prefix("modes=") {
+            modes = Some(value.parse::<u8>()?);
+        } else if let Some(value) = line.strip_prefix("player=") {
+            player = value.split_once(' ');
+        }
+    }
+    let (hex, name) = player.ok_or("expected player absent")?;
+    let mut id = [0_u8; 16];
+    for (at, byte) in id.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(hex.get(at * 2..at * 2 + 2).ok_or("short player id")?, 16)?;
+    }
+    Ok((modes.ok_or("expected modes absent")?, id, name.to_owned()))
+}
+
+#[test]
+#[ignore = "requires C05 live captures and the admission session from the qualification row"]
+fn e2e_c05_replays_exiva_mode_change_and_player_list() -> Result<(), Box<dyn std::error::Error>> {
+    let path = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("missing C05 capture directory")?;
+    let expected_session = std::env::var("OTERYN_C05_REPLAY_SESSION")?;
+    let path = std::path::Path::new(&path);
+    let expected = std::fs::read_to_string(path.join("c05-expected.txt"))?;
+    let session = expected
+        .lines()
+        .find_map(|line| line.strip_prefix("session="));
+    if session != Some(expected_session.as_str()) {
+        return Err("C05 capture belongs to another session".into());
+    }
+    let sequences = expected
+        .lines()
+        .find_map(|line| line.strip_prefix("sequences="));
+    let expected_sequences = std::env::var("OTERYN_C05_REPLAY_SEQUENCES")?;
+    if sequences != Some(expected_sequences.as_str()) {
+        return Err("C05 capture sequences differ from the live List results".into());
+    }
+    let (modes, id, name) = parse_expected(&expected)?;
+    let outbox = Outbox(Default::default());
+    outbox.exiva_initialize(true);
+    let ids = expected_sequences
+        .split(',')
+        .map(|pair| {
+            let (command, sequence) = pair
+                .split_once(':')
+                .ok_or("missing command sequence pair")?;
+            Ok::<_, Box<dyn std::error::Error>>((command.parse::<u64>()?, sequence.parse::<u64>()?))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let [
+        mixed_empty,
+        mixed_populated,
+        whitelist_empty,
+        whitelist_populated,
+    ] = ids.as_slice()
+    else {
+        return Err("C05 replay requires four live list receipts".into());
+    };
+    for (file, (command_id, sequence), modes, populated) in [
+        ("c05-mixed-modes.bin", *mixed_empty, 21, false),
+        ("c05-mixed-list.bin", *mixed_populated, 21, true),
+        ("c05-modes.bin", *whitelist_empty, modes, false),
+        ("c05-list.bin", *whitelist_populated, modes, true),
+    ] {
+        let result = oteryn_session::GatedCommandResult {
+            command_id,
+            status: oteryn_session::CommandStatus::Accepted,
+            server_sequence: sequence,
+            payload: std::fs::read(path.join(file))?,
+        };
+        lock(&outbox.0).exiva.pending = true;
+        outbox.exiva_result(&result);
+        let mailbox = lock(&outbox.0);
+        assert!(!mailbox.exiva.pending);
+        let players = if populated {
+            vec![(id, name.clone())]
+        } else {
+            vec![]
+        };
+        let expected_text = if populated {
+            format!("Exiva allow list (1/100)\r\n{name}")
+        } else {
+            "Exiva allow list (0/100)\r\n".to_owned()
+        };
+        assert_eq!(mailbox.exiva.list, Some(PlayerList { modes, players }));
+        assert_eq!(panel_text(&mailbox.exiva), expected_text);
+    }
+    let authoritative = lock(&outbox.0).exiva.list.clone();
+    for payload in [vec![0], vec![2, 0xe0, 0]] {
+        outbox.exiva_result(&oteryn_session::GatedCommandResult {
+            command_id: 0,
+            status: oteryn_session::CommandStatus::Accepted,
+            server_sequence: 0,
+            payload,
+        });
+        let mailbox = lock(&outbox.0);
+        assert_eq!(mailbox.exiva.list, authoritative);
+        assert!(mailbox.exiva.error.is_some());
+    }
+    Ok(())
+}

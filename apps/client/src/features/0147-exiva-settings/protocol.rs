@@ -33,3 +33,7 @@ impl Outbox {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "replay_c05.rs"]
+mod replay_c05;

@@ -244,12 +244,19 @@ pub(super) async fn connect_target(
     Ok(target)
 }
 
-fn verify_initial_capacity(log: &str, session: &str) -> TestResult {
-    let marker = format!(
-        "event=qualification_capacity_unavailable session={session} stage=initial_capacity"
-    );
-    if log.lines().any(|line| line.contains(&marker)) {
-        return Err(format!("C05 initial capacity publication failed for {session}").into());
+fn verify_initial_capacity(log: &str, session: &str, sequence: u64) -> TestResult {
+    let marker =
+        format!("event=qualification_capacity_initial session={session} sequence={sequence}");
+    if log
+        .lines()
+        .filter(|line| line.ends_with(&marker) || line.contains(&format!("{marker} ")))
+        .count()
+        != 1
+    {
+        return Err(format!(
+            "C05 missing initial capacity publication for {session} sequence={sequence}"
+        )
+        .into());
     }
     Ok(())
 }
@@ -258,14 +265,20 @@ async fn require_admission_capacity(
     client: &mut DevClientSession,
     expected: (u32, u32),
 ) -> TestResult {
-    // Visibility can defer the first observation. Observe the next scheduled
-    // five-second refreshes without sending a retry or changing the expected frame.
     let deadline = tokio::time::Instant::now() + Duration::from_secs(12);
     loop {
-        if check_quiet(client, None, Some(expected))? {
+        let mut first_sequence = None;
+        for event in client.take_events() {
+            check_capacity(&event, Some(expected))?;
+            check_collateral(&event)?;
+            if let SessionEvent::InventoryCapacity(delta) = event {
+                first_sequence.get_or_insert(delta.server_sequence);
+            }
+        }
+        if let Some(sequence) = first_sequence {
             let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
             let log = std::fs::read_to_string(required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?;
-            return verify_initial_capacity(&log, &session);
+            return verify_initial_capacity(&log, &session, sequence);
         }
         if tokio::time::Instant::now() >= deadline {
             return Err(
@@ -273,6 +286,35 @@ async fn require_admission_capacity(
             );
         }
         client.service_liveness(Duration::from_millis(50)).await?;
+    }
+}
+
+pub(super) async fn await_full_mana(
+    client: &mut DevClientSession,
+    target: &mut DevClientSession,
+) -> TestResult {
+    let mut before = *client
+        .actor_vitals()
+        .ok_or("C05 missing vitals before regeneration")?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
+    loop {
+        check_quiet(client, Some(before), Some((67_000, 44_730)))?;
+        before = *client
+            .actor_vitals()
+            .ok_or("C05 missing regeneration vitals")?;
+        if before.mana == before.max_mana {
+            return Ok(());
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err("C05 caster did not regenerate to full mana".into());
+        }
+        let (caster_live, target_live) = tokio::join!(
+            client.service_liveness(Duration::from_millis(50)),
+            target.service_liveness(Duration::from_millis(50))
+        );
+        caster_live?;
+        target_live?;
+        check_quiet(target, None, Some((60_000, 37_730)))?;
     }
 }
 
@@ -707,9 +749,11 @@ mod tests {
 
     #[test]
     fn later_capacity_refresh_cannot_mask_initial_miss() {
-        let log = "event=qualification_capacity_unavailable session=target stage=initial_capacity";
-        assert!(verify_initial_capacity(log, "target").is_err());
-        assert!(verify_initial_capacity(log, "other").is_ok());
+        let log = "event=qualification_capacity_initial session=target sequence=8";
+        assert!(verify_initial_capacity("", "target", 8).is_err());
+        assert!(verify_initial_capacity(log, "target", 9).is_err());
+        assert!(verify_initial_capacity(log, "other", 8).is_err());
+        assert!(verify_initial_capacity(log, "target", 8).is_ok());
     }
 
     #[test]

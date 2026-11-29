@@ -7,6 +7,7 @@ pub(super) async fn refresh<S, A>(
     stream: &mut S,
     authority: &A,
     session: &mut ServeState,
+    initial: bool,
 ) -> Result<(), ServeEnd>
 where
     S: AsyncRead + AsyncWrite + Unpin,
@@ -33,7 +34,7 @@ where
     session.inventory_capacity_refresh_at = Some(now + std::time::Duration::from_secs(5));
     let Some(capacity) = authority.observe_inventory_capacity(session.admitted).await else {
         #[cfg(feature = "qualification-cast-evidence")]
-        if session.inventory_capacity.is_none() {
+        if initial {
             operator_event(&format!(
                 "event=qualification_capacity_unavailable session={} stage=initial_capacity",
                 crate::gameplay_transport::canonical_uuid(session.admitted.game_session_id.as_bytes())
@@ -43,6 +44,14 @@ where
     };
     if session.inventory_capacity == Some(capacity) {
         return Ok(());
+    }
+    #[cfg(feature = "qualification-cast-evidence")]
+    if initial {
+        operator_event(&format!(
+            "event=qualification_capacity_initial session={} sequence={}",
+            crate::gameplay_transport::canonical_uuid(session.admitted.game_session_id.as_bytes()),
+            session.sequence.saturating_add(1)
+        ));
     }
     super::sidecar::write(stream, session, &DeltaSidecar::InventoryCapacity(capacity)).await?;
     session.inventory_capacity = Some(capacity);

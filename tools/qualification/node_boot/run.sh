@@ -654,7 +654,7 @@ start, length = map(int, match.groups())
 sys.exit(not (start <= 92 < start + length))
 PY_C05_SELECTED
 then
-  cargo +1.100.0 test --locked -p oteryn-client-ui --lib --no-run --message-format=json > "$WORK/c05-replay-build.json"
+  cargo +1.100.0 test --locked -p oteryn-client --lib --no-run --message-format=json > "$WORK/c05-replay-build.json"
   c05_replay_bin="$(python3 - "$WORK/c05-replay-build.json" <<'PY_C05_BINARY'
 import json
 import sys
@@ -664,7 +664,7 @@ with open(sys.argv[1], encoding="utf-8") as build:
         event["executable"]
         for line in build
         if (event := json.loads(line)).get("reason") == "compiler-artifact"
-        and event["target"]["name"] == "oteryn_client_ui"
+        and event["target"]["name"] == "oteryn_client"
         and event["profile"]["test"]
         and event["executable"]
     ]
@@ -1232,7 +1232,7 @@ stage() { # name prerequisite... -- function
       echo "NODE_BOOT_STAGE_FAILED $name rows=$new_rows"
     fi
     if [[ "$name" == seam_stages && -n "${c05_replay_bin:-}" ]] &&
-      ! grep -qE '^SEAM_EVIDENCE C05_REPLAY PASS test=exiva_settings::e2e_c05::e2e_c05_replays_exiva_mode_change_and_player_list$' "$WORK/stage-$name.log"; then
+      ! grep -qE '^SEAM_EVIDENCE C05_REPLAY PASS test=play::feature_0147_exiva_settings::protocol::replay_c05::e2e_c05_replays_exiva_mode_change_and_player_list$' "$WORK/stage-$name.log"; then
       STATUS[$name]="FAIL(C05 replay)"
       echo "NODE_BOOT_STAGE_FAILED $name row=C05.client required_status=exact-replay-pass"
     fi

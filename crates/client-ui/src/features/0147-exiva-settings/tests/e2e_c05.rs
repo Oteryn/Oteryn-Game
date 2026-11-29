@@ -9,65 +9,6 @@ use super::*;
 
 type Expectation = (u8, [u8; 16], String);
 
-fn parse_expected(text: &str) -> Result<Expectation, Box<dyn std::error::Error>> {
-    let mut modes = None;
-    let mut player = None;
-    for line in text.lines() {
-        if let Some(value) = line.strip_prefix("modes=") {
-            modes = Some(value.parse::<u8>()?);
-        } else if let Some(value) = line.strip_prefix("player=") {
-            player = value.split_once(' ');
-        }
-    }
-    let (hex, name) = player.ok_or("expected player absent")?;
-    let mut id = [0_u8; 16];
-    for (at, byte) in id.iter_mut().enumerate() {
-        *byte = u8::from_str_radix(hex.get(at * 2..at * 2 + 2).ok_or("short player id")?, 16)?;
-    }
-    Ok((modes.ok_or("expected modes absent")?, id, name.to_owned()))
-}
-
-#[test]
-#[ignore = "requires C05 live captures and the admission session from the qualification row"]
-fn e2e_c05_replays_exiva_mode_change_and_player_list() -> Result<(), Box<dyn std::error::Error>> {
-    let path = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("missing C05 capture directory")?;
-    let expected_session = std::env::var("OTERYN_C05_REPLAY_SESSION")?;
-    let path = std::path::Path::new(&path);
-    let expected = std::fs::read_to_string(path.join("c05-expected.txt"))?;
-    let session = expected
-        .lines()
-        .find_map(|line| line.strip_prefix("session="));
-    if session != Some(expected_session.as_str()) {
-        return Err("C05 capture belongs to another session".into());
-    }
-    let sequences = expected
-        .lines()
-        .find_map(|line| line.strip_prefix("sequences="));
-    let expected_sequences = std::env::var("OTERYN_C05_REPLAY_SEQUENCES")?;
-    if sequences != Some(expected_sequences.as_str()) {
-        return Err("C05 capture sequences differ from the live List results".into());
-    }
-    let mut mixed = ExivaPanel {
-        selected: true,
-        ..ExivaPanel::default()
-    };
-    assert!(mixed.apply(&std::fs::read(path.join("c05-mixed-modes.bin"))?));
-    assert_eq!(
-        mixed.list,
-        Some(PlayerList {
-            modes: 21,
-            players: Vec::new()
-        })
-    );
-    let mut panel = assert_replay(
-        &std::fs::read(path.join("c05-modes.bin"))?,
-        &std::fs::read(path.join("c05-list.bin"))?,
-        parse_expected(&expected)?,
-    );
-    assert_preserves_authority(&mut panel);
-    Ok(())
-}
-
 #[test]
 fn exiva_panel_applies_list_and_rejects_malformed_payloads() {
     let modes = 21;
