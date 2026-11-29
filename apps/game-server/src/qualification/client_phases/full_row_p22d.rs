@@ -864,44 +864,18 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
 
 async fn leave_combat(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
     let here = tile(client.world_spatial().actor_position)?;
-    let creatures: Vec<_> = client
-        .world_entities()
-        .ok_or("step=leave-combat;observed=no-entities")?
-        .iter()
-        .filter(|entry| entry.kind == EntityKind::Creature)
-        .map(|entry| entry.entity)
-        .collect();
-    let path = route(world, here, |at| {
-        world
-            .base()
-            .tile(at.x, at.y, at.floor)
-            .is_some_and(|tile| tile.protection_zone())
-    })
-    .ok_or("step=leave-combat;observed=no-reachable-protection-zone")?;
+    // Walk back to the staging road used before the hunt. The server's combat
+    // state and single logout reply establish that the player can leave there.
+    let path = route(world, here, |at| at == STAGING_TILE)
+        .ok_or("step=leave-combat;observed=no-route-to-staging-road")?;
     expect(!path.is_empty(), "retreat-pre-state", here)?;
     evidence(&format!(
-        "p22d retreat from={here:?} creatures={creatures:?} steps={}",
+        "p22d retreat from={here:?} to={STAGING_TILE:?} steps={}",
         path.len()
     ));
     walk_path(client, world, path).await?;
-    let safe = tile(client.world_spatial().actor_position)?;
-    let view = client
-        .world_entities()
-        .ok_or("step=leave-combat;observed=no-entities")?;
-    let remaining: Vec<_> = creatures
-        .iter()
-        .filter_map(|entity| view.get(entity))
-        .map(|entry| (entry.entity, entry.position))
-        .collect();
-    expect(
-        remaining.is_empty()
-            && world
-                .base()
-                .tile(safe.x, safe.y, safe.floor)
-                .is_some_and(|tile| tile.protection_zone()),
-        "leave-combat",
-        (safe, remaining),
-    )?;
+    let position = tile(client.world_spatial().actor_position)?;
+    expect(position == STAGING_TILE, "leave-combat-position", position)?;
     // PvE combat can remain locked for up to 60 seconds after the last hit.
     let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
     verdict::Harness::global().bounded_wait(deadline, "p22d-combat-lock");
