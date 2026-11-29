@@ -350,6 +350,21 @@ impl<S: SessionStream> Session<S> {
             .filter(|frame| !frame.is_empty())
     }
 
+    pub(super) fn record_server_save_frame(
+        &mut self,
+        frame: &[u8],
+        payload: &[u8],
+    ) -> Result<(), SessionError> {
+        if let Some(capture) = self.server_save_frame_capture.as_mut()
+            && capture.is_empty()
+            && decode_state_delta(payload)?.domain_id
+                == oteryn_protocol_oteryn::server_save_countdown::STATE_DOMAIN_SERVER_SAVE_COUNTDOWN
+        {
+            capture.extend_from_slice(frame);
+        }
+        Ok(())
+    }
+
     /// Reads the next post-admission frame that is not a `LivenessProbe` (each probe is answered
     /// with a `LivenessAck` first). The envelope is validated as post-admission server traffic
     /// and must carry the admitted `connection_generation`.
@@ -376,13 +391,8 @@ impl<S: SessionStream> Session<S> {
                 continue;
             }
             if envelope.message_type() != MessageType::LivenessProbe {
-                if let Some(capture) = self.server_save_frame_capture.as_mut()
-                    && capture.is_empty()
-                    && envelope.message_type() == MessageType::StateDelta
-                    && decode_state_delta(envelope.payload())?.domain_id
-                        == oteryn_protocol_oteryn::server_save_countdown::STATE_DOMAIN_SERVER_SAVE_COUNTDOWN
-                {
-                    capture.extend_from_slice(&frame);
+                if envelope.message_type() == MessageType::StateDelta {
+                    self.record_server_save_frame(&frame, envelope.payload())?;
                 }
                 return Ok(frame);
             }

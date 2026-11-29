@@ -63,6 +63,38 @@ async fn admitted(snapshot: Vec<u8>) -> Result<(Session<DuplexStream>, DuplexStr
     Ok((session, peer.await??))
 }
 
+#[test]
+fn w05a_idle_read_captures_original_countdown_frame() -> Result<(), BoxError> {
+    block_on(async {
+        let (mut session, mut server) = admitted(SERVER_SAVE_COUNTDOWN_SNAPSHOT.to_vec()).await?;
+        let payload = encode_server_save_countdown(ServerSaveCountdown {
+            ending_epoch: 0,
+            minutes_remaining: 5,
+        })
+        .map_err(|error| format!("{error:?}"))?;
+        let frame = encode_state_delta(
+            1,
+            41,
+            STATE_DOMAIN_SERVER_SAVE_COUNTDOWN,
+            0,
+            1,
+            DELTA_TYPE_SERVER_SAVE_COUNTDOWN_V1,
+            &payload,
+        )?;
+        session.capture_server_save_frame();
+        write_frame(&mut server, &frame).await?;
+        let events = session
+            .wait_for_events(std::time::Duration::from_secs(1))
+            .await?;
+        assert!(matches!(
+            events.as_slice(),
+            [SessionEvent::ServerSaveCountdown(_)]
+        ));
+        assert_eq!(session.take_server_save_frame(), Some(frame));
+        Ok(())
+    })?
+}
+
 fn delta(
     session: &mut Session<DuplexStream>,
     sequence: u64,
