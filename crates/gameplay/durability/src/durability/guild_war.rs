@@ -43,7 +43,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| GuildError::NotCurrent)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_command_semantic_pass().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             let result: Result<GuildWarResult, GuildError> = async {
                 assert_recovery_fence(&mut tx, &recovery).await?;

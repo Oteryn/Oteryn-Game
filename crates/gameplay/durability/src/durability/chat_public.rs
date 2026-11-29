@@ -335,7 +335,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.issue_ready_semantic_pass()
+        self.issue_command_semantic_pass()
             .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {

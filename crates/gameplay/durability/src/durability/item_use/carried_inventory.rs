@@ -128,11 +128,36 @@ impl DurabilityRoot {
         node: &NodeIncarnationProof,
         fence: CurrentCharacterItemFence,
     ) -> Result<ItemUseInventory> {
+        self.read_item_use_inventory_inner(authority, node, fence, false).await
+    }
+
+    /// Required carried-custody read before applying a classified key command.
+    pub async fn read_command_item_use_inventory(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+    ) -> Result<ItemUseInventory> {
+        self.read_item_use_inventory_inner(authority, node, fence, true).await
+    }
+
+    async fn read_item_use_inventory_inner(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        command: bool,
+    ) -> Result<ItemUseInventory> {
         let recovery = authority
             .record_for(self)
             .map_err(|_| ItemUseError::AuthorityRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        let pass = if command {
+            self.issue_command_semantic_pass().await?
+        } else {
+            self.try_issue_semantic_pass()?
+        };
+        pass
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;

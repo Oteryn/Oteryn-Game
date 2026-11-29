@@ -533,6 +533,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let session = admitted.game_session_id;
         let read = self.public_facts(admitted).await;
         let Ok(Some((fence, access, mut facts))) = read else {
+            if crate::durability::DurabilityRoot::command_holder_refused() {
+                return Some(result(ChatDisposition::Rejected));
+            }
             self.states.chat.public_update(&admitted, None);
             // Without current role facts we cannot classify a command-looking Help line
             // as ordinary speech or a moderator mutation. Preserve its pending identity.

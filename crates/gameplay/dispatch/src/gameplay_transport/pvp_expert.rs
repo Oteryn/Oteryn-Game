@@ -1,7 +1,7 @@
 //! Session-owned expert fight modes. World and skull facts always come from fenced SQL reads.
 use super::ComposedFreshAdmission;
 use crate::durability::{DurabilityError, pvp_live, spell_item_transaction as item_tx};
-use crate::foundation::{ChannelRuntimeV1, CommandId, CommandRef, ExactActorRef, GameSessionId};
+use crate::foundation::{CommandId, CommandRef, ExactActorRef, GameSessionId};
 use oteryn_gameplay_combat_rules::pvp::{ExpertMode as RuleMode, WorldPvpType};
 use oteryn_protocol_oteryn::attack::AttackIntentDisposition;
 use oteryn_protocol_oteryn::pvp_expert::{ExpertFightModes, ExpertMode};
@@ -19,29 +19,34 @@ pub(super) fn effective_mode(mode: ExpertMode, black: bool) -> RuleMode {
 impl ComposedFreshAdmission<'_, '_, '_> {
     async fn expert_context(
         &self,
-        runtime: &ChannelRuntimeV1,
-        actor: ExactActorRef,
         session: GameSessionId,
         command_id: u64,
+        digest: [u8; 32],
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
-    ) -> Result<(WorldPvpType, bool), DurabilityError> {
-        let unavailable = |_| DurabilityError::Unavailable;
-        runtime
-            .player_control_facts(actor, session)
-            .map_err(unavailable)?;
-        let fence = self
-            .current_quest_fence_durable(session)
-            .await?
-            .ok_or(DurabilityError::Unavailable)?;
+        command_read: bool,
+    ) -> Result<(WorldPvpType, bool, u64), DurabilityError> {
+        let fence = if command_read {
+            self.root.read_command_gameplay_fence(self.character, session).await
+                .map_err(|error| match error {
+                    crate::durability::character_authority::CharacterAuthorityError::Unavailable(error) => error,
+                    _ => DurabilityError::Unavailable,
+                })?
+        } else {
+            self.current_quest_fence_durable(session).await?
+        }.ok_or(DurabilityError::Unavailable)?;
         let command = CommandRef::new(
             session,
             CommandId::new(command_id).map_err(|_| DurabilityError::Unavailable)?,
         );
-        let pass = self.root.try_issue_semantic_pass()?;
-        let mut context = (self, runtime);
+        let pass = if command_read {
+            self.root.issue_command_semantic_pass().await?
+        } else {
+            self.root.try_issue_semantic_pass()?
+        };
+        let mut context = self;
         pass.run_with_context(&mut context, move |holder, deadline, ctx| {
             Box::pin(async move {
-                let (owner, runtime) = ctx;
+                let owner = *ctx;
                 let mut tx = item_tx::begin_spell_owner_transaction(holder, deadline).await?;
                 let authority = item_tx::assert_spell_item_authority_in_transaction(
                     &mut tx,
@@ -51,7 +56,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     owner.holder,
                     &fence.item_fence(),
                     command,
-                    runtime.content_pin().server_artifact_digest(),
+                    digest,
                 )
                 .await
                 .map_err(|_| DurabilityError::Unavailable)?;
@@ -61,7 +66,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
                 .map_err(|_| DurabilityError::Unavailable)?;
                 tx.rollback().await?;
-                Ok(facts)
+                Ok((facts.0, facts.1, fence.connection_generation.get()))
             })
         })
         .await
@@ -75,14 +80,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         mut modes: ExpertFightModes,
     ) -> Result<AttackIntentDisposition, DurabilityError> {
         let permit = self.try_spell_lane_permit().await?;
+        let digest = {
+            let runtime = self.runtime.lock().await;
+            let states = self.states.spell_states.lock().await;
+            if states.get(&runtime, actor, session).is_none() {
+                return Ok(AttackIntentDisposition::Rejected);
+            }
+            runtime.content_pin().server_artifact_digest()
+        };
+        let (world, black, generation) = self
+            .expert_context(session, command_id, digest, &permit, true)
+            .await?;
         let runtime = self.runtime.lock().await;
         let states = self.states.spell_states.lock().await;
-        if states.get(&runtime, actor, session).is_none() {
+        if runtime.content_pin().server_artifact_digest() != digest
+            || states.get(&runtime, actor, session).is_none()
+            || !states.current_cooldown_transport(actor, session, generation)
+            || !runtime
+                .player_control_facts(actor, session)
+                .is_ok_and(|facts| facts.control_loss.is_none())
+        {
             return Ok(AttackIntentDisposition::Rejected);
         }
-        let (world, black) = self
-            .expert_context(&runtime, actor, session, command_id, &permit)
-            .await?;
         // Global fixes Hardcore to Red Fist; ignore the requested expert choice there.
         if world == WorldPvpType::Hardcore {
             modes.expert = ExpertMode::RedFist;
@@ -115,15 +134,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
     ) -> Option<ExpertFightModes> {
         let permit = self.spell_lane_permit().await?;
+        let digest = {
+            let runtime = self.runtime.lock().await;
+            let states = self.states.spell_states.lock().await;
+            states.get(&runtime, actor, session)?;
+            runtime.player_control_facts(actor, session).ok()?;
+            runtime.content_pin().server_artifact_digest()
+        };
+        let (world, black, generation) = self
+            .expert_context(session, 1, digest, &permit, false)
+            .await
+            .ok()?;
         let runtime = self.runtime.lock().await;
         let states = self.states.spell_states.lock().await;
         states.get(&runtime, actor, session)?;
-        let mut modes = self.states.attack.lock().await.expert_modes(actor, session);
-        // Read the current World contract and skull together under the existing deadline.
-        let (world, black) = self
-            .expert_context(&runtime, actor, session, 1, &permit)
-            .await
-            .ok()?;
+        runtime.player_control_facts(actor, session).ok()?;
+        if runtime.content_pin().server_artifact_digest() != digest
+            || !states.current_cooldown_transport(actor, session, generation)
+        {
+            return None;
+        }
+        let mut attack = self.states.attack.lock().await;
+        let mut modes = attack.expert_modes(actor, session);
         match world {
             WorldPvpType::Hardcore => {
                 modes.expert = ExpertMode::RedFist;
@@ -135,10 +167,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             WorldPvpType::Open => {}
         }
-        self.states
-            .attack
-            .lock()
-            .await
+        attack
             .set_expert_modes(&runtime, actor, session, modes)
             .then_some(modes)
     }
