@@ -127,12 +127,17 @@ async fn consume<S: oteryn_dev_client::native_session::SessionStream>(
     if visible(before, meat) != 2 {
         return Err("I14 expected exactly two meat before use".into());
     }
-    let handle = before
+    let mut expected = before.clone();
+    let meat_stack = expected
         .entries
-        .iter()
+        .iter_mut()
         .find(|entry| entry.item_definition_ref == meat)
-        .map(|entry| entry.handle)
         .ok_or("I14 server-issued meat handle absent")?;
+    if meat_stack.count.get() != 2 {
+        return Err("I14 expected one stack of two meat at admission".into());
+    }
+    let handle = meat_stack.handle;
+    meat_stack.count = std::num::NonZeroU32::MIN;
     session.take_events();
     let reply = session.use_item(handle).await?;
     if reply.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed {
@@ -143,20 +148,32 @@ async fn consume<S: oteryn_dev_client::native_session::SessionStream>(
         let remaining = deadline
             .checked_duration_since(tokio::time::Instant::now())
             .ok_or("I14 committed food use sent no inventory delta")?;
+        let mut proof = None;
         for event in session.wait_for_events(remaining).await? {
-            if let SessionEvent::Inventory(delta) = event {
-                let after = session
-                    .inventory()
-                    .ok_or("I14 inventory absent after use")?;
-                if visible(after, meat) != 1 || after != &delta.value {
-                    return Err("I14 food use must remove exactly one meat".into());
+            match event {
+                SessionEvent::Inventory(delta) => {
+                    if proof.is_some() || delta.value != expected {
+                        return Err("I14 expected one inventory publication changing only the used meat stack from two to one".into());
+                    }
+                    proof = Some((
+                        delta.server_sequence,
+                        delta.base_revision,
+                        delta.new_revision,
+                    ));
                 }
-                return Ok((
-                    delta.server_sequence,
-                    delta.base_revision,
-                    delta.new_revision,
-                ));
+                SessionEvent::OpenContainer(_) | SessionEvent::ContainerViews(_) => {
+                    return Err("I14 food use changed a container view".into());
+                }
+                _ => {}
             }
+        }
+        if let Some(proof) = proof {
+            if session.inventory() != Some(&expected) {
+                return Err(
+                    "I14 inventory after food use differs from the expected publication".into(),
+                );
+            }
+            return Ok(proof);
         }
     }
 }
