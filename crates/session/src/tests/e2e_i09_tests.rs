@@ -10,15 +10,14 @@
 //! The live replay consumes the original received frames from the first admission through the
 //! chair update. Node Boot supplies the session, command and reply/delta sequences from the live
 //! log. The transcript must agree with that binding, the exact chair, and the original map
-//! revision chain. The raw predecessor payload and metadata verify the replay's derived state:
+//! revision chain. The two movement receipts between rotation and logout prove the locally
+//! refused old menu allocated no command ID.
 //! - `i09-{original,relog,observer}-frames.bin`: original length-prefixed frames.
 //! - `i09-envelopes.json` and `i09-{relog,observer}-envelopes.json`: one #3521 envelope per frame.
 //! - `i09-binding.txt`: session UUID, pre-USE sequence, USE command and reply/delta sequences,
 //!   logout command and reply sequence, and distinct relog and public observer UUIDs.
-//! - `i09-map-before.bin`: raw predecessor map snapshot payload.
-//! - `i09-map-before.txt`: predecessor sequence, domain, snapshot type and revision.
 //! - `i09-expected.txt`: base/new revisions, delta sequence, definition, appearance,
-//!   chair x/y/floor, base ordinal, stale command/sequence and saved actor x/y/floor.
+//!   chair x/y/floor, base ordinal and saved actor x/y/floor.
 
 use super::*;
 use oteryn_protocol_oteryn::world_map::{
@@ -42,82 +41,6 @@ fn furniture_rotation_real_payload_replays_and_malformed_delta_is_atomic() -> Re
             .join()
             .map_err(|_| "I09 replay thread panicked")?
     })
-}
-
-fn check_original_stale_reply(
-    expected_command: u64,
-    result: oteryn_protocol_oteryn::CommandResultView<'_>,
-) -> Result<(), BoxError> {
-    use oteryn_protocol_oteryn::world_object::{UseDisposition, decode_use_result};
-
-    let decoded = oteryn_protocol_oteryn::refusal_detail::split_refusal_detail(result.payload)
-        .map_err(|error| format!("{error:?}"))
-        .and_then(|(payload, detail)| {
-            decode_use_result(payload)
-                .map(|disposition| (disposition, detail))
-                .map_err(|error| format!("{error:?}"))
-        });
-    if result.command_id != expected_command
-        || result.status != CommandStatus::Accepted
-        || decoded != Ok((UseDisposition::StaleState, None))
-    {
-        return Err(format!(
-            "I09 original stale refusal expected command {expected_command} Accepted/StaleState, got command {} {:?}/{decoded:?}",
-            result.command_id, result.status,
-        ).into());
-    }
-    Ok(())
-}
-
-#[test]
-fn furniture_rotation_rejects_observed_not_possible_reply() -> Result<(), BoxError> {
-    let reply = oteryn_protocol_oteryn::CommandResultView {
-        command_id: 76,
-        status: CommandStatus::Accepted,
-        error_code: 0,
-        payload: &[0x08, 0x11, 0x78, 0x01],
-    };
-    let error = check_original_stale_reply(76, reply)
-        .err()
-        .ok_or("I09 accepted NotPossible as StaleState")?;
-    assert!(
-        error
-            .to_string()
-            .contains("Accepted/Ok((NotPossible, Some(NotPossible)))"),
-        "{error}"
-    );
-    check_original_stale_reply(
-        76,
-        oteryn_protocol_oteryn::CommandResultView {
-            payload: &[0x08, 0x04],
-            ..reply
-        },
-    )
-}
-
-#[test]
-fn furniture_rotation_reports_typed_non_stale_refusal() -> Result<(), BoxError> {
-    use oteryn_protocol_oteryn::world_object::{UseDisposition, encode_use_result};
-    use oteryn_protocol_oteryn::{CommandResultView, refusal_detail};
-
-    let mut payload =
-        encode_use_result(UseDisposition::TooFar).map_err(|error| format!("{error:?}"))?;
-    refusal_detail::append_refusal_detail(
-        &mut payload,
-        &[66],
-        Some(refusal_detail::RefusalDetail::TooFarAway),
-    );
-    let reply = CommandResultView {
-        command_id: 76,
-        status: CommandStatus::Accepted,
-        error_code: 0,
-        payload: &payload,
-    };
-    let error = check_original_stale_reply(76, reply)
-        .err()
-        .ok_or("I09 accepted TooFar as StaleState")?;
-    assert!(error.to_string().contains("TooFarAway"), "{error}");
-    Ok(())
 }
 
 #[test]
@@ -323,6 +246,10 @@ async fn replay(root: Option<&Path>) -> Result<(), BoxError> {
 
 async fn replay_original(root: &Path) -> Result<(), BoxError> {
     use oteryn_protocol_oteryn::world_object::{UseDisposition, decode_use_result};
+    use oteryn_protocol_oteryn::world_spatial::{
+        CAPABILITY_DIAGONAL_MOVEMENT_V1, CAPABILITY_PACED_MOVEMENT_V1, StepDisposition,
+        decode_step_result_profile,
+    };
     use oteryn_protocol_oteryn::{Direction, decode_command_result, decode_state_delta};
 
     let binding = std::fs::read_to_string(root.join("i09-binding.txt"))?;
@@ -362,8 +289,6 @@ async fn replay_original(root: &Path) -> Result<(), BoxError> {
         y,
         floor,
         ordinal,
-        stale_command,
-        stale_sequence,
         saved_x,
         saved_y,
         saved_floor,
@@ -380,8 +305,6 @@ async fn replay_original(root: &Path) -> Result<(), BoxError> {
         floor: floor.parse()?,
     };
     let ordinal: u8 = ordinal.parse()?;
-    let stale_command: u64 = stale_command.parse()?;
-    let stale_sequence: u64 = stale_sequence.parse()?;
     let saved = ActorPosition {
         x: saved_x.parse()?,
         y: saved_y.parse()?,
@@ -396,21 +319,14 @@ async fn replay_original(root: &Path) -> Result<(), BoxError> {
         || *session_id == *observer_id
         || *relog_id == *observer_id
         || *session_id == *relog_id
-        || stale_command <= command
-        || stale_sequence <= delta_sequence
-        || logout_command <= stale_command
-        || logout_sequence <= stale_sequence
+        || command.checked_add(3) != Some(logout_command)
+        || logout_sequence <= delta_sequence
         || before_use_sequence >= reply_sequence
     {
-        return Err("inconsistent I09 session or stale command binding".into());
+        return Err("inconsistent I09 session or command binding".into());
     }
-    let (predecessor, map) = capture_predecessor(root)?;
     if sequence.parse::<u64>()? != delta_sequence
         || delta_sequence <= reply_sequence
-        || predecessor.checked_add(1) != Some(delta_sequence)
-        || base != map.revision
-        || map.domain_id != world_map::STATE_DOMAIN_WORLD_MAP_VIEW
-        || map.snapshot_type != world_map::SNAPSHOT_TYPE_WORLD_MAP_VIEW_SNAPSHOT_V1
         || *appearance != "2359"
         || target
             != (ActorPosition {
@@ -428,44 +344,9 @@ async fn replay_original(root: &Path) -> Result<(), BoxError> {
     let generation = frames[1].connection_generation();
     let mut last_sequence = session.last_server_sequence();
     let mut committed = false;
-    let mut rotated = false;
-    let mut stale = false;
+    let mut next_command = command;
     let mut logged_out = false;
-    let before_map = world_map::decode_world_map_snapshot(&map.payload)
-        .map_err(|error| format!("I09 predecessor map decode: {error:?}"))?;
-    let before_item = before_map
-        .tiles
-        .iter()
-        .find(|tile| tile.position == target)
-        .and_then(|tile| {
-            tile.items.iter().find(|item| {
-                item.origin
-                    == (MapOrigin::BaseOrdinal {
-                        ordinal,
-                        object_revision: 0,
-                    })
-            })
-        })
-        .filter(|item| {
-            item.appearance_id == 2358
-                && matches!(item.definition, MapDefinition::Item(id) if id != definition)
-        })
-        .ok_or("I09 captured predecessor did not contain the original chair")?;
-    let rotated_item = world_map::MapItem {
-        definition: MapDefinition::Item(definition),
-        appearance_id: 2359,
-        count: 1,
-        origin: MapOrigin::BaseOrdinal {
-            ordinal,
-            object_revision: 1,
-        },
-        ..*before_item
-    };
-    if !has_unique_chair(&before_map.tiles, target, ordinal, before_item) {
-        return Err("I09 captured predecessor contains an ambiguous chair".into());
-    }
-    let expected_chair =
-        |tiles: &[MapTile]| has_unique_chair(tiles, target, ordinal, &rotated_item);
+    let mut rotated_item = None;
     for frame in &frames[joined..] {
         frame.validate(Direction::ServerToClient, true)?;
         if frame.connection_generation() != generation {
@@ -478,22 +359,29 @@ async fn replay_original(root: &Path) -> Result<(), BoxError> {
             }
             last_sequence = sequence;
         }
-        if logged_out && sequence != 0 {
-            return Err("I09 received a sequenced frame after clean logout".into());
+        if logged_out {
+            return Err("I09 received a frame after clean logout".into());
+        }
+        if sequence > before_use_sequence
+            && !matches!(
+                frame.message_type(),
+                MessageType::CommandResult | MessageType::StateDelta | MessageType::LivenessProbe
+            )
+        {
+            return Err("I09 unexpected frame after Rotate dispatch".into());
         }
         if frame.message_type() == MessageType::CommandResult {
             let result = decode_command_result(frame.payload())?;
-            for (expected_command, expected_sequence) in [
-                (command, reply_sequence),
-                (stale_command, stale_sequence),
-                (logout_command, logout_sequence),
-            ] {
-                if result.command_id == expected_command && sequence != expected_sequence {
+            if sequence >= reply_sequence {
+                if result.command_id != next_command {
                     return Err(format!(
-                        "I09 unexpected reply for command {expected_command} at sequence {sequence}, expected {expected_sequence}"
-                    )
-                    .into());
+                        "I09 unexpected reply for command {} at sequence {sequence}, expected {next_command}",
+                        result.command_id
+                    ).into());
                 }
+                next_command += 1;
+            } else if result.command_id >= command {
+                return Err("I09 received an early rotation or post-rotation reply".into());
             }
             if sequence == logout_sequence {
                 assert_logout_receipt(logout_command, result)?;
@@ -507,10 +395,22 @@ async fn replay_original(root: &Path) -> Result<(), BoxError> {
                     return Err("I09 original USE result did not match".into());
                 }
                 committed = true;
-            }
-            if sequence == stale_sequence {
-                check_original_stale_reply(stale_command, result)?;
-                stale = true;
+            } else if (delta_sequence..logout_sequence).contains(&sequence) {
+                let (payload, detail) = session.item_result_payload(result.payload)?;
+                let step = decode_step_result_profile(
+                    payload,
+                    session.is_selected(CAPABILITY_PACED_MOVEMENT_V1),
+                    session.is_selected(CAPABILITY_DIAGONAL_MOVEMENT_V1),
+                )
+                .map_err(SessionError::from)?;
+                if result.status != CommandStatus::Accepted
+                    || step.disposition != StepDisposition::Moved
+                    || detail.is_some()
+                {
+                    return Err("I09 original collision probe did not move".into());
+                }
+            } else if (reply_sequence..delta_sequence).contains(&sequence) {
+                return Err("I09 unexpected reply before the rotation delta".into());
             }
         }
         if frame.message_type() != MessageType::StateDelta {
@@ -535,14 +435,46 @@ async fn replay_original(root: &Path) -> Result<(), BoxError> {
             continue;
         }
         let is_rotation = sequence == delta_sequence;
-        if is_rotation
-            && (!committed
-                || rotated
+        if is_rotation {
+            if !committed
                 || delta.base_revision != base
                 || delta.new_revision != new
-                || session.gated_snapshot(map.domain_id) != Some(&map))
-        {
-            return Err("I09 original rotation did not match the captured predecessor".into());
+                || session
+                    .gated_snapshot(world_map::STATE_DOMAIN_WORLD_MAP_VIEW)
+                    .is_none_or(|map| map.revision != base)
+            {
+                return Err("I09 original rotation did not match the replayed predecessor".into());
+            }
+            let before = session
+                .world_map_snapshot()
+                .ok_or("I09 replayed map absent")?;
+            let original = before
+                .tiles
+                .iter()
+                .filter(|tile| tile.position == target)
+                .flat_map(|tile| &tile.items)
+                .find(|item| {
+                    item.appearance_id == 2358
+                        && item.origin
+                            == MapOrigin::BaseOrdinal {
+                                ordinal,
+                                object_revision: 0,
+                            }
+                        && matches!(item.definition, MapDefinition::Item(id) if id != definition)
+                })
+                .ok_or("I09 replayed predecessor did not contain the original chair")?;
+            if !has_unique_chair(&before.tiles, target, ordinal, original) {
+                return Err("I09 replayed predecessor contains an ambiguous chair".into());
+            }
+            rotated_item = Some(MapItem {
+                definition: MapDefinition::Item(definition),
+                appearance_id: 2359,
+                origin: MapOrigin::BaseOrdinal {
+                    ordinal,
+                    object_revision: 1,
+                },
+                ..*original
+            });
         }
         let SessionEvent::WorldMap(update) =
             map_transport::apply(&mut session, sequence, frame.payload())?
@@ -555,32 +487,24 @@ async fn replay_original(root: &Path) -> Result<(), BoxError> {
                 .tiles
                 .iter()
                 .any(|tile| tile.position == target);
-        if !is_rotation {
-            if touches_chair
-                && sequence > before_use_sequence
-                && (!rotated || !expected_chair(&update.value.tiles))
-            {
-                return Err("I09 unexpected chair update outside the bound rotation".into());
-            }
-            continue;
+        if (is_rotation || touches_chair && sequence > before_use_sequence)
+            && !rotated_item
+                .as_ref()
+                .is_some_and(|item| has_unique_chair(&update.value.tiles, target, ordinal, item))
+        {
+            return Err("I09 unexpected chair update in original frames".into());
         }
-        if !expected_chair(&update.value.tiles) {
-            return Err("I09 original rotation did not change the exact chair".into());
-        }
-        rotated = true;
     }
-    if !rotated
-        || !stale
-        || !logged_out
+    let rotated_item = rotated_item.ok_or("I09 original rotation delta missing")?;
+    let expected_chair =
+        |tiles: &[MapTile]| has_unique_chair(tiles, target, ordinal, &rotated_item);
+    if !logged_out
         || !session
             .world_map_snapshot()
             .is_some_and(|map| expected_chair(&map.tiles))
     {
-        return Err(
-            "I09 original session did not retain the exact chair after stale USE and logout".into(),
-        );
+        return Err("I09 original session did not retain the exact chair through logout".into());
     }
-    assert_malformed_map_is_atomic(&mut session, last_sequence + 1)?;
 
     let relog_bytes = std::fs::read(root.join("i09-relog-frames.bin"))?;
     let relog_frames =

@@ -907,6 +907,24 @@ class CloudRunSummaryTests(unittest.TestCase):
                 if capture:
                     self.assertEqual((external / 's18-say.bin').read_text(), 'fresh')
 
+    def test_i09_requires_one_live_native_stale_menu_assertion(self):
+        replay = load('client_replay')
+        package, test, names = replay.replay_targets()['e2e_i09'][0]
+        server = [('e2e_capture', 'CAPTURED')]
+        marker = 'I09_MENU_ASSERTION old-rotate-selection=Target-changed no-command-sent\n'
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            log = root / 'stage.log'
+            for name in names:
+                (root / name).write_text('fixture')
+            for count in (0, 2):
+                with self.subTest(count=count):
+                    log.write_text(marker * count)
+                    self.assertEqual(
+                        replay.replay_cause('I09', package, test, names, root, server, log),
+                        'native-stale-menu-proof-missing-or-duplicate',
+                    )
+
     def test_client_replay_verdicts(self):
         cases = [
             (False, 0, 1, 'PASS', 'FAIL cause=capture-missing', False),

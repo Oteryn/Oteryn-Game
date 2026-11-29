@@ -305,6 +305,28 @@ impl<S: SessionStream> Session<S> {
         self.service_idle(duration, false).await
     }
 
+    /// Verify the peer closes after a qualification caller observes an accepted logout.
+    /// Even a partial frame after the terminal receipt fails the check.
+    pub async fn qualification_require_logout_eof(&mut self) -> Result<(), SessionError> {
+        let mut byte = [0];
+        match bounded(
+            self.deadline,
+            "logout transport close",
+            self.stream.read(&mut byte),
+        )
+        .await
+        {
+            Ok(0) => Ok(()),
+            // A TLS peer may shut down the transport without a close notification.
+            Err(SessionError::Io(error)) if error.kind() == io::ErrorKind::UnexpectedEof => Ok(()),
+            Ok(_) => Err(SessionError::Io(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "received data after accepted logout",
+            ))),
+            Err(error) => Err(error),
+        }
+    }
+
     /// Keeps an idle session alive and applies state without retaining event notifications.
     /// Use this when the caller observes the updated domain stores directly.
     pub async fn service_liveness_discarding_events(

@@ -127,8 +127,8 @@ def replay_targets():
     )]
     targets["e2e_i09"] = [(
         "oteryn-session", "furniture_rotation_real_payload_replays_and_malformed_delta_is_atomic",
-        {"i09-original-frames.bin", "i09-binding.txt", "i09-map-before.bin",
-         "i09-map-before.txt", "i09-expected.txt", "i09-envelopes.json",
+        {"i09-original-frames.bin", "i09-binding.txt", "i09-expected.txt",
+         "i09-envelopes.json",
          "i09-relog-frames.bin", "i09-relog-envelopes.json",
          "i09-observer-frames.bin", "i09-observer-envelopes.json"},
     )]
@@ -147,9 +147,14 @@ def replay_cause(row, package, test, names, captures, server, log):
 
     replay_env = os.environ.copy()
     if row == "I09":
+        replay_env.pop("OTERYN_E2E_ROW_BATCH", None)
+        live_log = log.read_text(errors="replace")
+        stale_menu = "I09_MENU_ASSERTION old-rotate-selection=Target-changed no-command-sent"
+        if live_log.splitlines().count(stale_menu) != 1:
+            return "native-stale-menu-proof-missing-or-duplicate"
         bindings = re.findall(
             r"^(?:SEAM_EVIDENCE )?I09_ORIGINAL_FRAME_BINDING ([0-9a-f-]{36}(?: [0-9]+){6}(?: [0-9a-f-]{36}){2})$",
-            log.read_text(errors="replace"), re.MULTILINE,
+            live_log, re.MULTILINE,
         )
         if len(bindings) != 1:
             return "capture-binding-missing-or-duplicate"

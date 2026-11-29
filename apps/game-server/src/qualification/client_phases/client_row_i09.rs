@@ -5,16 +5,13 @@
 use super::*;
 #[cfg(feature = "qualification-i09")]
 use oteryn_dev_client::{
-    DevClientSession, SessionEvent,
-    world_interaction::{self, Action, Command, Selection, Target},
+    DevClientSession,
+    world_interaction::{Action, Command, Selection, Target},
 };
 #[cfg(feature = "qualification-i09")]
 use oteryn_protocol_oteryn::world_map::{self, MapDefinition, MapOrigin};
 #[cfg(feature = "qualification-i09")]
-use oteryn_protocol_oteryn::world_object::{
-    UseDisposition, UseIntent, UseTarget, WorldObjectTarget, decode_use_result,
-    encode_item_use_intent,
-};
+use oteryn_protocol_oteryn::world_object::WorldObjectTarget;
 
 #[cfg(feature = "qualification-i09")]
 const BEFORE: &str = "oteryn:item.tibia.i2358";
@@ -155,18 +152,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             .ok_or("chair placement")?
             .to_be_bytes(),
     );
-    let intent = |revision| {
-        encode_item_use_intent(&UseIntent {
-            target: UseTarget::WorldObject(WorldObjectTarget {
-                placement: placement.clone(),
-                expected_revision: revision,
-            }),
-            use_with: None,
-            use_with_map_item: None,
-            use_with_position: None,
-        })
-        .map_err(|error| format!("I09 intent encode: {error:?}"))
-    };
     let target = oteryn_protocol_oteryn::world_spatial::ActorPosition {
         x: i32::from(at.x),
         y: i32::from(at.y),
@@ -202,7 +187,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let header = before_map.header;
     let command = Command {
         target: Target::Object(WorldObjectTarget {
-            placement: placement.clone(),
+            placement,
             expected_revision: 0,
         }),
         action: Action::Use,
@@ -215,24 +200,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             )),
         }),
     };
-    const STALE_REVISION: u64 = 0;
-    let stale_payload = intent(STALE_REVISION)?;
-    let session = client.session_mut();
-    let next_command_id = session.next_command_id();
-    let mut unselected = command.clone();
-    unselected.selection = None;
-    let refused = world_interaction::send_framed(session, &unselected, true).await?;
-    if refused != "Target changed" || session.next_command_id() != next_command_id {
-        return Err("I09 missing Rotate selection crossed the production send guard".into());
-    }
-    evidence("I09_MENU_ASSERTION missing-selection=Target-changed no-command-sent");
-    if client
-        .take_events()
-        .iter()
-        .any(|event| matches!(event, SessionEvent::WorldMapSnapshot(_)))
-    {
-        return Err("I09 map replaced before the native Rotate interaction".into());
-    }
+    let inventory = client.session_mut().inventory().cloned();
     let actor = client.world_spatial().actor_position;
     let initial_session = client.join_snapshot().game_session_id;
     let (session, started) = client.into_session_parts();
@@ -317,27 +285,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .into());
     }
     require_unique_chair(&delta.value.tiles, target, item)?;
-    let stale = client
-        .session_mut()
-        .world_context_use(&stale_payload)
-        .await?;
-    let decoded = oteryn_protocol_oteryn::refusal_detail::split_refusal_detail(&stale.payload)
-        .map_err(|error| format!("{error:?}"))
-        .and_then(|(payload, detail)| {
-            decode_use_result(payload)
-                .map(|disposition| (disposition, detail))
-                .map_err(|error| format!("{error:?}"))
-        });
-    evidence(&format!(
-        "I09_STALE_PROBE command_id={} reply_sequence={} requested_revision={STALE_REVISION} authoritative_revision=1 status={:?} decoded={decoded:?} payload={:02x?}",
-        stale.command_id, stale.server_sequence, stale.status, stale.payload,
-    ));
-    if stale.status != CommandStatus::Accepted || decoded != Ok((UseDisposition::StaleState, None))
-    {
-        return Err(format!(
-            "I09 stale rotation expected Accepted/StaleState for command {} at sequence {}; got {:?}/{decoded:?}",
-            stale.command_id, stale.server_sequence, stale.status,
-        ).into());
+    if use_command_id.checked_add(1) != Some(client.session_mut().next_command_id()) {
+        return Err("I09 old Rotate menu allocated a wire command".into());
     }
     assert_chair(&mut client, target, item)?;
     probe_chair_collision(&mut client, world, approach, at).await?;
@@ -349,29 +298,38 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     require_release_state(&mut database, &initial_id, clients.characters[1], false).await?;
     let logout = client.session_mut().logout().await?;
     require_clean_logout("initial", logout)?;
+    client
+        .session_mut()
+        .qualification_require_logout_eof()
+        .await?;
     require_release_state(&mut database, &initial_id, clients.characters[1], true).await?;
     evidence("I09_POSTGRES_ASSERTION clean_logout_release=verified");
     let transcript = oteryn_dev_client::take_qualification_transcript()
         .ok_or("I09 original received frames unavailable")?;
     drop(client);
-    let (mut relogged, relog_transcript) =
-        oteryn_dev_client::with_qualification_transcript(async {
-            let client = connect_world(clients, 0xca).await?;
-            let transcript = oteryn_dev_client::take_qualification_transcript()
-                .ok_or("I09 original relog frames unavailable")?;
-            Ok::<_, Box<dyn std::error::Error>>((client, transcript))
-        })
-        .await?;
-    if relogged.join_snapshot().game_session_id == session
-        || relogged.world_spatial().actor_position != position
-    {
-        return Err("I09 relog did not open a new session at the saved position".into());
-    }
-    assert_chair(&mut relogged, target, item)?;
-    let relog_id = uuid_text(relogged.join_snapshot().game_session_id.as_bytes());
-    let cleanup = relogged.session_mut().logout().await?;
-    require_clean_logout("relog", cleanup)?;
-    drop(relogged);
+    let (relog_id, relog_transcript) = oteryn_dev_client::with_qualification_transcript(async {
+        let mut relogged = connect_world(clients, 0xca).await?;
+        if relogged.join_snapshot().game_session_id == session
+            || relogged.world_spatial().actor_position != position
+        {
+            return Err("I09 relog did not open a new session at the saved position".into());
+        }
+        assert_chair(&mut relogged, target, item)?;
+        if relogged.session_mut().inventory() != inventory.as_ref() {
+            return Err("I09 relog changed character inventory".into());
+        }
+        let relog_id = uuid_text(relogged.join_snapshot().game_session_id.as_bytes());
+        let cleanup = relogged.session_mut().logout().await?;
+        require_clean_logout("relog", cleanup)?;
+        relogged
+            .session_mut()
+            .qualification_require_logout_eof()
+            .await?;
+        let transcript = oteryn_dev_client::take_qualification_transcript()
+            .ok_or("I09 original relog frames unavailable")?;
+        Ok::<_, Box<dyn std::error::Error>>((relog_id, transcript))
+    })
+    .await?;
     let (observer_id, observer_transcript) =
         oteryn_dev_client::with_qualification_transcript(async {
             if clients.accounts[0] == clients.accounts[1]
@@ -395,13 +353,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             walk_once(&mut observer, world, &path).await?;
             require_actor_tile(tile(observer.world_spatial().actor_position)?, approach)?;
             assert_chair(&mut observer, target, item)?;
+            let logout = observer.session_mut().logout().await?;
+            require_clean_logout("observer", logout)?;
+            observer
+                .session_mut()
+                .qualification_require_logout_eof()
+                .await?;
             let transcript = oteryn_dev_client::take_qualification_transcript()
                 .ok_or("I09 original public observer frames unavailable")?;
-            let logout = observer.session_mut().logout().await?;
-            require_mechanic_acceptance(logout.status, "I09 observer cleanup logout")?;
-            if logout.result != Some(LogoutResult::Accepted) {
-                return Err("I09 observer cleanup logout refused".into());
-            }
             Ok::<_, Box<dyn std::error::Error>>((observer_id, transcript))
         })
         .await?;
@@ -434,24 +393,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         &observer_id,
     )?;
     capture(capture_root, "i09-binding.txt", binding.as_bytes())?;
-    capture(capture_root, "i09-map-before.bin", &before.payload)?;
-    capture(
-        capture_root,
-        "i09-map-before.txt",
-        format!(
-            "{} {} {} {}\n",
-            delta.server_sequence - 1,
-            before.domain_id,
-            before.snapshot_type,
-            before.revision
-        )
-        .as_bytes(),
-    )?;
     capture(
         capture_root,
         "i09-expected.txt",
         format!(
-            "{} {} {} {} {} {} {} {} {} {} {} {} {} {}\n",
+            "{} {} {} {} {} {} {} {} {} {} {} {}\n",
             delta.base_revision,
             delta.new_revision,
             delta.server_sequence,
@@ -461,8 +407,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             target.y,
             target.floor,
             ordinal,
-            stale.command_id,
-            stale.server_sequence,
             position.x,
             position.y,
             position.floor

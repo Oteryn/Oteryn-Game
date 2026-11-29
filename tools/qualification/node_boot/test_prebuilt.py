@@ -102,6 +102,7 @@ class PrebuiltTest(unittest.TestCase):
             GAME_SOURCE={shlex.quote(str(self.root))}
             NODE_BOOT_LIBTEST={shlex.quote(str(executable))}
             NODE_BOOT_SPELLS=0; NODE_BOOT_WORLD=0; NODE_GAMEPLAY_ENV=(); NODE_CLOCK_FEATURES=()
+            NODE_I09_FEATURES=()
             BASE=/srv/x; WP5_PKI=/x; ADMIN_URL=u; WORLD_ID=w; CHANNEL_ID=c; WP5_PORT=1
             ACCOUNT_ID=a; SECOND_ACCOUNT_ID=b; FRESH_KEY_ID=f; FRESH_SEED_HEX=s
             RECOVERY_KEY_ID=r; RECOVERY_SEED_HEX=t
