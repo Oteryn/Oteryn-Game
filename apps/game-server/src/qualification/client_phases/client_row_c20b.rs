@@ -398,10 +398,11 @@ mod journey {
         previous: Option<Encounter>,
         effects: impl Fn(&oteryn_dev_client::CharacterInventory) -> bool,
     ) -> TestResult<Encounter> {
-        let health = client
+        let vitals = client
             .actor_vitals()
-            .ok_or("C20b encounter vitals missing")?
-            .health;
+            .ok_or("C20b encounter vitals missing")?;
+        let health = vitals.health;
+        let combat_max_health = vitals.max_health;
         client.take_events();
         let encounter = if let Some(previous) = previous {
             return_to_attacker(client, world, previous).await?;
@@ -429,8 +430,8 @@ mod journey {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(180);
         verdict::Harness::global().bounded_wait(deadline, "C20b lethal encounter");
         let mut last_health = health;
-        let mut health_lost = 0_u32;
-        let mut damage = 0_u32;
+        let mut health_losses = Vec::new();
+        let mut hits = Vec::new();
         let mut replacement_seen = false;
         loop {
             client.service_liveness(Duration::from_millis(100)).await?;
@@ -443,7 +444,7 @@ mod journey {
             for event in client.take_events() {
                 match event {
                     oteryn_dev_client::SessionEvent::ActorVitals(delta) => {
-                        if delta.value.health != last_health || health_lost != 0 {
+                        if delta.value.health != last_health || !health_losses.is_empty() {
                             evidence(&format!(
                                 "C20b vitals sequence={} revision={} health={} max_health={}",
                                 delta.server_sequence,
@@ -452,17 +453,28 @@ mod journey {
                                 delta.value.max_health
                             ));
                         }
-                        // Vitals can publish natural regeneration between melee hits.
-                        // Health zero is terminal for this ledger; respawn starts a new life.
                         if last_health != 0 {
-                            if delta.value.health.saturating_sub(last_health) > 1 {
-                                return Err(format!("C20b unexpected healing at sequence {}: {last_health} -> {}",
-                                    delta.server_sequence, delta.value.health).into());
+                            let skipped = delta.new_revision - delta.base_revision > 1;
+                            if delta.value.max_health != combat_max_health {
+                                // The owner can publish the new life's vitals before a
+                                // standalone zero-HP projection leaves the connection.
+                                if !skipped || delta.value.health != delta.value.max_health {
+                                    return Err(format!("C20b unexpected max-HP change at sequence {}",
+                                        delta.server_sequence).into());
+                                }
+                                health_losses.push((last_health, false));
+                                last_health = 0;
+                            } else {
+                                let current = delta.value.health;
+                                if current.saturating_sub(last_health) > 1 {
+                                    return Err(format!("C20b unexpected healing at sequence {}: {last_health} -> {current}",
+                                        delta.server_sequence).into());
+                                }
+                                if current < last_health {
+                                    health_losses.push((last_health - current, skipped));
+                                }
+                                last_health = current;
                             }
-                            health_lost = health_lost
-                                .checked_add(last_health.saturating_sub(delta.value.health))
-                                .ok_or("C20b observed health loss overflow")?;
-                            last_health = delta.value.health;
                         }
                     }
                     oteryn_dev_client::SessionEvent::AnalyserAttributedFacts(delta) => {
@@ -477,7 +489,7 @@ mod journey {
                                     if fact.attacker == Some(attacker)
                                         && matches!(source, AnalyserDamageSource::Creature(_)) =>
                                 {
-                                    damage = damage.checked_add(value.get()).ok_or("C20b damage overflow")?;
+                                    hits.push(value.get());
                                     evidence(&format!(
                                         "C20b damage sequence={} attacker={attacker:?} value={value} element=Physical",
                                         delta.server_sequence
@@ -511,7 +523,7 @@ mod journey {
             }
             if last_health == 0
                 && visible_attacker
-                && damage == health_lost
+                && hits.len() == health_losses.len()
                 && replacement_seen
                 && client.world_spatial().actor_position == temple
                 && client
@@ -519,6 +531,13 @@ mod journey {
                     .is_some_and(|v| v.health > 0 && v.health == v.max_health)
                 && client.inventory().is_some_and(&effects)
             {
+                for (&hit, &(loss, skipped)) in hits.iter().zip(&health_losses) {
+                    // One point of normal health regeneration can share an
+                    // outgoing vitals update with the hit that followed it.
+                    if hit != loss && !(skipped && loss.checked_add(1) == Some(hit)) {
+                        return Err(format!("C20b exact hit {hit} disagrees with observed loss {loss} (revision gap {skipped})").into());
+                    }
+                }
                 break;
             }
             if tokio::time::Instant::now() >= deadline {
@@ -530,7 +549,7 @@ mod journey {
                     Err(_) => evidence("C20b death diagnostic timed out"),
                 }
                 return Err(format!(
-                    "C20b death outcome missing: last_combat_health={last_health} damage={damage}/{health_lost} position={:?} inventory={:?}",
+                    "C20b death outcome missing: last_combat_health={last_health} hits={hits:?} health_losses={health_losses:?} position={:?} inventory={:?}",
                     client.world_spatial().actor_position,
                     client.inventory()
                 )
