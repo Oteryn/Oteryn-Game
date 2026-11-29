@@ -1286,6 +1286,15 @@ pub(super) async fn journeys(
                 })
                 .await;
             }
+            // The client crosses the northern exit to reach its western arena.
+            // Stage its fight before the full row places a Rat at that exit.
+            if e2e_row_selected(202) || e2e_row_selected(27) {
+                verdict::indexed("S15b.client", async {
+                    client_row_s15b::run_packet(clients).await;
+                    Ok(())
+                })
+                .await;
+            }
             if e2e_row_selected(27) {
                 verdict::indexed("S15b.full", async {
                     full_row_s15b::run_packet(clients).await;
@@ -2517,13 +2526,6 @@ pub(super) async fn journeys(
                 verdict::indexed("S13a.client", async {
                     client_row_s13a::run_packet(clients).await;
                     release_row_characters(clients).await
-                })
-                .await;
-            }
-            if e2e_row_selected(202) || e2e_row_selected(27) {
-                verdict::indexed("S15b.client", async {
-                    client_row_s15b::run_packet(clients).await;
-                    Ok(())
                 })
                 .await;
             }

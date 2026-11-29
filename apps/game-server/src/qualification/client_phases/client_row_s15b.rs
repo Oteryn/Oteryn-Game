@@ -82,6 +82,22 @@ fn logout_enabled(world: &BundleWorld, at: TilePos) -> bool {
         .is_some_and(|tile| !tile.protection_zone() && !tile.no_logout())
 }
 
+fn client_shelter(
+    world: &BundleWorld,
+    from: TilePos,
+    available: impl Fn(TilePos) -> bool,
+) -> Option<Vec<StepDirection>> {
+    route_avoiding(
+        world,
+        from,
+        |at| {
+            world.base().tile(at.x, at.y, at.floor)
+                .is_some_and(|tile| tile.protection_zone() && !tile.no_logout())
+        },
+        available,
+    )
+}
+
 async fn capture_combat(
     clients: &SeamClients<'_>,
     capture_dir: &Path,
@@ -200,7 +216,11 @@ async fn capture_combat(
     let approach = route_avoiding(
         world,
         tile(client.world_spatial().actor_position)?,
-        |at| at.floor == rat.floor && at.x.abs_diff(rat.x).max(at.y.abs_diff(rat.y)) == 1,
+        |at| {
+            at.floor == rat.floor
+                && at.x.abs_diff(rat.x).max(at.y.abs_diff(rat.y)) == 1
+                && client_shelter(world, at, |tile| tile != rat).is_some()
+        },
         |at| logout_enabled(world, at) && at != rat,
     )
     .ok_or("step=attack no unprotected approach after target selection")?;
@@ -281,13 +301,18 @@ async fn capture_combat(
         "S15B_CLIENT_CHECK outside-refusal=InFight retry_after_ms={retry_after_ms} state=unchanged command_id={} server_sequence={}",
         refused.command_id, refused.result_server_sequence
     ));
-    let shelter = route(world, tile(client.world_spatial().actor_position)?, |at| {
-        world
-            .base()
-            .tile(at.x, at.y, at.floor)
-            .is_some_and(|tile| tile.protection_zone() && !tile.no_logout())
-    })
-    .ok_or("step=logout-cleanup no walkable protection tile outside Rat aggro")?;
+    let occupied = client
+        .world_entities()
+        .into_iter()
+        .flat_map(|view| view.iter())
+        .filter_map(|entry| tile(entry.position).ok().map(|at| (at, entry.entity)))
+        .collect::<Vec<_>>();
+    let shelter = client_shelter(
+        world,
+        tile(client.world_spatial().actor_position)?,
+        |at| !occupied.iter().any(|(occupied, _)| *occupied == at),
+    )
+    .ok_or_else(|| format!("step=logout-cleanup no walkable protection route with observed occupants {occupied:?}"))?;
     walk_s15b(&mut collateral, &mut client, world, &shelter).await?;
     let saved_position = client.world_spatial().actor_position;
     if saved_position == initial_position {

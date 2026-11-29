@@ -455,7 +455,7 @@ fn s15b_rows_use_shared_logout_and_an_independent_client_fixture() {
         .split_once("verdict::indexed(\"S15b.client\",")
         .expect("registered S15b.client row")
         .1
-        .split_once("if e2e_row_selected(203)")
+        .split_once("if e2e_row_selected(27)")
         .expect("end of S15b.client registration")
         .0;
     assert!(indexed_client.contains("client_row_s15b::run_packet(clients)"));
