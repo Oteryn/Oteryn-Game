@@ -131,9 +131,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .into());
     }
     assert_unchanged(&mut client, "native stale LOOK")?;
-    // The ground at the fixed admission tile is selectable through native LOOK.
-    // Terrain is visible on the map, but has no item inspection policy.
+    // The authored upper step on the west staircase is an ordinary map
+    // item selection. This item has no native inspection policy.
     use oteryn_protocol_oteryn::world_map::{MapDefinition, MapOrigin};
+    const WEST_STEP: TilePos = TilePos {
+        x: 32365,
+        y: 32233,
+        floor: -7,
+    };
     if tile(position_before)? != TOWN {
         return Err(
             format!("I03.client expected admission at {TOWN:?}, got {position_before:?}").into(),
@@ -144,37 +149,38 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .world_map_snapshot()
         .ok_or("I03.client world map missing")?;
     let position = oteryn_protocol_oteryn::world_spatial::ActorPosition {
-        x: i32::from(TOWN.x),
-        y: i32::from(TOWN.y),
-        floor: -i16::from(TOWN.floor),
+        x: i32::from(WEST_STEP.x),
+        y: i32::from(WEST_STEP.y),
+        floor: -i16::from(WEST_STEP.floor),
     };
-    let ground = map
+    let definition = provisioning::item_reference(&provisioning::item_index()?, 1924)?;
+    let stair = map
         .tiles
         .iter()
         .find(|tile| tile.position == position)
-        .and_then(|tile| tile.items.first())
-        .ok_or("I03.client admission ground missing")?;
+        .and_then(|tile| tile.items.last())
+        .ok_or("I03.client west step missing")?;
     let MapOrigin::BaseOrdinal {
-        ordinal: 0,
-        object_revision,
-    } = ground.origin
+        ordinal: 1,
+        object_revision: 0,
+    } = stair.origin
     else {
-        return Err("I03.client admission ground is not base ordinal zero".into());
+        return Err("I03.client west step placement changed".into());
     };
-    if !matches!(ground.definition, MapDefinition::Terrain(_)) {
-        return Err("I03.client admission ground is not terrain".into());
+    if stair.definition != MapDefinition::Item(definition) {
+        return Err(format!("I03.client west step definition mismatch: {stair:?}").into());
     }
     let mut placement = map.header.bundle_digest.to_vec();
     placement.extend_from_slice(
-        &crate::map::view::placement_key(TOWN, 0)
-            .ok_or("I03.client invalid terrain placement key")?
+        &crate::map::view::placement_key(WEST_STEP, 1)
+            .ok_or("I03.client invalid west step placement key")?
             .to_be_bytes(),
     );
-    let terrain = Command {
+    let step_look = Command {
         action: Action::Look,
         target: Target::Object(oteryn_protocol_oteryn::world_object::WorldObjectTarget {
             placement,
-            expected_revision: object_revision,
+            expected_revision: 0,
         }),
         selection: Some(Selection {
             position,
@@ -186,11 +192,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         }),
     };
     let mut refusal_reply = None;
-    let refusal_text = send_observing_result(client.session_mut(), &terrain, true, |reply| {
+    let refusal_text = send_observing_result(client.session_mut(), &step_look, true, |reply| {
         refusal_reply = Some(reply.clone());
     })
     .await?;
-    let refusal_reply = refusal_reply.ok_or("I03.client terrain LOOK did not dispatch")?;
+    let refusal_reply = refusal_reply.ok_or("I03.client west step LOOK did not dispatch")?;
     let decoded = wire::decode_item_look_result_for(
         &refusal_reply.payload,
         wire::ItemLookSelection { extended: true },
@@ -207,10 +213,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         || refusal_text != "Look refused"
     {
         return Err(
-            format!("I03.client terrain LOOK: {decoded:?} feedback={refusal_text:?}").into(),
+            format!("I03.client west step LOOK: {decoded:?} feedback={refusal_text:?}").into(),
         );
     }
-    assert_unchanged(&mut client, "terrain LOOK")?;
+    assert_unchanged(&mut client, "west step LOOK")?;
     let expected_own = "You see yourself (Level 1, sorcerer).";
     let expected_item = "You see backpack (Vol:20).\nImbuement slots: 1.\nIt weighs 18.00 oz.";
     if own_text != expected_own || item_text != expected_item {
