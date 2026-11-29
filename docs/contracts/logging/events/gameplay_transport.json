@@ -118,7 +118,10 @@
       "event": "chest_command_refused",
       "level": "warn",
       "span": false,
-      "fields": ["command_id", "reason"],
+      "fields": [
+        "command_id",
+        "reason"
+      ],
       "codes": [],
       "note": "Typed reason for a refused World chest use, including an already claimed choice."
     },
@@ -126,7 +129,12 @@
       "event": "command_disconnected",
       "level": "info",
       "span": false,
-      "fields": ["command_type", "command_id", "stage", "kind"],
+      "fields": [
+        "command_type",
+        "command_id",
+        "stage",
+        "kind"
+      ],
       "codes": [],
       "note": "Command execution diagnostics include the failing stage and error kind without recording command payloads."
     },
@@ -220,7 +228,11 @@
       "event": "container_view_refused",
       "level": "info",
       "span": false,
-      "fields": ["command_id", "error", "reason"],
+      "fields": [
+        "command_id",
+        "error",
+        "reason"
+      ],
       "codes": [],
       "note": "A read-only container view or page could not be projected."
     },
@@ -294,7 +306,10 @@
       "event": "drome_use_probe_failed",
       "level": "info",
       "span": false,
-      "fields": ["command_id", "stage"],
+      "fields": [
+        "command_id",
+        "stage"
+      ],
       "codes": [],
       "note": "Cube or Kooldown Aid USE could not classify its receipt or prepare a new use."
     },
@@ -378,7 +393,11 @@
       "event": "join_prepare_failed",
       "level": "info",
       "span": false,
-      "fields": ["phase", "reason", "code"],
+      "fields": [
+        "phase",
+        "reason",
+        "code"
+      ],
       "codes": [],
       "note": "Join preparation failure. Visibility and appearance failures include a typed reason."
     },
@@ -520,7 +539,10 @@
       "event": "npc_command_busy",
       "level": "info",
       "span": false,
-      "fields": ["command_id", "stage"],
+      "fields": [
+        "command_id",
+        "stage"
+      ],
       "codes": [],
       "note": "An NPC command returned RateLimited after its bounded holder wait. Stage identifies the refused read or checkout."
     },
@@ -558,7 +580,13 @@
       "event": "quest_encounter_arrival_refused",
       "level": "info",
       "span": false,
-      "fields": ["callback", "destination", "error", "member", "origin"],
+      "fields": [
+        "callback",
+        "destination",
+        "error",
+        "member",
+        "origin"
+      ],
       "codes": [],
       "note": "An authored encounter arrival failed its movement proof before any member moved."
     },
@@ -618,7 +646,12 @@
       "event": "session_durability_wait",
       "level": "info",
       "span": false,
-      "fields": ["purpose", "owner", "waited_ms", "outcome"],
+      "fields": [
+        "purpose",
+        "owner",
+        "waited_ms",
+        "outcome"
+      ],
       "codes": [],
       "note": "Bounded pre-checkout wait by a session lifecycle owner."
     },
@@ -626,7 +659,13 @@
       "event": "session_holder_wait",
       "level": "info",
       "span": false,
-      "fields": ["purpose", "owner", "held_ms", "waited_ms", "outcome"],
+      "fields": [
+        "purpose",
+        "owner",
+        "held_ms",
+        "waited_ms",
+        "outcome"
+      ],
       "codes": [],
       "note": "Bounded gameplay wait after a competing durability checkout."
     },
@@ -779,7 +818,10 @@
       "event": "use_dispatch_refused",
       "level": "info",
       "span": false,
-      "fields": ["command_id", "reason"],
+      "fields": [
+        "command_id",
+        "reason"
+      ],
       "codes": [],
       "note": "USE input or read-only view projection was refused before publishing a change."
     },
@@ -787,7 +829,10 @@
       "event": "use_dispatch_unresolved",
       "level": "info",
       "span": false,
-      "fields": ["command_id", "path"],
+      "fields": [
+        "command_id",
+        "path"
+      ],
       "codes": [],
       "note": "The USE route could not establish control or a terminal effect outcome."
     },
@@ -795,7 +840,10 @@
       "event": "use_receipt_refused",
       "level": "info",
       "span": false,
-      "fields": ["command_id", "stage"],
+      "fields": [
+        "command_id",
+        "stage"
+      ],
       "codes": [],
       "note": "An ordinary USE receipt or its live preflight could not be classified."
     },
@@ -808,6 +856,81 @@
       ],
       "codes": [],
       "note": "Visibility refresh failed; names the refresh step that failed."
+    },
+    {
+      "event": "appearance_observation_failed",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "class"
+      ],
+      "codes": [],
+      "note": "PR3106: logical appearance observation refusal; class is content, fence, revision, state, visibility or conditions. Durable failures retain the existing retry diagnostics. No player identifiers, payloads or raw errors."
+    },
+    {
+      "event": "holder_checkout_retry",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "command_id",
+        "stage",
+        "attempt",
+        "waited_ms",
+        "bound_ms",
+        "owner"
+      ],
+      "codes": [],
+      "note": "A wire logout checkout failed and the existing budget permits another attempt."
+    },
+    {
+      "event": "join_prepare_failed",
+      "level": "info",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "Seeded from current server code."
+    },
+    {
+      "event": "logout_busy",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "stage"
+      ],
+      "codes": [],
+      "note": "NBFIX: closed logout refusal stage; no account, session or authentication material."
+    },
+    {
+      "event": "logout_fence_exhausted",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "session_gen",
+        "command_id",
+        "stage",
+        "waited_ms",
+        "attempts",
+        "bound_ms",
+        "dominant_owner"
+      ],
+      "codes": [],
+      "note": "A wire logout stage could not retry within its remaining holder budget."
+    },
+    {
+      "event": "logout_fence_recovered",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "session_gen",
+        "command_id",
+        "stage",
+        "waited_ms",
+        "attempts",
+        "bound_ms",
+        "dominant_owner"
+      ],
+      "codes": [],
+      "note": "A wire logout stage succeeded after a bounded holder retry."
     }
   ]
 }

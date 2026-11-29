@@ -1665,6 +1665,14 @@ impl<'r> AdmissionRetryBudget<'r> {
     /// (NODEBOOT-1). Any other retry after a return starts no earlier than
     /// [`HOLDER_RETRY_FLOOR`].
     async fn retries_unavailable(&self, refusal: AdmissionRefusal) -> bool {
+        self.retries_unavailable_with(refusal, || {}).await
+    }
+
+    async fn retries_unavailable_with(
+        &self,
+        refusal: AdmissionRefusal,
+        on_retry: impl FnOnce(),
+    ) -> bool {
         let now = tokio::time::Instant::now();
         if refusal != AdmissionRefusal::Unavailable
             || now >= self.deadline
@@ -1676,6 +1684,7 @@ impl<'r> AdmissionRetryBudget<'r> {
             }
             return false;
         }
+        on_retry();
         self.wait_for_holder_retry(now, (now + self.backoff).min(self.deadline))
             .await;
         if tokio::time::Instant::now() < self.deadline {
@@ -1724,13 +1733,25 @@ impl<'r> AdmissionRetryBudget<'r> {
     /// busy holder) under [`Self::retries_unavailable`]; any other refusal is final (DEFLAKE-3).
     async fn retry_unavailable<T>(
         &self,
+        step: impl AsyncFnMut() -> Result<T, AdmissionRefusal>,
+    ) -> Result<T, AdmissionRefusal> {
+        self.retry_unavailable_at(None, step).await
+    }
+
+    async fn retry_unavailable_at<T>(
+        &self,
+        stage: Option<&'static str>,
         mut step: impl AsyncFnMut() -> Result<T, AdmissionRefusal>,
     ) -> Result<T, AdmissionRefusal> {
+        let mut wait = stage.and_then(|stage| logout::LogoutFenceWait::for_budget(stage, self));
         loop {
-            match step().await {
-                Ok(value) => return Ok(value),
+            match logout::LogoutFenceWait::attempt(&mut wait, step()).await {
+                Ok(value) => {
+                    logout::LogoutFenceWait::recovered(wait);
+                    return Ok(value);
+                }
                 Err(refusal) => {
-                    if !self.retries_unavailable(refusal).await {
+                    if !logout::LogoutFenceWait::retry(&mut wait, self, refusal, false).await {
                         return Err(refusal);
                     }
                 }
@@ -1815,20 +1836,30 @@ impl<'r> AdmissionRetryBudget<'r> {
         &self,
         mut step: impl AsyncFnMut() -> Result<T, crate::durability::DurabilityError>,
     ) -> Result<T, crate::durability::DurabilityError> {
+        let mut wait = logout::LogoutFenceWait::for_budget("command_guard", self);
         loop {
-            match step().await {
+            match logout::LogoutFenceWait::attempt(&mut wait, step()).await {
                 Err(
                     error @ (crate::durability::DurabilityError::RootUnavailable
                     | crate::durability::DurabilityError::RootPassDeadlineExceeded),
                 ) => {
-                    if !self
-                        .retries_unavailable(AdmissionRefusal::Unavailable)
-                        .await
+                    if !logout::LogoutFenceWait::retry(
+                        &mut wait,
+                        self,
+                        AdmissionRefusal::Unavailable,
+                        false,
+                    )
+                    .await
                     {
                         return Err(error);
                     }
                 }
-                result => return result,
+                result => {
+                    if result.is_ok() {
+                        logout::LogoutFenceWait::recovered(wait);
+                    }
+                    return result;
+                }
             }
         }
     }
