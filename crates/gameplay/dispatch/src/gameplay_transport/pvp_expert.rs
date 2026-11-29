@@ -80,8 +80,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if states.get(&runtime, actor, session).is_none() {
             return Ok(AttackIntentDisposition::Rejected);
         }
-        let (world, black) = self
-            .expert_context(&runtime, actor, session, command_id, &permit)
+        let budget = super::AdmissionRetryBudget::for_foreground_root(&session, self.root)?;
+        let mut attempted = false;
+        let (world, black) = budget
+            .retry_borrowing_holder(
+                async || {
+                    if attempted {
+                        super::transport_diagnostic(
+                            "expert_fight_modes Retry substep=pvp_context reason=holder_busy",
+                        );
+                    }
+                    attempted = true;
+                    self.expert_context(&runtime, actor, session, command_id, &permit)
+                        .await
+                },
+                super::root_holder_busy,
+            )
             .await?;
         // Global fixes Hardcore to Red Fist; ignore the requested expert choice there.
         if world == WorldPvpType::Hardcore {
