@@ -213,6 +213,97 @@ fn admission_refusal_writes_no_acceptance() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
+fn frame_read_failed_logs_error_kind() -> Result<(), Box<dyn Error>> {
+    use std::io::{self, ErrorKind};
+    use std::pin::Pin;
+    use std::task::{Context, Poll};
+
+    struct PositionedAuthority;
+    impl FreshAdmissionAuthority for PositionedAuthority {
+        async fn admit(
+            &self,
+            _: FreshAdmissionAttempt<'_>,
+        ) -> Result<AdmittedSession, AdmissionRefusal> {
+            Err(AdmissionRefusal::Rejected)
+        }
+
+        async fn observe(&self, _: ExactActorRef) -> Option<WorldSpatialObservation> {
+            Some(at(0))
+        }
+    }
+
+    struct ReadEnd(Option<ErrorKind>);
+    impl AsyncRead for ReadEnd {
+        fn poll_read(
+            self: Pin<&mut Self>,
+            _: &mut Context<'_>,
+            _: &mut tokio::io::ReadBuf<'_>,
+        ) -> Poll<io::Result<()>> {
+            Poll::Ready(self.0.map_or(Ok(()), |kind| {
+                Err(io::Error::new(kind, "fixture transport error detail"))
+            }))
+        }
+    }
+
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| -> Result<(), String> {
+            let oversize = (oteryn_protocol_oteryn::MAX_WIRE_FRAME_BYTES + 1).to_be_bytes();
+            let cases: &[(&[u8], _, _, _)] = &[
+                (&[], None, "eof", None),
+                (&[0, 0], None, "eof", None),
+                (&[0, 0, 0, 2, 7], None, "eof", None),
+                (&[0; 4], None, "bad_length", None),
+                (&oversize, None, "oversize", None),
+                (&[], Some(ErrorKind::ConnectionReset), "io", Some("ConnectionReset")),
+                (&[0, 0, 0, 2, 7], Some(ErrorKind::InvalidData), "io", Some("InvalidData")),
+                (&[], Some(ErrorKind::TimedOut), "io", Some("TimedOut")),
+            ];
+            for &(input, read_error, expected, io_kind) in cases {
+                let mut result = Ok(());
+                let lines = oteryn_error_codes::capture(|| {
+                    result = run(async {
+                        let read = input.chain(ReadEnd(read_error));
+                        let mut stream = tokio::io::join(read, tokio::io::sink());
+                        let end = serve_admitted(
+                            &mut stream,
+                            positioned()?,
+                            &PositionedAuthority,
+                            IDLE_LIVENESS,
+                        )
+                        .await;
+                        assert!(matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)));
+                        Ok(())
+                    })
+                    .map_err(|error| error.to_string());
+                });
+                result?;
+                let line = lines
+                    .iter()
+                    .find(|line| line.contains("event=serve_end "))
+                    .ok_or("missing serve_end")?;
+                let field = |key| {
+                    line.split_whitespace().find_map(|part| {
+                        let (name, value) = part.split_once('=')?;
+                        (name == key).then_some(value)
+                    })
+                };
+                assert_eq!(field("phase"), Some("frame_error"), "{line}");
+                assert_eq!(
+                    (field("reason"), field("frame_error"), field("io_kind")),
+                    (Some("frame_read_failed"), Some(expected), io_kind),
+                    "{line}"
+                );
+                assert!(!line.contains("fixture transport error detail"), "{line}");
+            }
+            Ok(())
+        })?
+        .join()
+        .map_err(|_| "frame read diagnostic thread panicked")?
+        .map_err(Into::into)
+}
+
+#[test]
 fn join_progress_distinguishes_refused_baseline_and_flushed_snapshot()
 -> Result<(), Box<dyn Error + Send + Sync>> {
     std::thread::Builder::new()

@@ -381,9 +381,12 @@
       "event": "serve_end",
       "level": "info",
       "span": false,
-      "fields": [],
+      "fields": [
+        "frame_error",
+        "io_kind"
+      ],
       "codes": [],
-      "note": "Seeded from current server code."
+      "note": "For reason=frame_read_failed, frame_error is eof, bad_length, oversize or io. io_kind is the std::io::ErrorKind variant and is present only with frame_error=io."
     },
     {
       "event": "session_durability_failed",

@@ -188,6 +188,7 @@ impl Drop for ServeState {
 enum ServeEnd {
     Transferred(Box<AdmittedSession>),
     Disconnected,
+    FrameReadFailed(std::io::Error),
     ControlLost(&'static str),
     LoggedOut,
     Closed(FoundationProtocolError),
@@ -208,6 +209,7 @@ impl ServeEnd {
         let reason = match &self {
             Self::Transferred(_) => "transferred",
             Self::Disconnected => "disconnected",
+            Self::FrameReadFailed(_) => "frame_read_failed",
             Self::ControlLost(_) => "control_lost",
             Self::LoggedOut => "logged_out",
             Self::Closed(_) => "protocol_error",
@@ -217,15 +219,37 @@ impl ServeEnd {
             _ => String::new(),
         };
         let phase = phase.map_or_else(String::new, |phase| format!(" phase={phase}"));
+        let frame_error = match &self {
+            Self::FrameReadFailed(error) => {
+                // FrameReader wraps prefix validation errors in InvalidData. A transport
+                // error can have the same I/O kind, so inspect the typed cause.
+                let protocol_error = error
+                    .get_ref()
+                    .and_then(|cause| cause.downcast_ref::<FoundationProtocolError>());
+                match protocol_error {
+                    Some(FoundationProtocolError::MalformedFrame) => {
+                        " frame_error=bad_length".into()
+                    }
+                    Some(FoundationProtocolError::FrameTooLarge) => " frame_error=oversize".into(),
+                    _ if error.kind() == std::io::ErrorKind::UnexpectedEof => {
+                        " frame_error=eof".into()
+                    }
+                    _ => format!(" frame_error=io io_kind={:?}", error.kind()),
+                }
+            }
+            _ => String::new(),
+        };
         operator_event(&format!(
-            "event=serve_end reason={reason}{path}{phase} source={} next_command_id={} server_sequence={}",
+            "event=serve_end reason={reason}{path}{phase} source={} next_command_id={} server_sequence={}{frame_error}",
             std::panic::Location::caller(),
             admitted.continuity.next_command_id,
             admitted.continuity.server_sequence,
         ));
         match self {
             Self::Transferred(next) => ConnectionEnd::AdmittedThenDisconnected(*next),
-            Self::Disconnected => ConnectionEnd::AdmittedThenDisconnected(admitted),
+            Self::Disconnected | Self::FrameReadFailed(_) => {
+                ConnectionEnd::AdmittedThenDisconnected(admitted)
+            }
             Self::ControlLost(_) => ConnectionEnd::AdmittedThenControlLost(admitted),
             Self::LoggedOut => ConnectionEnd::AdmittedThenLoggedOut(admitted),
             Self::Closed(error) => ConnectionEnd::AdmittedThenClosed(admitted, error),
