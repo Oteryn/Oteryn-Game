@@ -4229,6 +4229,7 @@ async fn pvp_journey(
             Ok::<_, Box<dyn std::error::Error>>(player)
         }).await.map_err(|_| format!("S08 participant {index} preparation exceeded {budget:?}"))?
             .map_err(|error| format!("S08 participant {index} {profile} Open PvP preparation: {error}"))?;
+        evidence(&format!("FIXTURE row=S08.full profile={profile} player={index}"));
         pair[index] = Some(player);
         if index == 0 {
             release_when_unlocked(pair[0].as_mut().ok_or("first admission")?, Duration::from_secs(70)).await?;
@@ -4376,11 +4377,17 @@ async fn pvp_journey(
     }
     a.session_mut().attack_target(None).await?;
     let new_kills = pvp_history(a).await?;
-    let expected = character::pvp_kill_description(&victim_name);
-    if !new_kills.iter().any(|k| {
-        k.1 == character::KillStatus::Unjustified as u8 && k.2 == expected && !old_kills.contains(k)
-    }) {
-        return Err(format!("lethal respawn has no new unjustified frag for {victim_name}").into());
+    // Crystal 201189f8 player_cyclopedia.cpp:134 supplies the history wording.
+    let expected = format!("Killed {victim_name}.");
+    let [(timestamp, status, description), previous @ ..] = new_kills.as_slice() else {
+        return Err("lethal respawn produced no frag history".into());
+    };
+    if *timestamp == 0
+        || *status != character::KillStatus::Unjustified as u8
+        || description != &expected
+        || previous != old_kills.as_slice()
+    {
+        return Err(format!("expected exactly one new unjustified frag for {victim_name}").into());
     }
     row.pass("lethal-frag");
     let until = tokio::time::Instant::now() + Duration::from_secs(65);

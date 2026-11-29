@@ -68,6 +68,7 @@ async fn prepare_player(
         "S08_CHECK PASS step=seeded-level player={index} level={level} max_health={} max_mana={}",
         vitals.max_health, vitals.max_mana
     ));
+    evidence(&format!("FIXTURE row=S08.client profile={profile} player={index} level={level}"));
     Ok(client)
 }
 
@@ -359,40 +360,28 @@ async fn query_icon(
     observer: &mut DevClientSession,
     target: spatial::EntityRef,
 ) -> TestResult<SkullObservation> {
-    let reply = tokio::time::timeout(Duration::from_secs(10), async {
-        const ATTEMPTS: usize = 5;
-        for number in 1..=ATTEMPTS {
-            let reply = observer
-                .session_mut()
-                .gated_command(
-                    party_skull::CAPABILITY_PARTY_SKULL_V1,
-                    party_skull::COMMAND_TYPE_PARTY_SKULL_QUERY,
-                    &[],
-                )
-                .await?;
-            if reply.status != CommandStatus::Rejected
-                || reply.payload != oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
-            {
-                return TestResult::Ok(reply);
-            }
-            // PARTY SKULL QUERY only reads visible icons. Its typed Busy has no state effect.
-            evidence(&format!("S08_SKULL_QUERY_BUSY attempt={number} frame={reply:?}"));
-            if number < ATTEMPTS {
-                observer.service_liveness(Duration::from_millis(500)).await?;
-            }
-        }
-        Err("step=skull Busy attempt limit".into())
-    })
+    let reply = tokio::time::timeout(
+        Duration::from_secs(10),
+        observer.session_mut().gated_command(
+            party_skull::CAPABILITY_PARTY_SKULL_V1,
+            party_skull::COMMAND_TYPE_PARTY_SKULL_QUERY,
+            &[],
+        ),
+    )
     .await
     .map_err(|_| "step=skull query deadline")??;
     if reply.status != CommandStatus::Accepted {
+        evidence(&format!("S08_SKULL_QUERY_REFUSED frame={reply:?}"));
         return Err(format!("step=skull refused {reply:?}").into());
     }
-    let icon = party_skull::decode_party_icons(&reply.payload)
+    let mut matching = party_skull::decode_party_icons(&reply.payload)
         .map_err(|e| format!("skull codec {e:?}"))?
         .into_iter()
-        .find(|icon| icon.entity == target)
-        .ok_or("step=skull the attacker is absent from the icons")?;
+        .filter(|icon| icon.entity.identity == target.identity);
+    let icon = matching.next().ok_or("step=skull target icon is absent")?;
+    if icon.entity != target || matching.next().is_some() {
+        return Err("step=skull stale or duplicate target icon".into());
+    }
     Ok(SkullObservation {
         icon,
         payload: reply.payload,

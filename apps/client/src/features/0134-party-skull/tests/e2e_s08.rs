@@ -145,15 +145,13 @@ fn e2e_s08_white_skull_after_unjustified_attack_replay() -> Result<(), String> {
         "{:?}",
         panel.summary
     );
-    let shown = panel
+    let mut shown = panel
         .icons
         .iter()
-        .find(|icon| icon.entity.identity == capture.identity)
-        .ok_or("attacker icon absent")?;
-    assert_eq!(
-        (shown.entity.generation, shown.skull),
-        (capture.generation, WHITE)
-    );
+        .filter(|icon| icon.entity.identity == capture.identity);
+    let icon = shown.next().ok_or("attacker icon absent")?;
+    assert_eq!((icon.entity.generation, icon.skull), (capture.generation, WHITE));
+    assert!(shown.next().is_none(), "duplicate attacker icon");
 
     // A refused status and an undecodable payload leave the shown icons unchanged.
     for (status, payload, message) in [
