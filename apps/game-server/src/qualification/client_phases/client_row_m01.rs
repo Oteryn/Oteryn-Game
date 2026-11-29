@@ -693,8 +693,14 @@ fn verify_commit_pacing(log: &str, session: &str, landings: &[i32]) -> TestResul
         let fields = server_evidence_fields(line, "event=qualification_tile_commit")?;
         fields.strip_prefix(&session)?.strip_prefix(' ')
     });
+    // Only this uninterrupted click-to-walk leg has no intervening client action.
+    let walk = landings
+        .windows(4)
+        .position(|tiles| tiles == [32235, 32234, 32233, 32232]);
+    // The reference's 50 ms server beat is the maximum scheduling allowance.
+    const SERVER_BEAT_US: u64 = 50_000;
     let mut previous = None;
-    for y in landings {
+    for (index, y) in landings.iter().enumerate() {
         let fields = commits.next().ok_or("M01 missing server movement commit")?;
         let [at, duration, x, committed_y, floor] =
             fields.split_whitespace().collect::<Vec<_>>()[..]
@@ -722,6 +728,15 @@ fn verify_commit_pacing(log: &str, session: &str, landings: &[i32]) -> TestResul
             && at.checked_sub(last).is_none_or(|elapsed| elapsed < delay)
         {
             return Err(format!("M01 early server movement commit at y={y}: last_us={last} required_us={delay} observed_us={at}").into());
+        }
+        if let Some((last, delay)) = previous
+            && walk.is_some_and(|first| (first + 1..first + 4).contains(&index))
+            && at - last > delay + SERVER_BEAT_US
+        {
+            return Err(format!(
+                "M01 late uninterrupted autowalk commit at y={y}: previous_us={last} observed_us={at} elapsed_us={} maximum_us={}",
+                at - last, delay + SERVER_BEAT_US,
+            ).into());
         }
         previous = Some((at, duration));
     }
@@ -785,6 +800,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         None,
     )
     .await?;
+    let walk_log = std::fs::read_to_string(required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?;
+    verify_commit_pacing(
+        &walk_log,
+        &capture.session,
+        &[32237, 32236, 32235, 32234, 32233, 32232],
+    )?;
     evidence("M01_CHECK autowalk PASS landed=32369,32232,7");
 
     let receipt_sequence = capture
@@ -1119,6 +1140,33 @@ fn m01_rejects_immediate_step_and_burst_autowalk_commits() -> TestResult {
     assert!(verify_commit_pacing(&early_step, "ours", &landings).is_err());
     let burst_walk = evidence([0, 400000, 800000, 800000, 800000, 800000]);
     assert!(verify_commit_pacing(&burst_walk, "ours", &landings).is_err());
+    Ok(())
+}
+
+#[test]
+fn m01_rejects_overlong_uninterrupted_autowalk() -> TestResult {
+    let landings = [32235, 32234, 32233, 32232, 32233];
+    let evidence = |times: [u64; 5]| {
+        landings.into_iter().zip(times).map(|(y, at)| format!(
+            "event=qualification_tile_commit session=ours at_us={at} duration_us=400000 x=32369 y={y} floor=7"
+        )).collect::<Vec<_>>().join("\n")
+    };
+    verify_commit_pacing(
+        &evidence([0, 450000, 850000, 1250000, 2500000]),
+        "ours",
+        &landings,
+    )?;
+    for late in [450001, 953022, 1122707] {
+        let log = evidence([0, 400000, 400000 + late, 800000 + late, 2300000]);
+        let error = verify_commit_pacing(&log, "ours", &landings)
+            .err()
+            .ok_or("M01 accepted a late uninterrupted autowalk commit")?;
+        assert!(
+            error
+                .to_string()
+                .contains("late uninterrupted autowalk commit at y=32233")
+        );
+    }
     Ok(())
 }
 

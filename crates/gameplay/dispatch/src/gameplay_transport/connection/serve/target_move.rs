@@ -234,9 +234,22 @@ pub(super) async fn tick<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAut
             return None;
         }
         let direction = route.steps.pop_front()?;
+        #[cfg(feature = "qualification-cast-evidence")]
+        let started = tokio::time::Instant::now();
         let (outcome, duration, current) = authority
             .item_walk_step(actor, id, route.expected, direction, route.follow)
             .await;
+        #[cfg(feature = "qualification-cast-evidence")]
+        if matches!(walk.target, AutoWalkTarget::Cell(_)) {
+            let from = route.expected.position();
+            operator_event(&format!(
+                "event=qualification_walk_tick_timing session={} command_id={} server_sequence={} from_x={} from_y={} floor={} started_after_due_us={} handler_us={}",
+                super::super::super::format_connection_trace(*id.as_bytes()),
+                walk.command_id, session.sequence, from.x, from.y, from.floor,
+                started.saturating_duration_since(walk.due).as_micros(),
+                started.elapsed().as_micros(),
+            ));
+        }
         #[cfg(feature = "qualification-cast-evidence")]
         if outcome.disposition != StepDisposition::Moved {
             let target = match walk.target {
