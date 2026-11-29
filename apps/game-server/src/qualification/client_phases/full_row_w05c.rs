@@ -256,7 +256,7 @@ pub(super) async fn admit_weekday(
     tag: u8,
 ) -> TestResult<DevClientSession> {
     let mut initial = connect_character(clients, tag, 0).await?;
-    logout(&mut initial).await?;
+    logout(&mut initial, clients.url).await?;
     drop(initial);
     let client = admit_staged(clients, staging_tile(world, target)?, target, tag).await?;
     character_prep::grant_premium(&client).await?;
@@ -277,6 +277,19 @@ async fn walk_step(
     let to = destination(world, from, direction).ok_or("W05c step has no compiled landing")?;
     let outcome = client.step(direction).await?;
     let actual = tile(client.world_spatial().actor_position)?;
+    if outcome.disposition == StepDisposition::Blocked {
+        let occupants = client
+            .world_entities()
+            .into_iter()
+            .flat_map(|entities| entities.others())
+            .filter(|entity| tile(entity.position).ok() == Some(to))
+            .map(|entity| entity.entity);
+        let occupant = super::harness_support::route_occupant(from == actual, occupants);
+        evidence(&format!(
+            "W05c_BLOCKED command_id={} server_sequence={} occupant={occupant:?}",
+            outcome.command_id, outcome.result_server_sequence
+        ));
+    }
     if from == to
         || !accepted_move(outcome.status, outcome.disposition)
         || outcome.world_spatial_delta.as_ref().is_none_or(|delta| {
@@ -628,13 +641,8 @@ fn check_publications(
     Ok(events)
 }
 
-pub(super) async fn logout(client: &mut DevClientSession) -> TestResult {
-    let reply = client.session_mut().logout().await?;
-    if reply.status != CommandStatus::Accepted
-        || reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err(format!("step=logout observed={reply:?} need=Accepted").into());
-    }
+pub(super) async fn logout(client: &mut DevClientSession, database_url: &str) -> TestResult {
+    super::harness_support::asserted_logout(client, database_url).await?;
     check_events(client, None)
 }
 
@@ -1147,7 +1155,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     if saved_tile == admitted_tile {
         return Err("step=logout-position observed=unchanged-from-admission".into());
     }
-    logout(&mut client).await?;
+    logout(&mut client, clients.url).await?;
     drop(client);
     wait_character_released(clients, 0).await?;
 
@@ -1173,7 +1181,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let reopened = open_trade(clients, &mut fresh, actor).await?;
     client_row_w05c::assert_global_offers(&reopened)?;
     row.pass("fresh-admission-weekday-trade");
-    logout(&mut fresh).await?;
+    logout(&mut fresh, clients.url).await?;
     wait_character_released(clients, 0).await?;
     if durable_items(clients).await? != items
         || recognition_receipts(clients).await? != 1
@@ -1183,14 +1191,14 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
 
     let mut initial = connect_character(&observer_clients, 0xe8, 0).await?;
-    logout(&mut initial).await?;
+    logout(&mut initial, clients.url).await?;
     drop(initial);
     let observer_items = durable_items(&observer_clients).await?;
     let mut observer = admit_staged(
         &observer_clients, fitzmaurice_staging_tile(world)?, FITZMAURICE, 0xe9,
     ).await?;
     let timed = observe_day_night_transition(&mut observer, world).await;
-    let cleanup = logout(&mut observer).await;
+    let cleanup = logout(&mut observer, observer_clients.url).await;
     timed?;
     cleanup?;
     wait_character_released(&observer_clients, 0).await?;

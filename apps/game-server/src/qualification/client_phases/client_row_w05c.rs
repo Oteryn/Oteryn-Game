@@ -180,7 +180,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     super::full_row_w05c::check_events(&mut client, Some(window_sequence))?;
     let first_session = client.join_snapshot().game_session_id;
     let saved = tile(client.world_spatial().actor_position)?;
-    super::full_row_w05c::logout(&mut client).await?;
+    super::full_row_w05c::logout(&mut client, clients.url).await?;
     drop(client);
     wait_character_released(clients, 0).await?;
     let mut fresh = connect_character(clients, 0x09, 0).await?;
@@ -196,7 +196,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let actor = super::full_row_w05c::approach(&mut fresh, world, target).await?;
     let reopened = super::full_row_w05c::open_trade(clients, &mut fresh, actor).await?;
     assert_global_offers(&reopened)?;
-    super::full_row_w05c::logout(&mut fresh).await?;
+    super::full_row_w05c::logout(&mut fresh, clients.url).await?;
     wait_character_released(clients, 0).await?;
     if super::full_row_w05c::durable_items(clients).await? != items
         || super::full_row_w05c::recognition_receipts(clients).await? != 1
