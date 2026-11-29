@@ -217,6 +217,9 @@ async fn replay_recording(expected: &str, tape: &[u8]) -> Result<(), BoxError> {
     assert!(session.last_server_sequence() < before);
     let attack: u64 = value(expected, "attack.sequence")?.parse()?;
     assert!(before < attack && attack < killed);
+    let attack_id: u64 = value(expected, "attack.command_id")?.parse()?;
+    let logout_id: u64 = value(expected, "logout.command_id")?.parse()?;
+    assert!(attack_id < logout_id);
     let mut attack_seen = false;
     let mut displayed = value(expected, "kill.initial")?.to_owned();
     let mut trace = Vec::new();
@@ -230,6 +233,7 @@ async fn replay_recording(expected: &str, tape: &[u8]) -> Result<(), BoxError> {
             MessageType::CommandResult => {
                 let result = decode_command_result(frame.payload())?;
                 if sequence == attack {
+                    assert_eq!(result.command_id, attack_id);
                     use oteryn_protocol_oteryn::attack::{
                         AttackIntentDisposition, decode_attack_intent_result,
                     };
@@ -242,6 +246,7 @@ async fn replay_recording(expected: &str, tape: &[u8]) -> Result<(), BoxError> {
                     attack_seen = true;
                 }
                 if sequence == logout {
+                    assert_eq!(result.command_id, logout_id);
                     assert_eq!(result.status, CommandStatus::Accepted);
                     assert_eq!(
                         logout::decode_logout_result(result.payload)
@@ -391,14 +396,6 @@ async fn replay_recording(expected: &str, tape: &[u8]) -> Result<(), BoxError> {
         }
     }
     assert_eq!(fresh.last_server_sequence(), fresh_sequence);
-    while !fresh.stream.0.is_empty() {
-        let bytes = read_frame(&mut fresh.stream).await?;
-        let frame = decode_wire_envelope(&bytes)?;
-        frame.validate(Direction::ServerToClient, true)?;
-        fresh.check_generation(&frame)?;
-        assert_eq!(frame.message_type(), MessageType::LivenessProbe);
-        fresh.answer_probe(frame.payload()).await?;
-    }
     let view = fresh
         .world_entities()
         .ok_or("fresh recorded entity view absent")?;
@@ -413,6 +410,28 @@ async fn replay_recording(expected: &str, tape: &[u8]) -> Result<(), BoxError> {
             .display_name
             .is_some_and(|name| name.as_str() == Ok("Rat"))
     );
+    let final_sequence: u64 = value(expected, "fresh.logout.sequence")?.parse()?;
+    let final_id: u64 = value(expected, "fresh.logout.command_id")?.parse()?;
+    assert!(final_sequence > fresh_sequence);
+    while fresh.last_server_sequence() < final_sequence {
+        let bytes = fresh.read_post_admission("W01b relog logout").await?;
+        let frame = decode_wire_envelope(&bytes)?;
+        let sequence = fresh.next_sequence(&frame)?;
+        if sequence == final_sequence {
+            assert_eq!(frame.message_type(), MessageType::CommandResult);
+            let result = decode_command_result(frame.payload())?;
+            assert_eq!(result.command_id, final_id);
+            assert_eq!(result.status, CommandStatus::Accepted);
+            assert_eq!(
+                logout::decode_logout_result(result.payload).map_err(SessionError::Logout)?,
+                logout::LogoutResult::Accepted,
+            );
+        } else {
+            assert_eq!(frame.message_type(), MessageType::StateDelta);
+            fresh.apply_state_delta(sequence, frame.payload())?;
+        }
+    }
+    assert!(fresh.stream.0.is_empty());
     Ok(())
 }
 

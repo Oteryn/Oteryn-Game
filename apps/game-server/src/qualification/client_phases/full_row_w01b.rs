@@ -24,6 +24,12 @@ pub(super) const SPAWN: TilePos = TilePos {
     floor: -7,
 };
 
+// TibiaWiki Rat confirms an unblockable spawn. Crystal 201189f8 provides the
+// exact cell interval (data-global/world/world-monster.xml:40449) and corpse
+// item (data-global/monster/mammals/rat.lua:36).
+pub(super) const RESPAWN_INTERVAL_MS: u32 = 90_000;
+pub(super) const RAT_CORPSE_ID: u32 = 5964;
+
 struct Progress {
     step: &'static str,
     started: std::time::Instant,
@@ -138,9 +144,22 @@ fn entered_rat_at(events: Vec<SessionEvent>, at: TilePos) -> Option<EntityRef> {
     })
 }
 
-async fn pump(client: &mut DevClientSession) -> TestResult<Vec<oteryn_dev_client::SessionEvent>> {
+pub(super) fn take_hunt_events(client: &mut DevClientSession) -> TestResult<Vec<SessionEvent>> {
+    let events = client.take_events();
+    for event in &events {
+        if matches!(
+            event,
+            SessionEvent::Inventory(_) | SessionEvent::ContainerViews(_) | SessionEvent::OpenContainer(_)
+        ) {
+            return Err(format!("W01b unexpected inventory or container publication: {event:?}").into());
+        }
+    }
+    Ok(events)
+}
+
+async fn pump(client: &mut DevClientSession) -> TestResult<Vec<SessionEvent>> {
     client.service_liveness(Duration::from_millis(100)).await?;
-    Ok(client.take_events())
+    take_hunt_events(client)
 }
 
 async fn wait_until(
@@ -171,61 +190,20 @@ pub(super) async fn walk_first_attempt(
             client.world_entities().and_then(|view| {
                 view.iter()
                     .find(|entity| {
-                        entity.kind == EntityKind::Creature
+                        matches!(entity.kind, EntityKind::Creature | EntityKind::Player | EntityKind::Npc)
                             && tile(entity.position).ok() == Some(expected)
                     })
                     .map(|entity| entity.entity)
             })
         };
         let before = occupant_at_landing(client);
-        let first = client.step(direction).await?;
-        let outcome = if first.disposition == StepDisposition::Blocked {
-            if first.status != CommandStatus::Accepted
-                || tile(client.world_spatial().actor_position)? != from
-                || first.world_spatial_delta.is_some()
-            {
-                return Err(format!("W01b blocked STEP changed position: {first:?}").into());
-            }
-            let occupant = before.filter(|id| occupant_at_landing(client) == Some(*id))
-                .ok_or_else(|| format!(
-                    "BLOCKER-SERVER W01b STEP {direction:?} from={from:?} blocked={expected:?} without the same creature before STEP and at refusal reply={first:?}"
-                ))?;
-            evidence(&format!(
-                "W01B_BLOCKED creature={occupant:?} at={expected:?} reply={first:?}"
-            ));
-            let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-            loop {
-                let view = client
-                    .world_entities()
-                    .ok_or("W01b blocked STEP lost entity view")?;
-                if let Some(creature) = view.get(&occupant) {
-                    let at = tile(creature.position)?;
-                    if at != expected
-                        && !view.iter().any(|entity| {
-                            matches!(
-                                entity.kind,
-                                EntityKind::Creature | EntityKind::Player | EntityKind::Npc
-                            ) && tile(entity.position).ok() == Some(expected)
-                        })
-                    {
-                        evidence(&format!(
-                            "W01B_UNBLOCKED creature={occupant:?} moved_to={at:?}"
-                        ));
-                        break;
-                    }
-                }
-                if tokio::time::Instant::now() >= deadline {
-                    return Err(format!(
-                        "W01b creature {occupant:?} did not visibly clear {expected:?}"
-                    )
-                    .into());
-                }
-                pump(client).await?;
-            }
-            client.step(direction).await?
-        } else {
-            first
-        };
+        let outcome = client.step(direction).await?;
+        if outcome.disposition == StepDisposition::Blocked {
+            let occupant = before.filter(|id| occupant_at_landing(client) == Some(*id));
+            return Err(format!(
+                "W01b first STEP blocked from={from:?} expected={expected:?} occupant={occupant:?} reply={outcome:?}"
+            ).into());
+        }
         let observed = tile(client.world_spatial().actor_position)?;
         if outcome.status != CommandStatus::Accepted
             || outcome.disposition != StepDisposition::Moved
@@ -246,12 +224,34 @@ pub(super) async fn walk_first_attempt(
         client
             .service_liveness(Duration::from_millis(u64::from(outcome.step_wait_ms)))
             .await?;
-        client.take_events();
+        take_hunt_events(client)?;
     }
     Ok(())
 }
 
-pub(super) async fn logout(client: &mut DevClientSession) -> TestResult<u64> {
+pub(super) async fn assert_saved_position(clients: &SeamClients<'_>, position: TilePos) -> TestResult {
+    use sqlx::Connection as _;
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let saved = sqlx::query_as::<_, (i32, i32, i16)>(
+        "SELECT tile_x, tile_y, tile_floor
+         FROM game_character_last_positions
+         WHERE world_id=encode($1,'hex')::uuid AND character_id=encode($2,'hex')::uuid",
+    )
+    .bind(clients.world.as_slice())
+    .bind(clients.characters[0].as_slice())
+    .fetch_one(&mut db)
+    .await?;
+    let expected = (i32::from(position.x), i32::from(position.y), -i16::from(position.floor));
+    if saved != expected {
+        return Err(format!("W01b durable position={saved:?} expected={expected:?}").into());
+    }
+    Ok(())
+}
+
+pub(super) async fn logout(
+    client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+) -> TestResult<oteryn_dev_client::native_session::LogoutOutcome> {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
     while client
         .session_mut()
@@ -264,11 +264,54 @@ pub(super) async fn logout(client: &mut DevClientSession) -> TestResult<u64> {
         }
         pump(client).await?;
     }
+    use sqlx::Connection as _;
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let session_id = client.join_snapshot().game_session_id;
     let reply = client.session_mut().logout().await?;
-    if reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+    if reply.status != oteryn_protocol_oteryn::CommandStatus::Accepted
+        || reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
+    {
         return Err(format!("logout reply={reply:?}").into());
     }
-    Ok(reply.result_server_sequence)
+    let released = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM game_durability_reconnect_sessions
+         WHERE game_session_id=encode($1,'hex')::uuid AND session_state=3
+           AND current_transport_ref IS NULL)",
+    )
+    .bind(session_id.as_bytes().as_slice())
+    .fetch_one(&mut db)
+    .await?;
+    if !released {
+        return Err(format!("W01b release absent at Accepted logout: {session_id:?} {reply:?}").into());
+    }
+    client.session_mut().drain_through_logout(reply).await?;
+    take_hunt_events(client)?;
+    Ok(reply)
+}
+
+pub(super) fn rat_corpse(
+    entered: &[WorldSpatialEntity],
+    position: ActorPosition,
+    prior: &[EntityRef],
+    definition: u32,
+) -> TestResult<WorldSpatialEntity> {
+    let mut corpses = entered.iter().filter(|entry| {
+        entry.kind == EntityKind::Corpse
+            && entry.position == position
+            && !prior.contains(&entry.entity)
+    });
+    let corpse = corpses.next().ok_or("W01b Rat removal lacked a new corpse")?;
+    if corpses.next().is_some()
+        || !matches!(
+            corpse.detail,
+            EntityDetail::Object { item_definition_ref, quantity: 1, .. }
+                | EntityDetail::ObjectWithAppearance { item_definition_ref, quantity: 1, .. }
+                if item_definition_ref == definition
+        )
+    {
+        return Err(format!("W01b duplicate or wrong Rat corpse at {position:?}: {entered:?}").into());
+    }
+    Ok(*corpse)
 }
 
 pub(super) fn authored_spawn_cells(
@@ -307,8 +350,8 @@ async fn journey(clients: &SeamClients<'_>, progress: &mut Progress) -> TestResu
     let (_, respawn_ms) = authored
         .next()
         .ok_or("W01b authored Rat point is missing")?;
-    if authored.next().is_some() {
-        return Err("W01b authored Rat point is ambiguous".into());
+    if authored.next().is_some() || respawn_ms != RESPAWN_INTERVAL_MS {
+        return Err(format!("W01b expected one 90-second Rat spawn at {spawn:?}").into());
     }
     // A spawn cell can already be occupied when the map itself permits walking.
     // Compute each route once with these authored cells excluded before sending STEP.
@@ -346,15 +389,17 @@ async fn journey(clients: &SeamClients<'_>, progress: &mut Progress) -> TestResu
     ) {
         return Err(format!("W01b Rat must start at full health: {pre_attack:?}").into());
     }
+    let corpse_reference = provisioning::item_reference(&provisioning::item_index()?, RAT_CORPSE_ID)?.get();
     let prior_corpses: Vec<_> = view
         .iter()
         .filter(|entity| entity.kind == EntityKind::Corpse)
         .map(|entity| entity.entity)
         .collect();
+    let initial_rat_position = pre_attack.position;
     progress.pass("initial-spawn", (spawn, respawn_ms, target));
 
     progress.begin("kill-command");
-    client.take_events();
+    take_hunt_events(&mut client)?;
     let attack = client.session_mut().attack_target(Some(&target)).await?;
     if attack.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok {
         return Err(format!("ATTACK_TARGET reply={attack:?}").into());
@@ -365,7 +410,7 @@ async fn journey(clients: &SeamClients<'_>, progress: &mut Progress) -> TestResu
     verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
     let mut damaged = false;
     let mut removed = false;
-    let mut last = spawn;
+    let mut last = initial_rat_position;
     let mut corpse = None;
     let corpse = loop {
         for event in pump(&mut client).await? {
@@ -381,16 +426,18 @@ async fn journey(clients: &SeamClients<'_>, progress: &mut Progress) -> TestResu
                 .iter()
                 .find(|entry| entry.entity == target)
             {
-                last = tile(updated.position)?;
-                damaged |= matches!(updated.detail, EntityDetail::Actor { health_percent, .. } if health_percent < 100);
+                last = updated.position;
+                damaged |= matches!(updated.detail,
+                    EntityDetail::Actor { health_percent, .. }
+                    | EntityDetail::ActorWithIcons { health_percent, .. }
+                    if (1..100).contains(&health_percent));
             }
-            removed |= delta.value.leave.contains(&target);
-            if let Some(entered) = delta.value.enter.iter().find(|entity| {
-                entity.kind == EntityKind::Corpse
-                    && tile(entity.position).is_ok_and(|position| position == last)
-                    && !prior_corpses.contains(&entity.entity)
-            }) {
-                corpse = Some(entered.entity);
+            if delta.value.leave.contains(&target) {
+                if removed {
+                    return Err("W01b duplicate removal of the killed Rat".into());
+                }
+                removed = true;
+                corpse = Some(rat_corpse(&delta.value.enter, last, &prior_corpses, corpse_reference)?.entity);
             }
         }
         let view = client
@@ -476,6 +523,7 @@ async fn journey(clients: &SeamClients<'_>, progress: &mut Progress) -> TestResu
     verdict::Harness::global().bounded_wait(until, "bounded-observation");
     while tokio::time::Instant::now() < until {
         client.service_liveness(Duration::from_millis(500)).await?;
+        take_hunt_events(&mut client)?;
     }
     progress.begin("return-to-spawn");
     let from = tile(client.world_spatial().actor_position)?;
@@ -508,9 +556,8 @@ async fn journey(clients: &SeamClients<'_>, progress: &mut Progress) -> TestResu
     if saved == entry {
         return Err("W01b logout position must differ from first admission".into());
     }
-    logout(&mut client).await?;
+    logout(&mut client, clients).await?;
     drop(client);
-    wait_character_released(clients, 0).await?;
     progress.pass("logout", (old_session, saved));
     progress.begin("fresh-admission");
     let mut fresh = connect_character(clients, 0xb2, 0).await?;
@@ -520,6 +567,7 @@ async fn journey(clients: &SeamClients<'_>, progress: &mut Progress) -> TestResu
             format!("W01b fresh admission position={restored:?} expected={saved:?}").into(),
         );
     }
+    assert_saved_position(clients, saved).await?;
     progress.begin("fresh-admission-route");
     let path = route(world, tile(fresh.world_spatial().actor_position)?, |at| {
         distance(at, spawn) <= 1
@@ -541,9 +589,8 @@ async fn journey(clients: &SeamClients<'_>, progress: &mut Progress) -> TestResu
     }
     progress.pass("fresh-admission-state", replacement);
     progress.begin("final-logout");
-    logout(&mut fresh).await?;
+    logout(&mut fresh, clients).await?;
     drop(fresh);
-    wait_character_released(clients, 0).await?;
     progress.pass("final-logout", "released");
     Ok(())
 }

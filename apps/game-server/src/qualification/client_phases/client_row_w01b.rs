@@ -1,6 +1,6 @@
 //! W01b live journey and original inbound frame capture.
 use super::full_row_w01b::{
-    SPAWN, authored_spawn_cells, is_rat, logout, rat_points, walk_first_attempt,
+    RAT_CORPSE_ID, RESPAWN_INTERVAL_MS, SPAWN, assert_saved_position, authored_spawn_cells, is_rat, logout, rat_corpse, rat_points, take_hunt_events, walk_first_attempt,
 };
 use super::*;
 use oteryn_dev_client::{
@@ -133,6 +133,7 @@ async fn seed_client_placement(
     if seeded.rows_affected() != 1 {
         return Err("W01b fixture did not place the dedicated hunter exactly once".into());
     }
+    evidence(&format!("FIXTURE_PLACEMENT row=W01b.client position={entry:?}"));
     Ok(())
 }
 
@@ -169,13 +170,13 @@ async fn observe_respawn_outside_sight(
     ));
     while tokio::time::Instant::now() < deadline {
         client.service_liveness(Duration::from_millis(100)).await?;
-        client.take_events();
+        take_hunt_events(client)?;
         if client.world_spatial().actor_position != outside {
             return Err("W01b moved while waiting outside spawn sight".into());
         }
     }
     Err(format!(
-        "BLOCKER-SERVER W01b respawn timing spawn={SPAWN:?} outside={outside:?} killed={:?} authored_ms={respawn_ms} outside_sequence={outside_sequence} kill_receipt_ts=absent spawn_ts=absent",
+        "W01b respawn timing evidence unavailable spawn={SPAWN:?} outside={outside:?} killed={:?} authored_ms={respawn_ms} outside_sequence={outside_sequence} kill_receipt_ts=absent spawn_ts=absent",
         target.entity
     ).into())
 }
@@ -190,12 +191,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
-    let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_W01B_ACCOUNT").await?;
+    let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_W01B_CLIENT_ACCOUNT").await?;
     let clients = &dedicated.clients(clients);
     let spawn = SPAWN;
     let mut points = rat_points(&metadata.spawns).filter(|(point, _)| *point == spawn);
     let (_, respawn_ms) = points.next().ok_or("W01b authored Rat point absent")?;
-    if points.next().is_some() {
+    if points.next().is_some() || respawn_ms != RESPAWN_INTERVAL_MS {
         return Err("W01b authored Rat point ambiguous".into());
     }
     let spawn_cells = authored_spawn_cells(&metadata.spawns);
@@ -259,7 +260,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err(format!("W01b expected a full-health Rat before attack: {target:?}").into());
     }
 
-    let corpse_reference = provisioning::item_reference(&provisioning::item_index()?, 5964)?.get();
+    let corpse_reference = provisioning::item_reference(&provisioning::item_index()?, RAT_CORPSE_ID)?.get();
     let prior_corpses: Vec<_> = client
         .world_entities()
         .ok_or("W01b entity view absent")?
@@ -269,7 +270,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .collect();
 
     // Kill: attack and record the damage, removal and corpse deltas.
-    client.take_events();
+    take_hunt_events(&mut client)?;
     let before = client.last_server_sequence();
     let initial = text_of(Some(&target));
     let mut trace = Vec::new();
@@ -285,8 +286,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let mut last = target.position;
     let corpse = loop {
         client.service_liveness(Duration::from_millis(100)).await?;
-        let events: Vec<_> = client
-            .take_events()
+        let events: Vec<_> = take_hunt_events(&mut client)?
             .into_iter()
             .filter(|event| {
                 matches!(event, SessionEvent::WorldSpatialEntities(delta)
@@ -305,24 +305,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
                     last = entity.position;
                 }
                 if delta.value.leave.contains(&target.entity) {
-                    corpse = delta
-                        .value
-                        .enter
-                        .iter()
-                        .find(|entry| {
-                            entry.kind == oteryn_dev_client::EntityKind::Corpse
-                                && entry.position == last
-                                && !prior_corpses.contains(&entry.entity)
-                                && matches!(entry.detail,
-                                EntityDetail::Object { item_definition_ref, quantity: 1, .. }
-                                | EntityDetail::ObjectWithAppearance { item_definition_ref, quantity: 1, .. }
-                                if item_definition_ref == corpse_reference)
-                        })
-                        .copied();
-                    if corpse.is_none() {
-                        return Err(format!("W01b Rat removal lacked its new i5964 corpse: sequence={} at={last:?} enters={:?}",
-                            delta.server_sequence, delta.value.enter).into());
+                    if corpse.is_some() {
+                        return Err("W01b duplicate removal of the killed Rat".into());
                     }
+                    corpse = Some(rat_corpse(
+                        &delta.value.enter, last, &prior_corpses, corpse_reference,
+                    )?);
                 }
             }
         }
@@ -357,11 +345,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let returned = client.last_server_sequence();
     let first_session = client.join_snapshot().game_session_id;
     let mut expected = format!(
-        "kill.target={}:{}\nkill.initial={initial}\nkill.trace={}\nbefore={before}\nattack.sequence={}\nkilled={killed}\noutside={outside_sequence}\nreturned={returned}\nfirst.session={}\n",
+        "kill.target={}:{}\nkill.initial={initial}\nkill.trace={}\nbefore={before}\nattack.sequence={}\nattack.command_id={}\nkilled={killed}\noutside={outside_sequence}\nreturned={returned}\nfirst.session={}\n",
         hex(&target.entity.identity),
         target.entity.generation,
         trace.join(";"),
         attack.result_server_sequence,
+        attack.command_id,
         hex(first_session.as_bytes()),
     );
     expected.push_str(&format!(
@@ -396,7 +385,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if tile(position)? == initial_position {
         return Err("W01b logout position must differ from initial placement".into());
     }
-    let logout_sequence = logout(&mut client).await?;
+    let logout_reply = logout(&mut client, clients).await?;
     drop(client);
     let mut fresh = connect_character(clients, 0x0d, 0).await?;
     let fresh_session = fresh.join_snapshot().game_session_id;
@@ -407,6 +396,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     {
         return Err("W01b relog did not restore the saved position outside spawn interest".into());
     }
+    assert_saved_position(clients, tile(position)?).await?;
     let check = route_avoiding(
         world,
         tile(position)?,
@@ -425,9 +415,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err("W01b relog changed the observed Rat identity".into());
     }
     let fresh_sequence = fresh.last_server_sequence();
+    let final_logout = logout(&mut fresh, clients).await?;
     expected.push_str(&format!(
-        "fresh.sequence={fresh_sequence}\nlogout.sequence={}\nfresh.session={}\nposition={},{},{}\njoined.position={},{},{}\n",
-        logout_sequence, hex(fresh_session.as_bytes()),
+        "fresh.sequence={fresh_sequence}\nfresh.logout.sequence={}\nfresh.logout.command_id={}\nlogout.sequence={}\nlogout.command_id={}\nfresh.session={}\nposition={},{},{}\njoined.position={},{},{}\n",
+        final_logout.result_server_sequence, final_logout.command_id,
+        logout_reply.result_server_sequence, logout_reply.command_id, hex(fresh_session.as_bytes()),
         position.x, position.y, position.floor,
         joined_position.x, joined_position.y, joined_position.floor,
     ));
@@ -445,19 +437,21 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
             let (outcome, frames) =
                 oteryn_dev_client::native_session::capture_server_frames(journey(clients)).await;
             let expected = outcome?;
-            capture(
-                "w01b-server-frames.bin",
-                &frames.ok_or("W01b server frame capture overflowed")?,
-            )?;
+            use sha2::{Digest as _, Sha256};
+
+            let frames = frames.ok_or("W01b server frame capture overflowed")?;
+            capture("w01b-server-frames.bin", &frames)?;
             capture("w01b-expected.txt", expected.as_bytes())?;
-            TestResult::Ok(expected)
+            TestResult::Ok((
+                hex(&Sha256::digest(&frames)),
+                hex(&Sha256::digest(expected.as_bytes())),
+            ))
         }),
     )
     .await
     {
-        Ok(Ok(expected)) => evidence(&format!(
-            "e2e_capture scenario=W01b.client status=CAPTURED evidence={:?}",
-            expected.replace('\n', ";")
+        Ok(Ok((frames, expected))) => evidence(&format!(
+            "e2e_capture scenario=W01b.client status=CAPTURED frames_sha256={frames} expected_sha256={expected}"
         )),
         Ok(Err(error)) => evidence(&format!(
             "e2e_all scenario=W01b.client status=FAIL evidence={error}"
