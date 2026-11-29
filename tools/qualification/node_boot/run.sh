@@ -791,18 +791,6 @@ SQL
 secret_to() { # owner source destination
   install_owned "$1" -m 0600 "$2" "$3"
 }
-printf '%s\n' "$CONTROL_PASSWORD" > "$WORK/control-password"
-printf '%s\n' "$RUNTIME_PASSWORD" > "$WORK/runtime-password"
-secret_to root "$WORK/control-password" "$BASE/ops/pg-password"
-secret_to root "$WP5_PKI/db-ca.crt" "$BASE/ops/db-ca.pem"
-secret_to "$SERVICE_UID" "$WORK/runtime-password" "$BASE/node/secrets/pg-password"
-secret_to "$SERVICE_UID" "$WP5_PKI/db-ca.crt" "$BASE/node/secrets/db-ca.pem"
-secret_to "$SERVICE_UID" "$WP5_PKI/server-ca.crt" "$BASE/node/secrets/platform-roots.pem"
-secret_to "$SERVICE_UID" "$WP5_PKI/client.crt" "$BASE/node/secrets/platform-client.crt"
-if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
-  stage_chat_relay_key_ring "$BASE/node/secrets"
-fi
-secret_to "$SERVICE_UID" "$WP5_PKI/client.key" "$BASE/node/secrets/platform-client.key"
 stage_chat_relay_key_ring() { # node secrets directory
   # One immediately active, disposable key per World. Keep its bytes off the command line.
   { printf '1 0 '; openssl rand -base64 32; } |
@@ -819,6 +807,9 @@ secret_to "$SERVICE_UID" "$WP5_PKI/client.crt" "$BASE/node/secrets/platform-clie
 secret_to "$SERVICE_UID" "$WP5_PKI/client.key" "$BASE/node/secrets/platform-client.key"
 secret_to "$SERVICE_UID" "$WP5_PKI/gameplay.crt" "$BASE/node/secrets/gameplay.crt"
 secret_to "$SERVICE_UID" "$WP5_PKI/gameplay.key" "$BASE/node/secrets/gameplay.key"
+if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
+  stage_chat_relay_key_ring "$BASE/node/secrets"
+fi
 
 cat > "$WORK/ops.toml" <<TOML
 [operator]
