@@ -7,6 +7,10 @@ pub struct CurrentVisibleActorObservation {
     control_loss: Option<(u64, i64)>,
 }
 impl CurrentVisibleActorObservation {
+    pub(crate) fn actor_session(&self) -> (ExactActorRef, GameSessionId) {
+        (self.identity.actor, self.identity.session)
+    }
+
     pub fn matches(&self, runtime: &ChannelRuntimeV1) -> bool {
         self.identity.matches_identity(runtime)
             && runtime

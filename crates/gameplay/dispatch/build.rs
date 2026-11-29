@@ -58,7 +58,6 @@ fn generate_monster_reflection(
     out: &std::path::Path,
 ) -> Result<(), Box<dyn std::error::Error>> {
     use serde_json::Value;
-    use std::collections::BTreeSet;
     use std::fmt::Write as _;
 
     let repo = root.join("../../..");
@@ -67,29 +66,6 @@ fn generate_monster_reflection(
         build_mechanics::emit_cargo_directive("rerun-if-changed", path.display());
         Ok(serde_json::from_slice(&std::fs::read(path)?)?)
     };
-
-    // The World spawn index qualifies these reflectors independently of encounter admission.
-    let index = read("content/world/spawns/index.json")?;
-    let mut spawned = BTreeSet::new();
-    for shard in index["shards"]
-        .as_array()
-        .ok_or("missing World spawn shards")?
-    {
-        let spawns = read(shard.as_str().ok_or("invalid World spawn shard path")?)?;
-        for record in spawns["records"]
-            .as_array()
-            .ok_or("missing World spawn records")?
-        {
-            for point in record["declaration"]["points"]
-                .as_array()
-                .ok_or("missing spawn points")?
-            {
-                if let Some(creature) = point["creature"].as_str() {
-                    spawned.insert(creature.to_owned());
-                }
-            }
-        }
-    }
 
     let manifest = read("content/spells.manifest.json")?;
     let profiles_path = manifest["creature_profiles"]["path"]
@@ -105,14 +81,28 @@ fn generate_monster_reflection(
         let creature = profile["target"]["key"]
             .as_str()
             .ok_or("missing creature key")?;
-        if !spawned.contains(creature) {
-            continue;
-        }
         if let Some(rules) = profile["data"]["profile"]["details"]["damage_reflection"].as_array() {
             for rule in rules {
                 let element = rule["damage_type"]
                     .as_str()
                     .ok_or("missing reflection element")?;
+                let kind = match element {
+                    "physical" => "Physical",
+                    "fire" => "Fire",
+                    "earth" => "Earth",
+                    "energy" => "Energy",
+                    "ice" => "Ice",
+                    "holy" => "Holy",
+                    "death" => "Death",
+                    "life_drain" => "LifeDrain",
+                    "mana_drain" => "ManaDrain",
+                    "drowning" => "Drowning",
+                    _ => {
+                        return Err(
+                            format!("unknown reflection element {element} for {creature}").into(),
+                        );
+                    }
+                };
                 let ratio = &rule["percent"];
                 let percent = ratio["numerator"]
                     .as_u64()
@@ -121,7 +111,10 @@ fn generate_monster_reflection(
                     return Err(format!("non-integral reflection percent for {creature}").into());
                 }
                 let percent = u32::try_from(percent)?;
-                writeln!(lookup, "    (b{creature:?}, {element:?}) => {percent},")?;
+                writeln!(
+                    lookup,
+                    "    (b{creature:?}, PlayerHitKind::{kind}) => {percent},"
+                )?;
             }
         }
     }

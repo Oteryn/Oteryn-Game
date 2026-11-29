@@ -580,7 +580,16 @@ impl PlayerBatchPreflight {
         states: &ChannelSpellStates,
         splits: &[(u16, crate::spell::magnitude_owner::DamageComponents)],
     ) -> Result<(), SpellCastDisposition> {
+        use crate::player_lethal::PlayerHitKind;
         use oteryn_protocol_oteryn::damage_element::DamageElement as Element;
+        enum ReturnHit {
+            Native {
+                parts: [(u32, PlayerHitKind); 2],
+                prey: u8,
+                reflector: ExactActorRef,
+            },
+            Lua(u32),
+        }
         let element_key = |element| match element {
             Element::Physical => Some("physical"),
             Element::Fire => Some("fire"),
@@ -589,6 +598,9 @@ impl PlayerBatchPreflight {
             Element::Ice => Some("ice"),
             Element::Holy => Some("holy"),
             Element::Death => Some("death"),
+            Element::LifeDrain => Some("life_drain"),
+            Element::ManaDrain => Some("mana_drain"),
+            Element::Drowning => Some("drowning"),
             _ => None,
         };
         let actor = self.batch.caster;
@@ -615,6 +627,7 @@ impl PlayerBatchPreflight {
                 continue;
             };
             let mut lua_reflected = Vec::new();
+            let mut native_parts = [(0, PlayerHitKind::Mitigated); 2];
             let parts = if let Some((_, split)) = observed {
                 [
                     (split.post_block()[0], self.analyser_element),
@@ -629,7 +642,7 @@ impl PlayerBatchPreflight {
                     (0, self.analyser_element),
                 ]
             };
-            for (amount, element) in parts {
+            for (index, (amount, element)) in parts.into_iter().enumerate() {
                 let key = element_key(element);
                 let amount = u64::try_from(amount).map_err(|_| SpellCastDisposition::Rejected)?;
                 // CreatureEvent forwards signed health components to Lua:
@@ -648,12 +661,8 @@ impl PlayerBatchPreflight {
                         .checked_mul(u64::from(lua_percent))
                         .ok_or(SpellCastDisposition::Rejected)?
                         / 100;
-                    lua_reflected.push((
+                    lua_reflected.push(ReturnHit::Lua(
                         u32::try_from(direct).map_err(|_| SpellCastDisposition::Rejected)?,
-                        crate::player_lethal::PlayerHitKind::from_element(key),
-                        None,
-                        // Lua attacker:addHealth invokes the nil-caster HP path.
-                        None,
                     ));
                 }
                 let Some(element) = key.filter(|_| !healing) else {
@@ -683,17 +692,17 @@ impl PlayerBatchPreflight {
                 if amount == 0 {
                     continue;
                 }
+                native_parts[index] = (amount, PlayerHitKind::from_element(Some(element)));
+            }
+            if native_parts.iter().any(|(amount, _)| *amount > 0) {
                 let prey = std::str::from_utf8(definition).ok().map_or(0, |race| {
                     monster_reflection::defense_prey(runtime, states, (actor, session), race, now)
                 });
-                reflected.push((
-                    amount,
-                    crate::player_lethal::PlayerHitKind::from_element(Some(element)),
-                    Some(prey),
-                    // Crystal game.cpp7398 reverses target/attacker for native
-                    // reflection. Freeze the actual reflector, not the original caster.
-                    super::native_public_death_cause(runtime, effect.target),
-                ));
+                reflected.push(ReturnHit::Native {
+                    parts: native_parts,
+                    prey,
+                    reflector: effect.target,
+                });
             }
             // combatBlockHit's native reflection precedes onHealthChange's
             // primary/secondary Lua calls for this exact target.
@@ -726,33 +735,43 @@ impl PlayerBatchPreflight {
             .iter_mut()
             .find(|replacement| replacement.index == index)
             .ok_or(SpellCastDisposition::Rejected)?;
-        for (amount, kind, prey, public_cause) in reflected {
+        for hit in reflected {
             if replacement.next.vitals().health == 0 {
                 break;
             }
-            let (next, damage) = if let Some(prey) = prey {
-                monster_reflection::stage_hit(
-                    runtime,
-                    actor,
-                    &replacement.next,
-                    amount,
-                    kind,
-                    now,
+            let ((next, damage), reflector) = match hit {
+                ReturnHit::Native {
+                    parts,
                     prey,
-                )?
-            } else {
-                crate::spell::actor_conditions::stage_soul_war_lua_health_loss(
-                    &replacement.next,
-                    amount,
-                    now,
-                )?
+                    reflector,
+                } => (
+                    monster_reflection::stage_hit(
+                        runtime,
+                        actor,
+                        &replacement.next,
+                        parts,
+                        now,
+                        prey,
+                    )?,
+                    Some(reflector),
+                ),
+                // Lua attacker:addHealth invokes the nil-caster HP path.
+                ReturnHit::Lua(amount) => (
+                    crate::spell::actor_conditions::stage_soul_war_lua_health_loss(
+                        &replacement.next,
+                        amount,
+                        now,
+                    )?,
+                    None,
+                ),
             };
             if damage.health_after == 0 && !self.deaths.iter().any(|(held, _, _)| *held == actor) {
                 self.deaths.push((
                     actor,
                     session,
                     super::PlayerDeath {
-                        public_cause,
+                        public_cause: reflector
+                            .and_then(|actor| super::native_public_death_cause(runtime, actor)),
                         occurrence: (states.mint_death)().ok_or(SpellCastDisposition::Rejected)?,
                         cell: runtime
                             .read_actor_position(actor)

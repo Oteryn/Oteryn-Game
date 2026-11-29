@@ -8,12 +8,21 @@ use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 
 #[test]
 fn srx3_mirror_actual_auto_attack_publishes_current_character_vocation_postgres() -> TestResult {
+    run_auto_attack("oteryn:creature.mirror_image", true)
+}
+
+#[test]
+fn encounter_reflection_applies_to_a_live_auto_attack_postgres() -> TestResult {
+    run_auto_attack("oteryn:creature.sand_vortex", false)
+}
+
+fn run_auto_attack(creature: &'static str, mirror: bool) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
     let started = std::time::Instant::now();
-    super::kill_reward_e2e_fixtures::scenario_thread::run("srx3-mirror-auto", || {
-        run(async |admin| {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("srx3-soul-war-auto", move || {
+        run(async move |admin| {
             reset();
             let scene = super::srx3_activity_source_fixture::SourceScene::new(
                 crate::content::bosses::activity_template::PinnedActivitySourceRoom::GoshnarsGreed,
@@ -61,7 +70,7 @@ fn srx3_mirror_actual_auto_attack_publishes_current_character_vocation_postgres(
             super::srx3_activity_source_fixture::prepare_player(&h, &owner, &mut admitted, 500)
                 .await?;
             let player = admitted.runtime_actor.ok_or("actual admitted player")?;
-            let (image, target) = {
+            let (image, target, creature_health) = {
                 let mut runtime = owner.runtime.lock().await;
                 native
                     .install_companion_policies(&mut runtime)
@@ -90,16 +99,16 @@ fn srx3_mirror_actual_auto_attack_publishes_current_character_vocation_postgres(
                     })
                     .ok_or("real adjacent walkable native cell")?;
                 let image = runtime
-                    .spawn_arena_opponent("oteryn:creature.mirror_image", at, |r, p| {
+                    .spawn_arena_opponent(creature, at, |r, p| {
                         Some(p == at && r.native_summon_cell_free(p))
                     })
                     .map_err(debug)?;
-                assert!(
+                assert_eq!(
                     runtime
                         .soul_war_health_callback(image)
                         .map_err(debug)?
                         .is_some(),
-                    "actual bounded native source callback token"
+                    mirror,
                 );
                 let row = runtime
                     .visible_entities()
@@ -113,6 +122,7 @@ fn srx3_mirror_actual_auto_attack_publishes_current_character_vocation_postgres(
                         identity: image.placement_identity(),
                         generation: row.generation,
                     },
+                    runtime.companion_snapshot(image).map_err(debug)?.health,
                 )
             };
             assert_eq!(
@@ -124,6 +134,67 @@ fn srx3_mirror_actual_auto_attack_publishes_current_character_vocation_postgres(
             owner
                 .refresh_attack_weapon(player, admitted.game_session_id)
                 .await;
+            let player_health = {
+                let runtime = owner.runtime.lock().await;
+                owner
+                    .states
+                    .spell_states
+                    .lock()
+                    .await
+                    .read_owned_player_state_test_snapshot(
+                        &runtime,
+                        player,
+                        admitted.game_session_id,
+                    )
+                    .ok_or("live attacker")?
+                    .vitals()
+                    .health
+            };
+            if mirror {
+                // Stall the exact taint read, then exercise the Channel runtime
+                // independently while the swing is waiting on PostgreSQL.
+                let mut blocker = h.pool.begin().await?;
+                sqlx::query("LOCK TABLE game_character_soul_war IN ACCESS EXCLUSIVE MODE")
+                    .execute(&mut *blocker)
+                    .await?;
+                let blocker_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+                    .fetch_one(&mut *blocker)
+                    .await?;
+                owner.clock_origin = owner
+                    .clock_origin
+                    .checked_sub(std::time::Duration::from_secs(3))
+                    .ok_or("semantic swing clock")?;
+                let swing = owner.drain_auto_attacks();
+                tokio::pin!(swing);
+                let waiting = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                    loop {
+                        let blocked: bool = sqlx::query_scalar(
+                            "SELECT EXISTS(SELECT 1 FROM pg_locks WHERE relation='game_character_soul_war'::regclass AND NOT granted AND $1=ANY(pg_blocking_pids(pid)))",
+                        ).bind(blocker_pid).fetch_one(&h.pool).await?;
+                        if blocked {
+                            return Ok::<_, sqlx::Error>(());
+                        }
+                        tokio::task::yield_now().await;
+                    }
+                });
+                tokio::select! {
+                    result = waiting => result??,
+                    () = &mut swing => return Err("swing completed before reaching the blocked taint read".into()),
+                }
+                assert!(
+                    owner.runtime.try_lock().is_ok(),
+                    "the taint read held the entire Channel runtime"
+                );
+                let permit = tokio::time::timeout(
+                    std::time::Duration::from_millis(250),
+                    owner.spell_lane.acquire(),
+                )
+                .await?
+                .map_err(|_| "unresolved spell lane during a detached read")?;
+                drop(permit);
+                blocker.rollback().await?;
+                swing.await;
+            }
             for _ in 0..16 {
                 owner.clock_origin = owner
                     .clock_origin
@@ -133,11 +204,16 @@ fn srx3_mirror_actual_auto_attack_publishes_current_character_vocation_postgres(
                     .refresh_attack_weapon(player, admitted.game_session_id)
                     .await;
                 owner.drain_auto_attacks().await;
-                if !owner.runtime.lock().await.contains_live_creature(image) {
+                let runtime = owner.runtime.lock().await;
+                if !runtime.contains_live_creature(image)
+                    || (!mirror
+                        && runtime.companion_snapshot(image).map_err(debug)?.health
+                            < creature_health)
+                {
                     break;
                 }
             }
-            {
+            if mirror {
                 let runtime = owner.runtime.lock().await;
                 assert!(
                     !runtime.contains_live_creature(image),
@@ -161,6 +237,28 @@ fn srx3_mirror_actual_auto_attack_publishes_current_character_vocation_postgres(
                     children[0].health, children[0].maximum_health,
                     "original swing is lost; source birth is full native health"
                 );
+            } else {
+                let runtime = owner.runtime.lock().await;
+                let landed = creature_health
+                    - runtime
+                        .companion_snapshot_including_dead(image)
+                        .map_err(debug)?
+                        .health;
+                let states = owner.states.spell_states.lock().await;
+                let after = states
+                    .read_owned_player_state_test_snapshot(
+                        &runtime,
+                        player,
+                        admitted.game_session_id,
+                    )
+                    .ok_or("live attacker")?
+                    .vitals();
+                assert!(landed > 0, "the real swing must hit the encounter creature");
+                assert_eq!(
+                    after.health,
+                    player_health - u32::try_from(landed)?.min(after.max_health.div_ceil(100)),
+                    "Sand Vortex returns 100% physical damage, subject to the attacker HP cap",
+                );
             }
             drop(owner);
             drop(authority);
@@ -168,9 +266,6 @@ fn srx3_mirror_actual_auto_attack_publishes_current_character_vocation_postgres(
             h.cleanup().await
         })
     })?;
-    eprintln!(
-        "SRX3 Mirror actual auto attack elapsed {:?}",
-        started.elapsed()
-    );
+    eprintln!("Actual auto attack elapsed {:?}", started.elapsed());
     Ok(())
 }

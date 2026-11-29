@@ -226,7 +226,6 @@ async fn publish_sources(
     runtime: &mut ChannelRuntimeV1,
     states: &ChannelSpellStates,
     sources: &[ExactActorRef],
-    combat: Option<&[(ExactActorRef, GameSessionId, CommandRef)]>,
     now: u64,
 ) -> Result<(), crate::durability::DurabilityError> {
     let refuse = || crate::durability::DurabilityError::Unavailable;
@@ -304,15 +303,6 @@ async fn publish_sources(
             if lease.character_id().as_bytes() != &fact.character {
                 return Err(refuse());
             }
-            let command = combat.and_then(|sources| {
-                sources
-                    .iter()
-                    .find(|(actor, session, _)| *actor == fact.actor && *session == fact.session)
-                    .map(|(_, _, command)| *command)
-            });
-            if combat.is_some() && command.is_none() {
-                return Err(refuse());
-            }
             let proof = PlayerSourceSnapshot {
                 binding: taints::binding(runtime),
                 client: runtime.content_pin().client_artifact_digest(),
@@ -320,7 +310,7 @@ async fn publish_sources(
                 session: fact.session,
                 character: fact.character,
                 lease: lease.generation(),
-                command,
+                command: None,
                 now,
                 position,
                 facts: SoulWarPlayerSourceFacts {
@@ -328,21 +318,11 @@ async fn publish_sources(
                     taints: fact.count,
                     realm: realm(geometry, position),
                     before_revision,
-                    origin: if combat.is_some() {
-                        SoulWarPlayerSourceOrigin::Combat
-                    } else {
-                        SoulWarPlayerSourceOrigin::Condition
-                    },
+                    origin: SoulWarPlayerSourceOrigin::Condition,
                 },
             };
             runtime
-                .install_current_soul_war_player_source(
-                    fact.actor,
-                    fact.session,
-                    command,
-                    now,
-                    &proof,
-                )
+                .install_current_soul_war_player_source(fact.actor, fact.session, None, now, &proof)
                 .map_err(|_| refuse())?;
         }
     }
@@ -362,37 +342,63 @@ pub(in crate::gameplay_transport) async fn publish_condition_sources(
     now: u64,
 ) -> Result<(), crate::durability::DurabilityError> {
     publish_sources(
-        tx, root, authority, active, room, runtime, states, sources, None, now,
+        tx, root, authority, active, room, runtime, states, sources, now,
     )
     .await
 }
 
-/// Snapshot DATA for the real held attack lineages; selecting/paying a swing
-/// remains exclusively the existing attack owner below this read.
-#[allow(clippy::too_many_arguments)]
-pub(in crate::gameplay_transport) async fn publish_auto_sources(
-    tx: &mut Transaction<'_, Postgres>,
-    root: &crate::durability::DurabilityRoot,
-    authority: &crate::durability::spell_item_transaction::SpellItemScopeAuthority,
+/// Install previously read DATA only after the held auto-attack lineage is revalidated.
+pub(in crate::gameplay_transport) fn publish_auto_source(
     active: &crate::content::ActiveGeneration,
     room: &QualifiedNativeEntryRoom,
     runtime: &mut ChannelRuntimeV1,
     states: &ChannelSpellStates,
-    sources: &[(ExactActorRef, GameSessionId, CommandRef)],
+    fact: &crate::durability::quest_state::soul_war::CurrentSoulWarTaintFacts,
+    lineage: CommandRef,
     now: u64,
-) -> Result<(), crate::durability::DurabilityError> {
-    let actors: Vec<_> = sources.iter().map(|(actor, _, _)| *actor).collect();
-    publish_sources(
-        tx,
-        root,
-        authority,
-        active,
-        room,
-        runtime,
-        states,
-        &actors,
-        Some(sources),
+) -> Option<()> {
+    let geometry = room
+        .pinned_activity_source_room()
+        .filter(|role| taints::boss_room(*role))
+        .map(taints::Geometry::Boss)
+        .or_else(|| {
+            active
+                .qualify_published_world_context(room, runtime.content_pin())
+                .map(|proof| taints::Geometry::World(proof.source_frame()))
+        });
+    let position = runtime.read_actor_position(fact.actor).ok()?.position();
+    let lease = runtime
+        .bound_attacker_lease(fact.actor, fact.session)
+        .ok()?;
+    if lease.character_id().as_bytes() != &fact.character {
+        return None;
+    }
+    let state = states.get(runtime, fact.actor, fact.session)?;
+    let proof = PlayerSourceSnapshot {
+        binding: taints::binding(runtime),
+        client: runtime.content_pin().client_artifact_digest(),
+        actor: fact.actor,
+        session: fact.session,
+        character: fact.character,
+        lease: lease.generation(),
+        command: Some(lineage),
         now,
-    )
-    .await
+        position,
+        facts: SoulWarPlayerSourceFacts {
+            vocation: state.facts.vocation,
+            taints: fact.count,
+            realm: realm(geometry, position),
+            before_revision: state.revision(),
+            origin: SoulWarPlayerSourceOrigin::Combat,
+        },
+    };
+    runtime
+        .install_current_soul_war_player_source(
+            fact.actor,
+            fact.session,
+            Some(lineage),
+            now,
+            &proof,
+        )
+        .ok()
 }

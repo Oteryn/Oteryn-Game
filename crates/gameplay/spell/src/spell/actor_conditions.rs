@@ -855,6 +855,30 @@ pub fn stage_preprocessed_player_hit(
     )
 }
 
+/// Native reflection reaches combatChangeHealth with ORIGIN_NONE after block
+/// and Defense Prey. Both components have already been mitigated.
+pub fn stage_reflected_player_hit(
+    state: &PlayerSpellState,
+    magnitude: u32,
+    now: u64,
+) -> Result<
+    (
+        PlayerSpellState,
+        crate::ability::creature_bite::FlooredDamage,
+    ),
+    SpellCastDisposition,
+> {
+    stage_hit(
+        state,
+        magnitude,
+        now,
+        true,
+        true,
+        None,
+        HitDelivery::Reflected,
+    )
+}
+
 /// Stages one qualified split hit and returns its applied primary health damage.
 pub fn stage_preprocessed_player_components(
     state: &PlayerSpellState,
@@ -955,6 +979,7 @@ pub fn stage_agony_hit(
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum HitDelivery {
     Ordinary,
+    Reflected,
     DirectHealth,
     Undefined,
 }
@@ -1085,7 +1110,7 @@ fn stage_hit_with_gate(
             .checked_sub(u32::try_from(removed).map_err(|_| SpellCastDisposition::Rejected)?)
             .ok_or(SpellCastDisposition::Rejected)?;
     }
-    if mitigated {
+    if mitigated && delivery != HitDelivery::Reflected {
         // Crystal game.cpp:8045-8060 truncates Combat Mastery and Virtue independently
         // for each component, before the single shield/health/Gift occurrence.
         let reduction = state.virtue_party_bonuses(now).damage_reduction.min(100);
@@ -1106,6 +1131,8 @@ fn stage_hit_with_gate(
                 .after_drome_incoming_bonus(primary_remaining, now)
                 .ok_or(SpellCastDisposition::Rejected)?;
         }
+    }
+    if mitigated {
         // Manual combat.md:276-278: only a live Drome status amplifies incoming
         // combat damage. Arena CURRENT-HP effects use their direct successor.
         remaining = state

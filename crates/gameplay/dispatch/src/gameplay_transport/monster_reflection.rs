@@ -4,13 +4,13 @@ use crate::durability::character_death::PublicDeathCause;
 use crate::foundation::owner_timer::SemanticTimeMicros;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
 use crate::player_lethal::PlayerHitKind;
-use crate::spell::actor_conditions::stage_preprocessed_player_hit;
+use crate::spell::actor_conditions::stage_reflected_player_hit;
 use crate::spell::cast::PlayerSpellState;
 use oteryn_gameplay_domain::domain::carrier_values::CarrierError;
 use oteryn_gameplay_items::equipment_effects::apply_protection;
 use oteryn_protocol_oteryn::actor_spell::SpellCastDisposition;
 
-fn species_percent(definition: &[u8], element: &str) -> u32 {
+fn species_percent(definition: &[u8], element: PlayerHitKind) -> u32 {
     include!(concat!(env!("OUT_DIR"), "/monster_reflection_lookup.rs"))
 }
 
@@ -22,7 +22,7 @@ pub(super) fn percent(
     reflect_species: bool,
 ) -> Result<u32, CarrierError> {
     let species = if reflect_species {
-        species_percent(definition, element)
+        species_percent(definition, PlayerHitKind::from_element(Some(element)))
     } else {
         0
     };
@@ -42,6 +42,9 @@ pub(super) fn element(kind: PlayerHitKind) -> Option<(&'static str, ReferenceRes
         PlayerHitKind::Ice => ("ice", R::Ice),
         PlayerHitKind::Holy => ("holy", R::Holy),
         PlayerHitKind::Death => ("death", R::Death),
+        PlayerHitKind::LifeDrain => ("life_drain", R::LifeDrain),
+        PlayerHitKind::ManaDrain => ("mana_drain", R::ManaDrain),
+        PlayerHitKind::Drowning => ("drowning", R::Drown),
         _ => return None,
     })
 }
@@ -68,8 +71,7 @@ pub(super) fn stage_hit(
     runtime: &ChannelRuntimeV1,
     attacker: ExactActorRef,
     state: &PlayerSpellState,
-    amount: u32,
-    kind: PlayerHitKind,
+    parts: [(u32, PlayerHitKind); 2],
     now: u64,
     defense_prey: u8,
 ) -> Result<
@@ -85,20 +87,26 @@ pub(super) fn stage_hit(
         .wheel_battle_instinct(runtime, attacker, now)
         .ok_or(SpellCastDisposition::Rejected)?
         .shielding;
-    let blocked = state
-        .after_player_block_with_equipment(amount, kind, shielding, now, |amount| {
-            match element(kind)
-                .and_then(|(_, resistance)| state.equipped_element_protection(resistance))
-            {
-                Some(protection) => {
-                    u32::try_from(apply_protection(i64::from(amount), protection)?).ok()
+    let mut total = 0u32;
+    for (amount, kind) in parts.into_iter().filter(|(amount, _)| *amount > 0) {
+        let blocked = state
+            .after_reflection_block(amount, kind, shielding, now, |amount| {
+                match element(kind)
+                    .and_then(|(_, resistance)| state.equipped_element_protection(resistance))
+                {
+                    Some(protection) => {
+                        u32::try_from(apply_protection(i64::from(amount), protection)?).ok()
+                    }
+                    None => Some(amount),
                 }
-                None => Some(amount),
-            }
-        })
-        .ok_or(SpellCastDisposition::Rejected)?;
-    let reduction = (u64::from(blocked) * u64::from(defense_prey.min(100)) / 100) as u32;
-    stage_preprocessed_player_hit(state, blocked - reduction, now)
+            })
+            .ok_or(SpellCastDisposition::Rejected)?;
+        let reduction = (u64::from(blocked) * u64::from(defense_prey.min(100)) / 100) as u32;
+        total = total
+            .checked_add(blocked - reduction)
+            .ok_or(SpellCastDisposition::Rejected)?;
+    }
+    stage_reflected_player_hit(state, total, now)
 }
 
 pub(super) struct MonsterReflection {
@@ -146,19 +154,28 @@ impl MonsterReflection {
     ) {
         let source = super::analyser::source(runtime, self.reflector);
         let prey = defense_prey(runtime, states, (attacker, session), race, now.get());
-        for (amount, kind) in self.parts.into_iter().filter(|(amount, _)| *amount > 0) {
-            let Ok(amount) = runtime.tibiadrome_incoming_damage(attacker, amount, now.get()) else {
+        let mut parts = self.parts;
+        for (amount, _) in &mut parts {
+            if *amount == 0 {
                 continue;
+            }
+            let Ok(adjusted) = runtime.tibiadrome_incoming_damage(attacker, *amount, now.get())
+            else {
+                return;
             };
-            let _ = states.apply_player_damage_stage(
-                runtime,
-                attacker,
-                session,
-                kind,
-                source,
-                self.cause,
-                |state| stage_hit(runtime, attacker, state, amount, kind, now.get(), prey).ok(),
-            );
+            *amount = adjusted;
         }
+        let Some((_, kind)) = parts.into_iter().find(|(amount, _)| *amount > 0) else {
+            return;
+        };
+        let _ = states.apply_player_damage_stage(
+            runtime,
+            attacker,
+            session,
+            kind,
+            source,
+            self.cause,
+            |state| stage_hit(runtime, attacker, state, parts, now.get(), prey).ok(),
+        );
     }
 }

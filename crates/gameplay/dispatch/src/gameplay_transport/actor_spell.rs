@@ -3157,101 +3157,124 @@ impl ChannelSpellStates {
         crate::foundation::CreaturePeriodicReceipt,
         oteryn_gameplay_domain::domain::carrier_values::CarrierError,
     > {
-        let mut lookup = |r: &ChannelRuntimeV1, source: ExactActorRef, at: u64| {
-            if !r.borrow_exact_actor_lookup().contains(source) {
-                return Ok(None);
-            }
-            let position = r.read_actor_position(source)?;
-            if position.context() != r.pinned_movement_context() {
-                return Err(oteryn_gameplay_domain::domain::carrier_values::CarrierError::PositionContextMismatch);
-            }
-            let Some((_, session, state)) = self.actors.iter().find(|(a, _, _)| *a == source)
-            else {
-                // An extant live actor with no canonical state is UNKNOWN, not
-                // a positive no-attacker fact. A retired exact generation is absent.
-                return Err(
-                    oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict,
-                );
-            };
-            let current = r.player_control_facts(source, *session)?;
-            if current.control_loss.is_some() || self.is_dead(source) || state.vitals().health == 0
-            {
-                return Ok(None);
-            }
-            if !state.owned_conditions().accepts_time(at) {
-                return Err(
-                    oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict,
-                );
-            }
-            if self.has_pending_spell_commit(source, *session) {
-                return Err(
-                    oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict,
-                );
-            }
-            r.assert_actor_spell_unreserved(source)?;
-            use oteryn_gameplay_domain::domain::condition::ConditionValues;
-            let percent = match state.owned_conditions().attributes_at(at) {
-                Some(ConditionValues::Attributes {
-                    damage_dealt_percent,
-                    ..
-                }) => damage_dealt_percent,
-                _ => 100,
-            };
-            let elite = r.companion_snapshot(target).is_ok_and(|victim| {
-                self.elite_bounty(r, source, *session, &victim.state.policy.definition_key)
-            });
-            Ok(Some(if elite { percent / 2 } else { percent }))
+        let mut receipt = crate::foundation::CreaturePeriodicReceipt {
+            impacts: Vec::new(),
+            actor: target,
+            health_before: runtime.companion_snapshot(target)?.health,
+            health_after: 0,
+            ticks: Vec::new(),
         };
-        let receipt = runtime.apply_creature_periodic_turn_with_sources_and_health_observations(
-            target,
-            now.get(),
-            facts,
-            &mut lookup,
-            observations,
-        )?;
-        for impact in &receipt.impacts {
-            if let Some(source) = impact.source
-                && let Some((_, session, _)) = self.actors.iter().find(|(actor, session, _)| {
-                    *actor == source && runtime.bound_attacker_lease(*actor, *session).is_ok()
-                })
-            {
-                let session = *session;
-                self.analyser.impact_amount(
-                    source,
-                    session,
-                    impact.damage,
-                    Some(impact.element.map_or(
-                        oteryn_protocol_oteryn::damage_element::DamageElement::Untyped,
-                        |element| {
-                            super::analyser::element(crate::player_lethal::PlayerHitKind::from_dot(
-                                element,
-                            ))
-                        },
-                    )),
-                );
-                if impact.player_post_block_damage > 0
-                    && let Some(element) = impact.element
-                    && let Some((element, _)) = super::monster_reflection::element(
-                        crate::player_lethal::PlayerHitKind::from_dot(element),
-                    )
-                    && let Some(state) = self.get(runtime, source, session)
-                    && let Ok(reflector) = runtime.companion_snapshot_including_dead(target)
-                    && let Some(reflection) = super::monster_reflection::MonsterReflection::prepare(
-                        runtime,
-                        target,
-                        reflector.state.policy.definition_key.as_bytes(),
-                        [(impact.player_post_block_damage, element), (0, "")],
-                        state.vitals().max_health,
-                    )
+        loop {
+            let mut lookup = |r: &ChannelRuntimeV1, source: ExactActorRef, at: u64| {
+                if !r.borrow_exact_actor_lookup().contains(source) {
+                    return Ok(None);
+                }
+                let position = r.read_actor_position(source)?;
+                if position.context() != r.pinned_movement_context() {
+                    return Err(oteryn_gameplay_domain::domain::carrier_values::CarrierError::PositionContextMismatch);
+                }
+                let Some((_, session, state)) = self.actors.iter().find(|(a, _, _)| *a == source)
+                else {
+                    // An extant live actor with no canonical state is UNKNOWN, not
+                    // a positive no-attacker fact. A retired exact generation is absent.
+                    return Err(
+                        oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict,
+                    );
+                };
+                let current = r.player_control_facts(source, *session)?;
+                if current.control_loss.is_some()
+                    || self.is_dead(source)
+                    || state.vitals().health == 0
                 {
-                    reflection.apply(
-                        runtime,
-                        self,
-                        (source, session),
-                        &reflector.state.policy.definition_key,
-                        now,
+                    return Ok(None);
+                }
+                if !state.owned_conditions().accepts_time(at) {
+                    return Err(
+                        oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict,
                     );
                 }
+                if self.has_pending_spell_commit(source, *session) {
+                    return Err(
+                        oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict,
+                    );
+                }
+                r.assert_actor_spell_unreserved(source)?;
+                use oteryn_gameplay_domain::domain::condition::ConditionValues;
+                let percent = match state.owned_conditions().attributes_at(at) {
+                    Some(ConditionValues::Attributes {
+                        damage_dealt_percent,
+                        ..
+                    }) => damage_dealt_percent,
+                    _ => 100,
+                };
+                let elite = r.companion_snapshot(target).is_ok_and(|victim| {
+                    self.elite_bounty(r, source, *session, &victim.state.policy.definition_key)
+                });
+                Ok(Some(if elite { percent / 2 } else { percent }))
+            };
+            let tick = runtime.apply_next_creature_periodic_tick(
+                target,
+                now.get(),
+                facts,
+                &mut lookup,
+                observations,
+            )?;
+            for impact in &tick.impacts {
+                if let Some(source) = impact.source
+                    && let Some((_, session, _)) = self.actors.iter().find(|(actor, session, _)| {
+                        *actor == source && runtime.bound_attacker_lease(*actor, *session).is_ok()
+                    })
+                {
+                    let session = *session;
+                    self.analyser.impact_amount(
+                        source,
+                        session,
+                        impact.damage,
+                        Some(impact.element.map_or(
+                            oteryn_protocol_oteryn::damage_element::DamageElement::Untyped,
+                            |element| {
+                                super::analyser::element(
+                                    crate::player_lethal::PlayerHitKind::from_dot(element),
+                                )
+                            },
+                        )),
+                    );
+                    if impact.player_post_block_damage > 0
+                        && let Some(element) = impact.element
+                        && let Some((element, _)) =
+                            super::monster_reflection::element(match element {
+                                crate::foundation::DotElement::Drown => {
+                                    crate::player_lethal::PlayerHitKind::Drowning
+                                }
+                                other => crate::player_lethal::PlayerHitKind::from_dot(other),
+                            })
+                        && let Some(state) = self.get(runtime, source, session)
+                        && let Ok(reflector) = runtime.companion_snapshot_including_dead(target)
+                        && let Some(reflection) =
+                            super::monster_reflection::MonsterReflection::prepare(
+                                runtime,
+                                target,
+                                reflector.state.policy.definition_key.as_bytes(),
+                                [(impact.player_post_block_damage, element), (0, "")],
+                                state.vitals().max_health,
+                            )
+                    {
+                        reflection.apply(
+                            runtime,
+                            self,
+                            (source, session),
+                            &reflector.state.policy.definition_key,
+                            now,
+                        );
+                    }
+                }
+            }
+            receipt.health_after = tick.health_after;
+            let finished = tick.ticks.is_empty() || tick.health_after == 0;
+            receipt.ticks.extend(tick.ticks);
+            receipt.impacts.extend(tick.impacts);
+            if finished {
+                break;
             }
         }
         Ok(receipt)
