@@ -298,6 +298,37 @@ impl<S: SessionStream> Session<S> {
         self.poison_on_error(outcome)
     }
 
+    /// Sends one logout request and, on acceptance, verifies that the peer closes without
+    /// trailing bytes. A TLS transport must report an unnotified shutdown as a read error.
+    pub async fn drain_through_logout(&mut self) -> Result<LogoutOutcome, SessionError> {
+        let duplicates_before = self.duplicates.len();
+        let outcome = self.logout().await?;
+        if outcome.result == Some(LogoutResult::Accepted) {
+            if self.duplicates.len() != duplicates_before {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "late duplicate reply before accepted logout",
+                )
+                .into());
+            }
+            let mut trailing = [0_u8; 1];
+            let read = bounded(
+                self.deadline,
+                "logout transport closure",
+                self.stream.read(&mut trailing),
+            )
+            .await?;
+            if read != 0 {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "bytes after accepted logout",
+                )
+                .into());
+            }
+        }
+        Ok(outcome)
+    }
+
     pub(super) async fn exchange_logout(&mut self) -> Result<LogoutOutcome, SessionError> {
         let result = self
             .send_and_read_result(

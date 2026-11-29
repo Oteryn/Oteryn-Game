@@ -206,6 +206,7 @@ fn attack_intents_are_refused_before_sending_when_capability_17_is_not_selected(
 async fn logout_server(
     mut stream: DuplexStream,
     results: Vec<(CommandStatus, Option<LogoutResult>)>,
+    trailing: &[u8],
 ) -> Result<(), BoxError> {
     read_frame(&mut stream).await?;
     write_frame(
@@ -261,6 +262,7 @@ async fn logout_server(
         )
         .await?;
     }
+    stream.write_all(trailing).await?;
     Ok(())
 }
 
@@ -274,10 +276,36 @@ async fn logout_session(
     BoxError,
 > {
     let (client, server) = tokio::io::duplex(64 * 1024);
-    let server = tokio::spawn(logout_server(server, results));
+    let server = tokio::spawn(logout_server(server, results, &[]));
     let mut admission = admission()?;
     admission.supported_capabilities = &[logout::CAPABILITY_LOGOUT_V1];
     Ok((Session::admit(client, admission).await?, server))
+}
+
+#[test]
+fn logout_drain_requires_eof_without_trailing_bytes() -> Result<(), BoxError> {
+    block_on(async {
+        for trailing in [&[][..], &[1][..]] {
+            let (client, server) = tokio::io::duplex(64 * 1024);
+            let server = tokio::spawn(logout_server(
+                server,
+                vec![(CommandStatus::Accepted, Some(LogoutResult::Accepted))],
+                trailing,
+            ));
+            let mut admission = admission()?;
+            admission.supported_capabilities = &[logout::CAPABILITY_LOGOUT_V1];
+            let mut session = Session::admit(client, admission).await?;
+            let result = session.drain_through_logout().await;
+            server.await??;
+            if trailing.is_empty() {
+                assert_eq!(result?.result, Some(LogoutResult::Accepted));
+            } else {
+                assert!(matches!(result, Err(SessionError::Io(error))
+                    if error.kind() == io::ErrorKind::InvalidData));
+            }
+        }
+        Ok(())
+    })?
 }
 
 #[test]

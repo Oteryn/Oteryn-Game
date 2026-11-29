@@ -125,10 +125,26 @@ pub(super) async fn logout(client: &mut DevClientSession) -> TestResult {
         client.service_liveness(Duration::from_millis(100)).await?;
         client.take_events();
     }
-    let reply = client.session_mut().logout().await?;
+    client.take_events();
+    let reply = client.session_mut().drain_through_logout().await?;
     if reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("step-6-logout-refused-observed={reply:?}").into());
     }
+    if let Some(event) = client.take_events().into_iter().find(|event| {
+        matches!(
+            event,
+            SessionEvent::Inventory(_)
+                | SessionEvent::InventoryCapacity(_)
+                | SessionEvent::ContainerViews(_)
+                | SessionEvent::OpenContainer(_)
+        )
+    }) {
+        return Err(format!("step-6-unexpected-logout-delta={event:?}").into());
+    }
+    evidence(&format!(
+        "W22A_LOGOUT command_id={} server_sequence={} tls_close=verified",
+        reply.command_id, reply.result_server_sequence
+    ));
     Ok(())
 }
 
