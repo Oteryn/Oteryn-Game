@@ -472,7 +472,12 @@ async fn climb(
         .await?;
         assert_eq!(disposition, UseDisposition::Committed, "rope spot {spot:?}");
         *admitted = next;
-        assert_eq!(actor_cell(owner, admitted).await?.floor, spot.floor + 1);
+        let landing = actor_cell(owner, admitted).await?;
+        assert_eq!(landing.floor, spot.floor + 1);
+        assert!(
+            !unresolved.contains(&landing),
+            "unresolved source quest geometry at rope landing {landing:?} from {spot:?}"
+        );
     }
     Ok(())
 }
@@ -562,8 +567,14 @@ async fn walk_to(
     unresolved: &BTreeSet<TilePos>,
 ) -> TestResult {
     let start = actor_cell(owner, admitted).await?;
-    for direction in path(owner, start, goal, reach, unresolved)? {
+    // Bind dispatch to the landings whose source geometry the planner checked.
+    for (direction, landing) in path(owner, start, goal, reach, unresolved)? {
         step(owner, admitted, direction).await?;
+        assert_eq!(
+            actor_cell(owner, admitted).await?,
+            landing,
+            "source step {direction:?} toward {goal:?}"
+        );
     }
     Ok(())
 }
@@ -574,7 +585,7 @@ fn path(
     goal: TilePos,
     reach: u32,
     unresolved: &BTreeSet<TilePos>,
-) -> TestResult<Vec<StepDirection>> {
+) -> TestResult<Vec<(StepDirection, TilePos)>> {
     use crate::content::{CollisionClass, LogicalCell};
     use crate::map::floor::{self, CellBlocker};
     let cells = owner.effective_movement_cells();
@@ -608,7 +619,7 @@ fn path(
             let mut current = at;
             while current != start {
                 let (parent, direction) = parents[&current];
-                path.push(direction);
+                path.push((direction, current));
                 current = parent;
             }
             path.reverse();
