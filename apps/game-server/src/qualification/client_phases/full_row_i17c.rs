@@ -309,6 +309,7 @@ async fn assert_build(client: &mut DevClientSession) -> TestResult<()> {
     let selected = general_stats::selected(client);
     let baseline = inventory(client)?;
     let vitals = client.actor_vitals().cloned();
+    let spatial = *client.session_mut().world_spatial();
     let open = client.open_container().cloned();
     let views = client.session_mut().container_views().cloned();
     check_step_frames(client, &baseline, &[], None)?;
@@ -336,12 +337,13 @@ async fn assert_build(client: &mut DevClientSession) -> TestResult<()> {
             }
             client.service_liveness(Duration::from_millis(50)).await?;
             if client.actor_vitals() != vitals.as_ref()
+                || client.session_mut().world_spatial() != &spatial
                 || client.open_container() != open.as_ref()
                 || client.session_mut().container_views() != views.as_ref()
             {
                 return Err("I17c GeneralStats Busy changed character state".into());
             }
-            check_expected_frames(client, &baseline, &[], None, Some(vitals.as_ref()))?;
+            check_expected_frames(client, &baseline, &[], None, Some((vitals.as_ref(), &spatial)))?;
             let mut appended = String::new();
             log.read_to_string(&mut appended)?;
             let command_id = format!("command_id={}", response.command_id);
@@ -641,10 +643,22 @@ fn check_step_frames(
     check_expected_frames(client, &expected, moves, quiver, None)
 }
 
-fn check_busy_vitals(
+fn check_busy_frames(
     events: &[SessionEvent],
     before: Option<&oteryn_protocol_oteryn::actor_spell::ActorVitals>,
+    spatial: &oteryn_dev_client::native_session::WorldSpatialObservation,
 ) -> TestResult {
+    for event in events {
+        if let SessionEvent::WorldSpatial(delta) = event
+            && &delta.value != spatial
+        {
+            return Err(format!(
+                "I17c GeneralStats Busy changed spatial state at sequence={}",
+                delta.server_sequence
+            )
+            .into());
+        }
+    }
     for delta in events.iter().filter_map(SessionEvent::actor_vitals) {
         if Some(&delta.value) != before {
             return Err(format!(
@@ -662,15 +676,18 @@ fn check_expected_frames(
     expected: &CharacterInventory,
     moves: &[(std::num::NonZeroU32, Destination)],
     quiver: Option<QuiverFrames<'_>>,
-    vitals: Option<Option<&oteryn_protocol_oteryn::actor_spell::ActorVitals>>,
+    busy_baseline: Option<(
+        Option<&oteryn_protocol_oteryn::actor_spell::ActorVitals>,
+        &oteryn_dev_client::native_session::WorldSpatialObservation,
+    )>,
 ) -> TestResult {
     let mut quiver_progress = 0;
     if !client.take_duplicate_outcomes().is_empty() {
         return Err("I17c received a duplicate command outcome".into());
     }
     let events = client.take_events();
-    if let Some(vitals) = vitals {
-        check_busy_vitals(&events, vitals)?;
+    if let Some((vitals, spatial)) = busy_baseline {
+        check_busy_frames(&events, vitals, spatial)?;
     }
     for event in events {
         match event {
@@ -1345,11 +1362,59 @@ mod tests {
                 value,
             })
         };
-        check_busy_vitals(&[frame(2, before)], Some(&before))?;
+        let spatial = oteryn_dev_client::native_session::WorldSpatialObservation {
+            content_generation: [1; 32],
+            actor_position: oteryn_dev_client::native_session::ActorPosition {
+                x: 1,
+                y: 1,
+                floor: 7,
+            },
+        };
+        check_busy_frames(&[frame(2, before)], Some(&before), &spatial)?;
         let changed = ActorVitals { mana: 99, ..before };
-        let error = check_busy_vitals(&[frame(1, changed), frame(2, before)], Some(&before))
+        let error = check_busy_frames(
+            &[frame(1, changed), frame(2, before)],
+            Some(&before),
+            &spatial,
+        )
+        .err()
+        .ok_or("Busy retry accepted a mana decrease followed by restoration")?;
+        assert!(error.to_string().contains("sequence=1"));
+        Ok(())
+    }
+
+    #[test]
+    fn busy_rejects_movement_even_when_the_next_frame_restores_position() -> TestResult {
+        use oteryn_dev_client::native_session::{
+            ActorPosition, AppliedDelta, WorldSpatialObservation,
+        };
+        let before = WorldSpatialObservation {
+            content_generation: [1; 32],
+            actor_position: ActorPosition {
+                x: 1,
+                y: 1,
+                floor: 7,
+            },
+        };
+        let moved = WorldSpatialObservation {
+            actor_position: ActorPosition {
+                x: 2,
+                ..before.actor_position
+            },
+            ..before
+        };
+        let frame = |sequence, value| {
+            SessionEvent::WorldSpatial(AppliedDelta {
+                server_sequence: sequence,
+                base_revision: sequence - 1,
+                new_revision: sequence,
+                value,
+            })
+        };
+        check_busy_frames(&[frame(2, before)], None, &before)?;
+        let error = check_busy_frames(&[frame(1, moved), frame(2, before)], None, &before)
             .err()
-            .ok_or("Busy retry accepted a mana decrease followed by restoration")?;
+            .ok_or("Busy retry accepted movement followed by return")?;
         assert!(error.to_string().contains("sequence=1"));
         Ok(())
     }
