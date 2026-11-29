@@ -280,6 +280,14 @@ async fn verify_and_release(
         .ok_or("C19b inventory snapshot absent")?
         .clone();
     starter_inventory::check_starter(&inventory, expected)?;
+    let closed = oteryn_dev_client::OpenContainer::default();
+    if client.open_container() != Some(&closed) {
+        return Err(format!(
+            "C19b nonempty admission corpse view: {:?}",
+            client.open_container()
+        )
+        .into());
+    }
     let mut handles = std::collections::BTreeSet::new();
     if inventory
         .main_backpack
@@ -303,16 +311,26 @@ async fn verify_and_release(
         None
     };
     harness_support::asserted_logout(client, url).await?;
+    let late = client
+        .take_events()
+        .into_iter()
+        .filter(custody_change)
+        .collect::<Vec<_>>();
     if client.inventory() != Some(&inventory)
-        || client.open_container().is_some()
+        || client.open_container() != Some(&closed)
         || client
             .session_mut()
             .container_views()
             .filter(|views| !views.views.is_empty())
             != expected_views.as_ref()
-        || client.take_events().iter().any(custody_change)
+        || !late.is_empty()
     {
-        return Err("C19b inventory changed before logout".into());
+        return Err(format!(
+            "C19b custody changed before logout: inventory={:?} corpse={:?} later={late:?}",
+            client.inventory(),
+            client.open_container()
+        )
+        .into());
     }
     Ok(())
 }
@@ -427,7 +445,6 @@ fn capacity_baseline(
     client: &oteryn_dev_client::DevClientSession,
     kit: &VocationKit,
 ) -> TestResult<harness_support::CapacityAssertions> {
-    use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
     // Centi-ounces, summing the cited Fandom weights for the exact quantities in
     // the independently specified kit. The 600 oz Newhaven level-one baseline
     // is documented in ITEM-LOOP-1 (D1199) from the Global admission evidence.
@@ -438,11 +455,9 @@ fn capacity_baseline(
         "monk" => 20_410,
         _ => return Err("C19b missing vocation weight oracle".into()),
     };
-    let capacity =
-        InventoryCapacity::from_carried(60_000, carried).ok_or("C19b capacity bounds")?;
-    harness_support::CapacityAssertions::new(
+    harness_support::capacity_baseline(
         client.selected_capabilities(),
-        capacity,
+        60_000,
         carried,
         client
             .last_server_sequence()

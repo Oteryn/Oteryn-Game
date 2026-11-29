@@ -5,10 +5,7 @@ use oteryn_dev_client::{
     client_ui::equipment,
     native_session::{Admission, CharacterId},
 };
-use oteryn_protocol_oteryn::{
-    item_view::{EquipmentSlot, ItemMoveDestination},
-    logout::LogoutResult,
-};
+use oteryn_protocol_oteryn::item_view::{EquipmentSlot, ItemMoveDestination};
 use std::io::Write;
 
 fn capture_directory() -> TestResult<std::path::PathBuf> {
@@ -93,11 +90,7 @@ fn e2e_c19b_native_starter_replay() -> TestResult {
                     return Err(format!("C19b rendered right slot: {:?}", slot.text()).into());
                 }
                 full_row_c19b::assert_quiver(session, item.handle, arrows).await?;
-                let outcome = session.logout().await?;
-                if outcome.result != Some(LogoutResult::Accepted) {
-                    return Err(format!("C19b replay logout refused: {outcome:?}").into());
-                }
-                session.drain_through_logout(outcome).await?;
+                harness_support::asserted_replay_logout(session).await?;
                 Ok(())
             },
         ))?;

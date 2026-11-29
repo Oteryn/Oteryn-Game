@@ -80,6 +80,21 @@ pub(super) async fn asserted_logout(
     }).await
 }
 
+/// The replay has no database connection. The live run proves release custody.
+pub(super) async fn asserted_replay_logout<S: oteryn_dev_client::native_session::SessionStream>(
+    session: &mut oteryn_dev_client::native_session::Session<S>,
+) -> TestResult {
+    let outcome = session.logout().await?;
+    if outcome.status != CommandStatus::Accepted
+        || outcome.result != Some(LogoutResult::Accepted)
+        || !session.take_duplicate_outcomes().is_empty()
+    {
+        return Err(format!("asserted replay logout refused: {outcome:?}").into());
+    }
+    session.drain_through_logout(outcome).await?;
+    Ok(())
+}
+
 fn logout_recovery_trace<'a>(line: &'a str, session: &str) -> Option<&'a str> {
     let fields = || line.split(|ch: char| ch.is_ascii_whitespace() || ch == '"');
     if !fields().any(|word| word == "event=logout_fence_recovered")
@@ -258,6 +273,18 @@ impl CapacityChange {
             command_id: None,
         })
     }
+}
+
+/// Bind the first capacity publication to a committed carrying capacity and weight.
+pub(super) fn capacity_baseline(
+    selected: &[u32],
+    capacity: u64,
+    carried: u64,
+    first_sequence: u64,
+) -> TestResult<CapacityAssertions> {
+    let committed = InventoryCapacity::from_carried(capacity, carried)
+        .ok_or("committed inventory capacity exceeds the wire bounds")?;
+    CapacityAssertions::new(selected, committed, carried, first_sequence)
 }
 
 /// Checks capacity sidecars in wire order from admission through logout.
