@@ -138,9 +138,27 @@ mod journey {
             &mut client, clients, world, spawns, temple, Some(protected_encounter), effects,
         ).await?;
         let custody = verify_live_corpse(&mut database, clients, &original_bag, &contents, lethal_tile).await?;
-        observe_corpse_on_wire(
-            &mut database, clients, &custody.corpse, lethal_tile, protected_encounter.approach_start,
-        ).await?;
+        let observation_done = std::cell::Cell::new(false);
+        // Both sessions remain live during observation. Finish any started
+        // primary frame before handing the connection back to the row.
+        let (observation, liveness) = tokio::join!(
+            async {
+                let result = observe_corpse_on_wire(
+                    &mut database, clients, &custody.corpse, lethal_tile,
+                    protected_encounter.approach_start,
+                ).await;
+                observation_done.set(true);
+                result
+            },
+            async {
+                while !observation_done.get() {
+                    client.service_liveness(Duration::from_millis(100)).await?;
+                }
+                Ok::<(), oteryn_dev_client::DevClientError>(())
+            },
+        );
+        liveness?;
+        observation?;
         let settled = client
             .inventory()
             .ok_or("C20b respawn inventory missing")?
