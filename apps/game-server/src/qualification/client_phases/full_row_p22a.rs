@@ -140,7 +140,7 @@ async fn capacity_baseline(
             Some("3457") => 3_500,      // Shovel
             Some("268" | "266") => 270, // Mana Potion and Health Potion
             Some("3031") => 1,          // Gold Coin
-            Some("3578") => 2_000,      // Ham
+            Some("3578") => 520,        // Fish
             Some("21351") => 210,       // Light Stone Shower Rune
             _ => return Err(format!("P22a has no independent weight for {key}").into()),
         };
