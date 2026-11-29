@@ -411,7 +411,9 @@ async fn require_routes(
     Ok(())
 }
 
-// Tibia Global's capacity formula, in centi-ounces, for the I07 fixture vocations.
+// The level-2 and level-3 no-vocation anchors come from the Global client
+// observations recorded in ITEM-LOOP-1, decision D1230l6226522623. The
+// TibiaWiki Rookgaard formula describes a different starting profile.
 fn i07_maximum_capacity(level: i64, vocation: &str) -> Option<u32> {
     let level = u32::try_from(level).ok().filter(|level| *level > 0)?;
     let (gain, base) = match vocation {
@@ -438,9 +440,14 @@ async fn i07_committed_maximum_capacity(
     .bind(character)
     .fetch_one(database)
     .await?;
-    i07_maximum_capacity(level, &vocation).ok_or_else(|| {
-        format!("I07 invalid capacity oracle level={level} vocation={vocation}").into()
-    })
+    let maximum = i07_maximum_capacity(level, &vocation)
+        .ok_or_else(|| format!("I07 invalid capacity oracle level={level} vocation={vocation}"))?;
+    if vocation == "none" {
+        evidence(&format!(
+            "I07_CAPACITY_ORACLE source=Global_GUI_D1230l6226522623 vocation={vocation} level={level} formula_centi_oz=56000+2000*level expected_centi_oz={maximum}"
+        ));
+    }
+    Ok(maximum)
 }
 
 // Weights in centi-ounces from the item records in imports/canary/items-xml/items.xml.
@@ -711,6 +718,8 @@ async fn await_final_capacity(
 #[test]
 fn i07_capacity_oracle_covers_vocation_and_rookie_boundary() {
     assert_eq!(i07_maximum_capacity(1, "none"), Some(58_000));
+    assert_eq!(i07_maximum_capacity(2, "none"), Some(60_000));
+    assert_eq!(i07_maximum_capacity(3, "none"), Some(62_000));
     assert_eq!(i07_maximum_capacity(8, "sorcerer"), Some(67_000));
     assert_eq!(i07_maximum_capacity(7, "paladin"), Some(66_000));
     assert_eq!(i07_maximum_capacity(8, "paladin"), Some(67_000));
@@ -2819,9 +2828,13 @@ async fn require_logout(
     database: &mut sqlx::PgConnection,
     audit: &CapacityAudit,
 ) -> TestResult {
-    // Events already read by the preceding steps are outside the logout exchange.
-    let _ = client.take_events();
-    for event in logout_events(client, database, audit).await? {
+    let queued = client.take_events();
+    require_no_logout_custody(queued)?;
+    require_no_logout_custody(logout_events(client, database, audit).await?)
+}
+
+fn require_no_logout_custody(events: Vec<oteryn_dev_client::SessionEvent>) -> TestResult {
+    for event in events {
         if logout_custody_event(&event) {
             return Err(format!("I07 unexpected publication through logout: {event:?}").into());
         }
