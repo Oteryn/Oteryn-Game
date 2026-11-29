@@ -3,7 +3,7 @@
 //! replay consumes the incoming admission and inventory frames from this live session.
 use super::*;
 use oteryn_dev_client::client_runtime::npc_shop as runtime;
-use oteryn_dev_client::{CharacterInventory, DevClientSession, EntityKind, EntityRef};
+use oteryn_dev_client::{CharacterInventory, DevClientSession, EntityKind, EntityRef, SessionEvent};
 use oteryn_protocol_oteryn::item_view;
 use oteryn_protocol_oteryn::npc_service as wire;
 
@@ -12,7 +12,7 @@ const BANKER: &str = "oteryn:npc.kepar";
 const GOLD_ID: u32 = 3031;
 const PLATINUM_ID: u32 = 3035;
 const CRYSTAL_ID: u32 = 3043;
-const KEPAR_GREETING: &str = "Hi there. Our trophies are off-limits to you, but perhaps you want to access our banking service?";
+pub(super) const KEPAR_GREETING: &str = "Hi there. Our trophies are off-limits to you, but perhaps you want to access our banking service?";
 const PROMPT: &str = "How many platinum coins would you like to get?";
 
 pub(super) fn encoded_backpack(client: &DevClientSession) -> TestResult<Vec<u8>> {
@@ -63,15 +63,17 @@ pub(super) async fn wait_coins(
     }
 }
 
-async fn talk(client: &mut DevClientSession, actor: EntityRef, text: &str) -> TestResult<wire::NpcConversation> {
+pub(super) async fn talk(client: &mut DevClientSession, actor: EntityRef, text: &str) -> TestResult<wire::NpcConversation> {
     tokio::time::sleep(Duration::from_millis(260)).await;
+    let command = client.next_command_id();
     let disposition = runtime::talk(
         client.session_mut(),
         &wire::NpcTalkIntent { npc_actor: actor, text: text.into() },
     )
     .await?;
     if disposition != wire::NpcIntentDisposition::Ok {
-        return Err(format!("step=talk-{text} observed=disposition:{disposition:?}").into());
+        let sequence = client.last_server_sequence();
+        return Err(format!("step=talk-{text} command={command} sequence={sequence} observed=disposition:{disposition:?}").into());
     }
     let delta = client
         .session_mut()
@@ -164,17 +166,7 @@ pub(super) async fn find_exchange_npc(
         let expected = destination(world, before, direction)
             .filter(|landing| *landing != before)
             .ok_or("step=walk-npc observed=no-discriminating-landing")?;
-        let outcome = client.step(direction).await?;
-        let after = tile(client.world_spatial().actor_position)?;
-        if outcome.disposition != StepDisposition::Moved
-            || outcome.world_spatial_delta.is_none()
-            || after != expected
-        {
-            return Err(format!(
-                "step=walk-npc observed={after:?} expected={expected:?} outcome={outcome:?}"
-            )
-            .into());
-        }
+        harness_support::route_step(client, direction, expected).await?;
         verdict::Harness::global().progress("walk");
         client.take_events();
     }
@@ -189,7 +181,7 @@ pub(super) const COMPLETE: &str = "Here you are.";
 pub(super) const PLATINUM_DESTINATION: &str =
     "Would you like to change your platinum coins into gold or crystal?";
 
-fn require_dialogue(reply: &wire::NpcConversation, actor: EntityRef, expected: &str) -> TestResult {
+pub(super) fn require_dialogue(reply: &wire::NpcConversation, actor: EntityRef, expected: &str) -> TestResult {
     if reply.open != Some((actor, wire::NpcConversationState::Open)) || reply.lines != [expected] {
         return Err(format!("E02 dialogue expected={expected:?} observed={reply:?}").into());
     }
@@ -214,7 +206,7 @@ fn require_coin_appearances(
     Ok(())
 }
 
-fn balance_line(balance: u64) -> String {
+pub(super) fn balance_line(balance: u64) -> String {
     format!("Your account balance is {balance} gold.")
 }
 
@@ -260,9 +252,40 @@ fn require_custody(
     Ok(())
 }
 
+const COIN_KEYS: [&str; 3] = [
+    "oteryn:item.tibia.i3031",
+    "oteryn:item.tibia.i3035",
+    "oteryn:item.tibia.i3043",
+];
+
+async fn durable_backpack(clients: &SeamClients<'_>) -> TestResult<Vec<(String, i32, String, i64)>> {
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    Ok(sqlx::query_as(
+        "WITH RECURSIVE carried AS (
+             SELECT e.item_instance_id, 1 AS depth, e.parent_item_instance_id
+             FROM game_item_container_entries e
+             WHERE e.character_id=encode($1,'hex')::uuid AND e.world_id=encode($2,'hex')::uuid
+             UNION ALL
+             SELECT n.item_instance_id, c.depth+1, n.parent_item_instance_id
+             FROM carried c JOIN game_item_nested_entries n
+                 ON n.parent_item_instance_id=c.item_instance_id
+             WHERE c.depth<8
+         )
+         SELECT i.item_instance_id::text, c.depth,
+                i.definition_production_key, i.quantity
+         FROM carried c JOIN game_item_instances i USING (item_instance_id)
+         WHERE i.lifecycle=1 ORDER BY i.item_instance_id",
+    )
+    .bind(clients.characters[1].as_slice())
+    .bind(clients.world.as_slice())
+    .fetch_all(&mut database)
+    .await?)
+}
+
 pub(super) struct ExchangeProof {
     refs: [std::num::NonZeroU32; 3],
     inventory: CharacterInventory,
+    durable_other: Vec<(String, i32, String, i64)>,
     pub(super) coins: [u64; 3],
     pub(super) bank: u64,
     checkpoints: String,
@@ -287,12 +310,17 @@ impl ExchangeProof {
         {
             return Err("E02 unrelated rope fixture missing".into());
         }
-        let bank = super::full_row_e06::bank_balance(clients, 1).await?;
+        let durable_other = durable_backpack(clients)
+            .await?
+            .into_iter()
+            .filter(|(_, _, item, _)| !COIN_KEYS.contains(&item.as_str()))
+            .collect();
         let mut proof = Self {
             refs,
             inventory,
+            durable_other,
             coins,
-            bank,
+            bank: 0,
             checkpoints: format!("refs={},{},{}\n", refs[0], refs[1], refs[2]),
         };
         proof.check(client, clients, false).await?;
@@ -312,7 +340,31 @@ impl ExchangeProof {
         require_coin_appearances(&inventory, self.refs)?;
         let collateral = unrelated_inventory(inventory, self.refs, relog)
             != unrelated_inventory(self.inventory.clone(), self.refs, relog);
-        require_custody(self.coins, self.bank, coins, bank, collateral)
+        require_custody(self.coins, self.bank, coins, bank, collateral)?;
+        let mut other = Vec::new();
+        let mut durable_stacks = Vec::new();
+        for (id, depth, key, quantity) in durable_backpack(clients).await? {
+            if let Some(denomination) = COIN_KEYS.iter().position(|&coin| coin == key) {
+                if depth != 1 {
+                    return Err(format!("E02 unexpected nested coin {id} at depth {depth}").into());
+                }
+                durable_stacks.push((denomination, u64::try_from(quantity)?));
+            } else {
+                other.push((id, depth, key, quantity));
+            }
+        }
+        let mut visible_stacks: Vec<_> = client.inventory().ok_or("E02 inventory absent")?
+            .entries.iter().filter_map(|entry| {
+                self.refs.iter()
+                    .position(|reference| *reference == entry.item_definition_ref)
+                    .map(|denomination| (denomination, u64::from(entry.count.get())))
+            }).collect();
+        durable_stacks.sort_unstable();
+        visible_stacks.sort_unstable();
+        if other != self.durable_other || durable_stacks != visible_stacks {
+            return Err(format!("E02 PostgreSQL custody mismatch: durable_coins={durable_stacks:?} client_coins={visible_stacks:?} collateral={}", other != self.durable_other).into());
+        }
+        Ok(())
     }
 
     fn checkpoint(&mut self, client: &DevClientSession, confirmation: u64) {
@@ -323,6 +375,44 @@ impl ExchangeProof {
             "checkpoint={},{confirmation},{gold},{platinum},{crystal}",
             client.last_server_sequence()
         );
+    }
+
+    fn check_publications(
+        &self,
+        client: &mut DevClientSession,
+        expected_inventory: usize,
+    ) -> TestResult {
+        let mut inventory = 0;
+        for event in client.take_events() {
+            match event {
+                SessionEvent::Inventory(delta) => {
+                    inventory += 1;
+                    if Some(&delta.value) != client.inventory() {
+                        return Err(format!("E02 intermediate inventory publication at {}", delta.server_sequence).into());
+                    }
+                }
+                SessionEvent::NpcConversation(delta) => {
+                    return Err(format!("E02 unsolicited NPC reply at {}", delta.server_sequence).into());
+                }
+                SessionEvent::ContainerViews(delta) => {
+                    return Err(format!("E02 unsolicited container publication at {}", delta.server_sequence).into());
+                }
+                _ => {}
+            }
+        }
+        if inventory != expected_inventory {
+            return Err(format!("E02 expected {expected_inventory} inventory publications, observed {inventory}").into());
+        }
+        Ok(())
+    }
+
+    pub(super) async fn logout(
+        &self,
+        client: &mut DevClientSession,
+        clients: &SeamClients<'_>,
+    ) -> TestResult {
+        harness_support::asserted_logout(client, clients.url).await?;
+        self.check_publications(client, 0)
     }
 
     pub(super) async fn prompts(
@@ -338,6 +428,7 @@ impl ExchangeProof {
             let reply = talk(client, actor, word).await?;
             require_dialogue(&reply, actor, expected)?;
             client.service_liveness(Duration::from_millis(25)).await?;
+            self.check_publications(client, 0)?;
             self.check(client, clients, false).await?;
             if client.inventory() != inventory.as_ref() {
                 return Err(
@@ -364,7 +455,7 @@ impl ExchangeProof {
         let confirmation = client.next_command_id();
         let reply = talk(client, actor, "yes").await?;
         require_dialogue(&reply, actor, expected)?;
-        wait_coins(client, self.refs, coins, "confirmed-exchange").await?;
+        self.check_publications(client, usize::from(!unchanged_coins))?;
         self.coins = coins;
         self.bank = bank;
         self.check(client, clients, false).await?;
@@ -385,17 +476,15 @@ impl ExchangeProof {
         let root = std::env::var_os("E02_CAPTURE_DIR")
             .ok_or("E02 replay capture directory missing")?;
         let root = Path::new(&root);
-        std::fs::write(
-            root.join(format!("e02-{variant}.frames")),
-            frames.ok_or("E02 capture overflow")?,
-        )?;
-        std::fs::write(
-            root.join(format!("e02-{variant}.txt")),
-            format!(
-                "session={session_id}\nafter_sequence={sequence}\n{}",
-                self.checkpoints
-            ),
-        )?;
+        use std::io::Write as _;
+        let frames = frames.filter(|frames| !frames.is_empty()).ok_or("E02 capture empty or overflowed")?;
+        std::fs::File::create_new(root.join(format!("e02-{variant}.frames")))?
+            .write_all(&frames)?;
+        std::fs::File::create_new(root.join(format!("e02-{variant}.txt")))?
+            .write_all(
+                format!("session={session_id}\nafter_sequence={sequence}\n{}", self.checkpoints)
+                    .as_bytes(),
+            )?;
         Ok(format!("session={session_id} sequence={sequence}"))
     }
 }
@@ -412,10 +501,8 @@ pub(super) async fn greet(
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
     actor: EntityRef,
-    name: &str,
 ) -> TestResult {
-    let line = format!("Yes? What may I do for you, {name}? Bank business, perhaps?");
-    proof.prompts(client, clients, actor, &[("hi", &line)]).await
+    proof.prompts(client, clients, actor, &[("hi", KEPAR_GREETING)]).await
 }
 
 pub(super) async fn seed_coin_profile(
@@ -456,15 +543,14 @@ pub(super) async fn seed_coin_profile(
     if row == "E02.full" {
         character_prep::declare_seeded(
             row,
-            "one crystal coin",
-            "exercise both crystal exchange directions",
+            "9900 gold in platinum denominations",
+            "fund the initial crystal purchase without seeding the crystal output",
         );
-        character_prep::grant_item(&client, CRYSTAL_ID, 1).await?;
+        for count in [9, 16, 17, 18, 19, 20] {
+            character_prep::grant_item(&client, PLATINUM_ID, count).await?;
+        }
     }
-    let logout = client.session_mut().logout().await?;
-    if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("E02 setup logout refused: {:?}", logout.result).into());
-    }
+    harness_support::asserted_logout(&mut client, dedicated.url).await?;
     Ok(characters)
 }
 
@@ -516,11 +602,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let old_session = client.join_snapshot().game_session_id;
     let session_id = uuid_text(old_session.as_bytes());
     let sequence = client.last_server_sequence();
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("step=client-capture-logout observed=refused".into());
-    }
+    proof.logout(&mut client, &dedicated).await?;
     drop(client);
 
     let mut fresh = connect_world(&dedicated, 0x33).await?;
@@ -533,11 +615,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let balance = talk(&mut fresh, actor, "balance").await?;
     require_dialogue(&balance, actor, &balance_line(proof.bank))?;
     proof.check(&fresh, &dedicated, true).await?;
-    if fresh.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("step=client-capture-final-logout observed=refused".into());
-    }
+    proof.logout(&mut fresh, &dedicated).await?;
     let binding = proof.write_capture("client", frames, session_id, sequence)?;
     Ok(format!(
         "npc={npc_key} before=[100, 0, 0] after=[0, 1, 0] relog=[0, 1, 0] {binding}"

@@ -195,84 +195,81 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult<String>
     };
     let (result, frames) = capture_server_frames(async {
         let mut client = connect_world(&dedicated, 0xb0).await?;
-        let initial = [100, 0, 1];
-        let platinum = [0, 1, 1];
-        let mut proof = ExchangeProof::start(&client, &dedicated, refs, initial).await?;
+        let mut proof = ExchangeProof::start(&client, &dedicated, refs, [100, 99, 0]).await?;
         let bank_before = proof.bank;
-        row.pass("legitimate-gold", initial);
+        row.pass("legitimate-gold", proof.coins);
         let talk_book = qualification_npc_talk_book(&mut client).await?;
         let (actor, npc_key) = find_exchange_npc(&mut client, world, &metadata.npcs, &talk_book).await?;
-        greet(&mut proof, &mut client, &dedicated, actor, "Coin Exchange Journey").await?;
+        greet(&mut proof, &mut client, &dedicated, actor).await?;
         row.pass("walk-and-greet", npc_key);
 
         let gold_to_platinum = [("change gold", GOLD_PROMPT), ("1 platinum", "So you would like me to change 100 of your gold coins into 1 platinum coins?")];
         let platinum_to_gold = [
             ("change platinum", PLATINUM_DESTINATION),
             ("gold", "How many platinum coins would you like to change into gold?"),
-            ("1", "So you would like me to change 1 of your platinum coins into 100 gold coins for you?"),
+            ("1", "So you would like me to change 100 of your platinum coins into 1 gold coins for you?"),
         ];
-        proof.prompts(&mut client, &dedicated, actor, &gold_to_platinum).await?;
-        proof.confirm(&mut client, &dedicated, actor, COMPLETE, platinum, bank_before).await?;
-        row.pass("gold-to-platinum", platinum);
-
-        proof.prompts(&mut client, &dedicated, actor, &platinum_to_gold).await?;
-        proof.confirm(&mut client, &dedicated, actor, COMPLETE, initial, bank_before).await?;
-        row.pass("platinum-to-gold", initial);
-
-        proof.prompts(&mut client, &dedicated, actor, &[
-            ("change crystal", "How many crystal coins would you like to change into platinum?"),
-            ("1", "So you would like me to change 1 of your crystal coins into 100 platinum coins for you?"),
-        ]).await?;
-        proof.confirm(&mut client, &dedicated, actor, COMPLETE, [100, 100, 0], bank_before).await?;
-        row.pass("crystal-to-platinum", proof.coins);
-
-        proof.prompts(&mut client, &dedicated, actor, &[
+        // Global documents the denominations. Crystal 201189f8 bank_system.lua supplies
+        // the untranscribed prompts, including the reversed quantities in two quotes.
+        // https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/npclib/npc_system/bank_system.lua#L331-L430
+        let platinum_to_crystal = [
             ("change platinum", PLATINUM_DESTINATION),
             ("crystal", "How many crystal coins would you like to get?"),
             ("1", "So you would like me to change 100 of your platinum coins into 1 crystal coins for you?"),
-        ]).await?;
-        proof.confirm(&mut client, &dedicated, actor, COMPLETE, initial, bank_before).await?;
-        row.pass("platinum-to-crystal", initial);
+        ];
+        proof.prompts(&mut client, &dedicated, actor, &gold_to_platinum).await?;
+        proof.confirm(&mut client, &dedicated, actor, COMPLETE, [0, 100, 0], bank_before).await?;
+        row.pass("gold-to-platinum", proof.coins);
 
+        proof.prompts(&mut client, &dedicated, actor, &platinum_to_crystal).await?;
+        proof.confirm(&mut client, &dedicated, actor, COMPLETE, [0, 0, 1], bank_before).await?;
+        row.pass("platinum-to-crystal", proof.coins);
+
+        proof.prompts(&mut client, &dedicated, actor, &[
+            ("change crystal", "How many crystal coins would you like to change into platinum?"),
+            ("1", "So you would like me to change 100 of your crystal coins into 1 platinum coins for you?"),
+        ]).await?;
+        proof.confirm(&mut client, &dedicated, actor, COMPLETE, [0, 100, 0], bank_before).await?;
+        row.pass("crystal-to-platinum", proof.coins);
+
+        proof.prompts(&mut client, &dedicated, actor, &platinum_to_gold).await?;
+        proof.confirm(&mut client, &dedicated, actor, COMPLETE, [100, 99, 0], bank_before).await?;
+        row.pass("platinum-to-gold", proof.coins);
+
+        proof.prompts(&mut client, &dedicated, actor, &gold_to_platinum).await?;
+        proof.confirm(&mut client, &dedicated, actor, COMPLETE, [0, 100, 0], bank_before).await?;
+        proof.prompts(&mut client, &dedicated, actor, &platinum_to_crystal).await?;
+        proof.confirm(&mut client, &dedicated, actor, COMPLETE, [0, 0, 1], bank_before).await?;
         refused_gold_exchange(&mut proof, &mut client, &dedicated, actor, 2, "2 platinum").await?;
         row.pass("insufficient-refusal", proof.coins);
 
-        let deposited = bank_before.checked_add(10_100).ok_or("E02 bank balance overflow")?;
-        proof.prompts(&mut client, &dedicated, actor, &[("deposit all", "Do you want to deposit 10100 gold?")]).await?;
-        proof.confirm(&mut client, &dedicated, actor, "You have deposited 10100 gold.", [0, 0, 0], deposited).await?;
+        let deposited = bank_before.checked_add(10_000).ok_or("E02 bank balance overflow")?;
+        proof.prompts(&mut client, &dedicated, actor, &[("deposit all", "Do you want to deposit 10000 gold?")]).await?;
+        proof.confirm(&mut client, &dedicated, actor, "You have deposited 10000 gold.", [0, 0, 0], deposited).await?;
         refused_gold_exchange(&mut proof, &mut client, &dedicated, actor, 1, "1 platinum").await?;
         row.pass("bank-only-refusal", (proof.coins, proof.bank));
 
         proof.prompts(&mut client, &dedicated, actor, &[("withdraw 100 gold", "Do you want to withdraw 100 gold?")]).await?;
         proof.confirm(&mut client, &dedicated, actor, "You have withdrawn 100 gold.", [0, 1, 0], deposited - 100).await?;
-        proof.prompts(&mut client, &dedicated, actor, &[("withdraw 10000 gold", "Do you want to withdraw 10000 gold?")]).await?;
-        proof.confirm(&mut client, &dedicated, actor, "You have withdrawn 10000 gold.", platinum, bank_before).await?;
-        proof.prompts(&mut client, &dedicated, actor, &platinum_to_gold).await?;
-        proof.confirm(&mut client, &dedicated, actor, COMPLETE, initial, bank_before).await?;
-        proof.prompts(&mut client, &dedicated, actor, &gold_to_platinum).await?;
-        proof.confirm(&mut client, &dedicated, actor, COMPLETE, platinum, bank_before).await?;
-        TestResult::Ok((client, proof))
+        TestResult::Ok((client, actor, proof))
     }).await;
-    let (mut client, proof) = result?;
+    let (mut client, actor, proof) = result?;
     let old_session = client.join_snapshot().game_session_id;
     let sequence = client.last_server_sequence();
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("step=logout observed=refused".into());
-    }
+    proof.logout(&mut client, &dedicated).await?;
     drop(client);
     let mut fresh = connect_world(&dedicated, 0xb1).await?;
     proof.check(&fresh, &dedicated, true).await?;
     if fresh.join_snapshot().game_session_id == old_session {
         return Err("step=fresh-admission-persistence observed=session-reused".into());
     }
+    let greeting = client_row_e02::talk(&mut fresh, actor, "hi").await?;
+    client_row_e02::require_dialogue(&greeting, actor, client_row_e02::KEPAR_GREETING)?;
+    let balance = client_row_e02::talk(&mut fresh, actor, "balance").await?;
+    client_row_e02::require_dialogue(&balance, actor, &client_row_e02::balance_line(proof.bank))?;
+    proof.check(&fresh, &dedicated, true).await?;
     row.pass("fresh-admission-persistence", (proof.coins, proof.bank));
-    if fresh.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("step=final-logout observed=refused".into());
-    }
+    proof.logout(&mut fresh, &dedicated).await?;
     proof.write_capture("full", frames, uuid_text(old_session.as_bytes()), sequence)
 }
 

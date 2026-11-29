@@ -88,6 +88,8 @@ include!("client_row_n04_mount.rs");
 include!("client_row_c08_mount.rs");
 include!("client_row_c17c_mount.rs");
 include!("client_row_c19a_mount.rs");
+#[path = "harness_support.rs"]
+mod harness_support;
 include!("client_row_e02_mount.rs");
 include!("client_row_e03_mount.rs");
 include!("client_row_e05_mount.rs");

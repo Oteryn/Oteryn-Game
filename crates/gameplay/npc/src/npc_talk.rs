@@ -838,6 +838,13 @@ impl NpcTalkBook {
             } else {
                 continue;
             };
+            // The Global Kepar transcript supersedes the donor's generic banker greeting.
+            // https://www.tibiawiki.com.br/wiki/Kepar
+            let greeting_reply = if bank && reference.key == "oteryn:npc.kepar" {
+                "Hi there. Our trophies are off-limits to you, but perhaps you want to access our banking service?".into()
+            } else {
+                greeting_reply
+            };
             book.npcs.insert(
                 reference.key.clone(),
                 NpcTalkEntry {

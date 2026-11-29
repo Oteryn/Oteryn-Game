@@ -183,6 +183,27 @@ async fn retry_busy_observed(
     }
 }
 
+/// An asserted route step gets one attempt and must publish the planned landing.
+pub(super) async fn route_step(
+    client: &mut DevClientSession,
+    direction: oteryn_protocol_oteryn::world_spatial::StepDirection,
+    expected: super::TilePos,
+) -> TestResult {
+    let outcome = client.step(direction).await?;
+    let after = super::tile(client.world_spatial().actor_position)?;
+    if outcome.status != CommandStatus::Accepted
+        || outcome.disposition != oteryn_protocol_oteryn::world_spatial::StepDisposition::Moved
+        || outcome.world_spatial_delta.is_none()
+        || after != expected
+    {
+        super::evidence(&format!(
+            "ROUTE_REFUSAL expected={expected:?} observed={after:?} outcome={outcome:?}"
+        ));
+        return Err(format!("asserted route step did not reach {expected:?}: {outcome:?}").into());
+    }
+    Ok(())
+}
+
 /// A stationary Blocked step can detour only around an identified live occupant.
 pub(super) fn route_occupant(
     stationary: bool,

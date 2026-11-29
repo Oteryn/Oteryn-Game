@@ -1205,25 +1205,6 @@ stage_rows() { grep -oE "e2e_all scenario=[^ ]+ status=$2( |$)" "$1" | sed -E 's
 # Row ids listed in the known-failure file (first field, comments skipped); a missing file lists none.
 known_rows() { [[ -f $1 ]] && grep -vE '^[[:space:]]*(#|$)' "$1" | awk '{print $1}' || true; }
 
-row_capture_directory() {
-  local requested=$1
-  if [[ -z "$requested" ]]; then
-    mktemp -d "$WORK/row-captures.XXXXXX"
-    return
-  fi
-  local entry
-  if [[ ! -d "$requested" || -L "$requested" ]]; then
-    fail "row capture destination must be an empty directory" >&2
-    return 1
-  fi
-  entry="$(find "$requested" -mindepth 1 -maxdepth 1 -print -quit)" || return 1
-  if [[ -n "$entry" ]]; then
-    fail "row capture destination was already used" >&2
-    return 1
-  fi
-  printf '%s\n' "$requested"
-}
-
 stage() { # name prerequisite... -- function
   local name=$1; shift
   local prerequisites=()
@@ -1618,13 +1599,14 @@ e02_replay() {
     return 1
   fi
   local replay_test=tests::e2e_e02::e02_coin_inventory_replay
-  if ! replay_output="$(E02_LIVE_VARIANT="$variant" E02_LIVE_CAPTURE_BINDING="$binding" cargo +1.100.0 test --locked -p oteryn-session --lib "$replay_test" -- --exact)"; then
+  if ! replay_output="$(E02_LIVE_VARIANT="$variant" E02_LIVE_CAPTURE_BINDING="$binding" cargo +1.100.0 test --locked -p oteryn-session --lib "$replay_test" -- --ignored --exact)"; then
     printf '%s\n' "$replay_output"
     echo "SEAM_EVIDENCE e2e_all scenario=E02.$variant status=FAIL evidence=replay-failed"
     return 1
   fi
   printf '%s\n' "$replay_output"
-  if ! grep -Fxq "test $replay_test ... ok" <<< "$replay_output"; then
+  if ! grep -Fxq "test $replay_test ... ok" <<< "$replay_output" ||
+    ! grep -q '^test result: ok\. 1 passed; 0 failed; 0 ignored;' <<< "$replay_output"; then
     echo "SEAM_EVIDENCE e2e_all scenario=E02.$variant status=FAIL evidence=replay-did-not-run"
     return 1
   fi
