@@ -64,8 +64,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Result<Option<UseOutcome>, ()> {
         self.mark_use_receipt(command, Some(UseReceipt::Harvest));
         let result = self.try_map_harvest(actor, command, intent, target).await;
-        // Keep the owner on uncertainty and clear it on fallthrough.
-        if matches!(result, Ok(None)) {
+        // Fallthrough and exhaustion leave no harvest write to reconcile.
+        if matches!(
+            result,
+            Ok(None)
+                | Ok(Some(UseOutcome {
+                    disposition: UseDisposition::Exhausted,
+                    ..
+                }))
+        ) {
             self.mark_use_receipt(command, None);
         }
         result
@@ -101,7 +108,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let permit = self.spell_lane_permit().await.ok_or(())?;
         let retry = AdmissionRetryBudget::for_command(self.root);
         let weights = NativeItemWeights(native);
-        if let Some(result) = retry
+        let previous = retry
             .retry_command_guard(async || {
                 self.root
                     .harvest_map_item(
@@ -115,14 +122,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     )
                     .await
             })
-            .await
-            .map_err(|_| ())?
-        {
-            drop(permit);
-            if result.disposition == UseDisposition::Committed {
-                self.refresh_terrain_tools().await;
+            .await;
+        match previous {
+            Ok(Some(result)) => {
+                drop(permit);
+                if result.disposition == UseDisposition::Committed {
+                    self.refresh_terrain_tools().await;
+                }
+                return Ok(Some(outcome(result.disposition)));
             }
-            return Ok(Some(outcome(result.disposition)));
+            Ok(None) => {}
+            Err(DurabilityError::RootUnavailable | DurabilityError::RootPassDeadlineExceeded) => {
+                // The receipt probe cannot write, so even a pass deadline is retryable.
+                return Ok(Some(outcome(UseDisposition::Exhausted)));
+            }
+            Err(_) => return Err(()),
         }
         let operand = {
             let runtime = self.runtime.lock().await;
@@ -270,7 +284,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         };
         request.operand = Some(operand);
-        let result = self
+        let result = match self
             .root
             .harvest_map_item(
                 &permit,
@@ -282,8 +296,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 &weights,
             )
             .await
-            .map_err(|_| ())?
-            .ok_or(())?;
+        {
+            Ok(Some(result)) => result,
+            Err(DurabilityError::RootUnavailable) => {
+                // Checkout failed before the write could start.
+                return Ok(Some(outcome(UseDisposition::Exhausted)));
+            }
+            // A deadline on the write can leave its commit outcome unknown.
+            Ok(None) | Err(_) => return Err(()),
+        };
         drop(permit);
         if result.disposition == UseDisposition::Committed {
             self.states.loop_ground.invalidate();
