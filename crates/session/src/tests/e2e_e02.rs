@@ -2,8 +2,8 @@
 //! by `SnapshotState::decode` and applied by `Session::apply_state_delta`
 //! (`crates/session/src/domain_dispatch.rs`), read through `Session::inventory`.
 //!
-//! The live case admits from the captured server frames, then passes the original inventory
-//! deltas through the session reducer. The separate unit fixture checks malformed-delta rejection.
+//! The unit fixtures check transition authorization, collateral state and malformed deltas.
+//! Node boot registers the live shipped-panel replay in the E02 qualification row.
 use super::*;
 use crate::tests::{BoxError, admission_with, join_peer_with};
 use oteryn_protocol_oteryn::{encode_state_delta, item_view};

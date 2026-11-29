@@ -48,7 +48,9 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
-    if !session.selected_capabilities.contains(CAPABILITY_INVENTORY_CAPACITY_V1) {
+    if !session.selected_capabilities.contains(CAPABILITY_INVENTORY_CAPACITY_V1)
+        || session.visibility.is_none()
+    {
         return Ok(());
     }
     let capacity = authority.observe_inventory_capacity(session.admitted).await.ok_or_else(|| {
@@ -57,7 +59,7 @@ where
     publish(stream, session, capacity).await
 }
 
-async fn publish<S: AsyncWrite + Unpin>(
+async fn publish<S: AsyncRead + AsyncWrite + Unpin>(
     stream: &mut S,
     session: &mut ServeState,
     capacity: oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity,
