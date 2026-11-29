@@ -43,12 +43,22 @@ impl Watch {
             // An error during cleanup cannot leave an earlier optimistic PASS.
             let state = self.state();
             let failed_exit = state.failed_exit;
-            let failed_pass = state.stall.is_some() && line.contains(" status=PASS ");
+            let failed_pass = state.stall.is_some()
+                && (line.contains(" status=PASS ") || line.contains(" status=CAPTURED "));
             drop(state);
             if failed_exit || failed_pass {
-                for status in ["PASS", "SKIPPED", "MISSING-SERVER", "MISSING-CLIENT"] {
+                for status in [
+                    "PASS",
+                    "CAPTURED",
+                    "SKIPPED",
+                    "MISSING-SERVER",
+                    "MISSING-CLIENT",
+                ] {
                     line = line.replacen(&format!(" status={status} "), " status=FAIL ", 1);
                 }
+            }
+            if line.starts_with("e2e_capture ") && line.contains(" status=FAIL ") {
+                line = line.replacen("e2e_capture ", "e2e_all ", 1);
             }
             if line.contains(" status=FAIL ") && !line.contains(" cause=") {
                 let (cause, root) = self.failure();
@@ -99,7 +109,10 @@ pub(crate) fn indexed(
 /// Called after legacy line normalization, before output. Buffer only this
 /// indexed row's verdict so late cleanup failures retain their typed origin.
 pub(crate) fn indexed_evidence(line: String) -> Option<String> {
-    if !line.starts_with("e2e_all ") && !(line.contains("_CHECK ") && line.contains(" PASS ")) {
+    if !line.starts_with("e2e_all ")
+        && !line.starts_with("e2e_capture ")
+        && !(line.contains("_CHECK ") && line.contains(" PASS "))
+    {
         return Some(line);
     }
     let watch = Harness::global().active().clone();
@@ -109,10 +122,11 @@ pub(crate) fn indexed_evidence(line: String) -> Option<String> {
     if line.contains("_CHECK ") && line.contains(" PASS ") {
         watch.touch("row-check");
     }
-    if watch
-        .scenario
-        .is_some_and(|scenario| line.starts_with(&format!("e2e_all scenario={scenario} ")))
-    {
+    if watch.scenario.is_some_and(|scenario| {
+        ["e2e_all", "e2e_capture"]
+            .iter()
+            .any(|kind| line.starts_with(&format!("{kind} scenario={scenario} ")))
+    }) {
         watch.state().pending.push(line);
         None
     } else {
@@ -206,6 +220,22 @@ mod tests {
             assert_eq!(second.failure().0, Cause::BlockedBy { root });
             Ok(())
         })
+    }
+
+    #[test]
+    fn failed_capture_cleanup_cannot_leave_a_replay_marker() {
+        let harness = Box::leak(Box::new(Harness::new(true, None)));
+        let mut watch = new_watch(harness);
+        watch.scenario = Some("M11a.client");
+        watch
+            .state()
+            .pending
+            .push("e2e_capture scenario=M11a.client status=CAPTURED evidence=wire".to_owned());
+        watch.state().failed_exit = true;
+        let lines = watch.take_verdicts();
+        assert_eq!(lines.len(), 1);
+        assert!(lines[0].starts_with("e2e_all scenario=M11a.client status=FAIL "));
+        assert!(!lines[0].contains("CAPTURED"));
     }
 
     #[test]

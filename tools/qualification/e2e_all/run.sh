@@ -7,6 +7,9 @@ umask 077
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.." && pwd)"
 cd -- "$ROOT" || exit 1
 RUN="$(mktemp -d "$ROOT/.e2e-all.XXXXXX")" || exit 1
+OTERYN_M11A_CAPTURE_RUN="$(python3 -c 'import secrets; print(secrets.token_hex(32))')" || exit 1
+OTERYN_M11A_CAPTURE_HEAD="$(git rev-parse HEAD)" || exit 1
+export OTERYN_M11A_CAPTURE_RUN OTERYN_M11A_CAPTURE_HEAD
 readonly SERVER_CAPTURES="$RUN/server-captures"
 readonly CLIENT_CAPTURES="$RUN/client-captures"
 mkdir "$SERVER_CAPTURES" "$CLIENT_CAPTURES" || exit 1

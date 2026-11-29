@@ -159,14 +159,7 @@ pub(super) async fn eligible_client(
     character_index: usize,
     row: &str,
 ) -> TestResult<DevClientSession> {
-    let mut client = connect_character(clients, tag, character_index).await?;
-    let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
-    request_fixture_control(session, "--profile", "levitate".to_owned()).await?;
-    evidence(&format!(
-        "FIXTURE row={row} profile=levitate vocation=sorcerer level={REQUIRED_LEVEL}"
-    ));
-    logout(&mut client).await?;
-    drop(client);
+    provision_eligibility(clients, tag, character_index, row).await?;
     let mut client = connect_character(clients, tag, character_index).await?;
     if observed_level(&mut client).await? != REQUIRED_LEVEL
         || !levitate_entry(&mut client)?.available
@@ -176,7 +169,26 @@ pub(super) async fn eligible_client(
     Ok(client)
 }
 
-fn levitate_entry(client: &mut DevClientSession) -> TestResult<catalog::SpellCatalogEntry> {
+pub(super) async fn provision_eligibility(
+    clients: &SeamClients<'_>,
+    tag: u8,
+    character_index: usize,
+    row: &str,
+) -> TestResult {
+    let mut client = connect_character(clients, tag, character_index).await?;
+    let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
+    request_fixture_control(session, "--profile", "levitate".to_owned()).await?;
+    evidence(&format!(
+        "FIXTURE row={row} profile=levitate vocation=sorcerer level={REQUIRED_LEVEL}"
+    ));
+    logout(&mut client).await?;
+    drop(client);
+    Ok(())
+}
+
+pub(super) fn levitate_entry(
+    client: &mut DevClientSession,
+) -> TestResult<catalog::SpellCatalogEntry> {
     let snapshot = client
         .session_mut()
         .gated_snapshot(catalog::STATE_DOMAIN_ACTOR_SPELL_CATALOG)
@@ -366,7 +378,8 @@ fn validate_success(
     }
     for (step, observed) in [("2-up", up), ("3-down", down)] {
         let paid = observed.before.mana.checked_sub(50) == Some(observed.after.mana)
-            && observed.before.soul == observed.after.soul;
+            && observed.before.soul == observed.after.soul
+            && observed.before.health == observed.after.health;
         if observed.status != CommandStatus::Accepted
             || observed.disposition != ChatDisposition::Ok
             || observed.result_sequence == 0

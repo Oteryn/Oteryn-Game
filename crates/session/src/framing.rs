@@ -101,6 +101,23 @@ pub async fn write_frame<S: AsyncWrite + Unpin>(
     Ok(())
 }
 
+tokio::task_local! {
+    static INBOUND_CAPTURE: std::cell::RefCell<Vec<u8>>;
+}
+
+/// Records complete inbound wire frames read by the scoped future. Outbound
+/// admission material and commands are never recorded.
+#[doc(hidden)]
+pub async fn capture_inbound_frames<F: std::future::Future>(future: F) -> (F::Output, Vec<u8>) {
+    INBOUND_CAPTURE
+        .scope(std::cell::RefCell::new(Vec::new()), async {
+            let outcome = future.await;
+            let bytes = INBOUND_CAPTURE.with(|capture| std::mem::take(&mut *capture.borrow_mut()));
+            (outcome, bytes)
+        })
+        .await
+}
+
 /// Reads one length-prefixed frame body (bounded by `FrameLength`).
 pub async fn read_frame<S: AsyncRead + Unpin>(stream: &mut S) -> Result<Vec<u8>, SessionError> {
     let mut prefix = [0_u8; 4];
@@ -125,6 +142,13 @@ pub(super) async fn read_frame_body<S: AsyncRead + Unpin>(
     let length = FrameLength::from_prefix(&prefix)?;
     let mut body = vec![0_u8; length.get() as usize];
     stream.read_exact(&mut body).await?;
+    INBOUND_CAPTURE
+        .try_with(|capture| {
+            let mut capture = capture.borrow_mut();
+            capture.extend_from_slice(&prefix);
+            capture.extend_from_slice(&body);
+        })
+        .ok();
     Ok(body)
 }
 
