@@ -2,26 +2,39 @@
 use super::*;
 use crate::bevy_shell::game_ui::viewport::{self, WorldCamera, WorldViewport};
 use bevy::{
-    camera::{ClearColorConfig, NormalizedRenderTarget, RenderTarget, visibility::RenderLayers},
-    render::{
-        Render, RenderApp, RenderPlugin, RenderSystems,
-        camera::ExtractedCamera,
-        render_resource::{TextureFormat, TextureUsages},
-        view::{
-            Tonemapping,
-            screenshot::{Screenshot, ScreenshotCaptured},
-        },
-    },
+    camera::{ClearColorConfig, RenderTarget, visibility::RenderLayers},
+    render::{RenderPlugin, view::Tonemapping},
+    window::{RawHandleWrapper, WindowWrapper},
 };
-use std::sync::{Arc, Mutex};
+use winit::{event_loop::EventLoop, platform::x11::EventLoopBuilderExtX11};
 
 #[derive(Resource)]
-struct TargetImage(Handle<Image>);
+struct NativeWindow(WindowWrapper<winit::window::Window>);
 
-#[derive(Resource)]
-struct CameraOutput {
-    window: NormalizedRenderTarget,
-    image: NormalizedRenderTarget,
+thread_local! {
+    static EVENT_LOOP: std::cell::OnceCell<EventLoop<()>> = const { std::cell::OnceCell::new() };
+}
+
+fn open_window(size: UVec2) -> Result<NativeWindow> {
+    EVENT_LOOP.with(|slot| {
+        if slot.get().is_none() {
+            let event_loop = EventLoop::builder()
+                .with_x11()
+                .with_any_thread(true)
+                .build()?;
+            slot.set(event_loop)
+                .map_err(|_| "I09 event loop already initialized")?;
+        }
+        #[expect(deprecated, reason = "the qualification driver manually advances Bevy")]
+        let window = slot.get().ok_or("I09 event loop missing")?.create_window(
+            winit::window::Window::default_attributes()
+                .with_title("Oteryn I09 qualification")
+                .with_decorations(false)
+                .with_position(winit::dpi::PhysicalPosition::new(0, 0))
+                .with_inner_size(winit::dpi::PhysicalSize::new(size.x, size.y)),
+        )?;
+        Ok(NativeWindow(WindowWrapper::new(window)))
+    })
 }
 
 pub(super) fn add_plugins(app: &mut App) {
@@ -52,17 +65,14 @@ pub(super) fn install(app: &mut App) -> Result {
     let mut windows =
         world.query_filtered::<(Entity, &Window), With<bevy::window::PrimaryWindow>>();
     let (window_entity, window) = windows.single(world)?;
-    let window_target = RenderTarget::default()
-        .normalize(Some(window_entity))
-        .ok_or("I09 primary window target missing")?;
-    let mut image = Image::new_target_texture(
+    let native = open_window(UVec2::new(
         window.physical_width(),
         window.physical_height(),
-        TextureFormat::Rgba8UnormSrgb,
-        None,
-    );
-    image.texture_descriptor.usage |= TextureUsages::COPY_SRC;
-    let target = world.resource_mut::<Assets<Image>>().add(image);
+    ))?;
+    world
+        .entity_mut(window_entity)
+        .insert(RawHandleWrapper::new(&native.0)?);
+    world.insert_resource(native);
     let mut ui = world.query_filtered::<Entity, With<bevy::ui::IsDefaultUiCamera>>();
     let ui = ui.single(world)?;
     world.entity_mut(ui).insert((
@@ -73,23 +83,7 @@ pub(super) fn install(app: &mut App) -> Result {
         },
         Tonemapping::None,
     ));
-    let image_target = RenderTarget::Image(target.clone().into())
-        .normalize(None)
-        .ok_or("I09 framebuffer target missing")?;
-    app.get_sub_app_mut(RenderApp)
-        .ok_or("I09 render sub-app missing")?
-        .insert_resource(CameraOutput {
-            window: window_target,
-            image: image_target,
-        })
-        .add_systems(
-            Render,
-            redirect_extracted_cameras
-                .after(RenderSystems::ExtractCommands)
-                .before(RenderSystems::CreateViews),
-        );
-    app.insert_resource(TargetImage(target))
-        .init_resource::<WorldViewport>()
+    app.init_resource::<WorldViewport>()
         .add_systems(Startup, (viewport::setup, set_world_tonemapping).chain())
         .add_systems(
             PostUpdate,
@@ -102,16 +96,6 @@ pub(super) fn install(app: &mut App) -> Result {
 fn set_world_tonemapping(mut commands: Commands, cameras: Query<Entity, With<WorldCamera>>) {
     for camera in &cameras {
         commands.entity(camera).insert(Tonemapping::None);
-    }
-}
-
-// Keep the real window target for Bevy UI picking and Winit mouse ownership.
-// Only the renderer sends the composed frame to the offscreen readback image.
-fn redirect_extracted_cameras(output: Res<CameraOutput>, mut cameras: Query<&mut ExtractedCamera>) {
-    for mut camera in &mut cameras {
-        if camera.target.as_ref() == Some(&output.window) {
-            camera.target = Some(output.image.clone());
-        }
     }
 }
 
@@ -139,59 +123,52 @@ fn active_world_camera(world: &mut World) -> bool {
 
 type Pixel = (UVec2, [u8; 3]);
 
-#[derive(Default)]
-pub(super) struct Capture {
-    pending: Option<Arc<Mutex<Option<Option<Instant>>>>>,
+// Read the visible X11 desktop. An unmapped window or an unpresented swapchain
+// cannot supply matching pixels through the desktop, even if Bevy rendered them.
+fn desktop_pixels(window: &NativeWindow) -> Result<(UVec2, Vec<u8>)> {
+    let position = window.0.inner_position()?;
+    let size = window.0.inner_size();
+    let geometry = format!(
+        "{}x{}{:+}{:+}",
+        size.width, size.height, position.x, position.y
+    );
+    let output = std::process::Command::new("timeout")
+        .args([
+            "1s", "import", "-window", "root", "-crop", &geometry, "-depth", "8", "rgba:-",
+        ])
+        .output()?;
+    let size = UVec2::new(size.width, size.height);
+    if !output.status.success() || output.stdout.len() != size.x as usize * size.y as usize * 4 {
+        return Err(format!(
+            "I09 native desktop read failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        )
+        .into());
+    }
+    Ok((size, output.stdout))
 }
 
-impl Capture {
-    pub(super) fn observe(
-        &mut self,
-        app: &mut App,
-        index: usize,
-        expected: &ChairTexture,
-        alternate: &ChairTexture,
-    ) -> Result<Option<Instant>> {
-        let world = app.world_mut();
-        if !active_world_camera(world) {
-            self.pending = None;
-            return Ok(None);
-        }
-        if let Some(pending) = &self.pending {
-            let result = pending.lock().map_err(|_| "I09 screenshot mutex")?.take();
-            if let Some(at) = result {
-                self.pending = None;
-                return Ok(at);
-            }
-            return Ok(None);
-        }
-        let samples = chair_samples(world, index, expected, alternate)?;
-        let target = world.resource::<TargetImage>().0.clone();
-        let result = Arc::new(Mutex::new(None));
-        let output = Arc::clone(&result);
-        world
-            .spawn(Screenshot::image(target))
-            .observe(move |event: On<ScreenshotCaptured>| {
-                let at = Instant::now();
-                let matches = event.image.clone().try_into_dynamic().is_ok_and(|image| {
-                    let rgba = image.to_rgba8();
-                    let read = |point: UVec2| rgba.get_pixel_checked(point.x, point.y).map(|p| p.0);
-                    let matches = matches_samples(&samples, read);
-                    if !matches && let Some(&(point, expected)) = samples.iter()
-                        .find(|&&(point, expected)| !matches_pixel(expected, read(point)))
-                    {
-                        eprintln!("I09 frame sample mismatch at {point:?}: expected {expected:?}, got {:?}", read(point));
-                    }
-                    matches
-                });
-                if let Ok(mut result) = output.lock() {
-                    // A mismatch resets this capture so the next frame is observed.
-                    *result = Some(matches.then_some(at));
-                }
-            });
-        self.pending = Some(result);
-        Ok(None)
+fn read_pixel(size: UVec2, rgba: &[u8], point: UVec2) -> Option<[u8; 4]> {
+    if point.x >= size.x || point.y >= size.y {
+        return None;
     }
+    let offset = (point.y as usize * size.x as usize + point.x as usize) * 4;
+    rgba.get(offset..offset + 4)?.try_into().ok()
+}
+
+pub(super) fn observe(
+    app: &mut App,
+    index: usize,
+    expected: &ChairTexture,
+    alternate: &ChairTexture,
+) -> Result<Option<Instant>> {
+    let world = app.world_mut();
+    if !active_world_camera(world) {
+        return Ok(None);
+    }
+    let samples = chair_samples(world, index, expected, alternate)?;
+    let (size, rgba) = desktop_pixels(world.resource::<NativeWindow>())?;
+    Ok(matches_samples(&samples, |point| read_pixel(size, &rgba, point)).then(Instant::now))
 }
 
 fn matches_samples(samples: &[Pixel], read: impl Fn(UVec2) -> Option<[u8; 4]>) -> bool {
@@ -419,40 +396,30 @@ mod tests {
             Transform::from_xyz(0., 0., 1.),
             RenderLayers::layer(1),
         ));
-        let target = app.world().resource::<TargetImage>().0.clone();
-        let done = Arc::new(Mutex::new(false));
         let start = Instant::now();
         while start.elapsed() < Duration::from_secs(5) {
             app.update();
-            if *done.lock().map_err(|_| "fixture screenshot mutex")? {
-                crate::bevy_shell::input::hits::qualification_right_click(
-                    &mut app,
-                    TileCoord::new(100, 100),
-                )?;
-                return Ok(());
-            }
             if !active_world_camera(app.world_mut()) {
                 continue;
             }
             let viewport = *app.world().resource::<WorldViewport>();
             let center = viewport.origin + viewport.size / 2;
-            let output = Arc::clone(&done);
-            app.world_mut()
-                .spawn(Screenshot::image(target.clone()))
-                .observe(move |event: On<ScreenshotCaptured>| {
-                    if let Ok(image) = event.image.clone().try_into_dynamic()
-                        && matches_pixel(
-                            [144, 30, 55],
-                            image
-                                .to_rgba8()
-                                .get_pixel_checked(center.x, center.y)
-                                .map(|p| p.0),
-                        )
-                        && let Ok(mut output) = output.lock()
-                    {
-                        *output = true;
-                    }
-                });
+            let window = app.world().resource::<NativeWindow>();
+            let (size, rgba) = desktop_pixels(window)?;
+            if matches_pixel([144, 30, 55], read_pixel(size, &rgba, center)) {
+                crate::bevy_shell::input::hits::qualification_right_click(
+                    &mut app,
+                    TileCoord::new(100, 100),
+                )?;
+                let window = app.world().resource::<NativeWindow>();
+                window.0.set_visible(false);
+                let (size, rgba) = desktop_pixels(window)?;
+                assert!(
+                    !matches_pixel([144, 30, 55], read_pixel(size, &rgba, center)),
+                    "I09 accepted pixels from an unmapped window"
+                );
+                return Ok(());
+            }
             std::thread::sleep(Duration::from_millis(20));
         }
         Err("I09 fixture compositor never presented the expected pixel".into())

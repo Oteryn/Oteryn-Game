@@ -257,8 +257,6 @@ async fn observe_rotation(
     let mut clicked = false;
     let mut original_menu = None;
     let mut original_ready_at = None;
-    let mut before_frame = frame::Capture::default();
-    let mut rotated_frame = frame::Capture::default();
     loop {
         let ui_started = Instant::now();
         app.update();
@@ -311,11 +309,10 @@ async fn observe_rotation(
             && super::super::scene::qualification_quad_is_projected(app.world_mut(), index)
             && visible_terminal_feedback(&mut app)
         {
-            rendered =
-                rotated_frame.observe(&mut app, index, &textures.rotated, &textures.original)?;
+            rendered = frame::observe(&mut app, index, &textures.rotated, &textures.original)?;
         }
         if let Some(displayed_at) = rendered {
-            println!("I09_GPU_ASSERTION composited-chair=2359 camera=shipped-world");
+            println!("I09_WINDOW_ASSERTION presented-chair=2359 source=x11-desktop");
             require_display_window(
                 feedback_at.ok_or("I09 feedback timestamp missing")?,
                 displayed_at,
@@ -341,9 +338,7 @@ async fn observe_rotation(
         }
         if let Some(index) = original
             && super::super::scene::qualification_quad_is_projected(app.world_mut(), index)
-            && before_frame
-                .observe(&mut app, index, &textures.original, &textures.rotated)?
-                .is_some()
+            && frame::observe(&mut app, index, &textures.original, &textures.rotated)?.is_some()
         {
             crate::bevy_shell::input::hits::qualification_right_click(&mut app, tile)?;
             let owner = app.world().non_send::<HostOwner>();
