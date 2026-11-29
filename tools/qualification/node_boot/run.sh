@@ -1156,20 +1156,23 @@ p22a_selected() {
 replay_p22a() {
   local capture=$1 log=$2 replay_log=$3 live_status=$4
   local test=play::tests::feature_0197_cyclopedia_tracker::e2e_p22a_replays_live_tracker_controls
-  local started=$SECONDS
+  local started=$SECONDS full_capture full_failure
+  full_capture=$(grep -c '^SEAM_EVIDENCE e2e_capture scenario=P22a\.full status=CAPTURED ' "$log" || true)
+  full_failure=$(grep -c '^SEAM_EVIDENCE e2e_all scenario=P22a\.full status=FAIL ' "$log" || true)
   local files=("$capture"/p22a-*.bin)
   if [[ "$live_status" == 0 && ${#files[@]} == 7 && -s "$capture/p22a-3-commands.bin" ]] &&
     [[ $(grep -c '^SEAM_EVIDENCE e2e_capture scenario=P22a\.client status=CAPTURED ' "$log") == 1 ]] &&
-    [[ $(grep -c '^SEAM_EVIDENCE e2e_capture scenario=P22a\.full status=CAPTURED ' "$log") == 1 ]] &&
+    (( full_capture + full_failure == 1 )) &&
     [[ $(wc -l <"$capture/p22a.sha256") == 7 ]] &&
     (cd "$capture" && sha256sum --check --status p22a.sha256) &&
     E2E_ALL_CAPTURE_DIR="$capture" cargo +1.100.0 test --locked -p oteryn-client --lib "$test" -- --exact --ignored >"$replay_log" 2>&1 &&
     grep -Fqx "test $test ... ok" "$replay_log" &&
     grep -Eq '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$replay_log" &&
     (cd "$capture" && sha256sum --check --status p22a.sha256); then
-    for scenario in P22a.client P22a.full; do
-      printf 'SEAM_EVIDENCE e2e_all scenario=%s status=PASS seconds=%s evidence=capture-replayed\n' "$scenario" "$((SECONDS - started))"
-    done
+    printf 'SEAM_EVIDENCE e2e_all scenario=P22a.client status=PASS seconds=%s evidence=capture-replayed\n' "$((SECONDS - started))"
+    if (( full_capture == 1 )); then
+      printf 'SEAM_EVIDENCE e2e_all scenario=P22a.full status=PASS seconds=%s evidence=capture-replayed\n' "$((SECONDS - started))"
+    fi
     return 0
   fi
   if [[ ! -e "$replay_log" ]]; then

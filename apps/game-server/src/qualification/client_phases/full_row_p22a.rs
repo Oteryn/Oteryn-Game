@@ -2,8 +2,8 @@
 use super::*;
 use oteryn_dev_client::{DevClientSession, WireCapture};
 use oteryn_protocol_oteryn::{
-    CommandStatus, MessageType, cyclopedia_tracker as tr, decode_state_delta, decode_wire_envelope,
-    inventory_capacity::InventoryCapacity,
+    CommandStatus, MessageType, cyclopedia_tracker as tr, decode_server_accepted,
+    decode_state_delta, decode_wire_envelope, inventory_capacity::InventoryCapacity,
 };
 use sha2::{Digest, Sha256};
 use sqlx::{Connection, PgConnection};
@@ -308,7 +308,7 @@ async fn save_session(
     manifest: &mut std::fs::File,
     capture: &WireCapture,
     mut capacity: harness_support::CapacityAssertions,
-) -> TestResult {
+) -> TestResult<Vec<String>> {
     let wire = capture.take();
     expect(
         !wire.server.is_empty() && !wire.commands.is_empty(),
@@ -316,15 +316,38 @@ async fn save_session(
         phase,
     )?;
     let mut unread = wire.server.as_slice();
+    let mut trace = None;
+    let mut failures = Vec::new();
     while !unread.is_empty() {
         let frame = oteryn_dev_client::native_session::read_frame(&mut unread).await?;
         let envelope = decode_wire_envelope(&frame)?;
-        if envelope.message_type() == MessageType::StateDelta {
-            let delta = decode_state_delta(envelope.payload())?;
-            capacity.observe_delta(delta, envelope.server_sequence(), &mut None)?;
+        match envelope.message_type() {
+            MessageType::ServerAccepted => {
+                trace = decode_server_accepted(envelope.payload())?.connection_trace;
+            }
+            MessageType::StateDelta => {
+                let delta = decode_state_delta(envelope.payload())?;
+                if let Err(error) =
+                    capacity.observe_delta(delta, envelope.server_sequence(), &mut None)
+                {
+                    failures.push(error.to_string());
+                }
+            }
+            _ => {}
         }
     }
-    capacity.require_admission_publication()?;
+    if failures.is_empty()
+        && let Err(error) = capacity.require_admission_publication()
+    {
+        failures.push(error.to_string());
+    }
+    let trace = trace
+        .map(|id| uuid_text(&id))
+        .unwrap_or_else(|| "missing".to_owned());
+    for failure in &mut failures {
+        *failure = format!("phase={phase} trace={trace} {failure}");
+        evidence(&format!("P22a capacity FAIL {failure}"));
+    }
     write_capture(
         directory,
         manifest,
@@ -336,7 +359,8 @@ async fn save_session(
         manifest,
         &format!("p22a-{phase}-commands.bin"),
         &wire.commands,
-    )
+    )?;
+    Ok(failures)
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
@@ -344,6 +368,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         .ok_or("P22a requires a fresh capture directory")?;
     let directory = Path::new(&directory);
     let capture = WireCapture::default();
+    let mut capacity_failures = Vec::new();
     let mut manifest = std::fs::File::options()
         .write(true)
         .create_new(true)
@@ -394,7 +419,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
     read(&mut client, "bosstiary-after-unknown", BOSS, false).await?;
 
     leave(&mut client, clients).await?;
-    save_session(directory, 1, &mut manifest, &capture, capacity).await?;
+    capacity_failures.extend(save_session(directory, 1, &mut manifest, &capture, capacity).await?);
     let mut client = enter(clients, 0xd3, true, &capture).await?;
     expect(
         client_custody(&client)? == inventory,
@@ -425,7 +450,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
     read(&mut client, "bosstiary-after-remove", BOSS, false).await?;
 
     leave(&mut client, clients).await?;
-    save_session(directory, 2, &mut manifest, &capture, capacity).await?;
+    capacity_failures.extend(save_session(directory, 2, &mut manifest, &capture, capacity).await?);
     let mut client = enter(clients, 0xd4, false, &capture).await?;
     expect(
         client_custody(&client)? == inventory,
@@ -442,10 +467,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
     read(&mut client, "relog-after-remove", BEST, false).await?;
     read(&mut client, "relog-bosstiary-after-remove", BOSS, false).await?;
     leave(&mut client, clients).await?;
-    save_session(directory, 3, &mut manifest, &capture, capacity).await?;
+    capacity_failures.extend(save_session(directory, 3, &mut manifest, &capture, capacity).await?);
+    manifest.sync_all()?;
     evidence(
         "e2e_capture scenario=P22a.client status=CAPTURED evidence=p22a-server-and-command-streams",
     );
+    expect(
+        capacity_failures.is_empty(),
+        "admission-capacity",
+        capacity_failures,
+    )?;
     Ok(("CAPTURED", "exact-trackers-and-committed-relogs".to_owned()))
 }
 
