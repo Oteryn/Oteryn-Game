@@ -10,5 +10,5 @@
   "command_types": [],
   "state_domains": [],
   "offered": false,
-  "offer_gate": "Bundle World only. Adds the attacker placement to incoming situations in the own PvP status reply on command 155."
+  "offer_gate": "Gated by BUNDLE_WORLD_OFFERED_CAPABILITIES. Adds the attacker placement to incoming situations in the own PvP status reply on command 155."
 }

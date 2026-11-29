@@ -249,6 +249,7 @@ impl SettingsState {
                         runtime.pvp.ignore_current_status(panel);
                     }
                     let started = runtime.pvp.observe(
+                        now,
                         panel,
                         hits.drain(..),
                         enabled[3] && runtime.previous.is_some(),

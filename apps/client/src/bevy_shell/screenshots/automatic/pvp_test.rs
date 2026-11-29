@@ -2,6 +2,9 @@ use super::super::tests::{TestResult, app, frame, wait_for_writes};
 use super::super::*;
 use crate::play::screenshot::TestDir;
 
+#[path = "pairing_tests.rs"]
+mod pairing_tests;
+
 #[derive(Clone, Copy)]
 enum Delivery {
     HitFirst,
@@ -74,13 +77,13 @@ fn pvp_screenshot_saves_each_attacker_from_one_frame()
 }
 
 #[test]
-fn pvp_screenshot_legacy_attributed_hit_first_saves_once()
+fn pvp_screenshot_legacy_attributed_hit_first_saves_both()
 -> Result<(), crate::play::capture_test_support::Error> {
     run_delivery(Delivery::LegacyAttributedHitFirst)
 }
 
 #[test]
-fn pvp_screenshot_legacy_attributed_status_first_saves_once()
+fn pvp_screenshot_legacy_attributed_status_first_saves_both()
 -> Result<(), crate::play::capture_test_support::Error> {
     run_delivery(Delivery::LegacyAttributedStatusFirst)
 }
@@ -104,23 +107,17 @@ fn pvp_screenshot_legacy_anonymous_two_status_first_save_twice()
 }
 
 #[test]
-fn pvp_screenshot_legacy_delayed_defensive_hit_cannot_consume_paralysis()
+fn pvp_screenshot_legacy_delayed_defensive_hit_pairs_only_when_anonymous()
 -> Result<(), crate::play::capture_test_support::Error> {
     run_delivery(Delivery::LegacyDelayedDefensiveHit { attributed: false })?;
     run_delivery(Delivery::LegacyDelayedDefensiveHit { attributed: true })
 }
 
 async fn pvp_screenshot_scenario(delivery: Delivery) -> TestResult {
-    use oteryn_session::{Admission, Session, read_frame, test_support::wire, write_frame};
+    use oteryn_session::test_support::wire;
     use std::time::Duration;
     use wire::{analyser::*, party_skull::*};
 
-    let id = |marker| {
-        let mut id = [marker; 16];
-        id[6] = 0x70;
-        id[8] = 0x80;
-        id
-    };
     let placed = matches!(
         delivery,
         Delivery::HitFirst
@@ -166,6 +163,240 @@ async fn pvp_screenshot_scenario(delivery: Delivery) -> TestResult {
     if placed {
         caps.push(CAPABILITY_PVP_SITUATION_ATTACKER_V1);
     }
+    let (mut app, fixture, mut peer, runner) = start_scenario(&caps).await?;
+
+    let start = app
+        .world()
+        .resource::<Time<Real>>()
+        .last_update()
+        .ok_or("test clock")?;
+    let advance = |app: &mut App, seconds| {
+        app.world_mut()
+            .resource_mut::<Time<Real>>()
+            .update_with_instant(start + Duration::from_secs(seconds));
+        app.update();
+    };
+    let mut sequence = 0;
+    let steps: &[(u64, &[u64], usize)] = match delivery {
+        Delivery::HitFirst => &[(0, &[], 0), (3, &[9], 0), (6, &[9, 10], 1)],
+        Delivery::StatusFirst => &[(0, &[], 0), (3, &[9], 1)],
+        Delivery::DefensiveHit => &[(0, &[], 0), (3, &[9], 1)],
+        Delivery::Legacy => &[(0, &[], 0), (3, &[9], 0)],
+        Delivery::LegacyNewTimer => &[(0, &[60000], 0), (2, &[69000, 58000], 1)],
+        Delivery::TwoAttackers => &[(0, &[], 0), (3, &[9, 10], 0)],
+        // An attributed hit cannot be identified as the source of a legacy status.
+        Delivery::LegacyAttributedHitFirst => &[(0, &[], 0), (3, &[9], 1)],
+        Delivery::LegacyAttributedStatusFirst => &[(0, &[], 0), (3, &[9], 1)],
+        Delivery::LegacyAmbiguousStatusFirst => &[(0, &[], 0), (2, &[9], 1), (4, &[9, 10], 1)],
+        Delivery::LegacyAnonymousTwoHitFirst => &[(0, &[], 0), (3, &[9, 10], 1)],
+        Delivery::LegacyAnonymousTwoStatusFirst => &[(0, &[], 0), (3, &[9, 10], 2)],
+        // Only C's paralysis creates an incoming situation. Both signals can pair
+        // at four seconds if B's receipt is anonymous too.
+        Delivery::LegacyDelayedDefensiveHit { attributed: false } => &[(0, &[], 0), (4, &[9], 0)],
+        Delivery::LegacyDelayedDefensiveHit { attributed: true } => &[(0, &[], 0), (4, &[9], 1)],
+    };
+    for &(seconds, ids, captures) in steps {
+        if seconds == hit_step && !status_first {
+            sequence += 1;
+            deliver_hit(&app, &mut peer, sequence, identified.then_some(17)).await?;
+            if matches!(
+                delivery,
+                Delivery::TwoAttackers | Delivery::LegacyAnonymousTwoHitFirst
+            ) {
+                sequence += 1;
+                deliver_hit(&app, &mut peer, sequence, identified.then_some(18)).await?;
+            }
+            if use_receipt_clock {
+                // The frame clock drives polling. Pairing uses the mailbox receipt times.
+                let hit_at = if delayed_legacy || matches!(delivery, Delivery::HitFirst) {
+                    start
+                } else {
+                    start + Duration::from_secs(seconds - 1)
+                };
+                active_link(&app)?
+                    .set_pvp_hit_receipt_for_test(hit_at)
+                    .ok_or("incoming hit receipt")?;
+            }
+            let captures = if matches!(delivery, Delivery::TwoAttackers) {
+                2
+            } else {
+                1
+            };
+            for saved in 1..=captures {
+                app.update();
+                complete_automatic_capture(&mut app)?;
+                assert_eq!(std::fs::read_dir(fixture.path())?.count(), saved);
+            }
+        }
+        advance(&mut app, seconds);
+        sequence += 1;
+        let status = PvpStatus {
+            points_milli: [0; 3],
+            red_limits_milli: [3000; 3],
+            black_limits_milli: [6000; 3],
+            skull: 0,
+            remaining_ms: 0,
+            situations: ids
+                .iter()
+                .map(|id| PvpSituation {
+                    incoming: true,
+                    situation_id: identified.then_some(*id),
+                    attacker_placement: placed.then(|| {
+                        // B's defensive hit has a receipt. C's hostile paralysis only
+                        // appears as a new incoming situation in the status reply.
+                        let marker = if matches!(delivery, Delivery::DefensiveHit) || *id == 10 {
+                            18
+                        } else {
+                            17
+                        };
+                        [marker; 16]
+                    }),
+                    remaining_ms: if matches!(delivery, Delivery::LegacyNewTimer) {
+                        *id
+                    } else {
+                        9000
+                    },
+                })
+                .collect(),
+        };
+        reply_status(&app, &mut peer, sequence, &status).await?;
+        if use_receipt_clock {
+            active_link(&app)?
+                .set_pvp_status_receipt_for_test(start + Duration::from_secs(seconds))
+                .ok_or("PvP status receipt")?;
+        }
+        assert_eq!(
+            active_link(&app)?
+                .party_skull_panel()
+                .incoming_ids
+                .as_deref(),
+            identified.then_some(ids)
+        );
+        app.update();
+        let requested = app
+            .world_mut()
+            .query::<&Screenshot>()
+            .iter(app.world())
+            .count();
+        assert_eq!(
+            requested,
+            usize::from(captures != 0),
+            "screenshot requests after PvP status {ids:?}"
+        );
+        for _ in 0..captures {
+            complete_automatic_capture(&mut app)?;
+            app.update();
+        }
+    }
+    if status_first {
+        sequence += 1;
+        deliver_hit(&app, &mut peer, sequence, identified.then_some(17)).await?;
+        if use_receipt_clock {
+            active_link(&app)?
+                .set_pvp_hit_receipt_for_test(start + Duration::from_secs(4))
+                .ok_or("incoming hit receipt")?;
+        }
+        app.update();
+        let requested = app
+            .world_mut()
+            .query::<&Screenshot>()
+            .iter(app.world())
+            .count();
+        let separate = matches!(
+            delivery,
+            Delivery::LegacyAttributedStatusFirst | Delivery::LegacyAmbiguousStatusFirst
+        );
+        assert_eq!(
+            requested,
+            usize::from(separate),
+            "the hit arrived after the status readback"
+        );
+        if separate {
+            complete_automatic_capture(&mut app)?;
+        }
+    }
+    let saved = match delivery {
+        Delivery::LegacyAmbiguousStatusFirst => 3,
+        Delivery::HitFirst
+        | Delivery::DefensiveHit
+        | Delivery::TwoAttackers
+        | Delivery::LegacyAnonymousTwoHitFirst
+        | Delivery::LegacyAnonymousTwoStatusFirst
+        | Delivery::LegacyAttributedHitFirst
+        | Delivery::LegacyAttributedStatusFirst
+        | Delivery::LegacyDelayedDefensiveHit { attributed: true } => 2,
+        Delivery::StatusFirst
+        | Delivery::Legacy
+        | Delivery::LegacyNewTimer
+        | Delivery::LegacyDelayedDefensiveHit { attributed: false } => 1,
+    };
+    app.update();
+    assert_eq!(
+        app.world_mut()
+            .query::<&Screenshot>()
+            .iter(app.world())
+            .count(),
+        0,
+        "no further PvP screenshot is queued"
+    );
+    assert_eq!(std::fs::read_dir(fixture.path())?.count(), saved);
+    drop(app);
+    runner.await?;
+    Ok(())
+}
+
+async fn reply_status(
+    app: &App,
+    peer: &mut tokio::io::DuplexStream,
+    sequence: u64,
+    status: &oteryn_session::test_support::wire::party_skull::PvpStatus,
+) -> TestResult {
+    use oteryn_session::{read_frame, test_support::wire, write_frame};
+    use wire::party_skull::COMMAND_TYPE_PARTY_SKULL_QUERY;
+
+    let packet = read_frame(peer).await?;
+    let command = wire::decode_wire_envelope(&packet)?.client_command(1)?;
+    assert_eq!(command.command_type, COMMAND_TYPE_PARTY_SKULL_QUERY);
+    assert_eq!(command.payload, [8, 1]);
+    let payload = status.encode().map_err(|error| format!("{error:?}"))?;
+    write_frame(
+        peer,
+        &wire::encode_command_result(
+            1,
+            sequence,
+            command.command_id,
+            wire::CommandStatus::Accepted,
+            &payload,
+        )?,
+    )
+    .await?;
+    while active_link(app)?.party_skull_panel().pending {
+        tokio::task::yield_now().await;
+    }
+    Ok(())
+}
+
+async fn start_scenario(
+    caps: &[u32],
+) -> Result<
+    (
+        App,
+        TestDir,
+        tokio::io::DuplexStream,
+        tokio::task::JoinHandle<()>,
+    ),
+    Box<dyn std::error::Error>,
+> {
+    use oteryn_session::{Admission, Session, read_frame, test_support::wire, write_frame};
+    use std::time::Duration;
+    use wire::analyser::*;
+
+    let id = |marker| {
+        let mut id = [marker; 16];
+        id[6] = 0x70;
+        id[8] = 0x80;
+        id
+    };
     let (client, mut peer) = tokio::io::duplex(64 * 1024);
     // Buffer the handshake so the main test can drive each later exchange in order.
     write_frame(
@@ -178,7 +409,7 @@ async fn pvp_screenshot_scenario(delivery: Delivery) -> TestResult {
             current_server_sequence: 0,
             next_command_id: 1,
             schema_revision: 1,
-            selected_capabilities: &caps,
+            selected_capabilities: caps,
         })?,
     )
     .await?;
@@ -228,7 +459,7 @@ async fn pvp_screenshot_scenario(delivery: Delivery) -> TestResult {
             character_id: wire::CharacterId::decode(&id(4))?,
             admission_material: b"grant",
             client_build_id: "pvp-screenshot-test",
-            supported_capabilities: &caps,
+            supported_capabilities: caps,
             deadline: Duration::from_secs(5),
         },
     )
@@ -251,195 +482,7 @@ async fn pvp_screenshot_scenario(delivery: Delivery) -> TestResult {
         });
     }
 
-    let start = app
-        .world()
-        .resource::<Time<Real>>()
-        .last_update()
-        .ok_or("test clock")?;
-    let advance = |app: &mut App, seconds| {
-        app.world_mut()
-            .resource_mut::<Time<Real>>()
-            .update_with_instant(start + Duration::from_secs(seconds));
-        app.update();
-    };
-    let mut sequence = 0;
-    let steps: &[(u64, &[u64], usize)] = match delivery {
-        Delivery::HitFirst => &[(0, &[], 0), (3, &[9], 0), (6, &[9, 10], 1)],
-        Delivery::StatusFirst => &[(0, &[], 0), (3, &[9], 1)],
-        Delivery::DefensiveHit => &[(0, &[], 0), (3, &[9], 1)],
-        Delivery::Legacy => &[(0, &[], 0), (3, &[9], 0)],
-        Delivery::LegacyNewTimer => &[(0, &[60000], 0), (2, &[69000, 58000], 1)],
-        Delivery::TwoAttackers => &[(0, &[], 0), (3, &[9, 10], 0)],
-        Delivery::LegacyAttributedHitFirst => &[(0, &[], 0), (3, &[9], 0)],
-        Delivery::LegacyAttributedStatusFirst => &[(0, &[], 0), (3, &[9], 1)],
-        Delivery::LegacyAmbiguousStatusFirst => &[(0, &[], 0), (2, &[9], 1), (4, &[9, 10], 1)],
-        Delivery::LegacyAnonymousTwoHitFirst => &[(0, &[], 0), (3, &[9, 10], 1)],
-        Delivery::LegacyAnonymousTwoStatusFirst => &[(0, &[], 0), (3, &[9, 10], 2)],
-        // Only C's paralysis creates an incoming situation. B supplies the sole hit receipt.
-        Delivery::LegacyDelayedDefensiveHit { .. } => &[(0, &[], 0), (4, &[9], 1)],
-    };
-    for &(seconds, ids, captures) in steps {
-        if seconds == hit_step && !status_first {
-            sequence += 1;
-            deliver_hit(&app, &mut peer, sequence, identified.then_some(17)).await?;
-            if matches!(
-                delivery,
-                Delivery::TwoAttackers | Delivery::LegacyAnonymousTwoHitFirst
-            ) {
-                sequence += 1;
-                deliver_hit(&app, &mut peer, sequence, identified.then_some(18)).await?;
-            }
-            if use_receipt_clock {
-                // The frame clock drives polling. Pairing uses the mailbox receipt times.
-                let hit_at = if delayed_legacy || matches!(delivery, Delivery::HitFirst) {
-                    start
-                } else {
-                    start + Duration::from_secs(seconds - 1)
-                };
-                active_link(&app)?
-                    .set_pvp_hit_receipt_for_test(hit_at)
-                    .ok_or("incoming hit receipt")?;
-            }
-            let captures = if matches!(delivery, Delivery::TwoAttackers) {
-                2
-            } else {
-                1
-            };
-            for saved in 1..=captures {
-                app.update();
-                complete_automatic_capture(&mut app)?;
-                assert_eq!(std::fs::read_dir(fixture.path())?.count(), saved);
-            }
-        }
-        advance(&mut app, seconds);
-        let packet = read_frame(&mut peer).await?;
-        let command = wire::decode_wire_envelope(&packet)?.client_command(1)?;
-        assert_eq!(command.command_type, COMMAND_TYPE_PARTY_SKULL_QUERY);
-        assert_eq!(command.payload, [8, 1]);
-        sequence += 1;
-        let status = PvpStatus {
-            points_milli: [0; 3],
-            red_limits_milli: [3000; 3],
-            black_limits_milli: [6000; 3],
-            skull: 0,
-            remaining_ms: 0,
-            situations: ids
-                .iter()
-                .map(|id| PvpSituation {
-                    incoming: true,
-                    situation_id: identified.then_some(*id),
-                    attacker_placement: placed.then(|| {
-                        // B's defensive hit has a receipt. C's hostile paralysis only
-                        // appears as a new incoming situation in the status reply.
-                        let marker = if matches!(delivery, Delivery::DefensiveHit) || *id == 10 {
-                            18
-                        } else {
-                            17
-                        };
-                        [marker; 16]
-                    }),
-                    remaining_ms: if matches!(delivery, Delivery::LegacyNewTimer) {
-                        *id
-                    } else {
-                        9000
-                    },
-                })
-                .collect(),
-        };
-        let payload = status.encode().map_err(|error| format!("{error:?}"))?;
-        write_frame(
-            &mut peer,
-            &wire::encode_command_result(
-                1,
-                sequence,
-                command.command_id,
-                wire::CommandStatus::Accepted,
-                &payload,
-            )?,
-        )
-        .await?;
-        while active_link(&app)?.party_skull_panel().pending {
-            tokio::task::yield_now().await;
-        }
-        if use_receipt_clock {
-            active_link(&app)?
-                .set_pvp_status_receipt_for_test(start + Duration::from_secs(seconds))
-                .ok_or("PvP status receipt")?;
-        }
-        assert_eq!(
-            active_link(&app)?
-                .party_skull_panel()
-                .incoming_ids
-                .as_deref(),
-            identified.then_some(ids)
-        );
-        app.update();
-        let requested = app
-            .world_mut()
-            .query::<&Screenshot>()
-            .iter(app.world())
-            .count();
-        assert_eq!(
-            requested,
-            usize::from(captures != 0),
-            "screenshot requests after PvP status {ids:?}"
-        );
-        for _ in 0..captures {
-            complete_automatic_capture(&mut app)?;
-            app.update();
-        }
-    }
-    if status_first {
-        sequence += 1;
-        deliver_hit(&app, &mut peer, sequence, identified.then_some(17)).await?;
-        if use_receipt_clock {
-            active_link(&app)?
-                .set_pvp_hit_receipt_for_test(start + Duration::from_secs(4))
-                .ok_or("incoming hit receipt")?;
-        }
-        app.update();
-        let requested = app
-            .world_mut()
-            .query::<&Screenshot>()
-            .iter(app.world())
-            .count();
-        let ambiguous = matches!(delivery, Delivery::LegacyAmbiguousStatusFirst);
-        assert_eq!(
-            requested,
-            usize::from(ambiguous),
-            "the hit arrived after the status readback"
-        );
-        if ambiguous {
-            complete_automatic_capture(&mut app)?;
-        }
-    }
-    let saved = match delivery {
-        Delivery::LegacyAmbiguousStatusFirst => 3,
-        Delivery::HitFirst
-        | Delivery::DefensiveHit
-        | Delivery::TwoAttackers
-        | Delivery::LegacyAnonymousTwoHitFirst
-        | Delivery::LegacyAnonymousTwoStatusFirst
-        | Delivery::LegacyDelayedDefensiveHit { .. } => 2,
-        Delivery::StatusFirst
-        | Delivery::Legacy
-        | Delivery::LegacyNewTimer
-        | Delivery::LegacyAttributedHitFirst
-        | Delivery::LegacyAttributedStatusFirst => 1,
-    };
-    app.update();
-    assert_eq!(
-        app.world_mut()
-            .query::<&Screenshot>()
-            .iter(app.world())
-            .count(),
-        0,
-        "no further PvP screenshot is queued"
-    );
-    assert_eq!(std::fs::read_dir(fixture.path())?.count(), saved);
-    drop(app);
-    runner.await?;
-    Ok(())
+    Ok((app, fixture, peer, runner))
 }
 
 async fn deliver_hit(
