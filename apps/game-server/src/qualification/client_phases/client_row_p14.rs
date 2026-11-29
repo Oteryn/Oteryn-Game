@@ -174,6 +174,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let (before_session, refused_frame, refused_request, refused_envelope, selected_frame, selected_request, selected_envelope, selected, statue) =
         verdict::indexed_timeout(STATUE_BUDGET.saturating_sub(started.elapsed()), async {
             let mut client = connect_character(&scope, 0x40, 0).await?;
+            let mut collateral = TrainingCollateral::new(&client)?;
+            collateral.require_baseline(&mut client).await?;
             prepare_premium(&mut client, "P14.client").await?;
             let before_session = client.join_snapshot().game_session_id;
             let before_position = client.world_spatial().actor_position;
@@ -183,11 +185,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
                 return Err(format!("P14 precondition already had a selected skill: {before_training:?}").into());
             }
             let inventory = client.session_mut().inventory().cloned().ok_or("missing initial inventory")?;
-            let mut collateral = TrainingCollateral::default();
-            collateral.require_baseline(&mut client).await?;
+            collateral.begin(&mut client)?;
             let refused_request = offline_payload(NonZeroU64::MAX);
             let (refused_frame, refused, refused_envelope) =
                 offline(&mut client, &refused_request, CommandStatus::Rejected).await?;
+            evidence(&format!("P14_REFUSAL command_id={} server_sequence={} result={refused:?}", refused_frame.command_id, refused_frame.server_sequence));
             if refused != TrainingResult::REFUSED {
                 return Err(format!("unknown handle reply={refused:?}").into());
             }
@@ -222,11 +224,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             if selected.disposition != 3
                 || selected.revision == 0
                 || selected.charges != 0
-                || selected.pool_seconds != oteryn_gameplay_progression::loop_training::POOL_SECONDS
+                || selected.pool_seconds != super::full_row_p14::MAX_TRAINING_POOL_SECONDS
             {
                 return Err(format!("statue reply={selected:?}").into());
             }
-            verify_statue_close(&mut client, statue_position).await?;
+            verify_statue_close(&mut client, clients.url, statue_position, selected_frame.command_id, selected_frame.server_sequence).await?;
             capture(capture_dir, "p14-selected.bin", &selected_envelope)?;
             Ok::<_, Box<dyn std::error::Error>>((
                 before_session, refused_frame, refused_request, refused_envelope, selected_frame,
@@ -236,6 +238,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
 
     let relog_pool = verdict::indexed_timeout(RELOG_BUDGET, async {
         let mut fresh = connect_character(&scope, 0x41, 0).await?;
+        let mut collateral = TrainingCollateral::new(&fresh)?;
+        collateral.require_baseline(&mut fresh).await?;
         let (relog_pool, relog_skill) = verify_training_relog(
             &mut fresh,
             clients.url,
@@ -245,9 +249,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         )
         .await?;
         verify_pinned_skill(relog_skill)?;
-        let mut collateral = TrainingCollateral::default();
-        collateral.require_baseline(&mut fresh).await?;
-        super::full_row_p14::verify_cleanup_logout(&mut fresh, &mut collateral).await?;
+        super::full_row_p14::verify_cleanup_logout(&mut fresh, clients.url, &mut collateral)
+            .await?;
         Ok::<_, Box<dyn std::error::Error>>(relog_pool)
     })
     .await

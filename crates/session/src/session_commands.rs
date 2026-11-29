@@ -298,6 +298,45 @@ impl<S: SessionStream> Session<S> {
         self.poison_on_error(outcome)
     }
 
+    /// After an accepted logout, require EOF with no intervening application bytes.
+    /// On a rustls transport, an unclean TCP EOF is returned as an I/O error.
+    pub async fn drain_through_logout(
+        &mut self,
+        outcome: LogoutOutcome,
+    ) -> Result<(), SessionError> {
+        if !self.unusable
+            || outcome.status != CommandStatus::Accepted
+            || outcome.result != Some(LogoutResult::Accepted)
+        {
+            return Err(SessionError::Io(std::io::Error::other(
+                "logout drain requires the accepted terminal reply",
+            )));
+        }
+        self.drain_terminal_reply(outcome.result_server_sequence)
+            .await
+    }
+
+    /// After a typed command that ends this session, require a clean transport close.
+    pub async fn drain_terminal_reply(&mut self, server_sequence: u64) -> Result<(), SessionError> {
+        if server_sequence == 0 || server_sequence != self.last_server_sequence {
+            return Err(SessionError::Io(std::io::Error::other(
+                "terminal drain requires the last applied server sequence",
+            )));
+        }
+        self.unusable = true;
+        let mut byte = [0];
+        let size = tokio::time::timeout(self.deadline, self.stream.read(&mut byte))
+            .await
+            .map_err(|_| SessionError::Timeout("logout TLS close"))??;
+        if size != 0 {
+            return Err(SessionError::Io(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "application bytes after accepted logout",
+            )));
+        }
+        Ok(())
+    }
+
     pub(super) async fn exchange_logout(&mut self) -> Result<LogoutOutcome, SessionError> {
         let result = self
             .send_and_read_result(

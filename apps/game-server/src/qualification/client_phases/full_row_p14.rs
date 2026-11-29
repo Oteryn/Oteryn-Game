@@ -14,8 +14,10 @@
 use super::client_row_p14::{
     STATUE, STATUE_KEY, durable_training_state, map_statue_handle, verify_statue_placement,
 };
+use super::harness_support::{self, CapacityAssertions};
 use super::*;
-use oteryn_dev_client::{DevClientError, DevClientSession};
+use oteryn_dev_client::DevClientSession;
+use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
 use oteryn_protocol_oteryn::item_view::ItemHandle;
 use oteryn_protocol_oteryn::loop_training::{
     CAPABILITY_TRAINING_V1, COMMAND_TYPE_OFFLINE_TRAINING, TrainingResult,
@@ -36,6 +38,8 @@ const BOOK_TEXT_SHA256: [u8; 32] = [
     0x38, 0x87, 0xe5, 0x73, 0x64, 0x6b, 0xad, 0x1b, 0xa7, 0x92, 0xd2, 0x04, 0x18, 0x93, 0x29, 0x61,
     0x34, 0x8c, 0x10, 0x62, 0xd7, 0x55, 0x30, 0x54, 0xa6, 0xe3, 0x88, 0x19, 0x20, 0xb1, 0x6a, 0x1a,
 ];
+// Tibia Get Help 178 specifies a 12-hour cap.
+pub(super) const MAX_TRAINING_POOL_SECONDS: u32 = 12 * 60 * 60;
 const EARNED_TRAINING_WAIT: Duration = Duration::from_secs(661);
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
@@ -66,7 +70,7 @@ fn matches_short_offline_pool(seconds: u32, fresh_minutes: u16) -> bool {
 }
 
 fn verify_initial_pool(durable_seconds: i32, displayed_minutes: u16) -> TestResult {
-    let expected = oteryn_gameplay_progression::loop_training::POOL_SECONDS;
+    let expected = MAX_TRAINING_POOL_SECONDS;
     if u32::try_from(durable_seconds)? != expected
         || !matches_short_offline_pool(expected, displayed_minutes)
     {
@@ -75,14 +79,6 @@ fn verify_initial_pool(durable_seconds: i32, displayed_minutes: u16) -> TestResu
         ).into());
     }
     Ok(())
-}
-
-fn server_closed_transport(error: &DevClientError) -> bool {
-    match error {
-        DevClientError::Context { source, .. } => server_closed_transport(source),
-        DevClientError::Session(oteryn_dev_client::SessionError::OrderlyEof) => true,
-        _ => false,
-    }
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
@@ -102,6 +98,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_Q_P14_ACCOUNT").await?;
     let scope = dedicated.clients(clients);
     let mut client = connect_character(&scope, 0xb4, 0).await?;
+    let mut collateral = TrainingCollateral::new(&client)?;
+    collateral.require_baseline(&mut client).await?;
     prepare_premium(&mut client, "P14.full").await?;
     let offered = client
         .selected_capabilities()
@@ -120,12 +118,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .inventory()
         .cloned()
         .ok_or("missing initial inventory")?;
-    let mut collateral = TrainingCollateral::default();
-    collateral.require_baseline(&mut client).await?;
+    collateral.begin(&mut client)?;
     let before_refusal = durable_build_snapshot(clients.url, character).await?;
     let expected_levels = durable_skill_levels(&before_refusal)?;
     verify_displayed_skills(&before_stats, expected_levels)?;
-    let refused = training(&mut client, NonZeroU64::MAX, CommandStatus::Rejected).await?;
+    let (refused, _, _) = training(&mut client, NonZeroU64::MAX, CommandStatus::Rejected).await?;
     let after_stats = general_stats_payload(&mut client).await?;
     verify_displayed_skills(&after_stats, expected_levels)?;
     let after_pool = displayed_pool(&after_stats)?;
@@ -164,34 +161,28 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let position = client.world_spatial().actor_position;
     collateral.begin(&mut client)?;
     require_unarmed_training(durable_training_state(clients.url, character).await?.1)?;
-    let selected = training(&mut client, statue, CommandStatus::Accepted).await?;
-    if selected == TrainingResult::REFUSED {
-        let current_pool = general_stats(&mut client).await?;
-        if current_pool != before_pool || client.join_snapshot().game_session_id != before_session {
-            return Err(format!(
-                "step=statue-refusal changed state; pool={before_pool}->{current_pool}"
-            )
-            .into());
-        }
-        let reply = client.session_mut().logout().await?;
-        if reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-            return Err(format!("step=statue-refusal logout={reply:?}").into());
-        }
-        return Err("step=offline-statue-training observed=authored-statue-refused-without-state-change need=current-Premium-and-unlocked-character; source:crates/gameplay/dispatch/src/gameplay_transport/loop_training/mod.rs:481".into());
-    }
+    let (selected, command_id, server_sequence) =
+        training(&mut client, statue, CommandStatus::Accepted).await?;
     if selected.disposition != 3
         || selected.revision == 0
         || selected.charges != 0
-        || selected.pool_seconds != oteryn_gameplay_progression::loop_training::POOL_SECONDS
+        || selected.pool_seconds != MAX_TRAINING_POOL_SECONDS
     {
         return Err(format!(
             "step=select-statue observed={selected:?} need=disposition-3-nonzero-revision-and-pool"
         )
         .into());
     }
-    let ended = verify_statue_close(&mut client, position).await?;
+    verify_statue_close(
+        &mut client,
+        clients.url,
+        position,
+        command_id,
+        server_sequence,
+    )
+    .await?;
     evidence(&format!(
-        "P14_CHECK step=3 status=PASS observed=walked,statue-handle-{},disposition-3,revision-{},pool-seconds-{},server-ended-session-{ended}",
+        "P14_CHECK step=3 status=PASS observed=walked,statue-handle-{},disposition-3,revision-{},pool-seconds-{},server-ended-session-tls-close-notify",
         statue.get(),
         selected.revision,
         selected.pool_seconds,
@@ -202,6 +193,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     verdict::Harness::global().bounded_wait(offline_until, "offline-training");
     tokio::time::sleep_until(offline_until).await;
     let mut fresh = connect_character(&scope, 0xb5, 0).await?;
+    let mut relog_collateral = TrainingCollateral::new(&fresh)?;
+    relog_collateral.require_baseline(&mut fresh).await?;
     let (fresh_pool, settled_build) = verify_earned_settlement(
         &mut fresh,
         clients.url,
@@ -213,8 +206,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     evidence(&format!(
         "P14_CHECK step=4 status=PASS observed=fresh-session,durable-pool-minutes-{fresh_pool}"
     ));
-    let mut relog_collateral = TrainingCollateral::default();
-    relog_collateral.require_baseline(&mut fresh).await?;
     let book =
         probe_training_book(&mut fresh, world, &bytes, &index, &mut relog_collateral).await?;
     require_unchanged_build(
@@ -223,7 +214,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         &durable_build_snapshot(clients.url, character).await?,
     )?;
     let cleanup_session = fresh.join_snapshot().game_session_id;
-    cleanup_logout(&mut fresh, &mut relog_collateral, Some(&book)).await?;
+    cleanup_logout(&mut fresh, clients.url, &mut relog_collateral, Some(&book)).await?;
     let receipt = training_receipt(clients.url, character, cleanup_session.as_bytes()).await?;
     require_unarmed_cleanup_receipt(receipt.as_ref())?;
     verify_cleanup_state(
@@ -306,9 +297,8 @@ fn verify_cleanup_build(
     }
 
     let mut expected = build_values(before)?;
-    let recharged = (i64::from(pool_before) + online_seconds).min(i64::from(
-        oteryn_gameplay_progression::loop_training::POOL_SECONDS,
-    ));
+    let recharged =
+        (i64::from(pool_before) + online_seconds).min(i64::from(MAX_TRAINING_POOL_SECONDS));
     if expected.insert("offline_pool_s".into(), recharged.into()) != Some(pool_before.into())
         || i64::from(pool_after) != recharged
         || expected != build_values(after)?
@@ -473,9 +463,10 @@ fn check_earned_training(
 
 pub(super) async fn verify_cleanup_logout(
     client: &mut DevClientSession,
+    database_url: &str,
     collateral: &mut TrainingCollateral,
 ) -> TestResult {
-    cleanup_logout(client, collateral, None).await
+    cleanup_logout(client, database_url, collateral, None).await
 }
 
 fn require_unarmed_cleanup_receipt(receipt: Option<&TrainingReceipt>) -> TestResult {
@@ -489,6 +480,7 @@ fn require_unarmed_cleanup_receipt(receipt: Option<&TrainingReceipt>) -> TestRes
 
 async fn cleanup_logout(
     client: &mut DevClientSession,
+    database_url: &str,
     collateral: &mut TrainingCollateral,
     book: Option<&BookExchange>,
 ) -> TestResult {
@@ -498,11 +490,7 @@ async fn cleanup_logout(
     } else {
         collateral.begin(client)?;
     }
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("step=final-logout observed=refused need=accepted-ordinary-logout".into());
-    }
+    harness_support::asserted_logout(client, database_url).await?;
     verify_training_collateral(client, position, book)
 }
 
@@ -763,21 +751,40 @@ fn book_handle_at(
     handles.next().is_none().then_some(handle)
 }
 
-#[derive(Default)]
 pub(super) struct TrainingCollateral {
+    capacity: CapacityAssertions,
     capacity_seen: bool,
 }
 
 impl TrainingCollateral {
-    // The advisory sidecar is first published asynchronously after admission.
-    // A second publication in the same session would change the baseline.
-    fn observe_capacity(
-        &mut self,
-        capacity: oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity,
-    ) -> TestResult {
-        if (capacity.capacity, capacity.free) != (60_000, 37_730) {
-            return Err(format!("P14 starter capacity differs from fixture: {capacity:?}").into());
-        }
+    pub(super) fn new(client: &DevClientSession) -> TestResult<Self> {
+        let sequence = client
+            .last_server_sequence()
+            .checked_add(1)
+            .ok_or("capacity sequence overflow")?;
+        Self::at_admission(client.selected_capabilities(), sequence)
+    }
+
+    fn at_admission(capabilities: &[u32], sequence: u64) -> TestResult<Self> {
+        // Starter fixture: 600 oz capacity and 222.70 oz carried.
+        let capacity = CapacityAssertions::new(
+            capabilities,
+            InventoryCapacity {
+                capacity: 60_000,
+                free: 37_730,
+            },
+            22_270,
+            sequence,
+        )?;
+        Ok(Self {
+            capacity,
+            capacity_seen: false,
+        })
+    }
+
+    fn observe_capacity(&mut self, capacity: InventoryCapacity, sequence: u64) -> TestResult {
+        self.capacity
+            .observe_capacity(capacity, sequence, &mut None)?;
         if std::mem::replace(&mut self.capacity_seen, true) {
             return Err("P14 received another inventory capacity publication".into());
         }
@@ -805,7 +812,7 @@ impl TrainingCollateral {
         use oteryn_dev_client::native_session::SessionEvent;
         for event in client.take_events() {
             if let SessionEvent::InventoryCapacity(delta) = event {
-                self.observe_capacity(delta.value)?;
+                self.observe_capacity(delta.value, delta.server_sequence)?;
             }
         }
         if !client.take_duplicate_outcomes().is_empty() {
@@ -817,19 +824,14 @@ impl TrainingCollateral {
 
 pub(super) async fn verify_statue_close(
     client: &mut DevClientSession,
+    database_url: &str,
     position: ActorPosition,
-) -> TestResult<String> {
-    let ended = match client.service_liveness(Duration::from_secs(5)).await {
-        Err(error) if server_closed_transport(&error) => error.to_string(),
-        observed => {
-            return Err(format!(
-                "step=3-server-ended-session observed={observed:?} need=server-closed-connection-after-disposition-3"
-            )
-            .into());
-        }
-    };
-    verify_no_training_collateral(client, position)?;
-    Ok(ended)
+    command_id: u64,
+    server_sequence: u64,
+) -> TestResult {
+    harness_support::asserted_implicit_logout(client, database_url, command_id, server_sequence)
+        .await?;
+    verify_no_training_collateral(client, position)
 }
 
 pub(super) fn verify_no_training_collateral(
@@ -903,6 +905,33 @@ pub(super) async fn walk_first_attempt(
         let expected = destination(world, before, direction);
         let outcome = client.step(direction).await?;
         let actual = tile(client.world_spatial().actor_position)?;
+        if outcome.disposition != StepDisposition::Moved {
+            evidence(&format!(
+                "P14_ROUTE_REFUSAL direction={direction:?} from={before:?} expected={expected:?} command_id={} server_sequence={} reply={outcome:?}",
+                outcome.command_id, outcome.result_server_sequence
+            ));
+        }
+        if outcome.disposition == StepDisposition::Blocked {
+            use oteryn_dev_client::EntityKind;
+            let occupants = client
+                .world_entities()
+                .into_iter()
+                .flat_map(|entities| entities.others())
+                .filter(|entity| {
+                    matches!(
+                        entity.kind,
+                        EntityKind::Creature | EntityKind::Npc | EntityKind::Player
+                    )
+                })
+                .filter_map(|entity| {
+                    let position = tile(entity.position).ok()?;
+                    (Some(position) == expected).then_some(entity.entity)
+                });
+            let occupant = harness_support::route_occupant(actual == before, occupants)?;
+            return Err(
+                format!("P14 planned route blocked by {occupant:?} at {expected:?}").into(),
+            );
+        }
         if outcome.disposition != StepDisposition::Moved
             || outcome.world_spatial_delta.is_none()
             || Some(actual) != expected
@@ -927,7 +956,7 @@ async fn training(
     client: &mut DevClientSession,
     target: ItemHandle,
     expected: CommandStatus,
-) -> TestResult<TrainingResult> {
+) -> TestResult<(TrainingResult, u64, u64)> {
     let payload = offline_payload(target);
     oteryn_protocol_oteryn::loop_training::decode_offline_training(&payload)
         .map_err(|error| format!("offline training encode: {error:?}"))?;
@@ -946,13 +975,19 @@ async fn training(
         )
         .into());
     }
-    decode_training_result(&reply.payload).ok_or_else(|| {
+    let result = decode_training_result(&reply.payload).ok_or_else(|| {
         format!(
-            "step=offline-training-reply observed=malformed:{:?} need=bounded-training-result",
+            "step=offline-training-reply malformed payload={:?}",
             reply.payload
         )
-        .into()
-    })
+    })?;
+    if reply.status == CommandStatus::Rejected {
+        evidence(&format!(
+            "P14_REFUSAL command_id={} server_sequence={} result={result:?}",
+            reply.command_id, reply.server_sequence
+        ));
+    }
+    Ok((result, reply.command_id, reply.server_sequence))
 }
 
 pub(super) fn offline_payload(target: ItemHandle) -> Vec<u8> {
@@ -1241,8 +1276,8 @@ mod tests {
     }
 
     #[test]
-    fn collateral_accepts_a_delayed_initial_capacity_only_once() -> super::TestResult {
-        let mut collateral = super::TrainingCollateral::default();
+    fn collateral_requires_the_first_capacity_publication_exactly_once() -> super::TestResult {
+        let mut collateral = super::TrainingCollateral::at_admission(&[], 2)?;
         let capacity = oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity {
             capacity: 60_000,
             free: 37_730,
@@ -1253,12 +1288,14 @@ mod tests {
                     oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity {
                         free: 37_729,
                         ..capacity
-                    }
+                    },
+                    2,
                 )
                 .is_err()
         );
-        collateral.observe_capacity(capacity)?;
-        assert!(collateral.observe_capacity(capacity).is_err());
+        assert!(collateral.observe_capacity(capacity, 3).is_err());
+        collateral.observe_capacity(capacity, 2)?;
+        assert!(collateral.observe_capacity(capacity, 3).is_err());
         Ok(())
     }
 
@@ -1401,30 +1438,6 @@ mod tests {
         assert!(offline_status_matches(Accepted, Accepted));
         assert!(!offline_status_matches(Accepted, Rejected));
         assert!(!offline_status_matches(Rejected, Accepted));
-    }
-
-    #[test]
-    fn statue_logout_requires_eof_through_liveness_context() {
-        let error = |kind: std::io::ErrorKind| DevClientError::Context {
-            phase: "liveness",
-            elapsed: Duration::ZERO,
-            last_frame: "server_sequence=235".into(),
-            source: Box::new(DevClientError::Session(
-                oteryn_dev_client::SessionError::Io(kind.into()),
-            )),
-        };
-        assert!(server_closed_transport(&DevClientError::Session(
-            oteryn_dev_client::SessionError::OrderlyEof
-        )));
-        assert!(!server_closed_transport(&error(
-            std::io::ErrorKind::UnexpectedEof
-        )));
-        assert!(!server_closed_transport(&error(
-            std::io::ErrorKind::ConnectionReset
-        )));
-        assert!(!server_closed_transport(&DevClientError::Timeout(
-            "liveness"
-        )));
     }
 
     #[test]
