@@ -21,6 +21,19 @@ pub enum TrackerKind {
     Bosstiary = 2,
 }
 
+// TibiaWiki, Cyclopedia § Bestiary (revision 1150704).
+const MAX_BESTIARY_TRACKED: i64 = 50;
+
+fn accepts_add(kind: TrackerKind, inserted: bool, count: i64, key_bytes: i64) -> bool {
+    if kind == TrackerKind::Bestiary && inserted && count > MAX_BESTIARY_TRACKED {
+        return false;
+    }
+    usize::try_from(count)
+        .ok()
+        .zip(usize::try_from(key_bytes).ok())
+        .is_some_and(|(count, key_bytes)| snapshot_fits(count, key_bytes))
+}
+
 /// One tracked creature and its stored kill count (0 before the first credited kill).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TrackedCreature {
@@ -38,7 +51,8 @@ const LIST: &str = "SELECT t.creature_key, COALESCE(b.kill_count, s.kill_count, 
 impl DurabilityRoot {
     /// Applies `change` (or only reads, when `None`) and returns the resulting list. `Ok(None)`
     /// is a refusal: a stale fence, a Bosstiary change before the boss's first credited kill,
-    /// or an add past the wire bound. A refusal writes nothing.
+    /// an add past the wire bound, or a new Bestiary entry past its gameplay cap.
+    /// A refusal writes nothing.
     pub async fn cyclopedia_tracker(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -70,13 +84,11 @@ impl DurabilityRoot {
                 }
                 match action {
                     TrackerAction::Add => {
-                        sqlx::query("INSERT INTO game_character_cyclopedia_tracker(character_id,tracker_kind,creature_key) VALUES(encode($1,'hex')::uuid,$2,$3) ON CONFLICT DO NOTHING")
-                            .bind(character).bind(kind as i16).bind(key).execute(&mut *tx).await?;
+                        let inserted = sqlx::query("INSERT INTO game_character_cyclopedia_tracker(character_id,tracker_kind,creature_key) VALUES(encode($1,'hex')::uuid,$2,$3) ON CONFLICT DO NOTHING")
+                            .bind(character).bind(kind as i16).bind(key).execute(&mut *tx).await?.rows_affected() != 0;
                         let (count, key_bytes): (i64, i64) = sqlx::query_as("SELECT count(*), COALESCE(sum(octet_length(creature_key)),0)::bigint FROM game_character_cyclopedia_tracker WHERE character_id=encode($1,'hex')::uuid AND tracker_kind=$2")
                             .bind(character).bind(kind as i16).fetch_one(&mut *tx).await?;
-                        let fits = usize::try_from(count).ok().zip(usize::try_from(key_bytes).ok())
-                            .is_some_and(|(count, key_bytes)| snapshot_fits(count, key_bytes));
-                        if !fits {
+                        if !accepts_add(kind, inserted, count, key_bytes) {
                             return Ok(None);
                         }
                     }
@@ -99,5 +111,21 @@ impl DurabilityRoot {
                 .collect::<Result<Vec<_>, _>>()
                 .map(Some)
         })).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{TrackerKind, accepts_add};
+
+    #[test]
+    fn cyclopedia_tracker_add_applies_bestiary_cap_to_new_rows() {
+        // TibiaWiki, Cyclopedia § Bestiary (revision 1150704).
+        let cap = 50;
+        assert!(accepts_add(TrackerKind::Bestiary, true, cap, cap * 20));
+        let over = cap + 1;
+        assert!(!accepts_add(TrackerKind::Bestiary, true, over, over * 20));
+        assert!(accepts_add(TrackerKind::Bestiary, false, over, over * 20));
+        assert!(accepts_add(TrackerKind::Bosstiary, true, over, over * 20));
     }
 }

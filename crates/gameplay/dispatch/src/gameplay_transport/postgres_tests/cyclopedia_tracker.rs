@@ -761,6 +761,48 @@ fn scenario() -> TestResult {
                 record_creature_kill(&mut runtime, sink, raid_boss, lethal, reopened.owner_now().get() / 1000, Some(reopened.owner_now()));
             }
             assert_eq!(client.next_boss_defeat().await?, RAT);
+
+            // TibiaWiki Cyclopedia § Bestiary (revision 1150704).
+            let cap = 50;
+            let races: Vec<_> = native
+                .creature_profiles()
+                .records
+                .iter()
+                .map(|record| record.profile.target.key.as_str())
+                .filter(|&key| key != RAT)
+                .filter(|key| reopened.reward_table().row(key).is_ok_and(|row| {
+                    row.race.as_ref().is_some_and(|race| race.kill_thresholds().len() == 3)
+                }))
+                .take(cap + 1)
+                .collect();
+            let (overflow, tracked) = races.split_last().ok_or("Bestiary races")?;
+            assert_eq!(tracked.len(), cap);
+            let first = tracked.first().ok_or("tracked race")?;
+            for key in tracked {
+                client
+                    .accepted(BESTIARY, &change(TrackerAction::Add, key))
+                    .await?;
+            }
+            let full = client.accepted(BESTIARY, &[]).await?;
+            assert_eq!(full.entries.len(), cap);
+            assert_eq!(
+                client
+                    .accepted(BESTIARY, &change(TrackerAction::Add, first))
+                    .await?,
+                full
+            );
+            client
+                .rejected(BESTIARY, &change(TrackerAction::Add, overflow))
+                .await?;
+            assert_eq!(client.accepted(BESTIARY, &[]).await?, full);
+            client
+                .accepted(BESTIARY, &change(TrackerAction::Remove, first))
+                .await?;
+            let replaced = client
+                .accepted(BESTIARY, &change(TrackerAction::Add, overflow))
+                .await?;
+            assert_eq!(replaced.entries.len(), cap);
+            assert!(replaced.entries.iter().any(|entry| entry.creature_key == *overflow));
             Ok(client)
         }).await?;
 
