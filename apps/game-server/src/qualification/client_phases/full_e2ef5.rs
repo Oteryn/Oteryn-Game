@@ -4414,45 +4414,79 @@ fn admission_tile_contents(
 
 type TileItemContents = Vec<(oteryn_protocol_oteryn::world_map::MapDefinition, u32, u32)>;
 
-async fn tile_item_frame(
+/// Consume the complete event batches while waiting for both publications.
+async fn c16d_publications<T>(
     client: &mut DevClientSession,
-    at: ActorPosition,
-    reference: std::num::NonZeroU32,
-    present: bool,
     after: u64,
-) -> TestResult<(u64, TileItemContents)> {
-    use oteryn_protocol_oteryn::world_map::MapDefinition;
-    let until = tokio::time::Instant::now() + Duration::from_secs(5);
+    inventory: Option<&oteryn_dev_client::CharacterInventory>,
+    deadline: tokio::time::Instant,
+    mut effect: impl FnMut(&SessionEvent) -> TestResult<Option<T>>,
+) -> TestResult<T> {
+    let mut inventory_seen = inventory.is_none();
+    let mut observed = None;
     loop {
         for event in client.take_events() {
-            if let SessionEvent::WorldMap(delta) = event
-                && delta.server_sequence > after
-                && let Some(tile) = delta.value.tiles.iter().find(|tile| tile.position == at)
-            {
-                let observed = tile.items.iter()
-                    .filter(|item| item.definition == MapDefinition::Item(reference))
-                    .count();
-                if tile.more || observed != usize::from(present) {
-                    return Err(format!(
-                        "C16d first target publication had {observed} rope entries at sequence {}",
-                        delta.server_sequence
-                    )
-                    .into());
+            if let Some(sequence) = c16d_custody_sequence(&event).filter(|sequence| *sequence > after) {
+                match (&event, inventory) {
+                    (SessionEvent::Inventory(delta), Some(expected))
+                        if !inventory_seen && &delta.value == expected =>
+                    {
+                        inventory_seen = true;
+                    }
+                    _ => return Err(format!(
+                        "C16d unexpected custody publication at sequence {sequence}: {event:?}"
+                    ).into()),
                 }
-                return Ok((
-                    delta.server_sequence,
-                    tile.items
-                        .iter()
-                        .map(|item| (item.definition, item.count, item.sub_type))
-                        .collect(),
-                ));
+            }
+            if let Some(value) = effect(&event)? {
+                if observed.replace(value).is_some() {
+                    return Err("C16d duplicate effect publication".into());
+                }
             }
         }
-        if tokio::time::Instant::now() >= until {
-            return Err(format!("C16d missing pushed target map frame: tile={at:?} definition={reference} present={present}").into());
+        if inventory_seen && let Some(value) = observed.take() {
+            return Ok(value);
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!(
+                "C16d missing first publication: inventory_seen={inventory_seen} effect_seen={}",
+                observed.is_some()
+            ).into());
         }
         client.service_liveness(Duration::from_millis(20)).await?;
     }
+}
+
+async fn tile_item_frame(
+    client: &mut DevClientSession,
+    at: ActorPosition,
+    expected_tile: &TileItemContents,
+    expected_inventory: &oteryn_dev_client::CharacterInventory,
+    after: u64,
+) -> TestResult<u64> {
+    c16d_publications(
+        client, after, Some(expected_inventory),
+        tokio::time::Instant::now() + Duration::from_secs(5),
+        |event| {
+            let SessionEvent::WorldMap(delta) = event else { return Ok(None) };
+            if delta.server_sequence <= after {
+                return Ok(None);
+            }
+            let Some(tile) = delta.value.tiles.iter().find(|tile| tile.position == at) else {
+                return Ok(None);
+            };
+            let contents: TileItemContents = tile.items.iter()
+                .map(|item| (item.definition, item.count, item.sub_type))
+                .collect();
+            if tile.more || &contents != expected_tile {
+                return Err(format!(
+                    "C16d first target publication at sequence {}: {contents:?}, expected {expected_tile:?}",
+                    delta.server_sequence
+                ).into());
+            }
+            Ok(Some(delta.server_sequence))
+        },
+    ).await
 }
 
 async fn tile_item_refusal(
@@ -4850,37 +4884,33 @@ async fn strict_tile_appearance_frame(
     look: &Look,
     after: u64,
     deadline: tokio::time::Instant,
+    inventory: Option<&oteryn_dev_client::CharacterInventory>,
 ) -> TestResult<(u64, u64)> {
     use oteryn_dev_client::native_session::AppearanceUpdate;
     let own = *client
         .world_entities()
         .ok_or("C16d own actor absent")?
         .own_identity();
-    loop {
-        for event in client.take_events() {
-            if let SessionEvent::Appearance(delta) = event
-                && delta.server_sequence > after
-                && let AppearanceUpdate::Mappings(mappings) = delta.value
-                && let Some(binding) = mappings
-                    .upserts
-                    .iter()
-                    .find(|binding| binding.entity.identity == own)
-            {
-                if &binding.look != look {
-                    return Err(format!(
-                        "C16d incorrect own appearance frame: expected {look:?}, observed {:?}",
-                        binding.look
-                    )
-                    .into());
-                }
-                return Ok((delta.server_sequence, binding.owner_time_us));
+    c16d_publications(client, after, inventory, deadline, |event| {
+        if let SessionEvent::Appearance(delta) = event
+            && delta.server_sequence > after
+            && let AppearanceUpdate::Mappings(mappings) = &delta.value
+            && let Some(binding) = mappings
+                .upserts
+                .iter()
+                .find(|binding| binding.entity.identity == own)
+        {
+            if &binding.look != look {
+                return Err(format!(
+                    "C16d incorrect own appearance frame: expected {look:?}, observed {:?}",
+                    binding.look
+                )
+                .into());
             }
+            return Ok(Some((delta.server_sequence, binding.owner_time_us)));
         }
-        if tokio::time::Instant::now() >= deadline {
-            return Err(format!("C16d own appearance frame missing for {look:?}").into());
-        }
-        client.service_liveness(Duration::from_millis(50)).await?;
-    }
+        Ok(None)
+    }).await
 }
 
 fn tile_rune_debit(
@@ -5050,10 +5080,9 @@ async fn tile_items(
         )
         .into());
     }
-    let (sequence, placed) = tile_item_frame(client, at, target_ref, true, after).await?;
-    if rune_quantity(client, target_ref)? != target_count - 1 {
-        inventory_quantity(client, target_ref, target_count - 1).await?;
-    }
+    let mut placed = underlying.clone();
+    placed.push((MapDefinition::Item(target_ref), 1, 0));
+    let sequence = tile_item_frame(client, at, &placed, &dropped_inventory, after).await?;
     let drop_commands = drop_wire.finish_commands()?;
     let drop_frames = drop_wire.finish()?;
     let stats = general_stats_payload(client).await?;
@@ -5066,9 +5095,6 @@ async fn tile_items(
 
     if client.inventory() != Some(&dropped_inventory)
         || rune_quantity(client, target_ref)?.checked_add(1) != Some(target_count)
-        || placed.len() != underlying.len() + 1
-        || !placed.starts_with(&underlying)
-        || placed.last() != Some(&(MapDefinition::Item(target_ref), 1, 0))
     {
         return Err("C16d drop lacks exact carried debit and single target map addition".into());
     }
@@ -5130,7 +5156,8 @@ async fn tile_items(
     };
     evidence(&format!("C16d Chameleon item={dropped_item} handle={rope_handle} tile={at:?}"));
     let chameleon_boundary = chameleon_wire.received_len()?;
-    let (cast_sequence, chameleon_left) =
+    let chameleon_after = client.last_server_sequence();
+    let (_, chameleon_left) =
         c16d_cast(client, chameleon_ref, Target::Item(rope_handle)).await?;
     let expected = Look::Item {
         definition_ref: C16D_ROPE_REF,
@@ -5138,13 +5165,11 @@ async fn tile_items(
     let (appearance_sequence, effect_time) = strict_tile_appearance_frame(
         client,
         &expected,
-        cast_sequence,
+        chameleon_after,
         started + Duration::from_secs(5),
+        Some(&expected_chameleon_inventory),
     )
     .await?;
-    if rune_quantity(client, chameleon_ref)? != chameleon_left {
-        inventory_quantity(client, chameleon_ref, chameleon_left).await?;
-    }
     let chameleon_commands = chameleon_wire.finish_commands()?;
     let chameleon_frames = chameleon_wire.finish()?;
     paid_rune(client, chameleon_ref, chameleon_left, before, chameleon).await?;
@@ -5182,20 +5207,17 @@ async fn tile_items(
         .ok_or("C16d Disintegrate vitals absent")?;
     let expected_disintegrate_inventory = tile_rune_debit(client, disintegrate_ref)?;
     let removal_boundary = removal_wire.received_len()?;
-    let (cast_sequence, remaining) =
+    let removal_after = client.last_server_sequence();
+    let (_, remaining) =
         c16d_cast(client, disintegrate_ref, Target::Position(at)).await?;
-    let (sequence, removed) = tile_item_frame(client, at, target_ref, false, cast_sequence).await?;
-    if rune_quantity(client, disintegrate_ref)? != remaining {
-        inventory_quantity(client, disintegrate_ref, remaining).await?;
-    }
+    let sequence = tile_item_frame(
+        client, at, &underlying, &expected_disintegrate_inventory, removal_after,
+    ).await?;
     let removal_commands = removal_wire.finish_commands()?;
     let removal_frames = removal_wire.finish()?;
     paid_rune(client, disintegrate_ref, remaining, before, disintegrate).await?;
     if client.inventory() != Some(&expected_disintegrate_inventory) {
         return Err("C16d Disintegrate changed items beyond its one rune debit".into());
-    }
-    if removed != underlying {
-        return Err("C16d Disintegrate removed or changed underlying protected ground".into());
     }
     row.pass("disintegrate-payment-removal", sequence);
     spell_ready(client, disintegrate).await?;
@@ -5204,8 +5226,21 @@ async fn tile_items(
         .copied()
         .ok_or("C16d empty tile vitals absent")?;
     let expected_empty_inventory = tile_rune_debit(client, disintegrate_ref)?;
-    let (_, remaining) = cast_rune(client, disintegrate, disintegrate_ref, None, Some(at)).await?;
-    let sequence = inventory_quantity(client, disintegrate_ref, remaining).await?;
+    let empty_after = client.last_server_sequence();
+    let (_, remaining) = c16d_cast(client, disintegrate_ref, Target::Position(at)).await?;
+    let sequence = c16d_publications(
+        client,
+        empty_after,
+        Some(&expected_empty_inventory),
+        tokio::time::Instant::now() + Duration::from_secs(5),
+        |event| match event {
+            SessionEvent::Inventory(delta) if delta.server_sequence > empty_after => {
+                Ok(Some(delta.server_sequence))
+            }
+            _ => Ok(None),
+        },
+    )
+    .await?;
     paid_rune(client, disintegrate_ref, remaining, before, disintegrate).await?;
     if client.inventory() != Some(&expected_empty_inventory) {
         return Err("C16d empty-tile Disintegrate changed items beyond its one rune debit".into());
@@ -5243,7 +5278,7 @@ async fn tile_items(
     verdict::Harness::global().bounded_wait(expiry_deadline, "chameleon-expiry");
     let after = client.last_server_sequence();
     let (expiry_sequence, expired_at) =
-        strict_tile_appearance_frame(client, &baseline, after, expiry_deadline).await?;
+        strict_tile_appearance_frame(client, &baseline, after, expiry_deadline, None).await?;
     let elapsed = expired_at
         .checked_sub(effect_time)
         .ok_or("C16d expiry clock regressed")?;

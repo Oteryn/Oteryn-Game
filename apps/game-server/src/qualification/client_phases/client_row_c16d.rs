@@ -32,6 +32,7 @@ async fn capture_and_replay(
     let directory = fresh_capture_directory()?;
     evidence(&format!("{scenario} capture={}", directory.display()));
 
+    use sha2::{Digest, Sha256};
     let files = full_e2ef5::tile_item_client_capture(clients, scenario, account_env).await?;
     for (name, bytes) in &files {
         if bytes.is_empty() {
@@ -40,12 +41,17 @@ async fn capture_and_replay(
         std::fs::File::create_new(directory.join(name))?.write_all(bytes)?;
     }
 
+    let capture_digests = files.iter()
+        .map(|(name, bytes)| format!("{name} {:x}", Sha256::digest(bytes)))
+        .collect::<Vec<_>>()
+        .join("\n");
     let replay = tokio::task::spawn_blocking({
         let directory = directory.clone();
         move || {
             std::process::Command::new("timeout")
                 .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
                 .env("E2E_ALL_CAPTURE_DIR", directory)
+                .env("C16D_CAPTURE_DIGESTS", capture_digests)
                 .env("OTERYN_ASSET_DIR", std::env::var_os("OTERYN_ASSET_DIR").unwrap_or_else(|| {
                     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").into_os_string()
                 }))

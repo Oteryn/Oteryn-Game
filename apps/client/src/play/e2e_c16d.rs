@@ -38,8 +38,27 @@ fn e2e_c16d_native_drag_cast_and_render() -> TestResult {
 }
 
 async fn replay(directory: &Path) -> TestResult {
-    let character = CharacterId::decode(&std::fs::read(directory.join("c16d-character.bin"))?)?;
-    let boundaries = std::fs::read(directory.join("c16d-boundaries.bin"))?;
+    use sha2::{Digest, Sha256};
+    let manifest = std::env::var("C16D_CAPTURE_DIGESTS")?;
+    let mut digests = std::collections::BTreeMap::new();
+    for line in manifest.lines() {
+        let (name, digest) = line
+            .split_once(' ')
+            .ok_or("C16d invalid capture manifest")?;
+        if digests.insert(name, digest).is_some() {
+            return Err("C16d duplicate capture manifest entry".into());
+        }
+    }
+    let mut captured = |name: &str| -> TestResult<Vec<u8>> {
+        let expected = digests.remove(name).ok_or("C16d unbound capture file")?;
+        let bytes = std::fs::read(directory.join(name))?;
+        if format!("{:x}", Sha256::digest(&bytes)) != expected {
+            return Err(format!("C16d capture does not belong to this invocation: {name}").into());
+        }
+        Ok(bytes)
+    };
+    let character = CharacterId::decode(&captured("c16d-character.bin")?)?;
+    let boundaries = captured("c16d-boundaries.bin")?;
     let (boundaries, remainder) = boundaries.as_chunks::<8>();
     if boundaries.len() != 3 || !remainder.is_empty() {
         return Err("C16d capture has invalid command boundaries".into());
@@ -51,14 +70,11 @@ async fn replay(directory: &Path) -> TestResult {
         ("relog", ROPE, None),
     ] {
         let (server, commands) = if action == "relog" {
-            (
-                std::fs::read(directory.join("c16d-admission.bin"))?,
-                Vec::new(),
-            )
+            (captured("c16d-admission.bin")?, Vec::new())
         } else {
             (
-                std::fs::read(directory.join(format!("{action}-server.bin")))?,
-                std::fs::read(directory.join(format!("{action}-client.bin")))?,
+                captured(&format!("{action}-server.bin"))?,
+                captured(&format!("{action}-client.bin"))?,
             )
         };
         if action != "relog" && commands.is_empty() {
@@ -245,6 +261,9 @@ async fn replay(directory: &Path) -> TestResult {
             },
         )
         .await?;
+    }
+    if !digests.is_empty() {
+        return Err("C16d unexpected capture manifest entries".into());
     }
     Ok(())
 }
