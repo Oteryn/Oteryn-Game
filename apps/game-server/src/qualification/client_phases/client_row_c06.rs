@@ -1,6 +1,8 @@
 //! Capture the inventory and own-vitals payloads exposed after a real rune command.
 use super::*;
+use oteryn_dev_client::{DevClientSession, SessionEvent};
 use oteryn_protocol_oteryn::{actor_spell, item_view, refusal_detail::RefusalDetail, world_object};
+use sqlx::Connection;
 use std::io::Write;
 
 const LIGHT_MAGIC_MISSILE_RUNE: u32 = 3174;
@@ -11,7 +13,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
             .await;
     match result {
         Ok(Ok(())) => evidence(
-            "e2e_all scenario=C06.client status=PASS evidence=inventory-and-vitals-payloads",
+            "e2e_all scenario=C06.client status=FAIL evidence=production-control-replay-not-run",
         ),
         Ok(Err(error)) => evidence(&format!(
             "e2e_all scenario=C06.client status=FAIL evidence={error}"
@@ -24,27 +26,69 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
 
 async fn capture(clients: &SeamClients<'_>) -> TestResult {
     let capture_root = required("E2E_ALL_CAPTURE_DIR")?;
+    let capture_root = Path::new(&capture_root);
+    if !std::fs::symlink_metadata(capture_root)?.is_dir()
+        || std::fs::read_dir(capture_root)?.next().is_some()
+    {
+        return Err("C06 requires a fresh empty capture directory".into());
+    }
     let caster =
         character_prep::dedicated_character(clients, "NODE_BOOT_C06_CASTER_ACCOUNT").await?;
     let (accounts, characters) = caster.replace_slot(clients, 1)?;
+    let character = *characters.get(1).ok_or("C06 caster absent")?;
     let scope = SeamClients {
         accounts: &accounts,
         characters: &characters,
         ..*clients
     };
     let clients = &scope;
-    let mut client = connect_world(clients, 0xc6).await?;
-    character_prep::grant_item(&client, LIGHT_MAGIC_MISSILE_RUNE, 1).await?;
-    let preparation = client.session_mut().logout().await?;
-    if preparation.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("C06 reagent preparation logout: {:?}", preparation.result).into());
-    }
-    drop(client);
-    let mut client = connect_world(clients, 0xc6).await?;
-    let before_inventory = client.inventory().cloned().ok_or("C06 inventory absent")?;
-    let before_vitals = client.actor_vitals().copied().ok_or("C06 vitals absent")?;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let mut prepared = connect_world(clients, 0xc6).await?;
+    let preparation_session = prepared.join_snapshot().game_session_id;
+    evidence("FIXTURE row=C06.client profile=c06-sorcerer level=15");
+    request_fixture_control(
+        uuid_text(preparation_session.as_bytes()),
+        "--profile",
+        full_row_c06::PREPARATION.profile.into(),
+    )
+    .await?;
+    evidence("FIXTURE row=C06.client input=gold item=3035 count=1 purpose=live-rune-purchase");
+    character_prep::grant_item(&prepared, 3035, 1).await?;
+    harness_support::asserted_logout(&mut prepared, clients.url).await?;
+
+    let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
+    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
+    let world = load_world(
+        bytes,
+        &pin,
+        WorldId::decode(&clients.world)?,
+        ChannelId::decode(&clients.channel)?,
+    )?;
     let index = provisioning::item_index()?;
     let rune = provisioning::item_reference(&index, LIGHT_MAGIC_MISSILE_RUNE)?;
+    let mut client = connect_world(clients, 0xc7).await?;
+    let initial = client.inventory().ok_or("C06 admission inventory absent")?;
+    if initial
+        .entries
+        .iter()
+        .any(|entry| entry.item_definition_ref == rune)
+    {
+        return Err("C06 rune was present before the live purchase".into());
+    }
+    full_row_c06::acquire(
+        &mut client,
+        world,
+        &metadata.npcs,
+        rune,
+        LIGHT_MAGIC_MISSILE_RUNE,
+        1,
+    )
+    .await?;
+    let before_inventory = client.inventory().cloned().ok_or("C06 inventory absent")?;
+    let before_vitals = client.actor_vitals().copied().ok_or("C06 vitals absent")?;
+    let before_items = carried_items(&mut database, character).await?;
+    client.take_events();
     let handle = before_inventory
         .entries
         .iter()
@@ -84,7 +128,12 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
             .map_err(|error| format!("C06 refusal detail: {error:?}"))?;
     let disposition = world_object::decode_use_result(payload)
         .map_err(|error| format!("C06 use result: {error:?}"))?;
-    let refusal = check_floor_refusal(reply.status, disposition, detail);
+    check_floor_refusal(reply.status, disposition, detail)?;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(capture_root.join("c06-use-result.payload"))?
+        .write_all(&reply.payload)?;
     let barrier = client.session_mut().attack_target(None).await?;
     if barrier.status != CommandStatus::Accepted
         || barrier.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok
@@ -99,9 +148,11 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
     }
 
     let session = client.join_snapshot().game_session_id;
-    let logout = client.session_mut().logout().await?;
-    if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("C06 refusal readback logout: {:?}", logout.result).into());
+    harness_support::asserted_logout(&mut client, clients.url).await?;
+    assert_no_refusal_changes(&mut client)?;
+    check_committed_vitals(&mut database, character, before_vitals).await?;
+    if carried_items(&mut database, character).await? != before_items {
+        return Err("C06 PostgreSQL carried item or container custody changed".into());
     }
     if client.inventory() != Some(&before_inventory)
         || client.actor_vitals() != Some(&before_vitals)
@@ -109,7 +160,7 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         return Err("C06 client state changed before logout completed".into());
     }
     drop(client);
-    let mut fresh = connect_world(clients, 0xc7).await?;
+    let mut fresh = connect_world(clients, 0xc8).await?;
     let fresh_session = fresh.join_snapshot().game_session_id;
     if fresh_session == session {
         return Err("C06 relog reused the refusal session".into());
@@ -129,9 +180,12 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         fresh_vitals,
     )?;
 
+    if carried_items(&mut database, character).await? != before_items {
+        return Err("C06 PostgreSQL carried state changed after fresh admission".into());
+    }
     let session_api = fresh.session_mut();
     let (sequence, raw_body) = session_api.qualification_join_body();
-    let file = Path::new(&capture_root).join(format!(
+    let file = capture_root.join(format!(
         "c06-{}-{sequence}.snapshot",
         uuid_text(fresh_session.as_bytes())
     ));
@@ -154,12 +208,81 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         uuid_text(fresh_session.as_bytes())
     ));
 
-    let logout = fresh.session_mut().logout().await?;
-    if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("C06 final logout: {:?}", logout.result).into());
-    }
+    harness_support::asserted_logout(&mut fresh, clients.url).await?;
+    Ok(())
+}
 
-    refusal
+fn assert_no_refusal_changes(client: &mut DevClientSession) -> TestResult {
+    for event in client.take_events() {
+        if matches!(
+            event,
+            SessionEvent::Inventory(_)
+                | SessionEvent::ContainerViews(_)
+                | SessionEvent::OpenContainer(_)
+                | SessionEvent::ActorVitals(_)
+                | SessionEvent::ActorCooldowns(_)
+                | SessionEvent::AchievementEarned(_)
+        ) {
+            return Err(format!("C06 unexpected publication through logout: {event:?}").into());
+        }
+    }
+    Ok(())
+}
+
+pub(super) async fn check_committed_vitals(
+    database: &mut sqlx::PgConnection,
+    character: [u8; 16],
+    expected: actor_spell::ActorVitals,
+) -> TestResult {
+    let (health, mana) = sqlx::query_as::<_, (Option<i32>, Option<i32>)>(
+        "SELECT health, mana FROM game_character_last_positions
+         WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(character.as_slice())
+    .fetch_one(database)
+    .await?;
+    let actual = (
+        health.unwrap_or(i32::try_from(expected.max_health)?),
+        mana.unwrap_or(i32::try_from(expected.max_mana)?),
+    );
+    if actual
+        != (
+            i32::try_from(expected.health)?,
+            i32::try_from(expected.mana)?,
+        )
+    {
+        return Err(format!("C06 committed vitals {actual:?} differ from {expected:?}").into());
+    }
+    Ok(())
+}
+
+pub(super) type CarriedItem = (serde_json::Value, serde_json::Value);
+
+pub(super) async fn carried_items(
+    database: &mut sqlx::PgConnection,
+    character: [u8; 16],
+) -> TestResult<Vec<CarriedItem>> {
+    let rows = sqlx::query_as::<_, CarriedItem>(
+        "WITH roots AS (
+           SELECT item_instance_id, to_jsonb(s) AS origin FROM game_item_container_slots s
+             WHERE character_id=encode($1,'hex')::uuid
+           UNION ALL
+           SELECT item_instance_id, to_jsonb(s) FROM game_character_equipment_slots s
+             WHERE character_id=encode($1,'hex')::uuid
+         )
+         SELECT jsonb_build_object('root', roots.origin, 'edge', to_jsonb(edge)), to_jsonb(item)
+           FROM roots CROSS JOIN LATERAL game_item_loop_subtree_edges(roots.item_instance_id) edge
+           JOIN game_item_instances item ON item.item_instance_id=edge.item_instance_id
+          ORDER BY roots.item_instance_id, edge.depth, edge.item_instance_id
+          LIMIT 530",
+    )
+    .bind(character.as_slice())
+    .fetch_all(database)
+    .await?;
+    if rows.is_empty() || rows.len() >= 530 {
+        return Err("C06 PostgreSQL item snapshot is empty or exceeds the custody bound".into());
+    }
+    Ok(rows)
 }
 
 fn check_floor_refusal(
@@ -179,7 +302,7 @@ fn check_floor_refusal(
     .into())
 }
 
-fn check_durable_state(
+pub(super) fn check_durable_state(
     before: &item_view::CharacterInventory,
     before_vitals: actor_spell::ActorVitals,
     after: &item_view::CharacterInventory,

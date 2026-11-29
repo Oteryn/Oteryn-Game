@@ -425,6 +425,14 @@
       "note": "Seeded from current server code."
     },
     {
+      "event": "logout_tls_close_failed",
+      "level": "warn",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "The accepted logout transport could not flush TLS close_notify."
+    },
+    {
       "event": "serve_disconnect",
       "level": "warn",
       "span": false,

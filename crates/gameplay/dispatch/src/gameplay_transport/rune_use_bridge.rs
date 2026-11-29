@@ -23,6 +23,7 @@ use oteryn_protocol_oteryn::actor_spell::{
     SpellCastDisposition, SpellCastIntent, SpellTarget, SpellTargetPosition,
 };
 use oteryn_protocol_oteryn::actor_spell_item_v2::ItemSpellCastIntent;
+use oteryn_protocol_oteryn::refusal_detail::RefusalDetail;
 use oteryn_protocol_oteryn::world_object::{
     CAPABILITY_RUNE_USE_V1, UseDisposition, UseIntent, UseTarget, encode_item_use_intent,
 };
@@ -122,6 +123,18 @@ fn outcome(disposition: UseDisposition) -> UseOutcome {
     }
 }
 
+#[derive(Debug)]
+enum TargetRefusal {
+    Use(UseDisposition),
+    Floor(RefusalDetail),
+}
+
+impl From<UseDisposition> for TargetRefusal {
+    fn from(disposition: UseDisposition) -> Self {
+        Self::Use(disposition)
+    }
+}
+
 fn target(
     runtime: &ChannelRuntimeV1,
     actor: ExactActorRef,
@@ -129,7 +142,7 @@ fn target(
     original: UseIntent,
     fence: crate::durability::item_transfer::CurrentCharacterItemFence,
     frame: super::wire_position::WirePositionFrame,
-) -> Result<(SpellTarget, LegacyRuneUse), UseDisposition> {
+) -> Result<(SpellTarget, LegacyRuneUse), TargetRefusal> {
     // docs/reference/spells/utility-runes-2026-10-29.md:10: a creature
     // target must not turn into the movable item underneath that creature.
     if original.use_with.is_some()
@@ -138,7 +151,7 @@ fn target(
             crate::spell::Carrier::Rune { item: 3178, .. }
         )
     {
-        return Err(UseDisposition::TargetIllegal);
+        return Err(UseDisposition::TargetIllegal.into());
     }
     // Preserve `original` for retained payment/replay binding. Only the
     // decoded positional target enters the current physical frame once.
@@ -162,8 +175,24 @@ fn target(
     let caster = runtime
         .read_actor_position(actor)
         .map_err(|_| UseDisposition::Rejected)?;
-    if position.is_some_and(|p| p.floor != caster.position().floor) {
-        return Err(UseDisposition::TargetIllegal);
+    if let Some(position) = position {
+        let caster_z = frame
+            .project(caster.position())
+            .ok_or(UseDisposition::Rejected)?
+            .floor;
+        let target_z = frame
+            .project(crate::foundation::MovementLocalPosition {
+                x: position.x,
+                y: position.y,
+                floor: position.floor,
+            })
+            .ok_or(UseDisposition::TargetIllegal)?
+            .floor;
+        // Global z decreases upstairs. The refusal helper expects a signed,
+        // height-oriented floor, so negate both projected coordinates.
+        if let Some(detail) = RefusalDetail::of_floors(-i32::from(caster_z), -i32::from(target_z)) {
+            return Err(TargetRefusal::Floor(detail));
+        }
     }
     let entities = runtime.visible_entities();
     let census = runtime
@@ -220,7 +249,7 @@ fn target(
         None
     };
     if intense_healing && creature.is_none() {
-        return Err(UseDisposition::NoTarget);
+        return Err(UseDisposition::NoTarget.into());
     }
     let mapped = if spell.needs_target && creature.is_some() {
         SpellTarget::AttackTarget
@@ -240,7 +269,7 @@ fn target(
             floor: at.floor,
         });
         if spell.needs_target && position.is_some() {
-            return Err(UseDisposition::NoTarget);
+            return Err(UseDisposition::NoTarget.into());
         }
         SpellTarget::Position(physical_position)
     };
@@ -434,7 +463,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             let (mapped, legacy) = match target(&runtime, actor, spell, intent, fence, frame) {
                 Ok(value) => value,
-                Err(reason) => return Some(outcome(reason)),
+                Err(TargetRefusal::Use(reason)) => return Some(outcome(reason)),
+                Err(TargetRefusal::Floor(detail)) => {
+                    return Some(UseOutcome {
+                        refusal_detail: Some(detail),
+                        ..outcome(UseDisposition::TargetIllegal)
+                    });
+                }
             };
             (
                 ItemSpellCastIntent {

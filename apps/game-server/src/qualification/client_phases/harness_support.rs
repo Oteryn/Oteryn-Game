@@ -183,7 +183,50 @@ async fn retry_busy_observed(
     }
 }
 
-/// A stationary Blocked step can detour only around an identified live occupant.
+/// Follow every planned landing with a single paced command.
+pub(super) async fn route_step(
+    client: &mut DevClientSession,
+    world: &super::BundleWorld,
+    path: &[oteryn_protocol_oteryn::world_spatial::StepDirection],
+) -> TestResult {
+    use oteryn_protocol_oteryn::world_spatial::StepDisposition;
+
+    for &direction in path {
+        let from = super::tile(client.world_spatial().actor_position)?;
+        let expected = super::destination(world, from, direction).ok_or("unplanned route step")?;
+        let reply = client.step(direction).await?;
+        let actual = super::tile(client.world_spatial().actor_position)?;
+        if reply.disposition == StepDisposition::Blocked {
+            super::evidence(&format!("route refusal reply={reply:?}"));
+            let occupants = client.world_entities().into_iter().flat_map(|entities| {
+                entities.iter().filter_map(|entry| {
+                    (super::tile(entry.position).ok() == Some(expected)
+                        && &entry.entity.identity != entities.own_identity()
+                        && matches!(entry.kind, oteryn_dev_client::EntityKind::Creature
+                            | oteryn_dev_client::EntityKind::Npc | oteryn_dev_client::EntityKind::Player))
+                        .then_some(entry.entity)
+                })
+            });
+            let blocker = route_occupant(actual == from, occupants)?;
+            return Err(format!("planned route blocked at {expected:?} by {blocker:?}").into());
+        }
+        if reply.status != CommandStatus::Accepted
+            || reply.disposition != StepDisposition::Moved
+            || reply.world_spatial_delta.is_none()
+            || actual != expected
+        {
+            return Err(format!(
+                "route refusal direction={direction:?} from={from:?} expected={expected:?} actual={actual:?} reply={reply:?}"
+            ).into());
+        }
+        if reply.step_wait_ms > 0 {
+            client.service_liveness(Duration::from_millis(u64::from(reply.step_wait_ms))).await?;
+        }
+    }
+    Ok(())
+}
+
+/// Require an identified occupant for a stationary Blocked step.
 pub(super) fn route_occupant(
     stationary: bool,
     occupants: impl IntoIterator<Item = EntityRef>,
@@ -489,6 +532,7 @@ pub(in crate::qualification) fn exact_visible_actor<'a>(
 }
 
 #[cfg(test)]
+#[path = "harness_support/tests.rs"]
 mod tests;
 
 /// Correlation for one asserted hit in a live capture. EntityRef includes the incarnation.
