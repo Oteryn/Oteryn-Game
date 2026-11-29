@@ -1926,6 +1926,34 @@ if [[ "${NODE_BOOT_LIFECYCLE:-}" == game_platform ]]; then
   exit "$?"
 fi
 
+seam_with_w19a_replay() {
+  local replay_log="$WORK/w19a-replay.log"
+  if [[ "$(w19a_rows)" != *W19a.client* ]]; then
+    seam_stages
+    return
+  fi
+  local capture_dir
+  capture_dir="$(mktemp -d "$WORK/w19a-capture.XXXXXX")" || return 1
+  export E2E_ALL_CAPTURE_DIR="$capture_dir"
+  seam_stages || return 1
+  local artifact
+  for artifact in w19a-before.bin w19a-after.bin w19a-expected.txt; do
+    if [[ ! -s "$capture_dir/$artifact" ]]; then
+      evidence "e2e_all scenario=W19a.client status=FAIL evidence=missing_$artifact"
+      return 1
+    fi
+  done
+  evidence "w19a_capture=$capture_dir w19a_replay_log=$replay_log"
+  if ! cargo +1.100.0 test --locked -p oteryn-session --lib \
+      tests::e2e_w19a::blue_surprise_bag_inventory_payload_replays_and_invalid_delta_is_atomic \
+      -- --exact 2>&1 | tee "$replay_log" ||
+      ! grep -Eq '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$replay_log"; then
+    evidence "e2e_all scenario=W19a.client status=FAIL evidence=replay_failed"
+    return 1
+  fi
+  evidence "e2e_all scenario=W19a.client status=PASS evidence=named_replay"
+}
+
 seam_stage_name=seam_stages
 [[ "$NODE_BOOT_SPELLS" != 1 ]] || seam_stage_name=spell_scenarios
 if [[ "$NODE_BOOT_REUSE_STACK" == 1 ]]; then
@@ -1934,7 +1962,7 @@ if [[ "$NODE_BOOT_REUSE_STACK" == 1 ]]; then
     result='BLOCKED reason=kept_stack_requires_christmas_epoch_1'
     exit 2
   fi
-  stage "$seam_stage_name" -- seam_stages
+  stage "$seam_stage_name" -- seam_with_w19a_replay
 else
 stage operator_setup -- operator_setup
 stage configuration_negatives operator_setup -- configuration_negatives
@@ -1947,7 +1975,7 @@ stage node_assigned_ready "$assignment_needs" -- node_assigned_ready
 stage control_socket_peer node_assigned_ready -- control_socket_peer
 if [[ "$NODE_BOOT_D150_LEGACY" == 1 ]]; then
   stage legacy_d150_register_starter node_assigned_ready -- legacy_d150_register_starter
-  stage "$seam_stage_name" legacy_d150_register_starter -- seam_stages
+  stage "$seam_stage_name" legacy_d150_register_starter -- seam_with_w19a_replay
 else
   stage character_bootstrap node_assigned_ready -- character_bootstrap
   if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
@@ -1955,7 +1983,7 @@ else
     stage pvp_world_ready node_assigned_ready -- pvp_world_ready
     stage pvp_character_bootstrap pvp_world_ready -- pvp_character_bootstrap
   fi
-  stage "$seam_stage_name" character_bootstrap -- seam_stages
+  stage "$seam_stage_name" character_bootstrap -- seam_with_w19a_replay
 fi
 fi
 if [[ "$NODE_BOOT_KEEP_STACK$NODE_BOOT_REUSE_STACK" == 00 ]]; then

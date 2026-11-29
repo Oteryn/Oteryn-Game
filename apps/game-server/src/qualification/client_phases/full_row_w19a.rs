@@ -135,6 +135,10 @@ async fn use_intent(
         .await?;
     let (payload, _) = oteryn_protocol_oteryn::refusal_detail::split_refusal_detail(&reply.payload)
         .map_err(|error| format!("W19a refusal detail: {error:?}"))?;
+    evidence(&format!(
+        "W19A_USE_WITH command_id={} server_sequence={} status={:?}",
+        reply.command_id, reply.server_sequence, reply.status
+    ));
     let disposition = use_wire::decode_use_result(payload)
         .map_err(|error| format!("W19a USE result: {error:?}"))?;
     Ok((reply.status, disposition, reply.server_sequence))

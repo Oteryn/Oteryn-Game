@@ -1,4 +1,4 @@
-//! W19a client replay capture: a dedicated Character carries a seeded red Christmas bundle,
+//! W19a client replay capture: a dedicated Character buys a red Christmas bundle,
 //! is refused a USE-WITH-position on it, then uses it. The
 //! client-visible reward is the character inventory: the before and after views are the
 //! session-owned views read through `DevClientSession::inventory`, re-encoded with the production
@@ -9,7 +9,7 @@ use oteryn_dev_client::{DevClientSession, SessionEvent};
 use oteryn_protocol_oteryn::{item_view, world_object as use_wire};
 use std::collections::BTreeMap;
 
-use super::full_row_w19a::{BAG_ID, GLOBAL_PICKS, GlobalRewards};
+use super::full_row_w19a::{BAG_ID, GLOBAL_PICKS, GlobalRewards, acquire_bundles};
 
 fn capture(root: &Path, name: &str, bytes: &[u8]) -> TestResult {
     use std::io::Write as _;
@@ -70,25 +70,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let index = provisioning::item_index()?;
     let bag_ref = provisioning::item_reference(&index, BAG_ID)?;
     let rewards = GlobalRewards::resolve()?;
-    let mut expected = units(client.inventory().ok_or("step=seed inventory absent")?);
-    *expected.entry(bag_ref.get()).or_default() += 2;
-    character_prep::declare_seeded(
-        "W19a.client",
-        "two-red-christmas-bundles",
-        "client inventory projection",
-    );
-    character_prep::grant_item(&client, BAG_ID, 2).await?;
-    let original_session = client.join_snapshot().game_session_id;
-    logout(&mut client).await?;
-    drop(client);
-    let mut client = connect_character(clients, 0x8f, 0).await?;
+    acquire_bundles(&mut client, clients).await?;
     let before = client
         .inventory()
         .cloned()
         .ok_or("step=inventory snapshot absent")?;
-    if client.join_snapshot().game_session_id == original_session || units(&before) != expected {
-        return Err("step=seed fresh admission did not hold exactly two additional bundles".into());
-    }
     let backpack = before
         .main_backpack
         .ok_or("step=carry the Character has no main backpack")?;
@@ -121,6 +107,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     })
     .map_err(|error| format!("use-with encode: {error:?}"))?;
     let refused = client.session_mut().world_context_use(&payload).await?;
+    evidence(&format!(
+        "W19A_CLIENT_USE_WITH command_id={} server_sequence={} status={:?}",
+        refused.command_id, refused.server_sequence, refused.status
+    ));
     let (detail, _) =
         oteryn_protocol_oteryn::refusal_detail::split_refusal_detail(&refused.payload)
             .map_err(|error| format!("step=use-with refusal detail: {error:?}"))?;
