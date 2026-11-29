@@ -251,9 +251,9 @@ fn capture_directory(root: &Path, session: &[u8; 16]) -> TestResult<std::path::P
 }
 
 async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<String> {
-    let root = std::env::var_os("E2E_ALL_CAPTURE_DIR")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir);
+    let root = std::path::PathBuf::from(
+        std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("S09 capture root is required")?,
+    );
     let head = std::process::Command::new("git")
         .args(["rev-parse", "HEAD"])
         .output()?;
@@ -351,7 +351,7 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<S
         .into());
     }
     let fresh_session = fresh.join_snapshot().game_session_id;
-    // Global's PZ status bar hides Logout Block. Inspect the populated combat
+    // TibiaWiki Protection Zone, revision 2021-07-07: the PZ status bar hides Logout Block. Inspect the populated combat
     // state on fresh admission so a missing publication cannot satisfy the check.
     let fresh_combat = fresh
         .session_mut()
@@ -391,9 +391,10 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<S
             .into());
         }
     }
-    Ok(format!(
-        "outside_logout=InFight logout=Accepted combat_lock=active server_close=clean release=terminal saved={target:?} replay=PASS"
-    ))
+    evidence(&format!(
+        "S09_LIVE outside_logout=InFight logout=Accepted combat_lock=active tls=close_notify release=terminal saved={target:?} reply_decode=verified"
+    ));
+    Err("S09 named native-client replay has no verified verdict".into())
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>, world: &BundleWorld) {
