@@ -1,8 +1,8 @@
 //! Qualify poison and its cure using a live journey and the original inbound Server frames.
 use super::full_row_c08::{
-    C08_PRIMARY_SPAWN, c08_spider_at, cast_c08_cure, damage_after, poison_observation,
+    cast_c08_cure, damage_after, poison_observation,
     poison_status, poison_tick_fact, report_condition_receipt, require_isolated_poison_site,
-    travel_to_poison_spider, wait_for_c08_logout, walk_c08, walk_to_c08_isolated_site,
+    wait_for_c08_logout, walk_c08, walk_to_c08_isolated_site,
 };
 use super::*;
 use oteryn_dev_client::native_session::test_support::{capture_inbound, capture_outbound};
@@ -47,7 +47,7 @@ async fn next_damage(
             .and_then(|entities| entities.get(&spider))
             .is_none()
         {
-            return Err("C08 authored spider generation left the damage observation".into());
+            return Err("C08 placed spider generation left the damage observation".into());
         }
         pending.extend(client.take_events());
         while let Some(event) = pending.pop_front() {
@@ -316,22 +316,36 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Replay> {
     if poison_status(&mut client).await? {
         return Err("C08 initial character already poisoned".into());
     }
-    let spider = c08_spider_at(&mut client, &metadata.spawns, C08_PRIMARY_SPAWN).await?;
+    let encounter = walk_to_c08_isolated_site(&mut client, world, &metadata.spawns, "client-encounter").await?;
     if poison_status(&mut client).await? {
-        return Err("C08 character was poisoned before approaching the encounter".into());
+        return Err("C08 character was poisoned before the isolated encounter".into());
     }
-    let before = *client.actor_vitals().ok_or("C08 initial vitals absent")?;
+    let before = *client.actor_vitals().ok_or("C08 encounter vitals absent")?;
     let before_sequence = client.last_server_sequence();
     client.take_events();
+    let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
+    let answer = request_spawn(session, "oteryn:creature.poison_spider".into())
+        .await
+        .map_err(|reason| format!("C08 isolated Poison Spider placement refused: {reason}"))?;
+    let spider = parse_spawned_entity(&answer)?;
+    evidence(&format!("FIXTURE_PLACEMENT row=C08.client spider={spider:?} encounter={encounter:?}"));
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        if let Some(actor) = client.world_entities().and_then(|view| view.get(&spider)) {
+            if actor.kind != oteryn_dev_client::EntityKind::Creature
+                || actor.position.floor != encounter.floor
+                || actor.position.x.abs_diff(encounter.x).max(actor.position.y.abs_diff(encounter.y)) != 1
+            {
+                return Err(format!("C08 placed spider did not arrive adjacent: {actor:?}").into());
+            }
+            break;
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err("C08 placed spider was absent from live visibility".into());
+        }
+        client.service_liveness(Duration::from_millis(50)).await?;
+    }
     let mut approach = std::collections::VecDeque::new();
-    travel_to_poison_spider(
-        &mut client,
-        world,
-        &metadata.spawns,
-        Some((spider, &mut approach)),
-    )
-    .await?;
-    evidence(&format!("C08_CLIENT_PRIMARY spider={spider:?}"));
     let (direct_sequence, direct, _) =
         next_damage(&mut client, &mut approach, before.health, 30, spider, false).await?;
     let (delayed_sequence, delayed, poison_amounts) =
