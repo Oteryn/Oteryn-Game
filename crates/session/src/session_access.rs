@@ -160,6 +160,23 @@ impl<S: SessionStream> Session<S> {
         self.poison_on_error(outcome)
     }
 
+    /// In a finite capture, let the live client's idle period run until its recorded probe.
+    /// Gameplay commands and pushed events still use the normal session decoder.
+    #[cfg(feature = "test-support")]
+    pub async fn replay_idle_until_probe(&mut self, probe: u64) -> Result<(), SessionError> {
+        if self.last_probe_id >= probe {
+            return Ok(());
+        }
+        self.ensure_usable()?;
+        let until = tokio::time::Instant::now() + self.deadline;
+        let outcome = self.serve_liveness_until(until, false, Some(probe)).await;
+        self.poison_on_error(outcome)?;
+        if self.last_probe_id < probe {
+            return Err(SessionError::Timeout("recorded liveness probe"));
+        }
+        Ok(())
+    }
+
     /// The latest full snapshot of a selected capability's domain, if the server sent it.
     pub fn gated_snapshot(&self, domain_id: u32) -> Option<&GatedSnapshot> {
         self.gated_snapshots
@@ -331,7 +348,7 @@ impl<S: SessionStream> Session<S> {
     ) -> Result<(), SessionError> {
         self.ensure_usable()?;
         let until = tokio::time::Instant::now() + duration;
-        let outcome = self.serve_liveness_until(until, discard_events).await;
+        let outcome = self.serve_liveness_until(until, discard_events, None).await;
         self.poison_on_error(outcome)
     }
 
@@ -339,8 +356,12 @@ impl<S: SessionStream> Session<S> {
         &mut self,
         until: tokio::time::Instant,
         discard_events: bool,
+        stop_after_probe: Option<u64>,
     ) -> Result<(), SessionError> {
         loop {
+            if stop_after_probe.is_some_and(|probe| self.last_probe_id >= probe) {
+                return Ok(());
+            }
             if discard_events {
                 self.events.clear();
             }

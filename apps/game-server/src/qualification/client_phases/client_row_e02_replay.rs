@@ -68,12 +68,11 @@ async fn audit_capacity(mut frames: &[u8], metadata: &str) -> TestResult {
             MessageType::CommandResult => {
                 audit.require_admission()?;
                 let result = protocol::decode_command_result(envelope.payload())?;
+                if pending.is_some() {
+                    return Err("E02 capacity publication was deferred past a later command".into());
+                }
                 if let Some(weight) = expected.remove(&result.command_id) {
-                    let change = CapacityChange::from_command(&body, result.command_id, weight)?;
-                    pending = Some(match pending.take() {
-                        Some(previous) => previous.followed_by(change)?,
-                        None => change,
-                    });
+                    pending = Some(CapacityChange::from_command(&body, result.command_id, weight)?);
                 }
             }
             _ => {}
@@ -183,7 +182,8 @@ async fn e02_shipped_client_replay() -> TestResult {
                 let body = native_session::read_frame(&mut unread).await?;
                 let frame = protocol::decode_wire_envelope(&body)?;
                 if frame.message_type() == MessageType::LivenessAck {
-                    // The session answers the original probe on its next protocol read.
+                    let ack = frame.liveness_ack(frame.connection_generation())?;
+                    session.replay_idle_until_probe(ack.probe_id).await?;
                     continue;
                 }
                 let command = frame.client_command(frame.connection_generation())?;
