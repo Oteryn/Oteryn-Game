@@ -600,6 +600,16 @@ async fn scenario_with_harness(
         );
         return Ok(());
     }
+    let check_in_fight = native_path && charm == "cripple";
+    if check_in_fight {
+        assert_eq!(
+            owner
+                .combat_lock_fact(actor, session)
+                .await
+                .pve_in_fight_until,
+            None,
+        );
+    }
     let outcome = owner
         .cast_spell_dispatch(actor, session, command, intent)
         .await
@@ -618,6 +628,30 @@ async fn scenario_with_harness(
             "the real source spell must damage a living creature"
         );
     }
+    let spell_hit_deadline = if check_in_fight {
+        let batch = runtime
+            .retained_spell_batch(
+                actor,
+                crate::foundation::CharacterId::decode(&id(41)).map_err(debug)?,
+                2,
+                crate::foundation::CommandRef::new(
+                    session,
+                    crate::foundation::CommandId::new(command).map_err(debug)?,
+                ),
+            )
+            .map_err(debug)?
+            .ok_or("committed native spell batch")?;
+        let at = batch.now_us.ok_or("original native hit timestamp")?;
+        let constants =
+            crate::combat_attack::AttackConstants::checked_in().ok_or("attack rules")?;
+        Some(
+            oteryn_simulation_determinism::SemanticTimeMicros::from_micros(
+                at.get() + constants.in_fight_micros(),
+            ),
+        )
+    } else {
+        None
+    };
     let condition_before_replay = condition_snapshot_including_dead(&mut runtime, target)?;
     if charm == "cripple_primary_kill" {
         assert!(
@@ -800,6 +834,16 @@ async fn scenario_with_harness(
         .map_err(debug)?
         .health;
     drop(runtime);
+    if let Some(until) = spell_hit_deadline {
+        assert_eq!(
+            owner
+                .combat_lock_fact(actor, session)
+                .await
+                .pve_in_fight_until,
+            Some(until),
+            "a committed position-targeted spell hit starts PvE combat at the original hit time",
+        );
+    }
     {
         let runtime = deps.runtime.lock().await;
         let mut states = owner.states.spell_states.lock().await;
@@ -826,6 +870,16 @@ async fn scenario_with_harness(
         .await
         .ok_or("replay pending")?;
     assert_eq!(replay.disposition, actor_spell::SpellCastDisposition::Cast);
+    if let Some(until) = spell_hit_deadline {
+        assert_eq!(
+            owner
+                .combat_lock_fact(actor, session)
+                .await
+                .pve_in_fight_until,
+            Some(until),
+            "replay must preserve the original PvE combat deadline",
+        );
+    }
     assert_eq!(
         owner.observe_vitals(actor, session).await,
         Some(before_replay)

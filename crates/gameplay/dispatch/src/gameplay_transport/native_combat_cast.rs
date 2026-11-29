@@ -3089,16 +3089,21 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             attack.record_committed_shared_experience_batch(&runtime,content,
                 attempt.prepared.batch(),&batch,attempt.prepared.party.as_ref());
             if let Some(at) = attempt.prepared.batch().now_us && batch.applied {
+                let mut hit_wild_creature = false;
                 for effect in &batch.effects {
                     if effect.health.is_some_and(|h| h.committed_health_loss().is_some())
                         && let Ok(snapshot) = runtime.companion_snapshot_including_dead(effect.target)
                         && snapshot.state.master.is_none() && !snapshot.state.policy.is_familiar {
+                        hit_wild_creature = true;
                         states.prey_activity(&runtime, actor, session, super::super::prey::PreyActivity {
                             creature: &snapshot.state.policy.definition_key,
                             kind: oteryn_gameplay_progression::prey::difficulty::PreyActivityKind::DealtDamage,
                             now: at.get(),
                         });
                     }
+                }
+                if hit_wild_creature {
+                    attack.record_pve_hit(&runtime, actor, session, at);
                 }
             }
             // §1.4: the committed batch's kills, under the same runtime turn, after installation.

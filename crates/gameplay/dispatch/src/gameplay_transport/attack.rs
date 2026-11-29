@@ -900,6 +900,17 @@ impl ChannelAttackStates {
         session: GameSessionId,
         now: SemanticTimeMicros,
     ) {
+        self.record_pve_hit(runtime, actor, session, now);
+    }
+
+    /// A confirmed PvE hit dealt or taken extends the exact session's in-fight deadline.
+    pub(super) fn record_pve_hit(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        now: SemanticTimeMicros,
+    ) {
         let Some(constants) = AttackConstants::checked_in() else {
             return;
         };
