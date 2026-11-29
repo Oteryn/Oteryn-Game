@@ -2,7 +2,7 @@
 """Generate Hireling economic facts from the exact pinned Crystal NPC source.
 
 Usage: generate_catalogue.py path/to/data-global/npc/hireling.lua [--check]
-No network fetch or hand-maintained prices: changed source bytes fail closed.
+Global exercise prices (News 8996) supersede the pinned donor prices.
 """
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from pathlib import Path
 
 REVISION = "201189f871d23597b82caf88fd611454a2ddefb8"
 SOURCE_SHA256 = "d507c31db74a3558d27bfec6bd08a45076742e6f5ea6da5f5d2baccfc08faf5f"
+GLOBAL_EXERCISE_PRICE_BY_CHARGES = {500: 434_028, 1800: 1_562_500, 14400: 12_500_000}
 OUTPUT = Path(__file__).resolve().parents[3] / "crates/gameplay/domain/src/domain/hireling/catalogue/generated.rs"
 
 
@@ -83,7 +84,11 @@ def generate(source: str) -> str:
         output.extend(["    DisabledRow {", f'        name: "{name}",',
                        f"        source_line: {line},", "    },"])
     output += ["];", "", "#[rustfmt::skip]", "pub static ROWS: &[TradeRow] = &["]
-    output.extend("    TradeRow {{ category: {}, item_id: {}, buy: {}, sell: {}, sub_type: {}, source_line: {} }},".format(*row) for row in rows)
+    for category, item_id, buy, sell, sub_type, line in rows:
+        if categories[category] == "exercise weapons":
+            buy = GLOBAL_EXERCISE_PRICE_BY_CHARGES[sub_type]
+        output.append(f"    TradeRow {{ category: {category}, item_id: {item_id}, buy: {buy}, "
+                      f"sell: {sell}, sub_type: {sub_type}, source_line: {line} }},")
     output += ["];", "", "#[rustfmt::skip]", "pub static PACKAGES: &[Package] = &["]
     for name, gold, items, line in packages:
         entries = ", ".join(f"({item}, {count})" for item, count in items)

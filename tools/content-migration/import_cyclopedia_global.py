@@ -615,6 +615,8 @@ OFFER_FIELDS = (
 TRADE_PREFIX = "oteryn:service.trade."
 TRADE_DIRECTIONS = {"npc_buy_from": "SellToPlayer", "npc_sell_to": "BuyFromPlayer"}
 FLUID_CONTAINERS = {2874, 2875, 2877, 2880, 2901, 5552, 9232}
+ONFROI_SERVICES = (TRADE_PREFIX + "onfroi_day", TRADE_PREFIX + "onfroi_night")
+ONFROI_EXERCISE_RODS_AND_WANDS = {28556, 28557, 35283, 35284, 35289, 35290}
 EXERCISE_WRAPS = {50293, 50294, 50295}
 
 
@@ -682,18 +684,29 @@ def apply_trades(declarations, rows, identities, counts):
         for capture_field, direction in TRADE_DIRECTIONS.items():
             for offer in row.get(capture_field, []):
                 currency = offer.get("currency_object_type_id")
-                candidates = shops[npc_name(offer["npc"])]
+                name = npc_name(offer["npc"])
+                candidates = shops[name]
+                targets = candidates if len(candidates) == 1 else ()
+                if (
+                    name in {"hireling", "onfroi"}
+                    and identifier in ONFROI_EXERCISE_RODS_AND_WANDS
+                    and direction == "SellToPlayer"
+                    and currency is None
+                ):
+                    # The capture lists the Global exercise price under Hireling.
+                    # Onfroi stocks these same six weapons in both shifts (News 8996).
+                    targets = (*targets, *ONFROI_SERVICES)
                 if "currency" in offer and currency is None:
                     counts["unmodeled_named_currency"] += 1
                 elif identifier not in identities or (
                     currency is not None and currency not in identities
                 ):
                     counts["trade_item_or_currency_missing"] += 1
-                elif len(candidates) != 1:
+                elif not targets:
                     counts["trade_npc_without_unique_active_service"] += 1
                 else:
-                    shop = next(iter(candidates))
-                    captures[shop][identifier, direction][currency, offer["price"]] += 1
+                    for shop in targets:
+                        captures[shop][identifier, direction][currency, offer["price"]] += 1
 
     for shop, service in services.items():
         wrap_subtypes = qualified_wraps(service, rows)
