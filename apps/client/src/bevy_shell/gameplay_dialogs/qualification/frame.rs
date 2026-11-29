@@ -2,9 +2,10 @@
 use super::*;
 use crate::bevy_shell::game_ui::viewport::{self, WorldCamera, WorldViewport};
 use bevy::{
-    camera::{ClearColorConfig, RenderTarget, visibility::RenderLayers},
+    camera::{ClearColorConfig, NormalizedRenderTarget, RenderTarget, visibility::RenderLayers},
     render::{
-        RenderPlugin,
+        Render, RenderApp, RenderPlugin, RenderSystems,
+        camera::ExtractedCamera,
         render_resource::{TextureFormat, TextureUsages},
         view::{
             Tonemapping,
@@ -15,7 +16,13 @@ use bevy::{
 use std::sync::{Arc, Mutex};
 
 #[derive(Resource)]
-pub(super) struct TargetImage(pub Handle<Image>);
+struct TargetImage(Handle<Image>);
+
+#[derive(Resource)]
+struct CameraOutput {
+    window: NormalizedRenderTarget,
+    image: NormalizedRenderTarget,
+}
 
 pub(super) fn add_plugins(app: &mut App) {
     app.add_plugins((
@@ -42,8 +49,12 @@ pub(super) fn install(app: &mut App) -> Result {
     app.finish();
     app.cleanup();
     let world = app.world_mut();
-    let mut windows = world.query_filtered::<&Window, With<bevy::window::PrimaryWindow>>();
-    let window = windows.single(world)?;
+    let mut windows =
+        world.query_filtered::<(Entity, &Window), With<bevy::window::PrimaryWindow>>();
+    let (window_entity, window) = windows.single(world)?;
+    let window_target = RenderTarget::default()
+        .normalize(Some(window_entity))
+        .ok_or("I09 primary window target missing")?;
     let mut image = Image::new_target_texture(
         window.physical_width(),
         window.physical_height(),
@@ -60,12 +71,26 @@ pub(super) fn install(app: &mut App) -> Result {
             clear_color: ClearColorConfig::None,
             ..default()
         },
-        RenderTarget::Image(target.clone().into()),
         Tonemapping::None,
     ));
+    let image_target = RenderTarget::Image(target.clone().into())
+        .normalize(None)
+        .ok_or("I09 framebuffer target missing")?;
+    app.get_sub_app_mut(RenderApp)
+        .ok_or("I09 render sub-app missing")?
+        .insert_resource(CameraOutput {
+            window: window_target,
+            image: image_target,
+        })
+        .add_systems(
+            Render,
+            redirect_extracted_cameras
+                .after(RenderSystems::ExtractCommands)
+                .before(RenderSystems::CreateViews),
+        );
     app.insert_resource(TargetImage(target))
         .init_resource::<WorldViewport>()
-        .add_systems(Startup, (viewport::setup, bind_world_target).chain())
+        .add_systems(Startup, (viewport::setup, set_world_tonemapping).chain())
         .add_systems(
             PostUpdate,
             viewport::project.after(bevy::ui::UiSystems::PostLayout),
@@ -74,29 +99,35 @@ pub(super) fn install(app: &mut App) -> Result {
     Ok(())
 }
 
-fn bind_world_target(
-    mut commands: Commands,
-    target: Res<TargetImage>,
-    cameras: Query<Entity, With<WorldCamera>>,
-) {
+fn set_world_tonemapping(mut commands: Commands, cameras: Query<Entity, With<WorldCamera>>) {
     for camera in &cameras {
-        commands.entity(camera).insert((
-            RenderTarget::Image(target.0.clone().into()),
-            Tonemapping::None,
-        ));
+        commands.entity(camera).insert(Tonemapping::None);
+    }
+}
+
+// Keep the real window target for Bevy UI picking and Winit mouse ownership.
+// Only the renderer sends the composed frame to the offscreen readback image.
+fn redirect_extracted_cameras(output: Res<CameraOutput>, mut cameras: Query<&mut ExtractedCamera>) {
+    for mut camera in &mut cameras {
+        if camera.target.as_ref() == Some(&output.window) {
+            camera.target = Some(output.image.clone());
+        }
     }
 }
 
 fn active_world_camera(world: &mut World) -> bool {
     let viewport = *world.resource::<WorldViewport>();
-    let target = world.resource::<TargetImage>().0.clone();
+    let mut windows = world.query_filtered::<Entity, With<bevy::window::PrimaryWindow>>();
+    let primary_window = windows.single(world).ok();
+    let target = RenderTarget::default().normalize(primary_window);
     let mut cameras =
         world.query_filtered::<(&Camera, &RenderTarget, &RenderLayers), With<WorldCamera>>();
     cameras
         .single(world)
         .is_ok_and(|(camera, render_target, layers)| {
             camera.is_active
-                && matches!(render_target, RenderTarget::Image(image) if image.handle == target && image.scale_factor == 1.)
+                && target.is_some()
+                && render_target.normalize(primary_window) == target
                 && layers.intersects(&RenderLayers::layer(1))
                 && camera.viewport.as_ref().is_some_and(|v| {
                     v.physical_position == viewport.origin
@@ -394,6 +425,10 @@ mod tests {
         while start.elapsed() < Duration::from_secs(5) {
             app.update();
             if *done.lock().map_err(|_| "fixture screenshot mutex")? {
+                crate::bevy_shell::input::hits::qualification_right_click(
+                    &mut app,
+                    TileCoord::new(100, 100),
+                )?;
                 return Ok(());
             }
             if !active_world_camera(app.world_mut()) {
@@ -431,8 +466,7 @@ mod tests {
             origin: UVec2::ZERO,
             size,
         });
-        let target = Handle::<Image>::default();
-        world.insert_resource(TargetImage(target.clone()));
+        world.spawn((Window::default(), bevy::window::PrimaryWindow));
         let camera = world
             .spawn((
                 WorldCamera,
@@ -443,7 +477,7 @@ mod tests {
                     }),
                     ..default()
                 },
-                RenderTarget::Image(target.into()),
+                RenderTarget::default(),
                 RenderLayers::layer(1),
             ))
             .id();

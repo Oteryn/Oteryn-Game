@@ -747,12 +747,7 @@ fn click_rotate(app: &mut App) -> Result {
         .query_filtered::<Entity, With<PrimaryWindow>>()
         .single(app.world())?;
     let location = Location {
-        target: app
-            .world()
-            .get_resource::<frame::TargetImage>()
-            .map_or_else(RenderTarget::default, |image| {
-                RenderTarget::Image(image.0.clone().into())
-            })
+        target: RenderTarget::default()
             .normalize(Some(window))
             .ok_or("I09 window target")?,
         position,

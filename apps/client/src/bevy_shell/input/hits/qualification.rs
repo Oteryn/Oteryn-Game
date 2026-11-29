@@ -310,13 +310,13 @@ pub(in crate::bevy_shell) fn qualification_right_click(
     ));
     app.update();
     app.update();
-    if !app
-        .world()
-        .resource::<HoverMap>()
-        .get(&PointerId::Mouse)
-        .is_some_and(|hits| hits.contains_key(&world))
-    {
-        return Err("I09 UI picking did not hit the world".into());
+    use bevy::ecs::system::RunSystemOnce;
+    let owned = app
+        .world_mut()
+        .run_system_once(move |hits: WorldPointerHits| hits.allows_world_start(world, click))
+        .map_err(|error| format!("I09 pointer ownership query failed: {error:?}"))?;
+    if !owned {
+        return Err("I09 UI picking did not grant native window pointer ownership".into());
     }
     mouse(app, click);
     app.update();
