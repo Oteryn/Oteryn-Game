@@ -170,7 +170,9 @@ fn connection_end_kind(end: &connection::ConnectionEnd) -> &'static str {
         }
         ConnectionEnd::AdmissionRefused(AdmissionRefusal::PremiumRequired) => "refused_premium",
         ConnectionEnd::AdmissionRefused(AdmissionRefusal::Rejected) => "refused_rejected",
-        ConnectionEnd::AdmissionRefused(AdmissionRefusal::Unavailable) => "refused_unavailable",
+        ConnectionEnd::AdmissionRefused(
+            AdmissionRefusal::Unavailable | AdmissionRefusal::PostgresHolderUnavailable { .. },
+        ) => "refused_unavailable",
         ConnectionEnd::AdmissionRefused(AdmissionRefusal::Classified(_)) => "refused_classified",
         ConnectionEnd::AdmissionRefused(AdmissionRefusal::Queued(_)) => "refused_queued",
         ConnectionEnd::AdmissionRefused(AdmissionRefusal::RecoveryCapabilityRequired) => {
@@ -211,9 +213,7 @@ fn report_transport_close(
     let reason = match end {
         connection::ConnectionEnd::ProtocolViolation(error)
         | connection::ConnectionEnd::AdmittedThenClosed(_, error) => Some(*error),
-        connection::ConnectionEnd::AdmissionRefused(connection::AdmissionRefusal::Classified(
-            error,
-        )) => Some(*error),
+        connection::ConnectionEnd::AdmissionRefused(refusal) => refusal.protocol_error(),
         _ => None,
     };
     if let Some(error) = reason {
@@ -330,6 +330,19 @@ where
     };
     drop(unit);
     match &admitted {
+        Err(
+            end @ ConnectionEnd::AdmissionRefused(
+                connection::AdmissionRefusal::PostgresHolderUnavailable { waited },
+            ),
+        ) => operator_event_with_trace(
+            &format!(
+                "event=connection_admit_failed end={} resource=postgres_holder wait_ms={} ms={}",
+                connection_end_kind(end),
+                waited.as_millis(),
+                admit_started.elapsed().as_millis(),
+            ),
+            trace,
+        ),
         Err(end) => operator_event_with_trace(
             &format!(
                 "event=connection_admit_failed end={} ms={}",
