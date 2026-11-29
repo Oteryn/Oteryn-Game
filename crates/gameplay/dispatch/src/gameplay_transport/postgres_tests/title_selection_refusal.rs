@@ -11,7 +11,7 @@ use oteryn_protocol_oteryn::character_info::{
 };
 
 #[test]
-fn title_refusal_preserves_empty_legacy_bytes() -> TestResult {
+fn character_info_select_distinguishes_ineligibility_from_stale_authority() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
         reset();
         let h = Harness::create_with_admission_seed(admin, "title_refusal", true, false).await?;
