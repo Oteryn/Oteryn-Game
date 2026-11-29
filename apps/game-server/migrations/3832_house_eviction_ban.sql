@@ -22,3 +22,23 @@ BEGIN
  EXECUTE replace(release_body,slot_release,ban_write||slot_release);
 END;
 $migration$;
+
+-- Eviction uses the same fenced release receipt as voluntary move-out.
+-- Released dispositions remain as history and must not suppress a new eviction.
+DO $proof$
+DECLARE
+ acl_body TEXT := pg_get_functiondef('game_house_management_acl_proven()'::regprocedure);
+ rent_body TEXT := pg_get_functiondef('game_house_rent_tick(uuid,uuid,numeric,bytea)'::regprocedure);
+ personal_causes TEXT := 'd.cause IN(''MOVE_OUT'',''EVICTION'')';
+ live_disposition TEXT := 'd.state<>4 AND d.released_at IS NULL)';
+BEGIN
+ acl_body:=replace(acl_body,'d.cause=''MOVE_OUT''',personal_causes);
+ rent_body:=replace(rent_body,'d.state<>4)',live_disposition);
+ IF strpos(acl_body,personal_causes)=0 OR
+  length(rent_body)-length(replace(rent_body,live_disposition,''))<>2*length(live_disposition) THEN
+  RAISE EXCEPTION 'house eviction requires the existing ACL proof and both rent disposition filters';
+ END IF;
+ EXECUTE acl_body;
+ EXECUTE rent_body;
+END;
+$proof$;

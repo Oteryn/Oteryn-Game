@@ -445,6 +445,89 @@ fn scenario_with_furniture(bound: bool, wrap: bool) -> TestResult {
 }
 
 #[test]
+fn house_move_out_postgres_pending_eviction_releases_channel_mutex() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            run(async |admin| {
+                reset();
+                let h = Harness::create_with_admission_seed(admin, "eviction_pending", true, false)
+                    .await?;
+                prepare_current_session(&h).await?;
+                seed::house_and_items(&h, id(41), 0).await?;
+                let mut tx = h.pool.begin().await?;
+                sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
+                sqlx::query("DELETE FROM game_house_acl_entries WHERE house_key=$1")
+                    .bind(HOUSE).execute(&mut *tx).await?;
+                sqlx::query("INSERT INTO game_house_dispositions(world_id,house_key,owner_character_id,ownership_revision,state,noticed_at,due_at,cause)
+                     SELECT world_id,house_key,owner_character_id,ownership_revision,1,1,1,'EVICTION'
+                     FROM game_house_ownership WHERE house_key=$1")
+                    .bind(HOUSE).execute(&mut *tx).await?;
+                tx.commit().await?;
+                let seal = h.recovery.seal_current().map_err(debug)?;
+                let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+                let deps = Dependencies::new()?;
+                let owner = deps.owner(&h, &authority);
+                owner.drain_source_house_dispositions().await.map_err(debug)?;
+
+                let result = pending_eviction_leaves_runtime_available(&h, &owner).await;
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                h.cleanup().await?;
+                assert!(result?, "a PostgreSQL-blocked eviction holds the Channel runtime mutex");
+                Ok(())
+            })
+            .map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "pending eviction worker failed")??;
+    Ok(())
+}
+
+async fn pending_eviction_leaves_runtime_available(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+) -> TestResult<bool> {
+    use std::time::Duration;
+
+    let mut blocker = h.pool.begin().await?;
+    sqlx::query("LOCK TABLE game_house_acl_entries IN SHARE MODE")
+        .execute(&mut *blocker)
+        .await?;
+    let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut *blocker)
+        .await?;
+    let drain = owner.background_turn(
+        "party-deadlines",
+        1,
+        owner.drain_source_house_dispositions(),
+    );
+    tokio::pin!(drain);
+    let runtime_available = tokio::select! {
+        result = &mut drain => return Err(format!("eviction completed before reaching the SQL lock: {result:?}").into()),
+        result = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let blocked: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM pg_locks WHERE relation='game_house_acl_entries'::regclass
+                     AND NOT granted AND $1=ANY(pg_blocking_pids(pid)))",
+                ).bind(pid).fetch_one(&h.pool).await?;
+                if blocked {
+                    return Ok::<_, sqlx::Error>(owner.runtime.try_lock().is_ok());
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        }) => result??,
+    };
+    blocker.rollback().await?;
+    drain.await.map_err(debug)?;
+    Ok(runtime_available)
+}
+
+#[test]
 fn house_move_out_postgres_oversized_census() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());

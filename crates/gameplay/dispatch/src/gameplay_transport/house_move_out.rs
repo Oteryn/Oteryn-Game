@@ -117,24 +117,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .spell_lane_permit()
             .await
             .ok_or(HouseDispositionError::Rejected)?;
-        let runtime = self.runtime.lock().await;
-        runtime
-            .owner_fence()
-            .map_err(|_| HouseDispositionError::Rejected)?;
-        let binding = runtime.binding();
+        let (scope, generation) = {
+            let runtime = self.runtime.lock().await;
+            runtime
+                .owner_fence()
+                .map_err(|_| HouseDispositionError::Rejected)?;
+            let binding = runtime.binding();
+            (binding.runtime_scope(), binding.scope_generation().get())
+        };
         self.root
-            .drain_house_dispositions(
-                &permit,
-                self.character,
-                self.holder,
-                binding.runtime_scope(),
-                binding.scope_generation().get(),
-            )
+            .drain_house_dispositions(&permit, self.character, self.holder, scope, generation)
             .await
             .inspect_err(|_| {
                 super::operator_event("house_disposition_deferred reason=delivery_failed items_retained");
             })?;
-        drop(runtime);
         drop(permit);
         Ok(())
     }

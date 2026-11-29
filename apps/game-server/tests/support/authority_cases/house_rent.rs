@@ -36,6 +36,8 @@ fn rent_payment_warning_and_seventh_warning_eviction_moves_items_to_inbox() -> T
             .bind(&account).bind(&world).bind(HOUSE).execute(&mut *tx).await?;
         sqlx::query("INSERT INTO game_house_rent_state VALUES($1::uuid,$2,0,statement_timestamp()-interval '1 day')")
             .bind(&world).bind(HOUSE).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO game_house_acl_entries(world_id,house_key,list_key,character_id) VALUES ($1::uuid,$2,'guest',$3::uuid),($1::uuid,$2,'subowner',$3::uuid),($1::uuid,$2,'door:1:2:3',$3::uuid)")
+            .bind(&world).bind(HOUSE).bind(&character).execute(&mut *tx).await?;
         tx.commit().await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
@@ -98,7 +100,7 @@ fn rent_payment_warning_and_seventh_warning_eviction_moves_items_to_inbox() -> T
         assert_eq!(disposition_grants,(false,true,true),"the disposition classifier is private to the two game roles");
         let cause:String=sqlx::query_scalar("SELECT cause FROM game_house_dispositions WHERE house_key=$1 AND state=1").bind(HOUSE).fetch_one(&h.pool).await?;
         assert_eq!(cause,"EVICTION");
-        assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_house_acl_entries WHERE house_key=$1").bind(HOUSE).fetch_one(&h.pool).await?,0);
+        assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_house_acl_entries WHERE house_key=$1").bind(HOUSE).fetch_one(&h.pool).await?,3);
 
         let operation:String=sqlx::query_scalar("SELECT operation_id::text FROM game_house_dispositions WHERE house_key=$1 AND cause='EVICTION'").bind(HOUSE).fetch_one(&h.pool).await?;
         let permit=crate::durability::spell_owner_commit::SpellLanePermit::of_fresh_scope(scope()?).await.map_err(debug)?;
@@ -109,6 +111,7 @@ fn rent_payment_warning_and_seventh_warning_eviction_moves_items_to_inbox() -> T
         let earliest_expiry: String = sqlx::query_scalar("SELECT (clock_timestamp() + interval '30 days')::text").fetch_one(&h.pool).await?;
         h.root.drain_house_dispositions(&permit,&authority,&h.node,scope()?,1).await.map_err(debug)?;
         assert_eq!(sqlx::query_scalar::<_,i16>("SELECT state FROM game_house_dispositions WHERE operation_id=$1::uuid").bind(&operation).fetch_one(&h.pool).await?,3);
+        assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_house_acl_entries WHERE house_key=$1").bind(HOUSE).fetch_one(&h.pool).await?,0);
         let bans: (i64, Option<bool>) = sqlx::query_as(
             "SELECT count(*), bool_and(world_id=$2::uuid AND banned_until BETWEEN $3::timestamptz AND clock_timestamp() + interval '30 days') \
              FROM game_account_house_bans WHERE account_id=$1::uuid",
@@ -201,14 +204,85 @@ fn house_rent_inactivity_loss_after_30_days() -> TestResult {
         sqlx::query("INSERT INTO game_durability_reconnect_sessions(game_session_id,account_id,character_id,world_id,runtime_scope_kind,runtime_scope_world_id,runtime_scope_channel_id,control_loss_epoch,original_grace_deadline,predecessor_generation,character_lease_generation,scope_ownership_generation,current_generation,current_transport_ref,session_state,training_created_at_us) VALUES(game_character_uuid_v7(),$1::uuid,$2::uuid,$3::uuid,1,$3::uuid,game_character_uuid_v7(),1,999999,1,1,1,1,decode(repeat('09',16),'hex'),3,floor(extract(epoch FROM statement_timestamp()-interval '31 days')*1000000)::bigint)")
             .bind(&account).bind(&character).bind(&world).execute(&mut *tx).await?;
         tx.commit().await?;
+        seed_reacquired_house_history(&h).await?;
         assert!(h.root.advance_house_rent(&authority,&h.node,scope()?,1).await?);
-        assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_house_dispositions WHERE house_key=$1 AND cause='EVICTION'").bind(HOUSE).fetch_one(&h.pool).await?,1);
+        assert_reacquired_house_eviction(&h).await?;
         assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_house_rent_inbox_letters WHERE house_key=$1").bind(HOUSE).fetch_one(&h.pool).await?,0);
 
         drop(authority);
         drop(seal);
         h.cleanup().await
     })
+}
+
+#[test]
+fn house_rent_arrears_after_reacquisition_creates_new_eviction() -> TestResult {
+    let Some(admin) = configured_admin() else {
+        return Ok(());
+    };
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || {
+            let runtime = runtime().map_err(debug)?;
+            runtime.block_on(async {
+                let h = Harness::create(admin, "house_rent_reacquired").await?;
+                let mut tx = h.pool.begin().await?;
+                tx.execute("SET LOCAL session_replication_role=replica").await?;
+                sqlx::query(include_str!("../owned_house_fixture.sql"))
+                    .bind(id(WORLD).as_slice()).bind(HOUSE).bind(id(41).as_slice())
+                    .execute(&mut *tx).await?;
+                sqlx::query("UPDATE game_house_rent_config SET lose_after_inactivity_days=0")
+                    .execute(&mut *tx).await?;
+                sqlx::query("UPDATE game_house_properties SET rent_gold=100,paid_until=statement_timestamp()-interval '1 day' WHERE house_key=$1")
+                    .bind(HOUSE).execute(&mut *tx).await?;
+                sqlx::query("INSERT INTO game_house_rent_state(world_id,house_key,warnings,next_rent_at) SELECT world_id,house_key,7,paid_until FROM game_house_properties WHERE house_key=$1")
+                    .bind(HOUSE).execute(&mut *tx).await?;
+                tx.commit().await?;
+                seed_reacquired_house_history(&h).await?;
+
+                let seal = h.recovery.seal_current().map_err(debug)?;
+                let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+                assert!(h.root.advance_house_rent(&authority, &h.node, scope()?, 1).await?);
+                assert_reacquired_house_eviction(&h).await?;
+                drop(authority);
+                drop(seal);
+                h.cleanup().await
+            }).map_err(debug)
+        })?
+        .join()
+        .map_err(|_| "reacquired house rent worker failed")??;
+    Ok(())
+}
+
+async fn seed_reacquired_house_history(h: &Harness) -> TestResult {
+    let mut tx = h.pool.begin().await?;
+    tx.execute("SET LOCAL session_replication_role=replica")
+        .await?;
+    sqlx::query(
+        "INSERT INTO game_house_dispositions(world_id,house_key,owner_character_id,ownership_revision,
+         state,noticed_at,due_at,cause,frozen_at,drained_at,census_count,census_digest,released_at)
+         SELECT world_id,house_key,owner_character_id,ownership_revision,3,1,1,'EVICTION',2,3,0,
+         decode(repeat('00',32),'hex'),3 FROM game_house_ownership WHERE house_key=$1",
+    ).bind(HOUSE).execute(&mut *tx).await?;
+    sqlx::query("UPDATE game_house_properties SET ownership_generation=ownership_generation+2,revision=revision+2 WHERE house_key=$1")
+        .bind(HOUSE).execute(&mut *tx).await?;
+    sqlx::query("UPDATE game_house_ownership SET ownership_revision=ownership_revision+2 WHERE house_key=$1")
+        .bind(HOUSE).execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+async fn assert_reacquired_house_eviction(h: &Harness) -> TestResult {
+    let dispositions: Vec<(i16, bool, bool)> = sqlx::query_as(
+        "SELECT d.state,d.released_at IS NULL,d.ownership_revision=o.ownership_revision
+         FROM game_house_dispositions d JOIN game_house_ownership o USING(world_id,house_key)
+         WHERE d.house_key=$1 AND d.cause='EVICTION' ORDER BY d.ownership_revision",
+    )
+    .bind(HOUSE)
+    .fetch_all(&h.pool)
+    .await?;
+    assert_eq!(dispositions, [(3, false, false), (1, true, true)]);
+    Ok(())
 }
 
 mod hex {
