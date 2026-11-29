@@ -311,6 +311,16 @@ impl CapacityAssertions {
         let Some(DeltaSidecar::InventoryCapacity(current)) = sidecar else {
             return Ok(());
         };
+        self.observe_capacity(current, sequence, expected_change)
+    }
+
+    /// Apply the same observation to a sidecar already decoded by the native Session.
+    pub(in crate::qualification) fn observe_capacity(
+        &mut self,
+        current: InventoryCapacity,
+        sequence: u64,
+        expected_change: &mut Option<CapacityChange>,
+    ) -> TestResult<()> {
         match self.last {
             None => {
                 if current != self.committed_at_admission || sequence != self.initial_sequence {
@@ -350,6 +360,13 @@ impl CapacityAssertions {
             _ => {}
         }
         self.last = Some(current);
+        Ok(())
+    }
+
+    pub(in crate::qualification) fn require_admission_publication(&self) -> TestResult<()> {
+        if !self.fields.inventory_capacity || self.last.is_none() {
+            return Err("missing negotiated admission capacity frame".into());
+        }
         Ok(())
     }
 }

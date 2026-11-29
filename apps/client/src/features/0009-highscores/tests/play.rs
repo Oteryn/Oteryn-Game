@@ -332,3 +332,6 @@ fn review_shared_highscores_caller_continues_catalogue_with_exactly_one_query() 
         }).map_err(|e| e.to_string())?
     }).map_err(|e| e.to_string())?.join().map_err(|_| "catalogue scenario panicked".to_string())?
 }
+
+#[path = "e2e_s11.rs"]
+mod e2e_s11;

@@ -880,7 +880,55 @@ if (( ${#NODE_CLOCK_FEATURES[@]} )); then
   chmod 0644 "$OTERYN_QUALIFICATION_CLOCK_FILE"
   NODE_GAMEPLAY_ENV+=("OTERYN_QUALIFICATION_CLOCK_FILE=$OTERYN_QUALIFICATION_CLOCK_FILE")
 fi
+s11_selected() {
+  [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_D150_LEGACY" == 0 ]] || return 1
+  local groups=",${NODE_BOOT_E2E_ONLY:-rows},"
+  [[ "${groups//[[:space:]]/}" == *,rows,* ]] || return 1
+  PYTHONPATH="$GAME_SOURCE/tools/qualification/node_boot" python3 - "${OTERYN_E2E_ROW_BATCH:-0:15}" <<'PY_S11_SELECTED'
+import sys
+from client_replay import selected_rows
+try:
+    rows, _ = selected_rows(sys.argv[1])
+except ValueError:
+    sys.exit(1)
+sys.exit("S11.client" not in rows)
+PY_S11_SELECTED
+}
+
+s11_seed_premium_history() {
+  # Expired Premium intervals yield exactly 41 and 73 days on Platform's live
+  # stream. Wait until Game knows both accounts before publishing the input.
+  local platform_database
+  platform_database=$(python3 -c 'import json,re,sys; db=json.load(open(sys.argv[1]))["database"]; assert re.fullmatch("portal_e2e_[0-9a-f]{12}",db); print(db)' "$WORK/portal-report.json")
+  docker exec -i "$GP_PG_CONTAINER" psql -v ON_ERROR_STOP=1 -qAt \
+    -U game_platform_admin -d "$platform_database" \
+    -v first="$PACKET_ACCOUNT_ID" -v second="$SECOND_PACKET_ACCOUNT_ID" <<'SQL_S11_PREMIUM'
+BEGIN;
+INSERT INTO premium_authority(account_id, authority_revision)
+VALUES (:'first', 1), (:'second', 1);
+INSERT INTO premium_ledger (
+  request_id, account_id, actor_id, event_type, duration_days,
+  reason_sha256, entitlement_id, lifecycle_revision, delta_seconds,
+  effective_from, effective_until
+)
+SELECT gen_random_uuid(), account, account, 'GRANT', days,
+   sha256(convert_to('S11 historical Premium fixture', 'UTF8')),
+   gen_random_uuid(), 1, days::bigint * 86400,
+   TIMESTAMPTZ '2025-01-01 00:00:00+00',
+   TIMESTAMPTZ '2025-01-01 00:00:00+00' + days * INTERVAL '24 hours'
+FROM (VALUES (:'first'::uuid, 41), (:'second'::uuid, 73)) AS fixture(account, days);
+COMMIT;
+SQL_S11_PREMIUM
+  evidence "FIXTURE S11.client source=platform_premium_history accounts=$PACKET_ACCOUNT_ID,$SECOND_PACKET_ACCOUNT_ID consumed_days=41,73"
+}
+
 if [[ "$NODE_BOOT_WORLD" == 1 && -f "$WORK/portal-report.json" ]]; then
+  if s11_selected; then
+    cat "$WORK/portal/certs/clients/loyalty-stream.pem" "$WORK/portal/certs/clients/loyalty-stream.key" > "$WORK/loyalty-client.pem"
+    secret_to "$SERVICE_UID" "$WORK/loyalty-client.pem" "$BASE/node/secrets/loyalty-client.pem"
+    NODE_GAMEPLAY_ENV+=("OTERYN_PLATFORM_LOYALTY_STREAM_ENABLED=true"
+      "OTERYN_PLATFORM_LOYALTY_STREAM_CLIENT_IDENTITY_PEM=$BASE/node/secrets/loyalty-client.pem")
+  fi
   # Use the Platform's disposable Premium-purpose client and trust root.
   local_premium_dir="$WORK/portal/certs"
   cat "$local_premium_dir/clients/premium.pem" "$local_premium_dir/clients/premium.key" > "$WORK/profile-b-client.pem"
@@ -1180,9 +1228,32 @@ stage() { # name prerequisite... -- function
   if [[ "$name" == seam_stages && ${STATUS[pvp_world_ready]:-} == PASS ]]; then
     start_runtime_diagnostics "${name}_pvp" "$WORK/pvp-node.log"
   fi
+  local groups=",${NODE_BOOT_E2E_ONLY:-}," row_capture_dir=""
+  groups=${groups//[[:space:]]/}
+  if [[ "$name" == seam_stages && "$NODE_BOOT_WORLD" == 1 ]] &&
+    [[ "$groups" == *,rows,* || "$groups" == ,, ]]; then
+    row_capture_dir=${E2E_ALL_CAPTURE_DIR:-}
+    if [[ -z "$row_capture_dir" ]]; then
+      row_capture_dir=$(mktemp -d "$WORK/captures.XXXXXX")
+    fi
+    if [[ ! -d "$row_capture_dir" || -L "$row_capture_dir" ||
+      -n "$(find "$row_capture_dir" -mindepth 1 -maxdepth 1 -print -quit)" ]]; then
+      STATUS[$name]="FAIL(reused capture directory)"
+      return 0
+    fi
+  fi
   set +e
-  ( set -Eeuo pipefail; source "$VARS"; "$@" ) 2>&1 | tee "$WORK/stage-$name.log"
-  local rc=${PIPESTATUS[0]}
+  (
+    set -Eeuo pipefail
+    source "$VARS"
+    if [[ -n "$row_capture_dir" ]]; then
+      export E2E_ALL_CAPTURE_DIR="$row_capture_dir"
+    fi
+    "$@"
+  ) 2>&1 | tee "$WORK/stage-$name.log"
+  local -a stage_status=("${PIPESTATUS[@]}")
+  local rc=${stage_status[0]}
+  (( rc != 0 )) || rc=${stage_status[1]}
   stop_runtime_diagnostics
   pg_observability_dump "$name" "$rc"
   set -e
@@ -1191,12 +1262,15 @@ stage() { # name prerequisite... -- function
   if [[ $rc == 0 ]]; then
     STATUS[$name]=PASS
     # Row batches must report every selected row even when Rust exits 0.
-    local groups=",${NODE_BOOT_E2E_ONLY:-},"
-    groups=${groups//[[:space:]]/}
-    if [[ "$name" == seam_stages && "$NODE_BOOT_WORLD" == 1 ]] &&
-      [[ "$groups" == *,rows,* || "$groups" == ,, ]] &&
-      ! python3 "$GAME_SOURCE/tools/qualification/node_boot/client_replay.py" --validate "$WORK/stage-$name.log"; then
-      STATUS[$name]="FAIL(row batch)"
+    if [[ -n "$row_capture_dir" ]]; then
+      cp "$WORK/stage-$name.log" "$row_capture_dir/server.log"
+      if ! python3 "$GAME_SOURCE/tools/qualification/node_boot/client_replay.py" --validate "$WORK/stage-$name.log"; then
+        STATUS[$name]="FAIL(row batch)"
+      elif ! E2E_ALL_CAPTURE_DIR="$row_capture_dir" \
+        python3 "$GAME_SOURCE/tools/qualification/node_boot/client_replay.py" "$row_capture_dir/server.log" \
+        | tee -a "$WORK/stage-$name.log"; then
+        STATUS[$name]="FAIL(client replay)"
+      fi
     fi
     # A FAIL row fails its stage even when the stage process exits 0, unless the row is
     # listed in known_fail_rows.txt (debt that every run prints).
@@ -1506,6 +1580,9 @@ character_bootstrap() { # §4.5 Characters from real Platform intents
     ops character bootstrap --socket "$BASE/run/control.sock" --operation-id "$s16_operation"
     ops character bootstrap --socket "$BASE/run/control.sock" --operation-id "$s16_operation"
   fi
+  if s11_selected; then
+    s11_seed_premium_history
+  fi
   evidence "characters=${#BOOTSTRAP_ACCOUNTS[@]} source=platform_intents path=control_socket retry=idempotent"
 }
 
@@ -1673,6 +1750,7 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
   (
     cd "$test_dir"
     env "${NODE_GAMEPLAY_ENV[@]}" "${test_env[@]}" \
+      NODE_BOOT_ASSERTED_LOGOUT_LOG="${node_log:-}" \
       NODE_BOOT_SPELL_MANIFEST="$staged_manifest" \
       NODE_BOOT_CONTROL_SOCKET="$BASE/run/control.sock" \
       NODE_BOOT_ADDRESS="127.0.0.1:${NODE_BOOT_GAME_PORT:-17181}" \

@@ -18,11 +18,37 @@ impl<S: SessionStream> Session<S> {
         use oteryn_protocol_oteryn::highscores::{
             CAPABILITY_HIGHSCORES_V1, COMMAND_TYPE_HIGHSCORES_QUERY_V1,
         };
+        self.capture_highscores_command(
+            CAPABILITY_HIGHSCORES_V1,
+            COMMAND_TYPE_HIGHSCORES_QUERY_V1,
+            payload,
+        )
+        .await
+    }
+
+    /// Retain the original request and reply for a Highscores page or catalogue.
+    pub async fn capture_highscores_command(
+        &mut self,
+        capability: u32,
+        command_type: u32,
+        payload: &[u8],
+    ) -> Result<HighscoresExchange, SessionError> {
+        use oteryn_protocol_oteryn::{highscores, highscores_catalogue as catalogue};
         self.ensure_usable()?;
-        if !self.is_selected(CAPABILITY_HIGHSCORES_V1) {
-            return Err(SessionError::CapabilityNotSelected {
-                capability: CAPABILITY_HIGHSCORES_V1,
-            });
+        if !matches!(
+            (capability, command_type),
+            (
+                highscores::CAPABILITY_HIGHSCORES_V1,
+                highscores::COMMAND_TYPE_HIGHSCORES_QUERY_V1
+            ) | (
+                catalogue::CAPABILITY,
+                catalogue::COMMAND_CATALOGUE | catalogue::COMMAND_QUERY
+            )
+        ) {
+            return Err(FoundationProtocolError::NotSupported.into());
+        }
+        if !self.is_selected(capability) {
+            return Err(SessionError::CapabilityNotSelected { capability });
         }
         let mut capture = HighscoresExchange {
             game_session_id: self.join_snapshot.game_session_id,
@@ -31,11 +57,7 @@ impl<S: SessionStream> Session<S> {
             error_code: 0,
         };
         let result = self
-            .exchange_result(
-                COMMAND_TYPE_HIGHSCORES_QUERY_V1,
-                payload,
-                Some(&mut capture),
-            )
+            .exchange_result(command_type, payload, Some(&mut capture))
             .await;
         self.poison_on_error(result)?;
         Ok(capture)

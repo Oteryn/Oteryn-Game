@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Gate the cloud wrapper's selected client rows on their fresh Rust replays."""
 
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -126,14 +127,28 @@ def replay_targets():
         capture_names("e09", mail.read_text()),
     )]
     targets["e2e_s11"] = [(
-        "oteryn-client-ui", "e2e_s11_ranking_page_replays_into_the_highscores_panel",
+        "oteryn-client", "e2e_s11_ranking_page_replays_into_the_highscores_panel",
         {"s11-expected.txt"} | {
-            f"s11-{label}{suffix}.json"
-            for label in ("before", "experience", "refused", "loyalty", "relog", "relog-loyalty")
-            for suffix in ("", "-wire")
+            f"s11-{label}-wire.json"
+            for label in ("before-catalogue", "before", "experience-catalogue", "prior", "experience",
+                          "refused", "loyalty", "relog-catalogue", "relog", "relog-loyalty")
         },
     )]
     return targets
+
+
+def s11_capture_matches(captures, names, log):
+    records = re.findall(
+        r"^SEAM_EVIDENCE S11_CAPTURE name=(s11-[a-z.-]+) sha256=([a-f0-9]{64})$",
+        log.read_text(errors="replace"), re.MULTILINE,
+    )
+    if len(records) != len(names) or {name for name, _ in records} != names:
+        return False
+    return all(
+        not (captures / name).is_symlink()
+        and hashlib.sha256((captures / name).read_bytes()).hexdigest() == digest
+        for name, digest in records
+    )
 
 
 def replay_cause(row, package, test, names, captures, server, log):
@@ -145,6 +160,8 @@ def replay_cause(row, package, test, names, captures, server, log):
         return "capture-missing"
     if not package or not server:
         return "replay-not-run"
+    if row == "S11" and not s11_capture_matches(captures, names, log):
+        return "capture-invalid"
 
     # S11 is an opt-in live replay. Unit-only runs lack its original frames.
     test_args = ["--nocapture"]
@@ -158,7 +175,9 @@ def replay_cause(row, package, test, names, captures, server, log):
         )
     except OSError:
         return "replay-not-run"
-    log.with_name(f"{log.stem}-{row}.replay.log").write_text(result.stdout)
+    replay_log = log.with_name(f"{log.stem}-{row}.replay.log")
+    replay_log.write_text(result.stdout)
+    print(f"NODE_BOOT_REPLAY row={row} capture={captures} log={replay_log}", file=sys.stderr)
     if result.returncode:
         if re.search(r"^test result: FAILED\.", result.stdout, re.MULTILINE) and (
             "kind: NotFound" in result.stdout or "No such file or directory (os error 2)" in result.stdout
@@ -173,6 +192,8 @@ def replay_cause(row, package, test, names, captures, server, log):
     passed_test = re.search(rf"^test (?:\w+::)*{test} \.\.\. ok$", result.stdout, re.MULTILINE)
     if counts != [("1", "0")] or not passed_test:
         return "replay-failed"
+    if row == "S11" and not s11_capture_matches(captures, names, log):
+        return "capture-invalid"
     if len(server) != 1 or server[0] not in {("e2e_all", "PASS"), ("e2e_capture", "CAPTURED")}:
         return "server-failed"
     return None

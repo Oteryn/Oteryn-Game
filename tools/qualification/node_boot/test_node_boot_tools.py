@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Tests for the node boot knobs, stack reuse, PostgreSQL observability, failure summary and timeline."""
+import hashlib
 from pathlib import Path
 import importlib.util
 import json
@@ -754,19 +755,28 @@ class S11ClientReplayTests(unittest.TestCase):
         for adjacent in (index - 1, index + 1):
             self.assertNotIn('S11.client', replay.selected_rows(f'{adjacent}:1')[0])
         (package, test, files), = replay.replay_targets()['e2e_s11']
-        self.assertEqual(package, 'oteryn-client-ui')
-        self.assertEqual(len(files), 13)
+        self.assertEqual(package, 'oteryn-client')
+        self.assertEqual(len(files), 11)
         with tempfile.TemporaryDirectory() as temporary:
             capture = Path(temporary)
             log = capture / 'rows.log'
             server = [('e2e_capture', 'CAPTURED')]
             with patch.object(replay.subprocess, 'run') as run:
-                for name in files - {'s11-relog-loyalty.json'}:
+                for name in files - {'s11-relog-loyalty-wire.json'}:
                     (capture / name).write_text('current')
                 self.assertEqual(replay.replay_cause('S11', package, test, files, capture, server, log),
                                  'capture-missing')
                 run.assert_not_called()
-                (capture / 's11-relog-loyalty.json').write_text('current')
+                (capture / 's11-relog-loyalty-wire.json').write_text('current')
+                digest = hashlib.sha256(b'current').hexdigest()
+                log.write_text(''.join(f'SEAM_EVIDENCE S11_CAPTURE name={name} sha256={digest}\n'
+                                       for name in sorted(files)))
+                tampered = capture / 's11-relog-loyalty-wire.json'
+                tampered.write_text('edited')
+                self.assertEqual(replay.replay_cause('S11', package, test, files, capture, server, log),
+                                 'capture-invalid')
+                run.assert_not_called()
+                tampered.write_text('current')
                 for count, want in ((0, 'replay-not-run'), (2, 'replay-failed'), (1, None)):
                     run.reset_mock()
                     run.return_value = subprocess.CompletedProcess([], 0,
