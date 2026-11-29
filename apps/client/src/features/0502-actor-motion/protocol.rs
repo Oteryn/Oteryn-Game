@@ -1,9 +1,9 @@
-#[cfg(bevy_shell)]
-use crate::play::PlayLink;
 use crate::play::{
     Outbox,
     mailbox::{Mailbox, lock},
 };
+#[cfg(bevy_shell)]
+use crate::play::{PlayLink, feature_local_text_messages::view::NoticeKind};
 use oteryn_session::{CommandStatus, SessionEvent};
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -40,6 +40,11 @@ impl Outbox {
                 accepted: true,
                 ..pending
             });
+            #[cfg(bevy_shell)]
+            if status == CommandStatus::Rejected {
+                // The Mount reply carries only a status, so use the generic cancel message.
+                mailbox.window_notice(NoticeKind::System, tr!("Sorry, not possible.").into());
+            }
         }
     }
 }
