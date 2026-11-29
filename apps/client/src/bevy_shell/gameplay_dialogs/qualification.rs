@@ -287,6 +287,8 @@ fn run_native_rotation(
     };
     let result = std::sync::Arc::new(std::sync::Mutex::new(None));
     let recorded = result.clone();
+    app.init_resource::<NativeTickError>()
+        .add_systems(PreUpdate, tick_native_view);
     app.add_systems(Last, move |world: &mut World| {
         let result = match state.advance(world) {
             Ok(None) => return,
@@ -310,6 +312,17 @@ fn run_native_rotation(
         .map_err(Into::into)
 }
 
+#[derive(Resource, Default)]
+struct NativeTickError(Option<String>);
+
+fn tick_native_view(mut owner: NonSendMut<HostOwner>, mut error: ResMut<NativeTickError>) {
+    if let Some(play) = owner.play.as_mut()
+        && let Err(failure) = play.view.tick(&play.link)
+    {
+        error.0 = Some(format!("I09 native play ended: {failure:?}"));
+    }
+}
+
 struct NativeRotation {
     session_id: [u8; 16],
     target: ActorPosition,
@@ -327,6 +340,9 @@ struct NativeRotation {
 
 impl NativeRotation {
     fn advance(&mut self, world: &mut World) -> Result<Option<Instant>> {
+        if let Some(error) = world.resource_mut::<NativeTickError>().0.take() {
+            return Err(error.into());
+        }
         let Self {
             session_id,
             target,
@@ -352,8 +368,8 @@ impl NativeRotation {
         let mut rotated = None;
         let mut original = None;
         let ready_to_click = {
-            let mut owner = world.non_send_mut::<HostOwner>();
-            let play = owner.play.as_mut().ok_or("I09 native play missing")?;
+            let owner = world.non_send::<HostOwner>();
+            let play = owner.play.as_ref().ok_or("I09 native play missing")?;
             let feedback = play.link.world_context_feedback();
             if *clicked {
                 observe_rotate_feedback(feedback_seen, feedback.as_deref())?;
@@ -361,19 +377,11 @@ impl NativeRotation {
                     feedback_at.get_or_insert_with(Instant::now);
                 }
             }
-            let tick_started = Instant::now();
-            play.view
-                .tick(&play.link)
-                .map_err(|error| format!("I09 native play ended: {error:?}"))?;
             let orientation = displayed_chair(&play.view, tile, ordinal);
             if *clicked {
                 if let Some(start) = *feedback_at {
-                    require_display_window(start, Instant::now()).map_err(|error| {
-                        format!(
-                            "{error} [chair={orientation:?} play_tick_ms={}]",
-                            tick_started.elapsed().as_millis(),
-                        )
-                    })?;
+                    require_display_window(start, Instant::now())
+                        .map_err(|error| format!("{error} [chair={orientation:?}]"))?;
                 }
                 if rotate_presented(*feedback_seen, orientation) {
                     rotated = Some(textures.check(&play.view, target, true)?);
@@ -428,7 +436,18 @@ impl NativeRotation {
         if ready_to_click {
             let start = *original_ready_at.get_or_insert_with(Instant::now);
             if start.elapsed() >= Duration::from_secs(5) {
-                return Err("I09 original chair never reached the shipped projection".into());
+                let projected = original.is_some_and(|index| {
+                    super::super::scene::qualification_quad_is_projected(world, index)
+                });
+                let diagnostic = if let Some(index) = original {
+                    frame::diagnostic(world, index, &textures.original, &textures.rotated)
+                        .unwrap_or_else(|error| error.to_string())
+                } else {
+                    String::from("chair quad unavailable")
+                };
+                return Err(format!(
+                    "I09 original chair never reached the shipped projection (projected={projected}; {diagnostic})"
+                ).into());
             }
         }
         if *clicked {

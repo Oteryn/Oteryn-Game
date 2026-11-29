@@ -171,6 +171,32 @@ pub(super) fn observe(
     Ok(matches_samples(&samples, |point| read_pixel(size, &rgba, point)).then(Instant::now))
 }
 
+pub(super) fn diagnostic(
+    world: &mut World,
+    index: usize,
+    expected: &ChairTexture,
+    alternate: &ChairTexture,
+) -> Result<String> {
+    let active = active_world_camera(world);
+    let samples = chair_samples(world, index, expected, alternate)?;
+    let Some((size, pixels)) = with_window(world, desktop_pixels)? else {
+        return Ok(format!("camera_active={active}; native window missing"));
+    };
+    let read = |point| read_pixel(size, &pixels, point);
+    let matched = samples
+        .iter()
+        .filter(|&&(point, color)| matches_pixel(color, read(point)))
+        .count();
+    let mismatch = samples.iter().find_map(|&(point, color)| {
+        let actual = read(point);
+        (!matches_pixel(color, actual)).then_some((point, color, actual))
+    });
+    Ok(format!(
+        "camera_active={active}; desktop={size:?}; matches={matched}/{}; first_mismatch={mismatch:?}",
+        samples.len()
+    ))
+}
+
 fn matches_samples(samples: &[Pixel], read: impl Fn(UVec2) -> Option<[u8; 4]>) -> bool {
     samples.len() >= 8
         && samples
