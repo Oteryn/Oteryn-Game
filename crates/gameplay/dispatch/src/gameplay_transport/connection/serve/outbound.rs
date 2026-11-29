@@ -450,6 +450,7 @@ where
                 session.admitted.continuity.item_view = view.continuity();
                 effects::item_move(stream, authority, session, ItemMoveOutcome::Moved, deltas)
                     .await?;
+                inventory_capacity::refresh(stream, authority, session).await?;
             }
         }
         Dispatch::Reply(CommandStatus::Accepted, payload)
