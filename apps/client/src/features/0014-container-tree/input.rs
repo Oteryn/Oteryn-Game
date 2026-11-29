@@ -124,9 +124,10 @@ impl PlayLink {
         self.enqueue_page_seek(&mut mailbox, seek)
     }
     #[cfg(bevy_shell)]
-    pub(crate) fn container_load_contents(
+    pub(crate) fn container_load_contents_page(
         &self,
         source: &oteryn_session::container_tree::ContainerView,
+        offset: u16,
     ) -> bool {
         let mut mailbox = lock(&self.mailbox);
         if mailbox.world_input_blocked()
@@ -140,7 +141,7 @@ impl PlayLink {
         let width = source
             .capacity
             .min(oteryn_session::container_tree::MAX_CONTAINER_VIEW_ENTRIES as u8);
-        let Some(seek) = mailbox.containers.request_full_contents(source, width) else {
+        let Some(seek) = mailbox.containers.request_contents_page(source, offset, width) else {
             return false;
         };
         self.enqueue_page_seek(&mut mailbox, seek)

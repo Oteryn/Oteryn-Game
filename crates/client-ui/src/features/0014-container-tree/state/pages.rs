@@ -15,6 +15,7 @@ const VIEW_COMMAND_WINDOW: Duration = Duration::from_secs(1);
 struct PageRefresh {
     offset: u16,
     retry_at: Option<Instant>,
+    contents_width: Option<u8>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,14 +23,28 @@ pub(super) struct PageMetadata {
     handle: ItemHandle,
     page: ContainerPage,
     needs_refresh: bool,
+    contents: bool,
     refresh: Option<PageRefresh>,
 }
 
 impl PageMetadata {
-    fn covers_capacity(&self, view: &ContainerView) -> bool {
+    fn shows_all_rows(&self, view: &ContainerView) -> bool {
         self.page.offset == 0
-            && self.page.page_size >= view.capacity
-            && self.page.total <= u16::from(self.page.page_size)
+            && ((self.contents && view.entries.len() < usize::from(self.page.page_size))
+                || (self.page.page_size >= view.capacity
+                    && self.page.total <= u16::from(self.page.page_size)))
+    }
+
+    fn display_page(&self) -> ContainerPage {
+        let page = self.page;
+        if page.offset == 0 {
+            ContainerPage {
+                page_size: page.page_size.min(PAGE_SIZE),
+                ..page
+            }
+        } else {
+            page
+        }
     }
 }
 
@@ -37,6 +52,7 @@ impl PageMetadata {
 struct PageRefreshAttempt {
     offset: u16,
     retried: bool,
+    contents: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,9 +85,25 @@ impl ContainerPanel {
                     old.view_id == view.view_id && old.container_handle == view.container_handle
                 })
             {
-                if metadata.covers_capacity(view) {
-                    // A full-width seek keeps all rows visible on subsequent projections.
+                if metadata.contents
+                    && (view.entries.is_empty()
+                        || (metadata.page.offset == u16::from(metadata.page.page_size)
+                            && view.entries.len()
+                                > usize::from(view.capacity)
+                                    .saturating_sub(usize::from(metadata.page.offset))))
+                {
+                    // The former tail cannot contain these rows. The server clamped to page zero.
+                    metadata.page.offset = 0;
+                }
+                if metadata.shows_all_rows(view) {
                     metadata.page.total = view.entries.len() as u16;
+                    metadata.needs_refresh = false;
+                    if metadata
+                        .refresh
+                        .is_some_and(|refresh| refresh.contents_width.is_none())
+                    {
+                        metadata.refresh = None;
+                    }
                 } else if view.capacity != old.capacity
                     || view
                         .entries
@@ -98,9 +130,27 @@ impl ContainerPanel {
             })
     }
 
-    pub fn request_full_contents(
+    /// Raw seek metadata, paired with the current rows for the bulk transfer.
+    pub fn contents_page(&self, view: &ContainerView) -> Option<ContainerPage> {
+        let metadata = self.pages.get(&view.view_id)?;
+        (metadata.contents
+            && metadata.handle == view.container_handle
+            && !metadata.needs_refresh
+            && metadata.refresh.is_none())
+        .then_some(metadata.page)
+    }
+
+    pub fn contents_retry_pending(&self, view_id: u8) -> bool {
+        self.pages.get(&view_id).is_some_and(|page| {
+            page.refresh
+                .is_some_and(|refresh| refresh.contents_width.is_some())
+        })
+    }
+
+    pub fn request_contents_page(
         &mut self,
         source: &ContainerView,
+        offset: u16,
         page_size: u8,
     ) -> Option<ContainerSeek> {
         if !self.pages_selected
@@ -117,14 +167,18 @@ impl ContainerPanel {
         }
         let seek = ContainerSeek {
             view_id: source.view_id,
-            offset: 0,
+            offset,
             page_size,
         };
         self.page_request = Some(PageRequest {
             seek,
             handle: source.container_handle,
             result: None,
-            refresh: None,
+            refresh: Some(PageRefreshAttempt {
+                offset,
+                retried: false,
+                contents: true,
+            }),
         });
         self.pending = true;
         self.feedback = None;
@@ -138,10 +192,7 @@ impl ContainerPanel {
         self.pages
             .get(&view.view_id)
             .filter(|metadata| metadata.handle == view.container_handle)
-            .map(|metadata| ContainerPage {
-                page_size: metadata.page.page_size.min(PAGE_SIZE),
-                ..metadata.page
-            })
+            .map(PageMetadata::display_page)
             .or_else(|| {
                 // An ordinary view supplies all its entries until its first seek.
                 let total = u16::try_from(view.entries.len()).ok()?;
@@ -218,12 +269,14 @@ impl ContainerPanel {
         let refresh = metadata.refresh.take()?;
         let seek = ContainerSeek {
             view_id: view.view_id,
-            offset: if metadata.needs_refresh {
+            offset: if refresh.contents_width.is_none() && metadata.needs_refresh {
                 0
             } else {
                 refresh.offset
             },
-            page_size: metadata.page.page_size.min(PAGE_SIZE).min(view.capacity),
+            page_size: refresh
+                .contents_width
+                .unwrap_or_else(|| metadata.display_page().page_size.min(view.capacity)),
         };
         self.page_request = Some(PageRequest {
             seek,
@@ -232,6 +285,7 @@ impl ContainerPanel {
             refresh: Some(PageRefreshAttempt {
                 offset: refresh.offset,
                 retried: refresh.retry_at.is_some(),
+                contents: refresh.contents_width.is_some(),
             }),
         });
         self.pending = true;
@@ -262,7 +316,7 @@ impl ContainerPanel {
     }
 
     pub fn apply_page_refusal(&mut self, seek: ContainerSeek, received_at: Instant) {
-        // A refusal carries no reason. Only background seeks get a delayed retry.
+        // Refusals carry no reason. Background refreshes and bulk loads get one delayed retry.
         let retry = self
             .page_request
             .filter(|request| request.seek == seek)
@@ -277,6 +331,7 @@ impl ContainerPanel {
             metadata.refresh = Some(PageRefresh {
                 offset: refresh.offset,
                 retry_at: Some(received_at + VIEW_COMMAND_WINDOW),
+                contents_width: refresh.contents.then_some(seek.page_size),
             });
             self.page_request = None;
             self.finish(None);
@@ -336,11 +391,13 @@ impl ContainerPanel {
         if matches {
             let width = u16::from(page.page_size);
             let last = page.total.saturating_sub(1) / width * width;
+            let contents = refresh.is_some_and(|attempt| attempt.contents);
             let refresh = refresh
-                .filter(|_| seek.offset == 0)
+                .filter(|refresh| seek.offset == 0 && !refresh.contents)
                 .map(|refresh| PageRefresh {
                     offset: (refresh.offset / width * width).min(last),
                     retry_at: None,
+                    contents_width: None,
                 })
                 .filter(|refresh| refresh.offset != page.offset);
             self.pages.insert(
@@ -349,6 +406,7 @@ impl ContainerPanel {
                     handle,
                     page,
                     needs_refresh: false,
+                    contents,
                     refresh,
                 },
             );
@@ -367,7 +425,7 @@ impl ContainerPanel {
             let Some(metadata) = self.pages.get_mut(&view.view_id) else {
                 continue;
             };
-            if metadata.covers_capacity(view) {
+            if metadata.shows_all_rows(view) {
                 continue;
             }
             // If the entire projection is identical, a hidden row may have been removed.
@@ -377,6 +435,7 @@ impl ContainerPanel {
             metadata.refresh.get_or_insert(PageRefresh {
                 offset: metadata.page.offset,
                 retry_at: None,
+                contents_width: None,
             });
         }
     }

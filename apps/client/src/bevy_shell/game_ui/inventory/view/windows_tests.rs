@@ -9,6 +9,9 @@ use std::future::Future;
 use std::time::Duration;
 use tokio::io::DuplexStream;
 
+#[path = "windows_tests/racks.rs"]
+mod racks;
+
 type Error = Box<dyn std::error::Error + Send + Sync>;
 const DEADLINE: Duration = Duration::from_secs(5);
 
@@ -88,7 +91,11 @@ async fn fixture(
         .map_err(|e| format!("{e:?}"))?;
     let corpse = wire::item_view::encode_open_container_for(corpse, false, extra.contains(&514))
         .map_err(|e| format!("{e:?}"))?;
-    let tree = tree_bytes(views)?;
+    let tree = if extra.contains(&446) {
+        racks::rack_bytes(views)?
+    } else {
+        tree_bytes(views)?
+    };
     let domains = [
         (1, &spatial),
         (2, &overlay),
