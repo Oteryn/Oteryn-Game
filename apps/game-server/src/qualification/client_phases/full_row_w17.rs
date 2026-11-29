@@ -7,14 +7,9 @@
 //! 2. The player requests Svargrond status and observes the durable idle state.
 //! 3. Before entering, the player sends Advance; the server refuses it with
 //!    WrongState and leaves the complete arena state unchanged.
-//! 4. The player sends Enter. The server must either apply the entry (charging
-//!    player-earned carried money, moving the player into pit one, and spawning
-//!    its opponent) or return an explicit refusal whose unchanged state is
-//!    asserted. An environmental refusal is reported as the failed step, not
-//!    converted into a pass.
-//! 5. After an applied entry the player fights each server-spawned opponent with
-//!    ordinary combat commands, observes the lethal/result deltas, and sends
-//!    Advance after each kill; ten accepted advances end in the reward room.
+//! 4. Pay Halvar, use the sealed door, then step into an entry forcefield.
+//! 5. Fight each server-spawned opponent and step through each west victory
+//!    portal. The tenth portal must land in the reward room.
 //! 6. The player claims a reward, observes its custody delta, repeats the claim
 //!    and expects AlreadyClaimed without another item, then Leaves successfully.
 //! 7. The player requests Tibiadrome status, attempts Enter, and asserts either
@@ -27,8 +22,9 @@
 
 use super::*;
 use oteryn_dev_client::DevClientSession;
-use oteryn_protocol_oteryn::arena::{
-    self as wire, ArenaAction, ArenaDisposition, ArenaState, DromeAction, DromeResult,
+use oteryn_protocol_oteryn::{
+    arena::{self as wire, ArenaAction, ArenaDisposition, ArenaState, DromeAction, DromeResult},
+    world_spatial::{StepDirection, StepDisposition},
 };
 
 struct Journey {
@@ -261,9 +257,16 @@ async fn run(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
 
     character_prep::declare_seeded(
         "W17.full",
-        "knight-level-100,1000-carried-gold,giant-sword,arena-entrance",
+        "knight-level-100,legacy-axe-rope-shovel,1000-carried-gold,giant-sword,halvar-approach",
         "travel and build preparation exceed the row budget",
     );
+    if client
+        .inventory()
+        .and_then(|inventory| inventory.main_backpack.as_ref())
+        .is_none()
+    {
+        return Err("W17 preparation requires the admitted starter backpack".into());
+    }
     let preparation_session = client.join_snapshot().game_session_id;
     request_fixture_control(
         uuid_text(preparation_session.as_bytes()),
@@ -271,7 +274,7 @@ async fn run(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
         "knight".into(),
     )
     .await?;
-    evidence("FIXTURE row=W17.full build=knight level=100");
+    evidence("FIXTURE row=W17.full build=knight level=100 legacy_items=3276:1,3003:1,3457:1");
     character_prep::grant_item(&client, 3035, 10).await?;
     evidence("FIXTURE row=W17.full item=platinum-coin id=3035 quantity=10");
     character_prep::grant_item(&client, 3281, 1).await?;
@@ -283,7 +286,7 @@ async fn run(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
     if client.join_snapshot().game_session_id == preparation_session {
         return Err("W17 fixture admission reused its preparation session".into());
     }
-    assert_position(&client, ENTRANCE)?;
+    assert_position(&client, HALVAR_APPROACH)?;
     let vitals = client
         .actor_vitals()
         .ok_or("W17 missing derived knight vitals")?;
@@ -378,10 +381,7 @@ async fn run(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
     let expected_gold = before_gold
         .checked_sub(1_000)
         .ok_or("W17 entry funding absent")?;
-    let entered = command(&mut client, ArenaAction::Enter).await?;
-    let fee_reply_sequence = client.last_server_sequence();
-    check_pit(entered, 1)?;
-    confirm_position(&mut client, pit_position(1)).await?;
+    let fee_reply_sequence = pay_halvar(&mut client).await?;
     let fees: Vec<i64> = sqlx::query_scalar(
         "SELECT fee_gold_units FROM game_item_fee_burns
          WHERE character_id=$1::uuid AND world_id=$2::uuid AND cause_kind=17 LIMIT 2",
@@ -411,6 +411,30 @@ async fn run(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
     if super::client_row_w17::durable_custody(&mut database, character).await? != expected_custody {
         return Err("W17 entry changed PostgreSQL custody beyond the ten platinum coins".into());
     }
+    let door = provisioning::item_reference(&definitions, 5131)?;
+    let forcefield = provisioning::item_reference(&definitions, 1949)?;
+    enter_first_pit(&mut client, door, forcefield).await?;
+    let entry_receipts: Vec<Vec<u8>> = sqlx::query_scalar(
+        "SELECT reply FROM game_arena_match_receipts
+         WHERE character_id=encode($1,'hex')::uuid AND game_session_id=$2::uuid
+           AND (before_state->>'phase')::int=0 AND (after_state->>'phase')::int=1
+           AND (after_state->>'pit')::int=1 LIMIT 2",
+    )
+    .bind(character.as_slice())
+    .bind(uuid_text(client.join_snapshot().game_session_id.as_bytes()))
+    .fetch_all(&mut database)
+    .await?;
+    let [entry_receipt] = entry_receipts.as_slice() else {
+        return Err("W17 expected exactly one first-pit entry receipt".into());
+    };
+    check_pit(
+        wire::decode_match_result(entry_receipt)
+            .map_err(|error| format!("W17 entry receipt: {error:?}"))?,
+        1,
+    )?;
+
+    let entered = command(&mut client, ArenaAction::Status).await?;
+    check_pit_state(entered, 1)?;
     journey.pass(4, entered)?;
 
     for pit in 1..=10 {
@@ -425,24 +449,45 @@ async fn run(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
         {
             return Err(format!("W17 pit {pit} kill not credited: {victory:?}").into());
         }
-        let next = command(&mut client, ArenaAction::Advance).await?;
+        let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
+        cross_victory_portal(&mut client, pit).await?;
+        let receipts: Vec<Vec<u8>> = sqlx::query_scalar(
+            "SELECT reply FROM game_arena_match_receipts
+             WHERE character_id=encode($1,'hex')::uuid AND game_session_id=$2::uuid
+               AND position(convert_to('oteryn:svargrond-native-step:v1','UTF8') IN native_step_binding) = 1
+               AND (before_state->>'pit')::int=$3
+               AND (before_state->>'phase')::int=2 LIMIT 2",
+        )
+        .bind(character.as_slice())
+        .bind(session)
+        .bind(i32::from(pit))
+        .fetch_all(&mut database)
+        .await?;
+        let [receipt] = receipts.as_slice() else {
+            return Err(format!(
+                "W17 pit {pit} expected one native portal receipt, found {}",
+                receipts.len()
+            )
+            .into());
+        };
+        let receipt = wire::decode_match_result(receipt)
+            .map_err(|error| format!("W17 pit {pit} native portal receipt: {error:?}"))?;
+        let next = command(&mut client, ArenaAction::Status).await?;
         if pit < 10 {
-            check_pit(next, pit + 1)?;
-            confirm_position(&mut client, pit_position(pit + 1)).await?;
+            check_pit(receipt, pit + 1)?;
+            check_pit_state(next, pit + 1)?;
         } else {
-            if next.disposition != ArenaDisposition::Applied
-                || (
-                    next.state.completed_rank,
-                    next.state.active_rank,
-                    next.state.pit,
-                    next.state.phase,
-                ) != (1, 1, 0, 3)
-            {
-                return Err(
-                    format!("W17 final Advance did not complete Greenhorn: {next:?}").into(),
-                );
+            let expected = ArenaState {
+                completed_rank: 1,
+                active_rank: 1,
+                phase: 3,
+                ..ArenaState::default()
+            };
+            if [receipt, next].into_iter().any(|result| {
+                result.disposition != ArenaDisposition::Applied || result.state != expected
+            }) {
+                return Err(format!("W17 final portal did not complete Greenhorn: receipt={receipt:?} status={next:?}").into());
             }
-            confirm_position(&mut client, REWARD_ROOM).await?;
         }
         evidence(&format!(
             "W17_PIT pit={pit} credited=true next={:?}",
@@ -620,6 +665,11 @@ async fn first_inventory_publication(
 // Global documents the route but omits coordinates. The locations come from
 // Crystal 201189f8, data-global/lib/quests/svargrond_arena.lua:10–114.
 const ENTRANCE: (i32, i32, i32) = (32251, 31098, 6);
+// Global describes Halvar's route and the west victory portals. Exact door and
+// forcefield tiles come from Crystal 201189f8 data-global/world/world.otbm.
+const HALVAR_APPROACH: (i32, i32, i32) = (32230, 31098, 7);
+const ENTRY_DOOR: (i32, i32, i32) = (32233, 31100, 7);
+const ENTRY_FORCEFIELD: (i32, i32, i32) = (32238, 31101, 7);
 const REWARD_ROOM: (i32, i32, i32) = (32222, 31080, 6);
 const PIT_CENTERS: [(i32, i32, i32); 10] = [
     (32210, 31098, 7),
@@ -667,15 +717,15 @@ async fn place_at_entrance(clients: &SeamClients<'_>) -> TestResult {
     )
     .bind(uuid_text(&clients.characters[0]))
     .bind(uuid_text(&clients.world))
-    .bind(ENTRANCE.0)
-    .bind(ENTRANCE.1)
-    .bind(i16::try_from(ENTRANCE.2)?)
+    .bind(HALVAR_APPROACH.0)
+    .bind(HALVAR_APPROACH.1)
+    .bind(i16::try_from(HALVAR_APPROACH.2)?)
     .execute(&mut database)
     .await?;
     if placed.rows_affected() != 1 {
         return Err("W17 fixture has no saved position to place".into());
     }
-    evidence("FIXTURE_PLACEMENT row=W17.full account=q_w17 position=32251,31098,6");
+    evidence("FIXTURE_PLACEMENT row=W17.full account=q_w17 position=32230,31098,7");
     Ok(())
 }
 
@@ -690,12 +740,266 @@ fn count(client: &DevClientSession, key: std::num::NonZeroU32) -> TestResult<u64
 }
 
 fn check_pit(reply: wire::ArenaResult, pit: u8) -> TestResult {
-    if reply.disposition != ArenaDisposition::Applied
-        || (reply.state.active_rank, reply.state.pit, reply.state.phase) != (1, pit, 1)
-        || reply.state.remaining_seconds != 360
-    {
+    check_pit_state(reply, pit)?;
+    if reply.state.remaining_seconds != 360 {
         return Err(format!("W17 pit {pit} entry did not apply: {reply:?}").into());
     }
+    Ok(())
+}
+
+fn check_pit_state(reply: wire::ArenaResult, pit: u8) -> TestResult {
+    if reply.disposition != ArenaDisposition::Applied
+        || (reply.state.active_rank, reply.state.pit, reply.state.phase) != (1, pit, 1)
+    {
+        return Err(format!("W17 expected active Greenhorn pit {pit}: {reply:?}").into());
+    }
+    Ok(())
+}
+
+async fn pay_halvar(client: &mut DevClientSession) -> TestResult<u64> {
+    use oteryn_protocol_oteryn::npc_service as npc;
+
+    let halvar = {
+        let entities = client
+            .world_entities()
+            .ok_or("W17 missing Halvar entity view")?;
+        let mut actors = entities.iter().filter(|entity| {
+            entity.kind == oteryn_dev_client::EntityKind::Npc
+                && entity
+                    .display_name
+                    .is_some_and(|name| name.as_str() == Ok("Halvar"))
+        });
+        let actor = actors
+            .next()
+            .ok_or("W17 Global entry: Halvar is absent")?
+            .entity;
+        if actors.next().is_some() {
+            return Err("W17 Global entry: ambiguous Halvar identity".into());
+        }
+        actor
+    };
+
+    // https://www.tibiawiki.com.br/wiki/Barbarian_Arena_Quest
+    let mut confirmation = 0;
+    for text in ["hi", "fight", "greenhorn", "yes"] {
+        let payload = npc::encode_npc_talk_intent(&npc::NpcTalkIntent {
+            npc_actor: halvar,
+            text: text.into(),
+        })
+        .map_err(|error| format!("W17 Halvar {text}: {error:?}"))?;
+        let reply = client
+            .session_mut()
+            .gated_command(
+                npc::CAPABILITY_NPC_SERVICE_V1,
+                npc::COMMAND_TYPE_NPC_TALK_INTENT,
+                &payload,
+            )
+            .await?;
+        if reply.status != CommandStatus::Accepted
+            || npc::decode_npc_intent_result(&reply.payload).ok()
+                != Some(npc::NpcIntentDisposition::Ok)
+        {
+            return Err(format!("W17 Halvar {text} actor={halvar:?}: {reply:?}").into());
+        }
+        let delta = client
+            .session_mut()
+            .read_gated_delta(npc::STATE_DOMAIN_NPC_CONVERSATION, 1)
+            .await?;
+        let conversation = npc::decode_npc_conversation(&delta.payload)
+            .map_err(|error| format!("W17 Halvar {text} conversation: {error:?}"))?;
+        if delta.server_sequence <= reply.server_sequence
+            || conversation.open.map(|(actor, _)| actor) != Some(halvar)
+            || conversation.lines.is_empty()
+        {
+            return Err(
+                format!("W17 Halvar {text}: unexpected conversation {conversation:?}").into(),
+            );
+        }
+        evidence(&format!(
+            "W17_HALVAR text={text} actor={halvar:?} command_id={} server_sequence={}",
+            reply.command_id, reply.server_sequence
+        ));
+        confirmation = reply.server_sequence;
+    }
+    Ok(confirmation)
+}
+
+async fn enter_first_pit(
+    client: &mut DevClientSession,
+    door_definition: std::num::NonZeroU32,
+    forcefield_definition: std::num::NonZeroU32,
+) -> TestResult {
+    use StepDirection::{East, South};
+
+    for (direction, tile) in [
+        (East, (32231, 31098, 7)),
+        (East, (32232, 31098, 7)),
+        (South, (32232, 31099, 7)),
+        (South, (32232, 31100, 7)),
+    ] {
+        native_step(client, direction, tile, tile).await?;
+    }
+    let (digest, origin) = observed_entry_object(client, ENTRY_DOOR, door_definition)?;
+    let oteryn_protocol_oteryn::world_map::MapOrigin::BaseOrdinal {
+        ordinal,
+        object_revision,
+    } = origin
+    else {
+        return Err("W17 Halvar door has no usable fixed placement".into());
+    };
+    let (x, y, floor) = ENTRY_DOOR;
+    let key = crate::map::view::placement_key(
+        crate::map::overlay::TilePos {
+            x: u16::try_from(x)?,
+            y: u16::try_from(y)?,
+            floor: -i8::try_from(floor)?,
+        },
+        ordinal,
+    )
+    .ok_or("W17 Halvar door has an invalid ordinal")?;
+    let mut placement = digest.to_vec();
+    placement.extend(key.to_be_bytes());
+    let used = client.use_object(&placement, object_revision).await?;
+    if used.status != CommandStatus::Accepted
+        || used.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed
+    {
+        return Err(format!("W17 Halvar door at {ENTRY_DOOR:?}: {used:?}").into());
+    }
+
+    for (direction, tile) in [
+        (East, ENTRY_DOOR),
+        (East, (32234, 31100, 7)),
+        (East, (32235, 31100, 7)),
+        (East, (32236, 31100, 7)),
+        (South, (32236, 31101, 7)),
+        (East, (32237, 31101, 7)),
+    ] {
+        native_step(client, direction, tile, tile).await?;
+    }
+    observed_entry_object(client, ENTRY_FORCEFIELD, forcefield_definition)?;
+    native_step(client, East, ENTRY_FORCEFIELD, pit_position(1)).await
+}
+
+fn observed_entry_object(
+    client: &mut DevClientSession,
+    position: (i32, i32, i32),
+    definition: std::num::NonZeroU32,
+) -> TestResult<([u8; 32], oteryn_protocol_oteryn::world_map::MapOrigin)> {
+    use oteryn_protocol_oteryn::world_map::MapDefinition;
+    let map = client
+        .session_mut()
+        .world_map_snapshot()
+        .ok_or("W17 missing live entry map")?;
+    let mut items = map
+        .tiles
+        .iter()
+        .filter(|tile| {
+            (
+                tile.position.x,
+                tile.position.y,
+                i32::from(tile.position.floor),
+            ) == position
+        })
+        .flat_map(|tile| &tile.items)
+        .filter(|item| item.definition == MapDefinition::Item(definition));
+    let item = items
+        .next()
+        .ok_or_else(|| format!("W17 missing entry object at {position:?}"))?;
+    if items.next().is_some() {
+        return Err(format!("W17 ambiguous entry object at {position:?}").into());
+    }
+    Ok((map.header.bundle_digest, item.origin))
+}
+
+async fn cross_victory_portal(client: &mut DevClientSession, pit: u8) -> TestResult {
+    use StepDirection::{North, South, West};
+
+    let (center_x, center_y, floor) = pit_position(pit);
+    let actor = client.world_spatial().actor_position;
+    let (mut x, mut y) = (actor.x, actor.y);
+    let north = if pit == 10 {
+        center_y - 5
+    } else {
+        center_y - 4
+    };
+    if i32::from(actor.floor) != floor
+        || !(center_x - 5..=center_x + 4).contains(&x)
+        || !(north..=north + 9).contains(&y)
+    {
+        return Err(format!("W17 combat ended outside pit {pit}: {actor:?}").into());
+    }
+    while y != center_y {
+        let direction = if y < center_y { South } else { North };
+        y += direction.delta().1;
+        native_step(client, direction, (x, y, floor), (x, y, floor)).await?;
+    }
+    let approach = center_x - 5;
+    while x != approach {
+        x -= 1;
+        native_step(client, West, (x, y, floor), (x, y, floor)).await?;
+    }
+    let destination = if pit == 10 {
+        REWARD_ROOM
+    } else {
+        pit_position(pit + 1)
+    };
+    native_step(client, West, (center_x - 6, center_y, floor), destination).await
+}
+
+async fn native_step(
+    client: &mut DevClientSession,
+    direction: StepDirection,
+    entered: (i32, i32, i32),
+    destination: (i32, i32, i32),
+) -> TestResult {
+    let before = client.world_spatial().actor_position;
+    let (dx, dy) = direction.delta();
+    if (before.x + dx, before.y + dy, i32::from(before.floor)) != entered {
+        return Err(format!(
+            "W17 native route from {before:?} by {direction:?} does not enter {entered:?}"
+        )
+        .into());
+    }
+    let reply = client.step(direction).await?;
+    if reply.disposition == StepDisposition::Blocked {
+        let occupants = client
+            .world_entities()
+            .into_iter()
+            .flat_map(|view| view.iter())
+            .filter(|entity| {
+                (
+                    entity.position.x,
+                    entity.position.y,
+                    i32::from(entity.position.floor),
+                ) == entered
+            })
+            .map(|entity| entity.entity);
+        let occupant = harness_support::route_occupant(
+            client.world_spatial().actor_position == before,
+            occupants,
+        );
+        return Err(format!(
+            "W17 blocked native step {entered:?}: {reply:?}; occupant={occupant:?}"
+        )
+        .into());
+    }
+    if reply.status != CommandStatus::Accepted
+        || reply.disposition != StepDisposition::Moved
+        || reply.world_spatial_delta.as_ref().is_none_or(|delta| {
+            let position = delta.value.actor_position;
+            delta.server_sequence <= reply.result_server_sequence
+                || (position.x, position.y, i32::from(position.floor)) != destination
+        })
+    {
+        return Err(
+            format!("W17 native step {entered:?} expected {destination:?}: {reply:?}").into(),
+        );
+    }
+    evidence(&format!(
+        "W17_NATIVE_STEP entered={entered:?} destination={destination:?} command_id={} server_sequence={}",
+        reply.command_id, reply.result_server_sequence
+    ));
+    tokio::time::sleep(Duration::from_millis(u64::from(reply.step_wait_ms))).await;
     Ok(())
 }
 
