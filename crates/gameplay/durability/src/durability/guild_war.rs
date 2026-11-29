@@ -83,7 +83,7 @@ impl DurabilityRoot {
         })).await?
     }
 
-    /// End at most one bounded page of active wars. The database clock and locked score are the
+    /// End at most one bounded page of due wars. The database clock and locked score are the
     /// facts supplied to the shared rule; current recovery and World assignment authorize writes.
     pub async fn finish_due_guild_wars(
         &self,
@@ -105,7 +105,14 @@ impl DurabilityRoot {
             super::guild::assert_guild_job_world(&mut tx, &node, world)
                 .await
                 .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
-            let rows = sqlx::query("SELECT war_id::text,frag_limit,declaring_frags,opposing_frags,ends_at,floor(extract(epoch FROM transaction_timestamp())*1000)::bigint AS now FROM game_guild_wars WHERE world_id=encode($1,'hex')::uuid AND state=2 ORDER BY war_id LIMIT $2 FOR UPDATE")
+            let rows = sqlx::query(
+                "SELECT war_id::text,frag_limit,declaring_frags,opposing_frags,ends_at,decision.now \
+                 FROM game_guild_wars \
+                 CROSS JOIN (SELECT floor(extract(epoch FROM transaction_timestamp())*1000)::bigint AS now) AS decision \
+                 WHERE world_id=encode($1,'hex')::uuid AND state=2 \
+                   AND (ends_at<=decision.now OR declaring_frags>=frag_limit OR opposing_frags>=frag_limit) \
+                 ORDER BY war_id LIMIT $2 FOR UPDATE OF game_guild_wars",
+            )
                 .bind(world.as_bytes().as_slice()).bind(GUILD_WAR_PASS_MAX).fetch_all(&mut *tx).await?;
             let mut ended = 0usize;
             for row in rows {
