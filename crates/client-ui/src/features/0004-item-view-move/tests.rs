@@ -89,7 +89,7 @@ mod m09_replay {
         );
         let bytes = fs::read(root.join("m09-wire.bin"))?;
         let mut wire = bytes.as_slice();
-        assert_eq!(&take::<5>(&mut wire)?, b"M09W1");
+        assert_eq!(&take::<5>(&mut wire)?, b"M09W2");
         let session = take::<16>(&mut wire)?;
         assert_ne!(session, [0; 16]);
         let session_hex = session
@@ -97,8 +97,28 @@ mod m09_replay {
             .map(|byte| format!("{byte:02x}"))
             .collect::<String>();
         assert_eq!(session_hex, std::env::var("M09_REPLAY_SESSION")?);
+        use oteryn_protocol_oteryn::{npc_service, world_map};
+        let content_generation = take::<32>(&mut wire)?;
+        let bundle_digest = take::<32>(&mut wire)?;
+        let reset_epoch = u64::from_be_bytes(take(&mut wire)?);
+        use oteryn_protocol_oteryn::world_spatial::ActorPosition;
+        let origin = ActorPosition {
+            x: i32::from_be_bytes(take(&mut wire)?),
+            y: i32::from_be_bytes(take(&mut wire)?),
+            floor: i16::from_be_bytes(take(&mut wire)?),
+        };
+        let first_visible_floor = i16::from_be_bytes(take(&mut wire)?);
+        let fresh = u16::from_be_bytes(take(&mut wire)?);
+        let spent = match fresh {
+            4597..=4602 => fresh + 12,
+            629..=634 => fresh + 4180,
+            _ => return Err("M09 unsupported ordinary fresh water appearance".into()),
+        };
+        let rod_buy = u64::from_be_bytes(take(&mut wire)?);
+        let bait_buy = u64::from_be_bytes(take(&mut wire)?);
         let catch = u64::from_be_bytes(take(&mut wire)?);
         let refusal = u64::from_be_bytes(take(&mut wire)?);
+        assert!(rod_buy < bait_buy && bait_buy < catch);
         assert_eq!(catch.checked_add(1), Some(refusal));
         let rod = u32::from_be_bytes(take(&mut wire)?);
         let worm = u32::from_be_bytes(take(&mut wire)?);
@@ -112,6 +132,12 @@ mod m09_replay {
         let mut after = None;
         let mut caught = false;
         let mut refused = false;
+        let mut rod_purchase = false;
+        let mut bait_purchase = false;
+        let mut purchase_reply = None;
+        let mut purchase_intent = None;
+        let mut inventory_revision = None;
+        let mut map_publications = Vec::new();
         let mut catch_intent = None;
         let mut refusal_intent = None;
         while !wire.is_empty() {
@@ -122,6 +148,13 @@ mod m09_replay {
             if envelope.message_type() == MessageType::ClientCommand {
                 let command = envelope
                     .client_command(*generation.get_or_insert(envelope.connection_generation()))?;
+                if command.command_id == rod_buy || command.command_id == bait_buy {
+                    assert_eq!(
+                        command.command_type,
+                        npc_service::COMMAND_TYPE_NPC_TRADE_INTENT
+                    );
+                    assert!(purchase_intent.replace(command.command_id).is_none());
+                }
                 if command.command_id == catch || command.command_id == refusal {
                     assert_eq!(command.command_type, world_object::COMMAND_TYPE_USE_INTENT);
                     let intent = if command.command_id == catch {
@@ -153,6 +186,16 @@ mod m09_replay {
             match envelope.message_type() {
                 MessageType::CommandResult => {
                     let result = decode_command_result(envelope.payload())?;
+                    if result.command_id == rod_buy || result.command_id == bait_buy {
+                        assert_eq!(purchase_intent.take(), Some(result.command_id));
+                        assert_eq!(result.status, CommandStatus::Accepted);
+                        assert_eq!(
+                            npc_service::decode_npc_intent_result(result.payload)
+                                .map_err(|err| io::Error::other(format!("{err:?}")))?,
+                            npc_service::NpcIntentDisposition::Ok,
+                        );
+                        assert!(purchase_reply.replace(result.command_id).is_none());
+                    }
                     if result.command_id == catch || result.command_id == refusal {
                         let expected = if result.command_id == catch {
                             assert!(
@@ -177,6 +220,16 @@ mod m09_replay {
                 }
                 MessageType::StateDelta => {
                     let delta = decode_state_delta(envelope.payload())?;
+                    if caught
+                        && !refused
+                        && delta.domain_id == world_map::STATE_DOMAIN_WORLD_MAP_VIEW
+                    {
+                        assert_eq!(
+                            delta.delta_type,
+                            world_map::DELTA_TYPE_WORLD_MAP_VIEW_DELTA_V1
+                        );
+                        map_publications.push(delta.payload);
+                    }
                     if delta.domain_id != item_view::STATE_DOMAIN_CHARACTER_INVENTORY {
                         continue;
                     }
@@ -184,6 +237,11 @@ mod m09_replay {
                         delta.delta_type,
                         item_view::DELTA_TYPE_CHARACTER_INVENTORY_V1
                     );
+                    if let Some(previous) = inventory_revision {
+                        assert_eq!(delta.base_revision, previous, "M09 inventory revision gap");
+                    }
+                    assert_eq!(delta.base_revision.checked_add(1), Some(delta.new_revision));
+                    inventory_revision = Some(delta.new_revision);
                     let inventory = item_view::decode_character_inventory_with_appearances(
                         delta.payload,
                         true,
@@ -196,13 +254,37 @@ mod m09_replay {
                             "extra inventory publication"
                         );
                     } else {
-                        before = Some(inventory);
+                        let command = purchase_reply
+                            .take()
+                            .ok_or("unattributed pre-catch inventory publication")?;
+                        let attribution = delta
+                            .npc_purchase_attribution
+                            .ok_or("missing BUY attribution")?;
+                        assert!(attribution.command_ids().eq([command]));
+                        if command == rod_buy {
+                            assert!(!rod_purchase && !bait_purchase);
+                            rod_purchase = true;
+                            assert_eq!(
+                                inventory
+                                    .entries
+                                    .iter()
+                                    .filter(|entry| entry.item_definition_ref.get() == rod
+                                        && entry.count.get() == 1)
+                                    .count(),
+                                1
+                            );
+                        } else {
+                            assert_eq!(command, bait_buy);
+                            assert!(rod_purchase && !bait_purchase);
+                            bait_purchase = true;
+                            before = Some(inventory);
+                        }
                     }
                 }
                 other => return Err(format!("unexpected M09 frame {other:?}").into()),
             }
         }
-        assert!(caught && refused);
+        assert!(rod_purchase && bait_purchase && caught && refused);
         let before = before.ok_or("missing bait purchase publication")?;
         let after = after.ok_or("missing first catch publication")?;
         let count = |view: &item_view::CharacterInventory, definition| -> u64 {
@@ -236,7 +318,18 @@ mod m09_replay {
         assert_eq!(collateral(&before), collateral(&after));
 
         let catch_intent = catch_intent.ok_or("missing live catch command")?;
-        assert_eq!(Some(catch_intent), refusal_intent);
+        let control = world_object::decode_use_intent_target(
+            &[
+                world_object::CAPABILITY_ITEM_USE_V1,
+                oteryn_protocol_oteryn::world_interaction::CAPABILITY_WORLD_INTERACTION_V1,
+            ],
+            refusal_intent.ok_or("missing no-bait command")?,
+        )
+        .map_err(|err| io::Error::other(format!("{err:?}")))?;
+        let Some(world_object::MapUseTarget::Object(control_target)) = control.use_with_map_item
+        else {
+            return Err("no-bait command did not target fresh control water".into());
+        };
         let intent = world_object::decode_use_intent_target(
             &[
                 world_object::CAPABILITY_ITEM_USE_V1,
@@ -248,6 +341,50 @@ mod m09_replay {
         let Some(world_object::MapUseTarget::Object(water)) = intent.use_with_map_item else {
             return Err("live catch did not target a water object".into());
         };
+        assert_eq!(control.target, intent.target);
+        assert_eq!(water.expected_revision, 0);
+        assert_eq!(control_target.expected_revision, 0);
+        assert_ne!(water.placement, control_target.placement);
+        let (digest, packed) = water
+            .placement
+            .split_first_chunk::<32>()
+            .ok_or("missing placement digest")?;
+        assert_eq!(*digest, bundle_digest);
+        let key = u64::from_be_bytes(packed.try_into()?);
+        assert_eq!(key >> 48, 0);
+        let at = ActorPosition {
+            x: ((key >> 32) & 0xffff) as i32,
+            y: ((key >> 16) & 0xffff) as i32,
+            floor: ((key >> 8) & 0xff) as i16,
+        };
+        let ordinal = (key & 0xff) as u8;
+        let binding = world_map::MapViewHeader {
+            content_generation,
+            bundle_digest,
+            reset_epoch,
+            origin,
+            first_visible_floor,
+        };
+        let mut depleted = 0;
+        for bytes in map_publications {
+            let delta = world_map::decode_world_map_delta(&binding, bytes)
+                .map_err(|err| io::Error::other(format!("M09 map delta: {err:?}")))?;
+            for tile in delta.tiles.iter().filter(|tile| tile.position == at) {
+                for item in &tile.items {
+                    if let world_map::MapOrigin::BaseOrdinal {
+                        ordinal: observed,
+                        object_revision,
+                    } = item.origin
+                        && observed == ordinal
+                    {
+                        assert_eq!(object_revision, 1);
+                        assert_eq!(item.appearance_id, spent);
+                        depleted += 1;
+                    }
+                }
+            }
+        }
+        assert_eq!(depleted, 1, "M09 catch must deplete the exact target once");
         let held_rod = before
             .entries
             .iter()

@@ -5697,7 +5697,9 @@ async fn pvp_name(client: &mut PvpClient) -> TestResult<String> {
         .ok_or_else(|| "PvP victim ranking omitted own name".into())
 }
 
-pub(super) async fn player_gold(client: &mut DevClientSession) -> TestResult<u64> {
+pub(super) async fn player_balances(
+    client: &mut DevClientSession,
+) -> TestResult<native::atelier::resources::ResourceBalances> {
     use native::atelier::resources as money;
     let reply = client
         .session_mut()
@@ -5710,8 +5712,11 @@ pub(super) async fn player_gold(client: &mut DevClientSession) -> TestResult<u64
     if reply.status != CommandStatus::Accepted {
         return Err(format!("native player balances refused:{reply:?}").into());
     }
-    let balances =
-        money::decode_reply(&reply.payload).map_err(|e| format!("native balances:{e:?}"))?;
+    Ok(money::decode_reply(&reply.payload).map_err(|e| format!("native balances:{e:?}"))?)
+}
+
+pub(super) async fn player_gold(client: &mut DevClientSession) -> TestResult<u64> {
+    let balances = player_balances(client).await?;
     balances
         .carried_gold
         .checked_add(balances.bank_gold)

@@ -10,6 +10,7 @@
 use super::full_row_m09::walk;
 use super::*;
 use oteryn_dev_client::{DevClientSession, ItemEntry};
+use oteryn_protocol_oteryn::world_map::{MapOrigin, MapViewHeader};
 use oteryn_protocol_oteryn::world_object::{
     MapUseTarget, UseDisposition, WorldObjectTarget, decode_use_result,
 };
@@ -179,7 +180,7 @@ async fn buy(
     index: &crate::content::item_ref::ItemDefinitionIndex,
     key: &str,
     count: u32,
-) -> TestResult<NonZeroU32> {
+) -> TestResult<(NonZeroU32, u64)> {
     use oteryn_dev_client::client_runtime::npc_shop as shop;
     use oteryn_protocol_oteryn::npc_service as npc;
     let revision = index
@@ -195,47 +196,26 @@ async fn buy(
         )
         .into());
     }
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let offers: serde_json::Value = serde_json::from_slice(&fs::read(
-        root.join("content/services/trade/trade-00000-00323.json"),
-    )?)?;
+    const VENDOR: &str = "gorn";
+    let name = VENDOR;
     let metadata = oteryn_world_bundle::bundle::visit(
         &fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?,
         |_, _| Ok(()),
     )?;
-    for record in offers["records"]
-        .as_array()
-        .ok_or("step 1 trade records absent")?
-    {
-        let declaration = &record["declaration"];
-        if !declaration["offers"].as_array().is_some_and(|rows| {
-            rows.iter()
-                .any(|offer| offer["item"]["key"] == key && offer["direction"] == "SellToPlayer")
-        }) {
-            continue;
-        }
-        let Some(name) = declaration["identity"]["key"]
-            .as_str()
-            .and_then(|value| value.strip_prefix("oteryn:service.trade."))
-        else {
-            continue;
-        };
-        let Some(vendor) = metadata
-            .npcs
-            .npcs
+    let vendor = metadata
+        .npcs
+        .npcs
+        .iter()
+        .find(|npc| npc.key == "oteryn:npc.gorn")
+        .ok_or("M09 pinned vendor Gorn absent from bundle")?;
+    let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
+        vendor
+            .placements
             .iter()
-            .find(|npc| npc.key == format!("oteryn:npc.{name}"))
-        else {
-            continue;
-        };
-        let Some(path) = route(world, tile(client.world_spatial().actor_position)?, |at| {
-            vendor
-                .placements
-                .iter()
-                .any(|p| p.floor == at.floor && p.x.abs_diff(at.x).max(p.y.abs_diff(at.y)) <= 3)
-        }) else {
-            continue;
-        };
+            .any(|p| p.floor == at.floor && p.x.abs_diff(at.x).max(p.y.abs_diff(at.y)) <= 3)
+    })
+    .ok_or("M09 pinned vendor Gorn unreachable")?;
+    {
         walk(client, world, &path).await?;
         let actor = client
             .world_entities()
@@ -314,7 +294,7 @@ async fn buy(
             }
             let quantity = count;
             let before = units(client, wanted);
-            if key == "oteryn:item.tibia.i3492" {
+            if key == "oteryn:item.tibia.i3483" {
                 client.session_mut().begin_qualification_capture();
             }
             let gold = full_e2ef7::player_gold(client).await?;
@@ -343,6 +323,11 @@ async fn buy(
                 .into());
             }
             settle(client).await?;
+            if client.session_mut().inventory_npc_purchase_command_ids() != [command_id] {
+                return Err(
+                    format!("M09 missing exact purchase attribution for BUY {command_id}").into(),
+                );
+            }
             let after_gold = full_e2ef7::player_gold(client).await?;
             if gold.checked_sub(u64::from(expected_unit_price) * u64::from(quantity))
                 != Some(after_gold)
@@ -356,17 +341,18 @@ async fn buy(
                 )
                 .into());
             }
+            return Ok((wanted, command_id));
         }
-        return Ok(wanted);
     }
-    Err(format!("step 1 no reachable served NPC offer for {key}").into())
+    Err(format!("step 1 no served NPC offer for {key}").into())
 }
 
 fn publish_capture(
     root: &Path,
     client: &mut DevClientSession,
-    catch_command: u64,
-    refusal_command: u64,
+    commands: [u64; 4],
+    map: MapViewHeader,
+    fresh_appearance: u16,
     definitions: [NonZeroU32; 3],
 ) -> TestResult {
     use sha2::{Digest, Sha256};
@@ -380,9 +366,18 @@ fn publish_capture(
         return Err("M09 raw capture is empty".into());
     }
     let session = client.join_snapshot().game_session_id;
-    let mut capture = b"M09W1".to_vec();
+    let mut capture = b"M09W2".to_vec();
     capture.extend(session.as_bytes());
-    for value in [catch_command, refusal_command] {
+    capture.extend(map.content_generation);
+    capture.extend(map.bundle_digest);
+    capture.extend(map.reset_epoch.to_be_bytes());
+    capture.extend(map.origin.x.to_be_bytes());
+    capture.extend(map.origin.y.to_be_bytes());
+    capture.extend(map.origin.floor.to_be_bytes());
+    capture.extend(map.first_visible_floor.to_be_bytes());
+    capture.extend(fresh_appearance.to_be_bytes());
+    let [_, _, catch_command, refusal_command] = commands;
+    for value in commands {
         capture.extend(value.to_be_bytes());
     }
     for definition in definitions {
@@ -408,6 +403,65 @@ fn publish_capture(
     Ok(())
 }
 
+// Crystal Global water pairing (fallback for numeric appearances). Global Fishing
+// documents one fish per tile and the transition to depleted water.
+fn spent_water(appearance: u16) -> Option<u16> {
+    match appearance {
+        4597..=4602 => Some(appearance + 12),
+        629..=634 => Some(appearance + 4180),
+        _ => None,
+    }
+}
+
+fn target_publication(
+    event: &oteryn_dev_client::SessionEvent,
+    object: MapObject,
+) -> Option<(MapViewHeader, u16, u64)> {
+    let oteryn_dev_client::SessionEvent::WorldMap(delta) = event else {
+        return None;
+    };
+    let position = ActorPosition {
+        x: i32::from(object.at.x),
+        y: i32::from(object.at.y),
+        floor: -i16::from(object.at.floor),
+    };
+    delta
+        .value
+        .tiles
+        .iter()
+        .find(|tile| tile.position == position)?
+        .items
+        .iter()
+        .find_map(|item| match item.origin {
+            MapOrigin::BaseOrdinal {
+                ordinal,
+                object_revision,
+            } if ordinal == object.ordinal => {
+                Some((delta.value.header, item.appearance_id, object_revision))
+            }
+            _ => None,
+        })
+}
+
+fn require_depletion(
+    events: &[oteryn_dev_client::SessionEvent],
+    object: MapObject,
+) -> TestResult<MapViewHeader> {
+    let mut publications = events
+        .iter()
+        .filter_map(|event| target_publication(event, object));
+    let (header, appearance, revision) = publications
+        .next()
+        .ok_or("M09 catch had no depletion publication for the caught tile")?;
+    if spent_water(object.appearance) != Some(appearance)
+        || revision != 1
+        || publications.next().is_some()
+    {
+        return Err("M09 caught tile did not make exactly one fresh-to-depleted transition".into());
+    }
+    Ok(header)
+}
+
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let capture_root = std::path::PathBuf::from(required("E2E_ALL_CAPTURE_DIR")?);
     if capture_root.join("m09-wire.bin").exists() {
@@ -424,9 +478,11 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let index = provisioning::item_index()?;
     let mut client = connect_world(clients, 0xb9).await?;
     full_e2ef7::earn_gold(&mut client, world, 151).await?;
-    let rod_ref = buy(&mut client, world, &index, "oteryn:item.tibia.i3483", 1).await?;
-    let worm_ref = buy(&mut client, world, &index, "oteryn:item.tibia.i3492", 1).await?;
+    let (rod_ref, rod_buy) = buy(&mut client, world, &index, "oteryn:item.tibia.i3483", 1).await?;
+    let (worm_ref, bait_buy) =
+        buy(&mut client, world, &index, "oteryn:item.tibia.i3492", 1).await?;
     let fish_ref = reference(&index, 3578)?;
+    let gold_after_buy = full_e2ef7::player_balances(&mut client).await?;
     row.pass(
         "player-acquired-rod-and-bait",
         (units(&client, rod_ref), units(&client, worm_ref)),
@@ -435,37 +491,65 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let start = tile(client.world_spatial().actor_position)?;
     let water = objects(&bytes)?
         .into_iter()
-        .filter(|object| {
-            oteryn_gameplay_items::fishing::is_water(&format!(
-                "oteryn:item.tibia.i{}",
-                object.appearance
-            ))
-        })
+        .filter(|object| spent_water(object.appearance).is_some())
         .filter_map(|object| {
             route(world, start, |at| {
                 at.floor == object.at.floor
+                    && world
+                        .base()
+                        .tile(at.x, at.y, at.floor)
+                        .is_some_and(|tile| !tile.protection_zone())
                     && at.x.abs_diff(object.at.x).max(at.y.abs_diff(object.at.y)) <= 1
             })
             .map(|path| (path, object))
         })
-        .min_by_key(|(path, object)| (path.len(), object.at))
+        .min_by_key(|(path, object)| (path.len(), object.at, object.ordinal))
         .ok_or("step 2 no reachable authored fishing water")?;
     walk(&mut client, world, &water.0).await?;
     let rod = carried(&client, rod_ref).ok_or("step 2 rod not directly carried")?;
     let worms = units(&client, worm_ref);
     let fish = units(&client, fish_ref);
-    let catch_command = client.session_mut().next_command_id();
-    client.take_events();
-    let committed = use_on(
-        &mut client,
-        rod.handle,
-        MapUseTarget::Object(target(world, water.1)?),
-    )
-    .await?;
-    if committed != (CommandStatus::Accepted, UseDisposition::Committed) {
-        return Err(format!("step 2 fishing refused: {committed:?}").into());
+    let selected = target(world, water.1)?;
+    let before = client.inventory().cloned();
+    let mut caught = None;
+    for _ in 0..64 {
+        let command = client.session_mut().next_command_id();
+        client.take_events();
+        let result = use_on(
+            &mut client,
+            rod.handle,
+            MapUseTarget::Object(selected.clone()),
+        )
+        .await?;
+        client.service_liveness(Duration::from_millis(50)).await?;
+        let events = client.take_events();
+        match result {
+            (CommandStatus::Accepted, UseDisposition::Committed) => {
+                let header = require_depletion(&events, water.1)?;
+                if events
+                    .iter()
+                    .filter(|event| matches!(event, oteryn_dev_client::SessionEvent::Inventory(_)))
+                    .count()
+                    != 1
+                {
+                    return Err("M09 catch did not publish exactly one inventory update".into());
+                }
+                caught = Some((command, result, header));
+                break;
+            }
+            (CommandStatus::Accepted, UseDisposition::NothingToUse)
+                if client.inventory() == before.as_ref()
+                    && !events.iter().any(|event| {
+                        matches!(event, oteryn_dev_client::SessionEvent::Inventory(_))
+                            || target_publication(event, water.1).is_some()
+                    }) =>
+            {
+                evidence(&format!("M09_MISS command_id={command}"))
+            }
+            _ => return Err(format!("M09 invalid fishing attempt {command}: {result:?}").into()),
+        }
     }
-    full_row_m09::inventory_publication(&mut client, true).await?;
+    let (catch_command, committed, map) = caught.ok_or("M09 exceeded 64 legal fishing misses")?;
     if committed != (CommandStatus::Accepted, UseDisposition::Committed)
         || units(&client, worm_ref).checked_add(1) != Some(worms)
         || fish.checked_add(1) != Some(units(&client, fish_ref))
@@ -484,12 +568,27 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         return Err("step 3 no-bait refusal requires zero worms after the asserted catch".into());
     }
     let fish = units(&client, fish_ref);
+    let casting_tile = tile(client.world_spatial().actor_position)?;
+    let fresh_control = objects(&bytes)?
+        .into_iter()
+        .filter(|object| {
+            spent_water(object.appearance).is_some()
+                && (object.at, object.ordinal) != (water.1.at, water.1.ordinal)
+                && object.at.floor == casting_tile.floor
+                && casting_tile
+                    .x
+                    .abs_diff(object.at.x)
+                    .max(casting_tile.y.abs_diff(object.at.y))
+                    <= 1
+        })
+        .min_by_key(|object| (object.at, object.ordinal))
+        .ok_or("M09 pinned fishing route has no separate fresh no-bait control")?;
     let refusal_command = client.session_mut().next_command_id();
     let before_refusal = client.inventory().cloned();
     let refusal = use_on(
         &mut client,
         rod.handle,
-        MapUseTarget::Object(target(world, water.1)?),
+        MapUseTarget::Object(target(world, fresh_control)?),
     )
     .await?;
     client.service_liveness(Duration::from_millis(50)).await?;
@@ -505,12 +604,74 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     publish_capture(
         &capture_root,
         &mut client,
-        catch_command,
-        refusal_command,
+        [rod_buy, bait_buy, catch_command, refusal_command],
+        map,
+        water.1.appearance,
         [rod_ref, worm_ref, fish_ref],
     )?;
-    let durable = full_row_m09::logout_and_relog(client, clients).await?;
+    let durable =
+        full_row_m09::logout_and_relog_with_gold(client, clients, Some(gold_after_buy)).await?;
     row.pass("fresh-admission-durable-custody", durable);
 
+    Ok(())
+}
+
+#[test]
+fn m09_depletion_rejects_inventory_only_and_wrong_placement() -> TestResult {
+    use oteryn_dev_client::{SessionEvent, native_session::AppliedDelta};
+    use oteryn_protocol_oteryn::world_map::{MapDefinition, MapItem, MapTile, WorldMapViewDelta};
+    let object = MapObject {
+        at: TilePos {
+            x: 100,
+            y: 101,
+            floor: -7,
+        },
+        ordinal: 0,
+        appearance: 4597,
+    };
+    let at = ActorPosition {
+        x: 100,
+        y: 101,
+        floor: 7,
+    };
+    let header = MapViewHeader {
+        content_generation: [1; 32],
+        bundle_digest: [2; 32],
+        reset_epoch: 0,
+        origin: at,
+        first_visible_floor: 7,
+    };
+    let make = |position, appearance_id, ordinal, object_revision| {
+        SessionEvent::WorldMap(AppliedDelta {
+            server_sequence: 7,
+            base_revision: 1,
+            new_revision: 2,
+            value: WorldMapViewDelta {
+                header,
+                cleared: vec![],
+                tiles: vec![MapTile {
+                    position,
+                    more: false,
+                    ground_speed: 0,
+                    items: vec![MapItem {
+                        definition: MapDefinition::Item(NonZeroU32::MIN),
+                        count: 1,
+                        sub_type: 0,
+                        appearance_id,
+                        origin: MapOrigin::BaseOrdinal {
+                            ordinal,
+                            object_revision,
+                        },
+                    }],
+                }],
+            },
+        })
+    };
+    assert!(require_depletion(&[], object).is_err());
+    assert!(require_depletion(&[make(at, 4597, 0, 1)], object).is_err());
+    assert!(require_depletion(&[make(at, 4609, 1, 1)], object).is_err());
+    assert!(require_depletion(&[make(at, 4609, 0, 0)], object).is_err());
+    assert!(require_depletion(&[make(at, 4609, 0, 1), make(at, 4609, 0, 1)], object).is_err());
+    assert_eq!(require_depletion(&[make(at, 4609, 0, 1)], object)?, header);
     Ok(())
 }

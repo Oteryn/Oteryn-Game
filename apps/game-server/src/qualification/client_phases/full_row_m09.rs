@@ -608,15 +608,33 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
 }
 
 pub(super) async fn logout_and_relog(
-    mut client: DevClientSession,
+    client: DevClientSession,
     clients: &SeamClients<'_>,
 ) -> TestResult<Vec<(u32, u32, u32)>> {
+    logout_and_relog_with_gold(client, clients, None).await
+}
+
+pub(super) async fn logout_and_relog_with_gold(
+    mut client: DevClientSession,
+    clients: &SeamClients<'_>,
+    gold: Option<oteryn_protocol_oteryn::atelier::resources::ResourceBalances>,
+) -> TestResult<Vec<(u32, u32, u32)>> {
+    if let Some(expected) = gold
+        && full_e2ef7::player_balances(&mut client).await? != expected
+    {
+        return Err("M09 gold changed between purchase and logout".into());
+    }
     let old_session = client.join_snapshot().game_session_id;
     let durable = inventory_signature(&client)?;
     let before_release = durable_custody(clients).await?;
     harness_support::asserted_logout(&mut client, clients.url).await?;
     drop(client);
-    let fresh = connect_world(clients, 0xba).await?;
+    let mut fresh = connect_world(clients, 0xba).await?;
+    if let Some(expected) = gold
+        && full_e2ef7::player_balances(&mut fresh).await? != expected
+    {
+        return Err("M09 gold changed after fresh admission".into());
+    }
     if fresh.join_snapshot().game_session_id == old_session
         || inventory_signature(&fresh)? != durable
         || durable_custody(clients).await? != before_release
