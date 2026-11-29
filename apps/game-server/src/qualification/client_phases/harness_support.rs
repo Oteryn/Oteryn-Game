@@ -183,6 +183,55 @@ async fn retry_busy_observed(
     }
 }
 
+/// Send one STEP and require the exact planned landing before advancing the route.
+pub(super) async fn route_step(
+    client: &mut DevClientSession,
+    world: &super::BundleWorld,
+    direction: super::StepDirection,
+) -> TestResult<()> {
+    use super::{StepDisposition, destination, tile};
+    let before = tile(client.world_spatial().actor_position)?;
+    let expected =
+        destination(world, before, direction).ok_or("route step has no planned landing")?;
+    let outcome = client.session_mut().step(direction).await?;
+    let after = tile(client.world_spatial().actor_position)?;
+    if outcome.status != CommandStatus::Accepted
+        || outcome.disposition != StepDisposition::Moved
+        || outcome.world_spatial_delta.is_none()
+        || after != expected
+    {
+        let occupants = client
+            .world_entities()
+            .into_iter()
+            .flat_map(|entities| entities.others())
+            .filter(|entity| {
+                matches!(
+                    entity.kind,
+                    EntityKind::Creature | EntityKind::Npc | EntityKind::Player
+                )
+            })
+            .filter(|entity| tile(entity.position).ok() == Some(expected))
+            .map(|entity| entity.entity);
+        let occupant = if outcome.disposition == StepDisposition::Blocked {
+            Some(route_occupant(after == before, occupants))
+        } else {
+            None
+        };
+        let detail = format!(
+            "route STEP direction={direction:?} from={before:?} expected={expected:?} actual={after:?} occupant={occupant:?} reply={outcome:?}"
+        );
+        super::evidence(&detail);
+        return Err(detail.into());
+    }
+    super::verdict::Harness::global().progress("route-step");
+    if outcome.step_wait_ms != 0 {
+        client
+            .service_liveness(Duration::from_millis(u64::from(outcome.step_wait_ms)))
+            .await?;
+    }
+    Ok(())
+}
+
 /// A stationary Blocked step can detour only around an identified live occupant.
 pub(super) fn route_occupant(
     stationary: bool,

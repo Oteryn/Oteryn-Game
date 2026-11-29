@@ -61,6 +61,7 @@ fn spawn_route(
 async fn travel(
     client: &mut DevClientSession,
     world: &BundleWorld,
+    steps: RouteSteps,
     goal: impl Fn(TilePos) -> bool,
 ) -> TestResult {
     let from = tile(client.world_spatial().actor_position)?;
@@ -71,7 +72,7 @@ async fn travel(
     .ok_or_else(|| {
         format!("no served route from {from:?} avoiding occupied cells and {WOLF_TILE:?}")
     })?;
-    walk(client, world, &path).await
+    steps.walk(client, world, &path).await
 }
 
 pub(super) fn near_vendor_placement(actor: TilePos, placement: TilePos) -> bool {
@@ -87,6 +88,7 @@ pub(super) async fn approach_vendor(
     client: &mut DevClientSession,
     world: &BundleWorld,
     name: &str,
+    steps: RouteSteps,
     near_placement: impl Fn(TilePos) -> bool,
 ) -> TestResult<oteryn_dev_client::EntityRef> {
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -112,7 +114,7 @@ pub(super) async fn approach_vendor(
             if here.x.abs_diff(at.x).max(here.y.abs_diff(at.y)) <= 3 {
                 return Ok(entity);
             }
-            travel(client, world, |cell| {
+            travel(client, world, steps, |cell| {
                 cell.floor == at.floor
                     && cell != at
                     && cell.x.abs_diff(at.x).max(cell.y.abs_diff(at.y)) <= 2
@@ -156,6 +158,7 @@ impl Hunt<'_> {
         client: &mut DevClientSession,
         deadline: Instant,
         sources: &BTreeSet<&str>,
+        steps: RouteSteps,
     ) -> TestResult<(WorldSpatialEntity, ItemHandle)> {
         let names: Vec<_> = sources
             .iter()
@@ -202,7 +205,7 @@ impl Hunt<'_> {
                     format!("hunt budget expired en route to {sources:?} from {from:?}").into(),
                 );
             }
-            walk(client, self.world, &[step]).await?;
+            steps.walk(client, self.world, &[step]).await?;
         }
         // A previous row may have depleted this spawn. Give its live
         // projection time to appear, then try a distinct approach.
@@ -234,7 +237,7 @@ impl Hunt<'_> {
                 if nearby(here, at) {
                     break creature;
                 }
-                travel(client, self.world, |cell| {
+                travel(client, self.world, steps, |cell| {
                     outside_pz(cell) && nearby(cell, at) && cell != at
                 })
                 .await?;
@@ -253,7 +256,7 @@ impl Hunt<'_> {
                             )
                             .into());
                         }
-                        walk(client, self.world, &[step]).await?;
+                        steps.walk(client, self.world, &[step]).await?;
                     }
                 }
                 search_again = Instant::now() + Duration::from_secs(5);
@@ -372,7 +375,9 @@ impl Hunt<'_> {
         // Rat drops are random. Another real kill is the ordinary route after an empty roll.
         for _ in 0..5 {
             *step = kill_step;
-            let killed = self.kill(client, deadline, &BTreeSet::from([RAT])).await?;
+            let killed = self
+                .kill(client, deadline, &BTreeSet::from([RAT]), RouteSteps::Legacy)
+                .await?;
             *step = open_step;
             let corpse = Self::open(client, killed).await?;
             if !corpse.entries.is_empty() {
@@ -386,8 +391,9 @@ impl Hunt<'_> {
         client: &mut DevClientSession,
         deadline: Instant,
         sources: &BTreeSet<&str>,
+        steps: RouteSteps,
     ) -> TestResult<Corpse> {
-        let killed = self.kill(client, deadline, sources).await?;
+        let killed = self.kill(client, deadline, sources, steps).await?;
         Self::open(client, killed).await
     }
 
@@ -538,10 +544,13 @@ async fn decay(
         .into());
     }
     *step = "relogin-retirement";
-    travel(live, hunt.world, |cell| cell == town).await?;
+    travel(live, hunt.world, RouteSteps::Legacy, |cell| cell == town).await?;
     relog(client, clients, 0xc6).await?;
     let fresh = client.as_mut().ok_or("fresh connection absent")?;
-    travel(fresh, hunt.world, |cell| nearby(cell, at)).await?;
+    travel(fresh, hunt.world, RouteSteps::Legacy, |cell| {
+        nearby(cell, at)
+    })
+    .await?;
     if fresh
         .world_entities()
         .ok_or("fresh spatial projection absent")?
@@ -984,7 +993,7 @@ async fn loot_policy(
     }
     filter(live, Action::FilterSelect, Filter::Accept, None).await?;
     let saved = backpack(live).await?;
-    travel(live, hunt.world, |at| at == town).await?;
+    travel(live, hunt.world, RouteSteps::Legacy, |at| at == town).await?;
     relog(client, clients, 0xc7).await?;
     let fresh = client.as_mut().ok_or("fresh connection absent")?;
     if quantities(fresh)? != saved {
@@ -1062,7 +1071,7 @@ async fn shop_quiver(
         .strip_prefix("oteryn:npc.")
         .ok_or("quiver NPC key prefix")?
         .replace('_', " ");
-    let actor = approach_vendor(client, world, &name, |at| {
+    let actor = approach_vendor(client, world, &name, RouteSteps::Legacy, |at| {
         npc.placements.iter().any(|p| {
             near_vendor_placement(
                 at,
@@ -1249,7 +1258,7 @@ async fn quiver(
     if observed != expected {
         return Err(format!("quiver credit expected={expected:?};observed={observed:?}").into());
     }
-    travel(live, hunt.world, |at| at == town).await?;
+    travel(live, hunt.world, RouteSteps::Legacy, |at| at == town).await?;
     relog(client, clients, 0xc8).await?;
     let fresh = client.as_mut().ok_or("fresh connection absent")?;
     let handle = equipped_quiver(fresh, quiver).ok_or("quiver absent after admission")?;
@@ -1419,7 +1428,7 @@ pub(super) async fn run(
     }
 
     let mut client = client.ok_or("E2EF3 connection closed during fresh admission")?;
-    travel(&mut client, world, |at| at == TOWN)
+    travel(&mut client, world, RouteSteps::Legacy, |at| at == TOWN)
         .await
         .map_err(|error| format!("I07 return to town: {error}"))?;
     if tile(client.world_spatial().actor_position)? != TOWN {

@@ -18,6 +18,31 @@ mod full_e2ef3_e2ei_b;
 #[path = "full_e2ef3_e2ei-d.rs"]
 pub(super) mod full_e2ef3_e2ei_d;
 
+#[derive(Clone, Copy)]
+pub(super) enum RouteSteps {
+    Legacy,
+    Once,
+}
+
+impl RouteSteps {
+    async fn walk(
+        self,
+        client: &mut oteryn_dev_client::DevClientSession,
+        world: &BundleWorld,
+        path: &[StepDirection],
+    ) -> TestResult<()> {
+        match self {
+            Self::Legacy => walk(client, world, path).await,
+            Self::Once => {
+                for &direction in path {
+                    harness_support::route_step(client, world, direction).await?;
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
 struct Row {
     id: &'static str,
     source: &'static str,

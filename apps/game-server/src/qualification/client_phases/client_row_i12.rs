@@ -1,4 +1,5 @@
 //! I12: a carried pick refines one shiny stone and the native client renders the live result.
+use super::full_e2ef3::RouteSteps;
 use super::full_e2ef3::full_e2ef3_e2ei_d::{LUBO_SHOP, buy_from_lubo, hunt_for, load_hunt_world};
 use super::harness_support::{CapacityAssertions, CapacityChange, capacity_baseline};
 use super::*;
@@ -417,12 +418,18 @@ async fn acquire_inputs(
         gold,
         1,
         u64::from(PICK_PRICE),
+        RouteSteps::Once,
     )
     .await?;
     evidence("I12_STEP phase=hunt_shiny_stone");
-    hunt_for(&mut live, world, &metadata.spawns, SHINY_STONE, |client| {
-        has(client, stone)
-    })
+    hunt_for(
+        &mut live,
+        world,
+        &metadata.spawns,
+        SHINY_STONE,
+        RouteSteps::Once,
+        |client| has(client, stone),
+    )
     .await?;
 
     let deadline = tokio::time::Instant::now() + Duration::from_secs(150);

@@ -154,7 +154,7 @@ pub(super) async fn hunt_for_carried_gold(
     gold: NonZeroU32,
     minimum: u64,
 ) -> TestResult {
-    hunt_for(client, world, spawns, 3031, |client| {
+    hunt_for(client, world, spawns, 3031, RouteSteps::Legacy, |client| {
         quantities(client).is_ok_and(|stock| carried_coin_count(&stock, gold) >= minimum)
     })
     .await
@@ -262,10 +262,11 @@ pub(in crate::qualification) async fn buy_from_lubo(
     coin: NonZeroU32,
     quantity: u32,
     unit_price: u64,
+    steps: RouteSteps,
 ) -> TestResult<()> {
     let shop = LUBO_SHOP;
-    walk_near(client, world, shop, 2).await?;
-    let target = e2ei_c::approach_vendor(client, world, "Lubo", |at| {
+    walk_near(client, world, shop, 2, steps).await?;
+    let target = e2ei_c::approach_vendor(client, world, "Lubo", steps, |at| {
         e2ei_c::near_vendor_placement(at, shop)
     })
     .await?;
@@ -338,6 +339,7 @@ async fn walk_near(
     world: &BundleWorld,
     target: TilePos,
     range: u16,
+    steps: RouteSteps,
 ) -> TestResult<()> {
     let here = tile(client.world_spatial().actor_position)?;
     let path = route_avoiding(
@@ -350,7 +352,7 @@ async fn walk_near(
         |at| route_available(at) && at != WOLF_BLOCKED_LANDING,
     )
     .ok_or_else(|| format!("no ordinary route from {here:?} to {target:?}"))?;
-    walk(client, world, &path).await
+    steps.walk(client, world, &path).await
 }
 
 async fn wait<T>(
@@ -388,6 +390,7 @@ pub(in crate::qualification) async fn hunt_for(
     world: &QualificationWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
     item: u32,
+    steps: RouteSteps,
     ready: impl Fn(&DevClientSession) -> bool,
 ) -> TestResult<()> {
     if ready(client) {
@@ -422,7 +425,7 @@ pub(in crate::qualification) async fn hunt_for(
     let mut attempts = 0;
     while tokio::time::Instant::now() < deadline {
         let corpse = hunt
-            .hunt_sources(client, deadline, &sources)
+            .hunt_sources(client, deadline, &sources, steps)
             .await
             .map_err(|error| {
                 format!("{key}: acquisition after {attempts} kills from {sources:?}: {error}")
@@ -530,9 +533,14 @@ async fn energy_ring(
     let active = provisioning::item_reference(index, 3088)?;
     if carried(client, base).is_none() && equipped(client, active).is_none() {
         // The Demona chest is outside the town crop. Hunt a compiled loot source instead.
-        hunt_for(client, world, &metadata.spawns, 3051, |client| {
-            carried(client, base).is_some()
-        })
+        hunt_for(
+            client,
+            world,
+            &metadata.spawns,
+            3051,
+            RouteSteps::Legacy,
+            |client| carried(client, base).is_some(),
+        )
         .await?;
     }
     check.action = "equip";
