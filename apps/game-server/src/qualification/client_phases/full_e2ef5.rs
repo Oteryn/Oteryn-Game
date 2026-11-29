@@ -5126,7 +5126,7 @@ async fn tile_items(
         .filter(|item| item.definition == MapDefinition::Item(target_ref) && item.count == 1)
         .ok_or("C16d dropped rope is not the exact top item")?;
     let MapOrigin::Handle(rope_handle) = rope.origin else {
-        return Err("C16d server did not issue a handle for the dropped rope").into());
+        return Err("C16d server did not issue a handle for the dropped rope".into());
     };
     evidence(&format!("C16d Chameleon item={dropped_item} handle={rope_handle} tile={at:?}"));
     let chameleon_boundary = chameleon_wire.received_len()?;

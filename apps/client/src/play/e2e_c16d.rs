@@ -180,10 +180,15 @@ async fn replay(directory: &Path) -> TestResult {
                                 let MapOrigin::Handle(handle) = item.origin else {
                                     return Err("C16d missing issued Chameleon item handle".into());
                                 };
-                                if item.definition != oteryn_session::world_map::MapDefinition::Item(
-                                    ROPE.try_into()?,
-                                ) || command.target != Target::Item(handle) {
-                                    return Err("C16d Chameleon did not use the visible rope handle".into());
+                                if item.definition
+                                    != oteryn_session::world_map::MapDefinition::Item(
+                                        ROPE.try_into()?,
+                                    )
+                                    || command.target != Target::Item(handle)
+                                {
+                                    return Err(
+                                        "C16d Chameleon did not use the visible rope handle".into(),
+                                    );
                                 }
                             }
                             outbox.world_context_run(&mut session, &command).await?;
