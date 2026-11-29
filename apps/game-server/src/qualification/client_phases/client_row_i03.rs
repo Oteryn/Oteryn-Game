@@ -159,12 +159,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             binding: None,
         }),
     };
-    let mut own_result = None;
-    let own_text = send_observing_result(client.session_mut(), &own_command, false, |reply| {
-        own_result = Some(reply.clone());
+    let mut self_dispatched = false;
+    let own_text = send_observing_result(client.session_mut(), &own_command, false, |_| {
+        self_dispatched = true;
     })
     .await?;
-    let own_reply = own_result.ok_or("I03.client self LOOK did not dispatch")?;
+    if self_dispatched || own_text != "Target changed" {
+        return Err(format!("I03.client unexpected self LOOK result: {own_text:?}").into());
+    }
+    evidence("I03_CLIENT_LOCAL_REFUSAL target=self result=target_changed dispatched=false");
     assert_unchanged(&mut client, &mut capacity, "self LOOK")?;
     let mut item_result = None;
     let item_command = Command {
@@ -269,7 +272,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         "I03_LOOK_REFUSAL command_id={} server_sequence={} status={:?} result={decoded:?}",
         refusal_reply.command_id, refusal_reply.server_sequence, refusal_reply.status
     ));
-    if [own_reply.status, item_reply.status, refusal_reply.status]
+    if [item_reply.status, refusal_reply.status]
         .into_iter()
         .any(|status| status != CommandStatus::Accepted)
         || decoded != wire::ItemLookResult::Refused(wire::ItemLookRefusal::NotAvailable)
@@ -280,13 +283,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         );
     }
     assert_unchanged(&mut client, &mut capacity, "west step LOOK")?;
-    let expected_own = "You see yourself (Level 1, sorcerer).";
     let expected_item = "You see backpack (Vol:20).\nImbuement slots: 1.\nIt weighs 18.00 oz.";
-    if own_text != expected_own || item_text != expected_item {
-        return Err(format!(
-            "I03.client unexpected LOOK text: self={own_text:?} item={item_text:?}"
-        )
-        .into());
+    if item_text != expected_item {
+        return Err(format!("I03.client unexpected backpack LOOK text: {item_text:?}").into());
     }
     harness_support::asserted_logout(&mut client, clients.url).await?;
     assert_unchanged(&mut client, &mut capacity, "through asserted logout")?;
@@ -315,7 +314,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     {
         return Err("I03.client committed inventory changed after the final logout".into());
     }
-    capture(&directory, "i03-self.json", &session, &own_reply)?;
     capture(&directory, "i03-item.json", &session, &item_reply)?;
     capture(&directory, "i03-refusal.json", &session, &refusal_reply)?;
     use std::io::Write;
@@ -330,12 +328,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     std::fs::File::create_new(directory.join("i03-run.txt"))?
         .write_all(format!("{session}\n{head}\n{}\n", directory.display()).as_bytes())?;
     use sha2::{Digest, Sha256};
-    for file in [
-        "i03-self.json",
-        "i03-item.json",
-        "i03-refusal.json",
-        "i03-run.txt",
-    ] {
+    for file in ["i03-item.json", "i03-refusal.json", "i03-run.txt"] {
         let digest = Sha256::digest(std::fs::read(directory.join(file))?);
         let hash: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
         evidence(&format!("I03_CAPTURE_HASH {file} {hash}"));

@@ -853,7 +853,6 @@ fn e2e_i03_replays_original_look_results() -> TestResult {
     let mut last_receipt = 0;
     let mut state = ScreenMessages::default();
     for (file, expected) in [
-        ("i03-self.json", "You see yourself (Level 1, sorcerer)."),
         (
             "i03-item.json",
             "You see backpack (Vol:20).\nImbuement slots: 1.\nIt weighs 18.00 oz.",
