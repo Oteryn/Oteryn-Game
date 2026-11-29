@@ -483,6 +483,18 @@ async fn replay_original(root: &Path) -> Result<(), BoxError> {
         }
         if frame.message_type() == MessageType::CommandResult {
             let result = decode_command_result(frame.payload())?;
+            for (expected_command, expected_sequence) in [
+                (command, reply_sequence),
+                (stale_command, stale_sequence),
+                (logout_command, logout_sequence),
+            ] {
+                if result.command_id == expected_command && sequence != expected_sequence {
+                    return Err(format!(
+                        "I09 unexpected reply for command {expected_command} at sequence {sequence}, expected {expected_sequence}"
+                    )
+                    .into());
+                }
+            }
             if sequence == logout_sequence {
                 assert_logout_receipt(logout_command, result)?;
                 logged_out = true;
