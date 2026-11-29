@@ -13,11 +13,8 @@ use std::collections::HashSet;
 use oteryn_simulation_determinism::SemanticTimeMicros;
 
 use super::connection::AdmittedSession;
-use super::{
-    AdmissionRetryBudget, ComposedFreshAdmission, RECONCILE_ATTEMPTS, RECONCILE_BACKOFF,
-    SecureIdentifiers,
-};
 use super::logout::LogoutFenceWait;
+use super::{AdmissionRetryBudget, ComposedFreshAdmission, RECONCILE_ATTEMPTS, SecureIdentifiers};
 use crate::domain::CharacterId;
 use crate::durability::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence,

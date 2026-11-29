@@ -12,7 +12,6 @@ use super::{
     TerminalRelease, UnendedSettle, operator_event,
 };
 use crate::durability::fresh_admission::FreshAdmissionStore;
-use crate::durability::{HolderCheckoutRefusal, observe_holder_checkout_refusal};
 use crate::foundation::{ExactActorRef, GameSessionId, GameSessionState};
 tokio::task_local! {
     static LOGOUT_COMMAND: (u64, u64);
@@ -25,8 +24,6 @@ pub(super) fn with_logout_command<F: std::future::Future>(
 ) -> impl std::future::Future<Output = F::Output> {
     LOGOUT_COMMAND.scope((session_gen, command_id), future)
 }
-
-use std::fmt::Write as _;
 
 #[cfg(test)]
 tokio::task_local! {
@@ -67,37 +64,6 @@ pub enum LogoutReply {
 pub(super) struct LogoutZones {
     pub(super) no_logout: bool,
     pub(super) protection_zone: Option<bool>,
-}
-
-fn log_release_busy(stage: &str, refusal: Option<HolderCheckoutRefusal>) {
-    let mut line = format!("event=logout_busy stage={stage}");
-    if let Some(refusal) = refusal {
-        let _ = write!(line, " waiter={}", refusal.waiter);
-        if let Some(owner) = refusal.owner {
-            let _ = write!(
-                line,
-                " caller={} held_ms={}",
-                owner.caller,
-                owner.held.as_millis(),
-            );
-            if let Some(trace) = owner.trace {
-                let _ = write!(
-                    line,
-                    " holder_trace={}",
-                    super::format_connection_trace(trace)
-                );
-            }
-            if let Some(generation) = owner.connection_generation {
-                let _ = write!(line, " holder_connection_generation={generation}");
-            }
-            if let Some(generation) = owner.lease_generation {
-                let _ = write!(line, " holder_lease_generation={generation}");
-            }
-        } else {
-            line.push_str(" caller=none");
-        }
-    }
-    operator_event(&line);
 }
 
 /// `retry_after_ms` of an in-fight refusal: the time left until `until`, rounded up to whole
@@ -458,13 +424,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             if remaining <= budget.backoff {
                                 budget.backoff = super::HOLDER_RETRY_FLOOR;
                             }
-                            if !channel_switch && LogoutFenceWait::retry(
-                                &mut wait,
-                                &budget,
-                                AdmissionRefusal::Unavailable,
-                                true,
-                            )
-                            .await
+                            if !channel_switch
+                                && LogoutFenceWait::retry(
+                                    &mut wait,
+                                    &budget,
+                                    AdmissionRefusal::Unavailable,
+                                    true,
+                                )
+                                .await
                             {
                                 continue;
                             }

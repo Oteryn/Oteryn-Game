@@ -228,6 +228,11 @@ where
         };
         queue.expected = current;
     }
+    if command.command_type
+        == oteryn_protocol_oteryn::browse_field::COMMAND_TYPE_BROWSE_FIELD_INTENT
+    {
+        super::outbound::qualification_witness("BROWSE_LANDING", session, command_id, &[]);
+    }
     if !wait(stream, authority, session, command_id).await? {
         return Ok(WalkOutcome::Cancelled);
     }

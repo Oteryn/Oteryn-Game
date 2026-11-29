@@ -31,7 +31,10 @@ type Capacity = oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
 struct SpatialFrames {
     armed: bool,
     capacity: Option<Capacity>,
-    frame_times: std::collections::BTreeMap<u64, std::time::Instant>,
+    capacity_frames: Vec<(u64, Capacity)>,
+    command_results: Vec<Vec<u8>>,
+    capacity_audit: Option<harness_support::CapacityAssertions>,
+    committed_weight: u64,
     logout_wire: Option<Vec<u8>>,
     replay_frames: Option<Vec<Vec<u8>>>,
     replay_sent: Vec<u8>,
@@ -48,8 +51,8 @@ impl SpatialFrames {
         let Ok(frame) = decode_wire_envelope(bytes) else {
             return;
         };
-        if self.armed && frame.server_sequence() != 0 {
-            self.frame_times.insert(frame.server_sequence(), std::time::Instant::now());
+        if frame.message_type() == MessageType::CommandResult {
+            self.command_results.push(bytes.to_vec());
         }
         if frame.message_type() != MessageType::StateDelta {
             return;
@@ -70,6 +73,7 @@ impl SpatialFrames {
             ) = sidecar
             {
                 self.capacity = Some(capacity);
+                self.capacity_frames.push((frame.server_sequence(), capacity));
             }
             if self.armed {
                 self.positions
@@ -224,11 +228,130 @@ async fn connect_browse(
         .lock()
         .map_err(|_| "browse observer lock poisoned")?
         .fields = Some(EntityFields::selected(session.selected_capabilities()));
-    // This sidecar is published after admission and may arrive during the first
-    // command if a background durability pass delays its initial read.
+    let initial_sequence = session.last_server_sequence() + 1;
+    let (limit, carried) = committed_capacity(clients).await?;
+    let expected = harness_support::capacity_from_weights(limit, carried)?;
+    {
+        let mut state = observed.lock().map_err(|_| "browse observer lock poisoned")?;
+        state.capacity_audit = Some(harness_support::CapacityAssertions::new(
+            session.selected_capabilities(), expected, carried, initial_sequence,
+        )?);
+        state.committed_weight = carried;
+    }
     wait_capacity_baseline(&mut session, &observed).await?;
+    check_capacity_frames(&observed, &mut None)?;
     verdict::Harness::global().progress("admission");
     Ok((session, observed, stream))
+}
+
+async fn committed_capacity(clients: &SeamClients<'_>) -> TestResult<(u64, u64)> {
+    use oteryn_gameplay_content::content::{ReferenceItemField::Known, native_gameplay::ItemProfilesDocument};
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let profile = native_input()?.item_profiles.as_ref().ok_or("missing pinned item weights")?;
+    let profiles: ItemProfilesDocument = serde_json::from_slice(&profile.bytes)?;
+    let (level, vocation): (i64, String) = sqlx::query_as(
+        "SELECT p.level, coalesce(b.vocation,'none')
+         FROM game_character_progression_state p LEFT JOIN game_character_build_state b USING(character_id)
+         WHERE p.character_id=encode($1,'hex')::uuid",
+    ).bind(clients.characters[1].as_slice()).fetch_one(&mut database).await?;
+    let level = u64::try_from(level)?;
+    // Global Newhaven's rookie curve is 600 oz at level 2, +20 oz/level.
+    // The vocation rows use the pinned Formulae coefficients plus the 200 oz
+    // Newhaven offset documented in D1199.
+    let limit = if vocation == "none" {
+        56_000 + 2_000 * level
+    } else {
+        let formulae: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tools/content-schema/spell-authoring/samples/vocation-vitals-candidate-2026-09-28.json"
+        )))?;
+        let profile = &formulae["vocations"][&vocation];
+        let rookie = profile["rookie_until_level"].as_u64().ok_or("missing Global rookie limit")?;
+        let curve = &profile["capacity"][if level < rookie { "rookie_total" } else { "total" }];
+        let factor = curve["level_factor"].as_i64().ok_or("missing Global capacity factor")?;
+        let offset = curve["offset"].as_i64().ok_or("missing Global capacity offset")?;
+        u64::try_from((i64::try_from(level)? * factor + offset + 200) * 100)?
+    };
+    let items: Vec<(String, String, String)> = sqlx::query_as(
+        "WITH RECURSIVE carried(id) AS (
+            (SELECT item_instance_id FROM game_item_container_slots WHERE character_id=encode($1,'hex')::uuid
+             UNION SELECT item_instance_id FROM game_character_equipment_slots WHERE character_id=encode($1,'hex')::uuid
+             UNION SELECT n.item_instance_id FROM game_item_character_inbox_locations p
+                JOIN game_item_instances pouch ON pouch.item_instance_id=p.item_instance_id
+                JOIN game_item_nested_entries n ON n.parent_item_instance_id=p.item_instance_id
+                WHERE p.character_id=encode($1,'hex')::uuid AND pouch.definition_production_key='oteryn:item.tibia.i23721')
+            UNION SELECT e.item_instance_id FROM carried c JOIN (
+                SELECT item_instance_id,parent_item_instance_id FROM game_item_container_entries
+                UNION SELECT item_instance_id,parent_item_instance_id FROM game_item_nested_entries
+            ) e ON e.parent_item_instance_id=c.id
+         )
+         SELECT definition_production_key,definition_revision_ref,quantity::text
+         FROM carried JOIN game_item_instances i ON i.item_instance_id=carried.id",
+    ).bind(clients.characters[1].as_slice()).fetch_all(&mut database).await?;
+    let mut carried = 0_u64;
+    for (key, revision, count) in items {
+        let record = profiles.records.iter().find(|record|
+            record.production_definition.production_key == key
+                && record.production_definition.revision_ref == revision
+        ).ok_or_else(|| format!("missing pinned item weight: {key}/{revision}"))?;
+        let Known(physical) = &record.semantics.physical else {
+            return Err(format!("unknown item physical data: {key}").into());
+        };
+        let Known(weight) = physical.weight else {
+            return Err(format!("unknown item weight: {key}").into());
+        };
+        carried = carried.checked_add(u64::from(weight) * count.parse::<u64>()?)
+            .ok_or("carried weight overflow")?;
+    }
+    Ok((limit, carried))
+}
+
+fn check_capacity_frames(
+    observed: &Mutex<SpatialFrames>,
+    change: &mut Option<harness_support::CapacityChange>,
+) -> TestResult<()> {
+    let mut state = observed.lock().map_err(|_| "browse observer lock poisoned")?;
+    let frames = std::mem::take(&mut state.capacity_frames);
+    let audit = state.capacity_audit.as_mut().ok_or("missing capacity audit")?;
+    for (sequence, value) in frames {
+        audit.observe_capacity(value, sequence, change)?;
+    }
+    Ok(())
+}
+
+async fn check_move_capacity(
+    clients: &SeamClients<'_>,
+    client: &mut BrowseSession,
+    observed: &Mutex<SpatialFrames>,
+    command: u64,
+    pickup: bool,
+) -> TestResult<()> {
+    let (_, carried) = committed_capacity(clients).await?;
+    let mut change = {
+        let state = observed.lock().map_err(|_| "browse observer lock poisoned")?;
+        let weight_delta = i64::try_from(carried)? - i64::try_from(state.committed_weight)?;
+        if weight_delta == 0 || (weight_delta > 0) != pickup {
+            return Err(format!("command {command} committed unexpected weight delta {weight_delta}").into());
+        }
+        let frame = state.command_results.iter().find(|bytes| {
+            decode_wire_envelope(bytes).ok().and_then(|frame| {
+                oteryn_protocol_oteryn::decode_command_result(frame.payload()).ok()
+            }).is_some_and(|result| result.command_id == command)
+        }).ok_or("missing live item move command result")?;
+        Some(harness_support::CapacityChange::from_command(frame, command, weight_delta)?)
+    };
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            check_capacity_frames(observed, &mut change)?;
+            if change.is_none() {
+                break;
+            }
+            client.service_liveness(Duration::from_millis(100)).await?;
+        }
+        Ok::<(), Box<dyn std::error::Error>>(())
+    }).await.map_err(|_| format!("command {command} missing committed capacity update"))??;
+    observed.lock().map_err(|_| "browse observer lock poisoned")?.committed_weight = carried;
+    Ok(())
 }
 
 async fn wait_capacity_baseline(
@@ -358,45 +481,6 @@ async fn wait_inventory(
     }
 }
 
-async fn wait_for_release_write(database: &mut sqlx::PgConnection, blocker: i32) -> TestResult {
-    loop {
-        let blocked: bool = sqlx::query_scalar(
-            "SELECT EXISTS(
-                 SELECT 1 FROM pg_stat_activity
-                 WHERE datname = current_database()
-                 AND $1 = ANY(pg_blocking_pids(pid))
-             )",
-        )
-        .bind(blocker)
-        .fetch_one(&mut *database)
-        .await?;
-        if blocked {
-            return Ok(());
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-}
-
-async fn require_release_write_before_reply(
-    phase: &str,
-    request: Pin<&mut impl Future<Output = Result<
-        oteryn_dev_client::native_session::LogoutOutcome,
-        oteryn_dev_client::SessionError,
-    >>>,
-    blocked: impl Future<Output = TestResult>,
-) -> TestResult {
-    tokio::select! {
-        biased;
-        early = request => {
-            require_logout(phase, early?)?;
-            Err(format!("step=logout phase={phase} observed=accepted-with-release-locked").into())
-        }
-        waiting = tokio::time::timeout(Duration::from_secs(20), blocked) => {
-            waiting.map_err(|_| format!("step=logout phase={phase} observed=no-blocked-release-write"))?
-        }
-    }
-}
-
 async fn logout(
     clients: &SeamClients<'_>,
     client: &mut BrowseSession,
@@ -405,54 +489,19 @@ async fn logout(
     phase: &str,
 ) -> TestResult {
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
-    let mut monitor = sqlx::PgConnection::connect(clients.url).await?;
-    let blocker: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
-        .fetch_one(&mut database)
-        .await?;
     let before = inventory(client)?.clone();
     observed
         .lock()
         .map_err(|_| "browse observer lock poisoned")?
         .logout_wire = Some(Vec::new());
-    // Hold the current durable row across the initial wire observation. A post-ACK
-    // SELECT alone can miss an ACK sent immediately before the terminal write.
-    let mut release_gate = sqlx::Connection::begin(&mut database).await?;
-    let held = sqlx::query_scalar::<_, String>(
-        "SELECT game_session_id::text FROM game_durability_reconnect_sessions
-         WHERE world_id=encode($1,'hex')::uuid AND session_state=2
-         AND character_id=encode($2,'hex')::uuid FOR UPDATE",
-    )
-    .bind(clients.world.as_slice())
-    .bind(clients.characters[1].as_slice())
-    .fetch_all(&mut *release_gate)
-    .await?;
-    if held.len() != 1 {
-        return Err(format!("step=logout phase={phase} observed=missing-unique-release-holder").into());
-    }
-    let outcome = {
-        let mut request = std::pin::pin!(client.logout());
-        require_release_write_before_reply(
-            phase,
-            request.as_mut(),
-            wait_for_release_write(&mut monitor, blocker),
-        )
-        .await?;
-        release_gate.rollback().await?;
-        request.await?
-    };
+    check_capacity_frames(observed, &mut None)?;
+    let session = client.join_snapshot().game_session_id;
+    let outcome = client.logout().await?;
     let command_id = outcome.command_id;
     require_logout(phase, outcome)?;
-    let active: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM game_durability_reconnect_sessions
-         WHERE world_id=encode($1,'hex')::uuid AND session_state<>3
-         AND (account_id=$2::text::uuid OR character_id=encode($3,'hex')::uuid))",
-    )
-    .bind(clients.world.as_slice())
-    .bind(&clients.accounts[1])
-    .bind(clients.characters[1].as_slice())
-    .fetch_one(&mut database)
-    .await?;
-    require_logout_release(phase, active)?;
+    harness_support::assert_logout_commit_order(
+        &mut database, session.as_bytes(), command_id, outcome.result_server_sequence,
+    ).await?;
     let wire = observed
         .lock()
         .map_err(|_| "browse observer lock poisoned")?
@@ -460,7 +509,9 @@ async fn logout(
         .take()
         .ok_or("logout wire capture missing")?;
     let mut tail = wire.as_slice();
-    harness_support::drain_through_logout(&mut tail, command_id, &[])
+    let mut capacity_audit = observed.lock().map_err(|_| "browse observer lock poisoned")?
+        .capacity_audit.take().ok_or("missing logout capacity audit")?;
+    harness_support::drain_through_logout(&mut tail, command_id, &[], &mut capacity_audit, None)
         .await
         .map_err(|error| format!("step=logout phase={phase} {error}"))?;
     if !tail.is_empty() {
@@ -495,13 +546,6 @@ async fn logout(
         .map_err(|_| format!("step=logout phase={phase} observed=close-timeout"))?;
     require_terminal_close(result)
         .map_err(|error| format!("step=logout phase={phase} {error}").into())
-}
-
-fn require_logout_release(phase: &str, active: bool) -> TestResult {
-    if active {
-        return Err(format!("step=logout phase={phase} observed=accepted-before-release").into());
-    }
-    Ok(())
 }
 
 fn require_terminal_close(read: io::Result<usize>) -> TestResult {
@@ -549,6 +593,7 @@ async fn browse_command(
 ) -> TestResult<(tree::ContainerViewOutcome, u64)> {
     let payload = browse::encode_browse_field_intent(&intent)
         .map_err(|error| format!("step=browse-encode observed={error:?}"))?;
+    let command = client.next_command_id();
     let reply = client
         .gated_command(
             browse::CAPABILITY_BROWSE_FIELD_V1,
@@ -556,9 +601,15 @@ async fn browse_command(
             &payload,
         )
         .await?;
-    require_accepted(reply.status)?;
+    if reply.status != oteryn_protocol_oteryn::CommandStatus::Accepted {
+        evidence(&format!("BrowseRefusal command_id={command} server_sequence={} status={:?}", reply.server_sequence, reply.status));
+        require_accepted(reply.status)?;
+    }
     let outcome = tree::decode_container_view_result(&reply.payload)
         .map_err(|error| format!("step=browse-reply observed={error:?}"))?;
+    if outcome != tree::ContainerViewOutcome::Opened {
+        evidence(&format!("BrowseOutcome command_id={command} server_sequence={} outcome={outcome:?}", reply.server_sequence));
+    }
     Ok((outcome, reply.server_sequence))
 }
 
@@ -661,7 +712,6 @@ fn arm_spatial_observer(observed: &Mutex<SpatialFrames>, client: &BrowseSession)
         return Err("step=browse observed=observer-already-armed".into());
     }
     frames.fields = Some(EntityFields::selected(client.selected_capabilities()));
-    frames.frame_times.clear();
     frames.armed = true;
     Ok(())
 }
@@ -698,8 +748,10 @@ async fn browse_open(
 ) -> TestResult<tree::ContainerView> {
     client.take_events();
     let start = tile(client.world_spatial().actor_position)?;
+    let original_map = client.world_map_snapshot().ok_or("missing Browse map baseline")?;
     arm_spatial_observer(observed, client)?;
     let capacity_before = observed.lock().map_err(|_| "browse observer lock poisoned")?.capacity;
+    let command = client.next_command_id();
     let (outcome, reply_sequence) =
         browse_command(client, browse::BrowseFieldIntent::Open { position: at }).await?;
     if outcome != tree::ContainerViewOutcome::Opened {
@@ -735,7 +787,7 @@ async fn browse_open(
                     ).into());
                 }
             }
-            event if invalid_open_event(&event) => {
+            event if invalid_open_event(&event) || (!expect_walk && browse_map_changed(&event, &original_map)) => {
                 return Err("step=browse-open observed=replacement-or-premature-view".into());
             }
             _ => {}
@@ -745,11 +797,11 @@ async fn browse_open(
         return Err("step=browse observed=unpaired-wire-sidecar".into());
     }
     let expected = if expect_walk {
-        let (landing, _) = landings.last().ok_or("step=browse-open missing-landing")?;
-        let frames = observed.lock().map_err(|_| "browse observer lock poisoned")?;
-        let last = frames.frame_times.get(landing).ok_or("missing landing timestamp")?;
-        let reply = frames.frame_times.get(&reply_sequence).ok_or("missing Opened timestamp")?;
-        require_walk_delay(reply.saturating_duration_since(*last))?;
+        let session = client.join_snapshot().game_session_id;
+        let landed = harness_support::wire_witness("BROWSE_LANDING", session.as_bytes(), command, 0).await?;
+        let sent = harness_support::wire_witness("BROWSE_SEND", session.as_bytes(), command, reply_sequence).await?;
+        let elapsed = u64::try_from(sent.checked_sub(landed).ok_or("Browse witness time overflow")?)?;
+        require_walk_delay(Duration::from_micros(elapsed))?;
         verify_walk(start, target, &landings, reply_sequence, |pos| {
             world.enterable(pos)
                 && ordinary_landing(
@@ -770,6 +822,7 @@ async fn browse_open(
     } else {
         return Err("step=browse-open observed=movement-on-adjacent-open".into());
     };
+    let map = client.world_map_snapshot().ok_or("missing Browse map baseline")?;
     arm_spatial_observer(observed, client)?;
     let delta = client
         .read_gated_delta(
@@ -783,6 +836,7 @@ async fn browse_open(
         client.take_events(),
         take_spatial_positions(observed)?,
         expected,
+        &map,
         capacity_before,
     )?;
     if delta.server_sequence <= reply_sequence || position != expected {
@@ -993,6 +1047,18 @@ fn map_changes_state(
             .any(|tile| !baseline.tiles.contains(tile))
 }
 
+fn browse_map_changed(
+    event: &SessionEvent,
+    map: &oteryn_protocol_oteryn::world_map::WorldMapViewSnapshot,
+) -> bool {
+    match event {
+        SessionEvent::WorldMap(delta) => map_changes_state(map, &delta.value),
+        SessionEvent::WorldMapSnapshot(snapshot) => &snapshot.value != map,
+        SessionEvent::WorldObjectOverlay(_) | SessionEvent::WorldObjectOverlaySnapshot(_) => true,
+        _ => false,
+    }
+}
+
 fn refusal_changed_state(event: &SessionEvent, distant: TilePos) -> bool {
     match event {
         SessionEvent::WorldSpatialEntities(update) => {
@@ -1135,6 +1201,7 @@ async fn close_browse(
     let position = tile(client.world_spatial().actor_position)?;
     let capacity_before = observed.lock().map_err(|_| "browse observer lock poisoned")?.capacity;
     arm_spatial_observer(observed, client)?;
+    let map = client.world_map_snapshot().ok_or("missing Browse map baseline")?;
     let payload = tree::encode_container_view_intent(&tree::ContainerViewIntent::Close { view_id })
         .map_err(|error| format!("step=browse-close {error:?}"))?;
     let reply = client
@@ -1168,6 +1235,7 @@ async fn close_browse(
         client.take_events(),
         take_spatial_positions(observed)?,
         position,
+        &map,
         capacity_before,
     )
 }
@@ -1176,6 +1244,7 @@ fn verify_browse_tail_events(
     events: Vec<SessionEvent>,
     mut positions: std::collections::BTreeMap<u64, ActorPosition>,
     position: TilePos,
+    map: &oteryn_protocol_oteryn::world_map::WorldMapViewSnapshot,
     capacity_before: Option<Capacity>,
 ) -> TestResult {
     for event in events {
@@ -1184,7 +1253,7 @@ fn verify_browse_tail_events(
             if matches!(event, SessionEvent::InventoryCapacity(delta) if Some(delta.value) != capacity_before) {
                 return Err("step=browse observed=capacity-change-in-view-tail".into());
             }
-        } else if invalid_open_event(&event)
+        } else if browse_map_changed(&event, map) || invalid_open_event(&event)
             || refusal_changed_state(&event, position)
                 && matches!(
                     event,
@@ -1227,6 +1296,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     assert_empty_field(&empty)?;
     close_browse(&mut client, &observed, empty.view_id).await?;
     let initial = inventory(&client)?.clone();
+    let initial_capacity = observed.lock().map_err(|_| "browse observer lock poisoned")?.capacity;
     let mut after_drop = initial.clone();
     if after_drop.entries.len() < 2 {
         return Err("step=drop observed=fewer-than-two-backpack-stacks".into());
@@ -1241,13 +1311,21 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     {
         return Err("step=drop observed=ambiguous-pickup-stack".into());
     }
+    let command = client.next_command_id();
     drop_first(&mut client, second, &after_drop).await?;
+    check_move_capacity(clients, &mut client, &observed, command, false).await?;
     after_drop.entries.remove(0);
+    let command = client.next_command_id();
     drop_first(&mut client, first, &after_drop).await?;
+    check_move_capacity(clients, &mut client, &observed, command, false).await?;
+    let after_drop_capacity = observed.lock().map_err(|_| "browse observer lock poisoned")?.capacity;
     logout(clients, &mut client, &observed, &stream, "drop-relog").await?;
     let (mut client, observed, stream) = connect_browse(clients).await?;
     if persisted_inventory(inventory(&client)?) != persisted_inventory(&after_drop) {
         return Err("step=drop-relog observed=wrong-backpack-or-equipment".into());
+    }
+    if observed.lock().map_err(|_| "browse observer lock poisoned")?.capacity != after_drop_capacity {
+        return Err("step=drop-relog wrong capacity".into());
     }
     let after_drop_relog = inventory(&client)?.clone();
     if tile(client.world_spatial().actor_position)? != t0 {
@@ -1346,6 +1424,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     expected_pickup.entries.insert(0, item_properties(&second));
     let pickup_id = client.next_command_id();
     take_entry(&mut client, &view.entries[0], &view, &expected_pickup).await?;
+    check_move_capacity(clients, &mut client, &observed, pickup_id, true).await?;
     write_browse_replay(
         &observed,
         client.selected_capabilities(),
@@ -1362,7 +1441,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     verify_stack_order(&single, &[first])?;
     let mut expected_pickup = inventory(&client)?.clone();
     expected_pickup.entries.insert(0, item_properties(&first));
+    let command = client.next_command_id();
     take_entry(&mut client, &single.entries[0], &single, &expected_pickup).await?;
+    check_move_capacity(clients, &mut client, &observed, command, true).await?;
     if persisted_inventory(inventory(&client)?) != persisted_inventory(&initial) {
         return Err("step=restore observed=wrong-backpack-or-equipment".into());
     }
@@ -1370,6 +1451,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let (mut relogged, observed, stream) = connect_browse(clients).await?;
     if persisted_inventory(inventory(&relogged)?) != persisted_inventory(&initial) {
         return Err("step=pickup-relog observed=wrong-backpack-or-equipment".into());
+    }
+    if observed.lock().map_err(|_| "browse observer lock poisoned")?.capacity != initial_capacity {
+        return Err("step=pickup-relog wrong capacity".into());
     }
     if tile(relogged.world_spatial().actor_position)? != arrived {
         return Err("step=relog observed=walk-to-position-not-restored".into());
@@ -1717,9 +1801,9 @@ fn browse_audit_distinguishes_paired_advisory_frames_from_movement() -> TestResu
             free: 99
         })
     )?);
-    assert!(verify_browse_tail_events(vec![event.clone()], [(12, position)].into(), distant,
+    assert!(verify_browse_tail_events(vec![event.clone()], [(12, position)].into(), distant, &map,
         Some(InventoryCapacity {capacity: 100, free: 99})).is_err());
-    verify_browse_tail_events(vec![event], [(12, position)].into(), distant,
+    verify_browse_tail_events(vec![event], [(12, position)].into(), distant, &map,
         Some(InventoryCapacity {capacity: 100, free: 100}))?;
     assert!(
         verify_browse_tail_events(
@@ -1731,10 +1815,30 @@ fn browse_audit_distinguishes_paired_advisory_frames_from_movement() -> TestResu
             })],
             Default::default(),
             distant,
+            &map,
             None,
         )
         .is_err()
     );
+    let neighbor = ActorPosition { x: position.x + 1, ..position };
+    let mut map = map;
+    map.tiles.push(oteryn_protocol_oteryn::world_map::MapTile {
+        position: neighbor,
+        items: Vec::new(),
+        more: false,
+        ground_speed: 0,
+    });
+    let cleared = SessionEvent::WorldMap(AppliedDelta {
+        server_sequence: 14,
+        base_revision: 2,
+        new_revision: 3,
+        value: oteryn_protocol_oteryn::world_map::WorldMapViewDelta {
+            header: map.header,
+            tiles: Vec::new(),
+            cleared: vec![neighbor],
+        },
+    });
+    assert!(verify_browse_tail_events(vec![cleared], Default::default(), distant, &map, None).is_err());
     assert!(positions.is_empty());
     Ok(())
 }
@@ -1920,35 +2024,10 @@ fn browse_audit_reports_logout_refusal() -> TestResult {
 }
 
 #[test]
-fn browse_audit_rejects_accepted_while_terminal_write_is_blocked() -> TestResult {
-    use oteryn_dev_client::native_session::LogoutOutcome;
-    use oteryn_protocol_oteryn::{CommandStatus, logout::LogoutResult};
-
-    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
-    runtime.block_on(async {
-        let accepted = LogoutOutcome {
-            command_id: 2,
-            status: CommandStatus::Accepted,
-            result: Some(LogoutResult::Accepted),
-            result_server_sequence: 9,
-        };
-        let mut early = std::pin::pin!(std::future::ready(Ok(accepted)));
-        let outcome = require_release_write_before_reply("test", early.as_mut(), async { Ok(()) }).await;
-        assert_eq!(
-            outcome.unwrap_err().to_string(),
-            "step=logout phase=test observed=accepted-with-release-locked"
-        );
-        let mut pending = std::pin::pin!(std::future::pending());
-        require_release_write_before_reply("test", pending.as_mut(), async { Ok(()) }).await
-    })
-}
-
-#[test]
 fn browse_audit_rejects_frames_after_logout_result() -> TestResult {
     assert!(require_terminal_close(Ok(1)).is_err());
     assert!(require_terminal_close(Err(io::ErrorKind::ConnectionReset.into())).is_err());
     require_terminal_close(Ok(0))?;
     assert!(require_terminal_close(Err(io::ErrorKind::UnexpectedEof.into())).is_err());
-    assert!(require_logout_release("test", true).is_err());
-    require_logout_release("test", false)
+    Ok(())
 }

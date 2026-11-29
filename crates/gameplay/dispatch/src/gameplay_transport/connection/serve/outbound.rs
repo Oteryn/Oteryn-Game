@@ -20,6 +20,26 @@ pub(super) async fn write_frame<W: AsyncWrite + Unpin>(
     })?
 }
 
+pub(super) fn qualification_witness(event: &str, session: &ServeState, command: u64, frame: &[u8]) {
+    if std::env::var_os("OTERYN_QUALIFICATION_LOGOUT_WITNESS").is_none() {
+        return;
+    }
+    let sequence = if frame.is_empty() {
+        0
+    } else if let Ok(frame) = decode_wire_envelope(frame) {
+        frame.server_sequence()
+    } else {
+        return;
+    };
+    if let Ok(time) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+        eprintln!(
+            "QUALIFICATION_{event} session={:02x?} command={command} sequence={sequence} unix_us={}",
+            session.admitted.game_session_id.as_bytes(),
+            time.as_micros(),
+        );
+    }
+}
+
 pub(super) fn movement_magic_effect_event(
     ordinal: u32,
     position: crate::map::overlay::TilePos,
@@ -101,6 +121,9 @@ where
         // the transport closes cleanly; a failed write is no control loss either. A second
         // logout read before this result is still the `LOGOUT-RL-01` protocol error, but the
         // committed release keeps this a logout end.
+        if matches!(dispatch, Dispatch::Logout(LogoutResult::Accepted)) {
+            qualification_witness("LOGOUT_SEND", session, command.command_id, &result);
+        }
         if cooldowns::write_batch(stream, &cooldown_frames, Some(&result))
             .await
             .is_ok()
@@ -120,6 +143,11 @@ where
             .await;
         }
         return Err(ServeEnd::LoggedOut);
+    }
+    if command.command_type
+        == oteryn_protocol_oteryn::browse_field::COMMAND_TYPE_BROWSE_FIELD_INTENT
+    {
+        qualification_witness("BROWSE_SEND", session, command.command_id, &result);
     }
     cooldowns::write_batch(stream, &cooldown_frames, Some(&result)).await?;
     // Native movement can commit an activity return and retire this actor.

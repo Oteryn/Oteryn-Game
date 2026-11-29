@@ -6,10 +6,8 @@ use super::TestResult;
 
 use oteryn_dev_client::DevClientSession;
 use oteryn_dev_client::native_session::{LogoutOutcome, SessionError, read_frame};
-use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
-use oteryn_protocol_oteryn::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY;
-use oteryn_protocol_oteryn::world_spatial_entities::{DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2, DeltaSidecar, EntityFields, decode_world_spatial_entities_delta_with_sidecar};
 use oteryn_protocol_oteryn::container_tree::STATE_DOMAIN_CONTAINER_VIEWS;
+use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
 use oteryn_protocol_oteryn::item_view::{
     STATE_DOMAIN_CHARACTER_INVENTORY, STATE_DOMAIN_OPEN_CONTAINER,
 };
@@ -18,10 +16,15 @@ use oteryn_protocol_oteryn::npc_service::{
     STATE_DOMAIN_NPC_CONVERSATION, STATE_DOMAIN_NPC_TRADE_WINDOW,
 };
 use oteryn_protocol_oteryn::quest_log::STATE_DOMAIN_QUEST_LOG;
+use oteryn_protocol_oteryn::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY;
+use oteryn_protocol_oteryn::world_spatial_entities::{
+    DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2, DeltaSidecar, EntityFields,
+    decode_world_spatial_entities_delta_with_sidecar,
+};
 use oteryn_protocol_oteryn::world_spatial_entities::{EntityKind, EntityRef, WorldSpatialEntity};
 use oteryn_protocol_oteryn::{
-    CommandStatus, Direction, MessageType, StateDeltaView, decode_command_result, decode_state_delta,
-    decode_wire_envelope,
+    CommandStatus, Direction, MessageType, StateDeltaView, decode_command_result,
+    decode_state_delta, decode_wire_envelope,
 };
 use std::time::Duration;
 use tokio::io::AsyncRead;
@@ -52,17 +55,9 @@ pub(super) async fn asserted_logout(
         if outcome.status != CommandStatus::Accepted || outcome.result != Some(LogoutResult::Accepted) {
             return Err(format!("asserted logout refused: {outcome:?}").into());
         }
-        let released: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM game_durability_reconnect_sessions
-             WHERE game_session_id=encode($1,'hex')::uuid AND session_state=3
-               AND current_transport_ref IS NULL)",
-        )
-        .bind(session.as_bytes().as_slice())
-        .fetch_one(&mut database)
-        .await?;
-        if !released {
-            return Err(format!("release absent at Accepted logout: session={session:?} {outcome:?}").into());
-        }
+        assert_logout_commit_order(
+            &mut database, session.as_bytes(), outcome.command_id, outcome.result_server_sequence,
+        ).await?;
         client.session_mut().drain_through_logout(outcome).await?;
         super::evidence(&format!("ASSERTED_LOGOUT session={session:?} command_id={} server_sequence={} tls=close_notify release=observed", outcome.command_id, outcome.result_server_sequence));
         if let Some(path) = std::env::var_os("NODE_BOOT_ASSERTED_LOGOUT_LOG").filter(|path| !path.is_empty()) {
@@ -78,6 +73,59 @@ pub(super) async fn asserted_logout(
         }
         Ok(outcome)
     }).await
+}
+
+pub(super) async fn assert_logout_commit_order(
+    database: &mut sqlx::PgConnection,
+    session: &[u8; 16],
+    command: u64,
+    sequence: u64,
+) -> TestResult<()> {
+    let committed: Option<i64> = sqlx::query_scalar(
+        "SELECT (extract(epoch FROM pg_xact_commit_timestamp(xmin)) * 1000000)::bigint
+         FROM game_durability_reconnect_sessions
+         WHERE game_session_id=encode($1,'hex')::uuid AND session_state=3
+           AND current_transport_ref IS NULL",
+    )
+    .bind(session.as_slice())
+    .fetch_optional(database)
+    .await?
+    .flatten();
+    let sent = wire_witness("LOGOUT_SEND", session, command, sequence).await?;
+    require_commit_before_send(committed, Some(sent))
+}
+
+pub(super) async fn wire_witness(
+    event: &str,
+    session: &[u8; 16],
+    command: u64,
+    sequence: u64,
+) -> TestResult<i64> {
+    let path = std::env::var_os("NODE_BOOT_ASSERTED_LOGOUT_LOG")
+        .ok_or("wire emission witness log unavailable")?;
+    let prefix = format!(
+        "QUALIFICATION_{event} session={session:02x?} command={command} sequence={sequence} unix_us="
+    );
+    use tokio::io::AsyncBufReadExt;
+    let mut lines = tokio::io::BufReader::new(tokio::fs::File::open(path).await?).lines();
+    let mut sent = None;
+    while let Some(line) = lines.next_line().await? {
+        if let Some(time) = line.strip_prefix(&prefix) {
+            if sent.replace(time.parse::<i64>()?).is_some() {
+                return Err(format!("duplicate {event} witness").into());
+            }
+        }
+    }
+    sent.ok_or_else(|| {
+        format!("missing {event} witness for command {command} sequence {sequence}").into()
+    })
+}
+
+fn require_commit_before_send(committed: Option<i64>, sent: Option<i64>) -> TestResult<()> {
+    if !matches!((committed, sent), (Some(commit), Some(send)) if commit < send) {
+        return Err(format!("logout release must commit before Accepted emission: commit_us={committed:?} send_us={sent:?}").into());
+    }
+    Ok(())
 }
 
 fn logout_recovery_trace<'a>(line: &'a str, session: &str) -> Option<&'a str> {
@@ -157,6 +205,20 @@ async fn retry_busy_observed<T>(
     }
 }
 
+#[allow(dead_code)]
+pub(super) fn route_occupant(
+    stationary: bool,
+    occupants: impl IntoIterator<Item = EntityRef>,
+) -> TestResult<EntityRef> {
+    if !stationary {
+        return Err("Blocked route step changed actor position".into());
+    }
+    occupants
+        .into_iter()
+        .next()
+        .ok_or_else(|| "Blocked route tile has no visible occupant".into())
+}
+
 /// A publication the row explicitly permits once in the logout tail.
 // Row migrations are separate from the shared harness lane.
 #[allow(dead_code)]
@@ -219,6 +281,13 @@ impl CapacityChange {
     }
 }
 
+pub(super) fn capacity_from_weights(limit: u64, carried: u64) -> TestResult<InventoryCapacity> {
+    Ok(InventoryCapacity {
+        capacity: u32::try_from(limit)?,
+        free: u32::try_from(limit.saturating_sub(carried))?,
+    })
+}
+
 /// Checks capacity sidecars in wire order from admission through logout.
 #[allow(dead_code)] // Row migrations are separate from the shared harness lane.
 pub(in crate::qualification) struct CapacityAssertions {
@@ -237,8 +306,8 @@ impl CapacityAssertions {
         carried: u64,
         initial_sequence: u64,
     ) -> TestResult<Self> {
-        if InventoryCapacity::from_carried(u64::from(committed_at_admission.capacity), carried)
-            != Some(committed_at_admission)
+        if capacity_from_weights(u64::from(committed_at_admission.capacity), carried)?
+            != committed_at_admission
         {
             return Err("admission capacity disagrees with committed weight".into());
         }
@@ -271,6 +340,15 @@ impl CapacityAssertions {
         let Some(DeltaSidecar::InventoryCapacity(current)) = sidecar else {
             return Ok(());
         };
+        self.observe_capacity(current, sequence, expected_change)
+    }
+
+    pub(in crate::qualification) fn observe_capacity(
+        &mut self,
+        current: InventoryCapacity,
+        sequence: u64,
+        expected_change: &mut Option<CapacityChange>,
+    ) -> TestResult<()> {
         match self.last {
             None => {
                 if current != self.committed_at_admission || sequence != self.initial_sequence {
@@ -299,8 +377,7 @@ impl CapacityAssertions {
                     .checked_add_signed(change.weight_delta)
                     .ok_or("capacity weight delta overflow")?;
                 let expected =
-                    InventoryCapacity::from_carried(u64::from(previous.capacity), carried)
-                        .ok_or("capacity expected value out of range")?;
+                    capacity_from_weights(u64::from(previous.capacity), carried)?;
                 if current != expected {
                     return Err(format!("capacity command={:?} after_sequence={} expected {expected:?}, got {current:?}", change.command_id, change.after_sequence).into());
                 }

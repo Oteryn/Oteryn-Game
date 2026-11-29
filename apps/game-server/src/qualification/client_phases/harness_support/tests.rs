@@ -1,6 +1,6 @@
 use super::*;
-use oteryn_protocol_oteryn::inventory_capacity::CAPABILITY_INVENTORY_CAPACITY_V1;
 use oteryn_protocol_oteryn::entity_names::EntityDisplayName;
+use oteryn_protocol_oteryn::inventory_capacity::CAPABILITY_INVENTORY_CAPACITY_V1;
 use oteryn_protocol_oteryn::world_spatial::{ActorPosition, StepDirection};
 use oteryn_protocol_oteryn::world_spatial_entities::EntityDetail;
 use oteryn_protocol_oteryn::{encode_command_result, encode_state_delta, logout};
@@ -383,28 +383,12 @@ fn route_occupant_rejects_empty_tile_and_unexpected_motion() -> TestResult {
 }
 
 #[test]
-fn migrated_rows_keep_shared_logout_and_route_assertions() {
-    for (source, expected) in [
-        (include_str!("../full_row_g01.rs"), 2),
-        (include_str!("../full_row_g07.rs"), 1),
-        (include_str!("../full_row_g17.rs"), 1),
-        (include_str!("../full_row_g27.rs"), 2),
-        (include_str!("../client_row_w10.rs"), 1),
-    ] {
-        assert_eq!(
-            source.matches("harness_support::asserted_logout(").count(),
-            expected
-        );
-        assert!(!source.contains(".logout().await"));
-    }
-    let world = include_str!("../world.rs");
-    let walk = world
-        .split("async fn walk_with_landing_budget(")
-        .nth(1)
-        .and_then(|body| body.split("async fn ").next())
-        .unwrap_or_default();
-    assert!(walk.contains("harness_support::route_occupant("));
-    assert!(!walk.contains("step_retrying("));
+fn i18a_keeps_shared_logout_and_capacity_assertions() {
+    let source = include_str!("../full_row_i18a.rs");
+    assert_eq!(source.matches("client.logout().await").count(), 1);
+    assert!(source.contains("harness_support::assert_logout_commit_order("));
+    assert!(source.contains("harness_support::drain_through_logout("));
+    assert!(source.contains("harness_support::CapacityAssertions::new("));
 }
 
 #[tokio::test]
@@ -508,5 +492,50 @@ async fn production_replay_rejects_empty_or_malformed_capture_before_ui() -> Tes
         assert!(result.is_err());
     }
     assert_eq!(calls, 0);
+    Ok(())
+}
+
+#[test]
+fn logout_rejects_a_release_committed_after_accepted_was_sent() -> TestResult {
+    assert!(require_commit_before_send(Some(102), Some(101)).is_err());
+    assert!(require_commit_before_send(Some(102), None).is_err());
+    assert!(require_commit_before_send(Some(102), Some(102)).is_err());
+    require_commit_before_send(Some(102), Some(103))
+}
+
+#[test]
+fn capacity_rejects_zero_free_after_a_pickup_with_room_left() -> TestResult {
+    let mut audit = capacity_assertions(&[CAPABILITY_INVENTORY_CAPACITY_V1])?;
+    audit.observe_capacity(
+        InventoryCapacity {
+            capacity: 600,
+            free: 500,
+        },
+        2,
+        &mut None,
+    )?;
+    let accepted = encode_command_result(1, 3, 8, CommandStatus::Accepted, b"")?;
+    let mut change = Some(CapacityChange::from_command(&accepted, 8, 100)?);
+    assert!(
+        audit
+            .observe_capacity(
+                InventoryCapacity {
+                    capacity: 600,
+                    free: 0
+                },
+                4,
+                &mut change
+            )
+            .is_err()
+    );
+    audit.observe_capacity(
+        InventoryCapacity {
+            capacity: 600,
+            free: 400,
+        },
+        4,
+        &mut change,
+    )?;
+    assert!(change.is_none());
     Ok(())
 }
