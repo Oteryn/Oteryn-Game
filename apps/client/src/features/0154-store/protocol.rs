@@ -1,5 +1,9 @@
 use crate::play::{Outbox, mailbox::lock};
 impl Outbox {
+    pub(crate) fn bind_store_recovery(&self, recovery: oteryn_client_ui::store::StoreRecovery) {
+        lock(&self.0).store_recovery = Some(recovery);
+    }
+
     pub(in crate::play) fn store_modal_answered(
         &self,
         answer: oteryn_client_runtime::server_modal::Answer,
@@ -14,6 +18,9 @@ impl Outbox {
     pub(in crate::play) fn store_initialize(&self, selected: bool, hireling_modal_selected: bool) {
         let mut mailbox = lock(&self.0);
         mailbox.store.selected = selected;
+        if let Some(recovery) = mailbox.store_recovery.clone() {
+            recovery.restore(&mut mailbox.store);
+        }
         mailbox.store_inbox_query_queued = false;
         mailbox.store.inbox = Default::default();
         mailbox.store.inbox_page_cursor = None;
@@ -58,7 +65,11 @@ impl Outbox {
         let mut mailbox = lock(&self.0);
         let action = mailbox.store.pending_action;
         let inbox_query = mailbox.store.inbox_query_pending.is_some();
-        oteryn_client_ui::store::apply_result(&mut mailbox.store, response);
+        if let Some(recovery) = mailbox.store_recovery.clone() {
+            recovery.apply(&mut mailbox.store, response);
+        } else {
+            oteryn_client_ui::store::apply_result(&mut mailbox.store, response);
+        }
         let text = if let Some(feedback) = &mailbox.store.feedback {
             feedback.clone()
         } else if matches!(action, 185 | 6188)

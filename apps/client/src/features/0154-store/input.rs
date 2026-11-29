@@ -181,11 +181,7 @@ impl PlayLink {
         mailbox: &mut crate::play::mailbox::Mailbox,
         after: Option<[u8; 16]>,
     ) {
-        use oteryn_client_runtime::cui3::store::{COMMAND_TYPE_STORE_INBOX_CLAIM, encode_inbox_query};
-        let Some(command) = oteryn_client_ui::store::command(
-            COMMAND_TYPE_STORE_INBOX_CLAIM,
-            encode_inbox_query(after),
-        ) else {
+        let Some(command) = oteryn_client_ui::store::inbox_query(after) else {
             return;
         };
         self.send_inbox_request(mailbox, command);
@@ -286,7 +282,7 @@ impl PlayLink {
     }
 }
 
-#[cfg(bevy_shell)]
+#[cfg(any(test, bevy_shell))]
 impl PlayLink {
     pub(crate) fn store_retry_purchase_bound(
         &self,
@@ -309,8 +305,7 @@ impl PlayLink {
             return false;
         }
         let mut prepared = expected.clone();
-        prepared.purchase_confirmed = true;
-        let Some(command) = oteryn_client_ui::store::purchase(&mut prepared) else {
+        let Some(command) = oteryn_client_ui::store::retry_purchase(&mut prepared) else {
             return false;
         };
         if self

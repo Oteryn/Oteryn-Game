@@ -17,6 +17,9 @@ fn e2e_row_batch(value: Option<&str>) -> Option<(usize, usize)> {
 
 fn e2e_row_selected(index: usize) -> bool {
     let value = std::env::var("OTERYN_E2E_ROW_BATCH").ok();
+    if value.as_deref() == Some("g22") {
+        return matches!(index, 254 | client_row_g22::CLIENT_ROW);
+    }
     let Some((start, len)) = e2e_row_batch(value.as_deref()) else {
         evidence("e2e_row_batch invalid OTERYN_E2E_ROW_BATCH; running no rows");
         return false;

@@ -253,6 +253,7 @@ pub(super) struct Mailbox {
     pub(super) potion_durations: oteryn_client_ui::potion_durations::PotionDurationsPanel,
     pub(super) item_forge: oteryn_client_ui::item_forge::ItemForgePanel,
     pub(super) store: oteryn_client_ui::store::StorePanel,
+    pub(super) store_recovery: Option<oteryn_client_ui::store::StoreRecovery>,
     pub(super) premium_game: crate::premium::game::Panel,
     pub(super) vip_presence: oteryn_client_ui::vip_presence::VipPresencePanel,
     pub(super) vip_membership_revision: Option<u64>,

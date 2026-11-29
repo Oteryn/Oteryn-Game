@@ -16,6 +16,8 @@ def selected_rows():
         start, length = map(int, re.search(
             r"E2E_ROW_BATCH_DEFAULT: .*? = \((\d+), (\d+)\);", default
         ).groups())
+    elif batch == "g22":
+        return {"G22.full": False, "G22.client": False}
     elif batch == "all":
         start, length = 0, 2**64 - 1
     else:

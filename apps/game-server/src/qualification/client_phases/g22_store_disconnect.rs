@@ -1,7 +1,7 @@
 //! Cut the live transport while the accepted Platform debit awaits the Game history write.
 use super::g22_store_browse::{
     Expected, PURCHASE, SWORD_CHARGES, SWORD_PRICE, catalogue, coin_history, is_sword_debit,
-    read_inbox,
+    read_inbox, read_inbox_into, store_panel,
 };
 use super::*;
 use oteryn_dev_client::client_ui::store as store_ui;
@@ -74,11 +74,8 @@ async fn journey(
     {
         return Err("disconnect fixture has existing Store purchases or Inbox items".into());
     }
-    let mut panel = store_ui::StorePanel {
-        open: true,
-        selected: true,
-        ..Default::default()
-    };
+    let recovery = store_ui::StoreReentry::default().character(clients.characters[BUYER]);
+    let mut panel = store_panel();
     search_sword(&mut buyer, &mut panel, expected, SWORD_PRICE).await?;
     if !store_ui::select_product(&mut panel, 0) {
         return Err("native Store could not select Exercise Sword".into());
@@ -131,7 +128,7 @@ async fn journey(
         &pending_frame,
         &sqlx::types::Uuid::from_bytes(original_trace).to_string(),
     );
-    store_ui::apply_result(&mut panel, &pending_reply);
+    recovery.apply(&mut panel, &pending_reply);
     if panel.purchase.as_ref() != Some(&pending)
         || panel.confirmed_purchase.as_deref() != Some(first.payload.as_slice())
     {
@@ -144,6 +141,7 @@ async fn journey(
         .operation_id
         .ok_or("paid Pending response missing operation")?;
     let original_capture = buyer.session_mut().take_wire_transcript();
+    drop(panel);
     let previous = buyer.disconnect();
 
     let mut fresh = relog(clients, original_session, previous).await?;
@@ -156,6 +154,13 @@ async fn journey(
     if capture.is_some() {
         fresh.session_mut().start_wire_transcript()?;
     }
+    let fresh_session = fresh.join_snapshot().game_session_id;
+    let fresh_trace = relog_trace.ok_or("fresh Store admission trace missing")?;
+    let mut panel = store_panel();
+    recovery.restore(&mut panel);
+    if panel.purchase.as_ref() != Some(&pending) {
+        return Err("fresh native Store did not restore its paid Pending confirmation".into());
+    }
     let readback = async {
         catalogue(&mut fresh, expected, 0).await?;
         if !read_inbox(&mut fresh).await?.is_empty() {
@@ -167,24 +172,34 @@ async fn journey(
         if !read_inbox(&mut fresh).await?.is_empty() {
             return Err("Sword visible before native reconfirmation".into());
         }
-        let reconfirmed = store_ui::confirm_purchase(&mut panel, 0, true)
-            .ok_or("native Store could not reconfirm the paid purchase")?;
+        let reconfirmed = store_ui::retry_purchase(&mut panel)
+            .ok_or("fresh native Store has no Retry Purchase control")?;
         if reconfirmed != first {
             return Err("native Store reconfirmation changed the idempotency key or quote".into());
         }
+        evidence("G22_CHECK native-paid-reentry PASS mailbox=fresh action=retry-purchase");
         let trace = super::trace(&mut fresh);
-        let (sent, on_wire) = tokio::sync::oneshot::channel();
-        let reply = fresh.session_mut().gated_command_after_write(
-            reconfirmed.capability, reconfirmed.command_type, &reconfirmed.payload,
-            move || { let _ = sent.send(()); },
-        );
-        let release = async {
-            on_wire.await?;
-            evidence("G22_CHECK reconfirmation-sent PASS history_barrier_held=true");
+        let command_id = fresh.next_command_id();
+        let expected_event = format!("event=store_purchase_recovery_started trace={trace} command_id={command_id} session={} request_id={} order_id={} operation_id={}",
+            uuid(fresh_session.as_bytes()), uuid(&request.purchase_request_id), uuid(&order), uuid(&operation));
+        let (reply, frame) = {
+            let response = fresh.session_mut().gated_command_with_frame(
+                reconfirmed.capability, reconfirmed.command_type, &reconfirmed.payload,
+            );
+            tokio::pin!(response);
+            let event = tokio::select! {
+                early = &mut response => {
+                    let (reply, frame) = early?;
+                    super::log_reply("G22_PREMATURE_RECONFIRM", reconfirmed.command_type, 1, &reply, &frame, &trace);
+                    super::print_store_server_lines(&trace).await;
+                    return Err("reconfirmation answered before the server recovery reached the barrier".into());
+                }
+                event = wait_for_recovery(&mut observer, blocker_pid, &request.purchase_request_id, &operation, &expected_event) => event?,
+            };
+            evidence(&format!("G22_CHECK reconfirmation-recovery PASS history_barrier_held=true {event}"));
             barrier.rollback().await?;
-            Ok::<(), Box<dyn std::error::Error>>(())
+            response.await?
         };
-        let ((reply, frame), ()) = tokio::try_join!(async { Ok::<_, Box<dyn std::error::Error>>(reply.await?) }, release)?;
         super::log_reply("G22_RECONFIRM", reconfirmed.command_type, 1, &reply, &frame, &trace);
         if super::busy(&reply) {
             super::print_store_server_lines(&trace).await;
@@ -198,13 +213,13 @@ async fn journey(
         if result.order_id != Some(order) || result.operation_id != Some(operation) {
             return Err("paid reconfirmation changed its original operation or order".into());
         }
-        store_ui::apply_result(&mut panel, &reply);
+        recovery.apply(&mut panel, &reply);
         if panel.purchase.as_ref() != Some(&result) || panel.confirmed_purchase.is_some() {
             return Err("native Store did not complete the retained confirmation".into());
         }
         catalogue(&mut fresh, expected, 0).await?;
         check_disconnect_debit(&mut fresh, order).await?;
-        let inbox = read_inbox(&mut fresh).await?;
+        let inbox = read_inbox_into(&mut fresh, &mut panel).await?;
         let sword_id = expected.sword_item_id()?;
         let deliveries: Vec<(Vec<u8>, String, sqlx::types::Uuid, String, i64)> = sqlx::query_as(
             "SELECT uuid_send(h.order_id), r.fulfilment_unit_id, i.item_instance_id,
@@ -215,19 +230,24 @@ async fn journey(
                AND i.world_id=r.world_id AND i.character_id=r.character_id
              JOIN game_item_instances d ON d.item_instance_id=i.item_instance_id
                AND d.world_id=i.world_id
+             JOIN game_reward_claim_inbox_mint_lines l ON l.item_instance_id=d.item_instance_id
+             JOIN game_reward_claim_inbox_mint_receipts m ON m.transaction_id=l.transaction_id
              WHERE uuid_send(h.purchase_request_id)=$1 AND d.lifecycle=1 AND h.account_id=$2::text::uuid
                AND h.offer_key=$3 AND h.price=$4 AND h.currency='TIBIA_COIN'
-               AND uuid_send(r.operation_id)=$5",
+               AND uuid_send(r.operation_id)=$5 AND uuid_send(m.game_session_id)=$6
+               AND m.command_id=$7::text::numeric AND l.quantity=1",
         )
         .bind(request.purchase_request_id.as_slice())
         .bind(&clients.accounts[BUYER])
         .bind(PURCHASE)
         .bind(i64::try_from(SWORD_PRICE)?)
         .bind(operation.as_slice())
+        .bind(fresh_session.as_bytes().as_slice())
+        .bind(reply.command_id.to_string())
         .fetch_all(&mut observer)
         .await?;
         let [(durable_order, fulfilment, instance, key, quantity)] = deliveries.as_slice() else {
-            return Err("disconnect purchase did not leave exactly one unit on one durable delivery".into());
+            return Err("reconfirmation did not mint exactly one unit under its own session and command".into());
         };
         if durable_order.as_slice() != order
             || *quantity != 1
@@ -236,28 +256,87 @@ async fn journey(
         {
             return Err("reconfirmed purchase must have its original order and exactly one Inbox sword".into());
         }
+        evidence(&format!("G22_CHECK reconfirmation-mint PASS session={} command_id={} order_id={} operation_id={} instance={instance}", uuid(fresh_session.as_bytes()), reply.command_id, uuid(&order), uuid(&operation)));
         super::g22_store_browse::ranked(&mut fresh, clients, expected, 0, ordinary_purchases, true).await?;
-        let charges = inspect_inbox_sword(&mut fresh, &mut panel, fulfilment, sword_id).await?;
+        let charges = claim_inbox_sword(&mut fresh, &mut panel, fulfilment, sword_id).await?;
+        require_claimed_inbox(&mut fresh, fulfilment, sword_id).await?;
+        evidence(&format!("G22_CHECK claimed-custody PASS session={} inbox=0 carried=1 charges={charges}", uuid(fresh_session.as_bytes())));
         evidence(&format!("G22_CHECK disconnect-ledger-and-inbox PASS command=184 debits=1 debit=-25 balance=0 inbox=1 quantity={quantity} charges={charges} charge_source=live-timed-item instance={instance}"));
+        let fresh_capture = fresh.session_mut().take_wire_transcript();
+        harness_support::asserted_logout(&mut fresh, clients.url).await?;
+        drop(fresh);
+
+        let mut completed = connect_character(clients, 0x8a, BUYER).await?;
+        let completed_session = completed.join_snapshot().game_session_id;
+        let completed_trace = completed.session_mut().connection_trace().ok_or("completed Store admission trace missing")?;
+        if [original_session, fresh_session].contains(&completed_session)
+            || [original_trace, fresh_trace].contains(&completed_trace)
+        {
+            return Err("claim readback did not open another traced session".into());
+        }
+        if capture.is_some() {
+            completed.session_mut().start_wire_transcript()?;
+        }
+        let reference = sword_reference(sword_id)?;
+        let sword = carried_sword(&completed, reference, sword_id)?;
+        catalogue(&mut completed, expected, 0).await?;
+        check_disconnect_debit(&mut completed, order).await?;
+        require_claimed_inbox(&mut completed, fulfilment, sword_id).await?;
+        let charges = inspect_carried_sword(&mut completed, sword).await?;
+        evidence(&format!("G22_CHECK claimed-relog PASS session={} trace={} debits=1 debit=-25 balance=0 inbox=0 carried=1 charges={charges}", uuid(completed_session.as_bytes()), uuid(&completed_trace)));
         if let Some(root) = capture {
             let original = original_capture.ok_or("G22 original wire transcript missing")?;
-            let fresh = fresh.session_mut().take_wire_transcript().ok_or("G22 fresh wire transcript missing")?;
+            let fresh = fresh_capture.ok_or("G22 fresh wire transcript missing")?;
+            let inventory = completed.session_mut().admission_snapshot(oteryn_protocol_oteryn::item_view::STATE_DOMAIN_CHARACTER_INVENTORY)
+                .ok_or("G22 completed admission inventory missing")?.payload.clone();
+            let projection = completed.session_mut().take_wire_transcript().ok_or("G22 completed wire transcript missing")?;
             let head = std::env::var("E2E_ALL_GAME_HEAD")?;
+            let admissions = admission_ids([(original_session, original_trace), (fresh_session, fresh_trace), (completed_session, completed_trace)]);
             let archive = serde_json::json!({
                 "head": head,
+                "admissions": admissions,
+                "character": clients.characters[BUYER],
                 "original": transcript(original),
                 "fresh": transcript(fresh),
+                "completed": transcript(projection),
+                "completed_inventory": inventory,
                 "delivery": { "operation": operation, "fulfilment": fulfilment, "quantity": quantity },
             });
             std::fs::write(root.join("g22-journey.json"), serde_json::to_vec(&archive)?)?;
+            evidence(&format!("G22_ADMISSIONS ids={admissions}"));
         }
+        harness_support::asserted_logout(&mut completed, clients.url).await?;
         Ok::<(), Box<dyn std::error::Error>>(())
     }.await;
-    readback?;
-    super::finish_fixture(&mut fresh, "disconnect-readback").await
+    readback
 }
 
-async fn inspect_inbox_sword(
+type SwordReference = std::num::NonZeroU32;
+
+fn sword_reference(sword_id: u16) -> TestResult<SwordReference> {
+    provisioning::item_reference(&provisioning::item_index()?, u32::from(sword_id))
+}
+
+fn carried_items(client: &DevClientSession, reference: SwordReference) -> TestResult<Vec<ItemEntry>> {
+    Ok(client.inventory().ok_or("Sword inventory missing")?.entries.iter()
+        .filter(|entry| entry.item_definition_ref == reference).copied().collect())
+}
+
+fn carried_sword(client: &DevClientSession, reference: SwordReference, sword_id: u16) -> TestResult<ItemEntry> {
+    match carried_items(client, reference)?.as_slice() {
+        [sword] if sword.appearance_id == sword_id && sword.count.get() == 1 => Ok(*sword),
+        _ => Err("inventory projection must show exactly one carried Exercise Sword".into()),
+    }
+}
+
+async fn require_claimed_inbox(client: &mut DevClientSession, fulfilment: &str, sword_id: u16) -> TestResult {
+    if read_inbox(client).await?.iter().any(|entry| entry.claim_key() == fulfilment || entry.item_id == sword_id) {
+        return Err("claimed Exercise Sword is still visible in the Store Inbox".into());
+    }
+    Ok(())
+}
+
+async fn claim_inbox_sword(
     client: &mut DevClientSession,
     panel: &mut store_ui::StorePanel,
     fulfilment: &str,
@@ -265,22 +344,12 @@ async fn inspect_inbox_sword(
 ) -> TestResult<u32> {
     // ITEM-TIMED-1 requires a carried item handle. First observe delivery in
     // the Inbox, then claim that fulfilment through the native Store action.
-    let reference =
-        provisioning::item_reference(&provisioning::item_index()?, u32::from(sword_id))?;
-    let carried = |client: &DevClientSession| -> TestResult<Vec<ItemEntry>> {
-        Ok(client
-            .inventory()
-            .ok_or("Sword inventory missing")?
-            .entries
-            .iter()
-            .filter(|entry| entry.item_definition_ref == reference)
-            .copied()
-            .collect())
-    };
-    if !carried(client)?.is_empty() {
+    let reference = sword_reference(sword_id)?;
+    if !carried_items(client, reference)?.is_empty() {
         return Err("fixture already carries an Exercise Sword before the Inbox claim".into());
     }
-    panel.fulfilment_unit_id = fulfilment.to_owned();
+    panel.fulfilment_unit_id = panel.inbox.entries.iter().find(|entry| entry.claim_key() == fulfilment)
+        .ok_or("native Store Inbox does not show the Sword to claim")?.claim_key();
     let command = store_ui::claim(panel).ok_or("native Store did not issue the Sword claim")?;
     let (reply, frame) = super::send_reply_with_frame(
         client,
@@ -304,35 +373,25 @@ async fn inspect_inbox_sword(
     // stream until that push exposes the carried handle, without resending 186.
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     verdict::Harness::global().bounded_wait(deadline, "G22-claimed-sword-inventory");
-    let entries = loop {
-        let entries = carried(client)?;
-        if !entries.is_empty() {
-            break entries;
-        }
+    while carried_items(client, reference)?.is_empty() {
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
         if remaining.is_zero() {
             return Err("client never observed inventory for the committed Sword claim".into());
         }
         client.session_mut().wait_for_events(remaining).await?;
-    };
-    let [sword] = entries.as_slice() else {
-        return Err("claim did not give the client exactly one carried Sword".into());
-    };
-    if sword.appearance_id != sword_id || sword.count.get() != 1 {
-        return Err("claimed inventory entry does not show exactly one Exercise Sword".into());
     }
-    let payload = timed::encode_timed_item_intent(timed::TimedItemIntent {
-        action: timed::TimedAction::Inspect,
-        target: sword.handle,
-        expected_revision: 0,
-        npc: None,
-    })
-    .map_err(|error| format!("Sword inspect request: {error:?}"))?;
+    let sword = carried_sword(client, reference, sword_id)?;
+    inspect_carried_sword(client, sword).await
+}
+
+async fn inspect_carried_sword(client: &mut DevClientSession, sword: ItemEntry) -> TestResult<u32> {
+    let inspect = oteryn_dev_client::client_ui::timed_item::inspect_item(sword.handle)
+        .ok_or("native inventory did not issue Sword inspection")?;
     let reply = super::send_reply(
         client,
-        timed::CAPABILITY_TIMED_ITEM_V1,
-        timed::COMMAND_TYPE_TIMED_ITEM_INTENT,
-        &payload,
+        inspect.capability,
+        inspect.kind,
+        &inspect.payload,
     )
     .await?;
     let state = timed::decode_timed_item_result(&reply.payload)
@@ -345,6 +404,15 @@ async fn inspect_inbox_sword(
         return Err(format!("client observed unexpected Sword timed state: {state:?}").into());
     }
     Ok(SWORD_CHARGES)
+}
+
+fn uuid(bytes: &[u8; 16]) -> sqlx::types::Uuid {
+    sqlx::types::Uuid::from_bytes(*bytes)
+}
+
+fn admission_ids(ids: [(crate::foundation::GameSessionId, [u8; 16]); 3]) -> String {
+    ids.iter().map(|(session, trace)| format!("{}:{}", uuid(session.as_bytes()), uuid(trace)))
+        .collect::<Vec<_>>().join(",")
 }
 
 fn transcript(record: oteryn_dev_client::native_session::WireTranscript) -> serde_json::Value {
@@ -434,6 +502,39 @@ async fn wait_for_debit(
         }
     }).await.map_err(|_| "purchase never reached its post-debit history write")??;
     Ok(())
+}
+
+async fn wait_for_recovery(
+    observer: &mut sqlx::PgConnection,
+    blocker_pid: i32,
+    request: &[u8; 16],
+    operation: &[u8; 16],
+    expected_event: &str,
+) -> TestResult<String> {
+    use tokio::io::AsyncBufReadExt;
+
+    let path = std::env::var_os("NODE_BOOT_ASSERTED_LOGOUT_LOG").ok_or("Store recovery log unavailable")?;
+    let mut lines = tokio::io::BufReader::new(tokio::fs::File::open(path).await?).lines();
+    let observed = tokio::time::timeout(Duration::from_secs(8), async {
+        loop {
+            while let Some(line) = lines.next_line().await? {
+                if expected_event.split_ascii_whitespace().all(|expected| line.split_ascii_whitespace().any(|field| field == expected)) {
+                    return Ok::<_, std::io::Error>(line);
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }).await.map_err(|_| "server never began recovery for the exact paid reconfirmation")??;
+    wait_for_debit(observer, blocker_pid, request).await?;
+    let awaiting_history: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM store_purchase_requests WHERE uuid_send(purchase_request_id)=$1 AND state=1 AND answer IS NULL)
+            AND NOT EXISTS (SELECT 1 FROM game_store_purchase_history WHERE uuid_send(purchase_request_id)=$1)
+            AND NOT EXISTS (SELECT 1 FROM store_delivery_receipts WHERE uuid_send(operation_id)=$2)",
+    ).bind(request.as_slice()).bind(operation.as_slice()).fetch_one(observer).await?;
+    if !awaiting_history {
+        return Err("original purchase completed independently before reconfirmation released the barrier".into());
+    }
+    Ok(observed)
 }
 
 async fn relog(

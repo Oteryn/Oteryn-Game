@@ -74,6 +74,7 @@ pub struct ClientBootstrap {
     renderer_state: SurfaceState,
     input_adapter: InputPlatformAdapter,
     native_login: Option<NativeLoginConfig>,
+    store_reentry: oteryn_client_ui::store::StoreReentry,
 }
 
 impl ClientBootstrap {
@@ -84,6 +85,7 @@ impl ClientBootstrap {
             renderer_state: SurfaceState::new(ProcessGeneration::new(1)),
             input_adapter: InputPlatformAdapter::new(),
             native_login: None,
+            store_reentry: Default::default(),
         })
     }
 
@@ -158,6 +160,9 @@ impl ClientBootstrap {
         let unavailable = || GameplayEntryError::Rejected(PublicClass::SessionUnavailable);
         let mut view = admitted.play_view().map_err(|_error| unavailable())?;
         let (link, commands, events) = play::play_channel();
+        if let Some(character) = view.preference_character() {
+            events.bind_store_recovery(self.store_reentry.character(character));
+        }
         if self.shared_frontend {
             view.use_shared_frontend();
             link.use_shared_frontend();

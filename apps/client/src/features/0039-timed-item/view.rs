@@ -48,7 +48,6 @@ pub(in crate::play) fn form(_link: &PlayLink) -> crate::play::feature_0115_mail:
 #[cfg(bevy_shell)]
 impl PlayLink {
     pub(crate) fn inspect_slot_expiry(&self, target: oteryn_session::ItemHandle) -> bool {
-        use oteryn_client_runtime::{raw_feature::FeatureCommand, timed_item as wire};
         let mut mailbox = lock(&self.mailbox);
         let properties = &mut mailbox.properties;
         if !properties.timed_item.selected
@@ -57,19 +56,8 @@ impl PlayLink {
         {
             return false;
         }
-        let intent = wire::TimedItemIntent {
-            action: wire::TimedAction::Inspect,
-            target,
-            expected_revision: 0,
-            npc: None,
-        };
-        let Ok(payload) = wire::encode_timed_item_intent(intent) else {
+        let Some(command) = oteryn_client_ui::timed_item::inspect_item(target) else {
             return false;
-        };
-        let command = FeatureCommand {
-            capability: wire::CAPABILITY_TIMED_ITEM_V1,
-            kind: wire::COMMAND_TYPE_TIMED_ITEM_INTENT,
-            payload,
         };
         if self
             .commands

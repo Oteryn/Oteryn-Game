@@ -277,19 +277,6 @@ impl Expected {
         })
     }
 
-    pub(super) fn purchase_request(
-        &self,
-        offer: &str,
-    ) -> TestResult<store_wire::StorePurchaseRequest> {
-        Ok(store_wire::StorePurchaseRequest {
-            purchase_request_id: crate::node::operator_files::uuid_v7()?,
-            offer_key: offer.into(),
-            catalog_revision: self.revision.clone(),
-            price: self.prices[offer],
-            currency: TIBIA_COIN.into(),
-        })
-    }
-
     pub(super) fn sword_item_id(&self) -> TestResult<u16> {
         Ok(u16::try_from(self.exercise_looks[PURCHASE])?)
     }
@@ -387,19 +374,21 @@ fn authored_categories<'a>(
 pub(super) struct PurchaseReceipt {
     order: [u8; 16],
     operation: [u8; 16],
+    offer: String,
 }
 
 pub(super) async fn purchase_and_check(
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
     expected: &Expected,
-) -> TestResult<(store_wire::StoreCataloguePage, Ranked, PurchaseReceipt)> {
+) -> TestResult<(store_wire::StoreCataloguePage, Ranked, Vec<PurchaseReceipt>)> {
     let balance = expected
         .purchase_plan
         .iter()
         .map(|(key, count)| expected.prices[key] * count)
         .sum();
-    let quotes = catalogue(client, expected, balance).await?;
+    let mut panel = store_panel();
+    let quotes = catalogue_into(client, &mut panel, expected, balance).await?;
     let (_, products) = ranked(client, clients, expected, balance, false, false).await?;
     check_quotes(&quotes, &products, expected)?;
     check_sorts(client, expected, balance, &products, false).await?;
@@ -407,6 +396,7 @@ pub(super) async fn purchase_and_check(
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
     let sword = purchase(
         client,
+        &mut panel,
         &mut database,
         &clients.accounts[1],
         expected,
@@ -414,13 +404,14 @@ pub(super) async fn purchase_and_check(
     )
     .await?;
     check_sword_inbox(client, clients, expected, &sword, false).await?;
-    check_coin_history(client, &sword).await?;
+    let mut receipts = vec![sword];
     for (offer, count) in expected.purchase_plan.iter().skip(1) {
         for _ in 0..*count {
-            purchase(client, &mut database, &clients.accounts[1], expected, offer).await?;
+            receipts.push(purchase(client, &mut panel, &mut database, &clients.accounts[1], expected, offer).await?);
             verdict::Harness::global().progress("store-live-popularity-purchase");
         }
     }
+    check_coin_history(client, expected, &receipts).await?;
     evidence("G22_CHECK live-popularity-purchases PASS axe=1 bow=2 club=3 sword=1");
     let after = catalogue(client, expected, 0).await?;
     let ranked = ranked(client, clients, expected, 0, true, false).await?;
@@ -428,7 +419,7 @@ pub(super) async fn purchase_and_check(
         return Err("Store offer details changed after purchase".into());
     }
     check_quotes(&after, &ranked.1, expected)?;
-    Ok((after, ranked, sword))
+    Ok((after, ranked, receipts))
 }
 
 pub(super) async fn check_sorts(
@@ -454,23 +445,27 @@ pub(super) async fn check_sorts(
 
 async fn purchase(
     client: &mut DevClientSession,
+    panel: &mut store_ui::StorePanel,
     database: &mut sqlx::PgConnection,
     account: &str,
     expected: &Expected,
     offer: &str,
 ) -> TestResult<PurchaseReceipt> {
     let price = expected.prices[offer];
-    let request = expected.purchase_request(offer)?;
-    let payload = store_wire::encode_purchase_request(&request)
-        .map_err(|error| format!("purchase encode: {error:?}"))?;
-    let (status, payload) = super::send(
-        client,
-        store_wire::CAPABILITY_STORE_V1,
-        store_wire::COMMAND_TYPE_STORE_PURCHASE,
-        &payload,
-    )
-    .await?;
-    let reply = store_wire::decode_purchase_result(&payload)
+    let index = panel.catalogue.as_ref().and_then(|page| page.offers.iter().position(|row| row.offer_key == offer))
+        .ok_or("live Store catalogue does not show the offer")?;
+    let command = store_ui::confirm_purchase(panel, index, true).ok_or("native purchase confirmation missing")?;
+    let request = store_wire::decode_purchase_request(&command.payload)
+        .map_err(|error| format!("purchase confirmation: {error:?}"))?;
+    if command.command_type != store_wire::COMMAND_TYPE_STORE_PURCHASE || request.offer_key != offer
+        || request.price != price || request.currency != TIBIA_COIN || request.catalog_revision != expected.revision
+    {
+        return Err("native confirmation differs from the authored quote".into());
+    }
+    let response = super::send_reply(client, command.capability, command.command_type, &command.payload).await?;
+    let status = response.status;
+    store_ui::apply_result(panel, &response);
+    let reply = store_wire::decode_purchase_result(&response.payload)
         .map_err(|error| format!("purchase {offer} status {status:?}, decode: {error:?}"))?;
     let (Some(order), Some(operation)) = (reply.order_id, reply.operation_id) else {
         return Err(format!(
@@ -505,7 +500,7 @@ async fn purchase(
     evidence(&format!(
         "G22_CHECK live-purchase-history PASS offer={offer}"
     ));
-    Ok(PurchaseReceipt { order, operation })
+    Ok(PurchaseReceipt { order, operation, offer: offer.into() })
 }
 
 pub(super) async fn check_sword_inbox(
@@ -519,8 +514,8 @@ pub(super) async fn check_sword_inbox(
     let item_id = expected.sword_item_id()?;
     // Bind the client entry to its exact durable item without claiming it.
     let mut connection = sqlx::PgConnection::connect(clients.url).await?;
-    let (instance, key, revision, fulfilment): (sqlx::types::Uuid, String, String, String) = sqlx::query_as(
-        "SELECT i.item_instance_id, d.definition_production_key, d.definition_revision_ref, r.fulfilment_unit_id
+    let (instance, key, revision, fulfilment, quantity): (sqlx::types::Uuid, String, String, String, i64) = sqlx::query_as(
+        "SELECT i.item_instance_id, d.definition_production_key, d.definition_revision_ref, r.fulfilment_unit_id, d.quantity
          FROM store_delivery_receipts r
          JOIN game_item_character_inbox_locations i USING (item_instance_id, world_id, character_id)
          JOIN game_item_instances d USING (item_instance_id, world_id)
@@ -537,7 +532,7 @@ pub(super) async fn check_sword_inbox(
         .iter()
         .filter(|entry| entry.item_id == item_id)
         .collect();
-    if !matches!(swords.as_slice(), [entry] if entry.claim_key() == fulfilment) {
+    if quantity != 1 || !matches!(swords.as_slice(), [entry] if entry.claim_key() == fulfilment) {
         return Err("buyer Store Inbox must contain exactly one sword matching the receipt".into());
     }
     let source = check_sword_charges(&mut connection, instance, &key, &revision, item_id).await?;
@@ -545,7 +540,7 @@ pub(super) async fn check_sword_inbox(
         evidence("G22_CHECK sandbox-purchase-and-receipt PASS offer=store:exercise-sword");
     }
     evidence(&format!(
-        "G22_CHECK purchased-sword-inbox PASS charges={SWORD_CHARGES} charge_source={source} fresh={fresh}"
+        "G22_CHECK purchased-sword-inbox PASS quantity={quantity} charges={SWORD_CHARGES} charge_source={source} fresh={fresh}"
     ));
     Ok(())
 }
@@ -611,22 +606,34 @@ fn native_full_charges(key: &str, revision: &str) -> TestResult<u32> {
 pub(super) async fn read_inbox(
     client: &mut DevClientSession,
 ) -> TestResult<Vec<store_wire::StoreInboxEntry>> {
+    read_inbox_into(client, &mut store_panel()).await
+}
+
+pub(super) async fn read_inbox_into(
+    client: &mut DevClientSession,
+    panel: &mut store_ui::StorePanel,
+) -> TestResult<Vec<store_wire::StoreInboxEntry>> {
+    let query = store_ui::inbox_query(None).ok_or("native Store Inbox query missing")?;
+    let command = store_ui::request(panel, query).ok_or("native Store Inbox action missing")?;
     let reply = super::send_reply(
         client,
-        store_wire::CAPABILITY_STORE_V1,
-        store_wire::COMMAND_TYPE_STORE_INBOX_CLAIM,
-        &store_wire::encode_inbox_query(None),
+        command.capability,
+        command.command_type,
+        &command.payload,
     )
     .await?;
     if reply.status != CommandStatus::Accepted {
         return Err(format!("Store Inbox refused: {:?}", reply.status).into());
     }
-    let page = store_wire::decode_inbox_page(&reply.payload)
-        .map_err(|error| format!("Store Inbox decode: {error:?}"))?;
+    store_ui::apply_result(panel, &reply);
+    if let Some(feedback) = &panel.feedback {
+        return Err(feedback.to_owned().into());
+    }
+    let page = &panel.inbox;
     if page.next.is_some() || page.lamp_definition.is_some() || page.claims_require_channel {
         return Err("expected a complete channel Store Inbox page".into());
     }
-    Ok(page.entries)
+    Ok(page.entries.clone())
 }
 
 pub(super) async fn coin_history(
@@ -676,26 +683,35 @@ pub(super) fn is_sword_debit(entry: &store_wire::CoinHistoryEntry, order: [u8; 1
 
 pub(super) async fn check_coin_history(
     client: &mut DevClientSession,
-    sword: &PurchaseReceipt,
+    expected: &Expected,
+    purchases: &[PurchaseReceipt],
 ) -> TestResult {
     let page = coin_history(client).await?;
-    let sword_debits: Vec<_> = page
-        .entries
-        .iter()
-        .filter(|entry| {
-            entry.kind == "STORE_PURCHASE"
-                && (entry.offer_key.as_deref() == Some(PURCHASE)
-                    || entry.order_id == Some(sword.order))
-        })
-        .collect();
-    if !page.next_page_cursor.is_empty()
-        || !matches!(sword_debits.as_slice(), [entry] if is_sword_debit(entry, sword.order))
-    {
-        return Err(
-            "Store History screen must show exactly one 25-coin Exercise Sword debit".into(),
-        );
+    let mut orders: BTreeMap<_, _> = purchases.iter().map(|receipt| (receipt.order, receipt.offer.as_str())).collect();
+    let mut amounts = BTreeMap::<&str, Vec<i64>>::new();
+    if orders.len() != purchases.len() || !page.next_page_cursor.is_empty() {
+        return Err("Store History must contain one complete page of distinct purchase orders".into());
     }
-    evidence("G22_CHECK player-coin-history PASS command=184 offer=store:exercise-sword debit=-25");
+    for debit in page.entries.iter().filter(|entry| entry.kind == "STORE_PURCHASE") {
+        let offer = debit.order_id.and_then(|order| orders.remove(&order)).ok_or("Store History contains an unexpected or repeated debit")?;
+        let amount = -i64::try_from(expected.prices[offer])?;
+        if debit.offer_key.as_deref() != Some(offer) || debit.currency != "COINS"
+            || debit.available_delta != amount || debit.reserved_delta != 0
+            || debit.quantity != Some(1) || debit.created_at == 0
+        {
+            return Err(format!("Store History has an incorrect debit for {offer}").into());
+        }
+        amounts.entry(offer).or_default().push(amount);
+    }
+    if !orders.is_empty()
+        || amounts.len() != expected.purchase_plan.len()
+        || expected.purchase_plan.iter().any(|(offer, count)| {
+            amounts.get(offer.as_str()).is_none_or(|rows| rows.len() as u64 != *count)
+        })
+    {
+        return Err("Store History is missing expected purchase debits".into());
+    }
+    evidence(&format!("G22_CHECK player-coin-history PASS command=184 debits={} amounts={}", purchases.len(), serde_json::to_string(&amounts)?));
     Ok(())
 }
 
@@ -777,11 +793,18 @@ async fn featured(
     sort: u8,
     balance: u64,
 ) -> TestResult<Ranked> {
-    let mut cursor = String::new();
+    let mut panel = store_panel();
     let mut order = Vec::new();
     let mut products = BTreeMap::new();
-    for _ in 0..8 {
-        let page = super::browse(client, sort, &cursor).await?;
+    for index in 0..8 {
+        let command = store_ui::browse(&mut panel, "featured", "", sort, i8::from(index != 0))
+            .ok_or("native featured page action missing")?;
+        let reply = super::send_reply(client, command.capability, command.command_type, &command.payload).await?;
+        store_ui::apply_result(&mut panel, &reply);
+        if let Some(feedback) = &panel.feedback {
+            return Err(feedback.to_owned().into());
+        }
+        let page = panel.browser.page.clone().ok_or("native Store did not render featured page")?;
         let remaining = expected
             .prices
             .len()
@@ -813,7 +836,6 @@ async fn featured(
         if page.next.is_empty() {
             return Ok((order, products));
         }
-        cursor = page.next;
     }
     Err(format!("featured Store pagination exceeded its bound for sort {sort}").into())
 }
@@ -823,23 +845,26 @@ pub(super) async fn catalogue(
     expected: &Expected,
     balance: u64,
 ) -> TestResult<store_wire::StoreCataloguePage> {
-    let request = store_wire::encode_catalogue_request(&store_wire::StoreCatalogueRequest {
-        category: EXERCISE_WEAPONS.into(),
-        page_cursor: String::new(),
-    })
-    .map_err(|error| format!("catalogue request: {error:?}"))?;
-    let (status, payload) = super::send(
-        client,
-        store_wire::CAPABILITY_STORE_V1,
-        store_wire::COMMAND_TYPE_STORE_CATALOGUE_PAGE,
-        &request,
-    )
-    .await?;
-    if status != CommandStatus::Accepted {
-        return Err(format!("Store catalogue quote status {status:?}").into());
+    catalogue_into(client, &mut store_panel(), expected, balance).await
+}
+
+pub(super) fn store_panel() -> store_ui::StorePanel {
+    store_ui::StorePanel { open: true, selected: true, ..Default::default() }
+}
+
+async fn catalogue_into(
+    client: &mut DevClientSession,
+    panel: &mut store_ui::StorePanel,
+    expected: &Expected,
+    balance: u64,
+) -> TestResult<store_wire::StoreCataloguePage> {
+    let command = store_ui::select_category(panel, EXERCISE_WEAPONS).ok_or("native catalogue action missing")?;
+    let reply = super::send_reply(client, command.capability, command.command_type, &command.payload).await?;
+    if reply.status != CommandStatus::Accepted {
+        return Err(format!("Store catalogue quote status {:?}", reply.status).into());
     }
-    let page = store_wire::decode_catalogue_page(&payload)
-        .map_err(|error| format!("catalogue response: {error:?}"))?;
+    store_ui::apply_result(panel, &reply);
+    let page = panel.catalogue.clone().ok_or("native Store did not render its catalogue")?;
     if page.catalog_revision != expected.revision
         || (page.total_coins, page.transferable_coins) != (balance, balance)
         || !page.next_page_cursor.is_empty()

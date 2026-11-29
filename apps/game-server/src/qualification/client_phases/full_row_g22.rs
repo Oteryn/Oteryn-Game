@@ -15,7 +15,8 @@ mod g22_store_disconnect;
 pub(super) async fn run_packet(clients: &SeamClients<'_>, capture: Option<&Path>) -> bool {
     let started = std::time::Instant::now();
     let result = verdict::indexed_timeout(
-        Duration::from_secs(90),
+        // Include the additional admitted session that proves completed claim custody.
+        Duration::from_secs(120),
         verdict::observe(journey(clients, capture)),
     )
     .await;
@@ -51,16 +52,6 @@ fn gate(client: &DevClientSession, capability: u32) -> TestResult {
     .into())
 }
 
-async fn send(
-    client: &mut DevClientSession,
-    capability: u32,
-    command: u32,
-    payload: &[u8],
-) -> TestResult<(CommandStatus, Vec<u8>)> {
-    let reply = send_reply(client, capability, command, payload).await?;
-    Ok((reply.status, reply.payload))
-}
-
 async fn send_reply(
     client: &mut DevClientSession,
     capability: u32,
@@ -91,8 +82,10 @@ async fn send_reply_with_frame(
             "G22_REFUSAL"
         };
         log_reply(kind, command, 1, &reply, &frame, &trace);
-        if busy(&reply) {
+        if busy(&reply) || command == oteryn_protocol_oteryn::store::COMMAND_TYPE_STORE_INBOX_CLAIM {
             print_store_server_lines(&trace).await;
+        }
+        if busy(&reply) {
             return Err(
                 format!("Store command {command} refused Busy on its first attempt").into(),
             );
@@ -152,7 +145,7 @@ async fn print_store_server_lines(trace: &str) {
         if line.split_ascii_whitespace().any(|field| field == trace)
             && line
                 .split_ascii_whitespace()
-                .any(|field| field.starts_with("event=store_"))
+                .any(|field| field.starts_with("event=store_") || matches!(field, "event=holder_wait" | "event=serve_command_end" | "event=serve_end"))
         {
             println!("{line}");
         }
@@ -178,32 +171,6 @@ async fn finish_fixture(client: &mut DevClientSession, phase: &str) -> TestResul
     Ok(())
 }
 
-const CAPABILITY: u32 = 154;
-
-async fn browse(client: &mut DevClientSession, sort: u8, cursor: &str) -> TestResult<wire::Page> {
-    let query = wire::Query {
-        category: "featured".to_owned(),
-        search: String::new(),
-        sort,
-        cursor: cursor.to_owned(),
-    };
-    let payload = query
-        .encode()
-        .map_err(|error| format!("step=browse observed=encode-{error:?}"))?;
-    let (status, reply) = send(client, CAPABILITY, wire::COMMAND_TYPE, &payload).await?;
-    if status != CommandStatus::Accepted {
-        return Err(format!(
-            "step=browse observed=status:{status:?} command={} sort={sort} continuation={}",
-            wire::COMMAND_TYPE,
-            !cursor.is_empty(),
-        )
-        .into());
-    }
-    let page = wire::Page::decode(&reply)
-        .map_err(|error| format!("step=browse observed=decode-{error:?}"))?;
-    Ok(page)
-}
-
 async fn journey(clients: &SeamClients<'_>, capture: Option<&Path>) -> TestResult {
     let expected = g22_store_browse::Expected::load()?;
     purchase_journey(clients, &expected).await?;
@@ -225,7 +192,7 @@ async fn purchase_journey(
     let trace = trace(&mut client);
     let (_, reply, attempt, _) =
         verdict::observe(harness_support::asserted_logout(&mut client, clients.url)).await?;
-    let (quotes, ranked, sword) = before;
+    let (quotes, ranked, receipts) = before;
     evidence(&format!(
         "G22_LOGOUT phase=purchase trace={trace} attempt={attempt} reply={}",
         compact(&reply)
@@ -249,8 +216,9 @@ async fn purchase_journey(
         }
         g22_store_browse::check_quotes(&reloaded_quotes, &restored.1, expected)?;
         g22_store_browse::check_sorts(&mut fresh, expected, 0, &restored.1, true).await?;
-        g22_store_browse::check_sword_inbox(&mut fresh, clients, expected, &sword, true).await?;
-        g22_store_browse::check_coin_history(&mut fresh, &sword).await?;
+        let sword = receipts.first().ok_or("missing original Sword receipt")?;
+        g22_store_browse::check_sword_inbox(&mut fresh, clients, expected, sword, true).await?;
+        g22_store_browse::check_coin_history(&mut fresh, expected, &receipts).await?;
         Ok::<_, Box<dyn std::error::Error>>(())
     })
     .await;

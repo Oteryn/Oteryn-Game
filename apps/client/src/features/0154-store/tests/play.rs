@@ -1,4 +1,61 @@
 use crate::play::play_channel;
+
+#[test]
+fn store_paid_confirmation_reappears_in_a_new_mailbox() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::combat_input::PlayCommand;
+    use oteryn_client_runtime::{cui3::store as wire, server_mechanic::ServerMechanicResponse};
+    use oteryn_client_ui::store::StoreReentry;
+    let reply = |command_id, payload| ServerMechanicResponse {
+        command_id, payload, server_sequence: command_id, status: oteryn_session::CommandStatus::Accepted,
+    };
+    let reentry = StoreReentry::default();
+    let buyer = reentry.character([1; 16]);
+    let (link, mut original, outbox) = play_channel();
+    outbox.bind_store_recovery(buyer.clone());
+    outbox.store_initialize(true, false);
+    assert!(link.store_category("consumables.exercise-weapons"));
+    assert!(matches!(original.try_recv()?, PlayCommand::ServerMechanic(command) if command.command_type == wire::COMMAND_TYPE_STORE_CATALOGUE_PAGE));
+    let page = wire::StoreCataloguePage {
+        catalog_revision: "test-revision".into(), next_page_cursor: String::new(), total_coins: 25,
+        transferable_coins: 25, offers: vec![wire::StoreOffer {
+            offer_key: "store:exercise-sword".into(), title: "Exercise Sword".into(), price: 25, currency: "TIBIA_COIN".into(),
+        }],
+    };
+    outbox.store_result(&reply(1, wire::encode_catalogue_page(&page).map_err(|error| format!("{error:?}"))?));
+    assert!(link.store_confirm_purchase(&page, "", "", ""));
+    let PlayCommand::ServerMechanic(confirmed) = original.try_recv()? else { return Err("native confirmation missing".into()) };
+    let request = wire::decode_purchase_request(&confirmed.payload).map_err(|error| format!("{error:?}"))?;
+    let pending = wire::StorePurchaseResult {
+        code: wire::StorePurchaseCode::Pending,
+        order_id: Some([7, 7, 7, 7, 7, 7, 0x70, 7, 0x80, 7, 7, 7, 7, 7, 7, 7]),
+        operation_id: Some(request.purchase_request_id),
+    };
+    outbox.store_result(&reply(2, wire::encode_purchase_result(&pending).map_err(|error| format!("{error:?}"))?));
+    drop((link, outbox));
+
+    let (other, _, other_outbox) = play_channel();
+    other_outbox.bind_store_recovery(reentry.character([2; 16]));
+    other_outbox.store_initialize(true, false);
+    assert!(other.store_panel().confirmed_purchase.is_none());
+
+    let (link, mut fresh, fresh_outbox) = play_channel();
+    fresh_outbox.bind_store_recovery(buyer.clone());
+    fresh_outbox.store_initialize(true, false);
+    link.store_set_open(true);
+    assert!(fresh.try_recv().is_err());
+    assert_eq!(link.store_panel().purchase.as_ref(), Some(&pending));
+    assert!(link.store_retry_purchase_bound(&link.store_panel()));
+    assert!(matches!(fresh.try_recv()?, PlayCommand::ServerMechanic(command) if command == confirmed));
+    let completed = wire::StorePurchaseResult { code: wire::StorePurchaseCode::Accepted, ..pending };
+    fresh_outbox.store_result(&reply(1, wire::encode_purchase_result(&completed).map_err(|error| format!("{error:?}"))?));
+
+    let (link, _, final_outbox) = play_channel();
+    final_outbox.bind_store_recovery(buyer);
+    final_outbox.store_initialize(true, false);
+    assert!(link.store_panel().confirmed_purchase.is_none());
+    Ok(())
+}
+
 #[test]
 fn cosmetic_token_balance_uses_real_store_input_queue() -> Result<(), Box<dyn std::error::Error>> {
     let (link, mut incoming, outbox) = play_channel();

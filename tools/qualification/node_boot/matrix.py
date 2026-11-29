@@ -248,7 +248,7 @@ def validate_shard(item: dict, registry: list[str] | None = None) -> None:
             names = value.split(",")
             ok = bool(value) and all(name in groups for name in names) and len(set(names)) == len(names)
         elif key == "OTERYN_E2E_ROW_BATCH":
-            ok = bool(ROW_BATCH.fullmatch(value)) and int(value.split(":")[1]) > 0
+            ok = value == "g22" or bool(ROW_BATCH.fullmatch(value)) and int(value.split(":")[1]) > 0
         else:
             raise PlanError(f"knob {key} is not allowed")
         if not ok:

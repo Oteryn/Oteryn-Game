@@ -79,31 +79,56 @@ pub fn confirm_purchase(
     selection: usize,
     confirmed: bool,
 ) -> Option<ServerMechanicCommand> {
+    confirm_purchase_with_id(panel, selection, confirmed, purchase_id)
+}
+
+pub(super) fn confirm_purchase_with_id(
+    panel: &mut StorePanel,
+    selection: usize,
+    confirmed: bool,
+    next_id: impl FnOnce() -> Option<[u8; 16]>,
+) -> Option<ServerMechanicCommand> {
     if panel.pending || !panel.selected {
         return None;
     }
     panel.selected_offer = selection;
     panel.purchase_confirmed = confirmed;
     if confirmed && panel.confirmed_purchase.is_none() {
-        // CLIGAP-W09 accepted transport difference: retries reuse the confirmed
-        // Game transaction and quote until a decoded terminal result.
-        use sha2::{Digest, Sha256};
-        use std::sync::atomic::{AtomicU64, Ordering};
-        static SEQUENCE: AtomicU64 = AtomicU64::new(0);
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .ok()?;
-        let mut hash = Sha256::new();
-        hash.update(now.as_nanos().to_be_bytes());
-        hash.update(std::process::id().to_be_bytes());
-        hash.update(SEQUENCE.fetch_add(1, Ordering::Relaxed).to_be_bytes());
-        panel
-            .purchase_request_id
-            .copy_from_slice(&hash.finalize()[..16]);
-        panel.purchase_request_id[..6].copy_from_slice(&now.as_millis().to_be_bytes()[10..]);
-        panel.purchase_request_id[6] = (panel.purchase_request_id[6] & 15) | 0x70;
-        panel.purchase_request_id[8] = (panel.purchase_request_id[8] & 63) | 0x80;
+        panel.purchase_request_id = next_id()?;
     }
+    purchase(panel)
+}
+
+fn purchase_id() -> Option<[u8; 16]> {
+    use sha2::{Digest, Sha256};
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SEQUENCE: AtomicU64 = AtomicU64::new(0);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?;
+    let mut hash = Sha256::new();
+    hash.update(now.as_nanos().to_be_bytes());
+    hash.update(std::process::id().to_be_bytes());
+    hash.update(SEQUENCE.fetch_add(1, Ordering::Relaxed).to_be_bytes());
+    let mut id: [u8; 16] = hash.finalize()[..16].try_into().ok()?;
+    id[..6].copy_from_slice(&now.as_millis().to_be_bytes()[10..]);
+    id[6] = (id[6] & 15) | 0x70;
+    id[8] = (id[8] & 63) | 0x80;
+    Some(id)
+}
+
+pub fn retry_purchase(panel: &mut StorePanel) -> Option<ServerMechanicCommand> {
+    if !panel.open
+        || !panel.selected
+        || panel.pending
+        || panel.gift.pending.is_some()
+        || panel.gift.confirmed.is_some()
+        || panel.hireling_modal_id.is_some()
+        || panel.confirmed_purchase.is_none()
+    {
+        return None;
+    }
+    panel.purchase_confirmed = true;
     purchase(panel)
 }
 
@@ -198,6 +223,13 @@ pub fn claim(panel: &mut StorePanel) -> Option<ServerMechanicCommand> {
         store::encode_inbox_claim_request(&StoreInboxClaimRequest {
             fulfilment_unit_id: panel.fulfilment_unit_id.clone(),
         }),
+    )
+}
+
+pub fn inbox_query(after: Option<[u8; 16]>) -> Option<ServerMechanicCommand> {
+    command(
+        COMMAND_TYPE_STORE_INBOX_CLAIM,
+        store::encode_inbox_query(after),
     )
 }
 pub fn request(

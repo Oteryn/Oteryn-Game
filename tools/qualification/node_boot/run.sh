@@ -197,6 +197,12 @@ def env_text(value, default):
 mode, raw_batch, raw_groups = sys.argv[1:]
 batch = env_text(raw_batch, "0:15")
 usize_max = (1 << (8 * struct.calcsize("P"))) - 1
+if batch == "g22":
+    if mode == "batch":
+        print(batch)
+    elif mode == "g22" and (not raw_groups.strip() or "rows" in map(str.strip, raw_groups.split(","))):
+        print("G22.full\nG22.client")
+    sys.exit(0)
 if batch == "all":
     start, length = 0, usize_max
 else:

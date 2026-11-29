@@ -1155,8 +1155,18 @@ async fn purchase_retained_or_new(
                 }
                 _ => None,
             };
-            PendingAnswer::new(journal.clone(), &RetainedAnswer::of(&answer), history)?
-                .retain(owner, budget).await?
+            let retained = PendingAnswer::new(journal.clone(), &RetainedAnswer::of(&answer), history)?;
+            if ordinary_item && retained_request
+                && let Some(accepted) = &retained.accepted
+                && let (Some(order), Some(operation)) = (accepted.order_id, accepted.operation_id)
+            {
+                super::operator_event(&format!(
+                    "event=store_purchase_recovery_started command_id={command_id} session={} request_id={} order_id={} operation_id={}",
+                    uuid_text(admitted.game_session_id.as_bytes()),
+                    uuid_text(&journal.purchase_request_id), uuid_text(&order), uuid_text(&operation),
+                ));
+            }
+            retained.retain(owner, budget).await?
         }
     };
     let answer: RetainedAnswer = serde_json::from_slice(&saved).map_err(|_| PurchaseError::Rejected)?;

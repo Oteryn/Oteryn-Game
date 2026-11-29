@@ -1,4 +1,4 @@
-//! Replay the Store panel from two complete, live command transcripts.
+//! Replay the native Store and claim custody from three live admissions.
 use super::*;
 use oteryn_client_runtime::cui3::store as wire;
 use oteryn_client_runtime::server_mechanic::{
@@ -10,7 +10,7 @@ use oteryn_protocol_oteryn::{
 };
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 const SWORD: &str = "store:exercise-sword";
 const SWORD_ITEM: u16 = 28552;
@@ -23,8 +23,12 @@ type ReplayResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 #[derive(Deserialize)]
 struct Capture {
     head: String,
+    admissions: String,
+    character: [u8; 16],
     original: Transcript,
     fresh: Transcript,
+    completed: Transcript,
+    completed_inventory: Vec<u8>,
     delivery: Delivery,
 }
 
@@ -73,20 +77,28 @@ fn g22_replays_live_store_reconfirm_debit_and_inbox() -> ReplayResult {
     if !head.status.success() {
         return Err("G22 replay could not resolve the Game commit".into());
     }
-    let capture: Capture = serde_json::from_slice(&std::fs::read(root.join("g22-journey.json"))?)?;
-    assert_eq!(capture.head, std::str::from_utf8(&head.stdout)?.trim());
+    let live = std::env::var("E2E_G22_LIVE_ADMISSIONS")?;
+    let capture = load_capture(&root, std::str::from_utf8(&head.stdout)?.trim(), &live)?;
     let original = decode_transcript(capture.original)?;
     let fresh = decode_transcript(capture.fresh)?;
-    assert_ne!(
-        original.admission.game_session_id,
-        fresh.admission.game_session_id
+    let completed = decode_transcript(capture.completed)?;
+    let admissions = [&original.admission, &fresh.admission, &completed.admission];
+    assert_eq!(
+        admissions
+            .map(admission_id)
+            .into_iter()
+            .collect::<ReplayResult<Vec<_>>>()?
+            .join(","),
+        live
     );
-    assert_eq!(original.admission.world_id, fresh.admission.world_id);
-    assert_eq!(original.admission.channel_id, fresh.admission.channel_id);
-    assert_ne!(
-        original.admission.connection_trace,
-        fresh.admission.connection_trace
-    );
+    for (index, current) in admissions.iter().enumerate() {
+        assert_eq!(original.admission.world_id, current.world_id);
+        assert_eq!(original.admission.channel_id, current.channel_id);
+        for previous in &admissions[..index] {
+            assert_ne!(previous.game_session_id, current.game_session_id);
+            assert_ne!(previous.connection_trace, current.connection_trace);
+        }
+    }
     let [wallet, initial_history, initial_inbox, search, confirm] = original.exchanges.as_slice()
     else {
         return Err("unexpected commands in the original Store session".into());
@@ -104,6 +116,7 @@ fn g22_replays_live_store_reconfirm_debit_and_inbox() -> ReplayResult {
         popularity @ ..,
         claim_reply,
         inspect,
+        claimed_inbox,
     ] = fresh.exchanges.as_slice()
     else {
         return Err("unexpected commands in the fresh Store session".into());
@@ -120,11 +133,8 @@ fn g22_replays_live_store_reconfirm_debit_and_inbox() -> ReplayResult {
         assert_eq!(exchange.reply.status, CommandStatus::Accepted);
     }
 
-    let mut panel = StorePanel {
-        open: true,
-        selected: true,
-        ..Default::default()
-    };
+    let recovery = StoreReentry::default().character(capture.character);
+    let mut panel = open_store();
     assert_wallet(wallet, 25)?;
     show_history(&mut panel, initial_history, None)?;
     assert!(show_inbox(&mut panel, initial_inbox)?.is_empty());
@@ -148,12 +158,26 @@ fn g22_replays_live_store_reconfirm_debit_and_inbox() -> ReplayResult {
         (SWORD, 25, "TIBIA_COIN")
     );
     assert_eq!(quote.catalog_revision, revision);
-    let paid = show_purchase(&mut panel, confirm, wire::StorePurchaseCode::Pending)?;
+    let confirmation = super::protocol::confirm_purchase_with_id(&mut panel, 0, true, || {
+        Some(quote.purchase_request_id)
+    })
+    .ok_or("native Store could not reproduce the observed confirmation")?;
+    let paid = show_purchase(
+        &recovery,
+        &mut panel,
+        &confirmation,
+        confirm,
+        wire::StorePurchaseCode::Pending,
+    )?;
     let order = paid
         .order_id
         .ok_or("Pending purchase has no original order")?;
     assert_eq!(paid.operation_id, Some(capture.delivery.operation));
 
+    drop(panel);
+    let mut panel = open_store();
+    recovery.restore(&mut panel);
+    assert_eq!(panel.purchase.as_ref(), Some(&paid));
     assert_wallet(fresh_wallet, 0)?;
     assert!(show_inbox(&mut panel, fresh_inbox)?.is_empty());
     show_history(&mut panel, fresh_history, Some(order))?;
@@ -162,9 +186,18 @@ fn g22_replays_live_store_reconfirm_debit_and_inbox() -> ReplayResult {
 
     assert_ne!(confirm.reply.command_id, reconfirm.reply.command_id);
     assert_eq!(confirm.request, reconfirm.request);
-    let delivered = show_purchase(&mut panel, reconfirm, wire::StorePurchaseCode::Accepted)?;
+    let retry =
+        retry_purchase(&mut panel).ok_or("fresh native Store has no Retry Purchase action")?;
+    let delivered = show_purchase(
+        &recovery,
+        &mut panel,
+        &retry,
+        reconfirm,
+        wire::StorePurchaseCode::Accepted,
+    )?;
     assert_eq!(delivered.order_id, Some(order));
     assert_eq!(delivered.operation_id, paid.operation_id);
+    assert!(panel.confirmed_purchase.is_none());
     assert_wallet(final_wallet, 0)?;
     show_history(&mut panel, final_history, Some(order))?;
     let [item] = show_inbox(&mut panel, final_inbox)? else {
@@ -182,11 +215,6 @@ fn g22_replays_live_store_reconfirm_debit_and_inbox() -> ReplayResult {
     assert_eq!(receipt.fulfilment_unit_id, capture.delivery.fulfilment);
     assert_eq!(receipt.result, wire::StoreClaimCode::Committed);
 
-    assert_eq!(inspect.kind, timed_item::COMMAND_TYPE_TIMED_ITEM_INTENT);
-    assert_eq!(inspect.reply.status, CommandStatus::Accepted);
-    let intent = timed_item::decode_timed_item_intent(&inspect.request)
-        .map_err(|error| format!("captured Sword Inspect request: {error:?}"))?;
-    assert_eq!(intent.action, timed_item::TimedAction::Inspect);
     let inventory = fresh
         .inventories
         .iter()
@@ -195,17 +223,156 @@ fn g22_replays_live_store_reconfirm_debit_and_inbox() -> ReplayResult {
                 && *sequence < inspect.reply.server_sequence
         })
         .ok_or("no live claim inventory in the fresh session")?;
+    check_carried_sword(&inventory.1, inspect, capture.delivery.quantity)?;
+    check_claimed_inbox(&mut panel, claimed_inbox, &capture.delivery.fulfilment)?;
+
+    let [wallet, history, inbox, inspect] = completed.exchanges.as_slice() else {
+        return Err("unexpected commands after the claim relog".into());
+    };
+    let mut panel = open_store();
+    recovery.restore(&mut panel);
+    assert!(panel.confirmed_purchase.is_none());
+    assert_wallet(wallet, 0)?;
+    show_history(&mut panel, history, Some(order))?;
+    check_claimed_inbox(&mut panel, inbox, &capture.delivery.fulfilment)?;
+    let has = |capability| {
+        completed
+            .admission
+            .selected_capabilities
+            .contains(&capability)
+    };
+    let projection = item_view::decode_character_inventory_with_appearances(
+        &capture.completed_inventory,
+        has(item_view::CAPABILITY_ITEM_EQUIP_DROP_V1),
+        has(item_view::CAPABILITY_ITEM_APPEARANCE_V1),
+    )
+    .map_err(|error| format!("completed admission inventory: {error:?}"))?;
+    check_carried_sword(&projection, inspect, capture.delivery.quantity)
+}
+
+fn open_store() -> StorePanel {
+    StorePanel {
+        open: true,
+        selected: true,
+        ..Default::default()
+    }
+}
+
+fn load_capture(root: &Path, head: &str, live_admissions: &str) -> ReplayResult<Capture> {
+    let capture: Capture = serde_json::from_slice(&std::fs::read(root.join("g22-journey.json"))?)?;
+    if capture.head != head || capture.admissions != live_admissions {
+        return Err("G22 capture does not belong to the current live admissions".into());
+    }
+    Ok(capture)
+}
+
+#[test]
+fn g22_rejects_copied_same_head_capture_with_fresh_mtime() -> ReplayResult {
+    let now = std::time::SystemTime::now();
+    let root = std::env::temp_dir().join(format!(
+        "g22-copy-{}-{}",
+        std::process::id(),
+        now.duration_since(std::time::UNIX_EPOCH)?.as_nanos()
+    ));
+    std::fs::create_dir(&root)?;
+    let result = (|| {
+        let transcript = serde_json::json!({"admission": [], "snapshot_begin": [], "frames": []});
+        let empty_id = vec![0u8; 16];
+        let head = "501b1e4a5f5517e5cd8a7ec135953dbeb9257a25";
+        let prior = "prior-admissions";
+        let archive = serde_json::json!({
+            "head": head, "admissions": prior, "character": empty_id,
+            "original": transcript, "fresh": transcript, "completed": transcript,
+            "completed_inventory": [],
+            "delivery": {"operation": empty_id, "fulfilment": "", "quantity": 1},
+        });
+        let source = root.join("prior.json");
+        let copy = root.join("g22-journey.json");
+        std::fs::write(&source, serde_json::to_vec(&archive)?)?;
+        std::fs::copy(source, &copy)?;
+        let recent = now + std::time::Duration::from_secs(1);
+        std::fs::File::options()
+            .write(true)
+            .open(&copy)?
+            .set_modified(recent)?;
+        assert!(copy.metadata()?.modified()? > now);
+        load_capture(&root, head, prior)?;
+        let Err(error) = load_capture(&root, head, "current-admissions") else {
+            return Err("copied capture accepted for a different live run".into());
+        };
+        assert_eq!(
+            error.to_string(),
+            "G22 capture does not belong to the current live admissions"
+        );
+        Ok(())
+    })();
+    std::fs::remove_dir_all(root)?;
+    result
+}
+
+fn admission_id(fields: &ServerAcceptedFields) -> ReplayResult<String> {
+    fn uuid(bytes: &[u8; 16]) -> String {
+        bytes
+            .iter()
+            .enumerate()
+            .map(|(index, byte)| {
+                let separator = if [4, 6, 8, 10].contains(&index) {
+                    "-"
+                } else {
+                    ""
+                };
+                format!("{separator}{byte:02x}")
+            })
+            .collect()
+    }
+    Ok(format!(
+        "{}:{}",
+        uuid(fields.game_session_id.as_bytes()),
+        uuid(
+            &fields
+                .connection_trace
+                .ok_or("G22 admission trace missing")?
+        )
+    ))
+}
+
+fn check_claimed_inbox(
+    panel: &mut StorePanel,
+    exchange: &Exchange,
+    fulfilment: &str,
+) -> ReplayResult {
+    assert!(
+        show_inbox(panel, exchange)?
+            .iter()
+            .all(|entry| entry.claim_key() != fulfilment && entry.item_id != SWORD_ITEM)
+    );
+    Ok(())
+}
+
+fn check_carried_sword(
+    inventory: &item_view::CharacterInventory,
+    inspect: &Exchange,
+    quantity: u32,
+) -> ReplayResult {
+    assert_eq!(inspect.kind, timed_item::COMMAND_TYPE_TIMED_ITEM_INTENT);
+    assert_eq!(inspect.reply.status, CommandStatus::Accepted);
+    let intent = timed_item::decode_timed_item_intent(&inspect.request)
+        .map_err(|error| format!("captured Sword Inspect request: {error:?}"))?;
+    assert_eq!(intent.action, timed_item::TimedAction::Inspect);
     let swords: Vec<_> = inventory
-        .1
         .entries
         .iter()
         .filter(|entry| entry.appearance_id == SWORD_ITEM)
         .collect();
     let [carried] = swords.as_slice() else {
-        return Err("fresh claim inventory did not show exactly one Exercise Sword".into());
+        return Err("claimed inventory projection did not show exactly one Exercise Sword".into());
     };
     assert_eq!(carried.handle, intent.target);
-    assert_eq!(carried.count.get(), capture.delivery.quantity);
+    assert_eq!(carried.count.get(), quantity);
+    let action =
+        crate::timed_item::inspect_item(carried.handle).ok_or("native Sword inspection")?;
+    assert_eq!(inspect.kind, action.kind);
+    assert_eq!(inspect.request, action.payload);
     let timed = timed_item::decode_timed_item_result(&inspect.reply.payload)
         .map_err(|error| format!("captured Sword Inspect result: {error:?}"))?;
     assert_eq!(timed.disposition, timed_item::TimedDisposition::Ok);
@@ -349,16 +516,18 @@ fn show_search(
 }
 
 fn show_purchase(
+    recovery: &StoreRecovery,
     panel: &mut StorePanel,
+    action: &ServerMechanicCommand,
     exchange: &Exchange,
     code: wire::StorePurchaseCode,
 ) -> ReplayResult<wire::StorePurchaseResult> {
     assert_eq!(exchange.kind, wire::COMMAND_TYPE_STORE_PURCHASE);
-    let action =
-        command(exchange.kind, exchange.request.clone()).ok_or("captured purchase action")?;
-    let action =
-        request(panel, action).ok_or("Store panel did not accept captured purchase action")?;
-    apply_exchange(panel, &action, exchange);
+    assert_eq!(exchange.kind, action.command_type);
+    assert_eq!(exchange.request, action.payload);
+    assert_eq!(exchange.reply.status, CommandStatus::Accepted);
+    recovery.apply(panel, &exchange.reply);
+    assert!(panel.feedback.is_none());
     let result = panel
         .purchase
         .clone()
@@ -371,11 +540,7 @@ fn show_inbox<'a>(
     panel: &'a mut StorePanel,
     exchange: &Exchange,
 ) -> ReplayResult<&'a [wire::StoreInboxEntry]> {
-    let query = command(
-        wire::COMMAND_TYPE_STORE_INBOX_CLAIM,
-        wire::encode_inbox_query(None),
-    )
-    .ok_or("Store Inbox query")?;
+    let query = inbox_query(None).ok_or("Store Inbox query")?;
     let action = request(panel, query).ok_or("Store Inbox action")?;
     apply_exchange(panel, &action, exchange);
     assert!(panel.inbox.next.is_none());

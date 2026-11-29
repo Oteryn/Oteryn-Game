@@ -40,7 +40,9 @@ def selected_rows(batch):
         if default is None:
             raise ValueError("missing E2E_ROW_BATCH_DEFAULT")
         batch = ":".join(default.groups())
-    if batch == "all":
+    if batch == "g22":
+        selected = {254, 306}
+    elif batch == "all":
         selected = range(2**64)
     elif re.fullmatch(r"\+?[0-9]+:\+?[0-9]+", batch):
         start, length = map(int, batch.split(":"))
@@ -139,11 +141,21 @@ def replay_cause(row, package, test, names, captures, started_ns, server, log):
     if not package or not server:
         return "replay-not-run"
 
+    env = os.environ.copy()
+    if row == "G22":
+        uuid = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
+        pair = rf"{uuid}:{uuid}"
+        evidence = re.findall(rf"^SEAM_EVIDENCE G22_ADMISSIONS ids=({pair},{pair},{pair})$",
+                              log.read_text(), re.MULTILINE)
+        if len(evidence) != 1:
+            return "missing-live-admissions"
+        env["E2E_G22_LIVE_ADMISSIONS"] = evidence[0]
+
     try:
         result = subprocess.run(
             [os.environ.get("CARGO", "cargo"), "test", "--locked", "-p", package,
              "--lib", test, "--", "--nocapture"],
-            cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env,
         )
     except OSError:
         return "replay-not-run"
