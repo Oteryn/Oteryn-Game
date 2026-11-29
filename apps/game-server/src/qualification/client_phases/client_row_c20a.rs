@@ -423,7 +423,9 @@ async fn capture_journey(
     let mut relog_capacity = capacity_baseline(&fresh, CAPACITY_AFTER, carried)?;
     let mut relog_view = stats_panel(fresh.session_mut());
     stats(fresh.session_mut(), &mut relog_view, AFTER).await?;
-    let durable: (i64, i64, i32, i32, i16, i32, i32) = sqlx::query_as(
+    // CHAR-VITALS-1 stores full pools on a classed actor as two NULLs.
+    // The fresh admission above separately proves the exact reconstructed pools.
+    let durable: (i64, i64, i32, i32, i16, Option<i32>, Option<i32>) = sqlx::query_as(
         "SELECT total_experience::bigint, level::bigint, tile_x, tile_y, tile_floor, health, mana
          FROM game_character_progression_state
          JOIN game_character_last_positions USING (character_id)
@@ -455,7 +457,7 @@ async fn capture_journey(
     .bind(character.as_slice())
     .fetch_all(&mut db)
     .await?;
-    if durable != (3780, 7, temple.x, temple.y, temple.floor, 180, 85)
+    if durable != (3780, 7, temple.x, temple.y, temple.floor, None, None)
         || receipt
             != [(
                 4200,
