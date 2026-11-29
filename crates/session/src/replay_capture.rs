@@ -27,6 +27,7 @@ pub(super) struct ReplayRetention {
     pub(super) world_deltas: VecDeque<RawReplayDelta>,
     pub(super) appearance_sequence: Option<u64>,
     pub(super) appearance_deltas: VecDeque<RawReplayDelta>,
+    pub(super) capacity_frames: VecDeque<AppliedDelta<inventory_capacity::InventoryCapacity>>,
     pub(super) analyser_deltas: VecDeque<RawReplayDelta>,
 }
 
@@ -48,6 +49,13 @@ pub(super) fn retain_delta(
 }
 
 impl<S> Session<S> {
+    /// Recent validated capacity publications in server sequence order.
+    pub fn capacity_frames(
+        &self,
+    ) -> &VecDeque<AppliedDelta<inventory_capacity::InventoryCapacity>> {
+        &self.replay.capacity_frames
+    }
+
     /// Most recent validated analyser delta payloads, in server sequence order.
     pub fn raw_analyser_deltas(&self) -> &VecDeque<RawReplayDelta> {
         &self.replay.analyser_deltas

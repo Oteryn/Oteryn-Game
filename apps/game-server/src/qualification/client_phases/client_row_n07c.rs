@@ -675,7 +675,7 @@ async fn collect_corpse_gold(
     inventory: &CharacterInventory,
     corpse: &OpenContainer,
     aggressors: &mut Vec<EntityRef>,
-) -> TestResult<(CharacterInventory, OpenContainer)> {
+) -> TestResult<(CharacterInventory, OpenContainer, u64, u64)> {
     use oteryn_dev_client::{ItemMoveDestination, ItemMoveIntent};
     use oteryn_protocol_oteryn::item_view::ItemMoveOutcome;
 
@@ -732,7 +732,12 @@ async fn collect_corpse_gold(
                 "N07C_GOLD_PICKUP handle={} quantity={}",
                 gold.handle, gold.count
             ));
-            return Ok((expected_inventory, expected_corpse));
+            return Ok((
+                expected_inventory,
+                expected_corpse,
+                result.command_id,
+                result.result_server_sequence,
+            ));
         }
         if tokio::time::Instant::now() >= deadline {
             return Err("Rat pickup has no committed inventory and corpse deltas".into());
@@ -829,11 +834,200 @@ async fn experience(client: &mut DevClientSession) -> TestResult<u64> {
     ))
 }
 
-async fn logout(client: &mut DevClientSession) -> TestResult {
+fn n07c_maximum_capacity(level: i64, vocation: &str) -> Option<u32> {
+    let level = u32::try_from(level).ok().filter(|level| *level > 0)?;
+    let (gain, base) = match vocation {
+        "none" => (2_000_u32, 56_000_u32),
+        "sorcerer" | "druid" => (1_000, 59_000),
+        "paladin" if level >= 8 => (2_000, 51_000),
+        "knight" | "monk" if level >= 8 => (2_500, 47_000),
+        "paladin" | "knight" | "monk" => (1_000, 59_000),
+        _ => return None,
+    };
+    gain.checked_mul(level)?.checked_add(base)
+}
+
+async fn n07c_committed_maximum_capacity(
+    database: &mut sqlx::PgConnection,
+    character: &[u8],
+) -> TestResult<u32> {
+    let (level, vocation): (i64, String) = sqlx::query_as(
+        "SELECT p.level, COALESCE(b.vocation,'none')
+         FROM game_character_progression_state p
+         LEFT JOIN game_character_build_state b USING (character_id)
+         WHERE p.character_id=encode($1,'hex')::uuid",
+    )
+    .bind(character)
+    .fetch_one(database)
+    .await?;
+    n07c_maximum_capacity(level, &vocation).ok_or_else(|| {
+        format!("N07c invalid capacity oracle level={level} vocation={vocation}").into()
+    })
+}
+
+// Weights in centi-ounces from the item records in imports/canary/items-xml/items.xml.
+fn n07c_item_weight(id: u32) -> TestResult<i64> {
+    match id {
+        266 | 268 => Ok(270),
+        2854 | 3003 => Ok(1_800),
+        3031 | 3035 => Ok(10),
+        3272 | 21348 | 21350 => Ok(1_500),
+        3350 => Ok(3_100),
+        3355 => Ok(2_200),
+        3357 => Ok(12_000),
+        3412 => Ok(4_000),
+        3446 => Ok(80),
+        3447 => Ok(70),
+        3457 => Ok(3_500),
+        3552 => Ok(900),
+        3559 => Ok(1_800),
+        3561 => Ok(2_400),
+        3577 => Ok(1_300),
+        3578 => Ok(520),
+        3582 => Ok(2_000),
+        3585 => Ok(150),
+        21351 => Ok(210),
+        21400 => Ok(1_400),
+        34017 => Ok(500),
+        35562 | 50166 => Ok(1_700),
+        _ => Err(format!("N07c missing exact weight for item {id}").into()),
+    }
+}
+
+fn n07c_definition_weight(key: &str) -> TestResult<i64> {
+    n07c_item_weight(
+        key.strip_prefix("oteryn:item.tibia.i")
+            .ok_or_else(|| format!("N07c unexpected carried definition {key}"))?
+            .parse()?,
+    )
+}
+
+struct RatCapacity {
+    maximum: u32,
+    initial_weight: i64,
+}
+
+impl RatCapacity {
+    async fn read(database: &mut sqlx::PgConnection, character: &[u8]) -> TestResult<Self> {
+        let maximum = n07c_committed_maximum_capacity(database, character).await?;
+        let items: Vec<(String, i64)> = sqlx::query_as(
+            "WITH RECURSIVE carried(item_instance_id) AS (
+                 (SELECT item_instance_id FROM game_item_container_slots
+                   WHERE character_id=encode($1,'hex')::uuid
+                  UNION
+                  SELECT item_instance_id FROM game_character_equipment_slots
+                   WHERE character_id=encode($1,'hex')::uuid)
+                 UNION
+                 SELECT e.item_instance_id FROM carried
+                   JOIN (SELECT item_instance_id, parent_item_instance_id FROM game_item_container_entries
+                         UNION ALL
+                         SELECT item_instance_id, parent_item_instance_id FROM game_item_nested_entries) e
+                     ON e.parent_item_instance_id=carried.item_instance_id
+             ), pouch_contents AS (
+                 SELECT n.item_instance_id FROM game_item_character_inbox_locations l
+                   JOIN game_item_instances p ON p.item_instance_id=l.item_instance_id
+                   JOIN game_item_nested_entries n ON n.parent_item_instance_id=p.item_instance_id
+                  WHERE l.character_id=encode($1,'hex')::uuid
+                    AND p.definition_production_key='oteryn:item.tibia.i23721'
+             )
+             SELECT i.definition_production_key, i.quantity::bigint
+               FROM (SELECT item_instance_id FROM carried UNION ALL
+                     SELECT item_instance_id FROM pouch_contents) custody
+               JOIN game_item_instances i USING (item_instance_id)
+              WHERE i.lifecycle=1",
+        )
+        .bind(character)
+        .fetch_all(database)
+        .await?;
+        let mut initial_weight = 0;
+        for (key, count) in items {
+            initial_weight += n07c_definition_weight(&key)? * count;
+        }
+        Ok(Self {
+            maximum,
+            initial_weight,
+        })
+    }
+
+    fn check(&self, client: &mut DevClientSession, pickup: Option<(u64, u64, u64)>) -> TestResult {
+        let session = client.session_mut();
+        let frames = session.capacity_frames();
+        if frames.len() != 1 + usize::from(pickup.is_some()) {
+            return Err(format!("N07c unexpected capacity frames: {frames:?}").into());
+        }
+        for (index, frame) in frames.iter().enumerate() {
+            let (cause, weight) = match (index, pickup) {
+                (1, Some((command, after, gold))) if frame.server_sequence > after => (
+                    Some((command, after)),
+                    self.initial_weight + i64::try_from(gold)? * n07c_item_weight(3031)?,
+                ),
+                (0, _) => (None, self.initial_weight),
+                _ => {
+                    return Err(format!(
+                        "N07c capacity frame precedes the pickup result: {frame:?}"
+                    )
+                    .into());
+                }
+            };
+            let expected = (i64::from(self.maximum) - weight).max(0);
+            if frame.value.capacity != self.maximum || i64::from(frame.value.free) != expected {
+                return Err(format!("N07c capacity mismatch expected_max={} expected_free={expected} cause={cause:?} frame={frame:?}", self.maximum).into());
+            }
+            evidence(&format!(
+                "N07C_CAPACITY sequence={} maximum={} free={expected} cause={cause:?}",
+                frame.server_sequence, self.maximum
+            ));
+        }
+        Ok(())
+    }
+}
+
+async fn await_capacity(client: &mut DevClientSession) -> TestResult {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(6);
+    while client.session_mut().capacity_frames().is_empty() {
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return Err("N07c initial capacity frame missing".into());
+        }
+        client
+            .service_liveness(remaining.min(Duration::from_millis(100)))
+            .await?;
+    }
+    Ok(())
+}
+
+async fn logout(client: &mut DevClientSession, database: &mut sqlx::PgConnection) -> TestResult {
     let reply = client.session_mut().logout().await?;
-    if reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+    if reply.status != CommandStatus::Accepted
+        || reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
+    {
         return Err(format!("Rat capture logout refused: {reply:?}").into());
     }
+    let session = client.join_snapshot().game_session_id;
+    if !client.session_mut().take_duplicate_outcomes().is_empty() {
+        return Err("N07c duplicate result through logout".into());
+    }
+    let released: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM game_durability_reconnect_sessions
+         WHERE game_session_id=encode($1,'hex')::uuid AND session_state=3
+           AND current_transport_ref IS NULL)",
+    )
+    .bind(session.as_bytes().as_slice())
+    .fetch_one(database)
+    .await?;
+    if !released {
+        return Err(format!(
+            "N07c release missing at Accepted logout: session={session:?} reply={reply:?}"
+        )
+        .into());
+    }
+    client.session_mut().drain_through_logout(reply).await?;
+    evidence(&format!(
+        "N07C_LOGOUT_CLOSE session={} command_id={} server_sequence={} release=committed tls=close_notify",
+        uuid_text(session.as_bytes()),
+        reply.command_id,
+        reply.result_server_sequence
+    ));
     Ok(())
 }
 
@@ -874,7 +1068,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
+    let mut database = <sqlx::PgConnection as sqlx::Connection>::connect(clients.url).await?;
     let mut client = connect_world(clients, 0x35).await?;
+    let capacity = RatCapacity::read(&mut database, &clients.characters[1]).await?;
+    await_capacity(&mut client).await?;
+    capacity.check(&mut client, None)?;
     if !client.selected_capabilities().contains(&10) {
         return Err("analyser capability 10 not selected".into());
     }
@@ -992,7 +1190,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let expected_carried_gold = carried_gold(&inventory_before)
         .checked_add(gold)
         .ok_or("Rat carried gold overflow")?;
-    let (inventory_before, corpse) =
+    let (inventory_before, corpse, pickup_command, pickup_sequence) =
         collect_corpse_gold(&mut client, &inventory_before, &corpse, &mut aggressors).await?;
     if carried_gold(&inventory_before) != expected_carried_gold {
         return Err("Rat committed backpack gold differs from the corpse mint".into());
@@ -1022,15 +1220,18 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     .await
     .map_err(|_| "Rat combat did not release the observed PvE logout lock")??;
     verify_no_aggressor(&client, &aggressors)?;
-    logout(&mut client).await?;
+    logout(&mut client, &mut database).await?;
+    capacity.check(&mut client, Some((pickup_command, pickup_sequence, gold)))?;
     drain_rat_tail(&mut client, &mut aggressors, &inventory_before, &corpse)?;
     if client.inventory() != Some(&inventory_before) {
         return Err("Rat observation changed the player's carried inventory".into());
     }
     drop(client);
-    wait_character_released(clients, 1).await?;
 
     let mut fresh = connect_world(clients, 0x36).await?;
+    let relog_capacity = RatCapacity::read(&mut database, &clients.characters[1]).await?;
+    await_capacity(&mut fresh).await?;
+    relog_capacity.check(&mut fresh, None)?;
     let durable_xp = experience(&mut fresh).await?;
     if fresh.join_snapshot().game_session_id == combat_session
         || fresh.world_spatial().actor_position != saved_position
@@ -1042,9 +1243,21 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         )
         .into());
     }
-    logout(&mut fresh).await?;
+    logout(&mut fresh, &mut database).await?;
+    relog_capacity.check(&mut fresh, None)?;
+    for event in fresh.take_events() {
+        if matches!(
+            event,
+            SessionEvent::AnalyserFacts(_)
+                | SessionEvent::AnalyserAttributedFacts(_)
+                | SessionEvent::Inventory(_)
+                | SessionEvent::OpenContainer(_)
+                | SessionEvent::ContainerViews(_)
+        ) {
+            return Err(format!("N07c unexpected relog/logout event: {event:?}").into());
+        }
+    }
     drop(fresh);
-    wait_character_released(clients, 1).await?;
 
     let session_hex = combat_session
         .as_bytes()

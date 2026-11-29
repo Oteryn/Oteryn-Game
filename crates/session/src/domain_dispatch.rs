@@ -212,12 +212,13 @@ impl<S: SessionStream> Session<S> {
                     )));
                 }
                 if let Some(capacity) = capacity {
-                    return Ok(SessionEvent::InventoryCapacity(applied(
-                        server_sequence,
-                        base_revision,
-                        new_revision,
-                        capacity,
-                    )));
+                    let frame = applied(server_sequence, base_revision, new_revision, capacity);
+                    let frames = &mut self.replay.capacity_frames;
+                    if frames.len() == replay_capture::REPLAY_DELTA_LIMIT {
+                        frames.pop_front();
+                    }
+                    frames.push_back(frame.clone());
+                    return Ok(SessionEvent::InventoryCapacity(frame));
                 }
                 Ok(SessionEvent::WorldSpatialEntities(applied(
                     server_sequence,

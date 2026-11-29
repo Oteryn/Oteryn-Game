@@ -298,6 +298,35 @@ impl<S: SessionStream> Session<S> {
         self.poison_on_error(outcome)
     }
 
+    /// Require the accepted logout reply to be followed by an orderly transport EOF.
+    /// On the TLS stream, a bare TCP close returns an I/O error.
+    pub async fn drain_through_logout(
+        &mut self,
+        outcome: LogoutOutcome,
+    ) -> Result<(), SessionError> {
+        use tokio::io::AsyncReadExt;
+        if !self.unusable
+            || outcome.status != CommandStatus::Accepted
+            || outcome.result != Some(LogoutResult::Accepted)
+            || outcome.result_server_sequence != self.last_server_sequence
+        {
+            return Err(SessionError::Io(std::io::Error::other(
+                "logout drain requires the accepted terminal reply",
+            )));
+        }
+        let mut byte = [0];
+        let count = tokio::time::timeout(self.deadline, self.stream.read(&mut byte))
+            .await
+            .map_err(|_| SessionError::Timeout("logout TLS close"))??;
+        if count != 0 {
+            return Err(SessionError::Io(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "application bytes after accepted logout",
+            )));
+        }
+        Ok(())
+    }
+
     pub(super) async fn exchange_logout(&mut self) -> Result<LogoutOutcome, SessionError> {
         let result = self
             .send_and_read_result(

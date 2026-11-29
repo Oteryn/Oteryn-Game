@@ -145,7 +145,22 @@ where
             };
             match reply {
                 LogoutReply::NoLogout => Dispatch::NoLogout,
-                LogoutReply::Result(result) => Dispatch::Logout(result),
+                LogoutReply::Result(result) => {
+                    if result == oteryn_protocol_oteryn::logout::LogoutResult::Accepted {
+                        let session_id: String = session
+                            .admitted
+                            .game_session_id
+                            .as_bytes()
+                            .iter()
+                            .map(|byte| format!("{byte:02x}"))
+                            .collect();
+                        crate::gameplay_transport::operator_event(&format!(
+                            "event=logout_release_committed_before_reply session={session_id} command_id={}",
+                            command.command_id
+                        ));
+                    }
+                    Dispatch::Logout(result)
+                }
                 // §1.6 unknown outcome: no result; the loss lifecycle reconciles the row.
                 LogoutReply::Unknown => {
                     return Err(ServeEnd::Disconnected);
