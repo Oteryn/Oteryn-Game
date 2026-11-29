@@ -298,6 +298,25 @@ impl<S: SessionStream> Session<S> {
         self.poison_on_error(outcome)
     }
 
+    /// Require a clean transport EOF after an accepted logout. On the TLS
+    /// adapter a missing close_notify is reported as an I/O error.
+    pub async fn require_clean_logout_end(&mut self) -> Result<(), SessionError> {
+        let mut byte = [0];
+        if bounded(
+            self.deadline,
+            "logout transport close",
+            self.stream.read(&mut byte),
+        )
+        .await?
+            != 0
+        {
+            return Err(
+                io::Error::new(io::ErrorKind::InvalidData, "bytes after accepted logout").into(),
+            );
+        }
+        Ok(())
+    }
+
     pub(super) async fn exchange_logout(&mut self) -> Result<LogoutOutcome, SessionError> {
         let result = self
             .send_and_read_result(

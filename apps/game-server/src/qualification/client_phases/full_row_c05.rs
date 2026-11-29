@@ -146,7 +146,7 @@ pub(super) async fn cast(
     expected: CommandStatus,
     full_refusal_window: bool,
 ) -> TestResult<(oteryn_dev_client::ChatOutcome, Vec<String>)> {
-    check_quiet(client, None, true)?;
+    check_quiet(client, None, Some((67_000, 44_730)))?;
     let before = client
         .actor_vitals()
         .copied()
@@ -227,10 +227,38 @@ pub(super) async fn connect_caster(clients: &SeamClients<'_>) -> TestResult<DevC
     prepare_caster(clients).await
 }
 
+pub(super) async fn connect_target(
+    clients: &SeamClients<'_>,
+    tag: u8,
+) -> TestResult<DevClientSession> {
+    let mut target = connect_character(clients, tag, 0).await?;
+    require_admission_capacity(&mut target, (60_000, 37_730)).await?;
+    Ok(target)
+}
+
+async fn require_admission_capacity(
+    client: &mut DevClientSession,
+    expected: (u32, u32),
+) -> TestResult {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        if check_quiet(client, None, Some(expected))? {
+            return Ok(());
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(
+                format!("C05 first capacity publication missing: expected {expected:?}").into(),
+            );
+        }
+        client.service_liveness(Duration::from_millis(50)).await?;
+    }
+}
+
 async fn prepare_caster(clients: &SeamClients<'_>) -> TestResult<DevClientSession> {
     let mut initial = connect_character(clients, 0xc5, 0)
         .await
         .map_err(|error| admission_error("caster-initial-admission", error))?;
+    require_admission_capacity(&mut initial, (60_000, 37_730)).await?;
     let old_session = initial.join_snapshot().game_session_id;
     request_fixture_control_at(
         "NODE_BOOT_CONTROL_SOCKET",
@@ -239,7 +267,11 @@ async fn prepare_caster(clients: &SeamClients<'_>) -> TestResult<DevClientSessio
         "c05-exiva".into(),
     )
     .await?;
-    logout(&mut initial).await?;
+    evidence(&format!(
+        "FIXTURE C05 profile=c05-exiva session={}",
+        uuid_text(old_session.as_bytes())
+    ));
+    logout_checked(&mut initial, None, true).await?;
     drop(initial);
     let mut caster = connect_character(clients, 0xc5, 0)
         .await
@@ -250,13 +282,8 @@ async fn prepare_caster(clients: &SeamClients<'_>) -> TestResult<DevClientSessio
     if full_e2ef7::player_level(&mut caster).await? != 8 {
         return Err("Exiva caster did not admit at level 8".into());
     }
-    let (max_health, max_mana, _) = oteryn_gameplay_characters::vitals::maxima(
-        "sorcerer",
-        8,
-        oteryn_protocol_oteryn::actor_spell::MAX_VITAL_POOL,
-        oteryn_protocol_oteryn::actor_spell::MAX_SOUL,
-    )
-    .ok_or("caster preparation has no source vitals")?;
+    // Level-8 sorcerer fixture expectations, independent of the server projection.
+    let (max_health, max_mana) = (185, 90);
     if !caster.actor_vitals().is_some_and(|vitals| {
         vitals.max_health == max_health && vitals.max_mana == max_mana && vitals.mana >= 20
     }) {
@@ -266,6 +293,7 @@ async fn prepare_caster(clients: &SeamClients<'_>) -> TestResult<DevClientSessio
         )
         .into());
     }
+    require_admission_capacity(&mut caster, (67_000, 44_730)).await?;
     Ok(caster)
 }
 
@@ -276,7 +304,7 @@ pub(super) async fn logout_caster(client: &mut DevClientSession) -> TestResult {
         .actor_vitals()
         .copied()
         .ok_or("C05 logout vitals absent")?;
-    logout_checked(client, Some(before)).await
+    logout_checked(client, Some(before), false).await
 }
 
 fn verify_regeneration(
@@ -340,32 +368,71 @@ fn check_vitals(
 }
 
 pub(super) async fn logout(client: &mut DevClientSession) -> TestResult {
-    logout_checked(client, None).await
+    logout_checked(client, None, false).await
 }
 
 async fn logout_checked(
     client: &mut DevClientSession,
     vitals: Option<oteryn_protocol_oteryn::actor_spell::ActorVitals>,
+    profile_transition: bool,
 ) -> TestResult {
+    let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
+    let mut db = sqlx::PgConnection::connect(&required("NODE_BOOT_DATABASE_URL")?).await?;
     let reply = client.session_mut().logout().await?;
-    check_quiet(client, vitals, vitals.is_some())?;
+    let received_at_us = i64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_micros(),
+    )?;
+    if reply.status != CommandStatus::Accepted || reply.result != Some(LogoutResult::Accepted) {
+        evidence(&format!(
+            "C05_LOGOUT_REFUSAL session={session} command={} sequence={} result={:?}",
+            reply.command_id, reply.result_server_sequence, reply.result
+        ));
+    }
+    check_quiet(
+        client,
+        vitals,
+        if profile_transition {
+            None
+        } else if vitals.is_some() {
+            Some((67_000, 44_730))
+        } else {
+            Some((60_000, 37_730))
+        },
+    )?;
     if reply.status != CommandStatus::Accepted || reply.result != Some(LogoutResult::Accepted) {
         return Err(format!("C05 expected accepted logout, got {reply:?}").into());
     }
+    let released = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM game_character_session_ends e
+         JOIN game_durability_reconnect_sessions s USING (game_session_id)
+         WHERE e.game_session_id = $1::text::uuid AND s.session_state = 3
+         AND s.current_transport_ref IS NULL AND e.ended_at_us <= $2)",
+    )
+    .bind(&session)
+    .bind(received_at_us)
+    .fetch_one(&mut db)
+    .await?;
+    if !released {
+        return Err(
+            "C05 accepted logout without an immediately observable committed release".into(),
+        );
+    }
+    client.session_mut().require_clean_logout_end().await?;
     Ok(())
 }
 
 fn check_quiet(
     client: &mut DevClientSession,
     mut vitals: Option<oteryn_protocol_oteryn::actor_spell::ActorVitals>,
-    strict_capacity: bool,
-) -> TestResult {
+    expected_capacity: Option<(u32, u32)>,
+) -> TestResult<bool> {
+    let mut saw_capacity = false;
     for event in client.take_events() {
-        if strict_capacity {
-            check_cast_collateral(&event)?;
-        } else {
-            check_collateral(&event)?;
-        }
+        saw_capacity |= matches!(&event, SessionEvent::InventoryCapacity(_));
+        check_capacity(&event, expected_capacity)?;
+        check_collateral(&event)?;
         if let Some(before) = vitals
             && let SessionEvent::ActorVitals(delta) = &event
         {
@@ -378,7 +445,8 @@ fn check_quiet(
             return Err("C05 unexpected late private Game reply".into());
         }
     }
-    check_duplicates(client)
+    check_duplicates(client)?;
+    Ok(saw_capacity)
 }
 
 fn check_duplicates(client: &mut DevClientSession) -> TestResult {
@@ -390,12 +458,17 @@ fn check_duplicates(client: &mut DevClientSession) -> TestResult {
 }
 
 fn check_cast_collateral(event: &SessionEvent) -> TestResult {
+    check_capacity(event, Some((67_000, 44_730)))?;
+    check_collateral(event)
+}
+
+fn check_capacity(event: &SessionEvent, expected: Option<(u32, u32)>) -> TestResult {
     if let SessionEvent::InventoryCapacity(delta) = event
-        && (delta.value.capacity, delta.value.free) != (67_000, 44_730)
+        && expected.is_some_and(|expected| (delta.value.capacity, delta.value.free) != expected)
     {
         return Err(format!("C05 stale or changed caster capacity: {delta:?}").into());
     }
-    check_collateral(event)
+    Ok(())
 }
 
 fn check_collateral(event: &SessionEvent) -> TestResult {
@@ -435,7 +508,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         character_prep::dedicated_character(clients, "NODE_BOOT_C05_TARGET_ACCOUNT").await?;
     let target_clients = target_identity.clients(clients);
     let mut caster = prepare_caster(&caster_clients).await?;
-    let mut target = connect_character(&target_clients, 0xc6, 0)
+    let mut target = connect_target(&target_clients, 0xc6)
         .await
         .map_err(|error| admission_error("target-admission", error))?;
     let target_name = own_name(&target)?;
@@ -554,7 +627,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let old_session = target.join_snapshot().game_session_id;
     logout(&mut target).await?;
     drop(target);
-    let mut target = connect_character(&target_clients, 0xc7, 0)
+    let mut target = connect_target(&target_clients, 0xc7)
         .await
         .map_err(|error| admission_error("target-readmission", error))?;
     if target.join_snapshot().game_session_id == old_session {

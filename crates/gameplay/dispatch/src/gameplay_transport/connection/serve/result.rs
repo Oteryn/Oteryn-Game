@@ -375,5 +375,18 @@ pub(super) fn encode(
     let Ok(result) = result else {
         return Err(ServeEnd::Disconnected);
     };
+    #[cfg(feature = "qualification-cast-evidence")]
+    if status != CommandStatus::Accepted {
+        let reason = match dispatch {
+            Dispatch::Logout(LogoutResult::Busy) | Dispatch::NoLogout => "logout_busy",
+            Dispatch::Logout(_) => "logout_refused",
+            Dispatch::Chat(_, _) => "chat_refused",
+            _ => "command_refused",
+        };
+        operator_event(&format!(
+            "event=qualification_command_refused stage=command_result command={} command_type={} sequence={} status={status:?} reason={reason}",
+            command.command_id, command.command_type, session.sequence,
+        ));
+    }
     Ok(result)
 }

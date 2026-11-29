@@ -267,7 +267,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // The shared holder can still be in use after logout preflight.
         // Wait for it only for these reads, before preparing the release write.
         let fence = super::AdmissionRetryBudget::for_command(self.root)
-            .retry_durability("training_session", || self.training_fence_durable(item))
+            .retry_durability("training_session", || async {
+                let result = self.training_fence_durable(item).await;
+                #[cfg(feature = "qualification-cast-evidence")]
+                if matches!(result, Err(crate::durability::DurabilityError::RootUnavailable)) {
+                    super::operator_event("event=qualification_holder_refused stage=logout_training_fence reason=holder_busy");
+                }
+                result
+            })
             .await
             .ok()??;
         let selected = selected.map(|(_, skill)| skill);

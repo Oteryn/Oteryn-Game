@@ -102,7 +102,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let mut caster = full_row_c05::connect_caster(&caster_clients).await?;
     let caster_name = full_row_c05::own_name(&caster)?;
     let caster_id = caster_clients.characters[0];
-    let mut target = connect_character(&target_clients, 0xc6, 0).await?;
+    let mut target = full_row_c05::connect_target(&target_clients, 0xc6).await?;
     let target_name = full_row_c05::own_name(&target)?;
     let old_session = target.join_snapshot().game_session_id;
     require_list(&mut target, INITIAL_MODES, &[]).await?;
@@ -125,7 +125,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
     logout(&mut target).await?;
     drop(target);
-    let mut target = connect_character(&target_clients, 0xc7, 0).await?;
+    let mut target = full_row_c05::connect_target(&target_clients, 0xc7).await?;
     if target.join_snapshot().game_session_id == old_session {
         return Err("C05 relog reused the settings session".into());
     }
@@ -166,7 +166,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let granted_session = target.join_snapshot().game_session_id;
     logout(&mut target).await?;
     drop(target);
-    let mut target = connect_character(&target_clients, 0xc8, 0).await?;
+    let mut target = full_row_c05::connect_target(&target_clients, 0xc8).await?;
     let revoked_session = target.join_snapshot().game_session_id;
     if [old_session, granted_session].contains(&revoked_session) {
         return Err("C05 revocation relog reused an earlier session".into());
@@ -179,7 +179,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     require_list(&mut target, INITIAL_MODES, &[]).await?;
     logout(&mut target).await?;
     drop(target);
-    let mut target = connect_character(&target_clients, 0xc9, 0).await?;
+    let mut target = full_row_c05::connect_target(&target_clients, 0xc9).await?;
     if [old_session, granted_session, revoked_session]
         .contains(&target.join_snapshot().game_session_id)
     {
