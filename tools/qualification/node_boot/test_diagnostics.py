@@ -715,7 +715,6 @@ class KnownFailRowsTests(unittest.TestCase):
                 "NODE_BOOT_WORLD=1; NODE_BOOT_SPELLS=0",
                 "declare -A STATUS=(); ORDER=()",
                 "evidence() { :; }; start_runtime_diagnostics() { :; }",
-                "sha256sum() { :; }",
                 "cargo() { [[ -d \"$NODE_BOOT_G17_CAPTURE_DIR\" ]] || return 1; if grep -qx REPLAY_ZERO \"$WORK/stage-seam_stages.log\"; then echo 'test result: ok. 0 passed; 0 failed; 0 ignored;'; return; fi; printf '%s\\n' 'test play::tests::feature_0182_daily_reward::returner::e2e_g17_returner_live_replay ... ok' 'test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured;'; }",
                 "stop_runtime_diagnostics() { :; }; pg_observability_dump() { :; }",
                 helpers,
@@ -730,7 +729,9 @@ class KnownFailRowsTests(unittest.TestCase):
         client = "e2e_all scenario=W19a.client status=CAPTURED"
         g17 = "e2e_all scenario=G17.full status=PASS"
         capture = "SEAM_EVIDENCE e2e_capture scenario=G17.client status=CAPTURED"
-        all_pass = "\n".join((full, client, capture))
+        binding = "SEAM_EVIDENCE G17_CAPTURE_BINDING session=01934f10-7c00-7000-8000-000000000249 sha256=" + "a" * 64
+        captured = "\n".join((capture, binding))
+        all_pass = "\n".join((full, client, captured))
         cases = (
             ("12:1", full, "PASS"),
             ("12:1", client, "FAIL(rows)"),
@@ -745,14 +746,16 @@ class KnownFailRowsTests(unittest.TestCase):
             ("0:18446744073709551616", "", "PASS"),
             ("all", all_pass, "PASS"),
             ("all", full + "\n" + client, "FAIL(rows)"),
-            ("249:1", capture, "PASS"),
+            ("249:1", captured, "PASS"),
             ("249:1", g17, "FAIL(rows)"),
-            ("306:1", capture, "PASS"),
+            ("306:1", captured, "PASS"),
             ("306:1", "", "FAIL(rows)"),
-            ("306:1", capture + "\nREPLAY_ZERO", "FAIL(rows)"),
+            ("306:1", captured + "\nREPLAY_ZERO", "FAIL(rows)"),
+            ("306:1", capture, "FAIL(rows)"),
+            ("306:1", captured + "\n" + binding, "FAIL(rows)"),
             ("306:1", capture + "\n" + capture, "FAIL(rows)"),
             ("249:1", "", "FAIL(rows)"),
-            ("249:1", g17 + "\n" + g17 + "\n" + capture, "FAIL(rows)"),
+            ("249:1", g17 + "\n" + g17 + "\n" + captured, "FAIL(rows)"),
             ("all", full, "FAIL(rows)"),
             ("13:1", "", "PASS"),
         )

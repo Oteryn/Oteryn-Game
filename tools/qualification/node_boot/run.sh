@@ -1282,15 +1282,19 @@ stage() { # name prerequisite... -- function
     local replay_log="$g17_capture_dir/replay.log"
     local replay_test=play::tests::feature_0182_daily_reward::returner::e2e_g17_returner_live_replay
     local replay_started=$SECONDS
-    local replay_digests="$g17_capture_dir/frames.sha256"
+    local capture_session capture_binding
+    local -a capture_bindings
+    mapfile -t capture_bindings < <(sed -nE 's/^SEAM_EVIDENCE G17_CAPTURE_BINDING session=([0-9a-f-]{36}) sha256=([0-9a-f]{64})$/\1 \2/p' "$WORK/stage-$name.log")
     if [[ $rc == 0 ]] &&
       ! grep -qE 'e2e_all scenario=G17[.](full|client) status=FAIL( |$)' "$WORK/stage-$name.log" &&
       [[ $(grep -c '^SEAM_EVIDENCE e2e_capture scenario=G17.client status=CAPTURED$' "$WORK/stage-$name.log") == 1 ]] &&
-      (cd "$g17_capture_dir" && sha256sum query.frame refresh.frame claim.frame) > "$replay_digests" &&
-      (cd "$GAME_SOURCE" && NODE_BOOT_G17_CAPTURE_DIR="$g17_capture_dir" cargo +1.100.0 test --locked -p oteryn-client --lib \
+      [[ ${#capture_bindings[@]} == 1 ]] &&
+      read -r capture_session capture_binding <<< "${capture_bindings[0]}" &&
+      (cd "$GAME_SOURCE" && NODE_BOOT_G17_CAPTURE_DIR="$g17_capture_dir" \
+        NODE_BOOT_G17_CAPTURE_SESSION="$capture_session" NODE_BOOT_G17_CAPTURE_BINDING="$capture_binding" \
+        cargo +1.100.0 test --locked -p oteryn-client --lib \
         "$replay_test" -- --ignored --exact --nocapture) > "$replay_log" 2>&1 &&
       [[ $(grep -Fxc "test $replay_test ... ok" "$replay_log") == 1 ]] &&
-      (cd "$g17_capture_dir" && sha256sum --status -c "$replay_digests") &&
       [[ $(grep -c '^test result: ok[.] 1 passed; 0 failed; 0 ignored;' "$replay_log") == 1 ]]; then
       echo "SEAM_EVIDENCE e2e_all scenario=G17.client status=PASS seconds=$((SECONDS - replay_started)) capture=$g17_capture_dir replay_log=$replay_log" | tee -a "$WORK/stage-$name.log"
       if [[ "$(node_boot_row_selection g17_full)" == G17.full ]]; then

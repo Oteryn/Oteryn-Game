@@ -14,6 +14,7 @@ use super::*;
 use oteryn_dev_client::{DevClientSession, SessionEvent};
 use oteryn_protocol_oteryn::CommandStatus;
 use oteryn_protocol_oteryn::daily_reward::{self as daily, returner};
+use sha2::{Digest, Sha256};
 use sqlx::Connection;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>, scenario: &str) -> bool {
@@ -130,19 +131,36 @@ struct ClaimedReward {
     offer: [u8; 16],
     item_instance: String,
     inbox: Vec<InboxItem>,
+    claim_command: u64,
     possession: Vec<(String, String)>,
     frames: [Vec<u8>; 3],
 }
 
 /// Read the unique claim and verify the exact item and its recipient's inbox location.
-async fn claimed_item(clients: &SeamClients<'_>, offer: &[u8; 16]) -> TestResult<Option<String>> {
-    use sqlx::Connection;
+async fn claimed_item(
+    clients: &SeamClients<'_>,
+    offer: &[u8; 16],
+    source_session: &[u8; 16],
+    command: Option<u64>,
+) -> TestResult<Option<String>> {
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
     let claim: Option<(String, bool)> = sqlx::query_as(
         "SELECT c.item_instance_id::text,
-                EXISTS (
+                c.game_session_id = encode($4, 'hex')::uuid
+                AND c.command_id::text = $5
+                AND 1 = (
+                    SELECT count(*) FROM (
+                        SELECT 1 FROM game_character_inbox_deliveries d
+                        WHERE d.cause_kind = 'REWARD_CLAIM_MINT'
+                          AND split_part(d.cause_ref, ':', 3) = c.offer_id::text
+                        LIMIT 2
+                    ) deliveries
+                )
+                AND EXISTS (
                     SELECT 1 FROM game_item_instances i
                     JOIN game_item_character_inbox_locations l USING (item_instance_id, world_id)
+                    JOIN game_character_inbox_deliveries d
+                      USING (item_instance_id, world_id, character_id, ordinal)
                     WHERE i.item_instance_id = c.item_instance_id
                       AND i.minted_transaction_id = c.offer_id
                       AND i.definition_family = 'Item'
@@ -151,12 +169,23 @@ async fn claimed_item(clients: &SeamClients<'_>, offer: &[u8; 16]) -> TestResult
                       AND i.quantity = 1
                       AND l.character_id = e.character_id
                       AND l.world_id = e.world_id
+                      AND d.cause_kind = 'REWARD_CLAIM_MINT'
+                      AND split_part(d.cause_ref, ':', 1) = c.game_session_id::text
+                      AND split_part(d.cause_ref, ':', 2) = c.command_id::text
+                      AND split_part(d.cause_ref, ':', 3) = c.offer_id::text
+                      AND split_part(d.cause_ref, ':', 4) = '1'
                 )
          FROM game_returner_reward_claims c
          JOIN game_returner_reward_entitlements e USING (offer_id)
-         WHERE c.offer_id = encode($1, 'hex')::uuid",
+         WHERE c.offer_id = encode($1, 'hex')::uuid
+           AND e.character_id = encode($2, 'hex')::uuid
+           AND e.world_id = encode($3, 'hex')::uuid",
     )
     .bind(offer.as_slice())
+    .bind(clients.characters[0].as_slice())
+    .bind(clients.world.as_slice())
+    .bind(source_session.as_slice())
+    .bind(command.unwrap_or_default().to_string())
     .fetch_optional(&mut database)
     .await?;
     database.close().await?;
@@ -194,6 +223,7 @@ async fn body(
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
 ) -> TestResult<ClaimedReward> {
+    let session = client.join_snapshot().game_session_id;
     let before = inbox(clients).await?;
     let before_possession = possession(clients).await?;
     client.session_mut().capture_next_command_result();
@@ -208,16 +238,26 @@ async fn body(
             let mut database = sqlx::PgConnection::connect(clients.url).await?;
             let source: Option<Vec<u8>> = sqlx::query_scalar(
                 "SELECT uuid_send(source_session_id) FROM game_returner_reward_entitlements
-                 WHERE offer_id = encode($1, 'hex')::uuid",
+                 WHERE offer_id = encode($1, 'hex')::uuid
+                   AND account_id = $2::text::uuid
+                   AND character_id = encode($3, 'hex')::uuid
+                   AND world_id = encode($4, 'hex')::uuid
+                   AND predecessor_session_id = '01934f10-7c00-7000-8000-000000000249'::uuid",
             )
             .bind(id.as_slice())
+            .bind(&clients.accounts[0])
+            .bind(clients.characters[0].as_slice())
+            .bind(clients.world.as_slice())
             .fetch_optional(&mut database)
             .await?;
             validate_offer_source(
                 source.as_deref(),
                 client.join_snapshot().game_session_id.as_bytes(),
             )?;
-            if claimed_item(clients, &id).await?.is_some() {
+            if claimed_item(clients, &id, session.as_bytes(), None)
+                .await?
+                .is_some()
+            {
                 return Err("step=pre-claim observed=existing-claim".into());
             }
             let (status, reply) = send(client, CAPABILITY, returner::CLAIM, &BOGUS).await?;
@@ -231,7 +271,9 @@ async fn body(
                 || !claim_reply_matches(&reply, 3, None)
                 || still_available.state != 1
                 || still_available.id != Some(id)
-                || claimed_item(clients, &id).await?.is_some()
+                || claimed_item(clients, &id, session.as_bytes(), None)
+                    .await?
+                    .is_some()
                 || client.inventory().cloned() != inventory
                 || inbox(clients).await? != before
                 || possession(clients).await? != before_possession
@@ -254,11 +296,15 @@ async fn body(
             if !claim_reply_matches(&reply, 1, Some(id)) {
                 return Err(format!("step=claim observed=reply:{reply:?}").into());
             }
+            let claim_command = oteryn_protocol_oteryn::decode_command_result(
+                oteryn_protocol_oteryn::decode_wire_envelope(&claim_frame)?.payload(),
+            )?
+            .command_id;
             let after = state(client).await?;
             if after.state != 2 || after.id != Some(id) {
                 return Err(format!("step=claim observed=state:{}", after.state).into());
             }
-            let item_instance = claimed_item(clients, &id)
+            let item_instance = claimed_item(clients, &id, session.as_bytes(), Some(claim_command))
                 .await?
                 .ok_or("step=claim observed=no-claim-receipt-with-item")?;
             let delivered = inbox(clients).await?;
@@ -279,7 +325,10 @@ async fn body(
             if !claim_reply_matches(&replay, 2, None) {
                 return Err(format!("step=claim-replay observed=reply:{replay:?}").into());
             }
-            if claimed_item(clients, &id).await?.as_ref() != Some(&item_instance)
+            if claimed_item(clients, &id, session.as_bytes(), Some(claim_command))
+                .await?
+                .as_ref()
+                != Some(&item_instance)
                 || inbox(clients).await? != delivered
                 || possession(clients).await? != after_possession
                 || client.inventory().cloned() != inventory
@@ -290,6 +339,7 @@ async fn body(
                 offer: id,
                 item_instance,
                 inbox: delivered,
+                claim_command,
                 possession: after_possession,
                 frames: [query_frame, refresh_frame, claim_frame],
             })
@@ -324,12 +374,21 @@ async fn verify(
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
     data: &ClaimedReward,
+    source_session: &[u8; 16],
 ) -> TestResult {
     let after = state(client).await?;
     if after.state != 0 || after.id.is_some() {
         return Err("step=relog observed=unexpected-returner-state".into());
     }
-    if claimed_item(clients, &data.offer).await?.as_ref() != Some(&data.item_instance)
+    if claimed_item(
+        clients,
+        &data.offer,
+        source_session,
+        Some(data.claim_command),
+    )
+    .await?
+    .as_ref()
+        != Some(&data.item_instance)
         || inbox(clients).await? != data.inbox
         || possession(clients).await? != data.possession
     {
@@ -355,9 +414,11 @@ async fn inbox(clients: &SeamClients<'_>) -> TestResult<Vec<InboxItem>> {
          FROM game_item_character_inbox_locations l
          JOIN game_item_instances i USING (item_instance_id, world_id)
          WHERE l.character_id = encode($1, 'hex')::uuid
-         ORDER BY l.ordinal LIMIT 1025",
+           AND l.world_id = encode($2, 'hex')::uuid
+         ORDER BY l.ordinal, i.item_instance_id LIMIT 1025",
     )
     .bind(clients.characters[0].as_slice())
+    .bind(clients.world.as_slice())
     .fetch_all(&mut database)
     .await?;
     if rows.len() == 1025 {
@@ -387,26 +448,43 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let data = outcome?;
     closed?;
     check_collateral_frames(&mut client)?;
+    if inbox(clients).await? != data.inbox || possession(clients).await? != data.possession {
+        return Err("step=source-logout observed=late-possession-change".into());
+    }
     let mut fresh = connect_character(clients, 0x7d, 0).await?;
     if fresh.join_snapshot().game_session_id == source_session {
         return Err("step=relog observed=admission-reused-source-session".into());
     }
-    let checked = verdict::observe(verify(&mut fresh, clients, &data)).await;
+    let checked = verdict::observe(verify(
+        &mut fresh,
+        clients,
+        &data,
+        source_session.as_bytes(),
+    ))
+    .await;
     let closed = verdict::observe(harness_support::asserted_logout(&mut fresh, clients.url)).await;
     checked?;
     closed?;
     check_collateral_frames(&mut fresh)?;
-    if possession(clients).await? != data.possession {
+    if inbox(clients).await? != data.inbox || possession(clients).await? != data.possession {
         return Err("step=logout observed=late-possession-change".into());
     }
     let root = required("NODE_BOOT_G17_CAPTURE_DIR")?;
+    let session = uuid_text(source_session.as_bytes());
+    let mut binding = Sha256::new().chain_update(session.as_bytes());
     for (name, frame) in ["query.frame", "refresh.frame", "claim.frame"]
         .into_iter()
         .zip(data.frames)
     {
         use std::io::Write;
+        binding.update(Sha256::digest(&frame));
         std::fs::File::create_new(std::path::Path::new(&root).join(name))?.write_all(&frame)?;
     }
+    evidence(&format!(
+        "G17_CAPTURE_BINDING session={} sha256={:x}",
+        session,
+        binding.finalize(),
+    ));
     Ok(())
 }
 

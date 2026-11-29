@@ -228,13 +228,18 @@ async fn e2e_g17_returner_live_replay() -> Result<(), Error> {
     use oteryn_protocol_oteryn::{
         Direction, MessageType, decode_command_result, decode_wire_envelope,
     };
+    use sha2::{Digest, Sha256};
 
     let root = std::path::PathBuf::from(
         std::env::var_os("NODE_BOOT_G17_CAPTURE_DIR")
             .ok_or("missing live G17 capture directory")?,
     );
-    let read = |name: &str| -> Result<_, Error> {
+    let session = std::env::var("NODE_BOOT_G17_CAPTURE_SESSION")?;
+    let expected_binding = std::env::var("NODE_BOOT_G17_CAPTURE_BINDING")?;
+    let mut binding = Sha256::new().chain_update(session.as_bytes());
+    let mut read = |name: &str| -> Result<_, Error> {
         let bytes = std::fs::read(root.join(name))?;
+        binding.update(Sha256::digest(&bytes));
         let frame = decode_wire_envelope(&bytes)?;
         frame.validate(Direction::ServerToClient, true)?;
         assert_eq!(frame.message_type(), MessageType::CommandResult);
@@ -256,7 +261,10 @@ async fn e2e_g17_returner_live_replay() -> Result<(), Error> {
     assert_eq!(query.payload, refresh.payload);
     let (claim_generation, claim) = read("claim.frame")?;
     assert_eq!(generation, claim_generation);
-    assert!(query.command_id < refresh.command_id && refresh.command_id < claim.command_id);
+    assert_eq!(format!("{:x}", binding.finalize()), expected_binding);
+    // The live journey issues a bogus claim between the two queries.
+    assert_eq!(query.command_id.checked_add(2), Some(refresh.command_id));
+    assert_eq!(refresh.command_id.checked_add(1), Some(claim.command_id));
     assert!(
         query.server_sequence < refresh.server_sequence
             && refresh.server_sequence < claim.server_sequence
