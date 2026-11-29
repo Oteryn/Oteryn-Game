@@ -1,6 +1,6 @@
 use super::*;
-use oteryn_dev_client::native_session::{Admission, Session, capture_framed_traffic};
-use oteryn_dev_client::{CLIENT_SUPPORTED_CAPABILITIES, SessionEvent};
+use oteryn_dev_client::native_session::{Session, capture_framed_traffic};
+use oteryn_dev_client::SessionEvent;
 use oteryn_dev_client::{ChatDisposition, ChatIntent, ChatSpeechMode};
 use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
 use sha2::{Digest, Sha256};
@@ -9,10 +9,13 @@ use std::io::Write as _;
 
 pub(super) const LIGHT_CHARACTER: usize = 2;
 const WORDS: &str = "utevo lux";
-// https://www.tibiawiki.com.br/wiki/Light: level 8, 20 mana, 6 minutes 10 seconds.
+// https://tibia.fandom.com/wiki/Light: level 8, 20 mana, 6 minutes 10 seconds.
 // Crystal 201189f8, data/scripts/spells/support/light.lua:5-8, gives the light bytes.
 const EXPECTED_LIGHT: (u8, u8) = (6, 215);
 const SOURCE_DURATION_MS: u64 = 370_000;
+// Crystal 201189f8, src/creatures/combat/condition.cpp:2632-2655:
+// each point of light decays after ticks / initial level, in whole milliseconds.
+const SOURCE_DECAY_INTERVAL_MS: u64 = 61_666;
 
 fn capture_digest(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
@@ -259,6 +262,8 @@ fn assert_inventory_frames(
     client: &mut oteryn_dev_client::DevClientSession,
     (expected, carried): (InventoryCapacity, u64),
     admission_sequence: u64,
+    expected_mana: u32,
+    expected_mana_frames: usize,
 ) -> TestResult {
     let index = provisioning::item_index()?;
     let mut expected_items = STARTER
@@ -313,7 +318,14 @@ fn assert_inventory_frames(
         carried,
         admission_sequence,
     )?;
+    let mut mana_frames = 0;
     for event in client.take_events() {
+        if let Some(delta) = event.actor_vitals() {
+            mana_frames += 1;
+            if delta.value.mana != expected_mana || mana_frames > expected_mana_frames {
+                return Err(format!("W20b unexpected vitals frame: {delta:?}").into());
+            }
+        }
         match event {
             SessionEvent::InventoryCapacity(delta) => {
                 evidence(&format!(
@@ -331,6 +343,9 @@ fn assert_inventory_frames(
             }
             _ => {}
         }
+    }
+    if mana_frames != expected_mana_frames {
+        return Err(format!("W20b expected {expected_mana_frames} mana frames, got {mana_frames}").into());
     }
     capacity.require_admission_frame()
 }
@@ -395,12 +410,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let fixture = request_fixture_control(
         uuid_text(session.as_bytes()),
         "--profile",
-        "w20b-light-strict".into(),
+        "w20b-light-strict".to_owned(),
     )
-    .await?;
+    .await;
     evidence(&format!(
-        "FIXTURE row=W20b.client profile=w20b-light-strict level=26 result={fixture}"
+        "FIXTURE row=W20b.client profile=w20b-light-strict level=26 session={session:?} result={fixture:?}"
     ));
+    // The control adapter succeeds only on the exact qualified reply.
+    fixture?;
     harness_support::asserted_logout(&mut starter, clients.url).await?;
     drop(starter);
 
@@ -414,7 +431,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         let paid = cast_light(client.session_mut()).await?;
         harness_support::asserted_logout(&mut client, clients.url).await?;
         assert_cast_projection(client.session_mut(), paid)?;
-        assert_inventory_frames(&mut client, expected_capacity, admission_sequence)?;
+        assert_inventory_frames(&mut client, expected_capacity, admission_sequence, paid, 1)?;
         Ok::<_, Box<dyn std::error::Error>>((client.join_snapshot().game_session_id, paid))
     })
     .await;
@@ -426,20 +443,27 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err("W20b fresh admission reused the cast session".into());
     }
     assert_cast_projection(fresh.session_mut(), paid)?;
-    // Avoid sampling around the deadline. The qualification clock permits a
-    // single advance to the exact reference end, accounting for committed age.
+    durable_light(&mut db, character, paid, true).await?;
+    if capacity_baseline(&mut db, character).await? != expected_capacity {
+        return Err("W20b committed inventory or capacity changed across relog".into());
+    }
+    // Advance to the reference decay points and deadline using the committed
+    // age at release. Publication is read in server sequence order.
     let clock = std::path::PathBuf::from(required("OTERYN_QUALIFICATION_CLOCK_FILE")?);
     let initial: u64 = std::fs::read_to_string(&clock)?.trim().parse()?;
     let temporary = clock.with_extension("w20b-next");
     for (target_age_ms, expected_light) in [
-        (70_000, Some((5, 215))),
-        (135_000, Some((4, 215))),
-        (195_000, Some((3, 215))),
-        (255_000, Some((2, 215))),
-        (320_000, Some((1, 215))),
+        (1 * SOURCE_DECAY_INTERVAL_MS, Some((5, 215))),
+        (2 * SOURCE_DECAY_INTERVAL_MS, Some((4, 215))),
+        (3 * SOURCE_DECAY_INTERVAL_MS, Some((3, 215))),
+        (4 * SOURCE_DECAY_INTERVAL_MS, Some((2, 215))),
+        (5 * SOURCE_DECAY_INTERVAL_MS, Some((1, 215))),
         (SOURCE_DURATION_MS, None),
     ] {
-        let jump = (target_age_ms * 1000 - elapsed).div_ceil(1000);
+        let jump = (target_age_ms * 1000)
+            .checked_sub(elapsed)
+            .ok_or("W20b committed age already passed a reference decay point")?
+            .div_ceil(1000);
         evidence(&format!("FIXTURE row=W20b.client clock_advance_ms={jump}"));
         std::fs::write(&temporary, (initial + jump).to_string())?;
         std::fs::rename(&temporary, &clock)?;
@@ -461,65 +485,21 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         }
     }
     harness_support::asserted_logout(&mut fresh, clients.url).await?;
-    assert_inventory_frames(&mut fresh, expected_capacity, admission_sequence)?;
+    assert_inventory_frames(&mut fresh, expected_capacity, admission_sequence, paid, 0)?;
     durable_light(&mut db, character, paid, false).await?;
 
     capture("server.wire", &wire.server)?;
     capture("client.wire", &wire.commands)?;
-    capture("character.bin", character)?;
+    let mut identity = [0; 32];
+    identity[..16].copy_from_slice(character);
+    identity[16..].copy_from_slice(cast_session.as_bytes());
+    capture("identity.bin", &identity)?;
     capture("run-id", run_id.as_bytes())?;
     evidence(&format!(
-        "W20B_CAPTURE run_id={run_id} server_sha={} client_sha={} character_sha={}",
+        "W20B_CAPTURE run_id={run_id} server_sha={} client_sha={} identity_sha={}",
         capture_digest(&wire.server),
         capture_digest(&wire.commands),
-        capture_digest(character),
-    ));
-    Ok(())
-}
-
-#[tokio::test]
-#[ignore = "requires this invocation's live W20b capture"]
-async fn e2e_w20b_light_spell_replay() -> TestResult {
-    let root = required("OTERYN_W20B_CAPTURE_DIR")?;
-    let path = Path::new(&root);
-    let run_id = required("OTERYN_W20B_CAPTURE_ID")?;
-    if run_id.len() != 32 || std::fs::read_to_string(path.join("run-id"))? != run_id {
-        return Err("W20b capture ID mismatch".into());
-    }
-    let read = |name: &str, key: &str| -> TestResult<Vec<u8>> {
-        let bytes = std::fs::read(path.join(name))?;
-        if required(key)? != capture_digest(&bytes) {
-            return Err(format!("W20b captured {name} changed before replay").into());
-        }
-        Ok(bytes)
-    };
-    let character: [u8; 16] = read("character.bin", "OTERYN_W20B_CHARACTER_SHA")?
-        .try_into()
-        .map_err(|_| "W20b invalid captured character ID")?;
-    let server = read("server.wire", "OTERYN_W20B_SERVER_SHA")?;
-    let commands = read("client.wire", "OTERYN_W20B_CLIENT_SHA")?;
-    harness_support::replay_production_path(
-        &server,
-        &commands,
-        Admission {
-            appearance_items: None,
-            schema_revision: 1,
-            character_id: crate::foundation::CharacterId::decode(&character)?,
-            admission_material: b"offline-replay",
-            client_build_id: "oteryn-dev-client/world-qualification",
-            supported_capabilities: CLIENT_SUPPORTED_CAPABILITIES,
-            deadline: Duration::from_secs(3),
-        },
-        async |session| {
-            let paid = cast_light(session).await?;
-            let logout = session.logout().await?;
-            session.drain_through_logout(logout).await?;
-            assert_cast_projection(session, paid)
-        },
-    )
-    .await?;
-    evidence(&format!(
-        "W20B_REPLAY run_id={run_id} status=PASS light=6:215"
+        capture_digest(&identity),
     ));
     Ok(())
 }

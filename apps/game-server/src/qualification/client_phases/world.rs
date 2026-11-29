@@ -332,8 +332,6 @@ include!("full_e2ef5_mount.rs");
 #[path = "map_journey.rs"]
 mod map_journey;
 include!("native_content.rs");
-#[path = "character_prep.rs"]
-mod character_prep;
 #[path = "full_e2ef1.rs"]
 mod provisioning;
 include!("quest_journal.rs");
@@ -774,8 +772,9 @@ async fn request_fixture_control_at(
     socket_env: &str,
     session: String,
     operation: &'static str,
-    argument: String,
+    argument: impl Into<Option<String>>,
 ) -> Result<String, String> {
+    let argument = argument.into();
     let socket = required(socket_env).map_err(|error| error.to_string())?;
     let script = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../tools/qualification/node_boot/provision.py");

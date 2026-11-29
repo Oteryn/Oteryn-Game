@@ -365,7 +365,7 @@ impl FreshAdmissionStore {
                         .find_current_session_locked(&mut tx, session)
                         .await?
                         .ok_or(missing)?;
-                    super::admission_journal::commit_pass_transaction(tx, deadline).await?;
+                    super::admission_journal::commit_pass_read(tx, deadline).await?;
                     Ok(current)
                 })
             })

@@ -328,6 +328,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             store
         };
         let release = TerminalRelease::Logout(controller.transport);
+        if !self.settle_paid_quest_callbacks(session).await {
+            return Ok(LogoutReply::Result(LogoutResult::Busy));
+        }
         let started = tokio::time::Instant::now();
         let mut budget = AdmissionRetryBudget::for_command(self.root);
         let mut wait = LogoutFenceWait::for_budget("logout_release", &budget);
@@ -337,6 +340,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // Nothing is fenced yet when no transition id can be minted.
             let token = {
                 let mut runtime = self.runtime.lock().await;
+                if self.has_pending_paid_quest_callback(session) {
+                    return Ok(LogoutReply::Result(LogoutResult::Busy));
+                }
                 if attempts > 0 && budget.check_deadline().is_err() {
                     break;
                 }

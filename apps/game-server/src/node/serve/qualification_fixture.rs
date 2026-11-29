@@ -36,6 +36,7 @@ fn spell_build(profile: &str) -> Option<(&str, u32, bool)> {
         "explorer" => Some(("knight", 100, false)),
         "knight-underlevel" => Some(("knight", 66, false)),
         "levitate" => Some(("sorcerer", 12, true)),
+        "w20b-light" | "w20b-light-strict" => Some(("sorcerer", 26, true)),
         "magic-rope" => Some(("sorcerer", 9, true)),
         vocation if qualification_build::PLAYABLE_VOCATIONS.contains(&vocation) => {
             Some((vocation, 100, false))
@@ -93,11 +94,15 @@ pub(super) async fn prepare(
                 return "rejected";
             }
         };
-    match Box::pin(prepare_build(
+    let build = DurabilityRoot::with_holder_owner(prepare_build(
         root, authority, proof, config, native, session, profile, premium,
-    ))
-    .await
-    {
+    ));
+    let result = if profile == "w20b-light-strict" {
+        Box::pin(qualification_build::STRICT_W20B_SEED.scope((), build)).await
+    } else {
+        Box::pin(build).await
+    };
+    match result {
         Ok(()) => "qualified",
         Err(error) => {
             emit(PROCESS, &refusal_warning(&session, profile, error.as_ref()));
@@ -787,13 +792,17 @@ async fn prepare_build(
     // Independently resolve current admission, never synthesize a fence from
     // fixture SQL or expose the node proof to the client process.
     let store = crate::durability::fresh_admission::FreshAdmissionStore::from_root(root.clone());
-    let current = qualification_build::retry_holder(
-        Some(root),
-        deadline,
-        |error| matches!(error, DurabilityError::RootUnavailable),
-        async || store.current_session(session).await,
-    )
-    .await
+    let current = if profile == "w20b-light-strict" {
+        store.try_current_session(session).await
+    } else {
+        qualification_build::retry_holder(
+            Some(root),
+            deadline,
+            |error| matches!(error, DurabilityError::RootUnavailable),
+            async || store.current_session(session).await,
+        )
+        .await
+    }
     .map_err(|error| format!("qualification admission: {error:?}"))?;
     let scope = current.current_runtime_scope();
     if Some(*scope.world_id().as_bytes()) != super::super::uuid_bytes(&config.scope.world_id)
@@ -849,6 +858,24 @@ async fn prepare_build(
     }
     #[cfg(not(feature = "qualification-spawn"))]
     let _ = premium;
+    if matches!(profile, "w20b-light" | "w20b-light-strict") {
+        if current.session_state() != crate::foundation::GameSessionState::Active
+            || current.current_transport().is_none()
+        {
+            return Err("W20b preparation requires an active admission".into());
+        }
+        let record = qualification_build::retry_holder(
+            Some(root),
+            deadline,
+            qualification_build::authority_busy,
+            async || root.read_current_character(authority, character).await,
+        )
+        .await
+        .map_err(qualification_build::debug)?;
+        if uuid_text(record.account_id.as_bytes()) != "01934f10-7c00-7000-8000-00000000000d" {
+            return Err("W20b preparation requires the dedicated Light account".into());
+        }
+    }
     let interpretation = qualification_build::retry_holder(
         Some(root),
         deadline,
@@ -872,6 +899,9 @@ async fn prepare_build(
         root, authority, proof, &current, spec, policy, deadline,
     )
     .await?;
+    if matches!(profile, "w20b-light" | "w20b-light-strict") {
+        return Ok(());
+    }
     let gear: &[(u32, u32)] = if profile == "w10-primal" {
         qualification_build::prepare_w10_axe(
             root,

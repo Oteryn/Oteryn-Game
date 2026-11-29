@@ -127,6 +127,8 @@ mod tick;
 pub use feature_0233_touch_controls::promoted::is_touch_promoted;
 pub use feature_0233_touch_controls::state::Phase as TouchPhase;
 pub use resource_hud::ResourceHudOptions;
+#[cfg(test)]
+mod w20b_live_replay;
 mod window_controls;
 mod wire_frame;
 pub use window_controls::window_icon;

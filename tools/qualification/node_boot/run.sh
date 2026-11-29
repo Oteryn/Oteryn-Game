@@ -171,7 +171,7 @@ case "$NODE_BOOT_D150_LEGACY" in
   *) blocked invalid_d150_mode ;;
 esac
 # Give the journey runner the same parsed range used by the fixture and verifier.
-node_boot_row_selection() { # batch|w11|w19a
+node_boot_row_selection() { # batch|w11|w19a|w20b
   python3 - "$1" "${OTERYN_E2E_ROW_BATCH-0:15}" "${NODE_BOOT_E2E_ONLY:-}" <<'PY_ROW_SELECTION'
 import os
 import re
@@ -208,7 +208,11 @@ else:
     groups = env_text(raw_groups, "").strip()
     if not groups or "rows" in (group.strip() for group in groups.split(",")):
         # Indices passed to e2e_row_selected in the Rust journeys.
-        rows = ((22, "W11.full"),) if mode == "w11" else ((12, "W19a.full"), (216, "W19a.client"))
+        rows = {
+            "w11": ((22, "W11.full"),),
+            "w19a": ((12, "W19a.full"), (216, "W19a.client")),
+            "w20b": ((218, "W20b.client"),),
+        }[mode]
         for index, row in rows:
             if index >= start and index - start < length:
                 print(row)
@@ -234,13 +238,7 @@ if [[ -n "$w11_rows" ]]; then
   WORLD_REGIONS+=";$(<"$GAME_SOURCE/tools/qualification/node_boot/w11-regions.txt")"
 fi
 readonly NODE_BOOT_WORLD_PROFILE WORLD_REGIONS w11_rows
-# A kept or reused stack is one topology, so it never runs the separate basic pass.
-# The game_platform lifecycle owns one Platform stack, so it never runs the basic pass either.
-if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_SPELLS" == 0 && "${NODE_BOOT_SKIP_BASIC:-0}" != 1 \
-  && "${NODE_BOOT_LIFECYCLE:-}" == native_reference \
-  && "$NODE_BOOT_KEEP_STACK$NODE_BOOT_REUSE_STACK" == 00 ]]; then
-  NODE_BOOT_WORLD=0 bash "$GAME_SOURCE/tools/qualification/node_boot/run.sh"
-fi
+# A kept or reused stack uses the World selection provisioned above.
 if [[ "$NODE_BOOT_SPELLS" == 1 ]]; then NODE_BOOT_WORLD=0; fi
 BOOTSTRAP_ACCOUNTS=("$ACCOUNT_ID" "$SECOND_ACCOUNT_ID")
 if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
@@ -304,7 +302,7 @@ if [[ "$NODE_BOOT_REUSE_STACK" == 0 ]]; then
   printf 'NODE_BOOT_PORTS %s NODE_BOOT_PVP_GAME_PORT=%s\n' "${node_boot_ports//$'\n'/ }" "$PVP_GAME_PORT"
 fi
 
-# A kept or reused stack is one topology, so it never runs the separate basic pass.
+# Run the separate basic pass only for a fresh native reference topology.
 # The game_platform lifecycle owns one Platform stack, so it never runs the basic pass either.
 if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_SPELLS" == 0 && "${NODE_BOOT_SKIP_BASIC:-0}" != 1 \
   && "${NODE_BOOT_LIFECYCLE:-}" == native_reference \
@@ -1701,6 +1699,9 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
     test_env+=("NODE_BOOT_PACKET_ACCOUNT_ID=$PACKET_ACCOUNT_ID" "NODE_BOOT_PACKET_SECOND_ACCOUNT_ID=$SECOND_PACKET_ACCOUNT_ID" "NODE_BOOT_LIGHT_ACCOUNT_ID=$LIGHT_ACCOUNT_ID" "NODE_BOOT_W10_ACCOUNT_ID=$W10_ACCOUNT_ID" "NODE_BOOT_C16C_ACCOUNT_ID=$C16C_ACCOUNT_ID")
     test_env+=("NODE_BOOT_F5_C17A_ACCOUNT=$F5_C17A_ACCOUNT" "NODE_BOOT_F5_C17C_ACCOUNT=$F5_C17C_ACCOUNT" "NODE_BOOT_F5_C13_ACCOUNT=$F5_C13_ACCOUNT" "NODE_BOOT_F5_C18A_ACCOUNT=$F5_C18A_ACCOUNT" "NODE_BOOT_F5_C17D_ACCOUNT=$F5_C17D_ACCOUNT")
     test_env+=("NODE_BOOT_C11_UNASSIGNED_ACCOUNT=$C11_UNASSIGNED_ACCOUNT" "NODE_BOOT_C11_KNIGHT_ACCOUNT=$C11_KNIGHT_ACCOUNT" "NODE_BOOT_C12_MONK_ACCOUNT=$C12_MONK_ACCOUNT" "NODE_BOOT_S13_ACCOUNT=$S13_ACCOUNT")
+    test_env+=("NODE_BOOT_CAST_EVIDENCE_LOG=$node_log" "NODE_BOOT_EXIVA_ACCOUNT_ID=$W10_ACCOUNT_ID")
+    test_env+=("NODE_BOOT_PLATFORM_GRANT_DIR=$WORK"
+      "NODE_BOOT_PLATFORM_GRANT_ACCOUNTS=$C12_MONK_ACCOUNT,$C06_CASTER_ACCOUNT,$C06_PEER_ACCOUNT")
     test_env+=("NODE_BOOT_W19A_ACCOUNT=$W19A_ACCOUNT")
     test_env+=("NODE_BOOT_C05_TARGET_ACCOUNT=$C05_TARGET_ACCOUNT")
     test_env+=("NODE_BOOT_S13_PEER_ACCOUNT=$S13_PEER_ACCOUNT")
@@ -1720,22 +1721,8 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
   for knob in NODE_BOOT_E2E_ONLY NODE_BOOT_NO_FAILFAST NODE_BOOT_NO_PROGRESS_S; do
     [[ -z "${!knob+x}" ]] || test_env+=("$knob=${!knob}")
   done
-  local w20b_capture="" w20b_run_id="" selection="${OTERYN_E2E_ROW_BATCH:-0:15}"
-  local groups=",${NODE_BOOT_E2E_ONLY:-},"
-  groups=${groups//[[:space:]]/}
-  if [[ "$NODE_BOOT_WORLD" == 1 && ( "$groups" == ,, || "$groups" == *,rows,* ) ]] &&
-    python3 - "$selection" <<'PY_W20B_SELECTION'
-import sys
-selection = sys.argv[1]
-if selection == "all":
-    sys.exit(0)
-try:
-    start, length = map(int, selection.split(":"))
-except ValueError:
-    sys.exit(1)
-sys.exit(not (0 <= start <= 218 < start + length))
-PY_W20B_SELECTION
-  then
+  local w20b_capture="" w20b_run_id=""
+  if [[ "$NODE_BOOT_WORLD" == 1 && "$(node_boot_row_selection w20b)" == W20b.client ]]; then
     w20b_capture=$(mktemp -d "${OTERYN_W20B_EVIDENCE_PARENT:-$WORK}/w20b-capture.XXXXXX")
     w20b_run_id=$(openssl rand -hex 16)
     test_env+=("OTERYN_W20B_CAPTURE_DIR=$w20b_capture" "OTERYN_W20B_CAPTURE_ID=$w20b_run_id"
@@ -1756,7 +1743,7 @@ PY_W20B_SELECTION
     cd "$test_dir"
     local live_log=/dev/null
     [[ -z "$w20b_capture" ]] || live_log=$w20b_capture/live.log
-    env "${NODE_GAMEPLAY_ENV[@]}" "${test_env[@]}" \
+    if ! env "${NODE_GAMEPLAY_ENV[@]}" "${test_env[@]}" \
       NODE_BOOT_SPELL_MANIFEST="$staged_manifest" \
       NODE_BOOT_CONTROL_SOCKET="$BASE/run/control.sock" \
       NODE_BOOT_ADDRESS="127.0.0.1:${NODE_BOOT_GAME_PORT:-17181}" \
@@ -1770,25 +1757,26 @@ PY_W20B_SELECTION
       WP5_S3A_ACCOUNT_ID="$ACCOUNT_ID" WP5_S3B_SECOND_ACCOUNT_ID="$SECOND_ACCOUNT_ID" \
       WP5_S3B_FRESH_KEY_ID="$FRESH_KEY_ID" WP5_S3B_FRESH_KEY_SEED="$FRESH_SEED_HEX" \
       WP5_S3B_RECOVERY_KEY_ID="$RECOVERY_KEY_ID" WP5_S3B_RECOVERY_KEY_SEED="$RECOVERY_SEED_HEX" \
-      "${test_command[@]}" 2>&1 | tee "$live_log"
+      "${test_command[@]}" 2>&1 | tee "$live_log"; then
+      if [[ -n "$w20b_capture" ]]; then
+        evidence "e2e_all scenario=W20b.client status=FAIL evidence=live_journey_failed"
+      fi
+      return 1
+    fi
     if [[ -n "$w20b_capture" ]]; then
-      local capture_manifest server_sha client_sha character_sha
-      capture_manifest=$(grep -Eo "W20B_CAPTURE run_id=$w20b_run_id server_sha=[0-9a-f]{64} client_sha=[0-9a-f]{64} character_sha=[0-9a-f]{64}$" "$live_log" || true)
+      local capture_manifest server_sha client_sha identity_sha
+      capture_manifest=$(grep -Eo "W20B_CAPTURE run_id=$w20b_run_id server_sha=[0-9a-f]{64} client_sha=[0-9a-f]{64} identity_sha=[0-9a-f]{64}$" "$live_log" || true)
       if [[ -z "$capture_manifest" || "$capture_manifest" == *$'\n'* ]]; then
         evidence "e2e_all scenario=W20b.client status=FAIL evidence=missing_or_ambiguous_live_capture"
         return 1
       fi
-      read -r _ _ server_sha client_sha character_sha <<< "$capture_manifest"
-      local replay=qualification::client_world::client_row_w20b::e2e_w20b_light_spell_replay
-      if [[ -n "${NODE_BOOT_LIBTEST:-}" ]]; then
-        test_command=("$NODE_BOOT_LIBTEST" "$replay" --ignored --exact --nocapture)
-      else
-        test_command=(cargo +1.100.0 test --locked -p oteryn-game-server --lib
-          "${NODE_CLOCK_FEATURES[@]}" "${NODE_SPAWN_FEATURES[@]}" "$replay" -- --ignored --exact --nocapture)
-      fi
+      read -r _ _ server_sha client_sha identity_sha <<< "$capture_manifest"
+      local replay=play::w20b_live_replay::e2e_w20b_light_spell_replay
+      test_command=(cargo +1.100.0 test --locked -p oteryn-client --lib
+        "$replay" -- --ignored --exact --nocapture)
       if env OTERYN_W20B_CAPTURE_DIR="$w20b_capture" OTERYN_W20B_CAPTURE_ID="$w20b_run_id" \
           OTERYN_W20B_SERVER_SHA="${server_sha#*=}" OTERYN_W20B_CLIENT_SHA="${client_sha#*=}" \
-          OTERYN_W20B_CHARACTER_SHA="${character_sha#*=}" RUST_MIN_STACK="${RUST_MIN_STACK:-67108864}" \
+          OTERYN_W20B_IDENTITY_SHA="${identity_sha#*=}" RUST_MIN_STACK="${RUST_MIN_STACK:-67108864}" \
           "${test_command[@]}" 2>&1 | tee "$w20b_capture/replay.log" &&
         grep -Eq '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$w20b_capture/replay.log" &&
         grep -Fq "W20B_REPLAY run_id=$w20b_run_id status=PASS" "$w20b_capture/replay.log"; then
