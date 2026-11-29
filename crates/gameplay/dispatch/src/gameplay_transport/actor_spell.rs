@@ -3342,7 +3342,7 @@ impl ChannelSpellStates {
             hit_index += 1;
             if amount > 0 && super::attack::ruse::dodges(state, &root, ruse_occurrence, index) {
                 return Some((
-                    state.clone(),
+                    before.clone(),
                     crate::ability::creature_bite::creature_damage(state.vitals().health, 0),
                 ));
             }

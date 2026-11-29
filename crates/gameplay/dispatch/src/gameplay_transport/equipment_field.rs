@@ -18,16 +18,17 @@ use oteryn_gameplay_items::equipment_effects::{
 };
 
 impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
-    /// Called only after harm legality, before mana shield and HP, in the field's transaction.
+    /// Called after harm legality and before mana shield and HP. An entry can
+    /// dodge after mitigation qualifies it, before protection spends charges.
     pub(in crate::gameplay_transport) async fn equipped_field_damage(
         &self,
         tx: &mut Type2Transaction<'_>,
         read: &StandingTileRead,
         element: DotElement,
         damage: u32,
-        initial: bool,
+        entry_dodge: Option<impl FnOnce() -> bool>,
         cycle: [u8; 32],
-    ) -> Result<u32, DurabilityError> {
+    ) -> Result<Option<u32>, DurabilityError> {
         let unavailable = || DurabilityError::Unavailable;
         let content = self
             .active_generation
@@ -170,7 +171,11 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         // Canary combatBlockHit applies Mantra to the initial hit, before blockHit's
         // equipment absorption; subsequent condition pulses bypass Mantra.
         let damage = i64::from(damage)
-            .saturating_sub(if initial { mantra.max(0) } else { 0 })
+            .saturating_sub(if entry_dodge.is_some() {
+                mantra.max(0)
+            } else {
+                0
+            })
             .max(0);
         let effects = derive_equipment_effects(inputs).ok_or_else(unavailable)?;
         let reduced = effects
@@ -178,6 +183,9 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             .get(&element)
             .map_or(Some(damage), |percent| apply_protection(damage, *percent))
             .ok_or_else(unavailable)?;
+        if reduced > 0 && entry_dodge.is_some_and(|dodges| dodges()) {
+            return Ok(None);
+        }
         for (item, definition, target, expected_revision, percent) in charged {
             if apply_protection(damage, percent).is_none_or(|after| after >= damage) {
                 continue;
@@ -209,6 +217,6 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 return Err(unavailable());
             }
         }
-        u32::try_from(reduced).map_err(|_| unavailable())
+        u32::try_from(reduced).map(Some).map_err(|_| unavailable())
     }
 }

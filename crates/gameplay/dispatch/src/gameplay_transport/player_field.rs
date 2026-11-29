@@ -213,6 +213,13 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 continue;
             }
             let dodges = || ruse::dodges_condition(&before, &root, actor, tick);
+            let entry_dodge = initial.then_some(dodges);
+            let reject_blocked_entry = |next: &mut PlayerSpellState, magnitude: Option<u32>| {
+                if initial && magnitude.unwrap_or_default() == 0 {
+                    next.conditions = before.conditions.clone();
+                }
+                magnitude
+            };
             let hit_kind = match tick.kind {
                 TickKind::Damage { element, .. } => {
                     crate::player_lethal::PlayerHitKind::from_dot(element)
@@ -263,8 +270,16 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 let amount = if let TickKind::Damage { element, .. } = tick.kind
                     && source.starts_with("creature:field:")
                 {
-                    self.equipped_field_damage(tx, read, element, amount, initial, cycle)
-                        .await?
+                    self.equipped_field_damage(
+                        tx,
+                        read,
+                        element,
+                        amount,
+                        None::<fn() -> bool>,
+                        cycle,
+                    )
+                    .await?
+                    .ok_or(DurabilityError::Unavailable)?
                 } else {
                     amount
                 };
@@ -386,15 +401,15 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                         return Err(DurabilityError::Unavailable);
                     };
                     qualified = true;
-                    if dodges() {
+                    if !initial && dodges() {
                         continue;
                     }
                     let magnitude = self
-                        .equipped_field_damage(tx, read, element, amount, initial, cycle)
+                        .equipped_field_damage(tx, read, element, amount, entry_dodge, cycle)
                         .await?;
-                    if initial && magnitude == 0 {
-                        next.conditions = before.conditions.clone();
-                    }
+                    let Some(magnitude) = reject_blocked_entry(&mut next, magnitude) else {
+                        continue;
+                    };
                     next = crate::spell::actor_conditions::stage_typed_hit_in_world(
                         runtime, actor, &next, magnitude, hit_kind, now_us,
                     )
@@ -456,7 +471,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                     .map_err(|_| DurabilityError::Unavailable)?;
                     if !tile.protection_zone() && tile.no_pvp_zone() == Some(false) {
                         qualified = true;
-                        if dodges() {
+                        if !initial && dodges() {
                             continue;
                         }
                         let black:bool=sqlx::query_scalar("SELECT COALESCE((SELECT skull=2 AND skull_until>clock_timestamp() FROM game_character_pvp_state WHERE character_id=encode($1,'hex')::uuid),false)").bind(fence.character_id.as_bytes().as_slice()).fetch_one(&mut ***tx).await?;
@@ -469,11 +484,11 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                             return Err(DurabilityError::Unavailable);
                         };
                         let magnitude = self
-                            .equipped_field_damage(tx, read, element, magnitude, initial, cycle)
+                            .equipped_field_damage(tx, read, element, magnitude, entry_dodge, cycle)
                             .await?;
-                        if initial && magnitude == 0 {
-                            next.conditions = before.conditions.clone();
-                        }
+                        let Some(magnitude) = reject_blocked_entry(&mut next, magnitude) else {
+                            continue;
+                        };
                         next = crate::spell::actor_conditions::stage_typed_hit_in_world(
                             runtime, actor, &next, magnitude, hit_kind, now_us,
                         )
@@ -492,21 +507,30 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             .await;
             let Ok(facts) = facts else { continue };
             qualified = true;
-            if dodges() {
+            if !initial && dodges() {
                 continue;
             }
             let TickKind::Damage { element, .. } = tick.kind else {
                 return Err(DurabilityError::Unavailable);
             };
+            // Only fields use field mitigation. Attributed fields also use the PvP split.
+            let magnitude = if poison_arrow {
+                Some(amount)
+            } else {
+                let magnitude = if attributed {
+                    oteryn_gameplay_combat_rules::pvp::pvp_damage(amount, facts.target_black)
+                } else {
+                    amount
+                };
+                self.equipped_field_damage(tx, read, element, magnitude, entry_dodge, cycle)
+                    .await?
+            };
+            let Some(magnitude) = reject_blocked_entry(&mut next, magnitude) else {
+                continue;
+            };
             if !attributed {
-                let amount = self
-                    .equipped_field_damage(tx, read, element, amount, initial, cycle)
-                    .await?;
-                if initial && amount == 0 {
-                    next.conditions = before.conditions.clone();
-                }
                 next = crate::spell::actor_conditions::stage_typed_hit_in_world(
-                    runtime, actor, &next, amount, hit_kind, now_us,
+                    runtime, actor, &next, magnitude, hit_kind, now_us,
                 )
                 .map_err(|_| DurabilityError::Unavailable)?
                 .0;
@@ -514,19 +538,6 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                     break;
                 }
                 continue;
-            }
-            // Crystal ConditionDamage::doDamage applies the PvP split and field
-            // modifiers only to conditions created by a field.
-            let magnitude = if poison_arrow {
-                amount
-            } else {
-                let magnitude =
-                    oteryn_gameplay_combat_rules::pvp::pvp_damage(amount, facts.target_black);
-                self.equipped_field_damage(tx, read, element, magnitude, initial, cycle)
-                    .await?
-            };
-            if initial && magnitude == 0 {
-                next.conditions = before.conditions.clone();
             }
             let mana_before = next.vitals().mana;
             let (successor, hit) = crate::spell::actor_conditions::stage_typed_hit_in_world(

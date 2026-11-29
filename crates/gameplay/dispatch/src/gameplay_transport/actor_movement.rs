@@ -1968,7 +1968,7 @@ mod creature_field_step_tests {
         assert_eq!(runtime.read_actor_position(actor).unwrap().position().x, 1);
     }
     #[test]
-    fn field_entry_ruse_preserves_movement_and_condition() -> Result<(), &'static str> {
+    fn field_entry_ruse_moves_without_installing_condition() -> Result<(), &'static str> {
         use super::super::NonPlayerFieldOrigin;
         for origin in [
             NonPlayerFieldOrigin::Creature,
@@ -2006,7 +2006,7 @@ mod creature_field_step_tests {
                 .get(&runtime, actor, session)
                 .ok_or("player after step")?;
             assert_eq!(next.vitals().health, health);
-            assert_eq!(next.owned_conditions().instances().len(), 1);
+            assert!(next.owned_conditions().instances().is_empty());
             assert_eq!(
                 runtime
                     .read_actor_position(actor)

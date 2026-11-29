@@ -361,6 +361,7 @@ enum Scenario {
     EquippedPair,
     EquippedMantra,
     EquippedMantraAmmo,
+    RuseEntry { mantra: bool },
     EquippedLastCharge,
     EquippedWrongSlot,
     EquippedDeadline,
@@ -375,6 +376,7 @@ fn equipped(scenario: Scenario) -> bool {
             | Scenario::EquippedPair
             | Scenario::EquippedMantra
             | Scenario::EquippedMantraAmmo
+            | Scenario::RuseEntry { mantra: true }
             | Scenario::EquippedLastCharge
             | Scenario::EquippedWrongSlot
             | Scenario::EquippedDeadline
@@ -538,7 +540,12 @@ fn equipped_generation(
         } else {
             5
         });
-    record["semantics"]["skill_modifiers"] = serde_json::json!({"state":"KNOWN","value":{"modifiers":{"state":"KNOWN","value":if matches!(scenario,Scenario::EquippedMantra|Scenario::EquippedMantraAmmo) {vec![serde_json::json!({"kind":"MANTRA","parameter":{"state":"KNOWN","value":{"kind":"SIGNED_POINTS","value":3}},"evaluation_phase":{"state":"UNKNOWN"},"priority":{"state":"UNKNOWN"},"target_domain":{"state":"UNKNOWN"}})]}else{vec![]}}}});
+    let mantra = match scenario {
+        Scenario::EquippedMantra | Scenario::EquippedMantraAmmo => Some(3),
+        Scenario::RuseEntry { mantra: true } => Some(2),
+        _ => None,
+    };
+    record["semantics"]["skill_modifiers"] = serde_json::json!({"state":"KNOWN","value":{"modifiers":{"state":"KNOWN","value":mantra.map(|points| serde_json::json!({"kind":"MANTRA","parameter":{"state":"KNOWN","value":{"kind":"SIGNED_POINTS","value":points}},"evaluation_phase":{"state":"UNKNOWN"},"priority":{"state":"UNKNOWN"},"target_domain":{"state":"UNKNOWN"}})).into_iter().collect::<Vec<_>>()}}});
     if scenario == Scenario::EquippedPair {
         let patterns = record["semantics"]["equipment"]["value"]["patterns"]["value"]
             .as_array_mut()
@@ -677,6 +684,28 @@ fn field_runes_postgres_creature_entry_and_residual_tick() -> TestResult {
                 Scenario::Creature,
             )
             .await
+        })
+    })
+}
+
+#[test]
+fn field_runes_postgres_ruse_entry_leaves_no_poison_pulse() -> TestResult {
+    large_stack(|| {
+        run(async |admin| {
+            for mantra in [false, true] {
+                field_scenario(
+                    admin.clone(),
+                    3172,
+                    1,
+                    105,
+                    true,
+                    false,
+                    false,
+                    Scenario::RuseEntry { mantra },
+                )
+                .await?;
+            }
+            Ok(())
         })
     })
 }
@@ -1073,7 +1102,7 @@ async fn field_scenario_inner(
         sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item',$3,$4,1,1,encode($5,'hex')::uuid)")
             .bind(id(180).as_slice()).bind(id(42).as_slice()).bind(&definition.production_key).bind(&definition.revision_ref).bind(id(181).as_slice()).execute(&mut *tx).await?;
         sqlx::query("INSERT INTO game_character_equipment_slots(character_id,slot,item_instance_id,world_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,$2,encode($3,'hex')::uuid,encode($4,'hex')::uuid,encode($5,'hex')::uuid)")
-            .bind(id(101).as_slice()).bind(match scenario { Scenario::EquippedWrongSlot | Scenario::EquippedMantraAmmo => 10_i16, Scenario::EquippedDeadline => 1_i16, _ => 7_i16 }).bind(id(180).as_slice()).bind(id(42).as_slice()).bind(id(182).as_slice()).execute(&mut *tx).await?;
+            .bind(id(101).as_slice()).bind(match scenario { Scenario::EquippedWrongSlot | Scenario::EquippedMantraAmmo | Scenario::RuseEntry { mantra: true } => 10_i16, Scenario::EquippedDeadline => 1_i16, _ => 7_i16 }).bind(id(180).as_slice()).bind(id(42).as_slice()).bind(id(182).as_slice()).execute(&mut *tx).await?;
         if scenario == Scenario::EquippedPair {
             sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item',$3,$4,1,1,encode($5,'hex')::uuid)")
                 .bind(id(183).as_slice()).bind(id(42).as_slice()).bind(&definition.production_key).bind(&definition.revision_ref).bind(id(184).as_slice()).execute(&mut *tx).await?;
@@ -1764,7 +1793,9 @@ async fn field_scenario_inner(
         format!("FIELD-RUNES transport rune={rune} scenario={scenario:?}: {error}")
     })??;
     eprintln!("FIELD-RUNES transport complete rune={rune} scenario={scenario:?}");
-    if destroy_scenario(scenario) || matches!(scenario, Scenario::GiftOfLife(_)) {
+    if destroy_scenario(scenario)
+        || matches!(scenario, Scenario::GiftOfLife(_) | Scenario::RuseEntry { .. })
+    {
         drop(owner);
         drop(authority);
         drop(seal);
@@ -2157,11 +2188,11 @@ async fn field_scenario_inner(
                         &read,
                         oteryn_gameplay_domain::domain::condition::DotElement::Fire,
                         10,
-                        false,
+                        None::<fn() -> bool>,
                         cycle
                     )
                     .await?,
-                5
+                Some(5)
             );
             let error = tx
                 .into_inner()
@@ -3052,7 +3083,10 @@ async fn drive_player_field(
         return Ok(());
     }
     let original = player_health(owner, target, session).await?;
-    let initial_damage = if matches!(scenario, Scenario::Aged | Scenario::DepartedCaster) {
+    let ruse_entry = matches!(scenario, Scenario::RuseEntry { .. });
+    let initial_damage = if ruse_entry {
+        0
+    } else if matches!(scenario, Scenario::Aged | Scenario::DepartedCaster) {
         20
     } else if harmful {
         equipped_hit(scenario, output, 0)
@@ -3079,6 +3113,22 @@ async fn drive_player_field(
             }
         }
         eprintln!("FIELD-RUNES victim scenario={scenario:?} stage=ready");
+        if ruse_entry {
+            let runtime = owner.runtime.lock().await;
+            owner
+                .states
+                .spell_states
+                .lock()
+                .await
+                .get_mut(&runtime, target, session)
+                .ok_or("field victim")?
+                .install_equipped_offence(
+                    oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence {
+                        ruse_basis_points: 10_000,
+                        ..Default::default()
+                    },
+                );
+        }
         if scenario == Scenario::Aged {
             wait_field_client(&mut client, std::time::Duration::from_secs(6)).await?;
         }
@@ -3242,6 +3292,36 @@ async fn drive_player_field(
                 original - initial_damage,
                 "scenario={scenario:?} output={output} step={id} replay={replay}: the actual player entry owner enforces protection and World policy; replay does no extra damage"
             );
+        }
+        if let Scenario::RuseEntry { mantra } = scenario {
+            let pulse = owner.owner_now().checked_add(11_000_000).map_err(debug)?;
+            {
+                let runtime = owner.runtime.lock().await;
+                owner
+                    .states
+                    .spell_states
+                    .lock()
+                    .await
+                    .get_mut(&runtime, target, session)
+                    .ok_or("field victim")?
+                    .install_equipped_offence(Default::default());
+            }
+            let _ = owner.tick_spell_periodic_at(target, session, pulse).await;
+            assert_eq!(player_health(owner, target, session).await?, original);
+            let harm: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM game_character_pvp_harm WHERE octet_length(field_occurrence)=32",
+            )
+            .fetch_one(&harness.pool)
+            .await?;
+            assert_eq!(harm, i64::from(mantra), "Mantra absorbs before the entry can roll Ruse");
+            {
+                let runtime = owner.runtime.lock().await;
+                let states = owner.states.spell_states.lock().await;
+                let state = states.get(&runtime, target, session).ok_or("field victim")?;
+                assert!(state.owned_conditions().instances().is_empty());
+            }
+            client.shutdown().await?;
+            return Ok(());
         }
         eprintln!("FIELD-RUNES victim scenario={scenario:?} stage=harm");
         let harm:(i64,i64)=sqlx::query_as("SELECT count(*),COALESCE(sum(damage),0)::bigint FROM game_character_pvp_harm WHERE octet_length(field_occurrence)=32").fetch_one(&harness.pool).await?;
