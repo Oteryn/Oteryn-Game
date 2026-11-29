@@ -110,22 +110,55 @@ async fn open_new_chest(
         return Err("Forge did not publish exactly one new chest handle".into());
     };
     let handle = chest.handle;
-    let reply = client.use_item(handle).await?;
-    if reply.status != CommandStatus::Accepted
-        || reply.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed
-    {
-        return Err(format!("Forge chest USE refused: {reply:?}").into());
+    use oteryn_protocol_oteryn::container_tree::{ContainerViewIntent, ContainerViewOutcome};
+    let before = client
+        .session_mut()
+        .container_views()
+        .cloned()
+        .ok_or("Forge chest needs negotiated container views")?;
+    let reply = client
+        .session_mut()
+        .container_view(ContainerViewIntent::Open {
+            handle,
+            replace_view: None,
+        })
+        .await?;
+    if reply != Some(ContainerViewOutcome::Opened) {
+        return Err(format!("Forge chest open refused: {reply:?}").into());
     }
-    let view = client
-        .open_container()
-        .ok_or("Forge chest USE omitted container view")?;
-    if view.container_handle != Some(handle)
-        || !matches!(view.entries.as_slice(), [item]
-            if item.item_definition_ref == child_ref && item.count.get() == 1)
-    {
-        return Err(format!("Forge chest USE published unexpected contents: {view:?}").into());
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+    loop {
+        let events = client
+            .wait_for_events(deadline.saturating_duration_since(tokio::time::Instant::now()))
+            .await?;
+        for event in events {
+            if let oteryn_dev_client::native_session::SessionEvent::ContainerViews(update) = event {
+                let mut added = update
+                    .value
+                    .views
+                    .iter()
+                    .filter(|view| view.container_handle == handle);
+                let view = added
+                    .next()
+                    .ok_or("First container publication omitted the Forge chest")?;
+                if added.next().is_some()
+                    || update.value.views.len() != before.views.len() + 1
+                    || !before
+                        .views
+                        .iter()
+                        .all(|prior| update.value.views.contains(prior))
+                    || !matches!(view.entries.as_slice(), [item]
+                        if item.item_definition_ref == child_ref && item.count.get() == 1)
+                {
+                    return Err(format!(
+                        "Unexpected Forge chest container publication: {update:?}"
+                    )
+                    .into());
+                }
+                return Ok(());
+            }
+        }
     }
-    Ok(())
 }
 
 fn chest_delivery_matches(

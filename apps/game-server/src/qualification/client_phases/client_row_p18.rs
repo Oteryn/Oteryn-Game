@@ -517,14 +517,17 @@ pub(super) async fn seed_dust(row: &str, clients: &SeamClients<'_>) -> TestResul
     let mut connection = sqlx::PgConnection::connect(clients.url).await?;
     let mut tx = sqlx::Connection::begin(&mut connection).await?;
     let character = uuid_text(character);
-    let entry = uuid_text(&v7(0x44, 0xa1));
     sqlx::query("INSERT INTO game_character_forge_dust(character_id,balance,dust_limit) VALUES($1::uuid,0,100)")
         .bind(&character).execute(&mut *tx).await?;
-    sqlx::query("INSERT INTO game_character_forge_dust_entries
-        (entry_id,character_id,kind,cause,cause_occurrence_id,transaction_id,amount,lost_amount,balance_before,balance_after,dust_limit_before,dust_limit_after)
-        VALUES($1::uuid,$2::uuid,'GAIN','creature_kill',$3::uuid,$4::uuid,100,0,0,100,100,100)")
-        .bind(&entry).bind(&character).bind(uuid_text(&v7(0x44, 0xa2)))
-        .bind(uuid_text(&v7(0x44, 0xa3))).execute(&mut *tx).await?;
+    let entry: String = sqlx::query_scalar(
+        "INSERT INTO game_character_forge_dust_entries
+         (entry_id,character_id,kind,cause,cause_occurrence_id,transaction_id,amount,lost_amount,balance_before,balance_after,dust_limit_before,dust_limit_after)
+         VALUES(game_character_uuid_v7(),$1::uuid,'GAIN','creature_kill',game_character_uuid_v7(),game_character_uuid_v7(),100,0,0,100,100,100)
+         RETURNING entry_id::text",
+    )
+    .bind(&character)
+    .fetch_one(&mut *tx)
+    .await?;
     sqlx::query("UPDATE game_character_forge_dust SET balance=100,last_entry_id=$1::uuid WHERE character_id=$2::uuid")
         .bind(&entry).bind(&character).execute(&mut *tx).await?;
     tx.commit().await?;
