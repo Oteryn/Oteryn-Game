@@ -67,13 +67,31 @@ fn furniture_rotation_transcript_retains_original_framed_bytes() -> Result<(), B
 #[test]
 fn furniture_rotation_command_capture_keeps_bytes_written_to_peer() -> Result<(), BoxError> {
     block_on(async {
+        use oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT;
+
         let (mut writer, mut reader) = tokio::io::duplex(64);
+        let payload = [0xab, 0xcd, 0xef];
+        let command = encode_client_command(
+            1,
+            &ClientCommandValue {
+                command_id: 7,
+                command_type: COMMAND_TYPE_USE_INTENT,
+                payload: &payload,
+            },
+        )?;
         with_qualification_command_transcript(async {
+            assert!(qualification_written_command_payload(7, COMMAND_TYPE_USE_INTENT).is_none());
             write_frame(&mut writer, &[0x11]).await?;
-            framing::write_client_command_frame(&mut writer, &[0xab, 0xcd, 0xef]).await?;
+            framing::write_client_command_frame(&mut writer, &command).await?;
             assert_eq!(read_frame(&mut reader).await?, [0x11]);
-            let mut sent = [0_u8; 7];
+            let mut sent = vec![0_u8; 4 + command.len()];
             reader.read_exact(&mut sent).await?;
+            assert_eq!(
+                qualification_written_command_payload(7, COMMAND_TYPE_USE_INTENT).as_deref(),
+                Some(payload.as_slice())
+            );
+            assert!(qualification_written_command_payload(8, COMMAND_TYPE_USE_INTENT).is_none());
+            assert!(qualification_written_command_payload(7, u32::MAX).is_none());
             assert_eq!(
                 take_qualification_command_transcript().as_deref(),
                 Some(sent.as_slice())

@@ -455,8 +455,9 @@ pub use entities::WorldEntities;
 pub use error::SessionError;
 use framing::*;
 pub use framing::{
-    read_frame, take_qualification_command_transcript, take_qualification_transcript,
-    with_qualification_command_transcript, with_qualification_transcript, write_frame,
+    qualification_written_command_payload, read_frame, take_qualification_command_transcript,
+    take_qualification_transcript, with_qualification_command_transcript,
+    with_qualification_transcript, write_frame,
 };
 pub use outcomes::*;
 

@@ -38,8 +38,9 @@ pub use oteryn_session::{
     WorldSpatialEntity,
 };
 pub use oteryn_session::{
-    SessionError, take_qualification_command_transcript, take_qualification_transcript,
-    with_qualification_command_transcript, with_qualification_transcript,
+    SessionError, qualification_written_command_payload, take_qualification_command_transcript,
+    take_qualification_transcript, with_qualification_command_transcript,
+    with_qualification_transcript,
 };
 use oteryn_session_tcp::{TcpAdapterError, TcpConnect, TcpTlsStream};
 use rustls::pki_types::CertificateDer;

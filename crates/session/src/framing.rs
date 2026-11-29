@@ -219,6 +219,34 @@ pub fn take_qualification_command_transcript() -> Option<Vec<u8>> {
         .flatten()
 }
 
+/// Copies the original payload of a command written by the captured client session.
+pub fn qualification_written_command_payload(
+    command_id: u64,
+    command_type: u32,
+) -> Option<Vec<u8>> {
+    QUALIFICATION_COMMANDS
+        .try_with(|capture| {
+            let capture = capture.borrow();
+            let mut bytes = capture.as_deref()?;
+            while !bytes.is_empty() {
+                let length = FrameLength::from_prefix(bytes.get(..4)?).ok()?;
+                let end = 4 + length.get() as usize;
+                let envelope = decode_wire_envelope(bytes.get(4..end)?).ok()?;
+                let command = envelope
+                    .client_command(envelope.connection_generation())
+                    .ok()?;
+                if command.command_id == command_id {
+                    return (command.command_type == command_type)
+                        .then(|| command.payload.to_vec());
+                }
+                bytes = &bytes[end..];
+            }
+            None
+        })
+        .ok()
+        .flatten()
+}
+
 fn record_qualification_command(prefix: &[u8; 4], body: &[u8]) {
     let _ = QUALIFICATION_COMMANDS.try_with(|capture| {
         let mut capture = capture.borrow_mut();

@@ -203,11 +203,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             )),
         }),
     };
-    let Target::Object(object) = &command.target else {
-        return Err("I09 Rotate expectation is not a world object".into());
-    };
-    let stale_payload = world_interaction::world_object::encode_use_intent(object)
-        .map_err(|error| format!("I09 stale probe encoding: {error:?}"))?;
     let mut unselected = command.clone();
     unselected.selection = None;
     let session = client.session_mut();
@@ -303,7 +298,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .into());
     }
     require_unique_chair(&delta.value.tiles, target, item)?;
-    // This protocol-boundary probe complements the native menu refusal above.
+    // The native handler refuses the old menu before sending. Exercise the
+    // downstream revision guard by resending the original written USE payload.
+    let stale_payload = oteryn_dev_client::qualification_written_command_payload(
+        use_command_id,
+        world_interaction::world_object::COMMAND_TYPE_USE_INTENT,
+    )
+    .ok_or("I09 original native USE payload missing from command capture")?;
     let stale = client
         .session_mut()
         .world_context_use(&stale_payload)
@@ -396,6 +397,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             assert_chair(&mut observer, target, item)?;
             let logout = observer.session_mut().logout().await?;
             require_clean_logout("observer", logout)?;
+            require_release_state(&mut database, &observer_id, clients.characters[0], true).await?;
             observer
                 .session_mut()
                 .qualification_require_logout_eof()
