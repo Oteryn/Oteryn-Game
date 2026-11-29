@@ -219,6 +219,7 @@
       "level": "warn",
       "span": false,
       "fields": [
+        "session",
         "command_id",
         "stage",
         "attempt",
@@ -304,6 +305,7 @@
       "span": false,
       "fields": [
         "session_gen",
+        "session",
         "command_id",
         "stage",
         "waited_ms",
@@ -320,6 +322,7 @@
       "span": false,
       "fields": [
         "session_gen",
+        "session",
         "command_id",
         "stage",
         "waited_ms",

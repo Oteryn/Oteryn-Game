@@ -24,6 +24,7 @@ sha2.workspace = true
 syn.workspace = true
 
 [dev-dependencies]
+oteryn-session = { version = "=0.1.0", path = "../session" }
 serde_json.workspace = true
 sha2.workspace = true
 syn.workspace = true

@@ -1146,6 +1146,27 @@ stage_rows() { grep -oE "e2e_all scenario=[^ ]+ status=$2( |$)" "$1" | sed -E 's
 # Row ids listed in the known-failure file (first field, comments skipped); a missing file lists none.
 known_rows() { [[ -f $1 ]] && grep -vE '^[[:space:]]*(#|$)' "$1" | awk '{print $1}' || true; }
 
+s03_selected() {
+  [[ "$NODE_BOOT_WORLD" == 1 && "${NODE_BOOT_D150_LEGACY:-0}" == 0 ]] || return 1
+  local groups=${NODE_BOOT_E2E_ONLY:-rows}
+  [[ ",${groups//[[:space:]]/}," == *,rows,* ]] || return 1
+  local batch=${OTERYN_E2E_ROW_BATCH:-0:15}
+  [[ "$batch" == all ]] && return 0
+  [[ "$batch" =~ ^[+]?([0-9]{1,7}):[+]?([0-9]{1,7})$ ]] || return 1
+  local first=$((10#${BASH_REMATCH[1]})) count=$((10#${BASH_REMATCH[2]}))
+  (( first <= 181 && 181 - first < count ))
+}
+
+s03_evidence() {
+  local log=$1 passes replays
+  passes=$(grep -cE 'e2e_all scenario=S03\.client status=PASS( |$)' "$log" || true)
+  replays=$(grep -cF 'S03_CLIENT_REPLAY status=PASS tests=1 test=guild::e2e_s03::guild_replay_found_summary_roster_and_invitation ' "$log" || true)
+  if [[ $passes != 1 || $replays != 1 ]]; then
+    echo "NODE_BOOT_STAGE_FAILED seam_stages rows=S03.client passes=$passes replays=$replays"
+    return 1
+  fi
+}
+
 stage() { # name prerequisite... -- function
   local name=$1; shift
   local prerequisites=()
@@ -1174,6 +1195,9 @@ stage() { # name prerequisite... -- function
   stop_runtime_diagnostics
   pg_observability_dump "$name" "$rc"
   set -e
+  if [[ $rc == 0 && "$name" == seam_stages ]] && s03_selected; then
+    s03_evidence "$WORK/stage-$name.log" || rc=1
+  fi
   evidence "stage=$name state=finish world_bundle=$NODE_BOOT_WORLD exit=$rc"
   echo "::endgroup::"
   if [[ $rc == 0 ]]; then
@@ -1564,14 +1588,9 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
     test_env+=("NODE_BOOT_C11_UNASSIGNED_ACCOUNT=$C11_UNASSIGNED_ACCOUNT" "NODE_BOOT_C11_KNIGHT_ACCOUNT=$C11_KNIGHT_ACCOUNT" "NODE_BOOT_C12_MONK_ACCOUNT=$C12_MONK_ACCOUNT" "NODE_BOOT_S13_ACCOUNT=$S13_ACCOUNT")
     test_env+=("NODE_BOOT_W19A_ACCOUNT=$W19A_ACCOUNT")
     test_env+=("NODE_BOOT_C05_TARGET_ACCOUNT=$C05_TARGET_ACCOUNT")
-    test_env+=("NODE_BOOT_S03_ACCOUNT=$S03_ACCOUNT")
+    test_env+=("NODE_BOOT_S03_ACCOUNT=$S03_ACCOUNT" "NODE_BOOT_ASSERTED_LOGOUT_LOG=$node_log")
     # Build the exact client test before the server row enters its deadline.
-    local s03_batch=${OTERYN_E2E_ROW_BATCH:-0:15}
-    local s03_groups=${NODE_BOOT_E2E_ONLY:-rows}
-    if [[ ",${s03_groups//[[:space:]]/}," == *,rows,* ]] &&
-       { [[ "$s03_batch" == all ]] ||
-         { [[ "$s03_batch" =~ ^([0-9]{1,7}):([0-9]{1,7})$ ]] &&
-           (( 10#${BASH_REMATCH[1]} <= 181 && 181 - 10#${BASH_REMATCH[1]} < 10#${BASH_REMATCH[2]} )); }; }; then
+    if s03_selected; then
       local s03_replay
       cargo +1.100.0 test --locked -p oteryn-client-ui --lib --no-run --message-format=json > "$WORK/s03-client-build.json"
       s03_replay="$(python3 -c 'import json, sys; print(next(event["executable"] for line in sys.stdin if (event := json.loads(line)).get("executable") and event["profile"]["test"]))' < "$WORK/s03-client-build.json")"

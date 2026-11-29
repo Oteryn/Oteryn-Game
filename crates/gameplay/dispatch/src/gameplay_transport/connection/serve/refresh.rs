@@ -703,7 +703,9 @@ where
             &mut session.sequence,
         )
         .await
-        .ok_or_else(|| command::disconnected("refresh.visibility_inner.container_refresh", "none"))?;
+        .ok_or_else(|| {
+            command::disconnected("refresh.visibility_inner.container_refresh", "none")
+        })?;
     }
     *step = "newhaven_inventory";
     refresh_newhaven_inventory(

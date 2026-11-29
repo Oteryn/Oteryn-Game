@@ -4993,6 +4993,7 @@ dependencies = [
  "oteryn-client-runtime",
  "oteryn-input-actions",
  "oteryn-renderer",
+ "oteryn-session",
  "serde_json",
  "sha2 0.11.1",
  "syn 3.0.10",

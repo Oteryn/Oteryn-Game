@@ -69,9 +69,20 @@ pub(super) async fn asserted_logout(
             let mut lines = tokio::io::BufReader::new(tokio::fs::File::open(path).await?).lines();
             let session = super::uuid_text(session.as_bytes());
             while let Some(line) = lines.next_line().await? {
+                let command = format!("command_id={}", outcome.command_id);
+                let session_field = format!("session={session}");
+                if !line.split_ascii_whitespace().any(|field| field == command)
+                    || !line.split_ascii_whitespace().any(|field| field == session_field)
+                {
+                    continue;
+                }
+                if line.split_ascii_whitespace().any(|field| field == "event=logout_fence_exhausted") {
+                    return Err(format!("BLOCKER-SERVER exhausted logout fence: {line}").into());
+                }
                 if let Some(trace) = logout_recovery_trace(&line, &session) {
-                    super::evidence(&format!("ASSERTED_LOGOUT_RECOVERY event=logout_fence_recovered session={session} trace={trace}"));
-                    break;
+                    super::evidence(&format!("ASSERTED_LOGOUT_RECOVERY session={session} trace={trace} {line}"));
+                } else if line.split_ascii_whitespace().any(|field| field == "event=holder_checkout_retry") {
+                    super::evidence(&format!("ASSERTED_LOGOUT_RETRY server_sequence={} {line}", outcome.result_server_sequence));
                 }
             }
         }
@@ -311,6 +322,16 @@ impl CapacityAssertions {
         let Some(DeltaSidecar::InventoryCapacity(current)) = sidecar else {
             return Ok(());
         };
+        self.observe_capacity(current, sequence, expected_change)
+    }
+
+    /// The client Session already validated and decoded this ordered sidecar.
+    pub(in crate::qualification) fn observe_capacity(
+        &mut self,
+        current: InventoryCapacity,
+        sequence: u64,
+        expected_change: &mut Option<CapacityChange>,
+    ) -> TestResult<()> {
         match self.last {
             None => {
                 if current != self.committed_at_admission || sequence != self.initial_sequence {
@@ -351,6 +372,12 @@ impl CapacityAssertions {
         }
         self.last = Some(current);
         Ok(())
+    }
+
+    pub(in crate::qualification) fn require_initial(&self) -> TestResult {
+        self.last
+            .map(|_| ())
+            .ok_or_else(|| "missing admission capacity frame".into())
     }
 }
 
@@ -544,44 +571,5 @@ pub(in crate::qualification) fn server_damage_oracle(
     Ok(())
 }
 
-#[allow(dead_code)]
-pub(in crate::qualification) type ReplaySession<'a, 'wire> =
-    oteryn_dev_client::native_session::Session<
-        tokio::io::Join<&'a mut &'wire [u8], &'a mut Vec<u8>>,
-    >;
-
-/// Admit over the captured wire bytes using the production decoder and Session. The row
-/// supplies the shipped UI driver and its rendered result. Use original capture admission
-/// parameters and exclude the sensitive ClientBootstrap bytes from `expected_commands`.
-#[allow(dead_code)]
-pub(in crate::qualification) async fn replay_production_path<R>(
-    server_wire: &[u8],
-    expected_commands: &[u8],
-    admission: oteryn_dev_client::native_session::Admission<'_>,
-    drive_ui: impl AsyncFnOnce(&mut ReplaySession<'_, '_>) -> TestResult<R>,
-) -> TestResult<R> {
-    if server_wire.is_empty() || expected_commands.is_empty() {
-        return Err("production replay requires captured server frames and client commands".into());
-    }
-    let mut unread = server_wire;
-    let mut outgoing = Vec::new();
-    let rendered = {
-        let transport = tokio::io::join(&mut unread, &mut outgoing);
-        let mut session =
-            oteryn_dev_client::native_session::Session::admit(transport, admission).await?;
-        drive_ui(&mut session).await?
-    };
-    if !unread.is_empty() {
-        return Err(format!(
-            "production replay left {} unread server bytes",
-            unread.len()
-        )
-        .into());
-    }
-    let mut sent = outgoing.as_slice();
-    read_frame(&mut sent).await?; // Session's ClientBootstrap.
-    if sent != expected_commands {
-        return Err("production replay client commands differ from the capture".into());
-    }
-    Ok(rendered)
-}
+#[allow(unused_imports)]
+pub(in crate::qualification) use oteryn_dev_client::native_session::qualification_replay::replay_production_path;

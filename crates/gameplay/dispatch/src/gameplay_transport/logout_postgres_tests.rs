@@ -108,7 +108,12 @@ fn logout_release_with_busy_holder(tag: &'static str, expected: LogoutResult) ->
         let character = super::fence(1)?.character_id;
         let slot = owner.revision_sequencer.acquire(character).await;
         let mut logout = Box::pin(DurabilityRoot::with_holder_owner(
-            logout::with_logout_command(1, 1, owner.logout(dependencies.admitted)),
+            logout::with_logout_command(
+                Some(dependencies.admitted.game_session_id),
+                1,
+                1,
+                owner.logout(dependencies.admitted),
+            ),
         ));
         let held = timeout(
             Duration::from_secs(5),

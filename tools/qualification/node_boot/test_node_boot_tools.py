@@ -50,6 +50,45 @@ def bash(script, env=None, cwd=None):
 KNOBS = section('# Local parallel stacks', 'GAME_SOURCE=')
 
 
+class S03ReplayTests(unittest.TestCase):
+    def test_only_a_batch_containing_s03_requires_its_replay(self):
+        cases = (
+            ('rows', '181:1', 0),
+            ('rows', '180:2', 0),
+            ('rows', '+0181:+01', 0),
+            ('rows', 'all', 0),
+            ('rows', '180:1', 1),
+            ('rows', '181:0', 1),
+            ('core', '181:1', 1),
+        )
+        for groups, batch, expected in cases:
+            with self.subTest(groups=groups, batch=batch):
+                result = bash(function('s03_selected') + '\ns03_selected', {
+                    'NODE_BOOT_WORLD': '1',
+                    'NODE_BOOT_E2E_ONLY': groups,
+                    'OTERYN_E2E_ROW_BATCH': batch,
+                })
+                self.assertEqual(result.returncode, expected, result.stderr)
+
+    def test_only_one_named_replay_and_one_row_pass_qualify(self):
+        row = 'SEAM_EVIDENCE e2e_all scenario=S03.client status=PASS evidence=guild\n'
+        replay = (
+            'SEAM_EVIDENCE S03_CLIENT_REPLAY status=PASS tests=1 '
+            'test=guild::e2e_s03::guild_replay_found_summary_roster_and_invitation log=replay.log\n'
+        )
+        cases = (('', 1), (row, 1), (replay, 1), (row + replay, 0),
+                 (row + replay + replay, 1), (row + replay.replace('tests=1', 'tests=0'), 1))
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory, 'stage.log')
+            for evidence, expected in cases:
+                with self.subTest(evidence=evidence):
+                    log.write_text(evidence)
+                    result = bash(function('s03_evidence') + '\ns03_evidence "$S03_TEST_LOG"', {
+                        'S03_TEST_LOG': str(log),
+                    })
+                    self.assertEqual(result.returncode, expected, result.stdout)
+
+
 class KnobTests(unittest.TestCase):
     def preflight_bin(self, temporary):
         bin_dir = Path(temporary, 'bin')

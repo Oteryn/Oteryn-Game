@@ -451,6 +451,8 @@ pub mod property_services;
 pub use entities::WorldEntities;
 pub use error::SessionError;
 use framing::*;
+#[doc(hidden)]
+pub mod qualification_replay;
 pub use framing::{read_frame, write_frame};
 pub use outcomes::*;
 

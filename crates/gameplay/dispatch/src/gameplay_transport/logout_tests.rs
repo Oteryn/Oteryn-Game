@@ -17,7 +17,7 @@ fn one_logout_holder_wait_emits_one_recovered_line() -> Result<(), Box<dyn std::
     let lines = oteryn_error_codes::capture(|| {
         runtime.block_on(super::connection::with_connection_trace(
             [0x11; 16],
-            super::logout::with_logout_command(7, 19, async {
+            super::logout::with_logout_command(None, 7, 19, async {
                 let started = tokio::time::Instant::now();
                 let budget = AdmissionRetryBudget {
                     deadline: started + COMMAND_HOLDER_WINDOW,
