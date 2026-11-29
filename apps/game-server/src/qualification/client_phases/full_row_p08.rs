@@ -450,9 +450,18 @@ async fn journey(clients: &SeamClients<'_>, observed: &mut Observations) -> Test
             .take_while(|threshold| catalogue_entry.experience >= **threshold)
             .count(),
     )?;
+    // The starter wand's item label and authored mastery profile have distinct names.
+    let scorcher = provisioning::item_reference(&provisioning::item_index()?, 21348)?;
+    let names_match = if definition == scorcher {
+        catalogue_entry.weapon == "oteryn:item.tibia.i21348"
+            && catalogue_entry.name == "Wand 1H Scorcher"
+            && browse_row.name == "scorcher"
+    } else {
+        browse_row.name == catalogue_entry.name
+    };
     observed.require(
         "1-catalogue-browse-agreement",
-        browse_row.name == catalogue_entry.name
+        names_match
             && browse_row.experience == catalogue_entry.experience
             && browse_row.level == catalogue_level
             && browse_row.selections

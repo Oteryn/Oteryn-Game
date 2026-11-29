@@ -312,7 +312,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     {
         return Err(format!("P08 expected unstarted Wand track: {initial:?}").into());
     }
-    full_row_c02::earn_gold(&mut client, world, &metadata.spawns, 500).await?;
+    // Gold funds the live purchase. The fixture grants no weapon or proficiency.
+    let funding_session = client.join_snapshot().game_session_id;
+    character_prep::grant_item(&client, 3035, 5).await?;
+    evidence("FIXTURE row=P08.client tibia_item=3035 count=5 value_gold=500");
+    harness_support::asserted_logout(&mut client, clients.url).await?;
+    drop(client);
+    let mut client = connect_world(clients, 0x2c).await?;
+    if client.join_snapshot().game_session_id == funding_session {
+        return Err("P08 gold funding reused its original session".into());
+    }
     full_row_c02::buy(&mut client, world, &metadata.npcs, WAND, 1, Some(500)).await?;
     full_row_p08::equip_weapon(&mut client, definition).await?;
     let mut before = track(&mut client, definition).await?;
