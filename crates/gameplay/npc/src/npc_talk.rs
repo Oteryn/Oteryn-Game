@@ -1166,6 +1166,19 @@ impl NpcTalkBook {
                 }));
                 dialogue_keywords = keywords;
             }
+            let mut offers: Vec<_> = npc
+                .services
+                .iter()
+                .filter_map(|service| model.services().get(service))
+                .flat_map(|service| &service.offers)
+                .cloned()
+                .collect();
+            for offer in event_offers.get(&reference.key).into_iter().flatten() {
+                if !offers.contains(offer) {
+                    offers.push(offer.clone());
+                }
+            }
+            offers.retain(|offer| !held_rune_shop_offer(&reference.key, offer));
             book.npcs.insert(
                 reference.key.clone(),
                 NpcTalkEntry {
@@ -1279,15 +1292,7 @@ impl NpcTalkBook {
                     topic_reply,
                     dialogue_keywords,
                     source_keyword_count: source_dialogue.map_or(0, |source| source.keywords.len()),
-                    offers: npc
-                        .services
-                        .iter()
-                        .filter_map(|service| model.services().get(service))
-                        .flat_map(|service| &service.offers)
-                        .chain(event_offers.get(&reference.key).into_iter().flatten())
-                        .filter(|offer| !held_rune_shop_offer(&reference.key, offer))
-                        .cloned()
-                        .collect(),
+                    offers,
                 },
             );
         }

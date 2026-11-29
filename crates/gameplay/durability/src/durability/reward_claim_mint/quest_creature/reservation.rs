@@ -37,6 +37,10 @@ impl SourceActorReservationProof for Participants {
 }
 pub struct ReservedQuestCreature<'lane> {
     proof: QuestCreatureUseProof<'lane>,
+    participants: QuestParticipantReservation,
+}
+/// The exact reserved slots, independent of the lane-borrowing admission proof.
+pub struct QuestParticipantReservation {
     participants: Participants,
     reservation: SourceActorReservation,
 }
@@ -83,14 +87,33 @@ impl<'lane> ReservedQuestCreature<'lane> {
             .ok()?;
         Some(Self {
             proof,
-            participants,
-            reservation,
+            participants: QuestParticipantReservation {
+                participants,
+                reservation,
+            },
         })
     }
     pub fn proof(&self) -> &QuestCreatureUseProof<'_> {
         &self.proof
     }
     pub fn release(self, runtime: &mut ChannelRuntimeV1) -> Result<(), ()> {
+        self.participants.release(runtime)
+    }
+    pub fn into_participants(self) -> QuestParticipantReservation {
+        self.participants
+    }
+}
+impl QuestParticipantReservation {
+    pub fn release_if_current(self, runtime: &mut ChannelRuntimeV1) {
+        let actor = self.participants.actor;
+        if runtime.binding().runtime_scope() == actor.runtime_scope()
+            && runtime.binding().scope_generation() == actor.scope_generation()
+            && self.release(runtime).is_err()
+        {
+            runtime.retire_owner_cycle();
+        }
+    }
+    fn release(self, runtime: &mut ChannelRuntimeV1) -> Result<(), ()> {
         runtime
             .release_source_actors_after_observed_outcome(self.reservation, &self.participants)
             .map_err(|_| ())

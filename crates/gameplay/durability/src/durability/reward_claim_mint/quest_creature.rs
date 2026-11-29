@@ -8,7 +8,7 @@ use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 
 mod capture;
 mod reservation;
-pub use reservation::ReservedQuestCreature;
+pub use reservation::{QuestParticipantReservation, ReservedQuestCreature};
 #[derive(Clone, Copy)]
 enum Target<'runtime> {
     FreshCorpse,
