@@ -400,31 +400,43 @@ async fn require_routes(
     Ok(())
 }
 
-async fn walk_for_inbox_search(
-    client: &mut oteryn_dev_client::DevClientSession,
+async fn place_released_picker_at_locker(
+    database: &mut sqlx::PgConnection,
+    clients: &SeamClients<'_>,
     world: &BundleWorld,
-    goal: impl Fn(TilePos) -> bool,
-) -> TestResult {
-    let mut position = tile(client.world_spatial().actor_position)?;
-    let path = route(world, position, goal).ok_or("I07 no route for Inbox search")?;
-    for direction in path {
-        let expected = destination(world, position, direction).ok_or("I07 invalid Inbox route")?;
-        let outcome = client.step(direction).await?;
-        position = tile(client.world_spatial().actor_position)?;
-        if outcome.disposition != StepDisposition::Moved
-            || outcome.world_spatial_delta.is_none()
-            || position != expected
-        {
-            evidence(&format!(
-                "I07_INBOX_WALK_REFUSED expected={expected:?} actual={position:?} {outcome:?}"
-            ));
-            return Err("I07 Inbox route step failed on its first attempt".into());
-        }
-        client
-            .service_liveness(Duration::from_millis(u64::from(outcome.step_wait_ms)))
-            .await?;
+    from: ActorPosition,
+) -> TestResult<TilePos> {
+    let start = tile(from)?;
+    let path = route(world, start, |at| near_locker(world, at))
+        .ok_or("I07 no authored locker reachable from the picker fixture")?;
+    let target = path.into_iter().try_fold(start, |at, direction| {
+        destination(world, at, direction).ok_or("I07 invalid locker fixture route")
+    })?;
+    // This disposable fixture changes only the saved tile after verified terminal logout.
+    let placed = sqlx::query(
+        "UPDATE game_character_last_positions p
+         SET tile_x=$3, tile_y=$4, tile_floor=$5, write_sequence=write_sequence+1
+         WHERE p.character_id=encode($1,'hex')::uuid AND p.world_id=encode($2,'hex')::uuid
+           AND (p.tile_x,p.tile_y,p.tile_floor)=($6,$7,$8)
+           AND NOT EXISTS (SELECT 1 FROM game_durability_reconnect_sessions s
+                           WHERE s.character_id=p.character_id AND s.session_state<>3)",
+    )
+    .bind(clients.characters[1].as_slice())
+    .bind(clients.world.as_slice())
+    .bind(i32::from(target.x))
+    .bind(i32::from(target.y))
+    .bind(-i16::from(target.floor))
+    .bind(from.x)
+    .bind(from.y)
+    .bind(from.floor)
+    .execute(database)
+    .await?
+    .rows_affected();
+    if placed != 1 {
+        return Err(format!("I07 locker placement expected one released picker, updated {placed}").into());
     }
-    Ok(())
+    evidence(&format!("FIXTURE_PLACEMENT I07 locker={target:?} from={start:?}"));
+    Ok(target)
 }
 
 fn capture_entity_wire(
@@ -917,6 +929,7 @@ async fn run_journey(
     }
     timing.enter("picker_logout");
     let picker_seed_session = client.join_snapshot().game_session_id;
+    let picker_seed_position = client.world_spatial().actor_position;
     // Fixture completion and its optional inventory publication arrive on different sockets.
     // Correlate both queued and late publications with the exact explicitly granted inputs.
     let mut events = client.take_events();
@@ -952,6 +965,11 @@ async fn run_journey(
         }
     }
     drop(client);
+    timing.enter("locker_placement");
+    let locker = place_released_picker_at_locker(
+        &mut database, clients, &inbox_world, picker_seed_position,
+    )
+    .await?;
     timing.enter("loot_admission");
     let mut client = connect_world(clients, 0x07).await?;
     if !client.selected_capabilities().contains(&CAPABILITY_QUICK_LOOT_CORPSE_COUNT_V1) {
@@ -984,9 +1002,11 @@ async fn run_journey(
             "I07 picker relog inventory differs from the exact grant and baseline entries".into(),
         );
     }
-    timing.enter("inbox_baseline_travel");
-    walk_for_inbox_search(&mut client, &inbox_world, |at| near_locker(&inbox_world, at)).await?;
     let admitted_position = client.world_spatial().actor_position;
+    if tile(admitted_position)? != locker {
+        return Err("I07 loot admission did not restore the exact locker fixture tile".into());
+    }
+    timing.enter("inbox_baseline");
     let gold_before = inbox(&depot_search(&mut client, 3031).await?);
     let platinum_before = inbox(&depot_search(&mut client, 3035).await?);
     evidence(&format!("FIXTURE_PLACEMENT I07 loot_anchor={admitted_position:?} near_depot=true"));
