@@ -300,10 +300,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(spoken) = spoken else {
             let result = self.chat_speak(actor, session, command_id, intent).await;
             if result.disposition == ChatDisposition::ChatUnavailable
-                && self
-                    .states
-                    .npc_conversations
-                    .local_greeting_pending(session, command_id)
+                && (self.states.npc_conversations.local_greeting_pending(session, command_id)
+                    || self.states.npc_conversations.quest_dialogue_pending(session)?)
             {
                 return None;
             }

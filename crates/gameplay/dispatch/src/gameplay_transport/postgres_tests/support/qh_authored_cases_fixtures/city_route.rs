@@ -178,7 +178,7 @@ pub(super) async fn assert_door_watchdog(
 
 pub(super) async fn assert_door_does_not_hold_runtime(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
-    admitted: &AdmittedSession,
+    admitted: &mut AdmittedSession,
 ) -> TestResult {
     owner.clock_origin = owner
         .clock_origin
@@ -198,6 +198,35 @@ pub(super) async fn assert_door_does_not_hold_runtime(
     )
     .await?;
     assert_eq!(reply.disposition, UseDisposition::StaleState);
+
+    let barrier = std::sync::Arc::new(tokio::sync::Barrier::new(2));
+    let command = admitted.continuity.next_command_id;
+    let observer = owner.clone();
+    let mut framed = std::pin::pin!(
+        crate::gameplay_transport::item_craft::HARVEST_OPERAND_BARRIER.scope(
+            barrier.clone(),
+            use_target(owner, admitted, command, &stale),
+        )
+    );
+    // Stop the real USE after its durable receipt lookup and before its operand locks.
+    let held = tokio::select! {
+        biased;
+        reply = &mut framed => return Err(format!("USE bypassed harvest probe: {reply:?}").into()),
+        _ = barrier.wait() => observer.states.spell_states.lock().await,
+    };
+    tokio::select! {
+        biased;
+        reply = &mut framed => return Err(format!("USE left harvest probe early: {reply:?}").into()),
+        _ = barrier.wait() => {}
+    }
+    std::future::poll_fn(|cx| {
+        assert!(framed.as_mut().poll(cx).is_pending());
+        assert!(observer.runtime.try_lock().is_ok(), "framed USE held Runtime");
+        std::task::Poll::Ready(())
+    })
+    .await;
+    drop(held);
+    assert_eq!(framed.await?, UseDisposition::StaleState);
     Ok(())
 }
 

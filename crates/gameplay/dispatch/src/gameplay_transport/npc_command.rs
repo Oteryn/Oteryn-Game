@@ -231,6 +231,16 @@ impl NpcConversations {
             state.vocation = None;
         }
     }
+    pub(super) fn quest_dialogue_pending(&self, session: GameSessionId) -> Option<bool> {
+        Some(
+            self.sessions
+                .lock()
+                .ok()?
+                .get(&session)
+                .is_some_and(|state| state.quest_dialogue.has_pending_value()),
+        )
+    }
+
     pub fn cancel_bank(&self, session: GameSessionId) {
         if let Ok(mut sessions) = self.sessions.lock()
             && let Some(state) = sessions.get_mut(&session)
@@ -1039,10 +1049,25 @@ pub(super) async fn npc_bank_talk(
     }
     // Eligible reward callbacks own their exact keyword before dedicated NPC
     // dialogue; ineligible stages remain with that dialogue's native owner.
-    let needs_inventory =
-        reward_callbacks::needs_facts(admission, actor, command, &intent, &runtime);
     let context =
         conversations.current_npc(&admission.states.chat, &runtime, actor, session, &intent);
+    if let Some((_, _, npc)) = &context
+        && npc == "oteryn:npc.a_sweaty_cyclops"
+        && reward_callbacks::Offer::cyclops_service_message(&intent.text)
+        && admission
+            .states
+            .chat
+            .npc_talk()
+            .and_then(|book| book.get(npc))
+            .is_some_and(|entry| {
+                entry.matches_greeting(&intent.text)
+                    || entry.dialogue_keyword_preempts_trade(npc, &intent.text)
+            })
+    {
+        return ordinary;
+    }
+    let needs_inventory =
+        reward_callbacks::needs_facts(admission, actor, command, &intent, &runtime);
     if context
         .as_ref()
         .is_some_and(|context| context.2 == "oteryn:npc.jimmy")
