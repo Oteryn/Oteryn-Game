@@ -533,6 +533,7 @@ where
                     ServeEnd::Closed(error) => format!("{error:?}"),
                     ServeEnd::ControlLost(path) => format!("ControlLost({path})"),
                     ServeEnd::Disconnected => "Disconnected".to_owned(),
+                    ServeEnd::FrameReadFailed(kind) => format!("FrameReadFailed({kind:?})"),
                     ServeEnd::LoggedOut => "LoggedOut".to_owned(),
                     ServeEnd::Transferred(_) => "Transferred".to_owned(),
                 };
