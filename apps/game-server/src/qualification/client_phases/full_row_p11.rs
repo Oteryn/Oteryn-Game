@@ -676,8 +676,11 @@ async fn clear_corridor(client: &mut DevClientSession, clients: &SeamClients<'_>
                         &server_hits,
                     )?;
                 }
-                if committed_damage != damage || u128::from(duration) > TARGET_DEADLINE.as_micros() {
-                    return Err(format!("P11 combat mismatch target={:?} wire={damage} committed={committed_damage} duration_us={duration}", target.entity).into());
+                if committed_damage != damage
+                    || committed_damage < ANGRY_DEMON_HP
+                    || u128::from(duration) > TARGET_DEADLINE.as_micros()
+                {
+                    return Err(format!("P11 combat mismatch target={:?} wire={damage} committed={committed_damage} required_hp={ANGRY_DEMON_HP} duration_us={duration}", target.entity).into());
                 }
                 evidence(&format!("P11_COMBAT correlated target={:?} damage={damage} duration_server_us={duration}", target.entity));
                 assert_corridor_loot(client, handle, &item_index, &loot_report).await?;
@@ -745,8 +748,17 @@ async fn assert_corridor_loot(
         return Err("P11 missing new corpse view after asserted USE".into());
     }
     let entries = &client.open_container().ok_or("P11 corpse view missing")?.entries;
-    let descriptions = entries.iter().map(|entry| corridor_loot_description(index, entry))
-        .collect::<Result<Vec<_>, _>>()?;
+    let mut counts = std::collections::BTreeMap::new();
+    let mut descriptions = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let (id, description) = corridor_loot_description(index, entry)?;
+        let count = counts.entry(id).or_insert(0u32);
+        *count = count.checked_add(entry.count.get()).ok_or("P11 corpse count overflow")?;
+        if *count > angry_demon_loot_limit(id) {
+            return Err(format!("P11 corpse item {id} count {count} exceeds Global loot table").into());
+        }
+        descriptions.push(description);
+    }
     let loot = if descriptions.is_empty() { "nothing".to_owned() } else { descriptions.join(", ") };
     let expected = format!("Loot of an angry demon: {loot}.");
     if observed != expected {
@@ -756,10 +768,27 @@ async fn assert_corridor_loot(
     Ok(())
 }
 
+// Random rolls determine the actual quantities. Independently check the item set
+// and per-corpse bounds before comparing the two live presentations.
+// https://www.tibiawiki.com.br/wiki/Angry_Demon
+fn angry_demon_loot_limit(id: u32) -> u32 {
+    match id {
+        3031 => 100,
+        7368 => 10,
+        3035 | 3731 => 6,
+        3030 | 3032 | 3033 | 9057 => 5,
+        238 | 7642 | 7643 => 3,
+        2848 | 3034 | 3039 | 3048 | 3049 | 3055 | 3060 | 3063 | 3098 | 3281
+        | 3284 | 3306 | 3320 | 3356 | 3364 | 3366 | 3414 | 3420 | 5954 | 6499
+        | 7382 | 7393 => 1,
+        _ => 0,
+    }
+}
+
 fn corridor_loot_description(
     index: &crate::content::item_ref::ItemDefinitionIndex,
     entry: &ItemEntry,
-) -> TestResult<String> {
+) -> TestResult<(u32, String)> {
     let (key, _) = index.definition_at(entry.item_definition_ref).ok_or("P11 corpse item ref missing")?;
     let id = key.strip_prefix("oteryn:item.tibia.i").ok_or("P11 corpse item lacks Global ID")?;
     let names = include_str!(concat!(
@@ -774,12 +803,13 @@ fn corridor_loot_description(
     let (Some(name), Some(article), Some(plural)) = (forms.next(), forms.next(), forms.next()) else {
         return Err(format!("P11 invalid Global loot item forms for {key}").into());
     };
-    Ok(match (entry.count.get(), article, plural) {
+    let description = match (entry.count.get(), article, plural) {
         (1, "-", _) => name.to_owned(),
         (1, article, _) => format!("{article} {name}"),
         (count, _, "-") => format!("{count} {name}"),
         (count, _, plural) => format!("{count} {plural}"),
-    })
+    };
+    Ok((id.parse()?, description))
 }
 
 async fn operate_lever(

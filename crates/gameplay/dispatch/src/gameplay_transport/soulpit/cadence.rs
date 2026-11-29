@@ -71,6 +71,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     None => return RespawnExit::Shutdown,
                     Some(Ok(wake)) => wake,
                     Some(Err(mut failure)) => {
+                        let discovery_busy = failure.step == "active_soulpits" && failure.holder_busy();
+                        if discovery_busy {
+                            log_owner_pass_failure(&failure);
+                        }
                         let instant = Instant::now();
                         let deadline =
                             *retry_deadline.get_or_insert(instant + OWNER_PASS_RETRY_WINDOW);
@@ -106,6 +110,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             if Instant::now() < deadline {
                                 continue;
                             }
+                        }
+                        if discovery_busy {
+                            // Discovery could not check out the holder. Resume the cursor
+                            // on the next cadence without retiring the checked local fence.
+                            retry_deadline = None;
+                            let remaining = global_due.saturating_sub(self.owner_now().get());
+                            let wait = Duration::from_micros(remaining.max(READ_RETRY_MICROS));
+                            if stopping_first(tokio::time::sleep(wait), shutdown).await.is_none() {
+                                return RespawnExit::Shutdown;
+                            }
+                            continue;
                         }
                         log_owner_pass_failure(&failure);
                         return self.retire_soulpit_owner("owner_pass_failed").await;
