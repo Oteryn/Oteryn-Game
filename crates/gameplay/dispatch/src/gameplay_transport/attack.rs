@@ -30,6 +30,7 @@ mod equipped_offence;
 #[path = "attack/house_transfer.rs"]
 mod house_transfer;
 mod monk_shrines;
+mod perfect_shot;
 pub(super) mod player_block;
 pub(in crate::gameplay_transport) mod ranged;
 mod shared_experience;

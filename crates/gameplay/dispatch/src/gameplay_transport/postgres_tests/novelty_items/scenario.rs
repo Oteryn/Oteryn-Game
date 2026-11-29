@@ -653,6 +653,15 @@ pub(super) fn scenario(case: Case) -> TestResult {
             );
         }
         if case.trumpet() {
+            let progress: Option<i64> = sqlx::query_scalar(
+                "SELECT progress FROM game_character_achievement_progress \
+                 WHERE character_id = encode($1,'hex')::uuid \
+                   AND achievement_key = 'oteryn:achievement/party_animal'",
+            )
+            .bind(fence.character_id.as_bytes().as_slice())
+            .fetch_optional(&harness.pool)
+            .await?;
+            assert_eq!(progress, Some(1), "trumpet use counts once across replay");
             let (duration, delta): (i64, i64) = sqlx::query_as("SELECT p.duration_millis,p.expires_at_unix_ms-r.occurred_at FROM game_spell_item_temporal_schedules p JOIN game_item_consume_transform_records r ON r.transaction_id=p.source_transaction_id").fetch_one(&harness.pool).await?;
             assert_eq!((duration, delta), (4000, 4000));
             tokio::time::timeout(std::time::Duration::from_secs(10), async {
