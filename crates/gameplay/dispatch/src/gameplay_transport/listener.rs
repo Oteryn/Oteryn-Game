@@ -412,6 +412,13 @@ where
         )),
         _ => None,
     };
+    if matches!(&end, ConnectionEnd::AdmittedThenLoggedOut(_)) {
+        let _ = tokio::time::timeout(
+            IDLE_LIVENESS.interval,
+            tokio::io::AsyncWriteExt::shutdown(&mut stream),
+        )
+        .await;
+    }
     drop(stream);
     // This physical socket has no subsequent loss/grace owner. Keep its
     // root through the whole serve future (including shutdown), then drop

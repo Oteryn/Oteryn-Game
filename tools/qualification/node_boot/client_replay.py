@@ -182,11 +182,19 @@ def main(log, batch, validate=False, started=None):
         return failed
 
     rows = sorted(scenario for scenario in selected if scenario.endswith(".client"))
-    if not rows:
-        return 0
     capture_dir = os.environ.get("E2E_ALL_CAPTURE_DIR")
     started_ns = started.stat().st_mtime_ns if started and capture_dir else None
     captures = Path(capture_dir or ".")
+    if "I18a.full" in selected:
+        test = "i18a_replays_live_browse_and_pickup"
+        cause = replay_cause("i18a", "oteryn-client", test, {"i18a-browse.bin"}, captures,
+                             started_ns, server_rows.get("I18a.full"), log)
+        if cause:
+            print(f"SEAM_EVIDENCE i18a_replay status=FAIL cause={cause}")
+            return 1
+        print(f"SEAM_EVIDENCE i18a_replay status=PASS evidence=replay:{test}")
+    if not rows:
+        return 0
     targets = replay_targets()
     failed = False
     for scenario in rows:

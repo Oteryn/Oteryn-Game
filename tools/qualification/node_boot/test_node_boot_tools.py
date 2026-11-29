@@ -856,6 +856,39 @@ class CloudRunSummaryTests(unittest.TestCase):
                             'e2e_s18_say_and_whisper_echo_replay -- --nocapture',
                         ])
 
+    def test_i18a_browse_fence_read_has_no_retry(self):
+        source = (HERE.parents[2] / 'crates/gameplay/dispatch/src/gameplay_transport/browse_field.rs').read_text()
+        current = source.split('async fn current(', 1)[1]
+        self.assertIn('store.current_session_at(fence.game_session_id).await.ok()?', current)
+        self.assertEqual(current.count('current_session_at('), 1)
+        self.assertNotIn('retry', current)
+
+    def test_i18a_full_requires_named_replay(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            marker = work / 'capture-start'
+            marker.touch()
+            log = work / 'node.log'
+            log.write_text('SEAM_EVIDENCE e2e_all scenario=I18a.full status=PASS\n')
+            cargo = work / 'cargo'
+            env = {**os.environ, 'E2E_ALL_CAPTURE_DIR': str(work),
+                   'OTERYN_E2E_ROW_BATCH': '274:1', 'CARGO': str(cargo)}
+            command = [sys.executable, str(HERE / 'client_replay.py'),
+                       '--started', str(marker), str(log)]
+            for capture, count, wanted in [(False, 1, 'FAIL cause=capture-missing'),
+                                            (True, 0, 'FAIL cause=replay-not-run'),
+                                            (True, 2, 'FAIL cause=replay-failed'),
+                                            (True, 1, 'PASS')]:
+                if capture:
+                    (work / 'i18a-browse.bin').write_bytes(b'capture')
+                cargo.write_text('#!/bin/sh\n'
+                                 'echo "test play::i18a_replays_live_browse_and_pickup ... ok"\n'
+                                 f'echo "test result: ok. {count} passed; 0 failed; 0 ignored"\n')
+                cargo.chmod(0o700)
+                result = subprocess.run(command, env=env, capture_output=True, text=True)
+                self.assertIn(f'i18a_replay status={wanted}', result.stdout)
+                self.assertEqual(result.returncode, int(wanted != 'PASS'))
+
     def test_excluded_client_server_pass_has_no_replay_verdict(self):
         with tempfile.TemporaryDirectory() as tmp:
             log = Path(tmp) / 'node.log'

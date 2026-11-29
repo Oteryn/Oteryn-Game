@@ -28,12 +28,17 @@ type BrowseTls = Arc<Mutex<tokio_rustls::client::TlsStream<TcpStream>>>;
 #[derive(Default)]
 struct SpatialFrames {
     logout_wire: Option<Vec<u8>>,
+    replay_frames: Option<Vec<Vec<u8>>>,
+    replay_sent: Vec<u8>,
     fields: Option<EntityFields>,
     positions: std::collections::BTreeMap<u64, ActorPosition>,
 }
 
 impl SpatialFrames {
     fn observe(&mut self, bytes: &[u8]) {
+        if let Some(frames) = &mut self.replay_frames {
+            frames.push(bytes.to_vec());
+        }
         let Some(fields) = self.fields else { return };
         let Ok(frame) = decode_wire_envelope(bytes) else {
             return;
@@ -81,7 +86,8 @@ impl AsyncRead for ObservedStream {
         }
         let bytes = &buf.filled()[start..];
         {
-            let mut observed = self.observed
+            let mut observed = self
+                .observed
                 .lock()
                 .map_err(|_| io::Error::other("browse observer lock poisoned"))?;
             if let Some(wire) = &mut observed.logout_wire {
@@ -120,7 +126,15 @@ impl AsyncWrite for ObservedStream {
             .stream
             .lock()
             .map_err(|_| io::Error::other("browse TLS lock poisoned"))?;
-        Pin::new(&mut *stream).poll_write(cx, buf)
+        let written = std::task::ready!(Pin::new(&mut *stream).poll_write(cx, buf))?;
+        let mut observed = self
+            .observed
+            .lock()
+            .map_err(|_| io::Error::other("browse observer lock poisoned"))?;
+        if observed.replay_frames.is_some() {
+            observed.replay_sent.extend_from_slice(&buf[..written]);
+        }
+        Poll::Ready(Ok(written))
     }
 
     fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
@@ -144,7 +158,7 @@ async fn connect_browse(
     clients: &SeamClients<'_>,
 ) -> TestResult<(BrowseSession, Arc<Mutex<SpatialFrames>>, BrowseTls)> {
     let index = 1;
-    wait_character_released(clients, index).await?;
+
     let account = &clients.accounts[index];
     let character = &clients.characters[index];
     let generation = platform_generation(clients.descriptor, account).await?;
@@ -271,6 +285,7 @@ async fn wait_inventory(
     result: u64,
     expected: &CharacterInventory,
 ) -> TestResult {
+    unopened_view_barrier(client).await?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
         let mut checked = false;
@@ -283,8 +298,8 @@ async fn wait_inventory(
                     verify_inventory_effect(&delta, result, expected)?;
                     checked = true;
                 }
-                SessionEvent::GatedSnapshotReplaced(_) => {
-                    return Err("step=drop observed=replacement-snapshot".into());
+                event if invalid_open_event(&event) => {
+                    return Err("step=drop observed=unexpected-view-or-sidecar-update".into());
                 }
                 _ => {}
             }
@@ -300,11 +315,13 @@ async fn wait_inventory(
 }
 
 async fn logout(
+    clients: &SeamClients<'_>,
     client: &mut BrowseSession,
     observed: &Mutex<SpatialFrames>,
     stream: &BrowseTls,
     phase: &str,
 ) -> TestResult {
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
     let before = inventory(client)?.clone();
     observed
         .lock()
@@ -313,6 +330,17 @@ async fn logout(
     let outcome = client.logout().await?;
     let command_id = outcome.command_id;
     require_logout(phase, outcome)?;
+    let active: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_durability_reconnect_sessions
+         WHERE world_id=encode($1,'hex')::uuid AND session_state<>3
+         AND (account_id=$2::text::uuid OR character_id=encode($3,'hex')::uuid))",
+    )
+    .bind(clients.world.as_slice())
+    .bind(&clients.accounts[1])
+    .bind(clients.characters[1].as_slice())
+    .fetch_one(&mut database)
+    .await?;
+    require_logout_release(phase, active)?;
     let wire = observed
         .lock()
         .map_err(|_| "browse observer lock poisoned")?
@@ -357,12 +385,16 @@ async fn logout(
         .map_err(|error| format!("step=logout phase={phase} {error}").into())
 }
 
+fn require_logout_release(phase: &str, active: bool) -> TestResult {
+    if active {
+        return Err(format!("step=logout phase={phase} observed=accepted-before-release").into());
+    }
+    Ok(())
+}
+
 fn require_terminal_close(read: io::Result<usize>) -> TestResult {
     match read {
         Ok(0) => Ok(()),
-        // A peer can close TCP after the complete Accepted result without a
-        // TLS close_notify. Both paths must have zero trailing application bytes.
-        Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => Ok(()),
         Ok(_) => Err("observed=trailing-wire-bytes-after-accepted".into()),
         Err(error) => Err(error.into()),
     }
@@ -436,6 +468,11 @@ fn verify_walk(
     for &(sequence, next) in landings {
         if sequence <= previous_sequence
             || sequence >= opened_sequence
+            || current
+                .x
+                .abs_diff(target.x)
+                .max(current.y.abs_diff(target.y))
+                <= 1
             || current == next
             || current.x.abs_diff(next.x).max(current.y.abs_diff(next.y)) != 1
             || next.floor != target.floor
@@ -597,6 +634,7 @@ async fn browse_open(
             tree::DELTA_TYPE_CONTAINER_VIEWS_V1,
         )
         .await?;
+    unopened_view_barrier(client).await?;
     if delta.server_sequence <= reply_sequence
         || tile(client.world_spatial().actor_position)? != expected
         || client.take_events().iter().any(|event| {
@@ -623,7 +661,7 @@ fn exact_field(
         .next()
         .filter(|view| {
             view.browse
-                .is_some_and(|page| page.position == at && page.index == 0)
+                .is_some_and(|page| view.view_id == 0 && page.position == at && page.index == 0)
         })
         .ok_or("step=browse-open observed=missing-exact-field")?;
     if all_views.next().is_some() {
@@ -718,10 +756,14 @@ async fn take_entry(
     field: &tree::ContainerView,
     expected: &CharacterInventory,
 ) -> TestResult {
-    let at = field
+    let mut refreshed = field.clone();
+    refreshed.entries.retain(|item| item.handle != entry.handle);
+    refreshed
         .browse
+        .as_mut()
         .ok_or("step=take missing-browse-page")?
-        .position;
+        .total = u16::try_from(refreshed.entries.len())?;
+
     client.take_events();
     let moved = client
         .move_item(&ItemMoveIntent {
@@ -733,6 +775,7 @@ async fn take_entry(
         return Err(format!("step=take observed={:?};needed=Moved", moved.outcome).into());
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    unopened_view_barrier(client).await?;
     let mut credited = false;
     let mut emptied = false;
     loop {
@@ -762,7 +805,7 @@ async fn take_entry(
                         return Err("step=take observed=duplicate-field-refresh".into());
                     }
                     require_after_result(update.server_sequence, moved.result_server_sequence)?;
-                    verify_pickup_refresh(update.value, at, field.view_id)?;
+                    verify_pickup_refresh(update.value, &refreshed)?;
                     emptied = true;
                 }
                 _ => {}
@@ -783,14 +826,12 @@ async fn take_entry(
 
 fn verify_pickup_refresh(
     views: tree::ContainerViews,
-    at: WorldTilePosition,
-    view_id: u8,
+    expected: &tree::ContainerView,
 ) -> TestResult {
-    let refreshed = exact_field(views, at)?;
-    if refreshed.view_id != view_id {
-        return Err("step=take observed=wrong-field-view-id".into());
+    if views.views.as_slice() != std::slice::from_ref(expected) {
+        return Err("step=take observed=unexpected-container-refresh".into());
     }
-    assert_empty_field(&refreshed)
+    Ok(())
 }
 
 fn map_changes_state(
@@ -812,6 +853,9 @@ fn refusal_changed_state(event: &SessionEvent, distant: TilePos) -> bool {
     match event {
         SessionEvent::WorldSpatialEntities(update) => {
             tile(update.value.actor_position).ok() != Some(distant)
+                || !update.value.enter.is_empty()
+                || !update.value.update.is_empty()
+                || !update.value.leave.is_empty()
         }
         SessionEvent::WorldSpatial(_)
         | SessionEvent::Inventory(_)
@@ -861,7 +905,7 @@ async fn unopened_view_barrier(client: &mut BrowseSession) -> TestResult {
     let (outcome, _) = browse_command(
         client,
         browse::BrowseFieldIntent::Seek {
-            view_id: 0,
+            view_id: tree::MAX_CONTAINER_VIEW_ID,
             index: 0,
         },
     )
@@ -872,28 +916,133 @@ async fn unopened_view_barrier(client: &mut BrowseSession) -> TestResult {
     Ok(())
 }
 
+fn write_browse_replay(
+    observed: &Mutex<SpatialFrames>,
+    selected: &[u32],
+    open_id: u64,
+    pickup_id: u64,
+) -> TestResult {
+    let (frames, sent) = {
+        let mut observed = observed
+            .lock()
+            .map_err(|_| "browse observer lock poisoned")?;
+        (
+            observed
+                .replay_frames
+                .take()
+                .ok_or("missing I18a replay window")?,
+            std::mem::take(&mut observed.replay_sent),
+        )
+    };
+    let directory =
+        std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("I18a requires a fresh capture directory")?;
+    let path = std::path::Path::new(&directory).join("i18a-browse.bin");
+    use std::io::Write;
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)?;
+    for id in [open_id, pickup_id] {
+        file.write_all(&id.to_be_bytes())?;
+    }
+    for capability in [
+        12,
+        14,
+        11,
+        510,
+        66,
+        oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_APPEARANCE_V1,
+    ] {
+        file.write_all(&[u8::from(selected.contains(&capability))])?;
+    }
+    file.write_all(&u32::try_from(sent.len())?.to_be_bytes())?;
+    file.write_all(&sent)?;
+    for frame in frames {
+        file.write_all(&u32::try_from(frame.len())?.to_be_bytes())?;
+        file.write_all(&frame)?;
+    }
+    Ok(())
+}
+
+async fn close_browse(client: &mut BrowseSession, view_id: u8) -> TestResult {
+    let payload = tree::encode_container_view_intent(&tree::ContainerViewIntent::Close { view_id })
+        .map_err(|error| format!("step=browse-close {error:?}"))?;
+    let reply = client
+        .gated_command(
+            tree::CAPABILITY_CONTAINER_TREE_V1,
+            tree::COMMAND_TYPE_CONTAINER_VIEW_INTENT,
+            &payload,
+        )
+        .await?;
+    require_accepted(reply.status)?;
+    if tree::decode_container_view_result(&reply.payload) != Ok(tree::ContainerViewOutcome::Closed)
+    {
+        return Err("step=browse-close observed=missing-closed-reply".into());
+    }
+    let delta = client
+        .read_gated_delta(
+            tree::STATE_DOMAIN_CONTAINER_VIEWS,
+            tree::DELTA_TYPE_CONTAINER_VIEWS_V1,
+        )
+        .await?;
+    require_after_result(delta.server_sequence, reply.server_sequence)?;
+    if !selected_container_views(client.selected_capabilities(), &delta.payload)
+        .map_err(|error| format!("step=browse-close {error:?}"))?
+        .views
+        .is_empty()
+    {
+        return Err("step=browse-close observed=unclosed-field".into());
+    }
+    unopened_view_barrier(client).await?;
+    if client.take_events().iter().any(invalid_open_event) {
+        return Err("step=browse-close observed=extra-view-update".into());
+    }
+    Ok(())
+}
+
+fn verify_stack_order(view: &tree::ContainerView, expected: &[ItemEntry]) -> TestResult {
+    if view
+        .browse
+        .is_none_or(|page| usize::from(page.total) != expected.len())
+        || !view
+            .entries
+            .iter()
+            .map(item_properties)
+            .eq(expected.iter().map(item_properties))
+    {
+        return Err("step=browse-custody observed=wrong-stack-order-or-contents".into());
+    }
+    Ok(())
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let world = open_world(clients).await?;
+    wait_character_released(clients, 1).await?;
     let (mut client, observed, stream) = connect_browse(clients).await?;
     let t0 = tile(client.world_spatial().actor_position)?;
     let at = ground(&client);
-    assert_empty_field(&browse_open(&mut client, &observed, world, at, t0, false).await?)?;
+    let empty = browse_open(&mut client, &observed, world, at, t0, false).await?;
+    assert_empty_field(&empty)?;
+    close_browse(&mut client, empty.view_id).await?;
     let initial = inventory(&client)?.clone();
     let mut after_drop = initial.clone();
-    if after_drop.entries.is_empty() {
-        return Err("step=drop observed=no-backpack-item".into());
+    if after_drop.entries.len() < 2 {
+        return Err("step=drop observed=fewer-than-two-backpack-stacks".into());
     }
-    let dropped = after_drop.entries.remove(0);
-    // The fixture uses a unique definition, so the single-stack pickup cannot merge.
-    if after_drop
-        .entries
-        .iter()
-        .any(|entry| entry.item_definition_ref == dropped.item_definition_ref)
+    let first = after_drop.entries.remove(0);
+    let second = after_drop.entries[0];
+    if first.item_definition_ref == second.item_definition_ref
+        || after_drop.entries[1..].iter().any(|item| {
+            item.item_definition_ref == first.item_definition_ref
+                || item.item_definition_ref == second.item_definition_ref
+        })
     {
         return Err("step=drop observed=ambiguous-pickup-stack".into());
     }
-    drop_first(&mut client, dropped, &after_drop).await?;
-    logout(&mut client, &observed, &stream, "drop-relog").await?;
+    drop_first(&mut client, first, &after_drop).await?;
+    after_drop.entries.remove(0);
+    drop_first(&mut client, second, &after_drop).await?;
+    logout(clients, &mut client, &observed, &stream, "drop-relog").await?;
     let (mut client, observed, stream) = connect_browse(clients).await?;
     if persisted_inventory(inventory(&client)?) != persisted_inventory(&after_drop) {
         return Err("step=drop-relog observed=wrong-backpack-or-equipment".into());
@@ -954,7 +1103,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     for event in client.take_events() {
         if let Some(sequence) = sidecar_sequence(&event) {
             check_sidecar_position(&mut positions, sequence, distant)?;
-            continue;
         }
         if let SessionEvent::WorldMap(delta) = &event {
             if map_changes_state(&map_before_refusal, &delta.value) {
@@ -983,26 +1131,42 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     {
         return Err(format!("step=browse-other-floor observed={refused:?};needed=TooFar-with-unchanged-position-inventory-views-and-map").into());
     }
+    observed
+        .lock()
+        .map_err(|_| "browse observer lock poisoned")?
+        .replay_frames = Some(Vec::new());
+    let open_id = client.next_command_id();
     let view = browse_open(&mut client, &observed, world, at, t0, true).await?;
     let arrived = tile(client.world_spatial().actor_position)?;
-    let [entry] = view.entries.as_slice() else {
-        return Err("step=browse-custody observed=field-does-not-contain-exactly-one-stack".into());
-    };
-    if item_properties(entry) != item_properties(&dropped)
-        || view.browse.is_none_or(|page| page.total != 1)
-    {
-        return Err("step=browse-custody observed=dropped-stack-mismatch".into());
-    }
+    verify_stack_order(&view, &[second, first])?;
     if inventory(&client)? != &after_drop_relog {
         return Err("step=take observed=inventory-changed-before-pickup".into());
     }
     let mut expected_pickup = after_drop_relog;
-    expected_pickup.entries.insert(0, item_properties(&dropped));
-    take_entry(&mut client, entry, &view, &expected_pickup).await?;
+    expected_pickup.entries.insert(0, item_properties(&second));
+    let pickup_id = client.next_command_id();
+    take_entry(&mut client, &view.entries[0], &view, &expected_pickup).await?;
+    write_browse_replay(
+        &observed,
+        client.selected_capabilities(),
+        open_id,
+        pickup_id,
+    )?;
+    let single = exact_field(
+        client
+            .container_views()
+            .cloned()
+            .ok_or("step=take missing-refresh")?,
+        at,
+    )?;
+    verify_stack_order(&single, &[first])?;
+    let mut expected_pickup = inventory(&client)?.clone();
+    expected_pickup.entries.insert(0, item_properties(&first));
+    take_entry(&mut client, &single.entries[0], &single, &expected_pickup).await?;
     if persisted_inventory(inventory(&client)?) != persisted_inventory(&initial) {
         return Err("step=restore observed=wrong-backpack-or-equipment".into());
     }
-    logout(&mut client, &observed, &stream, "pickup-relog").await?;
+    logout(clients, &mut client, &observed, &stream, "pickup-relog").await?;
     let (mut relogged, observed, stream) = connect_browse(clients).await?;
     if persisted_inventory(inventory(&relogged)?) != persisted_inventory(&initial) {
         return Err("step=pickup-relog observed=wrong-backpack-or-equipment".into());
@@ -1011,7 +1175,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err("step=relog observed=walk-to-position-not-restored".into());
     }
     assert_empty_field(&browse_open(&mut relogged, &observed, world, at, t0, false).await?)?;
-    logout(&mut relogged, &observed, &stream, "final").await?;
+    logout(clients, &mut relogged, &observed, &stream, "final").await?;
     Ok(format!(
         "drop-relog=exact-inventory;wrong-floor-unchanged;walk-frames-before-open;field-empty-after-pickup-and-relog;pickup-relog=exact-inventory;position-relog={},{},{};item-entries={}",
         arrived.x,
@@ -1046,6 +1210,14 @@ fn browse_audit_rejects_jump_and_late_arrival() -> TestResult {
             .is_err()
         );
     }
+    let overshoot = [
+        (2, steps[0].1),
+        (3, steps[1].1),
+        (4, adjacent),
+        (5, steps[1].1),
+        (6, adjacent),
+    ];
+    assert!(verify_walk(start, target, &overshoot, 7, |_| true).is_err());
     assert_eq!(verify_walk(start, target, &steps, 5, |_| true)?, adjacent);
     Ok(())
 }
@@ -1092,6 +1264,24 @@ fn browse_audit_rejects_rejected_status_and_retained_stack() -> TestResult {
         )
         .is_err()
     );
+    let mut wrong_slot = view.clone();
+    wrong_slot.view_id = 1;
+    assert!(
+        exact_field(
+            tree::ContainerViews {
+                views: vec![wrong_slot]
+            },
+            at
+        )
+        .is_err()
+    );
+    let first = view.entries[0];
+    let mut second = first;
+    second.item_definition_ref = NonZeroU32::new(2).ok_or("second definition")?;
+    view.entries.push(second);
+    view.browse.as_mut().ok_or("missing page")?.total = 2;
+    verify_stack_order(&view, &[first, second])?;
+    assert!(verify_stack_order(&view, &[second, first]).is_err());
     assert!(assert_empty_field(&view).is_err());
     view.entries.clear();
     assert!(assert_empty_field(&view).is_err());
@@ -1104,8 +1294,7 @@ fn browse_audit_rejects_rejected_status_and_retained_stack() -> TestResult {
             tree::ContainerViews {
                 views: vec![wrong_page]
             },
-            at,
-            0
+            &view
         )
         .is_err()
     );
@@ -1116,12 +1305,16 @@ fn browse_audit_rejects_rejected_status_and_retained_stack() -> TestResult {
             tree::ContainerViews {
                 views: vec![view.clone(), extra]
             },
-            at,
-            0
+            &view
         )
         .is_err()
     );
-    verify_pickup_refresh(tree::ContainerViews { views: vec![view] }, at, 0)
+    verify_pickup_refresh(
+        tree::ContainerViews {
+            views: vec![view.clone()],
+        },
+        &view,
+    )
 }
 
 #[test]
@@ -1141,6 +1334,14 @@ fn browse_audit_rejects_replacement_delayed_effect_and_first_refusal() {
         },
     });
     assert!(invalid_open_event(&replacement));
+    assert!(invalid_open_event(&SessionEvent::ContainerViews(
+        AppliedDelta {
+            server_sequence: 13,
+            base_revision: 1,
+            new_revision: 2,
+            value: tree::ContainerViews { views: Vec::new() },
+        }
+    )));
 
     let distant = TilePos {
         x: 10,
@@ -1280,6 +1481,26 @@ fn browse_audit_rejects_position_opaque_refusal_frames() {
             },
         }),
     ];
+    let entity = SessionEvent::WorldSpatialEntities(AppliedDelta {
+        server_sequence: 15,
+        base_revision: 1,
+        new_revision: 2,
+        value: oteryn_protocol_oteryn::world_spatial_entities::WorldSpatialEntitiesDelta {
+            content_generation: [0; 32],
+            actor_position: ActorPosition {
+                x: 10,
+                y: 10,
+                floor: 7,
+            },
+            enter: Vec::new(),
+            update: Vec::new(),
+            leave: vec![oteryn_protocol_oteryn::world_spatial_entities::EntityRef {
+                identity: [1; 16],
+                generation: 1,
+            }],
+        },
+    });
+    assert!(refusal_changed_state(&entity, actor));
     for event in events {
         assert!(invalid_open_event(&event));
         assert!(refusal_changed_state(&event, actor));
@@ -1413,5 +1634,7 @@ fn browse_audit_rejects_frames_after_logout_result() -> TestResult {
     assert!(require_terminal_close(Ok(1)).is_err());
     assert!(require_terminal_close(Err(io::ErrorKind::ConnectionReset.into())).is_err());
     require_terminal_close(Ok(0))?;
-    require_terminal_close(Err(io::ErrorKind::UnexpectedEof.into()))
+    assert!(require_terminal_close(Err(io::ErrorKind::UnexpectedEof.into())).is_err());
+    assert!(require_logout_release("test", true).is_err());
+    require_logout_release("test", false)
 }
