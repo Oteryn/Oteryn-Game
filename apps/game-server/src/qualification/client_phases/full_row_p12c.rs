@@ -729,12 +729,11 @@ async fn kill_timestamp(clients: &SeamClients<'_>) -> TestResult<i64> {
     Ok(at)
 }
 
-async fn verify_pvp_damage(
+async fn pvp_damage_receipts(
     clients: &SeamClients<'_>,
     session: &[u8; 16],
     command_id: u64,
-    observed: &[(u32, u32)],
-) -> TestResult {
+) -> TestResult<Vec<(u32, i64)>> {
     let mut db = sqlx::PgConnection::connect(clients.url).await?;
     let harm: Vec<(i32, i64)> = sqlx::query_as(
         "SELECT damage, (extract(epoch FROM created_at) * 1000000)::bigint
@@ -749,21 +748,33 @@ async fn verify_pvp_damage(
     .bind(clients.characters[1].as_slice())
     .fetch_all(&mut db)
     .await?;
-    if observed.is_empty() || harm.len() != observed.len() {
-        return Err(
-            format!("P12c damage frame count differs: vitals={observed:?} harm={harm:?}").into(),
-        );
-    }
-    for (&(before, after), &(damage, at_us)) in observed.iter().zip(&harm) {
-        if before.saturating_sub(u32::try_from(damage)?) != after {
-            return Err(format!(
-                "P12c damage mismatch at {at_us}: health={before}->{after} damage={damage}"
-            )
-            .into());
+    harm.into_iter()
+        .map(|(damage, at_us)| Ok((u32::try_from(damage)?, at_us)))
+        .collect()
+}
+
+fn record_pvp_damage(
+    event: SessionEvent,
+    attacker: &oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
+    observed: &mut Vec<u32>,
+) -> TestResult {
+    use oteryn_protocol_oteryn::analyser::{AnalyserDamageSource, AnalyserFact};
+    if let SessionEvent::AnalyserAttributedFacts(batch) = event {
+        for fact in batch.value {
+            match fact.fact {
+                AnalyserFact::DamageInput {
+                    value,
+                    source: AnalyserDamageSource::Player,
+                    ..
+                } if fact.attacker.as_ref() == Some(attacker) => observed.push(value.get()),
+                AnalyserFact::DamageInput { .. } | AnalyserFact::Dropped(_) => {
+                    return Err(
+                        format!("P12c victim got unexpected damage evidence {fact:?}").into(),
+                    );
+                }
+                _ => {}
+            }
         }
-        evidence(&format!(
-            "P12C_PVP_DAMAGE command_id={command_id} server_unix_us={at_us} damage={damage} health={before}->{after}"
-        ));
     }
     Ok(())
 }
@@ -925,6 +936,14 @@ async fn earn_pvp_kill(
         .ok_or("P12c attacker visibility absent")?
         .own_identity();
     let attacker_name = served_name(&victim, &attacker_identity)?;
+    let attacker_ref = victim
+        .world_entities()
+        .and_then(|view| {
+            view.iter()
+                .find(|entry| entry.entity.identity == attacker_identity)
+                .map(|entry| entry.entity)
+        })
+        .ok_or("P12c attacker missing from victim visibility")?;
     let victim_name = served_name(&attacker, &victim_identity)?;
     for (player, tab) in [
         (&mut attacker, history::CharacterTab::RecentPvpKills),
@@ -1005,7 +1024,6 @@ async fn earn_pvp_kill(
         .ok_or("missing pre-fight victim vitals")?
         .health;
     let mut lowest_health = initial_health;
-    let mut previous_health = initial_health;
     let mut damage_frames = Vec::new();
     let attack = attacker.session_mut().attack_target(Some(&target)).await?;
     if attack.disposition != attack::AttackIntentDisposition::Ok {
@@ -1020,14 +1038,10 @@ async fn earn_pvp_kill(
         victim.service_liveness(Duration::from_millis(100)).await?;
         attacker_custody.drain(&mut attacker, "PvP attacker", true)?;
         for event in victim_custody.drain(&mut victim, "PvP victim", true)? {
-            if let SessionEvent::ActorVitals(delta) = event {
-                let current = delta.value.health;
-                if lowest_health != 0 && current < previous_health {
-                    damage_frames.push((previous_health, current));
-                }
-                lowest_health = lowest_health.min(current);
-                previous_health = current;
+            if let SessionEvent::ActorVitals(delta) = &event {
+                lowest_health = lowest_health.min(delta.value.health);
             }
+            record_pvp_damage(event, &attacker_ref, &mut damage_frames)?;
         }
         if lowest_health == 0
             && victim_tile != victim_temple
@@ -1042,13 +1056,32 @@ async fn earn_pvp_kill(
             return Err(format!("no live PvP respawn before deadline; victim-health={initial_health}->{lowest_health} victim-position={:?}", victim.world_spatial().actor_position).into());
         }
     }
-    verify_pvp_damage(
-        clients,
-        admission.as_bytes(),
-        attack.command_id,
-        &damage_frames,
-    )
-    .await?;
+    let harm = pvp_damage_receipts(clients, admission.as_bytes(), attack.command_id).await?;
+    let damage_deadline = tokio::time::Instant::now() + Duration::from_secs(6);
+    while damage_frames.len() < harm.len() && tokio::time::Instant::now() < damage_deadline {
+        attacker.service_liveness(Duration::from_millis(50)).await?;
+        attacker_custody.drain(&mut attacker, "PvP attacker damage publication", true)?;
+        victim.service_liveness(Duration::from_millis(50)).await?;
+        for event in victim_custody.drain(&mut victim, "PvP victim damage publication", true)? {
+            record_pvp_damage(event, &attacker_ref, &mut damage_frames)?;
+        }
+    }
+    if harm.is_empty()
+        || !damage_frames
+            .iter()
+            .copied()
+            .eq(harm.iter().map(|&(damage, _)| damage))
+    {
+        return Err(
+            format!("P12c damage differs: wire={damage_frames:?} committed={harm:?}").into(),
+        );
+    }
+    for (damage, at_us) in harm {
+        evidence(&format!(
+            "P12C_PVP_DAMAGE command_id={} server_unix_us={at_us} damage={damage}",
+            attack.command_id,
+        ));
+    }
     let after = query(&mut attacker, 0, 50).await?;
     let victim_page = query(&mut victim, 0, 50).await?;
     if after.pvp_kills != before.pvp_kills + 1 || victim_page.deaths != before_victim.deaths + 1 {

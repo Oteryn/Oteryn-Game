@@ -28,10 +28,9 @@ async fn connect_p12c_world(
     native_map_cues: bool,
 ) -> TestResult<DevClientSession> {
     use oteryn_protocol_oteryn::{
-        attack, capability_tables, container_tree, cyclopedia_character, entity_names,
-        item_view, logout, native_map_cues, npc_service, presentation, pvp_expert,
-        trade_details, vip, world_interaction,
-        world_map, world_object, world_spatial, world_spatial_entities,
+        analyser, attack, capability_tables, container_tree, cyclopedia_character, entity_names,
+        item_view, logout, native_map_cues, npc_service, presentation, pvp_expert, trade_details,
+        vip, world_interaction, world_map, world_object, world_spatial, world_spatial_entities,
     };
 
     let mut supported = vec![
@@ -63,6 +62,8 @@ async fn connect_p12c_world(
         supported.extend([
             presentation::CAPABILITY_PRESENTATION_V1,
             native_map_cues::CAPABILITY_NATIVE_MAP_CUES_V1,
+            analyser::CAPABILITY_ANALYSER_V1,
+            analyser::CAPABILITY_ANALYSER_HIT_ATTRIBUTION_V1,
         ]);
         supported.sort_unstable();
     }
