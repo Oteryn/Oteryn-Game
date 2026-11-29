@@ -1,3 +1,7 @@
+#[cfg(feature = "qualification-replay")]
+#[path = "e2e_p12b.rs"]
+mod e2e_p12b;
+
 use super::cyclopedia::{self, Control, Kind, Tab};
 use crate::{
     bevy_shell::owner::{ActivePlay, HostOwner, Phase},

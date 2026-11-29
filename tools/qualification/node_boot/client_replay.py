@@ -158,7 +158,7 @@ def replay_cause(row, package, test, names, captures, server, log):
         ):
             return "replay-failed"
 
-    features = ["--features", "qualification-replay"] if row == "P12b" else []
+    features = ["--features", "qualification-replay,bevy-shell"] if row == "P12b" else []
     try:
         result = subprocess.run(
             [os.environ.get("CARGO", "cargo"), "test", "--locked", "-p", package,

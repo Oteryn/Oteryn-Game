@@ -43,6 +43,30 @@ async fn reply_badges(
     capture: Option<&str>,
 ) -> TestResult<Vec<u8>> {
     let before = durable_inventory(clients).await?;
+    if capture.is_some() {
+        use oteryn_protocol_oteryn::cyclopedia_character::{
+            COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB, CharacterTab,
+        };
+        // Opening the shipped Cyclopedia requests General Stats before the Badges tab.
+        let general = client
+            .session_mut()
+            .gated_command(
+                CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
+                COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
+                &[CharacterTab::GeneralStats as u8, 0, 0, 20],
+            )
+            .await?;
+        evidence(&format!(
+            "P12b panel-open command_id={} sequence={} status={:?}",
+            general.command_id, general.server_sequence, general.status
+        ));
+        expect(
+            general.status == CommandStatus::Accepted,
+            "panel-open",
+            &general,
+        )?;
+        general_stats::validate(&general.payload, general_stats::selected(client))?;
+    }
     let query = badge_visibility::Request::Query(None).encode();
     let reply = client
         .session_mut()
