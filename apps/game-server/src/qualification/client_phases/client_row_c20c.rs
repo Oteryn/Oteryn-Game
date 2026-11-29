@@ -152,7 +152,7 @@ async fn journey(core: &SeamClients<'_>) -> TestResult<String> {
     assert_gold(&mut victim, &coins, funded_gold).await?;
     let basket = provisioning::item_reference(&item_index, 2855)?;
     let rope = provisioning::item_reference(&item_index, 3003)?;
-    let nested = prepare_nested_basket(
+    let moved_rope = prepare_nested_basket(
         &mut victim,
         world,
         &metadata.npcs,
@@ -166,9 +166,10 @@ async fn journey(core: &SeamClients<'_>) -> TestResult<String> {
     place_for_precondition(&mut victim, clients, (0xc7, 1), norf_stand, norf).await?;
     assert_gold(&mut victim, &coins, funded_gold).await?;
     let placed_basket = open_nested_basket(&mut victim, basket).await?;
-    if item_contents(&placed_basket.entries) != item_contents(&nested.entries) {
+    if item_contents(&placed_basket.entries) != item_contents(&[moved_rope]) {
         return Err("C20c basket contents changed before the Norf purchase".into());
     }
+    evidence("C20c_CHECK nested-container-setup PASS");
     let inventory_before_blessings = without_coins(&victim, &coins)?;
     victim.take_events();
     buy(
@@ -194,7 +195,7 @@ async fn journey(core: &SeamClients<'_>) -> TestResult<String> {
     place_for_precondition(&mut victim, clients, (0xc8, 1), quentin_stand, quentin).await?;
     assert_gold(&mut victim, &coins, funded_gold - BLESSING_PRICE).await?;
     let placed_basket = open_nested_basket(&mut victim, basket).await?;
-    if item_contents(&placed_basket.entries) != item_contents(&nested.entries)
+    if item_contents(&placed_basket.entries) != item_contents(&[moved_rope])
         || full_e2ef6::blessings(&mut victim).await? != [SHIELDING]
     {
         return Err("C20c Shielding or basket contents changed before the Quentin purchase".into());
@@ -231,7 +232,7 @@ async fn journey(core: &SeamClients<'_>) -> TestResult<String> {
     place_for_precondition(&mut victim, clients, (0xc6, 1), victim_stand, "pvp-victim").await?;
     assert_gold(&mut victim, &coins, funded_gold - 2 * BLESSING_PRICE).await?;
     let durable = open_nested_basket(&mut victim, basket).await?;
-    if item_contents(&durable.entries) != item_contents(&nested.entries)
+    if item_contents(&durable.entries) != item_contents(&[moved_rope])
         || full_e2ef6::blessings(&mut victim).await? != [SHIELDING, TWIST]
     {
         return Err(
@@ -658,7 +659,7 @@ async fn prepare_nested_basket(
     spawns: &oteryn_world_bundle::spawn::Table,
     basket: NonZeroU32,
     rope: NonZeroU32,
-) -> TestResult<ContainerView> {
+) -> TestResult<oteryn_protocol_oteryn::item_view::ItemEntry> {
     use oteryn_dev_client::client_runtime::{inventory, npc_shop};
     use oteryn_protocol_oteryn::item_view::{ItemMoveDestination, ItemMoveOutcome};
     use oteryn_protocol_oteryn::npc_service as wire;
@@ -744,7 +745,7 @@ async fn prepare_nested_basket(
     if rope_entry.count.get() != 1 {
         return Err("C20c shop rope quantity differs".into());
     }
-    let rope_handle = rope_entry.handle;
+    let rope_entry = **rope_entry;
     let view = open_nested_basket(client, basket).await?;
     if !view.entries.is_empty() {
         return Err("C20c purchased basket was not empty".into());
@@ -753,7 +754,7 @@ async fn prepare_nested_basket(
     let reply = inventory::send(
         client.session_mut(),
         inventory::MoveRequest {
-            source: rope_handle,
+            source: rope_entry.handle,
             destination: ItemMoveDestination::Container(view.container_handle, None),
             count: None,
         },
@@ -763,9 +764,8 @@ async fn prepare_nested_basket(
     if reply.outcome != ItemMoveOutcome::Moved || reply.detail.is_some() {
         return Err(format!("C20c nested rope move refused: {reply:?}").into());
     }
-    verdict::Harness::global().progress("nested-container-reopen");
-    // A background refresh can defer while the durable holder is busy.
-    // Reopen once to observe the committed setup through the ordinary container command.
+    verdict::Harness::global().progress("nested-container-close");
+    // The next admission verifies the durable contents after this typed move and close.
     let closed = client
         .session_mut()
         .container_view(ContainerViewIntent::Close {
@@ -783,17 +783,20 @@ async fn prepare_nested_basket(
     })
     .await
     .map_err(|_| "C20c basket close did not publish its view change")??;
-    let observed = open_container(client, view.container_handle).await?;
-    if observed.parent_handle != view.parent_handle
-        || item_contents(&observed.entries) != [(rope.get(), 1, 0)]
+    let inventory = client
+        .inventory()
+        .ok_or("C20c moved-rope inventory missing")?;
+    if inventory
+        .entries
+        .iter()
+        .any(|entry| entry.handle == rope_entry.handle)
+        || !client.session_mut().take_duplicate_outcomes().is_empty()
     {
-        return Err(format!(
-            "C20c reopened basket did not contain the committed rope: {observed:?}"
-        )
-        .into());
+        return Err(
+            "C20c nested move left the rope in the backpack or emitted a duplicate result".into(),
+        );
     }
-    evidence("C20c_CHECK nested-container-setup PASS");
-    Ok(observed)
+    Ok(rope_entry)
 }
 
 async fn open_nested_basket(
