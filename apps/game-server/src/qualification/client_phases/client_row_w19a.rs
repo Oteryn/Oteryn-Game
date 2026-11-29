@@ -144,9 +144,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         consumed.remove(&id);
     }
     if held_after == held_before
-        || !rewards.matches(&consumed, &held_after)
+        || !rewards.awards_present(&consumed, &held_after)
     {
-        return Err(format!("step=outcome before={held_before:?} after={held_after:?} need={} distinct admitted rewards", GLOBAL_PICKS).into());
+        return Err(format!("step=outcome before={held_before:?} after={held_after:?} need={} distinct admitted rewards including one red Christmas present", GLOBAL_PICKS).into());
     }
     let after_payload = item_view::encode_character_inventory_with_equip_drop(&after, true)
         .map_err(|error| format!("inventory encode: {error:?}"))?;
@@ -166,7 +166,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     capture(
         capture_root,
         "w19a-expected.txt",
-        visible(&after).as_bytes(),
+        format!("{}\n{}", rewards.present_reference(), visible(&after)).as_bytes(),
     )?;
     Ok(format!(
         "bundle={} rewards={} session={used_session:?} sequence={}",

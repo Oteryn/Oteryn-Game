@@ -8,15 +8,18 @@
 //! exposed by `tools/dev-client/src/lib.rs::DevClientSession::inventory`).
 use super::*;
 
-fn captured_or_fixture() -> Result<(Vec<u8>, Vec<u8>, String), BoxError> {
-    if let Some(path) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
-        let path = std::path::Path::new(&path);
-        return Ok((
-            std::fs::read(path.join("w19a-before.bin"))?,
-            std::fs::read(path.join("w19a-after.bin"))?,
-            std::fs::read_to_string(path.join("w19a-expected.txt"))?,
-        ));
-    }
+fn captured() -> Result<(Vec<u8>, Vec<u8>, String), BoxError> {
+    let root = std::path::PathBuf::from(
+        std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("W19a capture directory is required")?,
+    );
+    Ok((
+        std::fs::read(root.join("w19a-before.bin"))?,
+        std::fs::read(root.join("w19a-after.bin"))?,
+        std::fs::read_to_string(root.join("w19a-expected.txt"))?,
+    ))
+}
+
+fn fixture() -> Result<(Vec<u8>, Vec<u8>, String), BoxError> {
     let before = CharacterInventory {
         main_backpack: Some(entry(1, 2_854, 1)),
         entries: vec![entry(8, 40_100, 2)],
@@ -47,13 +50,28 @@ fn visible(inventory: &CharacterInventory) -> String {
 #[test]
 fn blue_surprise_bag_inventory_payload_replays_and_invalid_delta_is_atomic() -> Result<(), BoxError>
 {
+    replay(fixture()?, None)
+}
+
+#[test]
+#[ignore = "requires a live W19a capture"]
+fn w19a_live_replay_requires_one_new_red_present() -> Result<(), BoxError> {
+    let (before, after, expected) = captured()?;
+    let (present, inventory) = expected.split_once('\n').ok_or("missing red present reference")?;
+    replay((before, after, inventory.to_owned()), Some(present.parse()?))
+}
+
+fn replay(
+    (before_payload, after_payload, expected): (Vec<u8>, Vec<u8>, String),
+    present: Option<u32>,
+) -> Result<(), BoxError> {
     block_on(async {
-        let (before_payload, after_payload, expected) = captured_or_fixture()?;
         let before = item_view::decode_character_inventory_with_equip_drop(&before_payload, true)
             .map_err(|error| format!("before inventory: {error:?}"))?;
         let _after = item_view::decode_character_inventory_with_equip_drop(&after_payload, true)
             .map_err(|error| format!("after inventory: {error:?}"))?;
         let before_visible = visible(&before);
+        let admission_inventory = before.clone();
         let (client, mut server) = tokio::io::duplex(256 * 1024);
         let (valid_sent, valid_received) = tokio::sync::oneshot::channel();
         let (continue_invalid, continue_invalid_received) = tokio::sync::oneshot::channel();
@@ -64,7 +82,7 @@ fn blue_surprise_bag_inventory_payload_replays_and_invalid_delta_is_atomic() -> 
                 &[4, 6, 12],
                 &[],
                 item_snapshot(vec![])?,
-                &[inventory_domain(3, &before)?],
+                &[inventory_domain(3, &admission_inventory)?],
             )
             .await?;
             write_frame(
@@ -108,6 +126,16 @@ fn blue_surprise_bag_inventory_payload_replays_and_invalid_delta_is_atomic() -> 
             visible(session.inventory().ok_or("inventory absent after replay")?),
             expected
         );
+        if let Some(present) = present {
+            let quantity = |inventory: &CharacterInventory| {
+                inventory.entries.iter()
+                    .filter(|item| item.item_definition_ref.get() == present)
+                    .map(|item| u64::from(item.count.get()))
+                    .sum::<u64>()
+            };
+            let inventory = session.inventory().ok_or("inventory absent after replay")?;
+            assert_eq!(quantity(inventory).checked_sub(quantity(&before)), Some(1));
+        }
         let applied = session.inventory().cloned();
         let _ = continue_invalid.send(());
         assert!(

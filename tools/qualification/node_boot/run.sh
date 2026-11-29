@@ -1945,8 +1945,8 @@ seam_with_w19a_replay() {
   done
   evidence "w19a_capture=$capture_dir w19a_replay_log=$replay_log"
   if ! cargo +1.100.0 test --locked -p oteryn-session --lib \
-      tests::e2e_w19a::blue_surprise_bag_inventory_payload_replays_and_invalid_delta_is_atomic \
-      -- --exact 2>&1 | tee "$replay_log" ||
+      tests::e2e_w19a::w19a_live_replay_requires_one_new_red_present \
+      -- --ignored --exact 2>&1 | tee "$replay_log" ||
       ! grep -Eq '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$replay_log"; then
     evidence "e2e_all scenario=W19a.client status=FAIL evidence=replay_failed"
     return 1

@@ -105,6 +105,10 @@ def capture(crystal):
         for item, values in entries.items():
             rewards = [reward(v[1], v[2], random_count) if isinstance(v, dict)
                        else reward(v) for v in values.values()]
+            # Global includes the red present in the seven normal picks.
+            # https://tibia.fandom.com/wiki/Red_Christmas_Bundle
+            if name == 'christmas_bundle' and item == 6506:
+                rewards.append(reward(6505))
             cue = presentation(ITEMS + name + '.lua', 'CONST_ME_GIFT_WRAPS',
                                'wire_source' if name == 'surprise_bags' else 'player')
             add(item, provenance, selection, rewards, cue, picks)

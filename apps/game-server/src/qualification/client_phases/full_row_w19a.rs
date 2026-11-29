@@ -68,7 +68,7 @@ async fn earn_price(
             )
             .into());
         }
-        super::full_row_w22a::travel_to_named_spawn(client, world, spawns, "oteryn:creature.rat", "Rat").await?;
+        super::full_row_w22a::travel_to_named_spawn_with_policy(client, world, spawns, "oteryn:creature.rat", "Rat", true).await?;
         let entries = super::full_row_w22a::kill_and_open(client, "Rat").await?;
         super::full_row_w22a::move_loot(client, &entries).await?;
     }
@@ -178,7 +178,7 @@ async fn quote(
             })
     })
     .ok_or("step 2: no player-walk route to Messenger of Santa")?;
-    walk(client, world, &path).await?;
+    walk_once(client, world, &path).await?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     verdict::Harness::global().bounded_wait(deadline, "Messenger in talk range");
     let actor = loop {
@@ -318,6 +318,20 @@ impl GlobalRewards {
         Ok(Self { quantities, present })
     }
 
+    pub(super) fn present_reference(&self) -> u32 {
+        self.present
+    }
+
+    pub(super) fn awards_present(
+        &self,
+        before: &BTreeMap<u32, u64>,
+        after: &BTreeMap<u32, u64>,
+    ) -> bool {
+        let prior = before.get(&self.present).copied().unwrap_or(0);
+        after.get(&self.present).copied() == prior.checked_add(1)
+            && self.matches(before, after)
+    }
+
     pub(super) fn matches(
         &self,
         consumed: &BTreeMap<u32, u64>,
@@ -430,7 +444,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     let saved = loop {
         let observed = quantities(&client)?;
-        if rewards.matches(&after, &observed) {
+        if rewards.awards_present(&after, &observed) {
             break observed;
         }
         if tokio::time::Instant::now() >= deadline {
@@ -550,11 +564,15 @@ mod tests {
             GLOBAL_REWARDS.into_iter().take(GLOBAL_PICKS).map(|(id, count)| (id, u64::from(count))),
         );
         assert!(oracle.matches(&consumed, &observed));
+        assert!(!oracle.awards_present(&consumed, &observed));
         observed.insert(6489, 1);
         assert!(!oracle.matches(&consumed, &observed));
         observed.remove(&6489);
         observed.insert(RED_PRESENT, 1);
         assert!(oracle.matches(&consumed, &observed));
+        assert!(oracle.awards_present(&consumed, &observed));
+        observed.remove(&6569);
+        assert!(oracle.awards_present(&consumed, &observed));
         observed.insert(RED_PRESENT, 2);
         assert!(!oracle.matches(&consumed, &observed));
     }

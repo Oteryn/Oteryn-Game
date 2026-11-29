@@ -827,6 +827,28 @@ async fn walk(
     .await
 }
 
+async fn walk_once(
+    client: &mut oteryn_dev_client::DevClientSession,
+    world: &BundleWorld,
+    path: &[StepDirection],
+) -> TestResult {
+    for &direction in path {
+        let from = tile(client.world_spatial().actor_position)?;
+        let expected = destination(world, from, direction).ok_or("planned STEP has no landing")?;
+        let step = client.step(direction).await?;
+        if step.disposition != StepDisposition::Moved
+            || step.status != CommandStatus::Accepted
+            || step.world_spatial_delta.is_none()
+            || tile(client.world_spatial().actor_position)? != expected
+        {
+            return Err(format!("qualification STEP from={from:?} expected={expected:?} outcome={step:?}").into());
+        }
+        verdict::Harness::global().progress("qualification STEP");
+        tokio::time::sleep(Duration::from_millis(u64::from(step.step_wait_ms))).await;
+    }
+    Ok(())
+}
+
 async fn walk_with_landings(
     client: &mut oteryn_dev_client::DevClientSession,
     path: &[StepDirection],

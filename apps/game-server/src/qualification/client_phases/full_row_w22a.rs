@@ -217,6 +217,17 @@ pub(super) async fn travel_to_named_spawn(
     creature: &str,
     name: &str,
 ) -> TestResult {
+    travel_to_named_spawn_with_policy(client, world, spawns, creature, name, false).await
+}
+
+pub(super) async fn travel_to_named_spawn_with_policy(
+    client: &mut oteryn_dev_client::DevClientSession,
+    world: &BundleWorld,
+    spawns: &oteryn_world_bundle::spawn::Table,
+    creature: &str,
+    name: &str,
+    single_attempt: bool,
+) -> TestResult {
     let from = tile(client.world_spatial().actor_position)?;
     let points: Vec<_> = spawns
         .sources
@@ -239,7 +250,11 @@ pub(super) async fn travel_to_named_spawn(
             })
     })
     .ok_or_else(|| format!("no reachable {creature} spawn within town route budget"))?;
-    walk(client, world, &path).await?;
+    if single_attempt {
+        walk_once(client, world, &path).await?;
+    } else {
+        walk(client, world, &path).await?;
+    }
     for _ in 0..32 {
         let here = client.world_spatial().actor_position;
         let target = client
@@ -270,7 +285,11 @@ pub(super) async fn travel_to_named_spawn(
         let Some(direction) = path.first() else {
             return Ok(());
         };
-        walk(client, world, &[*direction]).await?;
+        if single_attempt {
+            walk_once(client, world, &[*direction]).await?;
+        } else {
+            walk(client, world, &[*direction]).await?;
+        }
     }
     Err("could not approach a live creature within the route budget".into())
 }

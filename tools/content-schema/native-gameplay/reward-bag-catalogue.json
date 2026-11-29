@@ -7,7 +7,7 @@
     },
     {
       "path": "tools/content-schema/native-gameplay/event-item-actions.json",
-      "sha256": "05d892cf95917dae958d556dc8c3aeeab0ed7a98f49168e9d1047b5c0cfe22fc"
+      "sha256": "fc1594e866961b8fe49993407a17a06c681090f5af393d832657e0eac9ca41d7"
     },
     {
       "path": "tools/content-schema/native-gameplay/qengine-reward-bag-profiles.json",
@@ -424,6 +424,13 @@
         },
         {
           "item": "oteryn:item.tibia.i6387",
+          "name": "",
+          "weight": 1,
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i6505",
           "name": "",
           "weight": 1,
           "minimum": 1,

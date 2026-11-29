@@ -353,6 +353,14 @@ mod tests {
     }
 
     #[test]
+    fn w19_red_christmas_bundle_can_award_the_red_present() {
+        let outcome = selected_rewards_with(rule(6506), |_, upper| Some(upper - 1))
+            .expect("valid red Christmas bundle");
+        assert_eq!(outcome.len(), 7);
+        assert_eq!(outcome.iter().filter(|reward| **reward == (6505, 1)).count(), 1);
+    }
+
+    #[test]
     fn w19_christmas_bundles_choose_seven_distinct_fixed_count_gifts_per_use() {
         for id in [6506, 6507, 6508] {
             let rule = rule(id);
@@ -376,7 +384,7 @@ mod tests {
             }
             assert_eq!(
                 rule.rewards.len(),
-                10,
+                if id == 6506 { 11 } else { 10 },
                 "using a bundle must not exhaust the shared table"
             );
         }
