@@ -11,7 +11,7 @@
 //!    reward item instance in the recipient’s inbox (state 2 is tied to the source session).
 
 use super::*;
-use oteryn_dev_client::DevClientSession;
+use oteryn_dev_client::{DevClientSession, SessionEvent};
 use oteryn_protocol_oteryn::CommandStatus;
 use oteryn_protocol_oteryn::daily_reward::{self as daily, returner};
 use sqlx::Connection;
@@ -64,7 +64,26 @@ async fn send(
         ));
     }
     client.service_liveness(Duration::from_millis(50)).await?;
+    check_collateral_frames(client)?;
     Ok((reply.status, reply.payload))
+}
+
+fn check_collateral_frames(client: &mut DevClientSession) -> TestResult {
+    for event in client.take_events() {
+        if matches!(
+            event,
+            SessionEvent::Inventory(_)
+                | SessionEvent::ContainerViews(_)
+                | SessionEvent::OpenContainer(_)
+        ) {
+            return Err(format!("unexpected returner collateral frame: {event:?}").into());
+        }
+    }
+    let duplicates = client.take_duplicate_outcomes();
+    if !duplicates.is_empty() {
+        return Err(format!("unexpected returner duplicate outcomes: {duplicates:?}").into());
+    }
+    Ok(())
 }
 
 async fn accepted(
@@ -341,15 +360,25 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         ..*clients
     };
     let mut client = connect_character(clients, 0x7c, 0).await?;
+    let source_session = client.join_snapshot().game_session_id;
     let outcome = verdict::observe(body(&mut client, clients)).await;
     let closed = verdict::observe(harness_support::asserted_logout(&mut client, clients.url)).await;
     let data = outcome?;
     closed?;
+    check_collateral_frames(&mut client)?;
     let mut fresh = connect_character(clients, 0x7d, 0).await?;
+    if fresh.join_snapshot().game_session_id == source_session {
+        return Err("step=relog observed=admission-reused-source-session".into());
+    }
     let checked = verdict::observe(verify(&mut fresh, clients, &data)).await;
     let closed = verdict::observe(harness_support::asserted_logout(&mut fresh, clients.url)).await;
     checked?;
-    closed.map(|_| ())
+    closed?;
+    check_collateral_frames(&mut fresh)?;
+    if possession(clients).await? != data.possession {
+        return Err("step=logout observed=late-possession-change".into());
+    }
+    Ok(())
 }
 
 #[cfg(test)]
