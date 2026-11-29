@@ -10,23 +10,36 @@ pub(super) async fn connect_p12c(
     tag: u8,
     index: usize,
 ) -> TestResult<DevClientSession> {
-    let extensions = [
-        oteryn_protocol_oteryn::character_info::CAPABILITY_CHARACTER_INFO_REFUSAL_V1,
-        oteryn_protocol_oteryn::vip::CAPABILITY_VIP_UNAVAILABLE_DETAIL_V1,
+    use oteryn_protocol_oteryn::{
+        attack, container_tree, cyclopedia_character, entity_names, item_view, logout,
+        npc_service, pvp_expert, trade_details, vip, world_map, world_spatial,
+        world_spatial_entities,
+    };
+
+    let supported = [
+        npc_service::CAPABILITY_NPC_SERVICE_V1,
+        item_view::CAPABILITY_ITEM_VIEW_MOVE_V1,
+        world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
+        item_view::CAPABILITY_ITEM_EQUIP_DROP_V1,
+        world_spatial::CAPABILITY_PACED_MOVEMENT_V1,
+        container_tree::CAPABILITY_CONTAINER_TREE_V1,
+        attack::CAPABILITY_ATTACK_V1,
+        world_map::CAPABILITY_WORLD_MAP_VIEW_V1,
+        logout::CAPABILITY_LOGOUT_V1,
+        vip::CAPABILITY_VIP_V1,
+        item_view::CAPABILITY_ITEM_STACK_COUNT_V1,
+        pvp_expert::CAPABILITY_PVP_EXPERT_V1,
+        info::CAPABILITY_CHARACTER_INFO_V1,
+        cyclopedia_character::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
+        entity_names::CAPABILITY_WORLD_SPATIAL_ENTITIES_V2,
+        world_spatial::CAPABILITY_DIAGONAL_MOVEMENT_V1,
+        cyclopedia_character::CAPABILITY_CYCLOPEDIA_DEATH_DETAILS_V1,
+        trade_details::CAPABILITY_TRADE_DETAILS_V1,
+        info::CAPABILITY_CHARACTER_INFO_REFUSAL_V1,
+        vip::CAPABILITY_VIP_UNAVAILABLE_DETAIL_V1,
     ];
-    // P12c uses open-world combat and persisted base VIP consent.
-    let omitted = [
-        oteryn_protocol_oteryn::boss_encounter::CAPABILITY_BOSS_ENCOUNTER_V1,
-        oteryn_protocol_oteryn::vip_presence::CAPABILITY_VIP_PRESENCE_V1,
-    ];
-    let mut supported: Vec<_> = oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES
-        .iter()
-        .copied()
-        .filter(|capability| !omitted.contains(capability))
-        .collect();
-    supported.extend(extensions);
     let client = connect_character_with_capabilities(clients, tag, index, &supported).await?;
-    for capability in extensions {
+    for capability in supported {
         if !client.selected_capabilities().contains(&capability) {
             return Err(format!("P12c admission did not select capability {capability}").into());
         }
